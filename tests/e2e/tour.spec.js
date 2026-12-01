@@ -2,8 +2,8 @@
 // on a desktop at 1440×900 and on a Pixel 7:
 //
 //   - the tour reaches every stop by scrolling (the mouse wheel and §7.4's magnetic
-//     holds) and by the rail; the cards have no previous and next arrows (team
-//     request, 2026-12-01: they flew the map too fast to follow);
+//     holds), by the rail, and by the cards' previous and next buttons (back at the
+//     user's request, 2026-12-01);
 //   - at every stop the connector line runs from the open card to that stop's pin, and
 //     the pin, the card's pill, its footer and the live region carry the same number
 //     and project (§7.8);
@@ -54,8 +54,10 @@ const VIEWPORTS = [
   { name: 'Pixel 7', use: PIXEL_7, rail: false },
 ];
 
-// A tour card, found by the stop it belongs to (data-i).
+// A tour card, found by the stop it belongs to (data-i); a card's button by what a
+// screen reader hears (§7.7: the words are CMS texts).
 const card = (page, i) => page.locator(`#cards .card[data-i="${i}"]`);
+const cardButton = (page, tour, i, key) => card(page, i).getByRole('button', { name: tour.strings[key], exact: true });
 // Stop i's map pin, the way to a stop on the desktop and on a phone alike (the rail is
 // desktop-only). Clicked by its event, since an open card can sit over another pin.
 const pinClick = (page, i) => page.locator(`#pins .pin[data-go="${i}"]`).dispatchEvent('click');
@@ -189,14 +191,35 @@ for (const vp of VIEWPORTS) {
       await expect(page.locator('#hero h1'), 'keyboard focus lands on the headline').toBeFocused();
     });
 
-    test('the cards have no previous or next arrows', async ({ page }) => {
+    test('the cards’ previous and next buttons reach every stop, and the last one finishes the tour', async ({ page }) => {
+      // The arrows are back (user request, 2026-12-01), with "Help with this project".
+      test.setTimeout(180_000);
       await openTour(page);
       const tour = await tourModel(page);
       const wheel = await wheelScale(page);
       await scrollGesture(page, wheel, 1);
       await expectStop(page, tour, 0, 'Scrolling into the tour');
-      await expect(page.locator('#cards .card button'), 'no buttons on any card').toHaveCount(0);
-      await expect(card(page, 0).locator('.cf')).toHaveText(fill(tour.strings['home.tour.stop_count'], { n: 1, total: tour.n }));
+      await expect(card(page, 0).locator('a.help[href^="/get-involved?project="]'), '"Help with this project" on the card').toHaveText(tour.strings['project.help.label']);
+      await expect(cardButton(page, tour, 0, 'home.tour.previous'), 'the first card has no previous stop').toBeDisabled();
+
+      for (let i = 0; i < tour.n - 1; i += 1) {
+        await cardButton(page, tour, i, 'home.tour.next').click();
+        await expectStop(page, tour, i + 1, `"${tour.strings['home.tour.next']}" on stop ${i + 1}`);
+        await expectNumbersMatch(page, tour, i + 1);
+      }
+      // §7.7: on the last card the right arrow is "Finish the tour".
+      await expect(cardButton(page, tour, tour.n - 1, 'home.tour.next')).toHaveCount(0);
+      await cardButton(page, tour, tour.n - 1, 'home.tour.finish').click();
+      await expectOutro(page, `"${tour.strings['home.tour.finish']}"`);
+
+      // Scrolling back up from the end snaps to the last stop (§7.4, "scrolling up").
+      await scrollGesture(page, wheel, -0.7);
+      await expectStop(page, tour, tour.n - 1, 'Scrolling back up from the end');
+      for (let i = tour.n - 1; i > 0; i -= 1) {
+        await cardButton(page, tour, i, 'home.tour.previous').click();
+        await expectStop(page, tour, i - 1, `"${tour.strings['home.tour.previous']}" on stop ${i + 1}`);
+      }
+      await expectConnector(page, tour, 0);
     });
 
     if (vp.rail) {

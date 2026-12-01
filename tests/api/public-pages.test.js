@@ -92,6 +92,24 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     assert.ok(m.querySelector('h1 #w2[data-cms-key="home.hero.title_word_2"]'));
   });
 
+  test('Home: every published project that is not a tour stop is a dot on the map', async (t) => {
+    // Every demo project is a tour stop, so one pin is set aside (withdrawn) for the test.
+    const pin = await db('map_pins').where({ status: 'published' }).whereNull('deleted_at').orderBy('id').first('id', 'project_id');
+    await db('map_pins').where({ id: pin.id }).update({ status: 'withdrawn' });
+    t.after(() => db('map_pins').where({ id: pin.id }).update({ status: 'published' }));
+    const doc = await page('/');
+    const dots = JSON.parse(doc.querySelector('#project-dots').text);
+    const pins = JSON.parse(doc.querySelector('#pins-data').text).features.map((f) => f.properties.projectSlug);
+    const located = await db('projects').where({ is_published: true }).whereNotNull('public_lat').whereNotNull('public_lon')
+      .modify((q) => { if (!pins.length) return; q.whereNotIn('slug', pins); }).pluck('id');
+    assert.ok(dots.some((d) => d.id === pin.project_id), 'the project whose pin was withdrawn is a dot');
+    for (const d of dots) {
+      assert.ok(located.includes(d.id), `${d.name}: a published project with a location, not a tour stop`);
+      assert.deepEqual(Object.keys(d).sort(), ['id', 'lat', 'lon', 'name'], 'its name and point only');
+    }
+    assert.ok(doc.querySelector('#stage #dots[aria-hidden="true"]'), 'the dots layer is decoration for screen readers');
+  });
+
   test('Home: the three headline figures and a link to Our impact', async () => {
     const m = main(await page('/'));
     const figures = m.querySelectorAll('#results .impact-figure');
@@ -190,6 +208,13 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     // ?type= still picks one (a project's "Help with this project" adds ?project=).
     const picked = main(await page('/get-involved?type=volunteer_mentor'));
     assert.equal(picked.querySelector('#message-form select#inq-type option[selected]').getAttribute('value'), 'volunteer_mentor');
+    // "Help with this project" (?project=) picks the project and ticks its area of interest.
+    const project = await db('projects as p').join('focus_areas as fa', 'fa.id', 'p.focus_area_id').join('pillars as pl', 'pl.id', 'fa.pillar_id')
+      .where({ 'p.is_published': true }).orderBy('p.id').first('p.slug', 'pl.key');
+    const helped = main(await page(`/get-involved?project=${project.slug}`));
+    assert.equal(helped.querySelector(`#inq-project option[value="${project.slug}"]`).hasAttribute('selected'), true);
+    assert.deepEqual(helped.querySelectorAll('input[name="pillars"][checked]').map((i) => i.getAttribute('value')), [project.key]);
+    assert.equal(form.querySelectorAll('input[name="pillars"][checked]').length, 0, 'nothing ticked without a project');
   });
 
   test('Donate: a featured project or where it is needed most, the ways to give as buttons, then the details', async () => {
@@ -210,6 +235,9 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     assert.ok(featured.length > 0, 'the demo seed features projects');
     const projects = form.querySelectorAll('#inq-project input[name="project"]').map((i) => i.getAttribute('value'));
     assert.deepEqual(projects.slice(0, -1).sort(), [...featured].sort());
+    // In alphabetical order of their names (user request, 2026-12-01).
+    const names = form.querySelectorAll('#inq-project .choice--project:not(.choice--general) .choice__title').map((el) => el.text.trim());
+    assert.deepEqual(names, [...names].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' })));
     assert.equal(projects.at(-1), '_general');
     assert.equal(byKey(form, 'donate.form.needed_most').text, 'Where it’s needed most');
 

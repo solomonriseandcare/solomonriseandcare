@@ -35,6 +35,7 @@ export const PILLARS = {
  jobs:{name:"Job creation", icon:I('<path d="M4 9l1.5-4.5h13L20 9c0 1.4-1.2 2.5-2.6 2.5S14.7 10.4 14.7 9c0 1.4-1.2 2.5-2.7 2.5S9.3 10.4 9.3 9c0 1.4-1.2 2.5-2.7 2.5S4 10.4 4 9zM5.5 11.5V19h13v-7.5M10 19v-4h4v4"/>')}
 };
 export const PINI = I('<path d="M12 21s6-5.6 6-11a6 6 0 0 0-12 0c0 5.4 6 11 6 11z"/><circle cx="12" cy="10" r="2.2"/>');
+export const ARROW = d => I(d ? '<path d="M5 12h14M13 6l6 6-6 6"/>' : '<path d="M19 12H5M11 6l-6 6 6 6"/>');
 export const UPDOWN = d => I(d ? '<path d="M12 5v14M6 13l6 6 6-6"/>' : '<path d="M12 19V5M6 11l6-6 6 6"/>');
 
 /* ---------- Illustrations (placeholders until consented photos are approved) ---------- */
@@ -180,5 +181,5 @@ export const exampleBadge = (p, label) => p.isExample && label ? `<span class="b
  */
 export const cardBody = (p, tag, idp, n = 0, words = {}) => `<p class="pill st">${n ? `<span class="num" aria-hidden="true">${n}</span>` : ""}${PILLARS[p.pillar].icon}${esc(p.focusName || PILLARS[p.pillar].name)}</p>
   <${tag} class="st" id="${idp}-${esc(p.id)}">${esc(p.title || "Untitled pin")}</${tag}><p class="where st">${PINI}${esc(p.area || "Area not set")}</p><p class="desc st">${esc(p.desc)}</p>${p.metric && words.metricLine ? `
-  <p class="metric st" data-cms-key="home.tour.metric_line">${esc(metricText(p.metric, words.metricLine))}</p>` : ""}${p.url && words.seeProject ? `
-  <p class="more st"><a href="${esc(p.url)}" aria-describedby="${idp}-${esc(p.id)}" data-cms-key="home.featured.see_project">${esc(words.seeProject)}</a></p>` : ""}`;
+  <p class="metric st" data-cms-key="home.tour.metric_line">${esc(metricText(p.metric, words.metricLine))}</p>` : ""}${(p.url && words.seeProject) || (p.slug && words.help) ? `
+  <p class="more st">${p.url && words.seeProject ? `<a href="${esc(p.url)}" aria-describedby="${idp}-${esc(p.id)}" data-cms-key="home.featured.see_project">${esc(words.seeProject)}</a>` : ""}${p.slug && words.help ? `<a class="help" href="/get-involved?project=${esc(p.slug)}" aria-describedby="${idp}-${esc(p.id)}" data-cms-key="project.help.label">${esc(words.help)}</a>` : ""}</p>` : ""}`;

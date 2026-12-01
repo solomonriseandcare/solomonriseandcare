@@ -66,6 +66,13 @@ html.lenis,html.lenis body{height:auto}.lenis.lenis-smooth{scroll-behavior:auto!
    number, and the ping ring is centred on it. The pin editor's .apin rules moved to
    its own stylesheet with the rest of the prototype's admin block. */
 .pins{position:absolute;inset:0;pointer-events:none}
+/* The other projects (user request, 2026-12-01): a small red dot each, under the
+   numbered pins, with the project's name on hover. */
+.dots{position:absolute;inset:0;pointer-events:none}
+.dot{position:absolute;left:0;top:0;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#e5383b;box-shadow:0 0 0 2px #fff,0 2px 6px rgba(0,0,0,.45);pointer-events:auto;visibility:hidden}
+.dot .tip{left:16px}
+.dot:hover .tip{opacity:1}
+@media (hover:none){.dot{pointer-events:none}}
 .pin{position:absolute;left:0;top:0;width:44px;height:44px;margin:-22px 0 0 -22px;padding:0;border:0;background:none;cursor:pointer;display:grid;place-items:center;pointer-events:auto;visibility:hidden;transition:opacity .3s}
 .pin::before{content:attr(data-n);display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--accent);color:var(--on-accent);font:700 12px/1 Figtree,system-ui,sans-serif;box-shadow:0 0 0 3px #08323c,0 3px 10px rgba(0,0,0,.45);transition:transform .35s cubic-bezier(.3,1.6,.5,1)}
 .pin::after{content:"";position:absolute;left:11px;top:11px;width:22px;height:22px;border-radius:50%;border:2px solid var(--accent);opacity:0}
@@ -105,9 +112,9 @@ html.lenis,html.lenis body{height:auto}.lenis.lenis-smooth{scroll-behavior:auto!
 .desc{margin:10px 0 0;font-size:16px}
 .cf{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;padding-top:10px;border-top:1px solid #e2ebe9;font-size:13px;color:var(--muted)}
 .nav{display:flex;gap:6px}
-.mv button{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;display:grid;place-items:center}
-.mv button:hover{background:#eef6f4}.mv button:disabled{opacity:.35;cursor:default}
-.mv svg{width:18px;height:18px}
+.nav button,.mv button{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;display:grid;place-items:center}
+.nav button:hover,.mv button:hover{background:#eef6f4}.nav button:disabled,.mv button:disabled{opacity:.35;cursor:default}
+.nav svg,.mv svg{width:18px;height:18px}
 
 /* Port (porting map "Card body", §7.8 rule 1): the stop number at the start of the
    pill, in the pin's own accent circle; the metric line; "See project". */
@@ -115,8 +122,13 @@ html.lenis,html.lenis body{height:auto}.lenis.lenis-smooth{scroll-behavior:auto!
 .metric{margin:10px 0 0;font-size:14px;font-weight:600}
 /* "See project" is a 44 px target like every other control in the tour (§7.11); the
    paragraph loses its top margin, which the taller link now gives. */
-.more{margin:0;font-size:15px;font-weight:600}
+.more{margin:0;font-size:15px;font-weight:600;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px}
 .more a{display:inline-flex;align-items:center;min-height:44px;color:var(--ink)}
+/* "Help with this project" (user request, 2026-12-01): the project page's coral button,
+   on each featured card beside "See project". */
+.more a.help{padding:0 18px;border-radius:99px;background:var(--accent);color:var(--on-accent);text-decoration:none}
+.more a.help:hover{filter:brightness(1.06)}
+.more a.help:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 /* §2.3: sample records carry the "Example" badge; on the picture it leaves the card's
    layout as the prototype drew it. */
 :is(.card,.item) figure{position:relative}

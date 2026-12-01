@@ -23,7 +23,7 @@ import {
  setStage, setReduce, setPins, clearCache, buildTimeline, storyHeight, overview, evalState, snapTarget, toML,
  isPublic, byOrder, fromCollection, mapStyle, MAP_OPTIONS
 } from "./core.js";
-import { esc, fill, artHTML, cardBody, exampleBadge } from "./art.js";
+import { esc, fill, ARROW, artHTML, cardBody, exampleBadge } from "./art.js";
 import { drawCanvasBase, drawGraticule, drawLabels, accentRGB } from "./canvas.js";
 import { cardBox, drawConnector } from "./connector.js";
 
@@ -41,7 +41,7 @@ const readJSON = id => { const el = $(id); if (!el) return null; try { return JS
 const S = readJSON("tour-strings") || {};
 const t = (key, vars) => fill(S[key] ?? "", vars);
 const setText = (el, key, vars) => { if (!el) return; el.textContent = t(key, vars); el.dataset.cmsKey = key; };
-const CARD_WORDS = {seeProject: S["home.featured.see_project"], metricLine: S["home.tour.metric_line"]};
+const CARD_WORDS = {seeProject: S["home.featured.see_project"], metricLine: S["home.tour.metric_line"], help: S["project.help.label"]};
 
 // §7.11: reduced motion follows the visitor's system setting unless they chose
 // otherwise with the toggle, which the srca_motion cookie remembers for a year (§14).
@@ -50,7 +50,15 @@ setReduce(motionChoice ? motionChoice === "reduce" : matchMedia("(prefers-reduce
 document.documentElement.classList.toggle("tour-reduced", reduce);
 
 /* ---------- State ---------- */
-const story = $("story"), stage = $("stage"), ov = $("ov"), octx = ov.getContext("2d"), pinsEl = $("pins");
+const story = $("story"), stage = $("stage"), ov = $("ov"), octx = ov.getContext("2d"), pinsEl = $("pins"), dotsEl = $("dots");
+// Every other published project as a small red dot, unnumbered and never flown to (user
+// request, 2026-12-01): name and point only, from home.ejs's #project-dots. Hovering one
+// shows its name; they are decoration for screen readers, who have Our impact's list.
+const DOTS = (readJSON("project-dots") || [])
+ .map(d => ({name: typeof d.name === "string" ? d.name.slice(0, 120) : "", lat: Number(d.lat), lon: Number(d.lon)}))
+ .filter(d => d.name && Number.isFinite(d.lat) && Number.isFinite(d.lon));
+if (dotsEl) dotsEl.innerHTML = DOTS.map(d => `<span class="dot"><span class="tip">${esc(d.name)}</span></span>`).join("");
+const dotEls = dotsEl ? [...dotsEl.children] : [];
 // §7.1 "Edit mode": in the visual editor the tour is laid out statically (tour.css
 // .story--static), so the script draws the map once and never drives anything by scroll.
 const staticMode = story.classList.contains("story--static");
@@ -123,6 +131,13 @@ function drawOverlay(st) {
   // hidden from sight, so it leaves the tab order below.
   const boxes = cards.map((c, i) => (st.card[i] || 0) > .001 ? cardBox(c.el, st.card[i], {mobile, reduce}) : null);
   const focused = document.activeElement, top = staticMode ? 0 : clearTop;
+  // The other projects' dots arrive with the pins and sit under them.
+  const dk = reduce ? (inA > .4 ? 1 : 0) : eo(clamp((inA - .3) / .4));
+  dotEls.forEach((el, i) => {
+   const [x, y] = project(DOTS[i].lon, DOTS[i].lat);
+   el.style.visibility = dk > .01 ? "visible" : "hidden";
+   el.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0) scale(${dk.toFixed(3)})`;
+  });
   pinEls.forEach((el, i) => {
    const k = reduce ? (inA > .4 ? 1 : 0) : back(clamp((inA - .3 - i * lag) / .25)), [x, y] = project(pins[i].lon, pins[i].lat);
    el.style.visibility = k > .01 ? "visible" : "hidden";
@@ -234,13 +249,14 @@ function rebuild() {
  setPins((all || []).filter(isPublic).sort(byOrder).map(r => { const [x, y] = proj(r.lon, r.lat); return Object.assign({}, r, {x, y}); }));
  const badge = p => exampleBadge(p, S["global.example_badge"]);
  // Port (porting map "Card body", §7.8): stop numbers on the card, the pin and the
- // footer; CMS words for the labels; data-i ties a card to its pin for the two-way
- // highlight. The cards have no previous/next arrows: those flew the map from stop to
- // stop too fast to follow (team request, 2026-12-01), so visitors move by scrolling,
- // or with the pins and the stop list.
+ // footer; CMS words for the buttons and labels; data-i ties a card to its pin for the
+ // two-way highlight. The previous/next arrows are back (user request, 2026-12-01,
+ // after a team request had removed them); the last card's right arrow finishes the tour.
  $("cards").innerHTML = pins.map((p, i) => `<article class="card surface-light" data-i="${i}" aria-labelledby="h2-${esc(p.id)}" inert aria-hidden="true">
   <figure>${artHTML(p, "full", true)}${badge(p)}</figure><div class="cb">${cardBody(p, "h2", "h2", i + 1, CARD_WORDS)}
-  <div class="cf st"><span data-cms-key="home.tour.stop_count">${esc(t("home.tour.stop_count", {n: i + 1, total: N}))}</span></div></div></article>`).join("");
+  <div class="cf st"><span data-cms-key="home.tour.stop_count">${esc(t("home.tour.stop_count", {n: i + 1, total: N}))}</span><span class="nav">
+   <button type="button" data-go="${i - 1}" aria-label="${esc(t("home.tour.previous"))}"${i ? "" : " disabled"}>${ARROW(0)}</button>
+   <button type="button" data-go="${i + 1}" aria-label="${esc(t(i < N - 1 ? "home.tour.next" : "home.tour.finish"))}">${ARROW(1)}</button></span></div></div></article>`).join("");
  pinsEl.innerHTML = pins.map((p, i) => `<button class="pin" type="button" data-go="${i}" data-n="${i + 1}" aria-label="${esc(t("home.tour.pin_label", {name: p.title, area: p.area}))}"><span class="tip">${esc(p.title)}</span></button>`).join("");
  $("rail").innerHTML = pins.map((p, i) => { const place = p.area.split(",")[0].replace(/ area$/, ""); return `<button type="button" data-go="${i}" aria-label="${esc(t("home.tour.rail_item", {place, name: p.title}))}"><span class="l">${esc(place)}</span><i></i></button>`; }).join("");
  cards = [...$("cards").querySelectorAll(".card")].map(el => ({el, art: el.querySelector("figure > *"), st: [...el.querySelectorAll(".st")], vis: false, img: el.querySelector("img[data-src]")}));
@@ -358,13 +374,22 @@ function onLeave(e) { if (stopOf(e.relatedTarget) < 0) setHL(-1); }
 function onKey(e) { if (e.key === "Escape" && hl >= 0) pinsEl.classList.add("tips-off"); }
 
 // Port (WCAG 2.4.3): the tour's own controls that move the visitor elsewhere would leave
-// keyboard focus on a control that turns inert or hidden (the outro's "Back to the
-// start"), and the browser would drop it to the top of the page. Once the flight has
+// keyboard focus on a control that turns inert or hidden (a card's arrows, the outro's
+// "Back to the start"), and the browser would drop it to the top of the page. Once the flight has
 // landed, focus moves to the matching place at the destination. A heading that takes
 // focus this way is made focusable with tabindex -1 (never tabbed to).
 const focusable = el => { if (el && !el.hasAttribute("tabindex")) el.tabIndex = -1; return el; };
 function focusOnLanding(dur, pick) {
  setTimeout(() => { const el = pick(); if (el && !el.closest("[inert]")) el.focus({preventScroll: true}); }, (reduce ? 0 : dur * 1000) + 120);
+}
+// From a card's previous or next arrow to the same arrow on the card it led to, or to
+// that card's title when the arrow is disabled there (the first card has no previous);
+// "Finish the tour" leads to the outro's heading.
+function cardTarget(i, forward) {
+ if (i >= N) return focusable($("outro-h"));
+ const c = cards[i]; if (!c) return null;
+ const b = c.el.querySelectorAll(".nav button")[forward ? 1 : 0];
+ return b && !b.disabled ? b : focusable(c.el.querySelector("h2"));
 }
 
 /* ---------- Data: the page's own copy, then the public API (§7.10, §11.1) ---------- */
@@ -512,11 +537,13 @@ if (staticMode) {
    return;
   }
   const g = e.target.closest("[data-go]");
-  // The pins and the stop list (the only controls with data-go since Featured projects
-  // left Home) fly to their stop; focus stays on the control, which stays in view.
+  // The pins and the stop list fly to their stop, and focus stays on the control, which
+  // stays in view. A card's arrow turns inert with its card, so focus follows to the
+  // same arrow on the card it led to once the flight lands.
   if (g && !g.disabled) {
    e.preventDefault();
-   go(+g.dataset.go);
+   const i = +g.dataset.go, dur = go(i), card = g.closest(".card");
+   if (card) focusOnLanding(dur, () => cardTarget(i, i > +card.dataset.i));
    return;
   }
   // Port: only the tour's own anchors (#results, #story); the layout's skip link to

@@ -3225,6 +3225,19 @@ The user asked for these changes on 2026-12-01, one at a time, after §48.
   Anything a person changed is reported "kept (edited)" and left alone. Before this, a
   rerun never changed an existing program, so wording fixes in `data.js` didn't reach
   production.
+- **Home's map shows every project.** Each published project with a location that is
+  not a tour stop is a small red dot (`#project-dots`, from homeData: name and point
+  only), under the numbered pins, with its name on hover; only featured projects are
+  numbered, carded and flown to. The dots are decoration for screen readers, who have
+  Our impact's list. SRCA's projects are all in Honiara, so the dots sit close together.
+- **The tour cards' previous and next arrows are back** (`home.tour.previous`, `.next`,
+  `.finish`), reversing §45's removal at the user's request; focus follows the arrow to
+  the next card as before.
+- **Each featured card has "Help with this project"** (`project.help.label`, the
+  project page's button) beside "See project", linking to `/get-involved?project=…`.
+- **"Help with this project" also ticks the project's area of interest** on Get
+  involved (from `?project=`), unless the form was sent back for fixing.
+- **Donate's project choices are in alphabetical order**, like the forms' project list.
 - **Sign-in screens** (the bare layout): SRCA's full logo above a white card with an
   accent stripe, on the deep brand background. The logo is a CSS background
   (decorative, so the screen's words stay all CMS text); the stylesheet test now

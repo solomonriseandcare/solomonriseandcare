@@ -816,11 +816,19 @@ async function impactData(req) {
  */
 async function homeData(req) {
   const previewPins = cmsMode(req) !== 'public';
-  const [figures, pins] = await Promise.all([keyFigures(), listPublicPins({ preview: previewPins })]);
+  const [figures, pins, projects] = await Promise.all([keyFigures(), listPublicPins({ preview: previewPins }), loadProjects()]);
   const pinsData = toFeatureCollection(pins);
+  // A small red dot on the map for every project Our impact lists that is not a stop on
+  // the tour: only featured projects are numbered and flown to (user request,
+  // 2026-12-01). A project with no public location yet has no dot.
+  const pinned = new Set(pins.map((p) => p.project?.id));
+  const projectDots = projects
+    .filter((p) => !p.featured && !pinned.has(p.id) && Number.isFinite(p.publicLat) && Number.isFinite(p.publicLon))
+    .map((p) => ({ id: p.id, name: p.name, lat: p.publicLat, lon: p.publicLon }));
   return {
     figures,
     pinsData,
+    projectDots,
     // The API's ETag for this same body (it hashes the same JSON.stringify), so the
     // tour's first poll asks If-None-Match and an unchanged map costs a 304 (§7.10).
     pinsEtag: strongEtag(JSON.stringify(pinsData)),
@@ -927,7 +935,9 @@ async function givingLink() {
  */
 async function donateData() {
   const [link, projects] = await Promise.all([givingLink(), loadProjects()]);
-  return { givingLink: link, donateProjects: projects.filter((p) => p.featured) };
+  // In alphabetical order, like the project list on the other forms (user request, 2026-12-01).
+  const donateProjects = projects.filter((p) => p.featured).sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }) || a.id - b.id);
+  return { givingLink: link, donateProjects };
 }
 
 for (const def of RESOLVED) {

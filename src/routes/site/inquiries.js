@@ -274,7 +274,14 @@ export async function inquiryFormLocals(req) {
   // The project the form starts on: the one being fixed, or ?project= from "Help with
   // this project". The list only offers public projects, so anything else selects none.
   const projectSlug = sticky ? sticky.values.project : typeof query.project === 'string' ? query.project : null;
-  const values = sticky?.values ?? {};
+  const values = { ...(sticky?.values ?? {}) };
+  // "Help with this project" (?project=) also ticks that project's area of interest, so
+  // the visitor starts with both filled in (user request, 2026-12-01). Answers sent back
+  // for fixing keep the visitor's own choice.
+  if (!sticky && typeof projectSlug === 'string') {
+    const chosen = projects.find((p) => p.slug === projectSlug);
+    if (chosen?.pillarKey) values.pillars = [chosen.pillarKey];
+  }
 
   return {
     action: '/inquiries',
