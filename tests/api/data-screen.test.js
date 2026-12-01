@@ -129,6 +129,8 @@ before(async () => {
   fx.profile = bp.id;
   const [pin] = await db('map_pins').insert({ project_id: fx.projB, status: 'draft', tour_order: 99, is_example: true }).returning('id');
   fx.pin = pin.id;
+  // Two tags of the test's own for the project_tag_links case (the seeded ones may already be linked).
+  [fx.tagA, fx.tagB] = (await db('project_tags').insert([{ name: 'Data tag A', slug: 'data-tag-a' }, { name: 'Data tag B', slug: 'data-tag-b' }]).returning('id')).map((r) => r.id);
 
   fx.textBlock = (await db('content_blocks').where({ block_type: 'text' }).orderBy('id').first('id')).id;
   fx.list = (await db('content_lists').orderBy('id').first('id')).id;
@@ -221,6 +223,8 @@ const CASES = {
   }),
   project_versions: () => ({ create: { project_id: fx.projA, summary: 'Summary from the Data screen', change_note: 'Test' } }),
   project_assignments: () => ({ create: { project_id: fx.projA, user_id: fx.field1 }, update: { user_id: fx.field2 } }),
+  project_tags: () => ({ create: { name: 'Test tag', slug: 'test-tag', sort_order: 9 }, update: { name: 'Test tag, renamed' } }),
+  project_tag_links: () => ({ create: { project_id: fx.projC, tag_id: fx.tagA }, update: { tag_id: fx.tagB } }),
   business_profiles: () => ({
     create: { project_id: fx.projC, slug: 'data-screen-bakery', started_on: '2026-03-01', stage: 'training', version: { name: 'Data bakery', what_it_does: 'Bakes.' } },
     update: { stage: 'operating', version: { what_it_does: 'Bakes bread.' } },

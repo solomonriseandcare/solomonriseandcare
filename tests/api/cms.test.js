@@ -513,7 +513,8 @@ describe('drafts, modes and the cache', () => {
     const id = await blockId('accessibility.hero.intro');
     await versions.saveDraft('content_block', id, { textValue: 'A draft intro' }, { user: editor });
     const pub = await helpers();
-    assert.equal(pub.text('accessibility.hero.intro'), '<span data-cms-key="accessibility.hero.intro">We want everyone to be able to use this website.</span>');
+    // The intro starts empty (pageBasics); the draft stays out of the public page.
+    assert.equal(pub.text('accessibility.hero.intro'), '<span data-cms-key="accessibility.hero.intro"></span>');
     assert.equal(pub.draftsShown(), 0);
 
     const ed = await asEditor();

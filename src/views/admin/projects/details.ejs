@@ -25,6 +25,7 @@
   <dl class="details-list">
     <dt>Kind of project</dt><dd><%= project.typeName %></dd>
     <dt>Focus area</dt><dd><%= project.focusName %></dd>
+    <dt>Tags</dt><dd><%= project.tags.length ? project.tags.map((t) => t.name).join(', ') : 'None' %></dd>
     <dt>Province</dt><dd><%= project.provinceName %></dd>
     <dt>Area</dt><dd><%= project.areaLabel %></dd>
     <dt>Public location</dt><dd><%= project.publicLat != null ? `${project.publicLat}, ${project.publicLon}` : 'Not set' %></dd>

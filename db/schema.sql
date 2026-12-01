@@ -303,6 +303,30 @@ create index ix_projects_approval_requested_by on projects (approval_requested_b
 -- Projects list and Project board filters (§9.6, §6.3): status and published.
 create index ix_projects_status_published on projects (status, is_published);
 
+-- Tags on projects (Our impact's project list and its filter). Staff add, rename and
+-- remove them in Admin → Projects → Tags. The three seeded tags match the pillars:
+-- pillar_id marks the tag a new project in that pillar starts with, so a project is
+-- never untagged unless someone untags it. A tag whose pillar is gone just stops being
+-- anyone's default.
+create table project_tags (
+  id          smallint generated always as identity primary key,
+  name        text not null check (char_length(btrim(name)) between 1 and 40),
+  slug        text not null unique check (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and char_length(slug) <= 50),
+  pillar_id   smallint unique references pillars (id) on delete set null,
+  sort_order  smallint not null default 0,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz(3) not null default now()
+);
+create unique index ux_project_tags_name on project_tags (lower(name));
+
+create table project_tag_links (
+  project_id  bigint not null references projects (id) on delete cascade,
+  tag_id      smallint not null references project_tags (id) on delete cascade,
+  created_at  timestamptz not null default now(),
+  primary key (project_id, tag_id)
+);
+create index ix_project_tag_links_tag_id on project_tag_links (tag_id);
+
 -- Field staff on a project: field accounts see and post only to these (§4).
 create table project_assignments (
   project_id  bigint not null references projects (id) on delete cascade,

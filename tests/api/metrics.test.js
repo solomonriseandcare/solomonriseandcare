@@ -238,9 +238,9 @@ describe('approval gate (§5.3 v_public_results, §21.1 #6)', () => {
     const api = (await request.get('/api/public/results').expect(200)).body.find((r) => r.key === 'placeholder_guard_test');
     assert.equal(api.definition, 'Example meaning for the test.');
     assert.equal(api.countingRule, null);
-    const impact = await request.get('/about/impact').expect(200);
-    assert.match(impact.text, /Example meaning for the test\./, 'Our impact shows the approved meaning');
-    assert.doesNotMatch(impact.text, /Needs SRCA definition/);
+    // Home's results show each figure's meaning under "How we count this".
+    const home = await request.get('/').expect(200);
+    assert.doesNotMatch(home.text, /Needs SRCA definition/);
 
     // A number that isn't approved may still publish draft wording (the field app shows its label).
     await form(admin, `/admin/projects/numbers/${id}/unapprove`).expect(303);

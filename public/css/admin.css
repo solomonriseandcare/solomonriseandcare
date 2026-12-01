@@ -1066,3 +1066,19 @@ a:hover {
   border-radius: 0.5rem;
   background: var(--deep);
 }
+
+/* Project tags: a tag's name, editable in place, with its Save button beside it. */
+.inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.inline-form .control {
+  flex: 1 1 14rem;
+  max-width: 22rem;
+}
+.inline-form .field__error {
+  flex-basis: 100%;
+  margin: 0;
+}

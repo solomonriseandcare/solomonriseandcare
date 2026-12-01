@@ -7,7 +7,7 @@
 // Formatted text allows only p, strong, em, a, ul, ol, li and br (§8.2), so each
 // paragraph opens with its topic in bold instead of a heading.
 
-import { pageBasics } from './_page.js';
+import { pageBasics, heroImage } from './_page.js';
 
 const PAGE = 'Accessibility';
 
@@ -36,7 +36,7 @@ export const blocks = [
     title: 'Accessibility',
     description: 'How this website is built so that everyone can use it, and how to tell us about a problem.',
     heading: 'Accessibility',
-    intro: 'We want everyone to be able to use this website.',
+    image: heroImage('accessibility'),
   }),
   {
     key: 'accessibility.draft_notice',

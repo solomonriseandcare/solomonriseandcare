@@ -1,10 +1,10 @@
 // Reading the public site's data-driven parts (§6.3) the way a visitor sees them: a
-// project's card on the Project board, its progress bar, an Our impact figure with its
+// project's card on the Project board, its progress bar, a results figure with its
 // "As of" date. Locators go through data-cms-source (§8.1), the stable record marker
 // every data card carries, so they survive the owner rewording any text around them.
 //
 //   const before = await readProgress(projectCard(page, projectId));
-//   const figure = await readFigure(page, metricId);   // on /about/impact
+//   const figure = await readFigure(page, metricId);   // on Home (/)
 //   expect(figure.asOf).toBe(`As of ${siteDay(visitDate)}`);
 
 /**

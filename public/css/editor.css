@@ -722,3 +722,18 @@ html.cms-editing .cms-image-preview {
     scroll-behavior: auto;
   }
 }
+/* A banner introduction is empty by default (visitors see the heading alone). In the
+   editor the empty line keeps a dashed, labelled outline so it can still be clicked
+   and filled in. */
+html.cms-editing .page-hero__intro:empty {
+  min-height: 1.6em;
+  min-width: 16rem;
+  border: 1px dashed rgba(232, 242, 240, 0.6);
+  border-radius: 8px;
+}
+html.cms-editing .page-hero__intro:empty::before {
+  content: 'Introduction (optional)';
+  padding: 0 8px;
+  font-size: 15px;
+  opacity: 0.75;
+}

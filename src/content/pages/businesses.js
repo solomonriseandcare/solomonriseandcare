@@ -4,7 +4,7 @@
 // only from approved metric values (v_business_figures); this file holds the words
 // around them. The "As of {date}" line is the shared impact.results.as_of (impact.js).
 
-import { pageBasics, heading, SEED } from './_page.js';
+import { pageBasics, heading, heroImage } from './_page.js';
 
 const PAGE = 'Our businesses';
 const PROFILE = 'Business pages (also the cards on Our businesses)';
@@ -27,7 +27,7 @@ export const blocks = [
     title: 'Our businesses',
     description: 'The small businesses Solomon Rise & Care Association (SRCA) has started in the Solomon Islands.',
     heading: 'Our businesses',
-    intro: SEED.jobCreation,
+    image: heroImage('businesses'),
   }),
   { key: 'businesses.empty', page: PAGE, section: 'List of businesses', label: 'Message when no businesses are published yet', type: 'text', default: 'No published businesses yet.', maxLength: 160, required: true },
 

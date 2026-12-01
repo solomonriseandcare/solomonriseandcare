@@ -25,6 +25,7 @@ import { getSetting } from './settings.js';
 import { HttpError } from '../middleware/errors.js';
 import { can } from '../middleware/roles.js';
 import { copyTemplateToProject, generateForProject, isoDate, lockProject, rescheduleProject } from './checkins.js';
+import { defaultTagIds, listTags, setProjectTags, tagIdsSchema } from './projectTags.js';
 
 export const PROJECT_STATUSES = Object.freeze(['planned', 'active', 'completed', 'paused']);
 
@@ -227,24 +228,38 @@ async function ensureBusinessProfile(trx, project, user) {
 
 const actor = (opts) => opts.user ?? opts.req?.user ?? null;
 
+/**
+ * The tags a project form sent, or null when it sent none at all. The form marks its
+ * tag checkboxes with tagsSent, because a form with every box unticked sends no
+ * tagIds; callers that never offer tags (older forms, scripts) leave them as they are.
+ */
+function sentTagIds(input) {
+  if (input == null || (input.tagsSent == null && input.tagIds == null)) return null;
+  const r = tagIdsSchema.safeParse(input.tagIds);
+  if (!r.success) throw new HttpError(422, 'invalid_input', 'Choose tags from the list.', { field: 'tagIds' });
+  return r.data;
+}
+
 // ---------------------------------------------------------------------------------
 // Reading
 
 /** The lists the project form and filters offer. */
 export async function referenceLists() {
-  const [types, focusAreas, provinces] = await Promise.all([
+  const [types, focusAreas, provinces, tags] = await Promise.all([
     db('project_types as t')
       .leftJoin('focus_areas as f', 'f.id', 't.default_focus_area_id')
       .orderBy(['t.sort_order', 't.id'])
       .select('t.id', 't.name', 't.default_focus_area_id', 'f.key as focus_key'),
     db('focus_areas as f').join('pillars as p', 'p.id', 'f.pillar_id').orderBy('f.id').select('f.id', 'f.key', 'f.name', 'p.name as pillar_name'),
     db('provinces').orderBy('name').select('id', 'name'),
+    listTags(),
   ]);
   return {
     types: types.map((t) => ({ id: t.id, name: t.name, defaultFocusAreaId: t.default_focus_area_id, isBusiness: t.focus_key === 'jobs' })),
     focusAreas: focusAreas.map((f) => ({ id: f.id, key: f.key, name: f.name, pillarName: f.pillar_name })),
     provinces,
     statuses: PROJECT_STATUSES.map((s) => ({ key: s, label: STATUS_LABELS[s] })),
+    tags: tags.map((t) => ({ id: t.id, name: t.name })),
   };
 }
 
@@ -316,7 +331,12 @@ export async function getProject(projectId, { trx } = {}) {
   const id = parseProjectId(projectId);
   const row = await baseQuery(trx ?? db).where('p.id', id).first(LIST_COLUMNS);
   if (!row) throw new HttpError(404, 'not_found', 'That project was not found.');
-  return withNames(row);
+  const tags = await (trx ?? db)('project_tag_links as l')
+    .join('project_tags as t', 't.id', 'l.tag_id')
+    .where('l.project_id', id)
+    .orderBy([{ column: 't.sort_order' }, { column: 't.name' }])
+    .select('t.id', 't.name');
+  return { ...withNames(row), tags };
 }
 
 // ---------------------------------------------------------------------------------
@@ -331,6 +351,7 @@ export async function getProject(projectId, { trx } = {}) {
  */
 export async function createProject(input, opts = {}) {
   const data = projectSchema.parse(input ?? {});
+  const tagIds = sentTagIds(input);
   const user = actor(opts);
   await checkPublishFlag(null, data, user);
   return db.transaction(async (trx) => {
@@ -354,6 +375,9 @@ export async function createProject(input, opts = {}) {
         is_example: data.isExample,
       })
       .returning('*');
+    // No tag ticked (or a form without tags): the pillar's tag, so the project shows
+    // under its area in Our impact's filter.
+    const tags = await setProjectTags(trx, row.id, tagIds?.length ? tagIds : await defaultTagIds(trx, focusAreaId));
     const copiedRules = await copyTemplateToProject(trx, row);
     const businessProfileId = type.isBusiness ? await ensureBusinessProfile(trx, row, user) : null;
     const generatedCheckins = await generateForProject(row.id, { trx, backfill: true });
@@ -363,7 +387,7 @@ export async function createProject(input, opts = {}) {
         action: 'project.create',
         entityType: 'project',
         entityId: row.id,
-        after: { ...toProject(row), projectType: type.name, copiedRules, generatedCheckins, businessProfileId },
+        after: { ...toProject(row), projectType: type.name, tagIds: tags.after, copiedRules, generatedCheckins, businessProfileId },
       },
       trx,
     );
@@ -385,6 +409,7 @@ const TRACKED = ['name', 'project_type_id', 'focus_area_id', 'province_id', 'are
 export async function updateProject(projectId, input, opts = {}) {
   const id = parseProjectId(projectId);
   const data = projectSchema.parse(input ?? {});
+  const tagIds = sentTagIds(input);
   const user = actor(opts);
   return db.transaction(async (trx) => {
     const before = await lockProject(trx, id);
@@ -448,6 +473,13 @@ export async function updateProject(projectId, input, opts = {}) {
       if (String(before[col]) !== String(after[col])) {
         changedBefore[col] = before[col];
         changedAfter[col] = after[col];
+      }
+    }
+    if (tagIds) {
+      const tags = await setProjectTags(trx, id, tagIds);
+      if (tags.before.join() !== tags.after.join()) {
+        changedBefore.tag_ids = tags.before;
+        changedAfter.tag_ids = tags.after;
       }
     }
     if (Object.keys(changedAfter).length || businessProfileId) {

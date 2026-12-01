@@ -10,7 +10,8 @@
   // between parts are CMS words too, so the owner can reword the whole sentence.
   const joiner = (i, n) => (i === 0 ? '' : i === n - 1 ? ` ${cms.text('project.plan.and')} ` : ', ');
 -%>
-<section class="page-hero surface-dark">
+<section class="page-hero surface-dark<%= bannerPhoto || bannerImageKey ? ' page-hero--photo' : '' %>">
+  <%- include('../partials/public/page-hero-bg', { imageKey: bannerImageKey, photo: bannerPhoto }) %>
   <div class="wrap">
     <p class="page-hero__meta">
 <% if (p.isExample) { -%>

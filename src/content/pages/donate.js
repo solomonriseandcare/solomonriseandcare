@@ -9,7 +9,7 @@
 // tax-deductible; the copy only invites visitors to ask, in their message, about
 // giving options, tax questions included, and says the team will reply.
 
-import { pageBasics, placeholderRich, heading } from './_page.js';
+import { pageBasics, placeholderRich, heading, heroImage } from './_page.js';
 
 const PAGE = 'Donate';
 
@@ -79,7 +79,7 @@ export const blocks = [
     title: 'Donate',
     description: 'Support the work of Solomon Rise & Care Association (SRCA). Tell us how you would like to help and our team will reply with giving options.',
     heading: 'Donate',
-    intro: 'Your support helps SRCA’s work in education, basic human needs and job creation in the Solomon Islands.',
+    image: heroImage('donate'),
   }),
 
   heading({ key: 'donate.why.heading', page: PAGE, section: 'Why give', text: 'Why give' }),
@@ -160,7 +160,7 @@ export const blocks = [
         title: a.title,
         description: a.description,
         heading: a.heading,
-        intro: "Tell us how you'd like to help, and our team will reply with giving options.",
+        image: heroImage(`donate-${a.key}`),
       }),
       heading({ key: `${prefix}.possible.heading`, page: a.page, section: 'What your support makes possible', text: 'What your support makes possible' }),
       placeholderRich({

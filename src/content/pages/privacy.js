@@ -14,7 +14,7 @@
 // form is sent), and deleted data lingers in the RDS daily backups for their 7-day
 // retention (§15 Backups).
 
-import { pageBasics } from './_page.js';
+import { pageBasics, heroImage } from './_page.js';
 
 const PAGE = 'Privacy policy';
 
@@ -46,7 +46,7 @@ export const blocks = [
     title: 'Privacy policy',
     description: 'How Solomon Rise & Care Association (SRCA) collects, uses and protects personal information on this website.',
     heading: 'Privacy policy',
-    intro: 'This page explains what information this website collects and how it is used.',
+    image: heroImage('privacy'),
   }),
   {
     key: 'privacy.draft_notice',

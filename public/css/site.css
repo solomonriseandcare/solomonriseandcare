@@ -1934,3 +1934,228 @@ progress::-moz-progress-bar {
     scroll-behavior: auto !important;
   }
 }
+
+/* ---------------------------------------------------------------------------------
+ * Page banners with a photo (every inner page), then Our impact's headline figures
+ * on the same dark band and its tagged project list.
+ * ------------------------------------------------------------------------------- */
+
+/* The photo sits under a deep wash that darkens toward the bottom, where the heading
+   sits, so white text stays well over 7:1 whatever the photo. */
+.page-hero--photo {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: flex-end;
+  min-height: clamp(200px, 30vh, 340px);
+  overflow: hidden;
+  padding-block: clamp(32px, 5vw, 64px) clamp(24px, 3.5vw, 40px);
+}
+
+.page-hero--photo > .wrap {
+  position: relative;
+  z-index: 1;
+}
+
+.page-hero__bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.page-hero__bg::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgba(4, 30, 38, 0.6) 0%, rgba(4, 30, 38, 0.72) 50%, rgba(4, 30, 38, 0.9) 100%);
+  /* Clicks pass through to the photo, so the site editor can still choose it. */
+  pointer-events: none;
+}
+
+/* A banner that runs straight into a dark band below it (Our impact's figures): the
+   wash ends in solid --deep, so there is no edge between them. */
+.page-hero--joined .page-hero__bg::after {
+  background: linear-gradient(180deg, rgba(4, 30, 38, 0.6) 0%, rgba(4, 30, 38, 0.74) 55%, var(--deep) 96%);
+}
+
+.page-hero__bg-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 45%;
+}
+
+/* Where the people are in each starting banner photo, so the short banner shows them
+   rather than the sky or the ground. A photo staff choose instead is centred. */
+.page-hero__bg-img[src='/img/heroes/about.jpg'] { object-position: 50% 40%; }
+.page-hero__bg-img[src='/img/heroes/accessibility.jpg'] { object-position: 50% 50%; }
+.page-hero__bg-img[src='/img/heroes/accountability.jpg'] { object-position: 50% 35%; }
+.page-hero__bg-img[src='/img/heroes/basic-needs.jpg'] { object-position: 50% 45%; }
+.page-hero__bg-img[src='/img/heroes/businesses.jpg'] { object-position: 50% 88%; }
+.page-hero__bg-img[src='/img/heroes/contact.jpg'] { object-position: 50% 50%; }
+.page-hero__bg-img[src='/img/heroes/donate.jpg'] { object-position: 50% 30%; }
+.page-hero__bg-img[src='/img/heroes/donate-businesses.jpg'] { object-position: 50% 55%; }
+.page-hero__bg-img[src='/img/heroes/donate-individuals.jpg'] { object-position: 50% 62%; }
+.page-hero__bg-img[src='/img/heroes/donate-nonprofits.jpg'] { object-position: 50% 65%; }
+.page-hero__bg-img[src='/img/heroes/education.jpg'] { object-position: 50% 70%; }
+.page-hero__bg-img[src='/img/heroes/get-involved.jpg'] { object-position: 50% 40%; }
+.page-hero__bg-img[src='/img/heroes/impact.jpg'] { object-position: 50% 38%; }
+.page-hero__bg-img[src='/img/heroes/job-creation.jpg'] { object-position: 50% 55%; }
+.page-hero__bg-img[src='/img/heroes/nonprofits.jpg'] { object-position: 50% 50%; }
+.page-hero__bg-img[src='/img/heroes/privacy.jpg'] { object-position: 50% 30%; }
+.page-hero__bg-img[src='/img/heroes/project-board.jpg'] { object-position: 50% 50%; }
+.page-hero__bg-img[src='/img/heroes/universities.jpg'] { object-position: 50% 65%; }
+
+.page-hero--photo .page-hero__title {
+  color: #fff;
+  text-shadow: 0 2px 24px rgba(4, 30, 38, 0.5);
+}
+
+/* On the same dark band as the banner, which fades into it (.page-hero--joined). */
+.impact-figures {
+  padding-block: 8px clamp(56px, 8vw, 104px);
+}
+
+.impact-figures__list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(20px, 4vw, 56px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.impact-figure {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding-top: 22px;
+  border-top: 2px solid var(--lagoon);
+}
+
+.impact-figure__number {
+  font-family: var(--font-display);
+  font-size: clamp(64px, 10vw, 136px);
+  line-height: 0.9;
+  letter-spacing: -0.02em;
+  color: var(--lagoon);
+  font-variant-numeric: lining-nums;
+}
+
+.impact-figure__label {
+  font-size: clamp(16px, 1.5vw, 20px);
+  font-weight: 600;
+  color: var(--text);
+}
+
+@media (max-width: 640px) {
+  .impact-figures__list {
+    grid-template-columns: 1fr;
+  }
+
+  .impact-figure {
+    flex-direction: row;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    padding-top: 16px;
+  }
+}
+
+.impact-filter {
+  margin-top: 20px;
+}
+
+.impact-chip {
+  min-height: 36px;
+  padding-inline: 14px;
+  border: 1px solid transparent;
+  font-size: 14px;
+}
+
+.impact-chip[aria-current='true'] {
+  background: var(--ink);
+  color: #fff;
+}
+
+.impact-projects__count {
+  margin-bottom: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.impact-projects {
+  margin-top: 8px;
+}
+
+/* The whole card opens the project: the title's link is stretched over it, so there is
+   still one link per card for keyboards and screen readers. */
+.impact-card {
+  position: relative;
+  transition: transform 160ms ease, box-shadow 160ms ease;
+}
+
+.impact-card[hidden] {
+  display: none;
+}
+
+.impact-card:hover,
+.impact-card:focus-within {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 28px rgba(11, 47, 56, 0.12);
+}
+
+.impact-card__link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r);
+}
+
+.impact-card .content-card__media {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+
+.impact-card__placeholder {
+  width: 56px;
+  height: 56px;
+  opacity: 0.45;
+}
+
+.impact-card__tags {
+  gap: 6px;
+}
+
+.impact-card__excerpt {
+  margin: 4px 0 0;
+  font-size: 15px;
+}
+
+.impact-card__more {
+  margin-top: auto;
+  padding-top: 10px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--pill-text);
+}
+
+.impact-card__more::after {
+  content: ' →';
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .impact-card {
+    transition: none;
+  }
+
+  .impact-card:hover,
+  .impact-card:focus-within {
+    transform: none;
+  }
+}

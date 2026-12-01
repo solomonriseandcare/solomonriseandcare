@@ -73,6 +73,7 @@ import {
   updateProject,
 } from '../../services/projects.js';
 import { progressLabel, projectProgress } from '../../services/progress.js';
+import { createTag, deleteTag, getTag, listTags, renameTag } from '../../services/projectTags.js';
 
 const router = Router();
 const canView = requireCan('projects.view');
@@ -480,6 +481,74 @@ router.post('/projects/checkins/:checkinId/unskip', canEdit, async (req, res) =>
 });
 
 // ---------------------------------------------------------------------------------
+// Project tags (Our impact's project list and filter): add, rename, remove
+
+async function renderTags(req, res, { values = {}, errors = {}, editing = null } = {}) {
+  if (Object.keys(errors).length) res.status(422);
+  const tags = await listTags();
+  return render(res, 'tags', {
+    title: 'Project tags',
+    tags,
+    values,
+    errors,
+    editing,
+    canEdit: can(req.user, 'projects.edit'),
+  });
+}
+
+router.get('/projects/tags', canView, (req, res) => renderTags(req, res));
+
+router.post('/projects/tags', canEdit, async (req, res) => {
+  try {
+    const tag = await createTag(req.body, { req });
+    flash(req, 'success', `The tag “${tag.name}” was added. Tick it on a project’s Details to use it.`);
+    return res.redirect(303, '/admin/projects/tags');
+  } catch (err) {
+    const errors = formErrors(err);
+    if (!errors) throw err;
+    return renderTags(req, res, { values: { name: req.body.name }, errors });
+  }
+});
+
+router.post('/projects/tags/:tagId', canEdit, async (req, res) => {
+  const tagId = parseIdParam(req.params.tagId, 'That tag was not found.');
+  try {
+    const tag = await renameTag(tagId, req.body, { req });
+    flash(req, 'success', `Tag saved as “${tag.name}”.`);
+    return res.redirect(303, '/admin/projects/tags');
+  } catch (err) {
+    const errors = formErrors(err);
+    if (!errors) throw err;
+    return renderTags(req, res, { values: { name: req.body.name }, errors, editing: tagId });
+  }
+});
+
+router.get('/projects/tags/:tagId/delete', canEdit, async (req, res) => {
+  const tag = await getTag(parseIdParam(req.params.tagId, 'That tag was not found.'));
+  return render(res, 'confirm', {
+    title: `Remove the tag “${tag.name}”?`,
+    heading: `Remove the tag “${tag.name}”?`,
+    lines: [
+      tag.projectCount > 0
+        ? `It comes off ${plural(tag.projectCount, 'project')}, and the filter on Our impact stops offering it.`
+        : 'No project uses it. The filter on Our impact stops offering it.',
+      'The projects themselves stay as they are.',
+    ],
+    action: `/admin/projects/tags/${tag.id}/delete`,
+    button: 'Remove tag',
+    danger: true,
+    cancelHref: '/admin/projects/tags',
+    fields: [],
+  });
+});
+
+router.post('/projects/tags/:tagId/delete', canEdit, async (req, res) => {
+  const out = await deleteTag(parseIdParam(req.params.tagId, 'That tag was not found.'), { req });
+  flash(req, 'success', out.projects ? `The tag “${out.name}” was removed from ${plural(out.projects, 'project')}.` : `The tag “${out.name}” was removed.`);
+  return res.redirect(303, '/admin/projects/tags');
+});
+
+// ---------------------------------------------------------------------------------
 // A project: details
 
 async function renderDetails(req, res, projectId, { values, errors = {} } = {}) {
@@ -503,6 +572,7 @@ async function renderDetails(req, res, projectId, { values, errors = {} } = {}) 
       endDate: p.endDate ?? '',
       isPublished: p.isPublished,
       isExample: p.isExample,
+      tagIds: p.tags.map((t) => t.id),
     },
     expectedUpdatedAt: values?.expectedUpdatedAt ?? p.updatedAt.toISOString(),
     errors,

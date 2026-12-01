@@ -1,18 +1,22 @@
-// CMS registry declarations: Our impact (§6.3), plus the wording every figure from
-// field data carries wherever it appears (Our impact, Our work, project and business
-// pages). The figures themselves come from approved field data (v_public_results,
-// v_project_results, v_business_figures; §2.2) and are never text: editors change only
-// the words around them, including the "As of" and "Based on" lines (§8.1).
+// CMS registry declarations: Our impact, plus the wording every figure from field data
+// carries wherever it appears (Our work, project and business pages, Home).
 //
-// The figure wording is declared once here rather than per page so the owner changes
-// "As of {date}" in one place and no page can drift into a different phrasing of the
-// same rule. Those keys keep the impact.results.* names they had in phase 1 (other
-// code and tests already use them); their editor page name says they are shared.
+// Our impact itself is three headline figures (people reached, projects, and a third
+// the team will choose later), every published project with its tags and a filter by
+// tag, then recent stories. The figures are counted from data (v_public_results and
+// the published projects), never typed; editors change only the words around them.
+//
+// The shared figure wording is declared once here rather than per page so the owner
+// changes "As of {date}" in one place and no page can drift into a different phrasing
+// of the same rule. Those keys keep the impact.results.* names they had in phase 1
+// (other code and tests already use them); their editor page name says they are shared.
 
-import { pageBasics, heading, SEED } from './_page.js';
+import { pageBasics, heading, heroImage } from './_page.js';
 
 const PAGE = 'Our impact';
-const RESULTS = 'Results';
+const TOP = 'Top of page';
+const KEY_FIGURES = 'Key figures';
+const PROJECTS = 'Our projects';
 const FIGURES = 'Figures from field data (used on many pages)';
 
 export const blocks = [
@@ -20,25 +24,82 @@ export const blocks = [
     prefix: 'impact',
     page: PAGE,
     title: 'Our impact',
-    description: 'Results of SRCA’s work in the Solomon Islands, counted from field entries our team has reviewed.',
+    description: 'The people SRCA reaches and the projects it runs across the Solomon Islands.',
     heading: 'Our impact',
-    intro: 'Every figure on this page is counted from field entries our team has reviewed, and shows the date it is current to.',
+    image: heroImage('impact'),
   }),
-
-  // --- Headline results --------------------------------------------------------------
-  heading({ key: 'impact.results.heading', page: PAGE, section: RESULTS, text: 'Results so far' }),
+  // --- Key figures -------------------------------------------------------------------
+  { key: 'impact.figures.label', page: PAGE, section: KEY_FIGURES, label: 'Name of the figures for screen readers', type: 'text', default: 'Our impact in numbers', maxLength: 60, required: true },
   {
-    key: 'impact.results.empty',
+    key: 'impact.figures.people',
     page: PAGE,
-    section: RESULTS,
-    label: 'Message when there are no results to show yet',
+    section: KEY_FIGURES,
+    label: 'Words under the number of people reached',
     type: 'text',
-    // Reviewed entries alone don't make a figure: SRCA also approves the number for the
-    // website (§9.6), so the sentence names that step rather than the review.
-    default: 'Results will appear here once SRCA publishes figures from its field work.',
+    default: 'People reached',
+    maxLength: 40,
+    required: true,
+    help: 'The number is the approved “people served” figure from field entries.',
+  },
+  {
+    key: 'impact.figures.projects',
+    page: PAGE,
+    section: KEY_FIGURES,
+    label: 'Words under the number of projects',
+    type: 'text',
+    default: 'Projects',
+    maxLength: 40,
+    required: true,
+    help: 'The number counts the projects shown on the website.',
+  },
+  {
+    key: 'impact.figures.provinces',
+    page: PAGE,
+    section: KEY_FIGURES,
+    label: 'Words under the third number',
+    type: 'text',
+    default: 'Provinces reached',
+    maxLength: 40,
+    required: true,
+    help: 'For now the number counts the provinces that have a project on the website.',
+  },
+
+  // --- Our projects (the footer's "Our work" link lands here) ------------------------
+  heading({ key: 'impact.projects.heading', page: PAGE, section: PROJECTS, text: 'Our projects' }),
+  { key: 'impact.projects.filter_label', page: PAGE, section: PROJECTS, label: 'Name of the tag filter for screen readers', type: 'text', default: 'Filter projects by tag', maxLength: 60, required: true },
+  { key: 'impact.projects.all', page: PAGE, section: PROJECTS, label: 'Filter button that shows every project', type: 'text', default: 'All projects', maxLength: 30, required: true },
+  {
+    key: 'impact.projects.count',
+    page: PAGE,
+    section: PROJECTS,
+    label: 'Line saying how many projects the filter shows',
+    type: 'text',
+    default: 'Projects shown: {count}',
+    maxLength: 60,
+    required: true,
+    help: '{count} is replaced by the number of projects shown.',
+  },
+  {
+    key: 'impact.projects.no_match',
+    page: PAGE,
+    section: PROJECTS,
+    label: 'Message when no project has the chosen tag',
+    type: 'text',
+    default: 'No projects have this tag yet.',
+    maxLength: 120,
+    required: true,
+  },
+  {
+    key: 'impact.projects.empty',
+    page: PAGE,
+    section: PROJECTS,
+    label: 'Message when no projects are published yet',
+    type: 'text',
+    default: 'Our projects will appear here once they are published.',
     maxLength: 200,
     required: true,
   },
+  { key: 'impact.projects.open', page: PAGE, section: PROJECTS, label: 'Link on each project card', type: 'text', default: 'See the project', maxLength: 30, required: true },
 
   // --- Wording around every figure (shared) ------------------------------------------
   {
@@ -114,39 +175,6 @@ export const blocks = [
     maxLength: 80,
     required: true,
   },
-
-  // --- Our work cards (the footer's "Our work" link lands here) ----------------------
-  heading({ key: 'impact.our_work.heading', page: PAGE, section: 'Our work', text: 'Our work' }),
-  {
-    key: 'impact.our_work.intro',
-    page: PAGE,
-    section: 'Our work',
-    label: 'Sentence under the Our work heading',
-    type: 'text',
-    default: 'SRCA works in three areas. Each has its own page with its projects, stories and results.',
-    maxLength: 240,
-    required: false,
-    help: 'Each card below uses the heading and introduction of that area’s own page.',
-  },
-
-  // --- Our businesses ----------------------------------------------------------------
-  heading({ key: 'impact.businesses.heading', page: PAGE, section: 'Our businesses', text: 'Our businesses' }),
-  { key: 'impact.businesses.text', page: PAGE, section: 'Our businesses', label: 'Text about SRCA’s businesses', type: 'text', default: SEED.jobCreation, maxLength: 400, required: false },
-  { key: 'impact.businesses.link', page: PAGE, section: 'Our businesses', label: 'Button to the Our businesses page', type: 'text', default: 'See our businesses', maxLength: 40, required: true },
-
-  // --- Map tour ----------------------------------------------------------------------
-  heading({ key: 'impact.map.heading', page: PAGE, section: 'Map', text: 'See our projects on the map' }),
-  {
-    key: 'impact.map.text',
-    page: PAGE,
-    section: 'Map',
-    label: 'Text about the map tour',
-    type: 'text',
-    default: 'The map on our home page shows our featured projects, with locations shown at area level only.',
-    maxLength: 240,
-    required: false,
-  },
-  { key: 'impact.map.link', page: PAGE, section: 'Map', label: 'Button to the map tour on the home page', type: 'text', default: 'Explore the map', maxLength: 40, required: true },
 
   // --- Recent stories ----------------------------------------------------------------
   heading({ key: 'impact.stories.heading', page: PAGE, section: 'Stories', text: 'Recent stories' }),

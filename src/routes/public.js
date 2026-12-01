@@ -64,7 +64,7 @@ const PAGES = [
   // renders its own heading and the page has no hero.title.
   { path: '/', view: 'public/home', page: 'home', fallback: 'global.brand.full_name', ownHeading: true, load: (req) => homeData(req) },
   { path: '/about', view: 'public/about', page: 'about', fallback: 'global.nav.about', load: () => aboutData() },
-  { path: '/about/impact', view: 'public/impact', page: 'impact', fallback: 'global.nav.impact', load: () => impactData() },
+  { path: '/about/impact', view: 'public/impact', page: 'impact', fallback: 'global.nav.impact', load: (req) => impactData(req) },
   {
     path: '/about/accountability',
     view: 'public/accountability',
@@ -139,6 +139,7 @@ const blockType = (key) => REGISTRY_BY_KEY.get(key)?.type ?? null;
 export function heroKeys(page, { fallback, ownHeading = false } = {}) {
   const title = `${page}.hero.title`;
   const intro = `${page}.hero.intro`;
+  const image = `${page}.hero.image`;
   const metaTitle = `${page}.meta.title`;
   const metaDescription = `${page}.meta.description`;
   return {
@@ -146,6 +147,8 @@ export function heroKeys(page, { fallback, ownHeading = false } = {}) {
     introKey: declared(intro) ? intro : null,
     // An intro may be declared as formatted text; the partial picks cms.rich for it.
     introRich: blockType(intro) === 'rich_text',
+    // The banner photo (pageBasics declares one for each page given an image).
+    imageKey: blockType(image) === 'image' ? image : null,
     metaTitleKey: declared(metaTitle) ? metaTitle : null,
     descriptionKey: declared(metaDescription) ? metaDescription : null,
     // The intro is optional (pageBasics leaves it out on pages that have none).
@@ -177,7 +180,7 @@ function pageLocals(res, keys) {
   return {
     title: titleSource ? cms.value(titleSource) : null,
     description: keys.descriptionKey ? cms.value(keys.descriptionKey) : null,
-    hero: { titleKey: keys.titleKey, introKey: keys.introKey, introRich: keys.introRich },
+    hero: { titleKey: keys.titleKey, introKey: keys.introKey, introRich: keys.introRich, imageKey: keys.imageKey },
   };
 }
 
@@ -724,19 +727,85 @@ async function loadBusinesses({ slug, projectId } = {}) {
 
 // --- Page loaders -------------------------------------------------------------------
 
-async function pillarsWithKeys() {
-  const pillars = await db('pillars').orderBy(['sort_order', 'id']).select('id', 'key', 'name', 'page_slug');
-  // Each Our work card uses its page's own heading and introduction, so the owner
-  // words an area once; a pillar added later without page keys shows its name.
-  return pillars.map((p) => {
-    const keys = heroKeys(`our_work.${p.key}`);
-    return { id: p.id, key: p.key, name: p.name, href: `/our-work/${p.page_slug}`, titleKey: keys.titleKey, introKey: keys.introKey };
-  });
+// --- Our impact ----------------------------------------------------------------------
+
+// "People reached" is the approved people-served figure (v_public_results, so it shows
+// only once SRCA approves the metric for the website and an entry behind it). The
+// example metric stands in for it while only example data exists (§2.3).
+const PEOPLE_METRICS = ['people_served', 'example_people_reached'];
+const COUNT_FMT = new Intl.NumberFormat('en-US');
+
+const impactQuerySchema = z.object({
+  tag: z
+    .string()
+    .max(50)
+    .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/)
+    .optional()
+    .catch(undefined),
+});
+
+/** Every tag of the given projects, keyed by project id, in the tags' list order. */
+async function tagsByProject(projectIds) {
+  const out = new Map(projectIds.map((id) => [id, []]));
+  if (!projectIds.length) return out;
+  const rows = await db('project_tag_links as l')
+    .join('project_tags as t', 't.id', 'l.tag_id')
+    .whereIn('l.project_id', projectIds)
+    .orderBy([{ column: 't.sort_order' }, { column: 't.name' }])
+    .select('l.project_id', 't.id', 't.name', 't.slug');
+  for (const r of rows) out.get(r.project_id)?.push({ id: r.id, name: r.name, slug: r.slug });
+  return out;
 }
 
-async function impactData() {
-  const [results, pillars, stories] = await Promise.all([publicResults(), pillarsWithKeys(), loadStories({ limit: 3 })]);
-  return { results, pillars, stories };
+/**
+ * Our impact: three headline figures, every published project with its tags (the
+ * filter chips are plain links, ?tag=…, so they work without JavaScript, and
+ * public/js/site/impact.js then filters in place), and the newest stories.
+ * @param {import('express').Request} req
+ */
+async function impactData(req) {
+  const [results, projects, stories] = await Promise.all([publicResults(), loadProjects(), loadStories({ limit: 3 })]);
+  const tags = await tagsByProject(projects.map((p) => p.id));
+
+  const people = PEOPLE_METRICS.map((key) => results.find((r) => r.key === key)).find(Boolean) ?? null;
+  const figures = [
+    { key: 'impact.figures.people', value: people ? people.display.number : '0', source: people ? { type: 'metric', id: people.metricId } : { type: 'figure', id: 'people' }, isExample: Boolean(people?.isExample) },
+    // Counted from the published projects below, so these two can't disagree with the list.
+    { key: 'impact.figures.projects', value: COUNT_FMT.format(projects.length), source: { type: 'figure', id: 'projects' }, isExample: projects.some((p) => p.isExample) },
+    { key: 'impact.figures.provinces', value: COUNT_FMT.format(new Set(projects.map((p) => p.province.id)).size), source: { type: 'figure', id: 'provinces' }, isExample: projects.some((p) => p.isExample) },
+  ];
+
+  // Only tags that some shown project carries are offered, so no chip filters to nothing.
+  const offered = new Map();
+  for (const list of tags.values()) for (const t of list) offered.set(t.slug, t);
+  const tagOrder = [...tags.values()].flat();
+  const chipsTags = [...offered.values()].sort((a, b) => tagOrder.findIndex((t) => t.id === a.id) - tagOrder.findIndex((t) => t.id === b.id));
+  const raw = impactQuerySchema.parse(req.query ?? {});
+  const current = raw.tag && offered.has(raw.tag) ? raw.tag : '';
+
+  const cards = projects.map((p) => {
+    const own = tags.get(p.id) ?? [];
+    return {
+      ...p,
+      tags: own,
+      href: `/projects/${p.slug}`,
+      hidden: Boolean(current) && !own.some((t) => t.slug === current),
+    };
+  });
+  const hrefFor = (slug) => (slug ? `/about/impact?tag=${encodeURIComponent(slug)}#our-work` : '/about/impact#our-work');
+  const chips = [
+    { value: '', label: null, href: hrefFor(''), current: current === '' },
+    ...chipsTags.map((t) => ({ value: t.slug, label: t.name, href: hrefFor(t.slug), current: current === t.slug, source: { type: 'project_tag', id: t.id } })),
+  ];
+
+  return {
+    figures,
+    cards,
+    chips,
+    shown: cards.filter((c) => !c.hidden).length,
+    stories,
+    scripts: ['/js/site/impact.js'],
+  };
 }
 
 async function businessesData() {
@@ -1057,6 +1126,19 @@ function recordMeta(res, { titleKey, descriptionKey, vars }) {
   };
 }
 
+/**
+ * A record page's banner: its own photo at full size when it has a usable one, else
+ * the banner of the page it belongs under (its Our work area, or Our businesses).
+ * @param {{id: string, width: number|null, height: number|null}|null} photo photoView()
+ * @param {string} fallbackPage key prefix whose hero.image to fall back to
+ */
+function recordBanner(photo, fallbackPage) {
+  return {
+    bannerPhoto: photo ? { src: `/media/${photo.id}?size=full`, width: photo.width, height: photo.height, mediaId: photo.id } : null,
+    bannerImageKey: heroKeys(fallbackPage).imageKey,
+  };
+}
+
 // One profile per SRCA business (§6.3): the published profile of a published project.
 router.get('/our-businesses/:slug', async (req, res) => {
   const slug = parseSlug(req.params.slug);
@@ -1071,7 +1153,7 @@ router.get('/our-businesses/:slug', async (req, res) => {
     descriptionKey: 'businesses.profile.meta_description',
     vars: { name: business.name },
   });
-  return res.renderPage('public/business', { ...meta, business, photos, stories });
+  return res.renderPage('public/business', { ...meta, ...recordBanner(business.photo, 'businesses'), business, photos, stories });
 });
 
 // A published project (§6.3).
@@ -1094,6 +1176,7 @@ router.get('/projects/:slug', async (req, res) => {
   });
   return res.renderPage('public/project', {
     ...meta,
+    ...recordBanner(project.photo, `our_work.${project.pillar.key}`),
     project,
     plan,
     checkins,

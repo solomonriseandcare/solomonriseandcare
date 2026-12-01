@@ -1,0 +1,76 @@
+<%#
+  Admin → Projects → Tags. The tags visitors filter Our impact's project list by. Each
+  project's tags are ticked on its Details page; a new project starts with its pillar's
+  tag. Every form posts and redirects, so the page works without scripts.
+  Locals: tags [{id, name, slug, pillarName, projectCount}], values {name}, errors,
+  editing (the tag id a failed rename belongs to, or null for the Add form), canEdit.
+%><%
+  const addError = editing == null ? errors.name : null;
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+%>
+<p><a href="/admin/projects">← All projects</a></p>
+<header class="page-header">
+  <h1 class="page-header__title">Project tags</h1>
+  <p class="page-header__lede">Tags group projects on the Our impact page, where visitors can filter by them. Tick a project’s tags on its Details page.</p>
+</header>
+<%- include('_errors', { errors: editing == null ? {} : errors }) %>
+
+<section class="admin-section" aria-labelledby="tags-title">
+  <h2 id="tags-title">Tags (<%= tags.length %>)</h2>
+  <% if (tags.length) { %>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th scope="col">Tag</th>
+          <th scope="col">Projects</th>
+          <% if (canEdit) { %><th scope="col"><span class="visually-hidden">Actions</span></th><% } %>
+        </tr>
+      </thead>
+      <tbody>
+        <% for (const t of tags) { const rowError = editing === t.id ? errors.name : null; %>
+        <tr>
+          <th scope="row">
+            <% if (canEdit) { %>
+            <form method="post" action="/admin/projects/tags/<%= t.id %>" class="inline-form">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <label class="visually-hidden" for="tag-<%= t.id %>-name">Name of the tag “<%= t.name %>”</label>
+              <input class="control" id="tag-<%= t.id %>-name" name="name" type="text" maxlength="40" required value="<%= rowError ? values.name : t.name %>"<% if (rowError) { %> aria-invalid="true" aria-describedby="tag-<%= t.id %>-error"<% } %>>
+              <button type="submit" class="button" aria-label="Save the name of “<%= t.name %>”">Save</button>
+              <% if (rowError) { %><p class="field__error" id="tag-<%= t.id %>-error"><%= rowError %></p><% } %>
+            </form>
+            <% } else { %>
+            <%= t.name %>
+            <% } %>
+            <% if (t.pillarName) { %><span class="field__help">New <%= t.pillarName.toLowerCase() %> projects start with this tag.</span><% } %>
+          </th>
+          <td><%= plural(t.projectCount, 'project') %></td>
+          <% if (canEdit) { %>
+          <td><a class="action-list__danger" href="/admin/projects/tags/<%= t.id %>/delete" aria-label="Remove the tag <%= t.name %>">Remove</a></td>
+          <% } %>
+        </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+  <% } else { %>
+  <%- include('../../partials/admin/empty', {
+        emptyTitle: 'No tags yet.',
+        emptyText: canEdit ? 'Add a tag below, then tick it on the projects it fits.' : 'An editor or admin adds tags here.',
+        emptyAction: null }) %>
+  <% } %>
+</section>
+
+<% if (canEdit) { %>
+<form method="post" action="/admin/projects/tags" class="panel form" aria-labelledby="tag-add-title" novalidate>
+  <h2 id="tag-add-title">Add a tag</h2>
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <div class="field">
+    <label class="field__label" for="tag-new-name">Tag name</label>
+    <span class="field__help" id="tag-new-help">Short, so it fits on a project card, for example “Women’s groups” or “Malaita”.</span>
+    <input class="control" id="tag-new-name" name="name" type="text" maxlength="40" required value="<%= addError ? values.name ?? '' : '' %>" aria-describedby="tag-new-help<%= addError ? ' tag-new-error' : '' %>"<% if (addError) { %> aria-invalid="true"<% } %>>
+    <% if (addError) { %><p class="field__error" id="tag-new-error"><%= addError %></p><% } %>
+  </div>
+  <p class="button-row"><button type="submit" class="button button--primary">Add tag</button></p>
+</form>
+<% } %>

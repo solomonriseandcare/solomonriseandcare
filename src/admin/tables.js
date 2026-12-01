@@ -42,7 +42,7 @@
 //   mainScreen where people normally change these rows: { label, href }
 
 // ---------------------------------------------------------------------------------
-// Column builders. Short on purpose: 63 tables are described below.
+// Column builders. Short on purpose: every table is described below.
 
 const col = (name, label, type, extra = {}) => ({ name, label, type, ...extra });
 const idKey = (label = 'Number') => col('id', label, 'key', { readOnly: true });
@@ -524,6 +524,41 @@ T.push({
   actions: { create: true, update: true, delete: true },
   deleteHow: 'The person comes off this project’s field team. Their past entries stay.',
   columns: [ref('project_id', 'Project', 'projects', { required: true, fixed: true }), ref('user_id', 'Field staff member', 'users', { required: true }), createdAt()],
+});
+
+T.push({
+  name: 'project_tags',
+  label: 'Project tags',
+  one: 'project tag',
+  group: 'projects',
+  about: 'Labels that group projects on Our impact, such as one per area of work.',
+  key: ['id'],
+  title: ['name'],
+  mainScreen: { label: 'Projects & check-ins → Tags', href: '/admin/projects/tags' },
+  actions: { create: true, update: true, delete: true },
+  deleteHow: 'The tag is deleted for good and comes off every project that had it.',
+  columns: [
+    idKey(),
+    text('name', 'Name', 40, { required: true }),
+    text('slug', 'Web address name', 50, { required: true, fixed: true, help: 'Lower-case letters, digits and single hyphens, e.g. clean-water.' }),
+    ref('pillar_id', 'Area of work it stands for', 'pillars', { help: 'Optional. New projects in this area start with this tag.' }),
+    int('sort_order', 'Position in lists', -32768, 32767),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'project_tag_links',
+  label: 'Project tag links',
+  one: 'project tag link',
+  group: 'projects',
+  about: 'Which tags each project has.',
+  key: ['project_id', 'tag_id'],
+  title: ['project_id', 'tag_id'],
+  mainScreen: { label: 'Projects & check-ins', href: '/admin/projects' },
+  actions: { create: true, update: true, delete: true },
+  deleteHow: 'The tag comes off this project. The project and the tag stay.',
+  columns: [ref('project_id', 'Project', 'projects', { required: true, fixed: true }), ref('tag_id', 'Tag', 'project_tags', { required: true }), createdAt()],
 });
 
 T.push({

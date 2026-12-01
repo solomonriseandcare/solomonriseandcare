@@ -242,6 +242,20 @@ erDiagram
     bigint user_id PK, FK "to users"
     timestamptz created_at
   }
+  project_tags {
+    smallint id PK
+    text name UK "unique ignoring case"
+    text slug UK
+    smallint pillar_id FK, UK "to pillars; nullable: the tag new projects in that pillar start with"
+    smallint sort_order
+    timestamptz created_at
+    timestamptz updated_at
+  }
+  project_tag_links {
+    bigint project_id PK, FK "to projects"
+    smallint tag_id PK, FK "to project_tags"
+    timestamptz created_at
+  }
   business_profiles {
     bigint id PK
     bigint project_id FK, UK "to projects"
@@ -876,6 +890,9 @@ erDiagram
   users |o..o{ project_versions : "created_by"
   projects ||--o{ project_assignments : "project_id"
   users ||--o{ project_assignments : "user_id"
+  projects ||--o{ project_tag_links : "project_id"
+  project_tags ||--o{ project_tag_links : "tag_id"
+  pillars |o--o| project_tags : "pillar_id"
   projects ||..o| business_profiles : "project_id"
   business_profile_versions |o..o| business_profiles : "published_version_id"
   business_profile_versions |o..o| business_profiles : "draft_version_id"
@@ -1128,7 +1145,7 @@ erDiagram
 
 ### 3.3 Projects and businesses
 
-Tables: `projects`, `project_versions`, `project_assignments`, `business_profiles`, `business_profile_versions`.
+Tables: `projects`, `project_versions`, `project_assignments`, `project_tags`, `project_tag_links`, `business_profiles`, `business_profile_versions`.
 
 ```mermaid
 erDiagram
@@ -1171,6 +1188,20 @@ erDiagram
   project_assignments {
     bigint project_id PK, FK "to projects"
     bigint user_id PK, FK "to users"
+    timestamptz created_at
+  }
+  project_tags {
+    smallint id PK
+    text name UK "unique ignoring case"
+    text slug UK
+    smallint pillar_id FK, UK "to pillars; nullable: the tag new projects in that pillar start with"
+    smallint sort_order
+    timestamptz created_at
+    timestamptz updated_at
+  }
+  project_tag_links {
+    bigint project_id PK, FK "to projects"
+    smallint tag_id PK, FK "to project_tags"
     timestamptz created_at
   }
   business_profiles {
@@ -1227,6 +1258,9 @@ erDiagram
   media |o..o{ project_versions : "cover_media_id"
   projects ||--o{ project_assignments : "project_id"
   users ||--o{ project_assignments : "user_id"
+  projects ||--o{ project_tag_links : "project_id"
+  project_tags ||--o{ project_tag_links : "tag_id"
+  pillars |o--o| project_tags : "pillar_id"
   projects ||..o| business_profiles : "project_id"
   business_profile_versions |o..o| business_profiles : "published_version_id"
   business_profile_versions |o..o| business_profiles : "draft_version_id"

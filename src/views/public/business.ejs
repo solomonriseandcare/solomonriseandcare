@@ -3,7 +3,8 @@
     start date, stage, photos and stories. The route only finds published, visible
     profiles. The name, description and photo are the business profile's own published
     text (data-cms-source "business"); every fixed word is a CMS block. -%>
-<section class="page-hero surface-dark">
+<section class="page-hero surface-dark<%= bannerPhoto || bannerImageKey ? ' page-hero--photo' : '' %>">
+  <%- include('../partials/public/page-hero-bg', { imageKey: bannerImageKey, photo: bannerPhoto }) %>
   <div class="wrap">
     <p class="page-hero__meta">
 <% if (business.isExample) { -%>

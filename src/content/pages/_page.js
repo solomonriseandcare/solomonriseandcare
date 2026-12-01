@@ -6,14 +6,18 @@
 //   <prefix>.meta.title        browser tab and search results (the layout adds the site name)
 //   <prefix>.meta.description  search results and link previews
 //   <prefix>.hero.title        the page's main heading (h1)
-//   <prefix>.hero.intro        the sentence or two under it
+//   <prefix>.hero.intro        the sentence or two under it: empty by default, so the
+//                              banner shows the heading alone until staff add one
+//   <prefix>.hero.image        the photo behind the heading (pages given an `image`)
 
 /**
  * @param {{ prefix: string, page: string, title: string, description: string,
- *   heading?: string, intro?: string }} p
+ *   heading?: string, image?: {src: string, width: number, height: number} }} p
+ *   image: the banner photo's file under /img/heroes (a starting point: staff can
+ *   choose another from the media library in the editor)
  * @returns {object[]} registry block declarations
  */
-export function pageBasics({ prefix, page, title, description, heading, intro }) {
+export function pageBasics({ prefix, page, title, description, heading, image }) {
   const blocks = [
     {
       key: `${prefix}.meta.title`,
@@ -50,19 +54,62 @@ export function pageBasics({ prefix, page, title, description, heading, intro })
       required: true,
     });
   }
-  if (intro !== undefined) {
+  if (heading !== undefined) {
     blocks.push({
       key: `${prefix}.hero.intro`,
       page,
       section: 'Top of page',
       label: 'Introduction under the main heading',
       type: 'text',
-      default: intro,
+      default: '',
       maxLength: 400,
       required: false,
+      help: 'Optional. Leave it empty to show the heading on its own.',
+    });
+  }
+  if (image) {
+    blocks.push({
+      key: `${prefix}.hero.image`,
+      page,
+      section: 'Top of page',
+      label: 'Photo behind the main heading',
+      type: 'image',
+      // Darkened behind the heading, so it is decoration: the heading says what the page is.
+      default: { src: image.src, alt: '', width: image.width, height: image.height, decorative: true },
+      help: 'A wide photo works best; it is darkened so the heading stays readable. Use a photo the people in it agreed to share.',
     });
   }
   return blocks;
+}
+
+// Banner photos under public/img/heroes, cropped from SRCA's own photos (the people in
+// them agreed to their use). Width and height let cms.img reserve the space (§8.2).
+const HERO_SIZES = {
+  about: [1400, 787],
+  accessibility: [1400, 787],
+  accountability: [1400, 787],
+  'basic-needs': [1400, 787],
+  businesses: [1400, 787],
+  contact: [1400, 787],
+  'donate-businesses': [1400, 787],
+  'donate-individuals': [1400, 787],
+  'donate-nonprofits': [1400, 787],
+  donate: [1400, 787],
+  education: [1400, 787],
+  'get-involved': [1400, 788],
+  impact: [1600, 1200],
+  'job-creation': [1400, 787],
+  nonprofits: [1400, 787],
+  privacy: [1400, 787],
+  'project-board': [1400, 787],
+  universities: [1400, 787],
+};
+
+/** The banner photo `name` (a file in public/img/heroes) for pageBasics' `image`. */
+export function heroImage(name) {
+  const size = HERO_SIZES[name];
+  if (!size) throw new Error(`No banner photo called "${name}" in public/img/heroes`);
+  return { src: `/img/heroes/${name}.jpg`, width: size[0], height: size[1] };
 }
 
 /** A "needs SRCA content" formatted-text block (§8.8) with a neutral public sentence. */

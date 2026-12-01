@@ -155,7 +155,7 @@ describe('save → publish → restore', () => {
 
 describe('version numbers', () => {
   test('ten concurrent saves on one record get ten different, consecutive numbers', async () => {
-    const id = await blockId('impact.hero.intro');
+    const id = await blockId('accessibility.hero.intro');
     const texts = Array.from({ length: 10 }, (_, i) => `Concurrent save ${i}`);
     const results = await Promise.all(texts.map((t) => versions.saveDraft('content_block', id, { textValue: t }, { user: editor })));
     const numbers = results.map((r) => r.version.versionNo).sort((a, b) => a - b);
