@@ -74,10 +74,11 @@ export const blocks = [
   { key: 'home.tour.reduce_motion', page: PAGE, section: TOUR, label: 'Button that turns off the map animation', type: 'text', default: 'Reduce motion', maxLength: 40, required: true },
   { key: 'home.tour.load_map', page: PAGE, section: TOUR, label: 'Button that loads the detailed map on slow connections', type: 'text', default: 'Load detailed map', maxLength: 40, required: true },
 
-  { key: 'home.outro.heading', page: PAGE, section: 'End of the map tour', label: 'Closing heading when there are projects', type: 'text', default: '{how_many} projects across the islands', maxLength: 80, required: true, help: '{how_many} is filled in with the number of projects on the map, written as a word ("Six").' },
-  { key: 'home.outro.heading_one', page: PAGE, section: 'End of the map tour', label: 'Closing heading when there is one project', type: 'text', default: '{how_many} project across the islands', maxLength: 80, required: true, help: '{how_many} is filled in with "One".' },
+  // SRCA's own tagline (its Company Profile); the count of stops is on the tour's cards.
+  { key: 'home.outro.heading', page: PAGE, section: 'End of the map tour', label: 'Closing heading when there are projects', type: 'text', default: 'Rising together, caring forever', maxLength: 80, required: true, help: 'You can include {how_many}: it is filled in with the number of projects on the map, written as a word ("Six").' },
+  { key: 'home.outro.heading_one', page: PAGE, section: 'End of the map tour', label: 'Closing heading when there is one project', type: 'text', default: 'Rising together, caring forever', maxLength: 80, required: true, help: 'You can include {how_many}: it is filled in with "One".' },
   { key: 'home.outro.heading_none', page: PAGE, section: 'End of the map tour', label: 'Closing heading when no projects are published', type: 'text', default: 'No published projects yet', maxLength: 80, required: true },
-  { key: 'home.outro.text', page: PAGE, section: 'End of the map tour', label: 'Closing text at the end of the tour', type: 'text', default: 'Each pin is a project our team has recorded and reviewed. Locations are shown at area level only.', maxLength: 240, required: true },
+  { key: 'home.outro.text', page: PAGE, section: 'End of the map tour', label: 'Closing text at the end of the tour', type: 'text', default: 'School fees, clean water, safe homes and first jobs, one family at a time. Help the next family rise.', maxLength: 240, required: true },
   { key: 'home.outro.text_example', page: PAGE, section: 'End of the map tour', label: 'Closing text while example projects are shown', type: 'text', default: 'These are example projects, not real SRCA work. Locations are kept at area level only.', maxLength: 240, required: true },
   // §7.12 rule 8. The destinations are fixed in the template; only the words change.
   { key: 'home.outro.get_involved', page: PAGE, section: 'End of the map tour', label: 'Main button at the end of the tour (goes to Get involved)', type: 'text', default: 'Get involved', maxLength: 40, required: true },
@@ -85,41 +86,41 @@ export const blocks = [
   { key: 'home.outro.back', page: PAGE, section: 'End of the map tour', label: 'Button that goes back to the start of the tour', type: 'text', default: 'Back to the start', maxLength: 40, required: true },
 
   // The section shows Our impact's three headline figures; their words are edited there.
-  // The three headline figures (keyFigures in src/routes/public.js). Their keys keep
-  // the impact.figures.* names they had when Our impact showed them too; since the
-  // team asked for a results table there (2026-12-01), only Home shows them.
+  // The three headline figures, one per area of work (keyFigures in
+  // src/routes/public.js), shown on Home and in Our impact's header (above its results
+  // table), so they keep impact.figures.* names; one wording serves both pages.
   {
-    key: 'impact.figures.people',
+    key: 'impact.figures.education',
     page: PAGE,
     section: FIGURES,
-    label: 'Words under the number of people reached',
+    label: 'Words under the education figure',
     type: 'text',
-    default: 'People reached',
+    default: 'Children kept in school',
     maxLength: 40,
     required: true,
-    help: 'The number is the approved “people served” figure from field entries.',
+    help: 'The number is the approved “people served” figure from education projects.',
   },
   {
-    key: 'impact.figures.projects',
+    key: 'impact.figures.water',
     page: PAGE,
     section: FIGURES,
-    label: 'Words under the number of projects',
+    label: 'Words under the clean water figure',
     type: 'text',
-    default: 'Projects',
+    default: 'WASH stations built for families',
     maxLength: 40,
     required: true,
-    help: 'The number counts the projects shown on the website.',
+    help: 'The number is the approved “WASH stations built” figure.',
   },
   {
-    key: 'impact.figures.provinces',
+    key: 'impact.figures.jobs',
     page: PAGE,
     section: FIGURES,
-    label: 'Words under the third number',
+    label: 'Words under the jobs figure',
     type: 'text',
-    default: 'Provinces reached',
+    default: 'Local jobs created',
     maxLength: 40,
     required: true,
-    help: 'For now the number counts the provinces that have a project on the website.',
+    help: 'The number is the approved “Local employees” figure.',
   },
   { key: 'home.results.heading', page: PAGE, section: 'Results', label: 'Heading above the three headline figures', type: 'text', default: "What we've achieved so far", maxLength: 90, required: true },
   { key: 'home.results.more_link', page: PAGE, section: 'Results', label: 'Link to the Our impact page', type: 'link', default: { label: 'See our impact', href: '/about/impact' }, maxLength: 40, required: true },

@@ -7,10 +7,21 @@
 // seed sentence with SRCA's own vision, mission and values (several paragraphs and a
 // list) in one place. The heading's intro is therefore a neutral line rather than a
 // second copy of the mission.
+//
+// One consistent page (user request, 2026-12-01): What we do and Our values have their
+// own headings under Our mission (formatted text can't hold headings); Our history sits
+// beside a photo of the founders; each founder has a card with a photo and a short bio
+// (SRCA's Founders Bio, edited for one voice: US spelling, full sentences); legal status,
+// team size and location are one "At a glance" list; and the board and partners
+// sections appear only once they have entries.
 
 import { pageBasics, placeholderRich, heading, SEED, heroImage } from './_page.js';
 
 const PAGE = 'About';
+
+const p = (text) => `<p>${text}</p>`;
+const ul = (items) => `<ul>${items.map((i) => `<li>${i}</li>`).join('')}</ul>`;
+const item = (name, text) => `<strong>${name}.</strong> ${text}`;
 
 export const blocks = [
   ...pageBasics({
@@ -36,7 +47,57 @@ export const blocks = [
     help: 'What SRCA sets out to do. You can add your vision and values here too, as paragraphs or a list.',
   },
 
+  heading({ key: 'about.mission.work_heading', page: PAGE, section: 'Our mission', text: 'What we do', label: 'Heading above what SRCA does' }),
+  {
+    key: 'about.mission.work_body',
+    page: PAGE,
+    section: 'Our mission',
+    label: 'What SRCA does',
+    type: 'rich_text',
+    // SRCA's programme areas (Company Profile, CLIENT_CONTENT §2 and §8; job creation
+    // from its deck), one parallel sentence each.
+    default: ul([
+      item('Education', 'School fees from nursery to Form 7, with uniforms, books, and supplies, so every child has the chance to learn and grow.'),
+      item('Clean water', 'WASH stations with a water tank, toilet, shower, and sink at family homes, for safe water and healthier living.'),
+      item('Safe homes', 'Repairs and rebuilding for widows, the elderly, and single parents, with homes reinforced against cyclones.'),
+      item('Humanitarian aid', 'Food support and emergency relief for families who have no other help.'),
+      item('Jobs', 'Local crews who do the building work, and new businesses SRCA owns: a job first, then a business.'),
+    ]),
+    maxLength: 6000,
+    required: true,
+    help: 'One short sentence for each area of SRCA’s work.',
+  },
+  heading({ key: 'about.mission.values_heading', page: PAGE, section: 'Our mission', text: 'Our values', label: 'Heading above SRCA’s values' }),
+  {
+    key: 'about.mission.values_body',
+    page: PAGE,
+    section: 'Our mission',
+    label: 'SRCA’s values',
+    type: 'rich_text',
+    // SRCA's five core values and its closing line (Company Profile, CLIENT_CONTENT §1–2).
+    default:
+      ul([
+        item('Faith in action', 'Every effort is rooted in gospel-centered service.'),
+        item('Compassion', 'We listen with empathy and act with respect.'),
+        item('Integrity', 'Honesty and accountability guide every decision.'),
+        item('Self-reliance', 'We help families build the capacity to sustain their own progress.'),
+        item('Family-centered support', 'Strong families are the foundation of strong communities.'),
+      ]) + p('Together, we rise with dignity, care with compassion, and strengthen communities through faith, service, and self-reliance.'),
+    maxLength: 6000,
+    required: true,
+    help: 'Each value as a short name and one sentence.',
+  },
+
   heading({ key: 'about.history.heading', page: PAGE, section: 'Our history', text: 'Our history' }),
+  {
+    key: 'about.history.photo',
+    page: PAGE,
+    section: 'Our history',
+    label: 'Photo beside the history',
+    type: 'image',
+    default: { src: '/img/about/corey-and-janis.jpg', alt: 'Corey and Janis Lindley, SRCA’s founders, in the Solomon Islands.', width: 200, height: 200 },
+    help: 'A photo of the founders or of SRCA’s work.',
+  },
   placeholderRich({
     key: 'about.history.body',
     page: PAGE,
@@ -46,6 +107,28 @@ export const blocks = [
     help: 'How and why SRCA started. Mention the founders only if they have agreed to it.',
   }),
 
+  heading({ key: 'about.founders.heading', page: PAGE, section: 'Our founders', text: 'Our founders' }),
+  ...[
+    {
+      id: 'corey',
+      name: 'Corey Lindley',
+      photo: { src: '/img/about/corey-lindley.jpg', alt: 'Corey Lindley', width: 400, height: 500 },
+      // SRCA's Founders Bio (CLIENT_CONTENT §3), in full sentences.
+      bio: p('Corey built his career scaling billion-dollar businesses in the wellness industry. He was chief financial officer of Nu Skin Enterprises, and he served as both chief financial officer and chief executive officer of doTERRA International.'),
+    },
+    {
+      id: 'janis',
+      name: 'Janis Lindley',
+      photo: { src: '/img/about/janis-lindley.jpg', alt: 'Janis Lindley', width: 400, height: 500 },
+      bio: p('Janis founded and supports several charities, including Bridle Up Hope in Mapleton, an equine therapy nonprofit. It blends the healing power of connecting with horses with the principles of The 7 Habits® to create life-changing experiences for girls and women.'),
+    },
+  ].flatMap((f) => [
+    { key: `about.founders.${f.id}.photo`, page: PAGE, section: 'Our founders', label: `${f.name}: photo`, type: 'image', default: f.photo, help: 'A portrait the person has agreed to share.' },
+    { key: `about.founders.${f.id}.name`, page: PAGE, section: 'Our founders', label: `${f.name}: name`, type: 'text', default: f.name, maxLength: 120, required: true },
+    { key: `about.founders.${f.id}.role`, page: PAGE, section: 'Our founders', label: `${f.name}: role`, type: 'text', default: 'Co-founder', maxLength: 120, required: true },
+    { key: `about.founders.${f.id}.bio`, page: PAGE, section: 'Our founders', label: `${f.name}: short bio`, type: 'rich_text', default: f.bio, maxLength: 1500, required: true, help: 'Two or three sentences.' },
+  ]),
+
   heading({ key: 'about.board.heading', page: PAGE, section: 'Board and leadership', text: 'Board and leadership' }),
   {
     key: 'about.board.empty',
@@ -53,10 +136,11 @@ export const blocks = [
     section: 'Board and leadership',
     label: 'Sentence shown until board and leadership members are added',
     type: 'text',
-    default: 'Information about our board and leadership will be published here soon.',
+    // The founders have their own section, so this section is hidden from visitors until
+    // SRCA names other members; the sentence is only seen in the editor.
+    default: 'SRCA’s founders lead its work with a local team in Honiara.',
     maxLength: 200,
-    placeholder: true,
-    help: 'Visitors see this only while the list of board and leadership members is empty.',
+    help: 'Visitors don’t see this section until a member is added to the list.',
   },
 
   heading({ key: 'about.legal.heading', page: PAGE, section: 'Legal status', text: 'Legal status' }),
@@ -82,6 +166,9 @@ export const blocks = [
     help: 'Partners appear here only after they give permission, from their record in Contacts.',
   },
 
+  heading({ key: 'about.facts.heading', page: PAGE, section: 'At a glance', text: 'At a glance' }),
+  { key: 'about.facts.location_label', page: PAGE, section: 'At a glance', label: 'Label for where SRCA is based', type: 'text', default: 'Based in', maxLength: 40, required: true },
+  { key: 'about.facts.location', page: PAGE, section: 'At a glance', label: 'Where SRCA is based', type: 'text', default: 'Honiara, Solomon Islands', maxLength: 120, required: true },
   heading({ key: 'about.team.heading', page: PAGE, section: 'Our team', text: 'Our team' }),
   {
     key: 'about.team.size',
@@ -93,7 +180,7 @@ export const blocks = [
     // stays the default. Headcounts change and a different figure was reported from
     // material outside the spec that this build could not check, so the help text asks
     // the owner to confirm the number rather than stating which source is right.
-    default: 'About 115 people work with SRCA',
+    default: 'About 115 people work with SRCA.',
     maxLength: 160,
     required: true,
     help: 'Please confirm this number with SRCA before launch, and update it whenever the team changes.',

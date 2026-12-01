@@ -96,24 +96,29 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     const figures = m.querySelectorAll('#results .impact-figure');
     assert.deepEqual(
       figures.map((f) => f.querySelector('.impact-figure__label').text),
-      ['People reached', 'Projects', 'Provinces reached'],
+      ['Children kept in school', 'WASH stations built for families', 'Local jobs created'],
     );
-    // People reached is the same figure as its row in Our impact's results table.
+    // One figure per area, the same three as Our impact's header.
     const impact = parse((await request.get('/about/impact').expect(200)).text);
-    const source = figures[0].getAttribute('data-cms-source');
-    assert.match(source, /^metric:\d+$/, 'the demo seed approves a people figure');
-    const row = impact.querySelector(`#results tbody tr[data-cms-source="${source}"]`);
-    assert.equal(figures[0].querySelector('.impact-figure__number').text, row.querySelector('.results-table__value').text, 'the same number as Our impact');
+    const numbers = (doc) => doc.querySelectorAll('.impact-figure').map((f) => f.querySelector('.impact-figure__number').text);
+    assert.deepEqual(numbers(m), numbers(impact), 'the same numbers as Our impact');
     assert.equal(m.querySelector('#results [data-cms-key="home.results.more_link"]').getAttribute('href'), '/about/impact');
   });
 
-  test('About: mission seed copy, placeholders for what only SRCA can supply, team size', async () => {
+  test('About: mission, what we do and values, the founders with photos, at a glance', async () => {
     const m = main(await page('/about'));
     assert.ok(byKey(m, 'about.mission.body').text.startsWith('Solomon Rise & Care Association (SRCA) is a nonprofit charitable association'));
-    for (const key of ['about.history.body', 'about.legal.body', 'about.board.empty']) {
+    for (const key of ['about.history.body', 'about.legal.body']) {
       assert.ok(byKey(m, key)?.hasAttribute('data-cms-placeholder'), `${key} is an honest placeholder (§8.8)`);
     }
-    assert.equal(byKey(m, 'about.team.size').text, 'About 115 people work with SRCA');
+    assert.match(byKey(m, 'about.mission.work_body').text, /Education\. School fees from nursery to Form 7/);
+    assert.match(byKey(m, 'about.mission.values_body').text, /Faith in action\./);
+    const founders = m.querySelectorAll('.founder');
+    assert.deepEqual(founders.map((f) => f.querySelector('.founder__name').text), ['Corey Lindley', 'Janis Lindley']);
+    assert.deepEqual(founders.map((f) => f.querySelector('img.founder__photo').getAttribute('src')), ['/img/about/corey-lindley.jpg', '/img/about/janis-lindley.jpg']);
+    assert.equal(byKey(m, 'about.history.photo').getAttribute('src'), '/img/about/corey-and-janis.jpg');
+    assert.equal(m.querySelector('#about-board-heading'), null, 'no board section until members beyond the founders are listed');
+    assert.equal(byKey(m, 'about.team.size').text, 'About 115 people work with SRCA.');
   });
 
   test('Contact, Donate and the University project board end at the shared form with the right preset', async () => {
@@ -258,7 +263,7 @@ describe('the "Give online" button (§6.3, §2.4)', () => {
 describe('current partners (About, §6.3)', () => {
   test('an empty-state sentence until a record is shown as a partner, then its public name, logo and link', async (t) => {
     let m = main(await page('/about'));
-    assert.ok(byKey(m, 'about.partners.empty'), 'empty state');
+    assert.equal(m.querySelector('#about-partners-heading'), null, 'no partners section while none is listed');
     assert.equal(m.querySelectorAll('.partner').length, 0);
 
     const record = (fields) => ({ record_kind: 'organization', relationship_type: 'nonprofit', country_code: 'US', ...fields });

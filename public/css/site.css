@@ -2083,91 +2083,6 @@ progress::-moz-progress-bar {
   text-shadow: 0 2px 24px rgba(4, 30, 38, 0.5);
 }
 
-/* Our impact → Results so far: a plain table (team request, 2026-12-01). Numbers line
-   up on the right in the display face; on a narrow screen the table scrolls sideways
-   inside its own box rather than widening the page (WCAG 1.4.10). */
-.results-table__scroll {
-  overflow-x: auto;
-  margin-top: 20px;
-}
-
-.results-table {
-  width: 100%;
-  min-width: 520px;
-  border-collapse: collapse;
-  background: #fff;
-  border-radius: var(--r);
-  overflow: hidden;
-}
-
-.results-table th,
-.results-table td {
-  padding: 16px 18px;
-  border-bottom: 1px solid var(--line);
-  text-align: left;
-  vertical-align: top;
-}
-
-.results-table thead th {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--muted);
-  background: var(--note);
-}
-
-.results-table tbody tr:last-child > * {
-  border-bottom: 0;
-}
-
-.results-table tbody th {
-  font-weight: 400;
-}
-
-.results-table__label {
-  font-weight: 700;
-}
-
-.results-table tbody th > .badge {
-  margin-left: 8px;
-}
-
-.results-table .results-table__number {
-  text-align: right;
-  white-space: nowrap;
-}
-
-.results-table__value {
-  font-family: var(--font-display);
-  font-size: clamp(28px, 3.4vw, 40px);
-  line-height: 1;
-  font-variant-numeric: lining-nums tabular-nums;
-}
-
-.results-table__unit {
-  color: var(--muted);
-}
-
-.results-table__how {
-  margin-top: 6px;
-  font-size: 14px;
-}
-
-.results-table__how > summary {
-  min-height: 24px;
-  cursor: pointer;
-  color: var(--ink);
-  text-decoration: underline;
-}
-
-.results-table__how h3 {
-  margin: 10px 0 2px;
-  font-size: 14px;
-}
-
-.results-table__how p {
-  margin: 0;
-}
-
 .impact-filter {
   margin-top: 20px;
 }
@@ -2263,7 +2178,17 @@ progress::-moz-progress-bar {
   }
 }
 
-/* The three headline figures (partials/public/data/key-figures.ejs), shown on Home. */
+/* The three headline figures (partials/public/data/key-figures.ejs): on Our impact a
+   dark band the banner photo fades into (.page-hero--joined), on Home a light section
+   (.impact-figures--light, below). */
+.impact-figures {
+  padding-block: 8px clamp(56px, 8vw, 104px);
+}
+
+.page-hero--joined .page-hero__bg::after {
+  background: linear-gradient(180deg, rgba(4, 30, 38, 0.6) 0%, rgba(4, 30, 38, 0.74) 55%, var(--deep) 96%);
+}
+
 .impact-figures__list {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2334,4 +2259,160 @@ progress::-moz-progress-bar {
 
 .impact-figures--light:focus {
   outline: none;
+}
+
+/* ---------------------------------------------------------------------------------
+ * About: one rhythm for the whole page. Section headings are the serif h2; every
+ * subheading is the same Figtree h3; lists of "Name. Sentence." items share one style.
+ * ------------------------------------------------------------------------------- */
+.about-mission > .lede {
+  margin-bottom: clamp(28px, 4vw, 44px);
+}
+
+.about-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: clamp(24px, 4vw, 56px);
+}
+
+.about-subheading {
+  margin: 0 0 12px;
+  font-size: 20px;
+}
+
+.about-list ul {
+  margin: 0 0 1em;
+  padding: 0;
+  list-style: none;
+}
+
+.about-list li {
+  margin: 0;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.about-list li:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.about-list p {
+  margin-top: 1em;
+}
+
+.about-story {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: clamp(24px, 5vw, 64px);
+  align-items: start;
+}
+
+.about-story__photo {
+  margin: 0;
+  padding-top: 8px;
+}
+
+.about-story__img {
+  display: block;
+  width: clamp(160px, 18vw, 220px);
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: 0 10px 30px rgba(11, 47, 56, 0.15);
+}
+
+@media (max-width: 640px) {
+  .about-story {
+    grid-template-columns: 1fr;
+  }
+
+  .about-story__photo {
+    order: -1;
+    padding-top: 0;
+  }
+}
+
+.founders {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.founder {
+  display: grid;
+  grid-template-columns: clamp(120px, 14vw, 160px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: #fff;
+}
+
+.founder__photo {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 5;
+  border-radius: 12px;
+  object-fit: cover;
+  background: var(--media-bg);
+}
+
+.founder__name {
+  margin: 0;
+  font-size: 20px;
+}
+
+.founder__role {
+  margin: 2px 0 10px;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.founder__bio p:last-child {
+  margin-bottom: 0;
+}
+
+@media (max-width: 480px) {
+  .founder {
+    grid-template-columns: 1fr;
+  }
+
+  .founder__photo {
+    max-width: 200px;
+  }
+}
+
+.about-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 18px;
+  margin: 0;
+}
+
+.about-facts__item {
+  padding: 18px 20px;
+  border-radius: var(--r);
+  background: #fff;
+}
+
+.about-facts dt {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.about-facts dd {
+  margin: 0;
+  font-size: 17px;
+}
+
+.about-facts dd p {
+  margin: 0;
 }

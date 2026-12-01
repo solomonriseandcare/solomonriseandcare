@@ -698,11 +698,18 @@ async function loadBusinesses({ slug, projectId } = {}) {
 
 // --- Our impact ----------------------------------------------------------------------
 
-// "People reached" on Home is the approved people-served figure (v_public_results, so it
-// shows only once SRCA approves the metric for the website and an entry behind it). The
-// example metric stands in for it while only example data exists (§2.3).
-const PEOPLE_METRICS = ['people_served', 'example_people_reached'];
-const COUNT_FMT = new Intl.NumberFormat('en-US');
+// The three headline figures, one per area of work (user decision, 2026-12-01). Each is
+// an approved public result, so it shows only once SRCA approves the number for the
+// website and an entry behind it (§2.2); until then it reads 0.
+//   education  people served by education projects (v_pillar_results' share of
+//              people_served: the children in school through SRCA school fees)
+//   water      WASH stations built (wash_stations_built)
+//   jobs       local employees (employees)
+const KEY_FIGURES = Object.freeze([
+  { id: 'education', key: 'impact.figures.education', metric: 'people_served', pillar: 'education' },
+  { id: 'water', key: 'impact.figures.water', metric: 'wash_stations_built' },
+  { id: 'jobs', key: 'impact.figures.jobs', metric: 'employees' },
+]);
 
 const impactQuerySchema = z.object({
   tag: z
@@ -734,25 +741,30 @@ async function tagsByProject(projectIds) {
  * @param {import('express').Request} req
  */
 /**
- * The three headline figures Home shows: people reached (the approved
- * people-served figure), published projects, and the provinces they are in.
- * @param {{results?: Awaited<ReturnType<typeof publicResults>>, projects?: Awaited<ReturnType<typeof loadProjects>>}} [have]
- *   data the caller already loaded, so it isn't read twice
+ * The three headline figures Our impact and Home show (KEY_FIGURES above).
+ * @param {{results?: Awaited<ReturnType<typeof publicResults>>}} [have] public results
+ *   the caller already loaded, so they aren't read twice
  */
-async function keyFigures({ results, projects } = {}) {
-  [results, projects] = await Promise.all([results ?? publicResults(), projects ?? loadProjects()]);
-  const people = PEOPLE_METRICS.map((key) => results.find((r) => r.key === key)).find(Boolean) ?? null;
-  return [
-    { key: 'impact.figures.people', value: people ? people.display.number : '0', source: people ? { type: 'metric', id: people.metricId } : { type: 'figure', id: 'people' }, isExample: Boolean(people?.isExample) },
-    // Counted from the published projects (Our impact lists them), so they agree.
-    { key: 'impact.figures.projects', value: COUNT_FMT.format(projects.length), source: { type: 'figure', id: 'projects' }, isExample: projects.some((p) => p.isExample) },
-    { key: 'impact.figures.provinces', value: COUNT_FMT.format(new Set(projects.map((p) => p.province.id)).size), source: { type: 'figure', id: 'provinces' }, isExample: projects.some((p) => p.isExample) },
-  ];
+async function keyFigures({ results } = {}) {
+  results ??= await publicResults();
+  const pillars = new Map((await db('pillars').select('id', 'key')).map((p) => [p.key, p.id]));
+  return Promise.all(
+    KEY_FIGURES.map(async (f) => {
+      const pool = f.pillar ? (pillars.has(f.pillar) ? await pillarResults(pillars.get(f.pillar)) : []) : results;
+      const r = pool.find((x) => x.key === f.metric) ?? null;
+      return {
+        key: f.key,
+        value: r ? r.display.number : '0',
+        source: r ? { type: 'metric', id: r.metricId } : { type: 'figure', id: f.id },
+        isExample: Boolean(r?.isExample),
+      };
+    }),
+  );
 }
 
 async function impactData(req) {
   const [results, projects, stories] = await Promise.all([publicResults(), loadProjects(), loadStories({ limit: 3 })]);
-  const tags = await tagsByProject(projects.map((p) => p.id));
+  const [tags, figures] = await Promise.all([tagsByProject(projects.map((p) => p.id)), keyFigures({ results })]);
 
   // Only tags that some shown project carries are offered, so no chip filters to nothing.
   const offered = new Map();
@@ -778,7 +790,7 @@ async function impactData(req) {
   ];
 
   return {
-    results,
+    figures,
     cards,
     chips,
     shown: cards.filter((c) => !c.hidden).length,
