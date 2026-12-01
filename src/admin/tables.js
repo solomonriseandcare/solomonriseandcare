@@ -110,7 +110,7 @@ const PUBLISH_STATUSES = [
   ['withdrawn', 'Withdrawn'],
 ];
 const RELATIONSHIP_TYPES = [
-  ['donor', 'Donor'],
+  ['donor', 'Individual donor'],
   ['funder', 'Funder'],
   ['business', 'Business'],
   ['university', 'University'],

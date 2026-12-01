@@ -152,7 +152,7 @@ test.describe('menus on a desktop (§6.1)', () => {
     await page.goto('/about');
     const gi = page.locator('[aria-controls="site-menu-get-involved"]');
     await gi.click();
-    await expect(page.locator('#site-menu-get-involved a[href="/get-involved/donate"]')).toBeVisible();
+    await expect(page.locator('#site-menu-get-involved a[href="/get-involved/universities"]')).toBeVisible();
     await expect(gi).toHaveAttribute('aria-expanded', 'true');
 
     // A clicked menu stays put when the pointer wanders off (only hover menus close).

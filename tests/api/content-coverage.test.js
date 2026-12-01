@@ -514,8 +514,8 @@ test('with the owner’s own entries filled in (contact person, board, footer em
 test('the inquiry form sent back with errors, and its thank-you message, are CMS text', async () => {
   await resetRateLimits();
   const visitor = agent();
-  const formPages = pages.filter((p) => p.status === 200 && /^\/(contact|get-involved(\/(donate|universities))?)$/.test(p.path)).map((p) => p.path);
-  assert.equal(formPages.length, 4, 'the form is on Contact, Get involved, Donate and the University project board');
+  const formPages = pages.filter((p) => p.status === 200 && /^\/(contact|get-involved(\/donate)?)$/.test(p.path)).map((p) => p.path);
+  assert.equal(formPages.length, 3, 'the form is on Contact, Get involved and Donate');
   for (const path of formPages) {
     const page = await visitor.get(path).expect(200);
     const doc = parsePage(page.text);
@@ -548,12 +548,11 @@ test('the inquiry form sent back with errors, and its thank-you message, are CMS
       _csrf: csrfFrom(page.text),
       source_page: path,
       form_ts: firstValue('form_ts'),
-      type: 'volunteer_mentor',
+      // Contact's plain message form: no kind of inquiry, areas or support.
+      form_mode: firstValue('form_mode'),
       name: 'Coverage Test',
       email: 'coverage-test@example.org',
       country: 'AU',
-      pillars: firstValue('pillars'),
-      support: firstValue('support'),
       message: 'A message sent by the content-coverage test.',
       consent: '1',
     })

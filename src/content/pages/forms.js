@@ -135,6 +135,7 @@ export const blocks = [
   helpText('project', 'Which project is this about?', 'Optional.'),
   helpText('message', 'Message', 'Up to 4,000 characters.'),
 
+  { key: 'forms.inquiry.choose_type', page: PAGE, section: CHOICES, label: 'First line of the "getting in touch as" list (Get involved)', type: 'text', default: 'Choose one', maxLength: 40, required: true },
   { key: 'forms.inquiry.choose_country', page: PAGE, section: CHOICES, label: 'First line of the country list', type: 'text', default: 'Choose a country', maxLength: 40, required: true },
   { key: 'forms.inquiry.choose_state', page: PAGE, section: CHOICES, label: 'First line of the state list', type: 'text', default: 'Choose a state', maxLength: 40, required: true },
   { key: 'forms.inquiry.choose_giving_range', page: PAGE, section: CHOICES, label: 'First line of the giving range list', type: 'text', default: 'Choose a range', maxLength: 40, required: true },

@@ -20,7 +20,7 @@ const MENUS = {
   getInvolved: {
     id: 'site-menu-get-involved',
     href: '/get-involved',
-    children: ['/get-involved', '/get-involved/donate', '/get-involved/universities'],
+    children: ['/get-involved', '/get-involved/universities'],
   },
 };
 
@@ -222,8 +222,8 @@ test.describe('the phone Menu panel (§6.1, Pixel 7)', () => {
     for (const href of MENUS.getInvolved.children) await expect(page.locator(`#${MENUS.getInvolved.id} a[href="${href}"]`)).toBeVisible();
 
     // Following a link inside the panel goes there.
-    await page.locator(`#${MENUS.getInvolved.id} a[href="/get-involved/donate"]`).tap();
-    await expect(page).toHaveURL(/\/get-involved\/donate$/);
+    await page.locator(`#${MENUS.getInvolved.id} a[href="/get-involved/universities"]`).tap();
+    await expect(page).toHaveURL(/\/get-involved\/universities$/);
     await expect(page.locator('#site-nav')).toBeHidden();
   });
 

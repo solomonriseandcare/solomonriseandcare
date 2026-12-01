@@ -986,7 +986,7 @@ describe('the board page (§6.3)', () => {
     assert.match(res.text, /Funding available: US\$2,500/);
     assert.match(res.text, /data-cms-key="universities\.problems\.closes"[^>]*>Applications close [A-Z][a-z]{2} \d{1,2}, \d{4}</);
     assert.ok(res.text.includes(`href="${portal.APPLY_PATH}/${open.slug}"`));
-    assert.match(res.text, /id="inquiry-form"/, 'the partnership form is still there');
+    assert.doesNotMatch(res.text, /id="inquiry-form"/, 'no partnership form on the board (user request, 2026-12-01)');
   });
 
   test('example problems are hidden while show_example_data is off', async () => {

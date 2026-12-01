@@ -72,10 +72,9 @@ const PAGES = [
     fallback: 'global.nav.accountability',
     load: () => accountabilityData(),
   },
-  // §6.3: no preset here, so the form starts on Donor. The form itself
-  // (src/routes/site/inquiries.js) reads ?type= and ?project=, which a project's "Help
-  // with this project" sends.
-  { path: '/contact', view: 'public/contact', page: 'contact', fallback: 'global.nav.contact' },
+  // Contact is a plain message form: no kind of inquiry and nothing about money (user
+  // request, 2026-12-01). "Help with this project" goes to Get involved instead.
+  { path: '/contact', view: 'public/contact', page: 'contact', fallback: 'global.nav.contact', extra: { formMode: 'contact' } },
   // Get involved is the shared form with every kind of inquiry laid out and none
   // chosen, so the visitor picks the one that describes them (team request, 2026-12-01).
   { path: '/get-involved', view: 'public/get-involved', page: 'get_involved', fallback: 'global.nav.get_involved', extra: { formMode: 'open' } },
@@ -87,7 +86,6 @@ const PAGES = [
     view: 'public/universities',
     page: 'universities',
     fallback: 'global.nav.universities',
-    extra: { inquiryType: 'university' },
   },
   { path: '/privacy', view: 'public/privacy', page: 'privacy', fallback: 'global.footer.privacy' },
   { path: '/accessibility', view: 'public/accessibility', page: 'accessibility', fallback: 'global.footer.accessibility' },
@@ -450,7 +448,7 @@ function toProject(r) {
     photo: photoView(cover),
     featured: Boolean(r.featured),
     businessSlug: r.business_slug ?? null,
-    helpHref: `/contact?project=${encodeURIComponent(r.slug)}`,
+    helpHref: `/get-involved?project=${encodeURIComponent(r.slug)}`,
   };
 }
 
@@ -670,7 +668,7 @@ async function loadBusinesses({ slug, projectId } = {}) {
       isExample: r.is_example,
       project: { id: r.project_id, slug: r.project_slug, name: r.project_name },
       photo: photoView(photo),
-      helpHref: `/contact?project=${encodeURIComponent(r.project_slug)}`,
+      helpHref: `/get-involved?project=${encodeURIComponent(r.project_slug)}`,
       employees:
         r.employees == null
           ? null

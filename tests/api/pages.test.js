@@ -246,10 +246,9 @@ describe('top bar (§6.1)', () => {
         '/about/impact',
         '/about/accountability',
         '/contact',
-        // Get involved's menu starts with Get involved itself; Donate has no menu.
+        // Get involved's menu starts with Get involved itself; Donate left the menu.
         '/get-involved',
         '/get-involved',
-        '/get-involved/donate',
         '/get-involved/universities',
         '/login',
       ],
@@ -265,9 +264,9 @@ describe('top bar (§6.1)', () => {
       assert.ok(doc.querySelector(`#${b.getAttribute('aria-controls')}`), 'controlled menu exists');
       assert.ok(b.querySelector('[data-cms-key="global.nav.submenu_toggle"]').text.trim(), 'button has a name');
     }
-    // Donate is a plain item in the Get involved menu, with no menu of its own.
+    // Donate left the menu as redundant with Get involved (user request, 2026-12-01).
     assert.equal(doc.querySelector('#site-menu-donate'), null);
-    assert.ok(doc.querySelector('#site-menu-get-involved a[href="/get-involved/donate"]'));
+    assert.equal(doc.querySelector('#site-nav a[href="/get-involved/donate"]'), null);
     // The current page is marked for screen readers.
     assert.equal(nav.querySelector('a[aria-current="page"]').getAttribute('href'), '/about/impact');
     // Phone "Menu": a no-JavaScript link plus the button nav.js reveals.

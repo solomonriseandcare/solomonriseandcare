@@ -3174,12 +3174,48 @@ The user asked for these changes on 2026-12-01, one at a time, after §48.
 - **Home:** the button at the end of the map tour reads "See all projects". "Scroll to
   explore" stays visible through the whole tour, and on a phone it sits just above the
   card.
+- **Contact's form is a plain message form** ("it should not be the same form as used
+  for the donation page. it should be much much simpler and not ask anything about
+  money"). A fourth form mode, `contact`, asks only name, email, an optional phone,
+  country (the inquiry needs one), the message and consent: no kind of inquiry,
+  organization or role, areas, type of support, giving range, project or newsletter. It
+  is filed under the CRM's "Other" inquiry type, which stays off the other forms'
+  choices; the server forces that type and drops anything else posted, so a crafted
+  post can't add a giving range. A project's "Help with this project" now opens Get
+  involved with the project chosen (`/get-involved?project=…`), since Contact no longer
+  asks which project.
+- **Get involved's kinds of inquiry are a drop-down** (`select#inq-type`, first line
+  `forms.inquiry.choose_type` "Choose one"), like the country list, in place of the row
+  of buttons; none is chosen until the visitor picks one, and `?type=` still picks one.
+- **"Donor" reads "Individual donor"**, beside "Funder" (an organization that funds).
+  It is a reference row (`inquiry_types.label`, key `donor` unchanged), so `db/seed.sql`
+  seeds the new label and `db/migrations/2026-12-01-individual-donor-label.sql` changes
+  it in production, only while it still says "Donor". The CRM's relationship-type label
+  (`src/admin/tables.js`) matches.
+- **Donate left the Get involved menu** as redundant with Get involved, whose form
+  offers "Individual donor". The Donate page still answers at `/get-involved/donate`;
+  nothing links to it.
+- **The University project board has no inquiry form.** Universities reach SRCA through
+  Get involved ("University" is one of the kinds) or Contact. The board's application
+  form for open problems is unchanged. The `universities.form.*` blocks stay in the
+  registry, unused.
+- **Organization details shows SRCA's contact details** (About): the team, then Office,
+  Mailing address, Phone and Email, one card each, at most three across. They are
+  Contact's `contact.details.body` and the footer's `global.footer.email`, so they are
+  written once; the list's items become cards (`display: contents`) except in the site
+  editor, where the list keeps its box so it can be chosen. "Based in"
+  (`about.facts.location*`) left the page; its blocks stay in the registry, unused.
+- **Get involved opens with a short introduction** (`get_involved.form.intro`,
+  formatted text): the ways to get involved and what to do, so the form doesn't start
+  abruptly. Emptying it starts the page with the form.
 - **Sign-in screens** (the bare layout): SRCA's full logo above a white card with an
   accent stripe, on the deep brand background. The logo is a CSS background
   (decorative, so the screen's words stay all CMS text); the stylesheet test now
   accepts self-hosted `/brand/` files beside `/fonts/`.
 - Tests: `tests/api/public-pages.test.js` (Organization details in the About outline,
-  legal status first on Accountability, the contact link, the 302),
+  legal status first on Accountability, the contact link, the 302, Contact's plain
+  form), `tests/api/forms.test.js` (a Contact message is filed as "Other" with nothing
+  about money kept),
   `tests/api/pages.test.js` (footer links, the stylesheet's files),
   `tests/api/client-content.test.js` (legal status on Accountability) and the page lists
   in `page-banners`, `content-coverage`, `a11y-public` and `foundation`.
