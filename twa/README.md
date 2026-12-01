@@ -16,6 +16,36 @@ only needed when the wrapper itself changes (name, icon, colours, version).
 | Colours | theme `#041e26`, background `#fbfcfa` |
 | Digital Asset Links | `https://solomonriseandcare.org/.well-known/assetlinks.json`, built by the app from `TWA_PACKAGE_NAME` and `TWA_SHA256_FINGERPRINTS` (`src/routes/wellKnown.js`) |
 
+## Current build: a sideloaded demo APK (no Google Play yet)
+
+The team decided on 2026-12-01 not to use Google Play for the Friday demo. Instead a
+signed APK is installed directly on a few Android phones. The Play steps below still
+apply when SRCA publishes the app.
+
+| Item | Value |
+|---|---|
+| Host the app opens | `preview-rl9vjv.solomonriseandcare.org` (the hidden preview; `solomonriseandcare.org` itself is not live yet) |
+| Package ID | `org.solomonriseandcare.field` (the same as the planned Play app, so a later build signed with the same key installs over it) |
+| Version | versionCode 2, versionName 2 |
+| Bubblewrap | 1.28.1, `twa/twa-manifest.preview.json` (copy of the project's `twa-manifest.json`); location delegation on, because the field app records where visits happen |
+| Signing key | `android.keystore`, alias `android`, created 2026-12-01. **Kept outside git**, with its passwords in the team's password manager. Losing it means installed phones cannot take updates. |
+| Certificate SHA-256 | `2A:34:F3:44:35:41:CD:A5:9A:A7:E3:76:51:9F:00:8B:21:84:C8:FE:14:8E:F8:FC:43:DA:78:DC:1A:DC:15:39` |
+
+To make the app open full screen (no address bar), put that fingerprint in the
+Beanstalk property `TWA_SHA256_FINGERPRINTS` (see section 5). Until then the app works
+but shows a small address bar, because the site's `assetlinks.json` lists no key.
+
+**Installing on a phone.** Send `SRCA-Field-preview-v2.apk` by a private link or USB.
+On the phone, open it, allow "Install unknown apps" for the app you opened it from
+(Files, Drive or Chrome) when Android asks, and choose Install. Play Protect may warn
+that the app is from an unknown developer; choose to install anyway. iPhones cannot
+install APKs: open the field app in Safari and choose Share > Add to Home Screen.
+
+**Rebuilding for the real domain at launch.** Change `host` (and the URLs) in
+`twa-manifest.json` to `solomonriseandcare.org`, run `bubblewrap update` and
+`bubblewrap build` with the same key, and reinstall. The package ID and key stay the
+same, so the fingerprint in `TWA_SHA256_FINGERPRINTS` does not change.
+
 ## Account facts to plan around
 
 - A **personal** Play Console developer account needs **identity verification**,
