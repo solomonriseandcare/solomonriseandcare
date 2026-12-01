@@ -1,0 +1,40 @@
+<%#
+  A business's two figures (§6.3, §5.3 v_business_figures): people employed and progress
+  toward self-sustaining, each the latest approved value with its own "As of" date, or
+  "Not reported yet". Each figure carries its own "Example" badge when it comes from a
+  sample entry, even on a real business (§2.3); on an example business the business's
+  own badge already says so, so the figures don't repeat it. Signed-in staff get a
+  "Where does this number come from?" link to the entry behind each figure (§9.7).
+    business  a loadBusinesses() item (src/routes/public.js)
+-%>
+<%
+  const b = business;
+  const ids = { employed: `business-${b.id}-employed`, sustaining: `business-${b.id}-sustaining` };
+-%>
+<dl class="business-figures"<%- cms.source('business', b.id) %>>
+  <div class="business-figures__item">
+    <%- cms.text('businesses.profile.people_employed', { tag: 'dt', attrs: { id: ids.employed } }) %>
+<% if (b.employees) { -%>
+    <dd class="business-figures__value"><span class="display figure__number"><%= b.employees.display %></span><% if (b.employees.isExample && !b.isExample) { %> <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %><% } %></dd>
+    <%- cms.text('impact.results.as_of', { tag: 'dd', attrs: { class: 'as-of' }, vars: { date: b.employees.asOfText } }) %>
+<% if (locals.showSources) { -%>
+    <dd class="figure__source"><%- cms.text('impact.results.source_link', { tag: 'a', attrs: { href: b.employees.sourceHref } }) %></dd>
+<% } -%>
+<% } else { -%>
+    <%- cms.text('businesses.profile.not_reported', { tag: 'dd', attrs: { class: 'as-of' } }) %>
+<% } -%>
+  </div>
+  <div class="business-figures__item">
+    <%- cms.text('businesses.profile.self_sustaining', { tag: 'dt', attrs: { id: ids.sustaining } }) %>
+<% if (b.selfSustaining) { -%>
+    <dd class="business-figures__value"><span class="display figure__number"><%= b.selfSustaining.display %></span><% if (b.selfSustaining.isExample && !b.isExample) { %> <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %><% } %></dd>
+    <dd class="progress"><progress max="100" value="<%= b.selfSustaining.pct %>" aria-labelledby="<%= ids.sustaining %>"></progress></dd>
+    <%- cms.text('impact.results.as_of', { tag: 'dd', attrs: { class: 'as-of' }, vars: { date: b.selfSustaining.asOfText } }) %>
+<% if (locals.showSources) { -%>
+    <dd class="figure__source"><%- cms.text('impact.results.source_link', { tag: 'a', attrs: { href: b.selfSustaining.sourceHref } }) %></dd>
+<% } -%>
+<% } else { -%>
+    <%- cms.text('businesses.profile.not_reported', { tag: 'dd', attrs: { class: 'as-of' } }) %>
+<% } -%>
+  </div>
+</dl>

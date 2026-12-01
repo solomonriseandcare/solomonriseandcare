@@ -1,4 +1,52 @@
-<%# One SRCA business (§6.3). The route only finds published, visible profiles. Phase 1
-    stub: the business name. Phase 3 adds people employed and progress toward
-    self-sustaining from v_business_figures, start date, stage, photos and stories. -%>
-<%- include("../partials/public/page-hero", { hero: null, heading: business.name, source: { type: "business", id: business.id }, example: business.isExample }) %>
+<%# One SRCA business (§6.3): what it does, people employed and progress toward
+    self-sustaining (v_business_figures, each with its as-of date or "Not reported yet"),
+    start date, stage, photos and stories. The route only finds published, visible
+    profiles. The name, description and photo are the business profile's own published
+    text (data-cms-source "business"); every fixed word is a CMS block. -%>
+<section class="page-hero surface-dark">
+  <div class="wrap">
+    <p class="page-hero__meta">
+<% if (business.isExample) { -%>
+      <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
+<% } -%>
+      <%- cms.text(`businesses.stage.${business.stage}`, { attrs: { class: 'badge' } }) %>
+    </p>
+    <h1 class="page-hero__title"<%- cms.source('business', business.id) %>><%= business.name %></h1>
+<% if (business.whatItDoes) { -%>
+    <p class="page-hero__intro"<%- cms.source('business', business.id) %>><%= business.whatItDoes %></p>
+<% } -%>
+    <p class="page-hero__pills button-row"><%- cms.text('businesses.profile.help', { tag: 'a', attrs: { href: business.helpHref, class: 'button button--primary' } }) %></p>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="business-figures-heading">
+  <div class="wrap stack">
+    <%- cms.text('businesses.profile.figures_heading', { tag: 'h2', attrs: { id: 'business-figures-heading' } }) %>
+    <%- include('../partials/public/data/business-figures', { business }) %>
+    <%- cms.text('businesses.profile.started_on', { tag: 'p', attrs: { class: 'content-card__meta' }, vars: { date: business.startedText } }) %>
+    <p class="content-card__meta"><%- cms.text('businesses.profile.stage') %> <%- cms.text(`businesses.stage.${business.stage}`) %></p>
+    <p><%- cms.text('businesses.profile.project_link', { tag: 'a', attrs: { href: `/projects/${business.project.slug}` } }) %></p>
+  </div>
+</section>
+
+<% if (photos.length) { -%>
+<section class="section section--sand" aria-labelledby="business-photos-heading">
+  <div class="wrap">
+    <%- cms.text('businesses.profile.photos_heading', { tag: 'h2', attrs: { id: 'business-photos-heading' } }) %>
+    <%- include('../partials/public/data/photos', { photos, name: business.name }) %>
+  </div>
+</section>
+<% } -%>
+
+<% if (stories.length) { -%>
+<section class="section" aria-labelledby="business-stories-heading">
+  <div class="wrap">
+    <%- cms.text('businesses.profile.stories_heading', { tag: 'h2', attrs: { id: 'business-stories-heading' } }) %>
+    <div class="card-grid">
+<% for (const story of stories) { -%>
+      <%- include('../partials/public/data/story', { story }) %>
+<% } -%>
+    </div>
+  </div>
+</section>
+<% } -%>

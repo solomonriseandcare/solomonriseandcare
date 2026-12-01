@@ -1,0 +1,51 @@
+<%#
+  Approvals (§9.3): one inbox, one section per kind of waiting item (services/approvals.js
+  sources), oldest first. Each row opens the right review screen.
+  Locals: sections [{key, label, count, items [{id, title, detail, by, waitingText,
+  sinceText, href, badges}], listHref, emptyText}], total.
+%><%
+  const tone = { needs: 'badge--needs', waiting: 'badge--waiting', example: 'badge--example', danger: 'badge--danger' };
+%>
+<header class="page-header">
+  <h1 class="page-header__title">Approvals</h1>
+  <p class="page-header__lede"><%= total === 0 ? 'Nothing is waiting for a decision.' : total === 1 ? '1 item is waiting for a decision.' : `${total} items are waiting for a decision.` %> Open a row to review it.</p>
+</header>
+
+<% if (!sections.length) { %>
+<%- include('../../partials/admin/empty', { emptyTitle: 'Nothing to approve.', emptyText: 'Your account has nothing it can approve. Use the menu to open the parts of the admin you work in.' }) %>
+<% } %>
+
+<% for (const s of sections) { %>
+<section class="admin-section" aria-labelledby="approvals-<%= s.key %>-title" data-approvals-section="<%= s.key %>">
+  <h2 id="approvals-<%= s.key %>-title"><%= s.label %> (<%= s.count %>)</h2>
+  <% if (s.items.length) { %>
+  <div class="table-wrap">
+    <table class="table">
+      <caption class="visually-hidden"><%= s.label %> waiting for a decision, oldest first</caption>
+      <thead>
+        <tr><th scope="col">What</th><th scope="col">Sent by</th><th scope="col">Waiting</th><th scope="col"><span class="visually-hidden">Open</span></th></tr>
+      </thead>
+      <tbody>
+        <% for (const i of s.items) { %>
+        <tr>
+          <th scope="row">
+            <a href="<%= i.href %>"><%= i.title %></a>
+            <% if (i.detail) { %><br><span class="field__help"><%= i.detail %></span><% } %>
+            <% for (const b of i.badges ?? []) { %> <span class="badge <%= tone[b.tone] ?? '' %>"><%= b.text %></span><% } %>
+          </th>
+          <td><%= i.by ?? '' %></td>
+          <td><%= i.waitingText %><% if (i.sinceText) { %><br><span class="field__help">since <%= i.sinceText %></span><% } %></td>
+          <td><a class="button" href="<%= i.href %>">Review<span class="visually-hidden"> <%= i.title %></span></a></td>
+        </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+  <% if (s.listHref && s.count > s.items.length) { %>
+  <p><a href="<%= s.listHref %>">See all <%= s.count %></a></p>
+  <% } %>
+  <% } else { %>
+  <%- include('../../partials/admin/empty', { emptyTitle: 'Nothing waiting.', emptyText: s.emptyText }) %>
+  <% } %>
+</section>
+<% } %>

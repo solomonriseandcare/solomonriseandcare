@@ -1,0 +1,125 @@
+<%#
+  Admin → People & consent → one record (§9.9): who agreed, to what, how and when,
+  and everything it covers: linked photos (with whether each may be shown publicly
+  and why not), stories, and the website places that show those photos. Thumbnails
+  come from /media/:id?size=thumb, which serves staff any picture (§11.4).
+  Locals: consent (see routes/admin/consent.js consentView).
+%><% const c = consent; %>
+<header class="page-header">
+  <h1 class="page-header__title">Consent from <%= c.consenterName %></h1>
+  <% if (!c.withdrawnAt) { %>
+  <p class="page-header__actions button-row">
+    <a class="button" href="/admin/consent/<%= c.id %>/photos">Link photos</a>
+    <a class="button button--danger" href="/admin/consent/<%= c.id %>/withdraw">Record a withdrawal</a>
+  </p>
+  <% } %>
+  <p class="page-header__lede">
+    <% if (c.withdrawnAt) { %><span class="badge badge--danger">Withdrawn</span><% } else { %><span class="badge badge--ok">In place</span><% } %>
+    <% if (c.isExample) { %><span class="badge badge--example">Example</span><% } %>
+    <a href="/admin/consent">Back to all records</a>
+  </p>
+</header>
+
+<% if (c.withdrawnAt) { %>
+<div class="notice notice--warning">
+  <p><strong>Withdrawn on <%= c.withdrawnText %><% if (c.withdrawnByName) { %>, recorded by <%= c.withdrawnByName %><% } %>.</strong></p>
+  <p>Reason: <%= c.withdrawalReason %></p>
+  <p>Its photos are hidden from the website and its stories are withdrawn. They stay stored for SRCA’s records, and only staff can see them.</p>
+</div>
+<% } %>
+
+<section class="admin-section" aria-labelledby="consent-details-title">
+  <h2 id="consent-details-title">Details</h2>
+  <dl class="details-list">
+    <dt>Who agreed</dt><dd><%= c.consenterName %></dd>
+    <dt>Relationship</dt><dd><%= c.relationshipLabel %></dd>
+    <dt>Person shown</dt><dd><%= c.subjectText %></dd>
+    <dt>They agreed to</dt><dd><%= c.permissionsText %></dd>
+    <dt>How</dt><dd><%= c.methodLabel %><% if (c.language) { %>, in <%= c.language %><% } %></dd>
+    <dt>Date</dt><dd><%= c.obtainedText %></dd>
+    <dt>Recorded by</dt><dd><%= c.obtainedByName ?? 'Unknown' %></dd>
+    <% if (c.report) { %>
+    <dt>Came with</dt><dd><a href="/admin/entries/<%= c.report.id %>"><%= c.reportText %></a></dd>
+    <% } %>
+  </dl>
+</section>
+
+<section class="admin-section" aria-labelledby="consent-photos-title">
+  <h2 id="consent-photos-title">Photos (<%= c.photos.length %>)</h2>
+  <% if (!c.allowsPhoto && c.photos.length) { %>
+  <p class="notice notice--warning">This person did not agree to photos, so none of these photos can be shown on the website.</p>
+  <% } %>
+  <% if (c.photos.length) { %>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th scope="col">Photo</th>
+          <th scope="col">About it</th>
+          <th scope="col">On the website</th>
+          <% if (!c.withdrawnAt) { %><th scope="col">Actions</th><% } %>
+        </tr>
+      </thead>
+      <tbody>
+        <% for (const p of c.photos) { %>
+        <tr>
+          <td><img src="/media/<%= p.id %>?size=thumb" alt="<%= p.altText || `${p.kindLabel} from ${p.when}` %>" width="<%= p.thumbWidth %>" height="<%= p.thumbHeight %>" loading="lazy" decoding="async"></td>
+          <td>
+            <%= p.kindLabel %><% if (p.projectName) { %>, <%= p.projectName %><% } %><br>
+            <span class="field__help"><%= p.when %> · <%= p.consentCount === 1 ? 'Only this person’s consent is linked' : `${p.consentCount} people’s consents are linked` %></span>
+            <% if (p.isExample) { %><span class="badge badge--example">Example</span><% } %>
+          </td>
+          <td>
+            <% if (p.usable) { %><span class="badge badge--ok">Can be shown</span>
+            <% } else { %><span class="badge badge--off">Hidden</span><br><span class="field__help"><%= p.hiddenLabel %></span><% } %>
+          </td>
+          <% if (!c.withdrawnAt) { %>
+          <td><a href="/admin/consent/<%= c.id %>/photos/<%= p.id %>/unlink" class="action-list__danger" aria-label="Unlink this photo: <%= p.kindLabel %> from <%= p.when %>">Unlink</a></td>
+          <% } %>
+        </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+  <% } else if (c.withdrawnAt) { %>
+  <p>No photos were linked to this consent.</p>
+  <% } else { %>
+  <%- include('../../partials/admin/empty', {
+        emptyTitle: 'No photos linked yet.',
+        emptyText: 'Link the photos this person appears in. A photo of people can be shown on the website only when everyone in it has agreed.',
+        emptyAction: { href: `/admin/consent/${c.id}/photos`, label: 'Link photos' } }) %>
+  <% } %>
+</section>
+
+<section class="admin-section" aria-labelledby="consent-stories-title">
+  <h2 id="consent-stories-title">Stories (<%= c.stories.length %>)</h2>
+  <% if (c.stories.length) { %>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th scope="col">Story</th><th scope="col">Project</th><th scope="col">Status</th></tr></thead>
+      <tbody>
+        <% for (const s of c.stories) { %>
+        <tr>
+          <th scope="row"><a href="/admin/projects/<%= s.projectId %>/stories/<%= s.id %>"><%= s.title %></a><% if (s.isExample) { %> <span class="badge badge--example">Example</span><% } %></th>
+          <td><%= s.projectName %></td>
+          <td><span class="badge <%= s.status === 'published' ? 'badge--ok' : s.status === 'withdrawn' ? 'badge--off' : 'badge--waiting' %>"><%= s.statusLabel %></span></td>
+        </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+  <% } else { %>
+  <p>No stories use this consent.</p>
+  <% } %>
+</section>
+
+<% if (c.usedOn.length) { %>
+<section class="admin-section" aria-labelledby="consent-used-title">
+  <h2 id="consent-used-title">Where these photos are used</h2>
+  <ul class="action-list">
+    <% for (const u of c.usedOn) { %>
+    <li><% if (u.href) { %><a href="<%= u.href %>"><%= u.label %></a><% } else { %><%= u.label %><% } %><% if (!u.live) { %> (unpublished draft only)<% } %></li>
+    <% } %>
+  </ul>
+</section>
+<% } %>

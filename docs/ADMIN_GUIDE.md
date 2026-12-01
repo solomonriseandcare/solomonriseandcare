@@ -45,7 +45,23 @@ You can change any text, image or button on the public website, preview it, and 
 
 Where to find it: **Approvals** or **Field entries** in the menu.
 
-Field staff send updates from their phones. Each one waits for review before anything appears on the website. You can approve it, ask for changes with a comment, or reject it with a reason. You can never approve an entry you sent yourself. Exact steps will be added here when the review screen is ready.
+Field staff send updates from their phones. Each one waits for review before anything appears on the website. You can never approve an entry you sent yourself.
+
+1. Open **Field entries**. The oldest entry waiting is at the top. **Which entries** switches between those waiting for review, approved ones and the rest; open **More filters** to pick a project, a kind of update, a person or visit dates.
+2. Open an entry. You see the check-ins it covers with each requirement ticked off (✓ or ✗), its numbers and note, its photos with who agreed to be shown, and where it was sent from (staff only; never shown on the website).
+3. For each photo choose **Approve photo** (it may appear on the website) or **Keep internal only**. Photos that nobody agreed to show are already set to internal.
+4. Choose **Approve entry**. Its check-ins become done, its numbers start counting on Our impact and the Project board with their "As of" date, and a story entry with the person's agreement becomes a draft story in the project's **Stories** tab.
+5. Not ready? Choose **Send back for changes** and write what needs to change: the field worker sees your comment on their phone after their next sync. Or choose **Reject** with a reason: its check-ins go back to due or overdue.
+
+Photos can reach SRCA after their entry, when the phone had a weak signal. If that happens after you approved the entry, the entry shows **New photos to review**, both in **Approvals** and in the **Waiting for review** list of **Field entries**. Open it and choose **Approve photo** or **Keep internal only** for each new photo; until then they stay off the website.
+
+Viewers can follow a review, but they see only how many people gave consent for a photo, never their names.
+
+**Correct the date, note or numbers** saves your correction as a new version; the field worker's original stays in the history. If a field worker fixed the same entry on their phone at the same time, the entry shows both versions side by side: choose **Keep the version on the system now** or **Keep the version from the phone**. If you choose **Reject** or **Withdraw this approved entry** while a version from the phone is still waiting for that choice, the phone's version is marked as not used; it stays in the entry's history.
+
+If an approved entry turns out to be wrong, open it and choose **Withdraw this approved entry** with a reason. Its numbers stop counting and its check-ins go back to their dates.
+
+Signed in, each figure on the public website has a **Where does this number come from?** link listing the entries behind it.
 
 ## Adding a project
 
@@ -73,6 +89,12 @@ A check-in plan says how often field staff should send an update for a project, 
 5. To set the plan every new project of a kind starts with, use **Check-in plan templates**.
 6. To skip one check-in (for example during a school holiday), choose **Skip** next to it and give a reason. Skipped check-ins don't count as overdue.
 
+**Numbers we count** (in **Projects & check-ins**) lists the numbers field staff can send, such as attendance or people served. Only admins can change them.
+
+- **Pillar** says which of SRCA's three pillars a number is about, so it appears on that pillar's page under Our work. With **Any pillar**, each pillar's page shows the number counted over that pillar's projects only, and Our impact shows the total.
+- A number appears on the website only when **Show on the website** is on and an admin has chosen **Approve for the public site**. Before approving, write **What this number means** in SRCA's own words and publish it. **How we avoid counting twice** may stay empty, but not the setup text that starts "Needs SRCA definition". Once a number is approved, its text can only be published with those words written.
+- The figures themselves always come from approved field entries; you can change the words around a number, never the number.
+
 ## Choosing the field team
 
 Where to find it: **Projects & check-ins** → a project → **Field team**.
@@ -84,6 +106,21 @@ Field staff only see the projects whose field team includes them, and can only s
 3. To take someone off the project, choose **Remove** next to their name. Updates they already sent stay.
 
 An admin can also be on a field team, to try the field app on that project.
+
+## Stories and business profiles
+
+Where to find them: **Projects & check-ins** → a project → **Stories**, or **Business profile** for a small business.
+
+**Stories.** When you approve a story entry from the field, and the person it is about agreed to share their story, a draft story appears in the project's **Stories** tab. Nothing goes on the website until you publish it.
+
+1. Open the draft. Check who agreed and what they allowed: a story can only be published while that agreement stands.
+2. Edit the title and text, then choose **Save draft**. When it reads well, choose **Publish** (or **Send for approval**, when an admin must approve first).
+3. A person's name appears on the website only if they agreed to be named. If the text names someone who did not, or names a parent or guardian, **Publish** is refused and tells you why: take the name out and try again.
+4. To start a story yourself, choose **Write a new story** and pick the consent record that covers it. An approved story entry that has no story yet is listed too, with **Make a story from this entry**.
+
+**Business profiles.** Each small business has a page on the website with its name, what it does, a photo, its stage and start date. Change the words and photo, then **Save draft** and **Publish**. The two figures, **people employed** and **progress toward self-sustaining**, come only from approved field entries, each with its "As of" date; they can't be typed in.
+
+**Taking something off the website.** Choose **Take off the website** (or **Cancel the approval request**, if it was only waiting for approval). A page asks you to confirm: choose **Take it off** or **Yes, cancel the request**, or **Cancel** to leave it as it is. Earlier versions are kept, so you can publish it again later. A story whose person withdrew their consent is taken down for good (see **Recording a consent withdrawal**).
 
 ## How field staff use the field app
 
@@ -114,7 +151,15 @@ You can download records, contacts or inquiries as a spreadsheet file, using the
 
 Where to find it: **People & consent** in the menu.
 
-When someone no longer wants to appear in a photo or story, record the withdrawal with its date and reason. Every photo and story that depends on that consent is removed from the public website straight away. Exact steps will be added here when this screen is ready.
+When someone no longer wants to appear in a photo or story, record the withdrawal with its date and reason.
+
+1. Open **People & consent** and find the person (search by name).
+2. Open their record and choose **Record a withdrawal**.
+3. Read the list of what will change, enter the date they withdrew and the reason, and choose **Record withdrawal**.
+
+Their photos disappear from the website at once (stored copies stay for SRCA's records), their stories are withdrawn, and map pins and website images that showed the photos switch to another picture. A withdrawal can't be undone; if they agree again later, add a new consent record.
+
+**Adding consent from a paper form:** choose **Add a consent record**, fill in who agreed and to what (a child needs a parent or guardian), then open the record and choose **Link photos** to connect it to the photos it covers.
 
 ## Adding a team member
 

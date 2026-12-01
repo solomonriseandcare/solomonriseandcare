@@ -1,0 +1,72 @@
+<%#
+  Start a story (§9.6), from an approved story entry or from scratch. The consent is
+  chosen first and is required: a story is told only with its subject's agreement
+  (§2.5). Only consents that allow stories and are in force are offered: this
+  project's entries' and those entered in People & consent without an entry.
+  Locals: project, tabs, activeTab, entry ({id, visited, note, isExample}|null),
+  shortened, consents [toConsent shape + obtained, fromThisEntry, entryVisitDate],
+  values {reportId, consentRecordId, title, body}, errors, titleMax, bodyMax.
+%><%
+  const err = (name) => errors[name];
+  const invalid = (name) => (err(name) ? ' aria-invalid="true"' : '');
+%>
+<%- include('../projects/_tabs', { project, tabs, activeTab }) %>
+<p><a href="/admin/projects/<%= project.id %>/stories">← All stories of this project</a></p>
+
+<section class="admin-section" aria-labelledby="new-story-title">
+  <h2 id="new-story-title"><%= entry ? 'Make a story from a field entry' : 'Write a new story' %></h2>
+  <% if (entry) { %>
+  <p>From the story entry of <%= entry.visited %>. Its text is below for you to polish. <% if (entry.isExample) { %><span class="badge badge--example">Example</span><% } %></p>
+  <% if (shortened) { %><p class="notice notice--warning">The entry was longer than <%= bodyMax %> characters, so its text was shortened. Check the ending.</p><% } %>
+  <% } %>
+
+  <%- include('../projects/_errors', { errors }) %>
+  <form method="post" action="/admin/projects/<%= project.id %>/stories" class="form" novalidate>
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="reportId" value="<%= values.reportId %>">
+
+    <fieldset class="fieldset" aria-describedby="story-consent-help<%= err('consentRecordId') ? ' story-consent-error' : '' %>">
+      <legend class="fieldset__legend">Whose consent covers this story?</legend>
+      <p class="field__help" id="story-consent-help">Only people who agreed to have their story shared, and have not withdrawn it, are listed.</p>
+      <% if (consents.length) { %>
+      <ul class="check-list">
+        <% for (const c of consents) { %>
+        <li class="check">
+          <input type="radio" id="consent-<%= c.id %>" name="consentRecordId" value="<%= c.id %>"<%= values.consentRecordId === c.id ? ' checked' : '' %><%- invalid('consentRecordId') %> aria-describedby="consent-<%= c.id %>-help">
+          <label for="consent-<%= c.id %>">
+            <%= c.consenterName %><% if (c.subjectName) { %> for <%= c.subjectName %><% } %>
+            <% if (c.fromThisEntry) { %><span class="badge badge--ok">From this entry</span><% } %>
+            <% if (c.isExample) { %><span class="badge badge--example">Example</span><% } %>
+          </label>
+          <span class="field__help" id="consent-<%= c.id %>-help">
+            <%= c.subjectKindLabel %> · <%= c.relationshipLabel %> · <%= c.methodLabel %> · <%= c.obtained %> ·
+            <%= c.allowsName ? 'Name may be shown' : 'Name must not be shown' %>
+          </span>
+        </li>
+        <% } %>
+      </ul>
+      <% } else { %>
+      <p class="notice notice--warning">No one has agreed to share a story for this project yet. Record a consent in <a href="/admin/consent">People &amp; consent</a> (from a signed paper form, for example), or ask field staff to send the story from the field app with the person’s consent.</p>
+      <% } %>
+      <% if (err('consentRecordId')) { %><p class="field__error" id="story-consent-error"><%= err('consentRecordId') %></p><% } %>
+    </fieldset>
+
+    <div class="field">
+      <label class="field__label" for="story-title">Title</label>
+      <span class="field__help" id="story-title-help">A short headline for the story. Up to <%= titleMax %> characters.</span>
+      <input class="control" id="story-title" name="title" type="text" maxlength="<%= titleMax %>" required value="<%= values.title %>" data-count-max="<%= titleMax %>"<%- invalid('title') %> aria-describedby="story-title-help<%= err('title') ? ' story-title-error' : '' %>">
+      <% if (err('title')) { %><p class="field__error" id="story-title-error"><%= err('title') %></p><% } %>
+    </div>
+    <div class="field">
+      <label class="field__label" for="story-body">The story</label>
+      <span class="field__help" id="story-body-help">Up to <%= bodyMax %> characters. Tell it in the person’s own words where you can.</span>
+      <textarea class="control" id="story-body" name="body" rows="12" maxlength="<%= bodyMax %>" data-count-max="<%= bodyMax %>"<%- invalid('body') %> aria-describedby="story-body-help<%= err('body') ? ' story-body-error' : '' %>"><%= values.body %></textarea>
+      <% if (err('body')) { %><p class="field__error" id="story-body-error"><%= err('body') %></p><% } %>
+    </div>
+    <p class="button-row">
+      <button type="submit" class="button button--primary"<%= consents.length ? '' : ' disabled' %>>Save as a draft</button>
+      <a class="button" href="/admin/projects/<%= project.id %>/stories">Cancel</a>
+    </p>
+  </form>
+</section>
+<script type="module" src="<%= asset('/js/admin/stories.js') %>"></script>

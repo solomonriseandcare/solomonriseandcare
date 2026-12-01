@@ -282,9 +282,11 @@ describe('Home (§9.2)', () => {
     assert.doesNotMatch(res.text, /Home: Top of page/);
   });
 
+  // "Check-ins on schedule" arrived with phase 3's progress views; the inquiry response
+  // figures stay hidden until the CRM (phase 6) can compute them.
   test('no made-up numbers: later-phase metrics are not shown', async () => {
     const res = await people.admin.get('/admin').expect(200);
-    assert.doesNotMatch(res.text, /median|on schedule|waiting over 5 business days/i);
+    assert.doesNotMatch(res.text, /median|waiting over 5 business days/i);
   });
 });
 

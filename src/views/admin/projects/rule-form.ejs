@@ -112,6 +112,8 @@
         <% } %>
       </ul>
       <% if (err('metricIds')) { %><p class="field__error" id="rule-metricIds-error"><%= err('metricIds') %></p><% } %>
+      <%# A new tab, so the check-in being written here is not lost while the number is defined. %>
+      <% if (canAddNumber) { %><p><a href="/admin/projects/numbers/new" target="_blank" rel="noopener">+ New number<span class="visually-hidden"> (opens in a new tab)</span></a> <span class="field__help">After adding it, reload this page to tick it.</span></p><% } %>
     </fieldset>
     <ul class="check-list">
       <li class="check">

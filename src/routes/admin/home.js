@@ -4,6 +4,10 @@
 // home.ejs as slots for the phase that owns their data, because a card showing a
 // made-up or always-zero number would teach the owner to ignore the page (§2.2 spirit:
 // numbers come from data or are not shown).
+//
+// Phase 3 adds "Check-ins on schedule" (the key metric's second figure) and Project
+// progress. Both read v_project_progress / v_checkins through services/progress.js, so
+// Home, the project pages and the field app always show the same percentages.
 
 import { Router } from 'express';
 import db from '../../db.js';
@@ -12,6 +16,9 @@ import { can } from '../../middleware/roles.js';
 import { requireCan } from '../../middleware/auth.js';
 import { REGISTRY } from '../../content/registry.js';
 import { getSetting } from '../../services/settings.js';
+import { overallOnSchedule, progressFor } from '../../services/progress.js';
+import { countWaiting } from '../../services/reports.js';
+import { formatDay, staffToday } from '../../services/checkins.js';
 
 const router = Router();
 
@@ -68,6 +75,29 @@ async function websiteChangesWaiting() {
   return counts.reduce((a, b) => a + b, 0);
 }
 
+/**
+ * §9.2 "the 5 most recently updated active projects, with their bars and next due
+ * dates". A project counts as updated when its own record changes or one of its field
+ * entries does (arrives, is revised or is reviewed): that is the work the owner follows
+ * here, and a project edited once at set-up would otherwise never rise to the top.
+ * @returns {Promise<Array<{id: number, name: string, isExample: boolean, progress: object|null, nextDueText: string|null}>>}
+ */
+async function recentlyUpdatedProjects(limit = 5) {
+  const rows = await db('projects as p')
+    .leftJoin('field_reports as fr', 'fr.project_id', 'p.id')
+    .where('p.status', 'active')
+    .groupBy('p.id')
+    .orderByRaw('greatest(p.updated_at, max(fr.updated_at)) desc, p.id desc')
+    .limit(limit)
+    .select('p.id', 'p.name', 'p.is_example');
+  if (!rows.length) return [];
+  const [progress, today] = await Promise.all([progressFor(rows.map((r) => r.id)), staffToday()]);
+  return rows.map((r) => {
+    const p = progress.get(r.id) ?? null;
+    return { id: r.id, name: r.name, isExample: r.is_example, progress: p, nextDueText: p?.nextDue ? formatDay(p.nextDue, { today }) : null };
+  });
+}
+
 router.get('/', requireCan('admin.home'), async (req, res) => {
   const user = req.user;
   const cards = [];
@@ -94,12 +124,14 @@ router.get('/', requireCan('admin.home'), async (req, res) => {
   }
   if (can(user, 'entries.view')) {
     jobs.push(
-      countOf(db('field_reports').where('status', 'pending_review')).then((count) =>
+      // The queue's default list, so the card and the list it opens agree: new entries
+      // and approved ones whose photos arrived after the decision (reports.js WAITING_SQL).
+      countWaiting().then((count) =>
         cards.push({
           order: 3,
           key: 'entries-to-review',
           label: 'Field entries to review',
-          hint: 'Sent from phones and waiting for approval.',
+          hint: 'Sent from phones and waiting for a decision, including photos that arrived after approval.',
           href: '/admin/entries',
           linkText: 'Open field entries',
           count,
@@ -158,6 +190,19 @@ router.get('/', requireCan('admin.home'), async (req, res) => {
     );
   }
 
+  let onSchedule = null;
+  let projects = null;
+  if (can(user, 'projects.view')) {
+    jobs.push(
+      overallOnSchedule().then((v) => {
+        onSchedule = v;
+      }),
+      recentlyUpdatedProjects().then((list) => {
+        projects = list;
+      }),
+    );
+  }
+
   let needsContent = null;
   if (can(user, 'website.view')) {
     jobs.push(
@@ -182,7 +227,7 @@ router.get('/', requireCan('admin.home'), async (req, res) => {
   const name = user.displayName?.trim() || '';
   return res.renderPage(
     'admin/home',
-    { title: 'Home', greeting: `${await greetingWord()}${name ? `, ${name}` : ''}`, cards, needsContent },
+    { title: 'Home', greeting: `${await greetingWord()}${name ? `, ${name}` : ''}`, cards, needsContent, onSchedule, projects },
     { layout: 'admin' },
   );
 });

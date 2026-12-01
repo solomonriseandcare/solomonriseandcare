@@ -8,11 +8,11 @@
       clock with holidays and the staff time zone (phase 6).
     - Key metric: median first staff response time over the last 30 days in business
       days, and "% answered within 5 business days" (phase 6).
-    - Key metric: "Check-ins on schedule", the overall on-schedule % across active
-      projects from v_project_progress (phases 2 and 3).
-    - Project progress: the 5 most recently updated active projects with their bars
-      and next due dates (phases 2 and 3).
     - Recent activity, for people who can see Activity history.
+
+  Phase 3 locals (people who can see projects only): onSchedule {pct, kept, overdue}
+  from services/progress.js overallOnSchedule(), and projects [{id, name, isExample,
+  progress, nextDueText}], the 5 most recently updated active projects.
 %>
 <header class="page-header">
   <h1 class="page-header__title"><%= greeting %></h1>
@@ -39,6 +39,47 @@
         emptyText: 'Use the menu to open the parts of the admin you work in.' }) %>
   <% } %>
 </section>
+
+<% if (onSchedule) { %>
+<section class="admin-section panel" aria-labelledby="home-on-schedule-title" data-key-metric="checkins-on-schedule">
+  <h2 id="home-on-schedule-title">Check-ins on schedule</h2>
+  <% if (onSchedule.pct != null) { %>
+  <p><span class="home-card__count"><%= onSchedule.pct %>%</span></p>
+  <p>Across active projects, of the check-ins due in the last 12 months, <%= onSchedule.kept %> <%= onSchedule.kept === 1 ? 'was' : 'were' %> sent and <%= onSchedule.overdue %> <%= onSchedule.overdue === 1 ? 'is' : 'are' %> still overdue. Skipped check-ins are left out.</p>
+  <% } else { %>
+  <p>Nothing to measure yet: no check-in has been due on an active project in the last 12 months.</p>
+  <% } %>
+</section>
+<% } %>
+
+<% if (projects) { %>
+<section class="admin-section" aria-labelledby="home-progress-title">
+  <h2 id="home-progress-title">Project progress</h2>
+  <% if (projects.length) { %>
+  <p>The five active projects with the most recent changes or field entries.</p>
+  <div class="table-wrap">
+    <table class="table">
+      <caption class="visually-hidden">Recently updated active projects, with progress and next check-in</caption>
+      <thead><tr><th scope="col">Project</th><th scope="col">Progress</th><th scope="col">Next check-in</th></tr></thead>
+      <tbody>
+        <% for (const p of projects) { %>
+        <tr>
+          <th scope="row"><a href="/admin/projects/<%= p.id %>/progress"><%= p.name %></a><% if (p.isExample) { %> <span class="badge badge--example">Example</span><% } %></th>
+          <td><%- include('projects/_progress', { progress: p.progress, progressId: `home-progress-${p.id}` }) %></td>
+          <td><%= p.nextDueText ?? 'None planned' %></td>
+        </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+  <% } else { %>
+  <%- include('../partials/admin/empty', {
+        emptyTitle: 'No active projects yet.',
+        emptyText: 'Add a project and set it to active to follow its progress here.',
+        emptyAction: { href: '/admin/projects', label: 'Open projects' } }) %>
+  <% } %>
+</section>
+<% } %>
 
 <% if (needsContent) { %>
 <section class="admin-section panel" id="needs-content" aria-labelledby="needs-content-title">

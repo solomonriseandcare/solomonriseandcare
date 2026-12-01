@@ -1,0 +1,52 @@
+<%#
+  One project on the Project board or an Our work page (§6.3): cover photo, name, focus
+  pill, area, status badge, progress bar, next check-in month, last approved update,
+  summary and "Help with this project". The card is the project record (data-cms-source,
+  §8.1); fixed words are CMS blocks from src/content/pages/projectBoard.js.
+    project     a loadProjects() item (src/routes/public.js)
+    headingTag  'h2' (board, where cards sit right under the page heading) or 'h3'
+    board       true on the board: adds the filter data and the hidden flag board.js reads
+  Every card says "Help with this project", so each of those links is described by its
+  card's project name for screen-reader link lists (WCAG 2.4.4).
+-%>
+<%
+  const p = project;
+  const tag = locals.headingTag === 'h2' ? 'h2' : 'h3';
+  const titleId = `project-title-${p.id}`;
+-%>
+<article class="content-card project-card"<%- cms.source('project', p.id) %><% if (locals.board) { %> data-board-card data-pillar="<%= p.pillar.slug %>" data-status="<%= p.status %>" data-province="<%= p.province.id %>"<% if (p.hidden) { %> hidden<% } %><% } %>>
+<% if (p.photo) { -%>
+  <div class="content-card__media">
+    <img src="<%= p.photo.src %>" alt="<%= p.photo.alt ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (p.photo.width) { %> width="<%= p.photo.width %>" height="<%= p.photo.height %>"<% } %> loading="lazy" decoding="async"<%- cms.source('media', p.photo.id) %>>
+  </div>
+<% } -%>
+  <div class="content-card__body">
+    <p class="content-card__meta project-card__badges">
+<% if (p.featured) { -%>
+      <span class="project-card__featured"><svg class="project-card__star" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/></svg> <%- cms.text('project_board.card.featured') %></span>
+<% } -%>
+      <%- cms.text(`project_board.status.${p.status}`, { attrs: { class: `badge badge--${p.status}` } }) %>
+<% if (p.isExample || p.photo?.isExample || p.dataIsExample) { -%>
+      <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
+<% } -%>
+    </p>
+    <<%= tag %> class="content-card__title"><a id="<%= titleId %>" href="/projects/<%= p.slug %>"><%= p.name %></a></<%= tag %>>
+    <ul class="pill-row">
+      <li><span class="pill"<%- cms.source('focus_area', p.focus.id) %>><%= p.focus.name %></span></li>
+    </ul>
+    <p class="content-card__meta"><%= p.area %></p>
+    <%- include('progress', { progress: p.progress, id: `progress-${p.id}` }) %>
+<% if (p.nextDueText) { -%>
+    <%- cms.text('project_board.card.next_due', { tag: 'p', attrs: { class: 'content-card__meta' }, vars: { month: p.nextDueText } }) %>
+<% } -%>
+<% if (p.lastUpdateText) { -%>
+    <%- cms.text('project_board.card.last_update', { tag: 'p', attrs: { class: 'content-card__meta' }, vars: { date: p.lastUpdateText } }) %>
+<% } -%>
+<% if (p.excerpt) { -%>
+    <p><%= p.excerpt %></p>
+<% } -%>
+    <div class="content-card__footer">
+      <%- cms.text('project_board.card.help', { tag: 'a', attrs: { href: p.helpHref, class: 'button', 'aria-describedby': titleId } }) %>
+    </div>
+  </div>
+</article>

@@ -29,19 +29,19 @@
     <div class="field">
       <label class="field__label" for="text-summary">Summary</label>
       <span class="field__help" id="text-summary-help">A few sentences for the project page: what the project is and who it is for. Up to 4000 characters.</span>
-      <textarea class="control" id="text-summary" name="summary" maxlength="4000" aria-describedby="text-summary-help<%= errors.summary ? ' text-summary-error' : '' %>"<%= errors.summary ? ' aria-invalid="true"' : '' %>><%= values.summary %></textarea>
+      <textarea class="control" id="text-summary" name="summary" maxlength="4000" aria-describedby="text-summary-help<%= errors.summary ? ' text-summary-error' : '' %>"<% if (errors.summary) { %> aria-invalid="true"<% } %>><%= values.summary %></textarea>
       <% if (errors.summary) { %><p class="field__error" id="text-summary-error"><%= errors.summary %></p><% } %>
     </div>
     <div class="field">
       <label class="field__label" for="text-goals">Goals</label>
       <span class="field__help" id="text-goals-help">What the project aims to change. Numbers on the website come only from approved field entries, so describe aims here, not results.</span>
-      <textarea class="control" id="text-goals" name="goals" maxlength="4000" aria-describedby="text-goals-help<%= errors.goals ? ' text-goals-error' : '' %>"<%= errors.goals ? ' aria-invalid="true"' : '' %>><%= values.goals %></textarea>
+      <textarea class="control" id="text-goals" name="goals" maxlength="4000" aria-describedby="text-goals-help<%= errors.goals ? ' text-goals-error' : '' %>"<% if (errors.goals) { %> aria-invalid="true"<% } %>><%= values.goals %></textarea>
       <% if (errors.goals) { %><p class="field__error" id="text-goals-error"><%= errors.goals %></p><% } %>
     </div>
     <div class="field">
       <label class="field__label" for="text-cover">Cover image</label>
       <span class="field__help" id="text-cover-help"><%= covers.length ? 'Only images that may be shown publicly are listed: website images, and field photos whose consent allows it.' : 'No images can be used publicly yet. Add them in Photos & files.' %></span>
-      <select class="control" id="text-cover" name="coverMediaId" aria-describedby="text-cover-help<%= errors.coverMediaId ? ' text-cover-error' : '' %>"<%= errors.coverMediaId ? ' aria-invalid="true"' : '' %>>
+      <select class="control" id="text-cover" name="coverMediaId" aria-describedby="text-cover-help<%= errors.coverMediaId ? ' text-cover-error' : '' %>"<% if (errors.coverMediaId) { %> aria-invalid="true"<% } %>>
         <option value="">No cover image</option>
         <% for (const c of covers) { %><option value="<%= c.id %>"<%= values.coverMediaId === c.id ? ' selected' : '' %>><%= c.label %></option><% } %>
         <% if (values.coverMediaId && !covers.some((c) => c.id === values.coverMediaId)) { %><option value="<%= values.coverMediaId %>" selected>The current image (it can no longer be shown publicly)</option><% } %>

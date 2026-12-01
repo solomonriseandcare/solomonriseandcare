@@ -1,0 +1,638 @@
+// Field entries review (§9.7): approve, needs changes and reject flows; nobody approves
+// their own entry (§4 note 2, §21.1 #4); a viewer can look but not decide; conflicting
+// versions are kept side by side until someone chooses one; staff edits are revisions;
+// the "same check-in" choice; withdrawal; and admin Home's phase 3 sections (§9.2).
+// Entries arrive through the real field API, so these tests start where the phone
+// leaves off.
+
+import { test, describe, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID, createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { createTestApp } from '../helpers/app.js';
+import { signedInCookie } from '../helpers/auth.js';
+
+const { request, db } = await createTestApp();
+const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
+
+const CLEAN = readFileSync(new URL('../fixtures/photo-clean.jpg', import.meta.url));
+const THUMB = readFileSync(new URL('../fixtures/thumb-clean.jpg', import.meta.url));
+const sha = (buf) => createHash('sha256').update(buf).digest('hex');
+
+const today = (await db.raw('select srca_today()::text as d')).rows[0].d;
+const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+const metricId = async (key) => (await db('metric_definitions').where({ key }).first('id')).id;
+let seq = 0;
+
+/** A staff session with its CSRF token, as a browser would hold it. */
+async function session(roles) {
+  const { id, cookie } = await signedInCookie(roles);
+  const res = await request.get('/api/auth/session').set('Cookie', cookie).expect(200);
+  return { id, cookie, csrf: res.body.csrfToken };
+}
+const page = (who, url) => request.get(url).set('Cookie', who.cookie);
+const form = (who, url, body = {}) => request.post(url).set('Cookie', who.cookie).set('X-CSRF-Token', who.csrf).type('form').send(body);
+const flashOf = async (who) => {
+  // The flash is shown once, on the next page; the entries list is a cheap one.
+  const res = await page(who, '/admin/entries?show=all').expect(200);
+  return /class="toast__text">([^<]*)</.exec(res.text)?.[1] ?? '';
+};
+
+const field = (who) => ({
+  post: (url, body) => request.post(url).set('Cookie', who.cookie).set('X-SRCA-Client', 'field').send(body),
+  get: (url) => request.get(url).set('Cookie', who.cookie).set('X-SRCA-Client', 'field'),
+  putPhoto: (id, meta) =>
+    request
+      .put(`/api/field/photos/${id}`)
+      .set('Cookie', who.cookie)
+      .set('X-SRCA-Client', 'field')
+      .attach('photo', CLEAN, { filename: `${id}.jpg`, contentType: 'image/jpeg' })
+      .attach('thumb', THUMB, { filename: `${id}-t.jpg`, contentType: 'image/jpeg' })
+      .field('meta', JSON.stringify(meta)),
+});
+
+/** An active example School project, its members, and one check-in due today per rule. */
+async function makeProject({ members = [], rules = [{ name: 'Monthly check-in', metrics: ['attendance'] }] } = {}) {
+  seq += 1;
+  const type = await db('project_types').where({ name: 'School / education' }).first();
+  const [project] = await db('projects')
+    .insert({
+      slug: `review-test-${seq}`,
+      name: `Review test school ${seq}`,
+      project_type_id: type.id,
+      focus_area_id: type.default_focus_area_id,
+      province_id: (await db('provinces').first('id')).id,
+      area_label: 'Example area',
+      public_lat: -9.43,
+      public_lon: 159.95,
+      start_date: addDays(today, -90),
+      status: 'active',
+      is_example: true,
+    })
+    .returning('id');
+  if (members.length) await db('project_assignments').insert(members.map((m) => ({ project_id: project.id, user_id: m.id })));
+  const checkins = {};
+  for (const r of rules) {
+    const [rule] = await db('project_checkin_rules')
+      .insert({
+        project_id: project.id,
+        name: r.name,
+        entry_type: r.entryType ?? 'visit',
+        schedule: 'monthly',
+        photos_required: r.photos ?? 0,
+        report_required: r.report ?? false,
+        start_date: addDays(today, -90),
+      })
+      .returning('id');
+    for (const key of r.metrics ?? []) await db('project_checkin_rule_metrics').insert({ rule_id: rule.id, metric_definition_id: await metricId(key) });
+    const [c] = await db('checkins').insert({ rule_id: rule.id, due_date: today }).returning('id');
+    checkins[r.name] = c.id;
+  }
+  return { id: project.id, checkins };
+}
+
+async function postEntry(who, projectId, overrides = {}) {
+  const body = {
+    id: randomUUID(),
+    projectId,
+    entryType: 'visit',
+    visitDate: today,
+    deviceCreatedAt: new Date().toISOString(),
+    note: 'Visited the classroom.',
+    checkinIds: [],
+    metrics: {},
+    gps: { lat: -9.4312345, lon: 159.9512345, accuracy: 12, status: 'captured' },
+    consentIds: [],
+    photoIds: [],
+    appVersion: 'test-1',
+    ...overrides,
+  };
+  await field(who).post('/api/field/reports', body).expect(201);
+  return body;
+}
+
+const reportRow = (id) => db('field_reports').where({ id }).first();
+const checkinState = async (id) => (await db('v_checkins').where({ id }).first('state')).state;
+const auditRows = (action, entityId) => db('audit_log').where({ action, entity_id: String(entityId) });
+
+let worker;
+let colleague;
+let editor;
+let admin;
+let viewer;
+let adminInField;
+let school;
+let attendance;
+
+before(async () => {
+  await resetRateLimits();
+  worker = await signedInCookie(['field']);
+  colleague = await signedInCookie(['field']);
+  // Admins may use the field app for testing (§4), which is how someone could end up
+  // reviewing their own entry.
+  adminInField = await session(['admin', 'field']);
+  editor = await session(['editor']);
+  admin = await session(['admin']);
+  viewer = await session(['viewer']);
+  attendance = await metricId('attendance');
+  school = await makeProject({ members: [worker, colleague, adminInField] });
+});
+
+describe('the queue and an entry (§9.7)', () => {
+  test('waiting entries are listed oldest first with their check-ins, numbers and location', async () => {
+    const project = await makeProject({ members: [worker] });
+    const older = await postEntry(worker, project.id, { note: 'First visit', checkinIds: [project.checkins['Monthly check-in']], metrics: { [attendance]: 31 } });
+    const newer = await postEntry(worker, project.id, { note: 'Second visit' });
+    const res = await page(editor, `/admin/entries?projectId=${project.id}`).expect(200);
+    assert.ok(res.text.indexOf(older.id) < res.text.indexOf(newer.id), 'oldest first');
+    assert.match(res.text, /Monthly check-in/);
+    assert.match(res.text, /✓<\/span><span class="visually-hidden">has<\/span> attendance/);
+    assert.match(res.text, /Attendance: 31 people/);
+    assert.match(res.text, /Recorded, accurate to about 12 m/);
+  });
+
+  test('a viewer may read the queue and an entry, with its exact location, but sees no decisions', async () => {
+    const entry = await postEntry(worker, school.id);
+    await page(viewer, '/admin/entries').expect(200);
+    const res = await page(viewer, `/admin/entries/${entry.id}`).expect(200);
+    assert.match(res.text, /-9\.43123, 159\.95123 \(accurate to about 12 m\)/);
+    assert.doesNotMatch(res.text, /Approve entry/);
+    assert.doesNotMatch(res.text, /Send back for changes/);
+  });
+
+  test('a viewer sees how many consents an entry has, never who gave them (§4, §5.2)', async () => {
+    const consentId = randomUUID();
+    await field(worker)
+      .post('/api/field/consents', [
+        {
+          id: consentId,
+          consenterName: 'Example Guardian Name',
+          relationship: 'parent_or_guardian',
+          subjectKind: 'child',
+          subjectName: 'Example Child Name',
+          allowsPhoto: true,
+          allowsStory: false,
+          allowsName: false,
+          method: 'signed_paper',
+          obtainedAt: new Date().toISOString(),
+        },
+      ])
+      .expect(200);
+    const photoId = randomUUID();
+    const entry = await postEntry(worker, school.id, { photoIds: [photoId], consentIds: [consentId] });
+    await field(worker).putPhoto(photoId, { reportId: entry.id, sha256: sha(CLEAN), peopleInPhoto: 'yes', keepInternal: false, consentIds: [consentId] }).expect(201);
+
+    const asEditor = await page(editor, `/admin/entries/${entry.id}`).expect(200);
+    assert.match(asEditor.text, /Example Guardian Name/);
+    assert.match(asEditor.text, /Example Child Name/);
+
+    await page(viewer, '/admin/consent').expect(403);
+    const asViewer = await page(viewer, `/admin/entries/${entry.id}`).expect(200);
+    assert.doesNotMatch(asViewer.text, /Example Guardian Name/);
+    assert.doesNotMatch(asViewer.text, /Example Child Name/);
+    assert.doesNotMatch(asViewer.text, /Signed a paper form/);
+    assert.match(asViewer.text, /Consent is recorded for 1 person in it/);
+    assert.match(asViewer.text, /1 consent record is linked to this entry/);
+    // The website verdict, worked out from the full records, still shows.
+    assert.match(asViewer.text, /Everyone in it agreed to photos/);
+  });
+
+  test('an unknown or malformed entry id is a 404', async () => {
+    await page(editor, `/admin/entries/${randomUUID()}`).expect(404);
+    await page(editor, '/admin/entries/not-an-id').expect(404);
+  });
+});
+
+describe('approve (§9.7)', () => {
+  test('approving marks the check-in done, applies the photo choice and is audited', async () => {
+    const project = await makeProject({ members: [worker], rules: [{ name: 'Monthly check-in', photos: 1, metrics: ['attendance'] }] });
+    const checkinId = project.checkins['Monthly check-in'];
+    const photoId = randomUUID();
+    const entry = await postEntry(worker, project.id, { checkinIds: [checkinId], metrics: { [attendance]: 24 }, photoIds: [photoId] });
+    await field(worker)
+      .putPhoto(photoId, { reportId: entry.id, sha256: sha(CLEAN), peopleInPhoto: 'none', keepInternal: false, consentIds: [] })
+      .expect(201);
+    assert.equal(await checkinState(checkinId), 'submitted');
+
+    const show = await page(editor, `/admin/entries/${entry.id}`).expect(200);
+    assert.match(show.text, /Approve entry/);
+    assert.match(show.text, new RegExp(`/media/${photoId}\\?size=thumb`));
+    assert.match(show.text, /No people in it, so it can appear on the website once approved/);
+
+    const res = await form(editor, `/admin/entries/${entry.id}/approve`, { expectedVersion: 1, [`photo-${photoId}`]: 'approve' }).expect(303);
+    assert.equal(res.headers.location, '/admin/entries');
+    const row = await reportRow(entry.id);
+    assert.equal(row.status, 'approved');
+    assert.equal(row.reviewed_by, editor.id);
+    assert.ok(row.reviewed_at);
+    assert.equal(await checkinState(checkinId), 'done');
+    assert.equal((await db('media').where({ id: photoId }).first('review_status')).review_status, 'approved');
+    const [a] = await auditRows('report.approve', entry.id);
+    assert.ok(a, 'report.approve audited');
+    assert.equal(a.actor_user_id, editor.id);
+    assert.match(await flashOf(editor), /^Approved\./);
+  });
+
+  test('"Keep internal only" leaves the photo off the website', async () => {
+    const photoId = randomUUID();
+    const entry = await postEntry(worker, school.id, { photoIds: [photoId] });
+    await field(worker).putPhoto(photoId, { reportId: entry.id, sha256: sha(CLEAN), peopleInPhoto: 'none', keepInternal: false, consentIds: [] }).expect(201);
+    await form(editor, `/admin/entries/${entry.id}/approve`, { expectedVersion: 1, [`photo-${photoId}`]: 'internal' }).expect(303);
+    assert.equal((await db('media').where({ id: photoId }).first('review_status')).review_status, 'rejected');
+    assert.equal(await db('v_media_public_usable').where({ media_id: photoId }).first(), undefined);
+  });
+
+  test('an entry already decided by someone else is not decided twice', async () => {
+    const entry = await postEntry(worker, school.id);
+    await form(editor, `/admin/entries/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
+    const again = await form(admin, `/admin/entries/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
+    assert.equal(again.headers.location, `/admin/entries/${entry.id}`);
+    assert.equal((await reportRow(entry.id)).reviewed_by, editor.id);
+    assert.match(await flashOf(admin), /already approved/);
+  });
+
+  test('an entry that changed since the page was opened is not approved blind', async () => {
+    const entry = await postEntry(worker, school.id, { note: 'Before the fix' });
+    await field(worker)
+      .post(`/api/field/reports/${entry.id}/revisions`, { ...entry, revisionId: randomUUID(), baseVersion: 1, note: 'After the fix' })
+      .expect(201);
+    await form(editor, `/admin/entries/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
+    assert.equal((await reportRow(entry.id)).status, 'pending_review');
+    assert.match(await flashOf(editor), /changed since you opened it/);
+  });
+
+  test('a photo that arrives after approval waits in Approvals, the queue and Home until someone decides', async () => {
+    const { countWaiting } = await import('../../src/services/reports.js');
+    const project = await makeProject({ members: [worker] });
+    const photoId = randomUUID();
+    const entry = await postEntry(worker, project.id, { photoIds: [photoId] });
+    await form(editor, `/admin/entries/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
+    assert.equal((await reportRow(entry.id)).status, 'approved');
+    const waitingBefore = await countWaiting();
+    assert.doesNotMatch((await page(admin, '/admin/approvals').expect(200)).text, new RegExp(entry.id));
+
+    // §10.7: the photo follows its report, here after the decision.
+    await field(worker).putPhoto(photoId, { reportId: entry.id, sha256: sha(CLEAN), peopleInPhoto: 'none', keepInternal: false, consentIds: [] }).expect(201);
+    assert.equal((await db('media').where({ id: photoId }).first('review_status')).review_status, 'pending');
+    assert.equal(await countWaiting(), waitingBefore + 1, 'admin Home counts it');
+    const inbox = (await page(admin, '/admin/approvals').expect(200)).text;
+    assert.match(inbox, new RegExp(`/admin/entries/${entry.id}#photos`));
+    assert.match(inbox, /New photos to review/);
+    const queue = await page(editor, `/admin/entries?projectId=${project.id}`).expect(200);
+    assert.match(queue.text, new RegExp(`/admin/entries/${entry.id}`), 'in the default "Waiting for review" list');
+    assert.match(queue.text, /New photos to review/);
+    assert.match((await page(editor, `/admin/entries?show=photos&projectId=${project.id}`).expect(200)).text, new RegExp(`/admin/entries/${entry.id}`));
+    const show = await page(editor, `/admin/entries/${entry.id}`).expect(200);
+    assert.match(show.text, /Some photos arrived after this entry was approved/);
+    assert.match(show.text, /Approve photo 1/);
+
+    await form(editor, `/admin/entries/${entry.id}/photos/${photoId}`, { decision: 'approve' }).expect(303);
+    assert.ok(await db('v_media_public_usable').where({ media_id: photoId }).first(), 'the photo may now be public');
+    assert.equal(await countWaiting(), waitingBefore);
+    assert.doesNotMatch((await page(admin, '/admin/approvals').expect(200)).text, new RegExp(entry.id));
+    assert.equal((await auditRows('media.review', photoId)).length, 1);
+  });
+
+  test('keeping a public photo internal moves the project cover and business photo off it', async () => {
+    const versions = await import('../../src/services/versions.js');
+    const project = await makeProject({ members: [worker] });
+    const photoId = randomUUID();
+    const entry = await postEntry(worker, project.id, { photoIds: [photoId] });
+    await field(worker).putPhoto(photoId, { reportId: entry.id, sha256: sha(CLEAN), peopleInPhoto: 'none', keepInternal: false, consentIds: [] }).expect(201);
+    await form(editor, `/admin/entries/${entry.id}/approve`, { expectedVersion: 1, [`photo-${photoId}`]: 'approve' }).expect(303);
+    const staff = { id: admin.id, roles: ['admin'] };
+    await versions.saveDraft('project', project.id, { summary: 'Example summary.', coverMediaId: photoId }, { user: staff });
+    await versions.publish('project', project.id, { user: staff });
+    const [bp] = await db('business_profiles').insert({ project_id: project.id, slug: `review-test-business-${project.id}`, started_on: today, is_example: true }).returning('id');
+    await versions.saveDraft('business_profile', bp.id, { name: 'Example business', photoMediaId: photoId }, { user: staff });
+    await versions.publish('business_profile', bp.id, { user: staff });
+    assert.equal((await versions.getLive('project', project.id)).coverMediaId, photoId);
+
+    await form(editor, `/admin/entries/${entry.id}/photos/${photoId}`, { decision: 'internal' }).expect(303);
+    assert.equal((await db('media').where({ id: photoId }).first('review_status')).review_status, 'rejected');
+    assert.equal((await versions.getLive('project', project.id)).coverMediaId, null, 'the cover falls back');
+    assert.equal((await versions.getLive('project', project.id)).summary, 'Example summary.', 'the rest of the text stays');
+    assert.equal((await versions.getLive('business_profile', bp.id)).photoMediaId, null, 'the business photo falls back');
+    assert.equal((await auditRows('project.publish', project.id)).length, 2);
+    assert.equal((await auditRows('business.publish', bp.id)).length, 2);
+    const [a] = await auditRows('media.review', photoId);
+    assert.deepEqual(a.after.recordsChanged.map((r) => r.kind).sort(), ['business_profile', 'project']);
+    assert.match(await flashOf(editor), /2 places on the website that showed it now show another picture/);
+    // The next unrelated publish works, because nothing names the hidden picture now.
+    await versions.saveDraft('project', project.id, { summary: 'Edited summary.' }, { user: staff });
+    await versions.publish('project', project.id, { user: staff });
+  });
+
+  test('an approved story entry with a story consent becomes a draft story', async () => {
+    const consentId = randomUUID();
+    await field(worker)
+      .post('/api/field/consents', [
+        {
+          id: consentId,
+          consenterName: 'Example Person',
+          relationship: 'self',
+          subjectKind: 'adult',
+          allowsPhoto: false,
+          allowsStory: true,
+          allowsName: false,
+          method: 'verbal_recorded_by_staff',
+          obtainedAt: new Date().toISOString(),
+        },
+      ])
+      .expect(200);
+    const entry = await postEntry(worker, school.id, { entryType: 'story', note: 'An example story told by a community member.', consentIds: [consentId] });
+    await form(editor, `/admin/entries/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
+    const story = await db('stories').where({ report_id: entry.id }).first();
+    assert.ok(story, 'a story was made');
+    assert.equal(story.status, 'draft');
+    assert.equal(story.consent_record_id, consentId);
+    assert.equal(story.published_version_id, null, 'nothing goes public on approval');
+    const v = await db('story_versions').where({ id: story.draft_version_id }).first();
+    assert.equal(v.body, 'An example story told by a community member.');
+  });
+});
+
+describe('nobody approves their own entry (§4 note 2, §21.1 #4)', () => {
+  test('the form refuses with a plain message and the entry keeps waiting', async () => {
+    const entry = await postEntry(adminInField, school.id);
+    const show = await page(adminInField, `/admin/entries/${entry.id}`).expect(200);
+    assert.match(show.text, /You sent this entry yourself, so someone else needs to approve it/);
+    assert.doesNotMatch(show.text, /Approve entry/);
+    const res = await form(adminInField, `/admin/entries/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
+    assert.equal(res.headers.location, `/admin/entries/${entry.id}`);
+    assert.equal((await reportRow(entry.id)).status, 'pending_review');
+    assert.match(await flashOf(adminInField), /You sent this entry yourself/);
+  });
+
+  test('the service answers 403 own_entry, and the database refuses it too', async () => {
+    const { approveEntry } = await import('../../src/services/reports.js');
+    const entry = await postEntry(adminInField, school.id);
+    await assert.rejects(approveEntry(entry.id, {}, { user: { id: adminInField.id, roles: ['admin', 'field'] } }), (err) => err.status === 403 && err.code === 'own_entry');
+    await assert.rejects(
+      db('field_reports').where({ id: entry.id }).update({ status: 'approved', reviewed_by: adminInField.id, reviewed_at: db.fn.now() }),
+      /field_reports_no_self_approval/,
+    );
+  });
+});
+
+describe('a viewer cannot review (§4)', () => {
+  test('every decision is refused with 403 and changes nothing', async () => {
+    const entry = await postEntry(worker, school.id);
+    await form(viewer, `/admin/entries/${entry.id}/approve`, { expectedVersion: 1 }).expect(403);
+    await form(viewer, `/admin/entries/${entry.id}/needs-changes`, { comment: 'No' }).expect(403);
+    await form(viewer, `/admin/entries/${entry.id}/reject`, { reason: 'No' }).expect(403);
+    await form(viewer, `/admin/entries/${entry.id}/edit`, { expectedVersion: 1, visitDate: today, note: 'x' }).expect(403);
+    await page(viewer, `/admin/entries/${entry.id}/reject`).expect(403);
+    assert.equal((await reportRow(entry.id)).status, 'pending_review');
+  });
+});
+
+describe('needs changes (§9.7)', () => {
+  test('a comment is required', async () => {
+    const entry = await postEntry(worker, school.id);
+    const res = await form(editor, `/admin/entries/${entry.id}/needs-changes`, { comment: '   ', expectedVersion: 1 }).expect(422);
+    assert.match(res.text, /Please write what needs to change/);
+    assert.equal((await reportRow(entry.id)).status, 'pending_review');
+  });
+
+  test('the comment reaches the phone through the bootstrap and the change is audited', async () => {
+    const entry = await postEntry(worker, school.id);
+    await page(editor, `/admin/entries/${entry.id}/needs-changes`).expect(200);
+    const comment = 'Please retake the classroom photo in daylight.';
+    await form(editor, `/admin/entries/${entry.id}/needs-changes`, { comment, expectedVersion: 1 }).expect(303);
+    const row = await reportRow(entry.id);
+    assert.equal(row.status, 'needs_changes');
+    assert.equal(row.review_comment, comment);
+    const boot = await field(worker).get('/api/field/bootstrap').expect(200);
+    const mine = boot.body.myReports.find((r) => r.id === entry.id);
+    assert.deepEqual(mine, { id: entry.id, status: 'needs_changes', reviewComment: comment, version: 1 });
+    const [a] = await auditRows('report.needs_changes', entry.id);
+    assert.equal(a.reason, comment);
+  });
+
+  test('after "Fix and resend" the next reviewer sees what was asked for', async () => {
+    const entry = await postEntry(worker, school.id, { note: 'Blurry photo of the class' });
+    await form(editor, `/admin/entries/${entry.id}/needs-changes`, { comment: 'Retake the photo in daylight', expectedVersion: 1 }).expect(303);
+    await field(worker).post(`/api/field/reports/${entry.id}/revisions`, { ...entry, revisionId: randomUUID(), baseVersion: 1, note: 'Retaken in daylight' }).expect(201);
+    const row = await reportRow(entry.id);
+    assert.equal(row.status, 'pending_review');
+    assert.equal(row.version, 2);
+
+    const show = await page(admin, `/admin/entries/${entry.id}`).expect(200);
+    assert.match(show.text, /Sent again after an earlier review/);
+    assert.match(show.text, /Retake the photo in daylight/);
+    assert.match(show.text, /href="#version-1"/);
+    assert.match(show.text, /id="version-1"/);
+    const queue = await page(admin, '/admin/entries').expect(200);
+    assert.match(queue.text, /Earlier review comment<\/dt><dd>Retake the photo in daylight/);
+
+    // Approving clears it, so it never follows the entry into its approved life.
+    await form(admin, `/admin/entries/${entry.id}/approve`, { expectedVersion: 2 }).expect(303);
+    assert.doesNotMatch((await page(admin, `/admin/entries/${entry.id}`).expect(200)).text, /Sent again after an earlier review/);
+  });
+});
+
+describe('reject (§9.7)', () => {
+  test('a reason is required; the check-in goes back to due and pending photos stay internal', async () => {
+    const project = await makeProject({ members: [worker] });
+    const checkinId = project.checkins['Monthly check-in'];
+    const photoId = randomUUID();
+    const entry = await postEntry(worker, project.id, { checkinIds: [checkinId], metrics: { [attendance]: 12 }, photoIds: [photoId] });
+    await field(worker).putPhoto(photoId, { reportId: entry.id, sha256: sha(CLEAN), peopleInPhoto: 'none', keepInternal: false, consentIds: [] }).expect(201);
+    assert.equal(await checkinState(checkinId), 'submitted');
+
+    await form(editor, `/admin/entries/${entry.id}/reject`, { reason: '', expectedVersion: 1 }).expect(422);
+    await form(editor, `/admin/entries/${entry.id}/reject`, { reason: 'Sent twice by mistake', expectedVersion: 1 }).expect(303);
+    const row = await reportRow(entry.id);
+    assert.equal(row.status, 'rejected');
+    assert.equal(row.review_comment, 'Sent twice by mistake');
+    assert.equal(await checkinState(checkinId), 'due');
+    assert.equal((await db('media').where({ id: photoId }).first('review_status')).review_status, 'rejected');
+    const [a] = await auditRows('report.reject', entry.id);
+    assert.equal(a.reason, 'Sent twice by mistake');
+  });
+});
+
+describe('withdraw an approved entry (§9.7)', () => {
+  test('it leaves the results and its check-in goes back to its time-based state', async () => {
+    const project = await makeProject({ members: [worker] });
+    const checkinId = project.checkins['Monthly check-in'];
+    const entry = await postEntry(worker, project.id, { checkinIds: [checkinId], metrics: { [attendance]: 40 } });
+    await form(editor, `/admin/entries/${entry.id}/withdraw`, { reason: 'Too early', expectedVersion: 1 }).expect(303);
+    assert.equal((await reportRow(entry.id)).status, 'pending_review', 'only an approved entry can be withdrawn');
+    await form(editor, `/admin/entries/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
+    assert.equal(await checkinState(checkinId), 'done');
+    await form(admin, `/admin/entries/${entry.id}/withdraw`, { reason: 'The number was for the wrong month', expectedVersion: 1 }).expect(303);
+    assert.equal((await reportRow(entry.id)).status, 'withdrawn');
+    assert.equal(await checkinState(checkinId), 'due');
+    assert.equal((await auditRows('report.withdraw', entry.id)).length, 1);
+  });
+});
+
+describe('two versions of one entry (§9.7 conflicts)', () => {
+  test('a staff edit is a revision, and the original is kept as version 1', async () => {
+    const entry = await postEntry(worker, school.id, { note: 'Original note', metrics: { [attendance]: 10 } });
+    await page(editor, `/admin/entries/${entry.id}/edit`).expect(200);
+    await form(editor, `/admin/entries/${entry.id}/edit`, { expectedVersion: 1, visitDate: today, note: 'Corrected by staff', [`metric-${attendance}`]: '12' }).expect(303);
+    const row = await reportRow(entry.id);
+    assert.equal(row.version, 2);
+    assert.equal(row.note, 'Corrected by staff');
+    assert.equal(row.status, 'pending_review');
+    assert.equal(Number((await db('field_metric_values').where({ report_id: entry.id, metric_definition_id: attendance }).first()).value), 12);
+    const revs = await db('field_report_revisions').where({ report_id: entry.id }).orderBy('version');
+    assert.deepEqual(revs.map((r) => [r.version, r.source, r.base_version, r.is_conflict]), [[1, 'device', 0, false], [2, 'staff', 1, false]]);
+    assert.equal(revs[0].snapshot.note, 'Original note');
+    assert.equal(revs[1].created_by, editor.id);
+    assert.equal((await auditRows('report.staff_edit', entry.id)).length, 1);
+  });
+
+  test('a cleared or impossible visit date gets a plain message (§2.9)', async () => {
+    const entry = await postEntry(worker, school.id);
+    const cleared = await form(editor, `/admin/entries/${entry.id}/edit`, { expectedVersion: 1, visitDate: '', note: 'x' }).expect(422);
+    assert.match(cleared.text, /Enter the day of the visit, as a date like 2026-03-15/);
+    assert.doesNotMatch(cleared.text, /ISO/);
+    const future = await form(editor, `/admin/entries/${entry.id}/edit`, { expectedVersion: 1, visitDate: '2999-01-01', note: 'x' }).expect(422);
+    assert.match(future.text, /a date from 2000 up to today/);
+    assert.equal((await reportRow(entry.id)).version, 1);
+  });
+
+  test('rejecting an entry with a phone version waiting marks that version not used, so nothing reopens it', async () => {
+    const entry = await postEntry(worker, school.id, { note: 'Original note' });
+    await form(editor, `/admin/entries/${entry.id}/edit`, { expectedVersion: 1, visitDate: today, note: 'Staff version' }).expect(303);
+    await field(worker).post(`/api/field/reports/${entry.id}/revisions`, { ...entry, revisionId: randomUUID(), baseVersion: 1, note: 'Phone version' }).expect(201);
+    const conflict = await db('field_report_revisions').where({ report_id: entry.id, is_conflict: true }).first();
+    const confirm = await page(editor, `/admin/entries/${entry.id}/reject`).expect(200);
+    assert.match(confirm.text, /Rejecting the entry marks that version as not used/);
+
+    await form(editor, `/admin/entries/${entry.id}/reject`, { reason: 'Sent twice by mistake', expectedVersion: 2 }).expect(303);
+    assert.equal((await reportRow(entry.id)).status, 'rejected');
+    const rev = await db('field_report_revisions').where({ id: conflict.id }).first();
+    assert.equal(rev.resolution, 'discarded');
+    assert.equal(rev.resolved_by, editor.id);
+    const [a] = await auditRows('report.reject', entry.id);
+    assert.deepEqual(a.after.phoneVersionsNotUsed, [conflict.id]);
+    assert.match(await flashOf(editor), /marked not used; it stays in the entry’s history/);
+    assert.doesNotMatch((await page(editor, '/admin/approvals').expect(200)).text, new RegExp(entry.id), 'it leaves the inbox');
+
+    await form(editor, `/admin/entries/${entry.id}/conflicts/${conflict.id}`, { keep: 'phone' }).expect(303);
+    assert.equal((await reportRow(entry.id)).status, 'rejected', 'keeping the phone version can no longer reopen it');
+  });
+
+  test('withdrawing an approved entry closes a phone version waiting on it too', async () => {
+    const entry = await postEntry(worker, school.id, { note: 'Original note' });
+    await form(editor, `/admin/entries/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
+    await form(admin, `/admin/entries/${entry.id}/edit`, { expectedVersion: 1, visitDate: today, note: 'Corrected by staff' }).expect(303);
+    await field(worker).post(`/api/field/reports/${entry.id}/revisions`, { ...entry, revisionId: randomUUID(), baseVersion: 1, note: 'Phone version' }).expect(201);
+    assert.match((await page(editor, '/admin/approvals').expect(200)).text, new RegExp(entry.id), 'the choice waits in the inbox');
+    await form(editor, `/admin/entries/${entry.id}/withdraw`, { reason: 'Wrong month', expectedVersion: 2 }).expect(303);
+    assert.equal((await reportRow(entry.id)).status, 'withdrawn');
+    assert.equal((await db('field_report_revisions').where({ report_id: entry.id, is_conflict: true }).first()).resolution, 'discarded');
+    assert.doesNotMatch((await page(editor, '/admin/approvals').expect(200)).text, new RegExp(entry.id));
+  });
+
+  test("the phone's stale fix is kept beside the staff edit; approving waits; keeping the phone's version applies it", async () => {
+    const entry = await postEntry(worker, school.id, { note: 'Original note', metrics: { [attendance]: 10 } });
+    await form(editor, `/admin/entries/${entry.id}/needs-changes`, { comment: 'Check the number', expectedVersion: 1 }).expect(303);
+    await form(editor, `/admin/entries/${entry.id}/edit`, { expectedVersion: 1, visitDate: today, note: 'Staff version', [`metric-${attendance}`]: '11' }).expect(303);
+    // The phone fixes the version it saw (1), after staff made version 2.
+    const fix = await field(worker)
+      .post(`/api/field/reports/${entry.id}/revisions`, { ...entry, revisionId: randomUUID(), baseVersion: 1, note: 'Phone version', metrics: { [attendance]: 14 } })
+      .expect(201);
+    assert.equal(fix.body.conflict, true);
+
+    const show = await page(editor, `/admin/entries/${entry.id}`).expect(200);
+    assert.match(show.text, /Two versions of this entry/);
+    assert.match(show.text, /Staff version/);
+    assert.match(show.text, /Phone version/);
+    assert.doesNotMatch(show.text, /Approve entry/);
+    await form(editor, `/admin/entries/${entry.id}/approve`, { expectedVersion: 2 }).expect(303);
+    assert.equal((await reportRow(entry.id)).status, 'needs_changes', 'not approved while two versions wait');
+    assert.match(await flashOf(editor), /Choose which one to keep first/);
+
+    const conflict = await db('field_report_revisions').where({ report_id: entry.id, is_conflict: true }).first();
+    await form(editor, `/admin/entries/${entry.id}/conflicts/${conflict.id}`, { keep: 'phone' }).expect(303);
+    const row = await reportRow(entry.id);
+    assert.equal(row.note, 'Phone version');
+    assert.equal(row.version, 3);
+    assert.equal(row.status, 'pending_review', 'changed content waits for review again');
+    assert.equal(Number((await db('field_metric_values').where({ report_id: entry.id }).first()).value), 14);
+    const revs = await db('field_report_revisions').where({ report_id: entry.id }).orderBy('id');
+    const byKind = Object.fromEntries(revs.map((r) => [r.is_conflict ? 'phone' : r.source === 'staff' ? 'staff' : 'original', r]));
+    assert.equal(byKind.phone.resolution, 'kept');
+    assert.equal(byKind.phone.version, 3);
+    assert.equal(byKind.staff.resolution, 'discarded');
+    assert.equal(byKind.original.resolution, null);
+    const boot = await field(worker).get('/api/field/bootstrap').expect(200);
+    assert.equal(boot.body.myReports.find((r) => r.id === entry.id).version, 3, 'the phone learns the new version');
+    assert.equal((await auditRows('report.resolve_conflict', entry.id)).length, 1);
+  });
+
+  test('keeping the current version marks the phone version not used and changes nothing else', async () => {
+    const entry = await postEntry(worker, school.id, { note: 'Original note' });
+    await form(editor, `/admin/entries/${entry.id}/edit`, { expectedVersion: 1, visitDate: today, note: 'Staff version' }).expect(303);
+    await field(worker).post(`/api/field/reports/${entry.id}/revisions`, { ...entry, revisionId: randomUUID(), baseVersion: 1, note: 'Phone version' }).expect(201);
+    const conflict = await db('field_report_revisions').where({ report_id: entry.id, is_conflict: true }).first();
+    await form(editor, `/admin/entries/${entry.id}/conflicts/${conflict.id}`, { keep: 'current' }).expect(303);
+    const row = await reportRow(entry.id);
+    assert.equal(row.note, 'Staff version');
+    assert.equal(row.version, 2);
+    assert.equal((await db('field_report_revisions').where({ id: conflict.id }).first()).resolution, 'discarded');
+    // Now it can be approved.
+    await form(editor, `/admin/entries/${entry.id}/approve`, { expectedVersion: 2 }).expect(303);
+    assert.equal((await reportRow(entry.id)).status, 'approved');
+    // A choice already made can't be made again.
+    await form(editor, `/admin/entries/${entry.id}/conflicts/${conflict.id}`, { keep: 'phone' }).expect(303);
+    assert.equal((await reportRow(entry.id)).note, 'Staff version');
+  });
+});
+
+describe('the same check-in covered by two entries (§9.7)', () => {
+  test('both are kept; the reviewer chooses which completes it and the other stays a regular approved entry', async () => {
+    const project = await makeProject({ members: [worker, colleague] });
+    const checkinId = project.checkins['Monthly check-in'];
+    const first = await postEntry(worker, project.id, { checkinIds: [checkinId], metrics: { [attendance]: 20 } });
+    const second = await postEntry(colleague, project.id, { checkinIds: [checkinId], metrics: { [attendance]: 22 } });
+
+    const show = await page(editor, `/admin/entries/${first.id}`).expect(200);
+    assert.match(show.text, /Another entry also covers this check-in/);
+    assert.match(show.text, /Which entry completes these check-ins/);
+
+    await form(editor, `/admin/entries/${first.id}/approve`, { expectedVersion: 1, [`checkin-${checkinId}`]: 'this' }).expect(303);
+    assert.equal(await checkinState(checkinId), 'done');
+    // The second is approved too; by default the check-in stays with the approved first.
+    await form(editor, `/admin/entries/${second.id}/approve`, { expectedVersion: 1 }).expect(303);
+    assert.equal((await reportRow(second.id)).status, 'approved');
+    const links = await db('field_report_checkins').where({ checkin_id: checkinId }).pluck('report_id');
+    assert.deepEqual(links, [first.id]);
+    const [a] = await auditRows('report.approve', second.id);
+    assert.deepEqual(a.after.checkinsLeftToAnotherEntry, [checkinId]);
+  });
+
+  test('choosing the later entry moves the check-in to it', async () => {
+    const project = await makeProject({ members: [worker, colleague] });
+    const checkinId = project.checkins['Monthly check-in'];
+    const first = await postEntry(worker, project.id, { checkinIds: [checkinId], metrics: { [attendance]: 20 } });
+    const second = await postEntry(colleague, project.id, { checkinIds: [checkinId], metrics: { [attendance]: 22 } });
+    await form(editor, `/admin/entries/${first.id}/approve`, { expectedVersion: 1 }).expect(303);
+    await form(editor, `/admin/entries/${second.id}/approve`, { expectedVersion: 1, [`checkin-${checkinId}`]: 'this' }).expect(303);
+    const links = await db('field_report_checkins').where({ checkin_id: checkinId }).pluck('report_id');
+    assert.deepEqual(links, [second.id]);
+    assert.equal(await checkinState(checkinId), 'done');
+  });
+});
+
+describe('admin Home (§9.2)', () => {
+  test('shows field entries to review, check-ins on schedule and project progress', async () => {
+    const { WAITING_SQL } = await import('../../src/services/reports.js');
+    const res = await page(editor, '/admin').expect(200);
+    // New entries plus approved ones with late photos, the queue's default list.
+    const waiting = Number((await db('field_reports as fr').whereRaw(WAITING_SQL).count({ n: '*' }))[0].n);
+    assert.ok(waiting >= Number((await db('field_reports').where({ status: 'pending_review' }).count({ n: '*' }))[0].n));
+    assert.match(res.text, new RegExp(`data-card="entries-to-review">\\s*<a class="home-card__link" href="/admin/entries">\\s*<span class="home-card__count">${waiting}<`));
+    assert.match(res.text, /data-key-metric="checkins-on-schedule"/);
+    assert.match(res.text, /Check-ins on schedule/);
+    assert.match(res.text, /Project progress/);
+    // The most recently updated active project is a test project with entries.
+    assert.match(res.text, /Review test school \d+/);
+  });
+});

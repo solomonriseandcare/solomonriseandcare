@@ -916,3 +916,384 @@ another. "§" numbers refer to the specification.
 - **Server-side assertions read the database** through a superuser connection
   (`helpers/db.js`, used for reads only), because the admin review screen arrives in
   phase 3 and the stored image bytes (`media_blobs`) must be inspected directly.
+
+## 15. Review: Field entries, Approvals and Numbers we count (phase 3)
+
+### Decisions and the states they start from
+
+- **Which decision from which state.** Approve works from Waiting and from Sent back
+  for changes; Send back and Reject only from those two waiting states; Withdraw only
+  from Approved. A reviewer may change their mind until a decision is final, and an
+  approved entry changes only through the audited Withdraw.
+- **Self-approval (§4 note 2) is about approving.** Approving, correcting an approved
+  entry or approving its photos is refused for one's own entry (403 `own_entry`);
+  sending one's own entry back, rejecting or withdrawing it is allowed, since none of
+  those can inflate results. Admin+field users don't see their own entries in their
+  Approvals inbox; the queue still lists them, marked "You sent this", and Home's count
+  stays global so it matches the queue it links to.
+- **Nothing unseen is approved.** Approving is refused while two versions of the entry
+  wait for a choice (409 `conflict_open`) and on a stale form (409 `stale_entry`).
+- **Reject and Withdraw close an open conflict instead of refusing.** A phone version
+  still waiting for "Keep this version" is marked not used in the same transaction and
+  listed in the audit row (`after.phoneVersionsNotUsed`); it stays in the history.
+  Closing an entry publishes nothing, and refusing would delay "take this off the
+  results now".
+- **One comment column.** The needs-changes comment and the reject or withdraw reason
+  are stored in `field_reports.review_comment`, and approving clears it, so the phone
+  never shows a stale "needs changes"; the audit log keeps every comment.
+- **Withdrawing an approved entry reverts only its numbers and check-ins.** Its photos
+  and any story stay as they are, so a wrong number never breaks a page; taking a
+  person's photo or story down is a consent withdrawal (§9.9).
+- **A check-in covered by two entries.** Approving removes the link from the entry that
+  does not complete it and records the move in the `report.approve` audit row; by
+  default an already-approved entry keeps the check-in, so credit never moves silently
+  (§9.7: the other stays a regular approved entry).
+
+### Photos during review
+
+- **"Keep internal only" sets `media.review_status = 'rejected'`** and never touches
+  `media.keep_internal`, which stays the field worker's own choice (§10.3): their
+  refusal on the phone can't be overridden, and both reviewer choices can be reversed
+  per photo. Keeping a public photo internal runs `consent.fallBackFromMedia` in the
+  same transaction (CMS cache cleared after commit).
+- **The approve form preselects "Approve photo" only for photos that could go public**
+  under `v_media_public_usable`; every other photo defaults to internal, so a hurried
+  click never approves a photo nobody may see.
+- **Photos that arrive after approval** (§10.7 uploads photos after their report) stay
+  pending and get their own Approve / Keep internal buttons on the entry page, so
+  nobody approves a photo they haven't seen. Such entries count as waiting: one
+  definition, `WAITING_SQL` in `services/reports.js`, feeds the queue's "Waiting for
+  review" list, Home's "Field entries to review" card and the Approvals section (which
+  also lists open conflicts).
+- **Rejecting an entry marks its still-pending photos 'rejected'**, so photos from a
+  rejected entry are never offered for the website.
+- **Viewers** (entries.view without consent.manage) see how many consent records an
+  entry and each photo has and the photo's website verdict, never who gave consent or
+  what they allowed; the records are removed in the service, so they never reach the
+  template (§4, §5.2).
+- **The entry page's mini-map imports `drawMiniMap` from `/field/minimap.js`** rather
+  than copying it: the same renderer and look, no tiles, no third-party code.
+
+### Conflicts and staff corrections
+
+- **Keeping the phone's version** gives it the next version number, marks the replaced
+  live revision 'discarded', re-links its consents and drops check-in or number links
+  that no longer exist, so `field_reports.version` always matches one kept revision.
+- **Staff corrections cover visit date, note and numbers only** and leave the status
+  as it is (editing a waiting entry is part of reviewing it). The sender may not
+  correct their own approved entry; rejected and withdrawn entries are closed to edits.
+
+### Stories from approved entries
+
+- **Approving a story entry calls `stories.createStoryFromEntry` inside the approval
+  transaction**, so there is one rule for drafts: one story per entry (idempotent),
+  titled "Story from {project}", the note cut at a word to 1500 characters with an
+  ellipsis (the flash and the change note say so; notes may hold 2000, stories 1500,
+  §5.2), linked to the entry's non-withdrawn, story-allowing consent that is not
+  attached to a photo (the story's subject), else the earliest. Nothing is published.
+- **Lock order.** `approveEntry` updates the status and creates the draft story (which
+  share-locks the story's consent) before touching photo rows, the same order as
+  consent withdrawal (consent, then stories and media), so an approval and a
+  withdrawal on the same consent wait for each other instead of deadlocking.
+
+### Queue, Home and the Approvals inbox
+
+- **Queue order:** waiting and conflict lists oldest first (§9.7); decided lists newest
+  decision first; "All" newest received first.
+- **Home:** "Field entries to review" uses `reports.countWaiting()`, so it matches the
+  queue's default list; "Project progress" orders active projects by the later of the
+  project's `updated_at` and its newest entry's.
+- **Approvals is a registry.** Sections register through `registerApprovalSource()` or
+  a module in `src/services/approvals/` (auto-imported in name order), each with key,
+  label, capability, order, `count()`, `list()` and optional `listHref` / `emptyText`,
+  so later phases add sections without editing Approvals. The Field entries section
+  also lists entries with two versions waiting, even if decided; the Stories section
+  lists draft, in-review and sent-for-approval stories and links to the project's
+  Stories tab (`/admin/projects/{id}/stories#story-{id}`, §9.6).
+- **Website changes sent for approval live in one section**,
+  `src/services/approvals/website-changes.js` (project text and business profiles so
+  far). Phase 4 adds its blocks and lists to that file rather than a second section.
+
+### Numbers we count (metric definitions, §9.6)
+
+- **Address:** `/admin/projects/numbers`, inside Projects & check-ins where §9.6 places
+  it; `metrics.js` loads before `projects.js` alphabetically, so it matches before
+  `/projects/:id`.
+- **What clears an approval.** Changing unit, value type, currency, aggregation or
+  period clears it; changing "Show on the website" or the pillar does not. The site
+  never shows a figure computed differently from the one approved.
+- **No placeholder goes public as an explanation.** Approval is refused (422
+  `needs_definition`) while the published meaning is empty or the seed's "Needs SRCA
+  definition", or the counting rule is that text; an empty counting rule is allowed
+  (the figure then shows none). Once approved, publishing text that fails the same
+  check is refused with the draft kept; the approval is not removed automatically.
+- **A new number's key** is made from its label (lower_snake, `_2`/`_3` when taken) and
+  never changes. Its first text is published at creation, like the seeds, but it
+  starts not public and not approved.
+
+## 16. Public results and data pages (phase 3)
+
+### Approved-only figures, progress and check-ins
+
+- **Public progress is approved-only** (§2.2 wins over showing §5.3's on-schedule
+  share, which counts check-ins sent but not yet reviewed). New schema objects:
+  `v_checkins.public_state` (no 'submitted'), `is_public_tracked` and
+  `public_done_by_example`, and `v_project_progress`'s `public_progress_pct`,
+  `public_progress_is_example`, `public_next_due_date`, `public_approved_report_count`,
+  `public_last_approved_visit_date` and `public_last_update_is_example`. They behave as
+  if entries waiting for review, and example entries while `show_example_data` is off,
+  did not exist: a check-in sent inside its window counts nowhere publicly until
+  approved, and one past its window stays Overdue. Staff columns keep §5.3's meaning
+  (admin Home's "Check-ins on schedule" and the phone still use them). The phase 5 map
+  reads the `public_*` columns. The earlier column `on_schedule_pct_approved` was
+  removed: it was wrong for check-ins still inside their window, and nothing used it.
+- **Recent check-ins** on a project page (§6.3 "done or overdue") are the latest 6
+  tracked check-ins in public state done or overdue: the check-in's name, its due date
+  and a badge. No people are named.
+- **The progress bar.** "{count}% complete" or "{count}% of check-ins on schedule",
+  following the rule's kind. With nothing measurable yet the words say "Progress not
+  measured yet" and no bar is drawn, since an empty bar would read as 0%.
+- **Example badges on progress.** On a real project, progress and a recent check-in
+  marked done only by sample entries carry the Example badge (card, project page);
+  example projects already carry one, so they get no second badge.
+- **Empty states** say results appear "once SRCA publishes figures", not "once entries
+  are reviewed": a reviewed entry makes no public figure until SRCA approves the number
+  for the website (§9.6).
+- **Shared figure wording** (As of {date}, How we count this, What this number means,
+  How we avoid counting twice, Based on {n} / Based on 1 entry) is declared once in
+  `src/content/pages/impact.js`, labelled "used on many pages", and reused everywhere,
+  so the owner edits it in one place. The keys keep their `impact.results.*` names.
+
+### Results API (§11.1)
+
+- **`/api/public/results`** returns a bare array: the 7 §11.1 fields plus `key` (labels
+  are editable), `isExample` (§2.3) and `countingRule`; `pillar` is the pillar's key. A
+  metric with no counted entry is left out (it would have no number and no As-of date).
+  `Cache-Control: public, max-age=30, must-revalidate`, like the pins API.
+
+### Where a number comes from (§9.7)
+
+- **Every public figure links to its sources for signed-in staff**, decided per request
+  from metrics.view. Signed-in pages are already `private, no-store`, so no shared
+  cache can carry the link to visitors; its wording is a CMS block. Our impact links to
+  `/admin/projects/numbers/:id/sources`, a project's figure adds `?projectId=`, a
+  pillar's share adds `?pillarId=`, and a business figure links to the single entry it
+  comes from. With both parameters `projectId` wins; a bad value falls back to the Our
+  impact list, so an old bookmark still opens.
+
+### Our work pages and each pillar's share
+
+- **"That pillar's results" (§6.3)** are (1) the numbers assigned to the pillar, with
+  their Our impact figure, then (2) every public number with no pillar ("Any pillar"),
+  counted over only that pillar's projects (`projects.focus_area_id` →
+  `focus_areas.pillar_id`) with `v_public_results`' rules. Without (2), people_served,
+  seeded with no pillar because it covers every area, could never appear on a pillar
+  page. Approved entries of unpublished projects still count, as on Our impact.
+- **The share has its own §5.3-style views**, new in this phase:
+  `v_pillar_metric_entries` (the entries that count; its provenance list) and
+  `v_pillar_results` (the figure). They narrow `v_public_metric_entries`' counted rows
+  to projects whose newest period is the pillar's newest period, which gives exactly
+  the per-pillar window with no second set of ranking rules, and neither the page nor
+  the admin computes the figure inline, so the list and the number cannot disagree.
+- **Shared page parts.** Our work pages share section headings and empty states
+  (`our_work.common.*`); only meta, hero and goals are per pillar, so a pillar added
+  later through the Data screen still gets a complete page.
+
+### Project board, cards and formats
+
+- **Card wording and the four status words** live in `projectBoard.js` and are reused
+  by Our work cards and project pages.
+- **The star means "featured on the map":** a live, published pin with a published
+  version, on a project with at least one approved entry, ordered by `tour_order`. That
+  mirrors the map's own gate, so the star never promises a pin the tour leaves out.
+- **Filters** are `?pillar=<page address>&status=<status>&province=<id>`; values that
+  are invalid or name nothing are ignored rather than answering 400, so old or
+  hand-typed links still show the board. Provinces are offered only where a published
+  project exists. The board renders every card and marks those outside the filters
+  `hidden`; the server and `board.js` match on the same three data attributes, so the
+  paths with and without JavaScript agree, and `board.js` uses `replaceState` so filter
+  clicks don't pile up history entries.
+- **Formats:** dates "Mar 5, 2026", next check-in "March 2026"; numbers with en-US
+  grouping, whole numbers without decimals, others to 1 decimal (2 for money), percent
+  units as "45%". Card summaries are cut at a word after about 220 characters; the
+  project page shows the full summary.
+- **Cover image:** the project's published cover if publicly usable, else its newest
+  usable field photo (`v_project_latest_photo`), else none (the six illustrations
+  arrive in phase 5). Photos are thumbnails only, with no link to the full size, to
+  keep pages light on slow connections.
+
+### Project and business pages
+
+- **Check-in plan sentences** are built from CMS pieces (schedule phrase, "with", "and",
+  "a photo", "{count} photos", "a written report") plus the numbers' published labels;
+  a number with no published label is left out. Quarterly is worded as every 3×N
+  months; one-time phrases get a comma before "with". Only active rules show, each
+  with its name; the wrapper carries `data-cms-source="checkin_rule:id"`.
+- **Stories** come only from `stories.listPublicStories()`; a person's name appears only
+  when the consent allows it, through the CMS line `project.stories.name`.
+- **Business pages:** a business with no published text uses its project's name; its
+  help link is `/contact?project=<project address>`. A figure carries its own Example
+  badge only on a real business. Story, photo and business sections are left out when
+  empty; results, goals and check-ins sections show a CMS empty-state sentence.
+
+## 17. People & consent and media serving (phase 3)
+
+### Serving files (`/media/:id`, §11.4)
+
+- **Who sees non-public files:** admins, editors and viewers see any file (§11.4);
+  field-only accounts see public files plus their own uploads and the photos and covers
+  of their assigned projects (§4 limits them to those projects). Anything else answers
+  404, never 403, even when If-None-Match matches, so nobody can probe which ids exist.
+- **ETags and types.** A thumbnail's ETag is `"<sha256>-thumb"` (the SHA-256 describes
+  the full file, and a strong ETag must change with the bytes); its Content-Type comes
+  from its magic bytes (thumbnails have no stored type). `size=thumb` for a file with no
+  thumbnail (PDFs, seeded SVGs) sends the full file.
+- **Every media response carries `Content-Security-Policy: default-src 'none';
+  sandbox`**, so a seeded SVG or a PDF opened directly can never run script on the
+  site's origin. PDFs download as `srca-<id>.pdf` (media rows have no file name).
+
+### What a consent link means
+
+- **A linked consent always means "someone is shown".** Linking marks the photo
+  `people_in_photo = 'yes'`; the field API refuses consents with "nobody" or "not
+  sure" (422 `consent_without_people`); `v_media_public_usable` and the reviewer's
+  website note apply the consent checks to any field photo with links.
+- **`keep_internal` is never changed on field photos**: it is the field worker's own
+  choice, shown that way on the review screen. A link to a consent that refuses photos
+  hides the picture through `v_media_public_usable` only while the link exists, so
+  unlinking a mistaken link is a full undo.
+- **Unlinking does not reverse the "yes" mark.** A field photo first marked "nobody
+  shown" stays off the website if its only consent link is removed, until a consent
+  that allows photos is linked. This is fail-closed under §2.5 "consent first": the app
+  can't tell whether the link or the original "nobody" was the mistake (documented on
+  `unlinkMedia`). An editor's "People in this photo" correction belongs to the phase 4
+  Photos & files screen (§8.4).
+- **Website images obey linked consents too** in `v_media_public_usable`, so the view
+  is the single guarantee; a withdrawal also sets `keep_internal` on linked website
+  images as a second guard (their links can never be removed afterwards, so the flag
+  never needs undoing).
+- **A consent added in the admin must allow at least one thing**, the phone's rule.
+
+### The withdrawal cascade (§9.9)
+
+- **The cascade rewrites version history**, not only read-time checks: pins clear
+  `photo_media_id` (falling to the project's newest usable photo, then the
+  illustration), image blocks take their newest earlier usable version (or the registry
+  default; versions with no description that aren't marked decorative are skipped,
+  since they would fail §8.7's alt-text check), and project covers and business photos
+  are cleared, so the admin screens, the history and "Used on" agree with the public.
+  Read-time checks stay as the safety net. The same fallback runs whenever a link,
+  unlink or "Keep internal only" stops a picture being usable.
+- **Fallback versions publish immediately**, even with "Require approval before
+  publishing" on: taking a picture down must not wait for a second person.
+- **An editor's pending draft on an affected record is kept:** set aside, the live
+  version republished without the photo, then the draft restored (minus the photo if
+  it used it), with its approval request restored when it didn't use the photo.
+- **One savepoint per record inside the single transaction.** A record that can't be
+  rewritten is listed in `needsAttention` and the flash instead of rolling back the
+  withdrawal: a failed withdrawal is the worse outcome, and the public is already
+  protected by the read-time checks.
+- **Stories are withdrawn by `stories.withdrawStoriesForConsent`** (status 'withdrawn',
+  audited `story.withdraw`), called after the consent row is locked and marked. Lock
+  order everywhere: the consent row first, then stories.
+- **Withdrawal date:** today means now; a past day means the start of that day in the
+  staff time zone, never earlier than `obtained_at`. Future dates and dates before the
+  consent was given are refused (422).
+- **A withdrawal can't be undone:** a second attempt is 409 `already_withdrawn`, and a
+  withdrawn consent can be neither linked nor unlinked (the link keeps its photos
+  hidden). If the person agrees again, staff add a new record.
+- **Audit actions** `consent.create`, `consent.link_media`, `consent.unlink_media`,
+  `consent.withdraw`; names are left out of the audit snapshots (minimal data).
+- **The list** shows 50 per page, newest consent first; bad filter values in a
+  hand-edited address are ignored.
+
+## 18. Stories and business profiles (phase 3)
+
+- **Admin pages live under the project** (`/admin/projects/:id/stories` and `/business`):
+  §9.6 makes them project tabs, and the sidebar marks Projects & check-ins with no
+  change to `areas.js`.
+- **Story statuses.** 'withdrawn' is set only by a consent withdrawal and is final
+  (read-only, never republished); an editor's "Take off the website" sets 'draft'. A
+  live story whose new draft is sent for approval stays 'published' and carries
+  `approval_requested_*`; 'in_review' is only for stories not yet live, otherwise asking
+  for approval of an edit would take the live story down.
+- **Consent locking.** Every path that depends on a consent share-locks the consent row
+  before the story, the withdrawal's order, so a publish and a withdrawal queue rather
+  than deadlock, and whichever commits second sees the other.
+- **Names (§5.2 "names are staff-only").** The public name is the subject's, or the
+  consenter's when they agreed for themselves, and only with `allows_name`; a guardian's
+  name is never shown. Publishing is refused (422 `name_not_allowed`) when the title or
+  text contains the subject's full name without `allows_name`, or a parent's or
+  guardian's name at all (they agreed for the child, not to be named, and naming them
+  identifies the child). Only whole names are checked (first names alone are too common
+  to refuse on), and the name the public list itself would show is never refused.
+- **The story consent picker** offers consents from this project's own entries plus
+  consents entered without an entry; one given for another project's entry is about
+  someone in that project.
+- **Discard draft is refused for a record never published**; `versions.discardDraft`
+  would otherwise leave it with no text at all.
+- **Taking off and cancelling.** Cancelling the approval request of a record that was
+  never live is audited as `story.cancel_approval` / `business.cancel_approval`, not
+  `*.unpublish`. The flash afterwards is worded from what the service found (`wasLive`),
+  not from the button pressed, so it stays true when someone else acted first.
+- **Both ask on a page of their own** (gate, phase 3). "Take off the website" and
+  "Cancel the approval request" are links to a confirmation page
+  (`views/admin/businesses/confirm.ejs`, shared with stories), as on Team, so the
+  question is asked even without JavaScript (CONVENTIONS "Admin shell"). Its button
+  reads "Yes, cancel the request" next to "Cancel", so two buttons never both start
+  with "Cancel".
+- **Business profiles.** Stage and start date are plain columns (§5.2), saved directly
+  and audited `business.update`; name, text and photo are versioned. Publishing sets
+  `is_published = true`, "Take off the website" sets it false. A newly chosen photo must
+  already be in `v_media_public_usable`; keeping one that has since lost its consent is
+  allowed, so the rest can still be fixed, and Publish then refuses it. Figures come
+  from `v_business_figures`; with example data switched off, the admin says so instead
+  of "Not reported yet". Viewers never see consent names or withdrawal reasons on story
+  pages (§4 gives viewers no People & consent access).
+
+## 19. Database, app and demo data (phase 3)
+
+- **JIT is switched off per connection** (a `pg` startup option), not with ALTER ROLE:
+  the progress views otherwise spend about 350 ms compiling a sub-millisecond query,
+  and the option travels with the app to RDS with no extra DDL step or round trip.
+- **A redirect carrying a flash saves the session first** (app-wide), and sign-in steps
+  save explicitly; only those cases, since saving on every redirect would create
+  session rows for anonymous visitors.
+- **Demo data for phase 3** ticks only 2 check-ins (the rainwater installation photos,
+  100% complete; the co-op's first monthly numbers, 25% on schedule); the other approved
+  entries are "Something else" posts, because the offline E2E test needs 10 due or
+  overdue check-ins and phase 2 leaves 13.
+- **Only the approved example number (`example_people_reached`) feeds Our impact.**
+  SRCA's own seeded numbers stay unapproved with "Needs SRCA definition" text;
+  approving them would publish that placeholder.
+- **Demo pictures** are flat SVG illustrations drawn by Playwright's Chromium
+  (`scripts/make-demo-images.mjs`: 960×640 JPEG plus a 240×160 thumbnail, quality 0.72),
+  embedded as base64 that Postgres decodes (about 191 KB), so the seed stays plain SQL;
+  they pass the same no-EXIF/XMP/IPTC/trailing-bytes rules as uploads. No photo of a
+  real person is committed.
+- **Phase 3 demo rows use fixed UUIDs** with an `e3` prefix (entries `e3000000-…`,
+  consents `e3c00000-…`, media `e3a00000-…`, stories `e3500000-…`), so rows can link by
+  id and the section is safe to run twice.
+
+## 20. End-to-end tests (phase 3)
+
+- **The core-loop and check-in plan specs build their own School / education project**
+  through the admin instead of using a seeded school: the offline spec needs every due
+  check-in the demo seed leaves, and runs after them alphabetically.
+- **A second field account, `field2`**, starts on no project and is added to each
+  spec's field team through the admin; posting as `field` would add projects to that
+  phone and break the offline spec's exact count of 6.
+- **The test check-in counts toward completion** with an end date of today + 40 days
+  (always 2 check-ins), so only approval, never posting, can move the public bar; the
+  expected 50% is confirmed against `v_project_progress`.
+- **Staff use Desktop Chrome contexts** while the phone stays a Pixel 7 (§1.1), and
+  separate contexts keep the staff and field sessions apart.
+- **Our impact is checked as before/after** (+17 on the value, +1 on the entry count,
+  As of = the post's visit date), so it holds whatever the seed or earlier specs
+  counted. Project and consenter names carry a random tag, so specs can be repeated in
+  one database and the consent search finds only that record.
+- **Waiting for the right thing.** Admin form helpers wait for the navigation the POST
+  causes, not just a matching address (a form that redirects to its own address would
+  pass early); `postAndSend` waits for a new history record and empty outbox stores
+  (an empty outbox alone also holds just before Post saves anything; this race caused
+  the first core-loop failure).

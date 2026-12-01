@@ -1651,8 +1651,17 @@ $$;
 -- inactive rule had by its last day (history stays as it was: still counted, still open
 -- to a late update or a skip), and any check-in an entry covers. A later check-in an
 -- inactive rule keeps only for its entry stops counting if that entry is rejected.
+--
+-- public_state / is_public_tracked are the same rules read the way the public site
+-- must (§2.2, §2.3): as if entries still waiting for review did not exist, and, while
+-- show_example_data is off, as if example entries did not either. So sending an entry
+-- never moves a public bar or a public "Overdue" (only approving it does), and hiding
+-- example data hides the progress built from it, as it hides example figures and
+-- photos. There is no 'submitted' public state. public_done_by_example: the check-in is
+-- publicly done only thanks to example entries, so what it feeds carries the
+-- "Example" badge.
 create view v_checkins as
-with today as (select srca_today() as d)
+with today as (select srca_today() as d, srca_show_example_data() as show_examples)
 select
   c.id,
   c.rule_id,
@@ -1695,14 +1704,28 @@ select
     else 'upcoming'
   end                          as state,
   c.due_date - t.d             as days_until_due,  -- negative once past; for "Due Fri", "In 9 days"
-  t.d                          as today
+  t.d                          as today,
+  case
+    when c.skipped_at is not null               then 'skipped'
+    when cov.public_approved_count > 0          then 'done'
+    when c.due_date + r.due_window_days < t.d   then 'overdue'
+    when c.due_date <= t.d                      then 'due'
+    else 'upcoming'
+  end                          as public_state,
+  (r.is_active
+   or coalesce(c.due_date <= r.end_date, false)
+   or cov.public_approved_count > 0)  as is_public_tracked,
+  (cov.public_approved_count > 0
+   and cov.real_approved_count = 0)   as public_done_by_example
 from checkins c
 join project_checkin_rules r on r.id = c.rule_id
 join projects p on p.id = r.project_id
 cross join today t
 cross join lateral (
   select (count(*) filter (where fr.status = 'approved'))::int as approved_count,
-         (count(*) filter (where fr.status in ('pending_review', 'needs_changes')))::int as waiting_count
+         (count(*) filter (where fr.status in ('pending_review', 'needs_changes')))::int as waiting_count,
+         (count(*) filter (where fr.status = 'approved' and (t.show_examples or not fr.is_example)))::int as public_approved_count,
+         (count(*) filter (where fr.status = 'approved' and not fr.is_example))::int as real_approved_count
   from field_report_checkins frc
   join field_reports fr on fr.id = frc.report_id
   where frc.checkin_id = c.id
@@ -1719,8 +1742,24 @@ cross join lateral (
 --   On schedule: (done + submitted) ÷ (done + submitted + overdue) over check-ins due
 --   in the last 12 months; skipped, due and upcoming ones count in neither part.
 -- Added columns: overdue_count (admin Home), approved_report_count and
--- last_approved_visit_date (the map's public gate "has at least one approved field
--- entry" and the Project board's "Last approved update").
+-- last_approved_visit_date (staff screens).
+--
+-- The public_* columns are what the public site reads (Project board, project and Our
+-- work pages, the P5 map): the same measures made only of v_checkins.public_state over
+-- is_public_tracked check-ins, i.e. as if entries waiting for review (and example
+-- entries while show_example_data is off) did not exist. §5.3's on-schedule share
+-- counts sent-but-unreviewed check-ins as kept, which suits staff and the phone, but
+-- §2.2 lets only approved data change a public number. Keeping a waiting check-in in
+-- the denominator but out of the numerator would be wrong too: one sent inside its
+-- window would then pull the public share down until approved. Publicly it stays where
+-- it would be without the entry: overdue once its window has passed, nowhere before.
+--   public_progress_pct            the public bar, either kind
+--   public_progress_is_example     that bar rests on example entries (Example badge)
+--   public_next_due_date           "Next check-in due {month}"
+--   public_approved_report_count   the map's and the board's gate "has at least one
+--                                  approved field entry" (§7.10)
+--   public_last_approved_visit_date / public_last_update_is_example
+--                                  "Last approved update {date}" and its badge
 --
 -- Phase 2 (src/services/checkins.js header) settles four things this view follows:
 --   * The generator writes past dates only when a plan is first set up (and only for a
@@ -1751,10 +1790,27 @@ with ci as (
     sum(c.weight) filter (where c.counts_toward_completion and c.state = 'submitted') as submitted_weight,
     count(*) filter (where c.state in ('done', 'submitted')
                        and c.due_date > (c.today - interval '12 months')::date and c.due_date <= c.today) as kept_12m,
+    count(*) filter (where c.state = 'done'
+                       and c.due_date > (c.today - interval '12 months')::date and c.due_date <= c.today) as done_12m,
     count(*) filter (where c.state = 'overdue'
                        and c.due_date > (c.today - interval '12 months')::date) as overdue_12m,
     count(*) filter (where c.state = 'overdue') as overdue_count,
-    min(c.due_date) filter (where c.state in ('upcoming', 'due')) as next_due_date
+    min(c.due_date) filter (where c.state in ('upcoming', 'due')) as next_due_date,
+    -- is_public_tracked implies is_tracked, so the WHERE below keeps every public row.
+    sum(c.weight) filter (where c.is_public_tracked and c.counts_toward_completion
+                            and c.public_state <> 'skipped') as public_completion_weight,
+    sum(c.weight) filter (where c.is_public_tracked and c.counts_toward_completion
+                            and c.public_state = 'done') as public_done_weight,
+    bool_or(c.public_done_by_example) filter (where c.is_public_tracked and c.counts_toward_completion
+                                                and c.public_state = 'done') as public_completion_example,
+    count(*) filter (where c.is_public_tracked and c.public_state = 'done'
+                       and c.due_date > (c.today - interval '12 months')::date and c.due_date <= c.today) as public_done_12m,
+    count(*) filter (where c.is_public_tracked and c.public_state = 'overdue'
+                       and c.due_date > (c.today - interval '12 months')::date) as public_overdue_12m,
+    bool_or(c.public_done_by_example) filter (where c.is_public_tracked and c.public_state = 'done'
+                                                and c.due_date > (c.today - interval '12 months')::date
+                                                and c.due_date <= c.today) as public_on_schedule_example,
+    min(c.due_date) filter (where c.is_public_tracked and c.public_state in ('upcoming', 'due')) as public_next_due_date
   from v_checkins c
   where c.is_tracked
   group by c.project_id
@@ -1791,8 +1847,14 @@ completion_rules as (
   select distinct r.project_id from project_checkin_rules r where r.counts_toward_completion
 ),
 approved as (
-  select fr.project_id, count(*)::int as approved_report_count, max(fr.visit_date) as last_approved_visit_date
+  select fr.project_id,
+         count(*)::int as approved_report_count,
+         max(fr.visit_date) as last_approved_visit_date,
+         (count(*) filter (where s.show_examples or not fr.is_example))::int as public_approved_report_count,
+         max(fr.visit_date) filter (where s.show_examples or not fr.is_example) as public_last_approved_visit_date,
+         max(fr.visit_date) filter (where not fr.is_example) as real_last_approved_visit_date
   from field_reports fr
+  cross join (select srca_show_example_data() as show_examples) s
   where fr.status = 'approved'
   group by fr.project_id
 ),
@@ -1804,11 +1866,24 @@ calc as (
     coalesce(ci.done_weight, 0) as done_weight,
     coalesce(ci.submitted_weight, 0) as submitted_weight,
     coalesce(ci.kept_12m, 0) as kept_12m,
+    coalesce(ci.done_12m, 0) as done_12m,
     coalesce(ci.overdue_12m, 0) as overdue_12m,
     coalesce(ci.overdue_count, 0)::int as overdue_count,
     ci.next_due_date,
     coalesce(a.approved_report_count, 0) as approved_report_count,
-    a.last_approved_visit_date
+    a.last_approved_visit_date,
+    coalesce(ci.public_completion_weight, 0) + coalesce(ng.weight, 0) as public_total_weight,
+    coalesce(ci.public_done_weight, 0) as public_done_weight,
+    coalesce(ci.public_completion_example, false) as public_completion_example,
+    coalesce(ci.public_done_12m, 0) as public_done_12m,
+    coalesce(ci.public_overdue_12m, 0) as public_overdue_12m,
+    coalesce(ci.public_on_schedule_example, false) as public_on_schedule_example,
+    ci.public_next_due_date,
+    coalesce(a.public_approved_report_count, 0) as public_approved_report_count,
+    a.public_last_approved_visit_date,
+    coalesce(a.public_last_approved_visit_date > a.real_last_approved_visit_date
+             or (a.public_last_approved_visit_date is not null and a.real_last_approved_visit_date is null),
+             false) as public_last_update_is_example
   from projects p
   left join ci on ci.project_id = p.id
   left join not_yet_generated ng on ng.project_id = p.id
@@ -1823,7 +1898,11 @@ pct as (
     case when has_completion and total_weight > 0
          then round(100.0 * (done_weight + submitted_weight) / total_weight)::int end as completion_pct_with_submitted,
     case when kept_12m + overdue_12m > 0
-         then round(100.0 * kept_12m / (kept_12m + overdue_12m))::int end as on_schedule_pct
+         then round(100.0 * kept_12m / (kept_12m + overdue_12m))::int end as on_schedule_pct,
+    case when has_completion and public_total_weight > 0
+         then round(100.0 * public_done_weight / public_total_weight)::int end as public_completion_pct,
+    case when public_done_12m + public_overdue_12m > 0
+         then round(100.0 * public_done_12m / (public_done_12m + public_overdue_12m))::int end as public_on_schedule_pct
   from calc
 )
 select
@@ -1839,7 +1918,15 @@ select
   next_due_date,
   overdue_count,
   approved_report_count,
-  last_approved_visit_date
+  last_approved_visit_date,
+  -- The public site's reading (see the header): Project board, project and Our work
+  -- pages, and later the map.
+  case when has_completion then public_completion_pct else public_on_schedule_pct end as public_progress_pct,
+  case when has_completion then public_completion_example else public_on_schedule_example end as public_progress_is_example,
+  public_next_due_date,
+  public_approved_report_count,
+  public_last_approved_visit_date,
+  public_last_update_is_example
 from pct;
 
 -- Added: the metrics the public may see, with their published text: is_public, approved
@@ -2066,6 +2153,101 @@ select
 from totals t
 join v_public_metrics m on m.id = t.metric_definition_id;
 
+-- Added: a pillar's share of each public metric that is about all of SRCA's work (no
+-- pillar, "Any pillar" in the admin, as people_served is seeded), for the Our work
+-- pages (§6.3 "That pillar's results from data"). Without it a pillar page could never
+-- show the figure most of SRCA's work reports. A metric assigned to a pillar needs
+-- none of this: its pillar page shows its v_public_results figure.
+-- Made of the entries v_public_metric_entries counts for their own project's figure,
+-- from the pillar's projects, so every rule of the project and Our impact figures holds:
+--   * a period metric counts only the pillar's newest period: the projects whose own
+--     newest period is that one, each with its counted entries;
+--   * latest adds up each project's most recent value, sum every entry, and max keeps
+--     the entries equal to the pillar's highest value (each alone supports it);
+--   * a percentage is averaged, never added (v_pillar_results).
+-- v_pillar_metric_entries is exactly the entries that count: the admin's "Where does
+-- this number come from?" list for a pillar figure (§9.7) reads it, and
+-- v_pillar_results adds the same rows up, so the list and the number can't disagree.
+create view v_pillar_metric_entries as
+with pool as (
+  select
+    fa.pillar_id,
+    e.metric_definition_id,
+    e.report_id,
+    e.project_id,
+    e.value,
+    e.visit_date,
+    e.received_at,
+    e.is_example,
+    e.project_period_start,
+    m.aggregation,
+    max(e.project_period_start) over (partition by fa.pillar_id, e.metric_definition_id) as pillar_period_start
+  from v_public_metric_entries e
+  join v_public_metrics m on m.id = e.metric_definition_id
+  join projects p on p.id = e.project_id
+  join focus_areas fa on fa.id = p.focus_area_id
+  where e.counts_in_project_result
+    and m.pillar_id is null
+),
+in_period as (
+  select pool.*, max(pool.value) over (partition by pool.pillar_id, pool.metric_definition_id) as top_value
+  from pool
+  -- all_time metrics have no period (null), which "not distinct" treats as equal.
+  where pool.project_period_start is not distinct from pool.pillar_period_start
+)
+select
+  pillar_id,
+  metric_definition_id,
+  report_id,
+  project_id,
+  value,
+  visit_date,
+  received_at,
+  is_example,
+  project_period_start as period_start
+from in_period
+where aggregation <> 'max' or value = top_value;
+
+create view v_pillar_results as
+with totals as (
+  select
+    e.pillar_id,
+    e.metric_definition_id,
+    sum(e.value) as sum_value,
+    avg(e.value) as avg_value,
+    max(e.value) as max_value,
+    max(e.visit_date) as as_of_date,
+    min(e.period_start) as period_start,
+    count(*)::int as source_report_count,
+    bool_or(e.is_example) as includes_example
+  from v_pillar_metric_entries e
+  group by e.pillar_id, e.metric_definition_id
+)
+select
+  t.pillar_id,
+  m.id as metric_definition_id,
+  m.key,
+  m.label,
+  m.definition_text,
+  m.dedupe_rule_text,
+  m.unit,
+  m.value_type,
+  m.currency,
+  m.aggregation,
+  m.period,
+  m.pillar_key,  -- null: these metrics have no pillar of their own
+  case
+    when m.aggregation = 'max' then t.max_value
+    when m.is_percent          then trim_scale(round(t.avg_value, 1))
+    else t.sum_value
+  end as value,
+  t.as_of_date,
+  t.period_start,
+  t.source_report_count,
+  m.is_example or t.includes_example as is_example
+from totals t
+join v_public_metrics m on m.id = t.metric_definition_id;
+
 -- For each business, the latest approved "employees" and "self-sustaining progress"
 -- values, each with its own as-of date (§5.3, §6.3), or nulls for "Not reported yet".
 -- Unlike v_public_results this doesn't wait for the metric definitions to be approved
@@ -2119,6 +2301,13 @@ where srca_show_example_data() or (not bp.is_example and not p.is_example);
 --   * A PDF qualifies only while a published Accountability document uses it, so
 --     application and progress-report files stay private (§9.10).
 --   * Example media is hidden when example data is off (§2.3).
+--   * A website image linked to a consent (People & consent, §9.9) obeys it like a
+--     field photo does, so withdrawing that consent hides it here too (§2.5).
+--   * A linked consent means someone is shown, whatever people_in_photo says: a
+--     "no people" field photo with a consent linked obeys that consent like a "yes"
+--     one. The field API refuses that pair and linkMedia rewrites 'none' to 'yes', so
+--     this only catches a row written some other way (the Data screen, psql), where
+--     a refusal of photos must still win (§2.5).
 create view v_media_public_usable as
 select m.id as media_id
 from media m
@@ -2127,10 +2316,17 @@ where m.deleted_at is null
   and not m.keep_internal
   and (srca_show_example_data() or not m.is_example)
   and (
-    m.kind = 'site_image'
-    or (m.kind = 'field_photo' and m.people_in_photo = 'none')
-    or (m.kind = 'field_photo' and m.people_in_photo = 'yes'
-        and exists (select 1 from media_consents mc where mc.media_id = m.id)
+    (m.kind = 'site_image'
+     and not exists (
+       select 1
+       from media_consents mc
+       join consent_records cr on cr.id = mc.consent_record_id
+       where mc.media_id = m.id
+         and (not cr.allows_photo or cr.withdrawn_at is not null)))
+    or (m.kind = 'field_photo'
+        and (m.people_in_photo = 'none'
+             or (m.people_in_photo = 'yes'
+                 and exists (select 1 from media_consents mc where mc.media_id = m.id)))
         and not exists (
           select 1
           from media_consents mc

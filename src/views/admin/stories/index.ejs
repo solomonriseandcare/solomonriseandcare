@@ -1,0 +1,88 @@
+<%#
+  A project's Stories section (§9.6): its stories with their status and consent, then
+  the approved story entries that have no story yet, and a way to write one from
+  scratch. Each story opens its own page (edit, check the consent, publish).
+  Locals: project, tabs, activeTab, stories [story list shape + updated], entries
+  [{id, visited, excerpt, sentBy, storyConsents, isExample}], canStart, canSeeConsent.
+%>
+<%- include('../projects/_tabs', { project, tabs, activeTab }) %>
+<%
+  const statusBadge = { draft: 'badge--off', in_review: 'badge--waiting', published: 'badge--ok', withdrawn: 'badge--danger' };
+%>
+<section class="admin-section" aria-labelledby="stories-title">
+  <h2 id="stories-title">Stories</h2>
+  <p>A story goes on the website only while the person it is about has agreed to it. When a story entry from the field is approved, a draft story appears here for you to check and publish.</p>
+  <% if (!project.isPublished) { %><p class="notice notice--warning">This project is not shown on the website, so its stories won’t appear there until it is. Turn that on in Details.</p><% } %>
+
+  <% if (stories.length) { %>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th scope="col">Story</th>
+          <th scope="col">Status</th>
+          <th scope="col">Consent</th>
+          <th scope="col">Last saved</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% for (const s of stories) { %>
+        <tr id="story-<%= s.id %>">
+          <th scope="row">
+            <a href="/admin/projects/<%= project.id %>/stories/<%= s.id %>"><%= s.title || 'Untitled story' %></a>
+            <% if (s.isExample) { %><span class="badge badge--example">Example</span><% } %>
+          </th>
+          <td>
+            <span class="badge <%= statusBadge[s.status] ?? '' %>"><%= s.statusLabel %></span>
+            <% if (s.hasUnpublishedChanges && s.status === 'published') { %><br><span class="field__help">Has changes that are not published yet</span><% } %>
+            <% if (s.approvalRequestedAt && s.status === 'published') { %><br><span class="field__help">Changes waiting for approval</span><% } %>
+          </td>
+          <td>
+            <% if (s.consentProblem) { %><strong><%= s.consent.withdrawnAt ? 'Withdrawn' : 'Does not allow a story' %></strong><% } else { %>Allows the story<% } %>
+            <% if (canSeeConsent) { %><br><span class="field__help"><%= s.consent.consenterName %><%= s.consent.subjectKind === 'child' ? ' (for a child)' : '' %></span><% } %>
+          </td>
+          <td><%= s.updated %></td>
+        </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+  <% } else { %>
+  <%- include('../../partials/admin/empty', {
+    emptyTitle: 'No stories yet.',
+    emptyText: canStart
+      ? 'Approved story entries from the field appear below. You can also write a story yourself, as long as the person has agreed to it.'
+      : 'When field staff send a story and it is approved, it appears here.',
+  }) %>
+  <% } %>
+</section>
+
+<% if (canStart) { %>
+<section class="admin-section" aria-labelledby="entries-title">
+  <h2 id="entries-title">Approved story entries without a story</h2>
+  <% if (entries.length) { %>
+  <ul class="check-list">
+    <% for (const e of entries) { %>
+    <li class="panel">
+      <p><strong>Sent by <%= e.sentBy %>, visit on <%= e.visited %></strong> <% if (e.isExample) { %><span class="badge badge--example">Example</span><% } %></p>
+      <p><%= e.excerpt %></p>
+      <% if (e.storyConsents > 0) { %>
+      <p><a class="button" href="/admin/projects/<%= project.id %>/stories/new?entry=<%= e.id %>">Make a story from this entry</a></p>
+      <% } else { %>
+      <p class="field__help">No consent that allows a story came with this entry. Record one in People &amp; consent (from a paper form, for example), then make the story here.</p>
+      <p><a class="button" href="/admin/projects/<%= project.id %>/stories/new?entry=<%= e.id %>">Make a story with another consent</a></p>
+      <% } %>
+    </li>
+    <% } %>
+  </ul>
+  <% } else { %>
+  <p>None right now. Story entries appear here once they are approved in Field entries.</p>
+  <% } %>
+</section>
+
+<section class="admin-section" aria-labelledby="write-title">
+  <h2 id="write-title">Write a story yourself</h2>
+  <p>For a story you heard in person. You will choose the consent that covers it: the person must have agreed to share their story.</p>
+  <p><a class="button button--primary" href="/admin/projects/<%= project.id %>/stories/new">Write a new story</a></p>
+</section>
+<% } %>

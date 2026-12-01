@@ -1,0 +1,306 @@
+<%#
+  One field entry and its review (§9.7): what was sent, the check-ins it covers with
+  their requirements, the numbers, the note or story, the photos with everyone's
+  consent, the exact location (staff only), the app version, the revision history,
+  and, for reviewers, the decisions.
+
+  Approve is one form at the bottom (#approve-form); the per-photo and per-check-in
+  choices sit next to what they are about and join that form through their `form`
+  attribute, so nothing is nested and the page reads in a natural order.
+  Locals: entry (services/reports.js getEntry; without consentDetails its consent
+  lists are empty and only consentCount is set), isOwn, consentDetails, canReview,
+  canApprove, canDecide, canWithdraw, canEdit, canDecidePhotos, mapData.
+%><%
+  const paragraphs = (text) => String(text ?? '').split(/\n{2,}/).map((p) => p.split('\n'));
+  const contested = entry.checkins.filter((c) => c.others.length);
+  const photoChoice = (ph) => (ph.reviewStatus === 'approved' ? 'approve' : ph.reviewStatus === 'rejected' ? 'internal' : ph.suggested);
+%>
+<p><a href="/admin/entries">← Field entries</a></p>
+<header class="page-header">
+  <h1 class="page-header__title"><%= entry.entryTypeLabel %>: <%= entry.projectName %></h1>
+  <p class="page-header__lede"><%- include('_status', { entry }) %> Sent by <%= entry.submittedByName %>, received <%= entry.receivedText %>.</p>
+</header>
+
+<% if (isOwn && ['pending_review', 'needs_changes'].includes(entry.status)) { %>
+<p class="notice notice--warning">You sent this entry yourself, so someone else needs to approve it.</p>
+<% } %>
+<% if (entry.status === 'needs_changes') { %>
+<div class="notice notice--warning"><p><strong>Sent back for changes</strong><% if (entry.reviewedByName) { %> by <%= entry.reviewedByName %>, <%= entry.reviewedText %><% } %>:</p><p><%= entry.reviewComment %></p></div>
+<% } else if (entry.status === 'pending_review' && entry.reviewComment) { %>
+<%# Approving clears the comment, so one on a waiting entry is from a review before the
+    field worker's "Fix and resend" (or a kept phone version): whoever reviews the new
+    version, often someone else, sees what was asked for and can compare. %>
+<div class="notice notice--warning" data-earlier-review>
+  <p><strong>Sent again after an earlier review.</strong><% if (entry.reviewedByName) { %> <%= entry.reviewedByName %> wrote, <%= entry.reviewedText %>:<% } else { %> The earlier review said:<% } %></p>
+  <p><%= entry.reviewComment %></p>
+  <% if (entry.revisions.some((r) => r.version === entry.version - 1 && (!r.isConflict || r.resolution === 'kept'))) { %><p><a href="#version-<%= entry.version - 1 %>">Compare with version <%= entry.version - 1 %> in the history</a></p><% } %>
+</div>
+<% } else if (['rejected', 'withdrawn'].includes(entry.status)) { %>
+<div class="notice"><p><strong><%= entry.statusLabel %></strong><% if (entry.reviewedByName) { %> by <%= entry.reviewedByName %>, <%= entry.reviewedText %><% } %><%= entry.reviewComment ? ':' : '.' %></p><% if (entry.reviewComment) { %><p><%= entry.reviewComment %></p><% } %></div>
+<% } else if (entry.status === 'approved') { %>
+<p class="notice">Approved<% if (entry.reviewedByName) { %> by <%= entry.reviewedByName %><% } %><% if (entry.reviewedText) { %>, <%= entry.reviewedText %><% } %>. Its numbers count toward the results.</p>
+<% if (entry.photosToReview) { %>
+<p class="notice notice--warning" data-photos-to-review>Some photos arrived after this entry was approved. <a href="#photos">Approve each one or keep it internal</a>; until then they can’t appear on the website.</p>
+<% } %>
+<% } %>
+
+<% for (const conflict of entry.conflicts) { %>
+<section class="admin-section panel" aria-labelledby="conflict-<%= conflict.revisionId %>-title">
+  <h2 id="conflict-<%= conflict.revisionId %>-title">Two versions of this entry</h2>
+  <p>The phone sent a changed version (<%= conflict.createdByName %>, <%= conflict.createdText %>) after this entry had already been changed here. Nothing was lost: choose which version to keep. The other stays in the history, marked as not used.</p>
+  <div class="table-wrap">
+    <table class="table">
+      <caption class="visually-hidden">The two versions side by side</caption>
+      <thead>
+        <tr><th scope="col">What</th><th scope="col">Version on the system now</th><th scope="col">Version from the phone</th></tr>
+      </thead>
+      <tbody>
+        <% for (const row of conflict.rows) { %>
+        <tr>
+          <th scope="row"><%= row.label %><% if (row.differs) { %> <span class="badge badge--needs">Different</span><% } %></th>
+          <td><%= row.current || '—' %></td>
+          <td><%= row.phone || '—' %></td>
+        </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+  <% if (canReview) { %>
+  <div class="button-row">
+    <form method="post" action="/admin/entries/<%= entry.id %>/conflicts/<%= conflict.revisionId %>">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <input type="hidden" name="keep" value="current">
+      <button type="submit" class="button">Keep the version on the system now</button>
+    </form>
+    <form method="post" action="/admin/entries/<%= entry.id %>/conflicts/<%= conflict.revisionId %>">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <input type="hidden" name="keep" value="phone">
+      <button type="submit" class="button button--primary">Keep the version from the phone</button>
+    </form>
+  </div>
+  <p class="field__help">Keeping the phone’s version sends the entry back to “Waiting for review”, because its content changes.</p>
+  <% } %>
+</section>
+<% } %>
+
+<section class="admin-section panel" aria-labelledby="entry-sent-title">
+  <h2 id="entry-sent-title">What was sent</h2>
+  <dl class="details-list">
+    <dt>Project</dt><dd><a href="/admin/projects/<%= entry.projectId %>"><%= entry.projectName %></a></dd>
+    <dt>Type of entry</dt><dd><%= entry.entryTypeLabel %></dd>
+    <dt>Sent by</dt><dd><%= entry.submittedByName %></dd>
+    <dt>Visit date</dt><dd><%= entry.visitDateText %></dd>
+    <dt>Received</dt><dd><%= entry.receivedText %></dd>
+    <dt>App version</dt><dd><%= entry.appVersion %></dd>
+    <dt>Version</dt><dd><%= entry.version %><% if (entry.revisions.length) { %> (see the history below)<% } %></dd>
+  </dl>
+  <h3><%= entry.entryType === 'story' ? 'Story' : 'Note' %></h3>
+  <% if (entry.note) { %>
+  <% for (const lines of paragraphs(entry.note)) { %><p><% lines.forEach((line, i) => { %><%= line %><% if (i < lines.length - 1) { %><br><% } %><% }) %></p><% } %>
+  <% } else { %>
+  <p>No note.</p>
+  <% } %>
+</section>
+
+<section class="admin-section panel" aria-labelledby="entry-checkins-title">
+  <h2 id="entry-checkins-title">Check-ins it covers</h2>
+  <%- include('_checkins', { entry, linkOthers: true }) %>
+  <% if (canApprove && contested.length) { %>
+  <fieldset class="fieldset">
+    <legend class="fieldset__legend">Which entry completes these check-ins?</legend>
+    <p class="field__help">Both entries are kept. The one you choose completes the check-in; the other stays a regular entry.</p>
+    <% for (const c of contested) { const choice = c.otherApproved ? 'other' : 'this'; %>
+    <fieldset class="fieldset">
+      <legend class="fieldset__legend"><%= c.name %>, due <%= c.dueText %></legend>
+      <ul class="check-list">
+        <li class="check">
+          <input type="radio" id="checkin-<%= c.id %>-this" name="checkin-<%= c.id %>" value="this" form="approve-form"<%= choice === 'this' ? ' checked' : '' %>>
+          <label for="checkin-<%= c.id %>-this">This entry completes it</label>
+        </li>
+        <li class="check">
+          <input type="radio" id="checkin-<%= c.id %>-other" name="checkin-<%= c.id %>" value="other" form="approve-form"<%= choice === 'other' ? ' checked' : '' %>>
+          <label for="checkin-<%= c.id %>-other">Leave it to the other entry<%= c.otherApproved ? ' (already approved)' : '' %></label>
+        </li>
+      </ul>
+    </fieldset>
+    <% } %>
+  </fieldset>
+  <% } %>
+</section>
+
+<section class="admin-section panel" aria-labelledby="entry-numbers-title">
+  <h2 id="entry-numbers-title">Numbers</h2>
+  <% if (entry.metrics.length) { %>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th scope="col">Number</th><th scope="col">Value</th></tr></thead>
+      <tbody>
+        <% for (const m of entry.metrics) { %>
+        <tr><th scope="row"><%= m.label %></th><td><%= m.value %><%= m.unit ? ' ' + m.unit : '' %></td></tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+  <% } else { %>
+  <p>No numbers in this entry.</p>
+  <% } %>
+</section>
+
+<section class="admin-section panel" id="photos" aria-labelledby="entry-photos-title">
+  <h2 id="entry-photos-title">Photos (<%= entry.photos.length %>)</h2>
+  <% if (!entry.photos.length) { %>
+  <p>No photos have arrived for this entry. Photos upload after the entry itself, so on a slow connection they can arrive later.</p>
+  <% } %>
+  <% entry.photos.forEach((ph, i) => { %>
+  <article class="panel" aria-labelledby="photo-<%= ph.id %>-title">
+    <h3 id="photo-<%= ph.id %>-title">Photo <%= i + 1 %> of <%= entry.photos.length %></h3>
+    <p><a href="<%= ph.fullUrl %>"><img src="<%= ph.thumbUrl %>" alt="Photo <%= i + 1 %> from this entry<%= ph.altText ? ': ' + ph.altText : '' %>" width="320"<% if (ph.width && ph.height) { %> height="<%= Math.round(320 * ph.height / ph.width) %>"<% } %> loading="lazy" decoding="async"></a></p>
+    <dl class="details-list">
+      <dt>People in it</dt><dd><%= ph.peopleLabel %></dd>
+      <dt>Review</dt><dd><%= ph.reviewLabel %></dd>
+      <dt>Website</dt><dd><%= ph.publicText %></dd>
+    </dl>
+    <% if (ph.consents.length) { %>
+    <h4>Consent from each person in it</h4>
+    <ul class="check-list">
+      <% for (const c of ph.consents) { %>
+      <li><%- include('_consent', { c }) %></li>
+      <% } %>
+    </ul>
+    <% } else if (ph.consentsHidden && ph.consentCount) { %>
+    <p><%= ph.consentCount === 1 ? 'Consent is recorded for 1 person in it.' : `Consent is recorded for ${ph.consentCount} people in it.` %> Only admins and editors see consent records.</p>
+    <% } %>
+    <% if (canApprove) { %>
+    <fieldset class="fieldset">
+      <legend class="fieldset__legend">Decision for photo <%= i + 1 %></legend>
+      <ul class="check-list">
+        <li class="check">
+          <input type="radio" id="photo-<%= ph.id %>-approve" name="photo-<%= ph.id %>" value="approve" form="approve-form"<%= photoChoice(ph) === 'approve' ? ' checked' : '' %>>
+          <label for="photo-<%= ph.id %>-approve">Approve photo</label>
+        </li>
+        <li class="check">
+          <input type="radio" id="photo-<%= ph.id %>-internal" name="photo-<%= ph.id %>" value="internal" form="approve-form"<%= photoChoice(ph) === 'internal' ? ' checked' : '' %>>
+          <label for="photo-<%= ph.id %>-internal">Keep internal only</label>
+        </li>
+      </ul>
+    </fieldset>
+    <% } else if (canDecidePhotos) { %>
+    <div class="button-row">
+      <% if (ph.reviewStatus !== 'approved' && !isOwn) { %>
+      <form method="post" action="/admin/entries/<%= entry.id %>/photos/<%= ph.id %>">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="decision" value="approve">
+        <button type="submit" class="button">Approve photo <%= i + 1 %></button>
+      </form>
+      <% } %>
+      <% if (ph.reviewStatus !== 'rejected') { %>
+      <form method="post" action="/admin/entries/<%= entry.id %>/photos/<%= ph.id %>">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="decision" value="internal">
+        <button type="submit" class="button">Keep photo <%= i + 1 %> internal only</button>
+      </form>
+      <% } %>
+    </div>
+    <% } %>
+  </article>
+  <% }) %>
+</section>
+
+<section class="admin-section panel" aria-labelledby="entry-location-title">
+  <h2 id="entry-location-title">Location</h2>
+  <p class="field__help">The exact location is for staff only. The public website only ever shows the project’s area.</p>
+  <% if (entry.gps.captured) { %>
+  <canvas id="entry-map" width="360" height="225" role="img" aria-label="Map: the blue dot is where the entry was sent from; the red star is the project’s public location."></canvas>
+  <script type="application/json" id="entry-map-data"><%- jsonForScript(mapData) %></script>
+  <p><%= entry.gps.text %></p>
+  <% if (entry.gps.distanceText) { %><p><%= entry.gps.distanceText %></p><% } %>
+  <% } else { %>
+  <p><%= entry.gps.text %></p>
+  <% } %>
+</section>
+
+<section class="admin-section panel" aria-labelledby="entry-consents-title">
+  <h2 id="entry-consents-title">Consent records</h2>
+  <% if (entry.consents.length) { %>
+  <ul class="check-list">
+    <% for (const c of entry.consents) { %><li><%- include('_consent', { c }) %></li><% } %>
+  </ul>
+  <% } else if (entry.consentsHidden && entry.consentCount) { %>
+  <p><%= entry.consentCount === 1 ? '1 consent record is' : `${entry.consentCount} consent records are` %> linked to this entry. Only admins and editors can see who gave consent and what they agreed to.</p>
+  <% } else { %>
+  <p>No consent was recorded with this entry.</p>
+  <% } %>
+</section>
+
+<% if (entry.story) { %>
+<section class="admin-section panel" id="story" aria-labelledby="entry-story-title">
+  <h2 id="entry-story-title">Story made from this entry</h2>
+  <p><strong><%= entry.story.title ?? 'Untitled story' %></strong> (<%= { draft: 'draft, not on the website', in_review: 'sent for approval', published: 'on the website', withdrawn: 'withdrawn' }[entry.story.status] ?? entry.story.status %>)</p>
+  <p><a href="/admin/projects/<%= entry.story.project_id %>/stories/<%= entry.story.id %>">Edit and publish it in the project’s Stories tab</a></p>
+</section>
+<% } %>
+
+<% if (canReview) { %>
+<section class="admin-section panel" aria-labelledby="entry-decide-title">
+  <h2 id="entry-decide-title">Your decision</h2>
+  <% if (canApprove) { %>
+  <form method="post" action="/admin/entries/<%= entry.id %>/approve" id="approve-form">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="expectedVersion" value="<%= entry.version %>">
+    <p>Approving marks the check-ins it covers as done, lets its numbers count toward the results<%= entry.photos.length ? ', and applies your choice for each photo above' : '' %><%= entry.entryType === 'story' ? '. A story with the subject’s consent becomes a draft story to polish and publish' : '' %>.</p>
+    <p class="button-row"><button type="submit" class="button button--primary">Approve entry</button></p>
+  </form>
+  <% } else if (isOwn && canDecide) { %>
+  <p>Someone else needs to approve this entry, because you sent it.</p>
+  <% } else if (entry.conflicts.length && canDecide) { %>
+  <p>Choose which version to keep (above) before approving.</p>
+  <% } %>
+  <ul class="action-list">
+    <% if (canDecide) { %>
+    <li><a href="/admin/entries/<%= entry.id %>/needs-changes">Send back for changes</a></li>
+    <li><a class="action-list__danger" href="/admin/entries/<%= entry.id %>/reject">Reject</a></li>
+    <% } %>
+    <% if (canEdit) { %><li><a href="/admin/entries/<%= entry.id %>/edit">Correct the date, note or numbers</a></li><% } %>
+    <% if (canWithdraw) { %><li><a class="action-list__danger" href="/admin/entries/<%= entry.id %>/withdraw">Withdraw this approved entry</a></li><% } %>
+  </ul>
+</section>
+<% } %>
+
+<section class="admin-section" aria-labelledby="entry-history-title">
+  <h2 id="entry-history-title">History of this entry</h2>
+  <% if (entry.revisions.length) { %>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th scope="col">Version</th><th scope="col">From</th><th scope="col">When</th><th scope="col">Content</th></tr>
+      </thead>
+      <tbody>
+        <% for (const r of entry.revisions) { %>
+        <tr<% if (!r.isConflict || r.resolution === 'kept') { %> id="version-<%= r.version %>"<% } %>>
+          <th scope="row">
+            <%= r.version %>
+            <% if (r.isConflict && !r.resolution) { %><span class="badge badge--needs">Waiting for a choice</span><% } %>
+            <% if (r.resolution === 'kept') { %><span class="badge badge--ok">Kept</span><% } %>
+            <% if (r.resolution === 'discarded') { %><span class="badge badge--off">Not used</span><% } %>
+          </th>
+          <td><%= r.sourceLabel %><br><span class="field__help"><%= r.createdByName %></span></td>
+          <td><%= r.createdText %><% if (r.resolvedByName) { %><br><span class="field__help">Chosen by <%= r.resolvedByName %></span><% } %></td>
+          <td>
+            <details>
+              <summary>See version <%= r.version %></summary>
+              <dl class="details-list">
+                <% for (const line of r.lines) { %><dt><%= line.label %></dt><dd><%= line.value || '—' %></dd><% } %>
+              </dl>
+            </details>
+          </td>
+        </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+  <% } else { %>
+  <p>Not changed since it arrived.</p>
+  <% } %>
+</section>
+
+<% if (entry.gps.captured) { %><script type="module" src="<%= asset('/js/admin/entries.js') %>"></script><% } %>

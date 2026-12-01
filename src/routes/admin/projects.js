@@ -22,6 +22,7 @@ import { requireCan } from '../../middleware/auth.js';
 import { can } from '../../middleware/roles.js';
 import { HttpError } from '../../middleware/errors.js';
 import { getSetting } from '../../services/settings.js';
+import { projectSectionLocals } from './businesses.js';
 import {
   ENTRY_TYPES,
   ENTRY_TYPE_LABELS,
@@ -116,24 +117,10 @@ function safeBack(value, fallback) {
   return typeof value === 'string' && /^\/admin\/projects(?:[/?#][\w\-/?=&#%.]*)?$/.test(value) && !value.includes('//') ? value : fallback;
 }
 
-const TABS = [
-  { key: 'details', label: 'Details', path: '' },
-  { key: 'text', label: 'Public text', path: '/text' },
-  { key: 'plan', label: 'Check-in plan', path: '/plan' },
-  { key: 'team', label: 'Field team', path: '/team' },
-  { key: 'progress', label: 'Progress', path: '/progress' },
-];
-
-/** Locals every project section shares: the header, the section links and who may edit. */
-async function projectLocals(req, projectId, activeTab) {
-  const project = await getProject(projectId);
-  return {
-    project,
-    activeTab,
-    tabs: TABS.map((t) => ({ ...t, href: `/admin/projects/${project.id}${t.path}` })),
-    canEdit: can(req.user, 'projects.edit'),
-  };
-}
+// The section links (Details … Progress, plus Business profile and Stories) are one
+// list in businesses.js, which serves two of the sections, so every section page
+// draws the same links (§9.6 tabs).
+const projectLocals = projectSectionLocals;
 
 function plural(n, word) {
   return `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -281,6 +268,8 @@ async function renderRuleForm(req, res, opts) {
     errors,
     preview,
     metrics: catalog.list,
+    // §9.6 "+ New number": defining a number is admin-only (metrics.edit).
+    canAddNumber: can(req.user, 'metrics.edit'),
     entryTypes: ENTRY_TYPES.map((key) => ({ key, label: ENTRY_TYPE_LABELS[key] })),
     schedules: SCHEDULES.map((key) => ({ key, label: SCHEDULE_LABELS[key] })),
     intervalText: INTERVAL_TEXT[values.schedule] ?? INTERVAL_TEXT.monthly,

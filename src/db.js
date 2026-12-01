@@ -44,6 +44,12 @@ export const db = knexFactory({
     password: config.db.password,
     ssl: sslOptions(),
     application_name: 'srca-web',
+    // JIT off for this app's sessions: the progress views call checkin_due_dates() per
+    // rule, the planner's cost estimate for that crosses jit_above_cost, and Postgres
+    // then spent ~350 ms compiling for a query that runs in under 1 ms (measured in
+    // phase 3 on the Project board). Our queries are small OLTP reads that never
+    // repay JIT. Sent in the startup packet, so it costs no extra round trip.
+    options: '-c jit=off',
   },
   // min 0 lets idle connections close, which matters with two instances sharing a
   // db.t4g.micro's limited connection slots.

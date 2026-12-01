@@ -1,4 +1,164 @@
-<%# One published project (§6.3). Phase 1 stub: the project name. Phase 3 adds the summary,
-    goals, status and progress, the check-in plan in plain words, approved metrics,
-    consented photos, stories and the small static map. -%>
-<%- include("../partials/public/page-hero", { hero: null, heading: project.name, source: { type: "project", id: project.id }, example: project.isExample }) %>
+<%# One published project (§6.3): hero with summary, focus, area and status; progress;
+    goals; the check-in plan in plain words with recent check-ins done or overdue (no
+    names); approved figures with as-of dates; consented photos; stories; the business
+    for job-creation projects; "Help with this project". The project's own text (name,
+    summary, goals) is its published version and carries data-cms-source "project";
+    every fixed word is a CMS block (src/content/pages/project.js). -%>
+<%
+  const p = project;
+  // "Checks in monthly with a photo, attendance and a written report": the joiners
+  // between parts are CMS words too, so the owner can reword the whole sentence.
+  const joiner = (i, n) => (i === 0 ? '' : i === n - 1 ? ` ${cms.text('project.plan.and')} ` : ', ');
+-%>
+<section class="page-hero surface-dark">
+  <div class="wrap">
+    <p class="page-hero__meta">
+<% if (p.isExample) { -%>
+      <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
+<% } -%>
+      <%- cms.text(`project_board.status.${p.status}`, { attrs: { class: `badge badge--${p.status}` } }) %>
+<% if (p.featured) { -%>
+      <span class="badge project-card__featured"><%- cms.text('project_board.card.featured') %></span>
+<% } -%>
+    </p>
+    <h1 class="page-hero__title"<%- cms.source('project', p.id) %>><%= p.name %></h1>
+<% if (p.summary) { -%>
+    <p class="page-hero__intro"<%- cms.source('project', p.id) %>><%= p.summary %></p>
+<% } -%>
+    <ul class="pill-row page-hero__pills">
+      <li><span class="pill"<%- cms.source('focus_area', p.focus.id) %>><%= p.focus.name %></span></li>
+      <li><span class="pill"<%- cms.source('project', p.id) %>><%= p.area %></span></li>
+    </ul>
+    <p class="page-hero__pills button-row"><%- cms.text('project.help.label', { tag: 'a', attrs: { href: p.helpHref, class: 'button button--primary' } }) %></p>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="project-progress-heading">
+  <div class="wrap stack">
+    <%- cms.text('project.progress.heading', { tag: 'h2', attrs: { id: 'project-progress-heading' } }) %>
+<%# A real project whose progress rests on sample entries says so here, where the
+    hero's badge (example projects only) doesn't reach (§2.3). -%>
+<% if (p.dataIsExample) { -%>
+    <p><%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %></p>
+<% } -%>
+    <%- include('../partials/public/data/progress', { progress: p.progress, id: `progress-${p.id}` }) %>
+<% if (p.nextDueText) { -%>
+    <%- cms.text('project_board.card.next_due', { tag: 'p', attrs: { class: 'as-of' }, vars: { month: p.nextDueText } }) %>
+<% } -%>
+<% if (p.lastUpdateText) { -%>
+    <%- cms.text('project_board.card.last_update', { tag: 'p', attrs: { class: 'as-of' }, vars: { date: p.lastUpdateText } }) %>
+<% } -%>
+  </div>
+</section>
+
+<section class="section section--sand" aria-labelledby="project-goals-heading">
+  <div class="wrap">
+    <%- cms.text('project.goals.heading', { tag: 'h2', attrs: { id: 'project-goals-heading' } }) %>
+<% if (p.goals) { -%>
+    <div class="prose"<%- cms.source('project', p.id) %>>
+<% for (const paragraph of p.goals.split(/\n\s*\n/).map((t) => t.trim()).filter(Boolean)) { -%>
+      <p><%= paragraph %></p>
+<% } -%>
+    </div>
+<% } else { -%>
+    <%- cms.text('project.goals.empty', { tag: 'p' }) %>
+<% } -%>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="project-plan-heading">
+  <div class="wrap stack">
+    <%- cms.text('project.plan.heading', { tag: 'h2', attrs: { id: 'project-plan-heading' } }) %>
+    <%- cms.text('project.plan.intro', { tag: 'p', attrs: { class: 'lede' } }) %>
+<% if (plan.length) { -%>
+    <ul class="plan-list">
+<% for (const rule of plan) { -%>
+      <li<%- cms.source('checkin_rule', rule.id) %>>
+        <strong><%= rule.name %></strong>
+        <span class="plan-list__sentence"><%- cms.text(rule.phrase.key, { vars: { count: rule.phrase.count ?? '' } }) %><% if (rule.parts.length) { %><%= rule.commaBeforeWith ? ',' : '' %> <%- cms.text('project.plan.with') %> <% rule.parts.forEach((part, i) => { %><%- joiner(i, rule.parts.length) %><% if (part.key) { %><%- cms.text(part.key, { vars: { count: part.count ?? '' } }) %><% } else { %><span<%- cms.source('metric', part.metricId) %>><%= part.label %></span><% } %><% }) %><% } %>.</span>
+      </li>
+<% } -%>
+    </ul>
+<% } else { -%>
+    <%- cms.text('project.plan.empty', { tag: 'p' }) %>
+<% } -%>
+    <%- cms.text('project.checkins.heading', { tag: 'h3', attrs: { id: 'project-checkins-heading' } }) %>
+<% if (checkins.length) { -%>
+    <ul class="checkin-list" aria-labelledby="project-checkins-heading">
+<% for (const c of checkins) { -%>
+      <li<%- cms.source('checkin', c.id) %>>
+        <span><%= c.name %></span>
+        <%- cms.text('project.checkins.due', { attrs: { class: 'as-of' }, vars: { date: c.dueText } }) %>
+        <%- cms.text(`project.checkins.${c.state}`, { attrs: { class: `badge badge--${c.state}` } }) %>
+<% if (c.isExample && !p.isExample) { -%>
+        <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
+<% } -%>
+      </li>
+<% } -%>
+    </ul>
+<% } else { -%>
+    <%- cms.text('project.checkins.empty', { tag: 'p' }) %>
+<% } -%>
+  </div>
+</section>
+
+<section class="section section--sand" aria-labelledby="project-results-heading">
+  <div class="wrap">
+    <%- cms.text('project.results.heading', { tag: 'h2', attrs: { id: 'project-results-heading' } }) %>
+<% if (results.length) { -%>
+    <div class="card-grid figure-list">
+<% for (const result of results) { -%>
+      <%- include('../partials/public/data/figure', { result }) %>
+<% } -%>
+    </div>
+<% } else { -%>
+    <%- cms.text('project.results.empty', { tag: 'p' }) %>
+<% } -%>
+  </div>
+</section>
+
+<% if (photos.length) { -%>
+<section class="section" aria-labelledby="project-photos-heading">
+  <div class="wrap">
+    <%- cms.text('project.photos.heading', { tag: 'h2', attrs: { id: 'project-photos-heading' } }) %>
+    <%- include('../partials/public/data/photos', { photos, name: p.name }) %>
+  </div>
+</section>
+<% } -%>
+
+<% if (stories.length) { -%>
+<section class="section section--sand" aria-labelledby="project-stories-heading">
+  <div class="wrap">
+    <%- cms.text('project.stories.heading', { tag: 'h2', attrs: { id: 'project-stories-heading' } }) %>
+    <div class="card-grid">
+<% for (const story of stories) { -%>
+      <%- include('../partials/public/data/story', { story }) %>
+<% } -%>
+    </div>
+  </div>
+</section>
+<% } -%>
+
+<% if (business) { -%>
+<section class="section" aria-labelledby="project-business-heading">
+  <div class="wrap stack">
+    <%- cms.text('project.business.heading', { tag: 'h2', attrs: { id: 'project-business-heading' } }) %>
+    <h3<%- cms.source('business', business.id) %>><%= business.name %></h3>
+<% if (business.whatItDoes) { -%>
+    <p<%- cms.source('business', business.id) %>><%= business.whatItDoes %></p>
+<% } -%>
+    <%- include('../partials/public/data/business-figures', { business }) %>
+    <p><%- cms.text('project.business.link', { tag: 'a', attrs: { href: `/our-businesses/${business.slug}` } }) %></p>
+  </div>
+</section>
+<% } -%>
+
+<%# Phase 5 puts the small static map here (the canvas renderer, §7.6); the slot stays
+    hidden until then so the page has no empty box. -%>
+<div class="project-map" data-project-map="<%= p.slug %>" hidden></div>
+
+<section class="section section--tight section--sand">
+  <div class="wrap button-row">
+    <%- cms.text('project.help.label', { tag: 'a', attrs: { href: p.helpHref, class: 'button button--primary button--large' } }) %>
+  </div>
+</section>

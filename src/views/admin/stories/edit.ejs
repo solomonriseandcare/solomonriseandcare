@@ -1,0 +1,125 @@
+<%#
+  One story (§9.6 "Edit, check the consent, publish or unpublish"): where it stands,
+  its consent, the entry it came from, its text with Save draft → Publish (or Send for
+  approval, §4 note 1), Take off the website, Discard draft, an admin's Send back,
+  and every earlier version (§8.5).
+  Locals: project, tabs, activeTab, story, consent, entry, values {title, body}, errors,
+  versions, canEdit, canPublish, canApprove, canSeeConsent, sendsForApproval,
+  expectedUpdatedAt, titleMax, bodyMax, base.
+%><%
+  const err = (name) => errors[name];
+  const invalid = (name) => (err(name) ? ' aria-invalid="true"' : '');
+  const statusBadge = { draft: 'badge--off', in_review: 'badge--waiting', published: 'badge--ok', withdrawn: 'badge--danger' };
+  const waiting = Boolean(story.approvalRequestedAt);
+%>
+<%- include('../projects/_tabs', { project, tabs, activeTab }) %>
+<p><a href="/admin/projects/<%= project.id %>/stories">← All stories of this project</a></p>
+
+<section class="admin-section" aria-labelledby="story-heading">
+  <h2 id="story-heading">
+    <%= story.title || 'Untitled story' %>
+    <span class="badge <%= statusBadge[story.status] ?? '' %>"><%= story.statusLabel %></span>
+    <% if (story.isExample) { %><span class="badge badge--example">Example</span><% } %>
+  </h2>
+  <p>
+    <% if (story.status === 'published') { %>The website shows the published version of this story.<% if (story.hasUnpublishedChanges) { %> You have changes that are not published yet.<% } %>
+    <% } else if (story.status === 'in_review') { %>Waiting for an admin to approve it. It is not on the website yet.
+    <% } else if (story.status === 'withdrawn') { %>The person withdrew their consent, so this story was taken off the website for good. It is kept here for the record and can’t be changed.
+    <% } else { %>Not on the website.<% if (story.hasLive) { %> It was published before; publish it again to put it back.<% } %>
+    <% } %>
+    <% if (story.status !== 'withdrawn' && !project.isPublished) { %>The project itself is not shown on the website, so the story won’t appear there until it is.<% } %>
+  </p>
+  <% if (waiting && story.status === 'published') { %><p class="notice notice--warning">Changes sent for approval. An admin will publish them; the website keeps the published version meanwhile.</p><% } %>
+  <% if (story.approvalNote && !waiting) { %>
+  <div class="notice notice--warning">
+    <p><strong>Sent back by an admin:</strong> <%= story.approvalNote %></p>
+  </div>
+  <% } %>
+</section>
+
+<%- include('_consent', { consent, canSeeConsent, problem: story.consentProblem }) %>
+
+<% if (entry) { %>
+<section class="panel admin-section" aria-labelledby="entry-title">
+  <h2 id="entry-title">Where it came from</h2>
+  <p>A story entry sent by <%= entry.sentBy %> about a visit on <%= entry.visited %>. <a href="/admin/entries/<%= entry.id %>">Open the field entry</a></p>
+  <details>
+    <summary>Show the text as it was sent</summary>
+    <p><%= entry.note %></p>
+  </details>
+</section>
+<% } %>
+
+<section class="admin-section" aria-labelledby="text-title">
+  <h2 id="text-title">Story text</h2>
+  <% if (canEdit) { %>
+  <%- include('../projects/_errors', { errors }) %>
+  <form method="post" action="<%= base %>" class="form" novalidate>
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="expectedUpdatedAt" value="<%= expectedUpdatedAt %>">
+    <div class="field">
+      <label class="field__label" for="story-title">Title</label>
+      <span class="field__help" id="story-title-help">A short headline for the story. Up to <%= titleMax %> characters.</span>
+      <input class="control" id="story-title" name="title" type="text" maxlength="<%= titleMax %>" required value="<%= values.title %>" data-count-max="<%= titleMax %>"<%- invalid('title') %> aria-describedby="story-title-help<%= err('title') ? ' story-title-error' : '' %>">
+      <% if (err('title')) { %><p class="field__error" id="story-title-error"><%= err('title') %></p><% } %>
+    </div>
+    <div class="field">
+      <label class="field__label" for="story-body">The story</label>
+      <span class="field__help" id="story-body-help">Up to <%= bodyMax %> characters.<%= consent.allowsName ? '' : ' Do not name the person: their consent does not allow it.' %><%= consent.relationship === 'parent_or_guardian' ? ' Do not name the parent or guardian who gave consent: their name is never shown on the website.' : '' %></span>
+      <textarea class="control" id="story-body" name="body" rows="12" maxlength="<%= bodyMax %>" data-count-max="<%= bodyMax %>"<%- invalid('body') %> aria-describedby="story-body-help<%= err('body') ? ' story-body-error' : '' %>"><%= values.body %></textarea>
+      <% if (err('body')) { %><p class="field__error" id="story-body-error"><%= err('body') %></p><% } %>
+    </div>
+    <div class="field">
+      <label class="field__label" for="story-note">What changed (optional)</label>
+      <span class="field__help" id="story-note-help">A short note shown in the list of earlier versions.</span>
+      <input class="control" id="story-note" name="changeNote" type="text" maxlength="500" aria-describedby="story-note-help">
+    </div>
+    <p class="button-row">
+      <button type="submit" class="button" name="action" value="save">Save draft</button>
+      <% if (canPublish && !story.consentProblem) { %>
+      <button type="submit" class="button button--primary" name="action" value="publish"><%= sendsForApproval ? 'Send for approval' : (waiting ? 'Approve and publish' : 'Publish') %></button>
+      <% } %>
+    </p>
+    <% if (canPublish && story.consentProblem) { %><p class="field__help">Publishing is not possible: <%= story.consentProblem.message %></p><% } %>
+  </form>
+  <% } else { %>
+  <div class="panel">
+    <h3><%= values.title %></h3>
+    <p><%= values.body %></p>
+  </div>
+  <% } %>
+</section>
+
+<% if (canPublish || (canEdit && story.hasLive && story.hasUnpublishedChanges) || (canApprove && waiting)) { %>
+<section class="admin-section" aria-labelledby="more-title">
+  <h2 id="more-title">Other actions</h2>
+  <div class="button-row">
+    <% if (canPublish && (story.status === 'published' || story.status === 'in_review')) { %>
+    <%# A story waiting for approval was never on the website, so its button only cancels
+        the request and its question says so (§9.1). A link to a confirmation page, not a
+        form, so the question is asked without JavaScript too (as Team). %>
+    <a class="button button--danger" href="<%= base %>/unpublish"><%= story.status === 'in_review' ? 'Cancel the approval request' : 'Take off the website' %></a>
+    <% } %>
+    <% if (canEdit && story.hasLive && story.hasUnpublishedChanges) { %>
+    <form method="post" action="<%= base %>/discard" data-confirm="Throw away the changes that are not published? They stay in the list of earlier versions." data-confirm-title="Discard draft" data-confirm-label="Discard">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <button type="submit" class="button">Discard draft</button>
+    </form>
+    <% } %>
+  </div>
+  <% if (canApprove && waiting) { %>
+  <form method="post" action="<%= base %>/send-back" class="form">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="field">
+      <label class="field__label" for="send-back-note">Send back with a note</label>
+      <span class="field__help" id="send-back-note-help">Tell the editor what to change. The story stays as it is on the website.</span>
+      <textarea class="control" id="send-back-note" name="note" maxlength="1000" required aria-describedby="send-back-note-help"></textarea>
+    </div>
+    <p><button type="submit" class="button">Send back</button></p>
+  </form>
+  <% } %>
+</section>
+<% } %>
+
+<%- include('_versions', { versions, hasDraft: story.hasUnpublishedChanges, canRestore: canEdit, restoreBase: `${base}/restore`, liveLabel: story.status === 'published' ? 'On the website' : 'Last published' }) %>
+<script type="module" src="<%= asset('/js/admin/stories.js') %>"></script>

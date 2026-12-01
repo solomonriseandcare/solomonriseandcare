@@ -40,12 +40,15 @@ fixed** and the owning engineer replaces the body (then drops the mark here).
 | Roles | `src/middleware/roles.js` (change only with §4) |
 | CMS | `src/services/{cms,versions}.js`, `src/middleware/cmsLocals.js`, `src/content/registry.js`, `src/content/pages/*.js` except `global.js`, `auth.js` and `emails.js` (so `_page.js`, `errors.js`, `forms.js` and the page modules) |
 | Settings | `src/services/settings.js` |
-| Public site | `src/routes/public.js`, `src/routes/site/*.js`, `src/routes/api/public.js` (STUB: results API in P3, map pins in P5), `src/views/layouts/{public,bare}.ejs`, `src/views/public/*.ejs` (including `error.ejs`), `src/views/partials/public/*`, `public/css/site.css`, `public/js/site/*`, `src/content/pages/global.js`, `src/data/countries.js` (the inquiry-form country and state lists) |
-| Admin | `src/views/layouts/admin.ejs`, `src/routes/admin/*.js` except `team.js` and `account.js`, `src/routes/api/admin/*.js`, `src/views/admin/*` except `team/` and `account/`, `src/views/partials/admin/*`, `public/css/admin.css`, `public/js/admin/*` except `team.js`, `docs/ADMIN_GUIDE.md` |
+| Public site | `src/routes/public.js`, `src/routes/site/*.js`, `src/routes/api/public.js` (results API built in P3; STUB for map pins until P5), `src/views/layouts/{public,bare}.ejs`, `src/views/public/*.ejs` (including `error.ejs`), `src/views/partials/public/*` (including `data/*`, the P3 figure, card, progress, story, business-figure and photo partials), `public/css/site.css`, `public/js/site/*`, `src/content/pages/global.js`, `src/data/countries.js` (the inquiry-form country and state lists) |
+| Admin | `src/views/layouts/admin.ejs`, `src/routes/admin/*.js` except `team.js`, `account.js` and the review, consent and stories rows below, `src/routes/api/admin/*.js`, `src/views/admin/*` except those rows' folders, `src/views/partials/admin/*`, `public/css/admin.css`, `public/js/admin/*` except `team.js`, `docs/ADMIN_GUIDE.md` |
+| Review & approvals (P3) | `src/services/{reports,approvals,metrics}.js`, `src/services/approvals/*.js` (one file per inbox section), `src/routes/admin/{entries,approvals,metrics}.js`, `src/views/admin/{entries,approvals,metrics}/*`, `public/js/admin/entries.js`, admin Home's phase 3 parts (`src/routes/admin/home.js`, `src/views/admin/home.ejs`) |
+| People & consent (P3) | `src/routes/admin/consent.js`, `src/views/admin/consent/*`, `public/js/admin/consent.js`, the admin and withdrawal half of `src/services/consent.js` (the field half stays with Field app) |
+| Stories & businesses (P3) | `src/services/{stories,businesses}.js`, `src/routes/admin/{stories,businesses}.js`, `src/views/admin/{stories,businesses}/*`, `public/js/admin/stories.js`, `scripts/make-demo-images.mjs`, the Phase 3 section of `db/seed-demo.sql` |
 | Team & email | `src/routes/admin/{team,account}.js`, `src/views/admin/{team,account}/*`, `public/js/admin/team.js`, `src/services/email.js`, `src/jobs/email.js`, `src/views/email/*`, `src/content/pages/emails.js` |
 | Check-ins & projects | `src/services/{checkins,progress,projects}.js`, `src/jobs/checkins.js`, `src/routes/admin/projects.js`, `src/routes/api/admin/checkins.js`, `src/views/admin/projects/*`, `public/js/admin/{checkins,projects}.js` (the Admin area rows above exclude these) |
 | Field app | `src/routes/api/field.js`, `src/services/{sync,consent,media}.js` (`media.js` validation and insert-only storage; CMS extends it for the P4 admin uploads), `public/field/*`, `public/js/map/coastline.js` (the shared basemap; the P5 tour imports it), `scripts/field-icons.mjs` (temporary icons, deleted in P4) |
-| Media serving | `src/routes/media.js` (STUB) |
+| Media serving | `src/routes/media.js` |
 | Deploy | `src/routes/wellKnown.js` (STUB), `.platform/`, `.ebextensions/`, `infra/`, `certs/` |
 | Tests | each area owns `tests/api/<area>.test.js` and `tests/e2e/<area>.spec.js`; shared (change with care): `tests/helpers/*`, `tests/fixtures/*` (rebuilt by `make-fixtures.mjs`), and the e2e infrastructure `playwright.config.js`, `tests/e2e/global-{setup,teardown}.js`, `tests/e2e/helpers/*`, `tests/e2e/fixtures/*` |
 
@@ -98,6 +101,8 @@ One Knex instance, connected as `srca_app` (no DDL; audit_log is SELECT/INSERT o
   `timestamptz` arrives as `Date`. `numeric` arrives as a string.
 - Use `db.transaction(async (trx) => { … })` for multi-row changes and pass `trx` to `audit()`.
 - `closeDb()` closes the pool.
+- Sessions run with `jit = off` (connection option): the progress views otherwise
+  spend ~350 ms compiling a sub-millisecond query.
 
 ### Logger — `req.log` in requests, `import logger from '../logger.js'` elsewhere
 Never log passwords, tokens, session ids, email bodies or beneficiary data.
@@ -341,7 +346,11 @@ together and the nightly run can't write back dates an edit removed; `ON CONFLIC
 
 ### Check-ins — `src/services/checkins.js` (§5.2, §9.6, §12)
 States and progress are never stored: read `v_checkins` (state, `days_until_due`,
-`rule_is_active`, `is_tracked`, `project_status`) and `v_project_progress`. Field and
+`rule_is_active`, `is_tracked`, `project_status`) and `v_project_progress`. Public
+pages read `public_state` / `is_public_tracked` instead: the same rules as if entries
+waiting for review (and example entries while `show_example_data` is off) did not
+exist, so there is no public 'submitted'; `public_done_by_example` marks a check-in
+done only by sample entries (§2.2, §2.3). Field and
 to-do lists filter `is_tracked` and `project_status = 'active'`: an inactive rule row
 is an earlier version of a rule (kept by an edit) or one taken out of the plan, and its
 check-ins due on or before its end_date still count. An edit that changes what
@@ -364,6 +373,7 @@ field API then drops the link and keeps the post). Admin JSON: `/api/admin/check
 pctWithSubmitted, nextDue, overdueCount, approvedReportCount, lastApprovedVisitDate,
 label}>` ("60% complete" / "On schedule 90%"), `projectProgress(id)`,
 `overallOnSchedule()` (admin Home's key metric). Percentages come from the view only.
+Public pages read the view's `public_*` columns instead (see Public results).
 
 ### Projects — `src/services/projects.js`
 `createProject` (copies the type's template plan, starts a business profile for
@@ -385,6 +395,115 @@ are `media` rows of kind `field_photo` (pending review) whose bytes are in
 and nothing after the image's end; SHA-256; dimensions) and never selects
 `media_blobs`. `consent.js`: `recordConsents`, `assertOwnConsents`,
 `linkConsentsToReport`.
+
+### Field entries review — `src/services/reports.js` (§9.7)
+`listEntries(filters)` (queue: waiting oldest first, 25 per page; never returns consent
+details), `getEntry(id, {consentDetails})` (pass `can(user, 'consent.manage')`: without
+it `consents` and `photos[].consents` are `[]` and only `consentCount` is set, with
+`consentsHidden: true`), `countWaiting()` (= `WAITING_SQL`, so admin Home and the queue
+agree), `countOpenConflicts()`. `OPEN_CONFLICT_SQL`, `PHOTOS_TO_REVIEW_SQL` and
+`WAITING_SQL` are raw conditions on `field_reports as fr`, shared by the queue, Home and
+Approvals ("waiting" includes approved entries whose photos arrived after the decision).
+`approveEntry(id, {expectedVersion, photoDecisions: {mediaId: 'approve'|'internal'},
+checkinChoices: {checkinId: 'this'|'other'}}, {req})`, `sendBack`, `rejectEntry`,
+`withdrawEntry` (each `{comment|reason, expectedVersion}`), `staffEdit` (a staff
+revision; the original stays version 1), `resolveConflict` (Keep this version),
+`setPhotoDecision`, `STATUS_LABELS`. `rejectEntry` / `withdrawEntry` mark an open
+phone version as discarded (audit `after.phoneVersionsNotUsed`); `setPhotoDecision` and
+`approveEntry` call `fallBackFromMedia` when a public photo is kept internal. A field
+photo with any consent linked obeys it whatever `people_in_photo` says (the field API
+refuses consents with "no people", 422 `consent_without_people`). Every decision audits
+`report.<verb>`. Nobody
+approves their own entry (403 `own_entry`); approving is refused while two versions
+wait (409 `conflict_open`) or on a stale form (409 `stale_entry`). Approving a story
+entry calls `stories.createStoryFromEntry` in the same transaction. "Keep internal
+only" sets `media.review_status = 'rejected'`; `media.keep_internal` stays the field
+worker's own choice.
+
+### Approvals inbox — `src/services/approvals.js` (§9.3)
+`registerApprovalSource(source)`, `loadApprovalSources()`, `sourcesFor(user)`,
+`approvalsFor(user, {limit})`, `approvalsWaitingCount(user)`. A source is
+`{key, label, capability, order, count({user}), list({user, limit}), listHref?, emptyText?}`;
+`list` returns `{id, title, detail?, by?, waitingSince, href, badges?}` oldest first.
+Built in: field entries (order 10; leaves out the signed-in user's own entries, which
+they can't approve, and lists approved entries with new photos, badge "New photos to
+review", href `…#photos`), stories ready to publish (40);
+`src/services/approvals/website-changes.js` (20) lists project text and business
+profiles sent for approval: P4 adds its blocks and lists **to that file**, P5 adds
+`approvals/map-pins.js` (30), P7 the university sources (50). Admin Home's "Website
+changes waiting" card counts `approval_requested_at` on six tables, so every kind that
+can be sent for approval must be listed in a source.
+
+### Metric definitions — `src/services/metrics.js` (§9.6 "Numbers we count", admin only)
+Screens at `/admin/projects/numbers` (inside Projects & check-ins).
+`listMetrics`, `getMetric`, `createMetric`, `updateMetricSettings` (changing unit,
+value type, currency, aggregation or period clears the approval), `approveMetric` /
+`removeMetricApproval` (approval is refused, 422 `needs_definition` with
+`details.field`, while the published meaning is empty or the seed's "Needs SRCA
+definition", or the counting rule is that placeholder), `saveMetricText` /
+`publishMetricText` (refused the same way for an approved number whose draft meaning
+or counting rule fails that check) / `restoreMetricText`,
+`metricSources(id, {projectId, pillarId})` (the §9.7 "Where does this number come
+from?" list: exactly the rows `v_public_metric_entries` counts, or with `pillarId` the
+rows of `v_pillar_metric_entries`; route `?projectId=` / `?pillarId=`).
+
+### Public results and figures — `src/routes/public.js`, `src/views/partials/public/data/*`
+Every public number comes from a §5.3 view: `v_public_results` (Our impact, the
+`/api/public/results` API; one function, `publicResults({pillarId})`, feeds both),
+`v_project_results`, `v_pillar_results` (an Our work page's share of a metric with no
+pillar; its entries are `v_pillar_metric_entries`), `v_business_figures`, and
+`v_project_progress`'s `public_*` columns for every public bar, next due month, last
+approved update and the "has an approved entry" gate (`public_progress_pct`,
+`public_progress_is_example`, `public_next_due_date`, `public_last_approved_visit_date`,
+`public_last_update_is_example`, `public_approved_report_count`): worked out as if
+entries waiting for review, and hidden example entries, did not exist (§2.2, §2.3),
+whereas §5.3's `on_schedule_pct` counts sent check-ins, which staff and the phone see.
+The P5 map uses the same columns. Recent check-ins on a project page read
+`v_checkins.public_state`. `formatFigure(value, {unit, valueType})`
+formats numbers. Partials: `figure` (label, number, "As of", "How we count this",
+and for signed-in staff the "Where does this number come from?" link, from
+`res.locals.showSources`), `project-card`, `progress`, `story`, `business-figures`,
+`photos`. Shared figure words are CMS keys `impact.results.{as_of, how_we_count,
+based_on, based_on_one, definition_label, counting_rule_label, source_link}`. Photos
+only through `v_media_public_usable` / `v_project_latest_photo`; stories only through
+`stories.listPublicStories()`. "Help with this project" links to
+`/contact?project=<project slug>` (P4's inquiry form preselects it).
+
+### Media — `GET /media/:id?size=thumb|full` (`src/routes/media.js`, §11.4)
+The only code that reads `media_blobs`. Visitors get a file only while it is in
+`v_media_public_usable` (else 404, never 403, even with a matching ETag); admin,
+editor and viewer see any file; field-only accounts see public files, their own
+uploads and their assigned projects' photos. ETag is the SHA-256 (`"<sha>-thumb"` for
+thumbnails); public `max-age=300`, staff-only `private, no-store`; PDFs download.
+
+### Consent — `src/services/consent.js` (§9.9)
+`withdrawConsent(consentId, {reason, withdrawnOn?}, {user|req})` is the one-transaction
+cascade (409 `already_withdrawn`): marks the consent, hides its media, withdraws its
+stories (`stories.withdrawStoriesForConsent`), runs `fallBackFromMedia`, audits
+`consent.withdraw`. `fallBackFromMedia(trx, mediaIds, {user, req, changeNote})`
+republishes every pin, website image, project cover and business photo that used a
+picture which can no longer be shown: call it from any change that makes a picture
+unusable. Also `mediaUsage(conn, mediaIds)`, `createConsent`, `linkMedia`,
+`unlinkMedia`, `listConsents`, `getConsent`, `findLinkableMedia`. Lock order
+everywhere: consent row first, then stories.
+
+### Stories and business profiles — `src/services/{stories,businesses}.js`
+`listPublicStories({projectId, pillarKey, limit})` is the one rule for which stories
+are public (name only when the consent allows it, never a guardian's); publishing a
+story refuses text that names its subject without `allows_name`, or names a parent or
+guardian at all (422 `name_not_allowed`); `unpublishStory` / `unpublishBusinessProfile`
+return `{changed, wasLive}` and audit `*.cancel_approval` when the record was only
+waiting;
+`createStoryFromEntry(reportId, {trx, user, req})` (idempotent);
+`withdrawStoriesForConsent(trx, consentId, {req, user, reason})` (call after the
+consent row is updated); `listStoriesAwaitingDecision()`. Business figures are
+read-only (`businessFigures`, from `v_business_figures`); stage and start date save
+directly; name, text and photo are versioned. Admin pages live under the project:
+`/admin/projects/:id/{business,stories}`; every project section page gets its header
+and tabs from `projectSectionLocals(req, projectId, activeTab)` in
+`src/routes/admin/businesses.js` (the one tab list). "Take off the website" and "Cancel
+the approval request" are links to `GET …/unpublish`, a confirmation page
+(`src/views/admin/businesses/confirm.ejs`, shared by both) that posts to the same address.
 
 ## 5. How to add…
 
@@ -424,7 +543,16 @@ and nothing after the image's end; SHA-256; dimensions) and never selects
   example project); read the database with `query()` from `tests/e2e/helpers/db.js`
   (read-only); field-app helpers are in `tests/e2e/helpers/field.js`;
   `helpers/cut-proxy.js` cuts a connection partway through a request (offline spec).
+  Staff screens: `helpers/admin.js` (`staffSession`, `createProject`, `addToFieldTeam`,
+  `addCheckin`, `approveEntry`, `withdrawConsent`); public data cards:
+  `helpers/site.js` (`projectCard`, `readProgress`, `readFigure`, `siteDay`,
+  `addDays`); one online post: `helpers/field-post.js` (`takePhoto`, `postAndSend`).
+  Global setup also creates `field2` (`e2e-field2@example.org`, on no project) for
+  specs that set up their own project; `field` must keep exactly the example
+  projects (the offline spec counts them).
 - **A job:** `src/jobs/<area>.js` calling `registerJob(...)`.
+- **An Approvals section** (§9.3): add `src/services/approvals/<name>.js` whose default
+  export is a source (shape under Contracts → Approvals inbox). No other edit.
 
 ## 6. Running things without stepping on each other
 
@@ -525,6 +653,9 @@ outbox stores count 0 (a post moves to `history` once its report and every photo
 confirmed). Read them with `page.evaluate` and `indexedDB.open('srca-field')`.
 
 **Things that trip tests up.**
+- Don't edit a spec file while a run is using it: Playwright copies the spec's source
+  into each trace when a context closes, and a size change fails the test with "file
+  data stream has unexpected number of bytes".
 - While the network is cut, Chromium logs `Failed to load resource: net::ERR_INTERNET_DISCONNECTED`
   for the sync engine's own requests. That is expected; filter it out of console-error checks.
 - After `page.reload()` under `context.setOffline(true)`, `navigator.onLine` can read true,

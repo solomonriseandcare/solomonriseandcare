@@ -2,18 +2,32 @@
 // src/routes/site/*.js router, so form handlers and other route families declared
 // there win; anything unmatched here falls through to the CMS-driven 404 page.
 //
-// Phase 1 renders a stub of each page: the shared chrome plus the page's heading and
-// intro. Phases 3–5 fill in each view (src/views/public/<view>.ejs) without touching
-// the route list. Login, invites and MFA live in routes/auth.js.
+// Phase 1 rendered a stub of each page: the shared chrome plus the page's heading and
+// intro. Phase 3 fills in the pages fed by approved field data (Our impact, Our work,
+// Our businesses, the Project board, project pages; "Data for the pages" below).
+// Phases 4–5 fill in the rest without touching the route list. Login, invites and MFA
+// live in routes/auth.js.
 
 import { Router } from 'express';
 import { z } from 'zod';
 import db from '../db.js';
 import logger from '../logger.js';
 import { HttpError } from '../middleware/errors.js';
+import { can } from '../middleware/roles.js';
 import { REGISTRY_BY_KEY } from '../content/registry.js';
+import { formatDay, requiredMetricIds } from '../services/checkins.js';
+import { PROJECT_STATUSES } from '../services/projects.js';
+import { listPublicStories } from '../services/stories.js';
 
 const router = Router();
+
+// §9.7: every public figure carries an admin-only "Where does this number come from?"
+// link. Decided per request from the signed-in user (signed-in pages are never shared
+// caches: renderPage sends private, no-store), so visitors never see it.
+router.use((req, res, next) => {
+  res.locals.showSources = can(req.user, 'metrics.view');
+  next();
+});
 
 // ---------------------------------------------------------------------------------
 // Page heading keys
@@ -33,6 +47,7 @@ const router = Router();
  * @property {string} fallback global.js label used until the page's keys exist
  * @property {boolean} [ownHeading] the view builds its own <h1> from other blocks
  * @property {object} [extra] extra locals for the view
+ * @property {(req: import('express').Request) => Promise<object>} [load] data locals
  */
 
 /** @type {PageDef[]} */
@@ -41,9 +56,9 @@ const PAGES = [
   // renders its own heading and the page has no hero.title.
   { path: '/', view: 'public/home', page: 'home', fallback: 'global.brand.full_name', ownHeading: true },
   { path: '/about', view: 'public/about', page: 'about', fallback: 'global.nav.about' },
-  { path: '/about/impact', view: 'public/impact', page: 'impact', fallback: 'global.nav.impact' },
+  { path: '/about/impact', view: 'public/impact', page: 'impact', fallback: 'global.nav.impact', load: () => impactData() },
   { path: '/about/accountability', view: 'public/accountability', page: 'accountability', fallback: 'global.nav.accountability' },
-  { path: '/our-businesses', view: 'public/businesses', page: 'businesses', fallback: 'global.footer.businesses' },
+  { path: '/our-businesses', view: 'public/businesses', page: 'businesses', fallback: 'global.footer.businesses', load: () => businessesData() },
   { path: '/contact', view: 'public/contact', page: 'contact', fallback: 'global.nav.contact' },
   { path: '/get-involved', view: 'public/get-involved', page: 'get_involved', fallback: 'global.nav.get_involved' },
   { path: '/get-involved/donate', view: 'public/donate', page: 'donate', fallback: 'global.nav.donate' },
@@ -72,7 +87,13 @@ const PAGES = [
   },
   { path: '/get-involved/universities', view: 'public/universities', page: 'universities', fallback: 'global.nav.universities' },
   { path: '/get-involved/nonprofits', view: 'public/nonprofits', page: 'nonprofits', fallback: 'global.nav.nonprofits' },
-  { path: '/get-involved/project-board', view: 'public/project-board', page: 'project_board', fallback: 'global.nav.project_board' },
+  {
+    path: '/get-involved/project-board',
+    view: 'public/project-board',
+    page: 'project_board',
+    fallback: 'global.nav.project_board',
+    load: (req) => boardData(req.query),
+  },
   { path: '/privacy', view: 'public/privacy', page: 'privacy', fallback: 'global.footer.privacy' },
   { path: '/accessibility', view: 'public/accessibility', page: 'accessibility', fallback: 'global.footer.accessibility' },
 ];
@@ -131,8 +152,675 @@ function pageLocals(res, keys) {
   };
 }
 
+// ---------------------------------------------------------------------------------
+// Data for the pages (phase 3: §6.3 rows Our impact, Our work, Our businesses,
+// Project board and Project).
+//
+// Rules every loader below follows:
+//   * Every number is read from a §5.3 view (v_public_results, v_project_results,
+//     v_project_progress, v_business_figures), never computed or typed here, so a
+//     page can't disagree with the API, the admin or another page (§2.2); a pillar's
+//     share of a metric about all of SRCA's work has its own (v_pillar_results).
+//   * Example rows (§2.3) are filtered with srca_show_example_data(), the same SQL
+//     function the views use, and keep their is_example flag for the "Example" badge.
+//   * Photos are only those in v_media_public_usable, so a consent withdrawal or an
+//     unapproved photo can never reach a page (§2.5, §9.9).
+//   * Display strings (dates, numbers) are made here so templates only place them;
+//     every fixed word around them is a CMS block (§8.1).
+
+// Example rows are visible only while "show example data" is on (§2.3); the same SQL
+// function the public views use decides, so pages and views never disagree.
+const exampleVisible = (column) => db.raw('(srca_show_example_data() or not ??)', [column]);
+
+const THUMB_PX = 400; // §8.4: thumbnails are 400 px on the long edge (as cms.js)
+
+// Calendar days arrive as 'YYYY-MM-DD' strings (src/db.js) and are formatted in UTC
+// by formatDay, so a date can't shift by a day with the server's time zone.
+const fmtDate = (iso) => (iso ? formatDay(iso) : null); // "Mar 5, 2026"
+const MONTH_FMT = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const fmtMonth = (iso) => (iso ? MONTH_FMT.format(new Date(`${iso}T00:00:00Z`)) : null); // "March 2026"
+
+// unit is free text (§5.2): both spellings an admin might use mean a percentage, the
+// same test v_public_metrics uses to average rather than add.
+const isPercentUnit = (unit) => /^\s*(percent|%)\s*$/i.test(unit ?? '');
+
+const NUMBER_FMT = [0, 1, 2].map((d) => new Intl.NumberFormat('en-US', { maximumFractionDigits: d }));
+
+/**
+ * A figure for display: "1,234" + "people", or "45%" with no separate unit. Whole
+ * numbers show no decimals; averages (percentages) keep one, money two.
+ * @param {string|number} value numeric from the database (numeric arrives as a string)
+ * @param {{unit?: string|null, valueType?: string}} meta
+ * @returns {{number: string, unit: string|null}}
+ */
+export function formatFigure(value, { unit, valueType } = {}) {
+  const n = Number(value);
+  const digits = Number.isInteger(n) ? 0 : valueType === 'currency' ? 2 : 1;
+  const number = NUMBER_FMT[digits].format(n);
+  return isPercentUnit(unit) ? { number: `${number}%`, unit: null } : { number, unit: unit ?? null };
+}
+
+/** A publicly usable photo for an <img>: thumbnail URL and the thumbnail's size. */
+function photoView(m) {
+  if (!m?.id) return null;
+  const k = m.width && m.height ? Math.min(1, THUMB_PX / Math.max(m.width, m.height)) : 1;
+  return {
+    id: m.id,
+    src: `/media/${m.id}?size=thumb`,
+    width: m.width ? Math.round(m.width * k) : null,
+    height: m.height ? Math.round(m.height * k) : null,
+    alt: m.alt ?? null, // null → the CMS's "Photo from {project}" wording in the template
+    caption: m.caption ?? null,
+    isExample: Boolean(m.isExample),
+  };
+}
+
+// --- Results (v_public_results, v_project_results) -----------------------------------
+
+function toResult(r) {
+  return {
+    metricId: r.metric_definition_id,
+    key: r.key,
+    label: r.label,
+    value: Number(r.value),
+    unit: r.unit,
+    valueType: r.value_type,
+    asOf: r.as_of_date,
+    asOfText: fmtDate(r.as_of_date),
+    sourceCount: r.source_report_count,
+    pillarKey: r.pillar_key ?? null,
+    definition: r.definition_text ?? null,
+    countingRule: r.dedupe_rule_text ?? null,
+    isExample: Boolean(r.is_example),
+    display: formatFigure(r.value, { unit: r.unit, valueType: r.value_type }),
+  };
+}
+
+/**
+ * The public results (§5.3 v_public_results) that have data: a metric approved for the
+ * public site but with no approved entry yet has no number and no "As of" date, so it
+ * is left out rather than shown as 0 (§2.2: every number shows its date).
+ * @param {{pillarId?: number}} [opts] only that pillar's results (Our work pages)
+ */
+export async function publicResults({ pillarId } = {}) {
+  const rows = await db('v_public_results as r')
+    .leftJoin('pillars as pl', 'pl.id', 'r.pillar_id')
+    .whereNotNull('r.value')
+    .andWhere('r.source_report_count', '>', 0)
+    .modify((q) => {
+      if (pillarId) q.where('r.pillar_id', pillarId);
+    })
+    .orderByRaw('pl.sort_order nulls last, r.metric_definition_id')
+    .select(
+      'r.metric_definition_id',
+      'r.key',
+      'r.label',
+      'r.unit',
+      'r.value_type',
+      'r.value',
+      'r.as_of_date',
+      'r.source_report_count',
+      'r.pillar_key',
+      'r.definition_text',
+      'r.dedupe_rule_text',
+      'r.is_example',
+    );
+  return rows.map((r) => ({ ...toResult(r), sourceHref: `/admin/projects/numbers/${r.metric_definition_id}/sources` }));
+}
+
+/** One project's figures (§6.3 "Approved metrics with as-of dates"), same gate as Our impact. */
+async function projectResults(projectId) {
+  const rows = await db('v_project_results as r')
+    .join('v_public_metrics as m', 'm.id', 'r.metric_definition_id')
+    .where('r.project_id', projectId)
+    .whereNotNull('r.value')
+    .orderBy('r.metric_definition_id')
+    .select(
+      'r.metric_definition_id',
+      'r.key',
+      'r.label',
+      'r.unit',
+      'r.value_type',
+      'r.value',
+      'r.as_of_date',
+      'r.source_report_count',
+      'r.pillar_key',
+      'm.definition_text',
+      'm.dedupe_rule_text',
+      'r.is_example',
+    );
+  return rows.map((r) => ({ ...toResult(r), sourceHref: `/admin/projects/numbers/${r.metric_definition_id}/sources?projectId=${projectId}` }));
+}
+
+/**
+ * An Our work page's results (§6.3 "That pillar's results from data"): the metrics
+ * assigned to that pillar, as Our impact shows them, then every metric about all of
+ * SRCA's work (no pillar; "Any pillar" in the admin, as people_served is seeded)
+ * counted over that pillar's projects only (v_pillar_results; its header has the
+ * rules). Each links to its own "Where does this number come from?" list (§9.7):
+ * Our impact's for an assigned metric, which is the same figure, and the pillar's
+ * (v_pillar_metric_entries) for a share.
+ * @param {number} pillarId
+ */
+async function pillarResults(pillarId) {
+  const [own, shares] = await Promise.all([
+    publicResults({ pillarId }),
+    db('v_pillar_results as r')
+      .where('r.pillar_id', pillarId)
+      .orderBy('r.metric_definition_id')
+      .select(
+        'r.metric_definition_id',
+        'r.key',
+        'r.label',
+        'r.unit',
+        'r.value_type',
+        'r.value',
+        'r.as_of_date',
+        'r.source_report_count',
+        'r.pillar_key',
+        'r.definition_text',
+        'r.dedupe_rule_text',
+        'r.is_example',
+      ),
+  ]);
+  return [
+    ...own,
+    ...shares.map((r) => ({ ...toResult(r), sourceHref: `/admin/projects/numbers/${r.metric_definition_id}/sources?pillarId=${pillarId}` })),
+  ];
+}
+
+// --- Projects (cards on the board and Our work pages; the project page) --------------
+
+/**
+ * Published projects with everything a card or a project page shows. Order: projects
+ * featured on the map first, in tour order (§6.3 "sort first"), then by name.
+ * @param {{pillarId?: number, slug?: string}} [opts]
+ */
+async function loadProjects({ pillarId, slug } = {}) {
+  const rows = await db('projects as p')
+    .join('focus_areas as fa', 'fa.id', 'p.focus_area_id')
+    .join('pillars as pl', 'pl.id', 'fa.pillar_id')
+    .join('provinces as pr', 'pr.id', 'p.province_id')
+    .leftJoin('project_versions as pv', 'pv.id', 'p.published_version_id')
+    .leftJoin('v_project_progress as pg', 'pg.project_id', 'p.id')
+    // The chosen cover only while it is usable; otherwise the newest usable field
+    // photo (§6.4: real photos only when consented and usable).
+    .leftJoin('v_media_public_usable as cu', 'cu.media_id', 'pv.cover_media_id')
+    .leftJoin('media as cm', 'cm.id', 'cu.media_id')
+    .leftJoin('v_project_latest_photo as lp', 'lp.project_id', 'p.id')
+    // "Featured" mirrors what the map can show (§7.10, §11.1): a live published pin on
+    // a project with at least one approved entry, so the star never promises a pin
+    // the tour leaves out.
+    .leftJoin('map_pins as mp', (j) => {
+      j.on('mp.project_id', 'p.id').andOnNull('mp.deleted_at').andOnVal('mp.status', 'published').andOnNotNull('mp.published_version_id');
+    })
+    .leftJoin('business_profiles as bp', (j) => {
+      j.on('bp.project_id', 'p.id').andOnVal('bp.is_published', true);
+    })
+    .where('p.is_published', true)
+    .andWhere(exampleVisible('p.is_example'))
+    .modify((q) => {
+      if (pillarId) q.where('pl.id', pillarId);
+      if (slug) q.where('p.slug', slug);
+    })
+    .select(
+      'p.id',
+      'p.slug',
+      'p.name',
+      'p.status',
+      'p.area_label',
+      'p.is_example',
+      'fa.id as focus_id',
+      'fa.name as focus_name',
+      'pl.id as pillar_id',
+      'pl.key as pillar_key',
+      'pl.page_slug as pillar_slug',
+      'pr.id as province_id',
+      'pr.name as province_name',
+      'pv.summary',
+      'pv.goals',
+      'pg.progress_kind',
+      // The public_* columns read check-ins as if entries waiting for review (and
+      // hidden example entries) did not exist (§2.2, §2.3): sending an entry never
+      // moves the bar, the next due month or the last update; approving it does.
+      'pg.public_progress_pct as progress_pct',
+      'pg.public_progress_is_example',
+      'pg.public_next_due_date as next_due_date',
+      'pg.public_last_approved_visit_date as last_approved_visit_date',
+      'pg.public_last_update_is_example',
+      'cm.id as cover_id',
+      'cm.width as cover_width',
+      'cm.height as cover_height',
+      'cm.alt_text as cover_alt',
+      'cm.caption as cover_caption',
+      'cm.is_example as cover_is_example',
+      'lp.media_id as latest_id',
+      'lp.width as latest_width',
+      'lp.height as latest_height',
+      'lp.alt_text as latest_alt',
+      'lp.is_example as latest_is_example',
+      db.raw(
+        `(mp.id is not null
+          and (srca_show_example_data() or not mp.is_example)
+          and coalesce(pg.public_approved_report_count, 0) > 0) as featured`,
+      ),
+      'mp.tour_order',
+      db.raw('case when (srca_show_example_data() or not bp.is_example) then bp.slug end as business_slug'),
+    )
+    .orderByRaw('featured desc, mp.tour_order nulls last, p.name, p.id');
+  return rows.map(toProject);
+}
+
+// A summary may run to 4,000 characters (project_versions); a card shows the start of
+// it, cut at a word, and the project page shows it whole.
+const EXCERPT_CHARS = 220;
+function excerpt(text) {
+  const t = String(text ?? '').trim();
+  if (t.length <= EXCERPT_CHARS) return t || null;
+  const cut = t.slice(0, EXCERPT_CHARS);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), EXCERPT_CHARS / 2)).trimEnd()}…`;
+}
+
+function toProject(r) {
+  const cover = r.cover_id
+    ? { id: r.cover_id, width: r.cover_width, height: r.cover_height, alt: r.cover_alt, caption: r.cover_caption, isExample: r.cover_is_example }
+    : r.latest_id
+      ? { id: r.latest_id, width: r.latest_width, height: r.latest_height, alt: r.latest_alt, isExample: r.latest_is_example }
+      : null;
+  const pct = r.progress_pct;
+  return {
+    id: r.id,
+    slug: r.slug,
+    name: r.name,
+    status: r.status,
+    area: r.area_label,
+    isExample: r.is_example,
+    focus: { id: r.focus_id, name: r.focus_name },
+    pillar: { id: r.pillar_id, key: r.pillar_key, slug: r.pillar_slug },
+    province: { id: r.province_id, name: r.province_name },
+    summary: r.summary ?? null,
+    excerpt: excerpt(r.summary),
+    goals: r.goals ?? null,
+    progress: {
+      kind: r.progress_kind ?? 'on_schedule',
+      pct: pct ?? null,
+      // §6.3 "labelled to match": the words name the kind of measure the bar shows.
+      labelKey:
+        pct == null
+          ? 'project_board.card.progress_none'
+          : r.progress_kind === 'completion'
+            ? 'project_board.card.progress_completion'
+            : 'project_board.card.progress_on_schedule',
+    },
+    nextDueText: fmtMonth(r.next_due_date),
+    lastUpdateText: fmtDate(r.last_approved_visit_date),
+    // A real project whose bar or last update rests on sample entries carries the
+    // "Example" badge too (§2.3); an example project has it already.
+    dataIsExample: !r.is_example && Boolean(r.public_progress_is_example || r.public_last_update_is_example),
+    photo: photoView(cover),
+    featured: Boolean(r.featured),
+    businessSlug: r.business_slug ?? null,
+    helpHref: `/contact?project=${encodeURIComponent(r.slug)}`,
+  };
+}
+
+// --- Stories ------------------------------------------------------------------------
+
+/**
+ * Published stories, newest first, shaped for the story partial. Which stories are
+ * public (published version, consent that allows a story and is in force, published
+ * project, example rule) is decided once, by listPublicStories in services/stories.js,
+ * so these pages and the stories admin can't disagree. `name` is set only when the
+ * consent allows the name (§5.2).
+ * @param {{projectId?: number, pillarKey?: string, limit?: number}} [opts]
+ */
+async function loadStories(opts = {}) {
+  const rows = await listPublicStories(opts);
+  return rows.map((s) => ({
+    id: s.id,
+    title: s.title,
+    // Plain text as typed (max 1500, §5.2): blank lines separate paragraphs.
+    paragraphs: String(s.body ?? '')
+      .split(/\n\s*\n/)
+      .map((t) => t.trim())
+      .filter(Boolean),
+    name: s.name ?? null,
+    project: { id: s.projectId, slug: s.projectSlug, name: s.projectName },
+    isExample: Boolean(s.isExample),
+  }));
+}
+
+// --- Photos -------------------------------------------------------------------------
+
+/**
+ * A project's publicly usable photos from approved entries, newest first, after its
+ * chosen cover (a project's or business's own photo) when that is usable.
+ * @param {number} projectId
+ * @param {{coverId?: string|null, limit?: number}} [opts]
+ */
+async function loadPhotos(projectId, { coverId = null, limit = 12 } = {}) {
+  const rows = await db('media as m')
+    .join('v_media_public_usable as u', 'u.media_id', 'm.id')
+    .join('field_reports as r', 'r.id', 'm.report_id')
+    .where('r.project_id', projectId)
+    .andWhere('r.status', 'approved')
+    .andWhere('m.kind', 'field_photo')
+    .andWhere(exampleVisible('r.is_example'))
+    .orderByRaw('coalesce(m.taken_at, m.created_at) desc, m.id desc')
+    .limit(limit)
+    .select('m.id', 'm.width', 'm.height', 'm.alt_text', 'm.caption', db.raw('(m.is_example or r.is_example) as is_example'));
+  const photos = rows.map((m) => photoView({ id: m.id, width: m.width, height: m.height, alt: m.alt_text, caption: m.caption, isExample: m.is_example }));
+  if (coverId && !photos.some((p) => p.id === coverId)) {
+    const cover = await db('media as m')
+      .join('v_media_public_usable as u', 'u.media_id', 'm.id')
+      .where('m.id', coverId)
+      .first('m.id', 'm.width', 'm.height', 'm.alt_text', 'm.caption', 'm.is_example');
+    if (cover) photos.unshift(photoView({ id: cover.id, width: cover.width, height: cover.height, alt: cover.alt_text, caption: cover.caption, isExample: cover.is_example }));
+  }
+  return photos;
+}
+
+// --- Check-in plan and recent check-ins ---------------------------------------------
+
+// The schedule half of "Checks in monthly with …" (§6.3), as a CMS key plus the number
+// for its {count}. Quarterly is "every 3 months" (scheduleText in services/checkins.js
+// words it the same way for staff), so it shares the months wording.
+function schedulePhrase(rule) {
+  const n = rule.interval_count ?? 1;
+  switch (rule.schedule) {
+    case 'once':
+      return rule.first_due_offset_days ? { key: 'project.plan.once_after', count: rule.first_due_offset_days } : { key: 'project.plan.once_start' };
+    case 'weekly':
+      return n === 1 ? { key: 'project.plan.weekly' } : { key: 'project.plan.weekly_n', count: n };
+    case 'monthly':
+      return n === 1 ? { key: 'project.plan.monthly' } : { key: 'project.plan.monthly_n', count: n };
+    case 'quarterly':
+      return { key: 'project.plan.monthly_n', count: 3 * n };
+    default:
+      return n === 1 ? { key: 'project.plan.yearly' } : { key: 'project.plan.yearly_n', count: n };
+  }
+}
+
+// Labels written as titles ("Attendance") read better lower-cased inside a sentence,
+// unless they start with an abbreviation ("SBD sales"); the admin's sentence builder
+// (services/checkins.js inSentence) follows the same rule.
+function inSentence(label) {
+  if (label.length > 1 && /[A-Z]/.test(label[1])) return label;
+  return label.charAt(0).toLowerCase() + label.slice(1);
+}
+
+/**
+ * The project's current plan (active rules) as sentence parts. A number appears only
+ * by its published label: a metric whose public text was never published is left out
+ * of the sentence rather than named by an unreviewed draft.
+ */
+async function loadPlan(projectId) {
+  const rules = await db('project_checkin_rules')
+    .where({ project_id: projectId, is_active: true })
+    .orderBy(['sort_order', 'id'])
+    .select('id', 'name', 'entry_type', 'schedule', 'interval_count', 'first_due_offset_days', 'photos_required', 'report_required');
+  if (!rules.length) return [];
+  const [ruleMetrics, metrics] = await Promise.all([
+    db('project_checkin_rule_metrics')
+      .whereIn(
+        'rule_id',
+        rules.map((r) => r.id),
+      )
+      .select('rule_id', 'metric_definition_id'),
+    db('metric_definitions as md').join('metric_definition_versions as mv', 'mv.id', 'md.published_version_id').select('md.id', 'md.key', 'mv.label'),
+  ]);
+  const catalog = { byId: new Map(metrics.map((m) => [m.id, m])), byKey: new Map(metrics.map((m) => [m.key, m])) };
+  return rules.map((rule) => {
+    const parts = [];
+    if (rule.photos_required === 1) parts.push({ key: 'project.plan.photo' });
+    else if (rule.photos_required > 1) parts.push({ key: 'project.plan.photos', count: rule.photos_required });
+    const ownIds = ruleMetrics.filter((m) => m.rule_id === rule.id).map((m) => m.metric_definition_id);
+    // Entry-type defaults plus the rule's own numbers: the same list the field app asks for.
+    for (const id of requiredMetricIds({ entryType: rule.entry_type, metricIds: ownIds }, catalog)) {
+      const m = catalog.byId.get(id);
+      if (m) parts.push({ metricId: m.id, label: inSentence(m.label) });
+    }
+    if (rule.report_required) parts.push({ key: 'project.plan.report' });
+    // A one-time phrase already ends in a clause ("once, when the project starts"), so
+    // a comma keeps "with 2 photos" from reading as part of it (as describeRule does).
+    return { id: rule.id, name: rule.name, phrase: schedulePhrase(rule), commaBeforeWith: rule.schedule === 'once', parts };
+  });
+}
+
+/**
+ * §6.3: "recent check-ins as done or overdue (no names)".
+ *
+ * Read through v_checkins.public_state, the state as if entries waiting for review
+ * (and hidden example entries) did not exist, which is what the public bar counts. So
+ * an unreviewed entry never turns "Overdue" into nothing (§2.2: the public site
+ * changes only on approval), and a check-in done only by sample entries says so (§2.3).
+ */
+async function loadRecentCheckins(projectId, limit = 6) {
+  const rows = await db('v_checkins')
+    .where({ project_id: projectId, is_public_tracked: true })
+    .whereIn('public_state', ['done', 'overdue'])
+    .orderBy([
+      { column: 'due_date', order: 'desc' },
+      { column: 'id', order: 'desc' },
+    ])
+    .limit(limit)
+    .select('id', 'rule_name', 'due_date', 'public_state', 'public_done_by_example');
+  return rows.map((r) => ({ id: r.id, name: r.rule_name, state: r.public_state, isExample: Boolean(r.public_done_by_example), dueText: fmtDate(r.due_date) }));
+}
+
+// --- Businesses ---------------------------------------------------------------------
+
+/**
+ * Published business profiles with their figures from v_business_figures (§5.3): the
+ * latest approved people employed and self-sustaining progress, each with its own date.
+ * @param {{slug?: string, projectId?: number}} [opts]
+ */
+async function loadBusinesses({ slug, projectId } = {}) {
+  const rows = await db('business_profiles as bp')
+    .join('projects as p', 'p.id', 'bp.project_id')
+    .leftJoin('business_profile_versions as bv', 'bv.id', 'bp.published_version_id')
+    .leftJoin('v_business_figures as bf', 'bf.business_profile_id', 'bp.id')
+    .leftJoin('v_media_public_usable as bu', 'bu.media_id', 'bv.photo_media_id')
+    .leftJoin('media as bm', 'bm.id', 'bu.media_id')
+    .leftJoin('v_project_latest_photo as lp', 'lp.project_id', 'p.id')
+    .where('bp.is_published', true)
+    .andWhere('p.is_published', true)
+    .andWhere(exampleVisible('bp.is_example'))
+    .andWhere(exampleVisible('p.is_example'))
+    .modify((q) => {
+      if (slug) q.where('bp.slug', slug);
+      if (projectId) q.where('bp.project_id', projectId);
+    })
+    .orderByRaw('coalesce(bv.name, p.name), bp.id')
+    .select(
+      'bp.id',
+      'bp.slug',
+      'bp.started_on',
+      'bp.stage',
+      db.raw('(bp.is_example or p.is_example) as is_example'),
+      // Before its own text is published, a business goes by its project's name.
+      db.raw('coalesce(bv.name, p.name) as name'),
+      'bv.what_it_does',
+      'p.id as project_id',
+      'p.slug as project_slug',
+      'p.name as project_name',
+      'bf.employees',
+      'bf.employees_as_of',
+      'bf.employees_is_example',
+      'bf.employees_report_id',
+      'bf.self_sustaining_progress_report_id',
+      'bf.self_sustaining_progress',
+      'bf.self_sustaining_progress_as_of',
+      'bf.self_sustaining_progress_is_example',
+      'bm.id as photo_id',
+      'bm.width as photo_width',
+      'bm.height as photo_height',
+      'bm.alt_text as photo_alt',
+      'bm.is_example as photo_is_example',
+      'lp.media_id as latest_id',
+      'lp.width as latest_width',
+      'lp.height as latest_height',
+      'lp.alt_text as latest_alt',
+      'lp.is_example as latest_is_example',
+    );
+  return rows.map((r) => {
+    const photo = r.photo_id
+      ? { id: r.photo_id, width: r.photo_width, height: r.photo_height, alt: r.photo_alt, isExample: r.photo_is_example }
+      : r.latest_id
+        ? { id: r.latest_id, width: r.latest_width, height: r.latest_height, alt: r.latest_alt, isExample: r.latest_is_example }
+        : null;
+    const pct = r.self_sustaining_progress == null ? null : Number(r.self_sustaining_progress);
+    return {
+      id: r.id,
+      slug: r.slug,
+      name: r.name,
+      whatItDoes: r.what_it_does ?? null,
+      stage: r.stage,
+      startedText: fmtDate(r.started_on),
+      isExample: r.is_example,
+      project: { id: r.project_id, slug: r.project_slug, name: r.project_name },
+      photo: photoView(photo),
+      helpHref: `/contact?project=${encodeURIComponent(r.project_slug)}`,
+      employees:
+        r.employees == null
+          ? null
+          : {
+              display: formatFigure(r.employees, { unit: null, valueType: 'integer' }).number,
+              asOfText: fmtDate(r.employees_as_of),
+              isExample: r.employees_is_example,
+              // A business figure is its latest approved entry's value, so that entry is the source.
+              sourceHref: `/admin/entries/${r.employees_report_id}`,
+            },
+      selfSustaining:
+        pct == null
+          ? null
+          : {
+              display: formatFigure(pct, { unit: 'percent', valueType: 'decimal' }).number,
+              // The bar can't go past its ends whatever a field entry said.
+              pct: Math.max(0, Math.min(100, pct)),
+              asOfText: fmtDate(r.self_sustaining_progress_as_of),
+              isExample: r.self_sustaining_progress_is_example,
+              sourceHref: `/admin/entries/${r.self_sustaining_progress_report_id}`,
+            },
+    };
+  });
+}
+
+// --- Page loaders -------------------------------------------------------------------
+
+async function pillarsWithKeys() {
+  const pillars = await db('pillars').orderBy(['sort_order', 'id']).select('id', 'key', 'name', 'page_slug');
+  // Each Our work card uses its page's own heading and introduction, so the owner
+  // words an area once; a pillar added later without page keys shows its name.
+  return pillars.map((p) => {
+    const keys = heroKeys(`our_work.${p.key}`);
+    return { id: p.id, key: p.key, name: p.name, href: `/our-work/${p.page_slug}`, titleKey: keys.titleKey, introKey: keys.introKey };
+  });
+}
+
+async function impactData() {
+  const [results, pillars, stories] = await Promise.all([publicResults(), pillarsWithKeys(), loadStories({ limit: 3 })]);
+  return { results, pillars, stories };
+}
+
+async function businessesData() {
+  return { businesses: await loadBusinesses() };
+}
+
+// Board filters arrive in the query string so the chips work as plain links without
+// JavaScript (§6.3). A value that doesn't parse is ignored, never an error: an old or
+// hand-typed address should still show the board.
+const boardQuerySchema = z.object({
+  pillar: z
+    .string()
+    .max(80)
+    .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/)
+    .optional()
+    .catch(undefined),
+  status: z.enum(PROJECT_STATUSES).optional().catch(undefined),
+  province: z.coerce.number().int().positive().max(32767).optional().catch(undefined),
+});
+
+/** The board's address for a filter state; empty values are left out. */
+function boardHref(f) {
+  const qs = new URLSearchParams();
+  if (f.pillar) qs.set('pillar', f.pillar);
+  if (f.status) qs.set('status', f.status);
+  if (f.province) qs.set('province', String(f.province));
+  const s = qs.toString();
+  return s ? `/get-involved/project-board?${s}` : '/get-involved/project-board';
+}
+
+async function boardData(query) {
+  const raw = boardQuerySchema.parse(query ?? {});
+  const [projects, pillars, provinces] = await Promise.all([
+    loadProjects(),
+    db('pillars').orderBy(['sort_order', 'id']).select('id', 'key', 'name', 'page_slug'),
+    db('provinces').orderBy('name').select('id', 'name'),
+  ]);
+  // A filter naming no pillar or province that exists is dropped, so the chips always
+  // show what is really applied.
+  const filters = {
+    pillar: pillars.some((p) => p.page_slug === raw.pillar) ? raw.pillar : undefined,
+    status: raw.status,
+    province: provinces.some((p) => p.id === raw.province) ? raw.province : undefined,
+  };
+  const matches = (p) =>
+    (!filters.pillar || p.pillar.slug === filters.pillar) &&
+    (!filters.status || p.status === filters.status) &&
+    (!filters.province || p.province.id === filters.province);
+  // Every card is rendered and the ones outside the filters are hidden, so board.js
+  // can refilter in place; without JavaScript the hidden attribute does the same job.
+  const cards = projects.map((p) => ({ ...p, hidden: !matches(p) }));
+  const shown = cards.filter((c) => !c.hidden).length;
+
+  const chip = (group, value, label) => ({
+    group,
+    value: value == null ? '' : String(value),
+    label, // data (a pillar or province name); null → CMS words (labelKey, else "All")
+    current: (filters[group] ?? '') === (value ?? ''),
+    href: boardHref({ ...filters, [group]: value ?? undefined }),
+  });
+  // Provinces with no published project would only ever filter to nothing, so they
+  // are offered only once a project there is published.
+  const withProjects = new Set(projects.map((p) => p.province.id));
+  const groups = [
+    {
+      name: 'pillar',
+      labelKey: 'project_board.filters.pillar',
+      chips: [chip('pillar', null, null), ...pillars.map((p) => ({ ...chip('pillar', p.page_slug, p.name), source: { type: 'pillar', id: p.id } }))],
+    },
+    {
+      name: 'status',
+      labelKey: 'project_board.filters.status',
+      chips: [chip('status', null, null), ...PROJECT_STATUSES.map((s) => ({ ...chip('status', s, null), labelKey: `project_board.status.${s}` }))],
+    },
+    {
+      name: 'province',
+      labelKey: 'project_board.filters.province',
+      chips: [
+        chip('province', null, null),
+        ...provinces
+          .filter((p) => withProjects.has(p.id) || p.id === filters.province)
+          .map((p) => ({ ...chip('province', p.id, p.name), source: { type: 'province', id: p.id } })),
+      ],
+    },
+  ];
+  return {
+    cards,
+    shown,
+    total: cards.length,
+    groups,
+    clearHref: boardHref({}),
+    scripts: ['/js/site/board.js'],
+  };
+}
+
 for (const def of RESOLVED) {
-  router.get(def.path, (req, res) => res.renderPage(def.view, { ...pageLocals(res, def.keys), ...def.extra }));
+  router.get(def.path, async (req, res) => {
+    const data = def.load ? await def.load(req) : {};
+    return res.renderPage(def.view, { ...pageLocals(res, def.keys), ...def.extra, ...data });
+  });
 }
 
 // ---------------------------------------------------------------------------------
@@ -164,18 +852,24 @@ router.get('/our-work/:pillar', async (req, res) => {
   if (!PILLAR_KEYS.has(pillar.key)) PILLAR_KEYS.set(pillar.key, heroKeys(`our_work.${pillar.key}`));
   const keys = PILLAR_KEYS.get(pillar.key);
   const locals = pageLocals(res, keys);
+  const goalsKey = `our_work.${pillar.key}.goals.body`;
+  const [projects, stories, results] = await Promise.all([
+    loadProjects({ pillarId: pillar.id }),
+    loadStories({ pillarKey: pillar.key }),
+    pillarResults(pillar.id),
+  ]);
   // Until the pillar page's own blocks exist, the heading is the pillar's name from
   // the database, marked as dynamic content for the editor and the coverage test.
   return res.renderPage('public/our-work', {
     ...locals,
     title: locals.title ?? pillar.name,
     pillar,
+    goalsKey: declared(goalsKey) ? goalsKey : null,
+    projects,
+    stories,
+    results,
   });
 });
-
-// Example rows are visible only while "show example data" is on (§2.3); the same SQL
-// function the public views use decides, so pages and views never disagree.
-const exampleVisible = (column) => db.raw('(srca_show_example_data() or not ??)', [column]);
 
 /**
  * Tab title and meta description for a page about one record: the record's name goes
@@ -192,37 +886,48 @@ function recordMeta(res, { titleKey, descriptionKey, vars }) {
 // One profile per SRCA business (§6.3): the published profile of a published project.
 router.get('/our-businesses/:slug', async (req, res) => {
   const slug = parseSlug(req.params.slug);
-  const business = await db('business_profiles as bp')
-    .join('projects as p', 'p.id', 'bp.project_id')
-    .where('bp.slug', slug)
-    .andWhere('bp.is_published', true)
-    .andWhere('p.is_published', true)
-    .andWhere(exampleVisible('bp.is_example'))
-    .andWhere(exampleVisible('p.is_example'))
-    .first('bp.id', 'bp.slug', 'p.id as projectId', 'p.name', db.raw('(bp.is_example or p.is_example) as "isExample"'));
+  const [business] = await loadBusinesses({ slug });
   if (!business) throw new HttpError(404, 'not_found');
+  const [photos, stories] = await Promise.all([
+    loadPhotos(business.project.id, { coverId: business.photo?.id ?? null }),
+    loadStories({ projectId: business.project.id }),
+  ]);
   const meta = recordMeta(res, {
     titleKey: 'businesses.profile.meta_title',
     descriptionKey: 'businesses.profile.meta_description',
     vars: { name: business.name },
   });
-  return res.renderPage('public/business', { ...meta, business });
+  return res.renderPage('public/business', { ...meta, business, photos, stories });
 });
 
 // A published project (§6.3).
 router.get('/projects/:slug', async (req, res) => {
   const slug = parseSlug(req.params.slug);
-  const project = await db('projects')
-    .where({ slug, is_published: true })
-    .andWhere(exampleVisible('is_example'))
-    .first('id', 'slug', 'name', 'area_label as areaLabel', 'status', 'is_example as isExample');
+  const [project] = await loadProjects({ slug });
   if (!project) throw new HttpError(404, 'not_found');
+  const [plan, checkins, results, photos, stories, businesses] = await Promise.all([
+    loadPlan(project.id),
+    loadRecentCheckins(project.id),
+    projectResults(project.id),
+    loadPhotos(project.id, { coverId: project.photo?.id ?? null }),
+    loadStories({ projectId: project.id }),
+    project.businessSlug ? loadBusinesses({ projectId: project.id }) : [],
+  ]);
   const meta = recordMeta(res, {
     titleKey: 'project.meta.title',
     descriptionKey: 'project.meta.description',
-    vars: { name: project.name, area: project.areaLabel },
+    vars: { name: project.name, area: project.area },
   });
-  return res.renderPage('public/project', { ...meta, project });
+  return res.renderPage('public/project', {
+    ...meta,
+    project,
+    plan,
+    checkins,
+    results,
+    photos,
+    stories,
+    business: businesses[0] ?? null,
+  });
 });
 
 export default router;

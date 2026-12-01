@@ -1447,6 +1447,141 @@ progress::-moz-progress-bar {
 }
 
 /* ---------------------------------------------------------------------------------
+ * Figures from approved field data (Our impact, project and business pages; §2.2).
+ * The number is the headline, so it is large; "How we count this" sits under it.
+ * ------------------------------------------------------------------------------- */
+.figure__label {
+  margin: 0;
+  font-size: 18px;
+}
+
+.figure__value {
+  margin: 4px 0 0;
+}
+
+.figure__number {
+  font-size: clamp(40px, 5vw, 60px);
+  line-height: 1;
+}
+
+.figure__unit {
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.figure__how {
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.figure__how summary {
+  min-height: 24px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.figure__how h4 {
+  margin: 12px 0 4px;
+  font-size: 15px;
+}
+
+/* Staff-only "Where does this number come from?" (§9.7 provenance). */
+.figure__source {
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+
+.business-figures {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+}
+
+.business-figures__item {
+  display: grid;
+  gap: 4px;
+}
+
+.business-figures dt {
+  font-weight: 600;
+}
+
+.business-figures dd {
+  margin: 0;
+}
+
+/* Project board filters: the chosen chip is filled so it reads as selected without
+   relying on colour alone (it also carries aria-current). */
+.board-filters {
+  display: grid;
+  gap: 14px;
+}
+
+.board-filters__label {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+
+.board-chip {
+  min-height: 32px;
+  border: 1px solid transparent;
+}
+
+.board-chip[aria-current='true'] {
+  background: var(--ink);
+  color: #fff;
+}
+
+.board__count {
+  margin: 0;
+  font-weight: 600;
+}
+
+.project-card__badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.project-card__featured {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* The pill text colour rather than coral: the star is a graphic, and coral on white
+   is under the 3:1 that 1.4.11 asks of graphics. */
+.project-card__star {
+  flex: none;
+  color: var(--pill-text);
+}
+
+.plan-list,
+.checkin-list {
+  padding-left: 1.2em;
+}
+
+.plan-list li,
+.checkin-list li {
+  margin-bottom: 8px;
+}
+
+.checkin-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.page-hero__intro + .page-hero__pills {
+  margin-top: 24px;
+}
+
+/* ---------------------------------------------------------------------------------
  * Motion. Nothing on these pages depends on animation, so reduced motion simply
  * turns it off (§16).
  * ------------------------------------------------------------------------------- */

@@ -22,8 +22,9 @@ const STEP_TIMEOUT_MS = 15_000;
 
 /**
  * One of the run's accounts: { id, email, password, displayName, roles, mfaSecret }
- * (the field account also has projectIds, the example projects it is assigned to).
- * @param {'admin'|'editor'|'field'} role
+ * (the field account also has projectIds, the example projects it is assigned to;
+ * field2 starts on no project, see create-users.mjs).
+ * @param {'admin'|'editor'|'field'|'field2'} role
  */
 export function testUser(role) {
   const users = JSON.parse(process.env.E2E_USERS ?? 'null');
@@ -75,7 +76,7 @@ async function moveOn(page, arrived, step) {
  * Sign in through /login and /mfa and wait until the app has taken the browser to its
  * destination (/field/ for the field account, /admin for staff, or `next`).
  * @param {import('@playwright/test').Page} page
- * @param {'admin'|'editor'|'field'} role
+ * @param {'admin'|'editor'|'field'|'field2'} role
  * @param {{next?: string}} [opts]
  * @returns {Promise<ReturnType<typeof testUser>>}
  */

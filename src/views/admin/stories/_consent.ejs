@@ -1,0 +1,54 @@
+<%#
+  "Check the consent" (§9.6) for one story: who agreed, to what, how and when, and
+  whether it still lets the story be told (§2.5). Consent records name community
+  members and children, so their names show only to people who may manage consent
+  (§4: no viewer access); everyone sees what was agreed.
+  Locals: consent (toConsent shape + obtained, withdrawn), canSeeConsent, problem
+  ({message}|null).
+%>
+<section class="panel admin-section" aria-labelledby="consent-title">
+  <h2 id="consent-title">Consent</h2>
+  <% if (problem) { %>
+  <p class="notice notice--error"><%= problem.message %></p>
+  <% } else { %>
+  <p><span class="badge badge--ok">Allows this story</span> The person agreed to have their story shared, and has not withdrawn it.</p>
+  <% } %>
+  <dl class="details-list">
+    <% if (canSeeConsent) { %>
+    <dt>Who agreed</dt>
+    <dd><%= consent.consenterName %> (<%= consent.relationshipLabel.toLowerCase() %>)</dd>
+    <dt>Who the story is about</dt>
+    <dd><%= consent.subjectName || 'The same person' %> · <%= consent.subjectKindLabel %></dd>
+    <% } else { %>
+    <dt>Who the story is about</dt>
+    <dd><%= consent.subjectKindLabel %>. Names are shown only to people who manage consent.</dd>
+    <% } %>
+    <dt>They agreed to</dt>
+    <dd>
+      <ul class="check-list">
+        <li>Share their story: <strong><%= consent.allowsStory ? 'Yes' : 'No' %></strong></li>
+        <li>Show their name: <strong><%= consent.allowsName ? 'Yes' : 'No' %></strong></li>
+        <li>Show photos of them: <strong><%= consent.allowsPhoto ? 'Yes' : 'No' %></strong></li>
+      </ul>
+    </dd>
+    <dt>Name on the website</dt>
+    <dd><%= consent.publicName ? consent.publicName : 'No name is shown' %></dd>
+    <dt>How they agreed</dt>
+    <dd><%= consent.methodLabel %><%= consent.language ? ` (in ${consent.language})` : '' %></dd>
+    <dt>When</dt>
+    <dd><%= consent.obtained %></dd>
+    <% if (consent.withdrawnAt) { %>
+    <dt>Withdrawn</dt>
+    <dd><%= consent.withdrawn %><% if (canSeeConsent && consent.withdrawalReason) { %>: <%= consent.withdrawalReason %><% } %></dd>
+    <% } %>
+  </dl>
+  <% if (!consent.allowsName && !consent.withdrawnAt) { %>
+  <p class="field__help">Their consent does not allow their name on the website. Make sure the story does not name them or say anything else that would identify them.</p>
+  <% } %>
+  <% if (consent.subjectKind === 'child') { %>
+  <p class="field__help">This story is about a child. Their parent or guardian gave the consent.</p>
+  <% } %>
+  <% if (canSeeConsent) { %>
+  <p><a href="/admin/consent">Open People &amp; consent</a> to see every consent record or record a withdrawal.</p>
+  <% } %>
+</section>

@@ -2,6 +2,11 @@
 // Keys use the pillar's database key (education, basic_needs, jobs; §5.2 seed) so a
 // template can build them from the pillar row: `our_work.${pillar.key}.hero.title`.
 // Each pillar's goals are SRCA's to set, so they ship as placeholders (§8.8).
+//
+// Only what differs per pillar (heading, introduction, goals) is declared three times.
+// The section headings and empty-state sentences are one set shared by the three
+// pages: the owner words "Projects" once, and a pillar added later through the Data
+// screen still gets a complete page.
 
 import { pageBasics, placeholderRich, heading, SEED } from './_page.js';
 
@@ -26,12 +31,13 @@ const PILLARS = [
   },
 ];
 
-export const blocks = PILLARS.flatMap((p) => {
+const SHARED = 'Our work (all three pages)';
+
+const perPillar = PILLARS.flatMap((p) => {
   const page = `Our work – ${p.name}`;
   const prefix = `our_work.${p.key}`;
   return [
     ...pageBasics({ prefix, page, title: p.name, description: p.description, heading: p.name, intro: p.intro }),
-    heading({ key: `${prefix}.goals.heading`, page, section: 'Goals', text: 'Our goals' }),
     placeholderRich({
       key: `${prefix}.goals.body`,
       page,
@@ -40,10 +46,47 @@ export const blocks = PILLARS.flatMap((p) => {
       sentence: 'Our goals for this area of work will be published here soon.',
       help: 'What SRCA aims to achieve in this area. Numbers about results come from field data, so leave them out here.',
     }),
-    heading({ key: `${prefix}.projects.heading`, page, section: 'Projects', text: 'Projects' }),
-    heading({ key: `${prefix}.stories.heading`, page, section: 'Stories', text: 'Stories' }),
-    heading({ key: `${prefix}.results.heading`, page, section: 'Results', text: 'Results' }),
   ];
 });
+
+export const blocks = [
+  ...perPillar,
+  heading({ key: 'our_work.common.goals_heading', page: SHARED, section: 'Goals', text: 'Our goals' }),
+  heading({ key: 'our_work.common.projects_heading', page: SHARED, section: 'Projects', text: 'Projects' }),
+  {
+    key: 'our_work.common.projects_empty',
+    page: SHARED,
+    section: 'Projects',
+    label: 'Message when an area has no published projects yet',
+    type: 'text',
+    default: 'Projects in this area will appear here once they are published.',
+    maxLength: 200,
+    required: true,
+  },
+  heading({ key: 'our_work.common.stories_heading', page: SHARED, section: 'Stories', text: 'Stories' }),
+  {
+    key: 'our_work.common.stories_empty',
+    page: SHARED,
+    section: 'Stories',
+    label: 'Message when an area has no published stories yet',
+    type: 'text',
+    default: 'Stories from this area will appear here once they are published.',
+    maxLength: 200,
+    required: true,
+  },
+  heading({ key: 'our_work.common.results_heading', page: SHARED, section: 'Results', text: 'Results' }),
+  {
+    key: 'our_work.common.results_empty',
+    page: SHARED,
+    section: 'Results',
+    label: 'Message when an area has no results to show yet',
+    type: 'text',
+    // Not "once field entries have been reviewed": an area can have reviewed entries and
+    // still no figure, until SRCA approves a number for the website (§9.6).
+    default: 'Results for this area will appear here once SRCA publishes figures for it.',
+    maxLength: 200,
+    required: true,
+  },
+];
 
 export const lists = [];

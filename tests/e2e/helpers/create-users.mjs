@@ -20,6 +20,11 @@ const ACCOUNTS = {
   admin: { roles: ['admin'], email: 'e2e-admin@example.org', displayName: 'Test Admin', password: 'e2e admin passphrase for a throwaway database' },
   editor: { roles: ['editor'], email: 'e2e-editor@example.org', displayName: 'Test Editor', password: 'e2e editor passphrase for a throwaway database' },
   field: { roles: ['field'], email: 'e2e-field@example.org', displayName: 'Test Field Worker', password: 'e2e field passphrase for a throwaway database' },
+  // On no project at all. The core-loop specs build their own project and put this
+  // account on its field team through the admin, as an owner would; using `field` there
+  // would add projects to its phone and break the offline spec, which counts on that
+  // account holding exactly the example projects and their due check-ins.
+  field2: { roles: ['field'], email: 'e2e-field2@example.org', displayName: 'Test Field Worker Two', password: 'e2e second field passphrase for a throwaway database' },
 };
 
 const { default: db, closeDb } = await import('../../../src/db.js');

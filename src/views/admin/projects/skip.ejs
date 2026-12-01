@@ -21,7 +21,7 @@
     <div class="field">
       <label class="field__label" for="skip-reason">Why is it skipped?</label>
       <span class="field__help" id="skip-reason-help">For example “School holiday” or “Road closed after the cyclone”. Kept in the activity history.</span>
-      <textarea class="control" id="skip-reason" name="reason" maxlength="500" required aria-describedby="skip-reason-help<%= errors.reason ? ' skip-reason-error' : '' %>"<%= errors.reason ? ' aria-invalid="true"' : '' %>><%= reason %></textarea>
+      <textarea class="control" id="skip-reason" name="reason" maxlength="500" required aria-describedby="skip-reason-help<%= errors.reason ? ' skip-reason-error' : '' %>"<% if (errors.reason) { %> aria-invalid="true"<% } %>><%= reason %></textarea>
       <% if (errors.reason) { %><p class="field__error" id="skip-reason-error"><%= errors.reason %></p><% } %>
     </div>
     <p class="button-row">

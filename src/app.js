@@ -317,6 +317,19 @@ export async function createApp() {
       cookie: { httpOnly: true, sameSite: 'lax', secure: config.isProd, maxAge: STAFF_SESSION_MS },
     }),
   );
+  // A flash message is set just before a redirect, but express-session stores a changed
+  // session from inside res.end, after the headers have gone, and browsers follow a 303
+  // as soon as they see them: under load the next page could render before the flash
+  // was stored, and the message never showed. A redirect that carries a flash stores
+  // the session first. (Sign-in steps save explicitly in routes/auth.js, same reason.)
+  app.use((req, res, next) => {
+    const redirect = res.redirect;
+    res.redirect = function redirectAfterSave(...args) {
+      if (!req.session?.flash) return redirect.apply(this, args);
+      req.session.save((err) => (err ? next(err) : redirect.apply(this, args)));
+    };
+    next();
+  });
 
   // 10. Who is signed in → CSRF (needs the session) → CMS helpers (edit mode needs the user).
   app.use(loadUser);

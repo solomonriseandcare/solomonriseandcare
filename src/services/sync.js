@@ -512,7 +512,8 @@ function photoRepeat(existing, user, sha256, id) {
  * their bytes with no EXIF, XMP or IPTC block and nothing hidden after the image's
  * end (422 `exif_present`, see media.js); the SHA-256 matches what the phone
  * computed (422 `sha256_mismatch`: the bytes changed on the way); a photo with people
- * in it has a consent or is kept internal (422 `consent_required`). Photos start
+ * in it has a consent or is kept internal (422 `consent_required`), and only a photo
+ * with people in it lists consents (422 `consent_without_people`). Photos start
  * pending review (§5.2) whatever their consents say.
  *
  * Assignment is not re-checked: the photo completes a post that was accepted while the
@@ -543,6 +544,13 @@ export async function storeFieldPhoto(user, photoId, { meta: rawMeta, photo, thu
   }
   if (meta.peopleInPhoto === 'yes' && !meta.consentIds.length && !meta.keepInternal) {
     throw new HttpError(422, 'consent_required', 'A photo with people in it needs their consent, or must be kept internal.');
+  }
+  // Consents name people shown, so they contradict "no people" (or "didn't say"). Stored
+  // together, the photo would read as showing nobody and skip its consents' answers,
+  // a refusal of photos included (§2.5). The field app clears them when "No people" is
+  // chosen, so only a broken or hand-made client sends this.
+  if (meta.peopleInPhoto !== 'yes' && meta.consentIds.length) {
+    throw new HttpError(422, 'consent_without_people', 'Consents can only be linked to a photo with people in it.');
   }
   await assertOwnConsents(db, user, meta.consentIds);
 

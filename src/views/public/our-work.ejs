@@ -1,5 +1,60 @@
-<%# Our work, one page per pillar (§6.3). The route has already checked the address
-    against pillars.page_slug. Phase 1 stub: the heading, which is the pillar name from the
-    database until the pillar page has its own words. Phase 3 adds goals, projects,
-    stories and the pillar results with as-of dates. -%>
+<%# Our work, one page per pillar (§6.3): goals (an editable placeholder until SRCA writes
+    them, §8.8), that pillar's published projects with photos, status and progress,
+    success stories, and that pillar's results from data with their as-of dates. The
+    route has already checked the address against pillars.page_slug. Until the pillar
+    page has its own words, the heading is the pillar name from the database. -%>
 <%- include("../partials/public/page-hero", { hero, heading: pillar.name, source: { type: "pillar", id: pillar.id } }) %>
+
+<% if (goalsKey) { -%>
+<section class="section" aria-labelledby="our-work-goals-heading">
+  <div class="wrap">
+    <%- cms.text('our_work.common.goals_heading', { tag: 'h2', attrs: { id: 'our-work-goals-heading' } }) %>
+    <%- cms.rich(goalsKey, { attrs: { class: 'prose lede' } }) %>
+  </div>
+</section>
+<% } -%>
+
+<section class="section section--sand" aria-labelledby="our-work-projects-heading">
+  <div class="wrap">
+    <%- cms.text('our_work.common.projects_heading', { tag: 'h2', attrs: { id: 'our-work-projects-heading' } }) %>
+<% if (projects.length) { -%>
+    <div class="card-grid">
+<% for (const project of projects) { -%>
+      <%- include('../partials/public/data/project-card', { project, headingTag: 'h3' }) %>
+<% } -%>
+    </div>
+<% } else { -%>
+    <%- cms.text('our_work.common.projects_empty', { tag: 'p' }) %>
+<% } -%>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="our-work-stories-heading">
+  <div class="wrap">
+    <%- cms.text('our_work.common.stories_heading', { tag: 'h2', attrs: { id: 'our-work-stories-heading' } }) %>
+<% if (stories.length) { -%>
+    <div class="card-grid">
+<% for (const story of stories) { -%>
+      <%- include('../partials/public/data/story', { story, showProject: true }) %>
+<% } -%>
+    </div>
+<% } else { -%>
+    <%- cms.text('our_work.common.stories_empty', { tag: 'p' }) %>
+<% } -%>
+  </div>
+</section>
+
+<section class="section section--sand" aria-labelledby="our-work-results-heading">
+  <div class="wrap">
+    <%- cms.text('our_work.common.results_heading', { tag: 'h2', attrs: { id: 'our-work-results-heading' } }) %>
+<% if (results.length) { -%>
+    <div class="card-grid figure-list">
+<% for (const result of results) { -%>
+      <%- include('../partials/public/data/figure', { result }) %>
+<% } -%>
+    </div>
+<% } else { -%>
+    <%- cms.text('our_work.common.results_empty', { tag: 'p' }) %>
+<% } -%>
+  </div>
+</section>

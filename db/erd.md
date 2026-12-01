@@ -2290,6 +2290,8 @@ catalog):
 | `v_public_metric_entries` | `field_metric_values`, `field_reports`, `projects`, `v_public_metrics` |
 | `v_public_results` | `v_public_metric_entries`, `v_public_metrics` |
 | `v_project_results` | `v_public_metric_entries`, `v_public_metrics` |
+| `v_pillar_metric_entries` | `v_public_metric_entries`, `v_public_metrics`, `projects`, `focus_areas` |
+| `v_pillar_results` | `v_pillar_metric_entries`, `v_public_metrics` |
 | `v_business_figures` | `business_profiles`, `projects`, `field_metric_values`, `field_reports`, `metric_definitions` |
 | `v_media_public_usable` | `media`, `media_consents`, `consent_records`, `public_documents` |
 | `v_project_latest_photo` | `media`, `v_media_public_usable`, `field_reports` |
@@ -2304,7 +2306,8 @@ rule had by its `end_date`, and for any check-in an entry covers. Progress
 (`v_project_progress`), the admin to-do lists and the field app's list read only
 tracked check-ins.
 
-The views that can show example data (`v_public_metrics`, `v_public_metric_entries`,
+The views that can show example data (`v_checkins` and `v_project_progress` for their
+`public_*` columns, `v_public_metrics`, `v_public_metric_entries`,
 `v_business_figures`, `v_media_public_usable`, `v_project_latest_photo`) also read the
 `show_example_data` setting through `srca_show_example_data()` (§2.3). Function bodies
 don't appear in the dependency catalog, so this is listed by hand.
@@ -2318,6 +2321,9 @@ number come from?"):
 |---|---|
 | `v_public_metrics` | `is_example`; `is_percent` (percentages are averaged, never added) |
 | `v_public_metric_entries` | `is_example` (the entry or its project is an example), `result_period_start`, `project_period_start`, `counts_in_public_result`, `counts_in_project_result` (the entries that make each figure) |
-| `v_public_results`, `v_project_results` | `is_example`: the metric's flag OR any contributing entry's flag |
+| `v_public_results`, `v_project_results`, `v_pillar_results` | `is_example`: the metric's flag OR any contributing entry's flag |
+| `v_pillar_metric_entries` | the entries that make a pillar's share of a metric with no pillar (the pillar's "Where does this number come from?" list) |
+| `v_checkins` | `public_state`, `is_public_tracked`: the state as if entries waiting for review (and hidden example entries) did not exist; `public_done_by_example` |
+| `v_project_progress` | `public_progress_pct`, `public_progress_is_example`, `public_next_due_date`, `public_approved_report_count`, `public_last_approved_visit_date`, `public_last_update_is_example` |
 | `v_business_figures` | `employees_is_example`, `self_sustaining_progress_is_example` (the figure's entry), and `is_example` = the business OR its project |
 | `v_project_latest_photo` | `is_example`: the photo or its entry |

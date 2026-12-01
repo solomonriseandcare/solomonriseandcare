@@ -78,6 +78,15 @@ function regenerate(req) {
   return new Promise((resolve, reject) => req.session.regenerate((err) => (err ? reject(err) : resolve())));
 }
 
+// express-session stores a changed session from inside res.end, after it has already
+// sent the response's headers, and a browser follows a 303 as soon as the headers
+// arrive. Under load the next request (GET /mfa after a password or an invite) then
+// read the session as it was before, and the person landed back on /login. So every
+// sign-in step stores the session before it redirects.
+function save(req) {
+  return new Promise((resolve, reject) => req.session.save((err) => (err ? reject(err) : resolve())));
+}
+
 function destroy(req) {
   return new Promise((resolve) => {
     if (!req.session) return resolve();
@@ -89,6 +98,7 @@ function destroy(req) {
 async function beginPending(req, user, { next, via }) {
   await regenerate(req);
   req.session.pending = { userId: user.id, email: user.email, next: safeNext(next), via, at: Date.now() };
+  await save(req);
 }
 
 /**
@@ -102,6 +112,7 @@ async function completeSignIn(req, user, method, { mfa, next }) {
   if (mfa) req.session.mfaAt = Date.now();
   applySessionLifetime(req, user);
   await users.recordLogin(user.id, req, method);
+  await save(req);
   return destinationFor(user, next);
 }
 
@@ -253,6 +264,7 @@ router.post('/mfa', signInLimit, async (req, res) => {
   }
   await users.clearFailures(ctx.user.id);
   req.session.mfaAt = Date.now();
+  await save(req);
   return res.redirect(303, destinationFor(ctx.user, ctx.next));
 });
 
@@ -289,6 +301,7 @@ router.post('/mfa/recovery', signInLimit, async (req, res) => {
   }
   const notice = String(res.locals.cms.value('auth.mfa_recovery.used_notice')).replace('{count}', String(result.remaining));
   req.session.flash = { type: 'info', message: notice };
+  await save(req);
   return res.redirect(303, destination);
 });
 

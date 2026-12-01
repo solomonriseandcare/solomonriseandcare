@@ -1,0 +1,870 @@
+// Stories (§5.2, §9.6, §9.7): a community member's story, told on the website only
+// with their consent (§2.5). A story belongs to a project, may come from an approved
+// story entry, and always names the consent record that lets it be told.
+//
+// Text (title, body ≤ 1500) is a publishable record handled by services/versions.js
+// like every other (§8.5 "same controls everywhere"): Save draft → Publish → See earlier
+// versions. What this file adds is the story's own status and its consent gate:
+//   draft      not on the website (new, unpublished by an editor, or sent back)
+//   in_review  an editor asked for approval of a story that is not live yet (§4 note 1)
+//   published  on the website, as its published version
+//   withdrawn  its consent was withdrawn (§9.9); off the website for good, kept for
+//              the record, and no longer editable
+// A live story whose new draft is sent for approval stays 'published' (the public keeps
+// the live version meanwhile) and carries approval_requested_* like the other
+// publishable records, so Approvals finds both cases by approval_requested_at.
+//
+// The consent gate, checked when a story is created and again at every publish:
+// the consent must allow stories and must not be withdrawn. Publishing also refuses a
+// story whose text names its subject when the consent does not allow the name, or
+// names a parent or guardian who consented for a child (never public), and the public
+// list (listPublicStories) shows a name only when allows_name is true.
+//
+// Locking: a consent withdrawal (People & consent, §9.9) updates the consent row and
+// then its stories in one transaction. Every path here that relies on a consent being
+// in force takes a share lock on the consent row FIRST and only then locks the story,
+// the same order, so a withdrawal and a publish queue instead of deadlocking, and
+// whichever commits second sees the other's result.
+
+import { z } from 'zod';
+import db from '../db.js';
+import { audit } from './audit.js';
+import { auditRequest, saveDraft, publish, discardDraft, restore, listVersions, getLive, getDraft, hasPendingDraft } from './versions.js';
+import { getSetting } from './settings.js';
+import { HttpError } from '../middleware/errors.js';
+import { can } from '../middleware/roles.js';
+
+export const STORY_STATUSES = Object.freeze(['draft', 'in_review', 'published', 'withdrawn']);
+
+/** Plain-language status names for the admin (§2.9). */
+export const STATUS_LABELS = Object.freeze({
+  draft: 'Draft: not on the website',
+  in_review: 'Waiting for approval',
+  published: 'On the website',
+  withdrawn: 'Withdrawn: consent was withdrawn',
+});
+
+export const RELATIONSHIP_LABELS = Object.freeze({ self: 'The person themselves', parent_or_guardian: 'Their parent or guardian' });
+export const METHOD_LABELS = Object.freeze({
+  verbal_recorded_by_staff: 'Said yes out loud, recorded by staff',
+  signed_paper: 'Signed a paper form',
+  other: 'Another way',
+});
+
+/** story_versions.body limit (§5.2). */
+export const BODY_MAX = 1500;
+export const TITLE_MAX = 120;
+
+// ---------------------------------------------------------------------------------
+// Input
+
+const emptyToNull = (v) => (v === '' || v == null ? null : v);
+// guid, not uuid: ids made on phones are any 8-4-4-4-12 hex value Postgres accepts
+// (same reasoning as services/versions.js).
+const storyIdSchema = z.guid();
+const projectIdSchema = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+
+const titleSchema = z
+  .string({ error: 'Give the story a title.' })
+  .trim()
+  .min(1, 'Give the story a title.')
+  .max(TITLE_MAX, `Use at most ${TITLE_MAX} characters for the title.`);
+const bodySchema = z.string({ error: 'Write the story.' }).max(BODY_MAX, `Use at most ${BODY_MAX} characters for the story.`);
+
+/** The story text form (§5.2 story_versions: title, body). */
+export const storyTextSchema = z.strictObject({ title: titleSchema, body: bodySchema });
+
+/** Starting a story, from an approved story entry or from scratch (§9.6). */
+export const createStorySchema = z.strictObject({
+  reportId: z.preprocess(emptyToNull, z.guid('Choose the field entry again from the list.').nullable()).optional(),
+  consentRecordId: z.preprocess(emptyToNull, z.guid('Choose whose consent covers this story.').nullable()).refine((v) => v != null, 'Choose whose consent covers this story.'),
+  title: titleSchema,
+  body: bodySchema,
+});
+
+const sendBackSchema = z
+  .string({ error: 'Write a note saying what should change.' })
+  .trim()
+  .min(1, 'Write a note saying what should change.')
+  .max(1000, 'Use at most 1000 characters for the note.');
+
+function parseStoryId(value) {
+  const r = storyIdSchema.safeParse(value);
+  if (!r.success) throw new HttpError(404, 'not_found', 'That story was not found.');
+  return r.data;
+}
+
+function parseProjectId(value) {
+  const r = projectIdSchema.safeParse(value);
+  if (!r.success) throw new HttpError(404, 'not_found', 'That project was not found.');
+  return r.data;
+}
+
+const actor = (opts) => opts.user ?? opts.req?.user ?? null;
+
+// ---------------------------------------------------------------------------------
+// Consent
+
+/**
+ * The name the public may see for a story's subject, or null (§5.2: "The public site
+ * shows a name only when allows_name is true"). The subject is the person shown: the
+ * consenter when they agreed for themselves, else subject_name. A parent's or
+ * guardian's own name is never the subject's, so it is never shown.
+ * @param {{allows_name?: boolean, allowsName?: boolean, subject_name?: string|null,
+ *   subjectName?: string|null, relationship: string, consenter_name?: string, consenterName?: string}} c
+ */
+export function publicNameFor(c) {
+  const allows = c.allows_name ?? c.allowsName;
+  if (!allows) return null;
+  const subject = (c.subject_name ?? c.subjectName ?? '').trim();
+  if (subject) return subject;
+  return c.relationship === 'self' ? (c.consenter_name ?? c.consenterName ?? '').trim() || null : null;
+}
+
+/** A consent row in the shape the admin screens use. Names are staff-only (§5.2). */
+export function toConsent(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    consenterName: row.consenter_name,
+    relationship: row.relationship,
+    relationshipLabel: RELATIONSHIP_LABELS[row.relationship] ?? row.relationship,
+    subjectKind: row.subject_kind,
+    subjectKindLabel: row.subject_kind === 'child' ? 'Child' : 'Adult',
+    subjectName: row.subject_name,
+    allowsPhoto: row.allows_photo,
+    allowsStory: row.allows_story,
+    allowsName: row.allows_name,
+    method: row.method,
+    methodLabel: METHOD_LABELS[row.method] ?? row.method,
+    language: row.language,
+    obtainedAt: row.obtained_at,
+    reportId: row.report_id,
+    withdrawnAt: row.withdrawn_at,
+    withdrawalReason: row.withdrawal_reason,
+    isExample: row.is_example,
+    publicName: publicNameFor(row),
+  };
+}
+
+/**
+ * Why a consent can't carry a story, or null when it can (§2.5).
+ * @returns {{code: string, message: string}|null}
+ */
+export function storyConsentProblem(consent) {
+  if (!consent) return { code: 'consent_not_found', message: 'Choose whose consent covers this story.' };
+  if (consent.withdrawn_at ?? consent.withdrawnAt) {
+    return { code: 'consent_withdrawn', message: 'This person withdrew their consent, so their story can’t be shown on the website.' };
+  }
+  if (!(consent.allows_story ?? consent.allowsStory)) {
+    return { code: 'consent_not_for_story', message: 'This person’s consent does not allow their story to be shared. Choose a consent that does.' };
+  }
+  return null;
+}
+
+/**
+ * The names a story may not contain (§5.2 "Names are staff-only"). allows_name speaks
+ * for the subject only, so without it the subject's full name (and, when they agreed
+ * for themselves, the consenter's, which is the same person) is refused; a parent's or
+ * guardian's own name is refused whatever allows_name says, since they gave consent for
+ * the child, not to be named themselves, and naming them points straight at the child.
+ * The name publicNameFor would show is never refused, so this check and the public list
+ * keep one rule. Whole names only, matched case-insensitively at word edges; a first
+ * name alone is too common a word to refuse on, so the editor's own check (the page
+ * says so) covers it.
+ */
+function forbiddenNames(consent) {
+  const shown = (publicNameFor(consent) ?? '').toLowerCase();
+  const names = [
+    consent.relationship === 'parent_or_guardian' ? consent.consenter_name : null,
+    consent.allows_name ? null : consent.subject_name,
+    !consent.allows_name && consent.relationship === 'self' ? consent.consenter_name : null,
+  ];
+  return [...new Set(names.map((n) => (n ?? '').trim()).filter((n) => n.length >= 3 && n.toLowerCase() !== shown))];
+}
+
+const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function namesFoundIn(text, names) {
+  return names.filter((n) => new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(n)}($|[^\\p{L}\\p{N}])`, 'iu').test(text));
+}
+
+/** Everything that must hold for a story to go on the website (§2.5, §8.7). */
+function assertPublishable(story, consent, version) {
+  if (story.status === 'withdrawn') {
+    throw new HttpError(409, 'story_withdrawn', 'This story was withdrawn because its consent was withdrawn. It can’t go back on the website.');
+  }
+  const problem = storyConsentProblem(consent);
+  if (problem) throw new HttpError(422, problem.code, problem.message, { field: 'consentRecordId' });
+  if (!version || !(version.title ?? '').trim()) {
+    throw new HttpError(422, 'required_empty', 'Give the story a title before publishing.', { field: 'title' });
+  }
+  if (!(version.body ?? '').trim()) throw new HttpError(422, 'required_empty', 'Write the story before publishing.', { field: 'body' });
+  const named = namesFoundIn(`${version.title}\n${version.body}`, forbiddenNames(consent));
+  if (named.length) {
+    const guardian = consent.relationship === 'parent_or_guardian' && named[0].toLowerCase() === (consent.consenter_name ?? '').trim().toLowerCase();
+    throw new HttpError(
+      422,
+      'name_not_allowed',
+      guardian
+        ? `The story mentions “${named[0]}”, the parent or guardian who gave consent. Their name is never shown on the website. Take the name out, then publish.`
+        : `The story mentions “${named[0]}”, but their consent does not allow their name on the website. Take the name out, then publish.`,
+      { field: 'body' },
+    );
+  }
+}
+
+/**
+ * Consents a new story of this project may use: they allow stories and are in force,
+ * and they were given for one of this project's entries or entered in the admin
+ * (People & consent, from a paper form) without an entry. A consent collected for
+ * another project's entry is about someone in that project, so it is not offered.
+ * The consents of `reportId` (when given) come first, then the newest.
+ * @param {number} projectId
+ * @param {{reportId?: string|null}} [opts]
+ */
+export async function storyConsentOptions(projectId, { reportId: wanted = null } = {}) {
+  const pid = parseProjectId(projectId);
+  const reportId = wanted && z.guid().safeParse(wanted).success ? wanted : null;
+  const rows = await db('consent_records as c')
+    .leftJoin('field_reports as r', 'r.id', 'c.report_id')
+    .where('c.allows_story', true)
+    .whereNull('c.withdrawn_at')
+    .where((w) => w.whereNull('c.report_id').orWhere('r.project_id', pid))
+    .modify((q) => {
+      if (reportId) q.orderByRaw('(c.report_id = ?) desc nulls last', [reportId]);
+    })
+    .orderBy([{ column: 'c.obtained_at', order: 'desc' }, { column: 'c.id' }])
+    .limit(200)
+    .select('c.*', 'r.visit_date as entry_visit_date', 'r.entry_type as entry_type');
+  return rows.map((r) => ({ ...toConsent(r), entryVisitDate: r.entry_visit_date, entryType: r.entry_type, fromThisEntry: reportId != null && r.report_id === reportId }));
+}
+
+// ---------------------------------------------------------------------------------
+// Reading
+
+const STORY_COLUMNS = [
+  's.*',
+  'v.title',
+  'v.body',
+  'c.consenter_name',
+  'c.relationship',
+  'c.subject_kind',
+  'c.subject_name',
+  'c.allows_photo',
+  'c.allows_story',
+  'c.allows_name',
+  'c.method',
+  'c.language',
+  'c.obtained_at',
+  'c.report_id as consent_report_id',
+  'c.withdrawn_at as consent_withdrawn_at',
+  'c.withdrawal_reason as consent_withdrawal_reason',
+  'c.is_example as consent_is_example',
+  'p.name as project_name',
+  'p.is_published as project_is_published',
+  'p.is_example as project_is_example',
+];
+
+function storyQuery(q) {
+  // The working copy: the newest saved version (after a publish, draft = published).
+  return q('stories as s')
+    .join('projects as p', 'p.id', 's.project_id')
+    .join('consent_records as c', 'c.id', 's.consent_record_id')
+    .leftJoin('story_versions as v', 'v.id', db.raw('coalesce(s.draft_version_id, s.published_version_id)'));
+}
+
+function toStory(row) {
+  const consent = toConsent({
+    id: row.consent_record_id,
+    consenter_name: row.consenter_name,
+    relationship: row.relationship,
+    subject_kind: row.subject_kind,
+    subject_name: row.subject_name,
+    allows_photo: row.allows_photo,
+    allows_story: row.allows_story,
+    allows_name: row.allows_name,
+    method: row.method,
+    language: row.language,
+    obtained_at: row.obtained_at,
+    report_id: row.consent_report_id,
+    withdrawn_at: row.consent_withdrawn_at,
+    withdrawal_reason: row.consent_withdrawal_reason,
+    is_example: row.consent_is_example,
+  });
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    projectName: row.project_name,
+    projectIsPublished: row.project_is_published,
+    reportId: row.report_id,
+    consentRecordId: row.consent_record_id,
+    status: row.status,
+    statusLabel: STATUS_LABELS[row.status] ?? row.status,
+    // The badge follows the data it shows (§2.3): an example project, entry or consent
+    // makes the story example data whatever its own flag says.
+    isExample: row.is_example || row.project_is_example || Boolean(row.consent_is_example),
+    title: row.title ?? '',
+    body: row.body ?? '',
+    hasLive: row.published_version_id != null,
+    hasUnpublishedChanges: hasPendingDraft(row),
+    publishedAt: row.published_at,
+    approvalRequestedAt: row.approval_requested_at,
+    approvalNote: row.approval_note,
+    updatedAt: row.updated_at,
+    createdAt: row.created_at,
+    consent,
+    consentProblem: storyConsentProblem(consent),
+  };
+}
+
+/**
+ * A project's stories, newest first, for its Stories tab (§9.6).
+ * @param {number} projectId
+ */
+export async function listStories(projectId) {
+  const pid = parseProjectId(projectId);
+  const rows = await storyQuery(db).where('s.project_id', pid).orderBy([{ column: 's.created_at', order: 'desc' }, { column: 's.id' }]).select(STORY_COLUMNS);
+  return rows.map(toStory);
+}
+
+/**
+ * One story with its consent, versions and source entry. With `projectId`, a story of
+ * another project is a 404, so an address can't mix one project's page with another's
+ * story.
+ * @param {string} storyId
+ * @param {{projectId?: number}} [opts]
+ */
+export async function getStory(storyId, { projectId } = {}) {
+  const id = parseStoryId(storyId);
+  const row = await storyQuery(db).where('s.id', id).first(STORY_COLUMNS);
+  if (!row || (projectId != null && row.project_id !== parseProjectId(projectId))) {
+    throw new HttpError(404, 'not_found', 'That story was not found.');
+  }
+  const [live, draft, versions, entry] = await Promise.all([
+    getLive('story', id),
+    getDraft('story', id),
+    listVersions('story', id),
+    row.report_id
+      ? db('field_reports as r')
+          .leftJoin('users as u', 'u.id', 'r.submitted_by')
+          .where('r.id', row.report_id)
+          .first('r.id', 'r.visit_date', 'r.note', 'r.status', 'u.display_name', 'u.email')
+      : null,
+  ]);
+  return {
+    ...toStory(row),
+    live,
+    draft,
+    versions,
+    entry: entry ? { id: entry.id, visitDate: entry.visit_date, note: entry.note, status: entry.status, sentBy: entry.display_name ?? entry.email } : null,
+  };
+}
+
+/**
+ * Approved story entries of a project that have no story yet (§9.6 "draft stories
+ * created from approved story entries"), each with how many of its consents allow a
+ * story, for "Make a story from this entry".
+ * @param {number} projectId
+ */
+export async function listStoryEntriesWithoutStory(projectId) {
+  const pid = parseProjectId(projectId);
+  const rows = await db('field_reports as r')
+    .leftJoin('users as u', 'u.id', 'r.submitted_by')
+    .where({ 'r.project_id': pid, 'r.entry_type': 'story', 'r.status': 'approved' })
+    .whereNotExists(db('stories as s').whereRaw('s.report_id = r.id'))
+    .orderBy('r.visit_date', 'desc')
+    .limit(100)
+    .select(
+      'r.id',
+      'r.visit_date',
+      'r.note',
+      'r.is_example',
+      'u.display_name',
+      'u.email',
+      db.raw('(select count(*)::int from consent_records c where c.report_id = r.id and c.allows_story and c.withdrawn_at is null) as story_consents'),
+    );
+  return rows.map((r) => ({
+    id: r.id,
+    visitDate: r.visit_date,
+    note: r.note ?? '',
+    isExample: r.is_example,
+    sentBy: r.display_name ?? r.email,
+    storyConsents: r.story_consents,
+  }));
+}
+
+/**
+ * One approved story entry of a project, to start a story from (the "new story" form).
+ * @param {number} projectId
+ * @param {string} reportId
+ */
+export async function getStoryEntry(projectId, reportId) {
+  const pid = parseProjectId(projectId);
+  const rid = z.guid().safeParse(reportId);
+  if (!rid.success) throw new HttpError(404, 'not_found', 'That field entry was not found.');
+  const row = await db('field_reports').where({ id: rid.data, project_id: pid }).first('id', 'entry_type', 'status', 'visit_date', 'note', 'is_example');
+  if (!row) throw new HttpError(404, 'not_found', 'That field entry was not found.');
+  return { id: row.id, entryType: row.entry_type, status: row.status, visitDate: row.visit_date, note: row.note ?? '', isExample: row.is_example };
+}
+
+// ---------------------------------------------------------------------------------
+// Creating
+
+/** Shorten an entry's note (up to 2000 characters, §5.2) to the story limit at a word. */
+export function shortenForStory(text) {
+  const t = (text ?? '').trim();
+  if (t.length <= BODY_MAX) return { body: t, shortened: false };
+  const cut = t.slice(0, BODY_MAX - 1);
+  const atSpace = cut.lastIndexOf(' ');
+  return { body: `${(atSpace > BODY_MAX * 0.8 ? cut.slice(0, atSpace) : cut).trimEnd()}…`, shortened: true };
+}
+
+async function lockConsentForShare(trx, consentId) {
+  return trx('consent_records').where({ id: consentId }).forShare().first();
+}
+
+/**
+ * Write a new story row and its first version inside `trx`. The caller has checked the
+ * project, entry and consent (and holds the consent's share lock).
+ */
+async function insertStory(trx, { project, report, consent, title, body, changeNote }, opts) {
+  const [story] = await trx('stories')
+    .insert({
+      project_id: project.id,
+      report_id: report?.id ?? null,
+      consent_record_id: consent.id,
+      status: 'draft',
+      is_example: Boolean(project.is_example || report?.is_example || consent.is_example),
+    })
+    .returning('*');
+  await saveDraft('story', story.id, { title, body }, { trx, req: opts.req, user: actor(opts), changeNote });
+  await audit(
+    auditRequest(opts.req, actor(opts)),
+    {
+      action: 'story.create',
+      entityType: 'story',
+      entityId: story.id,
+      after: { projectId: project.id, reportId: report?.id ?? null, consentRecordId: consent.id, title },
+    },
+    trx,
+  );
+  return story;
+}
+
+/**
+ * Start a story (§9.6): from an approved story entry of this project, or from scratch,
+ * always with a consent that allows the story (§2.5). It starts as a draft.
+ * @param {number} projectId
+ * @param {z.input<typeof createStorySchema>} input
+ * @param {{req?: object, user?: object}} [opts]
+ * @returns {Promise<{id: string}>}
+ */
+export async function createStory(projectId, input, opts = {}) {
+  const pid = parseProjectId(projectId);
+  const data = createStorySchema.parse(input ?? {});
+  return db.transaction(async (trx) => {
+    const project = await trx('projects').where({ id: pid }).first('id', 'is_example');
+    if (!project) throw new HttpError(404, 'not_found', 'That project was not found.');
+
+    let report = null;
+    if (data.reportId) {
+      report = await trx('field_reports').where({ id: data.reportId }).forShare().first('id', 'project_id', 'entry_type', 'status', 'is_example');
+      if (!report || report.project_id !== pid) throw new HttpError(404, 'not_found', 'That field entry was not found.');
+      if (report.entry_type !== 'story' || report.status !== 'approved') {
+        throw new HttpError(422, 'entry_not_usable', 'Only an approved story entry can become a story.', { field: 'reportId' });
+      }
+      const existing = await trx('stories').where({ report_id: report.id }).first('id');
+      if (existing) throw new HttpError(409, 'story_exists', 'This entry already has a story. Open it from the list of stories.', { storyId: existing.id });
+    }
+
+    const consent = await lockConsentForShare(trx, data.consentRecordId);
+    const problem = storyConsentProblem(consent);
+    if (problem) throw new HttpError(422, problem.code, problem.message, { field: 'consentRecordId' });
+    if (consent.report_id) {
+      const owner = await trx('field_reports').where({ id: consent.report_id }).first('project_id');
+      if (owner?.project_id !== pid) {
+        throw new HttpError(422, 'consent_other_project', 'That consent was given for another project’s entry. Choose one for this project.', { field: 'consentRecordId' });
+      }
+    }
+
+    const story = await insertStory(
+      trx,
+      { project, report, consent, title: data.title, body: data.body, changeNote: report ? 'Started from the field entry' : 'Written in the admin' },
+      opts,
+    );
+    return { id: story.id };
+  });
+}
+
+/**
+ * The draft story an approved story entry makes (§9.7 "A story entry with a consent
+ * that allows stories creates a draft story for an editor to polish and publish"). For
+ * the review screen's Approve: call it with the approval's own transaction, after the
+ * entry's status is 'approved', so both commit together.
+ *
+ * Idempotent: an entry that already has a story returns that story. The consent is
+ * the entry's own that allows a story and is in force; when there are several, the
+ * one not attached to a photo (the story subject's, §10.3) wins, then the earliest.
+ * The title is a plain starting point and the note is shortened to 1500 characters at
+ * a word if needed; the change note says so, for the editor polishing it.
+ * @param {string} reportId
+ * @param {{trx?: import('knex').Knex.Transaction, req?: object, user?: object}} [opts]
+ * @returns {Promise<{storyId: string|null, created: boolean, reason?: 'not_a_story'|'not_approved'|'no_story_consent'}>}
+ */
+export async function createStoryFromEntry(reportId, opts = {}) {
+  const rid = z.guid().safeParse(reportId);
+  if (!rid.success) throw new HttpError(404, 'not_found', 'That field entry was not found.');
+  const run = async (trx) => {
+    const report = await trx('field_reports').where({ id: rid.data }).forShare().first('id', 'project_id', 'entry_type', 'status', 'note', 'is_example');
+    if (!report) throw new HttpError(404, 'not_found', 'That field entry was not found.');
+    if (report.entry_type !== 'story') return { storyId: null, created: false, reason: 'not_a_story' };
+    if (report.status !== 'approved') return { storyId: null, created: false, reason: 'not_approved' };
+    const existing = await trx('stories').where({ report_id: report.id }).first('id');
+    if (existing) return { storyId: existing.id, created: false };
+
+    const candidate = await trx('consent_records as c')
+      .where({ 'c.report_id': report.id, 'c.allows_story': true })
+      .whereNull('c.withdrawn_at')
+      .orderByRaw('exists (select 1 from media_consents mc where mc.consent_record_id = c.id), c.obtained_at, c.id')
+      .first('c.id');
+    if (!candidate) return { storyId: null, created: false, reason: 'no_story_consent' };
+    const consent = await lockConsentForShare(trx, candidate.id);
+    if (storyConsentProblem(consent)) return { storyId: null, created: false, reason: 'no_story_consent' };
+
+    const project = await trx('projects').where({ id: report.project_id }).first('id', 'name', 'is_example');
+    const { body, shortened } = shortenForStory(report.note);
+    const title = `Story from ${project.name}`.slice(0, TITLE_MAX);
+    const story = await insertStory(
+      trx,
+      {
+        project,
+        report,
+        consent,
+        title,
+        body,
+        changeNote: shortened ? `Started from the field entry, shortened to ${BODY_MAX} characters: check the ending` : 'Started from the field entry',
+      },
+      opts,
+    );
+    return { storyId: story.id, created: true };
+  };
+  return opts.trx ? run(opts.trx) : db.transaction(run);
+}
+
+// ---------------------------------------------------------------------------------
+// Editing and publishing
+
+function checkExpected(row, expectedUpdatedAt) {
+  if (expectedUpdatedAt == null || expectedUpdatedAt === '') return;
+  const expected = new Date(expectedUpdatedAt).getTime();
+  if (Number.isNaN(expected) || expected !== new Date(row.updated_at).getTime()) {
+    throw new HttpError(409, 'stale_update', 'Someone else changed this story while you were working. Reload the page to see their changes.');
+  }
+}
+
+/**
+ * Lock a story for a change (and, with `withConsent`, share-lock its consent first:
+ * see the header on lock order). With `projectId`, a story of another project is a 404.
+ */
+async function lockStory(trx, id, { projectId, withConsent = false } = {}) {
+  let consent = null;
+  if (withConsent) {
+    // consent_record_id never changes after insert, so reading it unlocked is safe.
+    const peek = await trx('stories').where({ id }).first('consent_record_id');
+    if (peek) consent = await lockConsentForShare(trx, peek.consent_record_id);
+  }
+  const story = await trx('stories').where({ id }).forUpdate().first();
+  if (!story || (projectId != null && story.project_id !== parseProjectId(projectId))) {
+    throw new HttpError(404, 'not_found', 'That story was not found.');
+  }
+  return { story, consent };
+}
+
+function refuseWithdrawn(story) {
+  if (story.status === 'withdrawn') {
+    throw new HttpError(409, 'story_withdrawn', 'This story was withdrawn because its consent was withdrawn, so it can’t be changed.');
+  }
+}
+
+/**
+ * Save the title and text as a new draft version ("Save draft", §8.5). The website keeps
+ * the published version until Publish.
+ * @param {string} storyId
+ * @param {{title: string, body: string}} input
+ * @param {{req?: object, user?: object, projectId?: number, changeNote?: string, expectedUpdatedAt?: string}} [opts]
+ */
+export async function saveStoryText(storyId, input, opts = {}) {
+  const id = parseStoryId(storyId);
+  const fields = storyTextSchema.parse(input ?? {});
+  return db.transaction(async (trx) => {
+    const { story } = await lockStory(trx, id, { projectId: opts.projectId });
+    refuseWithdrawn(story);
+    checkExpected(story, opts.expectedUpdatedAt);
+    return saveDraft('story', id, fields, { trx, req: opts.req, user: actor(opts), changeNote: opts.changeNote });
+  });
+}
+
+/**
+ * Put the story on the website (§8.5), or, for an editor while "Require approval before
+ * publishing" is on, send it for approval (§4 note 1). Refused (422) unless the consent
+ * allows the story and is in force, the title and text are filled in, and a name the
+ * consent does not allow is absent. Publishing again after "Take off the website" puts
+ * the same version back without a new one.
+ * @param {string} storyId
+ * @param {{req?: object, user?: object, projectId?: number, expectedUpdatedAt?: string}} [opts]
+ * @returns {Promise<{published: boolean, sentForApproval: boolean, changed: boolean}>}
+ */
+export async function publishStory(storyId, opts = {}) {
+  const id = parseStoryId(storyId);
+  const user = actor(opts);
+  if (!can(user, 'website.publish')) throw new HttpError(403, 'forbidden', 'You do not have permission to publish stories.');
+  const needsApproval = Boolean(await getSetting('require_publish_approval')) && !can(user, 'website.approve');
+  return db.transaction(async (trx) => {
+    const { story, consent } = await lockStory(trx, id, { projectId: opts.projectId, withConsent: true });
+    checkExpected(story, opts.expectedUpdatedAt);
+    const working = await trx('story_versions').where({ id: story.draft_version_id ?? story.published_version_id }).first();
+    assertPublishable(story, consent, working);
+
+    const nothingNew = story.status === 'published' && !hasPendingDraft(story);
+    if (nothingNew) return { published: false, sentForApproval: false, changed: false };
+
+    if (needsApproval) {
+      if (story.approval_requested_at) return { published: false, sentForApproval: true, changed: false };
+      // A live story keeps its status, so the public keeps the live version while the
+      // new draft waits; a story that isn't live yet shows "Waiting for approval".
+      const status = story.status === 'published' ? 'published' : 'in_review';
+      await trx('stories').where({ id }).update({ status, approval_requested_by: user.id, approval_requested_at: trx.fn.now(), approval_note: null });
+      await audit(
+        auditRequest(opts.req, user),
+        { action: 'story.request_approval', entityType: 'story', entityId: id, before: { status: story.status }, after: { status, draftVersionId: story.draft_version_id } },
+        trx,
+      );
+      return { published: false, sentForApproval: true, changed: true };
+    }
+
+    const out = await publish('story', id, { trx, req: opts.req, user });
+    // versions.publish moved the pointer (and audited story.publish) when there was a
+    // new draft; re-publishing the same version is only a status change, recorded here.
+    await trx('stories')
+      .where({ id })
+      .update({
+        status: 'published',
+        approval_requested_by: null,
+        approval_requested_at: null,
+        approval_note: null,
+        ...(out.changed ? {} : { published_by: user.id, published_at: trx.fn.now() }),
+      });
+    if (!out.changed) {
+      await audit(
+        auditRequest(opts.req, user),
+        { action: 'story.publish', entityType: 'story', entityId: id, before: { status: story.status }, after: { status: 'published', versionId: story.published_version_id } },
+        trx,
+      );
+    }
+    return { published: true, sentForApproval: false, changed: true };
+  });
+}
+
+/**
+ * "Take off the website" (§9.6 "publish or unpublish"): back to a draft, keeping every
+ * version. Also cancels a pending approval request; for a story that was only waiting
+ * (never live) that is all it does, so it is audited as story.cancel_approval and
+ * `wasLive` is false, letting the screen say what actually happened (§9.1 plain words)
+ * even when someone else published or cancelled it after the page was drawn.
+ * @param {string} storyId
+ * @param {{req?: object, user?: object, projectId?: number}} [opts]
+ * @returns {Promise<{changed: boolean, wasLive: boolean}>}
+ */
+export async function unpublishStory(storyId, opts = {}) {
+  const id = parseStoryId(storyId);
+  const user = actor(opts);
+  if (!can(user, 'website.publish')) throw new HttpError(403, 'forbidden', 'You do not have permission to change what is on the website.');
+  return db.transaction(async (trx) => {
+    const { story } = await lockStory(trx, id, { projectId: opts.projectId });
+    if (story.status !== 'published' && story.status !== 'in_review' && !story.approval_requested_at) return { changed: false, wasLive: false };
+    refuseWithdrawn(story);
+    const wasLive = story.status === 'published';
+    await trx('stories').where({ id }).update({ status: 'draft', approval_requested_by: null, approval_requested_at: null });
+    await audit(
+      auditRequest(opts.req, user),
+      { action: wasLive ? 'story.unpublish' : 'story.cancel_approval', entityType: 'story', entityId: id, before: { status: story.status }, after: { status: 'draft' } },
+      trx,
+    );
+    return { changed: true, wasLive };
+  });
+}
+
+/**
+ * An admin's "Send back with a note" (§8.5) for a story waiting for approval: the
+ * request is closed and the note is shown to the editors; a live story stays live.
+ * @param {string} storyId
+ * @param {string} note
+ * @param {{req?: object, user?: object, projectId?: number}} [opts]
+ */
+export async function sendBackStory(storyId, note, opts = {}) {
+  const id = parseStoryId(storyId);
+  const text = sendBackSchema.parse(note);
+  const user = actor(opts);
+  if (!can(user, 'website.approve')) throw new HttpError(403, 'forbidden', 'Only an admin can send a story back.');
+  return db.transaction(async (trx) => {
+    const { story } = await lockStory(trx, id, { projectId: opts.projectId });
+    if (!story.approval_requested_at) throw new HttpError(409, 'not_waiting', 'This story is not waiting for approval any more.');
+    const status = story.status === 'in_review' ? 'draft' : story.status;
+    await trx('stories').where({ id }).update({ status, approval_requested_by: null, approval_requested_at: null, approval_note: text });
+    await audit(
+      auditRequest(opts.req, user),
+      { action: 'story.send_back', entityType: 'story', entityId: id, before: { status: story.status }, after: { status }, reason: text },
+      trx,
+    );
+    return { changed: true };
+  });
+}
+
+/**
+ * "Discard draft": back to the published text. A story never published has nothing to
+ * go back to, so that is refused rather than leaving it with no text at all.
+ * @param {string} storyId
+ * @param {{projectId?: number}} [opts]
+ */
+export async function discardStoryDraft(storyId, opts = {}) {
+  const id = parseStoryId(storyId);
+  return db.transaction(async (trx) => {
+    const { story } = await lockStory(trx, id, { projectId: opts.projectId });
+    refuseWithdrawn(story);
+    if (story.published_version_id == null) {
+      throw new HttpError(409, 'never_published', 'This story has never been published, so there is no published text to go back to. Change the text or restore an earlier version instead.');
+    }
+    return discardDraft('story', id, { trx });
+  });
+}
+
+/**
+ * Copy an earlier version into a new draft ("Restore", §8.5). The version must be this
+ * story's own, so a form for one story can never restore another's text into it.
+ * @param {string} storyId
+ * @param {number|string} versionId
+ * @param {{req?: object, user?: object, projectId?: number}} [opts]
+ */
+export async function restoreStoryVersion(storyId, versionId, opts = {}) {
+  const id = parseStoryId(storyId);
+  const vid = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER).safeParse(versionId);
+  return db.transaction(async (trx) => {
+    const { story } = await lockStory(trx, id, { projectId: opts.projectId });
+    refuseWithdrawn(story);
+    const owned = vid.success ? await trx('story_versions').where({ id: vid.data, story_id: id }).first('id') : null;
+    if (!owned) throw new HttpError(404, 'not_found', 'That version no longer exists.');
+    return restore('story', vid.data, { trx, req: opts.req, user: actor(opts) });
+  });
+}
+
+/**
+ * The stories side of a consent withdrawal (§9.9 "Linked stories → withdrawn"), for
+ * People & consent to call inside its withdrawal transaction after it has marked the
+ * consent withdrawn (so the lock order matches the rest of this file). Each story is
+ * audited as story.withdraw with the withdrawal reason.
+ * @param {import('knex').Knex.Transaction} trx
+ * @param {string} consentRecordId
+ * @param {{req?: object, user?: object, reason?: string}} [opts]
+ * @returns {Promise<string[]>} the ids of the stories withdrawn now
+ */
+export async function withdrawStoriesForConsent(trx, consentRecordId, opts = {}) {
+  const rows = await trx('stories')
+    .where({ consent_record_id: consentRecordId })
+    .whereNot('status', 'withdrawn')
+    .forUpdate()
+    .select('id', 'status');
+  for (const row of rows) {
+    await trx('stories').where({ id: row.id }).update({ status: 'withdrawn', approval_requested_by: null, approval_requested_at: null });
+    await audit(
+      auditRequest(opts.req, actor(opts)),
+      { action: 'story.withdraw', entityType: 'story', entityId: row.id, before: { status: row.status }, after: { status: 'withdrawn', consentRecordId }, reason: opts.reason },
+      trx,
+    );
+  }
+  return rows.map((r) => r.id);
+}
+
+// ---------------------------------------------------------------------------------
+// For other screens
+
+/**
+ * Stories waiting on a decision, for Approvals (§9.3 "Stories ready to publish"):
+ * those sent for approval (an admin publishes or sends back), and drafts made from
+ * approved entries that nobody has published yet (an editor polishes and publishes).
+ * @returns {Promise<Array<{id: string, projectId: number, projectName: string, title: string,
+ *   reason: 'approval'|'new_draft', since: Date, href: string, isExample: boolean}>>}
+ */
+export async function listStoriesAwaitingDecision() {
+  const rows = await storyQuery(db)
+    .where((w) =>
+      w.whereNotNull('s.approval_requested_at').orWhere((d) => d.where('s.status', 'draft').whereNull('s.published_version_id').whereNotNull('s.report_id')),
+    )
+    .orderByRaw('coalesce(s.approval_requested_at, s.created_at)')
+    .limit(200)
+    .select(STORY_COLUMNS);
+  return rows.map((r) => ({
+    id: r.id,
+    projectId: r.project_id,
+    projectName: r.project_name,
+    title: r.title ?? '',
+    reason: r.approval_requested_at ? 'approval' : 'new_draft',
+    since: r.approval_requested_at ?? r.created_at,
+    href: `/admin/projects/${r.project_id}/stories/${r.id}`,
+    isExample: r.is_example || r.project_is_example,
+  }));
+}
+
+/**
+ * Stories the public may read, newest first (§6.3: Our impact, Our work, project and
+ * business pages). One definition of "public" for every page: status published, its
+ * published version, a consent that allows stories and is in force (checked here too,
+ * so a withdrawal shows the same instant even before its cascade has run), a published
+ * project, and example data only while show_example_data is on (§2.3). `name` is the
+ * subject's name only when the consent allows it (§5.2), else null.
+ * @param {{projectId?: number, pillarKey?: string, limit?: number}} [filters]
+ */
+export async function listPublicStories({ projectId, pillarKey, limit = 6 } = {}) {
+  const rows = await db('stories as s')
+    .join('story_versions as v', 'v.id', 's.published_version_id')
+    .join('consent_records as c', 'c.id', 's.consent_record_id')
+    .join('projects as p', 'p.id', 's.project_id')
+    .join('focus_areas as f', 'f.id', 'p.focus_area_id')
+    .join('pillars as pl', 'pl.id', 'f.pillar_id')
+    .where({ 's.status': 'published', 'c.allows_story': true, 'p.is_published': true })
+    .whereNull('c.withdrawn_at')
+    .whereRaw('(srca_show_example_data() or not (s.is_example or p.is_example or c.is_example))')
+    .modify((q) => {
+      if (projectId != null) q.where('s.project_id', parseProjectId(projectId));
+      if (pillarKey) q.where('pl.key', String(pillarKey));
+    })
+    .orderBy([{ column: 's.published_at', order: 'desc' }, { column: 's.id' }])
+    .limit(Math.min(Math.max(Number(limit) || 6, 1), 50))
+    .select(
+      's.id',
+      's.published_at',
+      'v.title',
+      'v.body',
+      'p.id as project_id',
+      'p.slug as project_slug',
+      'p.name as project_name',
+      'pl.key as pillar_key',
+      'c.allows_name',
+      'c.subject_name',
+      'c.relationship',
+      'c.consenter_name',
+      db.raw('(s.is_example or p.is_example or c.is_example) as is_example'),
+    );
+  return rows.map((r) => ({
+    id: r.id,
+    title: r.title,
+    body: r.body,
+    name: publicNameFor(r),
+    publishedAt: r.published_at,
+    projectId: r.project_id,
+    projectSlug: r.project_slug,
+    projectName: r.project_name,
+    pillarKey: r.pillar_key,
+    isExample: r.is_example,
+  }));
+}

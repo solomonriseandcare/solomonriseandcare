@@ -71,7 +71,8 @@
 //   id, same SHA-256) · 409 id_conflict (same id, different content) · 404
 //   report_not_found · 403 not_your_report · 413 too_large · 422 unsupported_file
 //   (not a JPEG by its bytes) | exif_present | unreadable_image | sha256_mismatch |
-//   consent_required | consent_not_found
+//   consent_required | consent_without_people (consentIds with peopleInPhoto other
+//   than yes) | consent_not_found
 
 import { Router } from 'express';
 import multer from 'multer';

@@ -365,6 +365,16 @@ describe('people in photos need consent (§2.5, §10.3)', () => {
     assert.equal(await count('media', { id }), 0);
   });
 
+  test('consents with "no people" (or "did not say") → 422, nothing stored', async () => {
+    const consentId = await me.postConsent();
+    for (const peopleInPhoto of ['none', 'unknown']) {
+      const id = randomUUID();
+      const res = await me.put(id, { meta: metaFor(reportId, CLEAN, { peopleInPhoto, consentIds: [consentId] }) }).expect(422);
+      assert.equal(res.body.error.code, 'consent_without_people');
+      assert.equal(await count('media', { id }), 0);
+    }
+  });
+
   test('people kept internal are accepted without consent, and stay internal', async () => {
     const id = randomUUID();
     await me.put(id, { meta: metaFor(reportId, CLEAN, { peopleInPhoto: 'yes', keepInternal: true }) }).expect(201);

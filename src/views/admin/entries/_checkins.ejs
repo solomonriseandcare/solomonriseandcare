@@ -1,0 +1,30 @@
+<%#
+  The check-ins an entry covers, each with its requirements ticked off against what
+  the entry holds (§9.7: "✓ 1 photo ✓ attendance ✗ report"), and a note when another
+  entry covers the same check-in. The ticks are decorative; screen readers hear
+  "has" or "missing" instead.
+  Locals: entry, linkOthers (link the other entries).
+%>
+<% if (entry.checkins.length) { %>
+<ul class="check-list">
+  <% for (const c of entry.checkins) { %>
+  <li>
+    <strong><%= c.name %></strong>, due <%= c.dueText %>:
+    <% for (const r of c.requirements) { %>
+    <span><span aria-hidden="true"><%= r.ok ? '✓' : '✗' %></span><span class="visually-hidden"><%= r.ok ? 'has' : 'missing' %></span> <%= r.text %></span>
+    <% } %>
+    <% if (!c.requirements.length) { %><span>any update is fine</span><% } %>
+    <% if (c.others.length) { %>
+    <br><span class="badge badge--needs">Another entry also covers this check-in</span>
+    <% if (linkOthers) { %>
+    <% for (const o of c.others) { %>
+    <a href="/admin/entries/<%= o.id %>">Entry from <%= o.submittedByName %> (<%= o.statusLabel.toLowerCase() %>)</a>
+    <% } %>
+    <% } %>
+    <% } %>
+  </li>
+  <% } %>
+</ul>
+<% } else { %>
+<p>None: this entry was not sent for a planned check-in.</p>
+<% } %>
