@@ -1,11 +1,18 @@
-<%# Our impact: the heading over a darkened photo, the "Results so far" table, every
+<%# Our impact: the heading over a darkened photo that fades into the three headline
+    figures (people reached, projects, provinces reached), the "Results so far" table, every
     published project with its tags and a filter by tag (section id "our-work": the
     footer's Our work link lands there), then recent stories. Data comes from
     impactData() in src/routes/public.js.
     The tag chips are plain links (?tag=…) answered by the server, so they work without
     JavaScript; public/js/site/impact.js then filters in place. Every card is rendered
     and those outside the filter carry `hidden`, so both paths show the same cards. -%>
-<%- include("../partials/public/page-hero", { hero }) %>
+<%- include("../partials/public/page-hero", { hero, joined: true }) %>
+
+<section class="impact-figures surface-dark" aria-label="<%= cms.value('impact.figures.label') %>">
+  <div class="wrap">
+    <%- include('../partials/public/data/key-figures', { figures }) %>
+  </div>
+</section>
 
 <%# Results so far: one row per public result (v_public_results), in the order staff set
     in Projects → Numbers. Each row is the metric's record (data-cms-source), so the

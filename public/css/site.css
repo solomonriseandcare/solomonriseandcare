@@ -2263,7 +2263,17 @@ progress::-moz-progress-bar {
   }
 }
 
-/* The three headline figures (partials/public/data/key-figures.ejs), shown on Home. */
+/* The three headline figures (partials/public/data/key-figures.ejs): on Our impact a
+   dark band the banner photo fades into (.page-hero--joined), on Home a light section
+   (.impact-figures--light, below). */
+.impact-figures {
+  padding-block: 8px clamp(56px, 8vw, 104px);
+}
+
+.page-hero--joined .page-hero__bg::after {
+  background: linear-gradient(180deg, rgba(4, 30, 38, 0.6) 0%, rgba(4, 30, 38, 0.74) 55%, var(--deep) 96%);
+}
+
 .impact-figures__list {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

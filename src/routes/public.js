@@ -752,7 +752,7 @@ async function keyFigures({ results, projects } = {}) {
 
 async function impactData(req) {
   const [results, projects, stories] = await Promise.all([publicResults(), loadProjects(), loadStories({ limit: 3 })]);
-  const tags = await tagsByProject(projects.map((p) => p.id));
+  const [tags, figures] = await Promise.all([tagsByProject(projects.map((p) => p.id)), keyFigures({ results, projects })]);
 
   // Only tags that some shown project carries are offered, so no chip filters to nothing.
   const offered = new Map();
@@ -778,6 +778,7 @@ async function impactData(req) {
   ];
 
   return {
+    figures,
     results,
     cards,
     chips,

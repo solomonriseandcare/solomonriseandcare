@@ -29,6 +29,9 @@ export const blocks = [
     heading: 'Our impact',
     image: heroImage('impact'),
   }),
+  // The three headline figures in the header (their words are declared with Home's,
+  // in home.js, as one wording serves both pages).
+  { key: 'impact.figures.label', page: PAGE, section: 'Top of page', label: 'Name of the headline figures for screen readers', type: 'text', default: 'Our impact in numbers', maxLength: 60, required: true },
   // --- Results so far (team request, 2026-12-01: a table instead of figure boxes) -----
   heading({ key: 'impact.results.heading', page: PAGE, section: RESULTS, text: 'Results so far' }),
   { key: 'impact.results.col_result', page: PAGE, section: RESULTS, label: 'Table heading: what each result is', type: 'text', default: 'Result', maxLength: 40, required: true },
