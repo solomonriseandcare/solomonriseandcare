@@ -24,6 +24,7 @@ import { can } from '../middleware/roles.js';
 import { HttpError } from '../middleware/errors.js';
 import { REGISTRY, LISTS, REGISTRY_BY_KEY, LISTS_BY_KEY } from '../content/registry.js';
 import {
+  STARTING_NOTE,
   TOKENS,
   addListItem,
   clearCache,
@@ -67,12 +68,8 @@ const PAGE_ORDER = [
   { name: 'Message form (used on many pages)', path: '/contact' },
   { name: 'Get involved', path: '/get-involved' },
   { name: 'Donate', path: '/get-involved/donate' },
-  { name: 'Donate – Individuals', path: '/get-involved/donate/individuals' },
-  { name: 'Donate – Businesses', path: '/get-involved/donate/businesses' },
-  { name: 'Donate – Nonprofits', path: '/get-involved/donate/nonprofits' },
-  { name: 'Universities', path: '/get-involved/universities' },
-  { name: 'Nonprofits', path: '/get-involved/nonprofits' },
-  { name: 'Project board', path: '/get-involved/project-board' },
+  { name: 'Universities', label: 'University project board', path: '/get-involved/universities' },
+  { name: 'Project cards', label: 'Project cards (on the Our work pages)', record: 'firstPillar' },
   { name: 'Project pages', record: 'project' },
   { name: 'Privacy policy', path: '/privacy' },
   { name: 'Accessibility', path: '/accessibility' },
@@ -162,14 +159,15 @@ async function pageCounts() {
  * Every address on this site the editor knows, for the §8.7 "warn on links to unknown
  * pages" check: the fixed pages, plus each pillar page and each published project and
  * business page.
+ * @param {import('knex').Knex|import('knex').Knex.Transaction} [conn]
  * @returns {Promise<Set<string>>}
  */
-export async function knownPaths() {
-  const [pillars, projects, businesses] = await Promise.all([
-    db('pillars').pluck('page_slug'),
-    db('projects').where({ is_published: true }).pluck('slug'),
-    db('business_profiles').where({ is_published: true }).pluck('slug'),
-  ]);
+export async function knownPaths(conn = db) {
+  // One after another: on a transaction they share one connection, where pg refuses
+  // overlapping queries.
+  const pillars = await conn('pillars').pluck('page_slug');
+  const projects = await conn('projects').where({ is_published: true }).pluck('slug');
+  const businesses = await conn('business_profiles').where({ is_published: true }).pluck('slug');
   return new Set([
     ...FIXED_PATHS,
     ...OTHER_KNOWN_PATHS,
@@ -585,7 +583,9 @@ export async function blockVersions(key) {
       id: v.id,
       versionNo: v.versionNo,
       savedAt: v.createdAt,
-      savedBy: v.createdByName ?? (v.createdBy ? 'A staff member' : 'Starting text'),
+      // No author: the code's starting text, or a script such as the client-content
+      // loader (its change note says which, and Activity names it).
+      savedBy: v.createdByName ?? (v.createdBy ? 'A staff member' : v.changeNote && v.changeNote !== STARTING_NOTE ? 'The system' : 'Starting text'),
       changeNote: v.changeNote,
       isLive: v.isLive,
       isDraft: v.isDraft,
@@ -615,9 +615,14 @@ export async function restoreBlock(key, versionId, { req, user } = {}) {
 // ---------------------------------------------------------------------------------
 // What a publish covers, and what the owner is told first (§8.3 summary, §8.7)
 
-/** Who must send for approval instead of publishing (§4 note 1). */
-export async function mustSendForApproval(user) {
-  return Boolean(await getSetting('require_publish_approval')) && !can(user, 'website.approve');
+/**
+ * Who must send for approval instead of publishing (§4 note 1).
+ * @param {object} user
+ * @param {{trx?: import('knex').Knex.Transaction}} [opts] read the setting on the caller's transaction
+ */
+export async function mustSendForApproval(user, { trx } = {}) {
+  if (can(user, 'website.approve')) return false;
+  return Boolean(await getSetting('require_publish_approval', { trx }));
 }
 
 /**
@@ -846,16 +851,20 @@ async function applyPublish(trx, targets, { req, user }) {
  * instead (§4 note 1). Nothing is published if any change fails a guardrail (§8.7):
  * 422 cannot_publish with every problem in details.
  * @param {{page?: string, keys?: string[]}} target
- * @param {{req?: object, user: object}} opts
+ * @param {{req?: object, user: object, trx?: import('knex').Knex.Transaction}} opts
+ *   trx: the caller's transaction, so saving drafts and publishing them commit together
+ *   (scripts/load-client-content.mjs)
  * @returns {Promise<{published: number, sentForApproval: number, count: number, pages: string[], changes: object[], warnings: object[]}>}
  */
-export async function publishChanges(target, { req, user } = {}) {
+export async function publishChanges(target, { req, user, trx: outer } = {}) {
   user ??= req?.user;
   if (!can(user, 'website.publish')) throw new HttpError(403, 'forbidden', 'You do not have permission to publish.');
   const t = targetSchema.parse(target ?? {});
-  const sendInstead = await mustSendForApproval(user);
-  const known = await knownPaths();
-  const result = await db.transaction(async (trx) => {
+  // On the caller's transaction when there is one: a second pooled connection could
+  // wait for ever while that transaction holds the last one (DB_POOL_MAX=1).
+  const sendInstead = await mustSendForApproval(user, { trx: outer });
+  const known = await knownPaths(outer ?? db);
+  const run = async (trx) => {
     const first = await collectTargets(trx, t);
     await lockRows(trx, first.rows.map((r) => r.id));
     // Read again under the locks: a save that landed between the two reads is included.
@@ -884,7 +893,14 @@ export async function publishChanges(target, { req, user } = {}) {
     }
     await applyPublish(trx, targets, { req, user });
     return { published: summary.count, sentForApproval: 0, ...summary };
-  });
+  };
+  if (outer) {
+    const result = await run(outer);
+    // Visible to other connections only once the caller commits.
+    if (result.published) outer.executionPromise?.then(clearCache, () => {});
+    return result;
+  }
+  const result = await db.transaction(run);
   if (result.published) clearCache();
   return result;
 }
@@ -1020,18 +1036,21 @@ function listDecl(listKey) {
 
 /**
  * "Add an item": a draft item at the end of the list, with any starting text. It
- * appears on the website once published (§8.5).
+ * appears on the website once published (§8.5). `trx`: the caller's transaction.
+ * `changeNote`: the note on the fields' first versions (a script says what it is, so
+ * See earlier versions doesn't call them "Starting text").
  */
-export async function addItem(listKey, values, { req, user } = {}) {
+export async function addItem(listKey, values, { req, user, trx, changeNote } = {}) {
   const decl = listDecl(listKey);
   const parsed = itemValuesSchema(decl).parse(values ?? {});
   const actor = user ?? req?.user;
-  const item = await db.transaction(async (trx) => {
-    const created = await addListItem(listKey, { values: parsed, status: 'draft', user: actor, trx });
-    await audit(auditRequest(req, actor), { action: 'content.list_item_add', entityType: 'content_list_item', entityId: created.id, after: { list: listKey, status: 'draft' } }, trx);
+  const run = async (t) => {
+    const created = await addListItem(listKey, { values: parsed, status: 'draft', user: actor, trx: t, changeNote });
+    await audit(auditRequest(req, actor), { action: 'content.list_item_add', entityType: 'content_list_item', entityId: created.id, after: { list: listKey, status: 'draft' } }, t);
     return created;
-  });
-  return { item, list: await getList(listKey) };
+  };
+  const item = trx ? await run(trx) : await db.transaction(run);
+  return { item, list: await getList(listKey, { trx }) };
 }
 
 /** Edit an item's fields: each one is saved as a draft like any other block. */

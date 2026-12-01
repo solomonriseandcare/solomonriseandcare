@@ -117,6 +117,10 @@ const settingsSchema = z
     period: z.enum(Object.keys(PERIOD_LABELS), { error: 'Choose the period the website shows.' }),
     pillarId: z.preprocess((v) => (v === '' || v == null ? null : v), z.coerce.number().int().positive().nullable()),
     isPublic: bool.default(false),
+    publicOrder: z.preprocess(
+      (v) => (v === '' || v == null ? 0 : v),
+      z.coerce.number({ error: 'Use a whole number from 0 to 999.' }).int('Use a whole number from 0 to 999.').min(0, 'Use a whole number from 0 to 999.').max(999, 'Use a whole number from 0 to 999.'),
+    ),
   })
   // §5.2: currency defaults to SBD for revenue; the database requires one exactly when
   // the number is money, so the default is applied here rather than refused.
@@ -147,6 +151,7 @@ function rowToMetric(r) {
     pillarId: r.pillar_id,
     pillarName: r.pillar_name ?? null,
     isPublic: r.is_public,
+    publicOrder: r.public_order ?? 0,
     isApproved: r.approved_at != null,
     approvedAt: r.approved_at,
     approvedByName: r.approved_by_name ?? null,
@@ -247,6 +252,7 @@ export async function createMetric(input, opts = {}) {
         period: settings.period,
         pillar_id: settings.pillarId,
         is_public: false,
+        public_order: settings.publicOrder,
       })
       .returning('*');
     await saveDraft('metric_definition', row.id, text, { trx, user, changeNote: 'First version' });
@@ -279,7 +285,7 @@ export async function updateMetricSettings(id, input, opts = {}) {
     if (s.pillarId && !(await trx('pillars').where({ id: s.pillarId }).first('id'))) {
       throw new HttpError(422, 'unknown_pillar', 'Choose one of the pillars.', { field: 'pillarId' });
     }
-    const next = { unit: s.unit, value_type: s.valueType, currency: s.currency, aggregation: s.aggregation, period: s.period, pillar_id: s.pillarId, is_public: s.isPublic };
+    const next = { unit: s.unit, value_type: s.valueType, currency: s.currency, aggregation: s.aggregation, period: s.period, pillar_id: s.pillarId, is_public: s.isPublic, public_order: s.publicOrder };
     const changed = Object.keys(next).filter((k) => (row[k] ?? null) !== (next[k] ?? null));
     if (!changed.length) return { changed: [], approvalCleared: false };
     const approvalCleared = row.approved_at != null && changed.some((k) => COUNTING_FIELDS.includes(k));

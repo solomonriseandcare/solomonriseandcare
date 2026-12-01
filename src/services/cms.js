@@ -773,7 +773,7 @@ async function createItem(trx, list, listId, values, { status, userId, changeNot
 
 // The change note on every version this module writes from code. It is how sync tells
 // a block nobody has touched from one an editor (or a seed) has written.
-const STARTING_NOTE = 'Starting text';
+export const STARTING_NOTE = 'Starting text';
 
 const VERSION_FIELDS = ['text_value', 'media_id', 'alt_text', 'decorative', 'href'];
 const sameVersion = (a, b) => VERSION_FIELDS.every((c) => (a[c] ?? null) === (b[c] ?? null));
@@ -983,10 +983,11 @@ export async function syncRegistry() {
  * `values` (or empty), as a draft unless `status` is 'published'.
  * @param {string} listKey
  * @param {{ values?: Record<string, any>, status?: 'draft'|'published', user?: {id: number}|null,
- *   trx?: import('knex').Knex.Transaction }} [opts]
+ *   trx?: import('knex').Knex.Transaction, changeNote?: string|null }} [opts]
+ *   changeNote: on the fields' first versions (none for an item added in the editor)
  * @returns {Promise<{id: number, key: string, sortOrder: number, status: string}>}
  */
-export async function addListItem(listKey, { values = {}, status = 'draft', user = null, trx } = {}) {
+export async function addListItem(listKey, { values = {}, status = 'draft', user = null, trx, changeNote = null } = {}) {
   const decl = LISTS_BY_KEY.get(listKey);
   if (!decl) throw new Error(`CMS list "${listKey}" is not declared in src/content/pages/*.js`);
   const run = async (t) => {
@@ -1001,7 +1002,7 @@ export async function addListItem(listKey, { values = {}, status = 'draft', user
         throw new HttpError(422, 'list_full', `This list can hold up to ${list.max_items} items.`);
       }
     }
-    return createItem(t, decl, list.id, values, { status, userId: user?.id ?? null, changeNote: null });
+    return createItem(t, decl, list.id, values, { status, userId: user?.id ?? null, changeNote });
   };
   const item = trx ? await run(trx) : await db.transaction(run);
   if (status === 'published') clearCache();

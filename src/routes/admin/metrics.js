@@ -91,7 +91,7 @@ async function renderNew(req, res, { values, errors = {} } = {}) {
   if (Object.keys(errors).length) res.status(422);
   return render(res, 'new', {
     title: 'Add a number',
-    values: values ?? { unit: '', valueType: 'integer', currency: '', aggregation: 'sum', period: 'all_time', pillarId: '', label: '', definitionText: '', dedupeRuleText: '' },
+    values: values ?? { unit: '', valueType: 'integer', currency: '', aggregation: 'sum', period: 'all_time', pillarId: '', publicOrder: 0, label: '', definitionText: '', dedupeRuleText: '' },
     errors,
     pillars: await pillarChoices(),
     choices: CHOICES,
@@ -142,6 +142,7 @@ async function renderShow(req, res, id, { settingsValues, settingsErrors = {}, t
       period: metric.period,
       pillarId: metric.pillarId ?? '',
       isPublic: metric.isPublic,
+      publicOrder: metric.publicOrder,
     },
     settingsErrors,
     textValues: textValues ?? { label: working.label, definitionText: working.definitionText ?? '', dedupeRuleText: working.dedupeRuleText ?? '' },

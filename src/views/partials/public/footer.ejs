@@ -13,13 +13,13 @@
     ['our_work', '/about/impact#our-work'],
     ['businesses', '/our-businesses'],
     ['accountability', '/about/accountability'],
-    ['project_board', '/get-involved/project-board'],
+    ['universities', '/get-involved/universities'],
     ['privacy', '/privacy'],
     ['accessibility', '/accessibility'],
   ];
-  // The email block starts as an honest placeholder sentence (§8.8). It only becomes a
-  // mailto: link once the owner has replaced it with something shaped like an address,
-  // so the placeholder is never offered as something to click.
+  // The email block becomes a mailto: link only while it holds something shaped like an
+  // address (and is not a "needs content" placeholder), so a sentence typed there is
+  // never offered as something to click.
   const email = String(cms.value('global.footer.email') ?? '').trim();
   const isEmail = !cms.isPlaceholder('global.footer.email') && /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(email);
 -%>

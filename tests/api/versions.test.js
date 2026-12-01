@@ -184,7 +184,7 @@ describe('version numbers', () => {
 
 describe('drafts', () => {
   test('saving what is already saved creates no new version', async () => {
-    const id = await blockId('nonprofits.hero.intro');
+    const id = await blockId('donate.hero.intro');
     const a = await versions.saveDraft('content_block', id, { textValue: 'Autosaved text' }, { user: editor });
     const b = await versions.saveDraft('content_block', id, { textValue: 'Autosaved text' }, { user: editor });
     assert.equal(a.created, true);

@@ -6,7 +6,7 @@
 //      lacks them, and posts it once they are met (§10.2, §10.3).
 //   3. An editor, not the person who posted it, approves it (§9.7).
 //   4. The check-in shows done (field app, admin, project page) and the project's
-//      progress bar moves on the Project board and the project page (§5.3, §6.3), and
+//      progress bar moves on its Our work page and the project page (§5.3, §6.3), and
 //      on the phone.
 //
 // The project is made for this test, through the admin, rather than borrowed from the
@@ -29,7 +29,7 @@ import { signIn, testUser } from './helpers/auth.js';
 import { query, closeDb } from './helpers/db.js';
 import { openFieldApp, readStore } from './helpers/field.js';
 import { addCheckin, addToFieldTeam, approveEntry, createProject, planCard, staffSession } from './helpers/admin.js';
-import { addDays, projectCard, readProgress } from './helpers/site.js';
+import { addDays, projectCard, projectCardsPath, readProgress } from './helpers/site.js';
 import { postAndSend, takePhoto } from './helpers/field-post.js';
 import { cameraPhoto } from './fixtures/camera-photos.mjs';
 
@@ -98,7 +98,7 @@ test('a school check-in plan set in the admin reaches the phone, and its approva
     expect(await query('select state from v_checkins where id = $1', [checkinId])).toEqual([{ state: 'due' }]);
 
     await test.step('the public pages show the plan and an empty completion bar', async () => {
-      await page.goto('/get-involved/project-board');
+      await page.goto(await projectCardsPath(project.id));
       expect(await readProgress(projectCard(page, project.id))).toEqual({ label: '0% complete', pct: 0 });
       await projectCard(page, project.id).getByRole('link', { name: projectName }).click();
       await page.waitForURL((url) => url.pathname.startsWith('/projects/'));
@@ -167,7 +167,7 @@ test('a school check-in plan set in the admin reaches the phone, and its approva
     expect(await query('select state from v_checkins where id = $1', [checkinId])).toEqual([{ state: 'submitted' }]);
 
     await test.step('waiting for review does not move the public bar', async () => {
-      await page.goto('/get-involved/project-board');
+      await page.goto(await projectCardsPath(project.id));
       expect((await readProgress(projectCard(page, project.id))).pct).toBe(0);
     });
 
@@ -192,8 +192,8 @@ test('a school check-in plan set in the admin reaches the phone, and its approva
       await expect(doneRow.locator('.badge')).toHaveText('Done');
     });
 
-    await test.step('the progress bar moves on the Project board and the project page', async () => {
-      await page.goto('/get-involved/project-board');
+    await test.step('the progress bar moves on its Our work page and the project page', async () => {
+      await page.goto(await projectCardsPath(project.id));
       expect(await readProgress(projectCard(page, project.id))).toEqual({ label: `${approvedPct}% complete`, pct: approvedPct });
       await projectCard(page, project.id).getByRole('link', { name: projectName }).click();
       await page.waitForURL((url) => url.pathname.startsWith('/projects/'));
