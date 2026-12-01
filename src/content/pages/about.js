@@ -160,12 +160,14 @@ export const blocks = [
     key: 'about.partners.empty',
     page: PAGE,
     section: 'Current partners',
-    label: 'Sentence shown when no partners are listed',
+    label: 'Sentence shown in the editor while no partners are listed',
     type: 'text',
+    // The section is hidden from visitors until a partner is listed, so this sentence is
+    // only seen in the editor.
     default: 'Partners will be listed here once they agree to be named.',
     maxLength: 200,
     required: true,
-    help: 'Partners appear here only after they give permission, from their record in Contacts.',
+    help: 'Visitors don’t see this section until a partner is listed. Partners appear here only after they give permission, from their record in Contacts.',
   },
 
   heading({ key: 'about.facts.heading', page: PAGE, section: 'Organization details', text: 'Organization details' }),
