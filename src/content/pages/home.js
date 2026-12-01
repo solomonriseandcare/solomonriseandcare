@@ -85,41 +85,41 @@ export const blocks = [
   { key: 'home.outro.back', page: PAGE, section: 'End of the map tour', label: 'Button that goes back to the start of the tour', type: 'text', default: 'Back to the start', maxLength: 40, required: true },
 
   // The section shows Our impact's three headline figures; their words are edited there.
-  // The three headline figures (keyFigures in src/routes/public.js), shown on Home and
-  // in Our impact's header (above its results table), so they keep impact.figures.*
-  // names; one wording serves both pages.
+  // The three headline figures, one per area of work (keyFigures in
+  // src/routes/public.js), shown on Home and in Our impact's header (above its results
+  // table), so they keep impact.figures.* names; one wording serves both pages.
   {
-    key: 'impact.figures.people',
+    key: 'impact.figures.education',
     page: PAGE,
     section: FIGURES,
-    label: 'Words under the number of people reached',
+    label: 'Words under the education figure',
     type: 'text',
-    default: 'People reached',
+    default: 'Children kept in school',
     maxLength: 40,
     required: true,
-    help: 'The number is the approved “people served” figure from field entries.',
+    help: 'The number is the approved “people served” figure from education projects.',
   },
   {
-    key: 'impact.figures.projects',
+    key: 'impact.figures.water',
     page: PAGE,
     section: FIGURES,
-    label: 'Words under the number of projects',
+    label: 'Words under the clean water figure',
     type: 'text',
-    default: 'Projects',
+    default: 'WASH stations built for families',
     maxLength: 40,
     required: true,
-    help: 'The number counts the projects shown on the website.',
+    help: 'The number is the approved “WASH stations built” figure.',
   },
   {
-    key: 'impact.figures.provinces',
+    key: 'impact.figures.jobs',
     page: PAGE,
     section: FIGURES,
-    label: 'Words under the third number',
+    label: 'Words under the jobs figure',
     type: 'text',
-    default: 'Provinces reached',
+    default: 'Local jobs created',
     maxLength: 40,
     required: true,
-    help: 'For now the number counts the provinces that have a project on the website.',
+    help: 'The number is the approved “Local employees” figure.',
   },
   { key: 'home.results.heading', page: PAGE, section: 'Results', label: 'Heading above the three headline figures', type: 'text', default: "What we've achieved so far", maxLength: 90, required: true },
   { key: 'home.results.more_link', page: PAGE, section: 'Results', label: 'Link to the Our impact page', type: 'link', default: { label: 'See our impact', href: '/about/impact' }, maxLength: 40, required: true },
