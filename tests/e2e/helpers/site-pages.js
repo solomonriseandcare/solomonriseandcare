@@ -131,6 +131,9 @@ export async function discoverPages({ get, routes = null, start = ['/'], samples
     const path = queue.shift();
     const { status, html } = await get(path);
     const pathname = path.split('?')[0];
+    // A permanent redirect (an old address such as /our-businesses) is not a page; the
+    // page it points to is checked in its own right.
+    if (status === 301 || status === 308) continue;
     pages.push({ path, pattern: patternOf(pathname), status });
     if (!html) continue;
     for (const link of pageLinks(html)) {

@@ -27,7 +27,9 @@
     <p class="page-hero__intro"<%- cms.source('project', p.id) %>><%= p.summary %></p>
 <% } -%>
     <ul class="pill-row page-hero__pills">
-      <li><span class="pill"<%- cms.source('focus_area', p.focus.id) %>><%= p.focus.name %></span></li>
+<% for (const t of p.tags ?? []) { -%>
+      <li><span class="pill"<%- cms.source('project_tag', t.id) %>><%= t.name %></span></li>
+<% } -%>
       <li><span class="pill"<%- cms.source('project', p.id) %>><%= p.area %></span></li>
     </ul>
     <p class="page-hero__pills button-row"><%- cms.text('project.help.label', { tag: 'a', attrs: { href: p.helpHref, class: 'button button--primary' } }) %></p>

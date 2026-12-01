@@ -46,7 +46,7 @@ the form from, and when.
 person on our team, and to keep a record of our conversation with you. We ask only for
 what we need to do that.
 
-**Your consent.** Every form has a "You may contact me about this" box, which you must
+**Your consent.** Every form has a “You may contact me about this” box, which you must
 tick before sending. We send you news only if you also tick the box asking for it, and
 you can ask us to stop at any time.
 

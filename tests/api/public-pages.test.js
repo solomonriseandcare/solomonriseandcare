@@ -79,7 +79,7 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     }
   });
 
-  test('Home: the hero carries the mission line and the scroll line, no buttons; the tour ends with "See projects"', async () => {
+  test('Home: the hero carries the mission line and the scroll line, no buttons; the tour ends with "See all projects"', async () => {
     const m = main(await page('/'));
     assert.equal(byKey(m, 'home.hero.intro').text, REGISTRY_BY_KEY.get('home.hero.intro').default);
     assert.equal(m.querySelector('#hero a'), null, 'no pillar buttons in the hero');
@@ -105,14 +105,13 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     assert.equal(m.querySelector('#results [data-cms-key="home.results.more_link"]').getAttribute('href'), '/about/impact');
   });
 
-  test('About: mission, what we do and values, the founders with photos, at a glance', async () => {
+  test('About: mission, what we do and values, the founders with photos, organization details', async () => {
     const m = main(await page('/about'));
     assert.ok(byKey(m, 'about.mission.body').text.startsWith('Solomon Rise & Care Association (SRCA) is a nonprofit charitable association'));
-    for (const key of ['about.history.body', 'about.legal.body']) {
-      assert.ok(byKey(m, key)?.hasAttribute('data-cms-placeholder'), `${key} is an honest placeholder (§8.8)`);
-    }
-    assert.match(byKey(m, 'about.mission.work_body').text, /Education\. School fees from nursery to Form 7/);
-    assert.match(byKey(m, 'about.mission.values_body').text, /Faith in action\./);
+    assert.ok(byKey(m, 'about.history.body')?.hasAttribute('data-cms-placeholder'), 'about.history.body is an honest placeholder (§8.8)');
+    assert.equal(byKey(m, 'about.legal.body'), null, 'legal status is on Accountability');
+    assert.match(byKey(m, 'about.mission.work_body').text, /Education School fees from nursery to Form 7/);
+    assert.match(byKey(m, 'about.mission.values_body').text, /Faith in action Every effort/);
     const founders = m.querySelectorAll('.founder');
     assert.deepEqual(founders.map((f) => f.querySelector('.founder__name').text), ['Corey Lindley', 'Janis Lindley']);
     assert.deepEqual(founders.map((f) => f.querySelector('img.founder__photo').getAttribute('src')), ['/img/about/corey-lindley.jpg', '/img/about/janis-lindley.jpg']);
@@ -170,7 +169,7 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     const projects = form.querySelectorAll('#inq-project input[name="project"]').map((i) => i.getAttribute('value'));
     assert.deepEqual(projects.slice(0, -1).sort(), [...featured].sort());
     assert.equal(projects.at(-1), '_general');
-    assert.equal(byKey(form, 'donate.form.needed_most').text, "Where it's needed most");
+    assert.equal(byKey(form, 'donate.form.needed_most').text, 'Where it’s needed most');
 
     // Step 2: the ways to give, as buttons a donor can tick several of, with no amounts.
     const ways = form.querySelectorAll('#inq-ways input[type="checkbox"][name="ways"]');
@@ -184,7 +183,7 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     assert.equal(form.querySelector('#inq-support'), null);
     assert.equal(
       byKey(m, 'donate.note.body').text,
-      "We don't take payments on this website. Tell us how you'd like to help and our team will reply with giving options.",
+      'We don’t take payments on this website. Tell us how you’d like to help, and our team will reply with giving options.',
     );
   });
 
@@ -195,12 +194,12 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     }
   });
 
-  test('Privacy and Accessibility are marked "Draft for SRCA review"', async () => {
+  test('Privacy and Accessibility show no draft notice unless staff write one', async () => {
     for (const [path, key] of [
       ['/privacy', 'privacy.draft_notice'],
       ['/accessibility', 'accessibility.draft_notice'],
     ]) {
-      assert.equal(byKey(main(await page(path)), key).text, 'Draft for SRCA review');
+      assert.equal(byKey(main(await page(path)), key), null, `${path}: no notice by default`);
     }
   });
 
@@ -348,9 +347,23 @@ describe('reports and documents (Accountability, §6.3)', () => {
     }
   });
 
-  test('with nothing published, the empty-state sentence shows', async () => {
-    assert.ok(byKey(main(await page('/about/accountability')), 'accountability.documents.empty'));
+  test('with nothing published, the empty-state sentence shows, with a link to Contact', async () => {
+    const m = main(await page('/about/accountability'));
+    assert.ok(byKey(m, 'accountability.documents.empty'));
+    assert.equal(byKey(m, 'accountability.documents.contact_link').getAttribute('href'), '/contact');
   });
+
+  test('legal status opens the Accountability page', async () => {
+    const m = main(await page('/about/accountability'));
+    const first = m.querySelector('section:not(.page-hero) h2');
+    assert.equal(first.getAttribute('id'), 'accountability-legal-heading');
+    assert.ok(byKey(m, 'about.legal.body'));
+  });
+});
+
+test('the old Our businesses list sends visitors to the projects on Our impact', async () => {
+  const res = await request.get('/our-businesses').expect(301);
+  assert.equal(res.headers.location, '/about/impact#our-work');
 });
 
 describe('Home: featured projects and results follow the pins and the setting (§6.3, §7.10)', () => {

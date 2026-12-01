@@ -72,7 +72,6 @@ const PAGES = [
     fallback: 'global.nav.accountability',
     load: () => accountabilityData(),
   },
-  { path: '/our-businesses', view: 'public/businesses', page: 'businesses', fallback: 'global.footer.businesses', load: () => businessesData() },
   // §6.3: no preset here, so the form starts on Donor. The form itself
   // (src/routes/site/inquiries.js) reads ?type= and ?project=, which a project's "Help
   // with this project" sends.
@@ -393,7 +392,10 @@ async function loadProjects({ pillarId, slug } = {}) {
       db.raw('case when (srca_show_example_data() or not bp.is_example) then bp.slug end as business_slug'),
     )
     .orderByRaw('featured desc, mp.tour_order nulls last, p.name, p.id');
-  return rows.map(toProject);
+  // Each project's tags (Admin → Projects → Tags), so every card and project page labels
+  // it the same way as Our impact's filter does.
+  const tags = await tagsByProject(rows.map((r) => r.id));
+  return rows.map((r) => ({ ...toProject(r), tags: tags.get(r.id) ?? [] }));
 }
 
 // A summary may run to 4,000 characters (project_versions); a card shows the start of
@@ -799,10 +801,6 @@ async function impactData(req) {
   };
 }
 
-async function businessesData() {
-  return { businesses: await loadBusinesses() };
-}
-
 // ---------------------------------------------------------------------------------
 // Phase 4 pages (§6.3): Home's non-tour sections, About, Accountability and Donate.
 // The same rules as above: dynamic records (pins, partners, documents) carry
@@ -1015,6 +1013,11 @@ function recordBanner(photo, fallbackPage) {
 }
 
 // One profile per SRCA business (§6.3): the published profile of a published project.
+// The Our businesses list page was retired at the user's request (2026-12-01): its
+// address sends visitors to Our impact's project list, so an old link still lands
+// somewhere useful. Each business's own page below is unchanged.
+router.get('/our-businesses', (req, res) => res.redirect(301, '/about/impact#our-work'));
+
 router.get('/our-businesses/:slug', async (req, res) => {
   const slug = parseSlug(req.params.slug);
   const [business] = await loadBusinesses({ slug });

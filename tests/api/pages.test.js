@@ -27,7 +27,6 @@ const STATIC_ROUTES = [
   '/our-work/education',
   '/our-work/basic-needs',
   '/our-work/job-creation',
-  '/our-businesses',
   '/contact',
   '/get-involved',
   '/get-involved/donate',
@@ -224,9 +223,10 @@ describe('nothing the content security policy would block (§15)', () => {
     const cssRes = await request.get(css).expect(200);
     assert.equal(cssRes.headers['cache-control'], 'public, max-age=31536000, immutable');
     await request.get(js).expect(200).expect('Content-Type', /javascript/);
-    // Every font the stylesheet names exists (self-hosted only, §3).
+    // Every file the stylesheet names (the fonts, the sign-in logo) exists and is
+    // self-hosted (§3).
     for (const [, url] of cssRes.text.matchAll(/url\('([^']+)'\)/g)) {
-      assert.match(url, /^\/fonts\//, `${url} is self-hosted`);
+      assert.match(url, /^\/(fonts|brand)\//, `${url} is self-hosted`);
       await request.get(url).expect(200);
     }
   });
@@ -321,10 +321,7 @@ describe('footer (§6.2)', () => {
       [
         '/about',
         '/about/impact',
-        '/about/impact#our-work',
-        '/our-businesses',
         '/about/accountability',
-        '/get-involved/universities',
         '/privacy',
         '/accessibility',
       ],

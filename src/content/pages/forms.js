@@ -131,7 +131,7 @@ export const blocks = [
   helpText('state', 'State', 'Only for the United States.'),
   helpText('pillars', 'Areas you are interested in', 'Choose one or more.'),
   helpText('support', 'Type of support', 'Choose one or more.'),
-  helpText('giving_range', 'Giving range', 'Only for donors and funders. "Prefer not to say" is fine.'),
+  helpText('giving_range', 'Giving range', 'Only for donors and funders. “Prefer not to say” is fine.'),
   helpText('project', 'Which project is this about?', 'Optional.'),
   helpText('message', 'Message', 'Up to 4,000 characters.'),
 
@@ -178,7 +178,7 @@ export const blocks = [
   error('state', 'State', 'Choose your state.'),
   error('pillars', 'Areas you are interested in', 'Choose at least one area.'),
   error('support', 'Type of support', 'Choose at least one type of support.'),
-  error('giving_range', 'Giving range', 'Choose a giving range, or "Prefer not to say".'),
+  error('giving_range', 'Giving range', 'Choose a giving range, or “Prefer not to say.”'),
   error('message', 'Message', 'Write a message.'),
   error('message_long', 'Message (too long)', 'Your message is too long. Please keep it under 4,000 characters.'),
   error('consent', 'You may contact me about this', 'Tick this box so we can reply to you.'),

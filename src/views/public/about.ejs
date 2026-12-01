@@ -1,8 +1,8 @@
 <%# About (§6.3), one consistent page (user request, 2026-12-01): Our mission with What
     we do and Our values under it, Our history beside a photo of the founders, a card for
     each founder (photo, name, role, short bio), Board and leadership (once SRCA names
-    members beyond the founders), At a glance (legal status, team size, where SRCA is
-    based) and Current partners from the CRM (records with show_as_partner: public name,
+    members beyond the founders), Organization details (team size, where SRCA is
+    based; its legal status is on Accountability) and Current partners from the CRM (records with show_as_partner: public name,
     logo and link only) once there are any. A section with nothing in it is left out for
     visitors and shown in the site editor, so its words stay editable. Data: aboutData()
     in src/routes/public.js. -%>
@@ -20,11 +20,11 @@
     <div class="about-columns">
       <div>
         <%- cms.text('about.mission.work_heading', { tag: 'h3', attrs: { class: 'about-subheading' } }) %>
-        <%- cms.rich('about.mission.work_body', { attrs: { class: 'prose about-list' } }) %>
+        <%- cms.rich('about.mission.work_body', { attrs: { class: 'prose label-list' } }) %>
       </div>
       <div>
         <%- cms.text('about.mission.values_heading', { tag: 'h3', attrs: { class: 'about-subheading' } }) %>
-        <%- cms.rich('about.mission.values_body', { attrs: { class: 'prose about-list' } }) %>
+        <%- cms.rich('about.mission.values_body', { attrs: { class: 'prose label-list' } }) %>
       </div>
     </div>
   </div>
@@ -81,10 +81,6 @@
   <div class="wrap">
     <%- cms.text('about.facts.heading', { tag: 'h2', attrs: { id: 'about-facts-heading' } }) %>
     <dl class="about-facts">
-      <div class="about-facts__item">
-        <%- cms.text('about.legal.heading', { tag: 'dt' }) %>
-        <dd><%- cms.rich('about.legal.body', { attrs: { class: 'prose' } }) %></dd>
-      </div>
       <div class="about-facts__item">
         <%- cms.text('about.team.heading', { tag: 'dt' }) %>
         <dd><%- cms.text('about.team.size', { tag: 'p' }) %></dd>

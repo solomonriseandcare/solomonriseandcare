@@ -25,7 +25,6 @@ const SECTION_6_3 = [
   '/our-work/education',
   '/our-work/basic-needs',
   '/our-work/job-creation',
-  '/our-businesses',
   '/contact',
   '/get-involved',
   '/get-involved/donate',

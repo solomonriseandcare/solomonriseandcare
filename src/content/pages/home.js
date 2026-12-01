@@ -78,11 +78,11 @@ export const blocks = [
   { key: 'home.outro.heading', page: PAGE, section: 'End of the map tour', label: 'Closing heading when there are projects', type: 'text', default: 'Rising together, caring forever', maxLength: 80, required: true, help: 'You can include {how_many}: it is filled in with the number of projects on the map, written as a word ("Six").' },
   { key: 'home.outro.heading_one', page: PAGE, section: 'End of the map tour', label: 'Closing heading when there is one project', type: 'text', default: 'Rising together, caring forever', maxLength: 80, required: true, help: 'You can include {how_many}: it is filled in with "One".' },
   { key: 'home.outro.heading_none', page: PAGE, section: 'End of the map tour', label: 'Closing heading when no projects are published', type: 'text', default: 'No published projects yet', maxLength: 80, required: true },
-  { key: 'home.outro.text', page: PAGE, section: 'End of the map tour', label: 'Closing text at the end of the tour', type: 'text', default: 'School fees, clean water, safe homes and first jobs, one family at a time. Help the next family rise.', maxLength: 240, required: true },
+  { key: 'home.outro.text', page: PAGE, section: 'End of the map tour', label: 'Closing text at the end of the tour', type: 'text', default: 'School fees, clean water, safe homes, and first jobs, one family at a time. Help the next family rise.', maxLength: 240, required: true },
   { key: 'home.outro.text_example', page: PAGE, section: 'End of the map tour', label: 'Closing text while example projects are shown', type: 'text', default: 'These are example projects, not real SRCA work. Locations are kept at area level only.', maxLength: 240, required: true },
   // §7.12 rule 8. The destinations are fixed in the template; only the words change.
   { key: 'home.outro.get_involved', page: PAGE, section: 'End of the map tour', label: 'Main button at the end of the tour (goes to Get involved)', type: 'text', default: 'Get involved', maxLength: 40, required: true },
-  { key: 'home.outro.see_projects', page: PAGE, section: 'End of the map tour', label: 'Button that goes to the projects on Our impact', type: 'text', default: 'See projects', maxLength: 40, required: true },
+  { key: 'home.outro.see_projects', page: PAGE, section: 'End of the map tour', label: 'Button that goes to the projects on Our impact', type: 'text', default: 'See all projects', maxLength: 40, required: true },
   { key: 'home.outro.back', page: PAGE, section: 'End of the map tour', label: 'Button that goes back to the start of the tour', type: 'text', default: 'Back to the start', maxLength: 40, required: true },
 
   // The section shows Our impact's three headline figures; their words are edited there.
@@ -122,7 +122,7 @@ export const blocks = [
     required: true,
     help: 'The number is the approved “Local employees” figure.',
   },
-  { key: 'home.results.heading', page: PAGE, section: 'Results', label: 'Heading above the three headline figures', type: 'text', default: "What we've achieved so far", maxLength: 90, required: true },
+  { key: 'home.results.heading', page: PAGE, section: 'Results', label: 'Heading above the three headline figures', type: 'text', default: 'What we’ve achieved so far', maxLength: 90, required: true },
   { key: 'home.results.more_link', page: PAGE, section: 'Results', label: 'Link to the Our impact page', type: 'link', default: { label: 'See our impact', href: '/about/impact' }, maxLength: 40, required: true },
 
   // Kept under its first name: the tour's cards and the pin editor's preview use it.

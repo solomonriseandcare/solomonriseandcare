@@ -48,8 +48,19 @@ export const blocks = [
     section: 'Reports and documents',
     label: 'Sentence shown when no documents are published',
     type: 'text',
-    default: 'SRCA reports to its donors every month on how their money is spent. To ask for a copy of a report, contact us.',
+    default: 'SRCA reports to its donors every month on how their money is spent. To ask for a copy of a report,',
     maxLength: 200,
+    required: true,
+    help: 'The link to the Contact page follows these words.',
+  },
+  {
+    key: 'accountability.documents.contact_link',
+    page: PAGE,
+    section: 'Reports and documents',
+    label: 'Link to the Contact page after that sentence',
+    type: 'link',
+    default: { label: 'contact us.', href: '/contact' },
+    maxLength: 40,
     required: true,
   },
   ...DOCUMENT_CATEGORIES.map(({ category, text }) => ({
@@ -94,7 +105,7 @@ export const blocks = [
     default:
       '<p>Photos of people and personal stories appear on this website only when everyone shown has given consent. For a child, a parent or guardian gives consent. If consent is withdrawn, the photo or story is removed from the website.</p>' +
       '<p>Project locations are shown at area level only, never at a household or village point.</p>' +
-      '<p>Every number in our results is counted from field entries our team has reviewed, and shows the date it was last updated.</p>',
+      '<p>Every number on this website comes from SRCA’s own records or from field entries our team has reviewed.</p>',
     maxLength: 3000,
     required: true,
   },

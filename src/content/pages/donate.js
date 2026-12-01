@@ -4,7 +4,7 @@
 // spec gives them.
 //
 // The page is one form in three steps (team request, 2026-12-01): sponsor a featured
-// project (or "Where it's needed most"), choose one or more ways to give, then the
+// project (or "Where it’s needed most"), choose one or more ways to give, then the
 // donor's details. The projects come from the data (the ones featured on the home map);
 // the words around them are here.
 //
@@ -46,7 +46,7 @@ export const blocks = [
     label: 'Note that the website does not take payments',
     type: 'text',
     // §6.3 gives this note word for word.
-    default: "We don't take payments on this website. Tell us how you'd like to help and our team will reply with giving options.",
+    default: 'We don’t take payments on this website. Tell us how you’d like to help, and our team will reply with giving options.',
     maxLength: 300,
     required: true,
     help: 'Keep this note: visitors should never think they can pay on this website.',
@@ -104,7 +104,7 @@ export const blocks = [
     default: 'Choose a project to support, or let us put your gift where it is needed most.',
     maxLength: 200,
   },
-  step('needed_most', 'The choice for giving to SRCA in general', "Where it's needed most"),
+  step('needed_most', 'The choice for giving to SRCA in general', 'Where it’s needed most'),
   {
     key: 'donate.form.needed_most_text',
     page: PAGE,

@@ -27,8 +27,8 @@ function esc(text) {
 }
 const p = (text) => `<p>${esc(text)}</p>`;
 const ul = (items) => `<ul>${items.map((i) => `<li>${i}</li>`).join('')}</ul>`;
-/** A list item that starts with a bold label: "<strong>Label:</strong> text". */
-const labelled = (name, text) => `<strong>${esc(name)}:</strong> ${esc(text)}`;
+/** A list item that starts with a bold label, as every such list on the site (the label shows on its own line): "<strong>Label</strong> Text." */
+const labelled = (name, text) => `<strong>${esc(name)}</strong> ${esc(text)}`;
 const tel = (shown) => `<a href="tel:${shown.replace(/[^+0-9]/g, '')}">${esc(shown)}</a>`;
 
 // The change notes on the versions this content writes (shown in "See earlier
@@ -61,9 +61,10 @@ export const PHOTO_CREDIT = 'Solomon Rise & Care Association';
 // sentence; what SRCA does and its values are their own sections (about.mission.work_body
 // and about.mission.values_body in src/content/pages/about.js), and each founder has a
 // card with a photo and a short bio (about.founders.*), so the history tells the story.
-const MISSION = p(
-  'Solomon Rise & Care Association (SRCA) uplifts families in the Solomon Islands by bridging the gap between need and opportunity, so they can live with dignity, faith, and self-reliance.',
-);
+const MISSION = [
+  p('Solomon Rise & Care Association (SRCA) uplifts families in the Solomon Islands by bridging the gap between need and opportunity, so they can live with dignity, faith, and self-reliance.'),
+  p('Together, we rise with dignity, care with compassion, and strengthen communities through faith, service, and self-reliance.'),
+].join('');
 
 // The founding year comes from the spec's own sentence (§1.1, §6.3 seed copy), as
 // CLIENT_CONTENT §3 asks; SRCA wrote the founders' bio for the website, which is the
@@ -83,25 +84,25 @@ const LEGAL = p('Registered under the Charitable Trust Act (CT 134 of 2026).');
 // §5, every item. "Where the money goes" (accountability.money.body) is not here: the
 // profile has no figures, so it stays a placeholder.
 const GOVERNANCE = ul([
-  labelled('Community needs', 'Needs are assessed through local Church leaders, Relief Society sisters, and ministering assignments.'),
-  labelled('Decision-making', 'Guided by a committee in consultation with donors and partners.'),
-  labelled('Employment', 'Active members of the Church are engaged in projects, ensuring both livelihood and service.'),
-  labelled('Funding sources', 'Primarily from the charitable generosity of the Lindley Family from the United States of America, supplemented by other donors and potential Church grants.'),
-  labelled('Reporting', 'Cash-based accounting with monthly reports submitted to donors and authorities.'),
-  labelled('Accountability', 'All expenditures reviewed and approved to ensure responsible stewardship.'),
-  labelled('Future planning', 'Solomon Rise and Care will continue to operate as a non-profit, ensuring all resources are directed toward humanitarian and educational support.'),
-]);
+  labelled('Community needs', 'Local Church leaders, Relief Society sisters, and ministering visits identify the families most in need.'),
+  labelled('Decision-making', 'A committee makes decisions in consultation with donors and partners.'),
+  labelled('Employment', 'Active members of the Church work on SRCA’s projects, which gives them both a livelihood and a way to serve.'),
+  labelled('Funding', 'SRCA is funded mainly by the generosity of the Lindley family of the United States, with support from other donors and possible Church grants.'),
+  labelled('Reporting', 'SRCA keeps cash-based accounts and reports to its donors and the authorities every month.'),
+  labelled('Accountability', 'Every expense is reviewed and approved, to ensure responsible stewardship.'),
+  labelled('Future planning', 'SRCA will continue to operate as a nonprofit, with all its resources directed to humanitarian and educational support.'),
+])
 
 // §7. The team's website changes (DECISIONS §45) made the two phone numbers this block's
 // starting text, as a "Phone:" list, and left room for the office address. This adds
 // SRCA's office and postal addresses above the team's phone list, kept exactly as the
 // team wrote it. The email is not set here: the team chose contact@solomonriseandcare.org
 // as global.footer.email's starting text, and the loader leaves it alone.
-const CONTACT = [
-  p('Office: Unit F, ACE Compound, Kukum Highway, Honiara, Solomon Islands'),
-  p('Post: PO Box 739, Honiara, Solomon Islands'),
-  '<p>Phone:</p><ul><li><a href="tel:+6777566868">+677-756-6868</a></li><li><a href="tel:+6777150132">+677-715-0132</a></li></ul>',
-].join('');
+const CONTACT = ul([
+  labelled('Office', 'Unit F, ACE Compound, Kukum Highway, Honiara, Solomon Islands'),
+  labelled('Mailing address', 'PO Box 739, Honiara, Solomon Islands'),
+  `<strong>Phone</strong> ${tel('+677 756 6868')} or ${tel('+677 715 0132')}`,
+])
 
 // §8: the pillars' banner introductions are NOT set here. The team asked for every page's
 // introduction under its heading to stay empty (e40c5a9, 2026-12-01), so the programme
@@ -111,8 +112,18 @@ const CONTACT = [
 
 // §8, "Our work goals": the profile's "Future Planning". Job creation has no goal from
 // SRCA, so our_work.jobs.goals.body stays a placeholder.
-const EDUCATION_GOALS = p('Expanding educational sponsorships to more families.');
-const BASIC_NEEDS_GOALS = p('Increasing water and sanitation projects in rural areas.');
+// Each area's goals as the same kind of list (CLIENT_CONTENT §8, Future Planning and the
+// programme descriptions), one full sentence each.
+const EDUCATION_GOALS = ul([
+  esc('Expand school-fee sponsorships to more families.'),
+  esc('Keep every sponsored child in school through Form 7, with mentoring along the way.'),
+  esc('Support access to higher education and vocational training where possible.'),
+]);
+const BASIC_NEEDS_GOALS = ul([
+  esc('Build more water and sanitation projects, especially in rural areas.'),
+  esc('Repair and strengthen more homes for widows, the elderly, and single parents.'),
+  esc('Keep supporting families with food and emergency relief when disaster strikes.'),
+]);
 
 /**
  * The blocks to publish, in the order the loader reports them. `type` must match the

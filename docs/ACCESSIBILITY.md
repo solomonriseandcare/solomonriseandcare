@@ -24,10 +24,10 @@ The target throughout is **WCAG 2.2 level AA** (§2.8, §16).
 
 **What we have done.**
 
-- Every page works with a keyboard alone, starts with a "Skip to main content" link and
+- Every page works with a keyboard alone, starts with a “Skip to main content” link and
   shows a clear outline around whatever has focus.
 - Pages use headings, landmarks and labels that screen readers announce.
-- Text and buttons have strong colour contrast, and links and buttons are large enough
+- Text and buttons have strong color contrast, and links and buttons are large enough
   to tap.
 - Images that carry meaning have a text description.
 - Forms work without JavaScript, and each error message is tied to its field.
@@ -39,7 +39,7 @@ The target throughout is **WCAG 2.2 level AA** (§2.8, §16).
 - Pages are kept small so they load on slow and costly connections.
 
 **Known limitations.** The map tour on the home page is visual: everything it shows is
-also available as text in the list of featured projects and on the
+also available as text on each project’s page and on the
 [Our impact](/about/impact#our-work) page. Some documents on our Accountability page
 are PDF files that may not be fully accessible. If you need one in another format,
 please ask us.
