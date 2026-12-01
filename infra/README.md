@@ -1273,13 +1273,15 @@ preinstalled (both are in the standard AL2023 AMI).
 ## (j2) SRCA's own text and photos (`npm run content:client`)
 
 `scripts/load-client-content.mjs` publishes the text SRCA sent on 2026-12-01 (kept in
-`scripts/client-content/content.js`) as new versions of the website's blocks, adds the
-two founders to Board and leadership, and loads SRCA's photos into Photos & files as
-approved website images. Everything goes through the app's own services, so each
-change appears in "See earlier versions" and in Activity as
+`scripts/client-content/content.js`; About's mission and history are edited for one
+voice) as new versions of the website's blocks, and loads SRCA's photos into Photos &
+files as approved website images. It adds no one to Board and leadership: the founders
+have their own section on About, whose cards and photos come with the site
+(`public/img/about`), not from this script. Everything goes through the app's own
+services, so each change appears in "See earlier versions" and in Activity as
 `command line (client content)`. What it changes and what it leaves out is in
 `docs/ADMIN_GUIDE.md` ("SRCA's text and photos from its content pack") and
-`docs/DECISIONS.md` §46.
+`docs/DECISIONS.md` §46 and §48.
 
 - It prints a dry run by default and changes nothing; `--apply` makes the changes.
   Running it again changes nothing that is already in place, never brings back a photo
@@ -1315,8 +1317,9 @@ removed them).
 
 1. On the developer machine, zip only the files the loader reads: `photos.json` and the
    28 photos marked for the website with their thumbnails. The others (children's play
-   photos, the founders' group photos, internal snapshots, the duplicate and the
-   founders' portrait) never leave the machine. The photos show identifiable people,
+   photos, the founders' group photos, internal snapshots, the duplicate and the cropped
+   founders' portrait, which About does not use: its founder photos come with the site)
+   never leave the machine. The photos show identifiable people,
    children among them, so the zip stays off shared drives and chat:
 
    ```bash
@@ -1357,8 +1360,13 @@ removed them).
    )
    ```
 
-3. In the **VPC environment's** tab, the dry run first. Read it: every block it will
-   change, the two founders, the photos it will load and the ones it skips:
+3. In the **VPC environment's** tab, the dry run first. Read it. On a first run it lists
+   eight blocks as `publish` (each with its text now and its new text), then the line
+   `Board and leadership members (about.board.members): none, the founders are on About › Our founders`,
+   28 photos as `add` and 14 as `skip` (the founders' portrait among them), and ends
+   with the line "Would publish 8 block(s), add 0 and publish 0 list item(s), and load
+   28 photo(s). 0 already done, 0 block(s) left alone, 14 photo(s) skipped." Anything
+   marked `edited`, `conflict` or `error` is explained after step 5:
 
    ```bash
    (

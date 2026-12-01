@@ -1,7 +1,8 @@
-// CMS registry declarations: the About page (§6.3). History, board and leadership,
-// and legal status are facts only SRCA can supply, so they ship as honest placeholders
-// (§2.1, §8.8). Current partners come from the CRM (records with show_as_partner),
-// not from here; only their heading and empty-state sentence are text.
+// CMS registry declarations: the About page (§6.3). History and legal status are facts
+// only SRCA can supply, so they ship as honest placeholders (§2.1, §8.8); board and
+// leadership is a list visitors don't see while it is empty, so its sentence is not a
+// placeholder (DECISIONS §48). Current partners come from the CRM (records with
+// show_as_partner), not from here; only their heading and empty-state sentence are text.
 //
 // The mission is formatted text, not a one-line intro, so the owner can replace the
 // seed sentence with SRCA's own vision, mission and values (several paragraphs and a
@@ -176,10 +177,11 @@ export const blocks = [
     section: 'Our team',
     label: 'Sentence about the size of the team',
     type: 'text',
-    // §6.3 gives this sentence word for word (from §1.1's "about 115 employees"), so it
-    // stays the default. Headcounts change and a different figure was reported from
-    // material outside the spec that this build could not check, so the help text asks
-    // the owner to confirm the number rather than stating which source is right.
+    // §6.3's sentence (from §1.1's "about 115 employees"), with a full stop added for At
+    // a glance (DECISIONS §48), stays the default. Headcounts change and a different
+    // figure was reported from material outside the spec that this build could not
+    // check, so the help text asks the owner to confirm the number rather than stating
+    // which source is right.
     default: 'About 115 people work with SRCA.',
     maxLength: 160,
     required: true,

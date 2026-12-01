@@ -1,7 +1,8 @@
 // The client-content step (scripts/load-client-content.mjs, TEAM_INPUTS.md §4a): SRCA's
-// own text published as new CMS versions through the owner's services, the founders on
-// the board list without photos, and SRCA's photos in the media library as usable
-// website images. Run against this file's throwaway database with a small content
+// own text published as new CMS versions through the owner's services (About's mission
+// and history edited for one voice, DECISIONS §48), no one added to the board list (the
+// founders have their own section on About), and SRCA's photos in the media library as
+// usable website images. Run against this file's throwaway database with a small content
 // folder made here: two tiny JPEGs with no metadata (and their thumbnails) plus a
 // photos.json that also lists an internal photo and the founders' portrait, which must
 // be skipped without their files ever being read.
@@ -14,6 +15,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { parse } from 'node-html-parser';
 import { createTestApp } from '../helpers/app.js';
 import { createUser } from '../helpers/auth.js';
 import { makeJpeg } from '../fixtures/make-fixtures.mjs';
@@ -187,7 +189,8 @@ describe('client content loader', () => {
       r.blocks.map((b) => [b.key, b.action]),
       content.BLOCKS.map((b) => [b.key, 'publish']),
     );
-    // The founders have their own section on About, so the list gets no one.
+    // The founders have their own section on About, so the list gets no one, and the
+    // plan says so rather than printing an empty heading.
     assert.deepEqual(r.board, []);
     assert.deepEqual(
       r.photos.map((p) => [p.file, p.action]),
@@ -200,6 +203,8 @@ describe('client content loader', () => {
     );
     const out = lines.join('\n');
     assert.match(out, /DRY RUN/);
+    assert.ok(out.includes('Board and leadership members (about.board.members): none, the founders are on About › Our founders'), 'the plan says the board list gets no one');
+    assert.match(r.photos.find((p) => p.file === '42-founders-portrait.jpg').reason, /About uses the founders’ own photos/);
     for (const b of content.BLOCKS) assert.ok(out.includes(b.key), `the plan names ${b.key}`);
     assert.match(out, /\[needs-content placeholder\]/);
     for (const h of content.HELD_BACK) assert.ok(out.includes(h.what), 'the plan lists what is held back');
@@ -239,7 +244,7 @@ describe('client content loader', () => {
     assert.ok(stillNeeded.includes('our_work.jobs.goals.body'), 'job-creation goals still need SRCA content');
   });
 
-  test('SRCA’s words are published verbatim', async () => {
+  test('SRCA’s words are published (About’s mission and history as edited for one voice)', async () => {
     const text = async (key) => plain((await liveOf(key)).live.text_value);
     // About is edited for one consistent voice (user request, 2026-12-01): the vision
     // leads Our mission, and Our history tells the founding story without repeating it.
@@ -319,7 +324,15 @@ describe('client content loader', () => {
   test('the public pages show the new text', async () => {
     const about = (await request.get('/about').expect(200)).text;
     assert.ok(about.includes('Registered under the Charitable Trust Act (CT 134 of 2026).'));
-    assert.ok(about.includes('established in 2025'), 'About still gives the founding year');
+    // The founding year must be in what visitors read, not only in the meta description
+    // (which also says "established in 2025"): Our history opens with it.
+    const page = parse(about).querySelector('main');
+    const year = SEED.mission.match(/established in (\d{4})\./)[1];
+    const history = page.querySelector('[data-cms-key="about.history.body"]');
+    assert.ok(history, 'Our history is on the page');
+    assert.equal(history.hasAttribute('data-cms-placeholder'), false, 'no longer a placeholder');
+    assert.ok(history.text.includes(`Corey and Janis Lindley founded SRCA in ${year},`), 'About still gives the founding year, in Our history');
+    assert.ok(page.querySelector('[data-cms-key="about.mission.body"]').text.includes('uplifts families in the Solomon Islands'), 'Our mission leads with SRCA’s vision');
     assert.ok(about.includes('Corey Lindley'));
     assert.ok(about.includes('Janis Lindley'));
     assert.ok(about.includes('Together, we rise with dignity'));

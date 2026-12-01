@@ -97,16 +97,17 @@ People who already have the home page open see the change within about a minute;
 
 Where to find it: **Home** in the menu, the card **Sections that need content**.
 
-Some parts of the website need facts only SRCA can give: our history, board and leadership, legal status, where the money goes, the people to contact, and the goals on each Our work page. Until you fill them in, visitors see a neutral sentence such as "Details will be published here soon." Nothing is made up.
+Some parts of the website need facts only SRCA can give: our history, legal status, governance, where the money goes, the people to contact, and the goals on each Our work page. Until you fill them in, visitors see a neutral sentence such as "Details will be published here soon." Nothing is made up. (Board and leadership works differently: visitors don't see it until it lists someone; see below.)
 
-1. On **Home**, the card says how many sections still need your content ("14 sections still need your content") and lists each one.
+1. On **Home**, the card says how many sections still need your content ("8 sections still need your content" on a new website) and lists each one.
 2. Choose one. It opens the place where those words are changed, usually **Website → All text & images** with that item found for you.
 3. Write SRCA's own words and publish them. The section then drops off the list. In **Edit pages**, sections still waiting show a yellow **Needs SRCA content** badge.
 
 Also check these before the website goes public:
 
-- **Team size.** The About page says "About 110 people work with SRCA" once SRCA's content is loaded (the spec's starting text says 115). Change it if the number changes.
-- **Current partners** (About) and **Documents** (Accountability) start empty and show a short "nothing here yet" sentence. Documents come from **Website → Documents**; partners come from CRM records with **Show on the website as a partner** ticked (see **Answering an inquiry**).
+- **Team size.** The About page says "About 110 people work with SRCA." once SRCA's content is loaded (the spec's starting text says 115). Change it if the number changes.
+- **Board and leadership** and **Current partners** (About) start empty, and visitors don't see either section until it has someone in it. In **Edit pages** both stay visible, with the sentence that goes with each, so you can still change their words. To add a board member, open **Edit pages → About**, choose the sentence under Board and leadership, then **Add items to the list**. Partners come from CRM records with **Show on the website as a partner** ticked (see **Answering an inquiry**).
+- **Documents** (Accountability) start empty and, until you add one, show a sentence about SRCA's monthly reports to donors. Documents come from **Website → Documents**.
 - **Privacy** and **Accessibility** pages are drafts marked "Draft for SRCA review". Read them, change what SRCA wants changed, and remove the draft mark when they are approved.
 
 ### SRCA's text and photos from its content pack
@@ -115,19 +116,20 @@ SRCA sent its Company Profile, the Founders Bio and its photos on 1 December 202
 
 What it fills in:
 
-- **About:** Our mission (SRCA's vision, mission, core values and closing line, in place of the starting sentences), Our history (the year SRCA was founded, then SRCA's founding paragraph and Our founders), Legal status, and Board and leadership (Corey Lindley and Janis Lindley, Co-founders, without photos until SRCA sends proper portraits).
+- **About:** Our mission (SRCA's vision as one sentence, in place of the starting sentences), Our history (the year SRCA was founded and how Corey and Janis Lindley started it) and Legal status. The mission and history are SRCA's words, edited so the whole page reads in one voice. The rest of About comes with the website, not from the command: **What we do** and **Our values** under Our mission, the photo of Corey and Janis beside Our history, **Our founders** (a card for each founder with a photo, name, role and short bio) and the **At a glance** list with "Honiara, Solomon Islands" (the legal status and team size in it are the command's). The command adds no one to Board and leadership, so that section stays hidden until you add a member.
 - **Accountability:** Governance.
 - **Contact:** the office and postal addresses above the two phone numbers. The email (contact@solomonriseandcare.org) is left as the team set it.
 - **Our work – Education** and **Our work – Basic human needs:** the goal, from SRCA's "Future Planning". The introduction under each page's heading stays empty, as the team chose for every page; you can add one in the editor.
 - **Photos & files:** SRCA's photos marked for the website, with their descriptions, captions and the credit "Solomon Rise & Care Association". They are ready to choose for any page.
 
-It also sets the team size on About to "About 110 people work with SRCA" (SRCA's deck; the team's choice). What it leaves for you, until SRCA confirms them: "Where the money goes", the Job creation goals, the current partners, and the statements the team is checking with SRCA (who SRCA serves, the acknowledgements, and Church funding and partnership details).
+It also sets the team size on About to "About 110 people work with SRCA." (SRCA's deck; the team's choice). What it leaves for you, until SRCA confirms them: "Where the money goes", the people to contact, the Job creation goals, the current partners, and the statements the team is checking with SRCA (who SRCA serves, the acknowledgements, and Church funding and partnership details).
 
 To undo or change any of it:
 
 - **Text:** edit it as usual, or open the item, choose **See earlier versions**, then **Restore** next to the earlier version, and publish. Running the command again leaves text you have published alone; it only tells the team it found your version.
 - **A photo you no longer want to use:** if it is used on a page, choose another picture there first; then delete it in **Photos & files**. Running the command again never brings a deleted photo back.
 - **If someone shown in a photo (or SRCA for them) asks for it to come down:** do it through **People & consent**, which takes it off every page at once. Choose **Add a consent record** for that person: **How they agreed** is **Another way** (they agreed through SRCA), dated 1 December 2026, and for a child **Their parent or guardian** agreed. Open the record, choose **Link photos** and pick the photo, then choose **Record a withdrawal** with today's date and a reason that says who asked (see **Recording a consent withdrawal**). Pages, map pins and images showing it switch to another picture straight away. A visitor's browser may still show a copy it already loaded for up to 5 minutes. Deleting the photo from **Photos & files** afterwards is optional.
+- **The founders' portraits and the photo beside Our history:** these come with the website, so they are not in **Photos & files**, and **People & consent** can't take them down. To change one, open **Website → Edit pages → About**, choose the photo, then **Replace image** (or **Upload new**), check its description and publish. **Use the original illustration** puts the original photo back. Each of these spaces always shows a picture: you can swap a photo but not remove it, so to take one away altogether, ask the team. The founders' names, roles and short bios are text you can edit like any other, but adding or removing a founder's card also needs the team.
 
 ## Settings
 
