@@ -1,0 +1,90 @@
+<%#
+  Admin → Data → one table (§9.14 "listed, searched"). Search is a plain GET form, so
+  a search can be bookmarked; column headings sort (aria-sort says which). The first
+  column names each row and opens it. A filter from a "Used by" link (?project_id=5)
+  shows as a sentence with a way back to everything.
+  Locals: table, list { rows [{key, href, title, cells}], columns, total, page,
+  pageCount, q, sort, dir, filters }, canAdd, addReason, prevHref, nextHref,
+  sortHref(col), clearHref, filtered, pageSize.
+%><%
+  const t = table;
+  const addLabel = `Add ${/^[aeiou]/i.test(t.one) ? 'an' : 'a'} ${t.one}`;
+  const ariaSort = (c) => (list.sort === c.name ? (list.dir === 'asc' ? 'ascending' : 'descending') : null);
+%>
+<p><a href="/admin/data">← All tables</a></p>
+<header class="page-header">
+  <h1 class="page-header__title"><%= t.label %></h1>
+  <% if (canAdd) { %><p class="page-header__actions"><a class="button button--primary" href="/admin/data/<%= t.name %>/new"><%= addLabel %></a></p><% } %>
+  <p class="page-header__lede"><%= t.about %></p>
+</header>
+
+<% if (t.mainScreen) { %>
+<p class="notice">Usually changed on <a href="<%= t.mainScreen.href %>"><%= t.mainScreen.label %></a>, which explains each choice.</p>
+<% } %>
+<% if (!canAdd) { %>
+<p class="field__help">Adding: <%= addReason %></p>
+<% } %>
+
+<form method="get" action="/admin/data/<%= t.name %>" class="panel" role="search" aria-labelledby="data-search-title">
+  <h2 id="data-search-title" class="visually-hidden">Search <%= t.label.toLowerCase() %></h2>
+  <% for (const f of list.filters) { %><input type="hidden" name="<%= f.name %>" value="<%= f.value %>"><% } %>
+  <div class="field">
+    <label class="field__label" for="data-q">Search</label>
+    <span class="field__help" id="data-q-help">Any words in the row, or its exact number.</span>
+    <input class="control" id="data-q" name="q" type="search" maxlength="100" value="<%= list.q %>" aria-describedby="data-q-help">
+  </div>
+  <p class="button-row">
+    <button type="submit" class="button button--primary">Search</button>
+    <% if (filtered) { %><a class="button" href="<%= clearHref %>">Show all</a><% } %>
+  </p>
+</form>
+
+<section class="admin-section" aria-labelledby="data-rows-title">
+  <h2 id="data-rows-title"><%= filtered ? 'Matching rows' : 'All rows' %> (<%= list.total %>)</h2>
+  <% if (list.filters.length) { %>
+  <p>Only rows where <%= list.filters.map((f) => `${f.label} is ${f.value}`).join(' and ') %>.</p>
+  <% } %>
+  <% if (list.rows.length) { %>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th scope="col">Row</th>
+          <% for (const c of list.columns) { %>
+          <th scope="col"<% if (ariaSort(c)) { %> aria-sort="<%= ariaSort(c) %>"<% } %>><a href="<%= sortHref(c.name) %>"><%= c.label %><span class="visually-hidden">, sort by this</span></a></th>
+          <% } %>
+        </tr>
+      </thead>
+      <tbody>
+        <% for (const r of list.rows) { %>
+        <tr>
+          <th scope="row"><a href="<%= r.href %>"><%= r.title %></a></th>
+          <% for (const cell of r.cells) { %>
+          <td><% if (cell.href) { %><a href="<%= cell.href %>"><%= cell.text %></a><% } else { %><%= cell.text %><% } %></td>
+          <% } %>
+        </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+  <% if (list.pageCount > 1) { %>
+  <nav aria-label="Pages of rows">
+    <p class="button-row">
+      <% if (prevHref) { %><a class="button" href="<%= prevHref %>">Previous page</a><% } %>
+      <span>Page <%= list.page %> of <%= list.pageCount %> (<%= pageSize %> per page)</span>
+      <% if (nextHref) { %><a class="button" href="<%= nextHref %>">Next page</a><% } %>
+    </p>
+  </nav>
+  <% } %>
+  <% } else if (filtered) { %>
+  <%- include('../../partials/admin/empty', {
+        emptyTitle: 'No rows match.',
+        emptyText: 'Try fewer or different words, or show every row.',
+        emptyAction: { href: clearHref, label: 'Show all' } }) %>
+  <% } else { %>
+  <%- include('../../partials/admin/empty', {
+        emptyTitle: `No ${t.label.toLowerCase()} yet.`,
+        emptyText: canAdd ? `Add the first ${t.one}, or wait until the system or a main screen adds some.` : addReason,
+        emptyAction: canAdd ? { href: `/admin/data/${t.name}/new`, label: addLabel } : (t.mainScreen ? { href: t.mainScreen.href, label: `Open ${t.mainScreen.label}` } : null) }) %>
+  <% } %>
+</section>

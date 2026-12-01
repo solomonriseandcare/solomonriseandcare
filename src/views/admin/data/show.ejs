@@ -1,0 +1,66 @@
+<%#
+  Admin → Data → one row (§9.14 "viewed"): every column with its plain label (secret
+  columns are never read, so they can't appear), the working text of a publishable
+  record (the draft if there is one, else what the website shows), and every other row
+  that refers to this one, each count linking to those rows. Change and Delete are
+  links to their own pages, or the reason they are done elsewhere.
+  Locals: table, row { key, title, fields [{name, label, help, text, href, pre,
+  empty}], version, usedBy [{label, via, count, href}] }, canEdit, editReason,
+  canDelete, deleteReason.
+%><%
+  const t = table;
+  const base = `/admin/data/${t.name}/${encodeURIComponent(row.key)}`;
+%>
+<p><a href="/admin/data/<%= t.name %>">← <%= t.label %></a></p>
+<header class="page-header">
+  <h1 class="page-header__title"><%= row.title %></h1>
+  <p class="page-header__lede"><%= t.label %>: <%= t.about %></p>
+</header>
+
+<ul class="action-list" aria-label="What you can do">
+  <% if (canEdit) { %><li><a class="button button--primary" href="<%= base %>/edit">Change</a></li><% } %>
+  <% if (canDelete) { %><li><a class="button button--danger" href="<%= base %>/delete">Delete</a></li><% } %>
+  <% if (t.mainScreen) { %><li><a href="<%= t.mainScreen.href %>">Open <%= t.mainScreen.label %></a></li><% } %>
+</ul>
+<% if (!canEdit) { %><p class="field__help">Changing: <%= editReason %></p><% } %>
+<% if (!canDelete) { %><p class="field__help">Deleting: <%= deleteReason %></p><% } %>
+
+<section class="admin-section" aria-labelledby="data-row-title">
+  <h2 id="data-row-title">Details</h2>
+  <dl class="details-list">
+    <% for (const f of row.fields) { %>
+    <dt><%= f.label %></dt>
+    <dd><% if (f.empty) { %><span class="field__help">Empty</span><% } else if (f.href) { %><a href="<%= f.href %>"><%= f.text %></a><% } else if (f.pre) { %><pre><%= f.text %></pre><% } else { %><%= f.text %><% } %></dd>
+    <% } %>
+  </dl>
+</section>
+
+<% if (row.version) { %>
+<section class="admin-section" aria-labelledby="data-version-title">
+  <h2 id="data-version-title"><%= row.version.pending ? 'Text being worked on (not published yet)' : 'Text on the website' %></h2>
+  <% if (row.version.row) { %>
+  <dl class="details-list">
+    <% for (const f of row.version.fields) { %>
+    <dt><%= f.label %></dt>
+    <dd><% if (f.empty) { %><span class="field__help">Empty</span><% } else if (f.href) { %><a href="<%= f.href %>"><%= f.text %></a><% } else if (f.pre) { %><pre><%= f.text %></pre><% } else { %><%= f.text %><% } %></dd>
+    <% } %>
+  </dl>
+  <p><a href="<%= row.version.href %>">Open this version</a> · <a href="<%= row.version.listHref %>">Every saved version</a></p>
+  <% } else { %>
+  <p>No text has been saved yet.<% if (canEdit) { %> Choose Change to add it.<% } %></p>
+  <% } %>
+</section>
+<% } %>
+
+<section class="admin-section" aria-labelledby="data-used-title">
+  <h2 id="data-used-title">Used by</h2>
+  <% if (row.usedBy.length) { %>
+  <ul class="action-list">
+    <% for (const u of row.usedBy) { %>
+    <li><a href="<%= u.href %>"><%= u.count %> in <%= u.label %><% if (u.via) { %> (<%= u.via %>)<% } %></a></li>
+    <% } %>
+  </ul>
+  <% } else { %>
+  <p>Nothing else refers to this <%= t.one %>.</p>
+  <% } %>
+</section>

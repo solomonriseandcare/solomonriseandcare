@@ -84,6 +84,9 @@ export async function projectProgress(projectId, { trx } = {}) {
  * over check-ins rather than averaged over projects, so a project with two check-ins
  * does not weigh as much as one with fifty. Tracked check-ins only, as in
  * v_project_progress: past ones an earlier version of a rule keeps still count.
+ * Example projects count only while show_example_data is on (§2.3): Home's key
+ * metric, like its cards and the 08:00 digest, is about real work once examples are
+ * hidden at launch.
  * @returns {Promise<{pct: number|null, kept: number, overdue: number}>}
  */
 export async function overallOnSchedule({ trx } = {}) {
@@ -91,6 +94,7 @@ export async function overallOnSchedule({ trx } = {}) {
   const row = await q('v_checkins as c')
     .where({ 'c.project_status': 'active', 'c.is_tracked': true })
     .whereRaw("c.due_date > (c.today - interval '12 months')::date and c.due_date <= c.today")
+    .andWhereRaw('(srca_show_example_data() or not c.project_is_example)')
     .first(
       q.raw("count(*) filter (where c.state in ('done', 'submitted'))::int as kept"),
       q.raw("count(*) filter (where c.state = 'overdue')::int as overdue"),

@@ -1,0 +1,10 @@
+<%#
+  The notice at the top of a refused form, focusable so the page script can move focus
+  to it and screen-reader users hear what to fix first. Locals: errors, (optional) id.
+%>
+<% if (Object.keys(errors).length) { %>
+<div class="notice notice--error" role="alert" tabindex="-1" id="<%= locals.id ?? 'form-errors' %>" data-form-errors>
+  <p><%= errors._form ?? 'Please fix the highlighted parts below.' %></p>
+  <% if (errors._form && Object.keys(errors).length > 1) { %><p>Also check the highlighted parts below.</p><% } %>
+</div>
+<% } %>

@@ -2,7 +2,7 @@
 
 This guide is for the people who run the SRCA website and admin. It explains common tasks in plain steps, with no technical knowledge needed. You can read it inside the admin: every screen has a **?** tip at the top with a link to the matching part of this guide.
 
-Some parts of the admin are still being built. When you open one of them, it says so. The topics below that depend on those parts will be filled in with exact steps when they are ready.
+Some parts of the admin are still being built. When you open one of them, it says so.
 
 ## Getting around
 
@@ -106,14 +106,14 @@ Some parts of the website need facts only SRCA can give: our history, board and 
 Also check these before the website goes public:
 
 - **Team size.** The About page says "About 115 people work with SRCA". Change it if the number is different.
-- **Current partners** (About) and **Documents** (Accountability) start empty and show a short "nothing here yet" sentence. Documents come from **Website → Documents**; partners will come from CRM records marked to show as a partner, when the CRM screens are ready.
+- **Current partners** (About) and **Documents** (Accountability) start empty and show a short "nothing here yet" sentence. Documents come from **Website → Documents**; partners come from CRM records with **Show on the website as a partner** ticked (see **Answering an inquiry**).
 - **Privacy** and **Accessibility** pages are drafts marked "Draft for SRCA review". Read them, change what SRCA wants changed, and remove the draft mark when they are approved.
 
 ## Settings
 
 Where to find it: **Settings** in the menu. Only admins can change settings.
 
-- **Show example data on the website** is on until launch, so the website has sample projects to show. Example items carry an "Example" badge. Turning it off hides every example project, entry, story and number at once. Turn it off before the website goes public.
+- **Show example data on the website** is on until launch, so the website has sample projects to show. Example items carry an "Example" badge. Turning it off hides every example project, entry, story and number at once. Turn it off before the website goes public. Once it is off, the counts on **Home** and the morning summary email leave example items out too; the CRM and project lists still show them, marked "Example", so you can find and remove them.
 - **Require approval before publishing**: when on, editors send their changes to an admin for approval instead of publishing them (see **Publishing an update**).
 - **Online giving link**: leave it empty unless SRCA has an approved page where people can give online. When it holds a web address starting with https, a **Give online** button appears on the Donate page. Without it, Donate pages end at the inquiry form and your team replies with giving options.
 - **Send an automatic reply to each inquiry** and **Notification email** (where new inquiries are announced when no one looks after that kind of inquiry).
@@ -220,15 +220,53 @@ Before handing a phone to someone else, sign out from Home. Posts that have not 
 
 Where to find it: **CRM** in the menu.
 
-Every form sent from the website arrives here as an inquiry. Replying by email or logging a call or meeting counts as a response. Inquiries that wait more than 5 working days are marked so you can see them. Exact steps will be added here when the CRM is ready.
+Every form sent from the website arrives here as an inquiry. When someone sends the form on a Get involved, Donate or Contact page, the website saves it, sends them an automatic reply (its words are in **Website → Emails**), and emails the person who looks after that kind of inquiry, or the **Notification email** in Settings, or every admin. For privacy, that email does not copy the message; it links to the record in the staff site. Someone who writes again with the same email address is added to the same record.
 
-What already happens today: when someone sends the form on a Get involved, Donate or Contact page, the website saves their inquiry, sends them an automatic reply (its words are in **Website → Emails**), and emails the person who looks after that kind of inquiry, or the **Notification email** in Settings, or every admin. For privacy, that email does not copy the message; it links to the inquiry in the staff site. Messages that look like spam are kept, marked as possible spam, and announced to nobody. Admin **Home** counts the new inquiries. The screens to read and answer them are the CRM, which is still being built.
+1. Open **CRM**. Each row is a **record**: a person or organization, with its status, owner and the areas of work they asked about. A red **Awaiting response** badge means an inquiry has had no reply for more than 5 business days (weekends and US public holidays don't count). **Filter the list** narrows it by type, status, area of work, owner, waiting, dates or words; the admin remembers your filter on this computer.
+2. Open a record and read the inquiry under **Inquiries**: every answer from the form, the page it was sent from and the date a reply is due.
+3. Answer it in one of two ways. Either counts as the response and clears the red badge:
+   - **Reply by email**: choose a **Starting text**, change the words (replace anything in [square brackets]), choose who it goes to and which inquiry it answers, then **Send email**. The email is added to the **Timeline**. The starting texts are SRCA's own words: change them once in **Website → Emails → Reply from the CRM**, for example to write SRCA's ways to give into **Ways to give**.
+   - **Log a call or meeting**, if you spoke to them, with a short note of what was said.
+4. **Change status** moves the record along: **New**, **Contacted**, **In conversation**, **Partner/Donor**, **Closed**. It goes one step at a time, and any record can be closed.
+5. **Owner** hands the record to a colleague; they get the daily summary of inquiries waiting too long. **Add a note** keeps something for the team only; a note is not a reply.
+
+- **Contacts.** **Add another contact** adds a second person at the same organization; **Make main contact**, **Edit** and **Remove** are next to each name. Someone who sent an inquiry can't be removed: use **Move to another record** instead.
+- **Same organization, another email.** When a record says "Add … as another contact on …?", choose **Yes, add as another contact** to join the two, or **No, keep them separate**.
+- **Possible spam.** Messages that look like spam are kept, never deleted, and announced to nobody. They are under the **Possible spam** tab; **Not spam** brings one back (if nobody looked after that record yet, it goes to the person who looks after that kind of inquiry). **Mark as spam** on an inquiry does the opposite.
+- **Add a record** is for partners who never used the website form.
+- **Website partner listing.** Tick **Show on the website as a partner**, type the name to show and, if you like, their website and logo, then **Save partner listing**. They then appear under About → Current partners. Do this only with the partner's permission.
+
+Admin **Home** shows **New inquiries**, the red **Inquiries waiting over 5 business days**, and **How fast we answer inquiries**: the usual time to a first reply over the last 30 days, and how many got one in time. Each morning at 8:00 the owner of each inquiry still waiting gets one summary email.
 
 ## Exporting the CRM
 
 Where to find it: **CRM** in the menu. Only admins can export.
 
-You can download records, contacts or inquiries as a spreadsheet file, using the filters you have chosen. The admin tells you how many rows will be included and may ask for your sign-in code again first. Exact steps will be added here when the CRM is ready.
+You can download records, contacts or inquiries as a spreadsheet file (CSV) that opens in Excel or Google Sheets.
+
+1. Open **CRM** and, if you want only part of it, choose **Filter the list** first. The file holds exactly what the list shows.
+2. Under **Download as a spreadsheet (CSV)**, choose **Records**, **Contacts** or **Inquiries**. You may be asked for a code from your sign-in code app first.
+3. A page says how many rows the file will have and which filter it uses. Choose **Download the file**.
+
+The file holds names, email addresses and messages: keep it somewhere safe, share it only with people who need it, and delete it when you are done. Text that starts with = + - or @ begins with an apostrophe in the file, so a spreadsheet never runs it as a formula. Every download is recorded in the activity history.
+
+## Using the Data screen
+
+Where to find it: **Data** in the menu. Only admins can use it.
+
+The other screens come first: they are the everyday way to work. **Data** lists every table in the system, so an admin can look up, add, change or remove any record when no other screen can, for example to fix a typo in a list of choices.
+
+1. Choose a table. Its rows are listed 50 to a page; **Search** finds words or a row's number, and the column headings sort.
+2. Open a row to see it. **Used by** lists the records that point to it.
+3. **Change** opens a form with plain names for each box. A box you can't change says where it is usually changed.
+
+- **Text shown on the website** (pages, projects, stories, pins) is saved as a new draft, never published from here. Publish it from its own screen as usual.
+- **Deleting.** Where history matters, delete only hides or withdraws the row (a disabled account, a withdrawn story, a removed pin), as its own screen would. A row that other records still use can't be deleted: the page names them, with links, so you can change or remove them first.
+- Field entries and the check-ins they cover come only from the field app, and inquiries are never deleted (mark unwanted ones as spam instead). A business profile that was on the website is taken off it and kept.
+- If only part of a change can be saved, the page says which part was saved and what still needs fixing.
+- An inquiry's **Sent** date can't be changed once it is added, because reply times are counted from it.
+- Some tables can't be changed here, and say why: the activity history (kept as it was written), sign-in sessions, stored picture files (use **Photos & files**) and passwords or sign-in codes, which are never shown.
+- Changes to accounts and roles may ask for a code from your sign-in code app first. Every change is recorded in the activity history.
 
 ## Recording a consent withdrawal
 

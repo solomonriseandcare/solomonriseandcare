@@ -1,0 +1,44 @@
+<%#
+  Admin → CRM → Add a record (§9.4 "for partners who never used the form"). The first
+  contact is optional; when any of its boxes is filled, a name and an email or phone are
+  needed. Locals: values (as typed), errors, types, owners, countries, states, kindLabels.
+%><%
+  const err = (n) => errors[n];
+  const sel = (a, b) => (String(a ?? '') === String(b) ? ' selected' : '');
+%>
+<header class="page-header">
+  <h1 class="page-header__title">Add a record</h1>
+  <p class="page-header__lede">For a partner, donor or funder who has not used the form on the website. People who send the form get a record automatically.</p>
+</header>
+
+<%- include('_errors', { errors }) %>
+
+<form method="post" action="/admin/crm" class="panel" novalidate>
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <%- include('_record-fields', { prefix: 'crm-new', values, errors, types, countries, states, kindLabels }) %>
+
+  <div class="field">
+    <label class="field__label" for="crm-new-ownerId">Owner</label>
+    <span class="field__help" id="crm-new-ownerId-help">The person who follows up with them.</span>
+    <select class="control" id="crm-new-ownerId" name="ownerId" aria-describedby="crm-new-ownerId-help<%= err('ownerId') ? ' crm-new-ownerId-error' : '' %>"<% if (err('ownerId')) { %> aria-invalid="true"<% } %>>
+      <option value="">Nobody yet</option>
+      <% for (const o of owners) { %><option value="<%= o.id %>"<%- sel(values.ownerId, o.id) %>><%= o.name %></option><% } %>
+    </select>
+    <% if (err('ownerId')) { %><p class="field__error" id="crm-new-ownerId-error"><%= err('ownerId') %></p><% } %>
+  </div>
+
+  <fieldset class="fieldset">
+    <legend class="fieldset__legend">First contact (optional)</legend>
+    <p class="field__help">The person you talk to. You can add more people on the record afterwards.</p>
+    <%- include('_field', { id: 'crm-new-contactName', name: 'contactName', label: 'Name', value: values.contactName, error: err('contactName'), maxlength: 200 }) %>
+    <%- include('_field', { id: 'crm-new-contactEmail', name: 'contactEmail', label: 'Email address', help: 'An email address or a phone number is needed for a contact.', value: values.contactEmail, error: err('contactEmail'), type: 'email', maxlength: 254 }) %>
+    <%- include('_field', { id: 'crm-new-contactPhone', name: 'contactPhone', label: 'Phone', value: values.contactPhone, error: err('contactPhone'), type: 'tel', maxlength: 40 }) %>
+    <%- include('_field', { id: 'crm-new-contactRole', name: 'contactRole', label: 'Role or job title', value: values.contactRole, error: err('contactRole'), maxlength: 120 }) %>
+  </fieldset>
+
+  <p class="button-row">
+    <button type="submit" class="button button--primary">Add record</button>
+    <a class="button" href="/admin/crm">Cancel</a>
+  </p>
+</form>
+<script type="module" src="<%= asset('/js/admin/crm.js') %>"></script>

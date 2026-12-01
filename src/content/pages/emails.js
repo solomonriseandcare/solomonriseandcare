@@ -68,18 +68,43 @@ export const templates = [
     ].join('\n\n'),
   },
   {
+    // Sent by the 08:00 job (services/email.js sendOverdueDigest, §12). {summary} is
+    // assembled by the app because it repeats per item (inquiry numbers, project names,
+    // dates), but its wording is the owner's: see DIGEST_LINES below. The counts are
+    // separate tokens so the subject can mention them.
     key: 'overdue_digest',
     label: 'Daily summary of overdue work (to staff)',
-    sentTo: 'staff who own inquiries or projects that are overdue',
+    sentTo:
+      'the staff member who looks after each inquiry still waiting for a reply, and for overdue check-ins the notification email or every admin (each morning, only when something is overdue)',
     tokens: {
       name: { label: 'their name' },
       summary: { label: 'the list of overdue items', multiline: true },
+      inquiry_count: { label: 'how many inquiries are waiting for a reply' },
+      checkin_count: { label: 'how many check-ins are overdue' },
       link: LINK,
     },
     subject: 'SRCA: items waiting for you',
     body: ['Hello {name},', 'These items are waiting for you:', '{summary}', 'Open the staff site to follow up:\n{link}'].join(
       '\n\n',
     ),
+  },
+  {
+    // §9.4 "Reply by email: pick a template, edit the text, send via SES". Not one of
+    // §13's nine, but the same kind of thing: the wrapper (greeting, sign-off, subject)
+    // is editable here like every other email, while {message} is what staff write in
+    // the CRM, starting from the starting texts declared below (crm.replyStarters reads
+    // them). No link token: a reply is a personal
+    // message, and the person answers it from their own mail program.
+    key: 'crm_reply',
+    label: 'Reply from the CRM',
+    sentTo: 'someone who contacted SRCA, when staff reply to them from the CRM',
+    tokens: {
+      name: { label: 'their name' },
+      message: { label: 'the reply staff write in the CRM', multiline: true },
+      sender: { label: 'the staff member replying' },
+    },
+    subject: 'Your message to Solomon Rise & Care Association (SRCA)',
+    body: ['Hello {name},', '{message}', '{sender}\nSolomon Rise & Care Association (SRCA)'].join('\n\n'),
   },
   {
     key: 'staff_invite',
@@ -182,6 +207,131 @@ export const TEMPLATES_BY_KEY = new Map(templates.map((t) => [t.key, t]));
 
 const SUBJECT_MAX = 150;
 const BODY_MAX = 4000;
+const LINE_MAX = 150;
+
+// The overdue digest's {summary} (§12) is built line by line from data, yet every word
+// around the data is still the owner's to change (§8.1 "templates never hard-code
+// visible text", §13 "all editable"). Each phrase repeats once per item, so it is its
+// own block rather than part of the message; they share the digest's section so "All
+// text & images" shows them beside its subject and message. A one (a one-day reply
+// limit, one project, one check-in) gets its own wording, the `_one` keys as on Home,
+// because "1 business days" reads as a mistake and English plurals can't be left to a
+// token. services/email.js reads them through DIGEST_LINES.
+const DIGEST = 'overdue_digest';
+/** A long backlog would bury the oldest items in a wall of lines; the staff site has the full list. */
+export const DIGEST_MAX_LINES = 20;
+const DIGEST_LINE_DECLS = [
+  {
+    name: 'sharedInboxGreeting',
+    key: 'shared_inbox_greeting',
+    label: 'Name in the greeting when the summary goes to a shared inbox',
+    default: 'team',
+    maxLength: 40,
+    help: 'The notification email in Settings may be a shared inbox with no person\'s name, so the message greets it with this word instead of {name} ("Hello team,").',
+  },
+  {
+    name: 'inquiriesHeading',
+    key: 'inquiries_heading',
+    label: 'Heading above the inquiries waiting for a reply',
+    default: 'Inquiries with no reply after {days} business days: {count}',
+    help: '{days} is the reply limit set in Settings; {count} is how many inquiries are listed.',
+  },
+  {
+    name: 'inquiriesHeadingOne',
+    key: 'inquiries_heading_one',
+    label: 'Heading above the inquiries waiting for a reply, when the reply limit is one business day',
+    default: 'Inquiries with no reply after 1 business day: {count}',
+    help: '{count} is how many inquiries are listed.',
+  },
+  {
+    name: 'inquiryLine',
+    key: 'inquiry_line',
+    label: 'Line for each inquiry waiting for a reply',
+    default: '- Inquiry #{inquiry_number} ({inquiry_kind}): received {received_on}; a reply was due by {reply_due}',
+    help: 'For privacy the summary never names the person who wrote in: only the inquiry\'s number, its kind and its dates.',
+  },
+  {
+    name: 'exampleInquiryKind',
+    key: 'example_inquiry_kind',
+    label: 'Kind of inquiry, when the inquiry is sample data',
+    default: '{inquiry_kind}, example',
+    help: 'Sample inquiries are listed while sample data is shown on the website, marked like this.',
+  },
+  {
+    name: 'checkinsHeading',
+    key: 'checkins_heading',
+    label: 'Heading above the overdue check-ins',
+    default: 'Overdue check-ins: {count}, in {projects} projects',
+    help: '{count} is how many check-ins are overdue; {projects} is how many projects they belong to.',
+  },
+  {
+    name: 'checkinsHeadingOne',
+    key: 'checkins_heading_one',
+    label: 'Heading above the overdue check-ins, when they are all in one project',
+    default: 'Overdue check-ins: {count}, in 1 project',
+    help: '{count} is how many check-ins are overdue.',
+  },
+  {
+    name: 'checkinLine',
+    key: 'checkin_line',
+    label: 'Line for each project with overdue check-ins',
+    default: '- {project}: {count} overdue, the oldest due {date}',
+    help: '{count} is how many of the project\'s check-ins are overdue; {date} is when the oldest one was due.',
+  },
+  {
+    name: 'checkinLineOne',
+    key: 'checkin_line_one',
+    label: 'Line for a project with one overdue check-in',
+    default: '- {project}: 1 overdue, due {date}',
+    help: '{date} is when the check-in was due.',
+  },
+  {
+    name: 'exampleProject',
+    key: 'example_project',
+    label: 'Project name, when the project is sample data',
+    default: '{project} (example)',
+    help: 'Sample projects are listed while sample data is shown on the website, marked like this.',
+  },
+  {
+    name: 'moreLine',
+    key: 'more_line',
+    label: 'Last line of a list too long to show in full',
+    default: '- …and {count} more in the staff site.',
+    help: `A list stops after ${DIGEST_MAX_LINES} lines; {count} is how many more there are.`,
+  },
+];
+
+/** @type {Readonly<Record<string, string>>} the digest's line phrases: name → CMS key */
+export const DIGEST_LINES = Object.freeze(Object.fromEntries(DIGEST_LINE_DECLS.map((d) => [d.name, `emails.${DIGEST}.${d.key}`])));
+
+// The starting texts staff pick from when they reply from the CRM (§9.4 "pick a
+// template, edit the text"). They are the owner's words like every other email
+// (§13 "all editable"), so SRCA's giving options are written once, here, instead of in
+// every reply. Neutral on purpose (§2.1): they promise nothing SRCA has not decided,
+// and [square brackets] mark what the person replying must write themselves (the CRM
+// refuses to send a reply that still holds one). Declared here, the one place the
+// words live; services/crm.js builds its REPLY_STARTERS (plus "blank") from this list.
+const REPLY = 'crm_reply';
+/** @type {ReadonlyArray<{key: string, label: string, body: string}>} */
+export const REPLY_STARTER_TEXTS = Object.freeze([
+  {
+    key: 'thank_you',
+    label: 'Thank you, and an answer',
+    body: 'Thank you for getting in touch with Solomon Rise & Care Association (SRCA), and for your interest in our work.\n\n[Write your answer here.]',
+  },
+  {
+    key: 'giving_options',
+    label: 'Ways to give',
+    body: 'Thank you for wanting to support Solomon Rise & Care Association (SRCA). We don’t take payments on our website, so here are the ways you can give:\n\n[Describe the giving options here.]\n\nPlease reply to this email with any questions.',
+  },
+  {
+    key: 'arrange_call',
+    label: 'Arrange a call',
+    body: 'Thank you for your message. Could we arrange a short call to talk about it? Please reply with a few days and times that suit you, and your time zone.',
+  },
+]);
+/** The CMS key holding one starting text's words. */
+export const replyStarterKey = (key) => `emails.${REPLY}.starter_${key}`;
 
 /** "You can use: {name} (their name), {link} (the link)." for the editor's help line. */
 function tokenHelp(tokens) {
@@ -214,6 +364,28 @@ export const blocks = [
       help: `${tokenHelp(t.tokens)} Leave a blank line to start a new paragraph.`,
     },
   ]),
+  ...REPLY_STARTER_TEXTS.map((t) => ({
+    key: replyStarterKey(t.key),
+    page: 'Emails',
+    section: TEMPLATES_BY_KEY.get(REPLY).label,
+    label: `Starting text: ${t.label}`,
+    type: 'text',
+    default: t.body,
+    maxLength: BODY_MAX,
+    required: true,
+    help: 'Offered when staff reply from the CRM; they edit it before sending. Words in [square brackets] must be replaced before the email can be sent.',
+  })),
+  ...DIGEST_LINE_DECLS.map((d) => ({
+    key: DIGEST_LINES[d.name],
+    page: 'Emails',
+    section: TEMPLATES_BY_KEY.get(DIGEST).label,
+    label: d.label,
+    type: 'text',
+    default: d.default,
+    maxLength: d.maxLength ?? LINE_MAX,
+    required: true,
+    help: d.help,
+  })),
   {
     key: 'emails.common.footer',
     page: 'Emails',

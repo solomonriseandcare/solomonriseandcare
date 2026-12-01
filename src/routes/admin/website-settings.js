@@ -17,7 +17,10 @@
 //                        accent colour, refused unless it passes §6.4
 //   Emails               subject and message of every §13 template, with its tokens as
 //                        chips; a token the email can't fill, or a link the message
-//                        dropped, is pointed out before anything is saved
+//                        dropped, is pointed out before anything is saved. Words a
+//                        template declares beyond those two (the CRM reply's starting
+//                        texts, the digest's list lines) are edited on the same screen,
+//                        below the message, so each email's words are in one place
 //
 // Access (§4): viewers see these screens read-only (website.view); editors and admins
 // change them (website.edit) and publish (website.publish).
@@ -88,9 +91,36 @@ function emailTemplate(key) {
   return TEMPLATES_BY_KEY.get(key) ?? null;
 }
 
+const isMainEmailKey = (key) => key === FOOTER_KEY || /\.(subject|body)$/.test(key);
+
+// Every other block declared under a template's name, in declaration order: the words
+// the app assembles around its data (the digest's lines) or offers staff as a start
+// (the CRM reply's starting texts). Taken from the registry, so a template that
+// declares more words gets them on its screen without a change here.
+const EMAIL_EXTRA_KEYS = new Map(
+  EMAIL_TEMPLATES.map((t) => [t.key, REGISTRY.filter((b) => b.key.startsWith(`emails.${t.key}.`) && !isMainEmailKey(b.key)).map((b) => b.key)]),
+);
+
 function emailKeys(tpl) {
-  return tpl.key === COMMON.key ? [FOOTER_KEY] : [`emails.${tpl.key}.subject`, `emails.${tpl.key}.body`];
+  if (tpl.key === COMMON.key) return [FOOTER_KEY];
+  return [`emails.${tpl.key}.subject`, `emails.${tpl.key}.body`, ...(EMAIL_EXTRA_KEYS.get(tpl.key) ?? [])];
 }
+
+/** How the screen introduces a template's extra words (see EMAIL_EXTRA_KEYS). */
+const EMAIL_EXTRA_SECTIONS = {
+  crm_reply: {
+    title: 'Starting texts for replies',
+    intro: 'When staff reply to someone from the CRM, they choose one of these, change it, and send it. It becomes {message} in the email above.',
+  },
+  overdue_digest: {
+    title: 'Lines in the list of overdue items',
+    intro: 'The list ({summary} in the message above) is made from these lines, one for each overdue item. Words in braces are filled in for each line.',
+  },
+};
+const EMAIL_EXTRA_DEFAULT = { title: 'More words in this email', intro: '' };
+// A block allowing more than a line's worth (the starting texts) gets a text box; the
+// digest's list lines stay one-line inputs, since each must stay one line.
+const ONE_LINE_MAX = 300;
 
 /** "global.nav.home" → "block-global-nav-home": the field's id, and Home's link target. */
 export function blockAnchor(key) {
@@ -106,8 +136,9 @@ export function blockAnchor(key) {
 export function settingsScreenFor(key) {
   if (key.startsWith(BRAND_PREFIX)) return declared(key) ? `/admin/website/brand#${blockAnchor(key)}` : null;
   if (NAV_KEYS.includes(key)) return `/admin/website/navigation#${blockAnchor(key)}`;
-  const m = /^emails\.([a-z_]+)\.(subject|body|footer)$/.exec(key);
-  if (m && emailTemplate(m[1])) return `/admin/website/emails/${m[1]}#${blockAnchor(key)}`;
+  const m = /^emails\.([a-z_]+)\.[a-z_]+$/.exec(key);
+  const tpl = m && emailTemplate(m[1]);
+  if (tpl && emailKeys(tpl).includes(key)) return `/admin/website/emails/${tpl.key}#${blockAnchor(key)}`;
   return null;
 }
 
@@ -708,7 +739,12 @@ function wordsOf(tpl, blocks, values = {}) {
 }
 
 async function renderTemplate(req, res, tpl, { values = {}, errors = {}, status = 200, held = false, savedFirst = false } = {}) {
-  const blocks = await screenBlocks(emailKeys(tpl));
+  const keys = emailKeys(tpl);
+  const blocks = await screenBlocks(keys);
+  const extraBlocks = keys
+    .filter((k) => !isMainEmailKey(k))
+    .map((k) => blocks.get(k))
+    .filter(Boolean);
   const words = wordsOf(tpl, blocks, values);
   const warnings = tokenProblemMessages(findTokenProblems(words, tpl.tokens), tpl.tokens);
   let preview = null;
@@ -728,9 +764,16 @@ async function renderTemplate(req, res, tpl, { values = {}, errors = {}, status 
       tip: 'Change the words, then publish. Words in braces, like {name}, are filled in for each person.',
       tpl,
       tokens: Object.entries(tpl.tokens).map(([name, t]) => ({ name, label: t.label, url: Boolean(t.url) })),
-      fields: emailKeys(tpl)
+      fields: keys
+        .filter(isMainEmailKey)
         .map((k) => blocks.get(k))
         .filter(Boolean),
+      extras: extraBlocks.length
+        ? {
+            ...(EMAIL_EXTRA_SECTIONS[tpl.key] ?? EMAIL_EXTRA_DEFAULT),
+            fields: extraBlocks.map((block) => ({ block, multiline: (block.maxLength ?? 0) > ONE_LINE_MAX })),
+          }
+        : null,
       values,
       errors,
       warnings,

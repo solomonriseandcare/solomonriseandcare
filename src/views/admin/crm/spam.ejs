@@ -1,0 +1,68 @@
+<%#
+  Admin → CRM → Possible spam (§15 "Suspected spam goes to the Spam filter. It's never
+  deleted."). One row per inquiry that looks like spam, with the reason and the start
+  of the message so staff can judge it, and "Not spam" for editors and admins.
+  Locals: total, page, pageCount, prevHref, nextHref, rows, canEdit, exportLinks|null.
+%>
+<header class="page-header">
+  <h1 class="page-header__title">Possible spam</h1>
+  <p class="page-header__lede">Messages from the website that look like spam. Nobody was emailed about them. They are kept here and never deleted; if one is genuine, mark it as not spam and it joins the CRM like any other inquiry.</p>
+</header>
+
+<%- include('_tabs', { current: 'spam', spamCount: total }) %>
+
+<section class="admin-section" aria-labelledby="crm-spam-title">
+  <h2 id="crm-spam-title">Messages that look like spam (<%= total %>)</h2>
+  <% if (exportLinks && rows.length) { %>
+  <p class="button-row">
+    <span>Download as a spreadsheet (CSV):</span>
+    <% for (const link of exportLinks) { %><a class="button" href="<%= link.href %>"><%= link.label %></a><% } %>
+  </p>
+  <% } %>
+  <% if (rows.length) { %>
+  <div class="table-wrap">
+    <table class="table">
+      <caption class="visually-hidden">Inquiries that look like spam, newest first</caption>
+      <thead>
+        <tr><th scope="col">From</th><th scope="col">Received</th><th scope="col">Why it looks like spam</th><th scope="col">Message</th><% if (canEdit) { %><th scope="col"><span class="visually-hidden">Actions</span></th><% } %></tr>
+      </thead>
+      <tbody>
+        <% for (const r of rows) { %>
+        <tr data-inquiry-id="<%= r.id %>">
+          <th scope="row">
+            <a href="/admin/crm/<%= r.recordId %>#inquiry-<%= r.id %>"><%= r.contactName %></a>
+            <% if (r.isExample) { %><span class="badge badge--example">Example</span><% } %>
+            <% if (r.contactEmail) { %><br><span class="field__help"><%= r.contactEmail %></span><% } %>
+          </th>
+          <td><%= r.submittedText %><br><span class="field__help"><%= r.typeLabel %></span></td>
+          <td><%= r.reason ?? 'Marked by staff' %></td>
+          <td><%= r.excerpt %></td>
+          <% if (canEdit) { %>
+          <td>
+            <form method="post" action="/admin/crm/<%= r.recordId %>/inquiries/<%= r.id %>/not-spam">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <button type="submit" class="button">Not spam</button>
+            </form>
+          </td>
+          <% } %>
+        </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+  <% if (pageCount > 1) { %>
+  <nav aria-label="Pages of possible spam">
+    <p class="button-row">
+      <% if (prevHref) { %><a class="button" href="<%= prevHref %>">Previous page</a><% } %>
+      <span>Page <%= page %> of <%= pageCount %></span>
+      <% if (nextHref) { %><a class="button" href="<%= nextHref %>">Next page</a><% } %>
+    </p>
+  </nav>
+  <% } %>
+  <% } else { %>
+  <%- include('../../partials/admin/empty', {
+        emptyTitle: 'Nothing here.',
+        emptyText: 'Messages the website thinks are spam will appear here. You can also mark an inquiry as spam from its record.',
+        emptyAction: { href: '/admin/crm', label: 'Back to the records' } }) %>
+  <% } %>
+</section>

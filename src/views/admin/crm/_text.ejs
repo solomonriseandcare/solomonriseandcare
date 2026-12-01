@@ -1,0 +1,5 @@
+<%#
+  Text someone typed (a message, a note), with its paragraphs and line breaks kept.
+  Each line is escaped; nothing typed can become markup. Locals: paragraphs (string[][]).
+%>
+<% for (const lines of paragraphs) { %><p><% lines.forEach((line, i) => { %><% if (i) { %><br><% } %><%= line %><% }) %></p><% } %>

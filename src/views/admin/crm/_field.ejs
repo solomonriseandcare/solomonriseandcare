@@ -1,0 +1,18 @@
+<%#
+  One labelled text box with its help and error, wired for screen readers (the error
+  and help are announced with the box, and the box is marked invalid).
+  Locals: id, name, label, value, error, help, type ('text'), maxlength, required,
+  autocomplete ('off'), inputmode, rows (a number makes it a textarea).
+%><%
+  const describedIds = [locals.help ? `${id}-help` : null, locals.error ? `${id}-error` : null].filter(Boolean).join(' ');
+%>
+<div class="field">
+  <label class="field__label" for="<%= id %>"><%= label %></label>
+  <% if (locals.help) { %><span class="field__help" id="<%= id %>-help"><%= help %></span><% } %>
+  <% if (locals.rows) { %>
+  <textarea class="control" id="<%= id %>" name="<%= name %>" rows="<%= rows %>"<% if (locals.maxlength) { %> maxlength="<%= maxlength %>"<% } %><% if (locals.required) { %> required<% } %><% if (locals.error) { %> aria-invalid="true"<% } %><% if (describedIds) { %> aria-describedby="<%= describedIds %>"<% } %>><%= locals.value ?? '' %></textarea>
+  <% } else { %>
+  <input class="control" id="<%= id %>" name="<%= name %>" type="<%= locals.type ?? 'text' %>" value="<%= locals.value ?? '' %>" autocomplete="<%= locals.autocomplete ?? 'off' %>"<% if (locals.maxlength) { %> maxlength="<%= maxlength %>"<% } %><% if (locals.inputmode) { %> inputmode="<%= inputmode %>"<% } %><% if (locals.required) { %> required<% } %><% if (locals.error) { %> aria-invalid="true"<% } %><% if (describedIds) { %> aria-describedby="<%= describedIds %>"<% } %>>
+  <% } %>
+  <% if (locals.error) { %><p class="field__error" id="<%= id %>-error"><%= error %></p><% } %>
+</div>

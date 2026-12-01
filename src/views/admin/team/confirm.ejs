@@ -4,7 +4,9 @@
   scripts and is where the MFA re-check returns to. The form carries no data-confirm:
   this page already is the confirmation, so the shared dialog must not ask twice.
   Locals: heading, lines[], action (POST address), button, danger, cancelHref,
-  fields (optional {name: value} hidden inputs).
+  fields (optional {name: value} hidden inputs), cancelLabel (optional, default
+  "Cancel"). The CRM export uses this page too; a download leaves the person on it,
+  so there the way back is named for where it goes rather than "Cancel".
 %>
 <section class="confirm-page" aria-labelledby="confirm-heading">
   <h1 id="confirm-heading" class="page-header__title"><%= heading %></h1>
@@ -18,7 +20,7 @@
     <% } %>
     <p class="button-row">
       <button type="submit" class="button <%= danger ? 'button--danger' : 'button--primary' %>"><%= button %></button>
-      <a class="button" href="<%= cancelHref %>">Cancel</a>
+      <a class="button" href="<%= cancelHref %>"><%= locals.cancelLabel ?? 'Cancel' %></a>
     </p>
   </form>
 </section>

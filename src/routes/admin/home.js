@@ -8,6 +8,17 @@
 // Phase 3 adds "Check-ins on schedule" (the key metric's second figure) and Project
 // progress. Both read v_project_progress / v_checkins through services/progress.js, so
 // Home, the project pages and the field app always show the same percentages.
+//
+// Phase 6 adds the CRM's two inquiry cards and the key metric's first figure (median
+// first staff response time, and "% answered within N business days"). Their numbers
+// come from services/crm.js, which applies the one overdue rule of services/holidays.js,
+// so the red card, the CRM's "Awaiting response" filter and the 08:00 digest flag the
+// same inquiries.
+//
+// Example data (§2.3) on Home follows the staff-side rule in docs/CONVENTIONS.md: the
+// cards and the key metric ask for attention, so they leave example rows out while
+// show_example_data is off, exactly as the 08:00 digest does; the lists they open keep
+// showing example rows, labelled, and a card says how many of those it left out.
 
 import { Router } from 'express';
 import db from '../../db.js';
@@ -22,6 +33,7 @@ import { settingsScreenFor } from './website-settings.js';
 import { overallOnSchedule, progressFor } from '../../services/progress.js';
 import { countWaiting } from '../../services/reports.js';
 import { formatDay, staffToday } from '../../services/checkins.js';
+import { inquiryCounts, responseTimes } from '../../services/crm.js';
 
 const router = Router();
 
@@ -137,21 +149,42 @@ router.get('/', requireCan('admin.home'), async (req, res) => {
   // Each card is shown only to people who can open the list it links to, so a click
   // never ends on "You do not have permission".
   const jobs = [];
+  let responseMetric = null;
   if (can(user, 'crm.view')) {
-    // "New" = not yet answered by staff and not spam: the CRM's "Awaiting response"
-    // (§9.4) before the business-day clock is applied.
+    // "New" = not yet answered by staff and not spam; the red card is the part of those
+    // past the response limit (§9.4). Both count records, as the CRM list they open
+    // does (one person who wrote twice is one conversation), so the number on the card
+    // is the number of rows behind it. The one exception, once example data is hidden
+    // (§2.3), is said on the card itself.
+    const examplesNote = (n, href) =>
+      n > 0 ? { text: `The list also shows ${n} example ${n === 1 ? 'record' : 'records'}, not counted here because example data is hidden.`, href } : null;
     jobs.push(
-      countOf(db('inquiries').whereNull('first_staff_response_at').where('is_spam', false)).then((count) =>
+      inquiryCounts().then(({ waiting, overdue, examplesLeftOut, days }) => {
         cards.push({
           order: 1,
           key: 'new-inquiries',
           label: 'New inquiries',
-          hint: 'Waiting for a first reply from staff.',
-          href: '/admin/crm',
+          hint: 'People and organizations waiting for a first reply from staff.',
+          href: '/admin/crm?filter=1&waiting=1',
           linkText: 'Open the CRM',
-          count,
-        }),
-      ),
+          count: waiting,
+          extra: examplesNote(examplesLeftOut.waiting, '/admin/crm?filter=1&waiting=1'),
+        });
+        cards.push({
+          order: 2,
+          key: 'inquiries-overdue',
+          label: `Inquiries waiting over ${days} business ${days === 1 ? 'day' : 'days'}`,
+          hint: 'No reply, call or meeting yet. Answer these first.',
+          href: '/admin/crm?filter=1&awaiting=1',
+          linkText: 'See them in the CRM',
+          count: overdue,
+          warn: overdue > 0,
+          extra: examplesNote(examplesLeftOut.overdue, '/admin/crm?filter=1&awaiting=1'),
+        });
+      }),
+      responseTimes().then((metric) => {
+        responseMetric = metric;
+      }),
     );
   }
   if (can(user, 'entries.view')) {
@@ -175,20 +208,35 @@ router.get('/', requireCan('admin.home'), async (req, res) => {
     // Only check-ins that can still be acted on: active projects, and tracked check-ins
     // (v_checkins.is_tracked), which include the past ones an edit kept on an earlier
     // version of a rule, so this count, the overdue list and v_project_progress agree.
+    // The 08:00 digest lists the same rows, so example projects drop out of both once
+    // example data is hidden; the list still shows them, and the card says so.
     jobs.push(
-      countOf(db('v_checkins').where({ state: 'overdue', is_tracked: true, project_status: 'active' })).then((count) =>
-        cards.push({
-          order: 4,
-          key: 'checkins-overdue',
-          label: 'Check-ins overdue',
-          hint: 'Planned updates that have not arrived on time.',
-          // The cross-project list filtered the same way, so the count and the list agree.
-          href: '/admin/projects/checkins?show=overdue',
-          linkText: 'See overdue check-ins',
-          count,
-          warn: count > 0,
+      db('v_checkins')
+        .where({ state: 'overdue', is_tracked: true, project_status: 'active' })
+        .first(
+          db.raw('count(*)::int as listed'),
+          db.raw('(count(*) filter (where srca_show_example_data() or not project_is_example))::int as counted'),
+        )
+        .then((row) => {
+          const count = row?.counted ?? 0;
+          const leftOut = (row?.listed ?? 0) - count;
+          const href = '/admin/projects/checkins?show=overdue';
+          cards.push({
+            order: 4,
+            key: 'checkins-overdue',
+            label: 'Check-ins overdue',
+            hint: 'Planned updates that have not arrived on time.',
+            // The cross-project list filtered the same way, so the count and the list agree.
+            href,
+            linkText: 'See overdue check-ins',
+            count,
+            warn: count > 0,
+            extra:
+              leftOut > 0
+                ? { text: `The list also shows ${leftOut} overdue ${leftOut === 1 ? 'check-in' : 'check-ins'} of example projects, not counted here because example data is hidden.`, href }
+                : null,
+          });
         }),
-      ),
     );
   }
   if (can(user, 'website.approve')) {
@@ -269,7 +317,7 @@ router.get('/', requireCan('admin.home'), async (req, res) => {
   const name = user.displayName?.trim() || '';
   return res.renderPage(
     'admin/home',
-    { title: 'Home', greeting: `${await greetingWord()}${name ? `, ${name}` : ''}`, cards, needsContent, onSchedule, projects },
+    { title: 'Home', greeting: `${await greetingWord()}${name ? `, ${name}` : ''}`, cards, needsContent, onSchedule, projects, responseMetric },
     { layout: 'admin' },
   );
 });

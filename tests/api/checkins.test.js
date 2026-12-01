@@ -633,6 +633,52 @@ describe('a phone that already holds a check-in', () => {
     assert.equal(tile, await overdue({ is_tracked: true }));
     assert.ok(tile >= (await overdue({ rule_is_active: true })) + missed.length, 'the kept ones are counted');
   });
+
+  test('with example data hidden, example projects leave Home’s check-in card and on-schedule figure, as they leave the digest (§2.3)', async () => {
+    const { overallOnSchedule } = await import('../../src/services/progress.js');
+    const { buildOverdueDigest } = await import('../../src/services/email.js');
+    const { clearSettingsCache } = await import('../../src/services/settings.js');
+    const today = await checkins.staffToday();
+    const daysAgo = (n) => new Date(Date.parse(`${today}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
+    const admin = await signedInCookie(['admin']);
+    const project = await makeProject(db, { start: daysAgo(20) });
+    await db('projects').where({ id: project.id }).update({ is_example: true });
+    await makeRule(db, project, { name: 'Weekly visit', schedule: 'weekly', due_window_days: 2 });
+    await db.transaction(async (trx) => {
+      await checkins.lockProject(trx, project.id);
+      await checkins.generateForProject(project.id, { trx, backfill: true });
+    });
+    const exampleOverdue = Number(
+      (await db('v_checkins').where({ state: 'overdue', is_tracked: true, project_status: 'active', project_is_example: true }).count({ n: '*' }).first()).n,
+    );
+    assert.ok(exampleOverdue >= 3, '20, 13 and 6 days ago');
+
+    const card = async () => {
+      const home = await request.get('/admin').set('Cookie', admin.cookie).expect(200);
+      const html = /data-card="checkins-overdue">([\s\S]*?)<\/li>/.exec(home.text)?.[1] ?? '';
+      return { count: Number(/<span class="home-card__count">(\d+)</.exec(html)?.[1]), html };
+    };
+    const shown = await card();
+    const onShown = await overallOnSchedule();
+    const setExamples = async (on) => {
+      await db('settings').where({ key: 'show_example_data' }).update({ value: JSON.stringify(on) });
+      clearSettingsCache();
+    };
+    await setExamples(false);
+    try {
+      const hidden = await card();
+      assert.equal(shown.count - hidden.count, exampleOverdue, 'the card leaves the example project out');
+      assert.match(hidden.html, new RegExp(`The list also shows ${exampleOverdue} overdue check-ins of example projects`));
+      const onHidden = await overallOnSchedule();
+      assert.equal(onShown.overdue - onHidden.overdue, exampleOverdue, 'and so does the on-schedule figure');
+      const digest = await buildOverdueDigest();
+      const listed = Math.max(0, ...digest.recipients.map((r) => r.checkinCount));
+      assert.equal(listed, hidden.count, 'the digest lists the check-ins the card counts');
+    } finally {
+      await setExamples(true);
+      await db('projects').where({ id: project.id }).update({ status: 'paused' });
+    }
+  });
 });
 
 describe('one-time check-ins (today = 2026-03-15)', () => {

@@ -5,12 +5,17 @@
 // Jobs are declared in src/jobs/*.js (one file per area, auto-loaded):
 //   import { registerJob } from '../jobs.js';
 //   registerJob('checkins.generate', { every: 'day', at: '02:00', tz: 'staff' }, async () => { … });
+// All of §12 that exists so far: checkins.generate, holidays.refresh, digest.send,
+// invites.expire, email_log.prune (milestones arrive with the university board).
 //
 // Schedules:
 //   { every: 'day',  at: 'HH:MM', tz: 'staff' | 'UTC' | <IANA zone> }
 //   { every: 'hour', minute: 0-59 }                       (default minute 0)
 //   { every: 'week', day: 'mon'…'sun', at: 'HH:MM', tz }
 // 'staff' means the Staff time zone setting (§9.13), falling back to STAFF_TZ.
+// An optional fourth argument { atBoot: async () => boolean } also runs the job once
+// shortly after startJobs() when the check says so (e.g. "the holidays table is
+// empty"), without delaying the server's start.
 //
 // Every job must be safe to run twice (e.g. INSERT … ON CONFLICT DO NOTHING): the
 // lock prevents overlap, not a rerun after a restart or a manual "run now".
@@ -161,12 +166,14 @@ export async function nextRunAt(schedule, now = Date.now()) {
  * @param {string} name e.g. 'checkins.generate'
  * @param {object} schedule see the header comment
  * @param {() => Promise<unknown>} fn
+ * @param {{atBoot?: () => Promise<boolean>|boolean}} [options]
  */
-export function registerJob(name, schedule, fn) {
+export function registerJob(name, schedule, fn, { atBoot } = {}) {
   if (jobs.has(name)) throw new Error(`Job "${name}" is already registered`);
   if (typeof fn !== 'function') throw new Error(`Job "${name}" needs a function`);
+  if (atBoot !== undefined && typeof atBoot !== 'function') throw new Error(`Job "${name}": atBoot must be a function`);
   validateSchedule(schedule);
-  jobs.set(name, { name, schedule, fn, lastRun: null, lastError: null });
+  jobs.set(name, { name, schedule, fn, atBoot, lastRun: null, lastError: null });
   if (started) plan(jobs.get(name));
 }
 
@@ -265,7 +272,22 @@ export async function startJobs() {
   await loadJobs();
   started = true;
   for (const job of jobs.values()) plan(job);
+  for (const job of jobs.values()) if (job.atBoot) runAtBoot(job);
   log.info({ jobs: [...jobs.keys()] }, 'jobs scheduled');
+}
+
+// Not awaited: the server listens while it runs. Under the same lock and hold as a
+// scheduled run, so two instances booting together run it once; the check itself is
+// repeated by whichever instance comes second and then finds nothing to do.
+function runAtBoot(job) {
+  Promise.resolve()
+    .then(() => job.atBoot())
+    .then((needed) => {
+      if (!needed || !started) return null;
+      log.info({ job: job.name }, 'running job once at start-up');
+      return runLocked(job, { holdMs: MIN_LOCK_HOLD_MS });
+    })
+    .catch((err) => log.error({ err, job: job.name }, 'start-up job check failed'));
 }
 
 /** Stop all timers (graceful shutdown). */

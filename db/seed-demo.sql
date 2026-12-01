@@ -4095,3 +4095,196 @@ commit;
 -- =============================================================================
 -- END phase 5
 -- =============================================================================
+
+
+-- =============================================================================
+-- BEGIN phase 6: Phase 6 — example CRM records, contacts, inquiries and notes
+-- =============================================================================
+-- What the CRM screens (§9.4) and admin Home's inquiry figures (§9.2) need to show
+-- something before the first real inquiry arrives: records in every status, one person
+-- who wrote twice (one record, two inquiries), one inquiry waiting past the
+-- 5-business-day limit (the "Awaiting response" badge and Home's red card), inquiries
+-- answered by a logged call and by an email reply (Home's response-time figures), the
+-- "add as another contact" suggestion, and one message in the Spam filter.
+--
+-- No example record is listed as a partner on the website: About → Current partners
+-- names real organizations only with their permission (§9.4), and §2.1 rules out
+-- inventing partners, so the demo shows that list's empty state until the owner ticks
+-- "Show on the website as a partner" on a real record.
+--
+-- Every record and inquiry is example data (is_example = true; their contacts and
+-- notes belong to them). Every name says "Example" and every address is on
+-- example.org, which email sending never delivers to: nobody here is a real donor,
+-- funder, partner or contact of SRCA (§2.1, §2.3). Dates are relative to now(), so a
+-- fresh demo database always has one inquiry overdue and one still within its limit,
+-- whatever day it is loaded.
+--
+-- Rows are found again by their example names and addresses, never by id, and each
+-- insert skips what already exists, so loading the file twice adds nothing.
+begin;
+
+insert into crm_records (display_name, record_kind, relationship_type, status, country_code, region,
+                         show_as_partner, public_name, public_website, is_example, created_at, last_activity_at)
+select v.display_name, v.kind, v.type, v.status, v.country, v.region,
+       v.partner, v.public_name, v.website, true, now() - v.age, now() - v.age
+from (values
+  ('Example Family Foundation',          'organization', 'funder',           'in_conversation', 'US', 'UT', false, null, null, interval '20 days'),
+  ('Example Donor (sample person)',      'individual',   'donor',            'new',             'US', 'CA', false, null, null, interval '14 days'),
+  ('Example State University',           'organization', 'university',       'contacted',       'US', 'ID', false, null, null, interval '6 days'),
+  ('Example Hardware Co-op',             'organization', 'business',         'partner_donor',   'AU', null, false, null, null, interval '40 days'),
+  ('Example Volunteer (sample person)',  'individual',   'volunteer_mentor', 'new',             'NZ', null, false, null, null, interval '1 day'),
+  -- The same organization typed in capitals by a second person: §9.4's suggestion.
+  ('EXAMPLE FAMILY FOUNDATION',          'organization', 'funder',           'new',             'US', 'UT', false, null, null, interval '3 days'),
+  -- Made by a message the spam rules caught (§15): kept, owned by nobody.
+  ('Example Unknown Sender',             'individual',   'other',            'new',             'US', null, false, null, null, interval '2 days')
+) as v (display_name, kind, type, status, country, region, partner, public_name, website, age)
+where not exists (select 1 from crm_records r where r.is_example and r.display_name = v.display_name);
+
+insert into crm_contacts (record_id, name, email, phone, role_title, is_primary, newsletter_opt_in, newsletter_opt_in_at, created_at)
+select r.id, v.name, v.email, v.phone, v.role, v.is_primary, v.newsletter, case when v.newsletter then r.created_at end, r.created_at
+from (values
+  ('Example Family Foundation',         'Example Contact One',    'grants.example@example.org',    null,          'Program officer (example)', true,  true),
+  ('Example Family Foundation',         'Example Contact Two',    'finance.example@example.org',   '+1 555 0100', 'Finance (example)',         false, false),
+  ('Example Donor (sample person)',     'Example Donor',          'donor.example@example.org',     null,          null,                        true,  false),
+  ('Example State University',          'Example Professor',      'professor.example@example.org', null,          'Faculty advisor (example)', true,  false),
+  ('Example Hardware Co-op',            'Example Store Manager',  'store.example@example.org',     null,          'Manager (example)',         true,  false),
+  ('Example Volunteer (sample person)', 'Example Volunteer',      'volunteer.example@example.org', null,          null,                        true,  true),
+  ('EXAMPLE FAMILY FOUNDATION',         'Example Contact Three',  'trustee.example@example.org',   null,          'Trustee (example)',         true,  false),
+  ('Example Unknown Sender',            'Example Unknown Sender', 'unknown.sender@example.org',    null,          null,                        true,  false)
+) as v (record_name, name, email, phone, role, is_primary, newsletter)
+join crm_records r on r.is_example and r.display_name = v.record_name
+on conflict (email) do nothing;
+
+-- The inquiries, as the shared form (§6.3) would have stored them. answered_after is
+-- when the first staff response came (a call or an email, in the notes below); null
+-- means nobody has answered yet.
+insert into inquiries (record_id, contact_id, inquiry_type_id, organization_and_role, university_program, giving_range_id,
+                       country_code, region, message, consent_to_contact, newsletter_opt_in, source_page,
+                       submitted_at, first_staff_response_at, auto_reply_sent_at, is_spam, spam_reason, is_example)
+select c.record_id, c.id, t.id, v.org, v.program, g.id,
+       v.country, v.region, v.message, true, v.newsletter, v.source,
+       now() - v.age, now() - v.age + v.answered_after,
+       -- Spam gets the same thank-you page but no email (§15).
+       case when v.spam then null else now() - v.age end,
+       v.spam, v.spam_reason, true
+from (values
+  ('grants.example@example.org', 'funder', 'Example Family Foundation, Program officer (example)', null, '$5,000–$24,999', 'US', 'UT',
+   'This is an example inquiry. We fund education projects and would like to learn how SRCA reports on its results.',
+   true, '/get-involved/donate/nonprofits', interval '20 days', interval '1 day', false, null),
+  ('grants.example@example.org', 'funder', 'Example Family Foundation, Program officer (example)', null, '$5,000–$24,999', 'US', 'UT',
+   'This is a second example inquiry from the same address, so it joins the same record: could we arrange a call about a school project?',
+   true, '/projects', interval '4 days', interval '2 hours', false, null),
+  ('donor.example@example.org', 'donor', null, null, 'Under US$250', 'US', 'CA',
+   'This is an example inquiry that nobody has answered yet, so it shows as awaiting response.',
+   false, '/get-involved/donate/individuals', interval '14 days', null, false, null),
+  ('professor.example@example.org', 'university', 'Example State University, Faculty advisor (example)',
+   'Example State University, Information Systems (example)', null, 'US', 'ID',
+   'This is an example inquiry from a university team interested in student projects.',
+   false, '/get-involved/universities', interval '6 days', interval '1 day', false, null),
+  ('store.example@example.org', 'business', 'Example Hardware Co-op, Manager (example)', null, '$1,000–$4,999', 'AU', null,
+   'This is an example inquiry from a business offering building materials.',
+   false, '/get-involved/donate/businesses', interval '40 days', interval '3 days', false, null),
+  ('volunteer.example@example.org', 'volunteer_mentor', null, null, null, 'NZ', null,
+   'This is an example inquiry from someone offering to mentor a small business. It arrived recently, so it is still within its reply time.',
+   true, '/get-involved', interval '1 day', null, false, null),
+  ('trustee.example@example.org', 'funder', 'EXAMPLE FAMILY FOUNDATION, Trustee (example)', null, 'Prefer not to say', 'US', 'UT',
+   'This is an example inquiry from a second person at an organization already in the CRM, so its record suggests adding them as another contact.',
+   false, '/contact', interval '3 days', null, false, null),
+  ('unknown.sender@example.org', 'other', 'Example Unknown Ltd, Owner (example)', null, null, 'US', null,
+   'This is an example of a message the spam rules caught: it is kept in the Spam filter and never deleted. https://spam.example.org/1 https://spam.example.org/2 https://spam.example.org/3 https://spam.example.org/4',
+   false, '/contact', interval '2 days', null, true, 'too_many_links: The message contains more than 3 links')
+) as v (email, type_key, org, program, giving_range, country, region, message, newsletter, source, age, answered_after, spam, spam_reason)
+join crm_contacts c on c.email = v.email
+join crm_records r on r.id = c.record_id and r.is_example
+join inquiry_types t on t.key = v.type_key
+left join giving_ranges g on g.label = v.giving_range
+where not exists (select 1 from inquiries i where i.contact_id = c.id and i.message = v.message);
+
+-- §9.4: "Add Example Contact Three as another contact on Example Family Foundation?"
+update inquiries i
+set possible_duplicate_of = (
+  select d.id from inquiries d join crm_contacts dc on dc.id = d.contact_id
+  where dc.email = 'grants.example@example.org' and d.is_example
+  order by d.submitted_at desc limit 1)
+from crm_contacts c
+where c.id = i.contact_id
+  and c.email = 'trustee.example@example.org'
+  and i.is_example
+  and i.possible_duplicate_of is null;
+
+insert into inquiry_pillars (inquiry_id, pillar_id)
+select i.id, p.id
+from (values
+  ('grants.example@example.org',    'education'),
+  ('donor.example@example.org',     'basic_needs'),
+  ('professor.example@example.org', 'education'),
+  ('professor.example@example.org', 'jobs'),
+  ('store.example@example.org',     'basic_needs'),
+  ('volunteer.example@example.org', 'jobs'),
+  ('trustee.example@example.org',   'education'),
+  ('unknown.sender@example.org',    'jobs')
+) as v (email, pillar_key)
+join crm_contacts c on c.email = v.email
+join inquiries i on i.contact_id = c.id and i.is_example
+join pillars p on p.key = v.pillar_key
+on conflict do nothing;
+
+insert into inquiry_support_types (inquiry_id, support_type_id)
+select i.id, s.id
+from (values
+  ('grants.example@example.org',    'funding'),
+  ('donor.example@example.org',     'funding'),
+  ('professor.example@example.org', 'student_projects'),
+  ('store.example@example.org',     'in_kind'),
+  ('volunteer.example@example.org', 'mentoring'),
+  ('trustee.example@example.org',   'funding'),
+  ('unknown.sender@example.org',    'expertise')
+) as v (email, support_key)
+join crm_contacts c on c.email = v.email
+join inquiries i on i.contact_id = c.id and i.is_example
+join support_types s on s.key = v.support_key
+on conflict do nothing;
+
+-- The timelines. The example editor (phase 2's editor.demo@example.org) wrote the
+-- staff entries; a call or an email is dated when it answered its inquiry, so the
+-- notes and first_staff_response_at tell the same story.
+insert into crm_notes (record_id, inquiry_id, author_id, kind, body, created_at)
+select r.id, i.id, u.id, v.kind, v.body, now() - v.age
+from (values
+  ('Example Family Foundation', 'This is an example inquiry. We fund', 'call_or_meeting',
+   'Example note: an introductory call. They asked how SRCA reports results from the field, and for a link to the Accountability page.',
+   interval '19 days'),
+  ('Example Family Foundation', null, 'status_change', 'Status changed from New to Contacted.', interval '19 days'),
+  ('Example Family Foundation', null, 'status_change', 'Status changed from Contacted to In conversation.', interval '10 days'),
+  ('Example Family Foundation', 'This is a second example inquiry', 'email_out',
+   E'To Example Contact One <grants.example@example.org>\n\nExample reply: thank you for your message. Here are a few times that would suit us for a call.\n\n(Not delivered: the address is an example that cannot receive email.)',
+   interval '3 days 22 hours'),
+  ('Example Family Foundation', null, 'note', 'Example note: send them the next annual report when it is published.', interval '2 days'),
+  ('Example State University', 'This is an example inquiry from a university', 'email_out',
+   E'To Example Professor <professor.example@example.org>\n\nExample reply: thank you for your interest. The open problems for student teams are listed on the university project board.\n\n(Not delivered: the address is an example that cannot receive email.)',
+   interval '5 days'),
+  ('Example State University', null, 'status_change', 'Status changed from New to Contacted.', interval '5 days'),
+  ('Example Hardware Co-op', 'This is an example inquiry from a business', 'call_or_meeting',
+   'Example note: a meeting about which materials they could give and how delivery would work.',
+   interval '37 days'),
+  ('Example Hardware Co-op', null, 'status_change', 'Status changed from New to Contacted.', interval '37 days'),
+  ('Example Hardware Co-op', null, 'status_change', 'Status changed from Contacted to In conversation.', interval '30 days'),
+  ('Example Hardware Co-op', null, 'status_change', 'Status changed from In conversation to Partner/Donor.', interval '21 days')
+) as v (record_name, inquiry_start, kind, body, age)
+join crm_records r on r.is_example and r.display_name = v.record_name
+left join inquiries i on v.inquiry_start is not null and i.record_id = r.id and i.message like v.inquiry_start || '%'
+left join users u on u.email = 'editor.demo@example.org'
+where not exists (select 1 from crm_notes n where n.record_id = r.id and n.body = v.body);
+
+-- Last activity is the latest inquiry or note on each example record (§5.2).
+update crm_records r
+set last_activity_at = greatest(
+  r.created_at,
+  (select max(i.submitted_at) from inquiries i where i.record_id = r.id and not i.is_spam),
+  (select max(n.created_at) from crm_notes n where n.record_id = r.id))
+where r.is_example;
+
+commit;
+-- =============================================================================
+-- END phase 6
+-- =============================================================================

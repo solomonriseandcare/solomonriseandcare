@@ -1,0 +1,66 @@
+<%#
+  Admin → CRM → a record → Move a contact to another record: the same action as the
+  §9.4 suggestion "Add {name} as another contact on {record}?", for when staff find the
+  match themselves (for example a record added by hand). The contact's inquiries and
+  their notes move with them; a record left empty is removed.
+  Locals: record, contact, q, suggested[], results[].
+%>
+<header class="page-header">
+  <h1 class="page-header__title">Move <%= contact.name %> to another record</h1>
+  <p class="page-header__lede">They become another contact on the record you choose, and their inquiries and the notes about them move too. If nothing else is left on “<%= record.name %>”, it is removed.</p>
+  <p><a href="/admin/crm/<%= record.id %>#contacts">Back to the record</a></p>
+</header>
+
+<% const moveForm = (target) => { %>
+  <form method="post" action="/admin/crm/<%= record.id %>/contacts/<%= contact.id %>/move" data-confirm="Move <%= contact.name %> to “<%= target.name %>”?" data-confirm-label="Move">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="targetRecordId" value="<%= target.id %>">
+    <button type="submit" class="button">Move here<span class="visually-hidden">: <%= target.name %></span></button>
+  </form>
+<% } %>
+
+<% if (suggested.length) { %>
+<section class="admin-section panel" aria-labelledby="move-suggested-title">
+  <h2 id="move-suggested-title">Suggested</h2>
+  <p>The same organization name is already in the CRM:</p>
+  <ul class="check-list">
+    <% for (const s of suggested) { %>
+    <li class="button-row"><a href="/admin/crm/<%= s.recordId %>"><%= s.recordName %></a> <% moveForm({ id: s.recordId, name: s.recordName }) %></li>
+    <% } %>
+  </ul>
+</section>
+<% } %>
+
+<form method="get" action="/admin/crm/<%= record.id %>/contacts/<%= contact.id %>/move" class="panel" role="search" aria-labelledby="move-search-title">
+  <h2 id="move-search-title">Find the record</h2>
+  <div class="field">
+    <label class="field__label" for="move-q">Name or email address</label>
+    <input class="control" id="move-q" name="q" type="search" maxlength="100" value="<%= q %>">
+  </div>
+  <p class="button-row"><button type="submit" class="button button--primary">Search</button></p>
+</form>
+
+<% if (q) { %>
+<section class="admin-section" aria-labelledby="move-results-title">
+  <h2 id="move-results-title">Records matching “<%= q %>” (<%= results.length %><%= results.length === 20 ? ' or more' : '' %>)</h2>
+  <% if (results.length) { %>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th scope="col">Record</th><th scope="col">Type</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+      <tbody>
+        <% for (const r of results) { %>
+        <tr>
+          <th scope="row"><a href="/admin/crm/<%= r.id %>"><%= r.name %></a><% if (r.isExample) { %> <span class="badge badge--example">Example</span><% } %><% if (r.contactName) { %><br><span class="field__help"><%= r.contactName %></span><% } %></th>
+          <td><%= r.typeLabel %></td>
+          <td><%= r.statusLabel %></td>
+          <td><% moveForm(r) %></td>
+        </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+  <% } else { %>
+  <%- include('../../partials/admin/empty', { emptyTitle: 'No other record matches.', emptyText: 'Try part of the name, or the email address of someone on that record.' }) %>
+  <% } %>
+</section>
+<% } %>

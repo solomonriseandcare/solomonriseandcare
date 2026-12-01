@@ -1097,10 +1097,18 @@ create table inquiries (
   ip_hash                  text check (char_length(ip_hash) <= 128),  -- salted SHA-256, never the IP (§15); null when staff enter it
   auto_reply_sent_at       timestamptz,
   possible_duplicate_of    bigint references inquiries (id),
+  -- The same §9.4 suggestion when the matching organization's record was added by hand
+  -- and has no inquiry to point at. Set null if that record is removed: the suggestion
+  -- simply goes away with it.
+  possible_duplicate_record_id bigint references crm_records (id) on delete set null,
   is_example               boolean not null default false,
   created_at               timestamptz not null default now(),
   updated_at               timestamptz(3) not null default now(),
   constraint inquiries_not_duplicate_of_itself check (possible_duplicate_of <> id),
+  -- One pointer per suggestion: the matching record's latest inquiry when it has one,
+  -- else the record itself. Both at once would store the record twice (3NF).
+  constraint inquiries_one_duplicate_pointer
+    check (possible_duplicate_of is null or possible_duplicate_record_id is null),
   -- record_id is the record of contact_id. It is stored as well because §5.2 lists it
   -- and every CRM screen filters inquiries by record; this key keeps the two from ever
   -- disagreeing, and ON UPDATE CASCADE carries inquiries along when staff move a
@@ -1117,6 +1125,7 @@ create index ix_inquiries_project_id on inquiries (project_id);
 create index ix_inquiries_giving_range_id on inquiries (giving_range_id);
 create index ix_inquiries_country_code on inquiries (country_code);
 create index ix_inquiries_possible_duplicate_of on inquiries (possible_duplicate_of);
+create index ix_inquiries_possible_duplicate_record_id on inquiries (possible_duplicate_record_id);
 -- Date-range filter and "new inquiries" (§9.2, §9.4).
 create index ix_inquiries_submitted_at on inquiries (submitted_at desc);
 -- "Awaiting response" and the 5-business-day flag only look at unanswered, non-spam
