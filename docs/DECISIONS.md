@@ -3195,6 +3195,15 @@ The user asked for these changes on 2026-12-01, one at a time, after §48.
   Get involved ("University" is one of the kinds) or Contact. The board's application
   form for open problems is unchanged. The `universities.form.*` blocks stay in the
   registry, unused.
+- **Organization details shows SRCA's contact details** (About): the team, then Office,
+  Mailing address, Phone and Email, one card each, at most three across. They are
+  Contact's `contact.details.body` and the footer's `global.footer.email`, so they are
+  written once; the list's items become cards (`display: contents`) except in the site
+  editor, where the list keeps its box so it can be chosen. "Based in"
+  (`about.facts.location*`) left the page; its blocks stay in the registry, unused.
+- **Get involved opens with a short introduction** (`get_involved.form.intro`,
+  formatted text): the ways to get involved and what to do, so the form doesn't start
+  abruptly. Emptying it starts the page with the form.
 - **Sign-in screens** (the bare layout): SRCA's full logo above a white card with an
   accent stripe, on the deep brand background. The logo is a CSS background
   (decorative, so the screen's words stay all CMS text); the stylesheet test now

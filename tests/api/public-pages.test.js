@@ -119,6 +119,12 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     assert.equal(byKey(m, 'about.history.photo').getAttribute('src'), '/img/about/corey-and-janis.jpg');
     assert.equal(m.querySelector('#about-board-heading'), null, 'no board section while the list is empty');
     assert.equal(byKey(m, 'about.team.size').text, 'About 115 people work with SRCA.');
+    // Organization details: the team, then SRCA's contact details (Contact's block and
+    // the footer's email), one card each.
+    const facts = m.querySelector('.about-facts');
+    assert.ok(byKey(facts, 'contact.details.body'), 'the contact details are in Organization details');
+    assert.ok(facts.querySelector('a[href="mailto:contact@solomonriseandcare.org"]'), 'with the email');
+    assert.equal(byKey(m, 'about.facts.location'), null, 'the contact details replace "Based in"');
     // The page's outline with nothing listed yet: one h1, an h2 per section, What we do
     // and Our values as h3 under Our mission, and each founder's name as an h3 under Our
     // founders. Board and leadership and Current partners are left out while empty
@@ -172,6 +178,7 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     const form = m.querySelector('#message-form form');
     assert.equal(form.querySelector('input[name="form_mode"]').getAttribute('value'), 'open');
     assert.equal(form.querySelector('details[data-type-picker]'), null, 'not hidden behind "Change"');
+    assert.match(byKey(m, 'get_involved.form.intro').text, /individual donor.*volunteer or mentor.*Choose the option that best describes you/s, 'a short introduction above the form');
     const select = form.querySelector('select#inq-type[name="type"]');
     assert.ok(select, 'a drop-down, like the country list');
     assert.equal(form.querySelector('input[name="type"]'), null, 'no buttons');

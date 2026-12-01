@@ -1,11 +1,15 @@
-<%# Get involved (§6.3): the shared inquiry form with every kind of inquiry laid out
-    and none chosen (formMode 'open', set by the route), so the visitor picks the one
+<%# Get involved (§6.3): a short introduction (the ways to get involved and what to
+    do), then the shared inquiry form with every kind of inquiry in a drop-down and none
+    chosen (formMode 'open', set by the route), so the visitor picks the one
     that describes them; it replaced the "Ways to get involved" cards (team request,
     2026-12-01). #message-form is the form's address for links. -%>
 <%- include("../partials/public/page-hero", { hero }) %>
 
 <section class="section" id="message-form" aria-label="<%= cms.value('get_involved.form.label') %>">
   <div class="wrap form-section">
+<% if (cms.value('get_involved.form.intro') || editMode) { -%>
+    <%- cms.rich('get_involved.form.intro', { attrs: { class: 'prose form-intro' } }) %>
+<% } -%>
     <%- include('../partials/public/inquiry-form') %>
   </div>
 </section>
