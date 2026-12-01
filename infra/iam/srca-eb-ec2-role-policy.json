@@ -1,0 +1,40 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadTheTwoAppSecrets",
+      "Effect": "Allow",
+      "Action": "secretsmanager:GetSecretValue",
+      "Resource": [
+        "arn:aws:secretsmanager:ap-southeast-2:366622680836:secret:srca/prod/db-app-??????",
+        "arn:aws:secretsmanager:ap-southeast-2:366622680836:secret:srca/prod/app-??????"
+      ]
+    },
+    {
+      "Sid": "SendEmailFromTheDomain",
+      "Effect": "Allow",
+      "Action": [
+        "ses:SendEmail",
+        "ses:SendRawEmail"
+      ],
+      "Resource": "arn:aws:ses:ap-southeast-2:366622680836:identity/*",
+      "Condition": {
+        "StringLike": {
+          "ses:FromAddress": "*@solomonriseandcare.org"
+        }
+      }
+    },
+    {
+      "Sid": "DenyUnusedManagedPolicyExtras",
+      "Effect": "Deny",
+      "Action": [
+        "aws-marketplace:Subscribe",
+        "aws-marketplace:Unsubscribe",
+        "aws-marketplace:ViewSubscriptions",
+        "bedrock:InvokeModel",
+        "bedrock:ListFoundationModels"
+      ],
+      "Resource": "*"
+    }
+  ]
+}

@@ -71,7 +71,8 @@ export function readSql(file) {
 // The SQL files are also run with psql in CloudShell (§17.4), so they may carry psql
 // settings such as `\set ON_ERROR_STOP on`. Those are no-ops for us; any other psql
 // meta-command (\connect, \i) would change meaning, so it is an error.
-function stripPsqlMeta(sql, file) {
+// Exported for scripts/db-init.mjs (the production initialiser).
+export function stripPsqlMeta(sql, file) {
   return sql
     .split('\n')
     .map((line, i) => {
@@ -82,7 +83,7 @@ function stripPsqlMeta(sql, file) {
     .join('\n');
 }
 
-function describeSqlError(err, sql, file) {
+export function describeSqlError(err, sql, file) {
   let where = `db/${file}`;
   if (err.position) {
     const before = sql.slice(0, Number(err.position) - 1);

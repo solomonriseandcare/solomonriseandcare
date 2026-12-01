@@ -1,0 +1,622 @@
+#!/usr/bin/env node
+// Production database initialiser (§17.4). A person runs it once from an AWS CloudShell
+// VPC environment, after unzipping dist/srca-db-init.zip (npm run bundle:db). The
+// exact steps, and why it works this way, are in infra/DB_INIT.md.
+//
+//   node scripts/db-init.mjs --check               connect and report; changes nothing
+//   node scripts/db-init.mjs                       roles.sql → schema.sql → seed.sql
+//   node scripts/db-init.mjs --seed-demo           the same, then seed-demo.sql
+//   node scripts/db-init.mjs --seed-demo-only      add seed-demo.sql to a built database
+//   node scripts/db-init.mjs --sync-app-password   set srca_app's password from its secret
+//
+// What it guarantees:
+//   * TLS to RDS, verified against certs/rds-global-bundle.pem (rejectUnauthorized).
+//   * It refuses to build a database that already has tables, so it can never run the
+//     schema twice or touch live data. A refused run changes nothing (exit code 2).
+//   * Everything runs in ONE transaction: roles.sql, srca_app's password, schema.sql,
+//     seed.sql (and seed-demo.sql). Each file's own BEGIN/COMMIT is blanked out
+//     (scripts/lib/sqltx.mjs). If anything fails, Postgres rolls all of it back,
+//     including the roles, and the run can simply be repeated.
+//   * Files run the way scripts/lib/dbsetup.mjs runs them locally: roles.sql as the
+//     connecting user (here the RDS master), schema and seeds under SET ROLE srca_owner,
+//     so srca_owner owns every object. The RDS master is not a superuser; roles.sql
+//     grants it membership in srca_owner (INHERIT, SET), which is what lets it SET ROLE.
+//   * Secrets are never printed, logged or sent in plain text. They come from Secrets
+//     Manager through the AWS CLI (read into memory), or from environment variables,
+//     or from a prompt that does not echo. srca_app's password is sent to Postgres as a
+//     SCRAM-SHA-256 verifier computed here, so the plain password cannot end up in the
+//     server's statement log or pg_stat_statements.
+//
+// Settings (flag, else environment variable):
+//   --host DB_HOST (required)   --port DB_PORT (5432)   --database DB_NAME (srca)
+//   --master-secret SRCA_MASTER_SECRET_ID   RDS-managed master secret (ARN or name), or
+//       SRCA_MASTER_USER + SRCA_MASTER_PASSWORD, or a prompt
+//   --app-secret SRCA_APP_SECRET_ID         srca/prod/db-app, or SRCA_APP_PASSWORD, or a prompt
+//   --no-tls   local testing only; refused unless the host is localhost
+//
+// It needs Node 20+ and the pg package beside it (the bundle carries it), nothing else.
+
+import { execFile } from 'node:child_process';
+import { createHash, createHmac, pbkdf2Sync, randomBytes } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+import pg from 'pg';
+import { OWNER_ROLE, ROOT_DIR, describeSqlError, lockKey, readSql, stripPsqlMeta } from './lib/dbsetup.mjs';
+import { withoutOwnTransaction } from './lib/sqltx.mjs';
+
+const APP_ROLE = 'srca_app';
+const CA_FILE = path.join(ROOT_DIR, 'certs', 'rds-global-bundle.pem');
+const SAFE_DB_NAME = /^srca(_[a-z0-9_]{1,50})?$/; // same rule as dbsetup.mjs
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1']);
+const INIT_LOCK = lockKey('srca.db-init');
+const EXIT_REFUSED = 2;
+
+const HELP = `Usage: node scripts/db-init.mjs [mode] [options]
+
+Modes (default: initialise an empty database with roles.sql, schema.sql, seed.sql):
+  --check               connect, report what is there, change nothing
+  --seed-demo           initialise, then also load db/seed-demo.sql (example data)
+  --seed-demo-only      load db/seed-demo.sql into an already initialised database
+  --sync-app-password   set srca_app's password from its secret (after a rotation)
+
+Options (each falls back to the environment variable shown):
+  --host <name>            RDS endpoint                         DB_HOST
+  --port <n>               default 5432                         DB_PORT
+  --database <name>        default srca                         DB_NAME
+  --master-secret <id>     master user secret (ARN or name)     SRCA_MASTER_SECRET_ID
+  --app-secret <id>        srca_app secret, srca/prod/db-app    SRCA_APP_SECRET_ID
+  --no-tls                 only for a database on localhost
+Without a secret id, the passwords come from SRCA_MASTER_USER/SRCA_MASTER_PASSWORD and
+SRCA_APP_PASSWORD, or from a prompt that does not echo. See infra/DB_INIT.md.
+`;
+
+class Refused extends Error {}
+
+// How far the run got, so a failure is reported truthfully: before connecting nothing
+// was touched; after a commit, a later failure (the srca_app sign-in check) must not be
+// reported as "nothing was changed".
+let stage = 'setup'; // 'setup' | 'connected' | 'committed'
+
+const say = (msg = '') => console.log(msg);
+const step = (msg) => console.log(`  ${msg}`);
+
+// ---------------------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------------------
+
+function readSettings(argv) {
+  const { values } = parseArgs({
+    args: argv,
+    strict: true,
+    allowPositionals: false,
+    options: {
+      host: { type: 'string' },
+      port: { type: 'string' },
+      database: { type: 'string' },
+      'master-secret': { type: 'string' },
+      'app-secret': { type: 'string' },
+      check: { type: 'boolean' },
+      'seed-demo': { type: 'boolean' },
+      'seed-demo-only': { type: 'boolean' },
+      'sync-app-password': { type: 'boolean' },
+      'no-tls': { type: 'boolean' },
+      help: { type: 'boolean', short: 'h' },
+    },
+  });
+  if (values.help) return { help: true };
+
+  const env = (name) => {
+    const v = process.env[name];
+    return v === undefined || v.trim() === '' ? undefined : v.trim();
+  };
+  const modes = ['check', 'seed-demo-only', 'sync-app-password'].filter((m) => values[m]);
+  if (modes.length > 1) throw new Error(`Choose one mode, not ${modes.map((m) => `--${m}`).join(' and ')}.`);
+  if (values['seed-demo'] && modes.length) throw new Error('--seed-demo only goes with a full initialisation.');
+  const mode = modes[0] ?? 'init';
+
+  const host = values.host ?? env('DB_HOST');
+  if (!host) throw new Error('Set DB_HOST (or --host) to the RDS endpoint. infra/DB_INIT.md step 2 shows how to find it.');
+  const port = Number(values.port ?? env('DB_PORT') ?? 5432);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('DB_PORT must be a port number.');
+  const database = values.database ?? env('DB_NAME') ?? 'srca';
+  if (!SAFE_DB_NAME.test(database)) {
+    throw new Error(`Refusing database "${database}": the name must be srca or srca_<something>.`);
+  }
+  const tls = !values['no-tls'];
+  if (!tls && !LOOPBACK.has(host)) throw new Error('--no-tls is only allowed for a database on localhost.');
+
+  return {
+    mode,
+    seedDemo: Boolean(values['seed-demo']),
+    host,
+    port,
+    database,
+    tls,
+    masterSecretId: values['master-secret'] ?? env('SRCA_MASTER_SECRET_ID'),
+    appSecretId: values['app-secret'] ?? env('SRCA_APP_SECRET_ID'),
+  };
+}
+
+// ---------------------------------------------------------------------------------------
+// Secrets. Nothing in this section may print a secret value, including in errors.
+// ---------------------------------------------------------------------------------------
+
+/** Parse {"username": ..., "password": ...} without ever quoting the input in an error. */
+function parseCredentials(text, label) {
+  let obj;
+  try {
+    obj = JSON.parse(text);
+  } catch {
+    // JSON.parse's own message can include part of the input, i.e. the secret.
+    throw new Error(`The ${label} secret is not JSON of the form {"username": "...", "password": "..."}.`);
+  }
+  const ok = (v) => typeof v === 'string' && v.length > 0;
+  if (!ok(obj?.username) || !ok(obj?.password)) {
+    throw new Error(`The ${label} secret needs non-empty "username" and "password" keys.`);
+  }
+  return { user: obj.username, password: obj.password };
+}
+
+/**
+ * Read a secret with the AWS CLI (preinstalled in CloudShell) into memory. Its output
+ * goes to a pipe, never to the terminal. In a CloudShell VPC environment this works
+ * only while the Secrets Manager endpoint of infra/db-init-endpoints.yaml exists, and
+ * AWS_ENDPOINT_URL_SECRETS_MANAGER names it (the endpoint has private DNS off, so it
+ * does not capture the rest of the VPC's Secrets Manager traffic).
+ */
+function fetchSecret(secretId, label) {
+  const args = [
+    'secretsmanager', 'get-secret-value',
+    '--secret-id', secretId,
+    '--query', 'SecretString',
+    '--output', 'text',
+    '--cli-connect-timeout', '10',
+    '--cli-read-timeout', '20',
+  ];
+  // The CLI reads this variable itself from version 2.13; passing it as a flag as well
+  // covers older versions.
+  const endpoint = process.env.AWS_ENDPOINT_URL_SECRETS_MANAGER;
+  if (endpoint) args.push('--endpoint-url', endpoint);
+  // No pager, and fail fast instead of retrying for minutes when there is no endpoint.
+  const env = { ...process.env, AWS_PAGER: '', AWS_MAX_ATTEMPTS: '2' };
+  return new Promise((resolve, reject) => {
+    execFile('aws', args, { env, timeout: 90_000, maxBuffer: 256 * 1024, encoding: 'utf8' }, (err, stdout, stderr) => {
+      if (err) {
+        if (err.code === 'ENOENT') {
+          reject(new Error('The AWS CLI ("aws") is not installed here. Use CloudShell, or set the passwords another way (infra/DB_INIT.md).'));
+          return;
+        }
+        // stderr carries the CLI's error (AccessDenied, ResourceNotFound, a timeout), never the value.
+        const why = err.killed ? 'timed out' : (stderr || '').trim().split('\n').filter(Boolean).pop() || `exit code ${err.code}`;
+        reject(
+          new Error(
+            `Could not read the ${label} secret "${secretId}" from Secrets Manager: ${why}\n` +
+              '  In a CloudShell VPC environment this needs the srca-prod-dbinit-endpoints stack (infra/DB_INIT.md, step 3).',
+          ),
+        );
+        return;
+      }
+      try {
+        resolve(parseCredentials(stdout.trim(), label));
+      } catch (e) {
+        reject(e);
+      }
+    });
+  });
+}
+
+/** Read one line from the terminal without echoing it. */
+function promptHidden(question) {
+  const { stdin, stdout } = process;
+  if (!stdin.isTTY) {
+    return Promise.reject(new Error(`${question.trim()} No terminal to prompt on; use a secret id or the environment variables.`));
+  }
+  stdout.write(question);
+  return new Promise((resolve, reject) => {
+    let value = '';
+    const done = (fn) => {
+      stdin.removeListener('data', onData);
+      stdin.setRawMode(false);
+      stdin.pause();
+      stdout.write('\n');
+      fn();
+    };
+    const onData = (chunk) => {
+      for (const ch of chunk) {
+        if (ch === '\r' || ch === '\n') {
+          // Drop terminal escape sequences: bracketed-paste markers that some terminals
+          // wrap around pasted text, and arrow keys. A password never contains ESC.
+          const clean = value.replace(/\x1b\[[0-9;]*[A-Za-z~]/g, '');
+          done(() => resolve(clean));
+          return;
+        }
+        if (ch === '\u0003' || ch === '\u0004') {
+          done(() => reject(new Error('Cancelled.')));
+          return;
+        }
+        if (ch === '\u007f' || ch === '\b') value = value.slice(0, -1);
+        else value += ch;
+      }
+    };
+    stdin.setRawMode(true);
+    stdin.setEncoding('utf8');
+    stdin.on('data', onData);
+    stdin.resume();
+  });
+}
+
+async function promptVisible(question) {
+  const { createInterface } = await import('node:readline/promises');
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    return (await rl.question(question)).trim();
+  } finally {
+    rl.close();
+  }
+}
+
+/** Take a value from the environment and remove it, so child processes never inherit it. */
+function takeEnv(name) {
+  const v = process.env[name];
+  delete process.env[name];
+  return v === undefined || v === '' ? undefined : v;
+}
+
+async function masterCredentials(s) {
+  const envUser = takeEnv('SRCA_MASTER_USER');
+  const envPassword = takeEnv('SRCA_MASTER_PASSWORD');
+  if (s.masterSecretId) {
+    step(`Reading the master user's secret from Secrets Manager (${s.masterSecretId})`);
+    if (process.env.AWS_ENDPOINT_URL_SECRETS_MANAGER) step(`  through ${process.env.AWS_ENDPOINT_URL_SECRETS_MANAGER}`);
+    return fetchSecret(s.masterSecretId, 'master user');
+  }
+  if (envPassword) {
+    if (!envUser) throw new Error('SRCA_MASTER_PASSWORD is set but SRCA_MASTER_USER is not.');
+    step('Using the master user from SRCA_MASTER_USER / SRCA_MASTER_PASSWORD');
+    return { user: envUser, password: envPassword };
+  }
+  const user = envUser || (await promptVisible('RDS master user name: '));
+  const password = await promptHidden(`Password for ${user} (not shown): `);
+  if (!user || !password) throw new Error('The master user name and password are both required.');
+  return { user, password };
+}
+
+/** Printable ASCII only: then SASLprep leaves it unchanged, and it survives any shell or JSON. */
+function checkAppPassword(password) {
+  if (password.length < 16) throw new Error("srca_app's password must be at least 16 characters.");
+  if (!/^[\x21-\x7e]+$/.test(password)) {
+    throw new Error("srca_app's password must be printable ASCII without spaces (as get-random-password makes).");
+  }
+}
+
+async function appCredentials(s) {
+  const envPassword = takeEnv('SRCA_APP_PASSWORD');
+  let creds;
+  if (s.appSecretId) {
+    step(`Reading ${APP_ROLE}'s secret from Secrets Manager (${s.appSecretId})`);
+    creds = await fetchSecret(s.appSecretId, APP_ROLE);
+  } else if (envPassword) {
+    step(`Using ${APP_ROLE}'s password from SRCA_APP_PASSWORD`);
+    creds = { user: APP_ROLE, password: envPassword };
+  } else {
+    const a = await promptHidden(`Password for ${APP_ROLE}, exactly as stored in srca/prod/db-app (not shown): `);
+    const b = await promptHidden('Same password again: ');
+    if (a !== b) throw new Error('The two passwords differ. Nothing was changed.');
+    creds = { user: APP_ROLE, password: a };
+  }
+  if (creds.user !== APP_ROLE) {
+    // The app logs in as the secret's "username" (Beanstalk maps it to DB_USERNAME), and
+    // db/roles.sql creates srca_app, so anything else would leave the app locked out.
+    throw new Error(`The app secret's username is "${creds.user}", but it must be "${APP_ROLE}". Fix the secret first.`);
+  }
+  checkAppPassword(creds.password);
+  return creds;
+}
+
+/**
+ * The SCRAM-SHA-256 verifier Postgres stores for a password (RFC 5802/7677, the format
+ * of pg_authid.rolpassword). ALTER ROLE ... PASSWORD accepts it as-is, which is what
+ * psql's \password does, so the plain password never reaches the server.
+ */
+export function scramSha256Verifier(password, iterations = 4096) {
+  const salt = randomBytes(16);
+  const salted = pbkdf2Sync(Buffer.from(password, 'utf8'), salt, iterations, 32, 'sha256');
+  const clientKey = createHmac('sha256', salted).update('Client Key').digest();
+  const storedKey = createHash('sha256').update(clientKey).digest();
+  const serverKey = createHmac('sha256', salted).update('Server Key').digest();
+  return `SCRAM-SHA-256$${iterations}:${salt.toString('base64')}$${storedKey.toString('base64')}:${serverKey.toString('base64')}`;
+}
+
+// ---------------------------------------------------------------------------------------
+// Database
+// ---------------------------------------------------------------------------------------
+
+function sslConfig(s) {
+  if (!s.tls) return false;
+  if (!existsSync(CA_FILE)) {
+    throw new Error('certs/rds-global-bundle.pem is missing from the bundle; rebuild it with npm run bundle:db.');
+  }
+  // Verify the server certificate and host name against Amazon's RDS CAs only.
+  return { ca: readFileSync(CA_FILE, 'utf8'), rejectUnauthorized: true };
+}
+
+function explainConnectError(err, s, who) {
+  const m = err.message || String(err);
+  let hint = '';
+  if (err.code === 'ENOTFOUND' || err.code === 'EAI_AGAIN') {
+    hint = 'The host name does not resolve. Check DB_HOST, and that this shell is the VPC environment.';
+  } else if (/timeout|ETIMEDOUT|ECONNREFUSED|EHOSTUNREACH/i.test(`${err.code} ${m}`)) {
+    hint = 'No connection. The VPC environment must be in a private subnet of srca-prod-vpc with srca-prod-cloudshell-sg, and the instance must be available.';
+  } else if (err.code === '28P01') {
+    hint = `Wrong password for ${who}.`;
+  } else if (/certificate|self.signed|issuer/i.test(m)) {
+    hint = 'TLS verification failed: DB_HOST must be the RDS endpoint name (not an IP address), and certs/rds-global-bundle.pem must be the current RDS bundle.';
+  } else if (/does not support SSL/i.test(m)) {
+    hint = 'This server has TLS off. RDS always has it on; --no-tls is for localhost only.';
+  }
+  const e = new Error(`Could not connect to ${s.database} on ${s.host}:${s.port} as ${who}: ${m}${hint ? `\n  ${hint}` : ''}`);
+  e.cause = err;
+  return e;
+}
+
+async function connect(s, creds) {
+  const client = new pg.Client({
+    host: s.host,
+    port: s.port,
+    database: s.database,
+    user: creds.user,
+    password: creds.password,
+    ssl: sslConfig(s),
+    application_name: 'srca-db-init',
+    connectionTimeoutMillis: 15_000,
+    keepAlive: true,
+  });
+  try {
+    await client.connect();
+  } catch (err) {
+    await client.end().catch(() => {});
+    throw explainConnectError(err, s, creds.user);
+  }
+  return client;
+}
+
+async function describeSession(client) {
+  const { rows } = await client.query(
+    `select current_user as "user",
+            current_setting('server_version') as version,
+            current_setting('server_version_num')::int as version_num,
+            (select rolsuper from pg_roles where rolname = current_user) as superuser,
+            (select s.version from pg_stat_ssl s where s.pid = pg_backend_pid() and s.ssl) as tls`,
+  );
+  return rows[0];
+}
+
+/** Tables, views and sequences already in schema public (pg_catalog is readable by all). */
+async function existingRelations(client) {
+  const { rows } = await client.query(
+    `select c.relname
+       from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm', 'S', 'f')
+      order by c.relname`,
+  );
+  return rows.map((r) => r.relname);
+}
+
+async function roleExists(client, role) {
+  const { rows } = await client.query('select 1 from pg_roles where rolname = $1', [role]);
+  return rows.length > 0;
+}
+
+/** Read every file and blank its own BEGIN/COMMIT before anything touches the database. */
+function prepareFiles(files) {
+  return files.map((file) => ({ file, sql: withoutOwnTransaction(stripPsqlMeta(readSql(file), file), file).sql }));
+}
+
+async function runPrepared(client, { file, sql }, asRole) {
+  step(`Running db/${file}${asRole ? ` as ${asRole}` : ''}`);
+  if (asRole) await client.query(`set role ${client.escapeIdentifier(asRole)}`);
+  try {
+    await client.query(sql);
+  } catch (err) {
+    throw describeSqlError(err, sql, file);
+  }
+  // A failed file aborts the transaction, so this only runs after success. It also
+  // ends schema.sql's own SET LOCAL ROLE (a later SET wins over SET LOCAL).
+  if (asRole) await client.query('reset role');
+}
+
+async function setAppPassword(client, password) {
+  if (!(await roleExists(client, APP_ROLE))) throw new Error(`Role ${APP_ROLE} does not exist; was db/roles.sql run?`);
+  step(`Setting ${APP_ROLE}'s password (sent as a SCRAM-SHA-256 verifier, never in plain text)`);
+  await client.query(
+    `alter role ${client.escapeIdentifier(APP_ROLE)} with login password ${client.escapeLiteral(scramSha256Verifier(password))}`,
+  );
+}
+
+async function verifyAppLogin(s, appCreds) {
+  step(`Checking that ${APP_ROLE} can sign in with the password from its secret`);
+  const app = await connect(s, appCreds);
+  try {
+    const { rows } = await app.query(
+      `select current_user as "user",
+              (select count(*)::int from roles) as roles,
+              has_database_privilege(current_database(), 'CREATE') as can_create,
+              (select s.version from pg_stat_ssl s where s.pid = pg_backend_pid() and s.ssl) as tls`,
+    );
+    const r = rows[0];
+    if (r.can_create) throw new Error(`${APP_ROLE} can create schemas in the database; it should not (§5.4).`);
+    step(`  ok: signed in as ${r.user}${r.tls ? ` over ${r.tls}` : ' without TLS'}, read ${r.roles} rows from roles, no CREATE right`);
+  } finally {
+    await app.end().catch(() => {});
+  }
+}
+
+// ---------------------------------------------------------------------------------------
+// Modes
+// ---------------------------------------------------------------------------------------
+
+async function withTransaction(client, fn) {
+  await client.query('begin');
+  try {
+    // Two people running this at once would otherwise both see an empty database.
+    await client.query('select pg_advisory_xact_lock($1::bigint)', [INIT_LOCK]);
+    const result = await fn();
+    step('Committing');
+    await client.query('commit');
+    stage = 'committed';
+    return result;
+  } catch (err) {
+    await client.query('rollback').catch(() => {});
+    throw err;
+  }
+}
+
+async function runInit(client, s, appCreds) {
+  const files = ['schema.sql', 'seed.sql', ...(s.seedDemo ? ['seed-demo.sql'] : [])];
+  const roles = prepareFiles(['roles.sql'])[0];
+  const prepared = prepareFiles(files);
+
+  await withTransaction(client, async () => {
+    const existing = await existingRelations(client);
+    if (existing.length) {
+      const sample = existing.slice(0, 5).join(', ');
+      throw new Refused(
+        `The database "${s.database}" already has ${existing.length} tables or views (${sample}${existing.length > 5 ? ', ...' : ''}).\n` +
+          '  It looks initialised, so nothing was run and nothing was changed.\n' +
+          '  To add the demo data use --seed-demo-only; after rotating srca/prod/db-app use --sync-app-password.',
+      );
+    }
+    step('The database is empty');
+
+    await runPrepared(client, roles);
+    await setAppPassword(client, appCreds.password);
+
+    const { rows } = await client.query(`select pg_has_role(current_user, $1, 'SET') as can_set`, [OWNER_ROLE]);
+    if (!rows[0].can_set) throw new Error(`${s.masterUser} cannot SET ROLE ${OWNER_ROLE}; db/roles.sql should have granted it.`);
+
+    for (const f of prepared) await runPrepared(client, f, OWNER_ROLE);
+
+    const who = await client.query('select current_user as u');
+    if (who.rows[0].u !== s.masterUser) throw new Error(`Still running as ${who.rows[0].u} after the files; expected ${s.masterUser}.`);
+
+    const { rows: own } = await client.query(
+      `select count(*)::int as total,
+              count(*) filter (where c.relowner <> $1::regrole)::int as other
+         from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm', 'S', 'f')`,
+      [OWNER_ROLE],
+    );
+    if (own[0].other > 0) throw new Error(`${own[0].other} objects in public are not owned by ${OWNER_ROLE}.`);
+    step(`Checked: ${own[0].total} tables, views and sequences, all owned by ${OWNER_ROLE}`);
+  });
+}
+
+async function runSeedDemoOnly(client, s) {
+  const [demo] = prepareFiles(['seed-demo.sql']);
+  await withTransaction(client, async () => {
+    const existing = await existingRelations(client);
+    if (!existing.includes('users')) {
+      throw new Refused(`The database "${s.database}" is not initialised (no users table). Run without --seed-demo-only first.`);
+    }
+    await runPrepared(client, demo, OWNER_ROLE);
+  });
+}
+
+async function runSyncAppPassword(client, appCreds) {
+  await withTransaction(client, () => setAppPassword(client, appCreds.password));
+}
+
+async function runCheck(client, s) {
+  const existing = await existingRelations(client);
+  const roles = {};
+  for (const r of [OWNER_ROLE, APP_ROLE, 'srca_readonly']) roles[r] = await roleExists(client, r);
+  step(`Roles: ${Object.entries(roles).map(([r, ok]) => `${r} ${ok ? 'exists' : 'missing'}`).join(', ')}`);
+  if (roles[OWNER_ROLE]) {
+    const { rows } = await client.query(`select pg_has_role(current_user, $1, 'SET') as can_set`, [OWNER_ROLE]);
+    step(`${s.masterUser} ${rows[0].can_set ? 'can' : 'cannot'} SET ROLE ${OWNER_ROLE}`);
+  }
+  if (existing.includes('users')) {
+    step(`Initialised: ${existing.length} tables, views and sequences in public`);
+  } else if (existing.length) {
+    step(`Not initialised, but public already has ${existing.length} objects (${existing.slice(0, 5).join(', ')}); db-init would refuse`);
+  } else {
+    step('Empty: ready for db-init');
+  }
+  return existing.includes('users');
+}
+
+// ---------------------------------------------------------------------------------------
+// Main
+// ---------------------------------------------------------------------------------------
+
+async function main() {
+  const s = readSettings(process.argv.slice(2));
+  if (s.help) {
+    process.stdout.write(HELP);
+    return 0;
+  }
+  const started = Date.now();
+  const what = {
+    init: `initialise with roles.sql, schema.sql, seed.sql${s.seedDemo ? ', seed-demo.sql' : ''}`,
+    check: 'check only (changes nothing)',
+    'seed-demo-only': 'add seed-demo.sql to an initialised database',
+    'sync-app-password': `set ${APP_ROLE}'s password from its secret`,
+  }[s.mode];
+  say('SRCA database initialiser');
+  step(`Target: database ${s.database} on ${s.host}:${s.port}, ${s.tls ? 'TLS verified with certs/rds-global-bundle.pem' : 'no TLS (localhost)'}`);
+  step(`Mode:   ${what}`);
+
+  const master = await masterCredentials(s);
+  const needsApp = s.mode === 'init' || s.mode === 'sync-app-password';
+  const appCreds = needsApp ? await appCredentials(s) : undefined;
+  s.masterUser = master.user;
+
+  const client = await connect(s, master);
+  stage = 'connected';
+  let initialised = false;
+  try {
+    const info = await describeSession(client);
+    step(`Connected as ${info.user} to PostgreSQL ${info.version}${info.tls ? ` over ${info.tls}` : ' without TLS'}${info.superuser ? ' (superuser)' : ''}`);
+    if (info.version_num < 160000) {
+      throw new Error('PostgreSQL 16 or later is required (db/roles.sql grants role membership WITH SET).');
+    }
+    if (s.mode === 'check') initialised = await runCheck(client, s);
+    else if (s.mode === 'init') await runInit(client, s, appCreds);
+    else if (s.mode === 'seed-demo-only') await runSeedDemoOnly(client, s);
+    else await runSyncAppPassword(client, appCreds);
+  } finally {
+    await client.end().catch(() => {});
+  }
+
+  if (needsApp) await verifyAppLogin(s, appCreds);
+  else if (s.mode === 'check' && initialised && s.appSecretId) await verifyAppLogin(s, await appCredentials(s));
+
+  const secs = ((Date.now() - started) / 1000).toFixed(1);
+  if (s.mode === 'init') {
+    say(`Done in ${secs} s. The database is ready; the app connects as ${APP_ROLE}.`);
+    if (!s.seedDemo) say('  For the demo data, run again with --seed-demo-only.');
+  } else if (s.mode === 'sync-app-password') {
+    say(`Done in ${secs} s. Restart the app servers so they read the new secret (infra/DB_INIT.md).`);
+  } else {
+    say(`Done in ${secs} s.`);
+  }
+  return 0;
+}
+
+try {
+  process.exitCode = await main();
+} catch (err) {
+  if (err instanceof Refused) {
+    console.error(`\nRefused: ${err.message}`);
+    process.exitCode = EXIT_REFUSED;
+  } else {
+    console.error(`\ndb-init failed: ${err.message}`);
+    if (stage === 'committed') {
+      console.error('  The database changes above were committed; only what came after them failed.');
+    } else if (stage === 'connected') {
+      console.error('  Nothing was changed in the database (it all runs in one transaction). Fix the cause and run it again.');
+    }
+    process.exitCode = 1;
+  }
+}

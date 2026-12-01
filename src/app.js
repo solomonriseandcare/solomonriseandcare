@@ -391,8 +391,10 @@ export async function createApp() {
   });
   app.locals.sessionStore = sessionStore;
 
-  // The cheap health probe is answered before the session layer (see routes/health.js).
+  // The cheap health probe is answered before the session layer (see routes/health.js),
+  // and so is /.well-known/assetlinks.json, which is built from config alone.
   app.use('/api/health', healthRouter);
+  app.use(wellKnownRouter);
 
   app.use(
     session({
@@ -427,7 +429,6 @@ export async function createApp() {
 
   // 11. Routes. Specific prefixes first; the catch-all public router last.
   app.use('/api/health', deepHealthRouter);
-  app.use(wellKnownRouter);
   app.use(authRouter);
   app.use(mediaRouter);
   app.use('/api/public', publicApiRouter);

@@ -2391,3 +2391,112 @@ another. "§" numbers refer to the specification.
   `fetch` and the email transport with `setEmailTransportForTests`, so no test reaches
   the internet or SES. The Data screen test reads every table from `tables.js` and the
   live catalog, so a table added without a descriptor fails the build.
+
+## 36. Deployment (phase 8)
+The commands are in `infra/README.md` (steps (a) to (n)), `infra/DB_INIT.md`,
+`infra/iam/README.md` and `twa/README.md`.
+
+- **Deployment policy `RollingWithAdditionalBatch`, batch size 1** (§17.6 says "the
+  rolling deployment policy", whose Beanstalk value is `Rolling`). With Auto Scaling at
+  min 1, plain `Rolling` takes the only instance out of the load balancer while it
+  deploys, so every deploy would answer 503 for a few minutes. The additional batch
+  starts a new instance first. `RollingWithAdditionalBatch` is Beanstalk's rolling
+  policy with an extra batch; setting `DeploymentPolicy: Rolling` in
+  `.ebextensions/01-options.config` restores the literal value.
+- **The environment is created with the AWS CLI** (`create-environment` with an
+  options file), not the console or `eb create`. The console and the EB CLI write
+  "recommended values" for the deployment policy, batch size, health check URL and
+  health reporting, and those override `.ebextensions`; the CLI sets only what it is
+  given.
+- **The saved configuration comes from `eb config save`** (§17.6), with a copy of
+  `.ebextensions/01-options.config` beside it in the evidence zip, because a saved
+  configuration holds only the settings applied directly to the environment. The AWS
+  CLI's `create-configuration-template` is the fallback if the EB CLI fails in
+  CloudShell.
+- **Environment-specific options live on the environment, shared ones in
+  `.ebextensions`.** VPC, subnets, groups, instance profile, the secret ARNs (whose
+  random suffix exists only after the secret does) and the certificate ARN are passed
+  to `create-environment`; `.ebextensions` keeps placeholders for them and everything
+  that is the same in every environment.
+- **Instances `t4g.small` (arm64).** §17.6 allows `t4g.small` or `t3.small`; the
+  Graviton type costs less, and no dependency has native code.
+- **Instance security group: `DisableDefaultEC2SecurityGroup=true` with `app-sg`, and
+  no `ManagedSecurityGroup`.** This is the guide's own example for a load-balanced
+  environment without the default group, and it keeps the diagram to §17.2's four
+  groups. `ManagedSecurityGroup` is left out because Beanstalk then adds a rule to the
+  instances' group, and `app-sg` belongs to the network stack, which already holds
+  that rule. `infra/README.md` step (g) checks the result and drift.
+- **HTTPS listener policy `ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09`**, not the API
+  default `ELBSecurityPolicy-2016-08`, which still accepts TLS 1.0. It is the policy
+  the console now picks for new listeners; its TLS 1.2 ciphers work on Android 5 and
+  later.
+- **nginx `client_max_body_size 52M`**, not §17.6's `12M`. The media library's form
+  without script accepts up to 5 files of up to 10 MB in one request (phase 4). With
+  12M, such a request would get nginx's bare 413 page instead of the app's message.
+  52M covers 5 × 10 MB plus a thumbnail and the multipart envelope. Every other upload
+  is one file per request. The cost is that nginx buffers bodies up to 52 MB from
+  anyone before the app sees them; the app still refuses unauthenticated uploads and
+  caps form and JSON bodies at 64 KB and 256 KB.
+- **Instance role: the managed `AWSElasticBeanstalkWebTier` policy stays attached
+  (§17.6 names it), with an explicit Deny** in the inline policy for its
+  `aws-marketplace` subscription and Bedrock actions (added by AWS in version 9 for AI
+  environment analysis). A Deny is shorter than a customer managed copy and keeps
+  AWS's future changes to the rest. Beanstalk's AI environment analysis cannot work
+  here; nobody uses it.
+- **SES permission uses `identity/*` with a `ses:FromAddress` condition** while the
+  account is in the SES sandbox, because SES then also checks the recipient's identity.
+  It can narrow to the domain identity after production access. `infra/README.md` step
+  (g2) tests it with the policy simulator and a real email.
+- **`MAIL_FROM` on Beanstalk is the bare address `hello@solomonriseandcare.org`.**
+  The Elastic Beanstalk guide does not allow `&`, `<` or `>` in property values, so
+  "Solomon Rise & Care Association <hello@…>" cannot be set safely. Recipients see the
+  address without a name. Follow-up code change (not made in phase 8, to keep app code
+  unchanged): an optional `MAIL_FROM_NAME` property without `&`, for example
+  `Solomon Rise and Care Association`, that `src/services/email.js` combines with the
+  address.
+- **`TWA_SHA256_FINGERPRINTS` holds the Play app signing key only by default.** A
+  second fingerprint needs a comma, which the guide's list of allowed characters also
+  leaves out. Testers install from the internal testing track, which the app signing
+  key covers; the upload key is an optional, untested addition (`twa/README.md`).
+- **`/.well-known/assetlinks.json` is answered before the session layer**, next to
+  `/api/health`, so it never touches the database, with a 5-minute public cache. It
+  stays behind the HTTPS fallback: Google fetches it over HTTPS, which is not
+  redirected. With no fingerprints set it lists none.
+- **RDS storage autoscaling up to 100 GiB**, on top of §17.4's 20 GB gp3. Photos and
+  PDFs are stored in Postgres, so the database grows; autoscaling adds storage only
+  when free space runs low and costs nothing until then. `docs/COSTS.md` prices the
+  storage.
+- **RDS details the spec leaves open:** backups at 14:00–14:30 UTC (01:00 in Honiara),
+  maintenance Sunday 15:00–15:30 UTC, CA `rds-ca-rsa2048-g1` (in
+  `certs/rds-global-bundle.pem`), Extended Support disabled so it cannot start billing
+  without a decision, and the default parameter group (`rds.force_ssl` is already 1 on
+  PostgreSQL 15 and later).
+- **The database is initialised by a Node script, `scripts/db-init.mjs`, not `psql`**
+  (§17.4 only says to run the SQL from a CloudShell VPC environment). It runs all files
+  in one transaction, refuses a non-empty database, and reads both passwords from
+  Secrets Manager without anyone seeing or typing them. `psql` cannot do the last
+  part, because a VPC environment has no upload and shares no files with the regular
+  one.
+- **A temporary stack `srca-prod-dbinit-endpoints`** for that step: an S3 gateway
+  endpoint, a Secrets Manager interface endpoint (billed by the hour, one AZ), its own
+  security group (a fifth group, HTTPS from `cloudshell-sg` only), and a private S3
+  bucket for the bundle. Without a NAT gateway (§17.2) a VPC environment has no other
+  path to S3 or Secrets Manager. Everything is deleted when the step ends
+  (`infra/DB_INIT.md` step 7), so the lasting network keeps §17.2's four groups.
+- **The restore test's "local copy of the app" runs in a CloudShell VPC environment**
+  (`infra/README.md` step (n)). The restored instance is private and there is no NAT
+  or VPN, so a laptop cannot reach it. The copy runs with `NODE_ENV` and `EMAIL_MODE`
+  unset, so it sends no email.
+- **Cloudflare DNS: the apex is "DNS only"** (a flattened CNAME to the Beanstalk
+  name). Through Cloudflare's proxy, `req.ip` would become a Cloudflare address (the
+  app trusts exactly two proxy hops), TLS would end at a third party, and caching
+  would save nothing at this traffic. **`www` is a proxied CNAME with a Cloudflare 301
+  to the apex**, so one host holds sign-in cookies and the ACM certificate need not
+  list `www`. The cost is that Cloudflare's DDoS protection does not front the ALB;
+  AWS Shield Standard still applies. Route 53 is not used: §17.7 allows a CNAME
+  instead of a Route 53 alias, and the domain's DNS is already on Cloudflare.
+- **DMARC starts at `p=none`** (§13), with an optional `rua` address if SRCA has a
+  mailbox for reports.
+- **Logs stream to CloudWatch Logs, kept 14 days, and kept after the environment is
+  terminated.** The app writes JSON lines to stdout; 14 days covers a support question
+  about last week at little cost.
