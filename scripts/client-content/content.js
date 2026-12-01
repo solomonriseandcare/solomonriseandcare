@@ -40,6 +40,8 @@ const LOADER_NOTE_END = 'published from the command line (client content)';
 
 /** SRCA's own words. */
 export const CHANGE_NOTE = `SRCA’s own words from its content pack of 2026-12-01, ${LOADER_NOTE_END}`;
+/** The staff count from SRCA's deck, chosen by the team in place of the spec's 115. */
+export const TEAM_SIZE_NOTE = `SRCA’s staff count from its November 2026 deck (110, in place of the spec’s 115; team decision), ${LOADER_NOTE_END}`;
 /** Our history: the spec's founding-year sentence, then SRCA's own words. */
 export const HISTORY_NOTE = `The founding year from the spec’s starting text, then SRCA’s own words from its content pack of 2026-12-01, ${LOADER_NOTE_END}`;
 
@@ -149,6 +151,10 @@ export const BLOCKS = Object.freeze([
   { key: 'contact.details.body', type: 'rich_text', value: CONTACT, from: 'CLIENT_CONTENT §7', note: CHANGE_NOTE },
   { key: 'our_work.education.goals.body', type: 'rich_text', value: EDUCATION_GOALS, from: 'CLIENT_CONTENT §8 (Future Planning)', note: CHANGE_NOTE },
   { key: 'our_work.basic_needs.goals.body', type: 'rich_text', value: BASIC_NEEDS_GOALS, from: 'CLIENT_CONTENT §8 (Future Planning)', note: CHANGE_NOTE },
+  // The team's decision (2026-12-01): the About page uses the deck's staff count, 110,
+  // in place of the spec's "about 115", so it agrees with the 110 local employees the
+  // projects loader shows on Local building crews.
+  { key: 'about.team.size', type: 'text', value: 'About 110 people work with SRCA', from: 'SRCA’s deck (November 2026), team decision 2026-12-01', note: TEAM_SIZE_NOTE },
 ].map((b) => Object.freeze(b)));
 
 /**
@@ -174,7 +180,6 @@ export const HELD_BACK = Object.freeze([
   { what: 'Acknowledgements paragraph naming the Church (§6)', marker: 'spiritual guidance' },
   { what: '"Tuition assistance … authorized provider of Church P-13 funds" (§8, client-content only)', marker: 'P-13' },
   { what: '"Partnering with local Church leaders to identify urgent needs." (§8, client-content only)', marker: 'Partnering with local Church leaders' },
-  { what: 'Team size from the deck (110 employees): "About 115 people work with SRCA" stays (§9)', marker: '110 employees' },
   { what: 'Any programme figures (none are in the profile; public numbers come from approved field data)', marker: null },
 ].map((h) => Object.freeze(h)));
 

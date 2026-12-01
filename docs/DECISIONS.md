@@ -2972,6 +2972,11 @@ how they reach the site:
   loads photos without looking at the text. The text and the list are written in one
   transaction that locks the planned blocks and checks they have not changed since the
   plan; an editor's save in between stops the run with nothing written.
+- **Team size (added 2026-12-01).** The team chose the deck's staff count over the spec's
+  "about 115": the loader also publishes `about.team.size` = "About 110 people work with
+  SRCA" (its own change note says so), so About agrees with the 110 local employees on
+  Local building crews (§47). The registry default stays the spec's sentence; Restore
+  brings it back.
 
 ## 47. SRCA's real programmes and figures replace the example data (user decision, 2026-12-01)
 
