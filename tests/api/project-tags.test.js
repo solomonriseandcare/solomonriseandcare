@@ -140,7 +140,7 @@ describe('Our impact', () => {
 
     // The three headline figures sit in the header (user request); there is no results table.
     const figures = doc.querySelectorAll('.impact-figures .impact-figure');
-    assert.deepEqual(figures.map((f) => text(f.querySelector('.impact-figure__label'))), ['Children kept in school', 'WASH stations built for families', 'Local jobs created']);
+    assert.deepEqual(figures.map((f) => text(f.querySelector('.impact-figure__label'))), ['Children kept in school', 'Wash stations built for families', 'Local jobs created']);
     assert.equal(doc.querySelector('.results-table'), null, 'no results table');
     const hero = doc.querySelector('.page-hero.page-hero--joined');
     assert.ok(hero?.nextElementSibling?.classList.contains('impact-figures'), 'the figures follow the banner');

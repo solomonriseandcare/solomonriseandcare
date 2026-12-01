@@ -60,7 +60,7 @@ export const blocks = [
     // from its deck), one parallel sentence each.
     default: ul([
       item('Education', 'School fees from nursery to Form 7, with uniforms, books, and supplies, so every child has the chance to learn and grow.'),
-      item('Clean water', 'WASH stations with a water tank, toilet, shower, and sink at family homes, for safe water and healthier living.'),
+      item('Clean water', 'Wash stations with a water tank, toilet, shower, and sink at family homes, for safe water and healthier living.'),
       item('Safe homes', 'Repairs and rebuilding for widows, the elderly, and single parents, with homes reinforced against cyclones.'),
       item('Humanitarian aid', 'Food support and emergency relief for families who have no other help.'),
       item('Jobs', 'Local crews who do the building work, and new businesses SRCA owns: a job first, then a business.'),

@@ -97,7 +97,7 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     const figures = m.querySelectorAll('#results .impact-figure');
     assert.deepEqual(
       figures.map((f) => f.querySelector('.impact-figure__label').text),
-      ['Children kept in school', 'WASH stations built for families', 'Local jobs created'],
+      ['Children kept in school', 'Wash stations built for families', 'Local jobs created'],
     );
     // One figure per area, the same three as Our impact's header.
     const impact = parse((await request.get('/about/impact').expect(200)).text);

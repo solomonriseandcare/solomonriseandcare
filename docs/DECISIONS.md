@@ -3208,6 +3208,20 @@ The user asked for these changes on 2026-12-01, one at a time, after §48.
 - **Get involved opens with a short introduction** (`get_involved.form.intro`,
   formatted text): the ways to get involved and what to do, so the form doesn't start
   abruptly. Emptying it starts the page with the form.
+- **"WASH" is written "wash"** ("Wash" at the start of a title or sentence) across the
+  site's own text: About's What we do, Home's and Our impact's figure label, and the
+  projects loader's programs, numbers, map cards and text (user request, 2026-12-01).
+  The metric's key stays `wash_stations_built`. One photo's description and caption in
+  Photos & files ("A completed WASH station") came from SRCA's photo list and is left
+  for staff to change there.
+- **The projects loader now brings its own earlier words up to date**
+  (`scripts/load-srca-projects.mjs`): an existing program's summary, goals and map card
+  while their live version is the loader's (its change note) with no draft on top; its
+  name and area while they still hold a value an earlier `data.js` loaded (`EARLIER`);
+  and a number it created while that number still has only its untouched first version.
+  Anything a person changed is reported "kept (edited)" and left alone. Before this, a
+  rerun never changed an existing program, so wording fixes in `data.js` didn't reach
+  production.
 - **Sign-in screens** (the bare layout): SRCA's full logo above a white card with an
   accent stripe, on the deep brand background. The logo is a CSS background
   (decorative, so the screen's words stay all CMS text); the stylesheet test now

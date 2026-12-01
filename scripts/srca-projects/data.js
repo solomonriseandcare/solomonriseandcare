@@ -26,6 +26,18 @@ export const CHANGE_NOTE = `SRCA’s programs and figures, ${NOTE_END}`;
 export const isLoaderNote = (note) => typeof note === 'string' && note.endsWith(NOTE_END);
 export const CLIENT_APP_VERSION = 'srca-program-data';
 
+/**
+ * Values earlier versions of this file loaded, so a later run can tell this loader's
+ * own words (updated to the current ones) from a person's edits (left alone). A
+ * project's name and area have no change note to go by, so they are listed here.
+ */
+export const EARLIER = Object.freeze({
+  /** project slug → names it was loaded with before */
+  names: Object.freeze({ 'wash-stations': ['WASH stations at family homes'] }),
+  /** areas every project may have been loaded with before */
+  areas: Object.freeze(['Honiara and Guadalcanal']),
+});
+
 // Area-level points (2 decimals, §2.7). SRCA's team works from Honiara; the materials
 // give no village or suburb, so every programme sits in the Honiara area, spread a
 // little so the map's pins don't stack on one point (best guess).
@@ -43,9 +55,9 @@ export const METRICS = Object.freeze([
     order: 1, // position on Our impact's results table
     label: 'People served',
     definitionText:
-      'People SRCA’s programs directly serve: children and youth whose school fees SRCA pays, people living in homes with an SRCA WASH station, and widows and single mothers receiving SRCA food support. Figures come from SRCA’s own program records.',
+      'People SRCA’s programs directly serve: children and youth whose school fees SRCA pays, people living in homes with an SRCA wash station, and widows and single mothers receiving SRCA food support. Figures come from SRCA’s own program records.',
     dedupeRuleText:
-      'Each program counts a person once. Someone helped by two programs, such as a child in school whose family also has a WASH station, may be counted in both.',
+      'Each program counts a person once. Someone helped by two programs, such as a child in school whose family also has a wash station, may be counted in both.',
   },
   {
     key: 'employees',
@@ -53,11 +65,11 @@ export const METRICS = Object.freeze([
     approve: true,
     order: 3, // position on Our impact's results table
     label: 'Local employees',
-    definitionText: 'People SRCA employs in the Solomon Islands, including the local crews who build WASH stations and repair homes.',
+    definitionText: 'People SRCA employs in the Solomon Islands, including the local crews who build wash stations and repair homes.',
     dedupeRuleText: 'Each person is counted once, whatever work they do.',
   },
   {
-    label: 'WASH stations built',
+    label: 'Wash stations built',
     approve: true,
     order: 2, // position on Our impact's results table
     settings: { unit: 'stations', valueType: 'integer', aggregation: 'sum', period: 'all_time', pillarKey: 'basic_needs' },
@@ -134,7 +146,7 @@ export const PROJECTS = Object.freeze([
   },
   {
     slug: 'wash-stations',
-    name: 'WASH stations at family homes',
+    name: 'Wash stations at family homes',
     type: 'Water well or tank',
     focus: 'water',
     tags: ['basic-needs'],
@@ -145,15 +157,15 @@ export const PROJECTS = Object.freeze([
     status: 'active',
     startDate: '2025-06-01', // best guess
     summary:
-      'A WASH station gives a family a water tank, toilet, shower, and sink at their own home, for safe drinking water and better hygiene. SRCA’s local crews build each one, so this work also creates jobs.',
-    goals: 'Build more WASH stations, especially in rural communities, and promote hygiene and sanitation to prevent disease.',
+      'A wash station gives a family a water tank, toilet, shower, and sink at their own home, for safe drinking water and better hygiene. SRCA’s local crews build each one, so this work also creates jobs.',
+    goals: 'Build more wash stations, especially in rural communities, and promote hygiene and sanitation to prevent disease.',
     entryType: 'people_served',
     figures: [
-      { metric: 'WASH stations built', value: 105, what: 'WASH stations built at family homes' },
+      { metric: 'Wash stations built', value: 105, what: 'wash stations built at family homes' },
       { metric: 'people_served', value: 450, what: 'people served with safe water and sanitation (450+)' },
     ],
     photo: '28-wash-station.jpg',
-    pin: { title: 'WASH stations', text: 'A water tank, toilet, shower, and sink at a family’s own home, built by SRCA’s local crews.', art: 'tank', order: 2 },
+    pin: { title: 'Wash stations', text: 'A water tank, toilet, shower, and sink at a family’s own home, built by SRCA’s local crews.', art: 'tank', order: 2 },
   },
   {
     slug: 'safe-homes',
@@ -207,12 +219,12 @@ export const PROJECTS = Object.freeze([
     status: 'active',
     startDate: '2025-06-01', // best guess
     summary:
-      'SRCA’s own local crews build the WASH stations and repair the homes, so the work that brings clean water and safe homes also creates steady jobs. For many crew members it is their first formal job.',
+      'SRCA’s own local crews build the wash stations and repair the homes, so the work that brings clean water and safe homes also creates steady jobs. For many crew members it is their first formal job.',
     goals: 'Give more people their first job and the skills that come with it: a job first, then a business.',
     entryType: 'business_metrics',
     figures: [{ metric: 'employees', value: 110, what: 'local employees' }],
     photo: '18-crew-at-tank.jpg',
-    pin: { title: 'Local building crews', text: 'SRCA’s own crews build the WASH stations and repair homes, so the work also creates local jobs.', art: 'house', order: 3 },
+    pin: { title: 'Local building crews', text: 'SRCA’s own crews build the wash stations and repair homes, so the work also creates local jobs.', art: 'house', order: 3 },
   },
   {
     slug: 'microloans',
@@ -288,7 +300,7 @@ export const BLOCKS = Object.freeze([
   {
     key: 'accountability.money.body',
     value:
-      p('SRCA’s funds go to its programs: school fees, uniforms, books, and supplies for children; WASH stations and home repairs for families; food support for widows and single mothers; and the wages of the local crews who do the building work.'),
+      p('SRCA’s funds go to its programs: school fees, uniforms, books, and supplies for children; wash stations and home repairs for families; food support for widows and single mothers; and the wages of the local crews who do the building work.'),
   },
   {
     key: 'contact.people.empty',
@@ -298,7 +310,7 @@ export const BLOCKS = Object.freeze([
     key: 'our_work.jobs.goals.body',
     // The same kind of list as the other areas' goals: one full sentence each.
     value: ul([
-      'Grow the local crews who build WASH stations and repair homes: a job first, then a business.',
+      'Grow the local crews who build wash stations and repair homes: a job first, then a business.',
       'Run two six-month pilots of businesses SRCA owns, a café and shave ice shop and a farm.',
       'Help people who have learned to work move on to running a business of their own.',
     ]),

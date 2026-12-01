@@ -106,10 +106,10 @@ export const blocks = [
     section: FIGURES,
     label: 'Words under the clean water figure',
     type: 'text',
-    default: 'WASH stations built for families',
+    default: 'Wash stations built for families',
     maxLength: 40,
     required: true,
-    help: 'The number is the approved “WASH stations built” figure.',
+    help: 'The number is the approved “Wash stations built” figure.',
   },
   {
     key: 'impact.figures.jobs',

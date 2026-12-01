@@ -13,7 +13,7 @@
 //      figure leaves the website (they stay in the database; turning it on brings them
 //      back).
 //   2. Writes what each number means (replacing "Needs SRCA definition"), creates the
-//      two numbers SRCA counts that the seed has no row for (WASH stations, microloans),
+//      two numbers SRCA counts that the seed has no row for (wash stations, microloans),
 //      and approves the ones with figures for the website.
 //   3. Adds the eight programmes as published projects with their tags, public text and
 //      (when the client photos are in the media library) cover photos; active ones get
@@ -23,10 +23,15 @@
 //   5. Features three programmes on the map.
 //   6. Publishes the website text the client-content loader leaves open (no amounts).
 //
-// Safe to run again: a project whose address (slug) exists is left alone, a figure is
-// recorded once, a pin once per project, number text only while it still holds the
-// seed's placeholder or this loader's own words, and website text only while it is a
-// placeholder or this loader's own text with nothing unpublished on top. Run the
+// Safe to run again, and a later run brings this loader's own earlier words up to date
+// without touching anything a person changed: a project whose address (slug) exists
+// is not created again, and its name and area change only while they still hold a
+// value this file loaded before (EARLIER in data.js), its summary, goals and map card
+// only while the live version is this loader's (its change note) with no draft on
+// top; a figure is recorded once and a pin created once per project; number text
+// changes only while it still holds the seed's placeholder, this loader's own words,
+// or (a number this loader created) its untouched first version; and website text only
+// while it is a placeholder or this loader's own text with nothing unpublished on top. Run the
 // client-content loader first (it publishes SRCA's mission, history and photos), then
 // this one.
 //
@@ -40,7 +45,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { AS_OF, BLOCKS, CHANGE_NOTE, CLIENT_APP_VERSION, METRICS, PROJECTS, SOURCE, isLoaderNote } from './srca-projects/data.js';
+import { AS_OF, BLOCKS, CHANGE_NOTE, CLIENT_APP_VERSION, EARLIER, METRICS, PROJECTS, SOURCE, isLoaderNote } from './srca-projects/data.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const DEFAULT_CONTENT_DIR = path.resolve(ROOT, '..', 'team-inputs', 'client-materials');
@@ -56,6 +61,8 @@ Usage: node scripts/load-srca-projects.mjs [--dry-run | --apply] [--as EMAIL] [-
                      already in the media library. Default: ${DEFAULT_CONTENT_DIR}`;
 
 const PLACEHOLDER_METRIC_TEXT = /^\s*needs srca definition/i;
+/** The change note metrics.createMetric gives a new number's first version. */
+const CREATED_NOTE = 'First version';
 
 function parse(argv) {
   const { values } = parseArgs({
@@ -163,7 +170,13 @@ export async function main(argv = process.argv.slice(2), { log = console.log } =
       row = await db('metric_definitions').where({ id: created.id }).first();
     } else {
       const live = row.published_version_id ? await db('metric_definition_versions').where({ id: row.published_version_id }).first() : null;
-      const ours = live && (PLACEHOLDER_METRIC_TEXT.test(live.definition_text ?? '') || isLoaderNote(live.change_note));
+      // A number this loader created (no seed key) that nobody has edited still holds its
+      // only version, "First version" (metrics.createMetric's note), so it is ours too.
+      const untouchedCreated =
+        !m.key &&
+        live?.change_note === CREATED_NOTE &&
+        Number((await db('metric_definition_versions').where({ metric_definition_id: row.id }).count('* as n').first()).n) === 1;
+      const ours = live && (PLACEHOLDER_METRIC_TEXT.test(live.definition_text ?? '') || isLoaderNote(live.change_note) || untouchedCreated);
       const same = live && live.label === m.label && live.definition_text === m.definitionText && (live.dedupe_rule_text ?? null) === (m.dedupeRuleText ?? null);
       const draft = row.draft_version_id && row.draft_version_id !== row.published_version_id;
       if (same) note('number', name, 'same text');
@@ -214,17 +227,39 @@ export async function main(argv = process.argv.slice(2), { log = console.log } =
     }
     let projectId = existing?.id ?? null;
     if (existing) {
+      // This loader's own earlier words are brought up to date; a person's edits are
+      // left alone. Name and area: only while they still hold a value this file loaded
+      // before (EARLIER). Summary, goals and cover: only while the live text is this
+      // loader's (its change note) and no draft is waiting.
+      const details = {};
+      if (existing.name !== p.name && (EARLIER.names[p.slug] ?? []).includes(existing.name)) details.name = p.name;
+      if (existing.area_label !== p.area && EARLIER.areas.includes(existing.area_label)) details.area_label = p.area;
+      if (Object.keys(details).length) {
+        note('project', p.name, 'update details');
+        if (opts.apply) {
+          await db.transaction(async (trx) => {
+            await trx('projects').where({ id: existing.id }).update(details);
+            const before = Object.fromEntries(Object.keys(details).map((k) => [k, existing[k]]));
+            await audit({ user, id: null, ip: null, headers: {}, get: () => undefined }, { action: 'project.update', entityType: 'project', entityId: existing.id, before, after: { ...details, note: CHANGE_NOTE } }, trx);
+          });
+        }
+      }
       // Photos can arrive after the project (the client-content loader adds them): a
       // project still showing this loader's text with no cover gets its cover then.
       const live = existing.published_version_id ? await db('project_versions').where({ id: existing.published_version_id }).first() : null;
       const draft = existing.draft_version_id && existing.draft_version_id !== existing.published_version_id;
-      if (coverId && live && !live.cover_media_id && isLoaderNote(live.change_note) && !draft) {
-        note('project', p.name, 'add cover');
+      const ownText = live && isLoaderNote(live.change_note) && !draft;
+      const cover = live?.cover_media_id ?? coverId ?? null;
+      const textChanged = live && ((live.summary ?? '') !== p.summary || (live.goals ?? '') !== p.goals);
+      const addCover = Boolean(coverId && live && !live.cover_media_id);
+      if (ownText && (textChanged || addCover)) {
+        note('project', p.name, textChanged ? 'write text' : 'add cover');
         if (opts.apply) {
-          await projects.saveProjectText(existing.id, { summary: live.summary ?? '', goals: live.goals ?? '', coverMediaId: coverId }, { user, changeNote: CHANGE_NOTE });
+          await projects.saveProjectText(existing.id, { summary: p.summary, goals: p.goals, coverMediaId: cover ?? '' }, { user, changeNote: CHANGE_NOTE });
           await projects.publishProjectText(existing.id, { user });
         }
-      } else note('project', p.name, 'exists');
+      } else if (textChanged) note('project', p.name, 'kept (edited)');
+      else if (!Object.keys(details).length) note('project', p.name, 'exists');
     } else {
       note('project', p.name, `add (${p.status})`);
       for (const [what, map, k] of [['kind', types, p.type], ['focus area', foci, p.focus], ['province', provinces, p.province]]) {
@@ -311,9 +346,21 @@ export async function main(argv = process.argv.slice(2), { log = console.log } =
 
     // On the map (the tour shows only projects with an approved entry).
     if (p.pin) {
-      const pin = projectId ? await db('map_pins').where({ project_id: projectId }).whereNull('deleted_at').first('id') : null;
-      if (pin) note('map', p.name, 'pinned');
-      else {
+      const pin = projectId ? await db('map_pins').where({ project_id: projectId }).whereNull('deleted_at').first() : null;
+      if (pin) {
+        // The card's words, brought up to date while they are still this loader's.
+        const live = pin.published_version_id ? await db('map_pin_versions').where({ id: pin.published_version_id }).first() : null;
+        const draft = pin.draft_version_id && pin.draft_version_id !== pin.published_version_id;
+        const changed = live && ((live.card_title ?? null) !== p.pin.title || (live.card_text ?? '') !== p.pin.text);
+        if (!changed) note('map', p.name, 'pinned');
+        else if (!isLoaderNote(live.change_note) || draft || pin.status !== 'published') note('map', p.name, 'kept (edited)');
+        else {
+          note('map', p.name, 'write card');
+          if (opts.apply) {
+            await pins.updatePin(pin.id, { cardTitle: p.pin.title, cardText: p.pin.text, updatedAt: new Date(pin.updated_at).toISOString(), changeNote: CHANGE_NOTE, status: 'published' }, { user });
+          }
+        }
+      } else {
         note('map', p.name, 'feature');
         if (opts.apply) {
           await pins.createPin(

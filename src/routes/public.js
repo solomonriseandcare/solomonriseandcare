@@ -703,7 +703,7 @@ async function loadBusinesses({ slug, projectId } = {}) {
 // website and an entry behind it (§2.2); until then it reads 0.
 //   education  people served by education projects (v_pillar_results' share of
 //              people_served: the children in school through SRCA school fees)
-//   water      WASH stations built (wash_stations_built)
+//   water      Wash stations built (wash_stations_built)
 //   jobs       local employees (employees)
 const KEY_FIGURES = Object.freeze([
   { id: 'education', key: 'impact.figures.education', metric: 'people_served', pillar: 'education' },

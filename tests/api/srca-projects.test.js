@@ -11,7 +11,7 @@ import { createTestApp } from '../helpers/app.js';
 const { request, db } = await createTestApp({ files: ['seed-demo.sql'] });
 const { createUser } = await import('../helpers/auth.js');
 const { main } = await import('../../scripts/load-srca-projects.mjs');
-const { PROJECTS, BLOCKS, AS_OF } = await import('../../scripts/srca-projects/data.js');
+const { PROJECTS, BLOCKS, AS_OF, CHANGE_NOTE } = await import('../../scripts/srca-projects/data.js');
 const { clearSettingsCache } = await import('../../src/services/settings.js');
 const cms = await import('../../src/services/cms.js');
 
@@ -86,6 +86,53 @@ test('the remaining placeholders are filled and no page shows example data', asy
 test('a second run changes nothing', async () => {
   const again = await main(['--apply', '--as', admin.email, '--content-dir', '/nonexistent'], { log: () => {} });
   const changed = again.steps.filter((s) => !['exists', 'recorded', 'pinned', 'same', 'same text', 'already off'].includes(s.outcome));
+  assert.deepEqual(changed, []);
+});
+
+test('a later run brings the loader’s own earlier words up to date and leaves a person’s edits alone', async () => {
+  const projects = await import('../../src/services/projects.js');
+  const pins = await import('../../src/services/pins.js');
+  const wash = PROJECTS.find((p) => p.slug === 'wash-stations');
+  const school = PROJECTS.find((p) => p.slug === 'school-fees');
+  const row = (slug) => db('projects').where({ slug }).first();
+
+  // As an earlier version of data.js left them: "WASH" in capitals and the old area.
+  const w = await row('wash-stations');
+  await db('projects').where({ id: w.id }).update({ name: 'WASH stations at family homes', area_label: 'Honiara and Guadalcanal' });
+  await projects.saveProjectText(w.id, { summary: 'A WASH station gives a family water.', goals: wash.goals, coverMediaId: '' }, { user: admin, changeNote: CHANGE_NOTE });
+  await projects.publishProjectText(w.id, { user: admin });
+  const pin = await db('map_pins').where({ project_id: w.id }).whereNull('deleted_at').first();
+  await pins.updatePin(pin.id, { cardTitle: 'WASH stations', updatedAt: new Date(pin.updated_at).toISOString(), changeNote: CHANGE_NOTE, status: 'published' }, { user: admin });
+  const metric = await db('metric_definitions as md').join('metric_definition_versions as v', 'v.id', 'md.published_version_id').whereRaw("lower(v.label) = 'wash stations built'").first('md.id', 'v.id as versionId');
+  await db('metric_definition_versions').where({ id: metric.versionId }).update({ label: 'WASH stations built' });
+  // A person's own edits, which the loader must keep.
+  const s = await row('school-fees');
+  await db('projects').where({ id: s.id }).update({ name: 'School fees for every child' });
+  await projects.saveProjectText(s.id, { summary: 'Staff wrote this.', goals: school.goals, coverMediaId: '' }, { user: admin, changeNote: 'Tidied by staff' });
+  await projects.publishProjectText(s.id, { user: admin });
+
+  const run = await main(['--apply', '--as', admin.email, '--content-dir', '/nonexistent'], { log: () => {} });
+  const outcome = (step, item) => run.steps.find((x) => x.step === step && x.item === item)?.outcome;
+  assert.equal(outcome('project', wash.name), 'update details');
+  assert.ok(run.steps.some((x) => x.step === 'project' && x.item === wash.name && x.outcome === 'write text'));
+  assert.equal(outcome('map', wash.name), 'write card');
+  assert.equal(outcome('number', 'Wash stations built'), 'write text');
+  assert.equal(outcome('project', school.name), 'kept (edited)');
+
+  const after = await row('wash-stations');
+  assert.equal(after.name, 'Wash stations at family homes');
+  assert.equal(after.area_label, wash.area);
+  assert.equal((await db('project_versions').where({ id: after.published_version_id }).first()).summary, wash.summary);
+  const card = await db('map_pins as m').join('map_pin_versions as v', 'v.id', 'm.published_version_id').where('m.id', pin.id).first('v.card_title');
+  assert.equal(card.card_title, 'Wash stations');
+  assert.equal((await db('metric_definitions as md').join('metric_definition_versions as v', 'v.id', 'md.published_version_id').where('md.id', metric.id).first('v.label')).label, 'Wash stations built');
+  const kept = await row('school-fees');
+  assert.equal(kept.name, 'School fees for every child', 'a name staff changed is kept');
+  assert.equal((await db('project_versions').where({ id: kept.published_version_id }).first()).summary, 'Staff wrote this.');
+
+  // And then it is settled.
+  const again = await main(['--apply', '--as', admin.email, '--content-dir', '/nonexistent'], { log: () => {} });
+  const changed = again.steps.filter((x) => !['exists', 'recorded', 'pinned', 'same', 'same text', 'already off', 'kept (edited)'].includes(x.outcome));
   assert.deepEqual(changed, []);
 });
 
