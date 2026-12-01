@@ -271,11 +271,11 @@ describe('rendering helpers (§8.2)', () => {
     assert.equal(c.link('home.results.more_link', { attrs: { class: 'button' } }), '<a href="https://example.org/report" rel="noopener" data-cms-key="home.results.more_link" class="button">Elsewhere</a>');
     assert.deepEqual(c.value('home.results.more_link'), { label: 'Elsewhere', href: 'https://example.org/report' });
     // A destination that is no longer acceptable renders as text, never as a link.
-    const id = await blockId('nonprofits.funders.link');
+    const id = await blockId('forms.inquiry.privacy_link');
     const [v] = await db('content_versions').insert({ block_id: id, version_no: 9, text_value: 'Jobs', href: 'javascript:alert(1)' }).returning('id');
     await db('content_blocks').where({ id }).update({ published_version_id: v.id, draft_version_id: v.id });
     cms.clearCache();
-    assert.equal((await helpers()).link('nonprofits.funders.link'), '<span data-cms-key="nonprofits.funders.link">Jobs</span>');
+    assert.equal((await helpers()).link('forms.inquiry.privacy_link'), '<span data-cms-key="forms.inquiry.privacy_link">Jobs</span>');
     // Browsers read "\" as "/", so "/\host" would be a link to another site.
     for (const bad of ['javascript:x', 'data:text/html,x', '//evil.example', '/\\evil.example', '/\\/evil.example', '\\\\evil.example', 'https:evil.example', 'java\tscript:x', 'ftp://x']) {
       assert.equal(cms.safeHref(bad), null, bad);

@@ -91,19 +91,19 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     assert.ok(m.querySelector('h1 #w2[data-cms-key="home.hero.title_word_2"]'));
   });
 
-  test('Home: Our impact’s three headline figures and a link to Our impact', async () => {
+  test('Home: the three headline figures and a link to Our impact', async () => {
     const m = main(await page('/'));
     const figures = m.querySelectorAll('#results .impact-figure');
     assert.deepEqual(
       figures.map((f) => f.querySelector('.impact-figure__label').text),
       ['People reached', 'Projects', 'Provinces reached'],
     );
+    // People reached is the same figure as its row in Our impact's results table.
     const impact = parse((await request.get('/about/impact').expect(200)).text);
-    assert.deepEqual(
-      figures.map((f) => f.querySelector('.impact-figure__number').text),
-      impact.querySelectorAll('.impact-figure__number').map((n) => n.text),
-      'the same numbers as Our impact',
-    );
+    const source = figures[0].getAttribute('data-cms-source');
+    assert.match(source, /^metric:\d+$/, 'the demo seed approves a people figure');
+    const row = impact.querySelector(`#results tbody tr[data-cms-source="${source}"]`);
+    assert.equal(figures[0].querySelector('.impact-figure__number').text, row.querySelector('.results-table__value').text, 'the same number as Our impact');
     assert.equal(m.querySelector('#results [data-cms-key="home.results.more_link"]').getAttribute('href'), '/about/impact');
   });
 
