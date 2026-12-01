@@ -1,17 +1,47 @@
-<%# University project board (§6.3, §9.10). Phase 4: the page copy, "How it works"
-    and the university partnership inquiry form (type university). The open problems
-    and the funded teams come from their own tables in phase 7: their two slots are
-    marked below, and until then the Open problems section says there are none (true:
-    nothing can be opened before phase 7). -%>
+<%# University project board (§6.3, §9.10): the open problems, how it works, the funded
+    teams the board chose to show, and the university partnership inquiry form (type
+    university). Problems and teams are records (Admin → University board), so they
+    carry data-cms-source; every word around them is a block in
+    src/content/pages/universities.js (§8.1). `universityBoard` comes from
+    src/routes/site/universities.js; null (a database hiccup) shows the empty state. -%>
+<%
+  const board = locals.universityBoard ?? { problems: [], funded: [] };
+-%>
 <%- include("../partials/public/page-hero", { hero }) %>
 
 <section class="section" id="open-problems" aria-labelledby="universities-problems-heading">
   <div class="wrap">
     <%- cms.text('universities.problems.heading', { tag: 'h2', attrs: { id: 'universities-problems-heading' } }) %>
-    <%# PHASE 7 SLOT: the open problems board (pillar, skills wanted, funding available,
-        closing date and Apply for each open problem, §6.3, §9.10). It replaces this
-        empty-state sentence whenever at least one problem is open. -%>
+<% if (board.problems.length === 0) { -%>
     <%- cms.text('universities.problems.empty', { tag: 'p' }) %>
+<% } else { -%>
+    <div class="card-grid">
+<% for (const p of board.problems) { const titleId = `problem-title-${p.id}`; -%>
+      <article class="content-card"<%- cms.source('open_problem', p.id) %>>
+        <div class="content-card__body">
+<% if (p.isExample) { -%>
+          <p class="content-card__meta"><%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %></p>
+<% } -%>
+          <h3 class="content-card__title"><a id="<%= titleId %>" href="<%= p.applyHref %>"><%= p.title %></a></h3>
+          <ul class="pill-row">
+            <li><span class="pill"<%- cms.source('pillar', p.pillar.id) %>><%= p.pillar.name %></span></li>
+          </ul>
+          <p><%= p.summary %></p>
+<% if (p.skillsWanted) { -%>
+          <p class="content-card__meta"><%- cms.text('universities.problems.skills') %> <%= p.skillsWanted %></p>
+<% } -%>
+<% if (p.fundingText) { -%>
+          <%- cms.text('universities.problems.funding', { tag: 'p', attrs: { class: 'content-card__meta' }, vars: { count: p.fundingText } }) %>
+<% } -%>
+          <%- cms.text('universities.problems.closes', { tag: 'p', attrs: { class: 'content-card__meta' }, vars: { date: p.closesText } }) %>
+          <div class="content-card__footer">
+            <%- cms.text('universities.problems.apply', { tag: 'a', attrs: { href: p.applyHref, class: 'button button--primary', 'aria-describedby': titleId } }) %>
+          </div>
+        </div>
+      </article>
+<% } -%>
+    </div>
+<% } -%>
   </div>
 </section>
 
@@ -22,10 +52,57 @@
   </div>
 </section>
 
-<%# PHASE 7 SLOT: Funded teams and their milestone progress, published only (§6.3),
-    under the heading universities.funded.heading; the section is left out while no
-    funded team is published, so the page never shows an empty heading. -%>
+<%# Funded teams and their milestone progress, published only (§6.3). Left out while
+    none is published, so the page never shows an empty heading. -%>
+<% if (board.funded.length > 0) { -%>
+<section class="section" id="funded-teams" aria-labelledby="universities-funded-heading">
+  <div class="wrap">
+    <%- cms.text('universities.funded.heading', { tag: 'h2', attrs: { id: 'universities-funded-heading' } }) %>
+    <div class="card-grid">
+<% for (const t of board.funded) { const progressId = `funded-progress-${t.id}`; -%>
+      <article class="content-card"<%- cms.source('application', t.id) %>>
+        <div class="content-card__body">
+<% if (t.isExample) { -%>
+          <p class="content-card__meta"><%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %></p>
+<% } -%>
+          <h3 class="content-card__title"><%= t.teamName %></h3>
+          <p class="content-card__meta"><%= t.universityName %></p>
+          <p><%- cms.text('universities.funded.problem') %> <span<%- cms.source('open_problem', t.problem.id) %>><%= t.problem.title %></span></p>
+<% if (t.total === 0) { -%>
+          <%- cms.text('universities.funded.no_milestones', { tag: 'p', attrs: { class: 'content-card__meta' } }) %>
+<% } else { -%>
+          <div class="progress">
+            <%- cms.text('universities.funded.progress', { attrs: { class: 'progress__label', id: `${progressId}-label` }, vars: { count: t.done, n: t.total } }) %>
+            <progress max="<%= t.total %>" value="<%= t.done %>" aria-labelledby="<%= progressId %>-label"></progress>
+          </div>
+          <ul class="checkin-list" aria-label="<%= cms.value('universities.funded.milestones_label') %>">
+<% for (const m of t.milestones) { -%>
+            <li<%- cms.source('milestone', m.id) %>>
+              <%= m.title %>
+              <%- m.done
+                ? cms.text('universities.funded.milestone_done', { attrs: { class: 'badge badge--done' } })
+                : cms.text('universities.funded.milestone_open', { attrs: { class: 'badge badge--active' } }) %>
+<% if (m.dueText && !m.done) { -%>
+              <%- cms.text('universities.funded.due', { attrs: { class: 'content-card__meta' }, vars: { month: m.dueText } }) %>
+<% } -%>
+            </li>
+<% } -%>
+          </ul>
+<% } -%>
+<% if (t.projectHref) { -%>
+          <div class="content-card__footer">
+            <%- cms.text('universities.funded.see_project', { tag: 'a', attrs: { href: t.projectHref, class: 'button' } }) %>
+          </div>
+<% } -%>
+        </div>
+      </article>
+<% } -%>
+    </div>
+  </div>
+</section>
+<% } -%>
 
+<%# Forms sit on the plain background: muted help text on sand misses 4.5:1 (§16). -%>
 <section class="section" id="message-form" aria-labelledby="universities-form-heading">
   <div class="wrap form-section">
     <%- cms.text('universities.form.heading', { tag: 'h2', attrs: { id: 'universities-form-heading' } }) %>

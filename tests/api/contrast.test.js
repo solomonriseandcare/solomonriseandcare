@@ -1287,7 +1287,11 @@ test('every public page: every colour pair meets WCAG AA, and coral is never sma
   const routes = await publicRoutes(ROOT_DIR);
   const { pages } = await discoverPages({
     routes,
-    samples: { '/invite/:token': ['/invite/this-link-does-not-exist'] },
+    // Token pages the site never links to: their "link no longer works" pages (410).
+    samples: {
+      '/invite/:token': ['/invite/this-link-does-not-exist'],
+      '/get-involved/universities/my/:token': ['/get-involved/universities/my/this-link-does-not-exist'],
+    },
     get: async (p) => {
       const res = await request.get(p);
       return { status: res.status, html: /text\/html/.test(res.headers['content-type'] ?? '') && res.status === 200 ? res.text : null };

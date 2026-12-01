@@ -1,0 +1,163 @@
+<%#
+  One open problem (§9.10): what teams read about it (title, summary, details, area of
+  work, skills wanted, funding available, the days applications open and close, status)
+  and its scoring guide (rubric criteria: name, description, weight, maximum score, in
+  order). Admins edit both; editors read them (they score against this guide).
+  New problems use the same page without the guide: a problem is saved as a draft
+  first, then gets its criteria, then opens (services/board.js assertCanOpen).
+  Locals: problem|null, values, errors, criterionProblem {form, errors, values},
+  pillars, statuses, canManage.
+%><%
+  const sel = (a, b) => (String(a ?? '') === String(b) ? ' selected' : '');
+  const action = problem ? `/admin/board/problems/${problem.id}` : '/admin/board/problems';
+  const cp = criterionProblem;
+  const critErrors = (name) => (cp.form === name ? cp.errors : {});
+  const critValues = (name, c) => (cp.form === name ? cp.values : c ? { name: c.name, description: c.description ?? '', weight: c.weightText, maxScore: String(c.maxScore) } : { weight: '1', maxScore: '5' });
+  const statusTone = { open: 'badge--ok', draft: 'badge--needs', closed: 'badge--off', archived: 'badge--off' };
+%>
+<header class="page-header">
+  <h1 class="page-header__title"><%= problem ? problem.title : 'Add an open problem' %></h1>
+  <% if (problem) { %>
+  <p class="page-header__lede">
+    <span class="badge <%= statusTone[problem.status] ?? '' %>"><%= problem.statusLabel %></span>
+    <% if (problem.isExample) { %><span class="badge badge--example">Example</span><% } %>
+    <% if (problem.applicationCount) { %><a href="/admin/board?problem=<%= problem.id %>"><%= problem.applicationCount %> <%= problem.applicationCount === 1 ? 'application' : 'applications' %></a><% } else { %>No applications yet.<% } %>
+  </p>
+  <% } else { %>
+  <p class="page-header__lede">Describe a problem a university student team could help solve. Teams see it on Get involved → Universities once it is open.</p>
+  <% } %>
+</header>
+
+<%- include('_tabs', { current: 'problems' }) %>
+
+<% if (canManage) { %>
+<section class="admin-section panel" aria-labelledby="problem-form-title" id="details">
+  <h2 id="problem-form-title"><%= problem ? 'What teams read' : 'The problem' %></h2>
+  <%- include('../crm/_errors', { errors, id: 'problem-errors' }) %>
+  <form method="post" action="<%= action %>" data-board-form>
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <%- include('../crm/_field', { id: 'problem-title', name: 'title', label: 'Title', value: values.title, error: errors.title, maxlength: 160, required: true }) %>
+    <%- include('../crm/_field', { id: 'problem-summary', name: 'summary', label: 'Summary', help: 'One or two sentences. Shown on the list of open problems.', value: values.summary, error: errors.summary, maxlength: 1000, rows: 3, required: true }) %>
+    <%- include('../crm/_field', { id: 'problem-details', name: 'details', label: 'Details', help: 'What the problem is, who it affects and what a good result looks like. Leave a blank line between paragraphs.', value: values.details, error: errors.details, maxlength: 10000, rows: 10, required: true }) %>
+    <div class="field">
+      <label class="field__label" for="problem-pillar">Area of work</label>
+      <select class="control" id="problem-pillar" name="pillarId" required<% if (errors.pillarId) { %> aria-invalid="true" aria-describedby="problem-pillar-error"<% } %>>
+        <option value="">Choose one</option>
+        <% for (const p of pillars) { %><option value="<%= p.id %>"<%- sel(values.pillarId, p.id) %>><%= p.name %></option><% } %>
+      </select>
+      <% if (errors.pillarId) { %><p class="field__error" id="problem-pillar-error"><%= errors.pillarId %></p><% } %>
+    </div>
+    <%- include('../crm/_field', { id: 'problem-skills', name: 'skillsWanted', label: 'Skills wanted (optional)', help: 'For example: data analysis, engineering, business planning.', value: values.skillsWanted, error: errors.skillsWanted, maxlength: 1000, rows: 3 }) %>
+    <%- include('../crm/_field', { id: 'problem-funding', name: 'fundingAvailableUsd', label: 'Funding available, in US dollars (optional)', help: 'Leave empty if you would rather not say yet.', value: values.fundingAvailableUsd, error: errors.fundingAvailableUsd, maxlength: 16, inputmode: 'decimal' }) %>
+    <fieldset class="fieldset">
+      <legend class="fieldset__legend">When teams can apply</legend>
+      <p class="field__help" id="problem-dates-help">Days in the office’s time zone. Applications close at the end of the closing day. An open problem needs both.</p>
+      <%- include('../crm/_field', { id: 'problem-opens', name: 'opensOn', label: 'Applications open', type: 'date', value: values.opensOn, error: errors.opensOn }) %>
+      <%- include('../crm/_field', { id: 'problem-closes', name: 'closesOn', label: 'Applications close', type: 'date', value: values.closesOn, error: errors.closesOn }) %>
+    </fieldset>
+    <fieldset class="fieldset"<% if (errors.status) { %> aria-describedby="problem-status-error"<% } %>>
+      <legend class="fieldset__legend">Status</legend>
+      <ul class="check-list">
+        <% for (const s of statuses) { %>
+        <li class="check"><input type="radio" id="problem-status-<%= s.key %>" name="status" value="<%= s.key %>"<% if ((values.status ?? 'draft') === s.key) { %> checked<% } %>><label for="problem-status-<%= s.key %>"><%= s.label %></label></li>
+        <% } %>
+      </ul>
+      <% if (errors.status) { %><p class="field__error" id="problem-status-error"><%= errors.status %></p><% } %>
+      <% if (!problem) { %><p class="field__help">A new problem has no scoring guide yet, so save it as a draft first.</p><% } %>
+    </fieldset>
+    <p class="button-row"><button type="submit" class="button button--primary"><%= problem ? 'Save the problem' : 'Save as a draft' %></button>
+      <a class="button" href="/admin/board/problems">Cancel</a></p>
+  </form>
+</section>
+<% } else if (problem) { %>
+<section class="admin-section panel" aria-labelledby="problem-read-title" id="details">
+  <h2 id="problem-read-title">What teams read</h2>
+  <p class="field__help">Only admins change problems. You score applications against the guide below.</p>
+  <dl class="details-list">
+    <dt>Summary</dt><dd><%= problem.summary %></dd>
+    <dt>Area of work</dt><dd><%= problem.pillarName %></dd>
+    <dt>Skills wanted</dt><dd><%= problem.skillsWanted || 'Not stated' %></dd>
+    <dt>Funding available</dt><dd><%= problem.fundingText || 'Not stated' %></dd>
+    <dt>Applications open</dt><dd><%= problem.opensText || 'Not set' %></dd>
+    <dt>Applications close</dt><dd><%= problem.closesText || 'Not set' %></dd>
+  </dl>
+  <h3>Details</h3>
+  <% for (const para of problem.details.split(/\n\s*\n/)) { %><p><%= para %></p><% } %>
+</section>
+<% } %>
+
+<% if (problem) { %>
+<section class="admin-section" aria-labelledby="rubric-title" id="rubric">
+  <h2 id="rubric-title">How applications are scored (<%= problem.criteria.length %> <%= problem.criteria.length === 1 ? 'criterion' : 'criteria' %>)</h2>
+  <p>Reviewers give each criterion a whole number from 0 to its maximum. An application’s weighted score is each criterion’s share of its maximum, weighted, averaged over the submitted reviews. A criterion with weight 2 counts twice as much as one with weight 1.</p>
+  <%- include('../crm/_errors', { errors: cp.form === '_order' ? cp.errors : {}, id: 'rubric-errors' }) %>
+  <% if (problem.criteria.length) { %>
+  <div class="table-wrap">
+    <table class="table">
+      <caption class="visually-hidden">Scoring criteria, in the order reviewers see them</caption>
+      <thead><tr><th scope="col">Criterion</th><th scope="col">Weight</th><th scope="col">Scored from</th><th scope="col">Scores given</th><% if (canManage) { %><th scope="col">Change</th><% } %></tr></thead>
+      <tbody>
+        <% problem.criteria.forEach((c, i) => { %>
+        <tr id="criterion-<%= c.id %>" data-criterion-id="<%= c.id %>">
+          <th scope="row"><%= c.name %><% if (c.description) { %><br><span class="field__help"><%= c.description %></span><% } %></th>
+          <td><%= c.weightText %></td>
+          <td>0 to <%= c.maxScore %></td>
+          <td><%= c.scoreCount %></td>
+          <% if (canManage) { %>
+          <td>
+            <ul class="action-list">
+              <% if (i > 0) { %>
+              <li><form method="post" action="/admin/board/problems/<%= problem.id %>/criteria/<%= c.id %>/move"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="direction" value="up"><button type="submit" class="button button--link">Move up<span class="visually-hidden"> <%= c.name %></span></button></form></li>
+              <% } %>
+              <% if (i < problem.criteria.length - 1) { %>
+              <li><form method="post" action="/admin/board/problems/<%= problem.id %>/criteria/<%= c.id %>/move"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><input type="hidden" name="direction" value="down"><button type="submit" class="button button--link">Move down<span class="visually-hidden"> <%= c.name %></span></button></form></li>
+              <% } %>
+              <% if (!c.scoreCount) { %><li><a class="action-list__danger" href="/admin/board/problems/<%= problem.id %>/criteria/<%= c.id %>/remove">Remove<span class="visually-hidden"> <%= c.name %></span></a></li><% } %>
+            </ul>
+          </td>
+          <% } %>
+        </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <% if (canManage) { %>
+  <% for (const c of problem.criteria) { const name = `criterion-${c.id}`; const v = critValues(name, c); const e = critErrors(name); %>
+  <details class="panel"<% if (cp.form === name) { %> open<% } %>>
+    <summary>Change “<%= c.name %>”</summary>
+    <%- include('../crm/_errors', { errors: e, id: `${name}-errors` }) %>
+    <form method="post" action="/admin/board/problems/<%= problem.id %>/criteria/<%= c.id %>">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <%- include('../crm/_field', { id: `${name}-name`, name: 'name', label: 'Name', value: v.name, error: e.name, maxlength: 120, required: true }) %>
+      <%- include('../crm/_field', { id: `${name}-description`, name: 'description', label: 'What reviewers should look for (optional)', value: v.description, error: e.description, maxlength: 1000, rows: 3 }) %>
+      <%- include('../crm/_field', { id: `${name}-weight`, name: 'weight', label: 'Weight', help: 'Changing it changes every application’s weighted score at once.', value: v.weight, error: e.weight, maxlength: 5, inputmode: 'decimal', required: true }) %>
+      <%- include('../crm/_field', { id: `${name}-max`, name: 'maxScore', label: 'Highest score', help: c.highestScore != null ? `Someone already gave ${c.highestScore}, so it can’t be lower than that.` : 'Scores go from 0 to this number.', value: v.maxScore, error: e.maxScore, maxlength: 3, inputmode: 'numeric', required: true }) %>
+      <p class="button-row"><button type="submit" class="button button--primary">Save the criterion</button></p>
+    </form>
+  </details>
+  <% } %>
+  <% } %>
+  <% } else { %>
+  <%- include('../../partials/admin/empty', {
+        emptyTitle: 'No scoring criteria yet.',
+        emptyText: canManage ? 'Add at least one below. A problem can open for applications once it has one.' : 'An admin adds them before the problem opens.' }) %>
+  <% } %>
+
+  <% if (canManage) { const v = critValues('new', null); const e = critErrors('new'); %>
+  <details class="panel" id="criterion-new"<% if (cp.form === 'new' || !problem.criteria.length) { %> open<% } %>>
+    <summary>Add a criterion</summary>
+    <%- include('../crm/_errors', { errors: e, id: 'criterion-new-errors' }) %>
+    <form method="post" action="/admin/board/problems/<%= problem.id %>/criteria">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <%- include('../crm/_field', { id: 'criterion-new-name', name: 'name', label: 'Name', help: 'For example: Fit with the problem, Feasibility, Benefit to the community.', value: v.name, error: e.name, maxlength: 120, required: true }) %>
+      <%- include('../crm/_field', { id: 'criterion-new-description', name: 'description', label: 'What reviewers should look for (optional)', value: v.description, error: e.description, maxlength: 1000, rows: 3 }) %>
+      <%- include('../crm/_field', { id: 'criterion-new-weight', name: 'weight', label: 'Weight', help: '1 is normal; 2 counts twice as much.', value: v.weight, error: e.weight, maxlength: 5, inputmode: 'decimal', required: true }) %>
+      <%- include('../crm/_field', { id: 'criterion-new-max', name: 'maxScore', label: 'Highest score', help: 'Scores go from 0 to this number. 5 is usual.', value: v.maxScore, error: e.maxScore, maxlength: 3, inputmode: 'numeric', required: true }) %>
+      <p class="button-row"><button type="submit" class="button button--primary">Add the criterion</button></p>
+    </form>
+  </details>
+  <% } %>
+</section>
+<% } %>
+
+<script type="module" src="<%= asset('/js/admin/board.js') %>"></script>

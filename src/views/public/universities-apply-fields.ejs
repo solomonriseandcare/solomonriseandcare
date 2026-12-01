@@ -1,0 +1,18 @@
+<%#
+  The plain text boxes of one group on the application form (universities-apply.ejs),
+  so each box's label, help, message and ARIA ties are written once. Not a page: it is
+  only ever included.
+    fields  [{ name, labelKey, type, helpKey?, optional?, attrs }]; attrs are fixed
+            strings from the including template, never applicant input
+    help, errorEl, describedBy, invalid, required, optional, val  that template's helpers
+-%>
+<% for (const fd of fields) { -%>
+        <div class="field">
+          <label class="field__label" for="app-<%= fd.name %>"><%- cms.text(fd.labelKey) %> <%- fd.optional ? optional() : required() %></label>
+<% if (fd.helpKey) { -%>
+          <%- help(fd.name, fd.helpKey) %>
+<% } -%>
+          <%- errorEl(fd.name) %>
+          <input class="control" id="app-<%= fd.name %>" name="<%= fd.name %>" type="<%= fd.type %>" <%- fd.attrs %><%= fd.optional ? '' : ' required' %> value="<%= val(fd.name) %>"<%- describedBy(fd.name, fd.helpKey) %><%- invalid(fd.name) %>>
+        </div>
+<% } -%>

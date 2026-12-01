@@ -37,7 +37,7 @@ Residual risk:
 
 - A real-time phishing page that relays the password and a fresh code before the owner
   uses it still works; only phishing-resistant keys (passkeys) would stop that.
-- **Field accounts sign in with a password only (team decision, DECISIONS §38).**
+- **Field accounts sign in with a password only (team decision, DECISIONS §44).**
   `require_mfa_for_field` now defaults to off (the spec's default was on), so field-only
   accounts without a code app sign in with a password alone. What limits the damage of a
   stolen field password: field accounts can only post entries to their assigned projects,

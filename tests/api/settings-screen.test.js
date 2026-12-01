@@ -92,7 +92,7 @@ describe('Settings (§9.13)', () => {
     business_days: ['', '1', '2', '3', '4', '5'],
     inquiry_response_business_days: '5',
     auto_reply_enabled: '1',
-    require_mfa_for_field: '0', // off by default (team decision, DECISIONS §38)
+    require_mfa_for_field: '0', // off by default (team decision, DECISIONS §44)
     field_photo_max_px: '1600',
     field_photo_quality: '0.7',
     field_wifi_only_default: '0',
@@ -208,7 +208,7 @@ describe('Settings (§9.13)', () => {
   });
 
   test('switching field sign-in codes off needs an explicit confirmation, and is audited (§4)', async () => {
-    // Off by default (DECISIONS §38): turn it on first. That needs no confirmation,
+    // Off by default (DECISIONS §44): turn it on first. That needs no confirmation,
     // because it only makes accounts safer.
     await postForm(admin.a, '/admin/settings', { ...DEFAULT_FORM, require_mfa_for_field: '1' }, { expect: 303 });
     settings.clearSettingsCache();

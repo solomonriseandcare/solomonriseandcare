@@ -14,7 +14,7 @@
 // tests/api/contrast.test.js can't place (text over images, positioned layers).
 
 import { test, expect } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
+import { seriousViolations } from './helpers/axe.js';
 import { discoverPages } from './helpers/site-pages.js';
 
 const SECTION_6_3 = [
@@ -41,14 +41,6 @@ const SECTION_6_3 = [
 ];
 
 const DESKTOP = { viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false };
-
-/** Serious and critical violations on the page as it is now, one line each. */
-async function seriousViolations(page) {
-  const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
-  return result.violations
-    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
-    .flatMap((v) => v.nodes.map((n) => `${v.id} (${v.impact}): ${n.target.join(' ')}${n.failureSummary ? ` | ${n.failureSummary.split('\n').slice(1, 2).join('').trim()}` : ''}`));
-}
 
 /** The public pages, found by following links (once per worker; the site doesn't change). */
 let found = null;

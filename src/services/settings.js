@@ -25,7 +25,7 @@ export const SETTING_DEFAULTS = Object.freeze({
   business_days: Object.freeze([1, 2, 3, 4, 5]),
   inquiry_response_business_days: 5,
   auto_reply_enabled: true,
-  // Off by team decision (2026-12-01, DECISIONS §38): field staff sign in with a
+  // Off by team decision (2026-12-01, DECISIONS §44): field staff sign in with a
   // password only. Admin, editor and viewer accounts always need a sign-in code.
   require_mfa_for_field: false,
   field_photo_max_px: 1600,

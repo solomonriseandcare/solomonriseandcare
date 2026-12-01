@@ -1,0 +1,27 @@
+<%#
+  Change one milestone (§9.10: title, due date, amount), possible until the team has
+  reported on it. Moving the due date more than <reportDueDays> days out puts a "Report
+  due" milestone back to Planned; moving it closer asks the team for the report at once.
+  Locals: app, milestone, values, errors, reportDueDays.
+%>
+<header class="page-header">
+  <h1 class="page-header__title">Change milestone <%= milestone.seq %></h1>
+  <p class="page-header__lede"><%= app.teamName %> · <%= app.problem.title %> · <%= milestone.statusLabel %></p>
+</header>
+
+<section class="admin-section panel" aria-labelledby="milestone-form-title">
+  <h2 id="milestone-form-title" class="visually-hidden">Milestone details</h2>
+  <%- include('../crm/_errors', { errors }) %>
+  <form method="post" action="/admin/board/applications/<%= app.id %>/milestones/<%= milestone.id %>" data-board-form>
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <%- include('../crm/_field', { id: 'milestone-title', name: 'title', label: 'Title', value: values.title, error: errors.title, maxlength: 160, required: true }) %>
+    <%- include('../crm/_field', { id: 'milestone-description', name: 'description', label: 'Description (optional)', value: values.description, error: errors.description, maxlength: 2000, rows: 3 }) %>
+    <%- include('../crm/_field', { id: 'milestone-due', name: 'dueOn', label: 'Due', type: 'date', help: `The team is asked for a progress report ${reportDueDays} days before this day.`, value: values.dueOn, error: errors.dueOn, required: true }) %>
+    <%- include('../crm/_field', { id: 'milestone-amount', name: 'amountUsd', label: 'Amount in US dollars', value: values.amountUsd, error: errors.amountUsd, maxlength: 16, inputmode: 'decimal', required: true }) %>
+    <p class="button-row">
+      <button type="submit" class="button button--primary">Save the milestone</button>
+      <a class="button" href="/admin/board/applications/<%= app.id %>#milestone-<%= milestone.id %>">Cancel</a>
+    </p>
+  </form>
+</section>
+<script type="module" src="<%= asset('/js/admin/board.js') %>"></script>

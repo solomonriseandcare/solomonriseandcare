@@ -2,8 +2,9 @@
 //
 //   signIn      10 per 15 min per IP and email, and 30 per 15 min per IP (failed
 //               attempts; /login, the MFA steps and invite acceptance)
-//   forms       5 per hour per IP, and 3 per hour per email (inquiry, application)
-//   portalLink  3 per hour per email address asked for
+//   forms       5 per hour per IP, and 3 per hour per email (inquiry, application);
+//               its halves are also exported for multipart routes (see below)
+//   portalLink  3 per hour per IP, and 3 per hour per email address asked for
 //   fieldApi    600 per 15 min per signed-in user
 //   media       1200 per minute per IP
 //
@@ -16,7 +17,10 @@
 //
 // Use on the route, after any body parser the key depends on:
 //   router.post('/login', signIn, handler)
-//   router.post('/apply', upload.single('file'), forms, handler)   // multer first: the email is in the body
+//   router.post('/apply', formsPerIp, upload.single('file'), formsPerEmail, handler)
+// On a multipart route the per-IP half goes before multer, so a client already over its
+// limit is refused before the server reads (and holds in memory) up to 10 MB of upload;
+// only the per-email half needs the parsed body.
 
 import { rateLimit, ipKeyGenerator, MemoryStore } from 'express-rate-limit';
 import { HttpError } from './errors.js';
@@ -97,8 +101,11 @@ const signInPerIp = limiter({
 /** /login, the MFA steps and invite acceptance: both sign-in limits. */
 export const signIn = chain(signInPerIp, signInPerIpEmail);
 
-const formsPerIp = limiter({ windowMs: 60 * MINUTE, limit: 5, keyGenerator: ipKey });
-const formsPerEmail = limiter({
+/** The per-IP half of `forms`: 5 per hour. Needs no body, so it can run before multer. */
+export const formsPerIp = limiter({ windowMs: 60 * MINUTE, limit: 5, keyGenerator: ipKey });
+
+/** The per-email half of `forms`: 3 per hour. Runs after the body (or multer) is parsed. */
+export const formsPerEmail = limiter({
   windowMs: 60 * MINUTE,
   limit: 3,
   keyGenerator: (req) => emailOf(req),
@@ -110,14 +117,24 @@ const formsPerEmail = limiter({
 export const forms = chain(formsPerIp, formsPerEmail);
 
 /**
- * Requests for a new portal link (§9.10): 3 per hour per email address, so nobody can
- * flood an applicant's inbox; falls back to the IP when no email was given.
+ * Requests for a new portal link (§9.10 "rate-limited"; §15 "3 per hour"). §15 names no
+ * key, so both apply. Per address: nobody can flood an applicant's inbox or keep
+ * replacing their link from many machines. Per IP: one client can't get around that by
+ * changing the address each time, sending a link email (and, for a real applicant, a
+ * new link) to address after address. A legitimate applicant needs one request; a
+ * shared campus connection would need several applicants locked out of their pages in
+ * the same hour to notice it.
  */
-export const portalLink = limiter({
+const portalLinkPerIp = limiter({ windowMs: 60 * MINUTE, limit: 3, keyGenerator: ipKey });
+const portalLinkPerEmail = limiter({
   windowMs: 60 * MINUTE,
   limit: 3,
-  keyGenerator: (req) => emailOf(req) || `ip:${ipKey(req)}`,
+  keyGenerator: (req) => emailOf(req),
+  skip: (req) => !emailOf(req),
 });
+
+/** "Email me a new link": 3 per hour per IP and 3 per hour per email address. */
+export const portalLink = chain(portalLinkPerIp, portalLinkPerEmail);
 
 /**
  * Field sync API calls: 600 per 15 minutes per user (generous: one sync of a full

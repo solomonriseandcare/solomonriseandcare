@@ -28,7 +28,7 @@ describe('defaults', () => {
       business_days: [1, 2, 3, 4, 5],
       inquiry_response_business_days: 5,
       auto_reply_enabled: true,
-      require_mfa_for_field: false, // off by team decision (DECISIONS §38)
+      require_mfa_for_field: false, // off by team decision (DECISIONS §44)
       field_photo_max_px: 1600,
       field_photo_quality: 0.7,
       field_wifi_only_default: false,

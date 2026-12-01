@@ -6,9 +6,10 @@
 // shell.
 
 import { test, expect } from '@playwright/test';
-import AxeBuilder from '@axe-core/playwright';
 import { execFileSync } from 'node:child_process';
 import { generateSync } from 'otplib';
+// The WCAG 2.2 AA target (§2.8); §22 allows no serious or critical violations.
+import { seriousViolations } from './helpers/axe.js';
 
 // §6.3, written out by hand so a page dropped from the router fails here.
 const PUBLIC_PAGES = [
@@ -32,14 +33,6 @@ const PUBLIC_PAGES = [
   '/privacy',
   '/accessibility',
 ];
-
-// The WCAG 2.2 AA target (§2.8); §22 allows no serious or critical violations.
-async function seriousViolations(page) {
-  const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
-  return result.violations
-    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
-    .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
-}
 
 /** Fail the test on any script error or console error (CSP violations show up here). */
 function watchErrors(page) {

@@ -1,0 +1,118 @@
+<%#
+  Admin → University board, the applications list (§9.10): filters by problem and
+  status, plus "Waiting for you" (the rule admin Home's card and Approvals share,
+  services/board.js waitingCondition). Undecided applications come first, oldest first;
+  decided ones after, newest first. The money line is committed vs released across
+  funded teams (§9.10 "Show totals").
+  Locals: filters, summary[], anyFilter, problems, statuses, rows, total, page,
+  pageCount, prevHref, nextHref, totals {committedText, releasedText}, canManage.
+%><%
+  const sel = (a, b) => (String(a ?? '') === String(b) ? ' selected' : '');
+  const myReviewText = { none: 'Not started', draft: 'Draft saved', submitted: 'Submitted', conflict: 'Conflict of interest' };
+  const statusTone = { submitted: 'badge--needs', under_review: 'badge--waiting', approved: 'badge--ok', completed: 'badge--ok', declined: 'badge--off', withdrawn: 'badge--off' };
+%>
+<header class="page-header">
+  <h1 class="page-header__title">University board</h1>
+  <% if (canManage) { %><p class="page-header__actions"><a class="button button--primary" href="/admin/board/problems/new">Add an open problem</a></p><% } %>
+  <p class="page-header__lede">Applications from university teams to work on SRCA’s open problems. Open one to read the proposal, score it<%= canManage ? ', decide, and follow its milestones' : '' %>.</p>
+</header>
+
+<%- include('_tabs', { current: 'applications' }) %>
+
+<section class="admin-section panel" aria-labelledby="board-money-title" data-board-totals>
+  <h2 id="board-money-title">Money for funded teams</h2>
+  <dl class="details-list">
+    <dt>Committed in milestones</dt>
+    <dd data-total="committed"><%= totals.committedText %></dd>
+    <dt>Released so far</dt>
+    <dd data-total="released"><%= totals.releasedText %></dd>
+  </dl>
+  <p class="field__help">No payments happen in this system. Releasing funds here records a payment SRCA made elsewhere, with its date and reference.</p>
+</section>
+
+<details class="panel"<% if (anyFilter) { %> open<% } %>>
+<summary>Filter the list</summary>
+<form method="get" action="/admin/board" role="search" aria-label="Filter the applications">
+  <div class="field">
+    <label class="field__label" for="filter-problem">Problem</label>
+    <select class="control" id="filter-problem" name="problem">
+      <option value="">Any problem</option>
+      <% for (const p of problems) { %><option value="<%= p.id %>"<%- sel(filters.problem, p.id) %>><%= p.title %><%= p.isExample ? ' (example)' : '' %></option><% } %>
+    </select>
+  </div>
+  <div class="field">
+    <label class="field__label" for="filter-status">Status</label>
+    <select class="control" id="filter-status" name="status">
+      <option value="">Any status</option>
+      <% for (const s of statuses) { %><option value="<%= s.key %>"<%- sel(filters.status, s.key) %>><%= s.label %></option><% } %>
+    </select>
+  </div>
+  <ul class="check-list">
+    <li class="check"><input type="checkbox" id="filter-waiting" name="waiting" value="1"<% if (filters.waiting) { %> checked<% } %>><label for="filter-waiting"><%= canManage ? 'Waiting for a decision only' : 'Waiting for my review only' %></label></li>
+  </ul>
+  <p class="button-row">
+    <button type="submit" class="button button--primary">Show applications</button>
+    <% if (anyFilter) { %><a class="button" href="/admin/board">Clear the filters</a><% } %>
+  </p>
+</form>
+</details>
+
+<section class="admin-section" aria-labelledby="board-list-title">
+  <h2 id="board-list-title"><%= anyFilter ? 'Matching applications' : 'All applications' %> (<%= total %>)</h2>
+  <% if (anyFilter) { %><p data-board-summary>Showing applications <%= summary.join(', ') %>. <a href="/admin/board">Clear the filters</a></p><% } %>
+  <% if (rows.length) { %>
+  <div class="table-wrap">
+    <table class="table">
+      <caption class="visually-hidden">University applications, waiting ones first</caption>
+      <thead>
+        <tr>
+          <th scope="col">Team</th>
+          <th scope="col">Problem</th>
+          <th scope="col">Status</th>
+          <th scope="col">Weighted score</th>
+          <th scope="col">Your review</th>
+          <th scope="col">Received</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% for (const r of rows) { %>
+        <tr data-application-id="<%= r.id %>">
+          <th scope="row">
+            <a href="/admin/board/applications/<%= r.id %>"><%= r.teamName %></a>
+            <% if (r.isExample) { %><span class="badge badge--example">Example</span><% } %>
+            <% if (r.isPublished) { %><span class="badge badge--ok">On the website</span><% } %>
+            <br><span class="field__help"><%= r.universityName %> · <%= r.contactName %></span>
+          </th>
+          <td><a href="/admin/board?problem=<%= r.problemId %>"><%= r.problemTitle %></a></td>
+          <td><span class="badge <%= statusTone[r.status] ?? '' %>"><%= r.statusLabel %></span></td>
+          <td data-weighted><% if (r.weightedPct != null) { %><%= r.weightedPct %>%<br><span class="field__help">from <%= r.reviewCount %> <%= r.reviewCount === 1 ? 'review' : 'reviews' %></span><% } else { %>No reviews yet<% } %></td>
+          <td><%= r.undecided || r.myReview !== 'none' ? myReviewText[r.myReview] : '—' %></td>
+          <td><%= r.submittedText %></td>
+        </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+  <% if (pageCount > 1) { %>
+  <nav aria-label="Pages of applications">
+    <p class="button-row">
+      <% if (prevHref) { %><a class="button" href="<%= prevHref %>">Previous page</a><% } %>
+      <span>Page <%= page %> of <%= pageCount %></span>
+      <% if (nextHref) { %><a class="button" href="<%= nextHref %>">Next page</a><% } %>
+    </p>
+  </nav>
+  <% } %>
+  <% } else if (anyFilter) { %>
+  <%- include('../../partials/admin/empty', {
+        emptyTitle: 'No applications match.',
+        emptyText: filters.waiting ? 'Nothing is waiting for you right now.' : 'Try fewer filters.',
+        emptyAction: { href: '/admin/board', label: 'Clear the filters' } }) %>
+  <% } else { %>
+  <%- include('../../partials/admin/empty', {
+        emptyTitle: 'No applications yet.',
+        emptyText: canManage
+          ? 'Teams apply from Get involved → Universities on the website, once a problem is open. Add a problem and its scoring guide, then open it.'
+          : 'Teams apply from Get involved → Universities on the website. New applications appear here for you to score.',
+        emptyAction: canManage ? { href: '/admin/board/problems', label: 'See the open problems' } : undefined }) %>
+  <% } %>
+</section>
