@@ -65,7 +65,7 @@ and the bundled coastline, then self-hosted Lenis and MapLibre after first paint
 30 s, so a pin published in `/admin/map` reaches open pages within a minute. In
 production the app runs on Elastic Beanstalk behind an Application
 Load Balancer in `ap-southeast-2`, with Amazon RDS, SES for email and Secrets Manager
-for secrets (phase 8).
+for secrets (see Deploy below).
 
 ## What works now (feature status)
 
@@ -123,8 +123,10 @@ version 1.0, by decision).
 | Project pages' static map | Built | A small canvas map of the project's rounded public area (`public/js/site/static-map.js`, drawn by `canvas.js`'s `drawStaticMap`). The slot is checked by `tests/api/public-pages-data.test.js`; the drawing was checked by hand (`docs/img/tour/project-static-map.jpg`) |
 | CRM screens, holidays API, CSV exports, Data screen | Not started | Phase 6. Inquiries are already stored (records, contacts, inquiries) and emailed, but there is no screen to read or answer them until then |
 | University project board | Not started | Phase 7 |
-| Deploy to AWS, `assetlinks.json`, Play wrapper | Not started | Phase 8 |
-| Performance, accessibility audit, threat model, runbook, remaining docs | Partial | Phase 9. Started: `docs/THREAT_MODEL.md`; `docs/PERFORMANCE.md` with Home's 3G measurements and `scripts/perf-3g.mjs` (phase 5); CSS and JS served brotli-compressed with year-long caching (`tests/api/static-assets.test.js`) |
+| Deploy to AWS (§17) | Built, not yet deployed | The CloudShell runbook `infra/README.md` (network stack `infra/vpc.yaml`, RDS, secrets, IAM, Beanstalk with environment secrets, health checks, SES, Cloudflare DNS with DMARC, the IS 404 outputs, first admin, deploys and rollback, secret rotation, teardown, the restore test), `infra/DB_INIT.md` with `scripts/db-init.mjs`, `infra/iam/`, `.ebextensions/01-options.config`, `.platform/nginx/`, `docs/RUNBOOK.md`, `docs/COSTS.md`. Checked locally: the db-init bundle and `scripts/db-init.mjs` against PostgreSQL 17 (`infra/DB_INIT.md`, "How this was tested"), and every runbook block parses as bash. Nothing has run against AWS yet; `infra/README.md` lists what to watch on the first run |
+| `/.well-known/assetlinks.json` (§11.1, §17.8) | Built, tested | Built from `TWA_PACKAGE_NAME` and `TWA_SHA256_FINGERPRINTS`, answered before the session layer with a 5-minute public cache; an empty fingerprint list until the Play app exists. `tests/api/well-known.test.js` |
+| Google Play wrapper (§17.8, optional) | Documented, not built | `twa/README.md`: Bubblewrap, the internal testing track, linking the app signing key |
+| Performance, accessibility audit, threat model, runbook, remaining docs | Partial | Phase 9. Started: `docs/THREAT_MODEL.md`; `docs/RUNBOOK.md` and `docs/COSTS.md` (phase 8); `docs/PERFORMANCE.md` with Home's 3G measurements and `scripts/perf-3g.mjs` (phase 5); CSS and JS served brotli-compressed with year-long caching (`tests/api/static-assets.test.js`) |
 | Online payments | Not built, by design | Donate pages end at the inquiry form and staff follow up; tax deductibility for US donors is not simple for an overseas NGO, and no page promises it. A "Give online" button appears only if an admin sets an https giving link in Settings |
 | AI features (triage, draft replies, donor updates) | Deferred | Team decision; the plan goes in `docs/AI_PLAN.md` (phase 9) |
 | Video on Home | Deferred | Not in version 1.0 |
@@ -205,6 +207,7 @@ impact; the demo seed approves one example number.
 | `npm run test:e2e` | Playwright end-to-end tests (Chromium, "Pixel 7") on a freshly rebuilt database |
 | `npm run smoke` | Read-only check of a running server (`BASE_URL=https://… npm run smoke`); used after deploys and in the restore test |
 | `npm run zip` | Write `dist/srca-web.zip` for Elastic Beanstalk (no `node_modules`, `.env` or `dist`) |
+| `npm run bundle:db` | Write `dist/srca-db-init.zip` for initialising the production database from a CloudShell VPC environment: `scripts/db-init.mjs`, the SQL files, the RDS certificate bundle and its own copy of `pg`. It unpacks the zip outside the repository and loads `db-init` from there as a check, and prints the zip's SHA-256 (`infra/DB_INIT.md`) |
 | `node scripts/make-demo-images.mjs` | Redraw the demo seed's placeholder pictures (flat illustrations, no people) with Playwright's Chromium and write them into `db/seed-demo.sql` |
 | `node scripts/art-export.mjs` | Rewrite the generated "map illustrations" section of `db/seed.sql` from the six §7.9 scenes in `public/js/map/art.js`, so they appear in Photos & files. Run it after changing `art.js` |
 | `node scripts/perf-3g.mjs <path> [runs]` | Load a page on Chrome's "3G" preset with a 4× CPU slowdown and print first paint, largest paint and when the tour's map draws (`BASE=` the server, default `http://localhost:8080`; `VERBOSE=1` prints the waterfall). Results go in `docs/PERFORMANCE.md` |
@@ -230,11 +233,11 @@ among them come from AWS Secrets Manager. Empty values count as unset.
 | `IP_HASH_SALT` | Salt for hashing IP addresses before they are stored (secret) | random per run outside production |
 | `AWS_REGION` | Region for SES | `ap-southeast-2` |
 | `EMAIL_MODE` | `log` writes emails to the log and `email_log`; `ses` sends through Amazon SES | `log` |
-| `MAIL_FROM` | Sender address | `SRCA <hello@solomonriseandcare.org>` |
+| `MAIL_FROM` | Sender address. On Beanstalk it is the bare address `hello@solomonriseandcare.org`, because property values may not contain `<`, `>` or `&` (`infra/README.md` f.3) | `SRCA <hello@solomonriseandcare.org>` |
 | `PUBLIC_BASE_URL` | Public origin for links in emails and redirects, e.g. `https://solomonriseandcare.org` | `http://localhost:<PORT>` |
 | `STAFF_TZ` | Staff time zone for schedules and digests (the Settings screen can override it) | `America/Denver` |
 | `TWA_PACKAGE_NAME` | Android package name of the Play wrapper | `org.solomonriseandcare.field` |
-| `TWA_SHA256_FINGERPRINTS` | Comma-separated signing-key fingerprints for `/.well-known/assetlinks.json` (phase 8) | empty |
+| `TWA_SHA256_FINGERPRINTS` | Comma-separated signing-key fingerprints for `/.well-known/assetlinks.json`; in production, the Play app signing key (`twa/README.md`) | empty |
 | `ADMIN_EMAIL` | Email `npm run create-admin` uses when `--email` is not given | empty |
 | `DB_POOL_MAX` | Optional: database connections per app instance; keep instances × this under the database's limit | `10` (tests: 3) |
 | `DB_ADMIN_URL` | Local scripts and tests only: Postgres superuser URL for creating databases. Never set on Beanstalk | none |
@@ -315,25 +318,32 @@ the cookie and the toggle, and that tabbing never scrolls the stage.
 approved entry, types its location, publishes, and an already-open Home page shows the
 pin after its next 30 s poll.
 
-## Deploy (summary; the full steps arrive in phase 8)
+## Deploy
 
-Production is AWS in `ap-southeast-2`: Elastic Beanstalk (Node.js 24, behind an
+Production is AWS in `ap-southeast-2` (Sydney): Elastic Beanstalk (Node.js 24, behind an
 Application Load Balancer, HTTP redirected to HTTPS), Amazon RDS for PostgreSQL 17
-reachable only from the app and CloudShell, Secrets Manager for `DB_PASSWORD`,
-`SESSION_SECRET`, `MFA_ENC_KEY` and `IP_HASH_SALT`, SES with DKIM, SPF and DMARC, and
-DNS for `solomonriseandcare.org`. In outline:
+reachable only from the app and CloudShell, Secrets Manager for `DB_USERNAME`,
+`DB_PASSWORD`, `SESSION_SECRET`, `MFA_ENC_KEY` and `IP_HASH_SALT` (delivered as
+Beanstalk environment secrets), SES with DKIM, SPF and DMARC, and Cloudflare DNS for
+`solomonriseandcare.org`. Everything is run by pasting blocks into AWS CloudShell; no
+access keys are used.
 
-1. Create the network from `infra/vpc.yaml` and the RDS instance.
-2. From CloudShell, run `db/roles.sql`, `db/schema.sql` and `db/seed.sql` once (never
-   `db:reset` and never `seed-demo.sql` in production).
-3. `npm run zip` and upload `dist/srca-web.zip` to Beanstalk with the environment
-   properties and secrets above.
-4. `npm run create-admin -- --email …` against production for the owner's first link.
-5. `BASE_URL=https://solomonriseandcare.org npm run smoke`, then sign in and open
-   `/api/health/deep` to confirm the database and proxy settings.
+| Document | What it covers |
+|---|---|
+| [`infra/README.md`](infra/README.md) | The ordered commands: (a) network stack from `infra/vpc.yaml`, (b) RDS, (c) secrets, (d) IAM, (e) database, (f) Beanstalk, (g) health checks, (g2) SES, (h) Cloudflare DNS, (i) saved configuration and IS 404 outputs, (j) first admin, (k) deploys and rollback, (l) rotating secrets, (m) teardown, (n) the restore test |
+| [`infra/DB_INIT.md`](infra/DB_INIT.md) | Running `db/roles.sql`, `schema.sql` and `seed.sql` from a CloudShell VPC environment with `npm run bundle:db` and `scripts/db-init.mjs` |
+| [`infra/iam/README.md`](infra/iam/README.md) | The instance role and why each permission is there |
+| [`twa/README.md`](twa/README.md) | The Google Play wrapper and `assetlinks.json` |
+| [`docs/RUNBOOK.md`](docs/RUNBOOK.md) | Day-to-day operations: health checks, troubleshooting, the SES sandbox, the restore test record, the hand-over checklist |
+| [`docs/COSTS.md`](docs/COSTS.md) | The monthly cost range and its assumptions |
 
-`docs/RUNBOOK.md` (phase 8) will hold the exact commands, rollback, the restore test and
-the hand-over checklist.
+In outline: create the network and the database, initialise the database (for the
+course demo with `seed-demo.sql` too; its example data is labelled as such and the
+`show_example_data` setting hides all of it at launch), then `npm run zip` and create
+the Beanstalk environment from `dist/srca-web.zip`. Never run `db:reset` against
+production. Create the owner's first sign-up link with `create-admin` (step (j)), then
+run `BASE_URL=https://solomonriseandcare.org npm run smoke` and open
+`/api/health/deep` signed in to confirm the database and proxy settings.
 
 ## Git workflow
 
@@ -418,7 +428,8 @@ Who owns which files, and the code contracts everyone builds against, are in
 - The demo seed's field and editor accounts are invited only, with no password (a
   password in a committed file would be a known credential). Send the invite again from
   Team, or create your own accounts.
-- `/.well-known/assetlinks.json` is an empty stub until phase 8.
+- Production has not been deployed yet. Nothing in `infra/` has run against AWS; the
+  first run should follow `infra/README.md` and its "What is not verified" list.
 - Most public text is placeholder copy until SRCA supplies its own words and photos;
   admin Home lists every section that still needs content (14 with the demo seed).
   The privacy policy and accessibility statement are drafts for SRCA's review; the
@@ -432,7 +443,9 @@ Who owns which files, and the code contracts everyone builds against, are in
 - The app trusts two proxy hops (the load balancer, then Beanstalk's nginx). If nginx
   is ever set to pass `X-Forwarded-For` through unchanged, `TRUST_PROXY_HOPS` in
   `src/app.js` must drop to 1 in the same change.
-- SES sending has not been tried against AWS yet (phase 8); locally email is logged.
+- SES sending has not been tried against AWS yet; locally email is logged. Step (g2) of
+  `infra/README.md` tests it on the first deploy. Until SES grants production access,
+  only verified addresses receive mail (`docs/RUNBOOK.md`, "The SES sandbox").
 - **Home's first paint on the 3G preset is close to the 5 s budget:** 4.78–4.84 s
   measured locally over HTTP/2 (about 150 ms to spare), and the canvas map draws at
   about 8 s. It must be re-measured on the deployed site (`BASE=https://solomonriseandcare.org

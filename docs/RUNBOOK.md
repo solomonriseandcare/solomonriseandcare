@@ -1,0 +1,187 @@
+# Runbook
+
+How to run SRCA's production system day to day. Production is the Elastic Beanstalk
+environment `srca-prod` (application `srca-web`) and the RDS instance `srca-prod-db`, in
+AWS account `366622680836`, Region `ap-southeast-2` (Sydney). DNS for
+`solomonriseandcare.org` is on Cloudflare.
+
+The full, ordered commands live in [`infra/README.md`](../infra/README.md); its steps are
+named (a) to (n) and are referred to here by letter. Every command runs in AWS
+CloudShell (in the console, signed in with an administrator role), after
+`source ~/srca-vars.sh` from step 0.4. Commands never print secret values.
+
+| Task | Where |
+|---|---|
+| Build production from an empty account | `infra/README.md` steps 0 and (a) to (j) |
+| Initialise the database | [`infra/DB_INIT.md`](../infra/DB_INIT.md) |
+| Instance role and its permissions | [`infra/iam/README.md`](../infra/iam/README.md) |
+| Google Play wrapper and `assetlinks.json` | [`twa/README.md`](../twa/README.md) |
+| Monthly costs | [`docs/COSTS.md`](COSTS.md) |
+| Why things are set up this way | [`docs/DECISIONS.md`](DECISIONS.md) §31 |
+
+## Health checks
+
+| Check | What it tells you | How |
+|---|---|---|
+| `GET /api/health` | The app process answers. It does not touch the database, so a slow database cannot take every instance out of service. The load balancer calls it regularly on each instance; Beanstalk's own health check uses it too. | `curl -sS https://solomonriseandcare.org/api/health` → `{"ok":true,"time":"…"}` |
+| `GET /api/health/deep` | Signed-in admins only. The database answers, and the client address and protocol the app sees (the proxy setting is right when `client.ip` is your own public address and `client.protocol` is `https`). | Open it in the browser while signed in as an admin. |
+| Beanstalk environment health | `Green` / `Ok` when every instance passes. | `infra/README.md` step (g), first block. |
+| Instances | Health, Availability Zone and causes per instance. | Step (g), second block, item 5. |
+| Whole site, read-only | 11 GETs: health, the main public pages, sign-in, the public APIs, the field app, and the admin redirect. | `BASE_URL=https://solomonriseandcare.org node ~/srca/scripts/smoke.mjs` → `All 11 checks passed.` |
+| Security groups and network drift | The load balancer and instances carry only `alb-sg` and `app-sg`; the network stack is `IN_SYNC`. | Step (g), block 3. |
+| Email | SES account status, the domain identity, and the sandbox. | Step (g2), block 1. |
+
+Run the smoke test after every deploy (step (k) does) and after any change in AWS.
+
+## Troubleshooting
+
+Logs stream to CloudWatch Logs and are kept 14 days:
+
+```bash
+source ~/srca-vars.sh
+aws logs tail "/aws/elasticbeanstalk/$EB_ENV/var/log/web.stdout.log" --since 30m
+aws logs tail "/aws/elasticbeanstalk/$EB_ENV/var/log/eb-engine.log" --since 30m
+aws elasticbeanstalk describe-events --environment-name "$EB_ENV" --max-items 15 \
+  --query 'Events[].[EventDate,Severity,Message]' --output text
+```
+
+`web.stdout.log` holds the app's JSON log lines; `eb-engine.log` holds Beanstalk's
+deployment steps.
+
+| Symptom | First thing to check |
+|---|---|
+| The site is down right after a deploy | Roll back (below), then read both logs. |
+| Environment not green; `Missing required secrets` or `Invalid configuration` in `web.stdout.log` | The symptom table in `infra/README.md` step (g). |
+| Pages return 500 but `/api/health` is fine | The database: `/api/health/deep`, then the step (g) table ("Green, but pages return 500"). |
+| Staff or applicants say an email never arrived | The SES sandbox (below). Then `aws logs tail … web.stdout.log --since 1d --filter-pattern '"SES send failed"'`; each attempt is also in the database's `email_log`. |
+| Everyone signed out at once | Expected after `SESSION_SECRET` changes (rotating secrets, below). |
+| The Play app shows an address bar | `twa/README.md`, "If the address bar still shows". |
+| Security group errors when creating or changing the environment | The security group rows of the step (g) table, and "Repairing `app-sg`". |
+
+## Deploy and roll back
+
+Step (k) of `infra/README.md`:
+
+1. On a developer machine, on the commit being released: `npm run zip`.
+2. In CloudShell, **Actions → Upload file** → `dist/srca-web.zip`, unpack it, and paste
+   block f.1 to register a new application version.
+3. Paste the deploy block. It waits for the environment and runs the smoke test.
+
+Deployments are rolling with an additional batch: a new instance starts first, so the
+site stays up. **Roll back** with the rollback block in step (k): it lists the last
+10 versions and deploys the one you choose. Version 1.0 has no database migrations, so
+a rollback never needs a database change.
+
+## Rotating secrets (then restart the app servers)
+
+Step (l) of `infra/README.md`. Beanstalk reads the secrets in Secrets Manager only when
+an instance starts, on `update-environment` and on `restart-app-server`. **After any
+change to `srca/prod/app` or `srca/prod/db-app`, restart the app servers**, or a new
+instance would run with the new value while the old one keeps the old:
+
+```bash
+aws elasticbeanstalk restart-app-server --environment-name srca-prod
+aws elasticbeanstalk wait environment-updated --environment-names srca-prod
+```
+
+| Secret | Effect of a new value |
+|---|---|
+| `SESSION_SECRET` | Everyone is signed out. |
+| `MFA_ENC_KEY` | Do not rotate unless it leaked: nobody can finish signing in until an admin resets their sign-in codes, and the last admin needs `create-admin` (step (j)). |
+| `IP_HASH_SALT` | Repeat-submitter and spam checks start over. |
+| `srca_app` password | Must change in Postgres too (step (l) gives the three steps). |
+| RDS master password | RDS rotates it every 7 days by itself; the app does not use it. |
+
+## The restore test
+
+Spec 15: restore to a new instance, point a copy of the app at it, run the smoke test,
+and record the result here. The commands are step (n) of `infra/README.md`. The copy of
+the app runs in a CloudShell VPC environment, because the restored instance is private.
+It takes about an hour, most of it waiting for RDS.
+
+| Date (UTC) | Restored as of | Restore took | Smoke result | Done by | Notes |
+|---|---|---|---|---|---|
+| Not yet run | | | | | |
+
+## The SES sandbox
+
+Until AWS grants production access, SES delivers only to verified addresses, at most 200
+messages a day. Mail to anyone else fails quietly: the invite or inquiry is saved, and
+`email_log` and the log record the failure.
+
+- Check the status: step (g2), block 1. `Production: False` means the sandbox; `Review`
+  shows the production access request (`PENDING`, `GRANTED`, `DENIED`).
+- Meanwhile, verify every address that must receive mail (staff who are invited or get
+  inquiry notifications, and anyone testing the contact form): step (g2), block 2. The
+  person must open AWS's link within 24 hours.
+- The production access request is made in the SES console (**Request production
+  access**). If AWS asks for more detail, describe the mail: staff
+  invites, inquiry auto-replies and notifications, and applicant emails, all
+  transactional, sent from `hello@solomonriseandcare.org` with DKIM, SPF (MAIL FROM
+  `mail.solomonriseandcare.org`) and DMARC.
+- When it is granted, nothing in the app or the environment changes. The instance
+  role's SES permission can then be narrowed (`infra/iam/README.md`).
+
+## A lost phone
+
+An admin signs the person out everywhere from **Team → Sign out all devices**, and, if
+the phone had their sign-in code app, chooses **Reset sign-in codes**
+([`docs/ADMIN_GUIDE.md`](ADMIN_GUIDE.md), "Signing out a lost phone"). Posts saved on
+the phone but not yet sent stay on that phone. Nothing in AWS needs to change. If the
+person was the only admin and cannot sign in, run `create-admin` for them
+(`infra/README.md` step (j)).
+
+## A consent withdrawal
+
+Staff record it in **People & consent → Record a withdrawal**
+([`docs/ADMIN_GUIDE.md`](ADMIN_GUIDE.md), "Recording a consent withdrawal"). One
+transaction hides the person's photos from the website at once, withdraws their
+stories, and moves map pins and website images to another picture; it is audited.
+Nothing in AWS needs to change. Copies in RDS backups age out after 7 days.
+
+## Handing the accounts and the domain over to SRCA
+
+Every account must end up owned by SRCA, with SRCA's own email addresses and
+two-factor sign-in, and no team member left with access unless SRCA wants it.
+
+- [ ] **AWS account `366622680836`.** The root user's email address is SRCA's, root has
+      MFA, and the root password is stored by SRCA. SRCA's administrators sign in with
+      their own users or roles; team members' access is removed. Billing contact and a
+      budget alert go to SRCA.
+- [ ] **Domain registration** for `solomonriseandcare.org`: the registrar account is
+      SRCA's, auto-renew is on, and the contact email is SRCA's.
+- [ ] **Cloudflare** (DNS for the domain): the account or zone belongs to SRCA, with
+      the records from `infra/README.md` step (h) and the ACM and SES records left in
+      place.
+- [ ] **ACM certificate**: renews by itself while its DNS validation record stays in
+      Cloudflare. Nothing to transfer.
+- [ ] **SES**: production access granted (or the request handed over), and the
+      verified sandbox addresses reviewed.
+- [ ] **Secrets**: after hand-over, rotate `SESSION_SECRET` and the `srca_app`
+      password (step (l)) so no former team member holds a working value, then restart
+      the app servers.
+- [ ] **The app**: at least two SRCA admins with MFA, and team members' accounts
+      disabled in **Team**.
+- [ ] **Google Play Console** (if the Play app was published): the developer account is
+      SRCA's, and the upload keystore and its passwords are in SRCA's password manager
+      (`twa/README.md`).
+- [ ] **Source code**: the GitHub repository is owned by SRCA's organisation, and
+      `README.md` explains how to deploy.
+- [ ] **This runbook**: the restore test has been run at least once and recorded above.
+
+## CloudShell commands for the IS 404 PDF
+
+The VPC and subnet details, exactly as the course asks. Set `VPC_ID` first (step (a)
+prints it, and `~/srca-vars.sh` exports it). Step (i) of `infra/README.md` runs these
+and saves the output with the saved configuration.
+
+```
+VPC_ID="vpc-REPLACE_ME"
+
+aws ec2 describe-subnets   --filters "Name=vpc-id,Values=$VPC_ID"   --query "Subnets[*].{Name:Tags[?Key=='Name']|[0].Value,SubnetId:SubnetId,AZ:AvailabilityZone,CIDR:CidrBlock,State:State}"   --output table
+
+aws ec2 describe-vpcs \
+  --vpc-ids "$VPC_ID" \
+  --query 'Vpcs[0].{VpcId:VpcId,IsDefault:IsDefault,PrimaryIPv4:CidrBlock,AssociatedIPv4CIDRs:CidrBlockAssociationSet[?CidrBlockState.State==`associated`].CidrBlock}' \
+  --output json
+```

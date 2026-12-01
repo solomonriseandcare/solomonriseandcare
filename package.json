@@ -24,7 +24,8 @@
     "test": "node --test --test-concurrency=4 \"tests/api/**/*.test.js\"",
     "test:e2e": "playwright test",
     "smoke": "node scripts/smoke.mjs",
-    "zip": "node scripts/zip.mjs"
+    "zip": "node scripts/zip.mjs",
+    "bundle:db": "node scripts/cloudshell-bundle.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-sesv2": "^3.1181.0",

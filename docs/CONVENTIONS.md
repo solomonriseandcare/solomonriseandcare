@@ -57,7 +57,7 @@ fixed** and the owning engineer replaces the body (then drops the mark here).
 | Map pins (P5) | `src/services/{pins,approvals-pins}.js`, `src/services/approvals/map-pins.js`, `src/routes/api/admin/map-pins.js`, the `GET /map-pins` route in `src/routes/api/public.js`, the §7.14 section of `db/seed-demo.sql`, `tests/api/pins.test.js` |
 | Pin editor (P5) | `src/routes/admin/map.js`, `src/views/admin/map/*`, `public/js/admin/pins.js`, `public/css/pin-editor.css`, `tests/api/admin-map.test.js` |
 | Media serving | `src/routes/media.js` |
-| Deploy | `src/routes/wellKnown.js` (STUB), `.platform/`, `.ebextensions/`, `infra/`, `certs/`, `docs/PERFORMANCE.md` (started in P5 with Home's figures; P8/P9 re-measure on the deployed site and add every page) |
+| Deploy | `src/routes/wellKnown.js`, `.platform/`, `.ebextensions/`, `infra/`, `certs/`, `docs/PERFORMANCE.md` (started in P5 with Home's figures; P8/P9 re-measure on the deployed site and add every page) |
 | Tests | each area owns `tests/api/<area>.test.js` and `tests/e2e/<area>.spec.js`; the phase 4 acceptance tests (`tests/api/{content-coverage,contrast}.test.js`, `tests/e2e/{owner,nav,a11y-public}.spec.js`) guard every area; shared (change with care): `tests/helpers/*`, `tests/fixtures/*` (rebuilt by `make-fixtures.mjs`), and the e2e infrastructure `playwright.config.js`, `tests/e2e/global-{setup,teardown}.js`, `tests/e2e/helpers/*`, `tests/e2e/fixtures/*` |
 
 `README.md` and `docs/DECISIONS.md` are written by the phase gate only: return your
@@ -70,7 +70,7 @@ decisions in your report instead.
 proxy (2 hops: the ALB, then Beanstalk's nginx; see the app.js comment) → HTTPS
 fallback → helmet (the §15 CSP plus `frame-src 'self'` for the §8.3 editor iframe) →
 compression → `brotliStatic` (`public/css`, `public/js`) → static `public/` → body parsers (urlencoded 64 kB, `extended:false`; JSON 256 kB) →
-`GET /api/health` → session → `loadUser` → `csrf` → `cmsLocals` → routes → 404 → error handler.
+`GET /api/health` → `GET /.well-known/assetlinks.json` → session → `loadUser` → `csrf` → `cmsLocals` → routes → 404 → error handler.
 Under `/admin`, `adminShellLocals` (sidebar data) runs before the role guard, so every
 admin page, including the guard's own 403 and area files that sort before `areas.js`,
 gets the full shell.
@@ -80,7 +80,8 @@ Mount points:
 | Router | Mounted at |
 |---|---|
 | `routes/health.js` | `/api/health` (`/` before sessions, `/deep` after) |
-| `routes/wellKnown.js`, `routes/auth.js`, `routes/media.js` | `/` (declare full paths) |
+| `routes/wellKnown.js` | `/`, before sessions (declares `/.well-known/assetlinks.json`; needs no session or database) |
+| `routes/auth.js`, `routes/media.js` | `/` (declare full paths) |
 | `routes/api/public.js` | `/api/public` |
 | `routes/api/field.js` | `/api/field` |
 | `routes/api/admin.js` | `/api/admin`; auto-loads every `src/routes/api/admin/*.js` |

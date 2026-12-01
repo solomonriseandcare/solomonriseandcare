@@ -1,0 +1,125 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  SRCA temporary endpoints for the one-off database initialisation (infra/DB_INIT.md).
+  The srca-prod network has no NAT gateway, so a CloudShell VPC environment in a private
+  subnet cannot reach S3 or Secrets Manager. This stack adds an S3 gateway endpoint (no
+  charge) so the environment can download the db-init bundle, and a Secrets Manager
+  interface endpoint (billed per hour) so db-init can read the database passwords without
+  anyone seeing them. Neither endpoint changes how the rest of the VPC reaches AWS: the
+  S3 route is on the private route table only, and the Secrets Manager endpoint has
+  private DNS off. Delete the stack as soon as the database is initialised.
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: srca-prod
+    AllowedPattern: '^[a-z][a-z0-9-]{1,30}$'
+    Description: Same value as the network stack (infra/vpc.yaml); its exports are imported.
+  SubnetId:
+    Type: AWS::EC2::Subnet::Id
+    Description: >-
+      The private subnet the CloudShell VPC environment will use (srca-prod-private-1).
+      The Secrets Manager endpoint goes in this subnet only, so it is billed for one AZ.
+  PrivateRouteTableId:
+    Type: String
+    AllowedPattern: '^rtb-[0-9a-f]+$'
+    Description: The private subnets' route table (srca-prod-private-rt); the S3 gateway endpoint adds a route to it.
+  BundleBucket:
+    Type: String
+    AllowedPattern: '^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$'
+    Description: The S3 bucket holding srca-db-init.zip. The S3 endpoint allows reading objects from this bucket only.
+  CreateSecretsManagerEndpoint:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: >-
+      false skips the Secrets Manager endpoint (no hourly charge); db-init then prompts for
+      the passwords, which a person must copy from the Secrets Manager console.
+
+Conditions:
+  WithSecretsManager: !Equals [!Ref CreateSecretsManagerEndpoint, 'true']
+
+Resources:
+  # Only HTTPS from the CloudShell VPC environment's group reaches the endpoint.
+  EndpointSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Condition: WithSecretsManager
+    Properties:
+      GroupName: !Sub '${EnvironmentName}-dbinit-endpoint-sg'
+      GroupDescription: HTTPS from cloudshell-sg to the temporary Secrets Manager endpoint
+      VpcId:
+        Fn::ImportValue: !Sub '${EnvironmentName}-VpcId'
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          SourceSecurityGroupId:
+            Fn::ImportValue: !Sub '${EnvironmentName}-CloudShellSecurityGroupId'
+          Description: HTTPS from cloudshell-sg
+      Tags:
+        - { Key: Name, Value: !Sub '${EnvironmentName}-dbinit-endpoint-sg' }
+
+  # Private DNS stays OFF on purpose. With it on, secretsmanager.<region>.amazonaws.com
+  # would resolve to this endpoint for every resource in the VPC, including the Elastic
+  # Beanstalk instances, which fetch their environment secrets at boot and which this
+  # endpoint's security group does not admit. db-init reaches the endpoint by its own
+  # DNS name instead (AWS_ENDPOINT_URL_SECRETS_MANAGER, see the output below). Those
+  # names are public DNS records, so they resolve in the CloudShell VPC environment
+  # whatever resolver it uses. The policy allows reading this account's secret values
+  # and nothing else.
+  SecretsManagerEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Condition: WithSecretsManager
+    Properties:
+      VpcEndpointType: Interface
+      ServiceName: !Sub 'com.amazonaws.${AWS::Region}.secretsmanager'
+      VpcId:
+        Fn::ImportValue: !Sub '${EnvironmentName}-VpcId'
+      SubnetIds:
+        - !Ref SubnetId
+      SecurityGroupIds:
+        - !Ref EndpointSecurityGroup
+      PrivateDnsEnabled: false
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: ReadSecretsOfThisAccountOnly
+            Effect: Allow
+            Principal: '*'
+            Action: secretsmanager:GetSecretValue
+            Resource: !Sub 'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:*'
+            Condition:
+              StringEquals:
+                aws:PrincipalAccount: !Ref AWS::AccountId
+
+  # A gateway endpoint is a route to S3 in the private route table. It has no charge.
+  S3GatewayEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcEndpointType: Gateway
+      ServiceName: !Sub 'com.amazonaws.${AWS::Region}.s3'
+      VpcId:
+        Fn::ImportValue: !Sub '${EnvironmentName}-VpcId'
+      RouteTableIds:
+        - !Ref PrivateRouteTableId
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: ReadTheBundleBucketOnly
+            Effect: Allow
+            Principal: '*'
+            Action: s3:GetObject
+            Resource: !Sub 'arn:${AWS::Partition}:s3:::${BundleBucket}/*'
+
+Outputs:
+  S3GatewayEndpointId:
+    Value: !Ref S3GatewayEndpoint
+  SecretsManagerEndpointId:
+    Condition: WithSecretsManager
+    Value: !Ref SecretsManagerEndpoint
+  SecretsManagerEndpointDnsName:
+    Condition: WithSecretsManager
+    Description: >-
+      The endpoint's Regional DNS name. db-init uses it through
+      AWS_ENDPOINT_URL_SECRETS_MANAGER=https://<this name> (written to db-init.env).
+    Value: !Select [1, !Split [':', !Select [0, !GetAtt SecretsManagerEndpoint.DnsEntries]]]
