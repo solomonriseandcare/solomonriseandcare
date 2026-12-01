@@ -213,12 +213,12 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     }
   });
 
-  test('Privacy and Accessibility show no draft notice unless staff write one', async () => {
+  test('Privacy and Accessibility are marked "Draft for SRCA review"', async () => {
     for (const [path, key] of [
       ['/privacy', 'privacy.draft_notice'],
       ['/accessibility', 'accessibility.draft_notice'],
     ]) {
-      assert.equal(byKey(main(await page(path)), key), null, `${path}: no notice by default`);
+      assert.equal(byKey(main(await page(path)), key).text, 'Draft for SRCA review');
     }
   });
 

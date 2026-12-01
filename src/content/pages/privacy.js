@@ -54,7 +54,7 @@ export const blocks = [
     section: 'Top of page',
     label: 'Notice that this policy is still a draft',
     type: 'text',
-    default: '',
+    default: 'Draft for SRCA review',
     maxLength: 80,
     help: 'Remove this text once SRCA has reviewed and approved the policy.',
   },
@@ -66,7 +66,7 @@ export const blocks = [
     type: 'rich_text',
     default: POLICY,
     maxLength: 12000,
-    required: false,
+    required: true,
   },
 ];
 
