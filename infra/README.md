@@ -1350,7 +1350,8 @@ removed them).
    BUCKET="srca-prod-dbinit-${ACCOUNT_ID}"
    rm -rf ~/srca-content && mkdir -p ~/srca-content/client-materials && cd ~/srca-content
    unzip -q ~/srca-web.zip package.json package-lock.json 'src/*' public/js/admin/settings.js \
-     scripts/load-client-content.mjs 'scripts/client-content/*' certs/rds-global-bundle.pem
+     scripts/load-client-content.mjs 'scripts/client-content/*' \
+     scripts/load-srca-projects.mjs 'scripts/srca-projects/*' certs/rds-global-bundle.pem
    unzip -q ~/srca-client-photos.zip -d client-materials
    test -f client-materials/photos/photos.json
    npm ci --omit=dev --ignore-scripts --no-audit --no-fund
@@ -1391,6 +1392,16 @@ removed them).
 
    ```bash
    node scripts/load-client-content.mjs --content-dir client-materials --apply
+   ```
+
+   Then SRCA's programmes and figures (`scripts/load-srca-projects.mjs`, DECISIONS §47),
+   from the same bundle and tab: the dry run, read it, then `--apply`. `--as` names the
+   admin recorded as making the changes; it can be left out when exactly one admin
+   account is active. It also turns "Show example data" off.
+
+   ```bash
+   node scripts/load-srca-projects.mjs --content-dir client-materials --as admin@solomonriseandcare.org
+   node scripts/load-srca-projects.mjs --content-dir client-materials --as admin@solomonriseandcare.org --apply
    unset DB_PASSWORD; cd ~ && rm -rf ~/srca-content ~/srca-content.zip
    ```
 
