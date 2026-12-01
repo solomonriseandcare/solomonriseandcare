@@ -130,6 +130,15 @@ The app is reachable only at an unlinked preview name:
   At launch, point the apex at the environment (`infra/README.md` step (h)), change
   `PUBLIC_BASE_URL`, then delete the preview record.
 
+**Short field address.** `field.solomonriseandcare.org` is a Cloudflare AAAA record to
+`100::` (proxied; nothing answers there) plus the Redirect Rule "field subdomain to
+/field/": `http*://field.solomonriseandcare.org/*` is sent with a 302 to
+`https://solomonriseandcare.org/field/`. Until launch that lands on the placeholder Worker,
+so it exposes nothing; once the apex points at the app it opens the field app with no
+further change. It is a 302 so the target can still change without old browsers holding a
+cached redirect; switch it to 301 after launch if wanted. The Android app opens its own host
+(`twa/README.md`), not this address.
+
 **Temporary, delete after the last database change:** stack `srca-prod-dbinit-endpoints`
 (a Secrets Manager interface endpoint, a few cents an hour, and an S3 gateway endpoint) and
 the bucket `srca-prod-dbinit-366622680836` (`infra/DB_INIT.md` step 7).
