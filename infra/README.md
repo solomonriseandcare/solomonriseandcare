@@ -1432,9 +1432,11 @@ nothing was changed, so run it again.
 0. **If the release adds a file to `db/migrations/`, apply it first**, before the new
    version is deployed: [`DB_INIT.md`](DB_INIT.md), "Applying a migration"
    (`node scripts/db-init.mjs --migrate db/migrations/<file>.sql` from the db-init
-   bundle of the same commit). The release of 2026-12-01 that merged PRs #3 and #4 needs
-   `2026-12-01-after-4af5c83.sql`. `node scripts/db-init.mjs --check` lists what has been
-   applied.
+   bundle of the same commit). Apply every file in `db/migrations/` that `node scripts/db-init.mjs --check`
+   does not list yet, in name order. The 2026-12-01 releases added two:
+   `2026-12-01-after-4af5c83.sql` (the release that merged PRs #3 and #4) and
+   `2026-12-01-individual-donor-label.sql` (the Contact and Get involved release). Both
+   were applied to production on 2026-12-01.
 1. On the developer machine: `npm run zip` on the commit being released.
 2. In CloudShell: **Actions → Upload file** → `dist/srca-web.zip` (it replaces
    `~/srca-web.zip`), then refresh the unpacked copy and register a new version:
