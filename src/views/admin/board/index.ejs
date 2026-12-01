@@ -78,7 +78,7 @@
         <% for (const r of rows) { %>
         <tr data-application-id="<%= r.id %>">
           <th scope="row">
-            <a href="/admin/board/applications/<%= r.id %>"><%= r.teamName %></a>
+            <a href="/admin/board/applications/<%= r.id %>"><%= r.teamName %></a><% if (r.isSubmission) { %> <span class="badge">Submission</span><% } %>
             <% if (r.isExample) { %><span class="badge badge--example">Example</span><% } %>
             <% if (r.isPublished) { %><span class="badge badge--ok">On the website</span><% } %>
             <br><span class="field__help"><%= r.universityName %> · <%= r.contactName %></span>

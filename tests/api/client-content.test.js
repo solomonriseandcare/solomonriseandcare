@@ -141,7 +141,8 @@ describe('client content loader', () => {
     const keys = content.BLOCKS.map((b) => b.key);
     assert.ok(!keys.includes('accountability.money.body'));
     assert.ok(!keys.includes('our_work.jobs.goals.body'));
-    assert.ok(!keys.includes('about.team.size'));
+    // The team chose the deck's staff count (110) for About.
+    assert.equal(blockOf('about.team.size').value, 'About 110 people work with SRCA');
     // No page introduction is set: the team wants every page's introduction empty
     // (e40c5a9), so the pillar pages keep their empty default.
     assert.ok(!keys.some((k) => k.endsWith('.hero.intro')), 'no hero introduction is published');
@@ -390,7 +391,7 @@ describe('client content loader', () => {
     for (const { key, text_value: text } of live) {
       const t = plain(text).toLowerCase();
       for (const marker of markers) assert.ok(!t.includes(marker.toLowerCase()), `${key} contains "${marker}"`);
-      assert.ok(!/\b110\b/.test(t), `${key} mentions 110`);
+      if (key !== 'about.team.size') assert.ok(!/\b110\b/.test(t), `${key} mentions 110`);
     }
 
     const money = await liveOf('accountability.money.body');
@@ -399,7 +400,7 @@ describe('client content loader', () => {
     assert.equal(money.live.text_value, cms.sanitizeRich(REGISTRY_BY_KEY.get('accountability.money.body').default));
     const jobs = await liveOf('our_work.jobs.goals.body');
     assert.equal(jobs.row.is_placeholder, true);
-    assert.equal((await liveOf('about.team.size')).live.text_value, 'About 115 people work with SRCA');
+    assert.equal((await liveOf('about.team.size')).live.text_value, 'About 110 people work with SRCA', 'the team chose the deck’s staff count');
     const partners = await db('crm_records').where({ show_as_partner: true }).count({ n: '*' }).first();
     assert.equal(Number(partners.n), partnersBefore, 'no partner was added');
   });

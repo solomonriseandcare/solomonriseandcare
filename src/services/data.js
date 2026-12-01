@@ -450,6 +450,8 @@ const CONSTRAINT_MESSAGES = {
   crm_notes_inquiry_belongs_to_record: ['inquiry_id', 'The inquiry must belong to the chosen CRM record.'],
   applications_contact_belongs_to_record: ['contact_id', 'The lead contact must belong to the chosen CRM record.'],
   applications_end_after_start: ['proposed_end', 'The proposed end must be on or after the proposed start.'],
+  applications_application_complete: ['team_size', 'An application for funding needs its team size, amount and proposed dates.'],
+  applications_submission_no_funding: ['requested_amount_usd', 'A submission of finished work has no amount or proposed dates.'],
   stories_report_belongs_to_project: ['report_id', 'The field entry must belong to the story’s project.'],
   open_problems_close_after_open: ['applications_close_at', 'Applications must close after they open.'],
   open_problems_open_needs_dates: ['status', 'An open problem needs the dates applications open and close.'],

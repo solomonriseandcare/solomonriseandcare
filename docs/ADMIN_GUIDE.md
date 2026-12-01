@@ -105,7 +105,7 @@ Some parts of the website need facts only SRCA can give: our history, board and 
 
 Also check these before the website goes public:
 
-- **Team size.** The About page says "About 115 people work with SRCA". Change it if the number is different.
+- **Team size.** The About page says "About 110 people work with SRCA" once SRCA's content is loaded (the spec's starting text says 115). Change it if the number changes.
 - **Current partners** (About) and **Documents** (Accountability) start empty and show a short "nothing here yet" sentence. Documents come from **Website → Documents**; partners come from CRM records with **Show on the website as a partner** ticked (see **Answering an inquiry**).
 - **Privacy** and **Accessibility** pages are drafts marked "Draft for SRCA review". Read them, change what SRCA wants changed, and remove the draft mark when they are approved.
 
@@ -121,7 +121,7 @@ What it fills in:
 - **Our work – Education** and **Our work – Basic human needs:** the goal, from SRCA's "Future Planning". The introduction under each page's heading stays empty, as the team chose for every page; you can add one in the editor.
 - **Photos & files:** SRCA's photos marked for the website, with their descriptions, captions and the credit "Solomon Rise & Care Association". They are ready to choose for any page.
 
-What it leaves for you, until SRCA confirms them: "Where the money goes", the Job creation goals, the team size, the current partners, and the statements the team is checking with SRCA (who SRCA serves, the acknowledgements, and Church funding and partnership details).
+It also sets the team size on About to "About 110 people work with SRCA" (SRCA's deck; the team's choice). What it leaves for you, until SRCA confirms them: "Where the money goes", the Job creation goals, the current partners, and the statements the team is checking with SRCA (who SRCA serves, the acknowledgements, and Church funding and partnership details).
 
 To undo or change any of it:
 
@@ -280,6 +280,8 @@ University student teams apply on the website (Get involved → Universities) to
 **Posting an open problem (admins)**
 
 1. Open **University board**, then **Add an open problem**. Write the title, a short summary, the details, the area of work, the skills wanted and, if you wish, the funding available. Choose the days applications open and close. It is saved as a draft, which the website doesn't show.
+   - **With funding**, teams **apply** before they start: their team size, the amount they ask for, their dates and a PDF proposal.
+   - **Without funding** (left empty, or 0), teams **submit their finished work** instead: what they made, and a link, a PDF or both. Submissions are scored and decided like applications, and are marked **Submission** in the list.
 2. Under **How applications are scored**, add the criteria reviewers score: a name, what to look for, a **Weight** (1 is normal, 2 counts twice as much) and a **Highest score** (5 is usual). **Move up** and **Move down** change their order.
 3. Change the status to **Open for applications** and save. The problem appears on the website from its opening day until the end of its closing day. A problem needs at least one criterion before it can open.
 
