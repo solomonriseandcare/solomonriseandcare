@@ -8,8 +8,11 @@
   inquiryType     optional preset: donor, funder, business, university, nonprofit or
                   volunteer_mentor. Without it the form uses ?type=, then Donor. Routes
                   pass it as a page local (src/routes/public.js `extra`).
-  formMode        'standard' (default), 'open' or 'donate' (see the top of
+  formMode        'standard' (default), 'open', 'donate' or 'contact' (see the top of
                   src/routes/site/inquiries.js); also a page local:
+                    contact name, email, an optional phone, country, the message
+                            and consent only: no kind of inquiry, organization,
+                            areas, support, giving range, project or newsletter;
                     open    every kind of inquiry laid out as buttons, none chosen;
                     donate  step 1, a featured project or "Where it's needed most";
                             step 2, the ways to give; step 3, the donor's details. The
@@ -30,10 +33,13 @@
 <%
   const f = locals.inquiryForm;
   if (f && f.types.length > 0) {
-    const mode = ['open', 'donate'].includes(locals.formMode) ? locals.formMode : 'standard';
+    const mode = ['open', 'donate', 'contact'].includes(locals.formMode) ? locals.formMode : 'standard';
     const donate = mode === 'donate';
-    // Null in the open mode until the visitor picks one.
-    const type = f.resolveType(locals.inquiryType, mode);
+    const contact = mode === 'contact';
+    // Every mode but Contact asks the kind of inquiry and what follows from it.
+    const asks = !contact;
+    // Null in the open mode until the visitor picks one; Contact's is fixed.
+    const type = contact ? f.contactType : f.resolveType(locals.inquiryType, mode);
     const current = f.types.find((t) => t.key === type) ?? null;
     const v = f.values;
     const chosenProject = v.project ?? f.projectSlug;
@@ -71,7 +77,9 @@
     const errorNames = ['summary', ...f.fields, 'message_long', 'too_long'];
     const config = {
       mode,
-      rules: f.rules,
+      fixedType: contact ? type : null,
+      // Contact asks none of the fields these rules govern.
+      rules: contact ? {} : f.rules,
       fields: f.fields,
       usCode: f.usCode,
       maxMessage: f.limits.message,
@@ -167,7 +175,9 @@
   <%- cms.text('donate.form.step_details', { tag: 'h3', attrs: { class: 'donate-step__title donate-step__title--heading' } }) %>
 <% } -%>
 
-<% if (mode === 'open') { -%>
+<% if (contact) { -%>
+  <input type="hidden" name="type" value="<%= type %>">
+<% } else if (mode === 'open') { -%>
   <%# Get involved: every kind laid out as a button, none chosen until the visitor picks. -%>
   <fieldset class="fieldset inquiry-type__choices inquiry-type--open"<%- describedBy('type', false) %>>
     <legend class="fieldset__legend"><%- cms.text('forms.inquiry.type_label') %> <%- required() %></legend>
@@ -219,6 +229,7 @@
     <input class="control" id="inq-phone" name="phone" type="tel" autocomplete="tel" maxlength="<%= f.limits.phone %>" value="<%= v.phone ?? '' %>"<%- describedBy('phone', true) %><%- invalid('phone') %>>
   </div>
 
+<% if (asks) { -%>
   <div class="field"<%- conditional('organization') %>>
     <label class="field__label" for="inq-organization"><%- cms.text('forms.inquiry.organization') %> <%- requiredFor('organization') %></label>
     <%- help('organization') %>
@@ -246,6 +257,7 @@
     <input class="control" id="inq-program" name="program" type="text" maxlength="<%= f.limits.program %>" value="<%= v.program ?? '' %>"<%- describedBy('program', false) %><%- invalid('program') %>>
   </div>
 
+<% } -%>
   <div class="field">
     <label class="field__label" for="inq-country"><%- cms.text('forms.inquiry.country') %> <%- required() %></label>
     <%- errorEl('country') %>
@@ -269,7 +281,7 @@
     </select>
   </div>
 
-<% if (!donate) { -%>
+<% if (asks && !donate) { -%>
   <fieldset class="fieldset" id="inq-pillars"<%- describedBy('pillars', true) %>>
     <legend class="fieldset__legend"><%- cms.text('forms.inquiry.pillars') %> <%- required() %></legend>
     <%- help('pillars') %>
@@ -293,6 +305,7 @@
   </fieldset>
 <% } -%>
 
+<% if (asks) { -%>
   <div class="field"<%- conditional('giving_range') %>>
     <label class="field__label" for="inq-giving_range"><%- cms.text('forms.inquiry.giving_range') %> <%- requiredFor('giving_range') %></label>
     <%- help('giving_range') %>
@@ -305,7 +318,9 @@
     </select>
   </div>
 
-<% if (!donate && f.projects.length) { -%>
+<% } -%>
+
+<% if (asks && !donate && f.projects.length) { -%>
   <%# Which project the message is about (optional); "Help with this project" picks it. -%>
   <div class="field">
     <label class="field__label" for="inq-project"><%- cms.text('forms.inquiry.project') %></label>
@@ -335,9 +350,11 @@
     <textarea class="control" id="inq-message" name="message" rows="7" maxlength="<%= f.limits.message %>" required<%- describedBy('message', true) %><%- invalid('message') %>><%= v.message ?? '' %></textarea>
   </div>
 
+<% if (asks) { -%>
   <div class="field">
     <label class="check"><input type="checkbox" id="inq-newsletter" name="newsletter" value="1"<%= v.newsletter ? ' checked' : '' %>> <%- cms.text('forms.inquiry.newsletter') %></label>
   </div>
+<% } -%>
 
   <div class="field">
     <%- errorEl('consent') %>

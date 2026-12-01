@@ -139,10 +139,21 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     }
   });
 
-  test('Contact, Donate and the University project board end at the shared form with the right preset', async () => {
-    // Contact starts on Donor now that "Other" is gone (team request, 2026-12-01).
+  test('Contact is a plain message form: nothing about money, areas or the kind of inquiry', async () => {
+    const form = main(await page('/contact')).querySelector('#message-form form');
+    assert.equal(form.querySelector('input[name="form_mode"]').getAttribute('value'), 'contact');
+    assert.equal(form.querySelector('input[name="type"]').getAttribute('type'), 'hidden', 'no choice of inquiry kind');
+    assert.equal(form.querySelector('input[name="type"]').getAttribute('value'), 'other');
+    const asked = form.querySelectorAll('input:not([type="hidden"]), select, textarea').map((el) => el.getAttribute('name'));
+    // The honeypot (§15) is off screen; people never see it.
+    assert.deepEqual(asked.filter((n) => n !== 'website'), ['name', 'email', 'phone', 'country', 'state', 'message', 'consent']);
+    for (const key of ['forms.inquiry.giving_range', 'forms.inquiry.pillars', 'forms.inquiry.support', 'forms.inquiry.organization', 'forms.inquiry.newsletter', 'forms.inquiry.type_label']) {
+      assert.equal(byKey(form, key), null, `${key} is not on Contact`);
+    }
+  });
+
+  test('Donate and the University project board end at the shared form with the right preset', async () => {
     const expected = {
-      '/contact': 'donor',
       '/get-involved/donate': 'donor',
       '/get-involved/universities': 'university',
     };
@@ -164,9 +175,9 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     const kinds = form.querySelectorAll('.inquiry-type--open input[name="type"]');
     assert.deepEqual(kinds.map((i) => i.getAttribute('value')), ['donor', 'funder', 'business', 'university', 'nonprofit', 'volunteer_mentor']);
     assert.equal(form.querySelector('input[name="type"][checked]'), null, 'none chosen');
-    // ?type= still picks one, here and on Contact.
-    const contact = main(await page('/contact?type=volunteer_mentor'));
-    assert.equal(contact.querySelector('#message-form input[name="type"][checked]').getAttribute('value'), 'volunteer_mentor');
+    // ?type= still picks one, and ?project= (a project's "Help with this project") the project.
+    const picked = main(await page('/get-involved?type=volunteer_mentor'));
+    assert.equal(picked.querySelector('#message-form input[name="type"][checked]').getAttribute('value'), 'volunteer_mentor');
   });
 
   test('Donate: a featured project or where it is needed most, the ways to give as buttons, then the details', async () => {

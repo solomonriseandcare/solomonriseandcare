@@ -3170,12 +3170,24 @@ The user asked for these changes on 2026-12-01, one at a time, after §48.
 - **Home:** the button at the end of the map tour reads "See all projects". "Scroll to
   explore" stays visible through the whole tour, and on a phone it sits just above the
   card.
+- **Contact's form is a plain message form** ("it should not be the same form as used
+  for the donation page. it should be much much simpler and not ask anything about
+  money"). A fourth form mode, `contact`, asks only name, email, an optional phone,
+  country (the inquiry needs one), the message and consent: no kind of inquiry,
+  organization or role, areas, type of support, giving range, project or newsletter. It
+  is filed under the CRM's "Other" inquiry type, which stays off the other forms'
+  choices; the server forces that type and drops anything else posted, so a crafted
+  post can't add a giving range. A project's "Help with this project" now opens Get
+  involved with the project chosen (`/get-involved?project=…`), since Contact no longer
+  asks which project.
 - **Sign-in screens** (the bare layout): SRCA's full logo above a white card with an
   accent stripe, on the deep brand background. The logo is a CSS background
   (decorative, so the screen's words stay all CMS text); the stylesheet test now
   accepts self-hosted `/brand/` files beside `/fonts/`.
 - Tests: `tests/api/public-pages.test.js` (Organization details in the About outline,
-  legal status first on Accountability, the contact link, the 301),
+  legal status first on Accountability, the contact link, the 301, Contact's plain
+  form), `tests/api/forms.test.js` (a Contact message is filed as "Other" with nothing
+  about money kept),
   `tests/api/pages.test.js` (footer links, the stylesheet's files),
   `tests/api/client-content.test.js` (legal status on Accountability) and the page lists
   in `page-banners`, `content-coverage`, `a11y-public` and `foundation`.

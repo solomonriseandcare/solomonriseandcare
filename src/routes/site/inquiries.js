@@ -8,10 +8,13 @@
 //   POST /inquiries        CSRF (app-wide) → rate limits → validation → spam rules →
 //                          services/crm.js intake → redirect back with a flash.
 //
-// The form comes in three modes, posted back in form_mode so the server checks what
+// The form comes in four modes, posted back in form_mode so the server checks what
 // the visitor was shown:
-//   standard  Contact and the University project board: the kind of inquiry starts on
-//             the page's preset or Donor, with "Change" to pick another;
+//   contact   Contact: a plain message (name, email, an optional phone, country, the
+//             message and consent), nothing about money, areas of work or the kind of
+//             inquiry; it is filed under "Other" (user request, 2026-12-01);
+//   standard  the University project board: the kind of inquiry starts on the page's
+//             preset or Donor, with "Change" to pick another;
 //   open      Get involved: every kind is laid out and none is chosen, so the visitor
 //             picks the one that describes them;
 //   donate    Donate: a featured project (or "Where it's needed most") and one or more
@@ -82,7 +85,10 @@ const STICKY_MS = 30 * 60 * 1000;
 const FALLBACK_PAGE = '/contact';
 
 /** The form's modes (see the top of this file); anything else is 'standard'. */
-export const FORM_MODES = Object.freeze(['standard', 'open', 'donate']);
+export const FORM_MODES = Object.freeze(['standard', 'open', 'donate', 'contact']);
+
+/** Contact's messages are filed under this inquiry type (a CRM type, not a form choice). */
+export const CONTACT_TYPE = 'other';
 const modeOf = (value) => (FORM_MODES.includes(value) ? value : 'standard');
 
 /**
@@ -120,7 +126,13 @@ const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
  */
 function formSchema(lookups, { mode, wayIds }) {
   const donate = mode === 'donate';
-  const typeKeys = new Set(lookups.types.filter((t) => FORM_TYPE_KEYS.includes(t.key)).map((t) => t.key));
+  const contact = mode === 'contact';
+  // Contact asks no kind of inquiry: its one type is set here, whatever was posted.
+  const typeKeys = contact
+    ? new Set(lookups.types.filter((t) => t.key === CONTACT_TYPE).map((t) => t.key))
+    : new Set(lookups.types.filter((t) => FORM_TYPE_KEYS.includes(t.key)).map((t) => t.key));
+  // Fields Contact doesn't ask for are not checked, whatever was posted.
+  const asks = !donate && !contact;
   const pillarKeys = new Set(lookups.pillars.map((p) => p.key));
   const supportKeys = new Set(lookups.supportTypes.map((s) => s.key));
   const rangeIds = new Set(lookups.givingRanges.map((g) => String(g.id)));
@@ -141,8 +153,8 @@ function formSchema(lookups, { mode, wayIds }) {
       country: text(2).refine(isCountryCode),
       state: optionalText(2),
       // Not asked on Donate (its project and ways to give answer them), so not checked.
-      pillars: donate ? choices : choices.refine((keys) => keys.length > 0 && keys.every((k) => pillarKeys.has(k))),
-      support: donate ? choices : choices.refine((keys) => keys.length > 0 && keys.every((k) => supportKeys.has(k))),
+      pillars: asks ? choices.refine((keys) => keys.length > 0 && keys.every((k) => pillarKeys.has(k))) : choices,
+      support: asks ? choices.refine((keys) => keys.length > 0 && keys.every((k) => supportKeys.has(k))) : choices,
       ways: donate ? choices.refine((ids) => ids.length > 0 && ids.every((id) => wayIds.has(id))) : choices,
       giving_range: optionalText(10),
       // A textarea posts line breaks as CRLF while the browser's 4,000-character count
@@ -159,7 +171,7 @@ function formSchema(lookups, { mode, wayIds }) {
       if (!v.message) issue('message', 'message');
       if (!v.consent) issue('consent', 'consent');
       if (v.country === US_COUNTRY_CODE && !isUsStateCode(v.state)) issue('state', 'state');
-      if (!typeKeys.has(v.type)) return;
+      if (!typeKeys.has(v.type) || contact) return;
       for (const field of Object.keys(INQUIRY_FIELD_RULES)) {
         if (isRequiredFor(field, v.type) && !v[field]) issue(field, field);
       }
@@ -276,6 +288,7 @@ export async function inquiryFormLocals(req) {
     projectSlug: typeof projectSlug === 'string' && (projectSlug === GENERAL_GIFT || SLUG.test(projectSlug)) ? projectSlug : '',
     projects,
     generalGift: GENERAL_GIFT,
+    contactType: CONTACT_TYPE,
     waysList: WAYS_LIST,
     types,
     pillars: lookups.pillars,
@@ -319,7 +332,8 @@ router.post('/inquiries', forms, async (req, res) => {
   // Donate's ways to give, as the page offered them (published items, in order).
   const ways = mode === 'donate' ? cms.list(WAYS_LIST).map((item) => ({ id: String(item.id), label: String(item.fields.title ?? '').trim() })) : [];
   const lookups = await inquiryLookups();
-  const parsed = formSchema(lookups, { mode, wayIds: new Set(ways.map((w) => w.id)) }).safeParse(body);
+  const contact = mode === 'contact';
+  const parsed = formSchema(lookups, { mode, wayIds: new Set(ways.map((w) => w.id)) }).safeParse(contact ? { ...body, type: CONTACT_TYPE } : body);
 
   // Send the answers back to the page with what needs fixing.
   const sendBack = async (errors) => {
@@ -337,7 +351,7 @@ router.post('/inquiries', forms, async (req, res) => {
   if (!parsed.success) return sendBack(errorsFrom(parsed.error));
 
   const v = parsed.data;
-  const project = v.project && v.project !== GENERAL_GIFT ? await findPublicProject(v.project) : null;
+  const project = v.project && v.project !== GENERAL_GIFT && !contact ? await findPublicProject(v.project) : null;
   // A project unpublished while the Donate page was open can't be sponsored: the donor
   // chooses again rather than having the choice dropped without a word.
   if (mode === 'donate' && v.project !== GENERAL_GIFT && !project) return sendBack({ project: 'project' });
@@ -361,19 +375,19 @@ router.post('/inquiries', forms, async (req, res) => {
       // a nonprofit, an organization typed before switching to University) must not
       // be stored as if it had been asked. A university's organization is the
       // university, which the intake uses in its place.
-      organization: isShownFor('organization', v.type) ? v.organization : null,
-      role: v.role,
+      organization: !contact && isShownFor('organization', v.type) ? v.organization : null,
+      role: contact ? null : v.role,
       university: isShownFor('university', v.type) ? v.university : null,
       program: isShownFor('program', v.type) ? v.program : null,
       countryCode: v.country,
       region: v.country === US_COUNTRY_CODE ? v.state : null,
       // Donate doesn't ask for these: the sponsored project gives the area of work.
-      pillarKeys: mode === 'donate' ? (project ? [project.pillarKey] : []) : v.pillars,
-      supportKeys: mode === 'donate' ? [] : v.support,
+      pillarKeys: mode === 'donate' ? (project ? [project.pillarKey] : []) : contact ? [] : v.pillars,
+      supportKeys: mode === 'donate' || contact ? [] : v.support,
       waysToGive: ways.filter((w) => chosenWays.has(w.id) && w.label).map((w) => w.label),
-      givingRangeId: isShownFor('giving_range', v.type) && v.giving_range ? Number(v.giving_range) : null,
+      givingRangeId: !contact && isShownFor('giving_range', v.type) && v.giving_range ? Number(v.giving_range) : null,
       message: v.message,
-      newsletter: v.newsletter,
+      newsletter: contact ? false : v.newsletter,
       consent: true,
       sourcePage,
       projectId: project?.id ?? null,

@@ -548,12 +548,11 @@ test('the inquiry form sent back with errors, and its thank-you message, are CMS
       _csrf: csrfFrom(page.text),
       source_page: path,
       form_ts: firstValue('form_ts'),
-      type: 'volunteer_mentor',
+      // Contact's plain message form: no kind of inquiry, areas or support.
+      form_mode: firstValue('form_mode'),
       name: 'Coverage Test',
       email: 'coverage-test@example.org',
       country: 'AU',
-      pillars: firstValue('pillars'),
-      support: firstValue('support'),
       message: 'A message sent by the content-coverage test.',
       consent: '1',
     })

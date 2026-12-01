@@ -9,7 +9,9 @@
 //    screen-reader users land on it (WCAG 3.3.1, 3.3.3);
 //  - a second click on "Send" while the first is on its way is ignored.
 //
-// It handles the form's three modes (config.mode, see src/routes/site/inquiries.js):
+// It handles the form's four modes (config.mode, see src/routes/site/inquiries.js):
+// on Contact the kind of inquiry is fixed (config.fixedType) and none of the fields
+// that depend on it are on the page;
 // on Donate the first two steps (a project, then one or more ways to give) must be
 // answered and the areas and support boxes are not on the page; on Get involved no
 // kind of inquiry is chosen at first, so the fields that depend on it stay hidden
@@ -43,7 +45,7 @@ function enhance(form, config) {
     return el && typeof el.value === 'string' ? el.value.trim() : '';
   };
   const tickedCount = (name) => form.querySelectorAll(`input[name="${name}"]:checked`).length;
-  const chosenType = () => form.querySelector('input[name="type"]:checked')?.value ?? '';
+  const chosenType = () => config.fixedType ?? form.querySelector('input[name="type"]:checked')?.value ?? '';
   const isRequired = (name, type) => Boolean(config.rules[name]?.requiredFor.includes(type));
   const listOf = (attr) => (attr ?? '').split(' ').filter(Boolean);
 

@@ -353,7 +353,7 @@ describe('an approved entry updates the public pages, with as-of dates (§19 pha
     }
 
     const help = doc.querySelector('a[data-cms-key="project.help.label"]');
-    assert.equal(help.getAttribute('href'), '/contact?project=pages-bakery');
+    assert.equal(help.getAttribute('href'), '/get-involved?project=pages-bakery');
 
     const figure = doc.querySelector('[aria-labelledby="project-results-heading"] [data-cms-source^="metric:"]');
     assert.equal(text(figure.querySelector('.figure__number')), '12');
@@ -524,7 +524,7 @@ describe('Project cards on the Our work pages (§6.3)', () => {
     assert.ok(text(card).includes('x'.repeat(100)), 'summary shown');
     assert.ok(!text(card).includes('x'.repeat(300)), 'long summaries are shortened on cards');
     const help = card.querySelector('[data-cms-key="project_card.help"]');
-    assert.equal(help.getAttribute('href'), '/contact?project=pages-school');
+    assert.equal(help.getAttribute('href'), '/get-involved?project=pages-school');
     // Nothing measured yet: the words say so and there is no empty bar.
     assert.equal(text(card.querySelector('.progress__label')), 'Progress not measured yet');
     assert.equal(card.querySelector('progress'), null);
