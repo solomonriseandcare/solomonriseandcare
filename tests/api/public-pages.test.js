@@ -1,8 +1,9 @@
 // The phase 4 public pages (§6.3): Home's non-tour sections, About, Accountability,
 // Contact, Get involved, Donate, the University project board, Privacy and
 // Accessibility. Each renders its sections from the CMS and data only
-// (§8.1); the "Give online" button appears only for an https link (§6.3, §2.4); the
-// partners list has its empty state; dynamic records (pins, partners, documents) follow
+// (§8.1); the "Give online" button appears only for an https link (§6.3, §2.4); About's
+// board and partners sections are left out while empty (DECISIONS §48); every image the
+// registry ships under /img is a real file; dynamic records (pins, partners, documents) follow
 // the show_example_data setting (§2.3); and the Privacy and Accessibility texts stay
 // in step with the drafts in docs/ (§6.3, §20).
 //
@@ -22,7 +23,7 @@ const { request, db } = await createTestApp({ files: ['seed-demo.sql'] });
 const { ROOT_DIR } = await import('../../src/config.js');
 const { REGISTRY_BY_KEY } = await import('../../src/content/registry.js');
 const { setSetting, clearSettingsCache } = await import('../../src/services/settings.js');
-const { syncRegistry } = await import('../../src/services/cms.js');
+const { syncRegistry, addListItem, clearCache } = await import('../../src/services/cms.js');
 
 // As server.js does at boot: lists get their starting items (ways to give, cards, FAQs).
 await syncRegistry();
@@ -116,8 +117,26 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     assert.deepEqual(founders.map((f) => f.querySelector('.founder__name').text), ['Corey Lindley', 'Janis Lindley']);
     assert.deepEqual(founders.map((f) => f.querySelector('img.founder__photo').getAttribute('src')), ['/img/about/corey-lindley.jpg', '/img/about/janis-lindley.jpg']);
     assert.equal(byKey(m, 'about.history.photo').getAttribute('src'), '/img/about/corey-and-janis.jpg');
-    assert.equal(m.querySelector('#about-board-heading'), null, 'no board section until members beyond the founders are listed');
+    assert.equal(m.querySelector('#about-board-heading'), null, 'no board section while the list is empty');
     assert.equal(byKey(m, 'about.team.size').text, 'About 115 people work with SRCA.');
+    // The page's outline with nothing listed yet: one h1, an h2 per section, What we do
+    // and Our values as h3 under Our mission, and each founder's name as an h3 under Our
+    // founders. Board and leadership and Current partners are left out while empty
+    // (DECISIONS §48), and no level is skipped.
+    assert.deepEqual(
+      m.querySelectorAll('h1, h2, h3, h4, h5, h6').map((h) => `${h.tagName.toLowerCase()} ${h.text.trim()}`),
+      ['h1 About SRCA', 'h2 Our mission', 'h3 What we do', 'h3 Our values', 'h2 Our history', 'h2 Our founders', 'h3 Corey Lindley', 'h3 Janis Lindley', 'h2 Organization details'],
+    );
+  });
+
+  test('every image the registry ships under /img is a file in public/, the About photos included', () => {
+    const images = [...REGISTRY_BY_KEY.values()].filter((b) => b.type === 'image' && String(b.default?.src ?? '').startsWith('/img/'));
+    for (const key of ['about.history.photo', 'about.founders.corey.photo', 'about.founders.janis.photo']) {
+      assert.ok(images.some((b) => b.key === key), `${key} ships a picture under /img`);
+    }
+    for (const b of images) {
+      assert.ok(existsSync(join(ROOT_DIR, 'public', b.default.src)), `${b.key}: public${b.default.src} exists`);
+    }
   });
 
   test('Contact, Donate and the University project board end at the shared form with the right preset', async () => {
@@ -259,8 +278,40 @@ describe('the "Give online" button (§6.3, §2.4)', () => {
   });
 });
 
+describe('board and leadership (About, §6.3)', () => {
+  test('left out for visitors while empty (shown in the editor), then its heading and each published member', async (t) => {
+    assert.equal(main(await page('/about')).querySelector('#about-board-heading'), null, 'no section while the list is empty');
+    const { cookie } = await signedInCookie(['editor']);
+    const edit = main(await page('/about?edit=1', { cookie }));
+    assert.ok(edit.querySelector('#about-board-heading'), 'the editor still shows the section');
+    assert.ok(byKey(edit, 'about.board.empty'), 'with its sentence, so its words stay editable');
+
+    const item = await addListItem('about.board.members', { values: { name: 'Example Board Member', role: 'Board chair' }, status: 'published' });
+    t.after(async () => {
+      await db('content_blocks').where('key', 'like', `${item.key}.%`).del();
+      await db('content_list_items').where({ id: item.id }).del();
+      clearCache();
+    });
+
+    const m = main(await page('/about'));
+    const section = m.querySelector('section[aria-labelledby="about-board-heading"]');
+    assert.ok(section, 'the section appears once it has a published member');
+    assert.equal(section.querySelector('h2#about-board-heading').text, 'Board and leadership');
+    assert.deepEqual(
+      section.querySelectorAll('.person').map((p) => [p.querySelector('h3.person__name').text, p.querySelector('.person__role').text]),
+      [['Example Board Member', 'Board chair']],
+    );
+    assert.equal(byKey(section, 'about.board.empty'), null, 'the empty-list sentence is not shown');
+    assert.deepEqual(
+      m.querySelectorAll('h2').map((h) => h.text.trim()),
+      ['Our mission', 'Our history', 'Our founders', 'Board and leadership', 'Organization details'],
+      'between Our founders and Organization details',
+    );
+  });
+});
+
 describe('current partners (About, §6.3)', () => {
-  test('an empty-state sentence until a record is shown as a partner, then its public name, logo and link', async (t) => {
+  test('no section until a record is shown as a partner, then its public name, logo and link', async (t) => {
     let m = main(await page('/about'));
     assert.equal(m.querySelector('#about-partners-heading'), null, 'no partners section while none is listed');
     assert.equal(m.querySelectorAll('.partner').length, 0);

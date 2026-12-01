@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Writes dist/srca-db-init.zip (npm run bundle:db): everything scripts/db-init.mjs needs
-// to build the production database from an AWS CloudShell VPC environment (§17.4).
+// to build the production database from an AWS CloudShell VPC environment (§17.4), and
+// to migrate it later (--migrate, infra/DB_INIT.md "Applying a migration").
 //
 // A VPC environment in our private subnets has no internet access (there is no NAT
 // gateway), so nothing can be downloaded or npm-installed there, and the CloudShell
@@ -13,6 +14,7 @@
 //   scripts/lib/dbsetup.mjs         shared helpers (readSql, describeSqlError, ...)
 //   scripts/lib/sqltx.mjs           blanks each file's own BEGIN/COMMIT
 //   db/*.sql                        roles, schema, seed, seed-demo
+//   db/migrations/*.sql             every migration, for db-init --migrate
 //   certs/rds-global-bundle.pem     RDS certificate authorities, for verified TLS
 //   infra/db-init-endpoints.yaml    the temporary endpoints stack
 //   infra/DB_INIT.md                the runbook
@@ -44,6 +46,9 @@ const FILES = [
   'infra/DB_INIT.md',
 ];
 const SQL_FILES = ['roles.sql', 'schema.sql', 'seed.sql', 'seed-demo.sql'];
+// db-init --migrate accepts only files in db/migrations/, so the bundle carries them all.
+const MIGRATIONS_DIR = path.join(root, 'db', 'migrations');
+const MIGRATIONS = existsSync(MIGRATIONS_DIR) ? readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort() : [];
 
 function fail(msg) {
   console.error(`bundle:db failed: ${msg}`);
@@ -102,6 +107,7 @@ const check = mkdtempSync(path.join(os.tmpdir(), 'srca-db-init-check-'));
 try {
   for (const f of FILES) cpSync(path.join(root, f), path.join(stage, f));
   for (const f of SQL_FILES) cpSync(path.join(root, 'db', f), path.join(stage, 'db', f));
+  for (const f of MIGRATIONS) cpSync(path.join(MIGRATIONS_DIR, f), path.join(stage, 'db', 'migrations', f));
 
   // Copy each package directory once; a package nested inside another (for example
   // pg/node_modules/pg-connection-string) comes along with its parent.
@@ -148,6 +154,7 @@ try {
   console.log(`Wrote ${path.relative(root, out)} (${(statSync(out).size / 1024).toFixed(0)} KB, ${count(check)} files)`);
   console.log(`  pg tree: ${[...packages.values()].sort().join(', ')}`);
   console.log(`  RDS CAs: ${certs.length} certificates, including ${sydney.length} ap-southeast-2 roots`);
+  console.log(`  Migrations: ${MIGRATIONS.length ? MIGRATIONS.join(', ') : 'none'}`);
   console.log(`  sha256:  ${sha}`);
   console.log('  Smoke test passed: unpacked outside the repo, db-init and pg load with no other modules.');
 } finally {

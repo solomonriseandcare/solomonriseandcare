@@ -4,16 +4,20 @@
 // new versions of the CMS blocks below, the way the owner would in the admin.
 //
 // Rules for this file:
-// - SRCA's text only, word for word: their wording, punctuation and British spelling.
-//   The only words added are the short labels the content pack itself arranges the text
-//   under ("Vision", "Office:", "Our founders" …). HTML is structure only (<p>, <ul>,
+// - About's mission and history (MISSION, HISTORY) are SRCA's words edited for one
+//   consistent voice in US spelling, at the user's request (2026-12-01; DECISIONS §48).
+//   Everything else is SRCA's text as written (their wording, punctuation and British
+//   spelling), apart from the team size (the spec's sentence with the deck's 110, a team
+//   decision; TEAM_SIZE_NOTE) and the team's own phone list in Contact. The only words
+//   added to SRCA's text are the short labels the content pack itself arranges it under
+//   ("Office:", "Post:", "Funding sources:" …). HTML is structure only (<p>, <ul>,
 //   <strong>, <a>); the CMS sanitises it again on save.
-// - Two sentences are the spec's own starting text (§6.3), imported from
-//   src/content/pages/_page.js SEED, never retyped: the founding year at the start of Our
-//   history (CLIENT_CONTENT §3 asks for it) and the job-creation sentence, which moves
-//   from About → Our mission to Job creation's introduction. Their versions carry their
-//   own change notes, so history never calls them SRCA's words.
-// - No photos. Those stay out of git and are read from --content-dir at run time.
+// - The founding year in Our history is the spec's own (§1.1, §6.3 seed copy), read from
+//   src/content/pages/_page.js SEED, never retyped (CLIENT_CONTENT §3 asks for it). Its
+//   version carries its own change note, so history never calls the year SRCA's words.
+// - No photos. The content pack's photos stay out of git and are read from --content-dir
+//   at run time. (The founders' photos on About are not from here: they come with the
+//   site, in public/img/about, as defaults in src/content/pages/about.js.)
 // - The seed files keep the spec's placeholders (TEAM_INPUTS.md §4a); this file never
 //   feeds them.
 // - HELD_BACK lists what SRCA has supplied but not yet confirmed for publication. The
@@ -106,9 +110,10 @@ const CONTACT = ul([
 
 // §8: the pillars' banner introductions are NOT set here. The team asked for every page's
 // introduction under its heading to stay empty (e40c5a9, 2026-12-01), so the programme
-// descriptions are not published as introductions; About → Our mission lists the four
-// programme areas in SRCA's own words. Job creation's page is filled with SRCA's real
-// projects by the team's projects loader (Impact page redesign session).
+// descriptions are not published as introductions; About lists the programme areas under
+// What we do instead (about.mission.work_body in src/content/pages/about.js, edited for
+// one voice; DECISIONS §48). Job creation's page is filled with SRCA's real projects by
+// the team's projects loader (Impact page redesign session).
 
 // §8, "Our work goals": the profile's "Future Planning". Job creation has no goal from
 // SRCA, so our_work.jobs.goals.body stays a placeholder.

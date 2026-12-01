@@ -456,7 +456,8 @@ another. "§" numbers refer to the specification.
 - **The top bar is dark on every page** with light dropdown cards; the Home blur sits on
   `.site-top::before` (a backdrop filter on the header would trap the fixed phone panel).
 - **The footer "Our work" link goes to `/about/impact#our-work`** (§6.3 has no Our work
-  index; the impact hub holds the three cards).
+  index; the impact hub holds the three cards). Superseded: the link left the footer
+  (§49).
 - **The tab title is a CMS block** `{name} · Solomon Rise & Care Association`; page
   headings fall back to the menu label if a page module is missing (the test fails
   loudly if a fallback is used).
@@ -1326,10 +1327,10 @@ another. "§" numbers refer to the specification.
   job-creation seed copy word for word, so SRCA's vision, mission and values (several
   paragraphs and a list) fit later. The hero intro became the neutral "Who we are, how
   we started and who we work with." so the mission isn't shown twice.
-- **Team size stays exactly "About 115 people work with SRCA"** (§1.1, §6.3 seed copy,
-  no full stop). Its help text asks the owner to confirm the headcount before launch;
-  the gate could not check SRCA's own materials in this run, so no other figure is
-  quoted.
+- **Team size stays the spec's "About 115 people work with SRCA"** (§1.1, §6.3 seed
+  copy, which has no full stop; §48 added one so it reads as a sentence). Its help text asks the owner to confirm the headcount before
+  launch; the gate could not check SRCA's own materials in this run, so no other figure
+  is quoted.
 - **Contact gets a placeholder rich block, `contact.details.body`** ("Our office address
   and phone numbers will be published here soon."), for office and postal addresses and
   phone numbers; the email reuses the footer's placeholder `global.footer.email`, so it
@@ -2898,40 +2899,49 @@ SRCA sent its Company Profile, Founders Bio and photos on 2026-12-01
 how they reach the site:
 
 - **Text: new CMS versions, never seed changes.** `scripts/load-client-content.mjs`
-  (`npm run content:client`) publishes SRCA's words, kept verbatim in
-  `scripts/client-content/content.js`, through `approvals-website.js` `saveBlock` →
-  `publishChanges`, the owner's own path with its §8.7 guardrails. Each block gets a new
-  version (history and Restore work as for any edit) and the audit rows carry the actor
-  label `command line (client content)`. `db/seed.sql` keeps the §8.8 placeholders.
+  (`npm run content:client`) publishes SRCA's words, kept in
+  `scripts/client-content/content.js` (verbatim, except About's mission and history,
+  which §48 edited for one voice; the team size, the spec's sentence with the deck's
+  110 by team decision; and the team's own phone list in Contact), through
+  `approvals-website.js` `saveBlock` → `publishChanges`, the owner's own path with its
+  §8.7 guardrails. Each block gets a new version (history and Restore work as for any
+  edit) and the audit rows carry the actor label `command line (client content)`.
+  `db/seed.sql` keeps the §8.8 placeholders.
   - To support that: `audit.js` `scriptRequest(label)` is a stand-in request whose label
     `audit()` records; `media.js` accepts it as an uploader-less actor and exports
     `uploadFieldsSchema` so the loader checks `photos.json` fields before writing;
-    `publishChanges` and `addItem` take the caller's transaction, so the drafts, the two
-    list items and the publish commit together. On that transaction `publishChanges`
-    also reads the approval setting and the known pages (`getSetting(key, { trx })`,
-    `knownPaths(conn)`), so it never waits for a second pooled connection
-    (`DB_POOL_MAX=1` works). `addItem` / `cms.addListItem` take a change note. A version
-    with no author and a change note other than "Starting text" shows as "The system" in
-    See earlier versions, so the founders' entries and every loaded block say where
-    they came from.
+    `publishChanges` and `addItem` take the caller's transaction, so the drafts, any
+    list items it adds and the publish commit together. On that transaction
+    `publishChanges` also reads the approval setting and the known pages
+    (`getSetting(key, { trx })`, `knownPaths(conn)`), so it never waits for a second
+    pooled connection (`DB_POOL_MAX=1` works). `addItem` / `cms.addListItem` take a
+    change note. A version with no author and a change note other than "Starting text"
+    shows as "The system" in See earlier versions, so every loaded block (and any list
+    item the loader adds) says where it came from.
 - **Blocks:** `about.mission.body`, `about.history.body`, `about.legal.body`,
   `accountability.governance.body`, `contact.details.body`,
-  `our_work.education.goals.body`, `our_work.basic_needs.goals.body`; list
-  `about.board.members`: Corey Lindley and Janis Lindley, Co-founder, no photo.
+  `our_work.education.goals.body`, `our_work.basic_needs.goals.body`, and
+  `about.team.size` (below). The list `about.board.members` gets no one: it first
+  received Corey Lindley and Janis Lindley (Co-founder, no photo), but since §48 the
+  founders have their own section on About and `BOARD.items` is empty.
 - **Where the content did not fit as given:**
-  - About → Our mission is replaced, not extended (the team confirmed this): SRCA's
-    vision, mission, values and closing line. The spec's mission sentence stays as
-    Home's hero line. The spec's job-creation sentence that followed it on About
-    (`SEED.jobCreation`) is no longer shown: the team wants page introductions empty, and
-    Job creation's page is filled with SRCA's real projects by the team's projects loader.
-    Restore on About brings the sentence back if wanted.
-  - Our history starts with the spec's own sentence giving the founding year ("…
-    established in 2025.", the first sentence of `SEED.mission`), as CLIENT_CONTENT §3
-    asks, then SRCA's founding paragraph and "Our founders". SRCA's paragraphs are
-    untouched. Without it, About would no longer give the year anywhere once the mission
-    is replaced. `content.js` imports both spec sentences from `src/content/pages/_page.js`
-    rather than retyping them, and their versions carry their own change notes, so
-    history never calls them SRCA's words.
+  - About → Our mission is replaced, not extended (the team confirmed this). It first
+    held SRCA's vision, mission, values and closing line; since §48 it is SRCA's vision
+    as one lead sentence, and what SRCA does and its values have their own blocks
+    (`about.mission.work_body`, `about.mission.values_body`). The spec's mission
+    sentence stays as Home's hero line. The spec's job-creation sentence that followed
+    it on About (`SEED.jobCreation`) is no longer shown: the team wants page
+    introductions empty, and Job creation's page is filled with SRCA's real projects by
+    the team's projects loader. Restore on About brings the sentence back if wanted.
+  - Our history gives the founding year from the spec ("… established in 2025.", the
+    first sentence of `SEED.mission`), as CLIENT_CONTENT §3 asks. It first did so with
+    the spec's own sentence, then SRCA's founding paragraph and "Our founders" as SRCA
+    wrote them; since §48 the year opens SRCA's founding story, edited for one voice
+    ("Corey and Janis Lindley founded SRCA in 2025, …"), and the founders' bios are on
+    their own cards. Without it, About's visible text would no longer give the year once
+    the mission is replaced. `content.js` reads the year from `src/content/pages/_page.js`
+    rather than retyping it, and the history's version carries its own change note, so
+    history never calls the year SRCA's words.
   - The email is not set: the team's website changes (§45) chose
     contact@solomonriseandcare.org as `global.footer.email`, so the loader leaves it (SRCA's
     profile gives a Gmail address). `contact.details.body` adds SRCA's office and postal
@@ -2939,14 +2949,14 @@ how they reach the site:
   - No page introduction is published. The team asked for every page's introduction
     under its heading to stay empty (e40c5a9), so CLIENT_CONTENT §8's programme
     descriptions are not used as introductions (an earlier draft of this loader did);
-    SRCA's mission on About already lists the four programme areas in its own words. The
-    goals blocks hold SRCA's "Future Planning" goal alone.
+    About lists the programme areas instead (in SRCA's mission at first, under What we do
+    since §48). The goals blocks hold SRCA's "Future Planning" goal alone.
   - Job creation: the profile does not cover it, so its goals stay a placeholder.
 - **Held back until SRCA confirms** (listed in `content.js` `HELD_BACK`; the loader
   refuses a text containing their marker phrases): the beneficiaries statement, the
   Church as a listed partner or its logo, the acknowledgements naming the Church, the
-  P-13 funds line, "Partnering with local Church leaders…", any team-size change, and
-  any figures. "Where the money goes" stays a placeholder.
+  P-13 funds line, "Partnering with local Church leaders…", and any figures. "Where the
+  money goes" stays a placeholder.
 - **Photos: SRCA's consent was confirmed through the team, not per person.** SRCA
   consented to the website using its photos that show people, children included; the
   team confirmed this on 2026-12-01. There are no per-person consent records (spec §2.5
@@ -2958,8 +2968,8 @@ how they reach the site:
   with no refusing consent linked, so they are usable at once. Skipped, without being
   read: the 13 marked not for the website (children's play photos, the founders' group
   photos, the two internal snapshots and the duplicate) and `42-founders-portrait`
-  (proper portraits requested). Only the files the loader reads travel to AWS
-  (`--list-files`, infra/README.md (j2)).
+  (About uses the founders' own photos, committed in `public/img/about`, §48). Only the
+  files the loader reads travel to AWS (`--list-files`, infra/README.md (j2)).
 - **What that means for a withdrawal.** The app's immediate take-down (§9.9) works on a
   consent record, so staff create one at the time of the request. When a person shown,
   or SRCA for them, asks for a photo to come down: in People & consent, **Add a consent
@@ -2987,9 +2997,9 @@ how they reach the site:
   plan; an editor's save in between stops the run with nothing written.
 - **Team size (added 2026-12-01).** The team chose the deck's staff count over the spec's
   "about 115": the loader also publishes `about.team.size` = "About 110 people work with
-  SRCA" (its own change note says so), so About agrees with the 110 local employees on
-  Local building crews (§47). The registry default stays the spec's sentence; Restore
-  brings it back.
+  SRCA." (its own change note says so), so About agrees with the 110 local employees on
+  Local building crews (§47). The registry default stays the spec's sentence (with the
+  full stop §48 added); Restore brings it back.
 
 ## 47. SRCA's real programmes and figures replace the example data (user decision, 2026-12-01)
 
@@ -3041,3 +3051,131 @@ now, rather than waiting for SRCA's approval.
   text stays editable. The reports and businesses empty-state sentences now say what
   SRCA does (monthly donor reports, the two planned businesses) instead of "will be
   published here".
+
+## 48. About: one consistent page with the founders' own section (user decision, 2026-12-01)
+
+The user asked on 2026-12-01 for About to read as one page in one voice, with the
+founders shown in a section of their own. This changes what §46 publishes on About and
+puts in the board list, and sets aside the spec's empty-state sentence for two About
+sections.
+
+- **One voice, in US spelling.** About's mission and history are SRCA's words edited
+  rather than quoted, in the same voice as the rest of the page: US spelling (Our values
+  says "gospel-centered" where SRCA wrote "centred"), the full name once and then
+  "SRCA", parallel sentences, full stops. The mission (`about.mission.body`) is SRCA's
+  vision as one lead sentence; the history (`about.history.body`) tells the founding
+  story, with the spec's founding year (§46), without repeating the mission. Both are in
+  `scripts/client-content/content.js`, and their change notes (`ABOUT_NOTE`,
+  `HISTORY_NOTE`) say "edited for one consistent voice", so See earlier versions never
+  presents them as SRCA's exact words. The loader's other text (Legal status,
+  Governance, Contact, the goals) is still SRCA's as written. SRCA's originals stay in
+  `team-inputs/client-materials/CLIENT_CONTENT.md`.
+- **New blocks** (`src/content/pages/about.js`). They are registry defaults, so every
+  database gets them when the app next starts, and none is a placeholder:
+  - What we do and Our values, as `h3` subsections under Our mission:
+    `about.mission.work_heading` / `work_body` (education, clean water, safe homes,
+    humanitarian aid and jobs, one parallel sentence each) and
+    `about.mission.values_heading` / `values_body` (the five core values and SRCA's
+    closing line), in the same edited voice. Formatted text can't hold headings, so they
+    are blocks of their own rather than bold labels inside the mission.
+  - `about.history.photo`: a photo of Corey and Janis beside Our history.
+  - Our founders: `about.founders.heading` and, for each of Corey and Janis,
+    `about.founders.{corey,janis}.photo`, `.name`, `.role` ("Co-founder") and `.bio`
+    (SRCA's Founders Bio, in full sentences).
+  - Organization details (first built as "At a glance", renamed in §49):
+    `about.facts.heading`, `about.facts.location_label` ("Based in") and
+    `about.facts.location` ("Honiara, Solomon Islands"). One list holds the team size
+    and the location; `about.team.heading` is its term rather than a section heading.
+    Legal status was in this list too until §49 moved it to Accountability.
+- **The founders' cards and photos are registry defaults; the images are committed in
+  `public/img/about`** (`corey-and-janis.jpg`, `corey-lindley.jpg`,
+  `janis-lindley.jpg`, supplied by the user; SRCA consented to the website using its
+  photos, §46). They are files that come with the site, not media rows: they are not in
+  Photos & files, and no consent record can link to them, so People & consent can't take
+  them down. In Edit pages the owner can replace each with a library photo (Replace
+  image, Upload new) and bring the committed one back (Use the original illustration).
+  The space can't be left empty: an image block with no photo shows its default.
+  `42-founders-portrait.jpg`, the low-resolution crop in the content pack, stays in
+  `PHOTOS_NEVER_LOADED`.
+- **`BOARD.items` is empty.** The loader adds no one to `about.board.members`; the
+  founders are on their own cards. The list stays for board and leadership members SRCA
+  names later, and the loader's plan says "none, the founders are on About › Our
+  founders" instead of listing anyone.
+- **Board and leadership, and Current partners, are hidden while empty.** Spec §8.8
+  asks that "the partners list and the documents list start empty, each with an
+  empty-state sentence" (§6.3 says the same of Current partners) and lists board and
+  leadership as a placeholder. For these two About sections the page instead leaves the
+  section out for visitors until it has an entry, and shows it with its sentence in the
+  site editor (`cms.mode === 'edit'`), so the words stay editable: the same rule as
+  §47's empty sections. Documents on Accountability keep their empty-state sentence.
+- **`about.board.empty` no longer counts as a placeholder.** Visitors never see it, so
+  it should not appear in admin Home's "Needs content" list. Its default became "SRCA's
+  founders lead its work with a local team in Honiara." (seen only in the editor). A
+  database where nobody edited it follows on its next start (`refreshUntouched`). A new
+  database now has 8 sections needing content, the figure §8.8's example gives.
+- **Team size ends with a full stop**, so it reads as a sentence (the location, "Honiara, Solomon Islands", is a place name, not a
+  sentence): the default is "About 115 people work with SRCA." and the loader publishes
+  "About 110 people work with SRCA." (§46).
+- **Trade-off: the founder cards are fixed in code.** `about.ejs` draws a card for
+  `corey` and `janis`, and `about.js` declares their blocks. The owner can edit each
+  card's name, role and bio and replace its photo, but can't remove a founder or add one
+  without a developer. If SRCA needs that, the follow-up is a CMS list (like
+  `about.board.members`) with `defaultItems` for the two founders. Two things to solve
+  then: a list item's image field has no default picture (`declarationFor` gives it an
+  empty image), so the photos would go into Photos & files (or the field would need a
+  default); and `defaultItems` are only added when a list is first created, so it needs
+  a new list key, with any edits made to the `about.founders.*` blocks moved across.
+- Tests: `tests/api/public-pages.test.js` (the About layout and its heading order, the
+  committed image files, Board and leadership hidden while empty and shown once it has
+  a member, the partners section hidden while empty) and
+  `tests/api/client-content.test.js` (the edited text, the empty board list, the
+  founding year in Our history on the page).
+
+## 49. Public site consistency pass, footer, Our businesses and sign-in (user requests, 2026-12-01)
+
+The user asked for these changes on 2026-12-01, one at a time, after §48.
+
+- **One voice across the public pages.** US spelling ("programs", "color",
+  "Canceled"), curly quotes and apostrophes, Oxford commas and full sentences in every
+  goal and governance item. The loaders' text (`scripts/client-content/content.js`,
+  `scripts/srca-projects/data.js`) follows the same rules, so a second `--apply`
+  republishes over the loaders' own earlier text (untouched: no author and a loader
+  change note), never over text a person published.
+- **Label lists.** Wherever a list gives each item a bold label (What we do, Our values,
+  Governance, Contact, the footer details), every item has one and the label sits on
+  its own line (`.label-list`). The closing line of Our values ("Together, we rise…")
+  moved out of the list into Our mission as its second paragraph.
+- **Legal status moves to Accountability**, as its first section. The blocks keep their
+  keys (`about.legal.heading`, `about.legal.body`) so nothing published is lost; their
+  registry page is now Accountability. About's "At a glance" is renamed
+  **Organization details** and holds the team size and where SRCA is based.
+- **The Our businesses list page is retired.** `/our-businesses` answers 301 to
+  `/about/impact#our-work`, so old links still land on the projects. Each business's
+  own page (`/our-businesses/:slug`) stays, linked from its project. The list's view is
+  gone; its registry blocks stay so its words are not lost. Approvals' page order drops
+  "Our businesses". The shared page finder (`tests/e2e/helpers/site-pages.js`) skips
+  301 and 308 answers: a redirect is not a page, and where it points is checked in its
+  own right.
+- **Footer.** The Our work, Our businesses and University project board links left the
+  footer. The project board is still in the Get involved menu, and the Our work pages
+  still answer though nothing links to them. The footer now shows SRCA's contact details
+  from `contact.details.body` (office, mailing address and phones) and the email from
+  `global.footer.email`, so they are edited in one place for Contact and the footer.
+  The unused footer labels stay in the registry.
+- **Reports and documents:** "contact us" in the empty-state sentence is a link to
+  `/contact` (`accountability.documents.contact_link`, a link block; its label carries
+  the full stop so no text sits outside the CMS).
+- **Project cards and project pages show the project's tags** as pills, in place of the
+  focus area.
+- **Home:** the button at the end of the map tour reads "See all projects". "Scroll to
+  explore" stays visible through the whole tour, and on a phone it sits just above the
+  card.
+- **Sign-in screens** (the bare layout): SRCA's full logo above a white card with an
+  accent stripe, on the deep brand background. The logo is a CSS background
+  (decorative, so the screen's words stay all CMS text); the stylesheet test now
+  accepts self-hosted `/brand/` files beside `/fonts/`.
+- Tests: `tests/api/public-pages.test.js` (Organization details in the About outline,
+  legal status first on Accountability, the contact link, the 301),
+  `tests/api/pages.test.js` (footer links, the stylesheet's files),
+  `tests/api/client-content.test.js` (legal status on Accountability) and the page lists
+  in `page-banners`, `content-coverage`, `a11y-public` and `foundation`.

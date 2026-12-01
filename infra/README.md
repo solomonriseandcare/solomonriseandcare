@@ -1273,13 +1273,15 @@ preinstalled (both are in the standard AL2023 AMI).
 ## (j2) SRCA's own text and photos (`npm run content:client`)
 
 `scripts/load-client-content.mjs` publishes the text SRCA sent on 2026-12-01 (kept in
-`scripts/client-content/content.js`) as new versions of the website's blocks, adds the
-two founders to Board and leadership, and loads SRCA's photos into Photos & files as
-approved website images. Everything goes through the app's own services, so each
-change appears in "See earlier versions" and in Activity as
+`scripts/client-content/content.js`; About's mission and history are edited for one
+voice) as new versions of the website's blocks, and loads SRCA's photos into Photos &
+files as approved website images. It adds no one to Board and leadership: the founders
+have their own section on About, whose cards and photos come with the site
+(`public/img/about`), not from this script. Everything goes through the app's own
+services, so each change appears in "See earlier versions" and in Activity as
 `command line (client content)`. What it changes and what it leaves out is in
 `docs/ADMIN_GUIDE.md` ("SRCA's text and photos from its content pack") and
-`docs/DECISIONS.md` §46.
+`docs/DECISIONS.md` §46 and §48.
 
 - It prints a dry run by default and changes nothing; `--apply` makes the changes.
   Running it again changes nothing that is already in place, never brings back a photo
@@ -1315,8 +1317,9 @@ removed them).
 
 1. On the developer machine, zip only the files the loader reads: `photos.json` and the
    28 photos marked for the website with their thumbnails. The others (children's play
-   photos, the founders' group photos, internal snapshots, the duplicate and the
-   founders' portrait) never leave the machine. The photos show identifiable people,
+   photos, the founders' group photos, internal snapshots, the duplicate and the cropped
+   founders' portrait, which About does not use: its founder photos come with the site)
+   never leave the machine. The photos show identifiable people,
    children among them, so the zip stays off shared drives and chat:
 
    ```bash
@@ -1347,7 +1350,8 @@ removed them).
    BUCKET="srca-prod-dbinit-${ACCOUNT_ID}"
    rm -rf ~/srca-content && mkdir -p ~/srca-content/client-materials && cd ~/srca-content
    unzip -q ~/srca-web.zip package.json package-lock.json 'src/*' public/js/admin/settings.js \
-     scripts/load-client-content.mjs 'scripts/client-content/*' certs/rds-global-bundle.pem
+     scripts/load-client-content.mjs 'scripts/client-content/*' \
+     scripts/load-srca-projects.mjs 'scripts/srca-projects/*' certs/rds-global-bundle.pem
    unzip -q ~/srca-client-photos.zip -d client-materials
    test -f client-materials/photos/photos.json
    npm ci --omit=dev --ignore-scripts --no-audit --no-fund
@@ -1357,8 +1361,13 @@ removed them).
    )
    ```
 
-3. In the **VPC environment's** tab, the dry run first. Read it: every block it will
-   change, the two founders, the photos it will load and the ones it skips:
+3. In the **VPC environment's** tab, the dry run first. Read it. On a first run it lists
+   eight blocks as `publish` (each with its text now and its new text), then the line
+   `Board and leadership members (about.board.members): none, the founders are on About › Our founders`,
+   28 photos as `add` and 14 as `skip` (the founders' portrait among them), and ends
+   with the line "Would publish 8 block(s), add 0 and publish 0 list item(s), and load
+   28 photo(s). 0 already done, 0 block(s) left alone, 14 photo(s) skipped." Anything
+   marked `edited`, `conflict` or `error` is explained after step 5:
 
    ```bash
    (
@@ -1383,6 +1392,16 @@ removed them).
 
    ```bash
    node scripts/load-client-content.mjs --content-dir client-materials --apply
+   ```
+
+   Then SRCA's programmes and figures (`scripts/load-srca-projects.mjs`, DECISIONS §47),
+   from the same bundle and tab: the dry run, read it, then `--apply`. `--as` names the
+   admin recorded as making the changes; it can be left out when exactly one admin
+   account is active. It also turns "Show example data" off.
+
+   ```bash
+   node scripts/load-srca-projects.mjs --content-dir client-materials --as admin@solomonriseandcare.org
+   node scripts/load-srca-projects.mjs --content-dir client-materials --as admin@solomonriseandcare.org --apply
    unset DB_PASSWORD; cd ~ && rm -rf ~/srca-content ~/srca-content.zip
    ```
 
@@ -1410,6 +1429,12 @@ nothing was changed, so run it again.
 
 ## (k) Redeploys and rollback
 
+0. **If the release adds a file to `db/migrations/`, apply it first**, before the new
+   version is deployed: [`DB_INIT.md`](DB_INIT.md), "Applying a migration"
+   (`node scripts/db-init.mjs --migrate db/migrations/<file>.sql` from the db-init
+   bundle of the same commit). The release of 2026-12-01 that merged PRs #3 and #4 needs
+   `2026-12-01-after-4af5c83.sql`. `node scripts/db-init.mjs --check` lists what has been
+   applied.
 1. On the developer machine: `npm run zip` on the commit being released.
 2. In CloudShell: **Actions → Upload file** → `dist/srca-web.zip` (it replaces
    `~/srca-web.zip`), then refresh the unpacked copy and register a new version:
@@ -1456,8 +1481,14 @@ for i in 1 2 3; do aws elasticbeanstalk wait environment-updated --environment-n
 )
 ```
 
-Version 1.0 has no database migrations, so an application rollback does not need a
-database change.
+An application rollback does not need a database change, because migrations follow
+the backward-compatibility rule in [`DB_INIT.md`](DB_INIT.md) ("Writing the next
+migration"): they only add what the newer code uses (columns with a default or that
+may be empty, relaxed NOT NULL), so the older version runs on the migrated database. A
+migration that cannot follow the rule says so in its header, and rolling back past it
+needs the snapshot taken before it. Undoing a migration itself means restoring
+the snapshot taken before it (`DB_INIT.md`, "Applying a migration", and step (n)), which
+also loses everything written since.
 
 **Changing an option.** An option set in f.3 overrides `.ebextensions` for good;
 editing `.ebextensions` will not change it. Change it on the environment instead, for
