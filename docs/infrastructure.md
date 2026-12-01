@@ -98,30 +98,54 @@ statement now allows `ap-southeast-2` alongside the defaults: unspecified,
   - `*.solomonriseandcareassociation.org`
 - **Validation:** DNS, via the Cloudflare CNAMEs described above.
 
-## AWS: Planned
+### SES (email)
 
-None of the following has been built yet.
+- Domain identity `solomonriseandcare.org` in ap-southeast-2, Easy DKIM (RSA 2048, three
+  CNAMEs in Cloudflare), MAIL FROM `mail.solomonriseandcare.org` (MX + SPF in Cloudflare).
+- Production access **granted** (checked 2026-12-01), so mail can go to any address.
+- The app sends from `hello@solomonriseandcare.org`.
 
-| Component | Decision |
+### Production environment (built 2026-12-01)
+
+Built from `infra/README.md` and `infra/DB_INIT.md` in AWS CloudShell. IDs and ARNs only;
+no secret values are recorded anywhere.
+
+| Part | What exists |
 |---|---|
-| VPC | `10.20.0.0/16` (must not overlap `10.10.0.0/16`), 2 Availability Zones |
-| Subnets | Public and private subnets in each AZ |
-| NAT gateway | None, to keep costs down |
-| Database | RDS PostgreSQL in private subnets, public access **off** |
-| Backups | Automated, 7-day retention |
-| DB credentials | Master credentials managed in Secrets Manager |
-| App hosting | Elastic Beanstalk (Node.js), load-balanced across 2 AZs, min 1 / max 2 instances |
-| Secrets to app | DB credentials injected from Secrets Manager via Beanstalk environment secrets |
-| Security groups | RDS allows port 5432 **only** from the Beanstalk instance security group |
-| HTTPS | ALB HTTPS listener using the ACM certificate, plus an HTTP→HTTPS redirect |
-| Cost guard | AWS Budgets alert at $25/month |
+| Network | CloudFormation stack `srca-prod-network` (`infra/vpc.yaml`): VPC `vpc-02100044d1ae66a2b`, `10.42.0.0/16` (the build spec's range; the earlier plan said `10.20.0.0/16`), 2 public + 2 private subnets, internet gateway, **no NAT gateway** |
+| Security groups | alb-sg `sg-0c2741997cef19727`, app-sg `sg-04702a24154675a6c`, db-sg `sg-07c0eafdf91b0dbf6` (5432 from app-sg and cloudshell-sg only), cloudshell-sg `sg-0dc7e3e305db3556a` |
+| Database | RDS `srca-prod-db`: PostgreSQL 17.12, db.t4g.micro, 20 GB gp3, encrypted, not public, deletion protection on, 7-day backups, CA `rds-ca-rsa2048-g1`. Master user `srca_master`, password managed by RDS in Secrets Manager. Database `srca` initialised with `scripts/db-init.mjs --seed-demo` (example data, labelled as such) |
+| Secrets | `srca/prod/db-app` (`srca_app` login), `srca/prod/app` (session secret, MFA encryption key, IP-hash salt), plus the RDS-managed master secret. Values were generated inside AWS and never displayed |
+| IAM | Instance role/profile `srca-eb-ec2-role` (reads only the two app secrets; SES send from `@solomonriseandcare.org`; AWSElasticBeanstalkWebTier with an explicit deny on its unused Marketplace/Bedrock actions). Service role `aws-elasticbeanstalk-service-role` |
+| App hosting | Elastic Beanstalk application `srca-web`, environment `srca-prod` (`e-vbuhpcsnsj`), Node.js 24 on Amazon Linux 2023, ALB with HTTPS (the ACM certificate above), t4g.small, Auto Scaling 1 to 2. Environment secrets map the Secrets Manager keys to `DB_USERNAME`, `DB_PASSWORD`, `SESSION_SECRET`, `MFA_ENC_KEY`, `IP_HASH_SALT` |
+| Cost | About US$70 a month at this size (`docs/COSTS.md`). The existing AWS Budgets alert "Solomon Rise and Care Budget" is $25/month, so it fires; the team chose to leave it |
 
-> **Note:** Beanstalk reads secrets when the environment starts. After a secret
-> is rotated, refresh or restart the environment so it picks up the new value.
+**Not public yet.** The team does not want the site visible before launch, so
+`solomonriseandcare.org` and `www` still point at the Cloudflare Worker `srca-placeholder`.
+The app is reachable only at an unlinked preview name:
 
-## Android / Google Play (Planned)
+- `preview-rl9vjv.solomonriseandcare.org`: a Cloudflare CNAME (DNS only) to the Beanstalk
+  name `srca-vo1wmmqf.ap-southeast-2.elasticbeanstalk.com`, which also has a random prefix.
+- The environment's `PUBLIC_BASE_URL` is `https://preview-rl9vjv.solomonriseandcare.org`.
+  At launch, point the apex at the environment (`infra/README.md` step (h)), change
+  `PUBLIC_BASE_URL`, then delete the preview record.
+
+**Temporary, delete after the last database change:** stack `srca-prod-dbinit-endpoints`
+(a Secrets Manager interface endpoint, a few cents an hour, and an S3 gateway endpoint) and
+the bucket `srca-prod-dbinit-366622680836` (`infra/DB_INIT.md` step 7).
+
+**Console sessions** in this account end after about an hour; sign in again from the
+account list.
+
+## Android app
 
 ### Build
+
+- **Demo build, 2026-12-01:** the team skipped Google Play for the Friday demo. A signed APK
+  (`SRCA-Field-preview-v2.apk`, package `org.solomonriseandcare.field`, opening the preview
+  host) is installed directly on demo phones. Details, the certificate fingerprint and the
+  rebuild for the real domain are in `twa/README.md`. The signing key and its passwords are
+  in the team password manager.
 
 - **Type:** Trusted Web Activity built from the field PWA with Bubblewrap. Lives
   in `android/`.
