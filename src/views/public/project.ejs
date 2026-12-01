@@ -103,6 +103,9 @@
   </div>
 </section>
 
+<%# Results show once the project has approved figures; until then the section is left
+    out (the site editor still shows it, so its empty-state text can be edited). -%>
+<% if (results.length || cms.mode === 'edit') { -%>
 <section class="section section--sand" aria-labelledby="project-results-heading">
   <div class="wrap">
     <%- cms.text('project.results.heading', { tag: 'h2', attrs: { id: 'project-results-heading' } }) %>
@@ -117,6 +120,7 @@
 <% } -%>
   </div>
 </section>
+<% } -%>
 
 <% if (photos.length) { -%>
 <section class="section" aria-labelledby="project-photos-heading">

@@ -48,7 +48,7 @@ export const blocks = [
     section: 'Reports and documents',
     label: 'Sentence shown when no documents are published',
     type: 'text',
-    default: 'Reports and documents will be published here once they are approved.',
+    default: 'SRCA reports to its donors every month on how their money is spent. To ask for a copy of a report, contact us.',
     maxLength: 200,
     required: true,
   },

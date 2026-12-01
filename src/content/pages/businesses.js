@@ -29,7 +29,7 @@ export const blocks = [
     heading: 'Our businesses',
     image: heroImage('businesses'),
   }),
-  { key: 'businesses.empty', page: PAGE, section: 'List of businesses', label: 'Message when no businesses are published yet', type: 'text', default: 'No published businesses yet.', maxLength: 160, required: true },
+  { key: 'businesses.empty', page: PAGE, section: 'List of businesses', label: 'Message when no businesses are published yet', type: 'text', default: 'SRCA’s first businesses, a café and shave ice shop and a farm, are being planned now. Each will be listed here when it opens.', maxLength: 160, required: true },
 
   {
     key: 'businesses.profile.meta_title',
