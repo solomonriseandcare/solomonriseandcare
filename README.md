@@ -76,8 +76,7 @@ shared password manager.
 - **Central admin mailbox:** `admin@solomonriseandcare.org` (Google Workspace).
   - `contact@` is a Google Group for the team.
   - `no-reply@` is an alias on `admin@`.
-- **Service sign-ups use plus-addressing** on the admin mailbox, e.g.
-  `admin+aws@`, `admin+github@`, `admin+play@`.
+- **Service sign-ups use admin@solomonriseandcare.org
 - **2-Step Verification** is on for `admin@`. Backup codes are kept in the shared
   password manager.
 - **SRCA owns** all accounts and domains. Billing moves to SRCA's card at handoff.
