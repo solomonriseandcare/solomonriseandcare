@@ -30,12 +30,15 @@
 <% if (p.skillsWanted) { -%>
           <p class="content-card__meta"><%- cms.text('universities.problems.skills') %> <%= p.skillsWanted %></p>
 <% } -%>
-<% if (p.fundingText) { -%>
+<%# With funding, teams apply first; without, they submit finished work (p.kind). -%>
+<% if (p.kind === 'application') { -%>
           <%- cms.text('universities.problems.funding', { tag: 'p', attrs: { class: 'content-card__meta' }, vars: { count: p.fundingText } }) %>
+<% } else { -%>
+          <%- cms.text('universities.problems.no_funding', { tag: 'p', attrs: { class: 'content-card__meta' } }) %>
 <% } -%>
-          <%- cms.text('universities.problems.closes', { tag: 'p', attrs: { class: 'content-card__meta' }, vars: { date: p.closesText } }) %>
+          <%- cms.text(p.kind === 'application' ? 'universities.problems.closes' : 'universities.problems.submissions_close', { tag: 'p', attrs: { class: 'content-card__meta' }, vars: { date: p.closesText } }) %>
           <div class="content-card__footer">
-            <%- cms.text('universities.problems.apply', { tag: 'a', attrs: { href: p.applyHref, class: 'button button--primary', 'aria-describedby': titleId } }) %>
+            <%- cms.text(p.kind === 'application' ? 'universities.problems.apply' : 'universities.problems.submit', { tag: 'a', attrs: { href: p.applyHref, class: 'button button--primary', 'aria-describedby': titleId } }) %>
           </div>
         </div>
       </article>

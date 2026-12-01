@@ -138,6 +138,19 @@ export const templates = [
     ].join('\n\n'),
   },
   {
+    key: 'submission_confirmation',
+    label: 'University submission received',
+    sentTo: 'the lead contact of a university team that submitted finished work on a problem with no funding',
+    tokens: { name: { label: 'their name' }, problem: { label: 'the open problem they worked on' }, link: LINK },
+    subject: 'We received your project: {problem}',
+    body: [
+      'Hello {name},',
+      'Thank you for sending your team’s work on "{problem}" to Solomon Rise & Care Association (SRCA). We have received it.',
+      'You can check its progress on your private page:\n{link}',
+      'Each email we send you has a new link, and the links in our earlier emails stop working. Keep this link private: anyone who has it can see your submission.',
+    ].join('\n\n'),
+  },
+  {
     key: 'applicant_decision',
     label: 'Decision on a university application',
     sentTo: 'the lead contact of a university team',

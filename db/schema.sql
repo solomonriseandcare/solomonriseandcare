@@ -1262,17 +1262,24 @@ create index ix_rubric_criteria_problem_id on rubric_criteria (problem_id, sort_
 create table applications (
   id                       bigint generated always as identity primary key,
   problem_id               bigint not null references open_problems (id),
+  -- 'application': a team asks for a funded problem's money before the work (team size,
+  -- amount, dates and a PDF proposal). 'submission': a team hands in finished work on a
+  -- problem with no funding (what they made, a link and/or a PDF), so the funding
+  -- columns stay empty (team request, 2026-12-01).
+  kind                     text not null default 'application' check (kind in ('application', 'submission')),
   record_id                bigint not null references crm_records (id),   -- created or matched by email (§9.10)
   contact_id               bigint not null references crm_contacts (id),  -- the lead contact
   team_name                text not null check (char_length(team_name) between 1 and 120),
   university_name          text not null check (char_length(university_name) between 1 and 200),
   program                  text not null check (char_length(program) between 1 and 200),
   faculty_advisor          text check (char_length(faculty_advisor) <= 200),
-  team_size                smallint not null check (team_size between 1 and 100),
+  team_size                smallint check (team_size between 1 and 100),
+  -- The proposal (an application) or what the team made (a submission).
   proposal_summary         text not null check (char_length(proposal_summary) between 1 and 3000),
-  requested_amount_usd     numeric(12,2) not null check (requested_amount_usd >= 0),
-  proposed_start           date not null,
-  proposed_end             date not null,
+  work_link                text check (work_link ~* '^https?://' and char_length(work_link) <= 500),
+  requested_amount_usd     numeric(12,2) check (requested_amount_usd >= 0),
+  proposed_start           date,
+  proposed_end             date,
   status                   text not null default 'submitted'
                              check (status in ('submitted', 'under_review', 'approved', 'declined', 'withdrawn', 'completed')),
   submitted_at             timestamptz not null default now(),
@@ -1288,6 +1295,11 @@ create table applications (
   created_at               timestamptz not null default now(),
   updated_at               timestamptz(3) not null default now(),
   constraint applications_end_after_start check (proposed_end >= proposed_start),
+  constraint applications_application_complete check (
+    kind <> 'application'
+    or (team_size is not null and requested_amount_usd is not null and proposed_start is not null and proposed_end is not null)),
+  constraint applications_submission_no_funding check (
+    kind <> 'submission' or (requested_amount_usd is null and proposed_start is null and proposed_end is null)),
   -- Same reasoning as inquiries: the lead contact must belong to the record.
   constraint applications_contact_belongs_to_record
     foreign key (record_id, contact_id) references crm_contacts (record_id, id) on update cascade
@@ -2432,8 +2444,8 @@ grant select (id, email, display_name, status, failed_logins, locked_until, last
   on users to srca_readonly;
 grant select (id, email, invited_by, expires_at, accepted_at, created_at, updated_at)
   on invites to srca_readonly;
-grant select (id, problem_id, record_id, contact_id, team_name, university_name, program, faculty_advisor,
-              team_size, proposal_summary, requested_amount_usd, proposed_start, proposed_end, status,
+grant select (id, problem_id, kind, record_id, contact_id, team_name, university_name, program, faculty_advisor,
+              team_size, proposal_summary, work_link, requested_amount_usd, proposed_start, proposed_end, status,
               submitted_at, decided_by, decided_at, decision_note, access_token_expires_at, project_id,
               is_published, is_example, created_at, updated_at)
   on applications to srca_readonly;
