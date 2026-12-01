@@ -52,6 +52,14 @@ join pillars p on p.key = v.pillar_key
 order by v.ord
 on conflict (key) do nothing;
 
+-- Project tags: one per pillar to start with (Admin → Projects → Tags adds more). A
+-- new project starts with its pillar's tag (project_tags.pillar_id).
+insert into project_tags (name, slug, pillar_id, sort_order)
+select p.name, p.page_slug, p.id, p.sort_order
+from pillars p
+order by p.sort_order
+on conflict (slug) do nothing;
+
 -- -----------------------------------------------------------------------------
 -- Provinces (§5.2): the nine provinces, then Honiara, which is a capital territory
 -- rather than a province. The name is written as §5.2 gives it, so the dropdown says

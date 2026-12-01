@@ -95,6 +95,16 @@ join focus_areas fa on fa.key = v.focus_key
 join provinces pr on pr.name = v.province_name
 on conflict (slug) do nothing;
 
+-- Each starts with its pillar's tag, as a project added in the admin does.
+insert into project_tag_links (project_id, tag_id)
+select p.id, t.id
+from projects p
+join focus_areas fa on fa.id = p.focus_area_id
+join project_tags t on t.pillar_id = fa.pillar_id
+where p.slug in ('bakery-training-kitchen', 'rainwater-tanks-for-village-schools', 'cyclone-ready-home-repairs',
+                 'solar-classroom-and-teacher-training', 'books-by-canoe', 'virgin-coconut-oil-co-op')
+on conflict do nothing;
+
 -- Version 1 of each project's public text, published (§5.1), from the prototype's
 -- example descriptions (§7.14). Goals stay empty rather than invented.
 insert into project_versions (project_id, version_no, summary, change_note)

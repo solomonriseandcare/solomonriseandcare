@@ -85,7 +85,7 @@ groups become the other tables listed next to it.
 | D3 | `PILLAR_LIST`: pillars with their focus areas | §5.2 (seed tables) | `pillars`, `focus_areas` |
 | D4 | `PROVINCE_LIST`, `COUNTRY_LIST` | §5.2 | `provinces`, `countries` |
 | D5 | `PROJECT_TYPE`: a type with its default check-in plan | §5.2, §9.6 | `project_types`, `checkin_template_rules`, `checkin_template_rule_metrics` |
-| D6 | `PROJECT`: the project form and project page | §6.3, §9.6 | `projects`, `project_versions`, `project_assignments`, `project_checkin_rules`, `project_checkin_rule_metrics`, `checkins` |
+| D6 | `PROJECT`: the project form and project page | §6.3, §9.6 | `projects`, `project_versions`, `project_assignments`, `project_tags`, `project_tag_links`, `project_checkin_rules`, `project_checkin_rule_metrics`, `checkins` |
 | D7 | `BUSINESS_PROFILE` | §6.3, §9.6 | `business_profiles`, `business_profile_versions` |
 | D8 | `METRIC_DEFINITION`: what a public number means | §9.6 | `metric_definitions`, `metric_definition_versions` |
 | D9 | `FIELD_ENTRY`: a post from the field app, and its review | §9.7, §10, §11.2 | `field_reports`, `field_report_checkins`, `field_metric_values`, `field_report_revisions` |
@@ -542,6 +542,33 @@ The repeating group `{user, name}` inside `PROJECT` (D6).
 No non-key attributes besides the row timestamp. BCNF.
 
 **project_assignments** (project_id PK FK→projects, user_id PK FK→users, created_at)
+
+#### `project_tags` and `project_tag_links`
+
+Tags staff put on projects; visitors filter Our impact's project list by them.
+
+##### project_tags · UNF
+
+The repeating group `{tag name}` inside `PROJECT` (D6).
+
+##### project_tags · 1NF
+
+`project_tag_links (project_id, tag_name)`, key (`project_id`, `tag_name`).
+
+##### project_tags · 2NF
+
+A tag's name, address and order don't depend on the project, so they move to their own
+table with a surrogate key: `project_tags (id, name, slug, pillar_id, sort_order)` and
+`project_tag_links (project_id, tag_id)`.
+
+##### project_tags · 3NF
+
+`pillar_id` is unique, so each pillar names at most one starting tag; nothing else is
+derived. `id`, `slug` and `lower(name)` are candidate keys: BCNF.
+
+**project_tags** (id PK, name UK, slug UK, pillar_id UK FK→pillars, sort_order, created_at, updated_at)
+
+**project_tag_links** (project_id PK FK→projects, tag_id PK FK→project_tags, created_at)
 
 #### `business_profiles`
 

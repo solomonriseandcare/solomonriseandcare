@@ -1,0 +1,165 @@
+// Project tags (Our impact's project list and its filter). Staff manage the list in
+// Admin → Projects → Tags and tick a project's tags on its Details form. The seeded
+// tags are one per pillar (db/seed.sql); project_tags.pillar_id marks the tag a new
+// project in that pillar starts with when the form sends none.
+//
+// A tag's slug is made from its name once, when it is added, and kept on rename, so
+// a filtered link someone shared (/about/impact?tag=education) keeps working.
+
+import { z } from 'zod';
+import db from '../db.js';
+import { audit } from './audit.js';
+import { auditRequest } from './versions.js';
+import { HttpError } from '../middleware/errors.js';
+import { slugify } from './projects.js';
+
+const nameSchema = z
+  .string({ error: 'Give the tag a name.' })
+  .trim()
+  .min(1, 'Give the tag a name.')
+  .max(40, 'Use at most 40 characters for the tag.');
+
+const idSchema = z.coerce.number().int().positive().max(32767);
+
+/** The tag ids a form sent (one checkbox per tag: a string, an array or nothing). */
+export const tagIdsSchema = z.preprocess(
+  (v) => (v == null || v === '' ? [] : Array.isArray(v) ? v : [v]),
+  z.array(idSchema, { error: 'Choose tags from the list.' }).max(50),
+);
+
+function parseTagId(value) {
+  const r = idSchema.safeParse(value);
+  if (!r.success) throw new HttpError(404, 'not_found', 'That tag was not found.');
+  return r.data;
+}
+
+const toTag = (r) => ({
+  id: r.id,
+  name: r.name,
+  slug: r.slug,
+  pillarId: r.pillar_id ?? null,
+  pillarName: r.pillar_name ?? null,
+  projectCount: r.project_count == null ? undefined : Number(r.project_count),
+});
+
+/** Every tag in order, with how many projects carry it (the admin list). */
+export async function listTags({ trx } = {}) {
+  const rows = await (trx ?? db)('project_tags as t')
+    .leftJoin('pillars as p', 'p.id', 't.pillar_id')
+    .orderBy([{ column: 't.sort_order' }, { column: 't.name' }])
+    .select('t.id', 't.name', 't.slug', 't.pillar_id', 'p.name as pillar_name', db.raw('(select count(*) from project_tag_links l where l.tag_id = t.id) as project_count'));
+  return rows.map(toTag);
+}
+
+export async function getTag(tagId) {
+  const id = parseTagId(tagId);
+  const tags = await listTags();
+  const tag = tags.find((t) => t.id === id);
+  if (!tag) throw new HttpError(404, 'not_found', 'That tag was not found.');
+  return tag;
+}
+
+async function checkNameFree(trx, name, exceptId = null) {
+  const clash = await trx('project_tags')
+    .whereRaw('lower(name) = lower(?)', [name])
+    .modify((q) => {
+      if (exceptId) q.whereNot('id', exceptId);
+    })
+    .first('id');
+  if (clash) throw new HttpError(422, 'invalid_input', `There is already a tag called “${name}”.`, { field: 'name' });
+}
+
+async function uniqueTagSlug(trx, base) {
+  const taken = new Set(await trx('project_tags').where('slug', base).orWhere('slug', 'like', `${base}-%`).pluck('slug'));
+  if (!taken.has(base)) return base;
+  for (let i = 2; ; i += 1) if (!taken.has(`${base}-${i}`)) return `${base}-${i}`;
+}
+
+/** Add a tag at the end of the list. */
+export async function createTag(input, opts = {}) {
+  const name = nameSchema.parse(input?.name);
+  const user = opts.user ?? opts.req?.user ?? null;
+  return db.transaction(async (trx) => {
+    await checkNameFree(trx, name);
+    const slug = await uniqueTagSlug(trx, slugify(name).slice(0, 50).replace(/-+$/g, '') || 'tag');
+    const last = await trx('project_tags').max('sort_order as n').first();
+    const [row] = await trx('project_tags')
+      .insert({ name, slug, sort_order: (last?.n ?? 0) + 1 })
+      .returning('*');
+    await audit(auditRequest(opts.req, user), { action: 'project_tag.create', entityType: 'project_tag', entityId: row.id, after: { name, slug } }, trx);
+    return toTag(row);
+  });
+}
+
+/** Rename a tag. Its address (slug) stays, so shared filter links keep working. */
+export async function renameTag(tagId, input, opts = {}) {
+  const id = parseTagId(tagId);
+  const name = nameSchema.parse(input?.name);
+  const user = opts.user ?? opts.req?.user ?? null;
+  return db.transaction(async (trx) => {
+    const before = await trx('project_tags').where({ id }).forUpdate().first();
+    if (!before) throw new HttpError(404, 'not_found', 'That tag was not found.');
+    await checkNameFree(trx, name, id);
+    const [row] = await trx('project_tags').where({ id }).update({ name }).returning('*');
+    if (before.name !== name) {
+      await audit(auditRequest(opts.req, user), { action: 'project_tag.update', entityType: 'project_tag', entityId: id, before: { name: before.name }, after: { name } }, trx);
+    }
+    return toTag(row);
+  });
+}
+
+/** Remove a tag from every project and from the list. */
+export async function deleteTag(tagId, opts = {}) {
+  const id = parseTagId(tagId);
+  const user = opts.user ?? opts.req?.user ?? null;
+  return db.transaction(async (trx) => {
+    const before = await trx('project_tags').where({ id }).forUpdate().first();
+    if (!before) throw new HttpError(404, 'not_found', 'That tag was not found.');
+    const projects = await trx('project_tag_links').where({ tag_id: id }).count('* as n').first();
+    await trx('project_tags').where({ id }).del();
+    await audit(
+      auditRequest(opts.req, user),
+      { action: 'project_tag.delete', entityType: 'project_tag', entityId: id, before: { name: before.name, slug: before.slug, projects: Number(projects.n) } },
+      trx,
+    );
+    return { name: before.name, projects: Number(projects.n) };
+  });
+}
+
+/** A project's tag ids, in list order. */
+export async function projectTagIds(projectId, { trx } = {}) {
+  return (trx ?? db)('project_tag_links as l')
+    .join('project_tags as t', 't.id', 'l.tag_id')
+    .where('l.project_id', projectId)
+    .orderBy([{ column: 't.sort_order' }, { column: 't.name' }])
+    .pluck('t.id');
+}
+
+/**
+ * Replace a project's tags inside the caller's transaction. Ids that are no longer
+ * tags are refused (someone removed one while the form was open).
+ * @returns {Promise<{before: number[], after: number[]}>}
+ */
+export async function setProjectTags(trx, projectId, tagIds) {
+  const wanted = [...new Set(tagIds)];
+  if (wanted.length) {
+    const found = await trx('project_tags').whereIn('id', wanted).pluck('id');
+    if (found.length !== wanted.length) {
+      throw new HttpError(422, 'invalid_input', 'One of the tags was removed while you were working. Check the tags and save again.', { field: 'tagIds' });
+    }
+  }
+  const before = await trx('project_tag_links').where({ project_id: projectId }).pluck('tag_id');
+  await trx('project_tag_links').where({ project_id: projectId }).whereNotIn('tag_id', wanted).del();
+  if (wanted.length) {
+    await trx('project_tag_links')
+      .insert(wanted.map((tagId) => ({ project_id: projectId, tag_id: tagId })))
+      .onConflict(['project_id', 'tag_id'])
+      .ignore();
+  }
+  return { before: before.sort((a, b) => a - b), after: wanted.sort((a, b) => a - b) };
+}
+
+/** The tag a new project in this focus area's pillar starts with, if there is one. */
+export async function defaultTagIds(trx, focusAreaId) {
+  return trx('project_tags as t').join('focus_areas as f', 'f.pillar_id', 't.pillar_id').where('f.id', focusAreaId).pluck('t.id');
+}

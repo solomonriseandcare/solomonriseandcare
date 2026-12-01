@@ -97,10 +97,12 @@ test('an approved field entry updates the Project board and Our impact with its 
     });
 
     const before = await publicResult(metric.id);
-    await test.step('before: an empty bar on the Project board, the Our impact figure as it stands', async () => {
+    // Home's results carry the full figure (number, "As of" date, "How we count this");
+    // Our impact shows only the headline numbers.
+    await test.step('before: an empty bar on the Project board, the Home figure as it stands', async () => {
       await page.goto('/get-involved/project-board');
       expect(await readProgress(projectCard(page, project.id))).toEqual({ label: '0% complete', pct: 0 });
-      await page.goto('/about/impact');
+      await page.goto('/');
       const figure = await readFigure(page, metric.id);
       if (before.sources) {
         expect(figure?.value).toBe(before.value);
@@ -160,8 +162,8 @@ test('an approved field entry updates the Project board and Our impact with its 
       await expect(card.locator(`img[src="${thumbUrl}"]`)).toHaveCount(1);
     });
 
-    await test.step('the Our impact figure and its "As of" date update', async () => {
-      await page.goto('/about/impact');
+    await test.step('the Home figure and its "As of" date update', async () => {
+      await page.goto('/');
       const figure = await readFigure(page, metric.id);
       expect(figure?.value).toBe(after.value);
       expect(figure?.asOf).toBe(`As of ${siteDay(report.visit_date)}`);

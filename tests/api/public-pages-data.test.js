@@ -16,6 +16,8 @@ import { parse } from 'node-html-parser';
 import { createTestApp } from '../helpers/app.js';
 
 const { request, db } = await createTestApp();
+// Imported after the test app has pointed the config at the test database.
+const { publicResults } = await import('../../src/routes/public.js');
 
 const html = (res) => parse(res.text, { comment: false });
 const get = async (path) => html(await request.get(path).expect(200));
@@ -254,9 +256,8 @@ describe('an approved entry updates the public pages, with as-of dates (§19 pha
     assert.equal(card.querySelector('progress').getAttribute('value'), '0', 'a waiting entry does not move the public bar');
     assert.equal(card.querySelector('[data-cms-key="project_board.card.last_update"]'), null);
 
-    const impact = await get('/about/impact');
-    assert.equal(impact.querySelector('main [data-cms-source^="metric:"]'), null, 'no figure from a waiting entry');
-    assert.ok(impact.querySelector('[data-cms-key="impact.results.empty"]'));
+    const home = await get('/');
+    assert.equal(home.querySelector('#results [data-cms-source^="metric:"]'), null, 'no figure from a waiting entry');
 
     const business = await get('/our-businesses/pages-bakery-co');
     assert.equal(business.querySelectorAll('[data-cms-key="businesses.profile.not_reported"]').length, 2);
@@ -271,8 +272,8 @@ describe('an approved entry updates the public pages, with as-of dates (§19 pha
     assert.equal(text(card.querySelector('.progress__label')), '50% complete', 'the words name the kind of progress');
     assert.equal(text(card.querySelector('[data-cms-key="project_board.card.last_update"]')), 'Last approved update Mar 10, 2026');
 
-    const impact = await get('/about/impact');
-    const figure = impact.querySelector('main [data-cms-source^="metric:"]');
+    const home = await get('/');
+    const figure = home.querySelector('#results [data-cms-source^="metric:"]');
     assert.ok(figure, 'the figure appears');
     assert.equal(text(figure.querySelector('.figure__label')), 'Label of pages_people');
     assert.equal(text(figure.querySelector('.figure__number')), '12');
@@ -439,12 +440,12 @@ describe('"Where does this number come from?" (§9.7)', () => {
     const { cookie } = await signedInCookie(['viewer']);
     const metricId = (await db('metric_definitions').where({ key: 'pages_people' }).first('id')).id;
 
-    const visitor = await get('/about/impact');
+    const visitor = await get('/');
     assert.equal(visitor.querySelector('[data-cms-key="impact.results.source_link"]'), null);
 
-    const staffImpact = html(await request.get('/about/impact').set('Cookie', cookie).expect(200));
-    const link = staffImpact.querySelector(`[data-cms-source="metric:${metricId}"] a[data-cms-key="impact.results.source_link"]`);
-    assert.ok(link, 'Our impact figure links to its sources');
+    const staffHome = html(await request.get('/').set('Cookie', cookie).expect(200));
+    const link = staffHome.querySelector(`#results [data-cms-source="metric:${metricId}"] a[data-cms-key="impact.results.source_link"]`);
+    assert.ok(link, 'Home’s figure links to its sources');
     assert.equal(link.getAttribute('href'), `/admin/projects/numbers/${metricId}/sources`);
     assert.equal(text(link), 'Where does this number come from?');
 
@@ -563,8 +564,8 @@ describe('example data, photos and stories (§2.3, §2.5)', () => {
     const board = await get('/get-involved/project-board');
     assert.ok(boardCard(board, ctx.example).querySelector('[data-cms-key="global.example_badge"]'));
     assert.equal(boardCard(board, ctx.bakery).querySelector('[data-cms-key="global.example_badge"]'), null, 'real projects have no badge');
-    const impact = await get('/about/impact');
-    const figure = impact.querySelector('main [data-cms-source^="metric:"]');
+    const home = await get('/');
+    const figure = home.querySelector('#results [data-cms-source^="metric:"]');
     assert.equal(text(figure.querySelector('.figure__number')), '112');
     assert.ok(figure.querySelector('[data-cms-key="global.example_badge"]'), 'a figure that includes example entries is badged');
     assert.ok((await get('/our-businesses')).querySelector(`[data-cms-source="business:${ctx.exampleBusiness}"]`));
@@ -574,7 +575,7 @@ describe('example data, photos and stories (§2.3, §2.5)', () => {
       assert.equal(boardCard(await get('/get-involved/project-board'), ctx.example), null);
       assert.equal((await get('/our-work/basic-needs')).querySelector(`[data-cms-source="project:${ctx.example}"]`), null);
       assert.equal((await get('/our-businesses')).querySelector(`[data-cms-source="business:${ctx.exampleBusiness}"]`), null);
-      const off = (await get('/about/impact')).querySelector('main [data-cms-source^="metric:"]');
+      const off = (await get('/')).querySelector('#results [data-cms-source^="metric:"]');
       assert.equal(text(off.querySelector('.figure__number')), '12');
       assert.equal(off.querySelector('[data-cms-key="global.example_badge"]'), null);
       await request.get('/projects/pages-example').expect(404);
@@ -771,9 +772,8 @@ describe('Our work results: each pillar’s share of the figures (§6.3)', () =>
     // out); job creation's is November; Our impact's is November across all projects.
     assert.deepEqual(shown(figure(await get('/our-work/basic-needs'), 'pages_hours')), ['9', 'As of Oct 20, 2026', 'Based on 1 reviewed field entry']);
     assert.deepEqual(shown(figure(await get('/our-work/job-creation'), 'pages_hours')), ['50', 'As of Nov 5, 2026', 'Based on 1 reviewed field entry']);
-    const impact = await get('/about/impact');
-    const all = impact.querySelectorAll('main .figure').find((f) => text(f.querySelector('.figure__label')) === 'Label of pages_hours');
-    assert.equal(text(all.querySelector('.figure__number')), '50');
+    const all = (await publicResults()).find((r) => r.key === 'pages_hours');
+    assert.equal(all.display.number, '50');
   });
 
   test('a percentage is averaged over the pillar’s projects, never added up', async () => {

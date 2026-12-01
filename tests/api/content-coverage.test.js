@@ -448,8 +448,8 @@ test('as signed-in staff: the Admin menu label and the "where does this number c
   }
   const rows = results.slice(start);
   assert.deepEqual(rows.filter((r) => !r.statusOk).map((r) => `${r.path} → ${r.status}`), []);
-  const impact = await get('/about/impact', cookie);
-  assert.match(impact.text, /data-cms-key="impact\.results\.source_link"/, 'the staff-only link really rendered, so this pass checked it');
+  const home = await get('/', cookie);
+  assert.match(home.text, /data-cms-key="impact\.results\.source_link"/, 'the staff-only link really rendered, so this pass checked it');
   assert.equal(report(rows), '', 'nothing visible outside the CMS');
 });
 

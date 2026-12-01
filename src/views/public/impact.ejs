@@ -1,64 +1,95 @@
-<%# Our impact hub (§6.3): headline results with "How we count this", the Our work cards
-    (section id "our-work": the footer's Our work link lands there), Our businesses, the
-    map tour link and recent stories. Data comes from impactData() in
-    src/routes/public.js; every number is read from v_public_results (§2.2). -%>
-<%- include("../partials/public/page-hero", { hero }) %>
-
-<section class="section" aria-labelledby="impact-results-heading">
+<%# Our impact: the heading over a darkened photo, three headline figures, every
+    published project with its tags and a filter by tag (section id "our-work": the
+    footer's Our work link lands there), then recent stories. Data comes from
+    impactData() in src/routes/public.js.
+    The tag chips are plain links (?tag=…) answered by the server, so they work without
+    JavaScript; public/js/site/impact.js then filters in place. Every card is rendered
+    and those outside the filter carry `hidden`, so both paths show the same cards. -%>
+<section class="page-hero page-hero--photo surface-dark">
+  <div class="page-hero__bg" aria-hidden="true">
+    <%- cms.img('impact.hero.image', { attrs: { class: 'page-hero__bg-img', loading: 'eager', fetchpriority: 'high' } }) %>
+  </div>
   <div class="wrap">
-    <%- cms.text('impact.results.heading', { tag: 'h2', attrs: { id: 'impact-results-heading' } }) %>
-<% if (results.length) { -%>
-    <div class="card-grid figure-list">
-<% for (const result of results) { -%>
-      <%- include('../partials/public/data/figure', { result }) %>
-<% } -%>
-    </div>
-<% } else { -%>
-    <%- cms.text('impact.results.empty', { tag: 'p', attrs: { class: 'lede' } }) %>
-<% } -%>
+    <%- cms.text(hero.titleKey ?? 'impact.hero.title', { tag: 'h1', attrs: { class: 'page-hero__title' } }) %>
   </div>
 </section>
 
-<section class="section section--sand" id="our-work" aria-labelledby="impact-our-work-heading">
+<section class="impact-figures surface-dark" aria-label="<%= cms.value('impact.figures.label') %>">
   <div class="wrap">
-    <%- cms.text('impact.our_work.heading', { tag: 'h2', attrs: { id: 'impact-our-work-heading' } }) %>
-    <%- cms.text('impact.our_work.intro', { tag: 'p', attrs: { class: 'lede' } }) %>
-    <div class="card-grid">
-<% for (const pillar of pillars) { -%>
-      <article class="content-card">
-        <div class="content-card__body">
-<% if (pillar.titleKey) { -%>
-          <h3 class="content-card__title"><%- cms.text(pillar.titleKey, { tag: 'a', attrs: { href: pillar.href } }) %></h3>
+    <ul class="impact-figures__list">
+<% for (const f of figures) { -%>
+      <li class="impact-figure"<%- cms.source(f.source.type, f.source.id) %>>
+        <span class="impact-figure__number"><%= f.value %></span>
+        <%- cms.text(f.key, { attrs: { class: 'impact-figure__label' } }) %>
+<% if (f.isExample) { -%>
+        <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
+<% } -%>
+      </li>
+<% } -%>
+    </ul>
+  </div>
+</section>
+
+<section class="section" id="our-work" aria-labelledby="impact-projects-heading" data-impact>
+  <div class="wrap stack">
+    <%- cms.text('impact.projects.heading', { tag: 'h2', attrs: { id: 'impact-projects-heading' } }) %>
+<% if (cards.length === 0) { -%>
+    <%- cms.text('impact.projects.empty', { tag: 'p', attrs: { class: 'lede' } }) %>
 <% } else { -%>
-          <h3 class="content-card__title"><a href="<%= pillar.href %>"<%- cms.source('pillar', pillar.id) %>><%= pillar.name %></a></h3>
+<% if (chips.length > 1) { -%>
+    <nav class="impact-filter" aria-label="<%= cms.value('impact.projects.filter_label') %>">
+      <ul class="pill-row">
+<% for (const chip of chips) { -%>
+        <li>
+<% if (chip.label != null) { -%>
+          <a href="<%= chip.href %>" class="pill impact-chip" data-tag="<%= chip.value %>"<% if (chip.current) { %> aria-current="true"<% } %><%- cms.source(chip.source.type, chip.source.id) %>><%= chip.label %></a>
+<% } else { -%>
+          <%- cms.text('impact.projects.all', { tag: 'a', attrs: { href: chip.href, class: 'pill impact-chip', 'data-tag': '', 'aria-current': chip.current ? 'true' : false } }) %>
 <% } -%>
-<% if (pillar.introKey) { -%>
-          <%- cms.text(pillar.introKey, { tag: 'p' }) %>
+        </li>
 <% } -%>
+      </ul>
+    </nav>
+<% } -%>
+    <p class="impact-projects__count" role="status" data-impact-count><%- cms.text('impact.projects.count', { vars: { count: shown } }) %></p>
+    <%- cms.text('impact.projects.no_match', { tag: 'p', attrs: { class: 'lede', 'data-impact-none': true, hidden: shown > 0 } }) %>
+    <div class="card-grid impact-projects" data-impact-list>
+<% for (const p of cards) { -%>
+      <article class="content-card impact-card"<%- cms.source('project', p.id) %> data-impact-card data-tags="<%= p.tags.map((t) => t.slug).join(' ') %>"<% if (p.hidden) { %> hidden<% } %>>
+        <div class="content-card__media">
+<% if (p.photo) { -%>
+          <img src="<%= p.photo.src %>" alt="<%= p.photo.alt ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (p.photo.width) { %> width="<%= p.photo.width %>" height="<%= p.photo.height %>"<% } %> loading="lazy" decoding="async"<%- cms.source('media', p.photo.id) %>>
+<% } else { -%>
+          <svg class="impact-card__placeholder" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 44c6-4 10-4 16 0s10 4 16 0 10-4 16 0v4c-6-4-10-4-16 0s-10 4-16 0-10-4-16 0zm22-30 14 20H16z"/></svg>
+<% } -%>
+        </div>
+        <div class="content-card__body">
+<% if (p.tags.length) { -%>
+          <ul class="pill-row impact-card__tags">
+<% for (const t of p.tags) { -%>
+            <li><span class="pill"<%- cms.source('project_tag', t.id) %>><%= t.name %></span></li>
+<% } -%>
+          </ul>
+<% } -%>
+          <h3 class="content-card__title"><a class="impact-card__link" href="<%= p.href %>"><%= p.name %></a></h3>
+          <p class="content-card__meta"><%= p.area %>
+<% if (p.isExample || p.photo?.isExample) { -%>
+            <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
+<% } -%>
+          </p>
+<% if (p.excerpt) { -%>
+          <p class="impact-card__excerpt"><%= p.excerpt %></p>
+<% } -%>
+          <%- cms.text('impact.projects.open', { tag: 'span', attrs: { class: 'impact-card__more', 'aria-hidden': 'true' } }) %>
         </div>
       </article>
 <% } -%>
     </div>
+<% } -%>
   </div>
 </section>
 
-<section class="section" aria-labelledby="impact-businesses-heading">
-  <div class="wrap stack">
-    <%- cms.text('impact.businesses.heading', { tag: 'h2', attrs: { id: 'impact-businesses-heading' } }) %>
-    <%- cms.text('impact.businesses.text', { tag: 'p', attrs: { class: 'lede' } }) %>
-    <p class="button-row"><%- cms.text('impact.businesses.link', { tag: 'a', attrs: { href: '/our-businesses', class: 'button' } }) %></p>
-  </div>
-</section>
-
-<section class="section section--sand" aria-labelledby="impact-map-heading">
-  <div class="wrap stack">
-    <%- cms.text('impact.map.heading', { tag: 'h2', attrs: { id: 'impact-map-heading' } }) %>
-    <%- cms.text('impact.map.text', { tag: 'p', attrs: { class: 'lede' } }) %>
-    <p class="button-row"><%- cms.text('impact.map.link', { tag: 'a', attrs: { href: '/', class: 'button' } }) %></p>
-  </div>
-</section>
-
-<section class="section" aria-labelledby="impact-stories-heading">
+<section class="section section--sand" aria-labelledby="impact-stories-heading">
   <div class="wrap">
     <%- cms.text('impact.stories.heading', { tag: 'h2', attrs: { id: 'impact-stories-heading' } }) %>
 <% if (stories.length) { -%>
@@ -72,3 +103,4 @@
 <% } -%>
   </div>
 </section>
+<script type="application/json" id="impact-data"><%- jsonForScript({ countTemplate: cms.value('impact.projects.count') }) %></script>

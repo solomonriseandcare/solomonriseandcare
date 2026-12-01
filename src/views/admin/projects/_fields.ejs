@@ -46,6 +46,26 @@
   <% if (err('focusAreaId')) { %><p class="field__error" id="project-focusAreaId-error"><%= err('focusAreaId') %></p><% } %>
 </div>
 
+<fieldset class="fieldset" aria-describedby="project-tags-help<%= err('tagIds') ? ' project-tagIds-error' : '' %>">
+  <legend class="fieldset__legend">Tags</legend>
+  <input type="hidden" name="tagsSent" value="1">
+  <p class="field__help" id="project-tags-help">Visitors filter the projects on Our impact by these. <%= editing ? '' : 'Leave them all unticked to use the focus area’s tag. ' %>Add or rename tags under <a href="/admin/projects/tags">Project tags</a>.</p>
+  <% const ticked = new Set((Array.isArray(values.tagIds) ? values.tagIds : values.tagIds == null ? [] : [values.tagIds]).map(String)); %>
+  <% if (refs.tags.length) { %>
+  <ul class="check-list">
+    <% for (const t of refs.tags) { %>
+    <li class="check">
+      <input type="checkbox" id="project-tag-<%= t.id %>" name="tagIds" value="<%= t.id %>"<%= ticked.has(String(t.id)) ? ' checked' : '' %>>
+      <label for="project-tag-<%= t.id %>"><%= t.name %></label>
+    </li>
+    <% } %>
+  </ul>
+  <% } else { %>
+  <p>No tags yet.</p>
+  <% } %>
+  <% if (err('tagIds')) { %><p class="field__error" id="project-tagIds-error"><%= err('tagIds') %></p><% } %>
+</fieldset>
+
 <div class="field">
   <label class="field__label" for="project-province">Province</label>
   <select class="control" id="project-province" name="provinceId" required<%- invalid('provinceId') %><%- describedBy('provinceId') %>>
