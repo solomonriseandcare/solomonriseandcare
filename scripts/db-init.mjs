@@ -8,6 +8,8 @@
 //   node scripts/db-init.mjs --seed-demo           the same, then seed-demo.sql
 //   node scripts/db-init.mjs --seed-demo-only      add seed-demo.sql to a built database
 //   node scripts/db-init.mjs --sync-app-password   set srca_app's password from its secret
+//   node scripts/db-init.mjs --migrate db/migrations/<file>.sql
+//                                                  change a live database in place, once
 //
 // What it guarantees:
 //   * TLS to RDS, verified against certs/rds-global-bundle.pem (rejectUnauthorized).
@@ -21,6 +23,10 @@
 //     connecting user (here the RDS master), schema and seeds under SET ROLE srca_owner,
 //     so srca_owner owns every object. The RDS master is not a superuser; roles.sql
 //     grants it membership in srca_owner (INHERIT, SET), which is what lets it SET ROLE.
+//   * --migrate applies one file from db/migrations/ to an initialised database, in one
+//     transaction under SET ROLE srca_owner, and records its name and SHA-256 in
+//     schema_migrations (created on first use). A file already recorded there is
+//     refused (exit code 2), so the same migration can never run twice.
 //   * Secrets are never printed, logged or sent in plain text. They come from Secrets
 //     Manager through the AWS CLI (read into memory), or from environment variables,
 //     or from a prompt that does not echo. srca_app's password is sent to Postgres as a
@@ -38,7 +44,7 @@
 
 import { execFile } from 'node:child_process';
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import pg from 'pg';
@@ -59,6 +65,8 @@ Modes (default: initialise an empty database with roles.sql, schema.sql, seed.sq
   --seed-demo           initialise, then also load db/seed-demo.sql (example data)
   --seed-demo-only      load db/seed-demo.sql into an already initialised database
   --sync-app-password   set srca_app's password from its secret (after a rotation)
+  --migrate <file>      apply one db/migrations/*.sql file to an initialised database,
+                        once: it is recorded in schema_migrations and never run again
 
 Options (each falls back to the environment variable shown):
   --host <name>            RDS endpoint                         DB_HOST
@@ -100,6 +108,7 @@ function readSettings(argv) {
       'seed-demo': { type: 'boolean' },
       'seed-demo-only': { type: 'boolean' },
       'sync-app-password': { type: 'boolean' },
+      migrate: { type: 'string' },
       'no-tls': { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -110,7 +119,7 @@ function readSettings(argv) {
     const v = process.env[name];
     return v === undefined || v.trim() === '' ? undefined : v.trim();
   };
-  const modes = ['check', 'seed-demo-only', 'sync-app-password'].filter((m) => values[m]);
+  const modes = ['check', 'seed-demo-only', 'sync-app-password', 'migrate'].filter((m) => values[m] !== undefined);
   if (modes.length > 1) throw new Error(`Choose one mode, not ${modes.map((m) => `--${m}`).join(' and ')}.`);
   if (values['seed-demo'] && modes.length) throw new Error('--seed-demo only goes with a full initialisation.');
   const mode = modes[0] ?? 'init';
@@ -128,6 +137,7 @@ function readSettings(argv) {
 
   return {
     mode,
+    migration: mode === 'migrate' ? resolveMigration(values.migrate) : undefined,
     seedDemo: Boolean(values['seed-demo']),
     host,
     port,
@@ -136,6 +146,25 @@ function readSettings(argv) {
     masterSecretId: values['master-secret'] ?? env('SRCA_MASTER_SECRET_ID'),
     appSecretId: values['app-secret'] ?? env('SRCA_APP_SECRET_ID'),
   };
+}
+
+// A migration is a file in db/migrations/ named <date>-<words>.sql. Only files there are
+// accepted, so what runs is what the repository (and the bundle) carries, and its name
+// is a stable key for schema_migrations. Error positions then read db/migrations/<name>.
+const MIGRATIONS_DIR = path.join(ROOT_DIR, 'db', 'migrations');
+const MIGRATION_NAME = /^\d{4}-\d{2}-\d{2}-[a-z0-9][a-z0-9-]*\.sql$/;
+
+function resolveMigration(arg) {
+  if (!arg) throw new Error('--migrate needs a file, e.g. --migrate db/migrations/2026-12-01-after-4af5c83.sql');
+  let file = path.resolve(arg);
+  if (!existsSync(file)) file = path.join(MIGRATIONS_DIR, path.basename(arg));
+  if (!existsSync(file)) throw new Error(`Migration file ${arg} not found (looked in ${path.relative(process.cwd(), MIGRATIONS_DIR) || '.'} too).`);
+  const name = path.basename(file);
+  if (!existsSync(MIGRATIONS_DIR) || path.dirname(realpathSync(file)) !== realpathSync(MIGRATIONS_DIR)) {
+    throw new Error(`${arg} is not in db/migrations/. Only migration files from the repository can be applied.`);
+  }
+  if (!MIGRATION_NAME.test(name)) throw new Error(`Migration file names look like 2026-12-01-what-it-does.sql, not ${name}.`);
+  return { name, path: file };
 }
 
 // ---------------------------------------------------------------------------------------
@@ -497,19 +526,24 @@ async function runInit(client, s, appCreds) {
 
     for (const f of prepared) await runPrepared(client, f, OWNER_ROLE);
 
-    const who = await client.query('select current_user as u');
-    if (who.rows[0].u !== s.masterUser) throw new Error(`Still running as ${who.rows[0].u} after the files; expected ${s.masterUser}.`);
-
-    const { rows: own } = await client.query(
-      `select count(*)::int as total,
-              count(*) filter (where c.relowner <> $1::regrole)::int as other
-         from pg_class c join pg_namespace n on n.oid = c.relnamespace
-        where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm', 'S', 'f')`,
-      [OWNER_ROLE],
-    );
-    if (own[0].other > 0) throw new Error(`${own[0].other} objects in public are not owned by ${OWNER_ROLE}.`);
-    step(`Checked: ${own[0].total} tables, views and sequences, all owned by ${OWNER_ROLE}`);
+    await checkOwnership(client, s);
   });
+}
+
+/** After the files: back to the master user, and srca_owner owns everything in public. */
+async function checkOwnership(client, s) {
+  const who = await client.query('select current_user as u');
+  if (who.rows[0].u !== s.masterUser) throw new Error(`Still running as ${who.rows[0].u} after the files; expected ${s.masterUser}.`);
+
+  const { rows: own } = await client.query(
+    `select count(*)::int as total,
+            count(*) filter (where c.relowner <> $1::regrole)::int as other
+       from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm', 'S', 'f')`,
+    [OWNER_ROLE],
+  );
+  if (own[0].other > 0) throw new Error(`${own[0].other} objects in public are not owned by ${OWNER_ROLE}.`);
+  step(`Checked: ${own[0].total} tables, views and sequences, all owned by ${OWNER_ROLE}`);
 }
 
 async function runSeedDemoOnly(client, s) {
@@ -527,6 +561,58 @@ async function runSyncAppPassword(client, appCreds) {
   await withTransaction(client, () => setAppPassword(client, appCreds.password));
 }
 
+// What --migrate has applied. Created on first use, owned by srca_owner like every other
+// table. The app has no use for it, so srca_app gets nothing (the default privileges
+// would give it read and write); srca_readonly may read it.
+const MIGRATIONS_TABLE = `
+  create table if not exists schema_migrations (
+    name        text primary key check (name ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9][a-z0-9-]*[.]sql$'),
+    sha256      text not null check (sha256 ~ '^[0-9a-f]{64}$'),
+    applied_at  timestamptz not null default now(),
+    applied_by  text not null default session_user
+  )`;
+
+async function runMigrate(client, s) {
+  const { name, path: file } = s.migration;
+  const raw = readFileSync(file, 'utf8');
+  const sha256 = createHash('sha256').update(raw).digest('hex');
+  const label = `migrations/${name}`; // error positions read db/migrations/<name>:line:col
+  const prepared = { file: label, sql: withoutOwnTransaction(stripPsqlMeta(raw, label), label).sql };
+  step(`File:   db/${label}, sha256 ${sha256}`);
+
+  await withTransaction(client, async () => {
+    const existing = await existingRelations(client);
+    if (!existing.includes('users')) {
+      throw new Refused(`The database "${s.database}" is not initialised (no users table). A migration changes a built database; run db-init without --migrate first.`);
+    }
+    const { rows } = await client.query(`select pg_has_role(current_user, $1, 'SET') as can_set`, [OWNER_ROLE]);
+    if (!rows[0].can_set) throw new Error(`${s.masterUser} cannot SET ROLE ${OWNER_ROLE}; db/roles.sql should have granted it.`);
+
+    await client.query(`set role ${client.escapeIdentifier(OWNER_ROLE)}`);
+    await client.query(MIGRATIONS_TABLE);
+    await client.query(`revoke all on schema_migrations from ${client.escapeIdentifier(APP_ROLE)}`);
+    const { rows: applied } = await client.query('select name, sha256, applied_at, applied_by from schema_migrations order by name');
+    await client.query('reset role');
+
+    const prior = applied.find((m) => m.name === name);
+    if (prior) {
+      const changed = prior.sha256 === sha256 ? '' : '\n  The file has changed since then. Never edit an applied migration: write a new one.';
+      throw new Refused(
+        `${name} was already applied to "${s.database}" on ${prior.applied_at.toISOString()} by ${prior.applied_by}.${changed}\n` +
+          '  Nothing was run and nothing was changed.',
+      );
+    }
+    step(applied.length ? `Applied before: ${applied.map((m) => m.name).join(', ')}` : 'No migrations applied before this one');
+
+    await runPrepared(client, prepared, OWNER_ROLE);
+    await client.query(`set role ${client.escapeIdentifier(OWNER_ROLE)}`);
+    await client.query('insert into schema_migrations (name, sha256, applied_by) values ($1, $2, $3)', [name, sha256, s.masterUser]);
+    await client.query('reset role');
+    step(`Recorded ${name} in schema_migrations`);
+    await checkOwnership(client, s);
+  });
+}
+
 async function runCheck(client, s) {
   const existing = await existingRelations(client);
   const roles = {};
@@ -542,6 +628,12 @@ async function runCheck(client, s) {
     step(`Not initialised, but public already has ${existing.length} objects (${existing.slice(0, 5).join(', ')}); db-init would refuse`);
   } else {
     step('Empty: ready for db-init');
+  }
+  if (existing.includes('schema_migrations')) {
+    const { rows } = await client.query('select name, applied_at from schema_migrations order by name');
+    step(`Migrations applied: ${rows.length ? rows.map((m) => `${m.name} (${m.applied_at.toISOString().slice(0, 10)})`).join(', ') : 'none'}`);
+  } else if (existing.includes('users')) {
+    step('Migrations applied: none (no schema_migrations table yet)');
   }
   return existing.includes('users');
 }
@@ -562,6 +654,7 @@ async function main() {
     check: 'check only (changes nothing)',
     'seed-demo-only': 'add seed-demo.sql to an initialised database',
     'sync-app-password': `set ${APP_ROLE}'s password from its secret`,
+    migrate: `apply the migration ${s.migration?.name} once`,
   }[s.mode];
   say('SRCA database initialiser');
   step(`Target: database ${s.database} on ${s.host}:${s.port}, ${s.tls ? 'TLS verified with certs/rds-global-bundle.pem' : 'no TLS (localhost)'}`);
@@ -584,6 +677,7 @@ async function main() {
     if (s.mode === 'check') initialised = await runCheck(client, s);
     else if (s.mode === 'init') await runInit(client, s, appCreds);
     else if (s.mode === 'seed-demo-only') await runSeedDemoOnly(client, s);
+    else if (s.mode === 'migrate') await runMigrate(client, s);
     else await runSyncAppPassword(client, appCreds);
   } finally {
     await client.end().catch(() => {});
@@ -598,6 +692,8 @@ async function main() {
     if (!s.seedDemo) say('  For the demo data, run again with --seed-demo-only.');
   } else if (s.mode === 'sync-app-password') {
     say(`Done in ${secs} s. Restart the app servers so they read the new secret (infra/DB_INIT.md).`);
+  } else if (s.mode === 'migrate') {
+    say(`Done in ${secs} s. ${s.migration.name} is applied and recorded; a second run will refuse.`);
   } else {
     say(`Done in ${secs} s.`);
   }

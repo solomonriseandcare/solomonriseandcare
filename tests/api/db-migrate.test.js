@@ -1,0 +1,129 @@
+// db-init --migrate (infra/DB_INIT.md, "Applying a migration").
+//
+// Every file in db/migrations/ must be shaped the way the runner runs it: one BEGIN and
+// one COMMIT around everything, as srca_owner. The runner applies a file once, records
+// it in schema_migrations, and refuses it the second time.
+//
+// The test database is built from the current db/schema.sql, which already contains
+// everything the newest migration adds, so on it that migration must change nothing.
+// That catches a migration whose change never made it into schema.sql (or the other
+// way round). What the migration does to a database built from its starting commit was
+// checked against a copy of that build (infra/DB_INIT.md, "How this was tested").
+
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import pg from 'pg';
+import { registerTeardown, useTestDb } from '../helpers/testDb.js';
+import { DB_DIR, ROOT_DIR } from '../../scripts/lib/dbsetup.mjs';
+import { withoutOwnTransaction } from '../../scripts/lib/sqltx.mjs';
+
+const DIR = path.join(DB_DIR, 'migrations');
+const MIGRATIONS = readdirSync(DIR).filter((f) => f.endsWith('.sql')).sort();
+const NEWEST = MIGRATIONS.at(-1);
+const read = (f) => readFileSync(path.join(DIR, f), 'utf8');
+
+describe('db/migrations files', () => {
+  test('each is named by date and wrapped in one transaction as srca_owner', () => {
+    assert.ok(MIGRATIONS.length >= 1, 'db/migrations has at least one file');
+    for (const f of MIGRATIONS) {
+      assert.match(f, /^\d{4}-\d{2}-\d{2}-[a-z0-9][a-z0-9-]*\.sql$/, f);
+      const sql = read(f);
+      const { opened, closed } = withoutOwnTransaction(sql, `migrations/${f}`);
+      assert.deepEqual({ opened, closed }, { opened: 1, closed: 1 }, `${f}: one BEGIN and one COMMIT`);
+      assert.match(sql, /^set local role srca_owner;$/m, `${f} runs as srca_owner`);
+    }
+  });
+});
+
+const { name, adminUrl } = await useTestDb();
+const admin = new URL(adminUrl);
+const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(admin.hostname);
+// The superuser of DB_ADMIN_URL stands in for the RDS master user. db-init reads only
+// these variables (never .env).
+const env = {
+  PATH: process.env.PATH,
+  DB_HOST: admin.hostname.replace(/^\[|\]$/g, ''),
+  DB_PORT: admin.port || '5432',
+  DB_NAME: name,
+  SRCA_MASTER_USER: decodeURIComponent(admin.username),
+  SRCA_MASTER_PASSWORD: decodeURIComponent(admin.password),
+};
+const target = new URL(adminUrl);
+target.pathname = `/${name}`;
+const client = new pg.Client({ connectionString: target.toString() });
+await client.connect();
+registerTeardown(() => client.end()); // before the database is dropped
+
+describe('db-init --migrate', () => {
+
+  const run = (...args) =>
+    spawnSync(process.execPath, ['scripts/db-init.mjs', '--no-tls', ...args], { cwd: ROOT_DIR, env, encoding: 'utf8', timeout: 60_000 });
+
+  // Columns, constraints and column grants of every table except the runner's own.
+  async function catalog() {
+    const { rows } = await client.query(`
+      select 'col ' || table_name || '.' || column_name || ' ' || data_type || ' null=' || is_nullable || ' default=' || coalesce(column_default, '') as x
+        from information_schema.columns where table_schema = 'public' and table_name <> 'schema_migrations'
+      union all
+      select 'con ' || c.relname || '.' || k.conname || ' ' || pg_get_constraintdef(k.oid) || ' valid=' || k.convalidated
+        from pg_constraint k join pg_class c on c.oid = k.conrelid
+       where k.connamespace = 'public'::regnamespace and c.relname <> 'schema_migrations'
+      union all
+      select 'grant ' || table_name || '.' || column_name || ' ' || grantee || ' ' || privilege_type
+        from information_schema.column_privileges where table_schema = 'public' and table_name <> 'schema_migrations'
+      order by 1`);
+    return rows.map((r) => r.x);
+  }
+
+  test('applies the newest migration once, changing nothing on a current build, and records it', async (t) => {
+    if (!loopback) return t.skip('DB_ADMIN_URL is not on this machine; db-init allows --no-tls only for localhost');
+    const before = await catalog();
+    const first = run('--migrate', `db/migrations/${NEWEST}`);
+    assert.equal(first.status, 0, first.stderr || first.stdout);
+    assert.match(first.stdout, new RegExp(`Recorded ${NEWEST.replace(/\./g, '\\.')} in schema_migrations`));
+    assert.match(first.stdout, /all owned by srca_owner/);
+    assert.deepEqual(await catalog(), before, 'db/schema.sql already holds what the newest migration adds');
+
+    const { rows } = await client.query('select name, sha256, applied_by from schema_migrations');
+    assert.deepEqual(rows, [
+      { name: NEWEST, sha256: createHash('sha256').update(read(NEWEST)).digest('hex'), applied_by: env.SRCA_MASTER_USER },
+    ]);
+    const owner = await client.query(`select pg_get_userbyid(relowner) as o from pg_class where oid = 'public.schema_migrations'::regclass`);
+    assert.equal(owner.rows[0].o, 'srca_owner');
+    const rights = await client.query(`
+      select has_table_privilege('srca_app', 'public.schema_migrations', 'SELECT') as app_read,
+             has_table_privilege('srca_app', 'public.schema_migrations', 'INSERT') as app_write,
+             has_table_privilege('srca_readonly', 'public.schema_migrations', 'SELECT') as readonly_read`);
+    assert.deepEqual(rights.rows[0], { app_read: false, app_write: false, readonly_read: true });
+
+    const check = run('--check');
+    assert.equal(check.status, 0, check.stderr);
+    assert.match(check.stdout, new RegExp(`Migrations applied: ${NEWEST.replace(/\./g, '\\.')}`));
+  });
+
+  test('refuses the same file a second time and changes nothing', async (t) => {
+    if (!loopback) return t.skip('DB_ADMIN_URL is not on this machine');
+    const again = run('--migrate', `db/migrations/${NEWEST}`);
+    assert.equal(again.status, 2, again.stderr || again.stdout);
+    assert.match(again.stderr, /already applied/);
+    assert.match(again.stderr, /Nothing was run and nothing was changed/);
+    const { rows } = await client.query('select count(*)::int as n from schema_migrations');
+    assert.equal(rows[0].n, 1);
+  });
+
+  test('accepts only files in db/migrations/', () => {
+    const outside = run('--migrate', 'db/schema.sql');
+    assert.equal(outside.status, 1);
+    assert.match(outside.stderr, /is not in db\/migrations\//);
+    const missing = run('--migrate', 'db/migrations/2099-01-01-nothing.sql');
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /not found/);
+    const twoModes = run('--check', '--migrate', `db/migrations/${NEWEST}`);
+    assert.equal(twoModes.status, 1);
+    assert.match(twoModes.stderr, /Choose one mode/);
+  });
+});
