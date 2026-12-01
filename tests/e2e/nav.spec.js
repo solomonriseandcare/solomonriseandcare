@@ -16,7 +16,7 @@ import { test, expect } from '@playwright/test';
 
 // §6.1: structure and addresses are fixed in code; only labels are editable.
 const MENUS = {
-  about: { id: 'site-menu-about', href: '/about', children: ['/about/impact', '/about/accountability', '/contact'] },
+  about: { id: 'site-menu-about', href: '/about', children: ['/about', '/about/impact', '/about/accountability', '/contact'] },
   getInvolved: {
     id: 'site-menu-get-involved',
     href: '/get-involved',
@@ -62,7 +62,9 @@ test.describe('desktop menus (§6.1)', () => {
       await expect(toggle(page, m)).toHaveAttribute('aria-expanded', 'false');
       expect(await ownLinks(page, m).evaluateAll((as) => as.map((a) => a.getAttribute('href')))).toEqual(m.children);
     }
-    await expect(page.locator('.site-nav__list--start a.site-nav__link')).toHaveAttribute('href', '/');
+    // No Home item in the menu: the logo is the way home.
+    await expect(page.locator('.site-nav__list--start')).toHaveCount(0);
+    await expect(page.locator('.site-top__logo')).toHaveAttribute('href', '/');
     await expect(page.locator('.site-nav__list--end > li:last-child > a')).toHaveAttribute('href', '/login');
     // Clicking a parent label navigates; it doesn't just open the menu.
     await parentLink(page, MENUS.about).click();
@@ -147,8 +149,8 @@ test.describe('desktop menus (§6.1)', () => {
   });
 
   test('keyboard: Tab onto a parent opens its menu, Tab walks into it, Enter and Space work the chevrons, Escape returns focus', async ({ page }) => {
-    // From Home in the bar, Tab reaches About's label, which opens About ("on hover or focus").
-    await page.locator('.site-nav__list--start a.site-nav__link').focus();
+    // From the logo, Tab reaches About's label, which opens About ("on hover or focus").
+    await page.locator('.site-top__logo').focus();
     await page.keyboard.press('Tab');
     await expect(parentLink(page, MENUS.about)).toBeFocused();
     await expect(menu(page, MENUS.about)).toBeVisible();
@@ -176,10 +178,7 @@ test.describe('desktop menus (§6.1)', () => {
     await expect(menu(page, MENUS.about)).toBeVisible();
 
     // Tab past the menu's last link closes it (focus has left).
-    await page.keyboard.press('Tab');
-    await page.keyboard.press('Tab');
-    await page.keyboard.press('Tab');
-    await page.keyboard.press('Tab');
+    for (let i = 0; i <= MENUS.about.children.length; i += 1) await page.keyboard.press('Tab');
     await expect(parentLink(page, MENUS.getInvolved)).toBeFocused();
     await expect(menu(page, MENUS.about)).toBeHidden();
     await expect(menu(page, MENUS.getInvolved)).toBeVisible();
