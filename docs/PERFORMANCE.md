@@ -57,8 +57,32 @@ Repeat visits: `?v=` files are cached for a year; the tour's imports are revalid
 (`no-cache` plus an ETag, so a 304) so a new `tour.js` is never paired with an old
 module after a deploy.
 
+## Field app first load (2026-12-01)
+
+Measured with `scripts/perf-3g.mjs /field/` (DevTools "3G": 2,000 ms latency, about
+400 kbps, CPU slowed 4x, empty cache), three runs each, against a local server and
+confirmed against the preview on AWS. The team asked whether a separate
+`field.` subdomain would load faster for staff in the Solomon Islands. It would not:
+it would be served by the same servers in Sydney, the closest AWS Region. These two
+changes do help:
+
+| | First paint | App ready (modules run) | Transferred |
+|---|---:|---:|---:|
+| Before | 9.6 s | 9.6 s | 74 KB |
+| After | 4.5 s | 7.4 s | 74 KB |
+
+- **The "Opening…" line is in the HTML.** Before, it was empty until `app.js` had run,
+  so nothing painted until every module had arrived.
+- **Every module is preloaded.** `photo.js`, `photo-worker.js`, `minimap.js`,
+  `version.js` and `/js/map/coastline.js` were found only after `app.js` itself had
+  downloaded, which cost extra round trips of 2 s each on this preset.
+
+The whole app is 74 KB (well under the 250 KB budget, §10.12). After the first visit the
+service worker serves it from the phone, so it opens at once and works offline.
+`APP_VERSION` went to `1.0.0-p9.1` so phones pick up the new shell.
+
 ## Still to measure (phase 9)
 
 - Every public page on the deployed site (HTTP/2, real TLS), and the 1 MB first-load
   total per page.
-- The field app's first load against 250 KB.
+- The field app's first load against 250 KB: done above (74 KB).

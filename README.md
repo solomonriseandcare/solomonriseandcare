@@ -137,7 +137,7 @@ version 1.0, by decision).
 | Projects & check-ins (admin) | Built, tested | List with filters; add a project (its type's template plan, a business profile for job-creation types and its check-ins are made at once); Details, Public text (drafts, publish, earlier versions), Check-in plan, Field team and Progress pages; cross-project list of upcoming and overdue check-ins. `tests/api/projects.test.js`, `tests/api/checkins.test.js` |
 | Check-in plans: rule editor, templates, generator | Built, tested | Plain-language rule editor with a live preview of the sentence, what field staff see and the next due dates; templates per project type; edits change only check-ins due after today; skip with a reason and undo; `v_checkins` states; nightly `checkins.generate` job (02:00 staff time, idempotent). `tests/api/checkins.test.js` (§21.1 #5) |
 | Progress (completion and on-schedule) | Built, tested | Read only from `v_project_progress` (§5.3); shown on the Progress page, the plan page and in the field app; public bars use its approved-only `public_*` columns. `tests/api/checkins.test.js` |
-| Field app (offline PWA) | Built, tested | `/field/`: Home, Projects and Project screens; works with no signal after the first visit; photo resize and re-encode on the phone (no EXIF or GPS leaves the phone); per-person consent; GPS that never blocks a post; outbox with automatic and Background Sync, retry with backoff, Wi-Fi-only photos; "Fix and resend"; brand-kit icons. Field app version `1.0.0-p4.2`. `tests/e2e/offline.spec.js` (the 10-entry airplane-mode test, §21.2) |
+| Field app (offline PWA) | Built, tested | `/field/`: Home, Projects and Project screens; works with no signal after the first visit; photo resize and re-encode on the phone (no EXIF or GPS leaves the phone); per-person consent; GPS that never blocks a post; outbox with automatic and Background Sync, retry with backoff, Wi-Fi-only photos; "Fix and resend"; brand-kit icons. Field app version `1.0.0-p9.1`. `tests/e2e/offline.spec.js` (the 10-entry airplane-mode test, §21.2) |
 | Field sync APIs | Built, tested | `GET /api/field/bootstrap` (ETag and 304), `POST /consents`, `POST /reports`, `POST /reports/:id/revisions`, `PUT /photos/:id`; every write is idempotent by its client id; posts arrive `pending_review`; check-in requirements enforced. `tests/api/field-*.test.js` (§21.1 #1 to #3, #5) |
 | Photo checks and storage | Built, tested | JPEG only by its bytes; EXIF, XMP, IPTC and anything after the image's end are refused; SHA-256 checked; stored in Postgres (`media_blobs`) as pending review. `tests/api/field-photos.test.js` |
 | Consent records from the phone | Built, tested | Who agreed, how and when, per person, for each photo and story; a child needs a parent or guardian; "keep internal" when unsure. `tests/api/field-photos.test.js`, `field-reports.test.js` |
@@ -535,7 +535,7 @@ Who owns which files, and the code contracts everyone builds against, are in
   only the example number until SRCA writes and approves their meaning (Numbers we
   count). Business figures do not wait for that approval (§6.3).
 - The field app's version (`APP_VERSION` in `public/field/version.js`, now
-  `1.0.0-p4.2`) is bumped by hand. Any change to a file the service worker precaches
+  `1.0.0-p9.1`) is bumped by hand. Any change to a file the service worker precaches
   (anything in `public/field/`, or `/js/map/coastline.js`) needs a bump, or phones keep
   the old app.
 - Background Sync (sending while the app is closed) works in Chrome on Android, but the
