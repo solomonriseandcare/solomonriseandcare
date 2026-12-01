@@ -33,7 +33,8 @@ Infrastructure details (account IDs, ARNs, DNS records, runbook notes) live in
 
 ## Repo layout (Planned)
 
-None of this exists yet. It is the agreed target structure.
+Only `.gitignore` and `.env.example` exist so far. The rest is the agreed
+target structure.
 
 ```
 app.js              Express entry point
