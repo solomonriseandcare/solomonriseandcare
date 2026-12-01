@@ -13,8 +13,8 @@
 // on Contact the kind of inquiry is fixed (config.fixedType) and none of the fields
 // that depend on it are on the page;
 // on Donate the first two steps (a project, then one or more ways to give) must be
-// answered and the areas and support boxes are not on the page; on Get involved no
-// kind of inquiry is chosen at first, so the fields that depend on it stay hidden
+// answered and the areas and support boxes are not on the page; on Get involved the
+// kind of inquiry is a drop-down with none chosen at first, so the fields that depend on it stay hidden
 // until the visitor picks one.
 //
 // The rules are not repeated here: the partial passes the server's own rule object
@@ -45,7 +45,12 @@ function enhance(form, config) {
     return el && typeof el.value === 'string' ? el.value.trim() : '';
   };
   const tickedCount = (name) => form.querySelectorAll(`input[name="${name}"]:checked`).length;
-  const chosenType = () => config.fixedType ?? form.querySelector('input[name="type"]:checked')?.value ?? '';
+  // A hidden input (Contact), a drop-down (Get involved) or radio buttons (the others).
+  const chosenType = () => {
+    if (config.fixedType) return config.fixedType;
+    const el = form.querySelector('select[name="type"]');
+    return el ? el.value : form.querySelector('input[name="type"]:checked')?.value ?? '';
+  };
   const isRequired = (name, type) => Boolean(config.rules[name]?.requiredFor.includes(type));
   const listOf = (attr) => (attr ?? '').split(' ').filter(Boolean);
 
@@ -115,13 +120,13 @@ function enhance(form, config) {
 
   /** The element the message describes: the control, or the group's fieldset. */
   function describedElement(name) {
-    if (name === 'type') return form.querySelector('.inquiry-type__choices');
+    if (name === 'type') return form.querySelector('select#inq-type') ?? form.querySelector('.inquiry-type__choices');
     return form.querySelector(`#inq-${name}`);
   }
 
   /** Where a link in the list at the top takes the focus. */
   function focusTarget(name) {
-    if (name === 'type') return form.querySelector('input[name="type"]:checked') ?? form.querySelector('input[name="type"]');
+    if (name === 'type') return form.querySelector('select#inq-type') ?? form.querySelector('input[name="type"]:checked') ?? form.querySelector('input[name="type"]');
     // Donate's step 1 is a group of buttons; elsewhere the project is a list.
     if (name === 'project') return form.querySelector('input[name="project"]:checked') ?? form.querySelector('input[name="project"]') ?? form.querySelector('#inq-project');
     if (GROUPS.has(name)) return form.querySelector(`input[name="${name}"]`);

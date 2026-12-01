@@ -3180,6 +3180,21 @@ The user asked for these changes on 2026-12-01, one at a time, after §48.
   post can't add a giving range. A project's "Help with this project" now opens Get
   involved with the project chosen (`/get-involved?project=…`), since Contact no longer
   asks which project.
+- **Get involved's kinds of inquiry are a drop-down** (`select#inq-type`, first line
+  `forms.inquiry.choose_type` "Choose one"), like the country list, in place of the row
+  of buttons; none is chosen until the visitor picks one, and `?type=` still picks one.
+- **"Donor" reads "Individual donor"**, beside "Funder" (an organization that funds).
+  It is a reference row (`inquiry_types.label`, key `donor` unchanged), so `db/seed.sql`
+  seeds the new label and `db/migrations/2026-12-01-individual-donor-label.sql` changes
+  it in production, only while it still says "Donor". The CRM's relationship-type label
+  (`src/admin/tables.js`) matches.
+- **Donate left the Get involved menu** as redundant with Get involved, whose form
+  offers "Individual donor". The Donate page still answers at `/get-involved/donate`;
+  nothing links to it.
+- **The University project board has no inquiry form.** Universities reach SRCA through
+  Get involved ("University" is one of the kinds) or Contact. The board's application
+  form for open problems is unchanged. The `universities.form.*` blocks stay in the
+  registry, unused.
 - **Sign-in screens** (the bare layout): SRCA's full logo above a white card with an
   accent stripe, on the deep brand background. The logo is a CSS background
   (decorative, so the screen's words stay all CMS text); the stylesheet test now

@@ -15,7 +15,7 @@
 //             inquiry; it is filed under "Other" (user request, 2026-12-01);
 //   standard  the University project board: the kind of inquiry starts on the page's
 //             preset or Donor, with "Change" to pick another;
-//   open      Get involved: every kind is laid out and none is chosen, so the visitor
+//   open      Get involved: every kind is in a drop-down and none is chosen, so the visitor
 //             picks the one that describes them;
 //   donate    Donate: a featured project (or "Where it's needed most") and one or more
 //             ways to give come first, then the donor's details; the areas of work and

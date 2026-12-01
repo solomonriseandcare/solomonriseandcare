@@ -152,7 +152,7 @@ describe('the form on the page (§6.3)', () => {
     assert.deepEqual(radios.map((r) => r.getAttribute('value')), ['donor', 'funder', 'business', 'university', 'nonprofit', 'volunteer_mentor']);
     assert.ok(form.querySelector('#inq-type-donor').hasAttribute('checked'), 'the page preset is chosen');
     const summary = form.querySelector('.inquiry-type__summary').text.replace(/\s+/g, ' ').trim();
-    assert.match(summary, /^I'm getting in touch as: Donor · Change$/);
+    assert.match(summary, /^I'm getting in touch as: Individual donor · Change$/);
 
     for (const name of ['name', 'email', 'phone', 'organization', 'role', 'university', 'program', 'message']) {
       assert.ok(form.querySelector(`[name=${name}]`), `${name} field`);

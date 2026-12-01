@@ -152,10 +152,10 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     }
   });
 
-  test('Donate and the University project board end at the shared form with the right preset', async () => {
+  test('Donate ends at the shared form preset to Individual donor; the University project board has no form', async () => {
+    assert.equal(main(await page('/get-involved/universities')).querySelector('#inquiry-form'), null, 'no partnership form on the board');
     const expected = {
       '/get-involved/donate': 'donor',
-      '/get-involved/universities': 'university',
     };
     for (const [path, type] of Object.entries(expected)) {
       const m = main(await page(path));
@@ -166,18 +166,23 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     }
   });
 
-  test('Get involved: the shared form, every kind laid out as a button and none chosen', async () => {
+  test('Get involved: the shared form, every kind in a drop-down and none chosen', async () => {
     const m = main(await page('/get-involved'));
     assert.equal(m.querySelector('.card-list'), null, 'no "Ways to get involved" cards');
     const form = m.querySelector('#message-form form');
     assert.equal(form.querySelector('input[name="form_mode"]').getAttribute('value'), 'open');
     assert.equal(form.querySelector('details[data-type-picker]'), null, 'not hidden behind "Change"');
-    const kinds = form.querySelectorAll('.inquiry-type--open input[name="type"]');
-    assert.deepEqual(kinds.map((i) => i.getAttribute('value')), ['donor', 'funder', 'business', 'university', 'nonprofit', 'volunteer_mentor']);
-    assert.equal(form.querySelector('input[name="type"][checked]'), null, 'none chosen');
-    // ?type= still picks one, and ?project= (a project's "Help with this project") the project.
+    const select = form.querySelector('select#inq-type[name="type"]');
+    assert.ok(select, 'a drop-down, like the country list');
+    assert.equal(form.querySelector('input[name="type"]'), null, 'no buttons');
+    assert.equal(form.querySelector(`label[for="inq-type"]`).text.trim().startsWith("I'm getting in touch as:"), true);
+    const options = select.querySelectorAll('option');
+    assert.deepEqual(options.map((o) => o.getAttribute('value')), ['', 'donor', 'funder', 'business', 'university', 'nonprofit', 'volunteer_mentor']);
+    assert.deepEqual(options.slice(0, 2).map((o) => o.text.trim()), ['Choose one', 'Individual donor']);
+    assert.equal(select.querySelector('option[selected]'), null, 'none chosen');
+    // ?type= still picks one (a project's "Help with this project" adds ?project=).
     const picked = main(await page('/get-involved?type=volunteer_mentor'));
-    assert.equal(picked.querySelector('#message-form input[name="type"][checked]').getAttribute('value'), 'volunteer_mentor');
+    assert.equal(picked.querySelector('#message-form select#inq-type option[selected]').getAttribute('value'), 'volunteer_mentor');
   });
 
   test('Donate: a featured project or where it is needed most, the ways to give as buttons, then the details', async () => {

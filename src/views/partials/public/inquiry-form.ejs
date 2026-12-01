@@ -13,7 +13,7 @@
                     contact name, email, an optional phone, country, the message
                             and consent only: no kind of inquiry, organization,
                             areas, support, giving range, project or newsletter;
-                    open    every kind of inquiry laid out as buttons, none chosen;
+                    open    every kind of inquiry in a drop-down, none chosen;
                     donate  step 1, a featured project or "Where it's needed most";
                             step 2, the ways to give; step 3, the donor's details. The
                             areas of work and type of support are not asked.
@@ -66,7 +66,7 @@
     const conditional = (name) => ` data-show-for="${f.rules[name].showFor.join(' ')}" data-required-for="${f.rules[name].requiredFor.join(' ')}"`;
     // Where each entry in the error list jumps to: the control, or a group's first box.
     const targetOf = (name) =>
-      name === 'type' ? `inq-type-${type ?? f.types[0].key}`
+      name === 'type' ? (mode === 'open' ? 'inq-type' : `inq-type-${type ?? f.types[0].key}`)
       : name === 'pillars' ? `inq-pillars-${f.pillars[0]?.key}`
       : name === 'support' ? `inq-support-${f.supportTypes[0]?.key}`
       : name === 'ways' && donate ? `inq-ways-${ways[0]?.id}`
@@ -178,16 +178,18 @@
 <% if (contact) { -%>
   <input type="hidden" name="type" value="<%= type %>">
 <% } else if (mode === 'open') { -%>
-  <%# Get involved: every kind laid out as a button, none chosen until the visitor picks. -%>
-  <fieldset class="fieldset inquiry-type__choices inquiry-type--open"<%- describedBy('type', false) %>>
-    <legend class="fieldset__legend"><%- cms.text('forms.inquiry.type_label') %> <%- required() %></legend>
+  <%# Get involved: every kind in a drop-down like the country list, none chosen until
+      the visitor picks (user request, 2026-12-01). -%>
+  <div class="field">
+    <label class="field__label" for="inq-type"><%- cms.text('forms.inquiry.type_label') %> <%- required() %></label>
     <%- errorEl('type') %>
-    <ul class="choice-grid choice-grid--types">
+    <select class="control" id="inq-type" name="type" required<%- describedBy('type', false) %><%- invalid('type') %>>
+      <option value="" data-cms-key="forms.inquiry.choose_type"><%= cms.value('forms.inquiry.choose_type') %></option>
 <% for (const t of f.types) { -%>
-      <li><label class="choice choice--type"><input class="choice__input" type="radio" id="inq-type-<%= t.key %>" name="type" value="<%= t.key %>"<%= t.key === type ? ' checked' : '' %>> <span class="choice__title"<%- cms.source('inquiry_type', t.id) %>><%= t.label %></span></label></li>
+      <option value="<%= t.key %>"<%= t.key === type ? ' selected' : '' %><%- cms.source('inquiry_type', t.id) %>><%= t.label %></option>
 <% } -%>
-    </ul>
-  </fieldset>
+    </select>
+  </div>
 <% } else { -%>
   <details class="inquiry-type" data-type-picker<%= errs.type ? ' open' : '' %>>
     <summary class="inquiry-type__summary">

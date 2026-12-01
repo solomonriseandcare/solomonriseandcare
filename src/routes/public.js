@@ -86,7 +86,6 @@ const PAGES = [
     view: 'public/universities',
     page: 'universities',
     fallback: 'global.nav.universities',
-    extra: { inquiryType: 'university' },
   },
   { path: '/privacy', view: 'public/privacy', page: 'privacy', fallback: 'global.footer.privacy' },
   { path: '/accessibility', view: 'public/accessibility', page: 'accessibility', fallback: 'global.footer.accessibility' },
