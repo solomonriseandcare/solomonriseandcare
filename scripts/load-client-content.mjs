@@ -23,7 +23,7 @@
 // uploadLibraryFile, the library's own checks (type from the bytes, EXIF/XMP/IPTC
 // refused, at most 1600 px, matching thumbnail, field lengths), as an approved website
 // image with SRCA's description, caption and credit. SRCA's consent for these images was
-// confirmed through the team on 2026-12-01 (docs/DECISIONS.md §45). Photos marked
+// confirmed through the team on 2026-12-01 (docs/DECISIONS.md §46). Photos marked
 // internal, not for the website or duplicate, and the founders' portrait, are skipped
 // without being read.
 //

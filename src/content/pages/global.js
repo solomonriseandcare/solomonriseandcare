@@ -124,12 +124,7 @@ export const blocks = [
   navLabel('contact', 'Menu item under About: Contact', 'Contact'),
   navLabel('get_involved', 'Menu item: Get involved', 'Get involved'),
   navLabel('donate', 'Menu item under Get involved: Donate', 'Donate'),
-  navLabel('donate_individuals', 'Menu item under Donate: Individuals', 'Individuals'),
-  navLabel('donate_businesses', 'Menu item under Donate: Businesses', 'Businesses'),
-  navLabel('donate_nonprofits', 'Menu item under Donate: Nonprofits', 'Nonprofits'),
-  navLabel('universities', 'Menu item under Get involved: Universities', 'Universities'),
-  navLabel('nonprofits', 'Menu item under Get involved: Nonprofits (partnering, not donating)', 'Nonprofits'),
-  navLabel('project_board', 'Menu item under Get involved: Project board', 'Project board'),
+  navLabel('universities', 'Menu item under Get involved: University project board', 'University project board'),
   navLabel('login', 'Menu item for staff to sign in', 'Log in'),
   navLabel('admin', 'Menu item staff see instead of "Log in" once signed in', 'Admin'),
   // §6.1 only names "Admin", but field-only accounts cannot open /admin (§4), so a
@@ -287,12 +282,12 @@ export const blocks = [
     help: NAV_HELP,
   },
   {
-    key: 'global.footer.project_board',
+    key: 'global.footer.universities',
     page: PAGE,
     section: FOOT,
-    label: 'Footer link: Project board',
+    label: 'Footer link: University project board',
     type: 'text',
-    default: 'Project board',
+    default: 'University project board',
     maxLength: 30,
     required: true,
     help: NAV_HELP,
@@ -329,21 +324,20 @@ export const blocks = [
     maxLength: 30,
     required: true,
   },
-  // §8.8 lists the contact email as a "needs content" placeholder. It is a text block
-  // rather than a link so the owner types just the address; the footer turns it into
-  // a mailto: link only once it looks like an email address, so the placeholder
-  // sentence is never offered as something to click.
+  // SRCA's contact address (team, 2026-12-01). It is a text block rather than a link
+  // so the owner types just the address; the footer and Contact turn it into a mailto:
+  // link only while it looks like an email address, so a sentence typed here is never
+  // offered as something to click.
   {
     key: 'global.footer.email',
     page: PAGE,
     section: FOOT,
     label: 'Contact email shown in the footer',
     type: 'text',
-    default: 'Our contact email will be published here soon.',
+    default: 'contact@solomonriseandcare.org',
     maxLength: 120,
     required: true,
-    placeholder: true,
-    help: 'Type the email address visitors should write to, for example hello@your-domain.org.',
+    help: 'The email address visitors should write to. It is shown in the footer and on the Contact page.',
   },
   {
     key: 'global.footer.copyright',

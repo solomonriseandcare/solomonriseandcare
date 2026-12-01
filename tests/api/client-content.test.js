@@ -41,13 +41,13 @@ const plain = (html) =>
     .replace(/\s+/g, ' ')
     .trim();
 
-/** The keys that start as "needs SRCA content" placeholders (§8.8) and that SRCA's text fills. */
+/** The keys that start as "needs SRCA content" placeholders (§8.8) and that SRCA's text fills.
+ *  contact.details.body and global.footer.email start with the team's text instead
+ *  (DECISIONS §45), so they are not placeholders. */
 const PLACEHOLDER_KEYS = [
   'about.history.body',
   'about.legal.body',
   'accountability.governance.body',
-  'contact.details.body',
-  'global.footer.email',
   'our_work.education.goals.body',
   'our_work.basic_needs.goals.body',
 ];
@@ -273,9 +273,11 @@ describe('client content loader', () => {
     const contact = (await liveOf('contact.details.body')).live.text_value;
     assert.ok(plain(contact).includes('Unit F, ACE Compound, Kukum Highway, Honiara, Solomon Islands'));
     assert.ok(plain(contact).includes('PO Box 739, Honiara, Solomon Islands'));
-    assert.match(contact, /href="tel:\+6777150132">\+677 715 0132</);
-    assert.match(contact, /href="tel:\+6777566868">\+677 756 6868</);
-    assert.equal(await text('global.footer.email'), 'solomonriseandcare@gmail.com');
+    assert.match(contact, /href="tel:\+6777566868">\+677-756-6868</);
+    assert.match(contact, /href="tel:\+6777150132">\+677-715-0132</);
+    // The team's email (DECISIONS §45) is left as it is.
+    assert.equal(await text('global.footer.email'), 'contact@solomonriseandcare.org');
+    assert.ok(!content.BLOCKS.some((b) => b.key === 'global.footer.email'));
 
     // Our work: each goals block is SRCA's goal alone; the introductions keep their empty
     // default (the team wants page introductions empty).
@@ -354,7 +356,8 @@ describe('client content loader', () => {
     assert.ok(about.includes('Together, we rise with dignity'));
     const contact = (await request.get('/contact').expect(200)).text;
     assert.ok(contact.includes('PO Box 739, Honiara, Solomon Islands'));
-    assert.ok(contact.includes('href="mailto:solomonriseandcare@gmail.com"'), 'the email is a link on Contact and in the footer');
+    assert.ok(contact.includes('href="mailto:contact@solomonriseandcare.org"'), "the team's email is still the link on Contact and in the footer");
+    assert.ok(!contact.includes('solomonriseandcare@gmail.com'));
     const accountability = (await request.get('/about/accountability').expect(200)).text;
     assert.ok(accountability.includes('Cash-based accounting with monthly reports submitted to donors and authorities.'));
     assert.ok(accountability.includes('Information about how SRCA uses its funds will be published here once the figures are approved.'));

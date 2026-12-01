@@ -1279,7 +1279,7 @@ approved website images. Everything goes through the app's own services, so each
 change appears in "See earlier versions" and in Activity as
 `command line (client content)`. What it changes and what it leaves out is in
 `docs/ADMIN_GUIDE.md` ("SRCA's text and photos from its content pack") and
-`docs/DECISIONS.md` §45.
+`docs/DECISIONS.md` §46.
 
 - It prints a dry run by default and changes nothing; `--apply` makes the changes.
   Running it again changes nothing that is already in place, never brings back a photo

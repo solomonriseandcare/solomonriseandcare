@@ -1,8 +1,8 @@
-// CMS registry declarations: Contact (§6.3). The named contact people and the office
-// details are SRCA's to supply, so both start as placeholders (§2.1, §8.8). The
-// contact email is the footer's block, 'global.footer.email' (a placeholder in
-// global.js): the page shows that same block, so the owner fills it in once and the
-// footer and this page can never disagree.
+// CMS registry declarations: Contact (§6.3). The named contact people are SRCA's to
+// supply, so that list starts empty with a placeholder sentence (§2.1, §8.8); the
+// contact details start with SRCA's phone numbers. The contact email is the footer's
+// block, 'global.footer.email' (global.js): the page shows that same block, so the
+// owner sets it once and the footer and this page can never disagree.
 
 import { pageBasics, placeholderRich, heading, heroImage } from './_page.js';
 
@@ -43,15 +43,18 @@ export const blocks = [
 
   heading({ key: 'contact.details.heading', page: PAGE, section: 'Contact details', text: 'Contact details' }),
   // Formatted text so one block can hold an office address, a postal address, phone
-  // numbers and opening hours, as paragraphs or a list.
-  placeholderRich({
+  // numbers and opening hours, as paragraphs or a list. Starts with SRCA's two phone
+  // numbers (team, 2026-12-01), as tel: links so a phone can dial them.
+  {
     key: 'contact.details.body',
     page: PAGE,
     section: 'Contact details',
     label: 'Office address and phone numbers',
-    sentence: 'Our office address and phone numbers will be published here soon.',
+    type: 'rich_text',
+    default: '<p>Phone:</p><ul><li><a href="tel:+6777566868">+677-756-6868</a></li><li><a href="tel:+6777150132">+677-715-0132</a></li></ul>',
+    maxLength: 6000,
     help: 'For example, the office and postal addresses and phone numbers. The email address is set once, in the footer.',
-  }),
+  },
 
   heading({ key: 'contact.form.heading', page: PAGE, section: 'Message form', text: 'Send us a message' }),
 ];

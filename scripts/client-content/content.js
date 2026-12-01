@@ -110,15 +110,16 @@ const GOVERNANCE = ul([
   labelled('Future planning', 'Solomon Rise and Care will continue to operate as a non-profit, ensuring all resources are directed toward humanitarian and educational support.'),
 ]);
 
-// §7. The email address is not repeated here: the Contact page shows the footer's email
-// block (global.footer.email) right under these details, so it is set once, below.
+// §7. The team's website changes (DECISIONS §45) made the two phone numbers this block's
+// starting text, as a "Phone:" list, and left room for the office address. This adds
+// SRCA's office and postal addresses above the team's phone list, kept exactly as the
+// team wrote it. The email is not set here: the team chose contact@solomonriseandcare.org
+// as global.footer.email's starting text, and the loader leaves it alone.
 const CONTACT = [
   p('Office: Unit F, ACE Compound, Kukum Highway, Honiara, Solomon Islands'),
   p('Post: PO Box 739, Honiara, Solomon Islands'),
-  `<p>Phone: ${tel('+677 715 0132')} · ${tel('+677 756 6868')}</p>`,
+  '<p>Phone:</p><ul><li><a href="tel:+6777566868">+677-756-6868</a></li><li><a href="tel:+6777150132">+677-715-0132</a></li></ul>',
 ].join('');
-
-const EMAIL = 'solomonriseandcare@gmail.com';
 
 // §8: the pillars' banner introductions are NOT set here. The team asked for every page's
 // introduction under its heading to stay empty (e40c5a9, 2026-12-01), so the programme
@@ -146,7 +147,6 @@ export const BLOCKS = Object.freeze([
   { key: 'about.legal.body', type: 'rich_text', value: LEGAL, from: 'CLIENT_CONTENT §1', note: CHANGE_NOTE },
   { key: 'accountability.governance.body', type: 'rich_text', value: GOVERNANCE, from: 'CLIENT_CONTENT §5', note: CHANGE_NOTE },
   { key: 'contact.details.body', type: 'rich_text', value: CONTACT, from: 'CLIENT_CONTENT §7', note: CHANGE_NOTE },
-  { key: 'global.footer.email', type: 'text', value: EMAIL, from: 'CLIENT_CONTENT §7', note: CHANGE_NOTE },
   { key: 'our_work.education.goals.body', type: 'rich_text', value: EDUCATION_GOALS, from: 'CLIENT_CONTENT §8 (Future Planning)', note: CHANGE_NOTE },
   { key: 'our_work.basic_needs.goals.body', type: 'rich_text', value: BASIC_NEEDS_GOALS, from: 'CLIENT_CONTENT §8 (Future Planning)', note: CHANGE_NOTE },
 ].map((b) => Object.freeze(b)));

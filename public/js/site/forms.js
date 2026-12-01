@@ -9,6 +9,12 @@
 //    screen-reader users land on it (WCAG 3.3.1, 3.3.3);
 //  - a second click on "Send" while the first is on its way is ignored.
 //
+// It handles the form's three modes (config.mode, see src/routes/site/inquiries.js):
+// on Donate the first two steps (a project, then one or more ways to give) must be
+// answered and the areas and support boxes are not on the page; on Get involved no
+// kind of inquiry is chosen at first, so the fields that depend on it stay hidden
+// until the visitor picks one.
+//
 // The rules are not repeated here: the partial passes the server's own rule object
 // (INQUIRY_FIELD_RULES in services/crm.js) and every message as JSON, and the markup
 // carries data-show-for / data-required-for. Loaded as a module (deferred), so the
@@ -23,7 +29,8 @@ function enhance(form, config) {
   const currentTypeLabel = form.querySelector('[data-type-current]');
   const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   const PHONE = /^(?=.*\d)[\d\s+().-]+$/;
-  const GROUPS = new Set(['type', 'pillars', 'support']);
+  const GROUPS = new Set(['type', 'pillars', 'support', 'ways']);
+  const donate = config.mode === 'donate';
 
   // The browser's own bubbles would show its wording, not the owner's (§8.1).
   form.noValidate = true;
@@ -79,6 +86,10 @@ function enhance(form, config) {
   function problems() {
     const type = chosenType();
     const found = {};
+    if (donate) {
+      if (!form.querySelector('input[name="project"]:checked')) found.project = 'project';
+      if (tickedCount('ways') === 0) found.ways = 'ways';
+    }
     if (!type) found.type = 'type';
     if (!valueOf('name')) found.name = 'name';
     if (!EMAIL.test(valueOf('email'))) found.email = 'email';
@@ -90,8 +101,9 @@ function enhance(form, config) {
     const country = valueOf('country');
     if (!country) found.country = 'country';
     else if (country === config.usCode && !valueOf('state')) found.state = 'state';
-    if (tickedCount('pillars') === 0) found.pillars = 'pillars';
-    if (tickedCount('support') === 0) found.support = 'support';
+    // Donate doesn't ask for these, so they are not on its page.
+    if (form.querySelector('#inq-pillars') && tickedCount('pillars') === 0) found.pillars = 'pillars';
+    if (form.querySelector('#inq-support') && tickedCount('support') === 0) found.support = 'support';
     const message = valueOf('message');
     if (!message) found.message = 'message';
     else if (message.length > config.maxMessage) found.message = 'message_long';
@@ -108,6 +120,8 @@ function enhance(form, config) {
   /** Where a link in the list at the top takes the focus. */
   function focusTarget(name) {
     if (name === 'type') return form.querySelector('input[name="type"]:checked') ?? form.querySelector('input[name="type"]');
+    // Donate's step 1 is a group of buttons; elsewhere the project is a list.
+    if (name === 'project') return form.querySelector('input[name="project"]:checked') ?? form.querySelector('input[name="project"]') ?? form.querySelector('#inq-project');
     if (GROUPS.has(name)) return form.querySelector(`input[name="${name}"]`);
     return form.querySelector(`#inq-${name}`);
   }

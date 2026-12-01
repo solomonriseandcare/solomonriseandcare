@@ -2800,8 +2800,85 @@ made field codes optional but on by default; the default is now off:
   that for a field account, use Team → Reset sign-in codes.
 - `docs/THREAT_MODEL.md` records the trade-off.
 
+## 45. The team's website changes (team request, 2026-12-01)
 
-## 45. SRCA's own text and photos from its content pack (team decision)
+The team went through the site and asked for these changes on 2026-12-01. Each was
+confirmed item by item before it was built.
+
+### Home: the map tour
+
+- **The cards have no previous and next arrows.** They flew the map from stop to stop
+  too fast to follow. Visitors move through the tour by scrolling, the pins and (on a
+  desktop) the list of stops; "Show on map" under Featured projects still jumps to a
+  stop. The arrow wording (`home.tour.previous`, `.next`, `.finish`) left the registry.
+  On a phone, where the stop list is hidden, scrolling and the pins are the way.
+- **"Back to the start" jumps straight to the top** of the page instead of flying back
+  through every stop. It is now a link to `#story` (so it also works without script);
+  `tour.js` jumps at once and hands focus to the headline.
+
+### Contact
+
+- SRCA's email, contact@solomonriseandcare.org, is the default of `global.footer.email`
+  (no longer a placeholder), so the footer and Contact show it as a mailto: link.
+- The two phone numbers are the default of `contact.details.body`, as tel: links, on the
+  Contact page only. The block keeps its label, so staff can add the office address.
+- **"Other" is gone from the form.** The form starts on Donor (`typeResolver`), and
+  `FORM_TYPE_KEYS` (every kind but "other") is what the form offers and accepts. "Other"
+  stays an `inquiry_types` row and a CRM relationship type: staff's "new record" form,
+  older inquiries and records added by hand use it, and the CRM labels records from it.
+- **A project list.** Every standard form has an optional "Which project is this
+  about?" list of the public projects (`listPublicProjects`); "Help with this project"
+  (`?project=`) picks the project for the visitor. It replaced the "About the project:"
+  line, which only appeared when a visitor came from a project page.
+
+### Our impact: a table of results
+
+The three figure boxes became a **"Results so far" table** (Result, Number, As of), one
+row per public result in `v_public_results`, each with its "How we count this" and, for
+staff, its source link. The numbers are still counted from reviewed field entries, never
+typed (§2.2). Staff choose which numbers appear and name them in Projects → Numbers, as
+before, and now also order them there: **`metric_definitions.public_order`** ("Position
+on Our impact", 0–999, lowest first). It is not part of how a number is counted, so
+changing it never clears an approval. Every list of public figures (Home, Our work)
+follows the same order. The joined dark band under Our impact's banner went with the
+boxes.
+
+### Get involved and Donate
+
+- **The menu** under Get involved is Get involved, Donate (no menu of its own) and the
+  University project board.
+- **Removed pages:** the three Donate paths (Individuals, Businesses, Nonprofits),
+  Nonprofits (partnering) and the public Project board, with their routes, templates,
+  CMS blocks, banner photos, script (`board.js`) and styles. Their addresses now answer
+  404. The project card's words, which the Our work pages and project pages still use,
+  moved from `project_board.*` to `project_card.*` (`projectCards.js`). Accessibility's
+  "known limitations" now points to Our impact's project list instead of the board.
+- **Get involved is the shared form** in its new **'open' mode**: every kind of inquiry
+  is laid out as a button and none is chosen, so the visitor picks the one that
+  describes them. It replaced the "Ways to get involved" cards and their heading.
+- **Donate is one form in three steps** (the form's **'donate' mode**): (1) sponsor a
+  project featured on the home map, or "Where it's needed most"; (2) one or more of the
+  ways to give, as buttons (the same `donate.ways.items` list as before); (3) the
+  donor's details. "Why give" and the path cards went; the "no payments" note and the
+  optional "Give online" button stay above the form. Areas of work and type of support
+  are not asked on Donate: the project gives the area (`inquiry_pillars`), and the ways
+  to give are stored as the labels the donor saw in **`inquiries.ways_to_give`**
+  (shown in the CRM, the inquiries CSV and the Data screen). The intake therefore
+  accepts an inquiry with no areas or support; the standard form still requires both.
+  The step numbers are drawn by CSS counters, so they follow the steps.
+
+### University project board
+
+The team also asked for open problems that admins post and teams answer. Phase 7's
+University board (sections 36 to 41) already does this: admins add problems, open and
+close them, and teams apply on each problem's page and follow their application in the
+portal. That build is used as it is. Two parts of the request it doesn't cover yet: a
+**submission of finished work** (a link and a PDF) for a problem with no funding, in
+place of an application, and a separate **"what we are looking for"** field (the
+problem's details hold it for now). They are left for the team to decide on.
+
+
+## 46. SRCA's own text and photos from its content pack (team decision)
 
 SRCA sent its Company Profile, Founders Bio and photos on 2026-12-01
 (`team-inputs/client-materials`, outside the repository). The team decided the same day
@@ -2825,7 +2902,7 @@ how they reach the site:
     See earlier versions, so the founders' entries and every loaded block say where
     they came from.
 - **Blocks:** `about.mission.body`, `about.history.body`, `about.legal.body`,
-  `accountability.governance.body`, `contact.details.body`, `global.footer.email`,
+  `accountability.governance.body`, `contact.details.body`,
   `our_work.education.goals.body`, `our_work.basic_needs.goals.body`; list
   `about.board.members`: Corey Lindley and Janis Lindley, Co-founder, no photo.
 - **Where the content did not fit as given:**
@@ -2842,9 +2919,10 @@ how they reach the site:
     is replaced. `content.js` imports both spec sentences from `src/content/pages/_page.js`
     rather than retyping them, and their versions carry their own change notes, so
     history never calls them SRCA's words.
-  - The email is set once in `global.footer.email`. The Contact page already shows that
-    block under the contact details, so `contact.details.body` holds the office, postal
-    address and phones only.
+  - The email is not set: the team's website changes (§45) chose
+    contact@solomonriseandcare.org as `global.footer.email`, so the loader leaves it (SRCA's
+    profile gives a Gmail address). `contact.details.body` adds SRCA's office and postal
+    addresses above the team's phone list, which it keeps as the team wrote it.
   - No page introduction is published. The team asked for every page's introduction
     under its heading to stay empty (e40c5a9), so CLIENT_CONTENT §8's programme
     descriptions are not used as introductions (an earlier draft of this loader did);

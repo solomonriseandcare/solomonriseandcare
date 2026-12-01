@@ -8,6 +8,8 @@ const PAGE = 'Home';
 const TOP = 'Top of page (map tour)';
 const TOUR = 'Map tour controls';
 
+const FIGURES = 'Headline figures';
+
 export const blocks = [
   {
     key: 'home.meta.title',
@@ -60,9 +62,6 @@ export const blocks = [
   { key: 'home.tour.region_label', page: PAGE, section: TOUR, label: 'Name of the tour for screen readers', type: 'text', default: 'Scroll tour of projects', maxLength: 80, required: true },
   { key: 'home.tour.map_label', page: PAGE, section: TOUR, label: 'Description of the map for screen readers', type: 'text', default: 'Map of the Solomon Islands with project locations', maxLength: 120, required: true },
   { key: 'home.tour.rail_label', page: PAGE, section: TOUR, label: 'Name of the list of stops for screen readers', type: 'text', default: 'Project stops', maxLength: 60, required: true },
-  { key: 'home.tour.previous', page: PAGE, section: TOUR, label: 'Button to go to the previous project', type: 'text', default: 'Previous project', maxLength: 40, required: true },
-  { key: 'home.tour.next', page: PAGE, section: TOUR, label: 'Button to go to the next project', type: 'text', default: 'Next project', maxLength: 40, required: true },
-  { key: 'home.tour.finish', page: PAGE, section: TOUR, label: 'Button to finish the tour', type: 'text', default: 'Finish the tour', maxLength: 40, required: true },
   // The words around each stop (§7.7, §7.8). Screen readers hear the pin, rail and
   // live-region texts; the stop count and the figure line are shown on the card.
   { key: 'home.tour.pin_label', page: PAGE, section: TOUR, label: 'Name of each map pin for screen readers', type: 'text', default: 'Show {name}, {area}', maxLength: 80, required: true, help: '{name} is the project and {area} where it is.' },
@@ -86,6 +85,42 @@ export const blocks = [
   { key: 'home.outro.back', page: PAGE, section: 'End of the map tour', label: 'Button that goes back to the start of the tour', type: 'text', default: 'Back to the start', maxLength: 40, required: true },
 
   // The section shows Our impact's three headline figures; their words are edited there.
+  // The three headline figures (keyFigures in src/routes/public.js). Their keys keep
+  // the impact.figures.* names they had when Our impact showed them too; since the
+  // team asked for a results table there (2026-12-01), only Home shows them.
+  {
+    key: 'impact.figures.people',
+    page: PAGE,
+    section: FIGURES,
+    label: 'Words under the number of people reached',
+    type: 'text',
+    default: 'People reached',
+    maxLength: 40,
+    required: true,
+    help: 'The number is the approved “people served” figure from field entries.',
+  },
+  {
+    key: 'impact.figures.projects',
+    page: PAGE,
+    section: FIGURES,
+    label: 'Words under the number of projects',
+    type: 'text',
+    default: 'Projects',
+    maxLength: 40,
+    required: true,
+    help: 'The number counts the projects shown on the website.',
+  },
+  {
+    key: 'impact.figures.provinces',
+    page: PAGE,
+    section: FIGURES,
+    label: 'Words under the third number',
+    type: 'text',
+    default: 'Provinces reached',
+    maxLength: 40,
+    required: true,
+    help: 'For now the number counts the provinces that have a project on the website.',
+  },
   { key: 'home.results.heading', page: PAGE, section: 'Results', label: 'Heading above the three headline figures', type: 'text', default: "What we've achieved so far", maxLength: 90, required: true },
   { key: 'home.results.more_link', page: PAGE, section: 'Results', label: 'Link to the Our impact page', type: 'link', default: { label: 'See our impact', href: '/about/impact' }, maxLength: 40, required: true },
 
