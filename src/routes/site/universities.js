@@ -1,0 +1,485 @@
+// The public University project board (§6.3, §9.10): the board page's data, the
+// application form, and the applicant's private page. Business rules live in
+// services/portal.js; this file turns form posts into service calls and answers.
+//
+//   GET  /get-involved/universities                     the page itself is rendered by
+//        routes/public.js (heading, partnership form); this router runs first and puts
+//        the open problems and funded teams in res.locals.universityBoard
+//   GET  /get-involved/universities/apply/:slug         a problem and its application form
+//   POST /get-involved/universities/apply/:slug         multipart: CSRF (token in the
+//        action address, middleware/csrf.js) → problem still open → the forms rate
+//        limit's per-IP half → multer → its per-email half (it needs the parsed body) →
+//        validation → §15 spam rules → portal.submitApplication → 303 to the board with
+//        the thank-you
+//   GET  /get-involved/universities/my/:token           the applicant's private page
+//   POST /get-involved/universities/my/:token/milestones/:id/report   a progress report
+//   POST /get-involved/universities/my/:token/new-link  "Email me a new link"
+//
+// Every form works without JavaScript (post, redirect, flash); answers that need fixing
+// come back through the session once, as with the inquiry form (routes/site/
+// inquiries.js), except files, which a browser can't be given back.
+//
+// Uploads are only read once the address is known to accept one (an open problem, a
+// working portal link) and, for the application, once the client is under its per-IP
+// limit, so a stranger can't make the server buffer 30 MB for a request that was always
+// going to be refused.
+
+import { Router } from 'express';
+import multer from 'multer';
+import { z } from 'zod';
+import { HttpError } from '../../middleware/errors.js';
+import { formsPerEmail, formsPerIp, portalLink } from '../../middleware/rateLimits.js';
+import { hashIp } from '../../services/audit.js';
+import { detectType, validateUpload } from '../../services/media.js';
+import {
+  APPLICATION_LIMITS,
+  APPLY_PATH,
+  DATE_RANGE,
+  PORTAL_PATH,
+  REPORT_LIMITS,
+  UNIVERSITIES_PATH,
+  findByToken,
+  getPublicProblem,
+  hashToken,
+  inDateRange,
+  loadPortal,
+  portalPath,
+  publicBoard,
+  requestNewLink,
+  submitApplication,
+  submitProgressReport,
+} from '../../services/portal.js';
+import { SPAM_RULES, checkRenderTime, signRenderTime, spamCheck } from '../../services/spam.js';
+import { COUNTRIES, US_COUNTRY_CODE, US_STATES, isCountryCode, isUsStateCode } from '../../data/countries.js';
+
+const router = Router();
+
+// Answers sent back for fixing are kept this long at most (as on the inquiry form).
+const STICKY_MS = 30 * 60 * 1000;
+
+const saveSession = (req) => new Promise((resolve, reject) => req.session.save((err) => (err ? reject(err) : resolve())));
+
+/** Take what a send-back left for this page, once; drop it when stale or for another page. */
+function takeSticky(req, name, matches) {
+  const kept = req.session?.[name];
+  if (!kept) return null;
+  if (Date.now() - kept.at >= STICKY_MS) {
+    delete req.session[name];
+    return null;
+  }
+  if (!matches(kept)) return null;
+  delete req.session[name];
+  return kept;
+}
+
+/**
+ * Wraps multer so a refused upload (too large, too many files) reaches the handler as
+ * req.uploadError instead of an error page: the form goes back with the CMS message
+ * under the file box, and the rate limit after it still counts the attempt.
+ */
+function uploads(handler) {
+  return (req, res, next) =>
+    handler(req, res, (err) => {
+      if (err?.name === 'MulterError') {
+        req.uploadError = err.code;
+        return next();
+      }
+      return next(err);
+    });
+}
+
+// Memory storage (§3): files go to Postgres, never to disk. The field and part counts
+// are capped because multer holds every part in memory before the route runs.
+const applyUpload = uploads(
+  multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: APPLICATION_LIMITS.proposalBytes, files: 1, fields: 30, fieldSize: 16 * 1024, parts: 31 },
+  }).single('proposal'),
+);
+const reportUpload = uploads(
+  multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: REPORT_LIMITS.fileBytes, files: REPORT_LIMITS.files, fields: 5, fieldSize: 48 * 1024, parts: REPORT_LIMITS.files + 5 },
+  }).array('files', REPORT_LIMITS.files),
+);
+
+/** Portal pages hold an application's details: never cached, never indexed. */
+function privatePage(res) {
+  res.set({ 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, nofollow' });
+}
+
+// ---------------------------------------------------------------------------------
+// The board page's data
+
+router.get(UNIVERSITIES_PATH, async (req, res, next) => {
+  try {
+    res.locals.universityBoard = await publicBoard();
+  } catch (err) {
+    // The problems are one part of the page; a database hiccup here must not take the
+    // copy and the partnership form down with it. The view shows its empty state.
+    req.log?.warn({ err }, 'universities: could not load the board');
+    res.locals.universityBoard = null;
+  }
+  next();
+});
+
+// ---------------------------------------------------------------------------------
+// Application form
+
+/**
+ * The form's fields in page order: the error list follows it (forms.inquiry does the same).
+ *
+ * Country (and the state, for US universities) are asked although §9.10's field list
+ * doesn't name them: every application creates or matches a CRM record (§9.10), and a
+ * record's country_code is required (§5.2, crm_records), as on the inquiry form whose
+ * country and state lists these reuse. Nothing else beyond §9.10's list is collected
+ * (§2.6), and the state is stored only for US universities.
+ */
+export const APPLY_FIELDS = Object.freeze([
+  'closed',
+  'name',
+  'email',
+  'team_name',
+  'university',
+  'program',
+  'faculty_advisor',
+  'team_size',
+  'country',
+  'state',
+  'proposal_summary',
+  'requested_amount',
+  'proposed_start',
+  'proposed_end',
+  'proposal',
+  'consent',
+]);
+
+const text = (max) => z.preprocess((v) => (v == null ? '' : typeof v === 'string' ? v.trim() : v), z.string().max(max));
+const ticked = z.preprocess((v) => v === '1' || v === 'on' || v === 'yes' || v === 'true', z.boolean());
+// A textarea posts line breaks as CRLF while the browser counts each as one character.
+const longText = (max) => z.preprocess((v) => (typeof v === 'string' ? v.replace(/\r\n?/g, '\n').trim() : v ?? ''), z.string().max(max));
+
+const AMOUNT = /^\d{1,10}(\.\d{1,2})?$/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const isRealDay = (s) => DAY.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().startsWith(s);
+// The service's own range (portal.DATE_RANGE), checked here too so a mistyped year
+// comes back under its date box with the answers kept, not as the error page.
+const isProposedDay = (s) => isRealDay(s) && inDateRange(s);
+
+const applySchema = z
+  .object({
+    name: text(APPLICATION_LIMITS.name),
+    email: text(APPLICATION_LIMITS.email),
+    team_name: text(APPLICATION_LIMITS.teamName),
+    university: text(APPLICATION_LIMITS.university),
+    program: text(APPLICATION_LIMITS.program),
+    faculty_advisor: text(APPLICATION_LIMITS.facultyAdvisor),
+    team_size: text(3),
+    country: text(2),
+    state: text(2),
+    proposal_summary: longText(APPLICATION_LIMITS.proposalSummary),
+    // People write amounts with separators and a currency sign; both are dropped.
+    requested_amount: text(24).transform((v) => v.replace(/[\s,]/g, '').replace(/^(US)?\$/i, '')),
+    proposed_start: text(10),
+    proposed_end: text(10),
+    consent: ticked,
+  })
+  .superRefine((v, ctx) => {
+    const issue = (field) => ctx.addIssue({ code: 'custom', path: [field], message: field });
+    for (const field of ['name', 'team_name', 'university', 'program', 'proposal_summary']) if (!v[field]) issue(field);
+    if (!z.email().safeParse(v.email).success) issue('email');
+    const size = Number(v.team_size);
+    if (!/^\d{1,3}$/.test(v.team_size) || size < 1 || size > APPLICATION_LIMITS.teamSize) issue('team_size');
+    if (!isCountryCode(v.country)) issue('country');
+    else if (v.country === US_COUNTRY_CODE && !isUsStateCode(v.state)) issue('state');
+    if (!AMOUNT.test(v.requested_amount) || Number(v.requested_amount) > APPLICATION_LIMITS.amount) issue('requested_amount');
+    if (!isProposedDay(v.proposed_start)) issue('proposed_start');
+    if (!isProposedDay(v.proposed_end) || (isProposedDay(v.proposed_start) && v.proposed_end < v.proposed_start)) issue('proposed_end');
+    if (!v.consent) issue('consent');
+  });
+
+/** field → CMS message name ('universities.apply.errors.<name>'), first problem per field. */
+function applyErrorsFrom(error) {
+  const out = {};
+  for (const issue of error.issues) {
+    const field = issue.path[0];
+    if (!APPLY_FIELDS.includes(field) || out[field]) continue;
+    if (issue.code === 'too_big') out[field] = field === 'proposal_summary' ? 'proposal_summary_long' : 'too_long';
+    else out[field] = field;
+  }
+  return out;
+}
+
+const inOrder = (errors) => Object.fromEntries(APPLY_FIELDS.filter((f) => errors[f]).map((f) => [f, errors[f]]));
+
+/** The applicant's own answers to put back, trimmed to size (never the file). */
+function applyValues(body) {
+  const one = (v, max) => (typeof v === 'string' ? v.slice(0, max + 1) : '');
+  return {
+    name: one(body.name, APPLICATION_LIMITS.name),
+    email: one(body.email, APPLICATION_LIMITS.email),
+    team_name: one(body.team_name, APPLICATION_LIMITS.teamName),
+    university: one(body.university, APPLICATION_LIMITS.university),
+    program: one(body.program, APPLICATION_LIMITS.program),
+    faculty_advisor: one(body.faculty_advisor, APPLICATION_LIMITS.facultyAdvisor),
+    team_size: one(body.team_size, 3),
+    country: one(body.country, 2),
+    state: one(body.state, 2),
+    proposal_summary: one(body.proposal_summary, APPLICATION_LIMITS.proposalSummary),
+    requested_amount: one(body.requested_amount, 24),
+    proposed_start: one(body.proposed_start, 10),
+    proposed_end: one(body.proposed_end, 10),
+    consent: body.consent === '1',
+  };
+}
+
+/** The problem in the address, or the 404 page; drafts and archived problems have none. */
+async function problemOf(req) {
+  const problem = await getPublicProblem(req.params.slug);
+  if (!problem) throw new HttpError(404, 'not_found', 'There is no such open problem.');
+  return problem;
+}
+
+router.get(`${APPLY_PATH}/:slug`, async (req, res) => {
+  const problem = await problemOf(req);
+  const sticky = takeSticky(req, 'applyForm', (k) => k.slug === problem.slug);
+  const { cms } = res.locals;
+  return res.renderPage('public/universities-apply', {
+    // The tab reads "{problem title} · SRCA": the record's own name, as on project pages.
+    title: problem.title,
+    description: cms.value('universities.apply.meta.description'),
+    problem,
+    form: {
+      action: req.path,
+      // A genuine stamp is kept across a send-back, so time spent fixing counts toward
+      // §15's 3-second rule; otherwise a fresh one.
+      stamp: sticky?.stamp ?? signRenderTime(),
+      honeypotField: SPAM_RULES.honeypotField,
+      timestampField: SPAM_RULES.timestampField,
+      values: sticky?.values ?? {},
+      errors: sticky?.errors ?? {},
+      countries: COUNTRIES,
+      states: US_STATES,
+      usCode: US_COUNTRY_CODE,
+      limits: APPLICATION_LIMITS,
+      dateRange: DATE_RANGE,
+    },
+    scripts: problem.accepting ? ['/js/site/apply.js'] : [],
+  });
+});
+
+/** Refuse a post for a problem that is not taking applications before reading the upload. */
+async function acceptingProblem(req, res, next) {
+  const problem = await problemOf(req);
+  if (!problem.accepting) return res.redirect(303, `${APPLY_PATH}/${problem.slug}`);
+  res.locals.problem = problem;
+  return next();
+}
+
+router.post(`${APPLY_PATH}/:slug`, acceptingProblem, formsPerIp, applyUpload, formsPerEmail, async (req, res) => {
+  const { problem } = res.locals;
+  const body = req.body ?? {};
+  const here = `${APPLY_PATH}/${problem.slug}`;
+  const parsed = applySchema.safeParse(body);
+  const errors = parsed.success ? {} : applyErrorsFrom(parsed.error);
+
+  const file = req.file;
+  let fileOk = false;
+  if (req.uploadError === 'LIMIT_FILE_SIZE') errors.proposal = 'proposal_size';
+  else if (req.uploadError || !file?.size) errors.proposal = 'proposal';
+  else if (file.size > APPLICATION_LIMITS.proposalBytes) errors.proposal = 'proposal_size';
+  else if (detectType(file.buffer) !== 'application/pdf') errors.proposal = 'proposal_type';
+  else fileOk = true;
+  // multer stops reading at a refused file, so the boxes after it (the consent tick)
+  // never arrived: asking about them as well would blame the applicant for our cut-off.
+  if (req.uploadError) delete errors.consent;
+
+  const sendBack = async (errs) => {
+    // Only a genuine stamp is carried over (a too-fast one included); an altered or
+    // expired one is not, so a send-back can never launder a stamp.
+    const submittedStamp = body[SPAM_RULES.timestampField];
+    const check = checkRenderTime(submittedStamp);
+    const stamp = check === null || check === 'too_fast' ? submittedStamp : undefined;
+    req.session.applyForm = { slug: problem.slug, values: applyValues(body), errors: inOrder(errs), stamp, at: Date.now() };
+    await saveSession(req);
+    return res.redirect(303, `${here}#apply-errors`);
+  };
+
+  if (Object.keys(errors).length > 0) {
+    // A browser can't be handed a file back: say so when it was the one answer that was fine.
+    if (fileOk) errors.proposal = 'proposal_again';
+    return sendBack(errors);
+  }
+
+  const v = parsed.data;
+  const spamReason = spamCheck({
+    honeypot: body[SPAM_RULES.honeypotField],
+    timestamp: body[SPAM_RULES.timestampField],
+    text: v.proposal_summary,
+    name: v.name,
+  });
+
+  try {
+    await submitApplication(
+      {
+        problemId: problem.id,
+        name: v.name,
+        email: v.email,
+        teamName: v.team_name,
+        university: v.university,
+        program: v.program,
+        facultyAdvisor: v.faculty_advisor || null,
+        teamSize: Number(v.team_size),
+        proposalSummary: v.proposal_summary,
+        requestedAmountUsd: Number(v.requested_amount),
+        proposedStart: v.proposed_start,
+        proposedEnd: v.proposed_end,
+        countryCode: v.country,
+        // The state is asked for US universities only; a stray answer is not stored.
+        region: v.country === US_COUNTRY_CODE ? v.state : null,
+        consent: true,
+        sourcePage: here,
+      },
+      { proposal: file.buffer, proposalName: file.originalname, ipHash: hashIp(req.ip), spamReason, req },
+    );
+  } catch (err) {
+    if (err instanceof HttpError && err.code === 'problem_closed') return sendBack({ closed: 'closed' });
+    throw err;
+  }
+
+  // Spam and a repeated send get the same thank-you (§15): a script learns nothing.
+  req.session.flash = { type: 'success', key: 'universities.apply.success', message: res.locals.cms.value('universities.apply.success') };
+  return res.redirect(303, UNIVERSITIES_PATH);
+});
+
+// ---------------------------------------------------------------------------------
+// The applicant's private page
+
+const REPORT_FIELDS = Object.freeze(['not_open', 'body', 'files']);
+
+router.get(`${PORTAL_PATH}/:token`, async (req, res) => {
+  privatePage(res);
+  const { cms } = res.locals;
+  const tokenHash = hashToken(req.params.token);
+  // Keyed by the token's hash, so the session table never holds a usable link.
+  const linkSticky = takeSticky(req, 'portalLinkForm', (k) => k.tokenHash === tokenHash);
+  const linkForm = {
+    action: `${req.path}/new-link`,
+    errors: linkSticky?.errors ?? {},
+    email: linkSticky?.email ?? '',
+  };
+  const found = await findByToken(req.params.token);
+  if (found.state !== 'valid') {
+    // Unknown, replaced and expired links get one answer: telling them apart helps
+    // nobody holding the link, and says something about links that were never ours.
+    res.status(410);
+    return res.renderPage('public/portal/invalid', {
+      title: cms.value('universities.portal.meta.title'),
+      description: cms.value('universities.portal.meta.description'),
+      linkForm,
+    });
+  }
+  const application = await loadPortal(found.applicationId);
+  const sticky = takeSticky(req, 'portalForm', (k) => k.tokenHash === tokenHash);
+  return res.renderPage('public/portal/index', {
+    title: cms.value('universities.portal.meta.title'),
+    description: cms.value('universities.portal.meta.description'),
+    application,
+    reportForm: {
+      actionFor: (milestoneId) => `${req.path}/milestones/${milestoneId}/report`,
+      milestoneId: sticky?.milestoneId ?? null,
+      body: sticky?.body ?? '',
+      errors: sticky?.errors ?? {},
+      limits: REPORT_LIMITS,
+    },
+    linkForm,
+    scripts: application.milestones.some((m) => m.canReport) ? ['/js/site/apply.js'] : [],
+  });
+});
+
+/** A portal post needs a working link; anything else goes back to the page, which says why. */
+async function workingLink(req, res, next) {
+  privatePage(res);
+  const found = await findByToken(req.params.token);
+  if (found.state !== 'valid') return res.redirect(303, portalPath(req.params.token));
+  req.applicationId = found.applicationId;
+  return next();
+}
+
+const milestoneParam = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+
+router.post(`${PORTAL_PATH}/:token/milestones/:milestoneId/report`, workingLink, reportUpload, async (req, res) => {
+  const milestoneId = milestoneParam.safeParse(req.params.milestoneId);
+  if (!milestoneId.success) throw new HttpError(404, 'not_found', 'That milestone is not part of this application.');
+  const page = portalPath(req.params.token);
+  const body = typeof req.body?.body === 'string' ? req.body.body.replace(/\r\n?/g, '\n').trim() : '';
+  const files = req.files ?? [];
+  const errors = {};
+  if (!body) errors.body = 'body';
+  else if (body.length > REPORT_LIMITS.body) errors.body = 'body_long';
+  if (req.uploadError === 'LIMIT_FILE_SIZE') errors.files = 'file_size';
+  else if (req.uploadError) errors.files = 'files_count';
+  else {
+    for (const f of files) {
+      try {
+        validateUpload(f.buffer, { allowed: REPORT_LIMITS.types, maxBytes: REPORT_LIMITS.fileBytes, label: 'file' });
+      } catch (err) {
+        if (!(err instanceof HttpError)) throw err;
+        errors.files = err.code === 'too_large' ? 'file_size' : err.code === 'exif_present' ? 'file_metadata' : 'file_type';
+        break;
+      }
+    }
+  }
+
+  const sendBack = async (errs) => {
+    req.session.portalForm = {
+      tokenHash: hashToken(req.params.token),
+      milestoneId: milestoneId.data,
+      body: body.slice(0, REPORT_LIMITS.body + 1),
+      errors: Object.fromEntries(REPORT_FIELDS.filter((f) => errs[f]).map((f) => [f, errs[f]])),
+      at: Date.now(),
+    };
+    await saveSession(req);
+    return res.redirect(303, `${page}#milestone-${milestoneId.data}`);
+  };
+  if (Object.keys(errors).length > 0) return sendBack(errors);
+
+  try {
+    await submitProgressReport(req.applicationId, milestoneId.data, { body, files }, { req });
+  } catch (err) {
+    if (err instanceof HttpError && err.code === 'report_not_open') return sendBack({ not_open: 'not_open' });
+    throw err;
+  }
+  req.session.flash = { type: 'success', key: 'universities.portal.report.success', message: res.locals.cms.value('universities.portal.report.success') };
+  return res.redirect(303, `${page}#milestone-${milestoneId.data}`);
+});
+
+const emailSchema = z.preprocess((v) => (typeof v === 'string' ? v.trim() : ''), z.string().max(254).pipe(z.email()));
+
+router.post(`${PORTAL_PATH}/:token/new-link`, portalLink, async (req, res) => {
+  privatePage(res);
+  const email = emailSchema.safeParse(req.body?.email);
+  if (!email.success) {
+    req.session.portalLinkForm = {
+      tokenHash: hashToken(req.params.token),
+      email: typeof req.body?.email === 'string' ? req.body.email.slice(0, 255) : '',
+      errors: { email: 'email' },
+      at: Date.now(),
+    };
+    await saveSession(req);
+    return res.redirect(303, `${portalPath(req.params.token)}#new-link`);
+  }
+  const { deliver } = await requestNewLink({ token: req.params.token, email: email.data }, { req });
+  // After the answer, so a matching address takes no longer to answer than any other.
+  // sendEmail records every attempt in email_log and never throws for delivery.
+  setImmediate(() => {
+    deliver().catch((err) => req.log?.error({ err }, 'portal: could not send a new link'));
+  });
+  // The same words and the same destination whatever happened: not back to this
+  // address, whose page would change from working to "no longer works" exactly when
+  // the email matched.
+  req.session.flash = { type: 'success', key: 'universities.portal.new_link.sent', message: res.locals.cms.value('universities.portal.new_link.sent') };
+  return res.redirect(303, UNIVERSITIES_PATH);
+});
+
+export default router;

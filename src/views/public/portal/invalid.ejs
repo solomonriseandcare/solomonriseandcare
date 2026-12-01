@@ -1,0 +1,14 @@
+<%#
+  The page a portal link gets once it no longer works: expired (90 days, §9.10),
+  replaced by a newer link, or never ours. One answer for all three; the applicant
+  asks for a new link with the lead contact's email.
+    linkForm  see _new-link.ejs
+-%>
+<section class="page-hero surface-dark">
+  <div class="wrap">
+    <%- cms.text('universities.portal.invalid.title', { tag: 'h1', attrs: { class: 'page-hero__title' } }) %>
+    <%- cms.text('universities.portal.invalid.intro', { tag: 'p', attrs: { class: 'page-hero__intro' } }) %>
+  </div>
+</section>
+
+<%- include('_new-link', { linkForm, intro: false }) %>

@@ -49,6 +49,7 @@ import { SPAM_REASONS, SPAM_RULES, spamReasonText } from './spam.js';
 import { audit } from './audit.js';
 import { auditRequest } from './versions.js';
 import { getBusinessCalendar, responseOverdueCutoff, startOfDayIn } from './holidays.js';
+import { isBoardFile } from './media.js';
 
 // ---------------------------------------------------------------------------------
 // Which fields each kind of inquiry asks for (§5.2, §6.3)
@@ -1420,7 +1421,9 @@ export async function updatePartnerListing(id, input, opts = {}) {
   const v = partnerSchema.parse(input ?? {});
   if (v.publicLogoMediaId) {
     const logo = await db('media').where({ id: v.publicLogoMediaId }).whereNull('deleted_at').first('mime_type');
-    if (!logo || !logo.mime_type.startsWith('image/')) {
+    // A University board photo is a private board record (§9.10) and never a logo, even
+    // when its id is typed in by hand; it gets the same answer as a missing file.
+    if (!logo || !logo.mime_type.startsWith('image/') || (await isBoardFile(db, v.publicLogoMediaId))) {
       throw new HttpError(422, 'logo_not_usable', 'That logo is no longer in Photos & files. Choose another picture.', { field: 'publicLogoMediaId' });
     }
   }

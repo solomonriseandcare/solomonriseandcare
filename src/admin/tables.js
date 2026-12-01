@@ -1424,6 +1424,7 @@ T.push({
     update: true,
     delete: true,
   },
+  deleteHow: 'The application is deleted for good with its reviews, scores, milestones and progress reports. Its files are removed with it (kept for the record). This can’t be undone.',
   columns: [
     idKey(),
     ref('problem_id', 'Open problem', 'open_problems', { required: true, fixed: true }),
@@ -1512,6 +1513,7 @@ T.push({
   key: ['id'],
   title: ['title'],
   actions: { create: true, update: true, delete: true },
+  deleteHow: 'The milestone is deleted for good with its progress report. The report’s files are removed with it (kept for the record). This can’t be undone.',
   columns: [
     idKey(),
     ref('application_id', 'Application', 'applications', { required: true, fixed: true }),
@@ -1540,6 +1542,7 @@ T.push({
   key: ['id'],
   title: ['milestone_id', 'submitted_at'],
   actions: { create: true, update: true, delete: true },
+  deleteHow: 'The report is deleted for good. Its files are removed with it (kept for the record). This can’t be undone.',
   columns: [
     idKey(),
     ref('milestone_id', 'Milestone', 'milestones', { required: true, fixed: true, help: 'One report per milestone.' }),

@@ -250,6 +250,38 @@ You can download records, contacts or inquiries as a spreadsheet file (CSV) that
 
 The file holds names, email addresses and messages: keep it somewhere safe, share it only with people who need it, and delete it when you are done. Text that starts with = + - or @ begins with an apostrophe in the file, so a spreadsheet never runs it as a formula. Every download is recorded in the activity history.
 
+## Running the university board
+
+Where to find it: **University board** in the menu. Admins run the board; editors can read it and score applications.
+
+University student teams apply on the website (Get involved → Universities) to work on problems SRCA posts. SRCA scores each application, decides, then funds approved teams milestone by milestone, each with a progress report. No money moves in this system: releasing funds here only records a payment SRCA made elsewhere.
+
+**Posting an open problem (admins)**
+
+1. Open **University board**, then **Add an open problem**. Write the title, a short summary, the details, the area of work, the skills wanted and, if you wish, the funding available. Choose the days applications open and close. It is saved as a draft, which the website doesn't show.
+2. Under **How applications are scored**, add the criteria reviewers score: a name, what to look for, a **Weight** (1 is normal, 2 counts twice as much) and a **Highest score** (5 is usual). **Move up** and **Move down** change their order.
+3. Change the status to **Open for applications** and save. The problem appears on the website from its opening day until the end of its closing day. A problem needs at least one criterion before it can open.
+
+**Scoring an application (admins and editors)**
+
+1. **Applications** lists every application. **Filter the list** narrows it by problem or status; **Waiting for my review only** (or **Waiting for a decision only** for admins) shows what is yours to do. Approvals and Home show the same count.
+2. Open an application to read the team's details, the proposal and its PDF. **In the CRM** links to the team's record, where replies and notes are kept.
+3. If you know the team personally (you teach one of them, or are related to someone), tick **I have a conflict of interest with this team** and **Save**. You then can't score it, and any scores you gave are removed.
+4. Otherwise give each criterion a score, add comments if you like, choose **Your recommendation**, then **Submit review**. **Save as a draft** keeps your work without counting it. The **weighted score** appears once one review is submitted. The team never sees reviews.
+
+**Deciding (admins)**
+
+1. Under **Decision**, choose **Approve** or **Decline** and write a **Note for the team** (needed when you decline), then **Record the decision and email the team**. A decision is made once. The team's lead contact is emailed a new link to their private page, where they read your note; their earlier link stops working.
+2. For an approved team, **Add a milestone**: what they will deliver, the day it is due and the amount in US dollars. 14 days before a milestone is due, it changes to **Report due** and the team is emailed.
+3. **Project** links the team to an existing project, or **Add a new project for this team**, so its check-ins and the public Project board follow the work. **Show on the public site** lists the team and its milestone progress among the funded teams (ask them first; amounts, contact details and reviews are never shown).
+
+**Progress reports and releasing funds (admins)**
+
+1. A team can send a progress report once its milestone shows **Report due**. If a team finishes early, open the milestone's **Change** link and move its due day nearer; it turns to Report due when the day is 14 days away or less.
+2. When a team sends a progress report, it appears under its milestone and in **Approvals**. Read it and its files, then choose **Accept** (the milestone is approved) or **Request changes** with a comment, and **Save the review and email the team**. After a change request the team can send the report again.
+3. Once you have paid an approved milestone, fill in **Record the release of funds** with the day and the payment's reference. The totals at the top show money committed and released so far.
+4. **Cancel the milestone** is under each open milestone. When every milestone has had its funds released or was cancelled, **Mark as completed** closes the team's work.
+
 ## Using the Data screen
 
 Where to find it: **Data** in the menu. Only admins can use it.

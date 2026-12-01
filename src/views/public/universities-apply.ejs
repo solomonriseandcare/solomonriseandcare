@@ -1,0 +1,209 @@
+<%#
+  One open problem and its application form (§9.10 "Public application form"), at
+  /get-involved/universities/apply/:slug. The problem is a record (data-cms-source
+  "open_problem:<id>"); every fixed word is a block in src/content/pages/universities.js.
+
+  Locals (src/routes/site/universities.js):
+    problem  services/portal.js toProblem() plus details; `accepting` false shows the
+             "not taking applications" message instead of the form
+    form     { action, stamp, honeypotField, timestampField, values, errors, countries,
+               states, usCode, limits, dateRange }; errors maps a field to its message name
+
+  Without JavaScript every field shows and the form posts, redirects and comes back
+  with messages; public/js/site/apply.js checks answers and the file before sending.
+  The upload is multipart, so the CSRF token rides in the action address
+  (middleware/csrf.js): multer reads the body after the check runs.
+-%>
+<%
+  const p = problem;
+-%>
+<section class="page-hero surface-dark">
+  <div class="wrap">
+    <%- cms.text('universities.apply.kicker', { tag: 'p', attrs: { class: 'page-hero__kicker' } }) %>
+<% if (p.isExample) { -%>
+    <p class="page-hero__meta"><%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %></p>
+<% } -%>
+    <h1 class="page-hero__title"<%- cms.source('open_problem', p.id) %>><%= p.title %></h1>
+    <p class="page-hero__intro"<%- cms.source('open_problem', p.id) %>><%= p.summary %></p>
+    <ul class="pill-row page-hero__pills">
+      <li><span class="pill"<%- cms.source('pillar', p.pillar.id) %>><%= p.pillar.name %></span></li>
+    </ul>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="problem-details-heading">
+  <div class="wrap stack">
+    <%- cms.text('universities.apply.details_heading', { tag: 'h2', attrs: { id: 'problem-details-heading' } }) %>
+<% if (p.details) { -%>
+    <div class="prose"<%- cms.source('open_problem', p.id) %>>
+<% for (const line of p.details.split(/\n+/).map((l) => l.trim()).filter(Boolean)) { -%>
+      <p><%= line %></p>
+<% } -%>
+    </div>
+<% } -%>
+    <div<%- cms.source('open_problem', p.id) %>>
+<% if (p.skillsWanted) { -%>
+      <p><%- cms.text('universities.problems.skills') %> <%= p.skillsWanted %></p>
+<% } -%>
+<% if (p.fundingText) { -%>
+      <%- cms.text('universities.problems.funding', { tag: 'p', vars: { count: p.fundingText } }) %>
+<% } -%>
+<% if (p.accepting) { -%>
+      <%- cms.text('universities.problems.closes', { tag: 'p', vars: { date: p.closesText } }) %>
+<% } -%>
+    </div>
+<% if (!p.accepting) { -%>
+    <div class="notice" role="status">
+      <%- cms.text('universities.apply.closed', { tag: 'p' }) %>
+    </div>
+<% } -%>
+    <p><%- cms.text('universities.apply.back', { tag: 'a', attrs: { href: '/get-involved/universities#open-problems' } }) %></p>
+  </div>
+</section>
+
+<% if (p.accepting) {
+  const f = form;
+  const v = f.values;
+  const errs = f.errors;
+  const errorFields = Object.keys(errs);
+  // Ids are fixed strings, never applicant input, so these helpers may build markup.
+  const errorEl = (name) =>
+    errs[name]
+      ? cms.text(`universities.apply.errors.${errs[name]}`, { tag: 'p', attrs: { class: 'field__error', id: `app-${name}-error`, 'data-error-for': name } })
+      : `<p class="field__error" id="app-${name}-error" data-error-for="${name}"></p>`;
+  const describedBy = (name, helpKey) => {
+    const ids = [helpKey ? `app-${name}-help` : null, errs[name] ? `app-${name}-error` : null].filter(Boolean);
+    return ids.length ? ` aria-describedby="${ids.join(' ')}"` : '';
+  };
+  const help = (name, key) => cms.text(key, { tag: 'p', attrs: { class: 'field__help', id: `app-${name}-help` } });
+  const invalid = (name) => (errs[name] ? ' aria-invalid="true"' : '');
+  const required = () => cms.text('forms.inquiry.required_hint', { attrs: { class: 'field__optional' } });
+  const optional = () => cms.text('universities.apply.optional_hint', { attrs: { class: 'field__optional' } });
+  const targetOf = (name) => (name === 'closed' ? 'apply-form' : `app-${name}`);
+  const val = (name) => v[name] ?? '';
+
+  // The browser script gets the same messages and limits as JSON (no inline code, §15).
+  const messageNames = ['summary', 'name', 'email', 'team_name', 'university', 'program', 'team_size', 'country', 'state', 'proposal_summary', 'proposal_summary_long', 'requested_amount', 'proposed_start', 'proposed_end', 'proposal', 'proposal_type', 'proposal_size', 'consent'];
+  const config = {
+    kind: 'apply',
+    usCode: f.usCode,
+    maxBytes: f.limits.proposalBytes,
+    maxSummary: f.limits.proposalSummary,
+    maxTeam: f.limits.teamSize,
+    dateMin: f.dateRange.min,
+    dateMax: f.dateRange.max,
+    messages: Object.fromEntries(messageNames.map((n) => [n, { key: `universities.apply.errors.${n}`, text: cms.value(`universities.apply.errors.${n}`) }])),
+  };
+
+  // The plain boxes of each group, in page order. `attrs` are fixed strings written
+  // here, never applicant input.
+  const LEAD = [
+    { name: 'name', labelKey: 'universities.apply.name', type: 'text', attrs: `autocomplete="name" maxlength="${f.limits.name}"` },
+    { name: 'email', labelKey: 'universities.apply.email', type: 'email', helpKey: 'universities.apply.email_help', attrs: `autocomplete="email" inputmode="email" spellcheck="false" maxlength="${f.limits.email}"` },
+  ];
+  const TEAM = [
+    { name: 'team_name', labelKey: 'universities.apply.team_name', type: 'text', attrs: `maxlength="${f.limits.teamName}"` },
+    { name: 'university', labelKey: 'universities.apply.university', type: 'text', attrs: `autocomplete="organization" maxlength="${f.limits.university}"` },
+    { name: 'program', labelKey: 'universities.apply.program', type: 'text', attrs: `maxlength="${f.limits.program}"` },
+    { name: 'faculty_advisor', labelKey: 'universities.apply.faculty_advisor', type: 'text', optional: true, attrs: `maxlength="${f.limits.facultyAdvisor}"` },
+    { name: 'team_size', labelKey: 'universities.apply.team_size', type: 'number', attrs: `min="1" max="${f.limits.teamSize}" step="1" inputmode="numeric"` },
+  ];
+  const PLAN = [
+    { name: 'requested_amount', labelKey: 'universities.apply.requested_amount', type: 'text', helpKey: 'universities.apply.requested_amount_help', attrs: 'inputmode="decimal" maxlength="24"' },
+    // The service's plausible range, so a date picker never offers a year it refuses.
+    { name: 'proposed_start', labelKey: 'universities.apply.proposed_start', type: 'date', attrs: `min="${f.dateRange.min}" max="${f.dateRange.max}"` },
+    { name: 'proposed_end', labelKey: 'universities.apply.proposed_end', type: 'date', attrs: `min="${f.dateRange.min}" max="${f.dateRange.max}"` },
+  ];
+-%>
+<%# On the plain background: muted help text on sand misses 4.5:1 (§16). -%>
+<section class="section" id="apply" aria-labelledby="apply-heading">
+  <div class="wrap form-section">
+    <%- cms.text('universities.apply.form_heading', { tag: 'h2', attrs: { id: 'apply-heading' } }) %>
+<% if (cms.value('universities.apply.form_intro') || editMode) { -%>
+    <%- cms.text('universities.apply.form_intro', { tag: 'p', attrs: { class: 'lede' } }) %>
+<% } -%>
+    <form id="apply-form" class="form" method="post" enctype="multipart/form-data" action="<%= f.action %>?_csrf=<%= csrfToken %>" data-apply-form>
+      <div class="notice notice--error inquiry-form__errors" id="apply-errors" role="alert" tabindex="-1" data-error-summary<%- errorFields.length ? ' aria-labelledby="apply-errors-title"' : ' hidden' %>>
+<% if (errorFields.length) { -%>
+        <%- cms.text('universities.apply.errors.summary', { tag: 'p', attrs: { id: 'apply-errors-title', class: 'inquiry-form__errors-title' } }) %>
+        <ul class="inquiry-form__error-list">
+<% for (const name of errorFields) { -%>
+          <li><%- cms.text(`universities.apply.errors.${errs[name]}`, { tag: 'a', attrs: { href: `#${targetOf(name)}`, 'data-error-link': name } }) %></li>
+<% } -%>
+        </ul>
+<% } -%>
+      </div>
+
+      <input type="hidden" name="<%= f.timestampField %>" value="<%= f.stamp %>">
+      <%# §15 honeypot: off screen, skipped by screen readers and the Tab key; people never fill it. -%>
+      <div class="sr-only" aria-hidden="true">
+        <label for="app-<%= f.honeypotField %>"><%- cms.text('forms.inquiry.honeypot') %></label>
+        <input type="text" id="app-<%= f.honeypotField %>" name="<%= f.honeypotField %>" value="" tabindex="-1" autocomplete="off">
+      </div>
+
+      <fieldset class="fieldset">
+        <legend class="fieldset__legend"><%- cms.text('universities.apply.lead_legend') %></legend>
+        <%- include('universities-apply-fields', { fields: LEAD, help, errorEl, describedBy, invalid, required, optional, val }) %>
+      </fieldset>
+
+      <fieldset class="fieldset">
+        <legend class="fieldset__legend"><%- cms.text('universities.apply.team_legend') %></legend>
+        <%- include('universities-apply-fields', { fields: TEAM, help, errorEl, describedBy, invalid, required, optional, val }) %>
+
+        <div class="field">
+          <label class="field__label" for="app-country"><%- cms.text('universities.apply.country') %> <%- required() %></label>
+          <%- errorEl('country') %>
+          <select class="control" id="app-country" name="country" autocomplete="country" required<%- describedBy('country') %><%- invalid('country') %><%- cms.source('countries', 'all') %>>
+            <option value="" data-cms-key="forms.inquiry.choose_country"><%= cms.value('forms.inquiry.choose_country') %></option>
+<% for (const c of f.countries) { -%>
+            <option value="<%= c.code %>"<%= val('country') === c.code ? ' selected' : '' %>><%= c.name %></option>
+<% } -%>
+          </select>
+        </div>
+
+        <div class="field" data-show-when-country="<%= f.usCode %>">
+          <label class="field__label" for="app-state"><%- cms.text('universities.apply.state') %> <%- required() %></label>
+          <%- help('state', 'universities.apply.state_help') %>
+          <%- errorEl('state') %>
+          <select class="control" id="app-state" name="state" autocomplete="address-level1"<%- describedBy('state', true) %><%- invalid('state') %><%- cms.source('us_states', 'all') %>>
+            <option value="" data-cms-key="forms.inquiry.choose_state"><%= cms.value('forms.inquiry.choose_state') %></option>
+<% for (const s of f.states) { -%>
+            <option value="<%= s.code %>"<%= val('state') === s.code ? ' selected' : '' %>><%= s.name %></option>
+<% } -%>
+          </select>
+        </div>
+      </fieldset>
+
+      <fieldset class="fieldset">
+        <legend class="fieldset__legend"><%- cms.text('universities.apply.proposal_legend') %></legend>
+        <div class="field">
+          <label class="field__label" for="app-proposal_summary"><%- cms.text('universities.apply.proposal_summary') %> <%- required() %></label>
+          <%- help('proposal_summary', 'universities.apply.proposal_summary_help') %>
+          <%- errorEl('proposal_summary') %>
+          <textarea class="control" id="app-proposal_summary" name="proposal_summary" rows="10" maxlength="<%= f.limits.proposalSummary %>" required<%- describedBy('proposal_summary', true) %><%- invalid('proposal_summary') %>><%= val('proposal_summary') %></textarea>
+        </div>
+        <%- include('universities-apply-fields', { fields: PLAN, help, errorEl, describedBy, invalid, required, optional, val }) %>
+        <%# The file comes last but one: if multer refuses it, the boxes after it are not
+            read, and only the consent tick has to be given again. -%>
+        <div class="field">
+          <label class="field__label" for="app-proposal"><%- cms.text('universities.apply.proposal') %> <%- required() %></label>
+          <%- help('proposal', 'universities.apply.proposal_help') %>
+          <%- errorEl('proposal') %>
+          <input class="control" id="app-proposal" name="proposal" type="file" accept="application/pdf,.pdf" required<%- describedBy('proposal', true) %><%- invalid('proposal') %>>
+        </div>
+      </fieldset>
+
+      <div class="field">
+        <%- errorEl('consent') %>
+        <label class="check"><input type="checkbox" id="app-consent" name="consent" value="1" required<%= v.consent ? ' checked' : '' %><%- describedBy('consent', true) %><%- invalid('consent') %>> <span><%- cms.text('universities.apply.consent') %> <%- required() %></span></label>
+        <p class="field__help" id="app-consent-help"><%- cms.link('forms.inquiry.privacy_link') %></p>
+      </div>
+
+      <div class="button-row">
+        <%- cms.text('universities.apply.submit', { tag: 'button', attrs: { type: 'submit', class: 'button button--primary' } }) %>
+      </div>
+    </form>
+    <script type="application/json" id="apply-config"><%- jsonForScript(config) %></script>
+  </div>
+</section>
+<% } -%>

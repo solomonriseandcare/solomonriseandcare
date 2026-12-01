@@ -24,6 +24,7 @@ import { HttpError } from '../../middleware/errors.js';
 import { can } from '../../middleware/roles.js';
 import { COUNTRIES, US_STATES, US_COUNTRY_CODE, countryName, usStateName } from '../../data/countries.js';
 import { getSetting } from '../../services/settings.js';
+import { applicationsForRecord } from '../../services/board.js';
 import {
   RECORD_FILTER_KEYS,
   RECORD_KIND_LABELS,
@@ -296,7 +297,16 @@ router.post('/crm', canEdit, async (req, res) => {
  * form shows its messages and keeps what was typed, and the rest of the page is current.
  */
 async function renderRecord(req, res, id, problem = null, status = 200) {
-  const [data, owners, lookups, fmt] = await Promise.all([getRecord(id), assignableOwners(), inquiryLookups(), formatter()]);
+  // University applications belong to the board, which §4 gives to admins and editors
+  // only, so a viewer's record page leaves them out.
+  const canSeeBoard = can(req.user, 'board.view');
+  const [data, owners, lookups, fmt, applications] = await Promise.all([
+    getRecord(id),
+    assignableOwners(),
+    inquiryLookups(),
+    formatter(),
+    canSeeBoard ? applicationsForRecord(id) : [],
+  ]);
   const { record, inquiries } = data;
   const inquiryText = (i) => `${fmt.day(i.submittedDay)} (${i.typeLabel})`;
   res.status(status);
@@ -319,6 +329,7 @@ async function renderRecord(req, res, id, problem = null, status = 200) {
       replyByText: fmt.day(i.replyBy),
       paragraphs: i.message.split(/\n\s*\n/).map((p) => p.split('\n')),
     })),
+    applications: applications.map((a) => ({ ...a, submittedText: fmt.dateTime(a.submittedAt) })),
     inquiryLabels: Object.fromEntries(inquiries.map((i) => [i.id, inquiryText(i)])),
     answerChoices: answerChoices(inquiries, inquiryText),
     suggestions: data.suggestions,

@@ -129,7 +129,7 @@ export const ADMIN_AREAS = Object.freeze(
       href: '/admin/board',
       capability: 'board.view',
       tip: 'Problems for university teams to solve, their applications and their progress.',
-      guide: 'getting-around',
+      guide: 'running-the-university-board',
       soon: 'Post problems for university teams, score their applications, and follow milestones and progress reports.',
     },
     {

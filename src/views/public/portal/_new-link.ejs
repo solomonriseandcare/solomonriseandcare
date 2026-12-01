@@ -1,0 +1,33 @@
+<%#
+  "Email me a new link" (§9.10), on the private page and on the page a link that no
+  longer works gets. The answer never says whether the address matched
+  (src/routes/site/universities.js), so this form only ever shows format problems.
+    linkForm  { action, email, errors }
+    intro     true on a working page: asking for a new link ends this one, so say so
+-%>
+<%
+  const lf = linkForm;
+  const hasError = Boolean(lf.errors.email);
+-%>
+<%# On the plain background: muted help text on sand misses 4.5:1 (§16). -%>
+<section class="section" id="new-link" aria-labelledby="new-link-heading">
+  <div class="wrap form-section">
+    <%- cms.text('universities.portal.new_link.heading', { tag: 'h2', attrs: { id: 'new-link-heading' } }) %>
+<% if (locals.intro) { -%>
+    <%- cms.text('universities.portal.new_link.intro', { tag: 'p' }) %>
+<% } -%>
+    <form class="form" method="post" action="<%= lf.action %>">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <div class="field">
+        <label class="field__label" for="new-link-email"><%- cms.text('universities.portal.new_link.email') %> <%- cms.text('forms.inquiry.required_hint', { attrs: { class: 'field__optional' } }) %></label>
+<% if (hasError) { -%>
+        <%- cms.text(`universities.portal.new_link.errors.${lf.errors.email}`, { tag: 'p', attrs: { class: 'field__error', id: 'new-link-email-error', role: 'alert' } }) %>
+<% } -%>
+        <input class="control" id="new-link-email" name="email" type="email" autocomplete="email" inputmode="email" spellcheck="false" maxlength="254" required value="<%= lf.email %>"<%- hasError ? ' aria-invalid="true" aria-describedby="new-link-email-error"' : '' %>>
+      </div>
+      <div class="button-row">
+        <%- cms.text('universities.portal.new_link.submit', { tag: 'button', attrs: { type: 'submit', class: 'button' } }) %>
+      </div>
+    </form>
+  </div>
+</section>

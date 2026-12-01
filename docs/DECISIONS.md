@@ -2391,3 +2391,267 @@ another. "§" numbers refer to the specification.
   `fetch` and the email transport with `setEmailTransportForTests`, so no test reaches
   the internet or SES. The Data screen test reads every table from `tables.js` and the
   live catalog, so a table added without a descriptor fails the build.
+
+## 36. University board: problems, scoring and decisions (phase 7, §9.10)
+
+### Open problems
+- **A problem can be set to Open only once it has at least one criterion** (both dates
+  are already required by the schema): every application has to be scored against
+  something.
+- **Open and close dates are days in the staff time zone:** applications open at 00:00
+  on the opening day and close at 23:59:59 on the closing day. The public board, the
+  closing date it prints and an application's submitted date use the same calendar.
+- **A problem's web address is made from its title once and never changes**, so links
+  already shared keep working.
+- **A criterion that has scores can't be removed, and its highest score can't drop below
+  a score already given;** its weight can change freely. Removing it would silently
+  change submitted reviews; a weight change is a deliberate re-weighting.
+- **Problems are listed publicly only while they accept applications** (status Open and
+  now between the two instants). A closed problem's apply page stays reachable and says
+  it is not taking applications; draft, archived and unknown problems are 404.
+
+### Scoring
+- **Weighted score:** each review = Σ(weight × score ÷ highest score) ÷ Σ weight over the
+  criteria it scored; an application = the average of its submitted reviews, leaving out
+  any with a conflict of interest, shown as a percentage with one decimal. The spec gave
+  no formula; dividing by each highest score lets 0–5 and 0–10 criteria share one scale.
+  It is worked out by one SQL query each time it is read, never stored (§5.1), so a
+  weight change applies at once.
+- **Submitting a review needs every criterion scored and a recommendation.** Drafts
+  never count. Saving a submitted review as a draft takes it out of the score until it
+  is submitted again, so the score only reflects finished reviews.
+- **Ticking conflict of interest after scoring deletes that person's scores,
+  recommendation and comment** in the same transaction (audited with how many were
+  removed). It can be unticked until the decision. The schema trigger refuses the tick
+  while scores exist, and mistakes need an undo.
+- **An admin who declared a conflict can't decide the application** (403), for the same
+  reason that stops them scoring it.
+- **One "waiting for you" rule** is shared by the list filter, Approvals and the Home
+  card: admins see every undecided application; editors see undecided ones they have
+  not submitted a review or declared a conflict on, so their inbox empties as they work.
+
+### Decisions
+- **Scoring closes when the decision is made, and a decision is made only once** (409).
+  Re-deciding is not in the spec and would contradict the emailed outcome.
+- **A decision writes a "system" note on the team's CRM record**, so the conversation
+  with the team shows in the CRM too.
+- **The words that fill `{decision}` and `{result}`** ("approved" / "not approved this
+  time", "accepted" / "changes requested") are their own CMS blocks in the template's
+  section of Website → Emails, not part of the message: they depend on what staff
+  decided, and §13 makes every email word the owner's. `board.js` keeps built-in
+  fallbacks so an email still reads right if a block is ever left empty.
+- **The public-site toggle only works for approved or completed teams;** taking a team
+  off the site is always allowed.
+- **"Create a project" goes through `projects.createProject`**, so the project gets its
+  type's check-in plan. It starts as planned and off the website, and is marked example
+  only if the application is: it must not appear publicly before staff choose to
+  publish it.
+- **Board-wide money totals leave out example teams while example data is hidden**:
+  they are figures, so the staff-side example rule applies.
+
+## 37. University board: milestones, progress reports and funds (phase 7)
+
+- **Milestones can only be added to approved applications, and edited only while
+  Planned or Report due.** Moving a due date more than 14 days out sends a Report due
+  milestone back to Planned. Saving a milestone runs the same function as the daily job
+  (the conventions' rule for save-time work), so one due within 14 days is Report due at
+  once and the team is emailed.
+- **Milestones follow §9.10's order strictly:** a team can send a progress report only
+  once a milestone is Report due, and again after Request changes. A Planned milestone
+  takes no report; a team that finishes early asks SRCA to move the due date, and the
+  portal says so on planned milestones. This replaced an earlier undocumented "teams may
+  report early" shortcut (Planned → Report sent).
+- **One progress report per milestone:** a resend updates the same row (status back to
+  submitted, milestone to Report sent). Newly chosen files replace the old ones, which
+  are soft-deleted, audited and listed to staff as removed; choosing none keeps them.
+  The reviewer's last comment stays until their next review.
+- **Progress reports in Approvals are admin-only:** accepting a report approves a
+  milestone, and §4 makes milestones admin-only.
+- **A funds release date can't be in the future** and is stored as the start of that day
+  in staff time. Funds can only be released on an approved milestone.
+- **A milestone can be cancelled from Planned, Report due, Report sent or Approved;**
+  Funds released and Cancelled are final. "Committed" leaves out cancelled milestones.
+- **Added "Mark as completed"** (approved → completed) once no milestone is still open:
+  the status exists in the schema but the spec gives no path to it.
+- **The daily `milestones.report_due` job runs at 07:00 staff time** and is registered in
+  `src/jobs/board.js` (the conventions put job registrations in `src/jobs/<area>.js`).
+
+## 38. The application form and the applicant portal (phase 7)
+
+### The application form
+- **The form also asks for the university's country, and the state for US universities**
+  (`src/data/countries.js`), although §9.10's field list doesn't name them: every
+  application creates or matches a CRM record (§9.10) and `crm_records.country_code` is
+  NOT NULL (§5.2), as on the inquiry form. Nothing else beyond §9.10's list is collected
+  (§2.6), and the state is stored only for US universities.
+- **CRM matching (`matchApplicant` in `services/portal.js`) follows the inquiry intake's
+  rules** and takes the same `srca.crm.intake:<email>` advisory lock: the email (any
+  case) finds the contact and its record, which is left untouched apart from
+  `last_activity_at`. A new email creates an organization record named after the
+  university (relationship type university, status New, owned by the university inquiry
+  type's default owner, with an assignment note) and a primary contact. The same
+  university name under a new email is not merged: staff get the §9.4 suggestion "Add
+  {name} as another contact on {record}?" as a system note pointing to "Move to another
+  record" (the record screen's Yes / No suggestion reads inquiries only). It stays in
+  `portal.js` rather than `crm.js`: pulling a shared helper out of `receiveInquiry`'s
+  spam and suggestion logic would be a risky refactor for little gain.
+- **Suspected spam is stored as a flagged university inquiry** through
+  `crm.receiveInquiry` (it shows in the CRM's Possible spam tab and nobody is emailed),
+  and its PDF is not kept: applications have no spam column, §15 says spam is never
+  deleted, and an unknown file from a likely bot is the "malicious upload" risk.
+- **The 10-minute repeat rule:** the same address, problem and proposal summary is a
+  double submit (ignored, one confirmation); the same summary from another address is
+  spam reason "repeated message", as for inquiries.
+- **Uploads are read only after the address is known to accept one** (the problem is
+  still open, or the portal link works), so strangers can't make the server hold up to
+  30 MB for a request that will be refused anyway.
+- **The forms rate limiter is split into `formsPerIp` and `formsPerEmail`.** On a
+  multipart route the per-IP half runs before multer and the per-email half after it;
+  urlencoded routes keep the combined `forms`. The per-email store is shared, so the cap
+  covers inquiries and applications together.
+- **The requested amount accepts "$2,500" or "US$2,500"** and must be 0 or more (0 means
+  no funding asked). Proposed dates must be real days between 2020-01-01 and 2040-12-31,
+  with the end on or after the start; one constant (`portal.DATE_RANGE`) drives the
+  service, the server check, the inputs' min and max and the browser check, so a
+  mistyped year comes back as a message under the date box. The PDF proposal is required
+  (§9.10 lists it without "optional").
+- **When multer refuses the PDF (too large), the fields after it are never read**, so
+  the consent error is not raised in that case; the form tells the applicant to choose
+  the PDF again.
+- **Forms sit on the plain background, not the sand section:** muted help text on sand
+  is 4.25:1 and failed the contrast test.
+
+### Portal links
+- **Each application has one working portal link, and every applicant email issues a new
+  one** (confirmation, decision, report due, report reviewed, new link); the previous
+  link stops working, even when two emails go out seconds apart, and emails sent
+  together share one link. §5.2 fixes one `access_token_hash` per application and §9.10
+  stores tokens only as SHA-256 hashes, so a link can't be sent again, and every §13
+  applicant email carries the link. The newest email's link always works for 90 days.
+  If SRCA later wants older links to keep working, that is a separate table of link
+  hashes, scheduled as its own change.
+- **Unknown, replaced and expired links get the same 410 page**, which explains why and
+  offers "Email me a new link": telling them apart helps nobody and would reveal which
+  tokens once existed.
+- **"Email me a new link":** if the token still names an application (valid or
+  expired), only that application's lead contact matches; otherwise (a stale or
+  mistyped link) every application of that email, at most 5. A request that doesn't
+  carry an application's current link never replaces a link issued in the last 24 hours
+  (the issue time is read as `access_token_expires_at` − 90 days, with no schema
+  change), so knowing a student's email is not enough to keep revoking their working
+  link; the holder of the current link can always replace it at once. Tokens rotate
+  inside the request, the emails go out after the response, and the answer is always
+  the same 303 to `/get-involved/universities` with the same message: redirecting back
+  to the token page would show whether the email matched.
+- **The portal-link limit is 3 an hour per IP and 3 an hour per email.** §15 says
+  "3 per hour" without a key, so both readings apply: per email stops one applicant
+  being flooded from many machines; per IP stops one client getting round it by changing
+  the address.
+- **Portal pages send `Cache-Control: private, no-store` and `X-Robots-Tag: noindex,
+  nofollow`**, and never show the lead contact's name or email. The form state kept in
+  the session for a sent-back report is keyed by the token's hash, never the token.
+
+### The public board
+- **Funded-team cards show no amounts** (§2.1, money allocation). Milestones show as
+  Complete (approved or funds released) or In progress with the due month; cancelled
+  ones are hidden. "See the project" appears only for a published project.
+- **Public amounts on the portal are formatted like the staff screens:** whole dollars
+  with no decimals, otherwise exactly two (US$2,500, US$1,500.50).
+
+## 39. University board files (phase 7)
+
+- **Proposals and report files are stored private:** proposal PDFs as kind `document`,
+  report JPEGs and PNGs as `site_image`, all with `keep_internal = true` and
+  `review_status = 'pending'`, so `v_media_public_usable` can never include them.
+  `media.caption` holds the original file name with any folder path stripped, so staff
+  and the portal list files by name.
+- **A board file is recognised by how it is stored, without a new column**
+  (`BOARD_FILE_SQL` in `services/media.js`): a document or website image with
+  `keep_internal` and `pending`, with a link row as a second mark. Only `services/portal.js`
+  produces that combination (library uploads and seed files start approved; a consent
+  withdrawal sets `keep_internal` on approved images; Field entries reviews only field
+  photos; the Data screen can't change those columns), so the mark survives the link
+  rows going away (ON DELETE CASCADE) or being removed by hand, with no schema change.
+  Any future code that stores a board file must keep `keep_internal = true` and
+  `pending` (noted in `portal.js` and `docs/CONVENTIONS.md`).
+- **Board files need `board.view` in `/media`** (§4 gives the board to admins and editors
+  only); viewers and visitors get 404, not 403, matching the route's rule that ids can't
+  be probed. They never appear in Photos & files or the document picker.
+- **A board file's id typed in by hand is refused** for an Accountability document, a
+  website picture (`approvals-website.js` `checkImage`) and a CRM partner logo, with the
+  same message as a missing file. The pickers never offer one; this closes the hand-typed
+  path for editors and admins (phase 7 gate).
+- **Report photos are redrawn on a canvas in the browser** (`public/js/site/apply.js`),
+  which drops EXIF. The server still applies `media.validateUpload` with metadata refused
+  (EXIF, XMP, IPTC, trailing data) as the one upload rule, so an unprocessed photo sent
+  without JavaScript is refused with a CMS message.
+- **Deleting an application, milestone or progress report on the Data screen** still
+  deletes the row for good, but first soft-deletes its stored board files in the same
+  transaction and audits each as `media.delete` (the pattern `portal.js` uses for
+  replaced report files). A library file an admin linked by hand may be in use on a
+  page, so it stays and becomes an ordinary library file again.
+- **The CRM record page lists a record's university applications only to `board.view`
+  holders**, for the same §4 reason. The query lives in `services/board.js` and is called
+  from the CRM route, so `crm.js` never imports `board.js` (which imports `crm.js`).
+
+## 40. Code structure, seed and screens (phase 7)
+
+- **`src/services/approvals/university.js` re-exports `approvals-board.js`** (the
+  `map-pins.js` pattern), so processes that never load the admin routes still see the
+  Approvals sections.
+- **The Home view's card `extra` accepts a list as well as one item:** the board card
+  needs two separate notes (example applications left out, progress reports waiting).
+- **The Data screen keeps writing the board tables directly, audited, for this phase.**
+  The schema's CHECKs and triggers already guard the invariants that matter
+  (conflict-of-interest scores; released funds need a date and a reference).
+- **The board area's "?" tip links to its own admin-guide section.**
+- **Seed:** no reviews are seeded, because a review must belong to a real staff account.
+  The example applications get hashes of random values nobody holds (like the phase 2
+  invites), so their portals can't be opened from the seed. The teams are attached to
+  phase 6's "Example State University" record.
+- **Saved email text and new default paragraphs:** the applicant emails' default bodies
+  gained a sentence explaining that each email carries a new link. Defaults apply to any
+  template the owner hasn't saved; text already saved in Website → Emails is the owner's
+  and is never overwritten by a code change.
+
+## 41. Tests (phase 7)
+
+- **The portal link is read from the server's log, matched to its `email_log` row.**
+  `email_log` has no message-body column by design (§5.2: links are single-use secrets);
+  the row proves the email was logged, and its recipient, template and subject identify
+  the log line the run's server (`NODE_ENV=development`, `EMAIL_MODE=log`) writes just
+  before inserting it.
+- **The second, conflicted reviewer is an extra editor account** made by a new helper
+  (`tests/e2e/helpers/accounts.js`): the admin can't be that reviewer, because a
+  conflicted admin can't decide.
+- **Report due is reached through the admin:** a milestone due within 14 days runs the
+  daily job's own function at save time. The spec can't call the job runner, because the
+  server is a separate process whose jobs run on a schedule.
+- **The proposal and report PDFs are built in the spec** as minimal one-page PDFs; there
+  is no PDF fixture, and `tests/fixtures/*` is shared and rebuilt by `make-fixtures.mjs`.
+- **The visitor waits 3.5 s after the form is drawn before sending**, or the §15
+  3-second rule would quietly treat the application as spam.
+- **The spec follows the newest email and asserts that replaced links answer 410.**
+- **The problem is chosen by query** (any open example problem with criteria), and the
+  expected weighted score is computed from the stored weights and maximums, so seed
+  edits don't break the spec.
+- **The report includes a JPEG with EXIF GPS** to exercise the browser's redraw, and the
+  spec checks the stored bytes carry no EXIF block (§15).
+- **Content coverage reaches the portal through its 410 page** (an unknown token). The
+  working portal page is covered word by word in `portal.test.js`, which can issue a real
+  link; giving the shared test a valid token would mean a known working link on a
+  seeded database.
+- **The applicant's pages are scanned by axe on the Pixel 7 only**, the device the
+  spec's applicant uses; a desktop scan would need a second browser context and working
+  link. `a11y-public.spec.js` covers the shared layout and CSS at both sizes. The forms'
+  script-driven error states are scanned too (apply.js writes its own error list and
+  moves focus to it), and the server's send-backs are posted with `page.request` using
+  the page's own session, because the script and the browser's required-field checks
+  would otherwise stop an incomplete form before the server answers.
+- **The application send-back post carries no email**, so only the per-IP forms limit
+  (5 an hour) counts it. A full E2E run makes 3 form posts per IP; running this spec alone
+  with `--repeat-each=3` or more against one server would hit the limit.
+- **One shared axe helper, `tests/e2e/helpers/axe.js`** (WCAG 2.0, 2.1 and 2.2 A and AA
+  tags; serious and critical only), now used by `university.spec.js`,
+  `a11y-public.spec.js` and `foundation.spec.js` instead of their own copies, so every
+  scan applies the same §2.8 / §22 rule.

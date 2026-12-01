@@ -13,6 +13,11 @@
   limitDays, received, answered, medianDays, pct, onTime, decided, pending} from
   services/crm.js responseTimes(): the key metric's first figure.
 
+  Phase 7 (University board, admins and editors): the "University applications to
+  review" card counts what services/board.js waitingCounts() says waits on this person;
+  its `extra` is a list (example applications left out, and for admins the progress
+  reports waiting), so a card's `extra` may be one {text, href} or an array of them.
+
   Phase 4 (Website): the "Website changes waiting" card may carry `idleHint` (shown
   at 0) and `extra` {text, href}: saved website drafts nobody has published.
   needsContent [{page, section, href, items: [{key, label, href}]}] links each
@@ -40,7 +45,7 @@
         <span class="home-card__label"><%= card.label %></span>
       </a>
       <p class="home-card__hint"><%= card.count === 0 ? (card.idleHint ?? 'Nothing waiting right now.') : card.hint %></p>
-      <% if (card.extra) { %><p class="home-card__hint"><a href="<%= card.extra.href %>"><%= card.extra.text %></a></p><% } %>
+      <% for (const extra of [card.extra ?? []].flat()) { %><p class="home-card__hint"><a href="<%= extra.href %>"><%= extra.text %></a></p><% } %>
     </li>
     <% } %>
   </ul>

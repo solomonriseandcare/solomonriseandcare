@@ -34,6 +34,7 @@ import { overallOnSchedule, progressFor } from '../../services/progress.js';
 import { countWaiting } from '../../services/reports.js';
 import { formatDay, staffToday } from '../../services/checkins.js';
 import { inquiryCounts, responseTimes } from '../../services/crm.js';
+import { waitingCounts } from '../../services/board.js';
 
 const router = Router();
 
@@ -265,16 +266,32 @@ router.get('/', requireCan('admin.home'), async (req, res) => {
     );
   }
   if (can(user, 'board.score')) {
+    // The board's one "waiting for you" rule (services/board.js waitingCondition), so the
+    // card, the list it opens and the Approvals section agree: admins count every
+    // undecided application (each needs their decision), editors the ones they have not
+    // reviewed yet. Admins also hear about progress reports, which wait on them alone.
+    const decides = can(user, 'board.manage');
     jobs.push(
-      countOf(db('applications').whereIn('status', ['submitted', 'under_review'])).then((count) =>
+      waitingCounts(user).then(({ applications, examplesLeftOut, progressReports }) =>
         cards.push({
           order: 6,
           key: 'applications-to-review',
           label: 'University applications to review',
-          hint: 'Submitted by university teams and not yet decided.',
-          href: '/admin/board',
+          hint: decides ? 'Sent by university teams and waiting for your decision.' : 'Sent by university teams and waiting for your review.',
+          href: '/admin/board?waiting=1',
           linkText: 'Open the university board',
-          count,
+          count: applications,
+          extra: [
+            examplesLeftOut > 0
+              ? {
+                  text: `The list also shows ${examplesLeftOut} example ${examplesLeftOut === 1 ? 'application' : 'applications'}, not counted here because example data is hidden.`,
+                  href: '/admin/board?waiting=1',
+                }
+              : null,
+            progressReports
+              ? { text: `${progressReports} progress ${progressReports === 1 ? 'report is' : 'reports are'} waiting for your review`, href: '/admin/approvals#approvals-university_progress_reports-title' }
+              : null,
+          ].filter(Boolean),
         }),
       ),
     );

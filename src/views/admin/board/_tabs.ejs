@@ -1,0 +1,10 @@
+<%#
+  The university board's two lists (§9.10): applications, and the open problems they
+  answer. Locals: current ('applications'|'problems').
+%>
+<nav class="admin-section" aria-label="University board lists">
+  <ul class="action-list">
+    <li><a href="/admin/board"<% if (current === 'applications') { %> aria-current="page"<% } %>>Applications</a></li>
+    <li><a href="/admin/board/problems"<% if (current === 'problems') { %> aria-current="page"<% } %>>Open problems</a></li>
+  </ul>
+</nav>

@@ -5,8 +5,8 @@
 // Jobs are declared in src/jobs/*.js (one file per area, auto-loaded):
 //   import { registerJob } from '../jobs.js';
 //   registerJob('checkins.generate', { every: 'day', at: '02:00', tz: 'staff' }, async () => { … });
-// All of §12 that exists so far: checkins.generate, holidays.refresh, digest.send,
-// invites.expire, email_log.prune (milestones arrive with the university board).
+// All of §12: checkins.generate, holidays.refresh, digest.send, invites.expire,
+// email_log.prune and milestones.report_due (src/jobs/board.js, the university board).
 //
 // Schedules:
 //   { every: 'day',  at: 'HH:MM', tz: 'staff' | 'UTC' | <IANA zone> }

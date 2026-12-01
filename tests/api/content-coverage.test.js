@@ -369,6 +369,9 @@ async function check(state, path, { cookie, expect = [200], res } = {}) {
   return r;
 }
 
+// Token pages answer an unknown link with 410 Gone whoever asks, signed in or not.
+const GONE_PATTERNS = ['/invite/:token', '/get-involved/universities/my/:token'];
+
 const report = (rows) =>
   rows
     .flatMap((r) => r.problems.map((p) => `[${r.state}] ${r.path}: ${p}`))
@@ -380,9 +383,14 @@ before(async () => {
   await syncRegistry();
   rules = { ...(await cmsRules()), isRecordText: await recordRule() };
   routes = await publicRoutes(ROOT_DIR);
-  // Records the site never links to: an invite link arrives by email, and an unknown
-  // token renders the "link no longer works" page, which is public text too.
-  const samples = { '/invite/:token': ['/invite/this-link-does-not-exist'] };
+  // Records the site never links to: an invite link and an applicant's portal link
+  // (§9.10) arrive by email, and an unknown token renders the "link no longer works"
+  // page, which is public text too. A working portal page is checked word by word in
+  // portal.test.js, which can issue a link through the real application flow.
+  const samples = {
+    '/invite/:token': ['/invite/this-link-does-not-exist'],
+    '/get-involved/universities/my/:token': ['/get-involved/universities/my/this-link-does-not-exist'],
+  };
   const found = await discoverPages({
     routes,
     samples,
@@ -430,7 +438,7 @@ test('as a visitor, with example data shown: every public page is CMS text or ma
   const start = results.length;
   for (const { path, pattern } of pages) {
     // Sign-in steps without a sign-in in progress redirect to /login (checked below with one).
-    const expect = pattern === '/invite/:token' ? [410] : ['/mfa', '/mfa/recovery'].includes(pattern) ? [303] : [200];
+    const expect = GONE_PATTERNS.includes(pattern) ? [410] : ['/mfa', '/mfa/recovery'].includes(pattern) ? [303] : [200];
     await check('visitor', path, { expect });
   }
   const rows = results.slice(start);
@@ -444,7 +452,7 @@ test('as signed-in staff: the Admin menu label and the "where does this number c
   const start = results.length;
   for (const { path, pattern } of pages) {
     if (pattern && ['/login', '/mfa', '/mfa/recovery', '/invite', '/invite/:token'].includes(pattern)) continue; // a signed-in person is sent on
-    await check('staff', path, { cookie });
+    await check('staff', path, { cookie, expect: GONE_PATTERNS.includes(pattern) ? [410] : [200] });
   }
   const rows = results.slice(start);
   assert.deepEqual(rows.filter((r) => !r.statusOk).map((r) => `${r.path} → ${r.status}`), []);
@@ -460,7 +468,7 @@ test('with example data hidden: the empty states are CMS text', async () => {
     for (const { path, pattern } of pages) {
       if (['/mfa', '/mfa/recovery'].includes(pattern)) continue;
       // Example records are gone, so their addresses get the editable 404 page.
-      await check('examples hidden', path, { expect: pattern === '/invite/:token' ? [410] : [200, 404] });
+      await check('examples hidden', path, { expect: GONE_PATTERNS.includes(pattern) ? [410] : [200, 404] });
     }
     const rows = results.slice(start);
     assert.deepEqual(rows.filter((r) => !r.statusOk).map((r) => `${r.path} → ${r.status}`), []);

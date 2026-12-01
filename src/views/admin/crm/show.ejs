@@ -6,7 +6,9 @@
 
   A refused form comes back as `problem` = {form, errors, values}: that form shows its
   messages and keeps what was typed; every other part of the page is current.
-  Locals: record, contacts, inquiries, inquiryLabels, answerChoices, suggestions, notes,
+  University applications (§9.10) are listed when the record has any and the reader may
+  open the board; each links to its application.
+  Locals: record, contacts, inquiries, applications, inquiryLabels, answerChoices, suggestions, notes,
   notesTruncated, days, owners, countries, states, kindLabels, types, canEdit,
   replyAvailable, problem.
 %><%
@@ -156,6 +158,22 @@
   </article>
   <% } %>
 </section>
+
+<% if (applications.length) { %>
+<section class="admin-section" aria-labelledby="crm-applications-title" id="applications">
+  <h2 id="crm-applications-title">University applications (<%= applications.length %>)</h2>
+  <ul class="action-list" data-crm-applications>
+    <% for (const a of applications) { %>
+    <li>
+      <a href="/admin/board/applications/<%= a.id %>"><%= a.teamName %></a>, for “<%= a.problemTitle %>”
+      <span class="badge"><%= a.statusLabel %></span>
+      <% if (a.isExample) { %><span class="badge badge--example">Example</span><% } %>
+      <br><span class="field__help">Sent by <%= a.contactName %>, <%= a.submittedText %></span>
+    </li>
+    <% } %>
+  </ul>
+</section>
+<% } %>
 
 <section class="admin-section" aria-labelledby="crm-timeline-title" id="timeline">
   <h2 id="crm-timeline-title">Timeline</h2>
