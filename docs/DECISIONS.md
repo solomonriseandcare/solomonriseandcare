@@ -1782,3 +1782,292 @@ another. "§" numbers refer to the specification.
   2.0/2.1/2.2 A and AA rules, and fails on serious or critical issues.
 - **Shared helpers live in `tests/e2e/helpers/`** even though API tests use them too; they
   take the app's modules as arguments instead of importing `src/`.
+
+## 28. Map tour (phase 5)
+
+### Porting the prototype (Appendix C)
+- **`core.js` keeps the prototype's script-wide state** (`W`, `H`, `mobile`, `reduce`,
+  `pins`, `N`, `SEG`, `T`, `HOLD`, `OUTRO_P`) as exported live bindings changed only
+  through `setStage`, `setReduce` and `setPins`. A module can't let importers assign its
+  variables, and this way the function bodies stay line for line.
+- **`snapTarget(p, dir)` takes the scroll direction as an argument.** The direction
+  belongs to the page's scroll listener; passing it keeps `core.js` free of the DOM and
+  testable in Node.
+- **`clean()` adds `focusName`, `photoAlt`, `metric`, `url` (same-site `/projects` or
+  `/our-businesses` paths only) and `isExample`, and the API adapter
+  (`fromFeature` / `fromCollection`) sits in `core.js`.** The real card needs these
+  fields, and keeping the adapter beside `clean()` lets Node tests run it.
+- **Spelled-out counts use a `{how_many}` token and the number words (`WORDS`) stay in
+  code.** The content-coverage test treats `{count}` as digits; the server prints "six
+  projects" so visitors without JavaScript and the first paint match the script. Number
+  words are number formatting, like digits; the sentences around them are CMS texts.
+- **The pin pop-in stagger is `min(.07, .45/(N−1))` instead of §7.7's fixed `.07`.** With
+  the fixed value the 10th pin stops at scale .87 and pins from the 11th on never
+  appear; with 7 pins or fewer (the demo has 6) the timing is the prototype's exactly.
+- **The connector, its ring and the card notch are drawn on the overlay canvas, and the
+  card highlight is an `::after` overlay.** The card's `clip-path` would cut off a CSS
+  notch, and the line must follow a moving pin every frame.
+- **The prototype fixture (`tests/fixtures/prototype/index.html`) is spec lines
+  2543–3496 with the trailing line break.** That range matches Appendix C's SHA-256
+  exactly; the side-by-side check (`docs/TOUR_COMPARISON.md`) runs a scratch copy whose
+  fonts and scripts point at the self-hosted files.
+- **Basemap (§7.15):** the prototype's `PATHS` (Natural Earth 1:10m coastlines, public
+  domain) in `public/js/map/coastline.js`. Later option, not in this build: a
+  self-hosted Protomaps PMTiles file over the `pmtiles://` protocol, credited
+  "© OpenStreetMap contributors", swapped in at `mapStyle()` in `public/js/map/core.js`
+  (the prototype's `initML()` swap point).
+
+### Home around the tour
+- **The top bar floats over the map only while the map is under it** (`tour.js` keeps
+  `body.site--bar-float` in step); below the tour, and without JavaScript, it is solid
+  `--deep`. §7.1's translucent gradient over §6.4's light sections left text and hover
+  colours well under 4.5:1. Nothing changes while the tour is on screen.
+- **One still layout for edit mode and for no JavaScript** (`.story--static` and
+  `html:not(.js)` in one selector list); `tour.js` also sets the `js` class.
+  `@media (scripting: none)` fails the contrast test's media-query parser, and
+  `html:not(.js)` is the switch `nav.js` and `site.css` already use. Measured: the still
+  layout is never painted when JavaScript runs.
+- **The Featured list is server-rendered with the prototype's `.list/.item` markup on a
+  light sand background,** and the script redraws it from data as `rebuild()` does,
+  except in edit mode and on the first rebuild when nothing changed. §7.1 asks for a
+  no-JavaScript list and §6.4 for light content sections; the server can't run `art.js`,
+  so illustrations arrive as `figure[data-art]` and the script fills them.
+- **An "Example" badge sits over the picture** on sample tour cards and Featured items
+  (§2.3); on the picture it leaves the prototype's card layout unchanged.
+- **The owner's hero picture (`home.hero.image`) fills the stage behind the headline,
+  dimmed, and fades with the hero;** in the still layout it is a 720 px block. An empty
+  image leaves the prototype's hero untouched, and the owner flow test needs
+  `#hero img`.
+- **`.outro h2` and `.list h2` reset letter-spacing and text wrapping,** because
+  `site.css`'s `h2` rules otherwise moved the outro heading's line break and the panel's
+  height.
+- **Staff preview.** On `?preview=1` (or `?edit=1`) Home shows draft and waiting pins
+  using their working copy, and the script polls `/api/public/map-pins?preview=1`; in
+  edit mode it doesn't poll, or a preview would revert to the public map after 30 s. The
+  ribbon "Preview — includes drafts" (§9.5) shows whenever staff preview Home, even with
+  no CMS drafts, because draft pins are records rather than blocks; it sits under the
+  top bar, where it covers neither the phone card's buttons nor the HUD.
+- **"Reduce motion" sits above the HUD on desktop and under the top bar on phones,**
+  hidden until JavaScript runs. It changes motion live (stops Lenis, clears the
+  shutter's inline styles) and writes `srca_motion` (SameSite=Lax, a year, Secure on
+  https). §7.11 puts it "in the HUD area", but the HUD is `aria-hidden`, so the button
+  can't go inside it. The visitor's own choice wins over the system's
+  `prefers-reduced-motion`: the spec doesn't say which wins, and a toggle the visitor
+  chose should.
+- **"Load detailed map" appears only when MapLibre was skipped for connection reasons,**
+  not when WebGL is missing: without WebGL it couldn't load anyway.
+- **Card photos load as their stop comes near** (`data-src`, a one-stop look-ahead, stop
+  1 fetched once the intro begins), not with the page (§16).
+- **Project pages get a static map:** a 640×360 canvas framed with span 700 at the
+  rounded public location, decorative, with the area as its caption, inside the
+  existing `data-project-map` slot. No new CMS key, and the phase 3 test's slot stays.
+- **§7.9's illustrations are seeded into `db/seed.sql`** (site assets, not example data)
+  through a generated, marked section written by `node scripts/art-export.mjs`,
+  mirroring the brand kit's logo section; the SHA-256 is the natural key, so the seed
+  can run twice.
+- **Removed:** Home's phase 4 hero and featured-card partials and their CSS, and
+  `home.ejs`'s fallback that linked the tour files in the body, now that the tour
+  partials replace them and the route passes the files to the layout's `<head>`.
+
+### Accessibility of the tour (§7.11, WCAG 2.2)
+- **The MapLibre canvas gets `tabindex="-1"`** (public tour and pin editor): `#map` is
+  `aria-hidden`, and MapLibre's focusable canvas would add an invisible tab stop. In the
+  editor, keyboard placement uses the selected pin's arrow keys and the coordinate
+  fields.
+- **Only `#story` and `#featured` links are intercepted** (§7.4's two), and focus moves to
+  `#featured`; "Show on map" in the list focuses that stop's pin after the flight. The
+  prototype intercepted every `#` link, which broke the layout's skip link to `#main`.
+- **Focus after tour navigation (2.4.3)** goes to the same arrow on the destination card
+  (or its title when that arrow is disabled); Finish goes to the outro heading, Back to
+  the start to the `h1`, Load detailed map to Reduce motion. Focus moves after the flight
+  lands, never onto anything inert.
+- **Hero elements get `visibility: hidden` once faded to 0,** because the pills are now
+  links and must leave the tab order when invisible.
+- **Pins are tabbable only while wholly on the stage,** below the `scroll-padding-top`
+  line and not under an open card (2.4.3, 2.4.11). The stage uses `overflow: clip` (with
+  `overflow: hidden` as the fallback and a scroll reset) so nothing can scroll the sticky
+  map out of view.
+- **The 44 px rule is met with real 44 px boxes,** not invisible hit areas: the hero
+  pills are taller than the prototype's 32 px labels, and cards grow about 14 px.
+- **The rail's label is "{place}: go to {name}",** because axe reported
+  label-content-name-mismatch (2.5.3) for "Go to {name}".
+- **"Skip the map tour" also carries the site's `skip-link` class:** it shows over the
+  dark top bar, and the contrast test treats `a.skip-link` that way; the prototype's
+  `.skip` rules still place it.
+- **The active pin's permanent label (§7.8 rule 4) stays beside the pin while it fits,**
+  otherwise it is centred above the pin, wrapped and kept 16 px from the stage edges;
+  "above" keeps it off the connector, which comes from the side on desktop and from
+  below on a phone.
+- **Pin labels follow 1.4.13:** a hover label can itself be hovered, and Escape dismisses
+  hover and focus labels. The active pin's label is part of the stop, not hover content,
+  so it stays.
+- **A pin with keyboard focus is exempt from the 45 % hold dimming** (1.4.11); hovered
+  pins are not, to keep §7.8's dimming otherwise intact.
+
+### Performance (§16)
+- **`public/css/**` and `public/js/**` are served brotli quality 11,** compressed once per
+  file per process and kept in memory (`brotliStatic` in `src/app.js`). Pages keep
+  `compression`'s quality 4, since they are built per request. Vendor files are
+  excluded: they load after first paint, and MapLibre is too large to hold twice.
+- **Unversioned ES modules under `public/js/` are served `no-cache` with an ETag,** never
+  cached for a fixed time. Their importer is a year-cached `?v=` URL, and a stale module
+  missing an export would stop the page's script from linking. Versioning the import
+  specifiers was rejected: it needs content rewriting and transitive hashes, and tests
+  import `/js/map/core.js` by its plain URL to share the tour's module instance.
+- **Home leaves out the body-font preload and doesn't `modulepreload` the tour's
+  imports.** On the 3G preset every byte fetched beside the render-blocking CSS delays
+  the first paint, whatever its priority. Measured first paint 4.78–4.84 s over HTTP/2
+  and 4.80–4.94 s over HTTP/1.1 (5.18–5.34 s before); the canvas map draws at about
+  8 s on HTTP/2. Other pages keep the font preload. Method and figures:
+  `docs/PERFORMANCE.md`, `scripts/perf-3g.mjs`; re-measured on the deployed site in
+  phase 8/9.
+- **`docs/PERFORMANCE.md` was started in phase 5 with Home's figures,** because the
+  measurements behind these choices belong there; phase 9 extends it to every page and
+  the field app's 250 KB budget.
+
+## 29. Map pins and the pin editor (phase 5)
+
+### What a pin may do (`src/services/pins.js`)
+- **Out-of-bounds points are refused (422 "Set a location inside the Solomon Islands.")
+  rather than clamped.** §21.1 #7 says rejected, and a silent clamp could move a pin to
+  another island unnoticed. The point is rounded first, as `services/projects.js` does,
+  so a point that rounds onto the edge is accepted.
+- **"Has an approved entry" is `v_project_progress.public_approved_report_count`,** both
+  for showing a pin and for refusing to publish it: the same column the Project board
+  reads, so a hidden example entry never qualifies a real project.
+- **Moving a pin moves the project's public location at once and isn't held for
+  approval:** it isn't a versioned field, and the project form already lets editors
+  change it directly. The move is audited as `project.update` and also bumps the pin's
+  `updated_at`, so another editor's open form detects it.
+- **A form that moves the pin also sends the point it loaded (`fromLat`/`fromLon`).** The
+  Projects screen can move a project without touching the pin, so when the project has
+  moved since, the save gets 409 "Someone else changed this pin. Reload to see their
+  version." rather than silently undoing that move. Text-only saves send no point, and
+  the editor sends a point only when the form actually moved it (rounded comparison).
+- **`PATCH` requires `updatedAt` (400 without it) and accepts `expectedUpdatedAt` as
+  another name for it:** §11.3 calls it `updatedAt`, the team convention
+  `expectedUpdatedAt`, and requiring it means the conflict check can't be skipped by
+  accident.
+- **Validation follows §9.5's order:** rules 2–3 (card text, then location) on every
+  save; rules 4–5 (photo consent, an approved entry) plus "the photo is publicly usable"
+  when publishing or sending for approval, so the inbox never fills with pins an admin
+  could never approve.
+- **A chosen photo must have a library description before Publish, Send for approval or
+  Approve (422 `missing_alt`, §8.7).** The fallback to the project's latest field photo
+  is exempt, because nobody chose it; the tour then uses the CMS wording "Photo from
+  {project}". Choosing a different photo without a consent tick resets
+  `photoConsentConfirmed` to false on the server, since §9.5 says a new photo starts
+  unticked.
+- **Approval (§4 note 1, §8.5).** Choosing Published while approval is required (and the
+  person isn't an admin) becomes Send for approval. A pin already on the map keeps
+  status `published` and its live version, with `approval_requested_at` set; a pin not
+  yet live goes to `in_review`. Asking for approval never takes a pin off the map, as
+  with stories. Draft and Withdrawn never wait for approval, but taking a live pin down
+  needs publish permission. `POST /:id/send-back {note}` (admins only) is "Send back with
+  a note"; Approve is `POST /:id/publish` by an admin.
+- **Reorder accepts `{id, move: −1|1}` (swap with a neighbour) or `{ids: [...]}`;** a full
+  order that doesn't name exactly the current pins gets 409 `order_changed`. Only rows
+  whose number changes are rewritten, so other editors' open forms stay valid. While
+  approval is required, an editor who changes the order of published pins gets 403
+  `approval_required`, as the website lists do. The editor sends `{id, move}`, which is
+  §9.5's "swaps neighbours" and can't conflict with a list someone else changed.
+- **Delete is a soft delete that also clears the approval request and leaves gaps in
+  `tour_order`:** admin Home counts `approval_requested_at` even on deleted rows, and
+  renumbering would make everyone else's open forms stale.
+
+### What the public API shows (§7.10, §11.1)
+- **`isExample` is true when the pin, its project, its photo or its displayed figure is
+  example data:** §2.3 badges anything sample on the card. A real pin can therefore
+  carry the badge while the only public figure is the demo's example one.
+- **Each card's figure is the project's first `v_project_results` row by metric id,** the
+  same first figure its project page lists. Beyond §11.1 each feature adds
+  `valueText`, `unitText` and `asOfText` in the site's own number and date format,
+  `projectSlug`, and `photoWidth`/`photoHeight`; `photoAlt` is null when the photo has no
+  description, so the page uses its CMS wording instead.
+- **`formatFigure` moved to `src/services/metrics.js`:** it is the display format of
+  metric values, and a service importing it from a route made an import cycle.
+- **`projectUrl` is `/our-businesses/{slug}` when a published, visible business profile
+  exists, otherwise `/projects/{slug}`** (§7.7 "See project").
+- **Demo seed (§7.14):** `card_title` is left empty, so each card shows its project or
+  business name (which already match §7.14's titles); no photo is chosen, so each card
+  uses its project's newest usable example photo; `published_by` is the demo editor; the
+  section can run twice.
+
+### The pin editor (`/admin/map`, §9.5)
+- **It renders its own full page (no admin shell),** because §9.5 asks for a full-height
+  map with its own "Back to admin" header and the shell's sidebar would cover the map.
+  It loads `site.css`, `tour.css` and `pin-editor.css` (not `admin.css`, whose global
+  rules would restyle the ported panel); the few admin classes the media picker uses are
+  restyled in `pin-editor.css`.
+- **The page embeds the same payload `GET /api/admin/map-pins` returns,** so the list
+  draws on first paint; the API is read again only after a 404, a reorder conflict or a
+  removal. The preview's figure comes from the editor's own pin record (the same
+  first-figure rule as the public card), whatever the pin's status.
+- **Error messages follow the porting map** (403 → permission, 409 → conflict, otherwise
+  the connection message) with exact exceptions where that would mislead: 404 → "That
+  pin was removed elsewhere."; 400/422, other 409s and 403 `approval_required` show the
+  server's own sentence; 401 and an expired form say signed out or page open too long.
+- **Saving sends the status with the save,** and the server publishes or sends for
+  approval in the same transaction; the toast is the server's message, because only the
+  server knows whether a publish went live or was sent for approval.
+- **Status choices:** "Send for approval" is offered to every editing role and
+  "Published" only to people who may publish without approval (§9.5's list). A current
+  status the person can't choose is shown as an extra option, so the select never
+  misreports it.
+- **Escape closes the delete question, then the form, then the panel;** "Show pins"
+  brings a closed panel back, and the camera then treats panel and sheet as 0. Leaving
+  the page stays the "Back to admin" link's job.
+- **Feature a project leaves the card text empty, and the location empty when the
+  project has none** (hint "Click the map to place this project."): inventing a point
+  would silently move the project's public location.
+- **The consent box shows only when a photo is chosen** (library or upload): with "latest
+  approved photo" the card uses field photos whose consent is already recorded.
+- **Upload asks for the description before the file,** so nothing reaches the library
+  without the staff member's own words (the media picker's `requireDescription`, used
+  only here; website image blocks have their own description field, and asking twice
+  would be redundant entry, WCAG 3.3.7). A duplicate upload keeps the library's existing
+  description.
+- **Panel text is 16 px, checkboxes, radios and the slider are drawn in ink, the delete
+  question's buttons ink on white, and fields get `site.css`'s muted bottom edge:** §9.1
+  sets 16 px for admin type, and the prototype's coral controls and `#c6d6d2` borders
+  miss WCAG 1.4.11's 3:1. The preview card keeps the public card's sizes.
+- **Restore is hidden on the version the form already shows;** restoring it would change
+  nothing. **Preview tour opens `/?preview=1` in a new tab** (announced as such), so the
+  editor keeps its place.
+- **The approval review is drawn inside the pin editor,** because Approvals links each
+  pin row to `/admin/map?pin=<id>`; it shows only for a waiting pin and a person who may
+  approve. The "Sent for approval" card is the saved copy, not the form, so Approve
+  refuses after any form change and asks the admin to Save or Cancel first. The two
+  cards sit side by side while each column is at least 170 px and stack on a narrow
+  sheet; neither is inert, so screen readers read both. The deep link scrolls to the
+  review and focuses its heading. Toasts: "Approved. The public map will update for
+  visitors within a minute." and "Sent back with your note. The editor sees it when they
+  open this pin."
+
+## 30. Tests (phase 5)
+- **Read the page, don't hard-code the seed:** stop count, titles, areas and every
+  visitor-facing word come from `core.js` data and `#tour-strings`, because `pin-flow`
+  publishes a seventh pin earlier in the same run and the owner can reword any CMS text.
+- **The rail is tested on desktop only;** the phone run asserts that the rail, scale bar
+  and example chip are hidden (§7.7) and uses the bottom sheet's Previous/Next.
+- **"By scrolling" uses real mouse-wheel input plus the §7.4 snap,** measuring the
+  wheel-to-pixel ratio at the top of the tour, where it never snaps: Lenis multiplies by
+  0.9 and phone emulation divides by the pixel ratio, so a fixed delta would behave
+  differently per device.
+- **The connector is checked by sampling overlay-canvas pixels** along the line from the
+  card's edge (from `connector.js`'s `cardBox`) to the active pin's ring, plus a ring
+  check round every other pin: the only way to see a canvas drawing. A scratch run
+  scored 1.0 for the active pin and 0 for every other.
+- **Reduced-motion checks wait for the state `evalState` gives for the scroll position,
+  then two frames;** a fixed two-frame wait was flaky. The one fixed wait (1 s) shows
+  that no snap arrives, since a snap would start 160 ms after scrolling stops.
+- **`pin-flow` builds its own project and approved entry** (admin creates it, `field2`
+  posts a photo with no people, the editor approves): all six seed projects already have
+  pins, and `field` must keep exactly the example projects for the offline spec. It types
+  coordinates with 4 decimals to check the rounding in the editor, the project and the
+  API. Its visitor waits for the real 30 s poll (timeout 45 s) and asserts the pin
+  arrived at most 35 s after the save, on the same page (no reload), after a 200 from the
+  API; the poll interval is not shortened for the test.
+- **Home's featured tests set the seeded pins aside with a soft delete and put them
+  back,** so other tests in the file keep the demo seed and the one-live-pin-per-project
+  index still applies.

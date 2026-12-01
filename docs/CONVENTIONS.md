@@ -34,14 +34,14 @@ fixed** and the owning engineer replaces the body (then drops the mark here).
 
 | Area | Files |
 |---|---|
-| Foundation (scaffold) | `package.json`, lockfile, `server.js`, `Procfile`, `.env*`, `.gitignore`, `src/app.js`, `src/config.js`, `src/db.js`, `src/logger.js`, `src/jobs.js`, `src/middleware/{errors,https}.js`, `src/routes/health.js`, `src/routes/api/admin.js` (the auto-loader only), `scripts/{db-reset,vendor,zip,smoke}.mjs`, `scripts/lib/*`, `tests/helpers/{testDb,app}.js`, `tests/api/health.test.js`, `public/vendor/**`, `public/fonts/**`, this file |
+| Foundation (scaffold) | `package.json`, lockfile, `server.js`, `Procfile`, `.env*`, `.gitignore`, `src/app.js`, `src/config.js`, `src/db.js`, `src/logger.js`, `src/jobs.js`, `src/middleware/{errors,https}.js`, `src/routes/health.js`, `src/routes/api/admin.js` (the auto-loader only), `scripts/{db-reset,vendor,zip,smoke,perf-3g}.mjs`, `scripts/lib/*`, `tests/helpers/{testDb,app}.js`, `tests/api/{health,static-assets}.test.js` (`static-assets` guards `src/app.js`'s caching and brotli rules), `public/vendor/**`, `public/fonts/**`, this file |
 | Database | `db/*.sql`, `db/erd.md`, `db/normalization.md` |
 | Auth & security | `src/middleware/{auth,csrf,rateLimits}.js`, `src/services/{audit,users}.js`, `src/routes/auth.js`, `src/views/public/auth/*`, `src/content/pages/auth.js`, `src/data/common-passwords.txt`, `src/jobs/auth.js`, `scripts/create-admin.mjs`, `tests/helpers/auth.js` |
 | Roles | `src/middleware/roles.js` (change only with §4) |
 | CMS | `src/services/{cms,versions}.js`, `src/middleware/cmsLocals.js`, `src/content/registry.js`, `src/content/pages/*.js` except `global.js`, `auth.js` and `emails.js` (so `_page.js`, `errors.js`, `forms.js` and the page modules) |
 | Settings | `src/services/settings.js` |
-| Public site | `src/routes/public.js`, `src/routes/site/*.js` except the inquiry form's and brand's rows, `src/routes/api/public.js` (results API built in P3; STUB for map pins until P5), `src/views/layouts/{public,bare}.ejs`, `src/views/public/*.ejs` (including `error.ejs`), `src/views/partials/public/*` (including `data/*`, the P3 figure, card, progress, story, business-figure and photo partials), `public/css/site.css`, `public/js/site/*`, `src/content/pages/global.js`, `src/data/countries.js` (the inquiry-form country and state lists) |
-| Admin | `src/views/layouts/admin.ejs`, `src/routes/admin/*.js` except `team.js`, `account.js` and the review, consent, stories and P4 rows, `src/routes/api/admin/*.js`, `src/views/admin/*` except those rows' folders, `src/views/partials/admin/*`, `public/css/admin.css`, `public/js/admin/*` except `team.js`, `docs/ADMIN_GUIDE.md` |
+| Public site | `src/routes/public.js`, `src/routes/site/*.js` except the inquiry form's and brand's rows, `src/routes/api/public.js` (the results API; the map-pins route is the Map pins row's), `src/views/layouts/{public,bare}.ejs`, `src/views/public/*.ejs` (including `error.ejs`; `home.ejs` with the Map tour row), `src/views/partials/public/*` except the Map tour row's `tour-*.ejs` (including `data/*`, the P3 figure, card, progress, story, business-figure and photo partials), `public/css/site.css`, `public/js/site/*` except `static-map.js`, `src/content/pages/global.js`, `src/data/countries.js` (the inquiry-form country and state lists) |
+| Admin | `src/views/layouts/admin.ejs`, `src/routes/admin/*.js` except `team.js`, `account.js` and the review, consent, stories, P4 and P5 rows, `src/routes/api/admin/*.js` except the P4 and P5 rows', `src/views/admin/*` except those rows' folders, `src/views/partials/admin/*`, `public/css/admin.css`, `public/js/admin/*` except `team.js` and those rows', `docs/ADMIN_GUIDE.md` |
 | Review & approvals (P3) | `src/services/{reports,approvals,metrics}.js`, `src/services/approvals/*.js` (one file per inbox section), `src/routes/admin/{entries,approvals,metrics}.js`, `src/views/admin/{entries,approvals,metrics}/*`, `public/js/admin/entries.js`, admin Home's phase 3 parts (`src/routes/admin/home.js`, `src/views/admin/home.ejs`) |
 | People & consent (P3) | `src/routes/admin/consent.js`, `src/views/admin/consent/*`, `public/js/admin/consent.js`, the admin and withdrawal half of `src/services/consent.js` (the field half stays with Field app) |
 | Stories & businesses (P3) | `src/services/{stories,businesses}.js`, `src/routes/admin/{stories,businesses}.js`, `src/views/admin/{stories,businesses}/*`, `public/js/admin/stories.js`, `scripts/make-demo-images.mjs`, the Phase 3 section of `db/seed-demo.sql` |
@@ -53,8 +53,11 @@ fixed** and the owning engineer replaces the body (then drops the mark here).
 | Media library (P4) | the library half of `src/services/media.js` (from `LIBRARY_PX` down), `src/routes/admin/{media,documents}.js`, `src/routes/api/admin/media.js`, `src/views/admin/{media,documents}/*`, `public/js/admin/{media,media-picker,resize}.js`, `tests/api/media-library.test.js` |
 | Settings & brand (P4) | `src/routes/admin/{settings,website-settings}.js`, `src/views/admin/{settings,website-settings}/*`, `public/js/admin/settings.js`, `src/routes/site/brand-css.js`, admin Home's phase 4 cards (`src/routes/admin/home.js`, `src/views/admin/home.ejs`), `tests/api/settings-screen.test.js` |
 | Brand kit (P4) | `brand/**`, `public/brand/**`, `public/field/icons/**`, `scripts/brand-export.mjs`, the generated `-- >>> brand kit logos` section of `db/seed.sql` (never hand-edit it: change `brand/*.svg` and run `npm run brand:export`), `tests/api/brand-files.test.js` |
+| Map tour (P5) | `public/js/map/{core,art,canvas,connector,tour}.js`, `public/css/tour.css`, `src/views/partials/public/tour-{stage,list,svg-defs,icon}.ejs`, Home's tour (`src/views/public/home.ejs`, `src/content/pages/home.js`), the project page's static map (`public/js/site/static-map.js`), `tests/fixtures/prototype/index.html` (Appendix C byte for byte; never edit), `docs/TOUR_COMPARISON.md`, `docs/img/tour/*`, `tests/e2e/{tour,pin-flow}.spec.js`, `tests/e2e/helpers/tour.js`, `scripts/art-export.mjs` and the generated `-- >>> map illustrations` section of `db/seed.sql` (§7.9's six scenes in the media library; never hand-edit it: change `art.js` and run `node scripts/art-export.mjs`), `tests/api/map-art.test.js` |
+| Map pins (P5) | `src/services/{pins,approvals-pins}.js`, `src/services/approvals/map-pins.js`, `src/routes/api/admin/map-pins.js`, the `GET /map-pins` route in `src/routes/api/public.js`, the §7.14 section of `db/seed-demo.sql`, `tests/api/pins.test.js` |
+| Pin editor (P5) | `src/routes/admin/map.js`, `src/views/admin/map/*`, `public/js/admin/pins.js`, `public/css/pin-editor.css`, `tests/api/admin-map.test.js` |
 | Media serving | `src/routes/media.js` |
-| Deploy | `src/routes/wellKnown.js` (STUB), `.platform/`, `.ebextensions/`, `infra/`, `certs/` |
+| Deploy | `src/routes/wellKnown.js` (STUB), `.platform/`, `.ebextensions/`, `infra/`, `certs/`, `docs/PERFORMANCE.md` (started in P5 with Home's figures; P8/P9 re-measure on the deployed site and add every page) |
 | Tests | each area owns `tests/api/<area>.test.js` and `tests/e2e/<area>.spec.js`; the phase 4 acceptance tests (`tests/api/{content-coverage,contrast}.test.js`, `tests/e2e/{owner,nav,a11y-public}.spec.js`) guard every area; shared (change with care): `tests/helpers/*`, `tests/fixtures/*` (rebuilt by `make-fixtures.mjs`), and the e2e infrastructure `playwright.config.js`, `tests/e2e/global-{setup,teardown}.js`, `tests/e2e/helpers/*`, `tests/e2e/fixtures/*` |
 
 `README.md` and `docs/DECISIONS.md` are written by the phase gate only: return your
@@ -66,7 +69,7 @@ decisions in your report instead.
 `const app = await createApp()`. Order: request id → `renderPage` → pino-http → trust
 proxy (2 hops: the ALB, then Beanstalk's nginx; see the app.js comment) → HTTPS
 fallback → helmet (the §15 CSP plus `frame-src 'self'` for the §8.3 editor iframe) →
-compression → static `public/` → body parsers (urlencoded 64 kB, `extended:false`; JSON 256 kB) →
+compression → `brotliStatic` (`public/css`, `public/js`) → static `public/` → body parsers (urlencoded 64 kB, `extended:false`; JSON 256 kB) →
 `GET /api/health` → session → `loadUser` → `csrf` → `cmsLocals` → routes → 404 → error handler.
 Under `/admin`, `adminShellLocals` (sidebar data) runs before the role guard, so every
 admin page, including the guard's own 403 and area files that sort before `areas.js`,
@@ -307,8 +310,11 @@ No admin text below 16 px.
 
 ### Public layout — `src/views/layouts/public.ejs`, `public/css/site.css`
 Locals (all optional): `title` (tab title, already read from the CMS), `description`,
-`bodyClass` (`site--map` floats the bar over the Home map), `styles` and `scripts`
-(arrays of paths under `public/`, loaded through `asset()`). Menu and footer labels are
+`bodyClass` (`site--map` fixes the bar on Home; it floats, translucent, only while
+`tour.js` keeps `site--bar-float` on `<body>`, i.e. while the map is under it, and is
+solid `--deep` over the light sections and without JavaScript), `styles` and `scripts`
+(arrays of paths under `public/`, loaded through `asset()`), `previewPins` (Home in
+staff preview: the ribbon reads "Preview — includes drafts", §9.5). Menu and footer labels are
 CMS blocks; their links are fixed in the templates (§6.1). Shared classes: `.wrap`,
 `.section(--sand|--tight)`, `.page-hero(__title|__intro|__kicker|__pills|__meta)`,
 `.surface-dark` / `.surface-light`, `.button(--primary|--on-dark|--large|--external)`,
@@ -331,6 +337,14 @@ message with `data-cms-key` (§8.1; the content-coverage test fails without it).
 
 ### Static assets
 Reference with `asset('/css/site.css')` → `/css/site.css?v=<hash>` (cached for a year).
+`public/css/**` and `public/js/**` go out brotli quality 11, compressed once per file and
+kept in memory (`brotliStatic` in `src/app.js`); everything else goes through
+`compression`. ES modules a page reaches through `import` are asked for without `?v=`
+and are served `no-cache` (revalidated against their ETag), so a year-cached importer is
+never paired with an old module after a deploy; their importer is the versioned
+`<script>`. Page speed is checked with `node scripts/perf-3g.mjs <path>` (§16 3G preset;
+`docs/PERFORMANCE.md`). The public layout's `preloadFont: false` leaves out the body
+font's preload (Home only).
 `public/vendor/**`, `public/fonts/**`, `public/brand/**` are always cached for a year,
 so never change a file there in place; add a new name. Brand files live under a version
 folder (`/brand/v1/…`): when the artwork changes, bump `BRAND_VERSION` in
@@ -449,8 +463,9 @@ businesses") lists project text and business profiles sent for approval; the web
 own page text and images are a separate section, `website_pages` (20, "Website
 changes: page text and images", one row per page, opening `/admin/website/review`),
 defined in `src/services/approvals-website.js` and re-exported by
-`approvals/website-pages.js`. P5 adds `approvals/map-pins.js` (30), P7 the university
-sources (50). Admin Home's "Website
+`approvals/website-pages.js`. Map pins (30, "Map pins sent for approval", key `map_pins`)
+live in `src/services/approvals-pins.js`, re-exported by `approvals/map-pins.js`; each
+row opens `/admin/map?pin=<id>`. P7 adds the university sources (50). Admin Home's "Website
 changes waiting" card counts `approval_requested_at` on six tables, so every kind that
 can be sent for approval must be listed in a source.
 
@@ -480,7 +495,7 @@ entries waiting for review, and hidden example entries, did not exist (§2.2, §
 whereas §5.3's `on_schedule_pct` counts sent check-ins, which staff and the phone see.
 The P5 map uses the same columns. Recent check-ins on a project page read
 `v_checkins.public_state`. `formatFigure(value, {unit, valueType})`
-formats numbers. Partials: `figure` (label, number, "As of", "How we count this",
+(`src/services/metrics.js`) formats numbers. Partials: `figure` (label, number, "As of", "How we count this",
 and for signed-in staff the "Where does this number come from?" link, from
 `res.locals.showSources`), `project-card`, `progress`, `story`, `business-figures`,
 `photos`. Shared figure words are CMS keys `impact.results.{as_of, how_we_count,
@@ -580,6 +595,86 @@ cache, ETag; `?preview=1` shows staff the draft). `public/js/admin/settings.js` 
 the live check and the refusal agree. The logo is the CMS image `global.brand.logo`;
 the name `global.brand.full_name` / `short_name`.
 
+### Map tour modules — `public/js/map/*.js` (§7, Appendix C)
+The prototype ported, not rewritten: function bodies are its own lines; every change
+is one the porting map lists and is marked `Port:` in the code. Only `tour.js` and the
+editor's `pins.js` touch the DOM, so Node tests and the server import the rest.
+- `coastline.js` (Field app row): `PATHS`, `proj`, `unproj`, `rings`, `toFC`, `BOUNDS`
+  (lat1 −4.9), `KM`, `CX`, `K`, `LON0`, `LAT0`.
+- `core.js`: `clamp`, `eio`, `eo`, `back`, `r2`, `WORDS`/`word(n)` (§7.10 spelled-out
+  counts); live bindings `W`, `H`, `mobile`, `reduce`, `pins`, `N`, `SEG`, `T`, `HOLD`,
+  `OUTRO_P`, changed **only** through `setStage(w, h)`, `setReduce(on)`, `setPins(list)`
+  (each clears the flight cache; `clearCache()` too); `buildTimeline`, `storyHeight(vh)`,
+  `segAt`, `overview`, `outroFrame`, `frameAt(p, tx, ty, k)`, `stopFrame`, `holdFrame`,
+  `zoomPath`, `flight`, `toML`, `evalState(p)`, `snapTarget(p, dir)` (dir ±1 from the
+  caller's scroll listener); `clean(id, d)` (the browser's guard; adds `focusName`,
+  `photoAlt`, `photoW`/`photoH` (the photo's pixel size, 0 when unknown), `metric`,
+  `url`, `isExample`), `placed`, `isPublic`, `byOrder`, and the API adapter
+  `fromFeature` / `fromCollection` (§11.1 Feature → `clean()` record; `photoW`/`photoH`
+  come from the Feature's `photoWidth`/`photoHeight`);
+  `phys`, `mapStyle()`, `MAP_OPTIONS`.
+- `art.js`: `esc`, `fill(text, vars)` (CMS `{token}`s), `I`, `PILLARS`, `PINI`, `ARROW`,
+  `UPDOWN`, `palm`, `scene`, `ART` (the six §7.9 scenes; they need the
+  `tour-svg-defs.ejs` partial on the page), `metricText(m, template)`,
+  `artHTML(r, size, defer)` (prints width/height from `photoW`/`photoH`, scaled for
+  `"thumb"`; `defer` writes `data-src` for the tour's cards, which tour.js swaps in as
+  each stop comes near), `exampleBadge(p, label)`, `cardBody(p, tag, idp, n, {seeProject,
+  metricLine})`: the one card component for the tour, the Featured list and the
+  editor's preview.
+- `canvas.js`: `LABELS`, `coastPaths`, `canvasProjection`, `drawCanvasBase`,
+  `drawGraticule`, `drawLabels`, `accentRGB` (reads `--accent`), `drawStaticMap(canvas,
+  {lon, lat, span})` (project pages, via `public/js/site/static-map.js`).
+- `connector.js`: `cardBox(el, a, {mobile, reduce})`, `drawConnector(ctx, {box, px, py,
+  a, mobile, reduce, active, hl, rgb})` (§7.8 line, ring and notch, on the overlay canvas).
+- `tour.js`: the page. Reads `#pins-data` (the API's FeatureCollection) and
+  `#tour-strings` (every visitor-facing word, keyed by CMS key), polls
+  `/api/public/map-pins` every 30 s with `If-None-Match` while visible (`?preview=1`
+  when `#story[data-preview="1"]`), keeps `site--bar-float` on `<body>` (see Public
+  layout), and writes the `srca_motion` cookie (`reduce`|`full`, a year) from the
+  "Reduce motion" toggle; the cookie wins over `prefers-reduced-motion`.
+- `tour.css` (Home and the pin editor): the prototype's CSS. Its still layout (edit
+  mode `.story--static`, and `html:not(.js)`) is one selector list. `.story` is the
+  tour's track: don't reuse that class name on Home.
+
+### Map pins — `src/services/pins.js` (§7.10, §9.5, §11.1, §11.3)
+Public: `listPublicPins({preview})` (the one §7.10 gate, photo rule and order; preview
+adds draft and waiting pins for signed-in staff, every other rule still applies),
+`toFeature` / `toFeatureCollection` / `pinFeatureCollection` (the API body and Home's
+`#pins-data`; properties add `metric.{valueText,unitText,asOfText}`, `projectSlug` and
+`photoWidth`/`photoHeight`), `strongEtag(body)`, `etagMatches(header, etag)`. Home's
+Featured list and `pinsData` come from one `listPublicPins` call (`homeData` in
+`src/routes/public.js`), which also passes `pinsEtag` (the API's ETag for that body,
+printed as `#pins-data[data-etag]`) so the tour's first poll is a 304.
+Editor: `listPins` / `getPin` (every status, tour order, the form's fields, `live`,
+`problems`, `isPublic`, `metric`), `featurableProjects`, `editorPermissions(user)`
+(`canEdit`, `canPublish`, `canApprove`, `sendForApproval`), `EDITOR_LIMITS`;
+`createPin`, `updatePin` (needs `updatedAt`; 409 `stale_update`, also when a move's
+`fromLat`/`fromLon` no longer match the project's location; 404 "That pin was removed
+elsewhere."), `publishPin` (refuses a chosen photo with no description: 422
+`missing_alt`, §8.7), `sendBackPin`, `removePin` (soft), `reorderPins`
+(`{id, move}` or `{ids}`), `pinVersions`, `restorePinVersion`. A pin's location **is**
+its project's public location: saving a point rounds it (`roundCoord`), refuses it
+outside `PUBLIC_BOUNDS` (422 `invalid_location`) and audits `project.update`. Messages
+are §9.5's (`MESSAGES`). The JSON API and its error codes are listed in the header of
+`src/routes/api/admin/map-pins.js`.
+
+### Pin editor — `/admin/map` (§9.5)
+Drawn without the admin shell (`layout: null`, `<main id="main">`); its data is one
+`#pin-editor-data` element (permissions including `canApprove`, bounds, API addresses,
+card words, pins, featurable projects). Stable hooks for tests: `#addPin`, `#f-project`,
+`#f-title`, `#f-desc`, `#f-lat`, `#f-lon` (fire `change` to re-frame), `#f-span`,
+`#f-status`, `#f-status-note` (the send-back note, or "waiting for an admin"), `#f-save`,
+`#toast`, `.arow[data-edit]`, `[data-move]`, `.apin.sel`, `#f-del` / `#f-del-yes`,
+`#f-versions`, `[data-vprev]` / `[data-vrestore]`, `#previewTour`, `#f-photo-alt` /
+`#f-photo-err` (the upload's description, asked for before the file), `#showPanel` (the
+second Escape closes the panel). `/admin/map?pin=<id>` opens that pin; for an admin a
+pin waiting for approval shows `#f-review` (`#f-review-h`, `#f-live` beside `#f-sent`,
+`#f-approve`, `#f-note`, `#f-sendback`, `#f-review-err`). `public/js/admin/pins.js` also
+exports `approvePin`, `sendBack`, `pinFromQuery` and `moved` for Node tests; its `recOf`
+sends a point only when the form moved it, with the loaded point as `fromLat`/`fromLon`.
+The media picker's `requireDescription: true` (used here) asks for a new upload's
+description before its file.
+
 ## 5. How to add…
 
 - **An admin area:** create `src/routes/admin/<area>.js` that default-exports a
@@ -625,7 +720,12 @@ the name `global.brand.full_name` / `short_name`.
   Every public page: `helpers/site-pages.js` (`publicRoutes`, `discoverPages`,
   `pageLinks`; the API tests use it too, passing the app's modules in); the owner's
   own content filled in (contact person, board member, partner, report):
-  `helpers/owner-content.js` (`fillOwnerContent`).
+  `helpers/owner-content.js` (`fillOwnerContent`). The Home tour: `helpers/tour.js`
+  (`openTour`, `tourModel`, `readTour`, `settle`, `wheelScale`, `aimAtMap`,
+  `scrollGesture`, `expectStop`, `expectOutro`, `expectNumbersMatch`,
+  `expectConnector`, `measureConnector`, `fill`, `countWord`, `railPlace`, `yAt`, `pIn`).
+  `tour.spec.js` takes about 4 minutes and `pin-flow.spec.js` about 40 s (it waits for
+  the real 30 s poll).
   Global setup also creates `field2` (`e2e-field2@example.org`, on no project) for
   specs that set up their own project; `field` must keep exactly the example
   projects (the offline spec counts them).

@@ -1,0 +1,954 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solomon Islands Project Map (copy)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap">
+<style>
+/* VOICE: calm and warm, a field atlas rather than an ad.
+   IDEA: a sea chart you sail across island to island, with a field card pinned at each stop; the pins come from an admin list.
+   PICTURE: the islands themselves (Natural Earth coastlines), drawn by MapLibre, full-bleed on a deep-ocean chart.
+   COLOUR and TYPE: deep ocean, lagoon halo, reef-coral pins, forest land with sand rims; Instrument Serif display, Figtree text.
+   LAYOUT: sticky full-screen chart; card left on desktop, bottom sheet on phones; stop rail right; admin panel slides over the left. */
+:root{color-scheme:dark;--deep:#041e26;--lagoon:#5fd3c6;--coral:#ff6b57;--sand:#efe6d3;--paper:#fbfcfa;--ink:#0b2f38;--muted:#557079;--text:#e8f2f0;--text2:#a7c3c1;--line:#d3e0dd;--r:18px}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--deep);color:var(--text);font:16px/1.55 Figtree,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+html.lenis,html.lenis body{height:auto}.lenis.lenis-smooth{scroll-behavior:auto!important}.lenis.lenis-stopped{overflow:hidden}
+[hidden]{display:none!important}
+a{color:inherit}button,input,select,textarea{font:inherit}
+:focus-visible{outline:2px solid var(--lagoon);outline-offset:3px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.skip{position:fixed;left:12px;top:-80px;z-index:50;background:var(--paper);color:var(--ink);padding:10px 14px;border-radius:10px;font-weight:600;text-decoration:none}
+.skip:focus{top:12px}
+.top{position:fixed;inset:0 0 auto;z-index:30;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px max(4vw,16px);background:linear-gradient(rgba(4,30,38,.8),rgba(4,30,38,0));pointer-events:none}
+.top>*{pointer-events:auto}
+.brand{font-weight:700;font-size:15px;text-decoration:none;display:flex;gap:8px;min-height:44px;align-items:center}
+.brand span{font-weight:500;color:var(--text2)}
+.tr{display:flex;gap:14px;align-items:center}
+.chip{font-size:12px;font-weight:600;color:var(--lagoon);border:1px solid rgba(95,211,198,.45);border-radius:99px;padding:3px 10px;white-space:nowrap}
+.tl{font-size:14px;font-weight:600;text-decoration:none;min-height:44px;display:inline-flex;align-items:center;background:none;border:0;color:inherit;cursor:pointer;padding:0}
+.tl:hover{color:var(--lagoon)}
+.tl.edit{border:1px solid rgba(232,242,240,.35);border-radius:99px;padding:0 14px}
+
+/* MapLibre essentials (its stylesheet is inlined because artifact pages may not load other hosts' CSS) */
+.maplibregl-map{overflow:hidden;-webkit-tap-highlight-color:transparent}
+.maplibregl-canvas{position:absolute;left:0;top:0}
+.maplibregl-canvas-container.maplibregl-interactive{cursor:grab}
+.maplibregl-canvas-container.maplibregl-interactive:active{cursor:grabbing}
+
+.story{position:relative;height:1000vh}
+.stage{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden;background:radial-gradient(ellipse 80% 70% at 50% 45%,#0c4655,#072f3a 60%,#041f28)}
+#map,#ov{position:absolute;inset:0;width:100%;height:100%;display:block}
+#ov{pointer-events:none}
+.veil{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 70% 60% at 50% 50%,rgba(4,30,38,.55),rgba(4,30,38,.2))}
+
+.hero{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;padding:0 5vw;pointer-events:none}
+.kick{margin:0;font-weight:600;font-size:15px;color:var(--lagoon)}
+.hero h1{margin:.08em 0 .14em;font:400 clamp(64px,12.5vw,196px)/.92 "Instrument Serif",Georgia,serif;letter-spacing:-.01em;display:flex;flex-wrap:wrap;justify-content:center;column-gap:.22em;color:#fbf7ee;text-shadow:0 4px 40px rgba(2,18,24,.6)}
+.hero h1 span{display:inline-block;will-change:transform,opacity}
+.lede{margin:0;max-width:36ch;font-size:clamp(16px,1.6vw,19px);color:#d3e4e1}
+.pillars{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:22px}
+.pillars span{font-size:13px;font-weight:600;padding:5px 12px;border-radius:99px;background:rgba(4,30,38,.55);border:1px solid rgba(232,242,240,.18)}
+.cue{position:absolute;left:50%;bottom:26px;transform:translateX(-50%);display:grid;justify-items:center;gap:8px;font-size:13px;color:var(--text2);pointer-events:none}
+.cue i{width:1px;height:42px;background:linear-gradient(var(--lagoon),transparent);transform-origin:top;animation:cue 1.9s ease-in-out infinite}
+@keyframes cue{0%{transform:scaleY(0);opacity:1}55%{transform:scaleY(1);opacity:1}100%{transform:scaleY(1);opacity:0}}
+
+.pins,.apins{position:absolute;inset:0;pointer-events:none}
+.apins{display:none}
+.pin,.apin{position:absolute;left:0;top:0;width:44px;height:44px;margin:-22px 0 0 -22px;padding:0;border:0;background:none;cursor:pointer;display:grid;place-items:center;pointer-events:auto;visibility:hidden}
+.pin::before,.apin::before{content:"";width:14px;height:14px;border-radius:50%;background:var(--coral);box-shadow:0 0 0 3px #08323c,0 3px 10px rgba(0,0,0,.45);transition:transform .35s cubic-bezier(.3,1.6,.5,1)}
+.pin::after{content:"";position:absolute;left:15px;top:15px;width:14px;height:14px;border-radius:50%;border:2px solid var(--coral);opacity:0}
+.pin.on::before{transform:scale(1.4)}
+.pin.on::after{animation:ping 1.9s ease-out infinite}
+@keyframes ping{from{transform:scale(1);opacity:.9}to{transform:scale(3.6);opacity:0}}
+.apin.draft::before{background:#08323c;border:2.5px solid var(--coral);box-shadow:0 3px 10px rgba(0,0,0,.45)}
+.apin.withdrawn::before{background:#7b9799}
+.apin.sel{cursor:grab;touch-action:none;z-index:2}
+.apin.sel::before{transform:scale(1.5);box-shadow:0 0 0 3px #fff,0 0 0 7px rgba(255,107,87,.45)}
+.tip{position:absolute;left:34px;top:50%;translate:0 -50%;white-space:nowrap;background:var(--paper);color:var(--ink);font-size:13px;font-weight:600;padding:4px 10px;border-radius:99px;opacity:0;transition:opacity .2s;pointer-events:none}
+.pin:hover .tip,.pin:focus-visible .tip,.apin:hover .tip,.apin:focus-visible .tip,.apin.sel .tip{opacity:1}
+
+.card{--base:-50%;position:absolute;left:max(4vw,24px);top:50%;width:min(420px,40vw);max-height:calc(100svh - 120px);display:flex;flex-direction:column;background:var(--paper);color:var(--ink);border-radius:var(--r);overflow:hidden;box-shadow:0 34px 70px -24px rgba(0,0,0,.65);visibility:hidden;transform:translate3d(0,var(--base),0);will-change:transform,clip-path,opacity}
+.card figure{margin:0;flex:none;aspect-ratio:5/3;overflow:hidden;background:#dcecea}
+figure>svg,figure>img{width:100%;height:100%;display:block;object-fit:cover}
+.card figure>*{transform-origin:50% 65%}
+.cb{padding:18px 22px 16px;overflow:auto}
+.pill{display:inline-flex;align-items:center;gap:6px;margin:0;font-size:13px;font-weight:600;color:#a8392a;background:#ffe8e2;border-radius:99px;padding:4px 11px 4px 8px}
+.pill svg,.where svg{width:16px;height:16px;flex:none}
+.cb h2,.item h3{margin:10px 0 2px;font-size:clamp(22px,2vw,27px);line-height:1.12;font-weight:700;letter-spacing:-.01em;text-wrap:balance}
+.where{display:flex;align-items:center;gap:5px;margin:0;font-size:14px;color:var(--muted)}
+.desc{margin:10px 0 0;font-size:16px}
+.cf{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;padding-top:10px;border-top:1px solid #e2ebe9;font-size:13px;color:var(--muted)}
+.nav{display:flex;gap:6px}
+.nav button,.mv button{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;display:grid;place-items:center}
+.nav button:hover,.mv button:hover{background:#eef6f4}.nav button:disabled,.mv button:disabled{opacity:.35;cursor:default}
+.nav svg,.mv svg{width:18px;height:18px}
+
+.rail{position:absolute;right:max(2.4vw,14px);top:50%;transform:translateY(-50%);display:grid;gap:2px;opacity:0;visibility:hidden}
+.rail button{display:flex;align-items:center;justify-content:flex-end;gap:10px;min-height:36px;border:0;padding:0 4px;background:none;color:var(--text2);font-size:13px;font-weight:500;cursor:pointer}
+.rail .l{opacity:0;translate:6px 0;transition:.25s;white-space:nowrap;background:rgba(4,30,38,.85);padding:3px 9px;border-radius:99px}
+.rail i{width:8px;height:8px;border-radius:50%;background:rgba(232,242,240,.35);transition:.25s}
+.rail button:hover .l,.rail button:focus-visible .l,.rail button.on .l{opacity:1;translate:0 0}
+.rail button.on{color:var(--text)}.rail button.on i{background:var(--coral);transform:scale(1.5)}
+
+.hud{position:absolute;right:max(2.4vw,14px);bottom:20px;display:flex;gap:18px;align-items:flex-end;font-size:12px;color:var(--text2);font-variant-numeric:tabular-nums;pointer-events:none;white-space:nowrap;text-shadow:0 1px 3px #041e26,0 0 8px #041e26}
+.bar{display:grid;gap:3px;justify-items:start}
+.bar i{display:block;height:6px;border:1.5px solid var(--text2);border-top:0}
+
+.outro{position:absolute;left:50%;bottom:max(6svh,20px);width:min(600px,calc(100% - 24px));padding:24px clamp(18px,3vw,32px) 26px;text-align:center;visibility:hidden;transform:translateX(-50%);background:rgba(4,30,38,.82);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid rgba(232,242,240,.12);border-radius:22px}
+.outro h2,.list h2{margin:0 0 8px;font:400 clamp(36px,4.6vw,54px)/1.04 "Instrument Serif",Georgia,serif}
+.outro p{margin:0 auto 18px;max-width:46ch;color:#d3e4e1}
+.btns{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+.btn{min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 18px;border-radius:99px;border:1px solid rgba(232,242,240,.35);background:rgba(4,30,38,.4);color:var(--text);font-size:15px;font-weight:600;text-decoration:none;cursor:pointer}
+.btn:hover{border-color:var(--lagoon)}
+.btn.pri{background:var(--coral);border-color:var(--coral);color:#2b0d07}
+.btn:disabled{opacity:.55;cursor:default}
+
+.list{padding:clamp(56px,8vw,110px) max(5vw,16px) clamp(40px,6vw,80px)}
+.in{max-width:1240px;margin:0 auto}
+.note{margin:0 0 30px;color:var(--text2);font-size:14px;max-width:70ch}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,310px),1fr));gap:18px}
+.item{display:flex;flex-direction:column;background:var(--paper);color:var(--ink);border-radius:var(--r);overflow:hidden}
+.item figure{margin:0;aspect-ratio:5/3;overflow:hidden;background:#dcecea}
+.item .cb{display:flex;flex-direction:column;gap:2px;flex:1;overflow:visible}
+.item h3{font-size:21px}
+.item .desc{flex:1}
+.go{align-self:flex-start;margin-top:12px;min-height:44px;padding:8px 14px;border-radius:99px;border:1px solid #cfdeda;background:#fff;color:var(--ink);font-weight:600;font-size:14px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.go:hover{background:#eef6f4}
+.empty{color:var(--text2)}
+footer{padding:26px max(5vw,16px) 40px;border-top:1px solid rgba(232,242,240,.1);color:var(--text2);font-size:13px}
+footer p{max-width:1240px;margin:0 auto}
+
+/* Admin */
+.admin{position:fixed;inset:0;z-index:40;pointer-events:none}
+.admin[hidden]{display:none}
+.apanel{pointer-events:auto;position:absolute;left:0;top:0;bottom:0;width:min(440px,100%);background:var(--paper);color:var(--ink);overflow:auto;overscroll-behavior:contain;box-shadow:12px 0 40px -12px rgba(0,0,0,.5);padding:16px 20px 28px;display:flex;flex-direction:column;gap:14px}
+.ahead{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.ahead h2{margin:0;font-size:22px;line-height:1.2}
+.x{min-height:44px;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:#fff;color:var(--ink);font-weight:600;cursor:pointer}
+.anote{margin:0;font-size:14px;color:var(--muted);background:#eef6f4;border-radius:12px;padding:10px 12px}
+.alist{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.alist li{display:flex;align-items:center;gap:6px}
+.arow{flex:1;display:grid;grid-template-columns:auto 1fr;column-gap:10px;align-items:center;text-align:left;min-height:52px;padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);cursor:pointer}
+.arow:hover,.arow.cur{border-color:var(--coral)}
+.arow .t{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.arow .a{grid-column:2;font-size:13px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sd{grid-row:span 2;width:10px;height:10px;border-radius:50%;background:var(--coral)}
+.sd.draft{background:#fff;border:2px solid var(--coral)}.sd.withdrawn{background:#9db1b2}
+.mv{display:flex;gap:4px}
+.mv button{width:40px;height:44px;border-radius:10px}
+.aform{display:grid;gap:12px;border-top:1px solid #e2ebe9;padding-top:14px}
+.aform[hidden]{display:none}
+.aform h3{margin:0;font-size:18px}
+.fl{display:grid;gap:5px;font-size:14px;font-weight:600}
+.fl small{font-weight:400;color:var(--muted);font-size:13px}
+.fl input,.fl select,.fl textarea{width:100%;min-height:44px;padding:9px 12px;border:1px solid #c6d6d2;border-radius:10px;background:#fff;color:var(--ink);font-size:16px;font-weight:400}
+.fl textarea{min-height:96px;resize:vertical}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ck{display:flex;gap:10px;align-items:flex-start;font-size:14px;font-weight:600}
+.ck input{width:22px;height:22px;margin:1px 0 0;flex:none;accent-color:var(--coral)}
+.prev{border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.prev figure{margin:0;aspect-ratio:2/1;overflow:hidden;background:#dcecea}
+.prev .cb{padding:12px 14px}
+.prev .cb h2{font-size:19px;margin-top:8px}
+.prev .desc{font-size:14px;margin-top:6px}
+.err{margin:0;color:#b3261e;font-size:14px;font-weight:600}
+.err:empty{display:none}
+.arow2{display:flex;flex-wrap:wrap;gap:8px}
+.arow2 .btn{color:var(--ink);background:#fff;border-color:#c6d6d2}
+.arow2 .btn.pri{background:var(--coral);border-color:var(--coral);color:#2b0d07}
+.btn.danger{color:#b3261e!important}
+.confirm{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:#fff1ef;border-radius:12px;padding:10px 12px;font-size:14px}
+.confirm[hidden]{display:none}
+.ahint{position:absolute;right:16px;bottom:16px;background:rgba(4,30,38,.9);color:var(--text);padding:8px 12px;border-radius:10px;font-size:13px;pointer-events:none;max-width:min(360px,calc(100% - 32px))}
+body.admin-on .top,body.admin-on .hero,body.admin-on .cue,body.admin-on .pins,body.admin-on #cards,body.admin-on .rail,body.admin-on .hud,body.admin-on .outro,body.admin-on .veil{display:none}
+body.admin-on .apins{display:block}
+.toast{position:fixed;left:50%;bottom:20px;transform:translate(-50%,20px);z-index:60;background:var(--paper);color:var(--ink);padding:10px 16px;border-radius:12px;font-size:14px;font-weight:600;box-shadow:0 12px 30px rgba(0,0,0,.35);opacity:0;transition:.25s;pointer-events:none;max-width:calc(100% - 32px)}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+
+@media (max-height:740px) and (min-width:761px){.card figure{aspect-ratio:2/1}.desc{font-size:15px}.cb{padding:14px 20px 12px}}
+@media (max-width:1000px) and (min-width:761px){.card{width:min(380px,46vw)}}
+@media (max-width:760px){
+ .chip{display:none}
+ .card{--base:0%;left:12px;right:12px;width:auto;top:auto;bottom:12px;max-height:60svh}
+ .card figure{aspect-ratio:auto;height:19svh;min-height:110px}
+ .cb{padding:12px 16px 10px}.cb h2{font-size:21px;margin-top:8px}.desc{font-size:15px;margin-top:6px}
+ .cf{margin-top:10px;padding-top:6px}
+ .rail,.hud{display:none}
+ .pillars{margin-top:16px}
+ .apanel{top:auto;height:60svh;width:100%;border-radius:18px 18px 0 0;box-shadow:0 -12px 40px -12px rgba(0,0,0,.5)}
+ .ahint{top:12px;bottom:auto;left:12px;right:12px}
+}
+@media (prefers-reduced-motion:reduce){.cue i,.pin.on::after{animation:none}.pin::before,.apin::before,.toast{transition:none}}
+</style>
+</head>
+<body>
+<a class="skip" href="#list">Skip the map tour</a>
+<svg aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden">
+ <defs>
+  <linearGradient id="gDay" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8bd3e4"/><stop offset="1" stop-color="#e4f4ee"/></linearGradient>
+  <linearGradient id="gMorn" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b9e2e9"/><stop offset="1" stop-color="#fff0d4"/></linearGradient>
+  <linearGradient id="gDusk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f29a7c"/><stop offset="1" stop-color="#fde1ba"/></linearGradient>
+  <linearGradient id="gSea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2aa1a7"/><stop offset="1" stop-color="#0d5a67"/></linearGradient>
+  <linearGradient id="gLagoon" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#86e2d5"/><stop offset="1" stop-color="#2b9ca5"/></linearGradient>
+  <linearGradient id="gWall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6e3c8"/><stop offset="1" stop-color="#e9cfa9"/></linearGradient>
+  <radialGradient id="gGlow" cx=".5" cy=".55" r=".7"><stop offset="0" stop-color="#ffe39c"/><stop offset=".55" stop-color="#ff9a4a"/><stop offset="1" stop-color="#c9482b"/></radialGradient>
+  <g id="palm">
+   <path d="M0 0C3-30 1-62 9-92" fill="none" stroke="#5a3d2b" stroke-width="5" stroke-linecap="round"/>
+   <g transform="translate(9 -92)" fill="#1e6a4c">
+    <path d="M0 0C-18-14-40-12-56 2C-38-4-18-2 0 0Z"/><path d="M0 0C18-16 40-14 56 0C36-4 18-2 0 0Z"/>
+    <path d="M0 0C-6-20-22-34-40-36C-24-26-12-14 0 0Z"/><path d="M0 0C8-20 24-32 42-32C26-24 12-12 0 0Z"/>
+    <path d="M0 0C-16 4-32 18-38 34C-24 20-12 8 0 0Z" fill="#17583e"/><path d="M0 0C16 4 30 18 34 34C22 20 10 8 0 0Z" fill="#17583e"/>
+    <circle cx="-3" cy="5" r="4" fill="#7a5233"/><circle cx="4" cy="6" r="4" fill="#6b4529"/>
+   </g>
+  </g>
+ </defs>
+</svg>
+
+<header class="top">
+ <a class="brand" href="#story">SRCA <span>Project map</span></a>
+ <div class="tr"><span class="chip">Example data</span><a class="tl" href="#list">All projects</a><button class="tl edit" type="button" id="openAdmin" hidden>Edit pins</button></div>
+</header>
+
+<main>
+ <section class="story" id="story" aria-label="Scroll tour of projects">
+  <div class="stage" id="stage">
+   <div id="map" aria-hidden="true"></div>
+   <canvas id="ov" role="img" aria-label="Map of the Solomon Islands with project locations"></canvas>
+   <div class="veil" id="veil"></div>
+   <div class="pins" id="pins"></div>
+   <div class="apins" id="apins"></div>
+   <div class="hero" id="hero">
+    <p class="kick hi">Solomon Rise &amp; Care Association</p>
+    <h1><span id="w1">Solomon</span> <span id="w2">Islands</span></h1>
+    <p class="lede hi" id="lede">Loading projects…</p>
+    <div class="pillars hi"><span>Education</span><span>Clean water &amp; shelter</span><span>Job creation</span></div>
+   </div>
+   <div class="cue" id="cue" aria-hidden="true">Scroll to explore<i></i></div>
+   <div id="cards"></div>
+   <nav class="rail" id="rail" aria-label="Project stops"></nav>
+   <div class="hud" id="hud" aria-hidden="true"><div class="bar"><span id="km"></span><i id="kmbar"></i></div><div id="pos"></div></div>
+   <div class="outro" id="outro">
+    <h2 id="outro-h">Projects across the islands</h2>
+    <p>These are example projects for the prototype. Each pin comes from the admin list, and its location is kept at area level only.</p>
+    <div class="btns"><a class="btn pri" href="#list">See all projects</a><button class="btn" type="button" data-go="-1">Back to the start</button></div>
+   </div>
+   <p class="sr" aria-live="polite" id="live"></p>
+  </div>
+ </section>
+
+ <section class="list" id="list" aria-labelledby="list-h">
+  <div class="in">
+   <h2 id="list-h">All projects</h2>
+   <p class="note">Example data: sample projects for the INTEX prototype, not real SRCA work. Locations are shown at area level, never at a household or village point.</p>
+   <div class="grid" id="grid"></div>
+   <p class="empty" id="list-empty" hidden>No published projects yet.</p>
+  </div>
+ </section>
+</main>
+<footer><p>Map drawn with MapLibre GL JS from Natural Earth coastlines (public domain). Pins and cards are read live from the admin list. Built as a prototype for the INTEX Fall 2026 Solomon Rise &amp; Care Association project.</p></footer>
+
+<div class="admin" id="admin" hidden>
+ <div class="apanel" id="apanel" data-lenis-prevent role="dialog" aria-modal="false" aria-labelledby="admin-h">
+  <div class="ahead"><h2 id="admin-h">Map pins</h2><button class="x" type="button" id="closeAdmin">Done</button></div>
+  <p class="anote" id="anote"></p>
+  <ol class="alist" id="alist"></ol>
+  <button class="btn pri" type="button" id="addPin">Add a pin</button>
+  <form class="aform" id="aform" hidden novalidate>
+   <h3 id="f-h">Edit pin</h3>
+   <label class="fl">Project title<input id="f-title" maxlength="60" required autocomplete="off"></label>
+   <label class="fl">Area shown on the card<input id="f-area" maxlength="60" required autocomplete="off" placeholder="Auki area, Malaita"></label>
+   <label class="fl">Pillar<select id="f-pillar"></select></label>
+   <label class="fl">Description<small>Two short sentences. 280 characters at most.</small><textarea id="f-desc" maxlength="280"></textarea></label>
+   <div class="two">
+    <label class="fl">Latitude<input id="f-lat" type="number" step="0.01" min="-13" max="-5.5" inputmode="decimal"></label>
+    <label class="fl">Longitude<input id="f-lon" type="number" step="0.01" min="155" max="170.5" inputmode="decimal"></label>
+   </div>
+   <p class="fl"><small>Click the map or drag the selected pin. Points are rounded to 2 decimals, about 1 km, so public pins stay at area level.</small></p>
+   <label class="fl">Zoom at this stop<small>Lower shows less of the map, higher shows more.</small><input id="f-span" type="range" min="200" max="700" step="10"></label>
+   <label class="fl">Illustration<select id="f-art"></select></label>
+   <label class="fl" id="photo-wrap">Photo (optional)<small>Replaces the illustration. Resized to 1200 px before upload.</small><input id="f-photo" type="file" accept="image/*"></label>
+   <div class="arow2" id="photo-row" hidden><button class="btn" type="button" id="f-nophoto">Remove photo</button></div>
+   <label class="ck"><input id="f-consent" type="checkbox">Consent is recorded for everyone shown in this photo</label>
+   <label class="fl">Status<select id="f-status"><option value="draft">Draft: hidden from the public map</option><option value="published">Published: on the public map</option><option value="withdrawn">Withdrawn: removed from the public map</option></select></label>
+   <div class="prev" id="f-prev" aria-label="Card preview"></div>
+   <p class="err" id="f-err" role="alert"></p>
+   <div class="arow2"><button class="btn pri" type="submit" id="f-save">Save</button><button class="btn" type="button" id="f-cancel">Cancel</button><button class="btn danger" type="button" id="f-del">Delete</button></div>
+   <div class="confirm" id="f-confirm" hidden>Delete this pin? This can't be undone.<button class="btn danger" type="button" id="f-del-yes">Delete</button><button class="btn" type="button" id="f-del-no">Keep it</button></div>
+  </form>
+ </div>
+ <p class="ahint" id="ahint">Select a pin to edit it, or add a new one.</p>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/lenis@1.2.3/dist/lenis.min.js"></script>
+<script>
+{
+/* ---------- Basemap data ---------- */
+// Natural Earth 1:10m coastlines, projected (equirectangular, 300 units per degree, x scaled by cos 9°).
+// Before "|": Solomon Islands. After: neighbouring PNG islands (Bougainville, Buka, Rossel) for context.
+const PATHS = "M1726 1271l0 9-8 5-23 5-10 3-7 4-5 4-21-5-20-9-6-2-13 3-3-1-3-3-4-6-1-1-6 1-1-1-1-4-2-2-11-5-5-1-33-2-25 4-14 0-7-1-3 0-3 1-3-1-25-4-10-6-5-1-11 3-4 0-6-4-14-14-13-8-1-1 1-5-1-1-3-1-1-1-3-6 0-2-7-2-1-2 1-3 0-3-2-6-13-17-6-6-1-2 4-2 4-6-6-12 0-3 2-8 0-4-2-7-5-4 5-5 1-10 2-4 8-4 20-11 9 4 11 6 16 15 12 9 2 2 1 5 3 5 9 8 5 2 6 1 14-1 3-1 5-4 3-1 3 1 6 3 7 2 6 0 9-6 2 0 6 0 10 4 6 0 6-4 2 0 4 2 22 0 6-2 4 4 5 2 7 8 12 5 5 5 7 13 12-2 13 7 13 9 7 8 2 5 2 19 1 3 4 0 5-2 3 1 10 5 13 4 0 7 1 4 3 2 2 4-1 7 1 3 2 2zM1884 1205l-15-10-3-1 0-5-2-4-14-19 0-3-2-9-3-5-14-15-20-10-8-8-14-2 2-5-8-10-4-3-3 0-4 0-2-1-1-2 0-7-7-6-16-7-7-8-22-39-5-15-4-7 2-4-2-4 0-5-5-15-4-6-12-25-1-4 0-16-11-24 5-3 9-8 5-1 0-3-6-16-14-18-3-2-11-10-3-5-3-13 6-4 11 1 11 4 6 5 2 1 3 0 3-2 2-2-2-3-8-6 1-2 4-3 2 0 0 2 8 0 3 2 6 8 9 7 3 5 2 7 0 3 1 1 6 4 9 15 16 17 12 10 6 9 4 6 1 5-2 7-6 3-7 3-6 3 4 8 0 3-5 8 0 4 3 13 6 5 3 6 4-1 7-3 3 1 11 9 0 2-2 4 2 2 2 2 2 0 1-2 7 4 8 5 6 7 6 7-4-1-3 2-1 4 7 3 3 3 2 5-2 5 3 2 1 1 0 9 4 1 8 5 0 3-1 2-7 5 6 3 2 3 4-1 3 1 2 3-1 4 8 2 0 2-11 2-1 2 0 3 5 8 1 10 5 4-5 2-2-2-1-3-3-1-2 1 0 4 15 15 3 5 9 24 6 5 4 5 6 11 3 23 0 7-1 3-3 1zM1439 873l10 7 3 5-4 4-2-1-10-5-2-1-4 1-3-6-6-2-3-5-6-2-7-8-11-10-2-3 2-3-2-1-4-1-3-2-14-13-24-5-11-6-8-3-6-6-10-4-4 2-10-7-6-1-4 1-3-7-3-3-11-4-3-2 0-4-7 2-6-1-7-3-27-21-2 0-7 0-1-2 0-6-3-1-2 3-1 0-9-4-6 0-2-1-1-5-7-2-2-6-8 4 0-6-4-5-4-3-5-1-17-8-2-11-3-6-5 2-8-2-5-3 2-4-6-7-2 0-3 5-4-5-3-10-4-4-4-4-6-1-4 1-3-5-13-7-5-4-1-5 0-3 1-3 0-15-23-20-16-8-2-5 0-5 2-3 5 0 6 4 29 10 2 2 3 0 7-7 4 2 1-2 3-1 2 6 5 4 11 5 6-6 1 0 4 1 2 7 2 3 6 6 8 5 5 9 6 3 6 9 20 10 9 7 6 4-3 6 2 5 5 3 4-2 13 5 3 2 2 4 1 5 2 2 3-1 9 6 6-3 6-1 5 0 7 2-4 1 1 3 6 4 5 0 3 2 3 6 6-4 7 10 10 1 4-1 2-4 5 2 5 4 5-3 9 15 4 3 8 5 5 3 4 2 1 4 14 11 28 16 57 44 1 3-6 6-7 9-2 2-2-2-4-1-3 0-2 3 0 1 5 4 2 5 2 0 3-2 2-2 4 2 8 12 2 5 1 4zM2185 1567l3-2 2 3 0 4-4 2-7-2-4 0-4 2-2-2-9 0-4-1-20-9-8 1-6 6-3-2-15-1-6-5-13-5-5-4-3-1-11 3-19-5-1 1-4 1-2-1-9-6-2-5-2 4 0 2-6-5-5-1-4 2 0-2-3-4-3 1-2-2-2-4 1-2-4-3-3-1-4 1-3-1-2-3-1-3-3-3-4-1-1-2-8-6-3 1-1 2-3-2-5-5 0-3-1-1-2-2-4 0 1-3-2-4-3-2-2 3-3 1-9-2 7-18-4-2-2-9-2-1-9 2 3-4 2-5 0-4-5-2 3-8 2-3 4-2-3-3-1-1-6 1-6-6-4-1-12 0-1-3-2-1-4 0-7 0-4 4-4 0-2-1-11-2-3-3-1-5 3-6-2-3 4-4-2-5 0-6 3-6 5-2 6 3 1 1 16-3 32 14 32 20 17 15 5-3 5 3 5 9 4 3 5 0 9 0 12 7 4 5 6 1 8-2 4-3 11 4 5 0 4-2 7 8 3 3 4 1 10-1 4 1 2-1 1-6 5-2 3 0 6 2 8 11 6 5 3 4 6 17 7 5 1 10 3 4 4 4 10 7 3 3 1 6 0 16-2 3-4 3-1 2 2 7 9 2 11-1zM749 520l0 7-1 4-3 2-9 0-3 3-7 14-2-6-5 1-4-3-6-1-14-1-6-2-4-4-1-6 2-7-4 2-3 4-2-1-2 1 0 4-6-3-10-4-7-3-18-1-2 3-4 0-5-3-3-9-3-5-4-4-4-1-2 1-6 2-4 1 3-4-3-5-5-4-6-3-6-1-9-6-28-32-3-10-2-1-4-1-2-3-4-7-11-16-7-5-10-18-5-3-22-11-41-35-4-21 1-6 2-4 10-8 5-1 13 3 3 4 5 3 2 5 3 0 3-2 12 4 7 5 16 18 17 13 13 3 18 13 13 6 11 2 8 4 3 2 4 5 8 1 3 3 7 8 10 10 4 4 1 18 3 14 7 15 7 7 1 6 6-5 2 6 5 3 5 3 5 1 5 2 3 4 3 12 13 5 7 4 6 8 1 0 1-5 2 0 6 3 7 0 3-1 11-4 5 0 4 3zM829 889l7 6 1 5-2 5-3 0 0-5-5-6-1-4-10-11-7-5-16-1-7-4-14-9-8-9-3-11-1-5 0-18 2 3 1 4 2 12 8 2 2 6 2-1 2-2 1-5-8-9-7-17-4-7-5-5-5-1-9 4-2-1-3-3-2 0-2 4-3-3-2 0-9 5-10 0-11-1-3 1-8 15-6 3-5-1-11-6-4 1-2-28 1-2 5-7 8 0 6-4 1 4 2 1 4-3 1-3 0-6 1-3-1-4 2-4 10-13 4-10 15-16 10-5 9-2 5-2 0 2 2 0 20 11 8 2-2 5 1 4 2 3 1 5 0 17 2 5-2 5 0 4 7 6 2 5-2 7 1 3 2-2 6 2 8-4 6-1 5 0 4 1 9 7 3 3 0 3 2 6 3 5 8 5 3 4 0 10 9 9 2 5 3 15 5 2 1 2 0 3-8 18 0 3 2 7-18-7-8-1zM536 636l2 4-5 10-11 15-13 12-4 9 2 7 3 3 0 4-2 2-4 2-3-3-4-1-5 2-1-6 1-6-1-5-14-4-1-5 3-12-1-2-6-5-4-8-3-2-7-3 0-2-3-7-2-1-4 2-6-13 2-14 9-11 11-7 10 2 2-2 2 4 6 5-1 3 5 0 1 1 0 4 1 2 3 1 2 2 4 7 2 2 6 2-2 2 4 4 7-2 6 2 6 4zM623 757l-15 1-15-12-11-18-6-14 5-14 8-13 4-5 9-3 17-4 14 7 11 11 5 13 3 14 0 20-9 21-7 4-6-8-2 1zM1630 1841l18 11 6 6-7 5-4 0-4-1-4 1-4 8-2 3-4-1-4-4-3-5-4-3-4 2-3 0-13-10-5-18-7-5-3-1-9-1-4-2-1-2 1-2-1-5 1-2-1-2-3-3-3-1-7-1-4 1-2 5-2 2-3 1-10-1-16-8-6-2 2-4-5-5-5 1-7 4-6-2-4-3-8-11-1-4-5-6 2-5 10-13 4 2 5 5 6 4 11 0 2 1 6 5 23 12 8 6 11 5 8 7 7 3 25 9zM906 879l6-2 8 0 5 2 3 5 0 8-2 3-3 1-3-1-3 1-2 3-6 2-1 2 2 2 6 1 2 1 6-2-5 7-3 1 7 7-3 7-12 11-3 6-4 3-8 2-4 1-13-3-2-2-1-2-5-3-5-6-10-9 0-16 2-10 3-4 1-2 0-4 9 5 3 0 1-5 2 0 1 1 0 3 3-4-3-6 0-4 2-2 13-5 2-2 2 2 0 2-3 3-1 2 3 5 3 1 4-1zM3303 1528l-3 4-1 6-11 4-4 3-6 3-3 2-5 0-2 0-8-3-6 5-3-1-11 2-13 14-8 14-5-4 1-9-3-4-4 0-7 7-10 0-3-8-1-17 5-4 2-4 4-5 3 0-2 10 5 5 3 1 1-4 1-12 5-8 9-8 14-1 21 2 10-4 9 2 6 3 2 2 8-1 9 1zM1895 1144l-7 2 0-7-1-5-6-11 3-1 2 3 5 5 10 6 2 3 1 4 9 13 7 15 6 7 2 7 5 6 7 10 2 6 0 16 1 5 4 10 0 7-1 6-3 6-2 1-1-6-13-14-2-7-2-3-4-2-3 1-2 8-3 6-5-6-9-14-2-6 0-36-1-11 5-8-3-10zM699 893l-4-1-2 1 0 8-2 9 0 5 1 4 10 11 7 4 6 2 0 2-4 1-11-1-4-3-3-3-6-2-2-1-1-3 1-6-10-15-8-3-13-8-2-4 1-4 4-7 11-7 4-3 6-11 8-8 10-6 5 0 6 4 4 5 3 8 1 8-5 8-3 11-3 4-2 1zM241 426l12 3 4 6 0 4-2 4-1 5-2 2-11 2-3-1-5 5-10-1-5 2-3-1-6-5-8-3-1-1 0-4 7-17 4 2 0-5 2-5 5-2-1-3 1-3 3 1 11 9zM3533 1812l0 10 16-1 2 12-28 2-14-1-4-6-4-3-4-2-1-2-10-11 0-5 3-3 9-5 12 1 7-2 20 7zM1510 1037l-3-1-3-4 14-3 4-5 2 3 2-5-2-4 1-1 1 0 1 1 5 3 7-1 4 1 4 6 3 0 2-5 6 1 6 4 4 5 3 7-3 8-4 8-4 4-2-3-4 1 0-3-5-5-3 0 1 6-1 0-5-7-3-3-10 3-5 0-6-1-4-2-1-2 0-5zM477 742l2 7 0 5-2 3 2 7 0 7-4 6-4 3-3-4-8-22-4-7-1-6 2-14-3-16 0-6 5-3 9 8 3 10 5 12zM1389 872l3 3 0 3-3 3-5 2-3-1-10-5-4-5-3-5-4-2-3 3-4-4-5-3-4-3 0-8 3-8 4-5 5-3 9-1 8 2 3 5-1 14 1 6zM1235 1025l2 0 6 2-9 20-5 4-15 4-6-6-3 2-8-10 0-4 10 0-2-4 1-3 3-1 3 2 0-4 7 2 0-4-1-2-3-3-3-2 4 0 4 2 2 0 2-1 1-3 2 4 0 4 1 2 3 3zM1557 1067l6-3 5-5 4-14 3-6 5 0 8 14 3 2 8 1 6 3-5 4-4 8-4 3-2 2-7-2-5-4-6-2-6 2 1 4-4 2-13 2 1-4-5-2 1-3 3-2zM775 940l6 3 5 6-2 7-7 3-13-7-15-4-15-6-7-5 1-5 11 2 5 0 4-2 1 2 5-5 2-1 2 0 3 3 6 2zM1033 603l4 2 5 4 3 5-1 4-5 0-4-3-5-8-3 4-6-1-11-7 4 10-3 0-8-2-6 0-1-6-4-4-6-2-3-5 1-1 13 3 1-1-1-5 1-1 3 0 2 2 3 1 8 2 4 4 4 3zM956 952l9 4 0 3-1 2-2 2-7 1-6 5-5 2-5-9-4-3 0-4 3-10 9-7 3-6 1-4 0-4 2 0 0 6 2 4 2 7 1 7zM823 542l0 5 6 15-8 0-5 0-4-2-6 2-2-1-2-3-3 0-5-4 3-7 10-12 14 5zM3425 1705l-7 7-5 1-3 0-3-2 0-4 4-5 0-4-9 6-1-3 0-7 4-5 6-5 4-2 4 2 6 4 2 4 0 6zM331 395l2 2 9 2-3 2-4 1-6-3 0 5-4 8-4 4-1-4-1-1 0-1-4 3-3 2-3-1 5-3 4-4 1-3-2-2-2-5 2-5 6-1-5-4-1 0-4-5-3-6 1-7 8-5 7 0 0 2-5 1-3 3-2 3-1 5 3 3 9 3-1 3zM654 807l-2 0-1-4-7-2-4-11-3-5-3-5-4-3-7-3 2-2-3 0-1-1 0-3 8 2 7 0 7 0 5 6 3 6 2 8 1 8zM2068 1275l-5-3-4-7-3-8-3-21 3-8 4-1 3 1 5-2 0 4-2 2-3 4 3 5 3 24 0 5zM997 585l-5-6-3-3-9-3-6-4-4-1-2-2-1-3 2-3 2 0 2 2 7 3 1 3 4-1 3 2 8 5 3-3 6 1 8 3 5 3-3 2-2 2 1 6zM169 517l8 5 3 4 3 3-6 6-6 2-15-2-5-2 2-6 7-10 3 0zM630 803l1 10 3 4 4 2 0 2-9-5-5-11-5-10-12-3 5-4-6-2-5-4-2-4 4-2 4 3 8 1 7 1 3 6zM774 541l2 3-2 2 0 6 2 4-8-6-1 4-3 2-8 0 0-2 6-4-12-4-4-2-13 0 11-7 7 2 9-1 7 0 5 6zM1243 1037l3 0 6-8 3-2 0 2-2 2 0 6-2 3-1 3 2 1 3-1 0 7-5 5-13 6 0-8 1-5zM973 544l-2 5 0 7-6-5-2 11-5-3-2-4-3-3-6-1 0-1 4-5 4 1 8-7 6-2 0 8zM1997 1402l1-3-4-2-4-11 4-4 6 5 6 9 0 7-7 4-3-2zM1504 1027l-3-3 0-3 2-4 1-4-1-8 1-2 5-1 5 6 1 4 0 6-4-2-2 3zM1431 1072l-4-2-3-5-1-6 3-6 5 0 1-2 2 6 1 6 0 7zM537 737l1 5 2-1 5 13-7-1-9-7 2-9zM3334 1399l4 0 4 3-3 5-5 6-4 0 0-8-3 0 4-15-1-5 2 1-1 15zM3551 1805l0 2-2 5-4 3-5 1-2-3 1-5 4-4 5 0zM1423 1707l11 2 3 3 1 5-7-3-5-1-6-2-4-6 2 0 2 0zM458 658l4 3-1 4-6 3-6-3 0-2 3-3 3-3zM1670 688l3 10-1 1-3-1-8-11 2-4 4-1zM3183 1446l-2 1-2 0-2-3 0-4 1-2 2-1 5 1 2 4 0 3zM3607 1286l-2-5 1-3 3 0 3 4 1 4 0 2-3 0zM4092 2000l4 0 1 5-7 2-2-2zM2293 836l-2-3 1-1 6 1 0 2zM3582 1261l5-1 1 2-1 0z|M277 312l2 7 6 11 1 8-1 7-4 7-5 6-6 5 3-14 0-7-2-4-2 3-8 19-8-8-12 3-10 7-8 7-10 13-7 1-3 0-5-3-17-1-26-7-22-12-13-10-3-2-5-1-15-11-6-10-35-40-4-8 5 0 4 2 6-10 3-14 1-14-1-13-7-14-9-8-30-8-11-6-6-6-10-4-3-5-1-7-5-12-8-10-14-6-8-10-12-8-3-4-1-4-3-4-11-9-3-6-1-12 3-6-1-9-3-6-8-7-4-8 6-15 3-26 4-11-5-5 0-2 2-3 6 6 2 1 2-2 1-6-8-19-13-12 0-7 10-1 12 7 11 10 5 9 6-1 5 3 5 5 3 5 1-3 3-1 3 1 3-3 3 2 4 0 21 0 3 1-2 3 0 2 3 3 2-5 2-2 6 0 1 1 0 6-2 3 0 2 1 1 7 2 2 10 9 9 5 14 5 7 5 3 4 5-1 13 2 5 2 11 3 5 5-1 15 5 17 19 3 2 5 0 2 1 10 15 3 15 11 24 15 16 2 0 3 0 3-2 2-4 5 3 5 10 6 2 8-1 2-8 4-4 0 3-1 2 3 3-1 4 8 7 2 7 12 5 6 10 6 9 6 3 5 1 6 3 5 6 6 13 7 9 7 9 5 8 4 11 0 4-3 5 0 4zM-81 -116l0 9-8 28 0 19-3 8-7 4 2-7-5 2-2 3-1 5-4 3-6-21-12-30-1-8-2-7 0-4 6-4 1-5 0-17-2-6-5-1-7 6 1-10 7-11 9-10 8-6 10 2 6 8 5 10 0 9-1 9 0 4 1 5 3 3 3 2 2 2zM-213 1725l2 6 2 3 2 2-4 6-2 2-4 2-2-4-6-3-6 0-6 1-11 5-4 0-1-7-3 0-1 7-5 4-5 0-15-4-1-4-1-2-4-2-6-1 3-4 6-2-3-2-2-5 2 0 7 5 14 1 5 3 3-2 3 1 3 0 0-3-3-2-2 0 0 2-4-1-2-4 1-2-3-1-2-2-1-2 0-3 5 2 8 0 12-2 7 2 5-2 2 1 3 5 3-2 7 3 3 2z";
+const LON0 = 155, LAT0 = -5.6, K = 300, CX = Math.cos(9 * Math.PI / 180), KM = 111.19 / K;
+const proj = (lon, lat) => [(lon - LON0) * CX * K, (LAT0 - lat) * K];
+const unproj = (x, y) => [x / (CX * K) + LON0, LAT0 - y / K];
+const BOUNDS = {lon0: 155, lon1: 170.5, lat0: -13, lat1: -5.5};
+const LABELS = [
+ [155.2,-7.25,"Bougainville (PNG)","n"],[157.4,-6.72,"Choiseul","i"],[159.5,-7.66,"Santa Isabel","i"],[157.5,-8.92,"New Georgia","i"],
+ [160.2,-10.13,"Guadalcanal","i"],[161.78,-8.75,"Malaita","i"],[161.95,-11.0,"Makira","i"],[160.3,-12.08,"Rennell","i"],
+ [166.3,-12.1,"Santa Cruz Islands","i"],[157.7,-10.5,"Solomon Sea","s"],[164.2,-7.6,"Pacific Ocean","s"]
+];
+
+/* ---------- Example records: shown only where no shared database is available (signed out, or opened as a file) ---------- */
+const EXAMPLES = [
+ {id:"honiara", order:1, status:"published", pillar:"jobs", title:"Bakery training kitchen", area:"Honiara, Guadalcanal", lon:159.95, lat:-9.43, span:330, art:"bakery",
+  desc:"A small bakery where community members learn baking, food safety and bookkeeping on the job, with a path to running a business of their own."},
+ {id:"malaita", order:2, status:"published", pillar:"water", title:"Rainwater tanks for village schools", area:"Auki area, Malaita", lon:160.70, lat:-8.77, span:330, art:"tank",
+  desc:"Gutters and storage tanks capture rain from school roofs, so students have safe drinking water through the dry months."},
+ {id:"makira", order:3, status:"published", pillar:"shelter", title:"Cyclone-ready home repairs", area:"Kirakira area, Makira", lon:161.92, lat:-10.45, span:330, art:"house",
+  desc:"Local carpenters strengthen family homes with raised floors, roof tie-downs and bracing, using materials that can be found and repaired on the island."},
+ {id:"temotu", order:4, status:"published", pillar:"edu", title:"Solar classroom and teacher training", area:"Lata area, Temotu", lon:165.83, lat:-10.73, span:240, art:"solar",
+  desc:"A solar-powered classroom where teachers from outlying islands train together, and where students can keep studying after dark."},
+ {id:"western", order:5, status:"published", pillar:"edu", title:"Books by canoe", area:"Munda area, Western Province", lon:157.30, lat:-8.30, span:320, art:"canoe",
+  desc:"A reading program that rotates boxes of books between lagoon villages by canoe, with a volunteer reading leader in each community."},
+ {id:"isabel", order:6, status:"published", pillar:"jobs", title:"Virgin coconut oil co-op", area:"Buala area, Isabel", lon:159.59, lat:-8.14, span:330, art:"coconut",
+  desc:"Coconut growers press and bottle oil together, sharing equipment and learning pricing and sales so the business can grow under local management."}
+];
+
+const I = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const PILLARS = {
+ edu:{name:"Education", icon:I('<path d="M4 5.5c2.6-1 5.2-.8 8 1v12c-2.8-1.8-5.4-2-8-1zM20 5.5c-2.6-1-5.2-.8-8 1v12c2.8-1.8 5.4-2 8-1z"/>')},
+ water:{name:"Basic needs: clean water", icon:I('<path d="M12 3.5C8.5 8 6 11.1 6 14a6 6 0 0 0 12 0c0-2.9-2.5-6-6-10.5z"/>')},
+ shelter:{name:"Basic needs: shelter", icon:I('<path d="M4 11l8-6.5 8 6.5M6.5 9.5V19h11V9.5M10 19v-5h4v5"/>')},
+ jobs:{name:"Job creation", icon:I('<path d="M4 9l1.5-4.5h13L20 9c0 1.4-1.2 2.5-2.6 2.5S14.7 10.4 14.7 9c0 1.4-1.2 2.5-2.7 2.5S9.3 10.4 9.3 9c0 1.4-1.2 2.5-2.7 2.5S4 10.4 4 9zM5.5 11.5V19h13v-7.5M10 19v-4h4v4"/>')}
+};
+const PINI = I('<path d="M12 21s6-5.6 6-11a6 6 0 0 0-12 0c0 5.4 6 11 6 11z"/><circle cx="12" cy="10" r="2.2"/>');
+const ARROW = d => I(d ? '<path d="M5 12h14M13 6l6 6-6 6"/>' : '<path d="M19 12H5M11 6l-6 6 6 6"/>');
+const UPDOWN = d => I(d ? '<path d="M12 5v14M6 13l6 6 6-6"/>' : '<path d="M12 19V5M6 11l6-6 6 6"/>');
+
+/* ---------- Illustrations (placeholders until consented photos are approved) ---------- */
+const palm = (x, y, s = 1, f = 1, r = 0) => `<use href="#palm" transform="translate(${x} ${y}) rotate(${r}) scale(${s * f} ${s})"/>`;
+const scene = (label, body) => `<svg viewBox="0 0 400 240" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Illustration: ${label}">${body}</svg>`;
+const ART = {
+ bakery: {name:"Bakery", svg:() => scene("bakery with loaves on a shelf and a glowing oven", `<rect width="400" height="240" fill="url(#gWall)"/>
+  <rect x="28" y="36" width="116" height="84" rx="6" fill="url(#gDay)"/><rect x="28" y="92" width="116" height="28" fill="url(#gSea)"/>
+  <rect x="28" y="36" width="116" height="84" rx="6" fill="none" stroke="#8a5a3c" stroke-width="6"/><path d="M86 36v84" stroke="#8a5a3c" stroke-width="4"/>
+  <rect x="168" y="66" width="208" height="8" rx="2" fill="#8a5a3c"/>
+  ${[196, 240, 284, 328].map(x => `<ellipse cx="${x}" cy="56" rx="19" ry="11" fill="#d98b3f"/><path d="M${x - 9} 52l6 6M${x - 1} 50l6 6M${x + 7} 52l5 5" stroke="#f6c98a" stroke-width="2" stroke-linecap="round"/>`).join("")}
+  <rect x="250" y="94" width="122" height="80" rx="10" fill="#433530"/><rect x="264" y="108" width="94" height="42" rx="6" fill="url(#gGlow)"/><rect x="276" y="158" width="70" height="5" rx="2.5" fill="#9b8a80"/>
+  <rect y="168" width="400" height="10" fill="#a8724a"/><rect y="176" width="400" height="64" fill="#8a5a3c"/>
+  <ellipse cx="110" cy="170" rx="50" ry="11" fill="#f2e2c8"/><ellipse cx="110" cy="166" rx="44" ry="8" fill="#fff6e8"/>
+  <rect x="156" y="152" width="78" height="11" rx="5.5" fill="#c99a6a" transform="rotate(-8 195 157)"/>`)},
+ tank: {name:"Rainwater tank", svg:() => scene("school building with a gutter feeding a rainwater tank", `<rect width="400" height="240" fill="url(#gDay)"/><circle cx="332" cy="50" r="22" fill="#fff6d8"/>
+  <path d="M0 150C60 112 120 120 170 132C230 100 300 104 400 140V240H0Z" fill="#3f8f68"/><path d="M0 178C90 162 200 170 400 162V240H0Z" fill="#5fae72"/>
+  ${palm(30, 176, .8, -1)}
+  <rect x="62" y="110" width="150" height="70" fill="#f3e6cb"/><rect x="62" y="110" width="150" height="9" fill="#e1cfac"/>
+  <path d="M50 112H224L204 82H70Z" fill="#a9c0c4"/><path d="M84 84v26M100 84v26M116 84v26M132 84v26M148 84v26M164 84v26M180 84v26M196 84v26" stroke="#8ba5aa" stroke-width="2"/>
+  <rect x="78" y="130" width="34" height="24" rx="2" fill="#2f6f7c"/><rect x="162" y="130" width="34" height="24" rx="2" fill="#2f6f7c"/><rect x="124" y="134" width="26" height="46" fill="#8a5a3c"/>
+  <path d="M50 113H238V128" fill="none" stroke="#5c7d84" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+  <ellipse cx="286" cy="188" rx="52" ry="7" fill="#000" opacity=".12"/>
+  <rect x="244" y="104" width="84" height="80" fill="#2c6f86"/><ellipse cx="286" cy="184" rx="42" ry="9" fill="#235a6d"/><rect x="244" y="104" width="20" height="80" fill="#fff" opacity=".12"/>
+  <path d="M244 126q42 8 84 0M244 146q42 8 84 0M244 166q42 8 84 0" fill="none" stroke="#3f88a2" stroke-width="3"/><ellipse cx="286" cy="104" rx="42" ry="9" fill="#4a93ad"/>
+  <path d="M318 174h14v6" stroke="#9fb3b8" stroke-width="4" fill="none" stroke-linecap="round"/><path d="M332 186c-3 5-4 7-4 9a4 4 0 0 0 8 0c0-2-1-4-4-9z" fill="#5fc4dc"/>
+  ${palm(372, 198, 1.1)}`)},
+ house: {name:"Raised house", svg:() => scene("raised house with roof tie-downs beside the sea at dusk", `<rect width="400" height="240" fill="url(#gDusk)"/><circle cx="78" cy="70" r="26" fill="#fff0cc" opacity=".9"/>
+  <rect y="150" width="400" height="90" fill="url(#gSea)"/><path d="M0 162h400M0 182h400" stroke="#fde1ba" stroke-opacity=".25" stroke-width="2"/>
+  <path d="M140 240C170 194 250 174 400 168V240Z" fill="#e8d3a3"/>
+  <path d="M206 188v-30M236 188v-30M300 188v-30M330 188v-30" stroke="#5a3d2b" stroke-width="6" stroke-linecap="round"/>
+  <rect x="196" y="150" width="146" height="10" fill="#6b4b33"/><rect x="204" y="108" width="130" height="44" fill="#e7cf9f"/>
+  <path d="M218 108v44M232 108v44M300 108v44M314 108v44" stroke="#d2b47e" stroke-width="2"/>
+  <rect x="258" y="122" width="22" height="30" fill="#4a3324"/><rect x="214" y="120" width="26" height="16" fill="#3a2a20"/><rect x="298" y="120" width="26" height="16" fill="#3a2a20"/>
+  <path d="M190 112H348L292 62H246Z" fill="#7a5436"/><path d="M202 104H336M214 93H324M226 82H312M238 71H300" stroke="#94693f" stroke-width="3"/>
+  <path d="M196 112L178 190M342 112L360 190" stroke="#ff6b57" stroke-width="3"/><path d="M172 191h12M354 191h12" stroke="#5a3d2b" stroke-width="4"/>
+  <path d="M262 160l-6 28M278 160l6 28M259 170h22M257 180h26" stroke="#5a3d2b" stroke-width="3"/>
+  ${palm(165, 214, 1.15, 1, -6)}${palm(386, 200, .9, -1)}`)},
+ solar: {name:"Solar classroom", svg:() => scene("long classroom with solar panels on the roof and a lit window", `<rect width="400" height="240" fill="url(#gMorn)"/><circle cx="340" cy="54" r="24" fill="#fff4cf"/>
+  <path d="M0 168C80 150 160 158 240 150C300 146 350 150 400 156V240H0Z" fill="#4f9f6c"/><path d="M0 202C120 188 260 198 400 190V240H0Z" fill="#62b27b"/>
+  <rect x="70" y="112" width="250" height="66" fill="#f4ead4"/><rect x="70" y="170" width="250" height="8" fill="#d9c7a2"/><path d="M58 114H332L312 86H78Z" fill="#9b6b48"/>
+  ${[0, 1, 2, 3, 4].map(i => { const x = 92 + i * 44; return `<path d="M${x} 108L${x + 38} 108L${x + 34} 90L${x + 6} 90Z" fill="#20435a"/><path d="M${x + 3} 99H${x + 36}M${x + 19} 108L${x + 20} 90" stroke="#5a8aa6" stroke-width="1.5"/>`; }).join("")}
+  ${[88, 138, 238, 286].map((x, i) => `<rect x="${x}" y="126" width="32" height="30" rx="2" fill="${i === 2 ? "#ffd27a" : "#2d5f6b"}"/><path d="M${x} 133h32M${x} 140h32M${x} 147h32" stroke="${i === 2 ? "#f2b14e" : "#79a9b2"}" stroke-width="2"/>`).join("")}
+  <rect x="190" y="128" width="32" height="50" fill="#8a5a3c"/>
+  ${palm(30, 190, .95)}${palm(374, 194, 1.05, -1)}`)},
+ canoe: {name:"Canoe with books", svg:() => scene("outrigger canoe carrying a crate of books across a lagoon", `<rect width="400" height="240" fill="url(#gDay)"/>
+  <path d="M40 122C70 106 120 106 150 122Z" fill="#3f8f68"/>${palm(92, 120, .35)}${palm(114, 121, .3, -1)}
+  <path d="M286 124C306 114 348 114 372 124Z" fill="#3f8f68"/>${palm(330, 122, .32)}
+  <rect y="122" width="400" height="118" fill="url(#gLagoon)"/>
+  <path d="M30 150h60M250 140h80M60 222h90M300 214h60" stroke="#effcf8" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"/>
+  <ellipse cx="205" cy="206" rx="118" ry="7" fill="#0d5a67" opacity=".25"/>
+  <path d="M150 176L170 150M244 177L264 150" stroke="#5a3d2b" stroke-width="3"/><rect x="146" y="145" width="138" height="7" rx="3.5" fill="#8a5a3c"/>
+  <path d="M84 172Q205 182 326 172Q300 198 205 200Q110 198 84 172Z" fill="#7a4e2f"/><path d="M84 172Q205 182 326 172" fill="none" stroke="#a87048" stroke-width="3"/>
+  <rect x="180" y="148" width="56" height="30" rx="3" fill="#c9915a"/><rect x="180" y="148" width="56" height="7" fill="#b07b48"/>
+  <rect x="186" y="136" width="8" height="14" fill="#ff6b57"/><rect x="196" y="133" width="9" height="17" fill="#2c6f86"/><rect x="207" y="138" width="7" height="12" fill="#f2c14e"/><rect x="216" y="134" width="9" height="16" fill="#3f8f68"/><rect x="227" y="137" width="6" height="13" fill="#efe6d3"/>
+  <path d="M292 146L262 198" stroke="#5a3d2b" stroke-width="4" stroke-linecap="round"/><ellipse cx="258" cy="205" rx="5" ry="11" transform="rotate(30 258 205)" fill="#5a3d2b"/>`)},
+ coconut: {name:"Coconut oil", svg:() => scene("bottles of coconut oil and coconut halves on a table under palms", `<rect width="400" height="240" fill="url(#gMorn)"/>
+  <path d="M0 172C120 152 260 162 400 152V240H0Z" fill="#4f9f6c"/>${palm(56, 178, 1.25)}${palm(118, 172, .9, -1)}${palm(374, 166, 1.1, -1)}
+  <path d="M166 170v46M354 170v46" stroke="#6b4529" stroke-width="7"/><rect x="150" y="160" width="220" height="11" rx="2" fill="#8a5a3c"/>
+  ${[[190, 58], [222, 66], [256, 58]].map(([x, h]) => `<rect x="${x - 12}" y="${174 - h}" width="24" height="${h - 14}" rx="5" fill="#f4d374"/><rect x="${x - 5}" y="${160 - h}" width="10" height="16" rx="2" fill="#f4d374"/><rect x="${x - 6}" y="${156 - h}" width="12" height="6" rx="2" fill="#2c6f86"/><rect x="${x - 12}" y="${186 - h}" width="24" height="14" fill="#fbfcfa"/><rect x="${x - 8}" y="${178 - h}" width="4" height="${h - 26}" rx="2" fill="#fff" opacity=".45"/>`).join("")}
+  <circle cx="322" cy="149" r="11" fill="#7a5233"/><path d="M284 160a14 14 0 0 1 28 0Z" fill="#6b4529"/><path d="M287 160a11 11 0 0 1 22 0Z" fill="#fbf6ea"/>
+  <path d="M326 160a14 14 0 0 1 28 0Z" fill="#6b4529"/><path d="M329 160a11 11 0 0 1 22 0Z" fill="#fbf6ea"/>`)}
+};
+
+/* ---------- Helpers ---------- */
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]);
+const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v;
+const eio = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+const eo = t => 1 - Math.pow(1 - t, 3);
+const back = t => 1 + 2.7 * Math.pow(t - 1, 3) + 1.7 * Math.pow(t - 1, 2);
+const r2 = v => Math.round(v * 100) / 100;
+const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"];
+const word = n => WORDS[n] || String(n);
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const toastEl = $("toast"); let toastT = 0;
+const toast = msg => { toastEl.textContent = msg; toastEl.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove("show"), 3200); };
+
+// Records come from a shared database: treat every field as untrusted and coerce it.
+const PHOTO_ID = /^[A-Za-z0-9_.:-]{1,200}$/;
+function clean(id, d) {
+ d = d || {};
+ const s = (v, n) => (typeof v === "string" ? v : "").trim().slice(0, n);
+ const num = v => (typeof v === "number" && isFinite(v)) ? v : (typeof v === "string" && v.trim() !== "" && isFinite(+v) ? +v : NaN);
+ const lat = num(d.lat), lon = num(d.lon);
+ return {
+  id: String(id), title: s(d.title, 60), area: s(d.area, 60), desc: s(d.desc, 280),
+  pillar: PILLARS[d.pillar] ? d.pillar : "edu", art: ART[d.art] ? d.art : "tank",
+  lat: lat >= BOUNDS.lat0 && lat <= BOUNDS.lat1 ? lat : NaN, lon: lon >= BOUNDS.lon0 && lon <= BOUNDS.lon1 ? lon : NaN,
+  span: isFinite(num(d.span)) ? clamp(num(d.span), 200, 700) : 330,
+  photo: typeof d.photo === "string" && PHOTO_ID.test(d.photo) ? d.photo : "", consent: d.consent === true,
+  status: ["draft", "published", "withdrawn"].includes(d.status) ? d.status : "draft",
+  order: isFinite(num(d.order)) ? num(d.order) : 999, updatedAt: s(d.updatedAt, 40)
+ };
+}
+const placed = r => isFinite(r.lat) && isFinite(r.lon);
+const isPublic = r => r.status === "published" && placed(r) && r.title && r.area;
+const byOrder = (a, b) => a.order - b.order || a.title.localeCompare(b.title);
+const artHTML = r => r.photo && r.consent ? `<img src="/_blob/${esc(r.photo)}" alt="${esc("Photo: " + r.title)}" loading="lazy" decoding="async">` : ART[r.art].svg();
+const cardBody = (p, tag, idp) => `<p class="pill st">${PILLARS[p.pillar].icon}${esc(PILLARS[p.pillar].name)}</p>
+  <${tag} class="st" id="${idp}-${esc(p.id)}">${esc(p.title || "Untitled pin")}</${tag}><p class="where st">${PINI}${esc(p.area || "Area not set")}</p><p class="desc st">${esc(p.desc)}</p>`;
+
+/* ---------- Coastlines as GeoJSON for MapLibre ---------- */
+function rings(d) {
+ const out = [], re = /M(-?\d+) (-?\d+)l([^z]*)z/g; let m;
+ while ((m = re.exec(d))) {
+  let x = +m[1], y = +m[2]; const pts = [unproj(x, y)], nums = m[3].match(/-?\d+/g) || [];
+  for (let i = 0; i + 1 < nums.length; i += 2) { x += +nums[i]; y += +nums[i + 1]; pts.push(unproj(x, y)); }
+  pts.push(pts[0]); out.push(pts);
+ }
+ return out;
+}
+const toFC = d => ({type: "FeatureCollection", features: rings(d).map(r => ({type: "Feature", properties: {}, geometry: {type: "Polygon", coordinates: [r]}}))});
+const [SB_D, NB_D] = PATHS.split("|");
+const SB = new Path2D(SB_D), NB = new Path2D(NB_D);
+
+/* ---------- State ---------- */
+const story = $("story"), stage = $("stage"), ov = $("ov"), octx = ov.getContext("2d");
+let all = null, pins = [], N = 0, SEG = [], T = 1, HOLD = [], OUTRO_P = 1, cards = [], pinEls = [], railBtns = [];
+let W = 0, H = 0, dpr = 1, mobile = false, cache = {}, vhForLen = 0, cam = [2090, 1155, 4500], lastSt = null;
+let ml = null, useML = false, adminOpen = false;
+const segAt = u => SEG.find(s => u < s.start + s.len) || SEG[SEG.length - 1];
+
+/* ---------- Scroll timeline built from the published pins ---------- */
+function buildTimeline() {
+ SEG = []; T = 0;
+ const add = (type, len, a, b) => { SEG.push({type, len, a, b, start: T}); T += len; };
+ add("intro", 1.2);
+ if (N) {
+  add("fly", 1.1, -1, 0);
+  for (let i = 0; i < N; i++) { add("hold", 1, i); if (i < N - 1) add("fly", 1.35, i, i + 1); }
+  add("fly", 1.1, N - 1, -2);
+ }
+ add("outro", 1.2);
+ HOLD = SEG.filter(s => s.type === "hold").map(s => (s.start + s.len / 2) / T);
+ const o = SEG[SEG.length - 1]; OUTRO_P = (o.start + o.len * .55) / T;
+}
+function setStoryHeight() { story.style.height = Math.round(T * .52 * vhForLen + vhForLen) + "px"; }
+
+/* ---------- Camera: [centreX, centreY, visible map width] in map units ---------- */
+function overview() {
+ const x0 = mobile ? 200 : 0, x1 = mobile ? 3650 : 4180, y0 = 230, y1 = 2080;
+ const s = Math.min(W * (mobile ? .98 : .9) / (x1 - x0), H * (mobile ? .6 : .82) / (y1 - y0));
+ return [(x0 + x1) / 2, (y0 + y1) / 2, W / s];
+}
+function outroFrame() { const o = overview(), w = o[2] * (mobile ? 1 : 1.08), s = W / w; return [o[0], o[1] + H * (mobile ? .17 : .15) / s, w]; }
+function frameAt(p, tx, ty, k = 1) { const s = Math.min(W, H) / p.span * k; return [p.x - (tx - W / 2) / s, p.y - (ty - H / 2) / s, W / s]; }
+function stopFrame(i) { const p = pins[i]; return frameAt(p, mobile ? W * .5 : W * (W > 1100 ? .64 : .7), mobile ? H * .27 : H * .5, mobile ? 1.1 : .68); }
+function holdFrame(i, t) {
+ const f = stopFrame(i), p = pins[i], k = 1 - (reduce ? 0 : .06 * t);
+ return [p.x + (f[0] - p.x) * k, p.y + (f[1] - p.y) * k, f[2] * k];
+}
+// Smooth zoom-and-pan (van Wijk & Nuij 2003, as in d3.interpolateZoom): pulls back, travels, dives in.
+function zoomPath(p0, p1, rho = 1.45) {
+ const [ux0, uy0, w0] = p0, [ux1, uy1, w1] = p1, dx = ux1 - ux0, dy = uy1 - uy0, d2 = dx * dx + dy * dy, q2 = rho * rho, q4 = q2 * q2;
+ if (d2 < 1e-9) { const S = Math.log(w1 / w0) / rho; return t => [ux0 + t * dx, uy0 + t * dy, w0 * Math.exp(rho * t * S)]; }
+ const d1 = Math.sqrt(d2), b0 = (w1 * w1 - w0 * w0 + q4 * d2) / (2 * w0 * q2 * d1), b1 = (w1 * w1 - w0 * w0 - q4 * d2) / (2 * w1 * q2 * d1);
+ const r0 = Math.log(Math.sqrt(b0 * b0 + 1) - b0), r1 = Math.log(Math.sqrt(b1 * b1 + 1) - b1), S = (r1 - r0) / rho;
+ return t => { const s = t * S, u = w0 / (q2 * d1) * (Math.cosh(r0) * Math.tanh(rho * s + r0) - Math.sinh(r0)); return [ux0 + u * dx, uy0 + u * dy, w0 * Math.cosh(r0) / Math.cosh(rho * s + r0)]; };
+}
+function flight(a, b) {
+ const key = a + ">" + b;
+ if (!cache[key]) { const A = a < 0 ? overview() : holdFrame(a, 1), B = b === -2 ? outroFrame() : b < 0 ? overview() : holdFrame(b, 0); cache[key] = {A, B, f: zoomPath(A, B)}; }
+ return cache[key];
+}
+// The prototype's camera expressed as a MapLibre camera: centre in lon/lat, zoom from the visible width.
+function toML(c) { const [lon, lat] = unproj(c[0], c[1]), dlon = c[2] / (CX * K); return {center: [lon, lat], zoom: Math.log2(360 * W / (512 * dlon))}; }
+
+/* ---------- State for a scroll position ---------- */
+function evalState(p) {
+ const u = clamp(p) * T, seg = segAt(u), t = clamp((u - seg.start) / seg.len);
+ const st = {seg, t, cam: null, card: new Array(N).fill(0), active: -1, intro: 1, outro: 0, routeT: 0};
+ if (seg.type === "intro") {
+  const o = overview(); st.intro = t; st.cam = reduce ? o : [o[0], o[1], o[2] * (1.14 - .14 * eio(t))];
+ } else if (seg.type === "hold") {
+  st.cam = holdFrame(seg.a, t); st.card[seg.a] = 1; st.active = seg.a;
+ } else if (seg.type === "fly") {
+  const {A, B, f} = flight(seg.a, seg.b), tt = eio(clamp((t - .12) / .76));
+  if (reduce) st.cam = t < .5 ? A : B;
+  else { const c = f(tt); c[2] *= 1 + .28 * Math.sin(Math.PI * tt); st.cam = c; } // extra pull-back so even short hops zoom out
+  if (seg.a >= 0) st.card[seg.a] = 1 - eo(clamp(t / .2));
+  if (seg.b >= 0) st.card[seg.b] = eo(clamp((t - .8) / .2));
+  st.active = t < .5 ? seg.a : seg.b; st.routeT = tt;
+ } else { st.cam = N ? outroFrame() : overview(); st.outro = eo(clamp(t / .35)); }
+ return st;
+}
+
+/* ---------- Map: MapLibre when it loads, the canvas chart until then (and as the fallback) ---------- */
+const project = (lon, lat) => {
+ if (useML) { const q = ml.project([lon, lat]); return [q.x, q.y]; }
+ const [x, y] = proj(lon, lat), s = W / cam[2]; return [(x - cam[0]) * s + W / 2, (y - cam[1]) * s + H / 2];
+};
+const unproject = (sx, sy) => {
+ if (useML) { const q = ml.unproject([sx, sy]); return [q.lng, q.lat]; }
+ const s = W / cam[2]; return unproj((sx - W / 2) / s + cam[0], (sy - H / 2) / s + cam[1]);
+};
+const phys = (km, minPx) => { // a width that stays the same size on the ground, never thinner than minPx
+ const px = z => Math.max(minPx, km * 1000 * Math.pow(2, z) / 77200);
+ return ["interpolate", ["exponential", 2], ["zoom"], 4, px(4), 8, px(8), 12, px(12)];
+};
+function initML() {
+ if (!window.maplibregl) return;
+ try {
+  // Production: point this style at the self-hosted Protomaps file instead, e.g.
+  // sources: {base: {type: "vector", url: "pmtiles://https://<your-cloudfront>/solomon-islands.pmtiles"}}
+  // with the pmtiles protocol registered, and show "© OpenStreetMap contributors".
+  const style = {version: 8, sources: {land: {type: "geojson", data: toFC(SB_D)}, near: {type: "geojson", data: toFC(NB_D)}}, layers: [
+   {id: "near", type: "fill", source: "near", paint: {"fill-color": "rgba(120,152,142,0.3)"}},
+   // Solid colour bands (lagoon mixed into the ocean colour): see-through wide lines streak where their segments overlap.
+   {id: "shelf1", type: "line", source: "land", layout: {"line-join": "round", "line-cap": "round"}, paint: {"line-color": "#0e414b", "line-width": phys(26, 2)}},
+   {id: "shelf2", type: "line", source: "land", layout: {"line-join": "round", "line-cap": "round"}, paint: {"line-color": "#134b53", "line-width": phys(12, 1.5)}},
+   {id: "reef", type: "line", source: "land", layout: {"line-join": "round", "line-cap": "round"}, paint: {"line-color": "#1e5d62", "line-width": phys(2.6, 4)}},
+   {id: "reef2", type: "line", source: "land", layout: {"line-join": "round", "line-cap": "round"}, paint: {"line-color": "#488486", "line-width": phys(1, 2)}},
+   {id: "rim", type: "line", source: "land", layout: {"line-join": "round"}, paint: {"line-color": "#efe6d3", "line-width": ["interpolate", ["linear"], ["zoom"], 5, 2.4, 11, 5]}},
+   {id: "land", type: "fill", source: "land", paint: {"fill-color": "#2f7656"}}
+  ]};
+  ml = new maplibregl.Map({container: "map", style, center: [161, -9.3], zoom: 5, attributionControl: false, renderWorldCopies: false, fadeDuration: 0, minZoom: 3, maxZoom: 13, dragRotate: false, pitchWithRotate: false, touchPitch: false});
+  interact(false);
+  ml.on("load", () => { useML = true; dirty = true; if (adminOpen) adminCam(); });
+  ml.on("render", () => { if (useML) drawOverlay(adminOpen ? null : lastSt); });
+  ml.on("click", e => { if (adminOpen && form) setLoc(e.lngLat.lng, e.lngLat.lat, true); });
+  ml.on("error", e => { console.warn("Map:", e && e.error ? e.error.message : e); });
+ } catch (e) { ml = null; useML = false; }
+}
+function interact(on) {
+ if (!ml) return;
+ [ml.dragPan, ml.scrollZoom, ml.doubleClickZoom, ml.touchZoomRotate, ml.keyboard, ml.boxZoom].forEach(h => on ? h.enable() : h.disable());
+ if (on) ml.touchZoomRotate.disableRotation();
+}
+function drawCanvasBase() {
+ const s = W / cam[2], ox = W / 2 - cam[0] * s, oy = H / 2 - cam[1] * s;
+ octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+ const g = octx.createRadialGradient(W * .5, H * .45, 0, W * .5, H * .45, Math.max(W, H) * .8);
+ g.addColorStop(0, "#0c4655"); g.addColorStop(.6, "#072f3a"); g.addColorStop(1, "#041f28");
+ octx.fillStyle = g; octx.fillRect(0, 0, W, H);
+ octx.setTransform(dpr * s, 0, 0, dpr * s, dpr * ox, dpr * oy); octx.lineJoin = octx.lineCap = "round";
+ const halo = (w, c) => { octx.lineWidth = w; octx.strokeStyle = c; octx.stroke(SB); };
+ octx.fillStyle = "rgba(120,152,142,.3)"; octx.fill(NB);
+ halo(70, "rgba(95,211,198,.05)"); halo(32, "rgba(95,211,198,.06)");
+ halo(Math.max(7, 4 / s), "rgba(95,211,198,.17)"); halo(Math.max(2.6, 2 / s), "rgba(160,238,226,.38)");
+ octx.fillStyle = "#2f7656"; octx.fill(SB);
+ octx.save(); octx.clip(SB); octx.lineWidth = Math.max(1.4, 2.6 / s); octx.strokeStyle = "#efe6d3"; octx.stroke(SB); octx.restore();
+}
+function route(a, b, t, alpha) {
+ const A = pins[a], B = pins[b], dx = B.x - A.x, dy = B.y - A.y, cx = (A.x + B.x) / 2 - dy * .18, cy = (A.y + B.y) / 2 + dx * .18;
+ const pt = u => project(...unproj((1 - u) * (1 - u) * A.x + 2 * (1 - u) * u * cx + u * u * B.x, (1 - u) * (1 - u) * A.y + 2 * (1 - u) * u * cy + u * u * B.y));
+ octx.beginPath(); const s0 = pt(0); octx.moveTo(s0[0], s0[1]);
+ for (let k = 1; k <= 48; k++) { const u = Math.min(k / 48, t), q = pt(u); octx.lineTo(q[0], q[1]); if (u >= t) break; }
+ octx.setLineDash([5, 6]); octx.lineWidth = 1.7; octx.strokeStyle = `rgba(255,107,87,${alpha})`; octx.stroke(); octx.setLineDash([]);
+ if (t < 1) { const q = pt(t); octx.beginPath(); octx.arc(q[0], q[1], 3.5, 0, 7); octx.fillStyle = "#ff6b57"; octx.fill(); }
+}
+// Graticule, routes, labels and pin positions, drawn over whichever base map is showing. st = null in admin mode.
+function drawOverlay(st) {
+ octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+ if (useML) octx.clearRect(0, 0, W, H);
+ const [lonA, latA] = unproject(0, 0), [lonB, latB] = unproject(W, H), [lonC, latC] = unproject(W / 2, H / 2);
+ const step = lonB - lonA > 12 ? 2 : 1;
+ octx.beginPath(); octx.strokeStyle = "rgba(232,242,240,.07)"; octx.lineWidth = 1;
+ octx.font = "500 11px Figtree, system-ui, sans-serif"; octx.fillStyle = "rgba(232,242,240,.34)"; octx.textBaseline = "middle"; octx.textAlign = "left";
+ for (let lon = Math.ceil(lonA / step) * step; lon <= lonB; lon += step) { const x = Math.round(project(lon, latC)[0]) + .5; octx.moveTo(x, 0); octx.lineTo(x, H); octx.fillText(lon + "°E", x + 5, H - 14); }
+ for (let lat = Math.floor(latA / step) * step; lat >= latB; lat -= step) { const y = Math.round(project(lonC, lat)[1]) + .5; octx.moveTo(0, y); octx.lineTo(W, y); octx.fillText(lat < 0 ? -lat + "°S" : lat > 0 ? lat + "°N" : "0°", 8, y - 9); }
+ octx.stroke();
+ if (st) {
+  SEG.forEach(sg => { if (sg.type === "fly" && sg.a >= 0 && sg.b >= 0 && sg.start + sg.len <= st.seg.start + 1e-6) route(sg.a, sg.b, 1, .42); });
+  if (st.seg.type === "fly" && st.seg.a >= 0 && st.seg.b >= 0 && st.routeT > 0) route(st.seg.a, st.seg.b, st.routeT, .95);
+ }
+ octx.textAlign = "center";
+ for (const [lon, lat, txt, kind] of LABELS) {
+  const [X, Y] = project(lon, lat);
+  if (X < -240 || X > W + 240 || Y < -40 || Y > H + 40 || (!mobile && st && kind === "i" && X > W - 150)) continue;
+  if (kind === "s") { octx.font = 'italic 400 24px "Instrument Serif", Georgia, serif'; octx.fillStyle = "rgba(232,242,240,.24)"; }
+  else if (kind === "n") { octx.font = "500 12px Figtree, system-ui, sans-serif"; octx.fillStyle = "rgba(232,242,240,.4)"; }
+  else { octx.font = "600 13px Figtree, system-ui, sans-serif"; octx.fillStyle = "rgba(239,230,211,.8)"; }
+  octx.fillText(txt, X, Y);
+ }
+ if (st) {
+  const inA = st.seg.type === "intro" ? st.intro : 1;
+  pinEls.forEach((el, i) => {
+   const k = reduce ? (inA > .4 ? 1 : 0) : back(clamp((inA - .3 - i * .07) / .25)), [x, y] = project(pins[i].lon, pins[i].lat);
+   el.style.visibility = k > .01 ? "visible" : "hidden";
+   el.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0) scale(${k.toFixed(3)})`;
+   el.classList.toggle("on", i === st.active);
+  });
+ } else placeAdminPins();
+}
+
+/* ---------- Apply a scroll state to the page ---------- */
+const w1 = $("w1"), w2 = $("w2"), his = [...document.querySelectorAll(".hi")], heroEl = $("hero"), cue = $("cue"), veil = $("veil"), outro = $("outro"), rail = $("rail"), live = $("live");
+let lastActive = -2, lastKm = "";
+function apply(st) {
+ lastSt = st; cam = st.cam;
+ if (useML) { ml.jumpTo(toML(cam)); ml.triggerRepaint(); } else { drawCanvasBase(); drawOverlay(st); }
+ cards.forEach((c, i) => {
+  const a = st.card[i] || 0, show = a > .001;
+  if (show !== c.vis) { c.vis = show; c.el.style.visibility = show ? "visible" : "hidden"; c.el.inert = !show; c.el.setAttribute("aria-hidden", String(!show)); }
+  if (!show) return;
+  if (reduce) { c.el.style.opacity = a; return; }
+  const ins = ((1 - eo(a)) * 49).toFixed(2); // shutter opens fast, closes late
+  c.el.style.clipPath = `inset(${ins}% 0 ${ins}% 0 round 18px)`;
+  c.el.style.opacity = Math.min(1, a * 1.8);
+  c.el.style.transform = `translate3d(${((1 - a) * -14).toFixed(1)}px,calc(var(--base) + ${((1 - a) * 16).toFixed(1)}px),0) scale(${(.95 + .05 * a).toFixed(3)})`;
+  if (c.art) c.art.style.transform = `scale(${(1.16 - .16 * a).toFixed(3)})`;
+  c.st.forEach((e, j) => { const b = clamp((a - .18 - j * .05) / (.82 - j * .05)); e.style.opacity = b; e.style.transform = `translateY(${((1 - b) * 12).toFixed(1)}px)`; });
+ });
+ const it = st.seg.type === "intro" ? st.intro : 1;
+ heroEl.style.visibility = it < 1 ? "visible" : "hidden";
+ if (it < 1) {
+  const e = eio(it), m = reduce ? 0 : e * 42;
+  w1.style.transform = `translateX(${-m}vw)`; w2.style.transform = `translateX(${m}vw)`;
+  w1.style.opacity = w2.style.opacity = 1 - clamp(it * 1.5);
+  his.forEach(h => { h.style.opacity = 1 - clamp(it * 2.4); });
+ }
+ cue.style.opacity = 1 - clamp(it * 5);
+ veil.style.opacity = st.seg.type === "intro" ? 1 - eo(it) : st.outro * .5;
+ outro.style.visibility = st.outro > .01 ? "visible" : "hidden"; outro.style.opacity = st.outro;
+ outro.style.transform = `translate(-50%,${((1 - st.outro) * 18).toFixed(1)}px)`;
+ const rv = !N ? 0 : st.seg.type === "intro" ? clamp((it - .75) / .25) : st.seg.type === "outro" ? 1 - st.outro : 1;
+ rail.style.opacity = rv; rail.style.visibility = rv > .01 ? "visible" : "hidden";
+ railBtns.forEach((b, i) => b.classList.toggle("on", i === st.active));
+ const s = W / cam[2], kmPx = KM / s, nice = [1, 2, 5, 10, 20, 50, 100, 200, 500].filter(n => n / kmPx <= 120).pop() || 1;
+ const kmTxt = nice + " km"; if (kmTxt !== lastKm) { lastKm = kmTxt; $("km").textContent = kmTxt; }
+ $("kmbar").style.width = (nice / kmPx).toFixed(1) + "px";
+ const [lon, lat] = unproj(cam[0], cam[1]); $("pos").textContent = `${(-lat).toFixed(2)}° S  ${lon.toFixed(2)}° E`;
+ if (st.active !== lastActive && (st.seg.type === "hold" || st.active < 0)) {
+  lastActive = st.active; live.textContent = st.active >= 0 ? `${pins[st.active].title}, ${pins[st.active].area}` : "";
+ }
+}
+
+/* ---------- Rebuild everything that depends on the data ---------- */
+function rebuild() {
+ const keep = lastSt && lastSt.seg.type === "hold" && pins[lastSt.seg.a] ? pins[lastSt.seg.a].id : null;
+ pins = (all || []).filter(isPublic).sort(byOrder).map(r => { const [x, y] = proj(r.lon, r.lat); return Object.assign({}, r, {x, y}); });
+ N = pins.length;
+ $("cards").innerHTML = pins.map((p, i) => `<article class="card" aria-labelledby="h2-${esc(p.id)}" inert aria-hidden="true">
+  <figure>${artHTML(p)}</figure><div class="cb">${cardBody(p, "h2", "h2")}
+  <div class="cf st"><span>${i + 1} of ${N}</span><span class="nav">
+   <button type="button" data-go="${i - 1}" aria-label="Previous project"${i ? "" : " disabled"}>${ARROW(0)}</button>
+   <button type="button" data-go="${i + 1}" aria-label="${i < N - 1 ? "Next project" : "Finish the tour"}">${ARROW(1)}</button></span></div></div></article>`).join("");
+ $("pins").innerHTML = pins.map((p, i) => `<button class="pin" type="button" data-go="${i}" aria-label="${esc("Show " + p.title + ", " + p.area)}"><span class="tip">${esc(p.title)}</span></button>`).join("");
+ $("rail").innerHTML = pins.map((p, i) => `<button type="button" data-go="${i}" aria-label="${esc("Go to " + p.title)}"><span class="l">${esc(p.area.split(",")[0].replace(/ area$/, ""))}</span><i></i></button>`).join("");
+ $("grid").innerHTML = pins.map((p, i) => `<article class="item"><figure>${artHTML(p)}</figure><div class="cb">${cardBody(p, "h3", "h3")}
+  <button class="go" type="button" data-go="${i}">${PINI}Show on map</button></div></article>`).join("");
+ $("list-empty").hidden = N > 0 || all === null;
+ cards = [...document.querySelectorAll(".card")].map(el => ({el, art: el.querySelector("figure > *"), st: [...el.querySelectorAll(".st")], vis: false}));
+ pinEls = [...document.querySelectorAll(".pin")]; railBtns = [...$("rail").children];
+ $("lede").textContent = all === null ? "Loading projects…" : N ? `Scroll to travel island to island through ${word(N).toLowerCase()} ${N === 1 ? "project" : "projects"}.` : "No projects are published yet.";
+ $("outro-h").textContent = N ? `${word(N)} ${N === 1 ? "project" : "projects"} across the islands` : "No published projects yet";
+ buildTimeline(); setStoryHeight(); cache = {}; lastActive = -2;
+ const j = keep ? pins.findIndex(p => p.id === keep) : -1;
+ if (j >= 0 && !adminOpen) jumpToStop(j); else { target = prog = readProg(); }
+ dirty = true;
+ if (adminOpen) { renderAdminList(); placeAdminPins(); }
+}
+
+/* ---------- Sizing ---------- */
+function resize() {
+ const nw = stage.clientWidth, nh = stage.clientHeight;
+ if (nw !== W) vhForLen = 0;
+ W = nw; H = nh; dpr = Math.min(devicePixelRatio || 1, 2); mobile = W <= 760; cache = {};
+ ov.width = Math.round(W * dpr); ov.height = Math.round(H * dpr);
+ if (!vhForLen) { vhForLen = innerHeight; setStoryHeight(); }
+ dirty = true;
+}
+
+/* ---------- Scroll, smoothing, snapping ---------- */
+let lenis = null, target = 0, prog = 0, dirty = true, lastY = scrollY, dir = 1, endTimer = 0, lastNow = performance.now();
+if (!reduce && window.Lenis) { try { lenis = new Lenis({lerp: .09, wheelMultiplier: .9}); } catch (e) { lenis = null; } }
+const range = () => { const top = story.getBoundingClientRect().top + scrollY; return [top, top + story.offsetHeight - innerHeight]; };
+const readProg = () => { const [a, b] = range(); return b > a ? clamp((scrollY - a) / (b - a)) : 0; };
+function scrollToY(y, dur) { if (lenis) lenis.scrollTo(y, {duration: dur, easing: eio}); else window.scrollTo({top: y, behavior: reduce ? "auto" : "smooth"}); }
+function jumpToStop(i) {
+ const [a, b] = range(), p = i >= 0 && i < N ? HOLD[i] : 0, y = a + p * (b - a);
+ if (lenis) lenis.scrollTo(y, {immediate: true, force: true}); else window.scrollTo(0, y);
+ target = prog = p; dirty = true;
+}
+function go(i) {
+ const [a, b] = range(), p = i < 0 ? 0 : i >= N ? OUTRO_P : HOLD[i], y = a + p * (b - a);
+ scrollToY(y, clamp(Math.abs(y - scrollY) / 1500, .9, 2.6));
+}
+function snapTarget(p) {
+ const u = p * T, seg = segAt(u), t = (u - seg.start) / seg.len;
+ if (p <= 0 || p >= 1) return null;
+ if (seg.type === "hold") return t > .1 && t < .9 ? null : HOLD[seg.a]; // stops are magnetic
+ if ((seg.type === "intro" && t < .25) || (seg.type === "outro" && t > .3)) return null;
+ const pts = [...HOLD, OUTRO_P];
+ if (dir > 0) return pts.find(x => x > p + 1e-4) ?? null;
+ const prev = [0, ...pts].filter(x => x < p - 1e-4); return prev.length ? prev[prev.length - 1] : null;
+}
+function onScrollEnd() {
+ if (reduce || adminOpen) return;
+ const [a, b] = range(); if (scrollY < a - 2 || scrollY > b + 2) return;
+ const p = snapTarget(readProg()); if (p == null) return;
+ const y = a + p * (b - a); if (Math.abs(y - scrollY) < 3) return;
+ scrollToY(y, clamp(Math.abs(y - scrollY) / 900, .6, 1.6));
+}
+addEventListener("scroll", () => {
+ if (adminOpen) return;
+ const y = scrollY; if (y !== lastY) { dir = y > lastY ? 1 : -1; lastY = y; }
+ target = readProg(); clearTimeout(endTimer); endTimer = setTimeout(onScrollEnd, 160);
+}, {passive: true});
+document.addEventListener("click", e => {
+ const g = e.target.closest("[data-go]"); if (g && !g.disabled) { e.preventDefault(); if (adminOpen) closeAdmin(); go(+g.dataset.go); return; }
+ const a = e.target.closest('a[href^="#"]'); if (!a) return;
+ const el = document.querySelector(a.getAttribute("href")); if (!el) return;
+ e.preventDefault(); const y = a.getAttribute("href") === "#story" ? 0 : el.getBoundingClientRect().top + scrollY;
+ scrollToY(y, clamp(Math.abs(y - scrollY) / 3000, .8, 2.2));
+});
+addEventListener("resize", () => { resize(); if (adminOpen && !useML) adminCam(); });
+if (document.fonts) document.fonts.ready.then(() => { dirty = true; });
+
+function frame(now) {
+ const dt = Math.min(.05, (now - lastNow) / 1000); lastNow = now;
+ if (lenis) lenis.raf(now);
+ if (adminOpen) {
+  if (!useML && dirty) { dirty = false; drawCanvasBase(); drawOverlay(null); }
+ } else {
+  const k = reduce ? 1 : 1 - Math.exp(-dt * (lenis ? 16 : 10)); // light smoothing, like ScrollTrigger's scrub
+  const np = prog + (target - prog) * k, moved = Math.abs(np - prog) > 1e-6;
+  prog = Math.abs(target - np) < 1e-5 ? target : np;
+  if (moved || dirty) { dirty = false; apply(evalState(prog)); }
+ }
+ requestAnimationFrame(frame);
+}
+
+/* ---------- Data: the artifact's shared database stands in for the planned PostgreSQL table + GeoJSON API ---------- */
+let db = null, assets = null, canEdit = false, shared = false, noteText = "";
+function onData(list) { all = list; rebuild(); if (adminOpen && editId && !all.some(r => r.id === editId) && !isNew) { closeForm(); toast("That pin was deleted elsewhere."); } }
+function useLocal(msg) { shared = false; canEdit = true; noteText = msg; onData(EXAMPLES.map(r => clean(r.id, r))); $("openAdmin").hidden = false; maybeOpenFromHash(); }
+async function initData() {
+ const C = window.claude;
+ if (!C || typeof C.use !== "function") return useLocal("No shared database here, so these are example pins and your edits stay in this tab.");
+ try { db = await C.use("db"); } catch (e) { db = null; }
+ if (!db) return useLocal("The shared pin list isn't available in this view (are you signed in?). Showing example pins; edits stay in this tab.");
+ shared = true;
+ let user = null; try { user = await C.use("user"); } catch (e) { user = null; }
+ try { canEdit = user ? (await user.canEdit()) === true : false; } catch (e) { canEdit = false; }
+ if (canEdit) { try { assets = await C.use("assets"); } catch (e) { assets = null; } }
+ noteText = canEdit ? "Changes save to the shared pin list. Every open copy of this map updates within seconds." : "You can look but not edit: only editors of this artifact can change pins.";
+ $("openAdmin").hidden = !canEdit;
+ const timer = setTimeout(() => { if (all === null) $("lede").textContent = "Projects can't be reached right now."; }, 10000);
+ db.collection("pins").onSnapshot(snap => {
+  clearTimeout(timer);
+  onData(snap.docs.filter(d => d.exists).map(d => clean(d.id, d.data())));
+ }, err => { clearTimeout(timer); if (all === null) $("lede").textContent = "Projects can't be reached right now."; console.warn("pins:", err && err.code); });
+ maybeOpenFromHash();
+}
+async function writePin(id, rec) {
+ if (shared) await db.collection("pins").doc(id).set(rec);
+ else { const i = all.findIndex(r => r.id === id), c = clean(id, rec); onData(i >= 0 ? all.map(r => r.id === id ? c : r) : [...all, c]); }
+}
+async function removePin(id) {
+ if (shared) await db.collection("pins").doc(id).delete();
+ else onData(all.filter(r => r.id !== id));
+}
+const recOf = r => ({title: r.title, area: r.area, desc: r.desc, pillar: r.pillar, art: r.art, lat: r.lat, lon: r.lon, span: r.span, photo: r.photo, consent: r.consent, status: r.status, order: r.order, updatedAt: new Date().toISOString()});
+const errMsg = e => e && e.code === "invalid_argument" ? "This save was refused. Only editors of this artifact can change pins." : e && e.code === "quota_exceeded" ? "The pin list is full. Delete pins you no longer need." : "That didn't save. Check your connection and try again.";
+
+/* ---------- Admin ---------- */
+const adm = $("admin"), alist = $("alist"), aform = $("aform"), apins = $("apins");
+const F = n => $("f-" + n);
+let form = null, editId = null, isNew = false, saving = false, lastSavedId = null, drag = false;
+F("pillar").innerHTML = Object.entries(PILLARS).map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`).join("");
+F("art").innerHTML = Object.entries(ART).map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`).join("");
+function maybeOpenFromHash() { if (location.hash === "#admin" && canEdit) openAdmin(); }
+function openAdmin() {
+ if (adminOpen) return;
+ adminOpen = true; document.body.classList.add("admin-on"); adm.hidden = false;
+ const [a] = range();
+ if (lenis) { lenis.scrollTo(a, {immediate: true, force: true}); lenis.stop(); } else window.scrollTo(0, a);
+ $("anote").textContent = noteText; F("photo").disabled = !assets; $("photo-wrap").hidden = !assets;
+ renderAdminList(); interact(true); adminCam(); dirty = true;
+ $("closeAdmin").focus();
+}
+function closeAdmin() {
+ if (!adminOpen) return;
+ closeForm(); adminOpen = false; document.body.classList.remove("admin-on"); adm.hidden = true;
+ interact(false); if (lenis) lenis.start();
+ const j = lastSavedId ? pins.findIndex(p => p.id === lastSavedId) : -1; lastSavedId = null;
+ if (j >= 0) jumpToStop(j); else { target = prog = readProg(); }
+ dirty = true; $("openAdmin").focus();
+}
+$("openAdmin").addEventListener("click", openAdmin);
+$("closeAdmin").addEventListener("click", closeAdmin);
+addEventListener("keydown", e => { if (e.key === "Escape" && adminOpen) { if (!aform.hidden) closeForm(); else closeAdmin(); } });
+const sorted = () => (all || []).slice().sort(byOrder);
+function renderAdminList() {
+ const list = sorted();
+ alist.innerHTML = list.length ? list.map((r, i) => `<li><button type="button" class="arow${r.id === editId ? " cur" : ""}" data-edit="${esc(r.id)}"><span class="sd ${r.status}" aria-hidden="true"></span><span class="t">${esc(r.title || "Untitled pin")}</span><span class="a">${esc((r.status[0].toUpperCase() + r.status.slice(1)) + " · " + (r.area || "No area") + (placed(r) ? "" : " · no location"))}</span></button><span class="mv"><button type="button" data-move="-1" data-id="${esc(r.id)}" aria-label="${esc("Move " + (r.title || "pin") + " earlier in the tour")}"${i ? "" : " disabled"}>${UPDOWN(0)}</button><button type="button" data-move="1" data-id="${esc(r.id)}" aria-label="${esc("Move " + (r.title || "pin") + " later in the tour")}"${i < list.length - 1 ? "" : " disabled"}>${UPDOWN(1)}</button></span></li>`).join("") : `<li class="anote">No pins yet. Add the first one.</li>`;
+ $("addPin").disabled = !canEdit;
+}
+alist.addEventListener("click", async e => {
+ const ed = e.target.closest("[data-edit]"); if (ed) { const r = (all || []).find(x => x.id === ed.dataset.edit); if (r) openForm(r, false); return; }
+ const mv = e.target.closest("[data-move]"); if (!mv || mv.disabled || !canEdit || saving) return;
+ const list = sorted(), i = list.findIndex(r => r.id === mv.dataset.id), j = i + +mv.dataset.move;
+ if (i < 0 || j < 0 || j >= list.length) return;
+ [list[i], list[j]] = [list[j], list[i]];
+ saving = true;
+ try { for (let k = 0; k < list.length; k++) if (list[k].order !== k + 1) await writePin(list[k].id, Object.assign(recOf(list[k]), {order: k + 1})); }
+ catch (err) { toast(errMsg(err)); }
+ saving = false;
+});
+$("addPin").addEventListener("click", () => {
+ const [lon, lat] = unproject(mobile ? W / 2 : (W + 440) / 2, mobile ? H * .2 : H / 2);
+ const id = shared ? db.collection("pins").doc().id : "pin-" + Date.now().toString(36);
+ const next = Math.max(0, ...(all || []).map(r => r.order).filter(isFinite)) + 1;
+ openForm(clean(id, {title: "", area: "", desc: "", pillar: "edu", art: "tank", lat: r2(clamp(lat, BOUNDS.lat0, BOUNDS.lat1)), lon: r2(clamp(lon, BOUNDS.lon0, BOUNDS.lon1)), span: 330, status: "draft", order: next}), true);
+});
+function openForm(r, fresh) {
+ form = Object.assign({}, r); editId = r.id; isNew = fresh;
+ F("h").textContent = fresh ? "New pin" : "Edit pin";
+ F("title").value = form.title; F("area").value = form.area; F("pillar").value = form.pillar; F("desc").value = form.desc;
+ F("lat").value = placed(form) ? form.lat : ""; F("lon").value = placed(form) ? form.lon : "";
+ F("span").value = form.span; F("art").value = form.art; F("consent").checked = form.consent; F("status").value = form.status;
+ F("photo").value = ""; $("photo-row").hidden = !form.photo; F("err").textContent = ""; $("f-confirm").hidden = true; F("del").hidden = fresh;
+ [...aform.elements].forEach(el => { if (el.id !== "f-cancel") el.disabled = !canEdit; });
+ F("photo").disabled = !canEdit || !assets;
+ aform.hidden = false; $("ahint").textContent = "Click the map or drag the selected pin to set its location.";
+ renderAdminList(); preview(); adminCam(); dirty = true;
+ F("title").focus({preventScroll: true}); aform.scrollIntoView({block: "nearest"});
+}
+function closeForm() { form = null; editId = null; isNew = false; aform.hidden = true; $("ahint").textContent = "Select a pin to edit it, or add a new one."; renderAdminList(); placeAdminPins(); if (ml && useML) ml.triggerRepaint(); dirty = true; }
+$("f-cancel").addEventListener("click", closeForm);
+function preview() {
+ if (!form) return;
+ $("f-prev").innerHTML = `<figure>${form.photo ? `<img src="/_blob/${esc(form.photo)}" alt="">` : ART[form.art].svg()}</figure><div class="cb">${cardBody(form, "h2", "pv")}</div>`;
+}
+aform.addEventListener("input", e => {
+ if (!form) return;
+ const id = e.target.id;
+ if (id === "f-title") form.title = e.target.value;
+ else if (id === "f-area") form.area = e.target.value;
+ else if (id === "f-desc") form.desc = e.target.value;
+ else if (id === "f-pillar") form.pillar = e.target.value;
+ else if (id === "f-art") form.art = e.target.value;
+ else if (id === "f-span") { form.span = +e.target.value; adminCam(); }
+ else if (id === "f-consent") form.consent = e.target.checked;
+ else if (id === "f-status") form.status = e.target.value;
+ else if (id === "f-lat" || id === "f-lon") { const la = parseFloat(F("lat").value), lo = parseFloat(F("lon").value); if (isFinite(la) && isFinite(lo)) setLoc(lo, la, false, true); }
+ preview(); placeAdminPins();
+});
+["f-lat", "f-lon"].forEach(id => $(id).addEventListener("change", () => adminCam()));
+function setLoc(lon, lat, round, fromInput) {
+ if (!form) return;
+ lon = clamp(lon, BOUNDS.lon0, BOUNDS.lon1); lat = clamp(lat, BOUNDS.lat0, BOUNDS.lat1);
+ form.lon = round ? r2(lon) : lon; form.lat = round ? r2(lat) : lat;
+ if (!fromInput) { F("lon").value = r2(form.lon); F("lat").value = r2(form.lat); }
+ placeAdminPins(); if (useML) ml.triggerRepaint(); else dirty = true;
+}
+F("photo").addEventListener("change", async () => {
+ const file = F("photo").files[0]; if (!file || !form || !assets) return;
+ F("err").textContent = ""; F("save").disabled = true; toast("Uploading photo…");
+ try {
+  const bmp = await createImageBitmap(file), sc = Math.min(1, 1200 / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc); c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  const blob = await new Promise(r => c.toBlob(r, "image/jpeg", .82)), res = await assets.upload(blob);
+  if (res && PHOTO_ID.test(res.id)) { form.photo = res.id; form.consent = false; F("consent").checked = false; $("photo-row").hidden = false; preview(); toast("Photo added. Tick the consent box before publishing."); }
+ } catch (e) { F("err").textContent = "The photo didn't upload. Try a smaller JPEG or PNG."; }
+ F("save").disabled = !canEdit;
+});
+$("f-nophoto").addEventListener("click", () => { if (!form) return; form.photo = ""; form.consent = false; F("consent").checked = false; $("photo-row").hidden = true; preview(); });
+aform.addEventListener("submit", async e => {
+ e.preventDefault(); if (!form || saving || !canEdit) return;
+ const err = !form.title.trim() ? "Add a project title." : !form.area.trim() ? "Add the area shown on the card." : !placed(form) ? "Set a location inside the Solomon Islands." : form.status === "published" && form.photo && !form.consent ? "Record consent for the photo before publishing it." : "";
+ F("err").textContent = err; if (err) return;
+ form.lat = r2(form.lat); form.lon = r2(form.lon);
+ saving = true; F("save").disabled = true;
+ try {
+  await writePin(editId, recOf(form));
+  lastSavedId = editId; isNew = false; F("del").hidden = false;
+  toast(shared ? (form.status === "published" ? "Saved. The public map updated for everyone viewing it." : "Saved. Drafts and withdrawn pins stay off the public map.") : "Saved in this tab.");
+  closeForm();
+ } catch (er) { F("err").textContent = errMsg(er); }
+ saving = false; F("save").disabled = !canEdit;
+});
+$("f-del").addEventListener("click", () => { $("f-confirm").hidden = false; $("f-del-yes").focus(); });
+$("f-del-no").addEventListener("click", () => { $("f-confirm").hidden = true; });
+$("f-del-yes").addEventListener("click", async () => {
+ if (!form || saving) return; saving = true;
+ try { const id = editId; closeForm(); await removePin(id); toast("Pin deleted."); } catch (er) { toast(errMsg(er)); }
+ saving = false;
+});
+// Admin camera: the selected pin centred in the free part of the screen, or the whole country.
+function adminCam() {
+ if (!adminOpen) return;
+ const panel = mobile ? 0 : Math.min(440, W), sheet = mobile ? H * .6 : 0;
+ if (form && placed(form)) {
+  const [x, y] = proj(form.lon, form.lat), c = frameAt({x, y, span: form.span}, panel + (W - panel) / 2, (H - sheet) / 2, mobile ? 1.1 : .8);
+  if (useML) ml.easeTo(Object.assign(toML(c), {duration: reduce ? 0 : 900})); else { cam = c; dirty = true; }
+ } else {
+  const o = overview(), c = [o[0] - panel / 2 / (W / o[2]) * 1.15, o[1] + sheet / 2 / (W / o[2]), o[2] * 1.15];
+  if (useML) ml.easeTo(Object.assign(toML(c), {duration: reduce ? 0 : 700})); else { cam = c; dirty = true; }
+ }
+}
+function placeAdminPins() {
+ if (!adminOpen) return;
+ const list = (all || []).map(r => r.id === editId && form ? form : r);
+ if (form && isNew && !list.some(r => r.id === editId)) list.push(form);
+ const html = list.filter(placed).map(r => `<button type="button" class="apin ${r.status}${r.id === editId ? " sel" : ""}" data-edit="${esc(r.id)}" aria-label="${esc((r.id === editId ? "Selected pin, use arrow keys to move: " : "Edit ") + (r.title || "untitled pin"))}"><span class="tip">${esc(r.title || "New pin")}</span></button>`).join("");
+ if (apins.dataset.html !== html) { apins.innerHTML = html; apins.dataset.html = html; const s = apins.querySelector(".sel"); if (s && drag) s.focus(); }
+ apins.querySelectorAll(".apin").forEach(el => {
+  const r = list.find(x => x.id === el.dataset.edit); const [x, y] = project(r.lon, r.lat);
+  el.style.visibility = "visible"; el.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)`;
+ });
+}
+apins.addEventListener("click", e => { const b = e.target.closest(".apin"); if (!b || b.classList.contains("sel")) return; const r = (all || []).find(x => x.id === b.dataset.edit); if (r) openForm(r, false); });
+apins.addEventListener("pointerdown", e => { const b = e.target.closest(".apin.sel"); if (!b || !canEdit) return; e.preventDefault(); b.setPointerCapture(e.pointerId); drag = true; });
+apins.addEventListener("pointermove", e => { if (!drag) return; const r = stage.getBoundingClientRect(); const [lon, lat] = unproject(e.clientX - r.left, e.clientY - r.top); setLoc(lon, lat, false); });
+apins.addEventListener("pointerup", () => { if (!drag) return; drag = false; if (form) setLoc(form.lon, form.lat, true); });
+apins.addEventListener("keydown", e => {
+ const b = e.target.closest(".apin.sel"); if (!b || !form || !canEdit) return;
+ const d = {ArrowUp: [0, .01], ArrowDown: [0, -.01], ArrowLeft: [-.01, 0], ArrowRight: [.01, 0]}[e.key]; if (!d) return;
+ e.preventDefault(); setLoc(form.lon + d[0], form.lat + d[1], true);
+});
+$("map").addEventListener("click", e => { if (!adminOpen || !form || useML || !canEdit) return; const r = stage.getBoundingClientRect(); const [lon, lat] = unproject(e.clientX - r.left, e.clientY - r.top); setLoc(lon, lat, true); });
+
+/* ---------- Start ---------- */
+resize(); rebuild(); apply(evalState(prog));
+requestAnimationFrame(frame);
+initML();
+initData();
+}
+</script>
+</body>
+</html>

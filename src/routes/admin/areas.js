@@ -84,7 +84,7 @@ export const ADMIN_AREAS = Object.freeze(
       href: '/admin/map',
       capability: 'website.view',
       tip: 'Choose which projects appear on the home page map, and in what order.',
-      guide: 'publishing-an-update',
+      guide: 'featuring-projects-on-the-home-page-map',
       soon: 'Choose which projects appear on the home page map, place their pins, and set the order of the tour.',
     },
     {

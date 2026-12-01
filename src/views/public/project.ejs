@@ -153,9 +153,23 @@
 </section>
 <% } -%>
 
-<%# Phase 5 puts the small static map here (the canvas renderer, §7.6); the slot stays
-    hidden until then so the page has no empty box. -%>
-<div class="project-map" data-project-map="<%= p.slug %>" hidden></div>
+<%# The small static map (§6.3, the canvas renderer of §7.6): the tour's basemap
+    framed on the project's public location, which is rounded to about 1 km (§2.7).
+    public/js/site/static-map.js draws it; the canvas's width and height give it its
+    shape before then, and it is decorative, because the caption under it names the
+    area in words. A project without a public location keeps the empty, hidden slot. -%>
+<% const hasMap = p.publicLat != null && p.publicLon != null; -%>
+<div class="project-map" data-project-map="<%= p.slug %>"<% if (!hasMap) { %> hidden<% } %>>
+<% if (hasMap) { -%>
+  <section class="section section--tight">
+    <div class="wrap"<%- cms.source('project', p.id) %>>
+      <canvas width="640" height="360" data-static-map data-lat="<%= p.publicLat %>" data-lon="<%= p.publicLon %>" aria-hidden="true"></canvas>
+      <p class="where"><%- include('../partials/public/tour-icon', { name: 'pin' }).trim() %><%= p.area %></p>
+    </div>
+  </section>
+  <script type="module" src="<%= asset('/js/site/static-map.js') %>"></script>
+<% } -%>
+</div>
 
 <section class="section section--tight section--sand">
   <div class="wrap button-row">

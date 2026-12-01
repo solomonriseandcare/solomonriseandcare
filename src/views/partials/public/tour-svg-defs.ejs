@@ -1,0 +1,27 @@
+<%#
+  The illustrations' shared gradients and palm symbol (§7.9 "Shared gradients"), held
+  once per page for the ART scenes in public/js/map/art.js, which reference them with
+  url(#gDay) and <use href="#palm">. The prototype's lines unchanged, except that its
+  style="position:absolute;width:0;height:0;overflow:hidden" became the .svg-defs class
+  (tour.css): the CSP refuses style attributes (§15, porting map).
+-%>
+<svg class="svg-defs" aria-hidden="true" focusable="false">
+ <defs>
+  <linearGradient id="gDay" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8bd3e4"/><stop offset="1" stop-color="#e4f4ee"/></linearGradient>
+  <linearGradient id="gMorn" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b9e2e9"/><stop offset="1" stop-color="#fff0d4"/></linearGradient>
+  <linearGradient id="gDusk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f29a7c"/><stop offset="1" stop-color="#fde1ba"/></linearGradient>
+  <linearGradient id="gSea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2aa1a7"/><stop offset="1" stop-color="#0d5a67"/></linearGradient>
+  <linearGradient id="gLagoon" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#86e2d5"/><stop offset="1" stop-color="#2b9ca5"/></linearGradient>
+  <linearGradient id="gWall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6e3c8"/><stop offset="1" stop-color="#e9cfa9"/></linearGradient>
+  <radialGradient id="gGlow" cx=".5" cy=".55" r=".7"><stop offset="0" stop-color="#ffe39c"/><stop offset=".55" stop-color="#ff9a4a"/><stop offset="1" stop-color="#c9482b"/></radialGradient>
+  <g id="palm">
+   <path d="M0 0C3-30 1-62 9-92" fill="none" stroke="#5a3d2b" stroke-width="5" stroke-linecap="round"/>
+   <g transform="translate(9 -92)" fill="#1e6a4c">
+    <path d="M0 0C-18-14-40-12-56 2C-38-4-18-2 0 0Z"/><path d="M0 0C18-16 40-14 56 0C36-4 18-2 0 0Z"/>
+    <path d="M0 0C-6-20-22-34-40-36C-24-26-12-14 0 0Z"/><path d="M0 0C8-20 24-32 42-32C26-24 12-12 0 0Z"/>
+    <path d="M0 0C-16 4-32 18-38 34C-24 20-12 8 0 0Z" fill="#17583e"/><path d="M0 0C16 4 30 18 34 34C22 20 10 8 0 0Z" fill="#17583e"/>
+    <circle cx="-3" cy="5" r="4" fill="#7a5233"/><circle cx="4" cy="6" r="4" fill="#6b4529"/>
+   </g>
+  </g>
+ </defs>
+</svg>

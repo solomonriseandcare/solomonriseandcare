@@ -1,0 +1,58 @@
+<%#
+  The tour's tall scroll track and its sticky stage (§7.1), as the Appendix C
+  prototype's markup with the porting map's changes: the site top bar replaces the
+  prototype's header, so the "Example data" chip moved into the hero (shown only while
+  example pins are visible, §7.12 rule 1) and there is no "Edit pins"; the hero carries
+  the mission line and its pills link to the Our work pages; every word is a CMS
+  block; the outro has §7.12 rule 8's three buttons. Added for the real site: the
+  owner's optional hero picture, the "Reduce motion" toggle (§7.11) and "Load
+  detailed map" (§7.12 rule 3).
+
+  public/js/map/tour.js fills #cards, #pins and #rail and drives the rest by scroll;
+  the ids are the prototype's, which the script reads. Without JavaScript, or in the
+  editor, tour.css lays the hero, cue and outro out one under another instead.
+    tour  the model home.ejs builds: items, known, n, howMany, examples, isStatic, preview
+-%>
+<%
+  const ledeKey = !tour.known ? 'home.hero.loading' : tour.n === 0 ? 'home.hero.lede_none' : tour.n === 1 ? 'home.hero.lede_one' : 'home.hero.lede';
+  const outroKey = tour.n === 0 ? 'home.outro.heading_none' : tour.n === 1 ? 'home.outro.heading_one' : 'home.outro.heading';
+-%>
+<section class="story surface-dark<%= tour.isStatic ? ' story--static' : '' %>" id="story" aria-label="<%= cms.value('home.tour.region_label') %>"<% if (tour.preview) { %> data-preview="1"<% } %>>
+  <div class="stage" id="stage">
+    <div id="map" aria-hidden="true"></div>
+    <canvas id="ov" role="img" aria-label="<%= cms.value('home.tour.map_label') %>" data-cms-key="home.tour.map_label"></canvas>
+    <div class="veil" id="veil"></div>
+    <div class="pins" id="pins"></div>
+    <div class="hero" id="hero">
+      <%- cms.img('home.hero.image', { attrs: { class: 'hero-img hi', loading: 'eager' } }) %>
+      <p class="kick hi"><%- cms.text('home.hero.kicker') %><% if (tour.examples) { %> <%- cms.text('home.hero.example_chip', { attrs: { class: 'chip' } }) %><% } %></p>
+      <h1><%- cms.text('home.hero.title_word_1', { attrs: { id: 'w1' } }) %> <%- cms.text('home.hero.title_word_2', { attrs: { id: 'w2' } }) %></h1>
+      <%- cms.text('home.hero.intro', { tag: 'p', attrs: { class: 'mission hi' } }) %>
+      <%- cms.text(ledeKey, { tag: 'p', attrs: { class: 'lede hi', id: 'lede' }, vars: { how_many: tour.howMany.toLowerCase() } }) %>
+      <%# page-hero__pills: the class every page's pillar pills share (public-pages tests). -%>
+      <div class="pillars hi page-hero__pills">
+        <%- cms.link('home.hero.pill_education') %>
+        <%- cms.link('home.hero.pill_basic_needs') %>
+        <%- cms.link('home.hero.pill_jobs') %>
+      </div>
+    </div>
+    <div class="cue" id="cue" aria-hidden="true"><%- cms.text('home.tour.cue') %><i></i></div>
+    <div id="cards"></div>
+    <nav class="rail" id="rail" aria-label="<%= cms.value('home.tour.rail_label') %>"></nav>
+    <div class="hud" id="hud" aria-hidden="true"><div class="bar"><span id="km"></span><i id="kmbar"></i></div><div id="pos"></div></div>
+    <div class="tour-ctl">
+      <%- cms.text('home.tour.reduce_motion', { tag: 'button', attrs: { class: 'tour-btn', type: 'button', id: 'motion', 'aria-pressed': 'false', hidden: true } }) %>
+      <%- cms.text('home.tour.load_map', { tag: 'button', attrs: { class: 'tour-btn', type: 'button', id: 'loadmap', hidden: true } }) %>
+    </div>
+    <div class="outro" id="outro">
+      <%- cms.text(outroKey, { tag: 'h2', attrs: { id: 'outro-h' }, vars: { how_many: tour.howMany } }) %>
+      <%- cms.text(tour.examples ? 'home.outro.text_example' : 'home.outro.text', { tag: 'p', attrs: { id: 'outro-p' } }) %>
+      <div class="btns">
+        <%- cms.text('home.outro.get_involved', { tag: 'a', attrs: { class: 'btn pri', href: '/get-involved' } }) %>
+        <%- cms.text('home.outro.see_featured', { tag: 'a', attrs: { class: 'btn', href: '#featured' } }) %>
+        <%- cms.text('home.outro.back', { tag: 'button', attrs: { class: 'btn', type: 'button', 'data-go': '-1' } }) %>
+      </div>
+    </div>
+    <p class="sr" id="live" aria-live="polite"></p>
+  </div>
+</section>

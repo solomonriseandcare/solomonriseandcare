@@ -25,6 +25,11 @@
 //      import { openMediaPicker } from '/js/admin/media-picker.js';
 //      const item = await openMediaPicker({ title: 'Choose an image', selectedId });
 //      // null when cancelled, else {id, label, altText, width, height, thumbUrl, url, kind, …}
+//    requireDescription: true asks for the new image's description before its file,
+//    for screens whose picture has no description field of its own (the pin editor's
+//    card photo reads the library's): §8.7 refuses to publish an image without one, so
+//    asking here saves a trip to Photos & files. The website editor's image blocks
+//    carry their own description, so asking there too would be redundant entry (3.3.7).
 //
 // Accessibility: a modal <dialog> (focus stays inside, Escape cancels, focus returns
 // to the button that opened it); the pictures are one radio group, so arrow keys move
@@ -58,10 +63,10 @@ function el(tag, props = {}, ...children) {
 
 /**
  * Open the picker and wait for a choice.
- * @param {{ title?: string, selectedId?: string|null, allowUpload?: boolean }} [opts]
+ * @param {{ title?: string, selectedId?: string|null, allowUpload?: boolean, requireDescription?: boolean }} [opts]
  * @returns {Promise<object|null>} the chosen library item, or null when cancelled
  */
-export function openMediaPicker({ title = 'Choose an image', selectedId = null, allowUpload = true } = {}) {
+export function openMediaPicker({ title = 'Choose an image', selectedId = null, allowUpload = true, requireDescription = false } = {}) {
   seq += 1;
   const id = `media-picker-${seq}`;
   const opener = document.activeElement;
@@ -107,11 +112,22 @@ export function openMediaPicker({ title = 'Choose an image', selectedId = null, 
   const uploadInput = el('input', { class: 'control', type: 'file', id: `${id}-upload`, accept: 'image/jpeg,image/png,image/webp' });
   const uploadBar = el('progress', { max: 1, value: 0, hidden: true, 'aria-label': 'Upload progress' });
   const uploadStatus = el('p', { class: 'field__help', role: 'status' });
-  const upload = allowUpload
+  const altInput = allowUpload && requireDescription ? el('input', { class: 'control', type: 'text', id: `${id}-alt`, maxLength: 500 }) : null;
+  const altField = altInput
     ? el(
         'div',
         { class: 'field', style: { marginTop: '1.25rem' } },
-        el('label', { class: 'field__label', for: uploadInput.id, text: 'Or upload a new image' }),
+        el('label', { class: 'field__label', for: altInput.id, text: 'Or upload a new image: first describe it' }),
+        el('span', { class: 'field__help', id: `${id}-alt-help`, text: 'What the picture shows, for people who can’t see it. It is needed before the picture can go on the website.' }),
+        altInput,
+      )
+    : null;
+  if (altInput) altInput.setAttribute('aria-describedby', `${id}-alt-help`);
+  const upload = allowUpload
+    ? el(
+        'div',
+        { class: 'field', style: { marginTop: altField ? '0.75rem' : '1.25rem' } },
+        el('label', { class: 'field__label', for: uploadInput.id, text: altField ? 'Then choose the image' : 'Or upload a new image' }),
         el('span', { class: 'field__help', id: `${id}-upload-help`, text: 'JPEG, PNG or WebP. It is made smaller and hidden camera details are removed before it is sent.' }),
         uploadInput,
         uploadBar,
@@ -124,7 +140,7 @@ export function openMediaPicker({ title = 'Choose an image', selectedId = null, 
   const use = el('button', { type: 'button', class: 'button button--primary', text: 'Use this picture', disabled: !chosen });
   const buttons = el('div', { class: 'button-row', style: { justifyContent: 'flex-end', marginTop: '1.5rem' } }, cancel, use);
 
-  const body = el('div', { class: 'confirm-dialog__form' }, heading, intro, filters, status, group, more, upload, buttons);
+  const body = el('div', { class: 'confirm-dialog__form' }, heading, intro, filters, status, group, more, altField, upload, buttons);
   const dialog = el(
     'dialog',
     {
@@ -268,9 +284,20 @@ export function openMediaPicker({ title = 'Choose an image', selectedId = null, 
       uploadStatus.textContent = 'Choose a JPEG, PNG or WebP image.';
       return;
     }
+    const altText = altInput ? altInput.value.trim() : '';
+    if (altInput) {
+      altInput.removeAttribute('aria-invalid');
+      if (!altText) {
+        altInput.setAttribute('aria-invalid', 'true');
+        uploadStatus.textContent = 'Describe the image first, then choose the file again.';
+        altInput.focus();
+        return;
+      }
+    }
     uploadInput.disabled = true;
     try {
       const out = await uploadToLibrary(file, {
+        fields: altText ? { altText } : {},
         onStage: (stage) => {
           uploadStatus.textContent = stage === 'preparing' ? 'Making it smaller and removing hidden camera details…' : 'Sending…';
           uploadBar.hidden = stage !== 'sending';
@@ -284,7 +311,9 @@ export function openMediaPicker({ title = 'Choose an image', selectedId = null, 
       chosen = out.item.id;
       if (!items.has(out.item.id)) grid.prepend(option(out.item));
       markChosen();
-      uploadStatus.textContent = `${out.duplicate ? 'It was already in Photos & files' : 'Uploaded'} and chosen. Describe it in Photos & files, or where you use it, so everyone can understand it.`;
+      uploadStatus.textContent = altText && !out.duplicate
+        ? 'Uploaded and chosen.'
+        : `${out.duplicate ? 'It was already in Photos & files' : 'Uploaded'} and chosen. Describe it in Photos & files, or where you use it, so everyone can understand it.`;
       grid.querySelector(`input[value="${CSS.escape(out.item.id)}"]`)?.focus();
     } catch (err) {
       uploadBar.hidden = true;

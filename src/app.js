@@ -7,8 +7,11 @@
 
 import { randomUUID, createHash } from 'node:crypto';
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
+import zlib from 'node:zlib';
 import express from 'express';
 import ejs from 'ejs';
 import helmet from 'helmet';
@@ -48,6 +51,100 @@ export { STAFF_SESSION_MS, FIELD_SESSION_MS };
 export const TRUST_PROXY_HOPS = 2;
 
 const YEAR = 'public, max-age=31536000, immutable';
+
+/**
+ * Cache-Control for a file under public/ (§16: ?v= URLs for a year, HTML no-cache).
+ * @param {string} rel path under public/, with forward slashes
+ * @param {boolean} versioned the URL carries ?v=
+ */
+function staticCacheControl(rel, versioned) {
+  // The field app's service worker owns offline caching; the browser must revalidate
+  // the shell (and sw.js) so updates reach phones (§10.11).
+  if (rel.startsWith('field/') || rel.endsWith('.html')) return 'no-cache';
+  // ?v=hash URLs, and vendor/fonts/brand files whose names are pinned to a version.
+  if (versioned || /^(vendor|fonts|brand)\//.test(rel)) return YEAR;
+  // ES modules a page loads through `import` (the tour's coastline/core/art/canvas/
+  // connector, the admin's shared modules) are asked for without ?v=, while their
+  // importer is versioned and cached for a year. A 5-minute cache could pair a new
+  // importer with an old module after a deploy, and a module missing an export fails
+  // to link, so the page's script never runs. no-cache revalidates them against their
+  // ETag every time: a 304 on repeat visits, never a stale copy.
+  if (rel.startsWith('js/')) return 'no-cache';
+  return 'public, max-age=300';
+}
+
+const brotli = promisify(zlib.brotliCompress);
+// The site's own stylesheets and modules: the bytes on Home's 3G critical path (§16),
+// small enough to keep in memory, and unchanged between deploys. Fonts and images are
+// already compressed; vendor files load only after first paint (§7.12) and MapLibre is
+// too big to keep a second copy of in memory for the few visitors on fast links.
+const BROTLI_STATIC = /^(css|js)\/[\w\-/.]+\.(css|js)$/;
+const brotliCache = new Map(); // rel → { key: "size-mtime", body: Promise<Buffer> }
+
+/**
+ * Serve public/css/** and public/js/** brotli-compressed at quality 11, compressed once
+ * per file and kept in memory. `compression` compresses each response as it streams at
+ * quality 4, which suits pages; for static text the best quality is about 15-20%
+ * smaller (site.css 11.3 → 9.3 kB, tour.js 13.9 → 11.8 kB), and on Home every byte
+ * shares the 3G link with the render-blocking CSS (§16 "main content visible within
+ * 5 s"; docs/PERFORMANCE.md). Anything this doesn't handle (no br in Accept-Encoding,
+ * another folder, a missing file) falls through to express.static and `compression`.
+ */
+async function brotliStatic(req, res, next) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+  let rel;
+  try {
+    rel = decodeURIComponent(req.path).replace(/^\/+/, '');
+  } catch {
+    return next();
+  }
+  if (!BROTLI_STATIC.test(rel) || /(^|\/)\./.test(rel) || !req.acceptsEncodings('br')) return next();
+  const file = path.join(PUBLIC_DIR, rel);
+  if (!file.startsWith(PUBLIC_DIR + path.sep)) return next();
+  let info;
+  try {
+    info = await stat(file);
+  } catch {
+    return next();
+  }
+  if (!info.isFile()) return next();
+  // Keyed on size and mtime, so an edited file (development, or a deploy that reuses
+  // the process) is compressed again rather than served stale.
+  const key = `${info.size}-${info.mtimeMs}`;
+  let entry = brotliCache.get(rel);
+  if (!entry || entry.key !== key) {
+    const body = readFile(file).then((buf) =>
+      brotli(buf, {
+        params: {
+          [zlib.constants.BROTLI_PARAM_QUALITY]: zlib.constants.BROTLI_MAX_QUALITY,
+          [zlib.constants.BROTLI_PARAM_MODE]: zlib.constants.BROTLI_MODE_TEXT,
+          [zlib.constants.BROTLI_PARAM_SIZE_HINT]: buf.length,
+        },
+      }),
+    );
+    entry = { key, body };
+    brotliCache.set(rel, entry);
+    body.catch(() => brotliCache.get(rel) === entry && brotliCache.delete(rel));
+  }
+  let body;
+  try {
+    body = await entry.body;
+  } catch {
+    return next();
+  }
+  res.type(path.extname(rel));
+  // send's own weak validator (size-mtime), so a revalidation matches whichever
+  // encoding the browser cached: a weak ETag allows either (RFC 9110 §8.8.1).
+  res.set({
+    'Cache-Control': staticCacheControl(rel, Object.hasOwn(req.query ?? {}, 'v')),
+    ETag: `W/"${info.size.toString(16)}-${info.mtime.getTime().toString(16)}"`,
+    'Last-Modified': info.mtime.toUTCString(),
+    Vary: 'Accept-Encoding',
+  });
+  if (req.fresh) return res.status(304).end();
+  res.set({ 'Content-Encoding': 'br', 'Content-Length': String(body.length) });
+  return res.status(200).end(req.method === 'HEAD' ? undefined : body);
+}
 
 // ---------------------------------------------------------------------------------
 // View helpers available in every template (app.locals)
@@ -258,7 +355,9 @@ export async function createApp() {
   // 6. gzip (§16). Before static so CSS/JS/fonts' text siblings are compressed too.
   app.use(compression());
 
-  // 7. Static files, before sessions so assets never touch the database.
+  // 7. Static files, before sessions so assets never touch the database. The site's
+  //    CSS and JS go out precompressed (brotliStatic) when the browser takes br.
+  app.use(brotliStatic);
   app.use(
     express.static(PUBLIC_DIR, {
       cacheControl: false, // set below per path
@@ -267,17 +366,7 @@ export async function createApp() {
         const rel = path.relative(PUBLIC_DIR, filePath).split(path.sep).join('/');
         // Chrome's installability check wants this exact type for the field manifest.
         if (rel.endsWith('.webmanifest')) res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
-        const versioned = Object.hasOwn(res.req.query ?? {}, 'v');
-        if (rel.startsWith('field/') || rel.endsWith('.html')) {
-          // The field app's service worker owns offline caching; the browser must
-          // revalidate the shell (and sw.js) so updates reach phones (§10.11).
-          res.setHeader('Cache-Control', 'no-cache');
-        } else if (versioned || /^(vendor|fonts|brand)\//.test(rel)) {
-          // ?v=hash URLs, and vendor/fonts/brand files whose names are pinned to a version.
-          res.setHeader('Cache-Control', YEAR);
-        } else {
-          res.setHeader('Cache-Control', 'public, max-age=300');
-        }
+        res.setHeader('Cache-Control', staticCacheControl(rel, Object.hasOwn(res.req.query ?? {}, 'v')));
       },
     }),
   );

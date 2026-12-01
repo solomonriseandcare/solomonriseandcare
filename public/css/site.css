@@ -391,8 +391,8 @@ h4 {
 }
 
 /* ---------------------------------------------------------------------------------
- * Top bar (§6.1). Sticky on inner pages; body.site--map makes it fixed over the Home
- * map with the §7.1 translucent gradient. 56px on phones, 64px from 761px.
+ * Top bar (§6.1). Sticky on inner pages; body.site--map makes it fixed on Home, with
+ * the §7.1 translucent gradient while the map is under it. 56px on phones, 64px from 761px.
  *
  * Mobile-first: the base rules are the phone bar (logo + "Menu") and its full-height
  * panel of expandable groups; the 761px block turns the same markup into the desktop
@@ -408,13 +408,21 @@ h4 {
 .site--map .site-top {
   position: fixed;
   inset: 0 0 auto;
+}
+
+/* The bar floats only while the map is under it: tour.js sets body.site--bar-float
+   while the tour's track is behind the bar. Over Home's light sections the gradient
+   lets the paper through and the bar's --text and --text2 words fall to about 1.8-3.5:1
+   (WCAG 1.4.3 needs 4.5:1), so there, and without JavaScript, the bar keeps
+   .surface-dark's solid --deep, as on every other page. */
+.site--map.site--bar-float .site-top {
   background: transparent;
 }
 
 /* The blur lives on a pseudo-element: backdrop-filter on the header itself would make
    it the containing block for position:fixed children, trapping the phone menu panel
    inside a 56px-tall box. */
-.site--map .site-top::before {
+.site--map.site--bar-float .site-top::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -1375,6 +1383,15 @@ progress::-moz-progress-bar {
   font-weight: 600;
 }
 
+/* On Home the foot of the screen holds the tour's controls (a phone's card buttons, the
+   desktop HUD and "Reduce motion"), so the ribbon sits under the top bar instead. */
+.site--map .draft-ribbon {
+  top: calc(var(--bar-h) + 12px);
+  right: auto;
+  bottom: auto;
+  left: 12px;
+}
+
 /* ---------------------------------------------------------------------------------
  * Editor markers (§8.3, §8.8). cms.js only emits badges and data-cms-type in edit
  * mode, so these never reach visitors or the plain preview. Ink on sand (11:1) and
@@ -1644,52 +1661,9 @@ progress::-moz-progress-bar {
  * Donate, Universities, Nonprofits, Privacy and Accessibility.
  * ------------------------------------------------------------------------------- */
 
-/* Home's hero band. The tour (phase 5) replaces the band with its sticky stage; until
-   then the band is tall enough to read as the start of the page, not a page title. */
-.home-top {
-  padding-block: clamp(56px, 10vw, 140px) clamp(48px, 8vw, 110px);
-}
-
-.home-hero__kicker {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-
-.home-hero__title {
-  max-width: none;
-}
-
-/* The optional hero picture sits under the pills; its empty edit-mode stand-in
-   (.cms-empty-image) takes the same place so the owner sees where it will go. */
-.home-hero__image,
-.home-hero .cms-empty-image {
-  display: block;
-  width: 100%;
-  max-width: 720px;
-  margin-top: 32px;
-  border-radius: var(--r);
-}
-
-.home-hero__image {
-  height: auto;
-}
-
+/* Home's hero and Featured projects are the tour's (tour.css, phase 5). */
 .section__more {
   margin-top: 24px;
-}
-
-/* The example note sits on sand, where --muted is only 4.25:1, so it keeps the ink
-   colour (11:1) and is set apart by size instead. */
-.section__note {
-  max-width: 70ch;
-  margin: 0 0 24px;
-  font-size: 15px;
-}
-
-.featured-card__text {
-  flex: 1;
 }
 
 /* Lists laid out as card grids keep their list semantics (a screen reader announces

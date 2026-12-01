@@ -12,22 +12,24 @@ One Express app serves three surfaces:
 | Admin (website editor, approvals, CRM, check-in plans, map pins) | `/admin` | The owner and US staff |
 | Field app (offline-first PWA) | `/field/` | Field staff on Android phones |
 
-**Build status: phases 1 to 4 of 9 are complete** (Foundation; Check-in plans and the
-field app; Review → public; Public site, CMS and brand). The core loop runs up to its
-last step (staff follow-up in the CRM screens, phase 6):
+**Build status: phases 1 to 5 of 9 are complete** (Foundation; Check-in plans and the
+field app; Review → public; Public site, CMS and brand; Map tour and pin editor). The
+core loop runs up to its last step (staff follow-up in the CRM screens, phase 6):
 field staff record visits, numbers, notes and photos with consent on a phone with no
 signal; every post arrives exactly once and waits in **Field entries**; an editor
 approves it (never their own); the approved, dated numbers update Our impact, Our work,
-Our businesses, the Project board and project pages, each figure with its "As of" date;
+Our businesses, the Project board, project pages and the map tour on Home (a scroll
+journey from island to island, one stop per featured project, whose pins appear only
+once their project has an approved entry), each figure with its "As of" date;
 and visitors send inquiries through one shared form on every Get involved, Donate and
 Contact page, which stores them, sends the auto-reply and notifies the owner. Every
 word, image, button and menu label on the public site is editable by the owner in
 **Website** (a visual editor with drafts, publish, approval and earlier versions; All
-text & images; Navigation & footer; Brand; Emails; Documents) and **Photos & files**.
-The logo and brand kit (`brand/`, `npm run brand:export`) are in place as a first draft
-for the team to refine. Phases 5 to 7 add the map tour, the CRM screens and the
-university project board; phase 8 deploys to AWS; phase 9 hardens and finishes the
-documents.
+text & images; Navigation & footer; Brand; Emails; Documents), **Photos & files** and
+**Map & featured projects** (the pin editor: which projects the tour visits, where, in
+what order, with drafts, approval and earlier versions). The logo and brand kit (`brand/`, `npm run brand:export`) are in place as a first draft
+for the team to refine. Phases 6 and 7 add the CRM screens and the university project
+board; phase 8 deploys to AWS; phase 9 hardens and finishes the documents.
 Until SRCA sends its own text and photos, public pages show honest placeholders that
 the owner replaces in the admin ("Needs SRCA content"; admin Home lists each one).
 Nothing about SRCA is made up.
@@ -55,7 +57,13 @@ review each post in the admin; only approved entries feed the public figures, wh
 computed by SQL views (`v_public_results`, `v_project_results`, `v_pillar_results`,
 `v_business_figures`, `v_project_progress`) rather than typed in, and photos and stories
 reach the public only through consent-aware views and services, so a withdrawal hides
-them everywhere at once. In production the app runs on Elastic Beanstalk behind an Application
+them everywhere at once. Home's scroll-map tour is the Appendix C prototype ported into
+ES modules (`public/js/map/`): pure timeline and camera maths in `core.js` (shared with
+the pin editor and Node tests), a canvas renderer drawn at once from the inline pin data
+and the bundled coastline, then self-hosted Lenis and MapLibre after first paint
+(skipped on slow connections); it polls `GET /api/public/map-pins` (ETag, 304) every
+30 s, so a pin published in `/admin/map` reaches open pages within a minute. In
+production the app runs on Elastic Beanstalk behind an Application
 Load Balancer in `ap-southeast-2`, with Amazon RDS, SES for email and Secrets Manager
 for secrets (phase 8).
 
@@ -109,11 +117,14 @@ version 1.0, by decision).
 | Field sync APIs | Built, tested | `GET /api/field/bootstrap` (ETag and 304), `POST /consents`, `POST /reports`, `POST /reports/:id/revisions`, `PUT /photos/:id`; every write is idempotent by its client id; posts arrive `pending_review`; check-in requirements enforced. `tests/api/field-*.test.js` (§21.1 #1 to #3, #5) |
 | Photo checks and storage | Built, tested | JPEG only by its bytes; EXIF, XMP, IPTC and anything after the image's end are refused; SHA-256 checked; stored in Postgres (`media_blobs`) as pending review. `tests/api/field-photos.test.js` |
 | Consent records from the phone | Built, tested | Who agreed, how and when, per person, for each photo and story; a child needs a parent or guardian; "keep internal" when unsure. `tests/api/field-photos.test.js`, `field-reports.test.js` |
-| Map tour, pin editor, pins API | Not started | Phase 5 (`/api/public/map-pins` is a 404 until then; Home shows its hero and featured projects without the map) |
+| Map tour on Home (§7) | Built, tested | The Appendix C prototype ported, not rewritten: the same timeline, camera, easing, cards, pins, snapping, Lenis, HUD, rail, outro and canvas fallback, measured equal to the prototype at 41 scroll positions on 1440×900 and 390×844 (`docs/TOUR_COMPARISON.md`). Added per §7.8: numbered pins, a connector line and card notch, dimming, two-way highlight, live region. Server-rendered Featured projects (works without JavaScript), a still layout in edit mode, a "Reduce motion" toggle, "Load detailed map" on slow connections, example badges, every word from the CMS. `tests/e2e/tour.spec.js` (every stop by scrolling, rail and previous/next; Show on map; reduced motion; connector and numbers), `tests/api/map-art.test.js`, `tests/api/public-pages.test.js`, `tests/api/contrast.test.js`, `tests/api/content-coverage.test.js` |
+| Public pins API (§11.1) | Built, tested | `GET /api/public/map-pins`: GeoJSON in tour order, only pins that pass the §7.10 gate (published, project published with an approved entry and a location, card text, example data only when allowed), points rounded to 2 decimals, strong ETag and 304, 30 s cache; Home embeds the same body. `tests/api/pins.test.js` (§21.1 #7) |
+| Pin editor `/admin/map` (§9.5) | Built, tested | Full-height map with the pin list, Feature a project, card text, location by click, drag, arrow keys or typed coordinates (moves the project's public location; refused outside the Solomon Islands), zoom, illustration, photo (latest approved, library, upload with its description), consent box, status, live preview card, reorder, earlier versions, soft delete, conflict messages, Preview tour, approval review (Approve, Send back with a note) when approval is required. `tests/api/admin-map.test.js`, `tests/api/pins.test.js`, `tests/e2e/pin-flow.spec.js` (a published pin appears on an open Home page within 30 s) |
+| Project pages' static map | Built | A small canvas map of the project's rounded public area (`public/js/site/static-map.js`, drawn by `canvas.js`'s `drawStaticMap`). The slot is checked by `tests/api/public-pages-data.test.js`; the drawing was checked by hand (`docs/img/tour/project-static-map.jpg`) |
 | CRM screens, holidays API, CSV exports, Data screen | Not started | Phase 6. Inquiries are already stored (records, contacts, inquiries) and emailed, but there is no screen to read or answer them until then |
 | University project board | Not started | Phase 7 |
 | Deploy to AWS, `assetlinks.json`, Play wrapper | Not started | Phase 8 |
-| Performance, accessibility audit, threat model, runbook, remaining docs | Not started | Phase 9 (`docs/THREAT_MODEL.md` is started) |
+| Performance, accessibility audit, threat model, runbook, remaining docs | Partial | Phase 9. Started: `docs/THREAT_MODEL.md`; `docs/PERFORMANCE.md` with Home's 3G measurements and `scripts/perf-3g.mjs` (phase 5); CSS and JS served brotli-compressed with year-long caching (`tests/api/static-assets.test.js`) |
 | Online payments | Not built, by design | Donate pages end at the inquiry form and staff follow up; tax deductibility for US donors is not simple for an overseas NGO, and no page promises it. A "Give online" button appears only if an admin sets an https giving link in Settings |
 | AI features (triage, draft replies, donor updates) | Deferred | Team decision; the plan goes in `docs/AI_PLAN.md` (phase 9) |
 | Video on Home | Deferred | Not in version 1.0 |
@@ -195,6 +206,8 @@ impact; the demo seed approves one example number.
 | `npm run smoke` | Read-only check of a running server (`BASE_URL=https://… npm run smoke`); used after deploys and in the restore test |
 | `npm run zip` | Write `dist/srca-web.zip` for Elastic Beanstalk (no `node_modules`, `.env` or `dist`) |
 | `node scripts/make-demo-images.mjs` | Redraw the demo seed's placeholder pictures (flat illustrations, no people) with Playwright's Chromium and write them into `db/seed-demo.sql` |
+| `node scripts/art-export.mjs` | Rewrite the generated "map illustrations" section of `db/seed.sql` from the six §7.9 scenes in `public/js/map/art.js`, so they appear in Photos & files. Run it after changing `art.js` |
+| `node scripts/perf-3g.mjs <path> [runs]` | Load a page on Chrome's "3G" preset with a 4× CPU slowdown and print first paint, largest paint and when the tour's map draws (`BASE=` the server, default `http://localhost:8080`; `VERBOSE=1` prints the waterfall). Results go in `docs/PERFORMANCE.md` |
 
 ## Environment variables
 
@@ -234,9 +247,9 @@ its database afterwards. `BASE_URL` points `npm run smoke` at a server.
 ## Tests
 
 ```sh
-npm test                                   # 720 API tests, about 16 s
+npm test                                   # 789 API tests, about 20 s
 npx playwright install chromium            # once, before the first E2E run
-npm run test:e2e                           # 54 end-to-end tests, about 3 minutes
+npm run test:e2e                           # 69 end-to-end tests, about 9 minutes
 npx playwright test tests/e2e/offline.spec.js   # only the airplane-mode test (about 1.6 min)
 ```
 
@@ -269,7 +282,13 @@ publish, guardrails, lists, approval, restore), `media-library.test.js`,
 `settings-screen.test.js` (Settings, Navigation & footer, Brand, Emails, admin Home's
 phase 4 cards), `public-pages.test.js` (every §6.3 page's content) and
 `brand-files.test.js` (every logo, export and icon exists, matches its source and keeps
-its minimum stroke widths).
+its minimum stroke widths). Phase 5 added `pins.test.js` (§21.1 #7: draft, in-review,
+withdrawn and deleted pins and projects with no approved entry are excluded; points are
+rounded to 2 decimals and out-of-bounds ones refused; ETag and 304; the photo rule; the
+editor API's permissions, versions, reorder, conflicts, delete and approval),
+`admin-map.test.js` (the pin editor page and its client logic), `map-art.test.js` (the
+prototype fixture's SHA-256, the ported illustrations and their seed rows) and
+`static-assets.test.js` (brotli and the caching rules for CSS and JS).
 
 Each E2E run (`tests/e2e/`) picks its own free port and builds its own database with
 the demo seed and test accounts, starts `node server.js`, and drops the database at the
@@ -287,6 +306,14 @@ requirements, and posting then approving it marks it done and moves the progress
 public until an editor approves it; then the Project board bar, the Our impact figure
 and its "As of" date, the project page's figure and photo update; recording the
 person's consent withdrawal then removes the photo from every public page (404).
+`tour.spec.js` (§21.2, about 4 minutes, at 1440×900 and on a Pixel 7) reaches every stop
+by scrolling, by the rail and by previous/next, checks that the connector line and the
+numbers match the open card at each stop (by sampling the map's canvas), follows
+Featured projects → Show on map, and checks reduced motion from the system setting,
+the cookie and the toggle, and that tabbing never scrolls the stage.
+`pin-flow.spec.js` (§21.2, about 40 s): an editor features a project that has an
+approved entry, types its location, publishes, and an already-open Home page shows the
+pin after its next 30 s poll.
 
 ## Deploy (summary; the full steps arrive in phase 8)
 
@@ -325,8 +352,6 @@ Who owns which files, and the code contracts everyone builds against, are in
 
 ## Known issues
 
-- `npm run smoke` fails 1 of its 11 checks today: `/api/public/map-pins` (phase 5) is
-  not built yet.
 - **Inquiries have no staff screen yet.** The form stores every inquiry as a CRM record,
   contact and inquiry, sends the auto-reply and emails the owner (the inquiry type's
   default owner, else Settings → Notification email, else every active admin), but the
@@ -364,9 +389,9 @@ Who owns which files, and the code contracts everyone builds against, are in
   when such a picture has no consent linked. Hiding them automatically would need a
   change to `v_media_public_usable` and the team's agreement.
 - **Home's hero has no picture by default.** `home.hero.image` is an optional image the
-  owner chooses (only consented photos are allowed, §6.4); the six illustrations and the
-  map behind the hero arrive with the tour in phase 5. Our work and project pages show
-  no illustrations yet either, and a project without a usable photo has no cover image.
+  owner chooses (only consented photos are allowed, §6.4); when set it fills the map
+  stage behind the headline, dimmed. Our work and project pages don't use the six map
+  illustrations, so a project without a usable photo has no cover image there.
 - A field photo first marked "nobody shown" that later had a consent linked and then
   unlinked stays off the website (fail-closed, `docs/DECISIONS.md` §17) until someone
   sets **People in this photo** back to "No" in Photos & files, or links a consent that
@@ -408,12 +433,29 @@ Who owns which files, and the code contracts everyone builds against, are in
   is ever set to pass `X-Forwarded-For` through unchanged, `TRUST_PROXY_HOPS` in
   `src/app.js` must drop to 1 in the same change.
 - SES sending has not been tried against AWS yet (phase 8); locally email is logged.
+- **Home's first paint on the 3G preset is close to the 5 s budget:** 4.78–4.84 s
+  measured locally over HTTP/2 (about 150 ms to spare), and the canvas map draws at
+  about 8 s. It must be re-measured on the deployed site (`BASE=https://solomonriseandcare.org
+  node scripts/perf-3g.mjs / 3`); if there is room, `modulepreload` for the tour's five
+  imports would draw the map about 2.5 s sooner (`docs/PERFORMANCE.md`). The other
+  pages' budgets and the field app's 250 KB are measured in phase 9.
+- **The pin editor's approval review has no end-to-end test yet.** Approve and Send
+  back are covered by `tests/api/pins.test.js` and `admin-map.test.js`, and were walked
+  through by hand against the API at the phase 5 gate; an E2E walk (editor sends, admin sends back from Approvals, editor
+  sees the note, admin approves) is phase 9 work.
+- **A pin's card shows its project's first public figure.** Which figure a card shows
+  can't be chosen yet; it is the first by number id, the same one the project page lists
+  first.
+- **Moving a pin moves its project's public location at once,** even while approval is
+  required (the editor says so). Location isn't a versioned field anywhere (the project
+  form changes it directly too), so it has no draft or approval step.
 
 ## Documents
 
 - `docs/ADMIN_GUIDE.md`: plain-language guide for the owner (also shown inside the admin):
   publishing an update (the visual editor, lists, earlier versions, approval, menu,
-  brand, emails, Photos & files, documents), filling in SRCA's own content, settings,
+  brand, emails, Photos & files, documents), featuring projects on the home page map,
+  filling in SRCA's own content, settings,
   approving a field entry, projects and check-in plans, Numbers we count, the field team
   and the field app, stories and business profiles, recording a consent withdrawal,
   adding a team member and signing out a lost phone.
@@ -421,6 +463,10 @@ Who owns which files, and the code contracts everyone builds against, are in
 - `docs/DECISIONS.md`: decisions where the specification was silent.
 - `docs/REQUIREMENTS_STATUS.md`: every client requirement with its status and evidence.
 - `docs/THREAT_MODEL.md`: started in phase 1; completed in phase 9.
+- `docs/TOUR_COMPARISON.md`: the phase 5 side-by-side check of the Home tour against the
+  Appendix C prototype, with screenshot pairs in `docs/img/tour/`.
+- `docs/PERFORMANCE.md`: page-speed method and measurements (Home so far; every page in
+  phase 9).
 - `docs/PRIVACY_POLICY.md` and `docs/ACCESSIBILITY.md`: the drafts for SRCA's review that
   seed `/privacy` and `/accessibility` (a test keeps the page defaults and the documents
   word for word the same).

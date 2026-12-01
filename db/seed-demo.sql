@@ -4023,3 +4023,75 @@ commit;
 -- =============================================================================
 -- END phase 3
 -- =============================================================================
+
+
+-- =============================================================================
+-- BEGIN phase 5: Phase 5 — the map tour's example pins
+-- =============================================================================
+-- The six example pins of §7.14, one per phase 2 example project (found by slug), all
+-- published in tour order 1–6, so the home tour and Featured projects have stops before
+-- anyone uses the pin editor. Each project already passes the public gate (§7.10):
+-- it is published, has its §7.14 area point as its public location (phase 2) and has
+-- approved example entries with metric values (phase 3).
+--
+-- Copy: card_text is the prototype's EXAMPLES description for each stop (§7.14), and
+-- card_title is left empty, so each card shows its project's (or business's) name,
+-- which phase 2 set to the §7.14 titles. No photo is chosen: each card shows its
+-- project's newest usable photo (phase 3's example pictures), else the illustration
+-- (§7.10). Every pin is example data (is_example = true, §2.3): the tour shows the
+-- "Example data" chip and the setting hides them all at once.
+--
+-- Written as the pin editor would (services/pins.js): a pin row, version 1 of its card
+-- (§5.1), both pointers on that version, published by the example editor. Safe to run
+-- twice: a project that already has a live pin is skipped.
+begin;
+
+insert into map_pins (project_id, status, tour_order, is_example, published_by, published_at)
+select p.id, 'published', v.tour_order, true, eu.id, now()
+from (values
+  ('bakery-training-kitchen',              1),
+  ('rainwater-tanks-for-village-schools',  2),
+  ('cyclone-ready-home-repairs',           3),
+  ('solar-classroom-and-teacher-training', 4),
+  ('books-by-canoe',                       5),
+  ('virgin-coconut-oil-co-op',             6)
+) as v (slug, tour_order)
+join projects p on p.slug = v.slug
+left join (select id from users where email = 'editor.demo@example.org') eu on true
+where not exists (select 1 from map_pins x where x.project_id = p.id and x.deleted_at is null);
+
+insert into map_pin_versions (map_pin_id, version_no, card_title, card_text, span, art_key, photo_media_id,
+                              photo_consent_confirmed, created_by, change_note)
+select mp.id, 1, null, v.card_text, v.span, v.art_key, null, false, mp.published_by, 'Example pin'
+from (values
+  ('bakery-training-kitchen',              330, 'bakery',
+   'A small bakery where community members learn baking, food safety and bookkeeping on the job, with a path to running a business of their own.'),
+  ('rainwater-tanks-for-village-schools',  330, 'tank',
+   'Gutters and storage tanks capture rain from school roofs, so students have safe drinking water through the dry months.'),
+  ('cyclone-ready-home-repairs',           330, 'house',
+   'Local carpenters strengthen family homes with raised floors, roof tie-downs and bracing, using materials that can be found and repaired on the island.'),
+  ('solar-classroom-and-teacher-training', 240, 'solar',
+   'A solar-powered classroom where teachers from outlying islands train together, and where students can keep studying after dark.'),
+  ('books-by-canoe',                       320, 'canoe',
+   'A reading program that rotates boxes of books between lagoon villages by canoe, with a volunteer reading leader in each community.'),
+  ('virgin-coconut-oil-co-op',             330, 'coconut',
+   'Coconut growers press and bottle oil together, sharing equipment and learning pricing and sales so the business can grow under local management.')
+) as v (slug, span, art_key, card_text)
+join projects p on p.slug = v.slug
+join map_pins mp on mp.project_id = p.id and mp.deleted_at is null
+where mp.is_example
+  and not exists (select 1 from map_pin_versions x where x.map_pin_id = mp.id);
+
+update map_pins mp
+set published_version_id = v.id,
+    draft_version_id     = v.id
+from map_pin_versions v
+where v.map_pin_id = mp.id
+  and v.version_no = 1
+  and mp.is_example
+  and mp.published_version_id is null;
+
+commit;
+-- =============================================================================
+-- END phase 5
+-- =============================================================================

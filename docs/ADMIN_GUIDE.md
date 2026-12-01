@@ -62,6 +62,37 @@ You can change any text, image or button on the public website, preview it, and 
 
 **Documents.** **Website → Documents** puts annual reports and governance documents on the Accountability page. Upload a PDF (or pick one already in Photos & files), give it a title, a category and a period such as "2026 annual report", then publish it. **Take off the website** hides it again. While **Require approval before publishing** is on, only an admin can publish a document or change a published one; take it off the website first, change it, then ask an admin to publish it again. The same goes for **Replace** on a picture or PDF the website shows.
 
+## Featuring projects on the home page map
+
+Where to find it: **Map & featured projects** in the menu. Viewers can look; editors and admins change pins.
+
+The home page opens with a map tour that travels from island to island. Each stop is a **pin**, and each pin features one project or small business. The same pins make the **Featured projects** list under the map.
+
+**A pin is only shown when it is ready.** It appears on the public map when it is published, its card has text, and its project is shown on the website, has a location and has at least one approved field entry. Until then, the pin list shows what is missing, for example "Waiting for a first approved field entry". Example pins appear only while **Show example data on the website** is on (see **Settings**).
+
+To feature a project:
+
+1. Choose **Feature a project**, then pick the project or business. Only those without a pin are listed.
+2. Write the **Card text**: two short sentences that visitors read beside the map. **Card title** is optional; leave it empty to use the project's name.
+3. Set the location: click the map, drag the pin, press the arrow keys on the selected pin, or type the latitude and longitude. Points are rounded to about 1 km so they mark an area, never a home. Moving the pin also moves the project's location everywhere on the website.
+4. **Zoom at this stop** sets how much of the map shows around the pin while visitors are at that stop.
+5. Pick an **Illustration** (shown when there is no photo that can be used) and the **Photo**: **Use the latest approved photo** (the newest field photo from that project that the people in it agreed to share), **Choose from library**, or **Upload** (describe the photo first, then choose the file). When you choose a photo yourself, tick **Consent is recorded for everyone shown in this photo** before publishing.
+6. Choose the **Status**: **Draft** (hidden from the public), **Published** (on the public map), **Send for approval**, or **Withdrawn** (taken off the public map). Then choose **Save**. The preview card shows what visitors will see, with its number, its figure and its "As of" date.
+
+People who already have the home page open see the change within about a minute; nobody needs to reload.
+
+- **Order of the tour.** The up and down arrows next to each pin move it earlier or later in the tour.
+- **Earlier versions.** **See earlier versions** lists every saved version, with **Preview** and **Restore**.
+- **Removing a pin.** **Remove** asks "Remove this pin from the map? The project itself isn't affected." Choose **Remove**, or **Keep it**.
+- **Preview tour** opens the home page with drafts included, marked "Preview — includes drafts", in a new tab. Only signed-in staff can see it.
+- **The numbers on a card** come from approved field entries, like every figure on the website; you can't type them in.
+
+**When approval is required.** While **Require approval before publishing** is on, editors see **Send for approval** instead of **Published**, and only an admin changes the order of pins that are already on the map. A pin that is already on the map stays there, unchanged, while the new version waits. An admin opens it from **Approvals** ("Map pins sent for approval"), sees the card on the public map now beside the one that was sent, and chooses **Approve**, or writes a note and chooses **Send back with a note**. The editor sees the note when they open the pin.
+
+**If someone else changed the pin meanwhile,** saving says "Someone else changed this pin. Reload to see their version." Reload the page and make your change again.
+
+**Keyboard.** Every step works without a mouse. Escape closes the form, and a second Escape closes the list of pins; **Show pins** brings it back.
+
 ## Filling in SRCA's own content
 
 Where to find it: **Home** in the menu, the card **Sections that need content**.

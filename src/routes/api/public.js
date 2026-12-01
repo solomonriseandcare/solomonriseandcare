@@ -2,10 +2,13 @@
 // cookies needed; nothing here may reveal staff-only data (exact GPS, names, unapproved
 // entries).
 //   GET /api/public/results   the public, approved metrics (phase 3, below)
-//   GET /api/public/map-pins  the tour's pins (phase 5, the map engineer)
+//   GET /api/public/map-pins  the tour's pins (phase 5, below)
 
 import { Router } from 'express';
+import { z } from 'zod';
 import { publicResults } from '../public.js';
+import { can } from '../../middleware/roles.js';
+import { etagMatches, pinFeatureCollection, strongEtag } from '../../services/pins.js';
 
 const router = Router();
 
@@ -45,6 +48,38 @@ router.get('/results', async (req, res) => {
       isExample: r.isExample,
     })),
   );
+});
+
+/**
+ * GET /api/public/map-pins → a GeoJSON FeatureCollection of the public pins in tour
+ * order (§11.1): geometry Point [lon, lat] at the project's public location (2
+ * decimals), properties {id, title, area, desc, focus, focusName, span, art, photo,
+ * photoAlt, photoWidth, photoHeight, metric, order, projectUrl, projectSlug, updatedAt,
+ * isExample} (services/pins.js toFeature documents the extras). Home embeds the same
+ * payload as #pins-data, built by the same function, with this route's ETag for it, so
+ * the first paint and the first poll can't disagree and that poll can be a 304.
+ *
+ * The tour polls every 30 s with If-None-Match (§7.10), so the ETag is a strong hash of
+ * the exact body and an unchanged map costs a 304 with no body. max-age=30 with
+ * must-revalidate matches the poll: a newly published pin reaches every visitor within
+ * a minute (§9.5's save message), and no cache may serve a stale map past that.
+ *
+ * ?preview=1 from signed-in staff (website.view) includes drafts for "Preview tour"
+ * (§9.5). That answer is private and never stored, and anyone else asking for it gets
+ * the public map, so a shared cache can never hand drafts to a visitor.
+ */
+// Unknown or malformed query values mean "the public map", never an error: the URL is
+// public and cached, and a stray parameter mustn't break the tour.
+const mapPinsQuery = z.object({ preview: z.literal('1').optional() }).catch({});
+
+router.get('/map-pins', async (req, res) => {
+  const preview = mapPinsQuery.parse(req.query).preview === '1' && can(req.user, 'website.view');
+  const body = JSON.stringify(await pinFeatureCollection({ preview }));
+  const etag = strongEtag(body);
+  res.set('ETag', etag);
+  res.set('Cache-Control', preview ? 'private, no-store' : 'public, max-age=30, must-revalidate');
+  if (etagMatches(req.get('If-None-Match'), etag)) return res.status(304).end();
+  return res.type('application/geo+json').send(body);
 });
 
 export default router;

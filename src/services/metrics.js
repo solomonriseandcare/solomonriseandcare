@@ -48,6 +48,29 @@ export const PERIOD_LABELS = Object.freeze({
   all_time: 'All time',
 });
 
+// unit is free text (§5.2): both spellings an admin might use mean a percentage, the
+// same test v_public_metrics uses to average rather than add.
+const isPercentUnit = (unit) => /^\s*(percent|%)\s*$/i.test(unit ?? '');
+
+const NUMBER_FMT = [0, 1, 2].map((d) => new Intl.NumberFormat('en-US', { maximumFractionDigits: d }));
+
+/**
+ * A figure for display: "1,234" + "people", or "45%" with no separate unit. Whole
+ * numbers show no decimals; averages (percentages) keep one, money two. The one number
+ * format of every public figure (Our impact, project and business pages, the map's
+ * cards), so it lives with the metrics rather than in a route: services/pins.js needs
+ * it too, and a service importing a route made an import cycle.
+ * @param {string|number} value numeric from the database (numeric arrives as a string)
+ * @param {{unit?: string|null, valueType?: string}} meta
+ * @returns {{number: string, unit: string|null}}
+ */
+export function formatFigure(value, { unit, valueType } = {}) {
+  const n = Number(value);
+  const digits = Number.isInteger(n) ? 0 : valueType === 'currency' ? 2 : 1;
+  const number = NUMBER_FMT[digits].format(n);
+  return isPercentUnit(unit) ? { number: `${number}%`, unit: null } : { number, unit: unit ?? null };
+}
+
 /** The settings whose change alters the public figure, so they clear approval. */
 const COUNTING_FIELDS = ['unit', 'value_type', 'currency', 'aggregation', 'period'];
 

@@ -6,6 +6,7 @@
     bodyClass    extra <body> classes; 'site--map' floats the top bar over the Home map (§7.1)
     styles       extra stylesheets under public/, e.g. ['/css/tour.css']
     scripts      extra ES modules under public/, e.g. ['/js/site/forms.js']
+    preloadFont  false leaves out the body font's preload (Home: see homeData)
   The CSP (§15) forbids inline code and style attributes: pages pass data in
   <script type="application/json"> and style with classes.
 -%>
@@ -24,8 +25,10 @@
   <meta name="description" content="<%= locals.description %>">
 <% } -%>
   <meta name="theme-color" content="#041e26">
+<% if (locals.preloadFont !== false) { -%>
   <%# Body text font only: every page uses it, and preloading saves one round trip on slow 3G (§16). -%>
   <link rel="preload" href="/fonts/figtree-400.woff2" as="font" type="font/woff2" crossorigin>
+<% } -%>
   <%# Favicons from the brand kit (§6.5); without them browsers ask for /favicon.ico and get a 404. -%>
   <link rel="icon" href="/brand/v1/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/brand/v1/favicon-32.png" sizes="32x32" type="image/png">
@@ -56,9 +59,12 @@
   // §8.3: a preview that shows unpublished drafts says so. Checked after the footer so
   // drafts in the chrome count too. Only signed-in staff ever reach preview mode, so
   // the wording is editor chrome, like the CMS's own "Draft" badges in cms.js.
-  if (locals.previewMode && cms.draftsShown() > 0) {
+  // Home in preview also draws draft and waiting pins (§9.5 "Preview tour"), which are
+  // records rather than CMS blocks, so homeData's previewPins flag raises the ribbon
+  // with §9.5's own wording.
+  if (locals.previewMode && (cms.draftsShown() > 0 || locals.previewPins)) {
 -%>
-  <p class="draft-ribbon" role="status">Draft: this preview shows changes that are not published yet</p>
+  <p class="draft-ribbon" role="status"><%= locals.previewPins ? 'Preview — includes drafts' : 'Draft: this preview shows changes that are not published yet' %></p>
 <% } -%>
 </body>
 </html>

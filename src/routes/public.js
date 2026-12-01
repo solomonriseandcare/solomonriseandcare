@@ -18,8 +18,10 @@ import { HttpError } from '../middleware/errors.js';
 import { can } from '../middleware/roles.js';
 import { REGISTRY_BY_KEY } from '../content/registry.js';
 import { DOCUMENT_CATEGORIES } from '../content/pages/accountability.js';
-import { safeHref } from '../services/cms.js';
+import { cmsMode, safeHref } from '../services/cms.js';
 import { formatDay, requiredMetricIds } from '../services/checkins.js';
+import { formatFigure } from '../services/metrics.js';
+import { listPublicPins, strongEtag, toFeatureCollection } from '../services/pins.js';
 import { PROJECT_STATUSES } from '../services/projects.js';
 import { getSetting } from '../services/settings.js';
 import { listPublicStories } from '../services/stories.js';
@@ -60,7 +62,7 @@ router.use((req, res, next) => {
 const PAGES = [
   // Home's headline is two words that fly apart in the tour (§7.13), so home.ejs
   // renders its own heading and the page has no hero.title.
-  { path: '/', view: 'public/home', page: 'home', fallback: 'global.brand.full_name', ownHeading: true, load: () => homeData() },
+  { path: '/', view: 'public/home', page: 'home', fallback: 'global.brand.full_name', ownHeading: true, load: (req) => homeData(req) },
   { path: '/about', view: 'public/about', page: 'about', fallback: 'global.nav.about', load: () => aboutData() },
   { path: '/about/impact', view: 'public/impact', page: 'impact', fallback: 'global.nav.impact', load: () => impactData() },
   {
@@ -206,26 +208,6 @@ const THUMB_PX = 400; // §8.4: thumbnails are 400 px on the long edge (as cms.j
 const fmtDate = (iso) => (iso ? formatDay(iso) : null); // "Mar 5, 2026"
 const MONTH_FMT = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const fmtMonth = (iso) => (iso ? MONTH_FMT.format(new Date(`${iso}T00:00:00Z`)) : null); // "March 2026"
-
-// unit is free text (§5.2): both spellings an admin might use mean a percentage, the
-// same test v_public_metrics uses to average rather than add.
-const isPercentUnit = (unit) => /^\s*(percent|%)\s*$/i.test(unit ?? '');
-
-const NUMBER_FMT = [0, 1, 2].map((d) => new Intl.NumberFormat('en-US', { maximumFractionDigits: d }));
-
-/**
- * A figure for display: "1,234" + "people", or "45%" with no separate unit. Whole
- * numbers show no decimals; averages (percentages) keep one, money two.
- * @param {string|number} value numeric from the database (numeric arrives as a string)
- * @param {{unit?: string|null, valueType?: string}} meta
- * @returns {{number: string, unit: string|null}}
- */
-export function formatFigure(value, { unit, valueType } = {}) {
-  const n = Number(value);
-  const digits = Number.isInteger(n) ? 0 : valueType === 'currency' ? 2 : 1;
-  const number = NUMBER_FMT[digits].format(n);
-  return isPercentUnit(unit) ? { number: `${number}%`, unit: null } : { number, unit: unit ?? null };
-}
 
 /** A publicly usable photo for an <img>: thumbnail URL and the thumbnail's size. */
 function photoView(m) {
@@ -397,6 +379,10 @@ async function loadProjects({ pillarId, slug } = {}) {
       'p.status',
       'p.area_label',
       'p.is_example',
+      // Already rounded to 2 decimals on save (§2.7); the project page's static map
+      // marks this area, never the exact GPS of any entry.
+      'p.public_lat',
+      'p.public_lon',
       'fa.id as focus_id',
       'fa.name as focus_name',
       'pl.id as pillar_id',
@@ -461,6 +447,9 @@ function toProject(r) {
     name: r.name,
     status: r.status,
     area: r.area_label,
+    // numeric columns arrive as strings (pg); null means "no public location yet".
+    publicLat: r.public_lat == null ? null : Number(r.public_lat),
+    publicLon: r.public_lon == null ? null : Number(r.public_lon),
     isExample: r.is_example,
     focus: { id: r.focus_id, name: r.focus_name },
     pillar: { id: r.pillar_id, key: r.pillar_key, slug: r.pillar_slug },
@@ -853,93 +842,70 @@ async function boardData(query) {
 const HOME_RESULTS = 4;
 
 /**
- * Home's Featured projects (§6.3 row 1): the published pins, with the map's own public
- * gate (§7.10) so the list never offers a project the tour leaves out: a live,
- * published pin with card text, on a published project that has a public location and
- * at least one approved entry, and example pins only while the setting allows.
- *
- * Photo, first match wins (§7.10): the pin's chosen photo while it is usable and its
- * consent was confirmed, then the project's newest usable field photo; otherwise none,
- * and the phase 5 tour draws the pin's illustration (art_key).
- *
- * Order matches the tour (tour_order, then title by localeCompare, §7.10), so a card's
- * index is its stop number and "Show on map" can say which stop to fly to.
+ * Home's Featured projects (§6.3 row 1, §7.7 "Featured list"): one card per pin the
+ * tour shows, from the same listPublicPins() call that builds #pins-data, so the list
+ * can never offer a project the map leaves out, and a card's index is its stop number
+ * (what "Show on map" flies to). The public gate, the photo rule and the order all
+ * live in services/pins.js. Cards use the thumbnail; the tour's card uses the full
+ * photo through the API's URL.
+ * @param {Awaited<ReturnType<typeof listPublicPins>>[number]} pin
  */
-async function loadFeaturedPins() {
-  const rows = await db('map_pins as mp')
-    .join('map_pin_versions as v', 'v.id', 'mp.published_version_id')
-    .join('projects as p', 'p.id', 'mp.project_id')
-    .join('focus_areas as fa', 'fa.id', 'p.focus_area_id')
-    .leftJoin('v_project_progress as pg', 'pg.project_id', 'p.id')
-    .leftJoin('v_media_public_usable as pu', 'pu.media_id', 'v.photo_media_id')
-    .leftJoin('media as pm', 'pm.id', 'pu.media_id')
-    .leftJoin('v_project_latest_photo as lp', 'lp.project_id', 'p.id')
-    .where('mp.status', 'published')
-    .whereNull('mp.deleted_at')
-    .andWhere('p.is_published', true)
-    .whereNotNull('p.public_lat')
-    .whereNotNull('p.public_lon')
-    .whereRaw("btrim(v.card_text) <> ''")
-    // Approved entries only, read as if hidden example entries did not exist (§2.3).
-    .whereRaw('coalesce(pg.public_approved_report_count, 0) > 0')
-    .andWhere(exampleVisible('mp.is_example'))
-    .andWhere(exampleVisible('p.is_example'))
-    .select(
-      'mp.id',
-      'mp.tour_order',
-      'mp.is_example',
-      'v.card_title',
-      'v.card_text',
-      'v.photo_consent_confirmed',
-      'p.id as project_id',
-      'p.slug',
-      'p.name as project_name',
-      'p.area_label',
-      'p.is_example as project_is_example',
-      'fa.id as focus_id',
-      'fa.name as focus_name',
-      'pm.id as pin_photo_id',
-      'pm.width as pin_photo_width',
-      'pm.height as pin_photo_height',
-      'pm.alt_text as pin_photo_alt',
-      'pm.is_example as pin_photo_is_example',
-      'lp.media_id as latest_id',
-      'lp.width as latest_width',
-      'lp.height as latest_height',
-      'lp.alt_text as latest_alt',
-      'lp.is_example as latest_is_example',
-    );
-  const pins = rows.map((r) => {
-    const chosen = r.pin_photo_id && r.photo_consent_confirmed;
-    const photo = chosen
-      ? { id: r.pin_photo_id, width: r.pin_photo_width, height: r.pin_photo_height, alt: r.pin_photo_alt, isExample: r.pin_photo_is_example }
-      : r.latest_id
-        ? { id: r.latest_id, width: r.latest_width, height: r.latest_height, alt: r.latest_alt, isExample: r.latest_is_example }
-        : null;
-    return {
-      id: r.id,
-      tourOrder: r.tour_order,
-      title: r.card_title || r.project_name,
-      text: r.card_text,
-      area: r.area_label,
-      focus: { id: r.focus_id, name: r.focus_name },
-      project: { id: r.project_id, slug: r.slug, name: r.project_name },
-      isExample: Boolean(r.is_example || r.project_is_example),
-      photo: photoView(photo),
-    };
-  });
-  pins.sort((a, b) => a.tourOrder - b.tourOrder || a.title.localeCompare(b.title));
-  return pins;
+function toFeaturedCard(pin) {
+  return {
+    id: pin.id,
+    tourOrder: pin.order,
+    title: pin.title,
+    text: pin.text,
+    area: pin.area,
+    focus: { id: pin.focus.id, key: pin.focus.key, name: pin.focus.name },
+    project: pin.project,
+    // §7.7 "See project": the business page for a business, else the project page.
+    projectUrl: pin.projectUrl,
+    isExample: pin.isExample,
+    photo: photoView(pin.photo),
+    metric: pin.metric,
+  };
 }
 
-async function homeData() {
-  const [results, pins] = await Promise.all([publicResults(), loadFeaturedPins()]);
+/**
+ * Home: up to four headline results, the Featured projects and the tour's data.
+ * `pinsData` is the exact FeatureCollection GET /api/public/map-pins serves, for
+ * <script type="application/json" id="pins-data"> (§7.10 "First paint"), so the tour
+ * renders before its first poll. Staff previewing the site (?preview=1, or the
+ * editor's ?edit=1) see draft pins too (§9.5 "Preview tour"); `previewPins` tells the
+ * tour to keep polling the preview answer (?preview=1) instead of the public one.
+ * @param {import('express').Request} req
+ */
+async function homeData(req) {
+  const previewPins = cmsMode(req) !== 'public';
+  const [results, pins] = await Promise.all([publicResults(), listPublicPins({ preview: previewPins })]);
+  const pinsData = toFeatureCollection(pins);
   return {
     results: results.slice(0, HOME_RESULTS),
-    pins,
+    pins: pins.map(toFeaturedCard),
+    pinsData,
+    // The API's ETag for this same body (it hashes the same JSON.stringify), so the
+    // tour's first poll asks If-None-Match and an unchanged map costs a 304 (§7.10).
+    pinsEtag: strongEtag(JSON.stringify(pinsData)),
+    previewPins,
     // §7.12 (1): the "Example data" chip and the list's example note show only while
-    // example pins are visible.
-    examplePins: pins.some((p) => p.isExample || p.photo?.isExample),
+    // example pins (or sample photos or figures on a pin) are visible.
+    examplePins: pins.some((p) => p.isExample),
+    // §7.1: the top bar floats over the map only on Home; the tour's files load from
+    // <head> so the stage is styled on first paint and the module runs after parsing.
+    bodyClass: 'site--map',
+    styles: ['/css/tour.css'],
+    scripts: ['/js/map/tour.js'],
+    // §16 "main content visible within 5 s" on 3G: Home's head already asks for tour.css
+    // and tour.js beside site.css, and on a 50 kB/s link every byte fetched with the
+    // render-blocking CSS delays the first paint. The body font's 12 kB preload pushed
+    // the hero past 5 s (measured: about 5.05 s with it, 4.83 s without, over HTTP/2);
+    // font-display: swap shows the text at once in the fallback face either way. For
+    // the same reason the tour's imports are not preloaded (modulepreload): over HTTP/2
+    // they share the link with the CSS (about 5.3 s); without it the canvas map draws
+    // one round trip after the first paint, still ahead of Lenis and MapLibre (§16's
+    // two stages). Figures and method: docs/PERFORMANCE.md.
+    preloadFont: false,
   };
 }
 

@@ -9,7 +9,7 @@
 // Runs on the demo seed, so Home has example results and the six example projects with
 // approved entries that pins can feature.
 
-import { test, describe } from 'node:test';
+import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -333,6 +333,18 @@ describe('reports and documents (Accountability, §6.3)', () => {
 });
 
 describe('Home: featured projects and results follow the pins and the setting (§6.3, §7.10)', () => {
+  // The demo seed publishes the six §7.14 example pins, one per project (a project has
+  // at most one live pin). They are set aside here, as removed pins, so these tests
+  // start from an empty map and can feature those projects themselves; put back after.
+  let seededPins = [];
+  before(async () => {
+    seededPins = await db('map_pins').whereNull('deleted_at').pluck('id');
+    await db('map_pins').whereIn('id', seededPins).update({ deleted_at: new Date() });
+  });
+  after(async () => {
+    await db('map_pins').whereIn('id', seededPins).update({ deleted_at: null });
+  });
+
   /** A pin with one published version, as the phase 5 pin editor will write it. */
   async function addPin(slug, { status = 'published', tourOrder, cardText = 'A sample card.', cardTitle = null, isExample = true }) {
     const project = await db('projects').where({ slug }).first('id');
@@ -372,7 +384,9 @@ describe('Home: featured projects and results follow the pins and the setting (�
     );
     const [first] = cards;
     assert.equal(byKey(first, 'home.featured.show_on_map').getAttribute('data-go'), '0', 'stop number for the tour');
-    assert.equal(byKey(first, 'home.featured.see_project').getAttribute('href'), '/projects/bakery-training-kitchen');
+    // §7.7 "See project": the bakery has a published business profile, so its card
+    // links to the business page.
+    assert.equal(byKey(first, 'home.featured.see_project').getAttribute('href'), '/our-businesses/bakery-training-kitchen');
     assert.ok(byKey(first, 'global.example_badge'), 'example pins are badged (§2.3)');
     assert.ok(byKey(m, 'home.hero.example_chip'), 'the hero shows the "Example data" chip');
     assert.ok(byKey(m, 'home.featured.example_note'));
