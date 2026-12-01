@@ -53,7 +53,7 @@ const ACCENT_KEY = 'global.brand.accent';
 // project or business), resolved from the database in editorPages(). A registry page
 // missing here (emails, error pages, sign-in screens) still appears in "All text &
 // images"; it just has no page to show in the visual editor.
-const PAGE_ORDER = [
+export const PAGE_ORDER = [
   { name: 'Home', path: '/' },
   { name: 'Everywhere', path: '/', label: 'Menu and footer (on every page)' },
   { name: 'About', path: '/about' },

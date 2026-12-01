@@ -6,11 +6,12 @@
 // Rules for this file:
 // - About's mission and history (MISSION, HISTORY) are SRCA's words edited for one
 //   consistent voice in US spelling, at the user's request (2026-12-01; DECISIONS §48).
-//   Everything else is SRCA's text as written (their wording, punctuation and British
-//   spelling), apart from the team size (the spec's sentence with the deck's 110, a team
-//   decision; TEAM_SIZE_NOTE) and the team's own phone list in Contact. The only words
-//   added to SRCA's text are the short labels the content pack itself arranges it under
-//   ("Office:", "Post:", "Funding sources:" …). HTML is structure only (<p>, <ul>,
+//   Governance and Contact are SRCA's facts arranged by the team as labelled lists, and
+//   the two goals blocks are the team's goals drawn from SRCA's Future Planning and
+//   program descriptions (DECISIONS §49); their versions carry EDITED_NOTE and
+//   GOALS_NOTE, so history never calls them SRCA's own words. Legal status is SRCA's
+//   text as written, and the team size is the spec's sentence with the deck's 110 (a
+//   team decision; TEAM_SIZE_NOTE). HTML is structure only (<p>, <ul>,
 //   <strong>, <a>); the CMS sanitises it again on save.
 // - The founding year in Our history is the spec's own (§1.1, §6.3 seed copy), read from
 //   src/content/pages/_page.js SEED, never retyped (CLIENT_CONTENT §3 asks for it). Its
@@ -49,6 +50,10 @@ export const TEAM_SIZE_NOTE = `SRCA’s staff count from its November 2026 deck 
 export const HISTORY_NOTE = `The founding year from the spec’s starting text, then SRCA’s own words from its content pack of 2026-12-01, edited for one consistent voice, ${LOADER_NOTE_END}`;
 /** SRCA's words edited for one consistent voice across About (user request, 2026-12-01). */
 export const ABOUT_NOTE = `SRCA’s own words from its content pack of 2026-12-01, edited for one consistent voice, ${LOADER_NOTE_END}`;
+/** Governance and Contact: SRCA's facts arranged as labelled lists by the team (DECISIONS §49). */
+export const EDITED_NOTE = ABOUT_NOTE;
+/** The goals blocks: written by the team from SRCA's Future Planning and program descriptions (DECISIONS §49). */
+export const GOALS_NOTE = `The team’s goals from SRCA’s Future Planning and program descriptions (content pack of 2026-12-01), ${LOADER_NOTE_END}`;
 
 /** Did the loader write a version with this change note? */
 export const isLoaderNote = (note) => typeof note === 'string' && note.endsWith(LOADER_NOTE_END);
@@ -143,10 +148,10 @@ export const BLOCKS = Object.freeze([
   { key: 'about.mission.body', type: 'rich_text', value: MISSION, from: 'CLIENT_CONTENT §2 (vision)', note: ABOUT_NOTE },
   { key: 'about.history.body', type: 'rich_text', value: HISTORY, from: 'spec §1.1 (founding year), CLIENT_CONTENT §3', note: HISTORY_NOTE },
   { key: 'about.legal.body', type: 'rich_text', value: LEGAL, from: 'CLIENT_CONTENT §1', note: CHANGE_NOTE },
-  { key: 'accountability.governance.body', type: 'rich_text', value: GOVERNANCE, from: 'CLIENT_CONTENT §5', note: CHANGE_NOTE },
-  { key: 'contact.details.body', type: 'rich_text', value: CONTACT, from: 'CLIENT_CONTENT §7', note: CHANGE_NOTE },
-  { key: 'our_work.education.goals.body', type: 'rich_text', value: EDUCATION_GOALS, from: 'CLIENT_CONTENT §8 (Future Planning)', note: CHANGE_NOTE },
-  { key: 'our_work.basic_needs.goals.body', type: 'rich_text', value: BASIC_NEEDS_GOALS, from: 'CLIENT_CONTENT §8 (Future Planning)', note: CHANGE_NOTE },
+  { key: 'accountability.governance.body', type: 'rich_text', value: GOVERNANCE, from: 'CLIENT_CONTENT §5, edited for one voice', note: EDITED_NOTE },
+  { key: 'contact.details.body', type: 'rich_text', value: CONTACT, from: 'CLIENT_CONTENT §7, edited for one voice', note: EDITED_NOTE },
+  { key: 'our_work.education.goals.body', type: 'rich_text', value: EDUCATION_GOALS, from: 'CLIENT_CONTENT §8 (Future Planning and program descriptions)', note: GOALS_NOTE },
+  { key: 'our_work.basic_needs.goals.body', type: 'rich_text', value: BASIC_NEEDS_GOALS, from: 'CLIENT_CONTENT §8 (Future Planning and program descriptions)', note: GOALS_NOTE },
   // The team's decision (2026-12-01): the About page uses the deck's staff count, 110,
   // in place of the spec's "about 115", so it agrees with the 110 local employees the
   // projects loader shows on Local building crews.

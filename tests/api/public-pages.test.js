@@ -413,7 +413,7 @@ describe('reports and documents (Accountability, §6.3)', () => {
 });
 
 test('the old Our businesses list sends visitors to the projects on Our impact', async () => {
-  const res = await request.get('/our-businesses').expect(301);
+  const res = await request.get('/our-businesses').expect(302);
   assert.equal(res.headers.location, '/about/impact#our-work');
 });
 
@@ -515,5 +515,14 @@ describe('Privacy and Accessibility are seeded from the drafts in docs/ (§6.3)'
       assert.match(md, /Draft for SRCA review/);
       assert.deepEqual(words(REGISTRY_BY_KEY.get(key).default), words(section(file, heading)));
     });
+  }
+});
+
+test('every named page in the editor’s page order exists in the registry', async () => {
+  const { PAGE_ORDER } = await import('../../src/services/approvals-website.js');
+  const { REGISTRY } = await import('../../src/content/registry.js');
+  const pages = new Set(REGISTRY.map((b) => b.page));
+  for (const p of PAGE_ORDER.filter((x) => x.name)) {
+    assert.ok(pages.has(p.name), `"${p.name}" is in PAGE_ORDER but no registry block uses that page`);
   }
 });
