@@ -157,7 +157,7 @@ export async function main(argv = process.argv.slice(2), { log = console.log } =
       if (!opts.apply) continue;
       const s = m.settings;
       const created = await metrics.createMetric(
-        { label: m.label, definitionText: m.definitionText, dedupeRuleText: m.dedupeRuleText, unit: s.unit, valueType: s.valueType, aggregation: s.aggregation, period: s.period, pillarId: pillarIds.get(s.pillarKey) ?? null },
+        { label: m.label, definitionText: m.definitionText, dedupeRuleText: m.dedupeRuleText, unit: s.unit, valueType: s.valueType, aggregation: s.aggregation, period: s.period, pillarId: pillarIds.get(s.pillarKey) ?? null, publicOrder: m.order ?? 0 },
         { user },
       );
       row = await db('metric_definitions').where({ id: created.id }).first();
@@ -178,12 +178,14 @@ export async function main(argv = process.argv.slice(2), { log = console.log } =
     }
     metricIds.set(name, row?.id ?? null);
     if (m.approve && row) {
-      if (!row.is_public) {
-        note('number', name, 'make public');
+      // Public, and placed on Our impact's table unless staff have set a position.
+      const order = row.public_order === 0 && m.order ? m.order : row.public_order;
+      if (!row.is_public || order !== row.public_order) {
+        note('number', name, row.is_public ? `position ${order}` : 'make public');
         if (opts.apply) {
           await metrics.updateMetricSettings(
             row.id,
-            { unit: row.unit, valueType: row.value_type, currency: row.currency, aggregation: row.aggregation, period: row.period, pillarId: row.pillar_id, isPublic: true },
+            { unit: row.unit, valueType: row.value_type, currency: row.currency, aggregation: row.aggregation, period: row.period, pillarId: row.pillar_id, isPublic: true, publicOrder: order },
             { user },
           );
         }

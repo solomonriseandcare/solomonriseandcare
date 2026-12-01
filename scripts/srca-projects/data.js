@@ -40,6 +40,7 @@ export const METRICS = Object.freeze([
     key: 'people_served',
     existing: true,
     approve: true,
+    order: 1, // position on Our impact's results table
     label: 'People served',
     definitionText:
       'People SRCA’s programmes directly serve: children and youth whose school fees SRCA pays, people living in homes with an SRCA WASH station, and widows and single mothers receiving SRCA food support. Figures come from SRCA’s own programme records.',
@@ -50,6 +51,7 @@ export const METRICS = Object.freeze([
     key: 'employees',
     existing: true,
     approve: true,
+    order: 3, // position on Our impact's results table
     label: 'Local employees',
     definitionText: 'People SRCA employs in the Solomon Islands, including the local crews who build WASH stations and repair homes.',
     dedupeRuleText: 'Each person is counted once, whatever work they do.',
@@ -57,6 +59,7 @@ export const METRICS = Object.freeze([
   {
     label: 'WASH stations built',
     approve: true,
+    order: 2, // position on Our impact's results table
     settings: { unit: 'stations', valueType: 'integer', aggregation: 'sum', period: 'all_time', pillarKey: 'basic_needs' },
     definitionText: 'Water, sanitation and hygiene stations SRCA has finished at a family’s home: a water tank, toilet, shower and sink.',
     dedupeRuleText: 'Each station is counted once, when it is finished.',
@@ -64,6 +67,7 @@ export const METRICS = Object.freeze([
   {
     label: 'Microloans provided',
     approve: true,
+    order: 4, // position on Our impact's results table
     settings: { unit: 'loans', valueType: 'integer', aggregation: 'sum', period: 'all_time', pillarKey: 'jobs' },
     definitionText: 'Small loans SRCA gave people to start a small business.',
     dedupeRuleText: 'Each loan is counted once.',
@@ -273,8 +277,8 @@ export const PROJECTS = Object.freeze([
 ]);
 
 // The website text the client-content loader leaves open (it covers SRCA's mission,
-// history, legal status, governance, contact details, footer email, two pillars' goals
-// and the board list). Written from SRCA's materials without amounts or figures, as
+// history, legal status, governance, contact details, two pillars' goals and the board
+// list; the footer email is set in the page code). Written from SRCA's materials without amounts or figures, as
 // each block's help text asks.
 const esc = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const p = (text) => `<p>${esc(text)}</p>`;
@@ -290,24 +294,6 @@ export const BLOCKS = Object.freeze([
   {
     key: 'contact.people.empty',
     value: 'Call or email our Honiara office and the right person on our team will get back to you, or send a message with the form on this page.',
-  },
-  {
-    key: 'donate.individuals.possible.body',
-    value:
-      p('Your gift can keep a child in school, with fees, a uniform and books; bring clean water and a toilet to a family’s home; repair a home for a widow or an elderly neighbour; and put food on the table for a single mother with no other help.') +
-      p('Tell us what you would like to support, and our team will reply with the ways to give.'),
-  },
-  {
-    key: 'donate.businesses.possible.body',
-    value:
-      p('A business partner can sponsor students for a school year, fund WASH stations for families, or help launch the small businesses SRCA is starting in Honiara, where local people get their first job.') +
-      p('Tell us about your business and what you would like to support, and our team will reply with options.'),
-  },
-  {
-    key: 'donate.nonprofits.possible.body',
-    value:
-      p('Organisations that fund SRCA support programmes already running in Honiara and Guadalcanal: school fees from nursery to Form 7, WASH stations and home repairs, food support for widows and single mothers, and new SRCA-owned businesses that create jobs.') +
-      p('SRCA reports to its funders regularly on how their support is used.'),
   },
   {
     key: 'our_work.jobs.goals.body',

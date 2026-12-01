@@ -72,12 +72,13 @@ test('the remaining placeholders are filled and no page shows example data', asy
   assert.equal(blocks.length, BLOCKS.length);
   assert.deepEqual(blocks.filter((b) => b.is_placeholder).map((b) => b.key), []);
 
-  for (const path of ['/', '/about/impact', '/get-involved/project-board', '/projects/school-fees', '/our-work/job-creation', '/get-involved/donate/individuals']) {
+  for (const path of ['/', '/about/impact', '/projects/school-fees', '/our-work/job-creation', '/get-involved/donate', '/about/accountability']) {
     const res = await request.get(path).expect(200);
     assert.doesNotMatch(res.text, /badge--example/, `${path}: no Example badge`);
   }
   const impact = parse((await request.get('/about/impact').expect(200)).text);
-  assert.equal(impact.querySelector('.impact-figure__number').text, '1,492');
+  const people = impact.querySelectorAll('.results-table tbody tr').find((tr) => tr.querySelector('.results-table__label').text === 'People served');
+  assert.equal(people.querySelector('.results-table__value').text, '1,492');
   assert.equal(impact.querySelectorAll('[data-impact-card]').length, PROJECTS.length);
   const jobs = parse((await request.get('/our-work/job-creation').expect(200)).text);
   assert.match(jobs.querySelector('[data-cms-key="our_work.jobs.goals.body"]').text, /a job first, then a business/);

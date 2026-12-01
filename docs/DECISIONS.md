@@ -2972,3 +2972,54 @@ how they reach the site:
   loads photos without looking at the text. The text and the list are written in one
   transaction that locks the planned blocks and checks they have not changed since the
   plan; an editor's save in between stops the run with nothing written.
+
+## 47. SRCA's real programmes and figures replace the example data (user decision, 2026-12-01)
+
+The user asked for SRCA's real programmes on the site in place of the example
+projects, with no "Example" badges and no "needs SRCA content" placeholders left, using
+SRCA's materials or the team's best guess. This overrides TEAM_INPUTS §3b for the
+programme figures: the user confirmed on 2026-12-01 that the deck's figures go public
+now, rather than waiting for SRCA's approval.
+
+- **Loader:** `node scripts/load-srca-projects.mjs` (dry run by default; `--apply`,
+  `--as EMAIL`, `--content-dir DIR`). Every word and number is in
+  `scripts/srca-projects/data.js`, with its source. Run it after the client-content
+  loader (§46), so the projects can use SRCA's photos as covers. Running it again changes
+  nothing, and a later run adds covers once photos arrive.
+- **Example data** is turned off ("Show example data"), not deleted: every example
+  project, pin, story, entry and figure leaves the site and comes back if the setting is
+  turned on.
+- **Programmes (8):**
+  - Active: school fees, WASH stations, safe home repairs, food support for widows and
+    single mothers, local building crews.
+  - Completed: microloans.
+  - Planned: the café and shave ice pilot, and the farming pilot.
+  - Wording is SRCA's own description. Church affiliation, funding sources, partner
+    names, the café's location options and the possible HER Project are left out
+    (TEAM_INPUTS §3b).
+  - Active programmes get their check-in plan from today on, so nothing starts overdue.
+- **Best guesses:** start dates (June 2025, the year SRCA was established; February
+  2027 for the pilots), area-level map points spread within Honiara, and goal wording.
+  Food support uses the "Basic needs: shelter" focus area, because the deck groups it
+  under clean water and shelter.
+- **Figures** are one approved baseline entry per programme, dated 2026-11-30. Each
+  entry's note and review comment name the source: "SR&C program data, November 2026".
+  "Where does this number come from?" therefore finds it, and staff can correct or
+  withdraw it like any entry. The figures are:
+  - people served: 977 + 450 + 65 = 1,492;
+  - WASH stations: 105;
+  - local employees: 110;
+  - microloans: 600.
+
+  Each number's meaning and counting rule is written out (people served says a person
+  helped by two programmes may be counted in both). People served, WASH stations,
+  employees and microloans are approved for the site, in that order on Our impact. The
+  other seed numbers get definitions but stay off the site.
+- **Text** the client-content loader leaves open: Where the money goes (no amounts),
+  the sentence shown while no contact people are listed, and Job creation's goals (a job
+  first, then a business; the two pilots).
+- **Empty sections:** Stories (Our impact, Our work) and a project's Results are left
+  out until they have content. The site editor still shows them, so their empty-state
+  text stays editable. The reports and businesses empty-state sentences now say what
+  SRCA does (monthly donor reports, the two planned businesses) instead of "will be
+  published here".
