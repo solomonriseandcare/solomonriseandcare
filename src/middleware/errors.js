@@ -97,8 +97,16 @@ export function notFound(req, res, next) {
  */
 // eslint-disable-next-line no-unused-vars
 export function errorHandler(err, req, res, next) {
-  const { status, code, message, details } = classify(err);
   const log = req.log ?? logger;
+  // A phone that loses signal mid-upload is routine on field networks (§10.7). The body
+  // parsers then fail with plain errors ("Request aborted", "Unexpected end of form")
+  // that carry no status, so they would be logged as 500s with a stack and bury real
+  // faults. Nobody is left to answer, and the phone retries the same id later.
+  if (req.destroyed && !req.complete) {
+    log.warn({ reqId: req.id, reason: err?.message }, 'client disconnected before the request was received');
+    return undefined;
+  }
+  const { status, code, message, details } = classify(err);
   if (status >= 500) log.error({ err, reqId: req.id }, 'request failed');
   else if (status !== 404) log.info({ code, status, reqId: req.id }, 'request rejected');
 

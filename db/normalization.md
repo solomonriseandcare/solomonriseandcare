@@ -687,6 +687,15 @@ Single-column key. In 2NF.
   transitive dependency.
 - "Counts toward completion needs `schedule = 'once'` or an end date" is a CHECK
   (coupling rule), not a dependency.
+- Rows with `is_active = false` are not copies of derived values. Each is an earlier
+  version of a rule, made when an edit changed what its check-ins ask for (kind,
+  photos, numbers, report, window, weight), or a rule taken out of the plan; its
+  `end_date` is the last day it applied. `checkins.rule_id` may point at one, so a past
+  check-in keeps the requirements it had (§9.6 "changes apply to future check-ins
+  only"). Each version row has its own identity and history, and every attribute in it
+  depends on its own `id` alone, so the table stays in 3NF. Whether such a check-in
+  still counts (`is_tracked`) depends on the date and on covering entries, so it is
+  computed in `v_checkins` (section 6), never stored.
 
 **project_checkin_rules** (id PK, project_id FK→projects, name, entry_type, schedule, interval_count, first_due_offset_days, due_window_days, photos_required, report_required, counts_toward_completion, weight, sort_order, start_date, end_date, is_active, from_template_rule_id FK→checkin_template_rules, created_at, updated_at)
 
@@ -2080,6 +2089,7 @@ it can't go stale.
 | Computed value | View | What it depends on (why it can't be a column) |
 |---|---|---|
 | Check-in state (upcoming, due, overdue, submitted, done, skipped) | `v_checkins` | Today's date in the staff time zone, the rule's window, and the review status of every entry covering the check-in (other rows). Would change at midnight with no write at all. |
+| Whether a check-in still counts (`is_tracked`) | `v_checkins` | Whether its rule row is active, its due date against that row's `end_date` (an earlier version or a removed rule), and whether an entry under review or approved covers it (other rows). A rejection flips it with no write to the check-in. |
 | Completion and on-schedule percentages, next due date, overdue count | `v_project_progress` | Aggregates over all of a project's check-ins and their states. |
 | Public results ("people served", with "As of {date}" and source count) | `v_public_metrics`, `v_public_metric_entries`, `v_public_results`, `v_project_results` | Approved, non-withdrawn entries only, of approved public metrics, respecting `show_example_data` (§2.2, §2.3). A typed or cached number could disagree with the data; the view can't. Each figure is built only from the entries flagged `counts_in_public_result` / `counts_in_project_result` (the "Where does this number come from?" list). `max` is the highest value. Percentages are averaged, never added. `is_example` marks a figure that includes example data. |
 | People employed and progress toward self-sustaining, each with its date | `v_business_figures` | The latest approved metric values for the business (§5.2: "only from approved metric values"). |

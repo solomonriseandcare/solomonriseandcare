@@ -86,8 +86,10 @@ another. "§" numbers refer to the specification.
 - **`runJobNow` is for "run now" buttons and tests only**; it returns `{ran: false}`
   without waiting while the lock is held. §12's "when a project or rule is saved,
   generate its check-ins at once" calls the job's idempotent per-project function
-  directly after the save commits; `ON CONFLICT (rule_id, due_date) DO NOTHING` makes an
+  directly rather than the job; `ON CONFLICT (rule_id, due_date) DO NOTHING` makes an
   overlap with the nightly run harmless, and a save never waits behind a long run.
+  (Phase 2 moved that call inside the save's own transaction, after locking the project
+  row: see section 11.)
 - **"Expire invites" (hourly)** switches nothing off, because a link already stops
   working the moment `expires_at` passes. It writes one `user.invite_expire` audit row
   (actor "system") per link that ran out unused, so the owner sees who never signed up.
@@ -179,7 +181,8 @@ another. "§" numbers refer to the specification.
   share. Months are added to the first due date, not chained (Jan 31 → Feb 28 → Mar 31).
 - **`v_project_progress`** counts completion-rule occurrences not yet generated (the
   generator works 60 days ahead) and leaves skipped check-ins out of the total, so a
-  long recurring rule never shows 100% early.
+  long recurring rule never shows 100% early. (Phase 2 narrowed "not yet generated" to
+  dates that will still be written, and added `v_checkins.is_tracked`: section 11.)
 - **`v_public_results`:** month, quarter and year metrics cover the calendar period of
   the newest included entry (`period_start` exposed); metrics without data still get a
   row with a null value. "latest" adds each project's latest value; "max" is the single
@@ -519,3 +522,397 @@ another. "§" numbers refer to the specification.
   phase gate.
 - **The threat model was started in phase 1** (`docs/THREAT_MODEL.md`) to keep the
   sign-in findings from this phase; phase 9 completes it.
+
+## 11. Projects and check-in plans (phase 2)
+
+### What a plan change touches
+
+- **Past and upcoming are split at today** (staff time zone). A check-in due on or before
+  today is past, and no plan change alters it; only check-ins due after today are
+  re-dated, added or removed. Keeping the live rule's id stable also keeps check-in ids
+  held offline on phones valid.
+- **Earlier versions of a rule.** An edit that changes what check-ins ask for or how
+  they count, or switches once ↔ repeating, copies the old rule into an inactive
+  `project_checkin_rules` row (`end_date` = the last day it applied) and moves the past
+  check-ins, and any reported off-schedule ones, onto it. The live rule keeps its id. A
+  rename alone, or a schedule-only edit of a repeating rule, changes the rule in place.
+  Why: the schema keeps requirements on the rule and computes states in views, and
+  §9.6 says past check-ins stay as they were. No column links the versions, so admin
+  lists label these check-ins "From an earlier version of the plan".
+- **`v_checkins.is_tracked`** = the rule is active, or the check-in is due on or before
+  the inactive row's `end_date`, or an approved or waiting entry covers it.
+  `v_project_progress`, overall on-schedule, the admin lists, the Home overdue count and
+  the field bootstrap all filter on it, so they agree. Past check-ins of earlier versions
+  and of removed rules keep counting as overdue until they are sent or skipped.
+- **One-time check-ins are a single milestone, never split.** While nobody has reported
+  on it, an edit applies to its open check-in even after its date has passed, and moving
+  the date moves it with the same id; the impact summary then says "including the one
+  due X that field staff have not sent yet". Once reported, only its name can change
+  (409 `checkin_finished`).
+- **Removing a rule, or starting again from the template,** keeps past check-ins and
+  deletes only upcoming ones nobody sent. An admin-only option (`data.manage`) also
+  removes past check-ins nobody sent, for a plan set up by mistake, audited as
+  `checkin_rule.delete_with_history` / `checkin_plan.apply_template_with_history`. After
+  a template restart that keeps the past, the new plan starts after today.
+- **Upcoming check-ins with an entry are kept**, and a skip on a date that stays on the
+  schedule carries over.
+- **Pausing or completing a project** removes its upcoming check-ins that have no entry;
+  making it active again writes future dates only. Why: paused projects should not pile
+  up overdue check-ins.
+
+### Generation and progress
+
+- **The generator writes only dates after today.** Exceptions: (1) when a plan is first
+  set up (a project created as active, switched from planned to active, or a template
+  applied when nothing has been reported) it also writes past dates, and only while the
+  project has no check-in due on or before today; (2) a brand-new rule may also get a
+  date that falls today. Why: an edit or the nightly job never creates a check-in that
+  is already late, while a project entered after it began still shows what was due.
+- **Plan changes, skips and generation lock the project row** (`FOR NO KEY UPDATE`) and
+  save-time generation runs inside the save's own transaction. Why: this stops a nightly
+  `INSERT … SELECT` racing an edit and writing back removed dates, and a plan and its
+  check-ins change together. Field-report foreign-key checks do not wait on this lock.
+- **A rule's `start_date` always mirrors the project's start date.** Changing the
+  project start re-anchors the active rules (future check-ins only), and rule end dates
+  equal to the old project end follow a new project end. Why: the editor speaks only of
+  "N days after the project starts".
+- **"Not yet generated" in `v_project_progress` counts only dates that will still be
+  written:** every date of a planned project, future dates of an active or paused one,
+  none for a completed one. Dates stop at the earlier of the rule's and the project's
+  end. A "once" rule that already has its check-in gets no second one. Why: a rule added
+  later would otherwise cap completion below 100% for good.
+- **A repeating check-in that counts toward completion needs a stop date.** Without
+  one, the project's end date is used; if the project has none, the save is refused
+  (422 `completion_needs_end`). A template's repeating completion rule copied to a
+  project with no end date keeps its requirements but does not count toward completion.
+  Why: the §5.2 constraint, and there is no finite total to divide by.
+- **Plan cards, the API plan list and the editor preview show `plannedDueDates()`:**
+  real check-ins due today or later that are still to do, then the dates the nightly job
+  will add (beyond the 60-day window for active projects, after today for paused ones,
+  from today for planned ones).
+- **On-schedule with nothing sent yet reads "No check-ins sent yet"** (the same as the
+  field app), not "Nothing due yet", which could contradict a "Due since …" line.
+
+### Editor and screens
+
+- **Edit summaries and previews come from a rolled-back run of the real change.** The
+  form sends the summary's signature, and the server skips its own confirmation page
+  only when the signature still matches. Why: §9.6 says show the summary first, and it
+  must not disagree with what saving does.
+- **The rule editor uses stacked, labelled controls** with the sentence built live in a
+  preview panel; the "every N" label names the unit for the chosen schedule. The project
+  sections are separate pages (Details, Public text, Check-in plan, Field team,
+  Progress). Why: `admin.css` has no inline-control or tab styles, `style=""` is
+  forbidden by the CSP, and separate pages work without JavaScript and can be bookmarked.
+- **Skipping is refused (409 `has_update`) on a check-in that already has an update**,
+  and an audited **Undo skip** (`checkin.unskip`) exists for a mis-click.
+- **The admin Home overdue card links to the cross-project overdue list**, filtered the
+  same way as the count.
+
+### Projects
+
+- **A project is a business when its type's default focus area is job creation** (the
+  seeded "Small business"); its `business_profiles` row and a first draft version are
+  created automatically. Why: it keeps working if the owner renames the type.
+- **Public coordinates are rounded to 2 decimals on the server** and checked against
+  §7.12 (lat −12.9 to −4.9, lon 155.0 to 170.5) rather than Appendix C's −13, because
+  §7.12 and the database CHECK agree on −12.9.
+- **Ticking "Show on the website" counts as publishing:** it needs `website.publish`,
+  and while "Require approval before publishing" is on only an admin may do it. An
+  editor's Publish of the public text then becomes a request for approval
+  (`project.request_approval`). Why: §4 note 1.
+- **The field team accepts field-role accounts, admins** (testing the field app, §4) and
+  invited people whose open invite grants the field role, so teams can be set up before
+  someone signs up.
+
+### Demo data
+
+- **The demo seed uses the six example projects of §7.14** (so phase 5 pins attach by
+  slug), with dates relative to `srca_today()` and check-ins generated by
+  `checkin_due_dates()`, mirroring the app's generator, so the demo always shows overdue,
+  due, upcoming and skipped states without hand-written dates.
+- **The demo seed's field and editor accounts are invited only**, with no password and
+  an invite link nobody holds; an admin uses Team → "Send the invite again". A password
+  in a committed seed file would be a known credential. Tests and E2E create their own
+  users.
+- **The nightly job is registered in `src/jobs/checkins.js`** (the auto-loaded area
+  file), leaving `src/jobs.js` untouched.
+
+## 12. Field sync API (phase 2)
+
+### Protocol additions to §11.2
+
+- **`photoIds`** (uuid[], at most 30) on posts and revisions. The photo requirement of a
+  ticked check-in counts the distinct ids the post declares, because photos upload after
+  their post (§11.2 step 2).
+- **`planAsOf`** (optional) on posts and revisions: the `serverTime` of the bootstrap the
+  phone showed. The requirement check is skipped, and the link kept, only for a ticked
+  check-in where `checkin.created_at <= planAsOf < rule.updated_at`. Both times come
+  from the database, so a made-up timestamp only reaches check-ins whose rule really
+  changed after they were written, and an editor still reviews every post (§11.2 step 5).
+  Posts queued by older app versions fall back to `deviceCreatedAt`. Why the server's
+  time rather than only `deviceCreatedAt`: it compares directly with `rule.updated_at`,
+  and it covers a phone that synced, went offline, and saved a post after an admin's edit
+  but before it could download the new plan, the usual case in the provinces. Nothing
+  records yet that a link was kept this way (see README known issues; phase 3).
+- **A ticked check-in id that no longer exists is dropped** from the post's links and
+  the post is saved (201); one that belongs to another project is still refused (422
+  `checkin_not_in_project`). The empty-post check uses the payload as sent. Why: plan
+  edits delete upcoming check-ins nobody sent, and a 4xx parks a post on the phone for
+  good (§10.7 rule 7), losing the visit.
+- **A check-in's required numbers are its entry type's defaults plus the rule's own**,
+  from one function in `services/checkins.js`; the bootstrap's `metricIds` is the same
+  list, so the phone's live ✓/✗ and the server's 422 cannot disagree.
+- **Consents answer `rejected: [ids]`** for ids already owned by another person's
+  record; without it a client would retry forever.
+- **A new photo answers 201** `{id, reviewStatus: 'pending'}` (the spec fixed only 200
+  for the same SHA and 409).
+- **Bootstrap extras (additive):** `today`, each project's `isExample`, `focusName`,
+  `pillarName`, `nextDue {id, name, dueDate, state}` (the earliest open check-in,
+  overdue included, any horizon, since `v_project_progress.next_due_date` excludes
+  overdue and has no name), check-in `dueBy`, metric `key`.
+- **Error codes:** 422 for content problems (`exif_present`, `unsupported_file`,
+  `unreadable_image`, `sha256_mismatch`, `consent_required`, `consent_not_found`,
+  `checkin_requirements_unmet` with per-check-in `missing[{kind: photos|report|number}]`,
+  `checkin_not_in_project`, `empty_post`, `unknown_number`, `invalid_number`,
+  `report_mismatch`); 400 for schema failures.
+
+### Idempotency and access
+
+- **Repeats (report id, `revisionId`, photo id) are recognised before validation**, so a
+  retry after a lost response gets its 2xx even if the worker was unassigned or a
+  check-in was skipped meanwhile; `ON CONFLICT DO NOTHING` then settles real races.
+- **`createReport` uses an untargeted `ON CONFLICT DO NOTHING`** instead of §11.2's
+  `ON CONFLICT (id)`. `field_reports` also has `UNIQUE (project_id, id)`, which can only
+  clash when `id` does, so the meaning is the same; under concurrency the targeted form
+  could raise 23505 (a 500) instead of a duplicate 200.
+- **Assignment applies to admins in the field app too** (§4's table says "assigned
+  projects and businesses only" for both), and an unknown project gets the same 403
+  `not_assigned` as an unassigned one, so ids can't be probed.
+- **Other people's posts:** 403 `not_your_report` for revisions and photos; reusing
+  someone else's id gets 409 `id_conflict` without echoing their status.
+- **Photos for one's own already-accepted post are accepted without re-checking
+  assignment**; refusing later would strand part of an accepted post.
+- **A post or photo may link only consents the same user recorded** (else 422
+  `consent_not_found`, which also signals that the consent batch hasn't arrived yet);
+  declared consents get `consent_records.report_id` set when still null.
+
+### Revisions ("Fix and resend")
+
+- **An applied revision** (`baseVersion` = current) replaces content, links and numbers,
+  sets `version + 1` and status `pending_review` even from approved (§11.2), and leaves
+  the review fields untouched.
+- **A conflict revision** keeps the live post untouched with `version = baseVersion + 1`.
+  Before the first applied revision the original post is snapshotted as revision 1
+  (base 0, no client id), so every version stays comparable. A revision may not change
+  the project (422 `report_mismatch`); its optional id echo must match the URL.
+
+### Bootstrap
+
+- **Only overdue, due and upcoming check-ins are sent** (strict §11.2), only for active
+  projects; paused and completed projects are listed with no check-ins and `nextDue`
+  null. The phone shows Waiting and ticked states from its own copies. Why: the spec
+  text is explicit, §12 generates only for active projects, and field staff should not
+  be asked for updates on paused work.
+- **`since`** filters `myReports` to `updated_at ≥ since − 10 min` (covers commit lag);
+  without it, the last 60 days (matching history pruning); capped at 500. Projects and
+  check-ins are always sent in full.
+- **ETag** = SHA-256 (base64url) over the body minus `serverTime`; `If-None-Match` uses
+  weak comparison (RFC 9110); `Cache-Control: private, no-cache` so the browser
+  revalidates and a second account on the phone never sees a cached copy.
+- **Read in one `REPEATABLE READ READ ONLY` transaction**, so states, progress and
+  statuses agree.
+- **A business's name is its business profile's working-copy name**; a project's cover
+  is its working-copy cover (not deleted), else `v_project_latest_photo`.
+
+### Numbers, GPS and photos
+
+- **Numbers:** ≥ 0, ≤ 1e12, whole for integer metrics, ≤ 100 for percent units; null
+  means an empty box. `visitDate` must lie between 2000-01-01 and the latest calendar
+  date on Earth (UTC+14). GPS coordinates are stored only when the status is `captured`.
+- **Photo checks go beyond §10.4's "EXIF APP1" wording.** The declared Content-Type is
+  ignored and the magic bytes decide. Refused as metadata (422 `exif_present`): EXIF in
+  any APPn segment, XMP, APP13 Photoshop/IPTC, PNG raw-profile text chunks (exif, xmp,
+  iptc, 8bim), and any data after a JPEG's end marker, a PNG's IEND or a WebP's RIFF end
+  (`details.metadata` includes `trailing`). Each of these can carry the same GPS (§2.7),
+  and the phone's canvas re-encode never writes them. Trailing bytes that are all zero
+  are allowed (some encoders pad), and ICC colour profiles are allowed. A JPEG without
+  its end marker gets 422 `unreadable_image`. Stored width and height are parsed from
+  the JPEG; the declared ones are ignored.
+- **The thumbnail is optional but checked when present** (JPEG, no metadata, ≤ 200 KB
+  → 413), because `media_blobs.thumb` is nullable and a missing thumbnail shouldn't
+  strand a photo. `meta` is accepted as a text field or a JSON file part, so FormData
+  strings and Blobs both work.
+- **Test fixtures come from a pure-Node baseline JPEG encoder**, a hand-built EXIF GPS
+  block (example Honiara-area coordinates) and a zlib PNG (`tests/fixtures/
+  make-fixtures.mjs`): no image dependency, byte-identical on every rebuild.
+
+### Server robustness
+
+- **A request whose client disconnected before its body arrived** is logged at warn with
+  the reason and no stack, and gets no response; a multer limit error (413) still drains
+  the body and answers normally. Why: dropped uploads are routine on field networks and
+  would otherwise be logged as 500s that bury real faults.
+- **Session-length constants live in `src/middleware/auth.js`**, beside
+  `applySessionLifetime`, and `app.js` re-exports them. This broke an import cycle that
+  hung startup when an admin API area file imported `auth.js`, so those files now use
+  `requireCan` like the rest of the app.
+- **`server.js` exits when it cannot listen** (Express 5 passes the error to the
+  callback), so Beanstalk restarts it instead of keeping a process that holds no port.
+
+## 13. Field app (phase 2)
+
+### Storage, versions and caching
+
+- **Field app version `1.0.0-p2.4`.** `APP_VERSION` lives in `public/field/version.js`,
+  is bumped by hand whenever a precached file changes, and names the shell cache. Why:
+  there is no build step to hash files (§3), and a service worker only updates when its
+  own module bytes change.
+- **A 7th IndexedDB store, `drafts`** (one per person and project, photos included).
+  Why: Android often kills the browser while the camera app is open on low-memory
+  phones, which would lose an unsaved photo.
+- **The service worker precaches with `cache: 'no-cache'`**: unchanged files cost a 304,
+  and a new version never precaches a stale HTTP-cache copy.
+- **Cover thumbnails are stored as Blobs in the `projects` store** (§10.6), and the
+  service worker's thumbnail cache is emptied on sign-out, so one person's images don't
+  stay on a shared phone.
+- **No `src/routes/site/field.js`:** `express.static` already serves `/field/**`
+  no-cache, `sw.js` as JavaScript and the manifest with the right type.
+
+### Sync engine
+
+- **Order: consents, then every report oldest first, then all photos one at a time**
+  (§10.7 rule 5). Reports are tiny and carry the numbers, so on a weak signal they all
+  arrive before the first photo starts, and a dropped connection only restarts the photo
+  in flight. The "photo N of M" banner counts across the whole queue.
+- **An item counts as confirmed only when the server answers 2xx and echoes its id**
+  (report id, `revisionId`, photo id, consent `accepted`); a 2xx without the echo is
+  treated as unreachable, because captive Wi-Fi portals answer 200 with their own HTML.
+- **Answers:** 409 and other 4xx (400/403/404/422, or a consent listed as `rejected`)
+  park that item as "Couldn't send. Contact support" with Try again, and the run moves
+  on; 401 stops the run; 408, 429, 5xx, network failures and timeouts back off and
+  retry (§10.7 rule 7). One exception: on 422 `consent_not_found`, if the post's consents
+  are still unsent on the phone, the app sends them and retries the report once, because
+  this happens when a post is saved after a running sync already sent its consent batch.
+- **Every run first checks `GET /api/auth/session`.** A different person's session
+  clears the cached projects and history, and only rows with the matching `userId` are
+  ever sent (§10.10). On open, with a cached profile and `navigator.onLine` true, the app
+  waits up to 5 s for that check before drawing anything ("Opening…"); with no
+  connection it opens straight away. Every person's outbox is kept; a new person with no
+  field access sees the forbidden screen.
+- **Signing out while offline sets `pendingLogout`**, and the next run ends the server
+  session first, so the still-valid cookie can't sign the person straight back in.
+- **Background Sync:** on a failure the service worker's handler rejects (the browser
+  schedules its own retry) and never re-registers from inside the sync event, which
+  would refire immediately and spin while the server is down; the page re-registers
+  after each failure. Automatic triggers do nothing while `navigator.onLine` is false;
+  Sync now always tries, so plain offline time doesn't push the backoff up.
+- **Wi-Fi only treats only `connection.type === 'wifi'` as Wi-Fi**; the banner's Send now
+  asks the same mobile-data question as Sync now (§10.7 rule 6).
+- **Each outbox post keeps a copy of the check-ins it covers**, carried into history,
+  because the bootstrap leaves out submitted and done check-ins and §10.2's Waiting and
+  ticked states would otherwise disappear after sync.
+
+### Posting
+
+- **The app enforces the server's number rules before Post**, with specific messages,
+  so a post is never parked as "Couldn't send" for a typo.
+- **GPS:** a fix only counts as the visit's location while it is under 60 s old (§10.5's
+  `maximumAge`); Post always asks for a new one. A post saved before any fix arrives gets
+  status `skipped` and is filled in if a fix arrives while it is still on the phone. A
+  post fixed and resent keeps the original visit's location, since fixes are often made
+  later at the office.
+- **Consent sheet:** every permission (show photo, share story, show name) starts
+  unticked, and Save needs at least one ticked per person; a person who agreed to nothing
+  is recorded with "Keep this photo/story internal" (§10.3 step 5), so a refusal is
+  never saved as a consent. The name and the method (They told me / Signed paper form)
+  must be filled in. A child becomes relationship `parent_or_guardian`, with an optional
+  child's name. Closing the "people in photo?" sheet without an answer stores
+  `peopleInPhoto: 'unknown'` and keeps the photo internal, and if anyone recorded has
+  "Show this photo publicly" unticked the whole photo stays internal (§10.3 "not sure →
+  internal").
+- **A story needs its subject's consent answered** (recorded, or "Keep this story
+  internal", which sends no story consent). The app asks after Write, when the type
+  becomes Story, when a story check-in is ticked, and on Post, which refuses until it is
+  answered.
+
+### Screens
+
+- **Due chips:** "Overdue N days" counts from the due date; "Due today", "Due tomorrow"
+  and "Due {weekday}" within a week; "In N days" beyond; once posted the chip loses its
+  red tone. The spec gives only examples.
+- **A project with no progress yet** (server `pct` null) shows a label and no bar: "No
+  completion check-ins yet" or "No check-ins sent yet". Showing 0% would read as failing.
+- **Post is a full-width fixed bar**, with scroll padding top and bottom, because a
+  floating button covered chips and inputs (WCAG 2.4.11).
+- **The retry banner rounds its countdown up to whole minutes**, because it is an
+  `aria-live` region and a seconds countdown would be read aloud every few seconds.
+- **The signed-out banner's text links to `/login?next=/field/`**, since §10.8 lists no
+  action for that state but the person needs a way to sign in.
+- **Thumbnail object URLs are keyed by photo or project**, and lists redraw only when
+  what they show changes, because bursts of sync events otherwise leaked URLs and stole
+  keyboard focus.
+- **Mini-map:** the narrowest view is 360 map units (about 130 km), and the GPS dot is
+  only included in the framing when it falls inside 150–175°E, 0–16°S, so a bad fix or a
+  phone abroad doesn't wreck the view. `coastline.js` (shared with the phase 5 tour)
+  also exports `LON0`, `LAT0`, `K`, `CX` and `KM`; everything else was moved unchanged
+  except `BOUNDS.lat1 = -4.9` (the bounds change).
+- **Temporary icon:** an abstract sun over water in the site palette, drawn by
+  `scripts/field-icons.mjs` with only `node:zlib`; it claims nothing about SRCA and is
+  replaced by the brand kit in phase 4.
+
+## 14. End-to-end tests (phase 2)
+
+- **Each run is self-contained:** a free port in 20000-29999 and a database named
+  `srca_e2e_<runner pid>_<random>`, chosen once in the config and passed on through
+  `E2E_PORT`, `E2E_DB_NAME` and `E2E_BASE_URL` (workers re-load the config, so only the
+  environment keeps all processes in agreement; the pid lets later runs sweep databases
+  from crashed runs). `E2E_DB_NAME` must match `srca_e2e[_…]` and `E2E_PORT` may not be
+  8080, because the run drops and rebuilds that database.
+- **Global setup starts `node server.js` itself** instead of Playwright's `webServer`,
+  because Playwright 1.65 starts `webServer` before global setup (before the database
+  exists) and stops it after teardown (after the database is dropped). The app counts as
+  ready only when the port was free before the spawn, the child logged its start-up
+  line, `/api/health` answers, and a probe's `X-Request-Id` appears in the child's own
+  log. It runs with `NODE_ENV=development`, keeping the real boot path (registry sync,
+  jobs, graceful SIGTERM).
+- **Each run's output** (server log, traces, screenshots, `.last-run.json`) lives in
+  `test-results/<database>/`; folders from runs that have exited are swept at the next
+  start. Side effect: `--last-failed` only works between runs that use the same
+  `E2E_DB_NAME`.
+- **Test accounts are created in a child process** with the API tests' `createUser`
+  (`e2e-admin/editor/field@example.org`, fresh TOTP secrets, the field account on every
+  example project), because `config.js` reads its settings once at import; missing
+  `MFA_ENC_KEY`, `SESSION_SECRET` and `IP_HASH_SALT` are generated so the child and the
+  server share them. Sign-in picks the TOTP step from `users.mfa_last_step` (the server
+  spends each code once), and each step times out after 15 s with the page's error text.
+- **Phone by default:** the desktop project runs only `*.desktop.spec.js`; everything
+  else runs as "Pixel 7".
+- **Camera fixtures are generated in memory** (2000 × 1500, so the 1600 px shrink runs,
+  with EXIF GPS pointing somewhere other than the phone's Geolocation), so no photo of
+  anyone is committed and every run uses identical bytes.
+- **Network control:** Playwright's `setOffline` handles offline, the reload and the
+  hand-over (it also covers the service worker); a page CDP session carries the throttle
+  once Playwright switches off (measured: the session that switched emulation on first
+  keeps control, and `navigator.onLine` follows the latest call). Only the geolocation
+  permission is granted, which makes Chromium refuse Background Sync, so every byte
+  travels over the throttled page connection; the test asserts no field API request came
+  from the worker.
+- **The mid-photo cut uses a forward HTTP proxy** chosen through the context's `proxy`
+  option (Playwright forces `<-loopback>` into Chromium's bypass list, so localhost goes
+  through it while the page keeps its origin, cookie, CSRF and service-worker scope). It
+  cuts at half of the multipart body's Content-Length, inside the photo's own bytes,
+  ends the upstream connection gracefully so the app reads the half body, resets the
+  browser's connections, and stays down until `restore()` so Chromium's automatic resend
+  can't heal the cut. It listens on 127.0.0.1 on an OS-picked port and forwards only to
+  the run's own app origin. (Measured: Chromium's offline emulation lets an in-flight
+  throttled request complete, and `route.abort()` fails one before it leaves the page.)
+- **Check-ins are picked from the phone's own bootstrap copy:** 10 due or overdue,
+  non-story, taken in turn from each project, each with as many photos as it requires
+  (at least 1), so the test is date-independent against the relative-date demo seed.
+- **The offline spec runs once per database** (no retries; `--repeat-each` fails on the
+  second attempt with a clear message): its 10 posts use up 10 of the seed's due
+  check-ins, and a flaky acceptance test should be read, not retried.
+- **Server-side assertions read the database** through a superuser connection
+  (`helpers/db.js`, used for reads only), because the admin review screen arrives in
+  phase 3 and the stored image bytes (`media_blobs`) must be inspected directly.

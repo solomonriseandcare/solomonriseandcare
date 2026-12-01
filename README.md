@@ -12,9 +12,12 @@ One Express app serves three surfaces:
 | Admin (website editor, approvals, CRM, check-in plans, map pins) | `/admin` | The owner and US staff |
 | Field app (offline-first PWA) | `/field/` | Field staff on Android phones |
 
-**Build status: phase 1 of 9 (Foundation) is complete.** Phases 2 to 7 add the field
-app, the review flow, the public content, the map tour, the CRM and the university
-project board; phase 8 deploys to AWS; phase 9 hardens and finishes the documents.
+**Build status: phases 1 and 2 of 9 are complete** (Foundation; Check-in plans and the
+field app, the first half of the core loop). Field staff can now record visits, numbers,
+notes and photos with consent on a phone with no signal, and every post arrives exactly
+once in the database, waiting for review. Phases 3 to 7 add the review flow and public
+results, the public content, the map tour, the CRM and the university project board;
+phase 8 deploys to AWS; phase 9 hardens and finishes the documents.
 Until SRCA sends its own text and photos, public pages show honest placeholders that
 the owner replaces in the admin ("Needs SRCA content"). Nothing about SRCA is made up.
 
@@ -26,9 +29,11 @@ framework, bundler or build step). All data lives in PostgreSQL 17, reached thro
 Knex as the least-privileged `srca_app` role; images and PDFs are stored in the
 database too, and sessions live there so any number of app instances can share them.
 The public site reads only published, approved data through SQL views; every visible
-word on it comes from a CMS registry the owner edits in the admin. Field staff will use
-an offline-first PWA that stores entries and photos in IndexedDB and syncs them through
-idempotent APIs. In production the app runs on Elastic Beanstalk behind an Application
+word on it comes from a CMS registry the owner edits in the admin. Field staff use an
+offline-first PWA at `/field/` (vanilla ES modules, a service worker and IndexedDB) that
+keeps posts, photos and consents on the phone and sends them through idempotent APIs
+(`/api/field/*`) whenever there is signal; check-in plans set in the admin tell the
+phone what each project needs and when, and a nightly job writes the dates. In production the app runs on Elastic Beanstalk behind an Application
 Load Balancer in `ap-southeast-2`, with Amazon RDS, SES for email and Secrets Manager
 for secrets (phase 8).
 
@@ -41,7 +46,7 @@ version 1.0, by decision).
 | Area | Status | Notes and evidence |
 |---|---|---|
 | Repository, config, scripts | Built, tested | `src/config.js` validates every variable at boot; `npm run db:reset`, `seed:demo`, `create-admin`, `vendor`, `zip`, `smoke`. `tests/api/health.test.js` |
-| Database: roles, schema, seed | Built, tested | `db/roles.sql`, `db/schema.sql` (63 tables, 9 views, every §5.2 table), `db/seed.sql` (roles, pillars, provinces, countries, project types, metric definitions, check-in templates, settings). `db:reset` rebuilds from empty and can run twice in a row |
+| Database: roles, schema, seed | Built, tested | `db/roles.sql`, `db/schema.sql` (63 tables, 9 views, every §5.2 table), `db/seed.sql` (roles, pillars, provinces, countries, project types, metric definitions, check-in templates, settings), `db/seed-demo.sql` (six example projects with plans and check-ins, all `is_example`). `db:reset` rebuilds from empty and can run twice in a row |
 | ERD and normalization | Built | `db/erd.md` (Mermaid, full and by area), `db/normalization.md` (UNF to 3NF per table), generated from the live catalog |
 | Sign-in, MFA, recovery codes | Built, tested | Two-step sign-in, TOTP (single-use codes), 10 hashed recovery codes, 5-try lockout, re-check before sensitive actions. `tests/api/auth.test.js` |
 | Invites and team management | Built, tested | Admin → Team: invite, roles, resend, withdraw, new sign-up link, sign out all devices, reset MFA, disable/enable. `tests/api/team.test.js`, E2E owner flow |
@@ -55,13 +60,18 @@ version 1.0, by decision).
 | Settings | Built, tested | Typed and range-checked (§9.13); each change audited. `tests/api/settings.test.js` |
 | Public layout: top bar, menus, footer | Built, tested | Hover, click and keyboard menus, Donate flyout, phone panel. `tests/e2e/foundation.spec.js` |
 | Public pages (§6.3) | Partial | Every page renders inside the layout with placeholder copy; real content, the shared inquiry form and the visual editor arrive in phase 4 |
-| Admin shell and Home | Built, tested | Sidebar by role, Home cards, "?" tips, this guide inside the admin. Areas from later phases show "arrives in a later phase". `tests/api/admin-shell.test.js` |
+| Admin shell and Home | Built, tested | Sidebar by role, Home cards (the overdue check-ins card links to the overdue list), "?" tips, the admin guide inside the admin. Areas from later phases show "arrives in a later phase". `tests/api/admin-shell.test.js` |
 | Email (log and SES) and templates | Built, tested | `EMAIL_MODE=log` locally; the invite email is live; other templates are written for later phases. SES itself is not yet tried against AWS. `tests/api/email.test.js` |
-| Background jobs | Built, tested | Advisory-locked runner; `invites.expire` (hourly) and `email_log.prune` (weekly). `tests/api/jobs.test.js` |
+| Background jobs | Built, tested | Advisory-locked runner; `invites.expire` (hourly), `email_log.prune` (weekly) and `checkins.generate` (daily). `tests/api/jobs.test.js`, `checkins.test.js` |
 | Health checks | Built, tested | `GET /api/health` (load balancer), `GET /api/health/deep` (admins: database and proxy check) |
-| Check-in plans and generator | Not started | Phase 2 |
-| Field app (offline PWA, photos, sync, field APIs) | Not started | Phase 2 (`/field/` is a 404 until then) |
-| Review queue, approvals, results views and pages | Not started | Phase 3 (`/api/public/results` is a 404 until then) |
+| Projects & check-ins (admin) | Built, tested | List with filters; add a project (its type's template plan, a business profile for job-creation types and its check-ins are made at once); Details, Public text (drafts, publish, earlier versions), Check-in plan, Field team and Progress pages; cross-project list of upcoming and overdue check-ins. `tests/api/projects.test.js`, `tests/api/checkins.test.js` |
+| Check-in plans: rule editor, templates, generator | Built, tested | Plain-language rule editor with a live preview of the sentence, what field staff see and the next due dates; templates per project type; edits change only check-ins due after today; skip with a reason and undo; `v_checkins` states; nightly `checkins.generate` job (02:00 staff time, idempotent). `tests/api/checkins.test.js` (§21.1 #5) |
+| Progress (completion and on-schedule) | Built, tested | Read only from `v_project_progress` (§5.3); shown on the Progress page, the plan page and in the field app. `tests/api/checkins.test.js` |
+| Field app (offline PWA) | Built, tested | `/field/`: Home, Projects and Project screens; works with no signal after the first visit; photo resize and re-encode on the phone (no EXIF or GPS leaves the phone); per-person consent; GPS that never blocks a post; outbox with automatic and Background Sync, retry with backoff, Wi-Fi-only photos; "Fix and resend". Field app version `1.0.0-p2.4`. `tests/e2e/offline.spec.js` (the 10-entry airplane-mode test, §21.2) |
+| Field sync APIs | Built, tested | `GET /api/field/bootstrap` (ETag and 304), `POST /consents`, `POST /reports`, `POST /reports/:id/revisions`, `PUT /photos/:id`; every write is idempotent by its client id; posts arrive `pending_review`; check-in requirements enforced. `tests/api/field-*.test.js` (§21.1 #1 to #3, #5) |
+| Photo checks and storage | Built, tested | JPEG only by its bytes; EXIF, XMP, IPTC and anything after the image's end are refused; SHA-256 checked; stored in Postgres (`media_blobs`) as pending review. `tests/api/field-photos.test.js` |
+| Consent records | Partial | Who agreed, how and when, per person, for each photo and story; a child needs a parent or guardian; "keep internal" when unsure. Withdrawal and the public cascade arrive in phase 3. `tests/api/field-photos.test.js`, `field-reports.test.js` |
+| Review queue (Field entries), approvals, conflicts, results views and pages | Not started | Phase 3. Posts from the field app wait in the database as `pending_review` until then; `/api/public/results` is a 404 |
 | Public content, inquiry form, visual editor, media library, brand kit, `brand:export` | Not started | Phase 4 |
 | Map tour, pin editor, pins API | Not started | Phase 5 (`/api/public/map-pins` is a 404 until then) |
 | CRM, holidays API, CSV exports, Data screen | Not started | Phase 6 |
@@ -117,6 +127,14 @@ and password, and set up a sign-in code app. Locally, emails are written to the 
 Working next to teammates on one Postgres? Give yourself a database and port:
 `DB_NAME=srca_yourname npm run db:reset`, then `PORT=2xxxx DB_NAME=srca_yourname npm run dev`.
 
+**Trying the field app.** In the admin, invite someone with the **Field staff** role
+(Team), add them to a project's **Field team** (Projects & check-ins → a project → Field
+team), then open `/field/` in Chrome on an Android phone or with the browser's phone
+emulation and sign in. After the first visit it opens with no connection; posts wait on
+the phone ("Saved on phone") and send when there is signal. An admin may also use the
+field app, but sees only the projects whose field team includes them. On a phone the
+field app needs HTTPS (or `localhost`) for the service worker and the camera.
+
 ## Scripts
 
 | Command | What it does |
@@ -124,7 +142,7 @@ Working next to teammates on one Postgres? Give yourself a database and port:
 | `npm run dev` | Start the app with `node --watch` (restarts on file changes) |
 | `npm start` | Start the app (`node server.js`; Beanstalk's Procfile does the same) |
 | `npm run db:reset` | Drop and rebuild `DB_NAME` from `db/roles.sql`, `schema.sql` and `seed.sql`. Refuses production and any name not shaped like `srca` or `srca_<name>` |
-| `npm run seed:demo` | Add `db/seed-demo.sql` (example data, all marked `is_example`) to `DB_NAME`. Phase 1 adds no rows; later phases append theirs |
+| `npm run seed:demo` | Add `db/seed-demo.sql` (example data, all marked `is_example`) to `DB_NAME`: so far the six example projects with their check-in plans, check-ins dated around today (overdue, due, upcoming and skipped), and an example field account and editor who are invited only (no password; an admin sends the invite again from Team) |
 | `npm run create-admin -- --email …` | Print a one-time sign-up link for an admin (also the way back in if the only admin loses phone and recovery codes) |
 | `npm run vendor` | Copy MapLibre 5.24.0, Lenis 1.2.3 and the fonts into `public/` (committed, so deploys need no build) |
 | `npm run brand:export` | Render the logo files to PNG and PDF. **Arrives in phase 4**; fails until then |
@@ -132,6 +150,7 @@ Working next to teammates on one Postgres? Give yourself a database and port:
 | `npm run test:e2e` | Playwright end-to-end tests (Chromium, "Pixel 7") on a freshly rebuilt database |
 | `npm run smoke` | Read-only check of a running server (`BASE_URL=https://… npm run smoke`); used after deploys and in the restore test |
 | `npm run zip` | Write `dist/srca-web.zip` for Elastic Beanstalk (no `node_modules`, `.env` or `dist`) |
+| `node scripts/field-icons.mjs` | Redraw the field app's temporary icons (`public/field/icons/`). Replaced by the brand kit in phase 4 |
 
 ## Environment variables
 
@@ -163,25 +182,42 @@ among them come from AWS Secrets Manager. Empty values count as unset.
 | `DB_POOL_MAX` | Optional: database connections per app instance; keep instances × this under the database's limit | `10` (tests: 3) |
 | `DB_ADMIN_URL` | Local scripts and tests only: Postgres superuser URL for creating databases. Never set on Beanstalk | none |
 
-Test-only: `E2E_PORT` (default 28090) and `E2E_DB_NAME` (default `srca_e2e`) let two
-end-to-end runs share a machine; `BASE_URL` points `npm run smoke` at a server.
+Test-only: `E2E_PORT` (default: a free port in 20000-29999, never 8080) and
+`E2E_DB_NAME` (default `srca_e2e_<pid>_<random>`; must start with `srca_e2e`, because the
+run drops and rebuilds it) choose where an end-to-end run lives; `E2E_KEEP_DB=1` keeps
+its database afterwards. `BASE_URL` points `npm run smoke` at a server.
 
 ## Tests
 
 ```sh
-npm test                 # 271 API tests, about 6 s
-npx playwright install chromium   # once, before the first E2E run
-npm run test:e2e         # 31 end-to-end tests, about 15 s
-E2E_PORT=28191 E2E_DB_NAME=srca_e2e_me npm run test:e2e   # a second run side by side
+npm test                                   # 391 API tests, about 8 s
+npx playwright install chromium            # once, before the first E2E run
+npm run test:e2e                           # 32 end-to-end tests, about 2 minutes
+npx playwright test tests/e2e/offline.spec.js   # only the airplane-mode test (about 1.7 min)
 ```
 
 API tests (`tests/api/`) each create a database named `srca_test_<pid>_<random>` and
 drop it afterwards (leftovers from crashed runs are swept on the next run), so they
 never touch your database. Sign-in in tests goes through the real `/login` → `/mfa`
-pages. The E2E suite (`tests/e2e/`) rebuilds its own database, starts the server, and
-checks every public page inside the layout, the menus with mouse, keyboard and no
-JavaScript, the owner's first sign-in from a `create-admin` link, and axe accessibility
-scans on the pages it visits.
+pages. Phase 2 added `checkins.test.js` (generation is idempotent, every `v_checkins`
+state around a fixed "today", completion and on-schedule progress, edits change only
+future check-ins), `projects.test.js`, and the field API files: `field-reports.test.js`
+(one row for the same post sent twice and for 10 parallel identical posts; a post whose
+ticked check-in lacks a requirement is refused), `field-photos.test.js` (same id and
+SHA-256 → 200, different SHA-256 → 409, EXIF → 422, people with no consent → 422),
+`field-access.test.js` (unassigned projects → 403, nobody else's posts) and
+`field-bootstrap.test.js`.
+
+Each E2E run (`tests/e2e/`) picks its own free port and builds its own database with
+the demo seed and test accounts, starts `node server.js`, and drops the database at the
+end; its server log, traces and screenshots are in `test-results/<database>/`.
+`foundation.spec.js` checks every public page inside the layout, the menus with mouse,
+keyboard and no JavaScript, the owner's first sign-in, and axe scans. `offline.spec.js`
+is the client's acceptance test (§21.2): sign in, go offline, make 10 posts with photos
+that carry EXIF GPS while ticking due check-ins, reload offline, come back over a
+throttled connection (2000 ms, 50,000 bytes/s), cut the connection halfway through a
+photo, and check that exactly 10 posts and the right photos arrive, with no EXIF, an
+empty outbox and the check-ins shown as Waiting.
 
 ## Deploy (summary; the full steps arrive in phase 8)
 
@@ -220,15 +256,41 @@ Who owns which files, and the code contracts everyone builds against, are in
 
 ## Known issues
 
-- `npm run smoke` fails 3 of its 11 checks today: `/api/public/results` (phase 3),
-  `/api/public/map-pins` (phase 5) and `/field/` (phase 2) are not built yet.
+- `npm run smoke` fails 2 of its 11 checks today: `/api/public/results` (phase 3) and
+  `/api/public/map-pins` (phase 5) are not built yet.
+- Posts from the field app are stored and wait for review, but the review screen
+  (Field entries, approvals, the side-by-side view of a conflicting edit) arrives in
+  phase 3. Until then nothing a field worker sends reaches the public site, and a
+  post's "Approved" or "Needs changes" state can only change in the database.
+- Consent withdrawal (People & consent) and its public cascade arrive in phase 3.
+  Consents are recorded with who, how and when from the field app already.
+- When a post's check-in link was kept without the requirement check because the plan
+  changed after the phone downloaded it (`planAsOf`, see `docs/DECISIONS.md`), nothing
+  records that today. Phase 3's review screen should show it (for example "sent under
+  the earlier plan"), which needs a flag on `field_report_checkins` or a comparison with
+  the rule's `updated_at`.
+- The field app's icons are temporary (an abstract sun over water drawn by
+  `scripts/field-icons.mjs`) until the brand kit in phase 4.
+- The field app's version (`APP_VERSION` in `public/field/version.js`, now
+  `1.0.0-p2.4`) is bumped by hand. Any change to a file the service worker precaches
+  (anything in `public/field/`, or `/js/map/coastline.js`) needs a bump, or phones keep
+  the old app.
+- Background Sync (sending while the app is closed) works in Chrome on Android, but the
+  E2E test cannot exercise it: Chromium refuses Background Sync in the test's permission
+  set, so the test sends everything from the open page. It needs a check on a real
+  phone (the §21.3 demo).
+- The check-in rule editor asks the server for a preview as soon as it opens; while the
+  name is still empty the answer is a 400 ("Give this check-in a name."), which the
+  page shows as a hint but the browser also logs as a console error.
+- The demo seed's field and editor accounts are invited only, with no password (a
+  password in a committed file would be a known credential). Send the invite again from
+  Team, or create your own accounts.
 - `npm run brand:export` points at `scripts/brand-export.mjs`, which arrives in phase 4.
-- `/media/:id`, `/.well-known/assetlinks.json` and `/api/field/*` are empty stubs until
-  phases 2 to 8.
+- `/media/:id` and `/.well-known/assetlinks.json` are empty stubs until phases 3 to 8.
 - Most public text is placeholder copy until SRCA supplies its own words and photos;
   the admin's Home lists every section that still needs content.
-- Only two of the six §12 jobs exist (`invites.expire`, `email_log.prune`); the others
-  come with their features.
+- Three of the six §12 jobs exist (`invites.expire`, `email_log.prune`,
+  `checkins.generate`); the others come with their features.
 - Rate limits are kept in each instance's memory, so with two instances a client can
   get up to twice the limit; the database-backed account lockout is shared.
 - MapLibre 5.24.0 (pinned by the specification) has advisory GHSA-jrc7-96c5-q579 in its
@@ -240,7 +302,8 @@ Who owns which files, and the code contracts everyone builds against, are in
 
 ## Documents
 
-- `docs/ADMIN_GUIDE.md`: plain-language guide for the owner (also shown inside the admin).
+- `docs/ADMIN_GUIDE.md`: plain-language guide for the owner (also shown inside the admin), now
+  including projects, check-in plans, the field team and the field app.
 - `docs/CONVENTIONS.md`: code contracts and file ownership.
 - `docs/DECISIONS.md`: decisions where the specification was silent.
 - `docs/REQUIREMENTS_STATUS.md`: every client requirement with its status and evidence.

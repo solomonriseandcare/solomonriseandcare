@@ -10,9 +10,16 @@
 import { can, hasRole } from './roles.js';
 import { HttpError } from './errors.js';
 import { getSessionUser, isFieldOnly, mfaRequired } from '../services/users.js';
-// app.js imports this file too; the constants are only read inside request handlers,
-// after both modules have finished loading, so the cycle is harmless.
-import { FIELD_SESSION_MS, STAFF_SESSION_MS } from '../app.js';
+
+// Session idle limits (§4, §10.10, §15) live here, beside applySessionLifetime, and
+// app.js imports them for the cookie default. They used to be imported from app.js,
+// which made a cycle: api/admin.js loads every admin API file with a top-level
+// `await import()` while app.js is still evaluating, so an area file importing this
+// module waited on app.js, which was waiting on it, and the server never started.
+/** Staff session idle limit: 12 hours. */
+export const STAFF_SESSION_MS = 12 * 60 * 60 * 1000;
+/** Field-only session idle limit: 30 days, so MFA comes about once a month (§4). */
+export const FIELD_SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** True for requests to the JSON APIs, which get JSON errors instead of redirects. */
 function isApi(req) {

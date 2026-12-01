@@ -1640,6 +1640,17 @@ $$;
 -- withdrawn cover nothing, which is how a rejection sends a check-in back to due or
 -- overdue (§9.7). The requirements are the rule's own; metric_definition_ids are the
 -- check-in's own numbers, without the entry-type defaults (resolved in code).
+--
+-- A check-in's requirements, window and weight are those of the rule row it points at,
+-- and §9.6 says plan changes apply to future check-ins only. So an edit that changes
+-- them (src/services/checkins.js) keeps the old values on an inactive copy of the rule,
+-- an "earlier version", and moves the check-ins due on or before that day onto it.
+-- Removing a rule from the plan likewise keeps it inactive with its past check-ins.
+-- Either way the inactive row's end_date is the last day it applied, and is_tracked
+-- says which check-ins still count: every check-in of an active rule, the check-ins an
+-- inactive rule had by its last day (history stays as it was: still counted, still open
+-- to a late update or a skip), and any check-in an entry covers. A later check-in an
+-- inactive rule keeps only for its entry stops counting if that entry is rejected.
 create view v_checkins as
 with today as (select srca_today() as d)
 select
@@ -1662,6 +1673,10 @@ select
   r.counts_toward_completion,
   r.weight,
   r.is_active                  as rule_is_active,
+  (r.is_active
+   or coalesce(c.due_date <= r.end_date, false)
+   or cov.approved_count > 0
+   or cov.waiting_count > 0)   as is_tracked,
   c.due_date,
   r.due_window_days,
   c.due_date + r.due_window_days as due_by,  -- the last day before it turns overdue
@@ -1706,6 +1721,27 @@ cross join lateral (
 -- Added columns: overdue_count (admin Home), approved_report_count and
 -- last_approved_visit_date (the map's public gate "has at least one approved field
 -- entry" and the Project board's "Last approved update").
+--
+-- Phase 2 (src/services/checkins.js header) settles four things this view follows:
+--   * The generator writes past dates only when a plan is first set up (and only for a
+--     project with no check-in due on or before today yet); afterwards it writes dates
+--     after today. So "not yet generated" counts a date only if it will still be
+--     written: future dates of an active or paused project (pausing removes the
+--     upcoming check-ins, which come back as future dates), also the past dates of a
+--     planned project whose activation will write them, nothing for a completed one.
+--     A rule added to a running project then never counts dates before it existed,
+--     which would otherwise cap the project below 100% for good.
+--   * Dates stop at the rule's end date or the project's, whichever is first, as the
+--     generator's do. A "once" rule gets no new date while it has a check-in that is
+--     not skipped or that an entry covers: editing moves its open check-in instead,
+--     and a reported one is its milestone (an entry may already cover it).
+--   * Past check-ins stay as they were (§9.6): an edit or a removal keeps them, with
+--     the requirements, window and weight they had, on an inactive rule row (see
+--     v_checkins). Those rows' tracked check-ins still count here: a missed one stays
+--     overdue in on-schedule, and a completion check-in keeps its old weight.
+--   * Check-ins an inactive rule keeps only for their entry (is_tracked false once
+--     that entry is rejected or withdrawn) count nowhere. Every list of check-ins to
+--     act on should filter is_tracked the same way (services/checkins.js does).
 create view v_project_progress as
 with ci as (
   select
@@ -1720,15 +1756,35 @@ with ci as (
     count(*) filter (where c.state = 'overdue') as overdue_count,
     min(c.due_date) filter (where c.state in ('upcoming', 'due')) as next_due_date
   from v_checkins c
+  where c.is_tracked
   group by c.project_id
 ),
 not_yet_generated as (
   select r.project_id, sum(r.weight) as weight
   from project_checkin_rules r
-  cross join lateral checkin_due_dates(r.start_date, r.first_due_offset_days, r.schedule, r.interval_count, r.end_date) as d(due_date)
+  join projects p on p.id = r.project_id
+  cross join lateral checkin_due_dates(r.start_date, r.first_due_offset_days, r.schedule, r.interval_count,
+                                       least(r.end_date, p.end_date)) as d(due_date)
   where r.counts_toward_completion
     and r.is_active
+    and p.status <> 'completed'
+    and (d.due_date > srca_today()
+         or (p.status = 'planned'
+             and not exists (select 1
+                               from checkins x
+                               join project_checkin_rules rx on rx.id = x.rule_id
+                              where rx.project_id = p.id and x.due_date <= srca_today())))
     and not exists (select 1 from checkins x where x.rule_id = r.id and x.due_date = d.due_date)
+    and (r.schedule <> 'once'
+         or not exists (select 1
+                          from checkins x
+                         where x.rule_id = r.id
+                           and (x.skipped_at is null
+                                or exists (select 1
+                                             from field_report_checkins f
+                                             join field_reports fr on fr.id = f.report_id
+                                            where f.checkin_id = x.id
+                                              and fr.status in ('approved', 'pending_review', 'needs_changes')))))
   group by r.project_id
 ),
 completion_rules as (

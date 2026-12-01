@@ -38,15 +38,16 @@ fixed** and the owning engineer replaces the body (then drops the mark here).
 | Database | `db/*.sql`, `db/erd.md`, `db/normalization.md` |
 | Auth & security | `src/middleware/{auth,csrf,rateLimits}.js`, `src/services/{audit,users}.js`, `src/routes/auth.js`, `src/views/public/auth/*`, `src/content/pages/auth.js`, `src/data/common-passwords.txt`, `src/jobs/auth.js`, `scripts/create-admin.mjs`, `tests/helpers/auth.js` |
 | Roles | `src/middleware/roles.js` (change only with §4) |
-| CMS | `src/services/{cms,versions,media}.js`, `src/middleware/cmsLocals.js`, `src/content/registry.js`, `src/content/pages/*.js` except `global.js`, `auth.js` and `emails.js` (so `_page.js`, `errors.js`, `forms.js` and the page modules) |
+| CMS | `src/services/{cms,versions}.js`, `src/middleware/cmsLocals.js`, `src/content/registry.js`, `src/content/pages/*.js` except `global.js`, `auth.js` and `emails.js` (so `_page.js`, `errors.js`, `forms.js` and the page modules) |
 | Settings | `src/services/settings.js` |
 | Public site | `src/routes/public.js`, `src/routes/site/*.js`, `src/routes/api/public.js` (STUB: results API in P3, map pins in P5), `src/views/layouts/{public,bare}.ejs`, `src/views/public/*.ejs` (including `error.ejs`), `src/views/partials/public/*`, `public/css/site.css`, `public/js/site/*`, `src/content/pages/global.js`, `src/data/countries.js` (the inquiry-form country and state lists) |
 | Admin | `src/views/layouts/admin.ejs`, `src/routes/admin/*.js` except `team.js` and `account.js`, `src/routes/api/admin/*.js`, `src/views/admin/*` except `team/` and `account/`, `src/views/partials/admin/*`, `public/css/admin.css`, `public/js/admin/*` except `team.js`, `docs/ADMIN_GUIDE.md` |
 | Team & email | `src/routes/admin/{team,account}.js`, `src/views/admin/{team,account}/*`, `public/js/admin/team.js`, `src/services/email.js`, `src/jobs/email.js`, `src/views/email/*`, `src/content/pages/emails.js` |
-| Field app | `src/routes/api/field.js` (STUB), `public/field/*` |
+| Check-ins & projects | `src/services/{checkins,progress,projects}.js`, `src/jobs/checkins.js`, `src/routes/admin/projects.js`, `src/routes/api/admin/checkins.js`, `src/views/admin/projects/*`, `public/js/admin/{checkins,projects}.js` (the Admin area rows above exclude these) |
+| Field app | `src/routes/api/field.js`, `src/services/{sync,consent,media}.js` (`media.js` validation and insert-only storage; CMS extends it for the P4 admin uploads), `public/field/*`, `public/js/map/coastline.js` (the shared basemap; the P5 tour imports it), `scripts/field-icons.mjs` (temporary icons, deleted in P4) |
 | Media serving | `src/routes/media.js` (STUB) |
 | Deploy | `src/routes/wellKnown.js` (STUB), `.platform/`, `.ebextensions/`, `infra/`, `certs/` |
-| Tests | each area owns `tests/api/<area>.test.js` and `tests/e2e/<area>.spec.js`; `playwright.config.js` and `tests/helpers/*` are shared (change them with care) |
+| Tests | each area owns `tests/api/<area>.test.js` and `tests/e2e/<area>.spec.js`; shared (change with care): `tests/helpers/*`, `tests/fixtures/*` (rebuilt by `make-fixtures.mjs`), and the e2e infrastructure `playwright.config.js`, `tests/e2e/global-{setup,teardown}.js`, `tests/e2e/helpers/*`, `tests/e2e/fixtures/*` |
 
 `README.md` and `docs/DECISIONS.md` are written by the phase gate only: return your
 decisions in your report instead.
@@ -322,8 +323,9 @@ so never change a file there in place; add a new name. `public/field/**` is `no-
 `registerJob(name, schedule, fn)`, `runJobNow(name)`, `startJobs()`, `loadJobs()`,
 `listJobs()`. Put registrations in `src/jobs/<area>.js` (auto-loaded). Registered so
 far: `invites.expire` (hourly; records each sign-up link that ran out unused as
-`user.invite_expire`, since a link already stops working at `expires_at`) and
-`email_log.prune` (weekly; deletes rows older than 180 days). Schedules:
+`user.invite_expire`, since a link already stops working at `expires_at`),
+`email_log.prune` (weekly; deletes rows older than 180 days) and `checkins.generate`
+(daily 02:00 staff time; `generateAllCheckins()` in `services/checkins.js`). Schedules:
 `{every:'day', at:'02:00', tz:'staff'|'UTC'|<zone>}`, `{every:'hour', minute:0}`,
 `{every:'week', day:'sun', at:'04:00', tz}`. Each run holds `pg_try_advisory_lock` so
 only one instance runs it; jobs must still be idempotent. Jobs never start under
@@ -332,9 +334,57 @@ only one instance runs it; jobs must still be idempotent. Jobs never start under
 progress, or one that ended under 2 minutes ago), so use it only for "run now" buttons
 and tests. **Save-time work** (§12: "when a project or rule is saved, generate its
 check-ins at once") calls the job's idempotent service function for that one record
-directly, after the save's transaction commits and outside the lock (e.g. a
-`checkins.js` generator for one project, which the nightly job loops over); `ON
-CONFLICT (rule_id, due_date) DO NOTHING` makes overlapping with the nightly run harmless.
+directly rather than `runJobNow`. Check-ins do it inside the save's own transaction,
+after locking the project row (`lockProject`), so a plan and its check-ins change
+together and the nightly run can't write back dates an edit removed; `ON CONFLICT
+(rule_id, due_date) DO NOTHING` makes overlapping with the nightly run harmless.
+
+### Check-ins — `src/services/checkins.js` (§5.2, §9.6, §12)
+States and progress are never stored: read `v_checkins` (state, `days_until_due`,
+`rule_is_active`, `is_tracked`, `project_status`) and `v_project_progress`. Field and
+to-do lists filter `is_tracked` and `project_status = 'active'`: an inactive rule row
+is an earlier version of a rule (kept by an edit) or one taken out of the plan, and its
+check-ins due on or before its end_date still count. An edit that changes what
+check-ins ask for keeps the past ones on an earlier version; one-time check-ins nobody
+sent follow edits. `plannedDueDates(rule, {projectStatus, projectEndDate})` gives the
+dates the plan will write; `deleteProjectRule` / `applyTemplate` take `{removePast}`
+(data.manage only). `listCheckins({projectId, states, withinDays})`,
+`getCheckin`, `skipCheckin(id, reason, {req})` / `unskipCheckin` (audited
+`checkin.skip` / `checkin.unskip`), `generateForProject(projectId, {trx})`,
+`generateAllCheckins()` (the nightly job), `describeRule(rule, catalog)` (the
+plain-language sentences), `metricCatalog()`, `defaultMetricIds(entryType, catalog)`,
+`requiredMetricIds(rule, catalog)` (entry-type defaults plus the rule's own numbers:
+the one definition the field app's live ✓/✗ and the server's 422 share),
+`ENTRY_TYPES`, `staffToday()`. Plan edits change only check-ins due after today and
+delete upcoming ones no entry covers, so a check-in id held offline can vanish (the
+field API then drops the link and keeps the post). Admin JSON: `/api/admin/checkin-rules`.
+
+### Progress — `src/services/progress.js`
+`progressFor(projectIds?)` → `Map<projectId, {kind: 'completion'|'on_schedule', pct,
+pctWithSubmitted, nextDue, overdueCount, approvedReportCount, lastApprovedVisitDate,
+label}>` ("60% complete" / "On schedule 90%"), `projectProgress(id)`,
+`overallOnSchedule()` (admin Home's key metric). Percentages come from the view only.
+
+### Projects — `src/services/projects.js`
+`createProject` (copies the type's template plan, starts a business profile for
+job-creation types, writes check-ins), `updateProject`, `assignFieldStaff` /
+`unassignFieldStaff` (field users only see assigned projects, §4), the public text via
+versions (`saveProjectText`, `publishProjectText`, `restoreProjectText`),
+`PUBLIC_BOUNDS` and `roundCoord` (§7.12, 2 decimals) for every public location.
+
+### Field sync — `src/routes/api/field.js` (contract in its header), `src/services/{sync,consent,media}.js`
+Posts always arrive `pending_review`. A post carries `planAsOf` (the serverTime of
+the bootstrap the phone showed); a ticked check-in that existed then but whose rule
+changed since keeps its link without the requirement check, so a post saved under the
+earlier plan is never refused for good. `currentSnapshot(conn, reportId)` (sync.js)
+gives a post's content in the revision-snapshot shape for staff edits (§9.7). The
+original post is kept as revision 1 (base 0) before the first applied revision; a
+conflict revision has `is_conflict = true` and `version = baseVersion + 1`. Photos
+are `media` rows of kind `field_photo` (pending review) whose bytes are in
+`media_blobs`; `media.js` validates uploads (magic bytes; no EXIF, XMP or IPTC block
+and nothing after the image's end; SHA-256; dimensions) and never selects
+`media_blobs`. `consent.js`: `recordConsents`, `assertOwnConsents`,
+`linkConsentsToReport`.
 
 ## 5. How to add…
 
@@ -363,8 +413,17 @@ CONFLICT (rule_id, due_date) DO NOTHING` makes overlapping with the nightly run 
   codes only), `signOut`, and
   `signedInCookie(roles)` (a ready session cookie, for tests about what a role sees).
 - **An end-to-end test:** `tests/e2e/<area>.spec.js` (Playwright, "Pixel 7" by default;
-  set a desktop viewport with `test.use`). `npm run test:e2e` rebuilds its own database
-  (`E2E_DB_NAME`, default `srca_e2e`) and starts the server on `E2E_PORT` (default 28090).
+  set a desktop viewport with `test.use`, or name a desktop-only file `*.desktop.spec.js`).
+  `npm run test:e2e` builds its own database (`srca_e2e_<pid>_<random>`, dropped
+  afterwards; `E2E_KEEP_DB=1` keeps it) and starts `node server.js` on a free port in
+  20000-29999 (override with `E2E_DB_NAME=srca_e2e_…` / `E2E_PORT`); the server log is
+  `test-results/<db>/server.log` (each run's traces and screenshots are in
+  `test-results/<db>/` too). Sign in through the real pages with
+  `signIn(page, 'admin'|'editor'|'field')` from `tests/e2e/helpers/auth.js` (accounts
+  `e2e-<role>@example.org`, made by global setup; the field account is assigned to every
+  example project); read the database with `query()` from `tests/e2e/helpers/db.js`
+  (read-only); field-app helpers are in `tests/e2e/helpers/field.js`;
+  `helpers/cut-proxy.js` cuts a connection partway through a request (offline spec).
 - **A job:** `src/jobs/<area>.js` calling `registerJob(...)`.
 
 ## 6. Running things without stepping on each other
@@ -389,3 +448,108 @@ CONFLICT (rule_id, due_date) DO NOTHING` makes overlapping with the nightly run 
 - API JSON: camelCase keys. Error codes: snake_case. Audit actions: `area.verb`.
 - URLs: lower-case, hyphenated (`/get-involved/donate`), nouns for resources.
 - CSS classes: BEM-ish `block__element--modifier`.
+
+## Field app test hooks
+
+The field app (`/field/`, §10) is vanilla ES modules over IndexedDB. Tests drive it
+through these `data-testid` hooks and attributes; they are stable, so change them only
+with this list. Every visible word comes from `public/field/strings.js`, so prefer
+test ids over text.
+
+**Ready signals.** `html[data-field-ready="1"]` once the first screen is drawn;
+`html[data-sw-ready="1"]` once the service worker is active, which means the app shell
+is precached and a reload works offline. Wait for both before `context.setOffline(true)`.
+
+**Routes** (hash): `#home`, `#projects`, `#project/{id}`, `#project/{id}/checkin/{checkinId}`
+(opens the project with that check-in ticked). Screens: `screen-home`, `screen-projects`,
+`screen-project`, `screen-gate` (not signed in on this phone; `gate-message`, `gate-sign-in`).
+Hidden screens keep their old DOM, so scope selectors: `#screen-project [data-testid=…]`.
+
+**Header and status.** `tab-home`, `tab-projects` (`aria-current="page"` when current),
+`sync-now` (the sync icon button), `sync-badge` (posts with anything unsent; text and
+`data-count`; hidden at 0), `sign-out` (Home only), `update-ready` (new version waiting),
+`toast` (class `is-shown` while a message shows; "Saved on this phone…" after Post).
+`sync-banner` has `data-state`: `none`, `offline`, `sending`, `wifi`, `retrying`,
+`signed-out`, `forbidden`, `error`, `waiting`, `done` (fades after 4 s); its parts are
+`sync-banner-text` and `sync-banner-action` (Send now / Sync now).
+
+**Home.** `welcome`, `your-projects` (a `<details>`), `home-project` (`data-project-id`),
+`next-updates` (list) with `next-update` rows (`data-checkin-id`, `data-mark` =
+`todo` | `waiting` | `done`: the §10.2 empty / half-filled / ticked box), `something-else`
+(opens `picker-sheet` with `picker-project` rows), `wifi-only` (checkbox, `role=switch`),
+`install`, `persist-notice`, `storage-notice`.
+
+**Projects.** `project-search`, `project-row` (`data-project-id`), `progress` (bar with
+`role=progressbar`, `aria-valuenow` = approved %; a project with nothing measured yet,
+server `pct: null`, has `data-pct="none"`, a label and no bar). The "Next:" line falls
+back to the bootstrap's `nextDue` when nothing is to do inside the window.
+
+**Project (report).** `project-title`, `add-photo`, `write`, `distance` (mini-map caption),
+`next-up` with `checkin` rows (`data-checkin-id`, `data-mark`) whose box is `tick-{checkinId}`;
+ticked rows show requirement lines and number inputs `metric-{metricDefinitionId}` (also
+`input[data-metric]`; the entry type's own numbers are under `numbers`);
+`project-something-else`; `entry-types` with radios `type-visit`, `type-people_served`,
+`type-business_metrics`, `type-story`; `draft`, `draft-photos`, `draft-photo`
+(`data-photo-id`), `remove-photo`, `consent-chip`, `story-consent-chip`, `draft-note`,
+`location` (`data-status` = `idle` | `pending` | `captured` | `denied` | `unavailable`),
+`visit-date`, `post-problems` (filled when Post is refused; `untick` buttons, and
+`ask-story-consent` for a story whose subject's consent is unanswered), `post`,
+`revision-notice` (while fixing a post). `recent-posts` lists `post-item`
+(`data-post-id`, `data-status` = `saved` | `sending` | `pending_review` | `approved` |
+`needs_changes` | `rejected` | `withdrawn` | `error` | `conflict`) with `post-status`,
+`photo-state` (`data-state` = `waiting` | `uploading` | `held_wifi` | `sent` | `error`),
+`review-comment`, `fix-resend`, `retry`.
+
+**Taking a photo.** The camera is a hidden file input: `page.setInputFiles('[data-testid=camera-input]', 'tests/fixtures/photo-exif-gps.jpg')`
+on the project screen (wait for `#screen-project [data-testid=project-title]` first: a photo
+lands in the draft of the project open when it finishes). The consent sheet
+`#consent-sheet` (`consent-sheet`) then opens: `consent-no-people`, `consent-yes`,
+`consent-remove-photo`; per person (`consent-person`): `consent-adult`, `consent-child`,
+`consent-name`, `consent-allowsPhoto`, `consent-allowsStory`, `consent-allowsName`,
+`consent-told`, `consent-paper`; then `consent-add-person`, `consent-save`,
+`consent-keep-internal`. Every permission box starts unticked and Save refuses a person
+with none ticked (`.field__error` under the boxes, which get `aria-invalid`), so tick
+`consent-allowsPhoto` (or another) before `consent-save`. The same sheet asks for a
+story's subject whenever a draft becomes a Story with text and no answer yet: after
+Write, after choosing `type-story`, after ticking a story check-in, and on Post. A closed
+`<dialog>` is hidden, so wait with `waitForSelector('#consent-sheet', { state: 'hidden' })`.
+Write sheet: `write-sheet`, `write-text`, `write-save`.
+
+**Questions** use one dialog, `#confirm`, whose `data-testid` names the question:
+`signout-confirm` (unsent posts), `wifi-confirm` ("Send N photos (size) using mobile
+data?"), `fix-confirm`; answer with `confirm-yes` / `confirm-no`.
+
+**IndexedDB** `srca-field` stores: `meta`, `projects`, `outbox_reports`, `outbox_photos`,
+`outbox_consents`, `history`, `drafts`. "The outbox is empty" means the first three
+outbox stores count 0 (a post moves to `history` once its report and every photo are
+confirmed). Read them with `page.evaluate` and `indexedDB.open('srca-field')`.
+
+**Things that trip tests up.**
+- While the network is cut, Chromium logs `Failed to load resource: net::ERR_INTERNET_DISCONNECTED`
+  for the sync engine's own requests. That is expected; filter it out of console-error checks.
+- After `page.reload()` under `context.setOffline(true)`, `navigator.onLine` can read true,
+  so the banner may say `retrying` rather than `offline`. Both keep everything on the phone.
+- With 2000 ms latency every request takes 2-4 s, and reports go before photos (§10.7),
+  so ten posts take about 45 s before "photo 1 of N" appears. Poll the outbox counts
+  rather than waiting on the short-lived `done` banner.
+- Sign-in codes are single-use per 30 s step: use `freshTotp` from `tests/helpers/auth.js`.
+- With a profile on the phone and `navigator.onLine` true, the app asks
+  `/api/auth/session` (5 s limit) before drawing anything, so a different person who
+  signed in never sees the previous one's data (§10.10). A route that hangs that
+  endpoint delays `data-field-ready` by up to 5 s; a cut connection fails it at once.
+- A GPS fix older than 60 s (the `maximumAge`) is never shown or posted as `captured`:
+  opening a project and Post both ask again, and a post saved meanwhile goes `skipped`
+  until a fix arrives while it is still on the phone.
+- Any change to a precached file (anything in `public/field/`, or `/js/map/coastline.js`)
+  needs `APP_VERSION` in `public/field/version.js` bumped, or phones keep the old shell.
+- Network emulation: the DevTools session that switched emulation on first (Playwright's
+  own, after `context.setOffline`) keeps control of requests while `navigator.onLine`
+  follows the latest call, so throttle with `slowNetwork(context, page)` and its
+  `takeOver()` (`tests/e2e/helpers/field.js`). Going offline does not fail a request
+  already in flight, and `route.abort()` fails one before any of it leaves the page, so
+  the offline spec cuts an upload partway through with `helpers/cut-proxy.js`: the cut
+  upload then fails with `net::ERR_CONNECTION_RESET` (or a similar `net::ERR_`), not
+  `ERR_INTERNET_DISCONNECTED`, so console-error filters match `net::ERR_` as a whole.
+  Granting only `permissions: ['geolocation']` makes Chromium refuse Background Sync, so
+  the service worker never syncs in such a spec (every byte goes over the page's
+  throttled connection).

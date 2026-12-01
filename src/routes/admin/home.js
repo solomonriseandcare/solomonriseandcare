@@ -108,16 +108,19 @@ router.get('/', requireCan('admin.home'), async (req, res) => {
     );
   }
   if (can(user, 'projects.view')) {
-    // Only check-ins that can still be acted on: active projects and active plan rules.
+    // Only check-ins that can still be acted on: active projects, and tracked check-ins
+    // (v_checkins.is_tracked), which include the past ones an edit kept on an earlier
+    // version of a rule, so this count, the overdue list and v_project_progress agree.
     jobs.push(
-      countOf(db('v_checkins').where({ state: 'overdue', rule_is_active: true, project_status: 'active' })).then((count) =>
+      countOf(db('v_checkins').where({ state: 'overdue', is_tracked: true, project_status: 'active' })).then((count) =>
         cards.push({
           order: 4,
           key: 'checkins-overdue',
           label: 'Check-ins overdue',
           hint: 'Planned updates that have not arrived on time.',
-          href: '/admin/projects',
-          linkText: 'Open projects',
+          // The cross-project list filtered the same way, so the count and the list agree.
+          href: '/admin/projects/checkins?show=overdue',
+          linkText: 'See overdue check-ins',
           count,
           warn: count > 0,
         }),

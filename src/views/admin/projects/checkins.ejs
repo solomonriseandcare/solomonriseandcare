@@ -1,0 +1,42 @@
+<%#
+  Upcoming and overdue check-ins across all active projects (§9.6 "Skip a check-in";
+  the admin Home "Check-ins overdue" card counts the same rows). The filters are a GET
+  form so the list has its own address.
+  Locals: checkins, show, filters [{key, label}], projectId, projects [{id, name}],
+  canEdit, back.
+%>
+<p><a href="/admin/projects">← All projects</a></p>
+<header class="page-header">
+  <h1 class="page-header__title">Upcoming and overdue check-ins</h1>
+  <p class="page-header__lede">Every active project’s check-ins in the next 60 days, overdue first. Skip one when it cannot happen; skipped check-ins never count as overdue.</p>
+</header>
+
+<form method="get" action="/admin/projects/checkins" class="panel" aria-labelledby="checkin-filter-title">
+  <h2 id="checkin-filter-title">Show</h2>
+  <div class="field">
+    <label class="field__label" for="checkin-show">Which check-ins</label>
+    <select class="control" id="checkin-show" name="show">
+      <% for (const f of filters) { %><option value="<%= f.key %>"<%= f.key === show ? ' selected' : '' %>><%= f.label %></option><% } %>
+    </select>
+  </div>
+  <div class="field">
+    <label class="field__label" for="checkin-project">Project</label>
+    <select class="control" id="checkin-project" name="projectId">
+      <option value="">All projects</option>
+      <% for (const p of projects) { %><option value="<%= p.id %>"<%= p.id === projectId ? ' selected' : '' %>><%= p.name %></option><% } %>
+    </select>
+  </div>
+  <p class="button-row"><button type="submit" class="button button--primary">Show check-ins</button></p>
+</form>
+
+<section class="admin-section" aria-labelledby="checkins-title">
+  <h2 id="checkins-title"><%= filters.find((f) => f.key === show).label %> (<%= checkins.length %>)</h2>
+  <% if (checkins.length) { %>
+  <%- include('_checkins-table', { checkins, canEdit, back, showProject: true, caption: 'Check-ins' }) %>
+  <% } else { %>
+  <%- include('../../partials/admin/empty', {
+        emptyTitle: show === 'todo' ? 'Nothing is due in the next 60 days.' : 'No check-ins here.',
+        emptyText: 'Check-ins come from each active project’s check-in plan. Open a project to set up its plan.',
+        emptyAction: { href: '/admin/projects', label: 'Open projects' } }) %>
+  <% } %>
+</section>

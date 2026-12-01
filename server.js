@@ -18,7 +18,14 @@ logger.info({ inserted: synced?.inserted ?? 0 }, 'CMS registry synced');
 
 await startJobs();
 
-const server = app.listen(config.port, () => {
+// Express 5 hands a listen error (port taken, no permission) to this callback instead
+// of throwing. Ignoring it would log "listening" and leave a live process holding no
+// port, which Beanstalk would keep as a healthy-looking instance; exiting lets it restart.
+const server = app.listen(config.port, (err) => {
+  if (err) {
+    logger.fatal({ err, port: config.port }, 'could not listen');
+    process.exit(1);
+  }
   logger.info({ port: config.port, env: config.env, version: config.version }, 'SRCA web listening');
 });
 

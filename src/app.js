@@ -21,7 +21,7 @@ import config, { ROOT_DIR } from './config.js';
 import logger, { scrubUrl } from './logger.js';
 import { pgPoolAdapter } from './db.js';
 import { httpsRedirect } from './middleware/https.js';
-import { loadUser, requireRole } from './middleware/auth.js';
+import { loadUser, requireRole, STAFF_SESSION_MS, FIELD_SESSION_MS } from './middleware/auth.js';
 import { ADMIN_SITE_ROLES } from './middleware/roles.js';
 import { csrf } from './middleware/csrf.js';
 import { cmsLocals } from './middleware/cmsLocals.js';
@@ -40,9 +40,9 @@ import { adminShellLocals } from './routes/admin/areas.js';
 const SRC_DIR = path.join(ROOT_DIR, 'src');
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
 
-/** Staff session idle limit (§15). Auth sets 30 days on field-only sessions at sign-in. */
-export const STAFF_SESSION_MS = 12 * 60 * 60 * 1000;
-export const FIELD_SESSION_MS = 30 * 24 * 60 * 60 * 1000;
+// The session idle limits are defined in middleware/auth.js (see the note there on the
+// import cycle); re-exported so existing imports from app.js keep working.
+export { STAFF_SESSION_MS, FIELD_SESSION_MS };
 
 /** Proxies between the visitor and Node in production: the ALB, then nginx (§17.6). */
 export const TRUST_PROXY_HOPS = 2;

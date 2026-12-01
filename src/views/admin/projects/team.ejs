@@ -1,0 +1,81 @@
+<%#
+  A project's Field team section (§9.6 "Field team: assign field staff"). Field
+  accounts see and post only to the projects they are on (§4), so this list is what
+  decides which projects appear in each person's field app.
+  Locals: project, tabs, activeTab, canEdit, team [{id, name, email, status}],
+  candidates (people who can use the field app and are not on the team yet),
+  anyCandidates, canManageTeam.
+%>
+<%- include('_tabs', { project, tabs, activeTab }) %>
+
+<section class="admin-section" aria-labelledby="team-title">
+  <h2 id="team-title">Field team</h2>
+  <p>The people who send updates for this project from the field app. Only they see it on their phones.</p>
+  <% if (team.length) { %>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th scope="col">Name</th>
+          <th scope="col">Account</th>
+          <% if (canEdit) { %><th scope="col">Actions</th><% } %>
+        </tr>
+      </thead>
+      <tbody>
+        <% for (const person of team) { %>
+        <tr>
+          <th scope="row"><%= person.name %><% if (person.name !== person.email) { %><br><span class="field__help"><%= person.email %></span><% } %></th>
+          <td>
+            <% if (person.status === 'active') { %><span class="badge badge--ok">Active</span>
+            <% } else if (person.status === 'invited') { %><span class="badge badge--waiting">Invited, not signed up yet</span>
+            <% } else { %><span class="badge badge--off">Disabled</span><% } %>
+          </td>
+          <% if (canEdit) { %>
+          <td>
+            <form method="post" action="/admin/projects/<%= project.id %>/team/<%= person.id %>/remove"
+              data-confirm="Remove <%= person.name %> from this project’s field team? The project disappears from their field app. Updates they already sent are kept."
+              data-confirm-title="Remove from field team" data-confirm-label="Remove">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <button type="submit" class="button button--link action-list__danger" aria-label="Remove from field team: <%= person.name %>">Remove</button>
+            </form>
+          </td>
+          <% } %>
+        </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+  <% } else { %>
+  <%- include('../../partials/admin/empty', {
+        emptyTitle: 'No field staff on this project yet.',
+        emptyText: canEdit ? 'Add someone below so the project appears in their field app.' : 'An editor or admin adds field staff here.' }) %>
+  <% } %>
+</section>
+
+<% if (canEdit) { %>
+<section class="admin-section" aria-labelledby="team-add-title">
+  <h2 id="team-add-title">Add someone</h2>
+  <% if (candidates.length) { %>
+  <form method="post" action="/admin/projects/<%= project.id %>/team" class="form">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="field">
+      <label class="field__label" for="team-user">Person</label>
+      <span class="field__help" id="team-user-help">People with the Field staff role. Admins are listed too, so they can try the field app.</span>
+      <select class="control" id="team-user" name="userId" required aria-describedby="team-user-help">
+        <% for (const c of candidates) { %>
+        <option value="<%= c.id %>"><%= c.name %><%= c.name !== c.email ? ` (${c.email})` : '' %><%= c.isField ? '' : ' – admin, for testing' %><%= c.status === 'invited' ? ' – invited' : '' %></option>
+        <% } %>
+      </select>
+    </div>
+    <p class="button-row"><button type="submit" class="button button--primary">Add to field team</button></p>
+  </form>
+  <% } else if (anyCandidates) { %>
+  <p>Everyone who can use the field app is already on this team.</p>
+  <% } else { %>
+  <%- include('../../partials/admin/empty', {
+        emptyTitle: 'There are no field staff accounts yet.',
+        emptyText: canManageTeam ? 'Invite someone with the Field staff role in Team, then add them here.' : 'Ask an admin to invite field staff in Team.',
+        emptyAction: canManageTeam ? { href: '/admin/team/invite', label: 'Invite someone' } : null }) %>
+  <% } %>
+</section>
+<% } %>

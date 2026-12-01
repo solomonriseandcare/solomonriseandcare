@@ -1,26 +1,33 @@
-// End-to-end tests (§21.2): Chromium with "Pixel 7" emulation, because field staff use
-// low-cost Android phones and the public site is used on phones as much as desktops.
-// Tests that need a desktop layout (dropdown menus) set their own viewport.
+// End-to-end tests (§21.2): Chromium with "Pixel 7" emulation by default, because field
+// staff use low-cost Android phones and the public site is used on phones as much as
+// on desktops. Specs named *.desktop.spec.js run in a desktop Chromium project instead
+// (public menus, admin screens); a phone spec can still switch one block to a desktop
+// viewport with test.use.
 //
-// The web server gets its own database and port so an E2E run never touches an
-// engineer's database or the shared "srca" one. The database is rebuilt from empty on
-// every run (db:reset + seed:demo), so tests can rely on the seeded state.
+// Each run is self-contained and parallel-safe: its own free port (20000-29999, never
+// 8080) and its own database (srca_e2e_<pid>_<random>, never "srca"), built from empty
+// by global setup with the demo seed and test accounts, served by `node server.js`,
+// and dropped by global teardown. Its files (server.log, traces, screenshots) go in
+// test-results/<database>/, because Playwright empties the output directory when a run
+// starts and a shared one would be wiped under another run still going. See
+// tests/e2e/helpers/target.js and server.js.
 //   npm run test:e2e
-//   E2E_PORT=28191 E2E_DB_NAME=srca_e2e_me npm run test:e2e   (two runs side by side)
+//   npm run test:e2e -- tests/e2e/offline.spec.js
+//   E2E_KEEP_DB=1 npm run test:e2e        (keep the database after the run)
+//   E2E_PORT=28191 E2E_DB_NAME=srca_e2e_me npm run test:e2e   (choose them yourself)
 
 import { defineConfig, devices } from '@playwright/test';
+import { chooseTarget } from './tests/e2e/helpers/target.js';
 
-const port = Number(process.env.E2E_PORT ?? 28090);
-const dbName = process.env.E2E_DB_NAME ?? 'srca_e2e';
-const baseURL = `http://localhost:${port}`;
-
-// Specs read these to run scripts (create-admin) against the same database and origin.
-process.env.E2E_DB_NAME = dbName;
-process.env.E2E_BASE_URL = baseURL;
+const { baseURL, outputDir } = await chooseTarget();
+const DESKTOP_SPECS = /\.desktop\.spec\.js$/;
 
 export default defineConfig({
   testDir: 'tests/e2e',
-  // One worker: the tests share one server and database, and the sign-in rate limit is
+  outputDir,
+  globalSetup: './tests/e2e/global-setup.js',
+  globalTeardown: './tests/e2e/global-teardown.js',
+  // One worker: the specs share one server and database, and the sign-in rate limit is
   // per IP, so parallel workers would only make failures order-dependent.
   workers: 1,
   fullyParallel: false,
@@ -31,19 +38,10 @@ export default defineConfig({
   use: {
     baseURL,
     trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
   },
-  projects: [{ name: 'pixel-7', use: { ...devices['Pixel 7'] } }],
-  webServer: {
-    command: 'npm run db:reset && npm run seed:demo && node server.js',
-    url: `${baseURL}/api/health`,
-    reuseExistingServer: false,
-    timeout: 60_000,
-    env: {
-      NODE_ENV: 'development',
-      PORT: String(port),
-      DB_NAME: dbName,
-      PUBLIC_BASE_URL: baseURL,
-      EMAIL_MODE: 'log',
-    },
-  },
+  projects: [
+    { name: 'pixel-7', use: { ...devices['Pixel 7'] }, testIgnore: DESKTOP_SPECS },
+    { name: 'desktop', use: { ...devices['Desktop Chrome'] }, testMatch: DESKTOP_SPECS },
+  ],
 });

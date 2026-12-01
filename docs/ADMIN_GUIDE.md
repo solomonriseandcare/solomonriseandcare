@@ -7,7 +7,7 @@ Some parts of the admin are still being built. When you open one of them, it say
 ## Getting around
 
 - The menu on the left lists the parts of the admin you can use. What you see depends on your role, so a colleague may see a different list. On a phone, press **Menu** at the top to open it.
-- **Home** shows what is waiting for you: new inquiries, field entries to review, overdue check-ins, and website sections that still need your content. Choose a card to open its list.
+- **Home** shows what is waiting for you: new inquiries, field entries to review, overdue check-ins, and website sections that still need your content. Choose a card to open its list (for example **See overdue check-ins** lists every overdue check-in across all projects).
 - Your name at the top right opens your account menu. From there you can change your sign-in code settings, open this guide, and **Sign out**. Always sign out when you finish on a shared computer.
 - Before anything is deleted or removed, the admin asks you to confirm. Read the question, then choose **Cancel** if you are not sure.
 - Short messages appear in the bottom corner after you save or change something. They say in plain words what happened.
@@ -47,11 +47,56 @@ Where to find it: **Approvals** or **Field entries** in the menu.
 
 Field staff send updates from their phones. Each one waits for review before anything appears on the website. You can approve it, ask for changes with a comment, or reject it with a reason. You can never approve an entry you sent yourself. Exact steps will be added here when the review screen is ready.
 
+## Adding a project
+
+Where to find it: **Projects & check-ins** in the menu.
+
+1. Choose **Add a project**.
+2. Fill in the project name, the kind of project (for example School / education or Small business), the focus area, the province and area, the status and the start date. The end date is optional.
+3. **Public location** is optional. It is the point the public map will show, rounded to about 1 km so it marks an area and never a home.
+4. Choose **Add project**. The project starts with the check-in plan for its kind (you can change it afterwards), and a small business also gets its business profile.
+5. Each project has its own pages along the top: **Details**, **Public text** (the summary, goals and cover image visitors will read), **Check-in plan**, **Field team** and **Progress**.
+
+**Show this project on the public website** (in Details) is only for people who may publish. When "Require approval before publishing" is on, an editor's **Publish** on the Public text page becomes **Send for approval**, and an admin publishes it. Results on the website always come from approved field entries, never from text typed here.
+
 ## Setting up a check-in plan
 
 Where to find it: **Projects & check-ins** in the menu.
 
-A check-in plan says how often field staff should send an update for a project, for example "every month, with a photo and attendance". Exact steps will be added here when the plan editor is ready.
+A check-in plan says how often field staff should send an update for a project, for example "every month, with a photo and attendance". The field app shows each check-in to the field team when it is due, with exactly what it needs.
+
+1. Open **Projects & check-ins** and choose a project, then **Check-in plan**.
+2. Choose **Add a check-in**, or **Change** on one that is already there.
+3. Fill in the name, how often it happens, how many days after the project starts the first one is due, what field staff send (photos, numbers, a written report), and how many days after the due date it counts as overdue. The **Preview** shows the sentence, what field staff will see and the next due dates.
+4. Choose **Add check-in** (or **Save changes**). If upcoming check-ins change, you are told how many first. Past check-ins stay as they were. A check-in that happens once is the exception: until field staff send it, changes apply to it (moving its date moves it). After that only its name can change.
+   - To take a check-in out of the plan, choose **Remove from plan**. Its past check-ins stay. An admin can also tick **Also remove the past check-ins field staff never sent**, for a check-in added by mistake.
+5. To set the plan every new project of a kind starts with, use **Check-in plan templates**.
+6. To skip one check-in (for example during a school holiday), choose **Skip** next to it and give a reason. Skipped check-ins don't count as overdue.
+
+## Choosing the field team
+
+Where to find it: **Projects & check-ins** → a project → **Field team**.
+
+Field staff only see the projects whose field team includes them, and can only send updates for those.
+
+1. Open the project and choose **Field team**.
+2. Under **Add someone**, choose the person and then **Add to field team**. You can add someone with the Field staff role even before they accept their invite.
+3. To take someone off the project, choose **Remove** next to their name. Updates they already sent stay.
+
+An admin can also be on a field team, to try the field app on that project.
+
+## How field staff use the field app
+
+Share these steps with field staff. The field app works on an Android phone with Chrome, even with no signal.
+
+1. On the phone, open the website address followed by **/field/** and sign in with the email and password from the invite (field staff are asked for a sign-in code about once a month).
+2. Choose **Install app** on Home so it opens like any other app.
+3. **Home** shows the projects on your field team and the **Next updates** that are due, with what each one needs (for example a photo and attendance). **Overdue** ones are red.
+4. Open a project, tick the check-in you are doing, then **Add photo**, type the numbers, and **Write** a note if needed. When a photo shows people, the app asks who agreed. Children need a parent or guardian. If you are not sure, keep the photo internal.
+5. Choose **Post**. With no signal the post is **Saved on phone** and sends by itself when there is signal. **Sync now** sends straight away. **Send photos on Wi-Fi only** keeps photos waiting until the phone is on Wi-Fi.
+6. Sent posts wait for review in the admin before anything reaches the website. If an editor asks for changes, the post shows **Needs changes** with the comment, and **Fix and resend** sends a corrected version.
+
+Before handing a phone to someone else, sign out from Home. Posts that have not been sent stay on the phone and are only sent when the person who wrote them signs in again.
 
 ## Answering an inquiry
 

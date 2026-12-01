@@ -1,0 +1,38 @@
+<%#
+  A project's Details section (§9.6 "Project form"). Editors get the form; viewers a
+  read-only summary. The form carries the record's updated_at, so a save on top of
+  someone else's change is refused instead of silently undoing it.
+  Locals: project, tabs, activeTab, canEdit, canPublish, values, errors, refs,
+  expectedUpdatedAt.
+%>
+<%- include('_tabs', { project, tabs, activeTab }) %>
+
+<% if (canEdit) { %>
+<%- include('_errors', { errors }) %>
+<form method="post" action="/admin/projects/<%= project.id %>" class="form" data-project-form novalidate>
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <input type="hidden" name="expectedUpdatedAt" value="<%= expectedUpdatedAt %>">
+  <%- include('_fields', { values, errors, refs, canPublish, editing: true }) %>
+  <p class="button-row">
+    <button type="submit" class="button button--primary">Save project</button>
+    <a class="button" href="/admin/projects/<%= project.id %>">Cancel</a>
+  </p>
+</form>
+<script type="module" src="<%= asset('/js/admin/projects.js') %>"></script>
+<% } else { %>
+<section class="panel" aria-labelledby="project-details-title">
+  <h2 id="project-details-title">Details</h2>
+  <dl class="details-list">
+    <dt>Kind of project</dt><dd><%= project.typeName %></dd>
+    <dt>Focus area</dt><dd><%= project.focusName %></dd>
+    <dt>Province</dt><dd><%= project.provinceName %></dd>
+    <dt>Area</dt><dd><%= project.areaLabel %></dd>
+    <dt>Public location</dt><dd><%= project.publicLat != null ? `${project.publicLat}, ${project.publicLon}` : 'Not set' %></dd>
+    <dt>Status</dt><dd><%= project.statusLabel %></dd>
+    <dt>Start date</dt><dd><%= project.startDate %></dd>
+    <dt>End date</dt><dd><%= project.endDate ?? 'None' %></dd>
+    <dt>On the public website</dt><dd><%= project.isPublished ? 'Yes' : 'No' %></dd>
+    <dt>Example data</dt><dd><%= project.isExample ? 'Yes' : 'No' %></dd>
+  </dl>
+</section>
+<% } %>

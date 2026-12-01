@@ -1,0 +1,189 @@
+// Who may use the field API (§4, §11.2, §15) and the data-level rule that field
+// accounts see and post only to their assigned projects and their own entries
+// (§21.1 #3).
+
+import { test, describe, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { createTestApp } from '../helpers/app.js';
+import { signedInCookie } from '../helpers/auth.js';
+
+const { request, db } = await createTestApp();
+const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
+
+const today = (await db.raw('select srca_today()::text as d')).rows[0].d;
+const PHOTO = readFileSync(new URL('../fixtures/photo-clean.jpg', import.meta.url));
+let seq = 0;
+
+async function project(members) {
+  seq += 1;
+  const type = await db('project_types').where({ name: 'Other' }).first();
+  const [p] = await db('projects')
+    .insert({
+      slug: `access-test-${seq}`,
+      name: `Access test ${seq}`,
+      project_type_id: type.id,
+      focus_area_id: (await db('focus_areas').where({ key: 'water' }).first('id')).id,
+      province_id: (await db('provinces').first('id')).id,
+      area_label: 'Example area',
+      start_date: today,
+      status: 'active',
+      is_example: true,
+    })
+    .returning('id');
+  if (members.length) await db('project_assignments').insert(members.map((m) => ({ project_id: p.id, user_id: m.id })));
+  const [rule] = await db('project_checkin_rules')
+    .insert({ project_id: p.id, name: `Visit ${seq}`, entry_type: 'visit', schedule: 'monthly', start_date: today })
+    .returning('id');
+  await db('checkins').insert({ rule_id: rule.id, due_date: today });
+  return p.id;
+}
+
+const report = (projectId) => ({
+  id: randomUUID(),
+  projectId,
+  entryType: 'visit',
+  visitDate: today,
+  deviceCreatedAt: new Date().toISOString(),
+  note: 'Access test',
+  gps: { status: 'skipped' },
+  appVersion: 'test-1',
+});
+
+const as = (cookie) => ({
+  get: (url) => request.get(url).set('Cookie', cookie).set('X-SRCA-Client', 'field'),
+  post: (url, body) => request.post(url).set('Cookie', cookie).set('X-SRCA-Client', 'field').send(body),
+});
+
+let alice;
+let bob;
+let aliceOnly;
+let shared;
+before(async () => {
+  await resetRateLimits();
+  alice = await signedInCookie(['field']);
+  bob = await signedInCookie(['field']);
+  aliceOnly = await project([alice]);
+  shared = await project([alice, bob]);
+});
+
+describe('who may call the field API', () => {
+  test('signed-out callers get 401 on every route', async () => {
+    const id = randomUUID();
+    for (const [method, url] of [
+      ['get', '/api/field/bootstrap'],
+      ['post', '/api/field/consents'],
+      ['post', '/api/field/reports'],
+      ['post', `/api/field/reports/${id}/revisions`],
+      ['put', `/api/field/photos/${id}`],
+    ]) {
+      const res = await request[method](url).set('X-SRCA-Client', 'field').set('Content-Type', 'application/json').send('{}');
+      assert.equal(res.status, 401, `${method} ${url}`);
+      assert.equal(res.body.error.code, 'unauthenticated');
+    }
+  });
+
+  test('editors and viewers are refused (403); admins may use it for testing', async () => {
+    for (const role of ['editor', 'viewer']) {
+      const { cookie } = await signedInCookie([role]);
+      const res = await as(cookie).get('/api/field/bootstrap').expect(403);
+      assert.equal(res.body.error.code, 'forbidden');
+      await as(cookie).post('/api/field/reports', report(shared)).expect(403);
+    }
+    const admin = await signedInCookie(['admin']);
+    const res = await as(admin.cookie).get('/api/field/bootstrap').expect(200);
+    // Admins too see only projects they are assigned to (§4 "assigned projects only").
+    assert.deepEqual(res.body.projects, []);
+    await as(admin.cookie).post('/api/field/reports', report(shared)).expect(403);
+  });
+
+  test('the X-SRCA-Client header is required (400)', async () => {
+    const res = await request.get('/api/field/bootstrap').set('Cookie', alice.cookie).expect(400);
+    assert.equal(res.body.error.code, 'field_client_required');
+  });
+
+  test('without the header a field POST needs a CSRF token like any other (403)', async () => {
+    const res = await request.post('/api/field/reports').set('Cookie', alice.cookie).send(report(shared)).expect(403);
+    assert.equal(res.body.error.code, 'csrf_failed');
+  });
+
+  test('a cross-site Origin is refused even with the header (§15)', async () => {
+    const res = await as(alice.cookie).post('/api/field/reports', report(shared)).set('Origin', 'https://evil.example').expect(403);
+    assert.equal(res.body.error.code, 'csrf_failed');
+  });
+
+  test('field writes must be JSON or multipart (a plain form post is refused)', async () => {
+    await request
+      .post('/api/field/reports')
+      .set('Cookie', alice.cookie)
+      .set('X-SRCA-Client', 'field')
+      .type('form')
+      .send({ id: randomUUID() })
+      .expect(415);
+  });
+});
+
+describe('assigned projects only (§4, §21.1 #3)', () => {
+  test('posting to a project you are not assigned to is a 403, and so is an unknown project', async () => {
+    const res = await as(bob.cookie).post('/api/field/reports', report(aliceOnly)).expect(403);
+    assert.equal(res.body.error.code, 'not_assigned');
+    await as(bob.cookie).post('/api/field/reports', report(999_999)).expect(403);
+    assert.equal(Number((await db('field_reports').where({ project_id: aliceOnly }).count({ n: '*' }))[0].n), 0);
+  });
+
+  test('bootstrap lists only your projects and their check-ins', async () => {
+    const res = await as(bob.cookie).get('/api/field/bootstrap').expect(200);
+    assert.deepEqual(res.body.projects.map((p) => p.id), [shared]);
+    const ids = res.body.projects.flatMap((p) => p.checkins.map((c) => c.id));
+    const sharedCheckins = await db('v_checkins').where({ project_id: shared }).pluck('id');
+    assert.deepEqual(ids.sort(), sharedCheckins.sort());
+  });
+});
+
+describe("other people's entries (§21.1 #3)", () => {
+  let alicesPost;
+  before(async () => {
+    alicesPost = report(shared);
+    await as(alice.cookie).post('/api/field/reports', alicesPost).expect(201);
+  });
+
+  test("bootstrap shows only your own posts' statuses", async () => {
+    const bobs = report(shared);
+    await as(bob.cookie).post('/api/field/reports', bobs).expect(201);
+    const res = await as(bob.cookie).get('/api/field/bootstrap').expect(200);
+    assert.deepEqual(res.body.myReports.map((r) => r.id), [bobs.id]);
+    const mine = await as(alice.cookie).get('/api/field/bootstrap').expect(200);
+    assert.ok(mine.body.myReports.some((r) => r.id === alicesPost.id));
+    assert.ok(!mine.body.myReports.some((r) => r.id === bobs.id));
+  });
+
+  test("you can't revise someone else's post, even on a shared project", async () => {
+    const res = await as(bob.cookie)
+      .post(`/api/field/reports/${alicesPost.id}/revisions`, { ...report(shared), id: alicesPost.id, revisionId: randomUUID(), baseVersion: 1, note: 'not mine' })
+      .expect(403);
+    assert.equal(res.body.error.code, 'not_your_report');
+    assert.equal((await db('field_reports').where({ id: alicesPost.id }).first()).note, 'Access test');
+  });
+
+  test("you can't add photos to someone else's post", async () => {
+    const res = await request
+      .put(`/api/field/photos/${randomUUID()}`)
+      .set('Cookie', bob.cookie)
+      .set('X-SRCA-Client', 'field')
+      .attach('photo', PHOTO, { filename: 'p.jpg', contentType: 'image/jpeg' })
+      .field(
+        'meta',
+        JSON.stringify({ reportId: alicesPost.id, sha256: createHash('sha256').update(PHOTO).digest('hex'), peopleInPhoto: 'none', keepInternal: false, consentIds: [] }),
+      )
+      .expect(403);
+    assert.equal(res.body.error.code, 'not_your_report');
+  });
+
+  test("re-sending someone else's post id is a 409, not a copy of their status", async () => {
+    const res = await as(bob.cookie).post('/api/field/reports', { ...alicesPost }).expect(409);
+    assert.equal(res.body.error.code, 'id_conflict');
+    assert.equal(res.body.status, undefined);
+  });
+});

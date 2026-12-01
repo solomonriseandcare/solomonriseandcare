@@ -309,8 +309,8 @@ erDiagram
     smallint weight
     smallint sort_order
     date start_date
-    date end_date "nullable"
-    boolean is_active
+    date end_date "nullable; on an inactive row, the last day it applied"
+    boolean is_active "false for an earlier version kept by an edit, or a rule taken out of the plan"
     bigint from_template_rule_id FK "to checkin_template_rules; nullable"
     timestamptz created_at
     timestamptz_3 updated_at
@@ -1277,8 +1277,8 @@ erDiagram
     smallint weight
     smallint sort_order
     date start_date
-    date end_date "nullable"
-    boolean is_active
+    date end_date "nullable; on an inactive row, the last day it applied"
+    boolean is_active "false for an earlier version kept by an edit, or a rule taken out of the plan"
     bigint from_template_rule_id FK "to checkin_template_rules; nullable"
     timestamptz created_at
     timestamptz_3 updated_at
@@ -2293,6 +2293,16 @@ catalog):
 | `v_business_figures` | `business_profiles`, `projects`, `field_metric_values`, `field_reports`, `metric_definitions` |
 | `v_media_public_usable` | `media`, `media_consents`, `consent_records`, `public_documents` |
 | `v_project_latest_photo` | `media`, `v_media_public_usable`, `field_reports` |
+
+`v_checkins` reads each check-in's requirements, window and weight from the rule row
+`checkins.rule_id` points at, which may be an inactive `project_checkin_rules` row: an
+earlier version of a rule that an edit kept for the check-ins it must not change (§9.6
+"changes apply to future check-ins only"), or a rule taken out of the plan. Its
+`end_date` is the last day it applied. Besides `rule_is_active`, the view has
+`is_tracked`: true for every check-in of an active rule, for the check-ins an inactive
+rule had by its `end_date`, and for any check-in an entry covers. Progress
+(`v_project_progress`), the admin to-do lists and the field app's list read only
+tracked check-ins.
 
 The views that can show example data (`v_public_metrics`, `v_public_metric_entries`,
 `v_business_figures`, `v_media_public_usable`, `v_project_latest_photo`) also read the

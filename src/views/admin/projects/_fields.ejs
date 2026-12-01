@@ -1,0 +1,120 @@
+<%#
+  The project form's fields (§9.6 "Project form"), shared by Add a project and the
+  Details section. Plain labels (§2.9); each error sits under its field and is tied
+  to it with aria-describedby.
+  Locals: values (camelCase, as typed), errors, refs {types, focusAreas, provinces,
+  statuses}, canPublish, editing (true on Details).
+%><%
+  const err = (name) => errors[name];
+  const describedBy = (name, help) => {
+    const ids = [];
+    if (help) ids.push(`project-${name}-help`);
+    if (err(name)) ids.push(`project-${name}-error`);
+    return ids.length ? ` aria-describedby="${ids.join(' ')}"` : '';
+  };
+  const invalid = (name) => (err(name) ? ' aria-invalid="true"' : '');
+  const same = (a, b) => a != null && b != null && String(a) === String(b);
+  const checked = (v) => v === true || v === 'on' || v === 'true';
+%>
+<div class="field">
+  <label class="field__label" for="project-name">Project name</label>
+  <input class="control" id="project-name" name="name" type="text" maxlength="120" required value="<%= values.name ?? '' %>"<%- invalid('name') %><%- describedBy('name') %>>
+  <% if (err('name')) { %><p class="field__error" id="project-name-error"><%= err('name') %></p><% } %>
+</div>
+
+<div class="field">
+  <label class="field__label" for="project-type">Kind of project</label>
+  <span class="field__help" id="project-projectTypeId-help"><%= editing ? 'Changing it keeps the current check-in plan. You can start the plan again from the new kind’s template afterwards.' : 'It decides the check-in plan the project starts with. A small business also gets a business profile.' %></span>
+  <select class="control" id="project-type" name="projectTypeId" required data-project-type<%- invalid('projectTypeId') %><%- describedBy('projectTypeId', true) %>>
+    <option value="">Choose…</option>
+    <% for (const t of refs.types) { %>
+    <option value="<%= t.id %>" data-default-focus="<%= t.defaultFocusAreaId ?? '' %>" data-business="<%= t.isBusiness ? '1' : '' %>"<%= same(values.projectTypeId, t.id) ? ' selected' : '' %>><%= t.name %></option>
+    <% } %>
+  </select>
+  <% if (err('projectTypeId')) { %><p class="field__error" id="project-projectTypeId-error"><%= err('projectTypeId') %></p><% } %>
+</div>
+
+<div class="field">
+  <label class="field__label" for="project-focus">Focus area</label>
+  <span class="field__help" id="project-focusAreaId-help">Chosen for you from the kind of project. Change it if this project is different.</span>
+  <select class="control" id="project-focus" name="focusAreaId" data-project-focus<%- invalid('focusAreaId') %><%- describedBy('focusAreaId', true) %>>
+    <option value="">Same as the kind of project</option>
+    <% for (const f of refs.focusAreas) { %>
+    <option value="<%= f.id %>"<%= same(values.focusAreaId, f.id) ? ' selected' : '' %>><%= f.name %></option>
+    <% } %>
+  </select>
+  <% if (err('focusAreaId')) { %><p class="field__error" id="project-focusAreaId-error"><%= err('focusAreaId') %></p><% } %>
+</div>
+
+<div class="field">
+  <label class="field__label" for="project-province">Province</label>
+  <select class="control" id="project-province" name="provinceId" required<%- invalid('provinceId') %><%- describedBy('provinceId') %>>
+    <option value="">Choose…</option>
+    <% for (const p of refs.provinces) { %>
+    <option value="<%= p.id %>"<%= same(values.provinceId, p.id) ? ' selected' : '' %>><%= p.name %></option>
+    <% } %>
+  </select>
+  <% if (err('provinceId')) { %><p class="field__error" id="project-provinceId-error"><%= err('provinceId') %></p><% } %>
+</div>
+
+<div class="field">
+  <label class="field__label" for="project-area">Area</label>
+  <span class="field__help" id="project-areaLabel-help">Shown to the public. Name an area, never a village or a household, for example “Auki area, Malaita”.</span>
+  <input class="control" id="project-area" name="areaLabel" type="text" maxlength="120" required value="<%= values.areaLabel ?? '' %>"<%- invalid('areaLabel') %><%- describedBy('areaLabel', true) %>>
+  <% if (err('areaLabel')) { %><p class="field__error" id="project-areaLabel-error"><%= err('areaLabel') %></p><% } %>
+</div>
+
+<fieldset class="fieldset">
+  <legend class="fieldset__legend">Public location (optional)</legend>
+  <p class="field__help" id="project-location-help">The point the public map shows. It is rounded to 2 decimals (about 1 km) so it marks an area, not a home, and must be inside the Solomon Islands: latitude −12.9 to −4.9, longitude 155.0 to 170.5.</p>
+  <div class="field">
+    <label class="field__label" for="project-lat">Latitude</label>
+    <input class="control" id="project-lat" name="publicLat" type="number" inputmode="decimal" step="0.01" min="-12.9" max="-4.9" value="<%= values.publicLat ?? '' %>" data-coordinate<%- invalid('publicLat') %> aria-describedby="project-location-help<%= err('publicLat') ? ' project-publicLat-error' : '' %>">
+    <% if (err('publicLat')) { %><p class="field__error" id="project-publicLat-error"><%= err('publicLat') %></p><% } %>
+  </div>
+  <div class="field">
+    <label class="field__label" for="project-lon">Longitude</label>
+    <input class="control" id="project-lon" name="publicLon" type="number" inputmode="decimal" step="0.01" min="155" max="170.5" value="<%= values.publicLon ?? '' %>" data-coordinate<%- invalid('publicLon') %> aria-describedby="project-location-help<%= err('publicLon') ? ' project-publicLon-error' : '' %>">
+    <% if (err('publicLon')) { %><p class="field__error" id="project-publicLon-error"><%= err('publicLon') %></p><% } %>
+  </div>
+</fieldset>
+
+<div class="field">
+  <label class="field__label" for="project-status">Status</label>
+  <span class="field__help" id="project-status-help">Field staff get check-ins only while a project is active. Pausing removes its upcoming check-ins; they come back when it is active again.</span>
+  <select class="control" id="project-status" name="status" required<%- invalid('status') %><%- describedBy('status', true) %>>
+    <% for (const s of refs.statuses) { %>
+    <option value="<%= s.key %>"<%= values.status === s.key ? ' selected' : '' %>><%= s.label %></option>
+    <% } %>
+  </select>
+  <% if (err('status')) { %><p class="field__error" id="project-status-error"><%= err('status') %></p><% } %>
+</div>
+
+<div class="field">
+  <label class="field__label" for="project-start">Start date</label>
+  <span class="field__help" id="project-startDate-help">Check-in plans count their days from here.</span>
+  <input class="control" id="project-start" name="startDate" type="date" required value="<%= values.startDate ?? '' %>"<%- invalid('startDate') %><%- describedBy('startDate', true) %>>
+  <% if (err('startDate')) { %><p class="field__error" id="project-startDate-error"><%= err('startDate') %></p><% } %>
+</div>
+
+<div class="field">
+  <label class="field__label" for="project-end">End date (optional)</label>
+  <span class="field__help" id="project-endDate-help">No check-ins are planned after it.</span>
+  <input class="control" id="project-end" name="endDate" type="date" value="<%= values.endDate ?? '' %>"<%- invalid('endDate') %><%- describedBy('endDate', true) %>>
+  <% if (err('endDate')) { %><p class="field__error" id="project-endDate-error"><%= err('endDate') %></p><% } %>
+</div>
+
+<ul class="check-list">
+  <li class="check">
+    <input type="checkbox" id="project-published" name="isPublished"<%= checked(values.isPublished) ? ' checked' : '' %><%= canPublish ? '' : ' disabled' %> aria-describedby="project-published-help<%= err('isPublished') ? ' project-isPublished-error' : '' %>">
+    <label for="project-published">Show this project on the public website</label>
+    <span class="field__help" id="project-published-help"><%= canPublish ? 'Its page uses the published public text. Results appear only from approved field entries.' : 'Only people who can publish may change this.' %></span>
+    <% if (!canPublish && checked(values.isPublished)) { %><input type="hidden" name="isPublished" value="on"><% } %>
+    <% if (err('isPublished')) { %><p class="field__error" id="project-isPublished-error"><%= err('isPublished') %></p><% } %>
+  </li>
+  <li class="check">
+    <input type="checkbox" id="project-example" name="isExample"<%= checked(values.isExample) ? ' checked' : '' %> aria-describedby="project-example-help">
+    <label for="project-example">This is example data</label>
+    <span class="field__help" id="project-example-help">Example projects carry an “Example” badge on the website and disappear when example data is turned off in Settings.</span>
+  </li>
+</ul>
