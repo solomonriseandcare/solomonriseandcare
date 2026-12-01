@@ -405,7 +405,7 @@ T.push({
   actions: { create: true, update: true, delete: true },
   columns: [
     idKey(),
-    text('key', 'Code name', 40, { required: true, fixed: true, help: 'The public form offers the six built-in code names other than “other”, which is kept for CRM records; a new one needs a change to the website’s code.' }),
+    text('key', 'Code name', 40, { required: true, fixed: true, help: 'Get involved offers the six built-in code names other than “other”. Messages from the Contact page are filed as “other”, so its “Who is told about new ones” decides who hears about them. A new code name needs a change to the website’s code.' }),
     text('label', 'Name shown', 120, { required: true }),
     ref('default_owner_id', 'Who is told about new ones', 'users', { help: 'Leave empty to tell every admin.' }),
     int('sort_order', 'Position in lists', -32768, 32767),

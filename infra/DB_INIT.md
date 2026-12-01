@@ -471,11 +471,22 @@ aws rds wait db-snapshot-available --region ap-southeast-2 --db-snapshot-identif
    and prints the line `Migrations applied: none (no schema_migrations table yet)`,
    followed by the `srca_app` sign-in check (`ok: signed in as srca_app ...`) and
    `Done in …`.
-4. **VPC environment:** apply it.
+4. **VPC environment:** apply each file in the migrations table above that `--check`
+   does not list yet, one command per file, in name order. On a database built from
+   4af5c83 that is first:
 
 ```bash
 node scripts/db-init.mjs --migrate db/migrations/2026-12-01-after-4af5c83.sql
 ```
+
+   and then the next one. On production, which has the first since 2026-12-01, only:
+
+```bash
+node scripts/db-init.mjs --migrate db/migrations/2026-12-01-individual-donor-label.sql
+```
+
+   The example output below is for the first file; the second prints the same shape
+   with `Applied before: 2026-12-01-after-4af5c83.sql`.
 
    Success looks like this:
 
@@ -569,7 +580,9 @@ first; the migration changes nothing until it is.
 - A new NOT NULL column needs a default (or a backfill before the constraint), and a
   new CHECK must hold for every existing row: test it first and raise a plain message.
   Settings and content belong to the admins once seeded; a migration adds missing
-  reference rows (`on conflict do nothing`) but never overwrites them.
+  reference rows (`on conflict do nothing`) and changes a seeded one only while it
+  still holds the seed's value (as `2026-12-01-individual-donor-label.sql` does), so an
+  admin's own edit is never overwritten.
 - Keep it backward compatible with the version currently deployed. Only add tables,
   columns (nullable or with a default), indexes and constraints the current code
   already satisfies, or relax constraints. Drop, rename or tighten only in a later
