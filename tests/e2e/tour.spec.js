@@ -6,7 +6,6 @@
 //   - at every stop the connector line runs from the open card to that stop's pin, and
 //     the pin, the card's pill, its footer and the live region carry the same number
 //     and project (§7.8);
-//   - Featured projects → "Show on map" scrolls to that stop;
 //   - reduced motion works whether it comes from the system setting or from the page's
 //     own "Reduce motion" toggle and its srca_motion cookie (§7.11).
 //
@@ -254,28 +253,6 @@ for (const vp of VIEWPORTS) {
         await expect(cardButton(page, tour, 0, 'home.tour.next')).toBeVisible();
       });
     }
-
-    test('Featured projects: "Show on map" scrolls to that stop', async ({ page }) => {
-      test.setTimeout(180_000);
-      await openTour(page);
-      const tour = await tourModel(page);
-      const items = page.locator('#featured #grid .item');
-      await expect(items).toHaveCount(tour.n);
-
-      for (let i = 0; i < tour.n; i += 1) {
-        // From the Featured section itself, below the tour, where no magnetic stop can
-        // pull the page away while the visitor reaches for the button.
-        await page.locator('#featured').evaluate((el) => el.scrollIntoView());
-        await settle(page);
-        const item = items.nth(i);
-        // The list is the tour in the same order, with the same stop numbers (§7.8 rule 1).
-        await expect(item.locator('h3')).toHaveText(tour.pins[i].title);
-        await expect(item.locator('.pill .num')).toHaveText(String(i + 1));
-        await item.getByRole('link', { name: tour.strings['home.featured.show_on_map'], exact: true }).click();
-        await expectStop(page, tour, i, `"Show on map" on featured project ${i + 1}`);
-        await expectNumbersMatch(page, tour, i);
-      }
-    });
 
     test('reduced motion from the system setting: no smoothing or snapping, a still camera that cuts, cards that only fade', async ({ page }) => {
       test.setTimeout(120_000);

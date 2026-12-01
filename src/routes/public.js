@@ -763,17 +763,26 @@ async function tagsByProject(projectIds) {
  * public/js/site/impact.js then filters in place), and the newest stories.
  * @param {import('express').Request} req
  */
-async function impactData(req) {
-  const [results, projects, stories] = await Promise.all([publicResults(), loadProjects(), loadStories({ limit: 3 })]);
-  const tags = await tagsByProject(projects.map((p) => p.id));
-
+/**
+ * The three headline figures Our impact and Home show: people reached (the approved
+ * people-served figure), published projects, and the provinces they are in.
+ * @param {{results?: Awaited<ReturnType<typeof publicResults>>, projects?: Awaited<ReturnType<typeof loadProjects>>}} [have]
+ *   data the caller already loaded, so it isn't read twice
+ */
+async function keyFigures({ results, projects } = {}) {
+  [results, projects] = await Promise.all([results ?? publicResults(), projects ?? loadProjects()]);
   const people = PEOPLE_METRICS.map((key) => results.find((r) => r.key === key)).find(Boolean) ?? null;
-  const figures = [
+  return [
     { key: 'impact.figures.people', value: people ? people.display.number : '0', source: people ? { type: 'metric', id: people.metricId } : { type: 'figure', id: 'people' }, isExample: Boolean(people?.isExample) },
-    // Counted from the published projects below, so these two can't disagree with the list.
+    // Counted from the published projects (Our impact lists them), so they agree.
     { key: 'impact.figures.projects', value: COUNT_FMT.format(projects.length), source: { type: 'figure', id: 'projects' }, isExample: projects.some((p) => p.isExample) },
     { key: 'impact.figures.provinces', value: COUNT_FMT.format(new Set(projects.map((p) => p.province.id)).size), source: { type: 'figure', id: 'provinces' }, isExample: projects.some((p) => p.isExample) },
   ];
+}
+
+async function impactData(req) {
+  const [projects, stories] = await Promise.all([loadProjects(), loadStories({ limit: 3 })]);
+  const [figures, tags] = await Promise.all([keyFigures({ projects }), tagsByProject(projects.map((p) => p.id))]);
 
   // Only tags that some shown project carries are offered, so no chip filters to nothing.
   const offered = new Map();
@@ -907,37 +916,8 @@ async function boardData(query) {
 // their own data-cms-source in the templates, example rows follow the setting, and
 // images come only from v_media_public_usable.
 
-// Home shows up to four headline results (§6.3); Our impact shows them all.
-const HOME_RESULTS = 4;
-
 /**
- * Home's Featured projects (§6.3 row 1, §7.7 "Featured list"): one card per pin the
- * tour shows, from the same listPublicPins() call that builds #pins-data, so the list
- * can never offer a project the map leaves out, and a card's index is its stop number
- * (what "Show on map" flies to). The public gate, the photo rule and the order all
- * live in services/pins.js. Cards use the thumbnail; the tour's card uses the full
- * photo through the API's URL.
- * @param {Awaited<ReturnType<typeof listPublicPins>>[number]} pin
- */
-function toFeaturedCard(pin) {
-  return {
-    id: pin.id,
-    tourOrder: pin.order,
-    title: pin.title,
-    text: pin.text,
-    area: pin.area,
-    focus: { id: pin.focus.id, key: pin.focus.key, name: pin.focus.name },
-    project: pin.project,
-    // §7.7 "See project": the business page for a business, else the project page.
-    projectUrl: pin.projectUrl,
-    isExample: pin.isExample,
-    photo: photoView(pin.photo),
-    metric: pin.metric,
-  };
-}
-
-/**
- * Home: up to four headline results, the Featured projects and the tour's data.
+ * Home: Our impact's three headline figures and the tour's data.
  * `pinsData` is the exact FeatureCollection GET /api/public/map-pins serves, for
  * <script type="application/json" id="pins-data"> (§7.10 "First paint"), so the tour
  * renders before its first poll. Staff previewing the site (?preview=1, or the
@@ -947,19 +927,15 @@ function toFeaturedCard(pin) {
  */
 async function homeData(req) {
   const previewPins = cmsMode(req) !== 'public';
-  const [results, pins] = await Promise.all([publicResults(), listPublicPins({ preview: previewPins })]);
+  const [figures, pins] = await Promise.all([keyFigures(), listPublicPins({ preview: previewPins })]);
   const pinsData = toFeatureCollection(pins);
   return {
-    results: results.slice(0, HOME_RESULTS),
-    pins: pins.map(toFeaturedCard),
+    figures,
     pinsData,
     // The API's ETag for this same body (it hashes the same JSON.stringify), so the
     // tour's first poll asks If-None-Match and an unchanged map costs a 304 (§7.10).
     pinsEtag: strongEtag(JSON.stringify(pinsData)),
     previewPins,
-    // §7.12 (1): the "Example data" chip and the list's example note show only while
-    // example pins (or sample photos or figures on a pin) are visible.
-    examplePins: pins.some((p) => p.isExample),
     // §7.1: the top bar floats over the map only on Home; the tour's files load from
     // <head> so the stage is styled on first paint and the module runs after parsing.
     bodyClass: 'site--map',

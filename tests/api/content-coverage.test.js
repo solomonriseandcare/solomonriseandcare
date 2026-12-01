@@ -382,7 +382,12 @@ before(async () => {
   routes = await publicRoutes(ROOT_DIR);
   // Records the site never links to: an invite link arrives by email, and an unknown
   // token renders the "link no longer works" page, which is public text too.
-  const samples = { '/invite/:token': ['/invite/this-link-does-not-exist'] };
+  // Nothing on the site links to the Our work pages any more (Home's pillar buttons and
+  // Our impact's Our work cards are gone), but they still answer, so check them too.
+  const samples = {
+    '/invite/:token': ['/invite/this-link-does-not-exist'],
+    '/our-work/:pillar': ['/our-work/education', '/our-work/basic-needs', '/our-work/job-creation'],
+  };
   const found = await discoverPages({
     routes,
     samples,
@@ -448,8 +453,12 @@ test('as signed-in staff: the Admin menu label and the "where does this number c
   }
   const rows = results.slice(start);
   assert.deepEqual(rows.filter((r) => !r.statusOk).map((r) => `${r.path} → ${r.status}`), []);
-  const home = await get('/', cookie);
-  assert.match(home.text, /data-cms-key="impact\.results\.source_link"/, 'the staff-only link really rendered, so this pass checked it');
+  // Figures with their staff-only source link are on project and Our work pages now.
+  let linked = false;
+  for (const { path } of pages.filter((pg) => /^\/(projects|our-work)\//.test(pg.path))) {
+    if (/data-cms-key="impact\.results\.source_link"/.test((await get(path, cookie)).text)) linked = true;
+  }
+  assert.ok(linked, 'the staff-only link really rendered, so this pass checked it');
   assert.equal(report(rows), '', 'nothing visible outside the CMS');
 });
 

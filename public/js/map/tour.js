@@ -23,7 +23,7 @@ import {
  setStage, setReduce, setPins, clearCache, buildTimeline, storyHeight, overview, evalState, snapTarget, toML,
  isPublic, byOrder, fromCollection, mapStyle, MAP_OPTIONS
 } from "./core.js";
-import { esc, fill, ART, PINI, ARROW, artHTML, cardBody, exampleBadge } from "./art.js";
+import { esc, fill, ARROW, artHTML, cardBody, exampleBadge } from "./art.js";
 import { drawCanvasBase, drawGraticule, drawLabels, accentRGB } from "./canvas.js";
 import { cardBox, drawConnector } from "./connector.js";
 
@@ -197,7 +197,7 @@ function apply(st) {
   const e = eio(it), m = reduce ? 0 : e * 42;
   w1.style.transform = `translateX(${-m}vw)`; w2.style.transform = `translateX(${m}vw)`;
   w1.style.opacity = w2.style.opacity = 1 - clamp(it * 1.5);
-  // Port: the pills are links now; once faded out they leave the tab order too.
+  // Port: once faded out, the hero's lines leave the tab order and the reading order too.
   his.forEach(h => { const o = 1 - clamp(it * 2.4); h.style.opacity = o; h.style.visibility = o > 0 ? "" : "hidden"; });
  }
  cue.style.opacity = 1 - clamp(it * 5);
@@ -233,16 +233,6 @@ function rebuild() {
    <button type="button" data-go="${i + 1}" aria-label="${esc(t(i < N - 1 ? "home.tour.next" : "home.tour.finish"))}">${ARROW(1)}</button></span></div></div></article>`).join("");
  pinsEl.innerHTML = pins.map((p, i) => `<button class="pin" type="button" data-go="${i}" data-n="${i + 1}" aria-label="${esc(t("home.tour.pin_label", {name: p.title, area: p.area}))}"><span class="tip">${esc(p.title)}</span></button>`).join("");
  $("rail").innerHTML = pins.map((p, i) => { const place = p.area.split(",")[0].replace(/ area$/, ""); return `<button type="button" data-go="${i}" aria-label="${esc(t("home.tour.rail_item", {place, name: p.title}))}"><span class="l">${esc(place)}</span><i></i></button>`; }).join("");
- // Port: the server drew the list (it works without JavaScript) from the same data as
- // #pins-data, so the first rebuild keeps it, with the thumbnails' sizes the server
- // knows (§16); it is redrawn when the data changes, and left alone in the editor,
- // whose markers it carries.
- if (all !== null && !staticMode) {
-  if (serverList) serverList = false;
-  else $("grid").innerHTML = pins.map((p, i) => `<article class="item surface-light" data-cms-source="pin:${esc(p.id)}" data-pin="${i}"><figure>${artHTML(p, "thumb")}${badge(p)}</figure><div class="cb">${cardBody(p, "h3", "h3", i + 1, CARD_WORDS)}
-  <a class="go" href="#story" data-go="${i}" aria-describedby="h3-${esc(p.id)}" data-cms-key="home.featured.show_on_map">${PINI}${esc(t("home.featured.show_on_map"))}</a></div></article>`).join("");
- }
- $("list-empty").hidden = N > 0 || all === null;
  cards = [...$("cards").querySelectorAll(".card")].map(el => ({el, art: el.querySelector("figure > *"), st: [...el.querySelectorAll(".st")], vis: false, img: el.querySelector("img[data-src]")}));
  pinEls = [...pinsEl.querySelectorAll(".pin")]; railBtns = [...$("rail").children];
  measure();
@@ -257,25 +247,14 @@ function rebuild() {
  dirty = true;
 }
 
-// Port (§7.12 rule 1, §7.13): the "Example data" chip in the hero, the list's example
-// note and the outro's example wording show exactly while example pins are visible,
+// Port (§7.12 rule 1, §7.13): the "Example data" chip in the hero and the outro's
+// example wording show exactly while example pins are visible,
 // which can change while the page is open (the setting, a newly published pin).
 function showExamples(on) {
  const kick = heroEl.querySelector(".kick"), chip = kick.querySelector(".chip");
  if (on && !chip) { const c = document.createElement("span"); c.className = "chip"; setText(c, "home.hero.example_chip"); kick.append(" ", c); }
  else if (!on && chip) { if (chip.previousSibling && chip.previousSibling.nodeType === 3) chip.previousSibling.remove(); chip.remove(); }
- const grid = $("grid"), note = grid.parentNode.querySelector(":scope > .note");
- if (on && !note) { const p = document.createElement("p"); p.className = "note"; setText(p, "home.featured.example_note"); grid.before(p); }
- else if (!on && note) note.remove();
  setText($("outro-p"), on ? "home.outro.text_example" : "home.outro.text");
-}
-
-// The server can't draw the illustrations (they are art.js code), so a list item
-// without a photo arrives with an empty <figure data-art>; this fills it in.
-function fillArt() {
- for (const f of document.querySelectorAll("#grid figure[data-art]")) {
-  if (!f.querySelector("svg, img") && ART[f.dataset.art]) f.insertAdjacentHTML("afterbegin", ART[f.dataset.art].svg());
- }
 }
 
 /* ---------- Sizing ---------- */
@@ -387,7 +366,7 @@ function cardTarget(i, forward) {
 // turns back into the public map after 30 s. The editor's static layout doesn't poll.
 const API = "/api/public/map-pins" + (story.dataset.preview === "1" ? "?preview=1" : ""), POLL_MS = 30000;
 const polls = !staticMode;
-let etag = null, lastBody = null, lastPoll = 0, serverList = false;
+let etag = null, lastBody = null, lastPoll = 0;
 // Port: a photo without its own description is read as the CMS's "Photo from
 // {project}" (project.photos.alt), as on the project pages; the API has no CMS words.
 function onData(list) { all = list.map(r => r.photo && !r.photoAlt ? Object.assign(r, {photoAlt: t("project.photos.alt", {project: r.title})}) : r); rebuild(); }
@@ -415,7 +394,7 @@ function initData() {
  const timer = setTimeout(() => { if (all === null) setText($("lede"), "home.hero.unreachable"); }, 10000);
  const fc = readJSON("pins-data");
  if (fc) {
-  clearTimeout(timer); serverList = true;
+  clearTimeout(timer);
   // The page's copy is the API's body, so its ETag (when the server printed it) lets
   // even the first poll come back 304 instead of downloading the same pins again.
   etag = $("pins-data").dataset.etag || null;
@@ -485,7 +464,6 @@ addEventListener("scroll", floatBar, {passive: true});
 addEventListener("resize", floatBar);
 
 /* ---------- Start ---------- */
-fillArt();
 if (document.fonts) {
  // A new face changes the pin labels' widths too (placeTip measures them again).
  document.fonts.ready.then(() => { tipW = []; dirty = true; });
@@ -531,14 +509,14 @@ if (staticMode) {
    else if (i < 0 && g.closest(".outro")) focusOnLanding(dur, () => focusable(heroEl.querySelector("h1")));
    return;
   }
-  // Port: only the tour's own anchors (§7.4 "#featured, #story"); the layout's skip
-  // link to #main must keep the browser's own jump, which also moves focus.
-  const a = e.target.closest('a[href="#story"], a[href="#featured"]'); if (!a) return;
+  // Port: only the tour's own anchors (#results, #story); the layout's skip link to
+  // #main must keep the browser's own jump, which also moves focus.
+  const a = e.target.closest('a[href="#story"], a[href="#results"]'); if (!a) return;
   const el = document.querySelector(a.getAttribute("href")); if (!el) return;
   e.preventDefault(); const y = a.getAttribute("href") === "#story" ? 0 : el.getBoundingClientRect().top + scrollY;
   scrollToY(y, clamp(Math.abs(y - scrollY) / 3000, .8, 2.2));
-  // "Skip the map tour" and "See featured projects" also move keyboard focus there.
-  if (el.id === "featured") el.focus({preventScroll: true});
+  // "Skip the map tour" also moves keyboard focus there.
+  if (el.id === "results") el.focus({preventScroll: true});
  });
  addEventListener("resize", resize);
  document.addEventListener("mouseover", onPoint);

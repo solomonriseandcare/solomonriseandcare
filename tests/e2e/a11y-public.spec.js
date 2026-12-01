@@ -55,7 +55,8 @@ let found = null;
 async function publicPages(request) {
   if (found) return found;
   const { pages } = await discoverPages({
-    start: ['/', '/login', '/invite'],
+    // Nothing links to the Our work pages any more, so the crawl starts there too.
+    start: ['/', '/login', '/invite', '/our-work/education', '/our-work/basic-needs', '/our-work/job-creation'],
     get: async (path) => {
       const res = await request.get(path);
       const html = (res.headers()['content-type'] ?? '').includes('text/html') && res.ok() ? await res.text() : null;

@@ -3,8 +3,7 @@
   prototype's markup with the porting map's changes: the site top bar replaces the
   prototype's header, so the "Example data" chip moved into the hero (shown only while
   example pins are visible, §7.12 rule 1) and there is no "Edit pins"; the hero carries
-  the mission line and its pills link to the Our work pages; every word is a CMS
-  block; the outro has §7.12 rule 8's three buttons. Added for the real site: the
+  the mission line and the scroll hint; every word is a CMS block; the outro has §7.12 rule 8's three buttons. Added for the real site: the
   owner's optional hero picture, the "Reduce motion" toggle (§7.11) and "Load
   detailed map" (§7.12 rule 3).
 
@@ -29,12 +28,6 @@
       <h1><%- cms.text('home.hero.title_word_1', { attrs: { id: 'w1' } }) %> <%- cms.text('home.hero.title_word_2', { attrs: { id: 'w2' } }) %></h1>
       <%- cms.text('home.hero.intro', { tag: 'p', attrs: { class: 'mission hi' } }) %>
       <%- cms.text(ledeKey, { tag: 'p', attrs: { class: 'lede hi', id: 'lede' }, vars: { how_many: tour.howMany.toLowerCase() } }) %>
-      <%# page-hero__pills: the class every page's pillar pills share (public-pages tests). -%>
-      <div class="pillars hi page-hero__pills">
-        <%- cms.link('home.hero.pill_education') %>
-        <%- cms.link('home.hero.pill_basic_needs') %>
-        <%- cms.link('home.hero.pill_jobs') %>
-      </div>
     </div>
     <div class="cue" id="cue" aria-hidden="true"><%- cms.text('home.tour.cue') %><i></i></div>
     <div id="cards"></div>
@@ -49,7 +42,7 @@
       <%- cms.text(tour.examples ? 'home.outro.text_example' : 'home.outro.text', { tag: 'p', attrs: { id: 'outro-p' } }) %>
       <div class="btns">
         <%- cms.text('home.outro.get_involved', { tag: 'a', attrs: { class: 'btn pri', href: '/get-involved' } }) %>
-        <%- cms.text('home.outro.see_featured', { tag: 'a', attrs: { class: 'btn', href: '#featured' } }) %>
+        <%- cms.text('home.outro.see_projects', { tag: 'a', attrs: { class: 'btn', href: '/about/impact#our-work' } }) %>
         <%- cms.text('home.outro.back', { tag: 'button', attrs: { class: 'btn', type: 'button', 'data-go': '-1' } }) %>
       </div>
     </div>
