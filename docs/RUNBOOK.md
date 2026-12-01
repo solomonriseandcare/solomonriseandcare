@@ -101,7 +101,7 @@ It takes about an hour, most of it waiting for RDS.
 
 | Date (UTC) | Restored as of | Restore took | Smoke result | Done by | Notes |
 |---|---|---|---|---|---|
-| Not yet run | | | | | |
+| 2026-12-01 20:41 | 2026-12-01 20:24:21 (latest restorable time of `srca-prod-db`) | About 14 minutes (available 20:38) | All 11 checks passed (`npm run smoke` against the app on `localhost:8080` in the `srca-dbinit` VPC environment, Node 20) | The team, with Claude Code | Restored into the private subnets with `db-sg` as `srca-restore-test`, then deleted (no final snapshot). Production was not touched. The data was the demo seed plus the admin and field demo accounts |
 
 ## The SES sandbox
 
@@ -167,7 +167,7 @@ two-factor sign-in, and no team member left with access unless SRCA wants it.
       (`twa/README.md`).
 - [ ] **Source code**: the GitHub repository is owned by SRCA's organisation, and
       `README.md` explains how to deploy.
-- [ ] **This runbook**: the restore test has been run at least once and recorded above.
+- [x] **This runbook**: the restore test has been run at least once and recorded above (2026-12-01).
 
 ## CloudShell commands for the IS 404 PDF
 
