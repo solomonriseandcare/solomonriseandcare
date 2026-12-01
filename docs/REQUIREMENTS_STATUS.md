@@ -48,7 +48,7 @@ version 1.0, by decision) · **Optional**.
 
 | Requirement | Status | Evidence |
 |---|---|---|
-| HTTPS | Partial | App fallback redirect from `X-Forwarded-Proto: http` and HSTS on the custom domain: `src/middleware/https.js`, `tests/api/health.test.js`. Load-balancer redirect and certificate: phase 8 |
+| HTTPS | Done | ACM certificate on the load balancer's HTTPS listener (TLS 1.3/1.2 policy), nginx's 301 from `X-Forwarded-Proto: http` (`.platform/nginx/conf.d/elasticbeanstalk/https_redirect.conf`) and the app's fallback (`src/middleware/https.js`, `tests/api/health.test.js`); HSTS on the custom domain. Verified on the deployed preview 2026-12-01: `http://` answers 301 to `https://`, and `/api/health/deep` sees the visitor's real IP over `https` |
 | RBAC | Done | `requireRole` / `requireCan` on every admin route; a field account can't open `/admin`; a viewer can't edit, review or export; an editor can't export or see the audit log; nobody approves their own entry (403 `own_entry`, also refused by the database): `tests/api/roles.test.js`, `tests/api/admin-shell.test.js`, `tests/api/review.test.js` (§21.1 #4). Field-only accounts see only public media, their own uploads and their projects' photos: `tests/api/media-serving.test.js` |
 | MFA | Done | TOTP (6 digits, 30 s, ±1 step, each code once), AES-256-GCM-encrypted secrets, 10 hashed single-use recovery codes, re-check after 15 minutes before sensitive actions: `tests/api/auth.test.js` |
 | Passwords | Done | bcrypt cost 12, at least 12 characters, common-password list, 5-try lockout for 15 minutes, generic errors: `tests/api/auth.test.js` |

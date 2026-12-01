@@ -24,7 +24,7 @@ CloudShell (in the console, signed in with an administrator role), after
 | Check | What it tells you | How |
 |---|---|---|
 | `GET /api/health` | The app process answers. It does not touch the database, so a slow database cannot take every instance out of service. The load balancer calls it regularly on each instance; Beanstalk's own health check uses it too. | `curl -sS https://solomonriseandcare.org/api/health` → `{"ok":true,"time":"…"}` |
-| `GET /api/health/deep` | Signed-in admins only. The database answers, and the client address and protocol the app sees (the proxy setting is right when `client.ip` is your own public address and `client.protocol` is `https`). | Open it in the browser while signed in as an admin. |
+| `GET /api/health/deep` | Signed-in admins only. The database answers, and the client address and protocol the app sees (the proxy setting is right when `client.ip` is your own public address and `client.protocol` is `https`). | Open it in the browser while signed in as an admin. Checked on the preview 2026-12-01: `client.ip` was the admin's own public address and `client.protocol` was `https`, so `TRUST_PROXY_HOPS` = 2 (load balancer, then nginx) is right. |
 | Beanstalk environment health | `Green` / `Ok` when every instance passes. | `infra/README.md` step (g), first block. |
 | Instances | Health, Availability Zone and causes per instance. | Step (g), second block, item 5. |
 | Whole site, read-only | 11 GETs: health, the main public pages, sign-in, the public APIs, the field app, and the admin redirect. | `BASE_URL=https://solomonriseandcare.org node ~/srca/scripts/smoke.mjs` → `All 11 checks passed.` |
