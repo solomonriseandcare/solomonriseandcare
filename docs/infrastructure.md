@@ -13,11 +13,11 @@ Fill this in as accounts are created. Do not put passwords here.
 | Service | Login email | Owner | Monthly cost | Where MFA lives |
 |---|---|---|---|---|
 | Google Workspace | admin@solomonriseandcare.org | SRCA | ~$7 ($0 with Nonprofits) | |
-| AWS (management account) | admin+aws@solomonriseandcare.org | SRCA | | |
-| GitHub | admin+github@solomonriseandcare.org | SRCA | | |
+| AWS (management account) | admin@solomonriseandcare.org | SRCA | | |
+| GitHub | admin@solomonriseandcare.org | SRCA | | |
 | Cloudflare | | SRCA | | |
 | Domain registrar | | SRCA | | |
-| Google Play Console | admin+play@solomonriseandcare.org | SRCA | $25 one-time | |
+| Google Play Console | admin@solomonriseandcare.org | SRCA | $25 one-time | |
 
 ## Google Workspace
 
