@@ -3211,9 +3211,12 @@ The user asked for these changes on 2026-12-01, one at a time, after §48.
 - **"WASH" is written "wash"** ("Wash" at the start of a title or sentence) across the
   site's own text: About's What we do, Home's and Our impact's figure label, and the
   projects loader's programs, numbers, map cards and text (user request, 2026-12-01).
-  The metric's key stays `wash_stations_built`. One photo's description and caption in
-  Photos & files ("A completed WASH station") came from SRCA's photo list and is left
-  for staff to change there.
+  The metric's key stays `wash_stations_built`. One photo's description and caption
+  ("A completed WASH station") came from the team's photos.json, which never enters
+  git, so the correction is `PHOTO_TEXT` in `scripts/client-content/content.js`: the
+  client-content loader uses it in place of photos.json's words, and corrects a photo
+  already in the library while it still shows photos.json's own words ("reword"),
+  never words staff changed in Photos & files.
 - **The projects loader now brings its own earlier words up to date**
   (`scripts/load-srca-projects.mjs`): an existing program's summary, goals and map card
   while their live version is the loader's (its change note) with no draft on top; its

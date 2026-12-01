@@ -58,6 +58,20 @@ export const GOALS_NOTE = `The team’s goals from SRCA’s Future Planning and 
 /** Did the loader write a version with this change note? */
 export const isLoaderNote = (note) => typeof note === 'string' && note.endsWith(LOADER_NOTE_END);
 
+/**
+ * Photo words the team corrected after photos.json was written (file → fields, in
+ * photos.json's names). They replace photos.json's words for that file. A photo already
+ * in the library that still shows photos.json's own words gets these on the next run;
+ * words staff changed in Photos & files are left alone. ("wash", not "WASH": user
+ * request, 2026-12-01.)
+ */
+export const PHOTO_TEXT = Object.freeze({
+  '28-wash-station.jpg': Object.freeze({
+    alt_text: 'A completed wash station: a water tank and a concrete washing sink beside a home, with a community member and SRCA’s founders.',
+    caption: 'A completed wash station',
+  }),
+});
+
 /** The audit log's actor for everything the loader does (no staff account is involved). */
 export const ACTOR_LABEL = 'command line (client content)';
 

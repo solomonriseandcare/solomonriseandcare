@@ -54,7 +54,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { ACTOR_LABEL, BLOCKS, BOARD, CHANGE_NOTE, HELD_BACK, PHOTO_CREDIT, PHOTOS_NEVER_LOADED, isLoaderNote } from './client-content/content.js';
+import { ACTOR_LABEL, BLOCKS, BOARD, CHANGE_NOTE, HELD_BACK, PHOTO_CREDIT, PHOTO_TEXT, PHOTOS_NEVER_LOADED, isLoaderNote } from './client-content/content.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /** Where the team keeps SRCA's materials, next to the repository (never inside it). */
@@ -398,7 +398,8 @@ export async function main(argv = process.argv.slice(2), { log = console.log, on
         photos.push({ file: entry.file, pillar: entry.pillar ?? null, action: 'skip', reason });
         continue;
       }
-      const ph = preparePhoto(manifest.dir, entry, media);
+      // The team's corrections to photos.json's words, if any (PHOTO_TEXT).
+      const ph = preparePhoto(manifest.dir, { ...entry, ...(PHOTO_TEXT[entry.file] ?? {}) }, media);
       if (ph.action === 'error') {
         photos.push(ph);
         continue;
@@ -412,9 +413,15 @@ export async function main(argv = process.argv.slice(2), { log = console.log, on
         .where({ 'm.sha256': ph.sha256, 'm.kind': 'site_image' })
         .whereRaw(`not ${media.BOARD_FILE_SQL}`)
         .orderBy('m.created_at')
-        .select('m.id', 'm.deleted_at');
+        .select('m.id', 'm.deleted_at', 'm.alt_text', 'm.caption');
       const kept = rows.find((r) => !r.deleted_at);
-      if (kept) photos.push({ ...ph, action: 'same', mediaId: kept.id });
+      // A photo already loaded keeps its words, unless they are still photos.json's own
+      // and the team has corrected them since (PHOTO_TEXT): then the correction is made.
+      const fix = PHOTO_TEXT[entry.file];
+      const wordsDiffer = kept && ((kept.alt_text ?? '') !== ph.fields.altText || (kept.caption ?? null) !== (ph.fields.caption ?? null));
+      const stillOriginal = kept && (kept.alt_text ?? '') === String(entry.alt_text ?? '').trim() && (kept.caption ?? null) === (entry.caption ?? null);
+      if (kept && fix && wordsDiffer && stillOriginal) photos.push({ ...ph, action: 'reword', mediaId: kept.id });
+      else if (kept) photos.push({ ...ph, action: 'same', mediaId: kept.id });
       else if (rows.length) photos.push({ ...ph, action: 'removed', mediaId: rows[0].id, reason: 'removed from the library by staff earlier; not added again' });
       else photos.push({ ...ph, action: 'add' });
     }
@@ -432,6 +439,7 @@ export async function main(argv = process.argv.slice(2), { log = console.log, on
     itemsToPublish: board.filter((m) => m.action === 'publish').length,
     itemsSame: board.filter((m) => m.action === 'same').length,
     photosToAdd: photos.filter((p) => p.action === 'add').length,
+    photosToReword: photos.filter((p) => p.action === 'reword').length,
     photosSame: photos.filter((p) => p.action === 'same').length,
     photosSkipped: photos.filter((p) => p.action === 'skip' || p.action === 'removed').length,
     photoErrors: photoErrors.length,
@@ -493,10 +501,10 @@ export async function main(argv = process.argv.slice(2), { log = console.log, on
   }
   const textWork = counts.blocksToPublish + counts.itemsToAdd + counts.itemsToPublish;
   if (!opts.apply) {
-    log(`Would publish ${counts.blocksToPublish} block(s), add ${counts.itemsToAdd} and publish ${counts.itemsToAdd + counts.itemsToPublish} list item(s), and load ${counts.photosToAdd} photo(s). ${counts.blocksSame + counts.itemsSame + counts.photosSame} already done, ${counts.blocksEdited + counts.blocksKept + counts.blocksConflict} block(s) left alone, ${counts.photosSkipped} photo(s) skipped.`);
+    log(`Would publish ${counts.blocksToPublish} block(s), add ${counts.itemsToAdd} and publish ${counts.itemsToAdd + counts.itemsToPublish} list item(s), and load ${counts.photosToAdd} photo(s)${counts.photosToReword ? ` and correct the words of ${counts.photosToReword}` : ''}. ${counts.blocksSame + counts.itemsSame + counts.photosSame} already done, ${counts.blocksEdited + counts.blocksKept + counts.blocksConflict} block(s) left alone, ${counts.photosSkipped} photo(s) skipped.`);
     return result;
   }
-  if (!textWork && !counts.photosToAdd) {
+  if (!textWork && !counts.photosToAdd && !counts.photosToReword) {
     log(needsAttention ? 'Nothing was changed. Some items need a person (listed above).' : 'Nothing to change: everything is already in place.');
     return result;
   }
@@ -580,13 +588,19 @@ export async function main(argv = process.argv.slice(2), { log = console.log, on
     p.action = duplicate ? 'same' : 'loaded';
     if (!duplicate) loaded += 1;
   }
+  let reworded = 0;
+  for (const p of photos.filter((x) => x.action === 'reword')) {
+    await media.updateLibraryItem(p.mediaId, { altText: p.fields.altText, caption: p.fields.caption ?? '' }, { req });
+    p.action = 'reworded';
+    reworded += 1;
+  }
   cms.clearCache();
 
   result.blocks = blocks;
   result.board = board;
   result.photos = photos.map(({ data, thumb, ...p }) => p);
-  result.counts = { ...counts, published, photosLoaded: loaded };
-  log(`Done: ${published} change(s) published (${blocks.filter((b) => b.action === 'published').length} block(s), ${board.filter((m) => m.action === 'published').length} list item(s)) and ${loaded} photo(s) loaded.`);
+  result.counts = { ...counts, published, photosLoaded: loaded, photosReworded: reworded };
+  log(`Done: ${published} change(s) published (${blocks.filter((b) => b.action === 'published').length} block(s), ${board.filter((m) => m.action === 'published').length} list item(s)) and ${loaded} photo(s) loaded${reworded ? `, ${reworded} photo(s) reworded` : ''}.`);
   if (published) log('Visitors see the new text within 30 seconds. Every change is in Activity and can be undone from "See earlier versions".');
   if (needsAttention) log('Some items were left alone (listed above). Deal with them, then run this again.');
   return result;

@@ -523,6 +523,32 @@ describe('client content loader', () => {
     await website.discardBlock(key);
   });
 
+  test('the team’s corrections to a photo’s words (PHOTO_TEXT) replace photos.json’s, but never words staff changed', async () => {
+    const fix = content.PHOTO_TEXT['28-wash-station.jpg'];
+    const original = { people_in_photo: 'yes', alt_text: 'A completed WASH station beside a home.', caption: 'A completed WASH station' };
+    const wash = { file: '28-wash-station.jpg', data: makeJpeg({ width: 640, height: 480, seed: 728 }), thumb: makeJpeg({ width: 320, height: 240, seed: 728 }), entry: original };
+    const d = contentFolder('srca-client-wash-', [wash]);
+    try {
+      const go = () => main(['--photos-only', '--apply', '--content-dir', d], { log: quiet });
+      const row = () => db('media').where({ sha256: sha256(wash.data) }).whereNull('deleted_at').first('id', 'alt_text', 'caption');
+      // A new photo is loaded with the corrected words.
+      await go();
+      assert.deepEqual(await row().then((r) => [r.alt_text, r.caption]), [fix.alt_text, fix.caption]);
+      // Loaded earlier with photos.json's own words: corrected on the next run.
+      await db('media').where({ id: (await row()).id }).update({ alt_text: original.alt_text, caption: original.caption });
+      const out = await go();
+      assert.equal(out.photos.find((p) => p.file === wash.file).action, 'reworded');
+      assert.deepEqual(await row().then((r) => [r.alt_text, r.caption]), [fix.alt_text, fix.caption]);
+      // Words staff wrote in Photos & files are kept.
+      await db('media').where({ id: (await row()).id }).update({ alt_text: 'Staff wrote this.' });
+      const kept = await go();
+      assert.equal(kept.photos.find((p) => p.file === wash.file).action, 'same');
+      assert.equal((await row()).alt_text, 'Staff wrote this.');
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
   test('a photos.json field the library refuses stops --apply before anything is written', async () => {
     const good = { file: 'e-good.jpg', data: makeJpeg({ width: 320, height: 240, seed: 801 }), thumb: makeJpeg({ width: 320, height: 240, seed: 801 }), entry: { people_in_photo: 'none', alt_text: 'A tank.', caption: 'Fine' } };
     const long = { file: 'f-long.jpg', data: makeJpeg({ width: 320, height: 240, seed: 802 }), thumb: makeJpeg({ width: 320, height: 240, seed: 802 }), entry: { people_in_photo: 'none', alt_text: 'Another tank.', caption: 'x'.repeat(600) } };
