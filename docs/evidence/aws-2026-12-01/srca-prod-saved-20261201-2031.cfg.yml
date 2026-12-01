@@ -1,0 +1,64 @@
+EnvironmentConfigurationMetadata:
+  Description: Configuration created from the EB CLI using "eb config save".
+  DateCreated: '1796157101000'
+  DateModified: '1796157101000'
+Platform:
+  PlatformArn: arn:aws:elasticbeanstalk:ap-southeast-2::platform/Node.js 24 running
+    on 64bit Amazon Linux 2023/6.12.4
+OptionSettings:
+  aws:ec2:instances:
+    InstanceTypes: t4g.small
+    SupportedArchitectures: arm64
+  aws:elasticbeanstalk:application:environment:
+    AWS_REGION: ap-southeast-2
+    TWA_SHA256_FINGERPRINTS: 2A:34:F3:44:35:41:CD:A5:9A:A7:E3:76:51:9F:00:8B:21:84:C8:FE:14:8E:F8:FC:43:DA:78:DC:1A:DC:15:39
+    DB_SSL: true
+    DB_PORT: '5432'
+    EMAIL_MODE: ses
+    STAFF_TZ: America/Denver
+    MAIL_FROM: hello@solomonriseandcare.org
+    TWA_PACKAGE_NAME: org.solomonriseandcare.field
+    DB_NAME: srca
+    NODE_ENV: production
+    PUBLIC_BASE_URL: https://preview-rl9vjv.solomonriseandcare.org
+    DB_HOST: srca-prod-db.c90aeu4e0rd3.ap-southeast-2.rds.amazonaws.com
+  aws:elasticbeanstalk:cloudwatch:logs:
+    RetentionInDays: '14'
+    DeleteOnTerminate: false
+    StreamLogs: true
+  aws:elasticbeanstalk:environment:
+    ServiceRole: aws-elasticbeanstalk-service-role
+    EnvironmentType: LoadBalanced
+    LoadBalancerType: application
+  aws:ec2:vpc:
+    Subnets: subnet-0cd88766b4147865d,subnet-0a706a70769a0a36f
+    VPCId: vpc-02100044d1ae66a2b
+    ELBSubnets: subnet-0cd88766b4147865d,subnet-0a706a70769a0a36f
+    ELBScheme: public
+    AssociatePublicIpAddress: true
+  aws:elbv2:listener:443:
+    ListenerEnabled: true
+    SSLCertificateArns: arn:aws:acm:ap-southeast-2:366622680836:certificate/5dc4e16d-667c-4387-8c50-080ea7aa2cc4
+    Protocol: HTTPS
+  aws:elbv2:loadbalancer:
+    SecurityGroups: sg-0c2741997cef19727
+  aws:autoscaling:launchconfiguration:
+    SecurityGroups: sg-04702a24154675a6c
+    DisableDefaultEC2SecurityGroup: true
+    IamInstanceProfile: srca-eb-ec2-role
+  aws:elasticbeanstalk:application:environmentsecrets:
+    MFA_ENC_KEY: arn:aws:secretsmanager:ap-southeast-2:366622680836:secret:srca/prod/app-Brxfll:MFA_ENC_KEY
+    DB_USERNAME: arn:aws:secretsmanager:ap-southeast-2:366622680836:secret:srca/prod/db-app-zHwv8h:username
+    SESSION_SECRET: arn:aws:secretsmanager:ap-southeast-2:366622680836:secret:srca/prod/app-Brxfll:SESSION_SECRET
+    DB_PASSWORD: arn:aws:secretsmanager:ap-southeast-2:366622680836:secret:srca/prod/db-app-zHwv8h:password
+    IP_HASH_SALT: arn:aws:secretsmanager:ap-southeast-2:366622680836:secret:srca/prod/app-Brxfll:IP_HASH_SALT
+  aws:autoscaling:asg:
+    MinSize: '1'
+    MaxSize: '2'
+EnvironmentTier:
+  Type: Standard
+  Name: WebServer
+AWSConfigurationTemplateVersion: 1.1.0.0
+Tags:
+  Project: srca
+  Environment: prod

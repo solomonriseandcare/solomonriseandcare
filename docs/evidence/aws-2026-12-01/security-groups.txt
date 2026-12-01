@@ -1,0 +1,11 @@
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+|                                                                               DescribeSecurityGroups                                                                               |
++-----------------------------------------------------------------------+-----------------------+------------------------------------------------------------------------------------+
+|  srca-prod-alb-sg                                                     |  sg-0c2741997cef19727 |  alb-sg - HTTP and HTTPS from anywhere to the load balancer                        |
+|  default                                                              |  sg-02b687a978806fdac |  default VPC security group                                                        |
+|  srca-prod-db-sg                                                      |  sg-07c0eafdf91b0dbf6 |  db-sg - PostgreSQL from app-sg and cloudshell-sg only                             |
+|  awseb-e-vbuhpcsnsj-stack-AWSEBLoadBalancerSecurityGroup-4RIxOnDrqDzC |  sg-0795138d17441478e |  Load Balancer Security Group                                                      |
+|  srca-prod-dbinit-endpoint-sg                                         |  sg-0cccedb668e9498ab |  HTTPS from cloudshell-sg to the temporary Secrets Manager endpoint                |
+|  srca-prod-app-sg                                                     |  sg-04702a24154675a6c |  app-sg - port 80 from the load balancer only                                      |
+|  srca-prod-cloudshell-sg                                              |  sg-0dc7e3e305db3556a |  cloudshell-sg - no inbound traffic; source group for CloudShell VPC environments  |
++-----------------------------------------------------------------------+-----------------------+------------------------------------------------------------------------------------+
