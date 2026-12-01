@@ -85,9 +85,9 @@ export const blocks = [
   { key: 'home.outro.back', page: PAGE, section: 'End of the map tour', label: 'Button that goes back to the start of the tour', type: 'text', default: 'Back to the start', maxLength: 40, required: true },
 
   // The section shows Our impact's three headline figures; their words are edited there.
-  // The three headline figures (keyFigures in src/routes/public.js). Their keys keep
-  // the impact.figures.* names they had when Our impact showed them too; since the
-  // team asked for a results table there (2026-12-01), only Home shows them.
+  // The three headline figures (keyFigures in src/routes/public.js), shown on Home and
+  // in Our impact's header (above its results table), so they keep impact.figures.*
+  // names; one wording serves both pages.
   {
     key: 'impact.figures.people',
     page: PAGE,

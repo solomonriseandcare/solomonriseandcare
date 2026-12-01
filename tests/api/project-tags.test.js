@@ -159,7 +159,11 @@ describe('Our impact', () => {
       assert.equal(table, null);
       assert.ok(doc.querySelector('#results [data-cms-key="impact.results.empty"]'));
     }
-    assert.equal(doc.querySelector('.impact-figures'), null, 'no figure boxes');
+    // The three headline figures sit in the header, above the table (user request).
+    const figures = doc.querySelectorAll('.impact-figures .impact-figure');
+    assert.deepEqual(figures.map((f) => text(f.querySelector('.impact-figure__label'))), ['People reached', 'Projects', 'Provinces reached']);
+    const hero = doc.querySelector('.page-hero.page-hero--joined');
+    assert.ok(hero?.nextElementSibling?.classList.contains('impact-figures'), 'the figures follow the banner');
 
     const card = (id) => doc.querySelector(`[data-impact-card][data-cms-source="project:${id}"]`);
     assert.deepEqual(card(school.id).querySelectorAll('.pill').map(text), ['Education']);
