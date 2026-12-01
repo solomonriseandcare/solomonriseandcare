@@ -8,7 +8,7 @@
 // list) in one place. The heading's intro is therefore a neutral line rather than a
 // second copy of the mission.
 
-import { pageBasics, placeholderRich, heading, SEED } from './_page.js';
+import { pageBasics, placeholderRich, heading, SEED, heroImage } from './_page.js';
 
 const PAGE = 'About';
 
@@ -19,7 +19,7 @@ export const blocks = [
     title: 'About',
     description: 'About Solomon Rise & Care Association (SRCA), a nonprofit charitable association in the Solomon Islands established in 2025.',
     heading: 'About SRCA',
-    intro: 'Who we are, how we started and who we work with.',
+    image: heroImage('about'),
   }),
 
   heading({ key: 'about.mission.heading', page: PAGE, section: 'Our mission', text: 'Our mission' }),

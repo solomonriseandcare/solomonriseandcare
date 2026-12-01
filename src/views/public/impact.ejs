@@ -5,14 +5,7 @@
     The tag chips are plain links (?tag=…) answered by the server, so they work without
     JavaScript; public/js/site/impact.js then filters in place. Every card is rendered
     and those outside the filter carry `hidden`, so both paths show the same cards. -%>
-<section class="page-hero page-hero--photo surface-dark">
-  <div class="page-hero__bg" aria-hidden="true">
-    <%- cms.img('impact.hero.image', { attrs: { class: 'page-hero__bg-img', loading: 'eager', fetchpriority: 'high' } }) %>
-  </div>
-  <div class="wrap">
-    <%- cms.text(hero.titleKey ?? 'impact.hero.title', { tag: 'h1', attrs: { class: 'page-hero__title' } }) %>
-  </div>
-</section>
+<%- include("../partials/public/page-hero", { hero, joined: true }) %>
 
 <section class="impact-figures surface-dark" aria-label="<%= cms.value('impact.figures.label') %>">
   <div class="wrap">

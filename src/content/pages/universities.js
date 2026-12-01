@@ -5,7 +5,7 @@
 // enforces (apply → rubric review → milestone funding with progress reports), not a
 // promise of funding.
 
-import { pageBasics, heading } from './_page.js';
+import { pageBasics, heading, heroImage } from './_page.js';
 
 const PAGE = 'Universities';
 
@@ -16,7 +16,7 @@ export const blocks = [
     title: 'University project board',
     description: 'Open problems that university student teams can apply to work on with Solomon Rise & Care Association (SRCA).',
     heading: 'University project board',
-    intro: 'Open problems that university student teams can apply to work on with SRCA.',
+    image: heroImage('universities'),
   }),
 
   heading({ key: 'universities.problems.heading', page: PAGE, section: 'Open problems', text: 'Open problems' }),

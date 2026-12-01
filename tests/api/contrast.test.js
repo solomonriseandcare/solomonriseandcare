@@ -1295,7 +1295,7 @@ test('every public page: every colour pair meets WCAG AA, and coral is never sma
   });
   const seen = new Set();
   let home = null;
-  let about = null;
+  let project = null;
   for (const { path: p, status } of pages) {
     if (status !== 200 && status !== 410) continue;
     // One page per template is enough for colours: the six project pages share one.
@@ -1305,13 +1305,14 @@ test('every public page: every colour pair meets WCAG AA, and coral is never sma
     const res = await request.get(p);
     const cascade = await checkHtml(p, res.text);
     if (p === '/') home = cascade;
-    if (p === '/about') about = cascade;
+    if (!project && p.startsWith('/projects/')) project = cascade;
   }
   // The cascade really reads the stylesheets: these are §6.4's own pairs, found on Home.
   const desktop = { vp: VIEWPORTS[2] };
   // Home's hero is the tour's since phase 5 (tour.css), so the page hero's pair is
-  // read on About, and Home's kicker over the stage gradient's first stop (§7.1).
-  assert.deepEqual(probe(about, '.page-hero__intro'), { fg: '#a7c3c1', bg: '#041e26', px: 17 }, 'hero intro: text2 on deep');
+  // read on a project page (whose summary is its intro; the CMS pages' intros start
+  // empty), and Home's kicker over the stage gradient's first stop (§7.1).
+  assert.deepEqual(probe(project, '.page-hero__intro'), { fg: '#a7c3c1', bg: '#041e26', px: 17 }, 'hero intro: text2 on deep');
   assert.deepEqual(probe(home, '.kick'), { fg: '#5fd3c6', bg: '#0c4655', px: 15 }, 'tour kicker: lagoon on the stage');
   assert.equal(probe(home, '#site-menu-about a', desktop).bg, '#fbfcfa', 'desktop dropdown: a light card');
   assert.equal(probe(home, '#site-menu-about a', desktop).fg, '#0b2f38', 'with ink links');

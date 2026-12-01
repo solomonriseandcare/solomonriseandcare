@@ -4,7 +4,7 @@
 // partnership listed are the inquiry form's own types of support (§6.3: funding,
 // student projects, mentoring, expertise, in-kind), not claims about past partners.
 
-import { pageBasics, heading } from './_page.js';
+import { pageBasics, heading, heroImage } from './_page.js';
 
 const PAGE = 'Nonprofits';
 
@@ -15,7 +15,7 @@ export const blocks = [
     title: 'Partner as a nonprofit',
     description: 'How Solomon Rise & Care Association (SRCA) works with other nonprofits and NGOs.',
     heading: 'Partner with us as a nonprofit',
-    intro: 'Tell us about your organization and the work you have in mind, and our team will get back to you.',
+    image: heroImage('nonprofits'),
   }),
 
   heading({ key: 'nonprofits.how.heading', page: PAGE, section: 'How we partner', text: 'How we partner with nonprofits' }),

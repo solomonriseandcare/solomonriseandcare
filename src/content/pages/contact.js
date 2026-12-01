@@ -4,7 +4,7 @@
 // global.js): the page shows that same block, so the owner fills it in once and the
 // footer and this page can never disagree.
 
-import { pageBasics, placeholderRich, heading } from './_page.js';
+import { pageBasics, placeholderRich, heading, heroImage } from './_page.js';
 
 const PAGE = 'Contact';
 
@@ -15,7 +15,7 @@ export const blocks = [
     title: 'Contact',
     description: 'Get in touch with Solomon Rise & Care Association (SRCA).',
     heading: 'Contact us',
-    intro: 'Send us a message and our team will get back to you.',
+    image: heroImage('contact'),
   }),
 
   heading({ key: 'contact.people.heading', page: PAGE, section: 'People to contact', text: 'Who to contact' }),

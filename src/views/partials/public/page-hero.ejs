@@ -1,16 +1,26 @@
 <%#
-  The dark band at the top of every inner page (§6.4: hero areas are dark, inner-page
-  h1 is clamp(44px, 7vw, 96px)).
-    hero     { titleKey, introKey, introRich } resolved by src/routes/public.js
+  The banner at the top of every inner page (§6.4: hero areas are dark, inner-page
+  h1 is clamp(44px, 7vw, 96px)): the heading over the page's own photo under a dark
+  wash, and the introduction under it when staff have written one.
+    hero     { titleKey, introKey, introRich, imageKey } resolved by src/routes/public.js
     heading  text from a database record, used when hero.titleKey is null
     source   { type, id } for that record, so the editor and the content-coverage test
              know where the words come from (§8.1)
     example  true on sample records: shows the "Example" badge (§2.3)
+    photo    { src, width, height, mediaId } a photo to use instead of the page's own
+    joined   true when a dark band follows (Our impact's figures): the photo fades
+             into it with no edge
+  The introduction is empty by default. Visitors then see the heading alone; in the
+  editor the empty line stays, outlined, so it can be clicked and filled in.
 -%>
 <%
   const h = locals.hero ?? {};
+  const editing = cms.mode === 'edit';
+  const introShown = h.introKey && (editing || String(cms.value(h.introKey) ?? '').trim() !== '');
+  const hasPhoto = Boolean(h.imageKey || locals.photo?.src);
 -%>
-<section class="page-hero surface-dark">
+<section class="page-hero surface-dark<%= hasPhoto ? ' page-hero--photo' : '' %><%= locals.joined ? ' page-hero--joined' : '' %>">
+  <%- include('page-hero-bg', { imageKey: h.imageKey, photo: locals.photo }) %>
   <div class="wrap">
 <% if (locals.example) { -%>
     <p class="page-hero__meta"><%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %></p>
@@ -20,7 +30,7 @@
 <% } else if (locals.heading) { -%>
     <h1 class="page-hero__title"<%- cms.source(source.type, source.id) %>><%= heading %></h1>
 <% } -%>
-<% if (h.introKey) { -%>
+<% if (introShown) { -%>
     <%- h.introRich
       ? cms.rich(h.introKey, { attrs: { class: 'page-hero__intro' } })
       : cms.text(h.introKey, { tag: 'p', attrs: { class: 'page-hero__intro' } }) %>

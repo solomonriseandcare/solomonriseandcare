@@ -6,7 +6,7 @@
 // shown on the board and on the three Our work pages, and the status words also label
 // project pages, so the owner words a card, a status or a progress line once, here.
 
-import { pageBasics } from './_page.js';
+import { pageBasics, heroImage } from './_page.js';
 
 const PAGE = 'Project board';
 const FILTERS = 'Filters';
@@ -31,7 +31,7 @@ export const blocks = [
     title: 'Project board',
     description: 'The current status of projects and businesses run by Solomon Rise & Care Association (SRCA).',
     heading: 'Project board',
-    intro: 'The current status of SRCA’s published projects and businesses, updated from field entries our team has reviewed.',
+    image: heroImage('project-board'),
   }),
   { key: 'project_board.empty', page: PAGE, section: CARD, label: 'Message when no projects are published', type: 'text', default: 'No published projects yet.', maxLength: 160, required: true },
 

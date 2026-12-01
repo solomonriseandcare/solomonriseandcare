@@ -139,6 +139,7 @@ const blockType = (key) => REGISTRY_BY_KEY.get(key)?.type ?? null;
 export function heroKeys(page, { fallback, ownHeading = false } = {}) {
   const title = `${page}.hero.title`;
   const intro = `${page}.hero.intro`;
+  const image = `${page}.hero.image`;
   const metaTitle = `${page}.meta.title`;
   const metaDescription = `${page}.meta.description`;
   return {
@@ -146,6 +147,8 @@ export function heroKeys(page, { fallback, ownHeading = false } = {}) {
     introKey: declared(intro) ? intro : null,
     // An intro may be declared as formatted text; the partial picks cms.rich for it.
     introRich: blockType(intro) === 'rich_text',
+    // The banner photo (pageBasics declares one for each page given an image).
+    imageKey: blockType(image) === 'image' ? image : null,
     metaTitleKey: declared(metaTitle) ? metaTitle : null,
     descriptionKey: declared(metaDescription) ? metaDescription : null,
     // The intro is optional (pageBasics leaves it out on pages that have none).
@@ -177,7 +180,7 @@ function pageLocals(res, keys) {
   return {
     title: titleSource ? cms.value(titleSource) : null,
     description: keys.descriptionKey ? cms.value(keys.descriptionKey) : null,
-    hero: { titleKey: keys.titleKey, introKey: keys.introKey, introRich: keys.introRich },
+    hero: { titleKey: keys.titleKey, introKey: keys.introKey, introRich: keys.introRich, imageKey: keys.imageKey },
   };
 }
 
@@ -1123,6 +1126,19 @@ function recordMeta(res, { titleKey, descriptionKey, vars }) {
   };
 }
 
+/**
+ * A record page's banner: its own photo at full size when it has a usable one, else
+ * the banner of the page it belongs under (its Our work area, or Our businesses).
+ * @param {{id: string, width: number|null, height: number|null}|null} photo photoView()
+ * @param {string} fallbackPage key prefix whose hero.image to fall back to
+ */
+function recordBanner(photo, fallbackPage) {
+  return {
+    bannerPhoto: photo ? { src: `/media/${photo.id}?size=full`, width: photo.width, height: photo.height, mediaId: photo.id } : null,
+    bannerImageKey: heroKeys(fallbackPage).imageKey,
+  };
+}
+
 // One profile per SRCA business (§6.3): the published profile of a published project.
 router.get('/our-businesses/:slug', async (req, res) => {
   const slug = parseSlug(req.params.slug);
@@ -1137,7 +1153,7 @@ router.get('/our-businesses/:slug', async (req, res) => {
     descriptionKey: 'businesses.profile.meta_description',
     vars: { name: business.name },
   });
-  return res.renderPage('public/business', { ...meta, business, photos, stories });
+  return res.renderPage('public/business', { ...meta, ...recordBanner(business.photo, 'businesses'), business, photos, stories });
 });
 
 // A published project (§6.3).
@@ -1160,6 +1176,7 @@ router.get('/projects/:slug', async (req, res) => {
   });
   return res.renderPage('public/project', {
     ...meta,
+    ...recordBanner(project.photo, `our_work.${project.pillar.key}`),
     project,
     plan,
     checkins,

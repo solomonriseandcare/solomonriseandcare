@@ -1,0 +1,12 @@
+<%#
+  The photo behind a banner's heading (page-hero.ejs, and the project and business
+  pages' own banners). The banner section carries .page-hero--photo when this renders.
+    imageKey  the page's CMS image block (staff can change it in the editor)
+    photo     { src, width, height, mediaId } a record's own photo, used instead when set
+  Decorative: the heading says what the page is, so screen readers skip it.
+-%>
+<% if (locals.photo?.src) { -%>
+  <div class="page-hero__bg" aria-hidden="true"><img class="page-hero__bg-img" src="<%= photo.src %>" alt=""<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="eager" fetchpriority="high" decoding="async"<% if (photo.mediaId) { %><%- cms.source('media', photo.mediaId) %><% } %>></div>
+<% } else if (locals.imageKey) { -%>
+  <div class="page-hero__bg" aria-hidden="true"><%- cms.img(imageKey, { attrs: { class: 'page-hero__bg-img', loading: 'eager', fetchpriority: 'high' } }) %></div>
+<% } -%>

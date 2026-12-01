@@ -136,7 +136,7 @@ describe('Our impact', () => {
 
     const doc = parse((await request.get('/about/impact').expect(200)).text);
     assert.equal(doc.querySelector('.page-hero__intro'), null, 'no sentence under the heading');
-    assert.equal(doc.querySelector('.page-hero__bg-img').getAttribute('src'), '/img/impact-hero.jpg');
+    assert.equal(doc.querySelector('.page-hero__bg-img').getAttribute('src'), '/img/heroes/impact.jpg');
 
     const figures = doc.querySelectorAll('.impact-figure');
     assert.deepEqual(figures.map((f) => text(f.querySelector('.impact-figure__label'))), ['People reached', 'Projects', 'Provinces reached']);

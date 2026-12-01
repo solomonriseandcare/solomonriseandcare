@@ -11,7 +11,7 @@
 // of the same rule. Those keys keep the impact.results.* names they had in phase 1
 // (other code and tests already use them); their editor page name says they are shared.
 
-import { pageBasics, heading } from './_page.js';
+import { pageBasics, heading, heroImage } from './_page.js';
 
 const PAGE = 'Our impact';
 const TOP = 'Top of page';
@@ -26,19 +26,8 @@ export const blocks = [
     title: 'Our impact',
     description: 'The people SRCA reaches and the projects it runs across the Solomon Islands.',
     heading: 'Our impact',
+    image: heroImage('impact'),
   }),
-  // Shown behind the heading under a dark wash, so the white heading always reads. The
-  // default is a village waterfront with no identifiable people (§2.5).
-  {
-    key: 'impact.hero.image',
-    page: PAGE,
-    section: TOP,
-    label: 'Picture behind the heading',
-    type: 'image',
-    default: { src: '/img/impact-hero.jpg', alt: '', width: 1600, height: 1200, decorative: true },
-    help: 'A wide photo works best; it is darkened so the heading stays readable. Use a photo the people in it agreed to share.',
-  },
-
   // --- Key figures -------------------------------------------------------------------
   { key: 'impact.figures.label', page: PAGE, section: KEY_FIGURES, label: 'Name of the figures for screen readers', type: 'text', default: 'Our impact in numbers', maxLength: 60, required: true },
   {

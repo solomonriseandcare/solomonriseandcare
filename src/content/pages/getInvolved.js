@@ -7,7 +7,7 @@
 // "Volunteer or mentor" goes to the Contact page's form with that type chosen (§6.3):
 // the Contact route reads ?type= and #message-form is that form's section.
 
-import { pageBasics, heading } from './_page.js';
+import { pageBasics, heading, heroImage } from './_page.js';
 
 const PAGE = 'Get involved';
 
@@ -18,7 +18,7 @@ export const blocks = [
     title: 'Get involved',
     description: 'Ways to work with Solomon Rise & Care Association (SRCA): give, partner as a university or nonprofit, or volunteer.',
     heading: 'Get involved',
-    intro: 'There are several ways to work with SRCA. Choose the one that fits you best.',
+    image: heroImage('get-involved'),
   }),
   heading({ key: 'get_involved.cards.heading', page: PAGE, section: 'Ways to get involved', text: 'Ways to get involved' }),
 ];

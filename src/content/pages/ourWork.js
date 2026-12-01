@@ -8,26 +8,26 @@
 // pages: the owner words "Projects" once, and a pillar added later through the Data
 // screen still gets a complete page.
 
-import { pageBasics, placeholderRich, heading, SEED } from './_page.js';
+import { pageBasics, placeholderRich, heading, heroImage } from './_page.js';
 
 const PILLARS = [
   {
     key: 'education',
     name: 'Education',
     description: 'SRCA’s work in education in the Solomon Islands.',
-    intro: 'Education is one of the three areas SRCA works in.',
+    image: 'education',
   },
   {
     key: 'basic_needs',
     name: 'Basic human needs',
     description: 'SRCA’s work on basic human needs, such as clean water and shelter, in the Solomon Islands.',
-    intro: 'Basic human needs, such as clean water and shelter, are one of the three areas SRCA works in.',
+    image: 'basic-needs',
   },
   {
     key: 'jobs',
     name: 'Job creation',
     description: 'SRCA’s work creating jobs in the Solomon Islands through small businesses.',
-    intro: SEED.jobCreation,
+    image: 'job-creation',
   },
 ];
 
@@ -37,7 +37,7 @@ const perPillar = PILLARS.flatMap((p) => {
   const page = `Our work – ${p.name}`;
   const prefix = `our_work.${p.key}`;
   return [
-    ...pageBasics({ prefix, page, title: p.name, description: p.description, heading: p.name, intro: p.intro }),
+    ...pageBasics({ prefix, page, title: p.name, description: p.description, heading: p.name, image: heroImage(p.image) }),
     placeholderRich({
       key: `${prefix}.goals.body`,
       page,

@@ -4,7 +4,7 @@
 // empty-state sentence are text. The data-and-consent section describes what this
 // website enforces (§2.5, §2.7), not a claim about SRCA's wider practices.
 
-import { pageBasics, placeholderRich, heading } from './_page.js';
+import { pageBasics, placeholderRich, heading, heroImage } from './_page.js';
 
 const PAGE = 'Accountability';
 
@@ -28,7 +28,7 @@ export const blocks = [
     title: 'Accountability',
     description: 'How Solomon Rise & Care Association (SRCA) reports on its money, its governance and the way it handles data.',
     heading: 'Accountability',
-    intro: 'This page brings together how SRCA reports on its money, its governance and the way it handles data and consent.',
+    image: heroImage('accountability'),
   }),
 
   heading({ key: 'accountability.money.heading', page: PAGE, section: 'Where the money goes', text: 'Where the money goes' }),
