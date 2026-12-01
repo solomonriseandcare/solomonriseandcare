@@ -259,6 +259,7 @@ are random values nobody holds, so to see the applicant's side, make your own ap
 | `npm run db:reset` | Drop and rebuild `DB_NAME` from `db/roles.sql`, `schema.sql` and `seed.sql`. Refuses production and any name not shaped like `srca` or `srca_<name>` |
 | `npm run seed:demo` | Add `db/seed-demo.sql` (example data, all marked `is_example`) to `DB_NAME`: the six example projects with their check-in plans, check-ins dated around today (overdue, due, upcoming and skipped), approved example field entries with placeholder pictures, consents, stories and business figures (so the public data pages have something to show), and an example field account and editor who are invited only (no password; an admin sends the invite again from Team) |
 | `npm run create-admin -- --email …` | Print a one-time sign-up link for an admin (also the way back in if the only admin loses phone and recovery codes) |
+| `npm run content:client [-- --apply]` | Publish SRCA's own text (`scripts/client-content/content.js`) as new versions of the About, Accountability, Contact, footer and Our work blocks (page introductions stay empty, as the team chose), add the two founders to Board and leadership (no photo), and load SRCA's photos from `--content-dir` (default `../team-inputs/client-materials`, never in git) into Photos & files as approved website images. A dry run unless `--apply`. Running it again changes nothing already in place and never replaces text someone published in the editor since (reported as "edited", exit status 1; `--overwrite-edits` replaces it). `--text-only` / `--photos-only` do one half; `--list-files` prints the files it reads. Start the app once against the database first. Production: `infra/README.md` step (j2) |
 | `npm run vendor` | Copy MapLibre 5.24.0, Lenis 1.2.3 and the fonts into `public/` (committed, so deploys need no build) |
 | `npm run brand:export` | Render `brand/*.svg` with Playwright's Chromium into `public/brand/v1/` (PNG at 16, 32, 48, 180, 192, 512 and 1024 px, a one-page PDF of each variant, `favicon.svg`, `favicon-32.png`, `apple-touch-icon.png`, PWA icons) and `public/field/icons/`, and rewrite the generated logo section of `db/seed.sql`. Unchanged artwork produces identical files. When the artwork changes, bump `BRAND_VERSION` in the script first (published brand files are cached for a year) |
 | `npm test` | API tests (`node:test` + supertest), four files in parallel, each on its own throwaway database |
@@ -308,7 +309,7 @@ its database afterwards. `BASE_URL` points `npm run smoke` at a server.
 ## Tests
 
 ```sh
-npm test                                   # 1047 API tests, about 40 s
+npm test                                   # 1081 API tests, about 40 s
 npx playwright install chromium            # once, before the first E2E run
 npm run test:e2e                           # 70 end-to-end tests, about 8 minutes
 npx playwright test tests/e2e/offline.spec.js   # only the airplane-mode test (about 1.6 min)
@@ -376,6 +377,19 @@ stored, 90 days, replaced by each email; the private page and its 410 for bad li
 fields, PDF checks, spam rules, rate limits and CRM matching; progress reports with
 files checked by their bytes and no EXIF; board files never reachable outside the
 board, even by id; the board page's problems and funded teams; every word is CMS text).
+`client-content.test.js` covers `npm run content:client` with a content folder it makes
+itself (two generated JPEGs and a `photos.json`): `--list-files` names only the files a
+run reads; the dry run changes nothing; `--apply` gives each block a new version,
+audited as the command line, with SRCA's words verbatim (and the spec's founding-year
+sentence on Our history) and the placeholder flag cleared; the page introductions stay empty; the
+founders are listed without photos, their versions labelled; the photos are usable
+website images; a second run changes nothing; held-back text appears nowhere and "Where
+the money goes" stays a placeholder; text the owner published since (a Restore
+included) is left alone unless `--overwrite-edits`, and unpublished changes always are;
+`--photos-only` ignores the text; a deleted photo is never loaded again; an editor's
+save between the plan and the writes stops the run with nothing written; a
+`photos.json` field the library refuses stops `--apply` before any write; the command
+line exits 1 for edited text and works with a one-connection pool.
 
 Each E2E run (`tests/e2e/`) picks its own free port and builds its own database with
 the demo seed and test accounts, starts `node server.js`, and drops the database at the
@@ -423,7 +437,7 @@ access keys are used.
 
 | Document | What it covers |
 |---|---|
-| [`infra/README.md`](infra/README.md) | The ordered commands: (a) network stack from `infra/vpc.yaml`, (b) RDS, (c) secrets, (d) IAM, (e) database, (f) Beanstalk, (g) health checks, (g2) SES, (h) Cloudflare DNS, (i) saved configuration and IS 404 outputs, (j) first admin, (k) deploys and rollback, (l) rotating secrets, (m) teardown, (n) the restore test |
+| [`infra/README.md`](infra/README.md) | The ordered commands: (a) network stack from `infra/vpc.yaml`, (b) RDS, (c) secrets, (d) IAM, (e) database, (f) Beanstalk, (g) health checks, (g2) SES, (h) Cloudflare DNS, (i) saved configuration and IS 404 outputs, (j) first admin, (j2) SRCA's own text and photos, (k) deploys and rollback, (l) rotating secrets, (m) teardown, (n) the restore test |
 | [`infra/DB_INIT.md`](infra/DB_INIT.md) | Running `db/roles.sql`, `schema.sql` and `seed.sql` from a CloudShell VPC environment with `npm run bundle:db` and `scripts/db-init.mjs` |
 | [`infra/iam/README.md`](infra/iam/README.md) | The instance role and why each permission is there |
 | [`twa/README.md`](twa/README.md) | The Google Play wrapper and `assetlinks.json` |
@@ -436,7 +450,8 @@ course demo with `seed-demo.sql` too; its example data is labelled as such and t
 the Beanstalk environment from `dist/srca-web.zip`. Never run `db:reset` against
 production. Create the owner's first sign-up link with `create-admin` (step (j)), then
 run `BASE_URL=https://solomonriseandcare.org npm run smoke` and open
-`/api/health/deep` signed in to confirm the database and proxy settings.
+`/api/health/deep` signed in to confirm the database and proxy settings. SRCA's own
+text and photos are published afterwards with `npm run content:client` (step (j2)).
 
 ## Git workflow
 
