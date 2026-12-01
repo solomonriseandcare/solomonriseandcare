@@ -9,6 +9,10 @@
     form     { action, stamp, honeypotField, timestampField, values, errors, countries,
                states, usCode, limits, dateRange }; errors maps a field to its message name
 
+  A problem with funding takes an application (team size, amount, dates, a PDF
+  proposal); one without takes a submission of finished work (what the team made, and a
+  link, a PDF or both): problem.kind, team request 2026-12-01.
+
   Without JavaScript every field shows and the form posts, redirects and comes back
   with messages; public/js/site/apply.js checks answers and the file before sending.
   The upload is multipart, so the CSRF token rides in the action address
@@ -45,11 +49,13 @@
 <% if (p.skillsWanted) { -%>
       <p><%- cms.text('universities.problems.skills') %> <%= p.skillsWanted %></p>
 <% } -%>
-<% if (p.fundingText) { -%>
+<% if (p.kind === 'application') { -%>
       <%- cms.text('universities.problems.funding', { tag: 'p', vars: { count: p.fundingText } }) %>
+<% } else { -%>
+      <%- cms.text('universities.problems.no_funding', { tag: 'p' }) %>
 <% } -%>
 <% if (p.accepting) { -%>
-      <%- cms.text('universities.problems.closes', { tag: 'p', vars: { date: p.closesText } }) %>
+      <%- cms.text(p.kind === 'application' ? 'universities.problems.closes' : 'universities.problems.submissions_close', { tag: 'p', vars: { date: p.closesText } }) %>
 <% } -%>
     </div>
 <% if (!p.accepting) { -%>
@@ -63,6 +69,7 @@
 
 <% if (p.accepting) {
   const f = form;
+  const submission = p.kind === 'submission';
   const v = f.values;
   const errs = f.errors;
   const errorFields = Object.keys(errs);
@@ -79,13 +86,14 @@
   const invalid = (name) => (errs[name] ? ' aria-invalid="true"' : '');
   const required = () => cms.text('forms.inquiry.required_hint', { attrs: { class: 'field__optional' } });
   const optional = () => cms.text('universities.apply.optional_hint', { attrs: { class: 'field__optional' } });
-  const targetOf = (name) => (name === 'closed' ? 'apply-form' : `app-${name}`);
+  const targetOf = (name) => (name === 'closed' || name === 'changed' ? 'apply-form' : name === 'work' ? 'app-work_link' : `app-${name}`);
   const val = (name) => v[name] ?? '';
 
   // The browser script gets the same messages and limits as JSON (no inline code, §15).
-  const messageNames = ['summary', 'name', 'email', 'team_name', 'university', 'program', 'team_size', 'country', 'state', 'proposal_summary', 'proposal_summary_long', 'requested_amount', 'proposed_start', 'proposed_end', 'proposal', 'proposal_type', 'proposal_size', 'consent'];
+  const messageNames = ['summary', 'name', 'email', 'team_name', 'university', 'program', 'team_size', 'country', 'state', 'proposal_summary', 'proposal_summary_long', 'requested_amount', 'proposed_start', 'proposed_end', 'work_link', 'work', 'proposal', 'proposal_type', 'proposal_size', 'consent'];
   const config = {
     kind: 'apply',
+    submission,
     usCode: f.usCode,
     maxBytes: f.limits.proposalBytes,
     maxSummary: f.limits.proposalSummary,
@@ -107,6 +115,10 @@
     { name: 'program', labelKey: 'universities.apply.program', type: 'text', attrs: `maxlength="${f.limits.program}"` },
     { name: 'faculty_advisor', labelKey: 'universities.apply.faculty_advisor', type: 'text', optional: true, attrs: `maxlength="${f.limits.facultyAdvisor}"` },
     { name: 'team_size', labelKey: 'universities.apply.team_size', type: 'number', attrs: `min="1" max="${f.limits.teamSize}" step="1" inputmode="numeric"` },
+  ].filter((field) => !(submission && field.name === 'team_size'));
+  // A submission: a link to the work instead of the amount and dates.
+  const WORK = [
+    { name: 'work_link', labelKey: 'universities.apply.work_link', type: 'url', optional: true, helpKey: 'universities.apply.work_link_help', attrs: `inputmode="url" spellcheck="false" maxlength="${f.limits.workLink}"` },
   ];
   const PLAN = [
     { name: 'requested_amount', labelKey: 'universities.apply.requested_amount', type: 'text', helpKey: 'universities.apply.requested_amount_help', attrs: 'inputmode="decimal" maxlength="24"' },
@@ -118,9 +130,10 @@
 <%# On the plain background: muted help text on sand misses 4.5:1 (§16). -%>
 <section class="section" id="apply" aria-labelledby="apply-heading">
   <div class="wrap form-section">
-    <%- cms.text('universities.apply.form_heading', { tag: 'h2', attrs: { id: 'apply-heading' } }) %>
-<% if (cms.value('universities.apply.form_intro') || editMode) { -%>
-    <%- cms.text('universities.apply.form_intro', { tag: 'p', attrs: { class: 'lede' } }) %>
+<% const introKey = submission ? 'universities.apply.submission_form_intro' : 'universities.apply.form_intro'; -%>
+    <%- cms.text(submission ? 'universities.apply.submission_form_heading' : 'universities.apply.form_heading', { tag: 'h2', attrs: { id: 'apply-heading' } }) %>
+<% if (cms.value(introKey) || editMode) { -%>
+    <%- cms.text(introKey, { tag: 'p', attrs: { class: 'lede' } }) %>
 <% } -%>
     <form id="apply-form" class="form" method="post" enctype="multipart/form-data" action="<%= f.action %>?_csrf=<%= csrfToken %>" data-apply-form>
       <div class="notice notice--error inquiry-form__errors" id="apply-errors" role="alert" tabindex="-1" data-error-summary<%- errorFields.length ? ' aria-labelledby="apply-errors-title"' : ' hidden' %>>
@@ -175,21 +188,25 @@
       </fieldset>
 
       <fieldset class="fieldset">
-        <legend class="fieldset__legend"><%- cms.text('universities.apply.proposal_legend') %></legend>
+        <legend class="fieldset__legend"><%- cms.text(submission ? 'universities.apply.work_legend' : 'universities.apply.proposal_legend') %></legend>
         <div class="field">
-          <label class="field__label" for="app-proposal_summary"><%- cms.text('universities.apply.proposal_summary') %> <%- required() %></label>
-          <%- help('proposal_summary', 'universities.apply.proposal_summary_help') %>
+          <label class="field__label" for="app-proposal_summary"><%- cms.text(submission ? 'universities.apply.work_summary' : 'universities.apply.proposal_summary') %> <%- required() %></label>
+          <%- help('proposal_summary', submission ? 'universities.apply.work_summary_help' : 'universities.apply.proposal_summary_help') %>
           <%- errorEl('proposal_summary') %>
           <textarea class="control" id="app-proposal_summary" name="proposal_summary" rows="10" maxlength="<%= f.limits.proposalSummary %>" required<%- describedBy('proposal_summary', true) %><%- invalid('proposal_summary') %>><%= val('proposal_summary') %></textarea>
         </div>
-        <%- include('universities-apply-fields', { fields: PLAN, help, errorEl, describedBy, invalid, required, optional, val }) %>
+        <%- include('universities-apply-fields', { fields: submission ? WORK : PLAN, help, errorEl, describedBy, invalid, required, optional, val }) %>
         <%# The file comes last but one: if multer refuses it, the boxes after it are not
-            read, and only the consent tick has to be given again. -%>
+            read, and only the consent tick has to be given again. A submission's PDF is
+            optional, but it needs a link or a PDF ("work"). -%>
         <div class="field">
-          <label class="field__label" for="app-proposal"><%- cms.text('universities.apply.proposal') %> <%- required() %></label>
-          <%- help('proposal', 'universities.apply.proposal_help') %>
+          <label class="field__label" for="app-proposal"><%- cms.text(submission ? 'universities.apply.work_file' : 'universities.apply.proposal') %> <%- submission ? optional() : required() %></label>
+          <%- help('proposal', submission ? 'universities.apply.work_file_help' : 'universities.apply.proposal_help') %>
           <%- errorEl('proposal') %>
-          <input class="control" id="app-proposal" name="proposal" type="file" accept="application/pdf,.pdf" required<%- describedBy('proposal', true) %><%- invalid('proposal') %>>
+<% if (submission) { -%>
+          <%- errorEl('work') %>
+<% } -%>
+          <input class="control" id="app-proposal" name="proposal" type="file" accept="application/pdf,.pdf"<%= submission ? '' : ' required' %><%- describedBy('proposal', true) %><%- invalid('proposal') %>>
         </div>
       </fieldset>
 
@@ -200,7 +217,7 @@
       </div>
 
       <div class="button-row">
-        <%- cms.text('universities.apply.submit', { tag: 'button', attrs: { type: 'submit', class: 'button button--primary' } }) %>
+        <%- cms.text(submission ? 'universities.apply.submit_submission' : 'universities.apply.submit', { tag: 'button', attrs: { type: 'submit', class: 'button button--primary' } }) %>
       </div>
     </form>
     <script type="application/json" id="apply-config"><%- jsonForScript(config) %></script>

@@ -48,7 +48,7 @@
       <% if (errors.pillarId) { %><p class="field__error" id="problem-pillar-error"><%= errors.pillarId %></p><% } %>
     </div>
     <%- include('../crm/_field', { id: 'problem-skills', name: 'skillsWanted', label: 'Skills wanted (optional)', help: 'For example: data analysis, engineering, business planning.', value: values.skillsWanted, error: errors.skillsWanted, maxlength: 1000, rows: 3 }) %>
-    <%- include('../crm/_field', { id: 'problem-funding', name: 'fundingAvailableUsd', label: 'Funding available, in US dollars (optional)', help: 'Leave empty if you would rather not say yet.', value: values.fundingAvailableUsd, error: errors.fundingAvailableUsd, maxlength: 16, inputmode: 'decimal' }) %>
+    <%- include('../crm/_field', { id: 'problem-funding', name: 'fundingAvailableUsd', label: 'Funding available, in US dollars (optional)', help: 'With an amount, teams apply for the funding before they start. Leave it empty (or 0) and teams submit their finished work instead: a description, and a link, a PDF or both.', value: values.fundingAvailableUsd, error: errors.fundingAvailableUsd, maxlength: 16, inputmode: 'decimal' }) %>
     <fieldset class="fieldset">
       <legend class="fieldset__legend">When teams can apply</legend>
       <p class="field__help" id="problem-dates-help">Days in the office’s time zone. Applications close at the end of the closing day. An open problem needs both.</p>
@@ -77,7 +77,7 @@
     <dt>Summary</dt><dd><%= problem.summary %></dd>
     <dt>Area of work</dt><dd><%= problem.pillarName %></dd>
     <dt>Skills wanted</dt><dd><%= problem.skillsWanted || 'Not stated' %></dd>
-    <dt>Funding available</dt><dd><%= problem.fundingText || 'Not stated' %></dd>
+    <dt>Funding available</dt><dd><%= Number(problem.fundingAvailableUsd) > 0 ? problem.fundingText : 'None: teams submit their finished work' %></dd>
     <dt>Applications open</dt><dd><%= problem.opensText || 'Not set' %></dd>
     <dt>Applications close</dt><dd><%= problem.closesText || 'Not set' %></dd>
   </dl>
