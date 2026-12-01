@@ -5,6 +5,7 @@
 //
 // createApp is async because area routers are discovered on disk (see mountDir).
 
+import { SITE_NAV } from './content/siteNav.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
@@ -271,6 +272,8 @@ export async function createApp() {
   app.locals.asset = asset;
   app.locals.jsonForScript = jsonForScript;
   app.locals.appVersion = config.version;
+  // The public site's menus (src/content/siteNav.js), for the top bar and footer.
+  app.locals.siteNav = SITE_NAV;
 
   const adminRouters = await loadRouterDir('routes/admin');
   const siteRouters = await loadRouterDir('routes/site');

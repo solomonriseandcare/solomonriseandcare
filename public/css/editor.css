@@ -27,6 +27,20 @@
   margin-top: auto;
   margin-bottom: 0;
 }
+/* "How a change goes live" (DECISIONS §48): four short steps. */
+.website-steps {
+  display: block;
+}
+.website-steps h2 {
+  margin-top: 0;
+}
+.website-steps__list {
+  margin: 0;
+  padding-left: 1.5rem;
+}
+.website-steps__list li + li {
+  margin-top: 0.25rem;
+}
 
 /* ---------------------------------------------------------------------------------
  * Edit pages: bar, stage (the iframe at a device width) and side panel

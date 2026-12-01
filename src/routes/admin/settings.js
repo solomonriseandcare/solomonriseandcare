@@ -57,7 +57,7 @@ const GROUPS = [
         key: 'require_publish_approval',
         kind: 'boolean',
         label: 'Require approval before publishing',
-        help: 'When this is on, an editor’s “Publish” becomes “Send for approval”, and an admin publishes the change from Approvals.',
+        help: 'When this is on, an editor’s “Publish” becomes “Send for approval”, and an admin publishes the change from Needs review.',
       },
       {
         key: 'online_giving_link',

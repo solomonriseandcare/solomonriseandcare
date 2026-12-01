@@ -4,7 +4,8 @@
 
   Locals it reads (besides the standard ones every layout gets):
     adminShell  set by adminShellLocals (src/routes/admin/areas.js): the filtered
-                sidebar and the current area's tip. Built in JS rather than here so
+                sidebar sections, the current section's menu (when it has more
+                than one screen for this person) and the current area's tip. Built in JS rather than here so
                 the permission check is roles.js can(), not a copy of the §4 table.
     tip         optional: overrides the area's "?" tip for this screen.
     guideAnchor optional: heading id in docs/ADMIN_GUIDE.md for the tip's link.
@@ -39,6 +40,7 @@
     <% if (shell) { %><%- include('../partials/admin/sidebar', { shell }) %><% } %>
     <main id="main" class="admin-main" tabindex="-1">
       <noscript><p class="notice notice--warning">Some buttons in the admin need JavaScript. Please turn it on in your browser settings.</p></noscript>
+      <% if (shell?.sectionMenu) { %><%- include('../partials/admin/section-menu', { menu: shell.sectionMenu }) %><% } %>
       <%- include('../partials/admin/tip', { tipText, guideHref }) %>
       <%- body %>
     </main>

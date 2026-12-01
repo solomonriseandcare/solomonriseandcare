@@ -1,0 +1,16 @@
+<%#
+  Admin Home's cards (src/routes/admin/home.js), one tier at a time.
+  Locals: list [{key, label, hint, idleHint, href, count, warn, extra}].
+%>
+<ul class="home-cards">
+  <% for (const card of list) { %>
+  <li class="home-card<%= card.warn ? ' home-card--warn' : '' %>" data-card="<%= card.key %>">
+    <a class="home-card__link" href="<%= card.href %>">
+      <span class="home-card__count"><%= card.count %></span>
+      <span class="home-card__label"><%= card.label %></span>
+    </a>
+    <p class="home-card__hint"><%= card.count === 0 ? (card.idleHint ?? 'Nothing waiting right now.') : card.hint %></p>
+    <% for (const extra of [card.extra ?? []].flat()) { %><p class="home-card__hint"><a href="<%= extra.href %>"><%= extra.text %></a></p><% } %>
+  </li>
+  <% } %>
+</ul>

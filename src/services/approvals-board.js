@@ -27,7 +27,10 @@ const applicationsSource = {
   label: 'University applications',
   capability: 'board.score',
   order: 50,
+  typeLabel: 'University application',
+  nextAction: 'Score or decide',
   listHref: '/admin/board?waiting=1',
+  listText: 'Open the university board’s waiting list',
   emptyText: 'No university applications are waiting for you. New ones appear here when a team applies from the website.',
   async count({ user } = {}) {
     const { n } = await waitingApplications(user).count({ n: '*' }).first();
@@ -61,6 +64,8 @@ const applicationsSource = {
       // An admin who has already reviewed it is waited on for the decision; anyone else
       // for their review.
       href: `/admin/board/applications/${r.id}#${decides && r.mine_done ? 'decision' : 'your-review'}`,
+      state: 'new',
+      nextAction: decides && r.mine_done ? 'Make the decision' : 'Score application',
       badges: [
         { text: r.reviews === 0 ? 'No reviews yet' : r.reviews === 1 ? '1 review submitted' : `${r.reviews} reviews submitted`, tone: r.reviews === 0 ? 'needs' : 'waiting' },
         decides && r.mine_done ? { text: 'Ready for your decision', tone: 'needs' } : null,
@@ -75,6 +80,8 @@ const progressReportsSource = {
   label: 'University progress reports',
   capability: 'board.manage',
   order: 51,
+  typeLabel: 'Progress report',
+  nextAction: 'Review report',
   emptyText: 'No progress reports are waiting. A funded team sends one for each milestone from their private page.',
   async count() {
     const { n } = await reportsWaiting().count({ n: '*' }).first();
@@ -94,6 +101,7 @@ const progressReportsSource = {
       by: r.by_name,
       waitingSince: r.submitted_at,
       href: `/admin/board/applications/${r.application_id}#milestone-${r.milestone_id}`,
+      state: 'new',
       badges: [r.is_example ? { text: 'Example', tone: 'example' } : null].filter(Boolean),
     }));
   },

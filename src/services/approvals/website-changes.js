@@ -57,6 +57,8 @@ export default {
   label: 'Website changes: projects and businesses',
   capability: 'website.approve',
   order: 21,
+  typeLabel: 'Project or business text',
+  nextAction: 'Review changes',
   emptyText: 'No project or business changes are waiting. When “Require approval before publishing” is on, project text and business profiles that editors send for approval appear here.',
   async count() {
     const counts = await Promise.all(KINDS.map((k) => k.query().clearSelect().count({ n: '*' }).first()));
@@ -71,7 +73,8 @@ export default {
           by: r.by_name,
           waitingSince: r.approval_requested_at,
           href: k.href(r),
-          badges: [{ text: 'Sent for approval', tone: 'waiting' }, r.is_example ? { text: 'Example', tone: 'example' } : null].filter(Boolean),
+          state: 'sent_for_approval',
+          badges: [r.is_example ? { text: 'Example', tone: 'example' } : null].filter(Boolean),
         })),
       ),
     );

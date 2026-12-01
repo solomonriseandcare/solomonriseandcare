@@ -1052,7 +1052,7 @@ T.push({
   about: 'The PDFs listed on the Accountability page.',
   key: ['id'],
   title: ['title'],
-  mainScreen: { label: 'Website → Documents', href: '/admin/documents' },
+  mainScreen: { label: 'Website → Documents', href: '/admin/website/documents' },
   actions: { create: true, update: true, delete: true },
   deleteHow: 'The document comes off the Accountability page and its list. Its PDF stays in Photos & files.',
   columns: [

@@ -18,10 +18,10 @@ const { ROOT_DIR } = await import('../../src/config.js');
 const { PLACEHOLDER_AREAS, ADMIN_AREAS } = await import('../../src/routes/admin/areas.js');
 const { renderMarkdown } = await import('../../src/routes/admin/guide.js');
 
-// §4, row by row: which sidebar areas each role may open.
+// §4, row by row: which areas each role may open.
 const ALLOWED = {
   home: ['admin', 'editor', 'viewer'],
-  approvals: ['admin', 'editor'],
+  review: ['admin', 'editor'],
   crm: ['admin', 'editor', 'viewer'],
   website: ['admin', 'editor', 'viewer'],
   map: ['admin', 'editor', 'viewer'],
@@ -30,14 +30,26 @@ const ALLOWED = {
   media: ['admin', 'editor', 'viewer'],
   consent: ['admin', 'editor'],
   board: ['admin', 'editor'],
+  administration: ['admin'],
   team: ['admin'],
   data: ['admin'],
   activity: ['admin'],
   settings: ['admin'],
   account: ['admin', 'editor', 'viewer'],
 };
-const SIDEBAR_ORDER = ['home', 'approvals', 'crm', 'website', 'map', 'projects', 'entries', 'media', 'consent', 'board', 'team', 'data', 'activity', 'settings'];
-const sidebarFor = (roles) => SIDEBAR_ORDER.filter((k) => ALLOWED[k].some((r) => roles.includes(r)));
+// The seven everyday sidebar sections (DECISIONS §48) and who sees each: a section
+// appears when the person may open at least one screen in it.
+const SECTIONS = {
+  home: ['admin', 'editor', 'viewer'],
+  review: ['admin', 'editor'],
+  people: ['admin', 'editor', 'viewer'],
+  projects: ['admin', 'editor', 'viewer'],
+  website: ['admin', 'editor', 'viewer'],
+  board: ['admin', 'editor'],
+  administration: ['admin'],
+};
+const SIDEBAR_ORDER = Object.keys(SECTIONS);
+const sidebarFor = (roles) => SIDEBAR_ORDER.filter((k) => SECTIONS[k].some((r) => roles.includes(r)));
 
 /** A signed-in staff account with these roles, and a tiny client that sends its cookie. */
 async function signedIn(roles, displayName) {
@@ -106,11 +118,24 @@ describe('sidebar shows only what the roles allow (§4, §9.1)', () => {
   test('the current area is marked for screen readers', async () => {
     const res = await people.admin.get('/admin').expect(200);
     assert.match(res.text, /data-admin-area="home" aria-current="page"/);
-    assert.doesNotMatch(res.text, /data-admin-area="crm" aria-current/);
-    const placeholder = PLACEHOLDER_AREAS.find((a) => a.sidebar && ALLOWED[a.key].includes('admin'));
+    assert.doesNotMatch(res.text, /data-admin-area="people" aria-current/);
+    const placeholder = PLACEHOLDER_AREAS.find((a) => a.section && ALLOWED[a.key].includes('admin'));
     if (placeholder) {
       const deep = await people.admin.get(`${placeholder.href}/12`).expect(200);
-      assert.match(deep.text, new RegExp(`data-admin-area="${placeholder.key}" aria-current="page"`));
+      assert.match(deep.text, new RegExp(`data-admin-area="${placeholder.section}" aria-current="page"`));
+    }
+    // A screen marks the section it belongs to: Field entries is in Projects, Photos &
+    // files in Website, Team in Administration, the old Approvals address in Needs review.
+    for (const [path, section] of [
+      ['/admin/entries', 'projects'],
+      ['/admin/media', 'website'],
+      ['/admin/consent', 'people'],
+      ['/admin/team', 'administration'],
+      ['/admin/activity', 'administration'],
+      ['/admin/approvals', 'review'],
+    ]) {
+      const r = await people.admin.get(path).expect(200);
+      assert.match(r.text, new RegExp(`data-admin-area="${section}" aria-current="page"`), path);
     }
     // Pages that belong to no area mark nothing, rather than claiming to be Home.
     for (const path of ['/admin/guide', '/admin/no-such-screen']) {
@@ -130,7 +155,9 @@ describe('sidebar shows only what the roles allow (§4, §9.1)', () => {
 describe('areas that arrive in a later phase', () => {
   test('every area without its own router file has a placeholder', () => {
     for (const a of ADMIN_AREAS) assert.ok(ALLOWED[a.key], `§4 expectations missing for "${a.key}"`);
-    assert.ok(PLACEHOLDER_AREAS.length > 0);
+    // Every area has its own screens now (Activity history was the last placeholder);
+    // the mechanism stays for areas a later phase adds.
+    for (const a of PLACEHOLDER_AREAS) assert.ok(a.soon, `${a.key} says what it will do`);
   });
 
   for (const area of PLACEHOLDER_AREAS) {
@@ -158,7 +185,7 @@ describe('areas that arrive in a later phase', () => {
 });
 
 describe('the shell on every screen', () => {
-  const screens = () => ['/admin', '/admin/guide', ...PLACEHOLDER_AREAS.filter((a) => ALLOWED[a.key].includes('admin')).map((a) => a.href)];
+  const screens = () => ['/admin', '/admin/guide', '/admin/review', '/admin/administration', '/admin/activity', ...PLACEHOLDER_AREAS.filter((a) => ALLOWED[a.key].includes('admin')).map((a) => a.href)];
 
   test('CSRF meta tag, sign-out POST form, account link and skip link', async () => {
     for (const path of screens()) {
@@ -229,24 +256,25 @@ describe('Home (§9.2)', () => {
 
   test('cards link only to lists the person can open', async () => {
     const cardsOf = async (who) => [...(await people[who].get('/admin').expect(200)).text.matchAll(/data-card="([a-z-]+)"/g)].map((m) => m[1]);
+    // "Do these first" (overdue replies, field entries, overdue check-ins), then the rest.
     assert.deepEqual(await cardsOf('admin'), [
-      'new-inquiries',
       'inquiries-overdue',
       'entries-to-review',
       'checkins-overdue',
+      'new-inquiries',
       'website-changes',
       'applications-to-review',
       'needs-content',
     ]);
     assert.deepEqual(await cardsOf('editor'), [
-      'new-inquiries',
       'inquiries-overdue',
       'entries-to-review',
       'checkins-overdue',
+      'new-inquiries',
       'applications-to-review',
       'needs-content',
     ]);
-    assert.deepEqual(await cardsOf('viewer'), ['new-inquiries', 'inquiries-overdue', 'entries-to-review', 'checkins-overdue', 'needs-content']);
+    assert.deepEqual(await cardsOf('viewer'), ['inquiries-overdue', 'entries-to-review', 'checkins-overdue', 'new-inquiries', 'needs-content']);
   });
 
   test('counts come from the data: an unanswered inquiry is counted, spam is not', async () => {
@@ -305,6 +333,84 @@ describe('Home (§9.2)', () => {
     const res = await people.admin.get('/admin').expect(200);
     assert.ok(res.text.includes('data-key-metric="inquiry-response-time"'));
     assert.ok(res.text.includes('data-key-metric="checkins-on-schedule"'));
+  });
+});
+
+// The navigation redesign (DECISIONS §48) moved screens into seven sections. Nothing
+// may become unreachable: every area a person may open must be one click from the
+// sidebar (the sidebar link, or the section menu of the screen it opens), and nothing
+// those menus offer may answer 403.
+describe('every screen stays reachable (DECISIONS §48)', () => {
+  const menuHrefs = (html) => {
+    const nav = /<nav class="section-menu"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '';
+    return [...nav.matchAll(/class="section-menu__link" href="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, '&'));
+  };
+  const sidebarHrefs = (html) => {
+    const nav = /<nav id="admin-sidebar"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '';
+    return [...nav.matchAll(/class="admin-sidebar__link" href="([^"]+)"/g)].map((m) => m[1]);
+  };
+  const pathOf = (href) => href.split(/[?#]/)[0];
+
+  for (const role of ['admin', 'editor', 'viewer']) {
+    test(`${role}: every area they may open is in the sidebar or a section menu, and every link opens`, async () => {
+      const home = await people[role].get('/admin').expect(200);
+      const reachable = new Set();
+      for (const href of sidebarHrefs(home.text)) {
+        reachable.add(pathOf(href));
+        const res = await people[role].get(href);
+        assert.equal(res.status, 200, `${role}: sidebar ${href}`);
+        for (const m of menuHrefs(res.text)) {
+          reachable.add(pathOf(m));
+          assert.equal((await people[role].get(m)).status, 200, `${role}: section menu ${m}`);
+        }
+      }
+      // Your account is in the user menu, as before.
+      assert.match(home.text, /href="\/admin\/account"/);
+      for (const area of ADMIN_AREAS.filter((a) => a.section && ALLOWED[a.key].includes(role))) {
+        assert.ok(reachable.has(area.href), `${role} cannot reach ${area.label} (${area.href})`);
+      }
+    });
+  }
+
+  test('section menus follow the roles: only admins see Changes to approve; viewers get no People menu', async () => {
+    const adminSite = menuHrefs((await people.admin.get('/admin/website').expect(200)).text);
+    const editorSite = menuHrefs((await people.editor.get('/admin/website').expect(200)).text);
+    assert.ok(adminSite.includes('/admin/website/review'));
+    assert.ok(!editorSite.includes('/admin/website/review'));
+    for (const h of ['/admin/website/edit', '/admin/website/text', '/admin/media', '/admin/website/documents', '/admin/website/navigation', '/admin/website/brand', '/admin/website/emails', '/admin/map?from=website']) {
+      assert.ok(editorSite.includes(h), h);
+    }
+    // People holds the CRM and consent records; viewers may not open consent (§4), so
+    // they have one screen there and no menu.
+    assert.deepEqual(menuHrefs((await people.viewer.get('/admin/crm').expect(200)).text), []);
+    assert.deepEqual(menuHrefs((await people.editor.get('/admin/crm').expect(200)).text), ['/admin/crm', '/admin/consent']);
+    // The screen open now is marked in its section menu.
+    const tags = await people.viewer.get('/admin/projects/tags').expect(200);
+    assert.match(tags.text, /class="section-menu__link" href="\/admin\/projects\/tags" aria-current="page"/);
+  });
+
+  test('every Data screen table that names its main screen links to one that opens', async () => {
+    const { TABLES } = await import('../../src/admin/tables.js');
+    const hrefs = new Set(TABLES.filter((t) => t.mainScreen).map((t) => t.mainScreen.href));
+    assert.ok(hrefs.size > 5);
+    for (const href of hrefs) assert.equal((await people.admin.get(href)).status, 200, href);
+  });
+
+  test('Administration lists only what the person may open; others are refused', async () => {
+    const res = await people.admin.get('/admin/administration').expect(200);
+    for (const k of ['team', 'settings', 'data', 'activity']) assert.match(res.text, new RegExp(`data-overview-card="${k}"`));
+    assert.match(res.text, /<h2 id="administration-advanced-title">Advanced tools<\/h2>/);
+    await people.editor.get('/admin/administration').expect(403);
+    await people.viewer.get('/admin/administration').expect(403);
+  });
+
+  test('Home puts urgent work first and points reviewers to Needs review', async () => {
+    const asEditor = (await people.editor.get('/admin').expect(200)).text;
+    assert.ok(asEditor.indexOf('data-home-tier="urgent"') < asEditor.indexOf('data-home-tier="also"'));
+    assert.ok(asEditor.indexOf('data-home-tier="also"') < asEditor.indexOf('data-key-metric="inquiry-response-time"'), 'summaries come after the work');
+    assert.match(asEditor, /data-home-review[\s\S]*?href="\/admin\/review">Open Needs review/);
+    // Viewers can't act on the queue, so Home doesn't send them there.
+    assert.doesNotMatch((await people.viewer.get('/admin').expect(200)).text, /data-home-review/);
   });
 });
 

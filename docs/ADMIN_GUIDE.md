@@ -2,15 +2,26 @@
 
 This guide is for the people who run the SRCA website and admin. It explains common tasks in plain steps, with no technical knowledge needed. You can read it inside the admin: every screen has a **?** tip at the top with a link to the matching part of this guide.
 
-Some parts of the admin are still being built. When you open one of them, it says so.
-
 ## Getting around
 
-- The menu on the left lists the parts of the admin you can use. What you see depends on your role, so a colleague may see a different list. On a phone, press **Menu** at the top to open it.
-- **Home** shows what is waiting for you: new inquiries, field entries to review, overdue check-ins, and website sections that still need your content. Choose a card to open its list (for example **See overdue check-ins** lists every overdue check-in across all projects).
+- The menu on the left has up to seven parts: **Home**, **Needs review**, **People**, **Projects**, **Website**, **University board** and **Administration**. What you see depends on your role, so a colleague may see a different list. On a phone, press **Menu** at the top to open it.
+- Most parts hold several screens. A row of links at the top of each screen lists them, so every screen is one click away. For example **Projects** has All projects, Upcoming and overdue check-ins, Field entries, Map & featured projects, Numbers we count, Check-in plan templates and Project tags. On a phone, swipe that row sideways to see all of it.
+- Where things are now: **People** holds the CRM and the photo and story consent records. **Projects** holds field entries and the map editor. **Website** holds Photos & files, Documents, Navigation & footer, Brand, Emails and the map editor again (for the Home page's tour). **Administration** holds Team and Settings, and the **Advanced tools**: Data and Activity history. **Approvals** is now **Needs review**; its old address still works.
+- **Home** shows what is waiting for you. **Do these first** lists inquiry replies that are overdue, field entries to review and overdue check-ins; **Also waiting** lists the rest. Choose a card to open its list (for example **Check-ins overdue** lists every overdue check-in across all projects). Admins and editors also see how many items wait in **Needs review**.
 - Your name at the top right opens your account menu. From there you can change your sign-in code settings, open this guide, and **Sign out**. Always sign out when you finish on a shared computer.
 - Before anything is deleted or removed, the admin asks you to confirm. Read the question, then choose **Cancel** if you are not sure.
 - Short messages appear in the bottom corner after you save or change something. They say in plain words what happened.
+
+## Needs review
+
+Where to find it: **Needs review** in the menu. Admins and editors use it.
+
+One list of everything waiting for someone at SRCA to act, oldest first:
+
+- **Reply needed**: people who wrote to SRCA and have had no reply, call or meeting yet. A row marked **Overdue** has waited longer than the reply time limit in Settings. **Responsible** is the CRM record's owner.
+- **Decision needed**: field entries to review, website changes and map pins sent for approval (admins), stories ready to publish, and university applications and progress reports.
+
+Each row says what it is, who sent it, how long it has waited and what to do next. Its button opens the screen where you do the work (the CRM record, the field entry, the application…); nothing is decided on this list. **Reply needed** and **Decision needed** at the top show one kind of work; **Only one kind** shows a single section. **See all** opens the full list on its own screen.
 
 ## Signing in
 
@@ -52,9 +63,11 @@ You can change any text, image or button on the public website, preview it, and 
 
 **Undoing a change.** **Discard draft** throws away changes you haven't published. **See earlier versions** lists every version with who saved it and when; choose **Restore** to copy one into your draft, then publish it.
 
+**What the Website screen lists.** **Website → Pages and content** sorts everything you can edit into: **Pages on the website** (each with its address and the menus that link to it, plus **Preview**, which shows your drafts, and **Live page**), **Pages made from records** (words edited once and used on every project page, business page or project card; each project's own words are edited with the project), and **Shared content** (the menu and footer, the message form, figure labels, emails, error messages and the sign-in screens). At the bottom it checks that its list matches the website. **Retired content** keeps the text of pages or sections that were removed, with every earlier version; none of it is on the website.
+
 **All text & images.** **Website → All text & images** lists every text and picture by page, including words that only appear sometimes (form messages, the browser-tab title). It has the same controls and works fully with the keyboard.
 
-**When approval is required.** When an admin has switched on **Require approval before publishing** (in **Settings**), editors see **Send for approval** instead of **Publish changes**. An admin finds the changes in **Approvals**, sees the live and draft pages side by side, and chooses **Approve and publish** or **Send back** with a note.
+**When approval is required.** When an admin has switched on **Require approval before publishing** (in **Settings**), editors see **Send for approval** instead of **Publish changes**. An admin finds the changes in **Needs review** (or **Website → Changes to approve**), sees the live and draft pages side by side, and chooses **Approve and publish** or **Send back** with a note.
 
 **Menu, brand and emails.** **Website → Navigation & footer** changes the words in the menu and footer. **Website → Brand** changes the logo (pick one from Photos & files, or upload a new PNG, JPEG or WebP picture right there), the site name and the accent colour (a colour that would be hard to read is refused; **Reset to default** brings back the original). **Website → Emails** changes the words of each automatic email; words in curly brackets, such as {name}, are filled in for each person, so keep them.
 
@@ -64,7 +77,7 @@ You can change any text, image or button on the public website, preview it, and 
 
 ## Featuring projects on the home page map
 
-Where to find it: **Map & featured projects** in the menu. Viewers can look; editors and admins change pins.
+Where to find it: **Projects → Map & featured projects**, or **Website → Home page map** (the same screen). Viewers can look; editors and admins change pins.
 
 The home page opens with a map tour that travels from island to island. Each stop is a **pin**, and each pin features one project or small business. The same pins make the **Featured projects** list under the map.
 
@@ -131,7 +144,7 @@ To undo or change any of it:
 
 ## Settings
 
-Where to find it: **Settings** in the menu. Only admins can change settings.
+Where to find it: **Administration → Settings**. Only admins can change settings.
 
 - **Show example data on the website** is on until launch, so the website has sample projects to show. Example items carry an "Example" badge. Turning it off hides every example project, entry, story and number at once. Turn it off before the website goes public. Once it is off, the counts on **Home** and the morning summary email leave example items out too; the CRM and project lists still show them, marked "Example", so you can find and remove them.
 - **Require approval before publishing**: when on, editors send their changes to an admin for approval instead of publishing them (see **Publishing an update**).
@@ -144,7 +157,7 @@ Each change is saved for everyone at once and recorded in the activity history.
 
 ## Approving a field entry
 
-Where to find it: **Approvals** or **Field entries** in the menu.
+Where to find it: **Needs review**, or **Projects → Field entries** for the full queue.
 
 Field staff send updates from their phones. Each one waits for review before anything appears on the website. You can never approve an entry you sent yourself.
 
@@ -154,7 +167,7 @@ Field staff send updates from their phones. Each one waits for review before any
 4. Choose **Approve entry**. Its check-ins become done, its numbers start counting on Our impact and the project cards with their "As of" date, and a story entry with the person's agreement becomes a draft story in the project's **Stories** tab.
 5. Not ready? Choose **Send back for changes** and write what needs to change: the field worker sees your comment on their phone after their next sync. Or choose **Reject** with a reason: its check-ins go back to due or overdue.
 
-Photos can reach SRCA after their entry, when the phone had a weak signal. If that happens after you approved the entry, the entry shows **New photos to review**, both in **Approvals** and in the **Waiting for review** list of **Field entries**. Open it and choose **Approve photo** or **Keep internal only** for each new photo; until then they stay off the website.
+Photos can reach SRCA after their entry, when the phone had a weak signal. If that happens after you approved the entry, the entry shows **New photos to review**, both in **Needs review** and in the **Waiting for review** list of **Field entries**. Open it and choose **Approve photo** or **Keep internal only** for each new photo; until then they stay off the website.
 
 Viewers can follow a review, but they see only how many people gave consent for a photo, never their names.
 
@@ -166,7 +179,7 @@ Signed in, each figure on the public website has a **Where does this number come
 
 ## Adding a project
 
-Where to find it: **Projects & check-ins** in the menu.
+Where to find it: **Projects** in the menu.
 
 1. Choose **Add a project**.
 2. Fill in the project name, the kind of project (for example School / education or Small business), the focus area, the province and area, the status and the start date. The end date is optional.
@@ -178,7 +191,7 @@ Where to find it: **Projects & check-ins** in the menu.
 
 ## Setting up a check-in plan
 
-Where to find it: **Projects & check-ins** in the menu.
+Where to find it: **Projects** in the menu.
 
 A check-in plan says how often field staff should send an update for a project, for example "every month, with a photo and attendance". The field app shows each check-in to the field team when it is due, with exactly what it needs.
 
@@ -199,7 +212,7 @@ A check-in plan says how often field staff should send an update for a project, 
 
 ## Choosing the field team
 
-Where to find it: **Projects & check-ins** → a project → **Field team**.
+Where to find it: **Projects** → a project → **Field team**.
 
 Field staff only see the projects whose field team includes them, and can only send updates for those.
 
@@ -239,7 +252,7 @@ Before handing a phone to someone else, sign out from Home. Posts that have not 
 
 ## Answering an inquiry
 
-Where to find it: **CRM** in the menu.
+Where to find it: **People → CRM records**. Inquiries waiting for a reply are also in **Needs review**.
 
 Every form sent from the website arrives here as an inquiry. When someone sends the form on a Get involved, Donate or Contact page, the website saves it, sends them an automatic reply (its words are in **Website → Emails**), and emails the person who looks after that kind of inquiry, or the **Notification email** in Settings, or every admin. For privacy, that email does not copy the message; it links to the record in the staff site. Someone who writes again with the same email address is added to the same record.
 
@@ -261,7 +274,7 @@ Admin **Home** shows **New inquiries**, the red **Inquiries waiting over 5 busin
 
 ## Exporting the CRM
 
-Where to find it: **CRM** in the menu. Only admins can export.
+Where to find it: **People → CRM records**. Only admins can export.
 
 You can download records, contacts or inquiries as a spreadsheet file (CSV) that opens in Excel or Google Sheets.
 
@@ -287,7 +300,7 @@ University student teams apply on the website (Get involved → Universities) to
 
 **Scoring an application (admins and editors)**
 
-1. **Applications** lists every application. **Filter the list** narrows it by problem or status; **Waiting for my review only** (or **Waiting for a decision only** for admins) shows what is yours to do. Approvals and Home show the same count.
+1. **Applications** lists every application. **Filter the list** narrows it by problem or status; **Waiting for my review only** (or **Waiting for a decision only** for admins) shows what is yours to do. Needs review and Home show the same count.
 2. Open an application to read the team's details, the proposal and its PDF. **In the CRM** links to the team's record, where replies and notes are kept.
 3. If you know the team personally (you teach one of them, or are related to someone), tick **I have a conflict of interest with this team** and **Save**. You then can't score it, and any scores you gave are removed.
 4. Otherwise give each criterion a score, add comments if you like, choose **Your recommendation**, then **Submit review**. **Save as a draft** keeps your work without counting it. The **weighted score** appears once one review is submitted. The team never sees reviews.
@@ -301,13 +314,27 @@ University student teams apply on the website (Get involved → Universities) to
 **Progress reports and releasing funds (admins)**
 
 1. A team can send a progress report once its milestone shows **Report due**. If a team finishes early, open the milestone's **Change** link and move its due day nearer; it turns to Report due when the day is 14 days away or less.
-2. When a team sends a progress report, it appears under its milestone and in **Approvals**. Read it and its files, then choose **Accept** (the milestone is approved) or **Request changes** with a comment, and **Save the review and email the team**. After a change request the team can send the report again.
+2. When a team sends a progress report, it appears under its milestone and in **Needs review**. Read it and its files, then choose **Accept** (the milestone is approved) or **Request changes** with a comment, and **Save the review and email the team**. After a change request the team can send the report again.
 3. Once you have paid an approved milestone, fill in **Record the release of funds** with the day and the payment's reference. The totals at the top show money committed and released so far.
 4. **Cancel the milestone** is under each open milestone. When every milestone has had its funds released or was cancelled, **Mark as completed** closes the team's work.
 
+## Administration
+
+Where to find it: **Administration** in the menu. Only admins see it.
+
+It opens **Team** (invite people, change roles, sign out a lost phone) and **Settings**, and the **Advanced tools**: **Data** and **Activity history**. The advanced tools are for rare fixes and checks; everyday work is done on the other screens.
+
+## Activity history
+
+Where to find it: **Administration → Activity history**. Only admins can open it.
+
+A read-only record of who changed what, and when, from the system's audit log. Filter it by **Person**, **Action** (one action, or everything of one kind, such as everything in the CRM), **Kind of item** and **Item number**, and **From** and **To** dates. **Before and after** shows what changed; **Open** goes to the item, when it still exists; **All activity on it** lists everything recorded about that item.
+
+Not everything is recorded. **What is and isn't recorded here**, at the top of the screen, lists what is left out and where to look instead: for example drafts saved before publishing (see each text's earlier versions), CRM notes and logged calls (see the record's timeline) and new inquiries (see the CRM).
+
 ## Using the Data screen
 
-Where to find it: **Data** in the menu. Only admins can use it.
+Where to find it: **Administration → Data** (an advanced tool). Only admins can use it.
 
 The other screens come first: they are the everyday way to work. **Data** lists every table in the system, so an admin can look up, add, change or remove any record when no other screen can, for example to fix a typo in a list of choices.
 
@@ -325,7 +352,7 @@ The other screens come first: they are the everyday way to work. **Data** lists 
 
 ## Recording a consent withdrawal
 
-Where to find it: **People & consent** in the menu.
+Where to find it: **People → Photo and story consent** (the screen is called **People & consent**).
 
 When someone no longer wants to appear in a photo or story, record the withdrawal with its date and reason.
 
@@ -339,9 +366,9 @@ Their photos disappear from the website at once (stored copies stay for SRCA's r
 
 ## Adding a team member
 
-Where to find it: **Team** in the menu. Only admins can add people.
+Where to find it: **Administration → Team**. Only admins can add people.
 
-1. Choose **Team** in the menu, then **Invite someone**.
+1. Choose **Administration → Team**, then **Invite someone**.
 2. Type their email address and tick what they can do: **Admin**, **Editor**, **Viewer** or **Field staff**. A person can have more than one. You may be asked for a code from your sign-in code app first.
 3. Choose **Send invite**. They get an email with a link that works for 7 days. When they open it, they choose their name and password and set up the sign-in code app on their phone.
 4. Until they accept, they show as **Invited**, with **Send the invite again** and **Withdraw invite**. Use **Withdraw invite** if it went to the wrong address.
@@ -351,11 +378,11 @@ If someone forgets their password, choose **Send a new sign-up link** next to th
 
 ## Signing out a lost phone
 
-Where to find it: **Team** in the menu. Only admins can do this.
+Where to find it: **Administration → Team**. Only admins can do this.
 
 If someone loses their phone, or a phone is stolen:
 
-1. Choose **Team** in the menu and find the person.
+1. Choose **Administration → Team** and find the person.
 2. Choose **Sign out all devices**, read the page, then confirm. Every place they were signed in ends at once, so the lost phone can no longer send or see anything. Posts saved on the phone but not yet sent stay on that phone; they can only be sent after signing in again.
 3. If the phone had their sign-in code app, also choose **Reset sign-in codes**. They set the app up again on their new phone the next time they sign in.
 4. If they also forgot their password, choose **Send a new sign-up link**.

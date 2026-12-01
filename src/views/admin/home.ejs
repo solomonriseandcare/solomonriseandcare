@@ -31,30 +31,36 @@
 %>
 <header class="page-header">
   <h1 class="page-header__title"><%= greeting %></h1>
-  <p class="page-header__lede">Here is what is waiting for you today.</p>
+  <p class="page-header__lede">Start with the work below. Summaries come after it.</p>
 </header>
 
-<section class="admin-section" aria-labelledby="home-waiting-title">
-  <h2 class="visually-hidden" id="home-waiting-title">Waiting for you</h2>
-  <% if (cards.length) { %>
-  <ul class="home-cards">
-    <% for (const card of cards) { %>
-    <li class="home-card<%= card.warn ? ' home-card--warn' : '' %>" data-card="<%= card.key %>">
-      <a class="home-card__link" href="<%= card.href %>">
-        <span class="home-card__count"><%= card.count %></span>
-        <span class="home-card__label"><%= card.label %></span>
-      </a>
-      <p class="home-card__hint"><%= card.count === 0 ? (card.idleHint ?? 'Nothing waiting right now.') : card.hint %></p>
-      <% for (const extra of [card.extra ?? []].flat()) { %><p class="home-card__hint"><a href="<%= extra.href %>"><%= extra.text %></a></p><% } %>
-    </li>
-    <% } %>
-  </ul>
-  <% } else { %>
-  <%- include('../partials/admin/empty', {
-        emptyTitle: 'Nothing to show here yet.',
-        emptyText: 'Use the menu to open the parts of the admin you work in.' }) %>
-  <% } %>
+<% if (review) { %>
+<section class="admin-section panel home-review" aria-labelledby="home-review-title" data-home-review>
+  <h2 id="home-review-title" class="home-review__title"><%= review.all === 0 ? 'Nothing needs your review' : `${review.all} ${review.all === 1 ? 'item needs' : 'items need'} a reply or a decision` %></h2>
+  <% if (review.all) { %><p class="home-review__counts"><a href="/admin/review?need=reply">Reply needed: <%= review.reply %></a> · <a href="/admin/review?need=decide">Decision needed: <%= review.decide %></a></p><% } %>
+  <p class="home-review__action"><a class="button<%= review.all ? ' button--primary' : '' %>" href="/admin/review">Open Needs review</a></p>
 </section>
+<% } %>
+
+<% if (!cards.length) { %>
+<%- include('../partials/admin/empty', {
+      emptyTitle: 'Nothing to show here yet.',
+      emptyText: 'Use the menu to open the parts of the admin you work in.' }) %>
+<% } %>
+
+<% if (urgent.length) { %>
+<section class="admin-section" aria-labelledby="home-urgent-title" data-home-tier="urgent">
+  <h2 id="home-urgent-title">Do these first</h2>
+  <%- include('_home-cards', { list: urgent }) %>
+</section>
+<% } %>
+
+<% if (also.length) { %>
+<section class="admin-section" aria-labelledby="home-also-title" data-home-tier="also">
+  <h2 id="home-also-title">Also waiting</h2>
+  <%- include('_home-cards', { list: also }) %>
+</section>
+<% } %>
 
 <% if (responseMetric) { %>
 <%

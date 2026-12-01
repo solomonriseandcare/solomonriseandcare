@@ -1,6 +1,7 @@
 <%#
-  Sidebar of admin areas. `shell.nav` is already filtered to what this user's roles
-  allow (src/routes/admin/areas.js), so nothing here decides permissions.
+  Sidebar: the seven everyday sections (src/routes/admin/areas.js ADMIN_SECTIONS).
+  `shell.nav` is already filtered to what this user's roles allow, so nothing here
+  decides permissions. data-admin-area carries the section key.
 %>
 <nav id="admin-sidebar" class="admin-sidebar" aria-label="Admin sections" data-admin-nav>
   <% if (shell.nav.length) { %>

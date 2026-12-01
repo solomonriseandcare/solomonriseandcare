@@ -255,14 +255,21 @@ test.describe('the owner signs in for the first time (§9.11, §15)', () => {
     expect(ring.style).toBe('solid');
     expect(ring.color).toBe(ring.lagoon);
 
-    // Every area in the sidebar opens inside the shell (later phases replace the
-    // "arrives later" screens; the address and permission are already final).
+    // The seven sidebar sections (DECISIONS §48) each open inside the shell, and so does
+    // every screen their section menus offer (the map editor is a full-window page).
     const areas = await page.locator('[data-admin-area]').evaluateAll((links) => links.map((a) => a.getAttribute('href')));
-    expect(areas.length).toBe(14);
+    expect(areas.length).toBe(7);
+    const menuLinks = new Set();
     for (const href of areas) {
       const res = await page.goto(href);
       expect(res.status(), href).toBe(200);
       await expect(page.locator('main#main h1')).toBeVisible();
+      for (const m of await page.locator('[data-section-menu] a').evaluateAll((links) => links.map((a) => a.getAttribute('href')))) menuLinks.add(m);
+    }
+    for (const href of menuLinks) {
+      const res = await page.goto(href);
+      expect(res.status(), href).toBe(200);
+      if (!href.startsWith('/admin/map')) await expect(page.locator('main#main h1')).toBeVisible();
     }
     expect(errors).toEqual([]);
   });

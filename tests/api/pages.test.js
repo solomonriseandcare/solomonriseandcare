@@ -17,6 +17,7 @@ const { request, db } = await createTestApp();
 const { ROOT_DIR } = await import('../../src/config.js');
 const { MISSING_PAGE_KEYS } = await import('../../src/routes/public.js');
 const { helpersFor, renderAttrs, escapeHtml } = await import('../../src/services/cms.js');
+const { SITE_NAV } = await import('../../src/content/siteNav.js');
 
 // §6.3, minus /login, /invite/:token and /mfa (the auth engineer's routes).
 const STATIC_ROUTES = [
@@ -371,6 +372,8 @@ describe('layout template', () => {
       flash: null,
       currentPath: '/',
       asset: (p) => p,
+      // app.locals.siteNav in the running app (src/content/siteNav.js).
+      siteNav: SITE_NAV,
       ...locals,
     });
   }

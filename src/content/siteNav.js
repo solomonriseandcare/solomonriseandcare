@@ -1,0 +1,79 @@
+// The public site's menus (§6.1): the top bar's menus and the footer's links. The
+// structure and every address are fixed in code; each label is a CMS block
+// (global.nav.<key> in the top bar, global.footer.<key> in the footer), so the owner
+// can rename items in Website → Navigation & footer but cannot break the menu.
+//
+// One module, read by the public partials (partials/public/topbar.ejs and footer.ejs,
+// through app.locals.siteNav) and by the website editor (services/approvals-website.js),
+// so the editor's list of pages and the menus visitors use can be checked against each
+// other (DECISIONS §48) instead of being two lists that drift apart.
+
+/**
+ * Top bar. There is no separate "Home" item: the logo and name link to Home (team
+ * request, 2026-12-01, DECISIONS §43). About's and Get involved's own pages are
+ * repeated as the first item of their menus (team requests, DECISIONS §43, §45); Donate
+ * has no menu of its own.
+ */
+export const TOP_NAV = Object.freeze([
+  Object.freeze({
+    key: 'about',
+    href: '/about',
+    menuId: 'site-menu-about',
+    children: Object.freeze([
+      Object.freeze({ key: 'about', href: '/about' }),
+      Object.freeze({ key: 'impact', href: '/about/impact' }),
+      Object.freeze({ key: 'accountability', href: '/about/accountability' }),
+      Object.freeze({ key: 'contact', href: '/contact' }),
+    ]),
+  }),
+  Object.freeze({
+    key: 'get_involved',
+    href: '/get-involved',
+    menuId: 'site-menu-get-involved',
+    children: Object.freeze([
+      Object.freeze({ key: 'get_involved', href: '/get-involved' }),
+      Object.freeze({ key: 'donate', href: '/get-involved/donate' }),
+      Object.freeze({ key: 'universities', href: '/get-involved/universities' }),
+    ]),
+  }),
+]);
+
+/**
+ * Footer links, as [label key, address]. There is no Our work index page (§6.3 has one
+ * page per pillar); Our impact is the hub whose "Our work" cards link to all three.
+ */
+export const FOOTER_LINKS = Object.freeze([
+  Object.freeze(['about', '/about']),
+  Object.freeze(['impact', '/about/impact']),
+  Object.freeze(['our_work', '/about/impact#our-work']),
+  Object.freeze(['businesses', '/our-businesses']),
+  Object.freeze(['accountability', '/about/accountability']),
+  Object.freeze(['universities', '/get-involved/universities']),
+  Object.freeze(['privacy', '/privacy']),
+  Object.freeze(['accessibility', '/accessibility']),
+]);
+
+/** The page part of an address: "/about/impact#our-work" → "/about/impact". */
+export const pathOf = (href) => String(href).split(/[?#]/)[0];
+
+/**
+ * Where each address appears in the menus: { '/about': ['Top menu', 'Footer'], … }.
+ * Logo → Home is part of the top bar on every page.
+ * @returns {Map<string, string[]>}
+ */
+export function menuPlaces() {
+  const places = new Map([['/', ['Logo in the top bar']]]);
+  const add = (href, where) => {
+    const p = pathOf(href);
+    if (!places.has(p)) places.set(p, []);
+    if (!places.get(p).includes(where)) places.get(p).push(where);
+  };
+  for (const item of TOP_NAV) {
+    add(item.href, 'Top menu');
+    for (const c of item.children) add(c.href, 'Top menu');
+  }
+  for (const [, href] of FOOTER_LINKS) add(href, 'Footer');
+  return places;
+}
+
+export const SITE_NAV = Object.freeze({ top: TOP_NAV, footer: FOOTER_LINKS });

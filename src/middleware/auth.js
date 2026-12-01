@@ -149,6 +149,21 @@ export function requireCan(capability) {
 }
 
 /**
+ * Like requireCan, but any one of the capabilities is enough. For overview screens
+ * that only link to other screens (Administration), each of which keeps its own guard.
+ * @param {...string} capabilities
+ */
+export function requireAnyCan(...capabilities) {
+  if (!capabilities.length) throw new Error('requireAnyCan needs at least one capability');
+  for (const c of capabilities) can(null, c);
+  return (req, res, next) => {
+    if (!req.user) return deny(req, res, next, 401);
+    if (!capabilities.some((c) => can(req.user, c))) return deny(req, res, next, 403);
+    next();
+  };
+}
+
+/**
  * Field sync APIs (§11.2, §15): requires the header `X-SRCA-Client: field`. Queued
  * requests replayed by the service worker cannot carry a fresh CSRF token, so this
  * header (which a cross-site form cannot set without a CORS preflight we never

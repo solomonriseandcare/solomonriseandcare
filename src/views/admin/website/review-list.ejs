@@ -1,6 +1,6 @@
 <%#
   Website changes waiting for an admin (§8.5), one row per page. The same rows appear
-  in Approvals (services/approvals-website.js).
+  in Needs review (services/approvals-website.js).
   Locals: groups [{page, since, by [names], blocks}], plural.
 %>
 <link rel="stylesheet" href="<%= asset('/css/editor.css') %>">
@@ -10,7 +10,7 @@
 </header>
 
 <% if (!groups.length) { %>
-<%- include('../../partials/admin/empty', { emptyTitle: 'Nothing is waiting.', emptyText: 'When “Require approval before publishing” is on in Settings, the changes editors send for approval appear here and in Approvals.', emptyAction: { href: '/admin/approvals', label: 'Open Approvals' } }) %>
+<%- include('../../partials/admin/empty', { emptyTitle: 'Nothing is waiting.', emptyText: 'When “Require approval before publishing” is on in Settings, the changes editors send for approval appear here and in Needs review.', emptyAction: { href: '/admin/review', label: 'Open Needs review' } }) %>
 <% } else { %>
 <div class="table-wrap">
   <table class="table">

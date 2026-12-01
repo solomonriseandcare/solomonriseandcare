@@ -5,18 +5,8 @@
   Contact keeps the same place on every page (WCAG 3.2.6, §16).
 -%>
 <%
-  const FOOTER_LINKS = [
-    ['about', '/about'],
-    ['impact', '/about/impact'],
-    // There is no Our work index page (§6.3 has one page per pillar); Our impact is
-    // the hub whose "Our work" cards link to all three.
-    ['our_work', '/about/impact#our-work'],
-    ['businesses', '/our-businesses'],
-    ['accountability', '/about/accountability'],
-    ['universities', '/get-involved/universities'],
-    ['privacy', '/privacy'],
-    ['accessibility', '/accessibility'],
-  ];
+  // Addresses live in src/content/siteNav.js (DECISIONS §48), shared with the website editor.
+  const FOOTER_LINKS = siteNav.footer;
   // The email block becomes a mailto: link only while it holds something shaped like an
   // address (and is not a "needs content" placeholder), so a sentence typed there is
   // never offered as something to click.

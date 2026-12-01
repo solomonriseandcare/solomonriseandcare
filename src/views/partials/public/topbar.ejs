@@ -12,24 +12,9 @@
   phone panel and its focus trap.
 -%>
 <%
-  const NAV_END = [
-    // About's own page is repeated as the first item of its menu, so it can be chosen
-    // from the open menu as well as from the label (team request, 2026-12-01).
-    { key: 'about', href: '/about', menuId: 'site-menu-about', children: [
-      { key: 'about', href: '/about' },
-      { key: 'impact', href: '/about/impact' },
-      { key: 'accountability', href: '/about/accountability' },
-      { key: 'contact', href: '/contact' },
-    ] },
-    // Get involved, Donate and the University project board, with Get involved's own
-    // page repeated first, as About's is; Donate has no menu of its own (team request,
-    // 2026-12-01).
-    { key: 'get_involved', href: '/get-involved', menuId: 'site-menu-get-involved', children: [
-      { key: 'get_involved', href: '/get-involved' },
-      { key: 'donate', href: '/get-involved/donate' },
-      { key: 'universities', href: '/get-involved/universities' },
-    ] },
-  ];
+  // The menus' structure and addresses live in src/content/siteNav.js (DECISIONS §48),
+  // which the website editor also reads, so its page list and these menus agree.
+  const NAV_END = siteNav.top;
 
   // The same three roles as ADMIN_SITE_ROLES in src/middleware/roles.js: only they can
   // open /admin (§4). A field-only account would get a 403 there, so it is sent to the

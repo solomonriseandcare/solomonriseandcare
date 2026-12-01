@@ -1,0 +1,16 @@
+<%#
+  The section menu (DECISIONS §48): every screen of the current sidebar section that
+  this person may open, so specialist and less common screens stay one click away
+  without crowding the sidebar. Built in src/routes/admin/areas.js (adminShellFor);
+  absent when the section has a single screen for this person.
+  Locals: menu {key, label, links [{label, href, group, current}]}.
+%>
+<nav class="section-menu" aria-label="<%= menu.label %> screens" data-section-menu="<%= menu.key %>">
+  <ul class="section-menu__list">
+    <% let group = null; %>
+    <% for (const link of menu.links) { %>
+    <% if (link.group && link.group !== group) { group = link.group; %><li class="section-menu__group" aria-hidden="true"><%= group %>:</li><% } %>
+    <li><a class="section-menu__link" href="<%= link.href %>"<% if (link.current) { %> aria-current="page"<% } %>><%= link.label %><% if (link.group) { %><span class="visually-hidden"> (<%= link.group.toLowerCase() %>)</span><% } %></a></li>
+    <% } %>
+  </ul>
+</nav>

@@ -1,0 +1,89 @@
+<%#
+  Needs review (DECISIONS §48; was Approvals, §9.3): one queue, grouped by the action
+  needed ("Reply needed", then "Decision needed"), one section per kind of waiting item
+  (services/approvals.js sources), oldest first. Each row opens the specialist screen
+  where the work is done.
+  Locals: groups [{key, label, text, sections}], sections (all, for the filter),
+  totals {all, reply, decide}, need, type, typeLabel, states, needs.
+  Each section: {key, label, need, typeLabel, nextAction, count, items [{id, title,
+  detail, by, owner, state, nextAction, waitingText, sinceText, href, badges}],
+  listHref, listText, emptyText, note}.
+%><%
+  const tone = { needs: 'badge--needs', waiting: 'badge--waiting', example: 'badge--example', danger: 'badge--danger', plain: '' };
+  const items = (n) => `${n} ${n === 1 ? 'item' : 'items'}`;
+  const filtered = Boolean(need || type);
+%>
+<header class="page-header">
+  <h1 class="page-header__title">Needs review</h1>
+  <p class="page-header__lede"><%= totals.all === 0 ? 'Nothing is waiting for a reply or a decision.' : `${items(totals.all)} waiting for a reply or a decision.` %> Open a row to act on it where the work is done.</p>
+</header>
+
+<% if (!sections.length) { %>
+<%- include('../../partials/admin/empty', { emptyTitle: 'Nothing to review.', emptyText: 'Your account has nothing it can reply to or decide. Use the menu to open the parts of the admin you work in.' }) %>
+<% } else { %>
+<nav class="admin-section" aria-label="Show in Needs review">
+  <ul class="action-list review-filter">
+    <li><a href="/admin/review"<% if (!filtered) { %> aria-current="page"<% } %>>Everything (<%= totals.all %>)</a></li>
+    <li><a href="/admin/review?need=reply"<% if (need === 'reply') { %> aria-current="page"<% } %>><%= needs.reply.label %> (<%= totals.reply %>)</a></li>
+    <li><a href="/admin/review?need=decide"<% if (need === 'decide') { %> aria-current="page"<% } %>><%= needs.decide.label %> (<%= totals.decide %>)</a></li>
+  </ul>
+  <form class="review-type" method="get" action="/admin/review">
+    <label class="field__label" for="review-type">Only one kind</label>
+    <div class="review-type__row">
+      <select class="control" id="review-type" name="type">
+        <option value="">Every kind</option>
+        <% for (const s of sections) { %>
+        <option value="<%= s.key %>"<%= s.key === type ? ' selected' : '' %>><%= s.label %> (<%= s.count %>)</option>
+        <% } %>
+      </select>
+      <button type="submit" class="button">Show</button>
+    </div>
+  </form>
+  <% if (type) { %><p>Showing only <strong><%= typeLabel %></strong>. <a href="/admin/review">Show everything</a></p><% } %>
+</nav>
+<% } %>
+
+<% for (const g of groups) { %>
+<section class="admin-section" aria-labelledby="review-<%= g.key %>-title" data-review-need="<%= g.key %>">
+  <h2 id="review-<%= g.key %>-title"><%= g.label %> (<%= g.sections.reduce((a, s) => a + s.count, 0) %>)</h2>
+  <p class="field__help"><%= g.text %></p>
+
+  <% for (const s of g.sections) { %>
+  <section class="review-section" aria-labelledby="approvals-<%= s.key %>-title" data-approvals-section="<%= s.key %>">
+    <h3 id="approvals-<%= s.key %>-title"><%= s.label %> (<%= s.count %>)</h3>
+    <% if (s.note) { %><p class="field__help" data-review-note><%= s.note %></p><% } %>
+    <% if (s.items.length) { %>
+    <div class="table-wrap">
+      <table class="table">
+        <caption class="visually-hidden"><%= s.label %>, oldest first</caption>
+        <thead>
+          <tr><th scope="col">What</th><th scope="col">From</th><th scope="col">Responsible</th><th scope="col">Waiting</th><th scope="col">Next step</th></tr>
+        </thead>
+        <tbody>
+          <% for (const i of s.items) { %>
+          <tr data-review-item="<%= s.key %>">
+            <th scope="row">
+              <span class="review-type-label"><%= s.typeLabel %></span><br>
+              <a href="<%= i.href %>"><%= i.title %></a>
+              <% if (i.detail) { %><br><span class="field__help"><%= i.detail %></span><% } %>
+              <span class="review-badges"><% if (i.state) { %><span class="badge <%= tone[states[i.state].tone] ?? '' %>" data-state="<%= i.state %>"><%= states[i.state].text %></span><% } %><% for (const b of i.badges ?? []) { %> <span class="badge <%= tone[b.tone] ?? '' %>"><%= b.text %></span><% } %></span>
+            </th>
+            <td><%= i.by ?? '—' %></td>
+            <td><%= i.owner ?? '—' %></td>
+            <td><%= i.waitingText %><% if (i.sinceText) { %><br><span class="field__help">since <%= i.sinceText %></span><% } %></td>
+            <td><a class="button" href="<%= i.href %>"><%= i.nextAction ?? s.nextAction %><span class="visually-hidden">: <%= i.title %></span></a></td>
+          </tr>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+    <% if (s.listHref) { %>
+    <p><a href="<%= s.listHref %>"><%= s.count > s.items.length ? `See all ${s.count}` : (s.listText ?? 'Open the full list') %></a><% if (s.count > s.items.length && s.listText) { %> (<%= s.listText.charAt(0).toLowerCase() + s.listText.slice(1) %>)<% } %></p>
+    <% } %>
+    <% } else { %>
+    <p class="review-empty"><strong>Nothing waiting.</strong> <span class="field__help"><%= s.emptyText %></span></p>
+    <% } %>
+  </section>
+  <% } %>
+</section>
+<% } %>

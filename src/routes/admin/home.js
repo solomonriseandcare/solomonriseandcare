@@ -1,5 +1,11 @@
 // Admin Home (§9.2): what needs attention today, as counts that link to their lists.
 //
+// Navigation redesign (DECISIONS §48): the cards are in two tiers. "Do these first"
+// holds the three kinds of work that go stale: inquiry replies past the limit, field
+// entries waiting for review and overdue check-ins. "Also waiting" holds the rest. A
+// line above both counts what waits in Needs review for this person, from the same
+// sources that screen draws. Every card keeps its count, its rule and its link.
+//
 // Only cards whose numbers are already meaningful are built; the rest are listed in
 // home.ejs as slots for the phase that owns their data, because a card showing a
 // made-up or always-zero number would teach the owner to ignore the page (§2.2 spirit:
@@ -35,6 +41,7 @@ import { countWaiting } from '../../services/reports.js';
 import { formatDay, staffToday } from '../../services/checkins.js';
 import { inquiryCounts, responseTimes } from '../../services/crm.js';
 import { waitingCounts } from '../../services/board.js';
+import { approvalCounts } from '../../services/approvals.js';
 
 const router = Router();
 
@@ -162,9 +169,10 @@ router.get('/', requireCan('admin.home'), async (req, res) => {
     jobs.push(
       inquiryCounts().then(({ waiting, overdue, examplesLeftOut, days }) => {
         cards.push({
-          order: 1,
+          order: 4,
+          tier: 'also',
           key: 'new-inquiries',
-          label: 'New inquiries',
+          label: 'Inquiries waiting for a reply',
           hint: 'People and organizations waiting for a first reply from staff.',
           href: '/admin/crm?filter=1&waiting=1',
           linkText: 'Open the CRM',
@@ -172,12 +180,13 @@ router.get('/', requireCan('admin.home'), async (req, res) => {
           extra: examplesNote(examplesLeftOut.waiting, '/admin/crm?filter=1&waiting=1'),
         });
         cards.push({
-          order: 2,
+          order: 1,
+          tier: 'urgent',
           key: 'inquiries-overdue',
-          label: `Inquiries waiting over ${days} business ${days === 1 ? 'day' : 'days'}`,
-          hint: 'No reply, call or meeting yet. Answer these first.',
+          label: 'Inquiry replies overdue',
+          hint: `Waiting over ${days} business ${days === 1 ? 'day' : 'days'} with no reply, call or meeting. Reply to these first.`,
           href: '/admin/crm?filter=1&awaiting=1',
-          linkText: 'See them in the CRM',
+          linkText: 'Reply in the CRM',
           count: overdue,
           warn: overdue > 0,
           extra: examplesNote(examplesLeftOut.overdue, '/admin/crm?filter=1&awaiting=1'),
@@ -194,12 +203,13 @@ router.get('/', requireCan('admin.home'), async (req, res) => {
       // and approved ones whose photos arrived after the decision (reports.js WAITING_SQL).
       countWaiting().then((count) =>
         cards.push({
-          order: 3,
+          order: 2,
+          tier: 'urgent',
           key: 'entries-to-review',
           label: 'Field entries to review',
           hint: 'Sent from phones and waiting for a decision, including photos that arrived after approval.',
           href: '/admin/entries',
-          linkText: 'Open field entries',
+          linkText: 'Review field entries',
           count,
         }),
       ),
@@ -223,13 +233,14 @@ router.get('/', requireCan('admin.home'), async (req, res) => {
           const leftOut = (row?.listed ?? 0) - count;
           const href = '/admin/projects/checkins?show=overdue';
           cards.push({
-            order: 4,
+            order: 3,
+            tier: 'urgent',
             key: 'checkins-overdue',
             label: 'Check-ins overdue',
             hint: 'Planned updates that have not arrived on time.',
             // The cross-project list filtered the same way, so the count and the list agree.
             href,
-            linkText: 'See overdue check-ins',
+            linkText: 'Follow up overdue check-ins',
             count,
             warn: count > 0,
             extra:
@@ -249,14 +260,15 @@ router.get('/', requireCan('admin.home'), async (req, res) => {
       Promise.all([websiteChangesWaiting(), unpublishedWebsiteChanges(), getSetting('require_publish_approval')]).then(([count, drafts, approvalOn]) =>
         cards.push({
           order: 5,
+          tier: 'also',
           key: 'website-changes',
           label: 'Website changes waiting',
           hint: 'Sent by editors for your approval before they go live.',
           idleHint: approvalOn
             ? 'Nothing waiting right now.'
             : 'Nothing waiting. Approval before publishing is off in Settings, so editors publish their own changes.',
-          href: '/admin/approvals',
-          linkText: 'Open approvals',
+          href: '/admin/review?need=decide',
+          linkText: 'Open Needs review',
           count,
           extra: drafts
             ? { text: `${drafts} saved ${drafts === 1 ? 'change isn’t' : 'changes aren’t'} published yet`, href: '/admin/website' }
@@ -275,6 +287,7 @@ router.get('/', requireCan('admin.home'), async (req, res) => {
       waitingCounts(user).then(({ applications, examplesLeftOut, progressReports }) =>
         cards.push({
           order: 6,
+          tier: 'also',
           key: 'applications-to-review',
           label: 'University applications to review',
           hint: decides ? 'Sent by university teams and waiting for your decision.' : 'Sent by university teams and waiting for your review.',
@@ -289,11 +302,22 @@ router.get('/', requireCan('admin.home'), async (req, res) => {
                 }
               : null,
             progressReports
-              ? { text: `${progressReports} progress ${progressReports === 1 ? 'report is' : 'reports are'} waiting for your review`, href: '/admin/approvals#approvals-university_progress_reports-title' }
+              ? { text: `${progressReports} progress ${progressReports === 1 ? 'report is' : 'reports are'} waiting for your review`, href: '/admin/review?type=university_progress_reports' }
               : null,
           ].filter(Boolean),
         }),
       ),
+    );
+  }
+
+  // One line pointing at Needs review: the same per-section counts the queue shows
+  // (services/approvals.js), for the people who can act on them.
+  let review = null;
+  if (can(user, 'entries.review')) {
+    jobs.push(
+      approvalCounts(user).then((sections) => {
+        review = sections.reduce((t, s) => ({ ...t, all: t.all + s.count, [s.need]: t[s.need] + s.count }), { all: 0, reply: 0, decide: 0 });
+      }),
     );
   }
 
@@ -317,6 +341,7 @@ router.get('/', requireCan('admin.home'), async (req, res) => {
         needsContent = sections;
         cards.push({
           order: 7,
+          tier: 'also',
           key: 'needs-content',
           label: 'Sections that need content',
           hint: 'Website sections still waiting for SRCA’s own words.',
@@ -330,11 +355,13 @@ router.get('/', requireCan('admin.home'), async (req, res) => {
 
   await Promise.all(jobs);
   cards.sort((a, b) => a.order - b.order);
+  const urgent = cards.filter((c) => c.tier === 'urgent');
+  const also = cards.filter((c) => c.tier !== 'urgent');
 
   const name = user.displayName?.trim() || '';
   return res.renderPage(
     'admin/home',
-    { title: 'Home', greeting: `${await greetingWord()}${name ? `, ${name}` : ''}`, cards, needsContent, onSchedule, projects, responseMetric },
+    { title: 'Home', greeting: `${await greetingWord()}${name ? `, ${name}` : ''}`, cards, urgent, also, review, needsContent, onSchedule, projects, responseMetric },
     { layout: 'admin' },
   );
 });

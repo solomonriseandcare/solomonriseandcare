@@ -3041,3 +3041,94 @@ now, rather than waiting for SRCA's approval.
   text stays editable. The reports and businesses empty-state sentences now say what
   SRCA does (monthly donor reports, the two planned businesses) instead of "will be
   published here".
+
+## 48. Admin navigation, Needs review, Activity history and the Website editor's structure (user request, 2026-12-01)
+
+The admin's sidebar had fourteen entries. It now has seven everyday sections, with every
+existing screen kept at its address and behind its guard. The full map of old to new
+places is `docs/ADMIN_NAVIGATION.md`.
+
+### Sections and section menus
+
+- **Home, Needs review, People, Projects, Website, University board, Administration.**
+  `src/routes/admin/areas.js` keeps one entry per area (address, capabilities, tip,
+  guide heading) and adds `section`; `ADMIN_SECTIONS` lists each section's menu. A
+  section appears when its person may open at least one screen in it, and its sidebar
+  link opens the first one.
+- **Section menu.** Each section with more than one screen for this person shows a row
+  of links at the top of its screens (`partials/admin/section-menu.ejs`). It replaced
+  the link row on the projects list and the "More website settings" list. Phones scroll
+  it sideways.
+- **Where things went:** CRM and consent records → People; Field entries and the map
+  editor → Projects; Photos & files → Website; Team, Settings, Data, Activity history →
+  Administration, with Data and Activity history under **Advanced tools**.
+- **One map editor.** `/admin/map` is in both the Projects and Website menus;
+  `?from=projects|website` sends its "Back to admin" there (default `/admin`, as before).
+- **Administration** (`/admin/administration`) needs any one of team.manage,
+  settings.manage, data.manage or audit.view (`requireAnyCan`); today all four are
+  admin-only, so nothing changed about who sees what.
+
+### Needs review (was Approvals)
+
+- `/admin/review`; `/admin/approvals` serves the same screen behind the same guard
+  (entries.review), so links and bookmarks keep working.
+- **Built on the Approvals source registry** (`services/approvals.js`), the one source
+  of truth for what waits on whom. Sources gained `need` ('reply' | 'decide'),
+  `typeLabel` and `nextAction`; items gained `state` (one wording: `STATES`) and `owner`.
+- **Reply needed** is new: `services/approvals/crm-inquiries.js`, the CRM list's own
+  "Not answered yet" filter (`applyRecordFilter` with waiting=1), so its rows and count
+  are the CRM list's. Its capability is crm.edit (replying is an edit). Overdue is the
+  CRM's overdue rule.
+- **Kept, and explained rather than changed:** the field-entries section leaves out the
+  person's own entries and includes entries with two versions to choose from, while the
+  Field entries queue and Home's card count the queue's default list. Both rules were
+  documented before (§9.7, §4 note 2). When the numbers differ, the section says why.
+- Home's card counts and links are unchanged except that the website-changes card and
+  the progress-report link open Needs review.
+
+### Home
+
+Two tiers: **Do these first** (inquiry replies overdue, field entries to review,
+check-ins overdue) and **Also waiting** (the other cards), after a one-line Needs review
+summary for admins and editors. The metrics, project progress and needs-content list
+follow, unchanged. Two card labels changed: "Inquiries waiting over N business days" →
+"Inquiry replies overdue"; "New inquiries" → "Inquiries waiting for a reply".
+
+### Activity history (§9.12)
+
+`/admin/activity`, audit.view (admins). Reads `audit_log` only, newest first, 50 a page,
+filtered by person (staff account or label), action (exact, or a family such as
+`crm.*`), kind of item and item, and dates in the staff time zone. It shows the reason
+and the before and after snapshots (the Data screen already shows them to the same
+people) and links to the item where its screen can be named. There are no write routes,
+and the database refuses changes anyway. **Coverage is incomplete and the screen says
+so** (`services/activity.js` COVERAGE): drafts, CRM notes and logged calls or meetings,
+new website inquiries, field entries as they arrive from phones, emails sent and page
+views are not audited.
+
+### The Website editor's structure
+
+- **Kinds.** Each registry page is a `page` (a live address), a `template` (words used
+  on every page made from a record: project pages, business pages, project cards, the
+  shared Our work words) or `shared` (menu and footer, message form, figure labels,
+  emails, error pages, staff sign-in). An undeclared kind lists as "Other content",
+  never hidden. Website → Pages and content shows each group in its own table; both
+  editors' page pickers group by kind.
+- **One menu list.** The public top bar and footer read `src/content/siteNav.js`
+  (`app.locals.siteNav`), and the editor reads the same list, so each page shows which
+  menus link to it.
+- **A check, not a guess.** Every load of the overview compares the editor's live pages
+  with the public routes (`FIXED_PUBLIC_PATHS` and the pillars) and the menus, and lists
+  any mismatch. On 2026-12-01 there were none.
+- **Retired content** (`/admin/website/retired`): blocks whose key no page declares,
+  kept by `syncRegistry` with their versions, are listed read-only with their last live
+  wording and version history. They were already hidden from the editor; nothing about
+  them changed, and nothing is deleted. Retired lists are counted too.
+- **How a change goes live**: the overview states edit → preview (`?preview=1`, staff
+  only) → publish or send for approval → earlier versions, using the buttons' own names.
+
+### Found and fixed on the way
+
+- The Data screen's "main screen" link for Accountability documents pointed at
+  `/admin/documents`, which never existed; it now opens `/admin/website/documents`.
+  `admin-shell.test.js` checks every such link.
