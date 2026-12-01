@@ -45,6 +45,7 @@ which links back to the steps here.
 10. (i) Save the configuration and capture the IS 404 outputs.
 11. (j) First admin (`create-admin`). Option 1 is easiest during step (e), while the
     VPC environment exists.
+12. (j2) SRCA's own text and photos (`npm run content:client`), once the app is green.
 
 Later: (k) redeploys and rollback, (l) rotating secrets, (m) teardown, (n) the restore
 test (spec 15; run it at least once before hand-over).
@@ -1266,6 +1267,144 @@ duration:
 
 Not verified: that the Beanstalk AL2023 image has the SSM Agent and the AWS CLI
 preinstalled (both are in the standard AL2023 AMI).
+
+---
+
+## (j2) SRCA's own text and photos (`npm run content:client`)
+
+`scripts/load-client-content.mjs` publishes the text SRCA sent on 2026-12-01 (kept in
+`scripts/client-content/content.js`) as new versions of the website's blocks, adds the
+two founders to Board and leadership, and loads SRCA's photos into Photos & files as
+approved website images. Everything goes through the app's own services, so each
+change appears in "See earlier versions" and in Activity as
+`command line (client content)`. What it changes and what it leaves out is in
+`docs/ADMIN_GUIDE.md` ("SRCA's text and photos from its content pack") and
+`docs/DECISIONS.md` §45.
+
+- It prints a dry run by default and changes nothing; `--apply` makes the changes.
+  Running it again changes nothing that is already in place, never brings back a photo
+  staff deleted from the library, and never replaces text someone published in the
+  editor since the last run (a Restore included): it reports that block as "edited"
+  and leaves it. `--overwrite-edits` replaces such text when that is really wanted.
+  `--photos-only` loads photos without looking at the text.
+- **Run it after (g):** the blocks exist once the app has started against the
+  database. It refuses to run, and changes nothing, if they are missing.
+- **The photos never enter git.** They come from `--content-dir`: the folder that holds
+  `photos/photos.json`, the JPEGs and `photos/thumbs/` (the team's
+  `team-inputs/client-materials`). `--text-only` publishes the text without them.
+- **Same needs as create-admin (j):** a network path to RDS, the app code with
+  production dependencies, the `DB_*` variables, `NODE_ENV` unset. It needs
+  `package.json`, `package-lock.json`, `src/`, `public/js/admin/settings.js` (the
+  colour check publishing imports), `scripts/load-client-content.mjs`,
+  `scripts/client-content/` and `certs/rds-global-bundle.pem`; this list was checked
+  by running the script from a folder holding only these files. `PUBLIC_BASE_URL` is
+  not used.
+
+**Locally** (against `DB_NAME` from `.env`; start the app once first so the blocks exist):
+
+```bash
+npm run content:client                    # dry run: read what it would change
+npm run content:client -- --apply
+npm run content:client -- --apply --content-dir /path/to/client-materials
+```
+
+**Production, from the CloudShell VPC environment** (as in (j) Option 1: the
+environment `srca-dbinit`, the bucket and the Secrets Manager endpoint from
+`DB_INIT.md` steps 2 to 4; repeat those steps first if `DB_INIT.md` step 7 already
+removed them).
+
+1. On the developer machine, zip only the files the loader reads: `photos.json` and the
+   28 photos marked for the website with their thumbnails. The others (children's play
+   photos, the founders' group photos, internal snapshots, the duplicate and the
+   founders' portrait) never leave the machine. The photos show identifiable people,
+   children among them, so the zip stays off shared drives and chat:
+
+   ```bash
+   (
+   set -euo pipefail
+   REPO="<path to>/srca-web"                          # this repository, on the release
+   CONTENT="<path to>/team-inputs/client-materials"
+   node "$REPO/scripts/load-client-content.mjs" --list-files --content-dir "$CONTENT" > ~/srca-client-files.txt
+   rm -f ~/srca-client-photos.zip
+   cd "$CONTENT" && zip -q ~/srca-client-photos.zip -@ < ~/srca-client-files.txt
+   unzip -l ~/srca-client-photos.zip | tail -1          # 57 files
+   rm ~/srca-client-files.txt
+   )
+   ```
+
+   `--list-files` needs no database and stops with an error if a photo it would load is
+   missing from the folder.
+
+2. In the **regular** CloudShell tab, **Actions → Upload file** → `srca-client-photos.zip`,
+   then build the bundle and copy it to the bucket. It is the app zip from step 0
+   (`~/srca-web.zip`, built from the release being deployed, which must include
+   `scripts/load-client-content.mjs`) plus the photos:
+
+   ```bash
+   (
+   set -euo pipefail
+   source ~/srca-vars.sh
+   BUCKET="srca-prod-dbinit-${ACCOUNT_ID}"
+   rm -rf ~/srca-content && mkdir -p ~/srca-content/client-materials && cd ~/srca-content
+   unzip -q ~/srca-web.zip package.json package-lock.json 'src/*' public/js/admin/settings.js \
+     scripts/load-client-content.mjs 'scripts/client-content/*' certs/rds-global-bundle.pem
+   unzip -q ~/srca-client-photos.zip -d client-materials
+   test -f client-materials/photos/photos.json
+   npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+   rm -f ~/srca-content.zip && zip -qr ~/srca-content.zip . && ls -lh ~/srca-content.zip
+   aws s3 cp ~/srca-content.zip "s3://${BUCKET}/srca-content.zip" --only-show-errors
+   rm -rf ~/srca-content ~/srca-client-photos.zip
+   )
+   ```
+
+3. In the **VPC environment's** tab, the dry run first. Read it: every block it will
+   change, the two founders, the photos it will load and the ones it skips:
+
+   ```bash
+   (
+   set -euo pipefail
+   cd ~
+   aws s3 cp --region ap-southeast-2 s3://srca-prod-dbinit-366622680836/srca-content.zip . --only-show-errors
+   aws s3 cp --region ap-southeast-2 s3://srca-prod-dbinit-366622680836/db-init.env . --only-show-errors
+   rm -rf srca-content && mkdir srca-content && cd srca-content && unzip -q ../srca-content.zip
+   )
+   cd ~/srca-content
+   set -a; . ../db-init.env; set +a
+   DB_PASSWORD="$(aws secretsmanager get-secret-value --secret-id srca/prod/db-app \
+     --query SecretString --output text | jq -r .password)"
+   export DB_PASSWORD DB_USERNAME=srca_app DB_SSL=true
+   node scripts/load-client-content.mjs --content-dir client-materials
+   ```
+
+   config.js warns about temporary values for `SESSION_SECRET`, `MFA_ENC_KEY` and
+   `IP_HASH_SALT`; as with create-admin, that is expected (the script uses none of them).
+
+4. If the plan is right, in the same tab:
+
+   ```bash
+   node scripts/load-client-content.mjs --content-dir client-materials --apply
+   unset DB_PASSWORD; cd ~ && rm -rf ~/srca-content ~/srca-content.zip
+   ```
+
+   Visitors see the new text within 30 seconds (each instance's content cache).
+5. In the regular tab, remove the bundle from the bucket:
+   `aws s3 rm s3://srca-prod-dbinit-366622680836/srca-content.zip` (or let
+   `DB_INIT.md` step 7 delete the whole bucket).
+
+Exit status 1 means something was left for a person, and the output names each one:
+
+- **conflict:** a block with unpublished changes in the editor. Publish or discard them,
+  then run it again. Never overwritten, even with `--overwrite-edits`.
+- **edited:** someone published other text in that block since (an edit or a Restore).
+  It is left as it is. Only if SRCA's text should replace it, run again with
+  `--overwrite-edits`.
+- **error** on a photo: it fails the library's checks (file type, metadata, size,
+  thumbnail, or a `photos.json` field such as a caption over 500 characters). Nothing
+  was changed; fix the content folder and run it again.
+
+If the run stops with "changed in the editor while
+this was running", someone saved a planned block between the plan and the writes;
+nothing was changed, so run it again.
 
 ---
 

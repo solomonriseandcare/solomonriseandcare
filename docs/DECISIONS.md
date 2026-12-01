@@ -2800,3 +2800,97 @@ made field codes optional but on by default; the default is now off:
   that for a field account, use Team → Reset sign-in codes.
 - `docs/THREAT_MODEL.md` records the trade-off.
 
+
+## 45. SRCA's own text and photos from its content pack (team decision)
+
+SRCA sent its Company Profile, Founders Bio and photos on 2026-12-01
+(`team-inputs/client-materials`, outside the repository). The team decided the same day
+how they reach the site:
+
+- **Text: new CMS versions, never seed changes.** `scripts/load-client-content.mjs`
+  (`npm run content:client`) publishes SRCA's words, kept verbatim in
+  `scripts/client-content/content.js`, through `approvals-website.js` `saveBlock` →
+  `publishChanges`, the owner's own path with its §8.7 guardrails. Each block gets a new
+  version (history and Restore work as for any edit) and the audit rows carry the actor
+  label `command line (client content)`. `db/seed.sql` keeps the §8.8 placeholders.
+  - To support that: `audit.js` `scriptRequest(label)` is a stand-in request whose label
+    `audit()` records; `media.js` accepts it as an uploader-less actor and exports
+    `uploadFieldsSchema` so the loader checks `photos.json` fields before writing;
+    `publishChanges` and `addItem` take the caller's transaction, so the drafts, the two
+    list items and the publish commit together. On that transaction `publishChanges`
+    also reads the approval setting and the known pages (`getSetting(key, { trx })`,
+    `knownPaths(conn)`), so it never waits for a second pooled connection
+    (`DB_POOL_MAX=1` works). `addItem` / `cms.addListItem` take a change note. A version
+    with no author and a change note other than "Starting text" shows as "The system" in
+    See earlier versions, so the founders' entries and every loaded block say where
+    they came from.
+- **Blocks:** `about.mission.body`, `about.history.body`, `about.legal.body`,
+  `accountability.governance.body`, `contact.details.body`, `global.footer.email`,
+  `our_work.education.goals.body`, `our_work.basic_needs.goals.body`; list
+  `about.board.members`: Corey Lindley and Janis Lindley, Co-founder, no photo.
+- **Where the content did not fit as given:**
+  - About → Our mission is replaced, not extended (the team confirmed this): SRCA's
+    vision, mission, values and closing line. The spec's mission sentence stays as
+    Home's hero line. The spec's job-creation sentence that followed it on About
+    (`SEED.jobCreation`) is no longer shown: the team wants page introductions empty, and
+    Job creation's page is filled with SRCA's real projects by the team's projects loader.
+    Restore on About brings the sentence back if wanted.
+  - Our history starts with the spec's own sentence giving the founding year ("…
+    established in 2025.", the first sentence of `SEED.mission`), as CLIENT_CONTENT §3
+    asks, then SRCA's founding paragraph and "Our founders". SRCA's paragraphs are
+    untouched. Without it, About would no longer give the year anywhere once the mission
+    is replaced. `content.js` imports both spec sentences from `src/content/pages/_page.js`
+    rather than retyping them, and their versions carry their own change notes, so
+    history never calls them SRCA's words.
+  - The email is set once in `global.footer.email`. The Contact page already shows that
+    block under the contact details, so `contact.details.body` holds the office, postal
+    address and phones only.
+  - No page introduction is published. The team asked for every page's introduction
+    under its heading to stay empty (e40c5a9), so CLIENT_CONTENT §8's programme
+    descriptions are not used as introductions (an earlier draft of this loader did);
+    SRCA's mission on About already lists the four programme areas in its own words. The
+    goals blocks hold SRCA's "Future Planning" goal alone.
+  - Job creation: the profile does not cover it, so its goals stay a placeholder.
+- **Held back until SRCA confirms** (listed in `content.js` `HELD_BACK`; the loader
+  refuses a text containing their marker phrases): the beneficiaries statement, the
+  Church as a listed partner or its logo, the acknowledgements naming the Church, the
+  P-13 funds line, "Partnering with local Church leaders…", any team-size change, and
+  any figures. "Where the money goes" stays a placeholder.
+- **Photos: SRCA's consent was confirmed through the team, not per person.** SRCA
+  consented to the website using its photos that show people, children included; the
+  team confirmed this on 2026-12-01. There are no per-person consent records (spec §2.5
+  asks for one per person shown), and none are entered up front, because PHOTOS.md
+  forbids entering a consent SRCA hasn't confirmed person by person. The 28 photos marked
+  for the website go into the library as `site_image`, `review_status = 'approved'`,
+  with SRCA's alt text, caption, credit "Solomon Rise & Care Association" and
+  `people_in_photo` from `photos.json`; `v_media_public_usable` accepts a website image
+  with no refusing consent linked, so they are usable at once. Skipped, without being
+  read: the 13 marked not for the website (children's play photos, the founders' group
+  photos, the two internal snapshots and the duplicate) and `42-founders-portrait`
+  (proper portraits requested). Only the files the loader reads travel to AWS
+  (`--list-files`, infra/README.md (j2)).
+- **What that means for a withdrawal.** The app's immediate take-down (§9.9) works on a
+  consent record, so staff create one at the time of the request. When a person shown,
+  or SRCA for them, asks for a photo to come down: in People & consent, **Add a consent
+  record** for that person (how they agreed: "Another way", `method = 'other'`, because
+  consent was given through SRCA; dated 2026-12-01; a child's as given by a parent or guardian), **Link
+  photos** to the website image, then **Record a withdrawal** with the date and a reason
+  that says who asked. That records the consent SRCA did confirm, and its withdrawal,
+  in the same place as every other. The withdrawal keeps the image internal (`hideWithConsent`), and every
+  page, pin and image block showing it switches to its fallback in the same transaction
+  (`fallBackFromMedia`). Deleting it from Photos & files afterwards is optional (and is
+  refused while a page still uses it). Copies a browser or a proxy already fetched can
+  stay cached for up to 5 minutes (`/media` answers `public, max-age=300`). The loader
+  matches photos by SHA-256, deleted ones included, and never loads a deleted photo
+  again; a withdrawn one stays in the library, kept internal, so it is never added
+  twice either. If SRCA later supplies per-person consents, linking them to a photo in
+  People & consent covers it from then on.
+- **Running it again** changes nothing already in place, and only ever publishes over
+  text nobody has edited: the code's starting text or the loader's own earlier text (no
+  author and a loader change note). Text someone published since, including a Restore
+  of the earlier version, is left alone and reported as "edited" (exit status 1);
+  `--overwrite-edits` replaces it when that is really wanted. A block with unpublished
+  changes in the editor is never touched, even with `--overwrite-edits`. `--photos-only`
+  loads photos without looking at the text. The text and the list are written in one
+  transaction that locks the planned blocks and checks they have not changed since the
+  plan; an editor's save in between stops the run with nothing written.

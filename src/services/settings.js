@@ -97,8 +97,8 @@ function assertKey(key) {
   if (!Object.hasOwn(SETTING_DEFAULTS, key)) throw new Error(`Unknown setting "${key}"`);
 }
 
-async function readAll() {
-  const rows = await db('settings').whereIn('key', Object.keys(SETTING_DEFAULTS)).select('key', 'value');
+async function readAll(conn = db) {
+  const rows = await conn('settings').whereIn('key', Object.keys(SETTING_DEFAULTS)).select('key', 'value');
   const values = {};
   for (const { key, value } of rows) {
     const r = SETTING_SCHEMAS[key].safeParse(value);
@@ -137,11 +137,14 @@ export function clearSettingsCache() {
 /**
  * One setting's current value (the default when never set).
  * @param {keyof typeof SETTING_DEFAULTS} key
+ * @param {{trx?: import('knex').Knex.Transaction}} [opts] trx: read on the caller's
+ *   connection, uncached (a service running inside a caller's transaction must not
+ *   wait for a second pooled connection)
  * @returns {Promise<any>}
  */
-export async function getSetting(key) {
+export async function getSetting(key, { trx } = {}) {
   assertKey(key);
-  const values = await stored();
+  const values = trx ? await readAll(trx) : await stored();
   return Object.hasOwn(values, key) ? values[key] : SETTING_DEFAULTS[key];
 }
 

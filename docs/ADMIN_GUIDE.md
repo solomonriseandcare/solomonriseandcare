@@ -109,6 +109,26 @@ Also check these before the website goes public:
 - **Current partners** (About) and **Documents** (Accountability) start empty and show a short "nothing here yet" sentence. Documents come from **Website → Documents**; partners come from CRM records with **Show on the website as a partner** ticked (see **Answering an inquiry**).
 - **Privacy** and **Accessibility** pages are drafts marked "Draft for SRCA review". Read them, change what SRCA wants changed, and remove the draft mark when they are approved.
 
+### SRCA's text and photos from its content pack
+
+SRCA sent its Company Profile, the Founders Bio and its photos on 1 December 2026. The team publishes them with a command (`npm run content:client`, see `infra/README.md` step (j2)), exactly as if you had typed them in and pressed **Publish changes**. In **Activity** these changes show as "command line (client content)".
+
+What it fills in:
+
+- **About:** Our mission (SRCA's vision, mission, core values and closing line, in place of the starting sentences), Our history (the year SRCA was founded, then SRCA's founding paragraph and Our founders), Legal status, and Board and leadership (Corey Lindley and Janis Lindley, Co-founders, without photos until SRCA sends proper portraits).
+- **Accountability:** Governance.
+- **Contact** and the footer: the office and postal addresses, both phone numbers and the email address solomonriseandcare@gmail.com.
+- **Our work – Education** and **Our work – Basic human needs:** the goal, from SRCA's "Future Planning". The introduction under each page's heading stays empty, as the team chose for every page; you can add one in the editor.
+- **Photos & files:** SRCA's photos marked for the website, with their descriptions, captions and the credit "Solomon Rise & Care Association". They are ready to choose for any page.
+
+What it leaves for you, until SRCA confirms them: "Where the money goes", the Job creation goals, the team size, the current partners, and the statements the team is checking with SRCA (who SRCA serves, the acknowledgements, and Church funding and partnership details).
+
+To undo or change any of it:
+
+- **Text:** edit it as usual, or open the item, choose **See earlier versions**, then **Restore** next to the earlier version, and publish. Running the command again leaves text you have published alone; it only tells the team it found your version.
+- **A photo you no longer want to use:** if it is used on a page, choose another picture there first; then delete it in **Photos & files**. Running the command again never brings a deleted photo back.
+- **If someone shown in a photo (or SRCA for them) asks for it to come down:** do it through **People & consent**, which takes it off every page at once. Choose **Add a consent record** for that person: **How they agreed** is **Another way** (they agreed through SRCA), dated 1 December 2026, and for a child **Their parent or guardian** agreed. Open the record, choose **Link photos** and pick the photo, then choose **Record a withdrawal** with today's date and a reason that says who asked (see **Recording a consent withdrawal**). Pages, map pins and images showing it switch to another picture straight away. A visitor's browser may still show a copy it already loaded for up to 5 minutes. Deleting the photo from **Photos & files** afterwards is optional.
+
 ## Settings
 
 Where to find it: **Settings** in the menu. Only admins can change settings.
