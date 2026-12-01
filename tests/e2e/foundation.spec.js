@@ -211,7 +211,7 @@ test.describe('menus on a desktop (§6.1)', () => {
 
   test('keyboard focus on a parent link opens its menu', async ({ page }) => {
     await page.goto('/about');
-    await page.locator('.site-nav__list--start a.site-nav__link[href="/"]').focus();
+    await page.locator('.site-top__logo').focus();
     await page.keyboard.press('Tab');
     await expect(page.locator('#site-menu-about')).toBeVisible();
     await expect(page.locator('[aria-controls="site-menu-about"]')).toHaveAttribute('aria-expanded', 'true');
@@ -221,7 +221,7 @@ test.describe('menus on a desktop (§6.1)', () => {
     await page.goto('/about');
     await page.locator('li:has(> #site-menu-about) > .site-nav__row > a').hover();
     await expect(page.locator('#site-menu-about')).toBeVisible();
-    await page.locator('.site-nav__list--start a.site-nav__link[href="/"]').focus();
+    await page.locator('.site-top__logo').focus();
     const impact = page.locator('#site-menu-about a[href="/about/impact"]');
     for (let i = 0; i < 5; i += 1) {
       await page.keyboard.press('Tab');

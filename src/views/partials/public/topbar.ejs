@@ -3,6 +3,9 @@
   block from src/content/pages/global.js, so the owner can rename items in "Navigation
   & footer" but cannot break the menu (§6.1 "Editing").
 
+  There is no separate "Home" item: the logo and name link to Home (team request,
+  2026-12-01).
+
   Works without JavaScript: parent labels are real links, CSS opens desktop menus on
   hover and focus, and on phones "Menu" is a link to #site-nav that :target opens.
   public/js/site/nav.js then swaps in buttons and adds the hover delays, Escape, the
@@ -10,7 +13,10 @@
 -%>
 <%
   const NAV_END = [
+    // About's own page is repeated as the first item of its menu, so it can be chosen
+    // from the open menu as well as from the label (team request, 2026-12-01).
     { key: 'about', href: '/about', menuId: 'site-menu-about', children: [
+      { key: 'about', href: '/about' },
       { key: 'impact', href: '/about/impact' },
       { key: 'accountability', href: '/about/accountability' },
       { key: 'contact', href: '/contact' },
@@ -56,9 +62,6 @@
         <%- cms.text('global.nav.menu_close', { tag: 'a', attrs: { class: 'site-nav__close', href: '#', 'data-nav-close-link': true } }) %>
         <%- cms.text('global.nav.menu_close', { tag: 'button', attrs: { class: 'site-nav__close', type: 'button', hidden: true, 'data-nav-close': true } }) %>
       </div>
-      <ul class="site-nav__list site-nav__list--start">
-        <%- include('nav-item', { node: { key: 'home', href: '/' } }) %>
-      </ul>
       <ul class="site-nav__list site-nav__list--end">
 <% for (const node of NAV_END) { -%>
         <%- include('nav-item', { node }) %>

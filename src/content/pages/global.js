@@ -105,7 +105,7 @@ export const blocks = [
     help: '{name} is replaced by each page\'s own title, for example "About".',
   },
 
-  // --- Menu, left side -----------------------------------------------------------
+  // --- Menu ----------------------------------------------------------------------
   {
     key: 'global.nav.label',
     page: PAGE,
@@ -116,10 +116,9 @@ export const blocks = [
     maxLength: 40,
     required: true,
   },
-  navLabel('home', 'Menu item: Home', 'Home'),
-
-  // --- Menu, right side ----------------------------------------------------------
-  navLabel('about', 'Menu item: About', 'About'),
+  // No "Home" item: the logo links to Home (team request, 2026-12-01). "About" also
+  // labels the first item of its own menu.
+  navLabel('about', 'Menu item: About (also the first item in its menu)', 'About'),
   navLabel('impact', 'Menu item under About: Our impact', 'Our impact'),
   navLabel('accountability', 'Menu item under About: Accountability', 'Accountability'),
   navLabel('contact', 'Menu item under About: Contact', 'Contact'),

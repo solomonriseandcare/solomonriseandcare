@@ -495,7 +495,7 @@ describe('Website → Navigation & footer (§6.1, §6.2, §8.6)', () => {
     const { REGISTRY } = await import('../../src/content/registry.js');
     const expected = REGISTRY.filter((b) => b.module === 'global.js' && b.type === 'text' && !b.key.startsWith('global.brand.')).map((b) => b.key);
     assert.deepEqual([...NAV_KEYS], expected);
-    for (const k of ['global.nav.home', 'global.nav.donate_individuals', 'global.footer.cta_heading', 'global.footer.email']) assert.ok(NAV_KEYS.includes(k), k);
+    for (const k of ['global.nav.impact', 'global.nav.donate_individuals', 'global.footer.cta_heading', 'global.footer.email']) assert.ok(NAV_KEYS.includes(k), k);
     const res = await viewer.a.get('/admin/website/navigation').expect(200);
     for (const k of NAV_KEYS) assert.ok(res.text.includes(`name="${k}"`), `field for ${k}`);
     assert.doesNotMatch(res.text, /name="global\.brand\./);
@@ -517,11 +517,11 @@ describe('Website → Navigation & footer (§6.1, §6.2, §8.6)', () => {
   });
 
   test('refuses an empty or too-long label before anything is written', async () => {
-    const res = await postForm(editor.a, '/admin/website/navigation', { 'global.nav.home': '   ', 'global.nav.contact': 'x'.repeat(31), action: 'publish' }, { expect: 422 });
+    const res = await postForm(editor.a, '/admin/website/navigation', { 'global.nav.impact': '   ', 'global.nav.contact': 'x'.repeat(31), action: 'publish' }, { expect: 422 });
     const html = decode(res.text);
-    assert.match(html, /id="block-global-nav-home-error">This can’t be empty\./);
+    assert.match(html, /id="block-global-nav-impact-error">This can’t be empty\./);
     assert.match(html, /id="block-global-nav-contact-error">This is 31 characters long\. Use at most 30\./);
-    assert.equal(await liveText('global.nav.home'), 'Home');
+    assert.equal(await liveText('global.nav.impact'), 'Our impact');
   });
 
   test('a form drawn before someone else’s change is refused, not silently overwritten (§9.5)', async () => {
@@ -694,7 +694,7 @@ describe('admin Home cards (§9.2, §8.8)', () => {
   });
 
   test('"Website changes waiting" also points at saved drafts nobody has published', async () => {
-    await postForm(admin.a, '/admin/website/navigation', { 'global.nav.home': 'Start', action: 'save' }, { expect: 303 });
+    await postForm(admin.a, '/admin/website/navigation', { 'global.nav.impact': 'What we have done', action: 'save' }, { expect: 303 });
     const res = await admin.a.get('/admin').expect(200);
     assert.match(decode(res.text), /data-card="website-changes">[\s\S]*?Approval before publishing is off in Settings/);
     assert.match(decode(res.text), /<a href="\/admin\/website">\d+ saved changes? (isn’t|aren’t) published yet<\/a>/);

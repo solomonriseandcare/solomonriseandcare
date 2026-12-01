@@ -245,7 +245,8 @@ describe('top bar (§6.1)', () => {
     assert.deepEqual(
       hrefs.filter((h) => h !== '#'),
       [
-        '/',
+        // No Home item (the logo links home); About's menu starts with About itself.
+        '/about',
         '/about',
         '/about/impact',
         '/about/accountability',

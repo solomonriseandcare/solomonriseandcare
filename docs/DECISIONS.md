@@ -2500,3 +2500,19 @@ The commands are in `infra/README.md` (steps (a) to (n)), `infra/DB_INIT.md`,
 - **Logs stream to CloudWatch Logs, kept 14 days, and kept after the environment is
   terminated.** The app writes JSON lines to stdout; 14 days covers a support question
   about last week at little cost.
+
+## 37. Top bar: no Home item, About repeated in its menu (team request)
+
+The team asked for two changes to the top bar (§6.1) on 2026-12-01:
+
+- **No "Home" menu item.** The logo and name at the left of the bar already link to
+  Home on every page, so the separate item was dropped. Its label block
+  `global.nav.home` left the registry; its row in `content_blocks` stays, as every
+  retired key's does, so its history survives (`syncRegistry`).
+- **"About" is also the first item in the About menu.** The label still opens About
+  when clicked; the menu now offers the same page too, for people who open the menu
+  and look for it there. Both links show the one `global.nav.about` block, so renaming
+  About in Navigation & footer renames both.
+
+`tests/e2e/nav.spec.js` and `foundation.spec.js` now start keyboard checks from the logo,
+and the About menu's expected links begin with `/about`.
