@@ -1,0 +1,50 @@
+<%#
+  Admin → University board: every open problem, drafts first, with its state on the
+  website and how many teams have answered. Admins post new ones (board.manage).
+  Locals: problems, canManage.
+%>
+<header class="page-header">
+  <h1 class="page-header__title">University board</h1>
+  <% if (canManage) { %><p class="page-header__actions"><a class="button button--primary" href="/admin/board/problems/new">Post an open problem</a></p><% } %>
+  <p class="page-header__lede">Problems for university student teams to solve. A problem appears on the University project board once you publish it, until you close it or its last day passes. A problem with funding takes applications; one without takes submissions of finished work.</p>
+</header>
+
+<section class="admin-section" aria-labelledby="problems-title">
+  <h2 id="problems-title">Open problems (<%= problems.length %>)</h2>
+  <% if (problems.length) { %>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th scope="col">Problem</th>
+          <th scope="col">On the website</th>
+          <th scope="col">Area</th>
+          <th scope="col">Funding</th>
+          <th scope="col">Last day</th>
+          <th scope="col">Answers</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% for (const p of problems) { %>
+        <tr>
+          <th scope="row">
+            <a href="/admin/board/problems/<%= p.id %>"><%= p.title %></a>
+            <% if (p.isExample) { %><span class="badge badge--example">Example</span><% } %>
+          </th>
+          <td><span class="badge <%= p.status === 'open' && !p.isPastClosing ? 'badge--ok' : p.status === 'draft' ? 'badge--waiting' : 'badge--off' %>"><%= p.statusLabel %></span></td>
+          <td><%= p.pillarName %></td>
+          <td><%= p.fundingText ?? 'None (submissions)' %></td>
+          <td><%= p.closesText ?? 'None' %></td>
+          <td><%= p.responseCount %><% if (p.newCount) { %> <span class="badge badge--needs"><%= p.newCount %> new</span><% } %></td>
+        </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+  <% } else { %>
+  <%- include('../../partials/admin/empty', {
+        emptyTitle: 'No open problems yet.',
+        emptyText: 'Post a problem for university teams: what you are looking for, the skills that help, any funding and the last day to respond. It goes on the website once you publish it.',
+        emptyAction: canManage ? { href: '/admin/board/problems/new', label: 'Post an open problem' } : undefined }) %>
+  <% } %>
+</section>

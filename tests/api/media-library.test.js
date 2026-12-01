@@ -389,7 +389,7 @@ describe('university board files stay private (§9.10)', () => {
     const pillar = await db('pillars').orderBy('id').first('id');
     const country = await db('countries').orderBy('code').first('code');
     const [problem] = await db('open_problems')
-      .insert({ slug: `example-problem-${randomBytes(3).toString('hex')}`, title: 'Example problem', summary: 'Example', details: 'Example', pillar_id: pillar.id, is_example: true })
+      .insert({ slug: `example-problem-${randomBytes(3).toString('hex')}`, title: 'Example problem', summary: 'Example', deliverable: 'D', pillar_id: pillar.id, is_example: true })
       .returning('id');
     const [record] = await db('crm_records').insert({ display_name: 'Example University', record_kind: 'organization', relationship_type: 'university', country_code: country.code, is_example: true }).returning('id');
     const [contact] = await db('crm_contacts').insert({ record_id: record.id, name: 'Example Lead', email: `lead-${randomBytes(3).toString('hex')}@example.org` }).returning('id');

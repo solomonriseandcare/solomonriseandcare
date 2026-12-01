@@ -354,6 +354,10 @@ create table metric_definitions (
   period                 text not null check (period in ('month', 'quarter', 'year', 'all_time')),
   pillar_id              smallint references pillars (id),
   is_public              boolean not null default false,
+  -- Where the number sits in Our impact's "Results so far" table (and every other list
+  -- of public figures): lowest first, then by pillar and age. Not part of how it is
+  -- counted, so changing it never clears the approval.
+  public_order           smallint not null default 0 check (public_order between 0 and 999),
   -- Admin "Approve for the public site" (§9.6). approved_by is null only for the seeded
   -- example metric, which no person approved.
   approved_by            bigint references users (id),
@@ -1107,6 +1111,10 @@ create table inquiries (
   organization_and_role    text check (char_length(organization_and_role) <= 200),
   university_program       text check (char_length(university_program) <= 200),
   giving_range_id          smallint references giving_ranges (id),
+  -- Donate's "Ways to give" buttons, as the labels the visitor saw ("One-time gift;
+  -- Monthly support"). The choices are website text the owner can reword, so the words
+  -- are kept rather than a key that could later mean something else.
+  ways_to_give             text check (char_length(ways_to_give) <= 500),
   country_code             char(2) not null references countries (code),
   region                   text check (char_length(region) <= 100),
   message                  text not null check (char_length(message) between 1 and 4000),
@@ -1214,27 +1222,33 @@ create index ix_holidays_country_code on holidays (country_code, date);
 -- University project board (§5.2, §9.10)
 -- =============================================================================
 
+-- Staff post a problem in Admin → University board as a draft and publish it (status
+-- 'open'); it shows on /get-involved/universities until it is closed, taken back to a
+-- draft, or its closing day has passed. Teams answer a problem with funding by
+-- applying for it, and one without funding by submitting their finished work
+-- (applications.kind).
 create table open_problems (
   id                     bigint generated always as identity primary key,
   slug                   text not null unique check (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and char_length(slug) <= 80),
   title                  text not null check (char_length(title) between 1 and 160),
-  summary                text not null check (char_length(summary) <= 1000),
-  details                text not null check (char_length(details) <= 10000),
+  summary                text not null check (char_length(summary) between 1 and 1000),
+  -- What SRCA is looking for: the deliverable a team hands over.
+  deliverable            text not null check (char_length(deliverable) between 1 and 4000),
   pillar_id              smallint not null references pillars (id),
   skills_wanted          text check (char_length(skills_wanted) <= 1000),
+  -- Null or 0: no funding, so teams submit work instead of applying.
   funding_available_usd  numeric(12,2) check (funding_available_usd >= 0),
-  -- Optional while a problem is a draft; an open problem needs both (CHECK below).
-  applications_open_at   timestamptz,
-  applications_close_at  timestamptz,
+  -- The last day teams can respond (staff time zone, srca_today()); null: no closing day.
+  closes_on              date,
   status                 text not null default 'draft' check (status in ('draft', 'open', 'closed', 'archived')),
+  published_at           timestamptz,
+  published_by           bigint references users (id),
   is_example             boolean not null default false,
   created_at             timestamptz not null default now(),
   updated_at             timestamptz(3) not null default now(),
-  constraint open_problems_close_after_open
-    check (applications_close_at is null or applications_open_at is null or applications_close_at > applications_open_at),
-  constraint open_problems_open_needs_dates
-    check (status <> 'open' or (applications_open_at is not null and applications_close_at is not null))
+  constraint open_problems_open_was_published check (status <> 'open' or published_at is not null)
 );
+create index ix_open_problems_published_by on open_problems (published_by);
 create index ix_open_problems_pillar_id on open_problems (pillar_id);
 create index ix_open_problems_status on open_problems (status);
 
@@ -1254,17 +1268,24 @@ create index ix_rubric_criteria_problem_id on rubric_criteria (problem_id, sort_
 create table applications (
   id                       bigint generated always as identity primary key,
   problem_id               bigint not null references open_problems (id),
+  -- 'application': asks for a problem's funding before the work (proposal, amount,
+  -- dates). 'submission': hands in finished work on a problem without funding (what
+  -- the team made, a link and an optional PDF in application_files).
+  kind                     text not null default 'application' check (kind in ('application', 'submission')),
   record_id                bigint not null references crm_records (id),   -- created or matched by email (§9.10)
   contact_id               bigint not null references crm_contacts (id),  -- the lead contact
   team_name                text not null check (char_length(team_name) between 1 and 120),
   university_name          text not null check (char_length(university_name) between 1 and 200),
   program                  text not null check (char_length(program) between 1 and 200),
   faculty_advisor          text check (char_length(faculty_advisor) <= 200),
-  team_size                smallint not null check (team_size between 1 and 100),
+  team_size                smallint check (team_size between 1 and 100),
+  -- The proposal (application) or what the team made and how it meets the deliverable
+  -- (submission).
   proposal_summary         text not null check (char_length(proposal_summary) between 1 and 3000),
-  requested_amount_usd     numeric(12,2) not null check (requested_amount_usd >= 0),
-  proposed_start           date not null,
-  proposed_end             date not null,
+  work_link                text check (work_link ~* '^https?://' and char_length(work_link) <= 500),
+  requested_amount_usd     numeric(12,2) check (requested_amount_usd >= 0),
+  proposed_start           date,
+  proposed_end             date,
   status                   text not null default 'submitted'
                              check (status in ('submitted', 'under_review', 'approved', 'declined', 'withdrawn', 'completed')),
   submitted_at             timestamptz not null default now(),
@@ -1272,14 +1293,21 @@ create table applications (
   decided_at               timestamptz,
   decision_note            text check (char_length(decision_note) <= 4000),
   -- The portal link's token is 32 random bytes; only its SHA-256 is stored (§9.10).
-  access_token_hash        text not null unique,
-  access_token_expires_at  timestamptz not null,
+  -- Null until the team portal exists: the public form does not issue links yet.
+  access_token_hash        text unique,
+  access_token_expires_at  timestamptz,
   project_id               bigint references projects (id),  -- an approved team linked to a project
   is_published             boolean not null default false,
   is_example               boolean not null default false,
   created_at               timestamptz not null default now(),
   updated_at               timestamptz(3) not null default now(),
-  constraint applications_end_after_start check (proposed_end >= proposed_start),
+  constraint applications_end_after_start check (proposed_end is null or proposed_start is null or proposed_end >= proposed_start),
+  -- An application for funding says how much, for how many people and when.
+  constraint applications_application_complete check (
+    kind <> 'application'
+    or (team_size is not null and requested_amount_usd is not null and proposed_start is not null and proposed_end is not null)),
+  -- A submission is the work itself, so it never asks for money.
+  constraint applications_submission_no_request check (kind <> 'submission' or requested_amount_usd is null),
   -- Same reasoning as inquiries: the lead contact must belong to the record.
   constraint applications_contact_belongs_to_record
     foreign key (record_id, contact_id) references crm_contacts (record_id, id) on update cascade
@@ -2424,8 +2452,8 @@ grant select (id, email, display_name, status, failed_logins, locked_until, last
   on users to srca_readonly;
 grant select (id, email, invited_by, expires_at, accepted_at, created_at, updated_at)
   on invites to srca_readonly;
-grant select (id, problem_id, record_id, contact_id, team_name, university_name, program, faculty_advisor,
-              team_size, proposal_summary, requested_amount_usd, proposed_start, proposed_end, status,
+grant select (id, problem_id, kind, record_id, contact_id, team_name, university_name, program, faculty_advisor,
+              team_size, proposal_summary, work_link, requested_amount_usd, proposed_start, proposed_end, status,
               submitted_at, decided_by, decided_at, decision_note, access_token_expires_at, project_id,
               is_published, is_example, created_at, updated_at)
   on applications to srca_readonly;

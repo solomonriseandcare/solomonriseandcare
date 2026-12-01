@@ -66,12 +66,8 @@ const PAGE_ORDER = [
   { name: 'Message form (used on many pages)', path: '/contact' },
   { name: 'Get involved', path: '/get-involved' },
   { name: 'Donate', path: '/get-involved/donate' },
-  { name: 'Donate – Individuals', path: '/get-involved/donate/individuals' },
-  { name: 'Donate – Businesses', path: '/get-involved/donate/businesses' },
-  { name: 'Donate – Nonprofits', path: '/get-involved/donate/nonprofits' },
-  { name: 'Universities', path: '/get-involved/universities' },
-  { name: 'Nonprofits', path: '/get-involved/nonprofits' },
-  { name: 'Project board', path: '/get-involved/project-board' },
+  { name: 'Universities', label: 'University project board', path: '/get-involved/universities' },
+  { name: 'Project cards', label: 'Project cards (on the Our work pages)', record: 'firstPillar' },
   { name: 'Project pages', record: 'project' },
   { name: 'Privacy policy', path: '/privacy' },
   { name: 'Accessibility', path: '/accessibility' },
@@ -1251,6 +1247,11 @@ const SOURCE_TYPES = {
   pin: async (id) => {
     const p = await db('map_pins as m').join('projects as p', 'p.id', 'm.project_id').where('m.id', id).first('p.name');
     return p && { area: 'Map & featured projects', name: p.name, href: '/admin/map' };
+  },
+  // University project board problems are posted and changed in Admin → University board.
+  open_problem: async (id) => {
+    const p = await db('open_problems').where({ id }).first('title');
+    return p && { area: 'University board', name: p.title, href: `/admin/board/problems/${id}` };
   },
 };
 

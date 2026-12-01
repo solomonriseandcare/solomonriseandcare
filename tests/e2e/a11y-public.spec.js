@@ -29,12 +29,7 @@ const SECTION_6_3 = [
   '/contact',
   '/get-involved',
   '/get-involved/donate',
-  '/get-involved/donate/individuals',
-  '/get-involved/donate/businesses',
-  '/get-involved/donate/nonprofits',
   '/get-involved/universities',
-  '/get-involved/nonprofits',
-  '/get-involved/project-board',
   '/privacy',
   '/accessibility',
   '/login',
@@ -104,18 +99,17 @@ test.describe('every public page on a phone (Pixel 7)', () => {
     expect(await scanAll(page, request)).toEqual([]);
   });
 
-  test('the open Menu panel, with its groups and the Donate group expanded', async ({ page }) => {
+  test('the open Menu panel, with its groups expanded', async ({ page }) => {
     await page.goto('/about');
     await page.locator('button[data-nav-open]').tap();
     await page.locator('button[aria-controls="site-menu-about"]').tap();
     await page.locator('button[aria-controls="site-menu-get-involved"]').tap();
-    await page.locator('button[aria-controls="site-menu-donate"]').tap();
-    await expect(page.locator('#site-menu-donate')).toBeVisible();
+    await expect(page.locator('#site-menu-get-involved')).toBeVisible();
     expect(await seriousViolations(page)).toEqual([]);
   });
 
-  test('the inquiry form showing its errors', async ({ page }) => {
-    await page.goto('/get-involved/donate/individuals');
+  test('the inquiry form showing its errors, on Donate with its steps', async ({ page }) => {
+    await page.goto('/get-involved/donate');
     await page.locator('#inquiry-form button[type="submit"]').click();
     await expect(page.locator('#inquiry-errors')).toBeVisible();
     expect(await seriousViolations(page)).toEqual([]);
@@ -129,16 +123,15 @@ test.describe('every public page on a desktop', () => {
     expect(await scanAll(page, request)).toEqual([]);
   });
 
-  test('the open About and Get involved menus and the Donate flyout', async ({ page }) => {
+  test('the open About and Get involved menus', async ({ page }) => {
     await page.goto('/contact');
     await expect(page.locator('html.js')).toHaveCount(1);
     await page.locator('button[aria-controls="site-menu-about"]').click();
     await expect(page.locator('#site-menu-about')).toBeVisible();
     expect(await seriousViolations(page), 'About open').toEqual([]);
     await page.locator('button[aria-controls="site-menu-get-involved"]').click();
-    await page.locator('button[aria-controls="site-menu-donate"]').click();
-    await expect(page.locator('#site-menu-donate')).toBeVisible();
-    expect(await seriousViolations(page), 'Get involved and the Donate flyout open').toEqual([]);
+    await expect(page.locator('#site-menu-get-involved')).toBeVisible();
+    expect(await seriousViolations(page), 'Get involved open').toEqual([]);
   });
 
   test('the inquiry form as the server sends it back with errors (the no-JavaScript path, §6.3)', async ({ page, baseURL }) => {

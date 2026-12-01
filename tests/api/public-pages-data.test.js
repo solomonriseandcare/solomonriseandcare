@@ -1,10 +1,10 @@
 // The public pages fed by approved field data (§6.3, phase 3): Our impact, Our work,
-// Our businesses, the Project board and project pages. The phase 3 check (§19): an
-// approved entry updates the Project board, Our impact and the business figures, with
-// as-of dates. Also: example rows carry the "Example" badge and vanish with the
-// setting (§2.3), only consented photos and stories appear (§2.5), the board's filters
-// work as plain links (§6.3), and every word on these pages is CMS text or marked data
-// (§8.1).
+// Our businesses and project pages. The phase 3 check (§19): an approved entry updates
+// the project cards, Our impact and the business figures, with as-of dates. Also:
+// example rows carry the "Example" badge and vanish with the setting (§2.3), only
+// consented photos and stories appear (§2.5), and every word on these pages is CMS
+// text or marked data (§8.1). The project cards are checked on each project's Our work
+// page (the public Project board that also listed them was removed, 2026-12-01).
 //
 // Entries are approved by writing the status the review screen writes, so these tests
 // pin what the public sees whichever admin screen did the approving.
@@ -218,7 +218,20 @@ function cspProblems(doc) {
   return problems;
 }
 
-const boardCard = (doc, projectId) => doc.querySelector(`[data-board-card][data-cms-source="project:${projectId}"]`);
+const cardIn = (doc, projectId) => doc.querySelector(`.project-card[data-cms-source="project:${projectId}"]`);
+
+/** The Our work page of a project's pillar, where its card is listed. */
+async function pillarPageOf(projectId) {
+  const { page_slug: slug } = await db('projects as p')
+    .join('focus_areas as fa', 'fa.id', 'p.focus_area_id')
+    .join('pillars as pl', 'pl.id', 'fa.pillar_id')
+    .where('p.id', projectId)
+    .first('pl.page_slug');
+  return get(`/our-work/${slug}`);
+}
+
+/** A project's card on its pillar's Our work page. */
+const cardOf = async (projectId) => cardIn(await pillarPageOf(projectId), projectId);
 
 before(async () => {
   const users = await db('users')
@@ -250,11 +263,10 @@ describe('an approved entry updates the public pages, with as-of dates (§19 pha
       checkinIds: [ctx.plan.checkins[0]],
     });
 
-    const board = await get('/get-involved/project-board');
-    const card = boardCard(board, ctx.bakery);
-    assert.ok(card, 'the published project is on the board');
+    const card = await cardOf(ctx.bakery);
+    assert.ok(card, 'the published project has its card on its Our work page');
     assert.equal(card.querySelector('progress').getAttribute('value'), '0', 'a waiting entry does not move the public bar');
-    assert.equal(card.querySelector('[data-cms-key="project_board.card.last_update"]'), null);
+    assert.equal(card.querySelector('[data-cms-key="project_card.last_update"]'), null);
 
     const home = await get('/');
     assert.equal(home.querySelector('#results [data-cms-source^="metric:"]'), null, 'no figure from a waiting entry');
@@ -263,14 +275,13 @@ describe('an approved entry updates the public pages, with as-of dates (§19 pha
     assert.equal(business.querySelectorAll('[data-cms-key="businesses.profile.not_reported"]').length, 2);
   });
 
-  test('after approval: the board, Our impact and the business figures change', async () => {
+  test('after approval: the project card, Our impact and the business figures change', async () => {
     await approve(ctx.entry);
 
-    const board = await get('/get-involved/project-board');
-    const card = boardCard(board, ctx.bakery);
+    const card = await cardOf(ctx.bakery);
     assert.equal(card.querySelector('progress').getAttribute('value'), '50', 'one of two completion check-ins is done');
     assert.equal(text(card.querySelector('.progress__label')), '50% complete', 'the words name the kind of progress');
-    assert.equal(text(card.querySelector('[data-cms-key="project_board.card.last_update"]')), 'Last approved update Mar 10, 2026');
+    assert.equal(text(card.querySelector('[data-cms-key="project_card.last_update"]')), 'Last approved update Mar 10, 2026');
 
     const home = await get('/');
     const figure = home.querySelector('#results [data-cms-source^="metric:"]');
@@ -385,11 +396,11 @@ describe('on-schedule projects: only approved check-ins move the public bar (§2
     assert.equal(staff.progress_kind, 'on_schedule');
     assert.equal(staff.on_schedule_pct, 50, 'staff see the sent check-in as kept (§5.3)');
     assert.equal(staff.public_progress_pct, 0);
-    let card = boardCard(await get('/get-involved/project-board'), projectId);
+    let card = await cardOf(projectId);
     assert.equal(card.querySelector('progress').getAttribute('value'), '0', 'a waiting check-in does not move the public bar');
 
     await approve(waiting);
-    card = boardCard(await get('/get-involved/project-board'), projectId);
+    card = await cardOf(projectId);
     assert.equal(card.querySelector('progress').getAttribute('value'), '50');
     assert.equal(text(card.querySelector('.progress__label')), '50% of check-ins on schedule');
     const doc = await get('/projects/pages-ongoing');
@@ -421,7 +432,7 @@ describe('on-schedule projects: only approved check-ins move the public bar (§2
     assert.equal(after.on_schedule_pct, 67, 'staff see the sent check-in as kept (§5.3)');
     assert.equal(after.public_progress_pct, 50, 'the public share does not drop to 33%');
     assert.equal(String(after.public_next_due_date), String(before.public_next_due_date), 'nor does the next due month move');
-    const card = boardCard(await get('/get-involved/project-board'), projectId);
+    const card = await cardOf(projectId);
     assert.equal(card.querySelector('progress').getAttribute('value'), '50');
     const page = await get('/projects/pages-on-time');
     const listed = page.querySelectorAll('.checkin-list li').map((li) => li.getAttribute('data-cms-source'));
@@ -476,7 +487,7 @@ describe('"Where does this number come from?" (§9.7)', () => {
   });
 });
 
-describe('Project board (§6.3)', () => {
+describe('Project cards on the Our work pages (§6.3)', () => {
   before(async () => {
     ctx.school = await makeProject('pages-school', { focusKey: 'edu', provinceName: 'Western', summary: 'x'.repeat(500) });
     ctx.paused = await makeProject('pages-paused', { focusKey: 'water', provinceName: 'Temotu', status: 'paused' });
@@ -486,7 +497,7 @@ describe('Project board (§6.3)', () => {
     const [pv] = await db('map_pin_versions').insert({ map_pin_id: pin.id, version_no: 1, card_text: 'Card', art_key: 'tank' }).returning('id');
     await db('map_pins').where({ id: pin.id }).update({ published_version_id: pv.id, draft_version_id: pv.id });
     // A published pin on a project without an approved entry: the map leaves it out,
-    // so the board must not star it either.
+    // so its card must not star it either.
     ctx.unfeatured = await makeProject('pages-pin-no-entry', { focusKey: 'water', provinceName: 'Western' });
     const [pin2] = await db('map_pins').insert({ project_id: ctx.unfeatured, status: 'published', tour_order: 0, published_at: new Date() }).returning('id');
     const [pv2] = await db('map_pin_versions').insert({ map_pin_id: pin2.id, version_no: 1, card_text: 'Card', art_key: 'tank' }).returning('id');
@@ -494,60 +505,27 @@ describe('Project board (§6.3)', () => {
   });
 
   test('projects featured on the map get a star and come first', async () => {
-    const doc = await get('/get-involved/project-board');
-    const cards = doc.querySelectorAll('[data-board-card]');
+    const doc = await pillarPageOf(ctx.featured);
+    const cards = doc.querySelectorAll('.project-card');
     assert.equal(cards[0].getAttribute('data-cms-source'), `project:${ctx.featured}`);
-    assert.ok(cards[0].querySelector('[data-cms-key="project_board.card.featured"]'));
-    assert.equal(boardCard(doc, ctx.unfeatured).querySelector('[data-cms-key="project_board.card.featured"]'), null);
+    assert.ok(cards[0].querySelector('[data-cms-key="project_card.featured"]'));
+    assert.equal(cardIn(doc, ctx.unfeatured).querySelector('[data-cms-key="project_card.featured"]'), null);
   });
 
   test('each card has its focus, area, status, summary and a prefilled help link', async () => {
-    const card = boardCard(await get('/get-involved/project-board'), ctx.school);
+    const card = await cardOf(ctx.school);
     assert.equal(text(card.querySelector('.content-card__title a')), 'Project pages-school');
     assert.equal(card.querySelector('.content-card__title a').getAttribute('href'), '/projects/pages-school');
     assert.equal(text(card.querySelector('.pill[data-cms-source^="focus_area:"]')), 'Education');
     assert.ok(text(card).includes('Area of pages-school'));
-    assert.equal(text(card.querySelector('[data-cms-key="project_board.status.active"]')), 'Active');
+    assert.equal(text(card.querySelector('[data-cms-key="project_card.status.active"]')), 'Active');
     assert.ok(text(card).includes('x'.repeat(100)), 'summary shown');
     assert.ok(!text(card).includes('x'.repeat(300)), 'long summaries are shortened on cards');
-    const help = card.querySelector('[data-cms-key="project_board.card.help"]');
+    const help = card.querySelector('[data-cms-key="project_card.help"]');
     assert.equal(help.getAttribute('href'), '/contact?project=pages-school');
     // Nothing measured yet: the words say so and there is no empty bar.
     assert.equal(text(card.querySelector('.progress__label')), 'Progress not measured yet');
     assert.equal(card.querySelector('progress'), null);
-  });
-
-  test('filter chips work as plain links: the server hides the cards outside the filters', async () => {
-    const shownIds = (doc) => doc.querySelectorAll('[data-board-card]').filter((c) => !('hidden' in c.attributes)).map((c) => c.getAttribute('data-cms-source'));
-    const all = await get('/get-involved/project-board');
-    const total = all.querySelectorAll('[data-board-card]').length;
-
-    const paused = await get('/get-involved/project-board?status=paused');
-    assert.deepEqual(shownIds(paused), [`project:${ctx.paused}`]);
-    assert.equal(paused.querySelectorAll('[data-board-card]').length, total, 'every card is rendered, so JavaScript can refilter');
-    assert.equal(paused.querySelector('[data-filter-group="status"][aria-current="true"]').getAttribute('data-filter-value'), 'paused');
-    assert.equal(text(paused.querySelector('[data-board-count]')), 'Projects shown: 1');
-
-    const western = await db('provinces').where({ name: 'Western' }).first('id');
-    const edu = await get(`/get-involved/project-board?pillar=education&province=${western.id}`);
-    assert.deepEqual(shownIds(edu), [`project:${ctx.school}`]);
-    // A chip keeps the other filters and replaces its own.
-    assert.equal(
-      edu.querySelector('[data-filter-group="status"][data-filter-value="active"]').getAttribute('href'),
-      `/get-involved/project-board?pillar=education&status=active&province=${western.id}`,
-    );
-
-    const none = await get('/get-involved/project-board?pillar=education&status=paused');
-    assert.deepEqual(shownIds(none), []);
-    assert.ok(!('hidden' in none.querySelector('[data-board-none]').attributes), 'the no-match message shows');
-
-    // Values that don't parse, or name nothing, are ignored rather than an error.
-    for (const q of ['?status=nope', '?pillar=Bad_Value', '?province=abc', '?province=99999', '?status=active&status=paused']) {
-      const doc = await get(`/get-involved/project-board${q}`);
-      assert.ok(shownIds(doc).length > 0, q);
-    }
-    assert.ok(all.querySelector('script[src^="/js/site/board.js"]'), 'board.js enhances the chips');
-    await request.get('/js/site/board.js').expect(200).expect('Content-Type', /javascript/);
   });
 });
 
@@ -561,9 +539,8 @@ describe('example data, photos and stories (§2.3, §2.5)', () => {
 
   test('example projects show the Example badge and disappear when the setting is off', async () => {
     await setShowExamples(true);
-    const board = await get('/get-involved/project-board');
-    assert.ok(boardCard(board, ctx.example).querySelector('[data-cms-key="global.example_badge"]'));
-    assert.equal(boardCard(board, ctx.bakery).querySelector('[data-cms-key="global.example_badge"]'), null, 'real projects have no badge');
+    assert.ok((await cardOf(ctx.example)).querySelector('[data-cms-key="global.example_badge"]'));
+    assert.equal((await cardOf(ctx.bakery)).querySelector('[data-cms-key="global.example_badge"]'), null, 'real projects have no badge');
     const home = await get('/');
     const figure = home.querySelector('#results [data-cms-source^="metric:"]');
     assert.equal(text(figure.querySelector('.figure__number')), '112');
@@ -572,7 +549,7 @@ describe('example data, photos and stories (§2.3, §2.5)', () => {
 
     await setShowExamples(false);
     try {
-      assert.equal(boardCard(await get('/get-involved/project-board'), ctx.example), null);
+      assert.equal(await cardOf(ctx.example), null);
       assert.equal((await get('/our-work/basic-needs')).querySelector(`[data-cms-source="project:${ctx.example}"]`), null);
       assert.equal((await get('/our-businesses')).querySelector(`[data-cms-source="business:${ctx.exampleBusiness}"]`), null);
       const off = (await get('/')).querySelector('#results [data-cms-source^="metric:"]');
@@ -613,7 +590,7 @@ describe('example data, photos and stories (§2.3, §2.5)', () => {
     await entry({ projectId, visitDate: addDays(today, -39), checkinIds: [checkin.id], status: 'approved', isExample: true });
 
     await setShowExamples(true);
-    let card = boardCard(await get('/get-involved/project-board'), projectId);
+    let card = await cardOf(projectId);
     assert.equal(card.querySelector('progress').getAttribute('value'), '100');
     assert.ok(card.querySelector('[data-cms-key="global.example_badge"]'), 'the card says its progress is sample data');
     let page = await get('/projects/pages-real-sampled');
@@ -624,10 +601,10 @@ describe('example data, photos and stories (§2.3, §2.5)', () => {
 
     await setShowExamples(false);
     try {
-      card = boardCard(await get('/get-involved/project-board'), projectId);
+      card = await cardOf(projectId);
       assert.equal(card.querySelector('progress').getAttribute('value'), '0', 'as if the sample entry did not exist');
       assert.equal(card.querySelector('[data-cms-key="global.example_badge"]'), null);
-      assert.equal(card.querySelector('[data-cms-key="project_board.card.last_update"]'), null, 'no last update from a hidden entry');
+      assert.equal(card.querySelector('[data-cms-key="project_card.last_update"]'), null, 'no last update from a hidden entry');
       page = await get('/projects/pages-real-sampled');
       row = page.querySelector(`.checkin-list [data-cms-source="checkin:${checkin.id}"]`);
       assert.ok(row.querySelector('[data-cms-key="project.checkins.overdue"]'));
@@ -667,7 +644,7 @@ describe('example data, photos and stories (§2.3, §2.5)', () => {
     const after = await get('/projects/pages-school');
     assert.equal(after.querySelector(`[data-cms-source="media:${shown[1]}"]`), null);
     // The card's cover falls back to the newest usable photo.
-    const card = boardCard(await get('/get-involved/project-board'), ctx.school);
+    const card = await cardOf(ctx.school);
     assert.equal(card.querySelector('img').getAttribute('src'), `/media/${shown[0]}?size=thumb`);
   });
 
@@ -709,8 +686,6 @@ describe('every word is CMS text or marked data (§8.1), nothing the CSP blocks 
       '/our-work/job-creation',
       '/our-businesses',
       '/our-businesses/pages-bakery-co',
-      '/get-involved/project-board',
-      '/get-involved/project-board?status=paused',
       '/projects/pages-bakery',
       '/projects/pages-school',
       '/projects/pages-featured',

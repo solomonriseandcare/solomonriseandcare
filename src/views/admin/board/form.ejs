@@ -1,0 +1,20 @@
+<%#
+  Post an open problem: save it as a draft, or save and publish at once.
+  Locals: values, errors, pillars.
+%>
+<p><a href="/admin/board">Back to University board</a></p>
+<header class="page-header">
+  <h1 class="page-header__title">Post an open problem</h1>
+  <p class="page-header__lede">It is saved as a draft that only staff can see. Publish it to put it on the University project board.</p>
+</header>
+
+<% if (errors._form) { %><div class="notice notice--error" role="alert"><p><%= errors._form %></p></div><% } %>
+<form method="post" action="/admin/board/problems" class="panel" novalidate>
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <%- include('_fields', { values, errors, pillars }) %>
+  <%# The draft button comes first, so pressing Enter in a box never publishes. -%>
+  <p class="button-row">
+    <button type="submit" class="button">Save as a draft</button>
+    <button type="submit" class="button button--primary" name="publish" value="1">Save and publish</button>
+  </p>
+</form>

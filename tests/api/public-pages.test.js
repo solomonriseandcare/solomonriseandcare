@@ -1,6 +1,6 @@
 // The phase 4 public pages (§6.3): Home's non-tour sections, About, Accountability,
-// Contact, Get involved, Donate and its three audience pages, Universities, Nonprofits,
-// Privacy and Accessibility. Each renders its sections from the CMS and data only
+// Contact, Get involved, Donate, the University project board, Privacy and
+// Accessibility. Each renders its sections from the CMS and data only
 // (§8.1); the "Give online" button appears only for an https link (§6.3, §2.4); the
 // partners list has its empty state; dynamic records (pins, partners, documents) follow
 // the show_example_data setting (§2.3); and the Privacy and Accessibility texts stay
@@ -34,11 +34,7 @@ const PAGES = [
   '/contact',
   '/get-involved',
   '/get-involved/donate',
-  '/get-involved/donate/individuals',
-  '/get-involved/donate/businesses',
-  '/get-involved/donate/nonprofits',
   '/get-involved/universities',
-  '/get-involved/nonprofits',
   '/privacy',
   '/accessibility',
 ];
@@ -110,14 +106,12 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     assert.equal(byKey(m, 'about.team.size').text, 'About 115 people work with SRCA');
   });
 
-  test('Contact, Donate paths, Universities and Nonprofits end at the shared form with the right preset', async () => {
+  test('Contact, Donate and the University project board end at the shared form with the right preset', async () => {
+    // Contact starts on Donor now that "Other" is gone (team request, 2026-12-01).
     const expected = {
-      '/contact': 'other',
-      '/get-involved/donate/individuals': 'donor',
-      '/get-involved/donate/businesses': 'business',
-      '/get-involved/donate/nonprofits': 'funder',
+      '/contact': 'donor',
+      '/get-involved/donate': 'donor',
       '/get-involved/universities': 'university',
-      '/get-involved/nonprofits': 'nonprofit',
     };
     for (const [path, type] of Object.entries(expected)) {
       const m = main(await page(path));
@@ -128,31 +122,51 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     }
   });
 
-  test('Get involved: five cards, and "Volunteer or mentor" opens the form with that type', async () => {
+  test('Get involved: the shared form, every kind laid out as a button and none chosen', async () => {
     const m = main(await page('/get-involved'));
-    const hrefs = m.querySelectorAll('.card-list a.button').map((a) => a.getAttribute('href'));
-    assert.deepEqual(hrefs, [
-      '/get-involved/donate',
-      '/get-involved/universities',
-      '/get-involved/nonprofits',
-      '/get-involved/project-board',
-      '/contact?type=volunteer_mentor#message-form',
-    ]);
+    assert.equal(m.querySelector('.card-list'), null, 'no "Ways to get involved" cards');
+    const form = m.querySelector('#message-form form');
+    assert.equal(form.querySelector('input[name="form_mode"]').getAttribute('value'), 'open');
+    assert.equal(form.querySelector('details[data-type-picker]'), null, 'not hidden behind "Change"');
+    const kinds = form.querySelectorAll('.inquiry-type--open input[name="type"]');
+    assert.deepEqual(kinds.map((i) => i.getAttribute('value')), ['donor', 'funder', 'business', 'university', 'nonprofit', 'volunteer_mentor']);
+    assert.equal(form.querySelector('input[name="type"][checked]'), null, 'none chosen');
+    // ?type= still picks one, here and on Contact.
     const contact = main(await page('/contact?type=volunteer_mentor'));
     assert.equal(contact.querySelector('#message-form input[name="type"][checked]').getAttribute('value'), 'volunteer_mentor');
   });
 
-  test('Donate: ways to give without amounts, three path cards and the no-payments note', async () => {
+  test('Donate: a featured project or where it is needed most, the ways to give as buttons, then the details', async () => {
     const m = main(await page('/get-involved/donate'));
-    assert.deepEqual(
-      m.querySelectorAll('.ways__title').map((el) => el.text),
-      ['One-time gift', 'Monthly support', 'Sponsor a project', 'In-kind or skills'],
-    );
-    assert.doesNotMatch(m.querySelector('.ways').text, /[$\d]/, 'no amounts (§6.3)');
-    assert.deepEqual(
-      m.querySelectorAll('.card-list a.button').map((a) => a.getAttribute('href')),
-      ['/get-involved/donate/individuals', '/get-involved/donate/businesses', '/get-involved/donate/nonprofits'],
-    );
+    assert.equal(m.querySelector('[data-cms-key="donate.why.heading"]'), null, 'no "Why give"');
+    const form = m.querySelector('#message-form form');
+    assert.equal(form.querySelector('input[name="form_mode"]').getAttribute('value'), 'donate');
+
+    // Step 1: the projects featured on the home map, then "Where it's needed most".
+    const featured = await db('projects as p')
+      .join('map_pins as mp', 'mp.project_id', 'p.id')
+      .join('v_project_progress as pg', 'pg.project_id', 'p.id')
+      .where({ 'p.is_published': true, 'mp.status': 'published' })
+      .whereNull('mp.deleted_at')
+      .andWhere('pg.public_approved_report_count', '>', 0)
+      .orderBy('mp.tour_order')
+      .pluck('p.slug');
+    assert.ok(featured.length > 0, 'the demo seed features projects');
+    const projects = form.querySelectorAll('#inq-project input[name="project"]').map((i) => i.getAttribute('value'));
+    assert.deepEqual(projects.slice(0, -1).sort(), [...featured].sort());
+    assert.equal(projects.at(-1), '_general');
+    assert.equal(byKey(form, 'donate.form.needed_most').text, "Where it's needed most");
+
+    // Step 2: the ways to give, as buttons a donor can tick several of, with no amounts.
+    const ways = form.querySelectorAll('#inq-ways input[type="checkbox"][name="ways"]');
+    assert.equal(ways.length, 4);
+    assert.deepEqual(form.querySelectorAll('#inq-ways .choice__title').map((el) => el.text), ['One-time gift', 'Monthly support', 'Sponsor a project', 'In-kind or skills']);
+    assert.doesNotMatch(form.querySelector('#inq-ways').text, /[$\d]/, 'no amounts (§6.3)');
+
+    // Step 3: the details, without the areas and support boxes the steps answer.
+    assert.ok(form.querySelector('#inq-name'));
+    assert.equal(form.querySelector('#inq-pillars'), null);
+    assert.equal(form.querySelector('#inq-support'), null);
     assert.equal(
       byKey(m, 'donate.note.body').text,
       "We don't take payments on this website. Tell us how you'd like to help and our team will reply with giving options.",
@@ -163,14 +177,6 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     for (const path of PAGES.filter((p) => p.startsWith('/get-involved/donate'))) {
       const text = main(await page(path)).text;
       assert.doesNotMatch(text, /deductib|tax[- ]exempt|501\s*\(?c\)?/i, path);
-    }
-  });
-
-  test('Donate paths: "What your support makes possible" has no numbers, and the questions open without JavaScript', async () => {
-    for (const who of ['individuals', 'businesses', 'nonprofits']) {
-      const m = main(await page(`/get-involved/donate/${who}`));
-      assert.doesNotMatch(byKey(m, `donate.${who}.possible.body`).text, /\d/);
-      assert.ok(m.querySelectorAll('details.faq__item > summary').length >= 3, `${who}: questions and answers`);
     }
   });
 

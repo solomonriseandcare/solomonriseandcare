@@ -720,7 +720,7 @@ function looksLikeSvg(buf) {
  * validateUpload with the library's wording. The shared messages speak to the field
  * app ("add it again from the app"); here the person is at a desk with a file.
  */
-function checkLibraryFile(buf, { allowed, maxBytes, label }) {
+export function checkLibraryFile(buf, { allowed, maxBytes, label }) {
   if (Buffer.isBuffer(buf) && buf.length && !detectType(buf) && looksLikeSvg(buf)) {
     throw new HttpError(422, 'svg_not_allowed', 'SVG files can’t be uploaded, because they can carry code. Save the picture as PNG or JPEG and upload that instead.');
   }

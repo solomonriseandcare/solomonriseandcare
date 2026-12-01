@@ -1,17 +1,47 @@
-<%# University project board (§6.3, §9.10). Phase 4: the page copy, "How it works"
-    and the university partnership inquiry form (type university). The open problems
-    and the funded teams come from their own tables in phase 7: their two slots are
-    marked below, and until then the Open problems section says there are none (true:
-    nothing can be opened before phase 7). -%>
+<%# University project board (§6.3, §9.10): the open problems staff publish in Admin →
+    University board (services/board.js listPublicProblems), each with its area, what
+    SRCA is looking for, the skills that help, any funding and the last day to respond,
+    and a button to its own page: "Apply for funding" when it has funding, "Submit a
+    project" when it has none. Then "How it works" and the university partnership
+    inquiry form (type university). Each problem is its record (data-cms-source
+    "open_problem"), so the editor sends staff to the board. -%>
 <%- include("../partials/public/page-hero", { hero }) %>
 
 <section class="section" id="open-problems" aria-labelledby="universities-problems-heading">
-  <div class="wrap">
+  <div class="wrap stack">
     <%- cms.text('universities.problems.heading', { tag: 'h2', attrs: { id: 'universities-problems-heading' } }) %>
-    <%# PHASE 7 SLOT: the open problems board (pillar, skills wanted, funding available,
-        closing date and Apply for each open problem, §6.3, §9.10). It replaces this
-        empty-state sentence whenever at least one problem is open. -%>
+<% if (problems.length) { -%>
+    <ul class="card-grid card-list problem-list">
+<% for (const p of problems) {
+     const titleId = `problem-title-${p.id}`; -%>
+      <li class="content-card problem-card"<%- cms.source('open_problem', p.id) %>>
+        <div class="content-card__body">
+          <p class="content-card__meta pill-row">
+            <span class="pill"><%= p.pillarName %></span>
+<% if (p.isExample) { -%>
+            <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
+<% } -%>
+          </p>
+          <h3 class="content-card__title" id="<%= titleId %>"><%= p.title %></h3>
+          <p><%= p.summary %></p>
+          <ul class="problem-card__facts">
+<% if (p.fundingText) { -%>
+            <li><%- cms.text('universities.problems.funding', { attrs: { class: 'problem-card__funding' }, vars: { amount: p.fundingText } }) %></li>
+<% } else { -%>
+            <li><%- cms.text('universities.problems.no_funding') %></li>
+<% } -%>
+            <li><%- p.closesText ? cms.text('universities.problems.closes', { vars: { date: p.closesText } }) : cms.text('universities.problems.no_closing') %></li>
+          </ul>
+          <div class="content-card__footer">
+            <%- cms.text(p.kind === 'application' ? 'universities.problems.apply' : 'universities.problems.submit', { tag: 'a', attrs: { class: 'button button--primary', href: `/get-involved/universities/problems/${p.slug}`, 'aria-describedby': titleId } }) %>
+          </div>
+        </div>
+      </li>
+<% } -%>
+    </ul>
+<% } else { -%>
     <%- cms.text('universities.problems.empty', { tag: 'p' }) %>
+<% } -%>
   </div>
 </section>
 
@@ -21,10 +51,6 @@
     <%- cms.rich('universities.how.body', { attrs: { class: 'prose lede' } }) %>
   </div>
 </section>
-
-<%# PHASE 7 SLOT: Funded teams and their milestone progress, published only (§6.3),
-    under the heading universities.funded.heading; the section is left out while no
-    funded team is published, so the page never shows an empty heading. -%>
 
 <section class="section" id="message-form" aria-labelledby="universities-form-heading">
   <div class="wrap form-section">

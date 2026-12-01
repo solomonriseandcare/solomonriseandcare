@@ -1,0 +1,102 @@
+<%#
+  One open problem: where it stands on the website (publish, close, take back to a
+  draft), its details (editable by admins), and the teams' answers.
+  Locals: problem, responses, values, errors, pillars, canManage, publicHref.
+%><%
+  const p = problem;
+  const live = p.status === 'open' && !p.isPastClosing;
+%>
+<p><a href="/admin/board">Back to University board</a></p>
+<header class="page-header">
+  <h1 class="page-header__title"><%= p.title %></h1>
+  <p class="page-header__lede"><%= p.kind === 'application' ? `Funding available: ${p.fundingText}. Teams apply before they start.` : 'No funding: teams submit their finished work.' %></p>
+</header>
+
+<section class="panel" aria-labelledby="problem-state-title">
+  <h2 id="problem-state-title">On the website</h2>
+  <p>
+    <span class="badge <%= live ? 'badge--ok' : p.status === 'draft' ? 'badge--waiting' : 'badge--off' %>"><%= p.statusLabel %></span>
+    <% if (live) { %>On the University project board<%= p.publishedText ? ` since ${p.publishedText}` : '' %>. <a href="<%= publicHref %>">See it on the website</a>
+    <% } else if (p.status === 'open') { %>Its last day to respond has passed, so the board no longer shows it.
+    <% } else if (p.status === 'draft') { %>Only staff can see it.
+    <% } else { %>Off the website. The teams’ answers are kept below.<% } %>
+  </p>
+  <% if (canManage) { %>
+  <form method="post" action="/admin/board/problems/<%= p.id %>/state">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <p class="button-row">
+      <% if (p.status !== 'open') { %>
+      <button type="submit" class="button button--primary" name="action" value="publish">Publish on the website</button>
+      <% } %>
+      <% if (p.status === 'open') { %>
+      <button type="submit" class="button" name="action" value="close" data-confirm="Close “<%= p.title %>”? It leaves the website and teams can no longer answer it. You can publish it again later." data-confirm-title="Close this problem" data-confirm-label="Close it">Close it</button>
+      <button type="submit" class="button" name="action" value="unpublish">Take back to a draft</button>
+      <% } %>
+    </p>
+  </form>
+  <% } %>
+</section>
+
+<section class="panel" aria-labelledby="problem-answers-title">
+  <h2 id="problem-answers-title"><%= p.kind === 'application' ? 'Applications' : 'Submissions' %> (<%= responses.length %>)</h2>
+  <% if (responses.length) { %>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th scope="col">Team</th>
+          <th scope="col">University</th>
+          <th scope="col">Kind</th>
+          <th scope="col">Sent</th>
+          <th scope="col">Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% for (const r of responses) { %>
+        <tr>
+          <th scope="row"><a href="/admin/board/responses/<%= r.id %>"><%= r.teamName %></a></th>
+          <td><%= r.university %></td>
+          <td><%= r.kindLabel %><%= r.amountText ? ` (${r.amountText})` : '' %></td>
+          <td><%= r.submittedText %></td>
+          <td><span class="badge <%= r.status === 'submitted' ? 'badge--needs' : r.status === 'approved' || r.status === 'completed' ? 'badge--ok' : r.status === 'under_review' ? 'badge--waiting' : 'badge--off' %>"><%= r.statusLabel %></span></td>
+        </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+  <% } else { %>
+  <p>No team has answered yet.</p>
+  <% } %>
+</section>
+
+<% if (canManage) { %>
+<% if (errors._form) { %><div class="notice notice--error" role="alert"><p><%= errors._form %></p></div><% } %>
+<form method="post" action="/admin/board/problems/<%= p.id %>" class="panel" novalidate>
+  <h2>Details</h2>
+  <p class="field__help"><%= live ? 'Changes show on the website as soon as you save.' : 'Changes are saved here; visitors see them once the problem is published.' %></p>
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <%- include('_fields', { values, errors, pillars }) %>
+  <p class="button-row"><button type="submit" class="button button--primary">Save changes</button></p>
+</form>
+
+<% if (!p.responseCount) { %>
+<form method="post" action="/admin/board/problems/<%= p.id %>/delete" class="panel">
+  <h2>Delete</h2>
+  <p>No team has answered this problem, so it can be deleted for good.</p>
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <p class="button-row"><button type="submit" class="button button--danger" data-confirm="Delete “<%= p.title %>” for good? This can’t be undone." data-confirm-title="Delete this problem" data-confirm-label="Delete it">Delete this problem</button></p>
+</form>
+<% } %>
+<% } else { %>
+<section class="panel" aria-labelledby="problem-details-title">
+  <h2 id="problem-details-title">Details</h2>
+  <dl class="details-list">
+    <dt>Area of work</dt><dd><%= p.pillarName %></dd>
+    <dt>Summary</dt><dd><%= p.summary %></dd>
+    <dt>What we are looking for</dt><dd><%= p.deliverable %></dd>
+    <dt>Skills that help</dt><dd><%= p.skillsWanted || '—' %></dd>
+    <dt>Funding available</dt><dd><%= p.fundingText ?? 'None' %></dd>
+    <dt>Last day to respond</dt><dd><%= p.closesText ?? 'None' %></dd>
+  </dl>
+</section>
+<% } %>

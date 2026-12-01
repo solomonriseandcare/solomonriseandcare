@@ -495,7 +495,7 @@ describe('Website → Navigation & footer (§6.1, §6.2, §8.6)', () => {
     const { REGISTRY } = await import('../../src/content/registry.js');
     const expected = REGISTRY.filter((b) => b.module === 'global.js' && b.type === 'text' && !b.key.startsWith('global.brand.')).map((b) => b.key);
     assert.deepEqual([...NAV_KEYS], expected);
-    for (const k of ['global.nav.impact', 'global.nav.donate_individuals', 'global.footer.cta_heading', 'global.footer.email']) assert.ok(NAV_KEYS.includes(k), k);
+    for (const k of ['global.nav.impact', 'global.nav.universities', 'global.footer.cta_heading', 'global.footer.email']) assert.ok(NAV_KEYS.includes(k), k);
     const res = await viewer.a.get('/admin/website/navigation').expect(200);
     for (const k of NAV_KEYS) assert.ok(res.text.includes(`name="${k}"`), `field for ${k}`);
     assert.doesNotMatch(res.text, /name="global\.brand\./);
@@ -682,15 +682,17 @@ describe('admin Home cards (§9.2, §8.8)', () => {
     assert.match(res.text, new RegExp(`<h2 id="needs-content-title">${sections} sections? still needs? your content</h2>`));
     assert.match(res.text, /data-card="needs-content">\s*<a class="home-card__link" href="#needs-content">\s*<span class="home-card__count">(\d+)</);
     for (const r of needs) assert.ok(res.text.includes(`data-needs-key="${r.key}"`), `link for ${r.key}`);
-    assert.match(res.text, /href="\/admin\/website\/navigation#block-global-footer-email" data-needs-key="global\.footer\.email"/);
     const other = needs.find((r) => !r.key.startsWith('global.'));
     if (other) assert.ok(res.text.includes(`href="/admin/website/text?page=${encodeURIComponent(other.page)}&amp;q=`), 'other placeholders open All text & images');
   });
 
   test('publishing the owner’s own words takes a placeholder off the list', async () => {
-    await postForm(admin.a, '/admin/website/navigation', { 'global.footer.email': 'hello@solomonriseandcare.org', action: 'publish' }, { expect: 303 });
+    assert.match((await admin.a.get('/admin').expect(200)).text, /data-needs-key="contact\.people\.empty"/);
+    const block = await db('content_blocks').where({ key: 'contact.people.empty' }).first('id');
+    await versions.saveDraft('content_block', block.id, { textValue: 'Please write to us with the form on this page.' }, { user: admin.user });
+    await versions.publish('content_block', block.id, { user: admin.user });
     const res = await admin.a.get('/admin').expect(200);
-    assert.doesNotMatch(res.text, /data-needs-key="global\.footer\.email"/);
+    assert.doesNotMatch(res.text, /data-needs-key="contact\.people\.empty"/);
   });
 
   test('"Website changes waiting" also points at saved drafts nobody has published', async () => {

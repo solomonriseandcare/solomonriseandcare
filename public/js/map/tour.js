@@ -23,7 +23,7 @@ import {
  setStage, setReduce, setPins, clearCache, buildTimeline, storyHeight, overview, evalState, snapTarget, toML,
  isPublic, byOrder, fromCollection, mapStyle, MAP_OPTIONS
 } from "./core.js";
-import { esc, fill, ART, PINI, ARROW, artHTML, cardBody, exampleBadge } from "./art.js";
+import { esc, fill, ART, PINI, artHTML, cardBody, exampleBadge } from "./art.js";
 import { drawCanvasBase, drawGraticule, drawLabels, accentRGB } from "./canvas.js";
 import { cardBox, drawConnector } from "./connector.js";
 
@@ -224,13 +224,13 @@ function rebuild() {
  setPins((all || []).filter(isPublic).sort(byOrder).map(r => { const [x, y] = proj(r.lon, r.lat); return Object.assign({}, r, {x, y}); }));
  const badge = p => exampleBadge(p, S["global.example_badge"]);
  // Port (porting map "Card body", §7.8): stop numbers on the card, the pin and the
- // footer; CMS words for the buttons and labels; data-i ties a card to its pin for
- // the two-way highlight.
+ // footer; CMS words for the labels; data-i ties a card to its pin for the two-way
+ // highlight. The cards have no previous/next arrows: those flew the map from stop to
+ // stop too fast to follow (team request, 2026-12-01), so visitors move by scrolling,
+ // or with the pins and the stop list.
  $("cards").innerHTML = pins.map((p, i) => `<article class="card surface-light" data-i="${i}" aria-labelledby="h2-${esc(p.id)}" inert aria-hidden="true">
   <figure>${artHTML(p, "full", true)}${badge(p)}</figure><div class="cb">${cardBody(p, "h2", "h2", i + 1, CARD_WORDS)}
-  <div class="cf st"><span data-cms-key="home.tour.stop_count">${esc(t("home.tour.stop_count", {n: i + 1, total: N}))}</span><span class="nav">
-   <button type="button" data-go="${i - 1}" aria-label="${esc(t("home.tour.previous"))}"${i ? "" : " disabled"}>${ARROW(0)}</button>
-   <button type="button" data-go="${i + 1}" aria-label="${esc(t(i < N - 1 ? "home.tour.next" : "home.tour.finish"))}">${ARROW(1)}</button></span></div></div></article>`).join("");
+  <div class="cf st"><span data-cms-key="home.tour.stop_count">${esc(t("home.tour.stop_count", {n: i + 1, total: N}))}</span></div></div></article>`).join("");
  pinsEl.innerHTML = pins.map((p, i) => `<button class="pin" type="button" data-go="${i}" data-n="${i + 1}" aria-label="${esc(t("home.tour.pin_label", {name: p.title, area: p.area}))}"><span class="tip">${esc(p.title)}</span></button>`).join("");
  $("rail").innerHTML = pins.map((p, i) => { const place = p.area.split(",")[0].replace(/ area$/, ""); return `<button type="button" data-go="${i}" aria-label="${esc(t("home.tour.rail_item", {place, name: p.title}))}"><span class="l">${esc(place)}</span><i></i></button>`; }).join("");
  // Port: the server drew the list (it works without JavaScript) from the same data as
@@ -314,6 +314,12 @@ function jumpToStop(i) {
  if (lenis) lenis.scrollTo(y, {immediate: true, force: true}); else window.scrollTo(0, y);
  target = prog = p; dirty = true;
 }
+// The outro's "Back to the start": straight to the top of the page, the headline in
+// place, instead of flying back through every stop (team request, 2026-12-01).
+function jumpToTop() {
+ if (lenis) lenis.scrollTo(0, {immediate: true, force: true}); else window.scrollTo({top: 0, behavior: "instant"});
+ target = prog = 0; dirty = true;
+}
 function go(i) {
  const [a, b] = range(), p = i < 0 ? 0 : i >= N ? OUTRO_P : HOLD[i], y = a + p * (b - a);
  const dur = clamp(Math.abs(y - scrollY) / 1500, .9, 2.6);
@@ -362,23 +368,14 @@ function onLeave(e) { if (stopOf(e.relatedTarget) < 0) setHL(-1); }
 // part of the stop, not hover content, and stays.
 function onKey(e) { if (e.key === "Escape" && hl >= 0) pinsEl.classList.add("tips-off"); }
 
-// Port (WCAG 2.4.3): the tour's own buttons that move the visitor elsewhere would leave
-// keyboard focus on a control that turns inert or hidden (a card's arrows, the outro's
-// "Back to the start"), and the browser would drop it to the top of the page. Once the
-// flight has landed, focus moves to the matching place at the destination. A heading
-// that takes focus this way is made focusable with tabindex -1 (never tabbed to).
+// Port (WCAG 2.4.3): the tour's own controls that move the visitor elsewhere would leave
+// keyboard focus on a control that turns inert or hidden (the outro's "Back to the
+// start"), and the browser would drop it to the top of the page. Once the flight has
+// landed, focus moves to the matching place at the destination. A heading that takes
+// focus this way is made focusable with tabindex -1 (never tabbed to).
 const focusable = el => { if (el && !el.hasAttribute("tabindex")) el.tabIndex = -1; return el; };
 function focusOnLanding(dur, pick) {
  setTimeout(() => { const el = pick(); if (el && !el.closest("[inert]")) el.focus({preventScroll: true}); }, (reduce ? 0 : dur * 1000) + 120);
-}
-// From a card's previous or next arrow to the same arrow on the card it led to, or to
-// that card's title when the arrow is disabled there (the first card has no previous);
-// "Finish the tour" leads to the outro's heading.
-function cardTarget(i, forward) {
- if (i >= N) return focusable($("outro-h"));
- const c = cards[i]; if (!c) return null;
- const b = c.el.querySelectorAll(".nav button")[forward ? 1 : 0];
- return b && !b.disabled ? b : focusable(c.el.querySelector("h2"));
 }
 
 /* ---------- Data: the page's own copy, then the public API (§7.10, §11.1) ---------- */
@@ -520,15 +517,19 @@ if (staticMode) {
   target = readProg(); clearTimeout(endTimer); endTimer = setTimeout(onScrollEnd, 160);
  }, {passive: true});
  document.addEventListener("click", e => {
+  // "Back to the start" jumps at once and hands focus to the headline it lands on.
+  if (e.target.closest("[data-tour-top]")) {
+   e.preventDefault(); jumpToTop();
+   focusOnLanding(0, () => focusable(heroEl.querySelector("h1")));
+   return;
+  }
   const g = e.target.closest("[data-go]");
   if (g && !g.disabled) {
    e.preventDefault();
-   const i = +g.dataset.go, dur = go(i), card = g.closest(".card");
+   const i = +g.dataset.go, dur = go(i);
    // Port: "Show on map" in the list sends keyboard users to that stop's pin once the
    // flight lands, rather than leaving focus far below the map.
-   if (!stage.contains(g)) { if (i >= 0 && i < N) focusOnLanding(dur, () => pinEls[i]); }
-   else if (card) focusOnLanding(dur, () => cardTarget(i, i > +card.dataset.i));
-   else if (i < 0 && g.closest(".outro")) focusOnLanding(dur, () => focusable(heroEl.querySelector("h1")));
+   if (!stage.contains(g) && i >= 0 && i < N) focusOnLanding(dur, () => pinEls[i]);
    return;
   }
   // Port: only the tour's own anchors (§7.4 "#featured, #story"); the layout's skip

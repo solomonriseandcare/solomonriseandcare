@@ -91,17 +91,12 @@ const HERO_SIZES = {
   'basic-needs': [1400, 787],
   businesses: [1400, 787],
   contact: [1400, 787],
-  'donate-businesses': [1400, 787],
-  'donate-individuals': [1400, 787],
-  'donate-nonprofits': [1400, 787],
   donate: [1400, 787],
   education: [1400, 787],
   'get-involved': [1400, 788],
   impact: [1600, 1200],
   'job-creation': [1400, 787],
-  nonprofits: [1400, 787],
   privacy: [1400, 787],
-  'project-board': [1400, 787],
   universities: [1400, 787],
 };
 

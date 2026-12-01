@@ -2516,3 +2516,100 @@ The team asked for two changes to the top bar (§6.1) on 2026-12-01:
 
 `tests/e2e/nav.spec.js` and `foundation.spec.js` now start keyboard checks from the logo,
 and the About menu's expected links begin with `/about`.
+
+## 38. The team's website changes (team request, 2026-12-01)
+
+The team went through the site and asked for these changes on 2026-12-01. Each was
+confirmed item by item before it was built.
+
+### Home: the map tour
+
+- **The cards have no previous and next arrows.** They flew the map from stop to stop
+  too fast to follow. Visitors move through the tour by scrolling, the pins and (on a
+  desktop) the list of stops; "Show on map" under Featured projects still jumps to a
+  stop. The arrow wording (`home.tour.previous`, `.next`, `.finish`) left the registry.
+  On a phone, where the stop list is hidden, scrolling and the pins are the way.
+- **"Back to the start" jumps straight to the top** of the page instead of flying back
+  through every stop. It is now a link to `#story` (so it also works without script);
+  `tour.js` jumps at once and hands focus to the headline.
+
+### Contact
+
+- SRCA's email, contact@solomonriseandcare.org, is the default of `global.footer.email`
+  (no longer a placeholder), so the footer and Contact show it as a mailto: link.
+- The two phone numbers are the default of `contact.details.body`, as tel: links, on the
+  Contact page only. The block keeps its label, so staff can add the office address.
+- **"Other" is gone from the form.** The form starts on Donor (`typeResolver`), and
+  `FORM_TYPE_KEYS` (every kind but "other") is what the form offers and accepts. "Other"
+  stays an `inquiry_types` row and a CRM relationship type: staff's "new record" form,
+  older inquiries and records added by hand use it, and the CRM labels records from it.
+- **A project list.** Every standard form has an optional "Which project is this
+  about?" list of the public projects (`listPublicProjects`); "Help with this project"
+  (`?project=`) picks the project for the visitor. It replaced the "About the project:"
+  line, which only appeared when a visitor came from a project page.
+
+### Our impact: a table of results
+
+The three figure boxes became a **"Results so far" table** (Result, Number, As of), one
+row per public result in `v_public_results`, each with its "How we count this" and, for
+staff, its source link. The numbers are still counted from reviewed field entries, never
+typed (§2.2). Staff choose which numbers appear and name them in Projects → Numbers, as
+before, and now also order them there: **`metric_definitions.public_order`** ("Position
+on Our impact", 0–999, lowest first). It is not part of how a number is counted, so
+changing it never clears an approval. Every list of public figures (Home, Our work)
+follows the same order. The joined dark band under Our impact's banner went with the
+boxes.
+
+### Get involved and Donate
+
+- **The menu** under Get involved is Get involved, Donate (no menu of its own) and the
+  University project board.
+- **Removed pages:** the three Donate paths (Individuals, Businesses, Nonprofits),
+  Nonprofits (partnering) and the public Project board, with their routes, templates,
+  CMS blocks, banner photos, script (`board.js`) and styles. Their addresses now answer
+  404. The project card's words, which the Our work pages and project pages still use,
+  moved from `project_board.*` to `project_card.*` (`projectCards.js`). Accessibility's
+  "known limitations" now points to Our impact's project list instead of the board.
+- **Get involved is the shared form** in its new **'open' mode**: every kind of inquiry
+  is laid out as a button and none is chosen, so the visitor picks the one that
+  describes them. It replaced the "Ways to get involved" cards and their heading.
+- **Donate is one form in three steps** (the form's **'donate' mode**): (1) sponsor a
+  project featured on the home map, or "Where it's needed most"; (2) one or more of the
+  ways to give, as buttons (the same `donate.ways.items` list as before); (3) the
+  donor's details. "Why give" and the path cards went; the "no payments" note and the
+  optional "Give online" button stay above the form. Areas of work and type of support
+  are not asked on Donate: the project gives the area (`inquiry_pillars`), and the ways
+  to give are stored as the labels the donor saw in **`inquiries.ways_to_give`**
+  (shown in the CRM, the inquiries CSV and the Data screen). The intake therefore
+  accepts an inquiry with no areas or support; the standard form still requires both.
+  The step numbers are drawn by CSS counters, so they follow the steps.
+
+### University project board: open problems
+
+Phase 7's board is not built, but its problems and answers are now, as the team
+described them (`services/board.js`, `routes/admin/board.js`, `routes/site/problems.js`):
+
+- **Admins post problems** in Admin → University board (`board.manage`): title, summary,
+  what SRCA is looking for (`open_problems.deliverable`, which replaced `details`), area,
+  skills, funding in US dollars and an optional last day (`closes_on`, a date, which
+  replaced the two timestamps). A problem starts as a draft; **Publish** puts it on
+  `/get-involved/universities`; staff can close it or take it back to a draft, and it
+  leaves the board by itself after its last day (`srca_today()`). One nobody answered can
+  be deleted.
+- **Teams answer on the problem's own page.** A problem with funding takes an
+  **application** (proposal, team size, amount, dates); one without takes a
+  **submission** of finished work (what they made, a link and an optional PDF of up to
+  10 MB). Both are `applications` rows, told apart by the new `kind`; the funding
+  columns became nullable with checks per kind, and `work_link` was added. The team is
+  matched or added in the CRM by email, as inquiries are (a new record is named after
+  the university), and a system note on the record points to the board. A PDF is kept
+  as a private board file (`application_files`, review status pending), which the
+  library already leaves out and visitors can never open. ZIP files are not accepted:
+  the media store only checks images and PDFs, and a link covers anything bigger.
+- **Staff read the answers** under each problem and move them through their statuses
+  (`board.score`: admins and editors); approving or declining records who decided.
+- **Not built yet:** scoring against rubrics, the teams' private portal (so
+  `access_token_hash` is now nullable), funded teams on the public page, and emails to
+  teams. Spam is handled like the inquiry form's (hidden box, signed time stamp; a form
+  open over a day is sent back to send again), except that suspected spam is dropped
+  rather than stored, because `applications` has no spam flag.

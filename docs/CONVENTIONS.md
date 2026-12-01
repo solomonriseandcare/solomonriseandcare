@@ -569,7 +569,9 @@ the approval request" are links to `GET …/unpublish`, a confirmation page
 
 ### Inquiry form — `src/views/partials/public/inquiry-form.ejs` (§6.3)
 A page includes it with `<%- include('../partials/public/inquiry-form') %>`; the preset
-type is the page's `inquiryType` local, else `?type=`, else "Other". Everything else
+type is the page's `inquiryType` local, else `?type=`, else Donor ("Other" is not offered).
+The page's `formMode` local picks 'standard', 'open' (Get involved: every kind laid out,
+none chosen) or 'donate' (Donate's steps, with `donateProjects`). Everything else
 (choices, the signed render time, `?project=`, answers kept after a refused submit) is
 `res.locals.inquiryForm`, set on every public GET by `src/routes/site/inquiries.js`,
 which also handles `POST /inquiries` (CSRF → `forms` rate limit → zod → §15 spam rules →
@@ -640,7 +642,7 @@ editor's `pins.js` touch the DOM, so Node tests and the server import the rest.
   `fromFeature` / `fromCollection` (§11.1 Feature → `clean()` record; `photoW`/`photoH`
   come from the Feature's `photoWidth`/`photoHeight`);
   `phys`, `mapStyle()`, `MAP_OPTIONS`.
-- `art.js`: `esc`, `fill(text, vars)` (CMS `{token}`s), `I`, `PILLARS`, `PINI`, `ARROW`,
+- `art.js`: `esc`, `fill(text, vars)` (CMS `{token}`s), `I`, `PILLARS`, `PINI`,
   `UPDOWN`, `palm`, `scene`, `ART` (the six §7.9 scenes; they need the
   `tour-svg-defs.ejs` partial on the page), `metricText(m, template)`,
   `artHTML(r, size, defer)` (prints width/height from `photoW`/`photoH`, scaled for

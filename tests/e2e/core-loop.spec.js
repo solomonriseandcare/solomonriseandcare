@@ -4,7 +4,7 @@
 //      photos, and a number the public site reports.
 //   2. Nothing about it is public yet: not the number, not the photo (§2.2, §2.5).
 //   3. An editor approves it (§9.7).
-//   4. The approved, dated data updates the public site: the Project board's progress
+//   4. The approved, dated data updates the public site: the project card's progress
 //      bar, the Our impact figure and its "As of" date, the project page's figure and
 //      its consented photo (§5.3, §6.3).
 //   5. The person withdraws their consent; once it is recorded in People & consent, the
@@ -27,7 +27,7 @@ import { signIn, testUser } from './helpers/auth.js';
 import { query, closeDb } from './helpers/db.js';
 import { openFieldApp } from './helpers/field.js';
 import { addCheckin, addToFieldTeam, approveEntry, createProject, staffSession, withdrawConsent } from './helpers/admin.js';
-import { addDays, projectCard, readFigure, readProgress, siteDay } from './helpers/site.js';
+import { addDays, projectCard, projectCardsPath, readFigure, readProgress, siteDay } from './helpers/site.js';
 import { postAndSend, takePhoto } from './helpers/field-post.js';
 import { cameraPhoto } from './fixtures/camera-photos.mjs';
 
@@ -44,7 +44,7 @@ async function publicResult(metricId) {
   return { value: row?.value ?? 0, asOf: row?.as_of_date ?? null, sources: row?.source_report_count ?? 0 };
 }
 
-test('an approved field entry updates the Project board and Our impact with its date, and a withdrawn consent takes its photo off the site', async ({ page, browser, baseURL, request }) => {
+test('an approved field entry updates the project card and Our impact with its date, and a withdrawn consent takes its photo off the site', async ({ page, browser, baseURL, request }) => {
   test.setTimeout(4 * 60_000);
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -99,8 +99,8 @@ test('an approved field entry updates the Project board and Our impact with its 
     const before = await publicResult(metric.id);
     // Home's results carry the full figure (number, "As of" date, "How we count this");
     // Our impact shows only the headline numbers.
-    await test.step('before: an empty bar on the Project board, the Home figure as it stands', async () => {
-      await page.goto('/get-involved/project-board');
+    await test.step('before: an empty bar on its Our work page, the Home figure as it stands', async () => {
+      await page.goto(await projectCardsPath(project.id));
       expect(await readProgress(projectCard(page, project.id))).toEqual({ label: '0% complete', pct: 0 });
       await page.goto('/');
       const figure = await readFigure(page, metric.id);
@@ -138,7 +138,7 @@ test('an approved field entry updates the Project board and Our impact with its 
     await test.step('while it waits for review, nothing of it is public', async () => {
       expect(await publicResult(metric.id)).toEqual(before);
       expect((await request.get(thumbUrl)).status(), 'a photo waiting for review is not served publicly').toBe(404);
-      await page.goto('/get-involved/project-board');
+      await page.goto(await projectCardsPath(project.id));
       expect((await readProgress(projectCard(page, project.id))).pct).toBe(0);
     });
 
@@ -155,8 +155,8 @@ test('an approved field entry updates the Project board and Our impact with its 
     const [{ progress_pct: approvedPct }] = await query('select progress_pct from v_project_progress where project_id = $1', [project.id]);
     expect(approvedPct).toBe(50);
 
-    await test.step('the Project board bar moves and shows the approved photo', async () => {
-      await page.goto('/get-involved/project-board');
+    await test.step('the project card’s bar moves and shows the approved photo', async () => {
+      await page.goto(await projectCardsPath(project.id));
       const card = projectCard(page, project.id);
       expect(await readProgress(card)).toEqual({ label: `${approvedPct}% complete`, pct: approvedPct });
       await expect(card.locator(`img[src="${thumbUrl}"]`)).toHaveCount(1);
@@ -171,7 +171,7 @@ test('an approved field entry updates the Project board and Our impact with its 
     });
 
     await test.step('the project page shows the figure and the consented photo', async () => {
-      await page.goto('/get-involved/project-board');
+      await page.goto(await projectCardsPath(project.id));
       await projectCard(page, project.id).getByRole('link', { name: projectName }).click();
       await page.waitForURL((url) => url.pathname.startsWith('/projects/'));
       const own = await readFigure(page, metric.id);
@@ -193,7 +193,7 @@ test('an approved field entry updates the Project board and Our impact with its 
     await test.step('the photo is gone from every public page and its address answers 404', async () => {
       expect((await request.get(thumbUrl)).status()).toBe(404);
       expect((await request.get(`/media/${photo.id}`)).status()).toBe(404);
-      await page.goto('/get-involved/project-board');
+      await page.goto(await projectCardsPath(project.id));
       await expect(projectCard(page, project.id).locator(`img[src^="/media/${photo.id}"]`)).toHaveCount(0);
       await projectCard(page, project.id).getByRole('link', { name: projectName }).click();
       await page.waitForURL((url) => url.pathname.startsWith('/projects/'));

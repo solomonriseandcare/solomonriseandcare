@@ -94,7 +94,7 @@ describe('syncRegistry (§8.1)', () => {
     await db('content_blocks').where({ id: untouched }).update({ is_placeholder: true });
 
     // Same situation, except an editor once saved (and then discarded) a draft.
-    const touched = await blockId('home.tour.previous');
+    const touched = await blockId('home.tour.reduce_motion');
     await versions.saveDraft('content_block', touched, { textValue: 'Back' }, { user: editor });
     await versions.discardDraft('content_block', touched);
     await db('content_versions').where({ block_id: touched, version_no: 1 }).update({ text_value: 'Old default' });
@@ -118,7 +118,7 @@ describe('syncRegistry (§8.1)', () => {
   });
 
   test('a block an editor is saving during the sync is left to the editor: no wait, no error', async () => {
-    const id = await blockId('home.tour.finish');
+    const id = await blockId('home.tour.load_map');
     await db('content_versions').where({ block_id: id, version_no: 1 }).update({ text_value: 'Old default' });
 
     // The editor's save is written but not yet committed, and holds the block's row.
@@ -239,7 +239,7 @@ describe('rendering helpers (§8.2)', () => {
   });
 
   test('formatted text keeps only p, strong, em, a[href], ul, ol, li, br', async () => {
-    const id = await blockId('donate.why.body');
+    const id = await blockId('universities.how.body');
     // Stored unsanitized on purpose (as a seed or a direct database edit could), to
     // prove rendering sanitizes again instead of trusting the database.
     const [v] = await db('content_versions')
@@ -254,10 +254,10 @@ describe('rendering helpers (§8.2)', () => {
       })
       .returning('id');
     await db('content_blocks').where({ id }).update({ published_version_id: v.id, draft_version_id: v.id });
-    const out = (await helpers()).rich('donate.why.body');
+    const out = (await helpers()).rich('universities.how.body');
     assert.equal(
       out,
-      '<div data-cms-key="donate.why.body"><p>Hi <strong>bold</strong> <em>it</em><br /><a>js</a> <a>pr</a> ' +
+      '<div data-cms-key="universities.how.body"><p>Hi <strong>bold</strong> <em>it</em><br /><a>js</a> <a>pr</a> ' +
         '<a href="https://example.org/x" rel="noopener">ext</a> <a href="/about">int</a></p><ul><li>one</li></ul><ol><li>two</li></ol>Heading</div>',
     );
     assert.equal(cms.sanitizeRich('<a href="mailto:a@example.org">m</a>'), '<a href="mailto:a@example.org">m</a>');
@@ -301,17 +301,17 @@ describe('rendering helpers (§8.2)', () => {
   });
 
   test('a token inside a formatted-text link is checked like a typed link', async () => {
-    const id = await blockId('donate.why.body');
+    const id = await blockId('universities.how.body');
     await versions.saveDraft('content_block', id, { textValue: '<p>Read <a href="{link}">the report</a> by {name}.</p>' }, { user: editor });
     await versions.publish('content_block', id, { user: editor });
     const c = await helpers();
-    const evil = c.rich('donate.why.body', { vars: { link: 'javascript:alert(document.domain)', name: '<b>x</b>' } });
-    assert.equal(evil, '<div data-cms-key="donate.why.body"><p>Read <a>the report</a> by &lt;b&gt;x&lt;/b&gt;.</p></div>');
+    const evil = c.rich('universities.how.body', { vars: { link: 'javascript:alert(document.domain)', name: '<b>x</b>' } });
+    assert.equal(evil, '<div data-cms-key="universities.how.body"><p>Read <a>the report</a> by &lt;b&gt;x&lt;/b&gt;.</p></div>');
     assert.equal(
-      c.rich('donate.why.body', { vars: { link: 'https://example.org/r?a=1&b=2', name: 'SRCA' } }),
-      '<div data-cms-key="donate.why.body"><p>Read <a href="https://example.org/r?a=1&amp;b=2" rel="noopener">the report</a> by SRCA.</p></div>',
+      c.rich('universities.how.body', { vars: { link: 'https://example.org/r?a=1&b=2', name: 'SRCA' } }),
+      '<div data-cms-key="universities.how.body"><p>Read <a href="https://example.org/r?a=1&amp;b=2" rel="noopener">the report</a> by SRCA.</p></div>',
     );
-    assert.equal(c.value('donate.why.body', { vars: { link: 'javascript:alert(1)', name: 'SRCA' } }), '<p>Read <a>the report</a> by SRCA.</p>');
+    assert.equal(c.value('universities.how.body', { vars: { link: 'javascript:alert(1)', name: 'SRCA' } }), '<p>Read <a>the report</a> by SRCA.</p>');
   });
 
   test('the registry refuses an illustration without its size or description, and a text without a limit', async () => {
@@ -544,27 +544,27 @@ describe('drafts, modes and the cache', () => {
   });
 
   test('public pages are cached for 30 s; edit mode reads the database every time (HTTP)', async () => {
-    const id = await blockId('nonprofits.hero.title');
-    const first = await request.get('/get-involved/nonprofits').expect(200);
-    assert.match(first.text, />Partner with us as a nonprofit</);
+    const id = await blockId('universities.hero.title');
+    const first = await request.get('/get-involved/universities').expect(200);
+    assert.match(first.text, />University project board</);
 
     // Change the live text behind the cache's back, as another instance would.
     const [v] = await db('content_versions').insert({ block_id: id, version_no: 40, text_value: 'Changed elsewhere' }).returning('id');
     await db('content_blocks').where({ id }).update({ published_version_id: v.id, draft_version_id: v.id });
 
-    const cachedPage = await request.get('/get-involved/nonprofits').expect(200);
-    assert.match(cachedPage.text, />Partner with us as a nonprofit</, 'visitors get the cached copy');
+    const cachedPage = await request.get('/get-involved/universities').expect(200);
+    assert.match(cachedPage.text, />University project board</, 'visitors get the cached copy');
 
     const a = agent();
     await signIn(a, editor);
-    const editPage = await a.get('/get-involved/nonprofits?edit=1').expect(200);
-    assert.match(editPage.text, /data-cms-key="nonprofits.hero.title"[^>]*>Changed elsewhere</, 'the editor bypasses the cache');
+    const editPage = await a.get('/get-involved/universities?edit=1').expect(200);
+    assert.match(editPage.text, /data-cms-key="universities.hero.title"[^>]*>Changed elsewhere</, 'the editor bypasses the cache');
     assert.match(editPage.text, /data-cms-label="Main heading"/);
-    const signedInPublic = await a.get('/get-involved/nonprofits').expect(200);
+    const signedInPublic = await a.get('/get-involved/universities').expect(200);
     assert.doesNotMatch(signedInPublic.text, /data-cms-label=/, 'without ?edit=1 a signed-in editor sees the public page');
 
     cms.clearCache();
-    const fresh = await request.get('/get-involved/nonprofits').expect(200);
+    const fresh = await request.get('/get-involved/universities').expect(200);
     assert.match(fresh.text, />Changed elsewhere</);
   });
 

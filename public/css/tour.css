@@ -108,9 +108,9 @@ html.lenis,html.lenis body{height:auto}.lenis.lenis-smooth{scroll-behavior:auto!
 .desc{margin:10px 0 0;font-size:16px}
 .cf{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;padding-top:10px;border-top:1px solid #e2ebe9;font-size:13px;color:var(--muted)}
 .nav{display:flex;gap:6px}
-.nav button,.mv button{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;display:grid;place-items:center}
-.nav button:hover,.mv button:hover{background:#eef6f4}.nav button:disabled,.mv button:disabled{opacity:.35;cursor:default}
-.nav svg,.mv svg{width:18px;height:18px}
+.mv button{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;display:grid;place-items:center}
+.mv button:hover{background:#eef6f4}.mv button:disabled{opacity:.35;cursor:default}
+.mv svg{width:18px;height:18px}
 
 /* Port (porting map "Card body", §7.8 rule 1): the stop number at the start of the
    pill, in the pin's own accent circle; the metric line; "See project". */

@@ -378,6 +378,14 @@ before(async () => {
   // As server.js does at boot (§8.1): every declared key gets its published version 1,
   // so pages render from the database exactly as in production.
   await syncRegistry();
+  // Two open problems on the University project board, one with funding (its page asks
+  // for an application) and one without (a submission), so both forms are rendered;
+  // the board links to each problem's page, which is how the crawl finds them.
+  const pillar = await db('pillars').orderBy('sort_order').first('id');
+  await db('open_problems').insert([
+    { slug: 'coverage-funded', title: 'Coverage funded problem', summary: 'A summary.', deliverable: 'A deliverable.', pillar_id: pillar.id, skills_wanted: 'Some skills.', funding_available_usd: 5000, closes_on: '2099-12-31', status: 'open', published_at: new Date(), is_example: true },
+    { slug: 'coverage-unfunded', title: 'Coverage unfunded problem', summary: 'A summary.', deliverable: 'A deliverable.', pillar_id: pillar.id, status: 'open', published_at: new Date(), is_example: true },
+  ]);
   rules = { ...(await cmsRules()), isRecordText: await recordRule() };
   routes = await publicRoutes(ROOT_DIR);
   // Records the site never links to: an invite link arrives by email, and an unknown
@@ -408,18 +416,13 @@ test('the routers list every §6.3 page, and each dynamic route has real records
     '/contact',
     '/get-involved',
     '/get-involved/donate',
-    '/get-involved/donate/individuals',
-    '/get-involved/donate/businesses',
-    '/get-involved/donate/nonprofits',
     '/get-involved/universities',
-    '/get-involved/nonprofits',
-    '/get-involved/project-board',
     '/privacy',
     '/accessibility',
     '/login',
   ];
   for (const path of section63) assert.ok(routes.includes(path), `${path} is a public route`);
-  for (const pattern of ['/our-work/:pillar', '/our-businesses/:slug', '/projects/:slug']) {
+  for (const pattern of ['/our-work/:pillar', '/our-businesses/:slug', '/projects/:slug', '/get-involved/universities/problems/:slug']) {
     assert.ok(routes.includes(pattern), `${pattern} is a public route`);
     assert.ok(pages.some((p) => p.pattern === pattern && p.status === 200), `${pattern} has at least one published record to render`);
   }
@@ -489,8 +492,8 @@ test('with the owner’s own entries filled in (contact person, board, footer em
 test('the inquiry form sent back with errors, and its thank-you message, are CMS text', async () => {
   await resetRateLimits();
   const visitor = agent();
-  const formPages = pages.filter((p) => p.status === 200 && /^\/(contact|get-involved\/(donate\/\w+|universities|nonprofits))$/.test(p.path)).map((p) => p.path);
-  assert.ok(formPages.length >= 6, 'the form is on Contact, the three Donate paths, Universities and Nonprofits');
+  const formPages = pages.filter((p) => p.status === 200 && /^\/(contact|get-involved(\/(donate|universities))?)$/.test(p.path)).map((p) => p.path);
+  assert.equal(formPages.length, 4, 'the form is on Contact, Get involved, Donate and the University project board');
   for (const path of formPages) {
     const page = await visitor.get(path).expect(200);
     const doc = parsePage(page.text);
@@ -502,10 +505,30 @@ test('the inquiry form sent back with errors, and its thank-you message, are CMS
     // The form limit is five posts an hour per address (§15); this test is one visitor
     // posting many times on purpose.
     await resetRateLimits();
-    const sentBack = await visitor.post('/inquiries').type('form').send({ _csrf: csrf, source_page: path }).expect(303);
+    // Sent in the page's own mode (Donate's steps, Get involved's open choice).
+    const mode = form.querySelector('input[name="form_mode"]')?.getAttribute('value');
+    const sentBack = await visitor.post('/inquiries').type('form').send({ _csrf: csrf, source_page: path, form_mode: mode }).expect(303);
     assert.match(sentBack.headers.location, new RegExp(`^${path}#inquiry-errors$`));
     const withErrors = await check('form sent back', path, { res: await visitor.get(path) });
     assert.match(withErrors.text, /data-cms-key="forms\.inquiry\.errors\.summary"/, 'the error summary really rendered');
+  }
+
+  // A team's answer on an open problem's page, sent back with every message showing.
+  const { signRenderTime } = await import('../../src/services/spam.js');
+  for (const slug of ['coverage-funded', 'coverage-unfunded']) {
+    const problemPath = `/get-involved/universities/problems/${slug}`;
+    const problemPage = await visitor.get(problemPath).expect(200);
+    await resetRateLimits();
+    // Multipart, so the token is in the form's action address (middleware/csrf.js).
+    const action = parsePage(problemPage.text).querySelector('main form').getAttribute('action');
+    const back = await visitor
+      .post(action)
+      .field('form_ts', signRenderTime(Date.now() - 5000))
+      .field('email', 'not-an-email')
+      .expect(303);
+    assert.match(back.headers.location, new RegExp(`^${problemPath}#team-form-errors$`));
+    const withErrors = await check('team form sent back', problemPath, { res: await visitor.get(problemPath) });
+    assert.match(withErrors.text, /data-cms-key="universities\.respond\.errors\.summary"/, 'the error summary really rendered');
   }
 
   // A complete inquiry: the redirect carries the thank-you as a flash message.

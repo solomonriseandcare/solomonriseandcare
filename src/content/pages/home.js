@@ -63,9 +63,6 @@ export const blocks = [
   { key: 'home.tour.region_label', page: PAGE, section: TOUR, label: 'Name of the tour for screen readers', type: 'text', default: 'Scroll tour of projects', maxLength: 80, required: true },
   { key: 'home.tour.map_label', page: PAGE, section: TOUR, label: 'Description of the map for screen readers', type: 'text', default: 'Map of the Solomon Islands with project locations', maxLength: 120, required: true },
   { key: 'home.tour.rail_label', page: PAGE, section: TOUR, label: 'Name of the list of stops for screen readers', type: 'text', default: 'Project stops', maxLength: 60, required: true },
-  { key: 'home.tour.previous', page: PAGE, section: TOUR, label: 'Button to go to the previous project', type: 'text', default: 'Previous project', maxLength: 40, required: true },
-  { key: 'home.tour.next', page: PAGE, section: TOUR, label: 'Button to go to the next project', type: 'text', default: 'Next project', maxLength: 40, required: true },
-  { key: 'home.tour.finish', page: PAGE, section: TOUR, label: 'Button to finish the tour', type: 'text', default: 'Finish the tour', maxLength: 40, required: true },
   // The words around each stop (§7.7, §7.8). Screen readers hear the pin, rail and
   // live-region texts; the stop count and the figure line are shown on the card.
   { key: 'home.tour.pin_label', page: PAGE, section: TOUR, label: 'Name of each map pin for screen readers', type: 'text', default: 'Show {name}, {area}', maxLength: 80, required: true, help: '{name} is the project and {area} where it is.' },

@@ -56,6 +56,13 @@ import { getBusinessCalendar, responseOverdueCutoff, startOfDayIn } from './holi
 /** The seeded inquiry type keys (§5.2), in the order the form lists them. */
 export const INQUIRY_TYPE_KEYS = Object.freeze(['donor', 'funder', 'business', 'university', 'nonprofit', 'volunteer_mentor', 'other']);
 
+/**
+ * The kinds a visitor can choose on the public form: all but "Other", so everyone
+ * picks the kind that describes them (team request, 2026-12-01). "Other" stays a CRM
+ * relationship type for records staff add by hand and for older inquiries.
+ */
+export const FORM_TYPE_KEYS = Object.freeze(INQUIRY_TYPE_KEYS.filter((t) => t !== 'other'));
+
 /** Types for which organization and role are optional (§6.3: "Unless donor or volunteer/mentor"). */
 const PERSONAL_TYPES = ['donor', 'volunteer_mentor'];
 const ORGANIZATION_TYPES = INQUIRY_TYPE_KEYS.filter((t) => !PERSONAL_TYPES.includes(t));
@@ -147,20 +154,38 @@ export function clearInquiryLookups() {
   lookupCache = null;
 }
 
+// A project the public may see: published, and an example only while example data is
+// shown (§2.3).
+const publicProjects = () =>
+  db('projects as p')
+    .join('focus_areas as fa', 'fa.id', 'p.focus_area_id')
+    .join('pillars as pl', 'pl.id', 'fa.pillar_id')
+    .where('p.is_published', true)
+    .andWhereRaw('(srca_show_example_data() or not p.is_example)');
+const toPublicProject = (r) => ({ id: r.id, slug: r.slug, name: r.name, isExample: r.is_example, pillarKey: r.pillar_key });
+const PUBLIC_PROJECT_COLUMNS = ['p.id', 'p.slug', 'p.name', 'p.is_example', 'pl.key as pillar_key'];
+
 /**
- * A project a visitor may name on the form ("Help with this project" →
- * /contact?project=<slug>, §6.3): published, and an example only while example data
- * is shown (§2.3). Anything else is treated as no project at all.
+ * A project a visitor may name on the form (the form's project list, "Help with this
+ * project" → /contact?project=<slug>, or Donate's "Sponsor a project", §6.3). Anything
+ * that isn't a public project is treated as no project at all.
  * @param {string|null|undefined} slug
- * @returns {Promise<{id: number, slug: string, name: string, isExample: boolean}|null>}
+ * @returns {Promise<{id: number, slug: string, name: string, isExample: boolean, pillarKey: string}|null>}
  */
 export async function findPublicProject(slug) {
   if (typeof slug !== 'string' || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) || slug.length > 80) return null;
-  const row = await db('projects')
-    .where({ slug, is_published: true })
-    .andWhereRaw('(srca_show_example_data() or not is_example)')
-    .first('id', 'slug', 'name', 'is_example');
-  return row ? { id: row.id, slug: row.slug, name: row.name, isExample: row.is_example } : null;
+  const row = await publicProjects().where('p.slug', slug).first(PUBLIC_PROJECT_COLUMNS);
+  return row ? toPublicProject(row) : null;
+}
+
+/**
+ * Every project a visitor may name on the form, by name: the choices in its "Which
+ * project is this about?" list (team request, 2026-12-01).
+ * @returns {Promise<Array<{id: number, slug: string, name: string, isExample: boolean, pillarKey: string}>>}
+ */
+export async function listPublicProjects() {
+  const rows = await publicProjects().orderByRaw('lower(p.name), p.id').select(PUBLIC_PROJECT_COLUMNS);
+  return rows.map(toPublicProject);
 }
 
 // ---------------------------------------------------------------------------------
@@ -178,9 +203,13 @@ const intakeSchema = z
     program: z.string().trim().max(INQUIRY_LIMITS.program).nullable().default(null),
     countryCode: z.string().length(2),
     region: z.string().max(100).nullable().default(null),
-    pillarKeys: z.array(z.string().max(40)).min(1).max(INQUIRY_LIMITS.maxChoices),
-    supportKeys: z.array(z.string().max(40)).min(1).max(INQUIRY_LIMITS.maxChoices),
+    // The standard form requires at least one of each (src/routes/site/inquiries.js).
+    // Donate's step form asks for neither: the project the donor picks gives the area,
+    // and "Ways to give" says how they want to help.
+    pillarKeys: z.array(z.string().max(40)).max(INQUIRY_LIMITS.maxChoices).default([]),
+    supportKeys: z.array(z.string().max(40)).max(INQUIRY_LIMITS.maxChoices).default([]),
     givingRangeId: z.number().int().positive().nullable().default(null),
+    waysToGive: z.array(z.string().trim().min(1).max(80)).max(INQUIRY_LIMITS.maxChoices).default([]),
     message: z.string().min(1).max(INQUIRY_LIMITS.message),
     newsletter: z.boolean().default(false),
     consent: z.literal(true),
@@ -356,6 +385,7 @@ export async function receiveInquiry(input, { ipHash = null, spamReason = null }
         organization_and_role: joinOrganizationAndRole(organization, data.role),
         university_program: data.type === 'university' ? joinOrganizationAndRole(data.university, data.program) : null,
         giving_range_id: INQUIRY_FIELD_RULES.giving_range.showFor.includes(data.type) ? data.givingRangeId : null,
+        ways_to_give: data.waysToGive.length ? data.waysToGive.join('; ').slice(0, 500) : null,
         country_code: data.countryCode,
         region: data.region,
         message: data.message,
@@ -1130,6 +1160,7 @@ export async function getRecord(id, { now } = {}) {
       organizationAndRole: i.organization_and_role,
       universityProgram: i.university_program,
       givingRange: i.giving_range_label,
+      waysToGive: i.ways_to_give,
       countryCode: i.country_code,
       region: i.region,
       pillars: pillarsBy.get(i.id) ?? [],
