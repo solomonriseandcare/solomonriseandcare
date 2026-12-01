@@ -1,0 +1,7 @@
+<%# An unknown, used or expired invite link. One message for all three, so the page
+    does not reveal which links ever existed. %>
+<section class="auth" aria-labelledby="auth-title">
+  <%- cms.text('auth.invite_invalid.title', { tag: 'h1', attrs: { id: 'auth-title', class: 'auth__title' } }) %>
+  <%- cms.text('auth.invite_invalid.body', { tag: 'p' }) %>
+  <p><%- cms.link('auth.invite_invalid.link', { attrs: { class: 'button' } }) %></p>
+</section>

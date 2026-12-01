@@ -1,0 +1,1026 @@
+// Website content (§8): the registry sync, the per-request rendering helpers every
+// public view uses (§8.2), and the per-instance content cache.
+//
+// How a page gets its text: cmsLocals (middleware) loads one snapshot of every block's
+// published and draft version, then helpersFor(req) renders from that snapshot
+// synchronously, because EJS templates cannot await. Public visitors share a snapshot
+// cached for 30 s per instance (§8.2); the visual editor (?edit=1) and preview
+// (?preview=1) read the database fresh on every request, so an editor always sees what
+// they just saved. A key that is declared but not in the database yet (tests, or the
+// moment before syncRegistry runs) renders its registry default, so a new key never
+// breaks a page (§8.1).
+
+import sanitizeHtml from 'sanitize-html';
+import db from '../db.js';
+import logger from '../logger.js';
+import { audit } from './audit.js';
+import { can } from '../middleware/roles.js';
+import { REGISTRY, LISTS, REGISTRY_BY_KEY, LISTS_BY_KEY } from '../content/registry.js';
+
+// ---------------------------------------------------------------------------------
+// Escaping and sanitizing
+
+/** Escape text for HTML content and double-quoted attribute values. */
+export function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+const TAG = /^[a-z][a-z0-9-]*$/;
+const ATTR = /^[a-zA-Z_:][-a-zA-Z0-9_:.]*$/;
+
+/** Render `{name: value}` as ` name="value"`; true → bare attribute; false/null skipped. */
+export function renderAttrs(attrs = {}) {
+  let out = '';
+  for (const [name, value] of Object.entries(attrs)) {
+    if (!ATTR.test(name)) throw new Error(`Invalid attribute name "${name}"`);
+    if (value === false || value === null || value === undefined) continue;
+    out += value === true ? ` ${name}` : ` ${name}="${escapeHtml(value)}"`;
+  }
+  return out;
+}
+
+const EXTERNAL = /^https?:\/\//i;
+
+/**
+ * An href as a browser reads it (WHATWG URL parsing): spaces and control characters
+ * at either end dropped, tabs and newlines removed anywhere. Deciding "external" on
+ * the raw attribute would let " https://host" or "ht\ttps://host" pass as internal.
+ */
+function browserHref(href) {
+  return String(href ?? '')
+    .replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, '')
+    .replace(/[\t\n\r]/g, '');
+}
+
+/**
+ * Does this destination leave the site (and so need rel="noopener", §8.2)? Any
+ * http(s) scheme counts, with or without slashes ("http:host" resolves to another
+ * host from an https page), as does a protocol-relative "//host" or "/\host", which
+ * browsers read the same way. A same-site absolute URL also gets rel, which is harmless.
+ * @param {unknown} href
+ */
+export function isExternalHref(href) {
+  const h = browserHref(href);
+  return /^https?:/i.test(h) || /^[/\\]{2}/.test(h);
+}
+
+/**
+ * The destination if it is safe to put in an href, otherwise null. Editors may link to
+ * a page on this site ("/about", "#form", "?type=donor"), a web address, an email
+ * address or a phone number; anything else (javascript:, data:, "//other-host") is
+ * refused here as well as on save, because a link stored before a rule changed, or
+ * written by a seed, must still never become executable.
+ * @param {unknown} href
+ * @returns {string|null}
+ */
+export function safeHref(href) {
+  const h = String(href ?? '').trim();
+  // Control characters and whitespace inside a URL are how scheme filters get bypassed
+  // ("java\tscript:"). Browsers read "\" as "/", so "/\host" is a protocol-relative
+  // link to another site dressed as a path. No legitimate destination has either.
+  if (!h || /[\s\u0000-\u001f\u007f\\]/.test(h)) return null;
+  if (/^\/(?!\/)/.test(h) || h.startsWith('#') || h.startsWith('?')) return h;
+  if (EXTERNAL.test(h)) {
+    try {
+      new URL(h);
+      return h;
+    } catch {
+      return null;
+    }
+  }
+  if (/^mailto:[^@/:]+@[^@/:]+$/i.test(h) || /^tel:\+?[0-9().-]{3,30}$/i.test(h)) return h;
+  return null;
+}
+
+// §8.2 allowlist for formatted text. Protocol-relative links ("//host") are refused so
+// every external destination is explicit and gets rel="noopener".
+const RICH_OPTIONS = {
+  allowedTags: ['p', 'strong', 'em', 'a', 'ul', 'ol', 'li', 'br'],
+  allowedAttributes: { a: ['href', 'rel'] },
+  allowedSchemes: ['http', 'https', 'mailto', 'tel'],
+  allowProtocolRelative: false,
+  // Runs before sanitize-html's scheme check, which still drops javascript: and the
+  // like from the href returned here. The href is stored as the browser would read it;
+  // a protocol-relative one is dropped here (as allowProtocolRelative would) so the
+  // link doesn't keep a rel for a destination it no longer has.
+  transformTags: {
+    a: (tagName, attribs) => {
+      const href = browserHref(attribs.href);
+      if (!href || /^[/\\]{2}/.test(href)) return { tagName, attribs: {} };
+      return { tagName, attribs: isExternalHref(href) ? { href, rel: 'noopener' } : { href } };
+    },
+  },
+};
+
+/** Sanitize formatted text with the §8.2 allowlist. */
+export function sanitizeRich(html) {
+  return sanitizeHtml(String(html ?? ''), RICH_OPTIONS);
+}
+
+/** Character count of formatted text as a reader sees it (tags removed, entities as one). */
+export function richTextLength(html) {
+  const text = sanitizeHtml(String(html ?? ''), { allowedTags: [], allowedAttributes: {} });
+  return text.replace(/&[a-z0-9#]+;/gi, '_').length;
+}
+
+// ---------------------------------------------------------------------------------
+// Tokens
+
+/**
+ * Tokens editors may use in text, with the friendly name the editor shows as a chip
+ * instead of the raw "{count}" (§8.2). Templates fill them with `vars`.
+ */
+export const TOKENS = Object.freeze({
+  count: 'number',
+  n: 'number of entries',
+  date: 'date',
+  month: 'month',
+  year: 'year',
+  name: 'name',
+  project: 'project name',
+  area: 'area',
+  link: 'link',
+});
+
+const TOKEN = /\{([a-z_]+)\}/g;
+
+// Applied after escaping, with each value escaped, so a value can never inject markup.
+// An unfilled token is left visible: it is a template bug, and hiding it would hide that.
+function fillTokens(escapedText, vars) {
+  if (!vars) return escapedText;
+  return escapedText.replace(TOKEN, (m, name) => (Object.hasOwn(vars, name) ? escapeHtml(vars[name]) : m));
+}
+
+function fillTokensRaw(text, vars) {
+  if (!vars) return text;
+  return text.replace(TOKEN, (m, name) => (Object.hasOwn(vars, name) ? String(vars[name] ?? '') : m));
+}
+
+// Formatted text is sanitized again after its tokens are filled: an editor may put a
+// token inside an attribute (<a href="{link}">), where HTML escaping alone would let a
+// javascript: value through and skip the rel="noopener" rule.
+function fillTokensRich(sanitizedHtml, vars) {
+  if (!vars) return sanitizedHtml;
+  return sanitizeRich(fillTokens(sanitizedHtml, vars));
+}
+
+// ---------------------------------------------------------------------------------
+// Declarations
+
+const LIST_ITEM_KEY = /^(.+)\.(\d+)\.([a-z][a-z0-9_]*)$/;
+const EMPTY_BY_TYPE = {
+  text: '',
+  rich_text: '',
+  link: Object.freeze({ label: '', href: '' }),
+  image: Object.freeze({ src: null, alt: '', decorative: false }),
+};
+const itemDecls = new Map();
+
+/**
+ * The declaration behind a key: a registry block, or a list item's field
+ * ("<list key>.<item id>.<field>", §5.2), whose shape comes from the list's fields.
+ * Unknown keys throw so a template typo fails its page test instead of rendering blank.
+ * @param {string} key
+ */
+export function declarationFor(key) {
+  const block = REGISTRY_BY_KEY.get(key);
+  if (block) return block;
+  let decl = itemDecls.get(key);
+  if (decl) return decl;
+  const m = LIST_ITEM_KEY.exec(key);
+  const list = m && LISTS_BY_KEY.get(m[1]);
+  const field = list?.fields.find((f) => f.name === m[3]);
+  if (!field) throw new Error(`CMS key "${key}" is not declared in src/content/pages/*.js`);
+  decl = Object.freeze({
+    key,
+    page: list.page,
+    section: list.label,
+    label: field.label,
+    type: field.type,
+    default: EMPTY_BY_TYPE[field.type],
+    maxLength: field.maxLength,
+    required: field.required,
+    help: field.help,
+    placeholder: false,
+    listKey: list.key,
+    itemId: Number(m[2]),
+  });
+  itemDecls.set(key, decl);
+  return decl;
+}
+
+/**
+ * Is a stored block still declared in the code? Renamed or removed keys keep their
+ * rows (and history) but no page renders them.
+ * @param {string} key
+ */
+export function isDeclared(key) {
+  if (REGISTRY_BY_KEY.has(key)) return true;
+  const m = LIST_ITEM_KEY.exec(key);
+  return Boolean(m && LISTS_BY_KEY.get(m[1])?.fields.some((f) => f.name === m[3]));
+}
+
+// ---------------------------------------------------------------------------------
+// Content snapshot and cache
+
+const CACHE_TTL_MS = 30_000;
+
+/** @typedef {{ versionNo: number, text: string|null, href: string|null, html: string|null,
+ *   image: { mediaId: string|null, width: number|null, height: number|null, alt: string|null, decorative: boolean, fellBack: boolean }|null }} Shown */
+/** @typedef {{ blocks: Map<string, { id: number, type: string, isPlaceholder: boolean, live: Shown|null, draft: Shown|null }>,
+ *   lists: Map<string, Array<{ id: number, status: string, sortOrder: number }>> }} Snapshot */
+
+/** @type {Snapshot} */
+const EMPTY_SNAPSHOT = Object.freeze({ blocks: new Map(), lists: new Map() });
+
+let cached = null; // { snapshot, expiresAt }
+let inflight = null;
+let generation = 0;
+
+function versionColumns(v, m, u) {
+  return `${v}.version_no as ${v}_no, ${v}.text_value as ${v}_text, ${v}.media_id as ${v}_media,
+    ${v}.alt_text as ${v}_alt, ${v}.decorative as ${v}_decorative, ${v}.href as ${v}_href,
+    ${m}.width as ${v}_w, ${m}.height as ${v}_h, ${m}.alt_text as ${v}_media_alt,
+    (${u}.media_id is not null) as ${v}_usable`;
+}
+
+// One row per block with its live version and, only when it differs, its pending
+// draft. v_media_public_usable decides whether an image may be shown (§5.3), so a
+// withdrawn consent takes an image off the site on the next load (§9.9).
+const BLOCKS_SQL = `
+  select b.id, b.key, b.block_type, b.is_placeholder,
+         ${versionColumns('p', 'pm', 'pu')},
+         ${versionColumns('d', 'dm', 'du')}
+  from content_blocks b
+  left join content_versions p on p.id = b.published_version_id
+  left join media pm on pm.id = p.media_id
+  left join v_media_public_usable pu on pu.media_id = p.media_id
+  left join content_versions d on d.id = b.draft_version_id
+        and b.draft_version_id is distinct from b.published_version_id
+  left join media dm on dm.id = d.media_id
+  left join v_media_public_usable du on du.media_id = d.media_id`;
+
+function rawVersion(row, p) {
+  if (row[`${p}_no`] == null) return null;
+  return {
+    no: row[`${p}_no`],
+    text: row[`${p}_text`],
+    href: row[`${p}_href`],
+    media: row[`${p}_media`],
+    alt: row[`${p}_alt`],
+    decorative: row[`${p}_decorative`],
+    w: row[`${p}_w`],
+    h: row[`${p}_h`],
+    mediaAlt: row[`${p}_media_alt`],
+    usable: row[`${p}_usable`],
+  };
+}
+
+function imageOf(v, fellBack = false) {
+  if (!v.media) return { mediaId: null, width: null, height: null, alt: v.alt, decorative: v.decorative, fellBack };
+  return { mediaId: v.media, width: v.w, height: v.h, alt: v.alt ?? v.mediaAlt, decorative: v.decorative, fellBack };
+}
+
+/**
+ * §9.9: an image block whose photo is no longer publicly usable falls back to its
+ * previous version's image, or to the default illustration. History does not record
+ * which versions were once live, so "previous" is the newest older version whose image
+ * is usable now (or that used the default illustration).
+ */
+function fallbackImage(older) {
+  const v = older.find((o) => !o.media || o.usable);
+  if (!v) return { mediaId: null, width: null, height: null, alt: null, decorative: false, fellBack: true };
+  return imageOf(v, true);
+}
+
+async function readSnapshot() {
+  const { rows } = await db.raw(BLOCKS_SQL);
+  const needFallback = new Set();
+  for (const row of rows) {
+    if (row.block_type !== 'image') continue;
+    for (const p of ['p', 'd']) if (row[`${p}_media`] && !row[`${p}_usable`]) needFallback.add(row.id);
+  }
+  const olderByBlock = new Map();
+  if (needFallback.size) {
+    const older = await db('content_versions as v')
+      .leftJoin('media as m', 'm.id', 'v.media_id')
+      .leftJoin('v_media_public_usable as u', 'u.media_id', 'v.media_id')
+      .whereIn('v.block_id', [...needFallback])
+      .orderBy([{ column: 'v.block_id' }, { column: 'v.version_no', order: 'desc' }])
+      .select(
+        'v.block_id',
+        'v.version_no as no',
+        'v.media_id as media',
+        'v.alt_text as alt',
+        'v.decorative',
+        'm.width as w',
+        'm.height as h',
+        'm.alt_text as mediaAlt',
+        db.raw('(u.media_id is not null) as usable'),
+      );
+    for (const o of older) {
+      if (!olderByBlock.has(o.block_id)) olderByBlock.set(o.block_id, []);
+      olderByBlock.get(o.block_id).push(o);
+    }
+  }
+
+  const blocks = new Map();
+  for (const row of rows) {
+    const shown = (p) => {
+      const v = rawVersion(row, p);
+      if (!v) return null;
+      const out = { versionNo: v.no, text: v.text, href: v.href, html: null, image: null };
+      if (row.block_type === 'rich_text') out.html = sanitizeRich(v.text);
+      if (row.block_type === 'image') {
+        out.image = v.media && !v.usable
+          ? fallbackImage((olderByBlock.get(row.id) ?? []).filter((o) => o.no < v.no))
+          : imageOf(v);
+      }
+      return out;
+    };
+    blocks.set(row.key, {
+      id: row.id,
+      type: row.block_type,
+      isPlaceholder: row.is_placeholder,
+      live: shown('p'),
+      draft: shown('d'),
+    });
+  }
+
+  const items = await db('content_list_items as i')
+    .join('content_lists as l', 'l.id', 'i.list_id')
+    .whereNot('i.status', 'removed')
+    .orderBy([{ column: 'l.key' }, { column: 'i.sort_order' }, { column: 'i.id' }])
+    .select('l.key as listKey', 'i.id', 'i.status', 'i.sort_order as sortOrder');
+  const lists = new Map();
+  for (const it of items) {
+    if (!lists.has(it.listKey)) lists.set(it.listKey, []);
+    lists.get(it.listKey).push({ id: it.id, status: it.status, sortOrder: it.sortOrder });
+  }
+  return { blocks, lists };
+}
+
+/**
+ * The content snapshot for a request. Public requests share the cached copy (30 s TTL,
+ * one load in flight at a time); `fresh` (edit and preview) always reads the database.
+ * If the database cannot be read for a public page, the last snapshot (or the registry
+ * defaults) is served and the failure logged, so a content hiccup costs freshness, not
+ * the whole site; the editor gets the error instead, so nobody edits blind.
+ * @param {{ fresh?: boolean }} [opts]
+ * @returns {Promise<Snapshot>}
+ */
+export async function loadContent({ fresh = false } = {}) {
+  if (fresh) return readSnapshot();
+  if (cached && cached.expiresAt > Date.now()) return cached.snapshot;
+  if (!inflight) {
+    const gen = generation;
+    const p = readSnapshot()
+      .then((snapshot) => {
+        // A publish that cleared the cache while this load ran may have committed after
+        // the load read its rows; caching that result would hide the publish for 30 s.
+        if (gen === generation) cached = { snapshot, expiresAt: Date.now() + CACHE_TTL_MS };
+        return snapshot;
+      })
+      .finally(() => {
+        if (inflight === p) inflight = null;
+      });
+    inflight = p;
+  }
+  try {
+    return await inflight;
+  } catch (err) {
+    logger.error({ err }, 'CMS content could not be loaded; serving the last known content');
+    return cached?.snapshot ?? EMPTY_SNAPSHOT;
+  }
+}
+
+/**
+ * Clear this instance's content cache. versions.publish calls it after the commit.
+ * Other instances catch up within the 30 s TTL (§8.2: "clear it locally on publish").
+ */
+export function clearCache() {
+  cached = null;
+  inflight = null;
+  generation += 1;
+}
+
+// ---------------------------------------------------------------------------------
+// Modes
+
+/**
+ * 'edit' for ?edit=1 by someone who may edit the website (§8.3); 'preview' for
+ * ?preview=1 (or ?edit=1 by a viewer) by anyone who may view the website editor;
+ * otherwise 'public'. Both non-public modes show drafts and bypass the cache.
+ * @param {import('express').Request|null|undefined} req
+ * @returns {'public'|'edit'|'preview'}
+ */
+export function cmsMode(req) {
+  if (!req) return 'public';
+  if (req.cmsMode) return req.cmsMode;
+  const q = req.query ?? {};
+  if (!req.user) return 'public';
+  if (q.edit === '1' && can(req.user, 'website.edit')) return 'edit';
+  if ((q.preview === '1' || q.edit === '1') && can(req.user, 'website.view')) return 'preview';
+  return 'public';
+}
+
+// ---------------------------------------------------------------------------------
+// Rendering helpers (§8.2)
+
+const THUMB_PX = 400; // §8.4: thumbnails are 400 px on the long edge
+
+function scaled(width, height, size) {
+  if (!width || !height || size !== 'thumb') return [width ?? undefined, height ?? undefined];
+  const k = Math.min(1, THUMB_PX / Math.max(width, height));
+  return [Math.round(width * k), Math.round(height * k)];
+}
+
+/**
+ * Build the per-request CMS helpers exposed to every view as `cms` (§8.2). Reads the
+ * snapshot cmsLocals put on the request; errors raised before cmsLocals ran fall back
+ * to the last cached snapshot, then to the registry defaults.
+ * @param {import('express').Request|null} req
+ */
+export function helpersFor(req) {
+  const mode = cmsMode(req);
+  const editing = mode === 'edit';
+  const showDrafts = mode !== 'public';
+  /** @type {Snapshot} */
+  const snap = req?.cmsContent ?? cached?.snapshot ?? EMPTY_SNAPSHOT;
+  let draftsShown = 0;
+
+  function resolve(key, expectType, { counts = true } = {}) {
+    const decl = declarationFor(key);
+    if (expectType && decl.type !== expectType) throw new Error(`CMS key "${key}" is ${decl.type}, not ${expectType}`);
+    const entry = snap.blocks.get(key);
+    // A block whose stored type no longer matches its declaration (the registry changed
+    // type after the block was created) shows the declared default rather than
+    // misreading the stored value.
+    const usable = entry && entry.type === decl.type ? entry : null;
+    let shown = usable?.live ?? null;
+    let isDraft = false;
+    if (showDrafts && usable?.draft) {
+      shown = usable.draft;
+      isDraft = true;
+      if (counts) draftsShown += 1;
+    }
+    const isPlaceholder = entry ? entry.isPlaceholder : decl.placeholder;
+    return { decl, shown, isDraft, isPlaceholder };
+  }
+
+  function textOf({ decl, shown }) {
+    return shown ? shown.text ?? '' : decl.default;
+  }
+
+  function htmlOf({ decl, shown }) {
+    if (shown) return shown.html ?? '';
+    return sanitizeRich(decl.default);
+  }
+
+  function linkOf({ decl, shown }) {
+    if (!shown) return { label: decl.default.label, href: decl.default.href };
+    return { label: shown.text ?? '', href: shown.href ?? '' };
+  }
+
+  function imageOfResolved({ decl, shown }, size = 'full') {
+    const dflt = decl.default;
+    const img = shown?.image;
+    if (img?.mediaId) {
+      const [width, height] = scaled(img.width, img.height, size);
+      return {
+        mediaId: img.mediaId,
+        src: `/media/${img.mediaId}?size=${size}`,
+        alt: img.alt ?? '',
+        width,
+        height,
+        decorative: Boolean(img.decorative),
+      };
+    }
+    // No photo chosen (or the chosen one fell back): the registry's illustration, with
+    // the description saved alongside it when there is one.
+    const keepOwnText = img && !img.fellBack;
+    return {
+      mediaId: null,
+      src: dflt.src ?? null,
+      alt: (keepOwnText ? img.alt : null) ?? dflt.alt ?? '',
+      width: dflt.width,
+      height: dflt.height,
+      decorative: keepOwnText ? Boolean(img.decorative) : Boolean(dflt.decorative),
+    };
+  }
+
+  // Attributes that tell the editor overlay (and the content-coverage test) what an
+  // element is. Label and type are only sent in edit mode: the public page does not
+  // need them, and they would only add bytes.
+  function markers(key, r) {
+    const out = { 'data-cms-key': key };
+    if (r.isPlaceholder) out['data-cms-placeholder'] = true;
+    if (r.isDraft) out['data-cms-draft'] = true;
+    if (editing) {
+      out['data-cms-type'] = r.decl.type;
+      out['data-cms-label'] = r.decl.label;
+    }
+    return out;
+  }
+
+  // Editor-only badges (§8.8 "Needs SRCA content", §8.3 drafts). Public pages never
+  // get them: a placeholder shows only its neutral sentence.
+  function badges(r) {
+    if (!editing) return '';
+    let out = '';
+    if (r.isPlaceholder) out += '<span class="cms-badge cms-badge--placeholder">Needs SRCA content</span>';
+    if (r.isDraft) out += '<span class="cms-badge cms-badge--draft">Draft</span>';
+    return out;
+  }
+
+  function checkTag(tag) {
+    if (!TAG.test(tag)) throw new Error(`Invalid tag "${tag}"`);
+  }
+
+  /** Raw current value; see the JSDoc on `value` below. */
+  function value(key, { vars } = {}) {
+    const r = resolve(key);
+    switch (r.decl.type) {
+      case 'text':
+        return fillTokensRaw(textOf(r), vars);
+      case 'rich_text':
+        return fillTokensRich(htmlOf(r), vars);
+      case 'link': {
+        const { label, href } = linkOf(r);
+        return { label: fillTokensRaw(label, vars), href: safeHref(href) };
+      }
+      default:
+        return imageOfResolved(r);
+    }
+  }
+
+  return {
+    /** 'public' | 'edit' | 'preview' */
+    mode,
+
+    /**
+     * Escaped text inside an element carrying data-cms-key.
+     * @param {string} key
+     * @param {{tag?: string, attrs?: object, vars?: Record<string, string|number>}} [opts]
+     * @returns {string} HTML; output with <%- %>
+     */
+    text(key, { tag = 'span', attrs = {}, vars } = {}) {
+      checkTag(tag);
+      const r = resolve(key, 'text');
+      return `<${tag}${renderAttrs({ ...markers(key, r), ...attrs })}>${fillTokens(escapeHtml(textOf(r)), vars)}${badges(r)}</${tag}>`;
+    },
+
+    /**
+     * Sanitized formatted text inside a wrapper carrying data-cms-key.
+     * @param {string} key
+     * @param {{tag?: string, attrs?: object, vars?: Record<string, string|number>}} [opts]
+     */
+    rich(key, { tag = 'div', attrs = {}, vars } = {}) {
+      checkTag(tag);
+      const r = resolve(key, 'rich_text');
+      return `<${tag}${renderAttrs({ ...markers(key, r), ...attrs })}>${fillTokensRich(htmlOf(r), vars)}${badges(r)}</${tag}>`;
+    },
+
+    /**
+     * An <img> with alt, width, height, lazy loading and data-cms-key; '' when there is
+     * no image (in edit mode, a clickable empty slot instead, so the owner can add one).
+     * @param {string} key
+     * @param {{size?: 'thumb'|'full', attrs?: object}} [opts]
+     */
+    img(key, { size = 'full', attrs = {} } = {}) {
+      const r = resolve(key, 'image');
+      const v = imageOfResolved(r, size === 'thumb' ? 'thumb' : 'full');
+      if (!v.src) {
+        return editing ? `<span${renderAttrs({ ...markers(key, r), class: 'cms-empty-image' })}>No image yet</span>` : '';
+      }
+      return `<img${renderAttrs({
+        src: v.src,
+        alt: v.decorative ? '' : v.alt,
+        width: v.width,
+        height: v.height,
+        loading: 'lazy',
+        decoding: 'async',
+        ...markers(key, r),
+        ...attrs,
+      })}>`;
+    },
+
+    /**
+     * An <a> with the editable label and destination, carrying data-cms-key. External
+     * destinations get rel="noopener". A placeholder (e.g. the contact email before SRCA
+     * supplies it) or an unusable destination renders as plain text, never a dead link.
+     * @param {string} key
+     * @param {{attrs?: object, vars?: Record<string, string|number>}} [opts]
+     */
+    link(key, { attrs = {}, vars } = {}) {
+      const r = resolve(key, 'link');
+      const { label, href } = linkOf(r);
+      const text = fillTokens(escapeHtml(label), vars);
+      const dest = safeHref(href);
+      if ((r.isPlaceholder && !editing) || !dest) {
+        return `<span${renderAttrs(markers(key, r))}>${text}${badges(r)}</span>`;
+      }
+      const rel = isExternalHref(dest) ? 'noopener' : undefined;
+      return `<a${renderAttrs({ href: dest, rel, ...markers(key, r), ...attrs })}>${text}${badges(r)}</a>`;
+    },
+
+    /**
+     * Items of a list, in order: published ones publicly, plus drafts in edit and
+     * preview. Each field is the block "<item.key>.<field>": render it with
+     * cms.text(`${item.key}.title`), or read item.fields.title for an attribute.
+     * @param {string} key
+     * @returns {Array<{id: number, key: string, status: string, isDraft: boolean, fields: Record<string, any>}>}
+     */
+    list(key) {
+      const decl = LISTS_BY_KEY.get(key);
+      if (!decl) throw new Error(`CMS list "${key}" is not declared in src/content/pages/*.js`);
+      return (snap.lists.get(key) ?? [])
+        .filter((i) => i.status === 'published' || (showDrafts && i.status === 'draft'))
+        .map((i) => {
+          const itemKey = `${key}.${i.id}`;
+          const fields = {};
+          for (const f of decl.fields) fields[f.name] = value(`${itemKey}.${f.name}`);
+          return { id: i.id, key: itemKey, status: i.status, isDraft: i.status === 'draft', fields };
+        });
+    },
+
+    /**
+     * Raw current value for attributes and <title>: a string (text; tokens filled from
+     * `vars`), sanitized HTML (formatted text), {label, href} (link; href null when not
+     * safe) or {mediaId, src, alt, width, height, decorative} (image). Escape it with
+     * <%= %> like any other data.
+     * @param {string} key
+     * @param {{vars?: Record<string, string|number>}} [opts]
+     */
+    value,
+
+    /** True while the block still holds its "needs SRCA content" placeholder (§8.8). */
+    isPlaceholder(key) {
+      return resolve(key, undefined, { counts: false }).isPlaceholder;
+    },
+
+    /**
+     * How many drafts this page has shown so far: the layout, rendered after the page
+     * body, uses it to decide whether to show the "Draft" ribbon (§8.3).
+     */
+    draftsShown() {
+      return draftsShown;
+    },
+
+    /**
+     * Attribute marking dynamic content so the visual editor can open the right admin
+     * form (§8.1): <article <%- cms.source('project', p.id) %>>.
+     * @param {string} type e.g. 'project', 'pin', 'story', 'metric'
+     * @param {string|number} id
+     */
+    source(type, id) {
+      return ` data-cms-source="${escapeHtml(`${type}:${id}`)}"`;
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------
+// Registry sync (§8.1)
+
+/** content_versions columns for a declared default (or a list item's starting value). */
+function versionColumnsFor(type, value) {
+  switch (type) {
+    case 'text':
+      return { text_value: String(value ?? ''), media_id: null, alt_text: null, decorative: false, href: null };
+    case 'rich_text':
+      return { text_value: sanitizeRich(value), media_id: null, alt_text: null, decorative: false, href: null };
+    case 'link':
+      return { text_value: value?.label ?? '', media_id: null, alt_text: null, decorative: false, href: value?.href ?? '' };
+    default:
+      // media_id null = "the registry's illustration" (schema comment on content_versions).
+      return { text_value: null, media_id: null, alt_text: value?.alt || null, decorative: Boolean(value?.decorative), href: null };
+  }
+}
+
+/**
+ * Insert content_blocks rows and their version 1. With `publish`, version 1 is also
+ * the live version (registry defaults, a list's default items); otherwise it is only a
+ * draft (an item the editor just added).
+ * @returns {Promise<number>} rows inserted (0 for keys another instance inserted first)
+ */
+async function insertBlocks(trx, specs, { publish, userId = null, changeNote }) {
+  if (!specs.length) return 0;
+  const blocks = await trx('content_blocks')
+    .insert(
+      specs.map((s) => ({
+        key: s.key,
+        page: s.page,
+        section: s.section,
+        label: s.label,
+        block_type: s.type,
+        max_length: s.maxLength ?? null,
+        required: Boolean(s.required),
+        is_placeholder: Boolean(s.placeholder),
+      })),
+    )
+    .onConflict('key')
+    .ignore()
+    .returning(['id', 'key']);
+  if (!blocks.length) return 0;
+  const byKey = new Map(specs.map((s) => [s.key, s]));
+  const versions = await trx('content_versions')
+    .insert(
+      blocks.map((b) => {
+        const s = byKey.get(b.key);
+        return { block_id: b.id, version_no: 1, ...versionColumnsFor(s.type, s.value), created_by: userId, change_note: changeNote };
+      }),
+    )
+    .returning(['id', 'block_id']);
+  const pairs = JSON.stringify(versions.map((v) => ({ block_id: v.block_id, version_id: v.id })));
+  await trx.raw(
+    `update content_blocks b
+        set draft_version_id = x.version_id,
+            published_version_id = case when ? then x.version_id else b.published_version_id end,
+            published_at = case when ? then now() else b.published_at end
+       from jsonb_to_recordset(?::jsonb) as x(block_id bigint, version_id bigint)
+      where b.id = x.block_id`,
+    [publish, publish, pairs],
+  );
+  return blocks.length;
+}
+
+async function createItem(trx, list, listId, values, { status, userId, changeNote }) {
+  const [{ next }] = await trx('content_list_items').where({ list_id: listId }).max({ next: 'sort_order' });
+  const [item] = await trx('content_list_items')
+    .insert({ list_id: listId, sort_order: (next ?? 0) + 1, status, created_by: userId })
+    .returning(['id', 'sort_order', 'status']);
+  await insertBlocks(
+    trx,
+    list.fields.map((f) => ({
+      key: `${list.key}.${item.id}.${f.name}`,
+      page: list.page,
+      section: list.label,
+      label: f.label,
+      type: f.type,
+      maxLength: f.maxLength,
+      required: f.required,
+      value: values[f.name] ?? EMPTY_BY_TYPE[f.type],
+    })),
+    { publish: status === 'published', userId, changeNote },
+  );
+  return { id: item.id, key: `${list.key}.${item.id}`, sortOrder: item.sort_order, status: item.status };
+}
+
+// The change note on every version this module writes from code. It is how sync tells
+// a block nobody has touched from one an editor (or a seed) has written.
+const STARTING_NOTE = 'Starting text';
+
+const VERSION_FIELDS = ['text_value', 'media_id', 'alt_text', 'decorative', 'href'];
+const sameVersion = (a, b) => VERSION_FIELDS.every((c) => (a[c] ?? null) === (b[c] ?? null));
+
+// The same before/after shape versions.publish audits, so the Activity screen shows a
+// refresh from code exactly like a publish by a person.
+function auditSnapshot(versionId, versionNo, cols) {
+  return {
+    versionId,
+    versionNo,
+    textValue: cols.text_value ?? null,
+    mediaId: cols.media_id ?? null,
+    altText: cols.alt_text ?? null,
+    decorative: Boolean(cols.decorative),
+    href: cols.href ?? null,
+  };
+}
+
+// Blocks nobody but this sync has ever written: nothing pending, and every version
+// carries the starting note with no author.
+function untouchedBlocks(trx) {
+  return trx('content_blocks as b')
+    .join('content_versions as v', 'v.id', 'b.published_version_id')
+    .whereRaw('b.draft_version_id = b.published_version_id')
+    .whereNotExists(function untouchedByPeople() {
+      this.select(1)
+        .from('content_versions as o')
+        .whereRaw('o.block_id = b.id')
+        .andWhere((q) => q.whereNotNull('o.created_by').orWhereRaw('o.change_note is distinct from ?', [STARTING_NOTE]));
+    })
+    .select('b.id', 'b.key', 'b.block_type', 'b.is_placeholder', 'v.id as version_id', 'v.version_no', ...VERSION_FIELDS.map((c) => `v.${c}`));
+}
+
+/**
+ * Does this version of a block still show one of its "needs SRCA content" starting
+ * texts (§8.8)? Publishing used to clear the flag unconditionally, so restoring and
+ * republishing the starting sentence lost the editor badge and dropped the block off
+ * Admin Home's checklist while the site still showed it. Compared with the declared
+ * default and with every starting version this module wrote, so an older starting
+ * sentence (from before the code's default changed) counts too.
+ * @param {import('knex').Knex|import('knex').Knex.Transaction} conn
+ * @param {{id: number, key: string, block_type: string}} block
+ * @param {object} version a content_versions row (snake_case)
+ * @returns {Promise<boolean>}
+ */
+export async function showsStartingPlaceholder(conn, block, version) {
+  const decl = REGISTRY_BY_KEY.get(block.key);
+  if (!decl?.placeholder || decl.type !== block.block_type) return false;
+  if (sameVersion(version, versionColumnsFor(decl.type, decl.default))) return true;
+  const starts = await conn('content_versions').where({ block_id: block.id, change_note: STARTING_NOTE }).whereNull('created_by').select(VERSION_FIELDS);
+  return starts.some((s) => sameVersion(version, s));
+}
+
+function staleAgainstCode(row) {
+  const decl = REGISTRY_BY_KEY.get(row.key);
+  if (!decl || decl.type !== row.block_type) return null;
+  const want = versionColumnsFor(decl.type, decl.default);
+  const contentChanged = !sameVersion(row, want);
+  if (!contentChanged && row.is_placeholder === decl.placeholder) return null;
+  return { decl, want, contentChanged };
+}
+
+/**
+ * A block whose every version was written by this sync, with nothing pending, still
+ * shows a default from code; when that default changes (copy fixed, a placeholder
+ * filled in by the team), the block follows it with a new version, and its
+ * placeholder flag follows the declaration. One save, restore or seed row by anyone
+ * else and the block is left alone for good.
+ * @returns {Promise<number>} blocks refreshed
+ */
+async function refreshUntouched(trx) {
+  const candidates = (await untouchedBlocks(trx)).filter(staleAgainstCode);
+  if (!candidates.length) return 0;
+  // The advisory lock only keeps syncs apart; editors on running instances still save.
+  // versions.js locks a block's row before writing a version, so taking the same row
+  // locks here means no save can land between our check and our write. SKIP LOCKED
+  // leaves a block someone is saving right now alone (it is about to stop being
+  // untouched) instead of waiting, which could also deadlock with a page-wide publish
+  // and fail the boot. The locked rows are then read again in a new statement, which
+  // under READ COMMITTED sees any save that committed after the first read; those
+  // blocks now have an editor's version and drop out.
+  const lockedIds = await trx('content_blocks')
+    .whereIn('id', candidates.map((r) => r.id))
+    .orderBy('id')
+    .forUpdate()
+    .skipLocked()
+    .pluck('id');
+  if (!lockedIds.length) return 0;
+  const rows = await untouchedBlocks(trx).whereIn('b.id', lockedIds);
+
+  let refreshed = 0;
+  for (const row of rows) {
+    const stale = staleAgainstCode(row);
+    if (!stale) continue;
+    const update = { is_placeholder: stale.decl.placeholder };
+    if (stale.contentChanged) {
+      const [{ max }] = await trx('content_versions').where({ block_id: row.id }).max({ max: 'version_no' });
+      const [v] = await trx('content_versions')
+        .insert({ block_id: row.id, version_no: max + 1, ...stale.want, created_by: null, change_note: STARTING_NOTE })
+        .returning(['id', 'version_no']);
+      Object.assign(update, { published_version_id: v.id, draft_version_id: v.id, published_at: trx.fn.now() });
+      // This changes live public text, so it is logged like any publish (§15, §8.5).
+      await audit(
+        null,
+        {
+          action: 'content.publish',
+          entityType: 'content_block',
+          entityId: row.id,
+          actorLabel: 'system',
+          reason: 'The starting text in the website code changed, and nobody had edited this text.',
+          before: auditSnapshot(row.version_id, row.version_no, row),
+          after: auditSnapshot(v.id, v.version_no, stale.want),
+        },
+        trx,
+      );
+    }
+    await trx('content_blocks').where({ id: row.id }).update(update);
+    refreshed += 1;
+  }
+  return refreshed;
+}
+
+/**
+ * Insert every registry key missing from content_blocks, with its default as published
+ * version 1, and every missing content_lists row (with its default items), so a newly
+ * declared key never breaks a page (§8.1). Content anyone has edited is never touched:
+ * the code-owned descriptions (page, section, label, length limit, required) are
+ * refreshed so editors see the current labels, and a block nobody has ever edited
+ * follows a changed default (see refreshUntouched). Safe to run on every boot of every
+ * instance.
+ * @returns {Promise<{inserted: number, updated: number, refreshed: number, listsInserted: number, itemsInserted: number}>}
+ */
+export async function syncRegistry() {
+  const result = await db.transaction(async (trx) => {
+    // Two instances booting together would otherwise race on the same missing keys;
+    // the lock makes the second one find everything already there.
+    await trx.raw("select pg_advisory_xact_lock(hashtextextended('srca.cms.sync_registry', 0))");
+
+    const existing = new Map(
+      (await trx('content_blocks').select('id', 'key', 'page', 'section', 'label', 'block_type', 'max_length', 'required')).map((r) => [r.key, r]),
+    );
+    // Rows are kept, not deleted, so a renamed key's history survives; the log tells the
+    // team which ones to move over or remove from the Data screen.
+    const undeclared = [...existing.keys()].filter((k) => !isDeclared(k));
+    if (undeclared.length) {
+      logger.warn({ count: undeclared.length, keys: undeclared.slice(0, 20) }, 'CMS blocks in the database that no page declares any more');
+    }
+    const missing = REGISTRY.filter((b) => !existing.has(b.key));
+    const inserted = await insertBlocks(
+      trx,
+      missing.map((b) => ({ ...b, value: b.default })),
+      { publish: true, changeNote: STARTING_NOTE },
+    );
+    const refreshed = await refreshUntouched(trx);
+
+    let updated = 0;
+    for (const b of REGISTRY) {
+      const row = existing.get(b.key);
+      if (!row) continue;
+      if (row.block_type !== b.type) {
+        // Changing a block's type would reinterpret its saved versions; it needs a
+        // deliberate migration, so the page shows the declared default meanwhile.
+        logger.warn({ key: b.key, stored: row.block_type, declared: b.type }, 'CMS block type differs from the registry');
+      }
+      if (row.page !== b.page || row.section !== b.section || row.label !== b.label || row.max_length !== b.maxLength || row.required !== b.required) {
+        await trx('content_blocks')
+          .where({ id: row.id })
+          .update({ page: b.page, section: b.section, label: b.label, max_length: b.maxLength, required: b.required });
+        updated += 1;
+      }
+    }
+
+    const lists = new Map((await trx('content_lists').select('id', 'key', 'page', 'label', 'max_items')).map((r) => [r.key, r]));
+    let listsInserted = 0;
+    let itemsInserted = 0;
+    for (const l of LISTS) {
+      const row = lists.get(l.key);
+      if (row) {
+        if (row.page !== l.page || row.label !== l.label || row.max_items !== l.maxItems) {
+          await trx('content_lists').where({ id: row.id }).update({ page: l.page, label: l.label, max_items: l.maxItems });
+          updated += 1;
+        }
+        continue;
+      }
+      const [created] = await trx('content_lists')
+        .insert({ key: l.key, page: l.page, label: l.label, max_items: l.maxItems })
+        .onConflict('key')
+        .ignore()
+        .returning(['id']);
+      if (!created) continue;
+      listsInserted += 1;
+      // Default items only when the list itself is new, so items the owner removed are
+      // never brought back by a later boot.
+      for (const values of l.defaultItems) {
+        await createItem(trx, l, created.id, values, { status: 'published', userId: null, changeNote: STARTING_NOTE });
+        itemsInserted += 1;
+      }
+    }
+    return { inserted, updated, refreshed, listsInserted, itemsInserted };
+  });
+  if (result.inserted || result.updated || result.refreshed || result.listsInserted) clearCache();
+  return result;
+}
+
+/**
+ * Add an item to a list (the editor's "Add", §8.3): its field blocks get version 1 from
+ * `values` (or empty), as a draft unless `status` is 'published'.
+ * @param {string} listKey
+ * @param {{ values?: Record<string, any>, status?: 'draft'|'published', user?: {id: number}|null,
+ *   trx?: import('knex').Knex.Transaction }} [opts]
+ * @returns {Promise<{id: number, key: string, sortOrder: number, status: string}>}
+ */
+export async function addListItem(listKey, { values = {}, status = 'draft', user = null, trx } = {}) {
+  const decl = LISTS_BY_KEY.get(listKey);
+  if (!decl) throw new Error(`CMS list "${listKey}" is not declared in src/content/pages/*.js`);
+  const run = async (t) => {
+    const list = await t('content_lists').where({ key: listKey }).forUpdate().first('id', 'max_items');
+    if (!list) throw new Error(`CMS list "${listKey}" is not in the database yet (run syncRegistry)`);
+    if (list.max_items) {
+      const [{ n }] = await t('content_list_items').where({ list_id: list.id }).whereNot('status', 'removed').count({ n: '*' });
+      if (n >= list.max_items) {
+        // Loaded on demand: errors.js imports this module for its error pages, and a
+        // static import back would make the two modules' load order matter.
+        const { HttpError } = await import('../middleware/errors.js');
+        throw new HttpError(422, 'list_full', `This list can hold up to ${list.max_items} items.`);
+      }
+    }
+    return createItem(t, decl, list.id, values, { status, userId: user?.id ?? null, changeNote: null });
+  };
+  const item = trx ? await run(trx) : await db.transaction(run);
+  if (status === 'published') clearCache();
+  return item;
+}
+
+/**
+ * Blocks that still hold a "needs SRCA content" placeholder (§8.8), for the admin
+ * Home checklist. A list's empty-state placeholder (e.g. board members) stops counting
+ * once the list has a published item, because the sentence is no longer shown. A
+ * block no page declares any more is left out: no page shows it, so the owner could
+ * never clear it, and the count would never reach zero.
+ * @returns {Promise<Array<{key: string, page: string, section: string, label: string}>>}
+ */
+export async function listNeedsContent() {
+  const rows = await db('content_blocks').where({ is_placeholder: true }).orderBy(['page', 'section', 'key']).select('key', 'page', 'section', 'label');
+  const filledLists = new Set(
+    (await db('content_list_items as i').join('content_lists as l', 'l.id', 'i.list_id').where('i.status', 'published').distinct('l.key')).map((r) => r.key),
+  );
+  const satisfied = new Set(LISTS.filter((l) => l.emptyKey && filledLists.has(l.key)).map((l) => l.emptyKey));
+  return rows.filter((r) => REGISTRY_BY_KEY.has(r.key) && !satisfied.has(r.key));
+}

@@ -1,0 +1,49 @@
+<%#
+  The staff admin shell (§9.1): top bar with the user menu, the sidebar of areas the
+  user may open, a one-line "?" tip linking to the Admin guide, then the page.
+
+  Locals it reads (besides the standard ones every layout gets):
+    adminShell  set by adminShellLocals (src/routes/admin/areas.js): the filtered
+                sidebar and the current area's tip. Built in JS rather than here so
+                the permission check is roles.js can(), not a copy of the §4 table.
+    tip         optional: overrides the area's "?" tip for this screen.
+    guideAnchor optional: heading id in docs/ADMIN_GUIDE.md for the tip's link.
+
+  app.js builds adminShell for every /admin request, before the role guard. If it is
+  ever missing (an error raised before that middleware, such as a malformed body),
+  the page is drawn without a sidebar rather than guessing at permissions here:
+  showing less is the safe failure.
+%><%
+  const shell = locals.adminShell ?? null;
+  const tipText = locals.tip ?? shell?.area?.tip ?? null;
+  const anchor = locals.guideAnchor ?? shell?.area?.guide ?? null;
+  const guideHref = '/admin/guide' + (anchor ? '#' + anchor : '');
+  const pageTitle = locals.title ? `${locals.title} · SRCA admin` : 'SRCA admin';
+%><!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="csrf-token" content="<%= csrfToken %>">
+  <title><%= pageTitle %></title>
+  <link rel="icon" href="/brand/v1/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/brand/v1/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="stylesheet" href="<%= asset('/css/admin.css') %>">
+  <script type="module" src="<%= asset('/js/admin/shell.js') %>"></script>
+</head>
+<body class="admin">
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <%- include('../partials/admin/topbar', { shell }) %>
+  <div class="admin-frame<%= shell ? '' : ' admin-frame--bare' %>">
+    <% if (shell) { %><%- include('../partials/admin/sidebar', { shell }) %><% } %>
+    <main id="main" class="admin-main" tabindex="-1">
+      <noscript><p class="notice notice--warning">Some buttons in the admin need JavaScript. Please turn it on in your browser settings.</p></noscript>
+      <%- include('../partials/admin/tip', { tipText, guideHref }) %>
+      <%- body %>
+    </main>
+  </div>
+  <%- include('../partials/admin/toasts') %>
+  <%- include('../partials/admin/confirm') %>
+</body>
+</html>

@@ -1,0 +1,724 @@
+/*
+ * The website editor (§8.3): Website → Edit pages, All text & images, the approval
+ * review, and the overlay drawn inside the page being edited.
+ *
+ * Loaded by the Website screens after admin.css, whose tokens (--ink, --line, …),
+ * buttons and fields it reuses, and injected by editor-overlay.js into the framed
+ * public page, where only the "Overlay" rules at the end apply (they are scoped to
+ * html.cms-editing, a class only the overlay sets). Admin text stays at 16 px or more
+ * (§9.1); focus rings follow §6.4.
+ */
+
+/* ---------------------------------------------------------------------------------
+ * Website hub
+ */
+
+.website-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: var(--gap, 1.5rem);
+}
+.website-choice {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+.website-choice__action {
+  margin-top: auto;
+  margin-bottom: 0;
+}
+
+/* ---------------------------------------------------------------------------------
+ * Edit pages: bar, stage (the iframe at a device width) and side panel
+ */
+
+/* The page preview needs the room: the usual 1240 px column would show a desktop page
+   at well under half size next to the panel. */
+.admin-main:has(.site-editor) {
+  max-width: none;
+}
+
+.site-editor__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 1rem 1.5rem;
+  margin: 0 0 1rem;
+  padding: 1rem 1.25rem;
+  background: var(--white, #fff);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+.site-editor__page {
+  flex: 1 1 18rem;
+  margin: 0;
+}
+.site-editor__page-row {
+  display: flex;
+  gap: 0.5rem;
+}
+.site-editor__widths {
+  display: flex;
+  gap: 0.5rem;
+}
+.site-editor__width[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--paper);
+}
+.site-editor__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+  margin-left: auto;
+}
+.site-editor__status {
+  margin: 0;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.site-editor__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(20rem, 28rem);
+  gap: 1rem;
+  align-items: start;
+}
+.site-editor__stage {
+  position: relative;
+  height: 78vh;
+  min-height: 30rem;
+  overflow: hidden;
+  background: var(--note-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+.site-editor__frame {
+  display: block;
+  border: 0;
+  background: var(--paper);
+  transform-origin: 0 0;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.site-editor__panel {
+  position: sticky;
+  top: 1rem;
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  padding: 1.25rem;
+  background: var(--white, #fff);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+.site-editor__panel:focus {
+  outline: none;
+}
+.site-editor__panel-title {
+  font-size: 1.25rem;
+}
+.site-editor__list-note {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+.site-editor__group h3 {
+  margin-top: 1.25rem;
+}
+.site-editor__everything {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.site-editor__everything li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  min-height: 2.75rem;
+}
+
+@media (max-width: 64rem) {
+  .site-editor__body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .site-editor__panel {
+    position: static;
+    max-height: none;
+  }
+  .site-editor__stage {
+    height: 65vh;
+  }
+}
+
+/* ---------------------------------------------------------------------------------
+ * The controls for one block (shared by the panel and All text & images)
+ */
+
+.editor-block__title {
+  margin-bottom: 0.25rem;
+}
+/* Fields of a list item sit two levels down (h4–h5); browsers draw those below 16 px. */
+h4.editor-block__title,
+h5.editor-block__title,
+h6.editor-block__title {
+  font-size: 1.0625rem;
+}
+.editor-block__title:focus {
+  outline: none;
+}
+.editor-block__title:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.editor-block__where {
+  margin: 0 0 0.75rem;
+  color: var(--muted);
+}
+.editor-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.editor-control {
+  margin: 0 0 1rem;
+}
+.editor-control textarea,
+.editor-control input[type='text'],
+.editor-control input[type='url'],
+.editor-control input[type='email'],
+.editor-control select {
+  max-width: none;
+}
+.editor-control textarea[rows='2'] {
+  min-height: 4rem;
+}
+.editor-counter {
+  margin: 0.375rem 0 0;
+  color: var(--muted);
+}
+.editor-counter[data-tone='error'] {
+  color: var(--error);
+  font-weight: 700;
+}
+.editor-status {
+  min-height: 1.55em;
+  margin: 0 0 0.75rem;
+  font-weight: 600;
+}
+.editor-status[data-tone='ok'] {
+  color: #1d5a46;
+}
+.editor-status[data-tone='busy'] {
+  color: var(--muted);
+}
+.editor-status[data-tone='error'] {
+  color: var(--error);
+}
+.editor-actions {
+  margin-bottom: 1rem;
+}
+/* .button sets display, which would beat the hidden attribute the editor toggles. */
+.editor-actions > [hidden] {
+  display: none;
+}
+.editor-preview-wrap {
+  margin-top: 0.75rem;
+}
+.editor-preview,
+.editor-value {
+  margin: 0;
+  padding: 0.625rem 0.75rem;
+  background: var(--note-bg);
+  border-radius: 10px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.editor-value--rich {
+  white-space: normal;
+}
+.editor-value--rich > :last-child {
+  margin-bottom: 0;
+}
+
+/* Template tokens as friendly chips (§8.2). */
+.token-chip {
+  display: inline-block;
+  padding: 0 0.5rem;
+  border: 1px solid var(--ink);
+  border-radius: 999px;
+  background: var(--white, #fff);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.editor-tokens {
+  margin-top: 0.75rem;
+}
+.token-insert {
+  min-height: 2.75rem;
+}
+
+/* Formatted text */
+.editor-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin: 0 0 0.5rem;
+}
+.editor-toolbar .button {
+  padding: 0.375rem 0.875rem;
+}
+.editor-toolbar__bold {
+  font-weight: 800;
+}
+.editor-toolbar__italic {
+  font-style: italic;
+}
+.editor-rich {
+  min-height: 8rem;
+  max-height: 24rem;
+  overflow-y: auto;
+  padding: 0.5rem 0.75rem;
+  border: 2px solid var(--input-border);
+  border-radius: 10px;
+  background: var(--white, #fff);
+  overflow-wrap: anywhere;
+}
+.editor-rich:focus-visible {
+  border-color: var(--ink);
+}
+.editor-rich[aria-invalid='true'] {
+  border-color: var(--error);
+}
+.editor-rich[contenteditable='false'] {
+  background: var(--note-bg);
+}
+
+/* Link or button destination */
+.editor-dest {
+  margin-top: 1rem;
+}
+.editor-dest__choice {
+  margin: 0 0 0.5rem;
+}
+/* Only the chosen destination's control shows. The visually hidden labels ("Page",
+   "Web address", "Email address") stay out of this rule: a display:none label gives its
+   control no accessible name (WCAG 4.1.2), and they take no room anyway. */
+.editor-dest__choice > :not(.check):not(.visually-hidden) {
+  display: none;
+}
+.editor-dest__choice.is-active > :not(.check):not(.visually-hidden) {
+  display: block;
+}
+
+/* Image */
+.editor-image {
+  margin: 0 0 0.75rem;
+}
+.editor-image__thumb {
+  display: block;
+  width: 100%;
+  max-height: 16rem;
+  object-fit: contain;
+  background: repeating-conic-gradient(#eef3f2 0 25%, #fff 0 50%) 0 0 / 20px 20px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.editor-image__empty {
+  display: grid;
+  place-items: center;
+  min-height: 10rem;
+  border: 2px dashed var(--line);
+  border-radius: 12px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.editor-control .check {
+  margin: 0.75rem 0;
+}
+/* The file input is visually hidden; its label is the "Upload new" button, so focus
+   must show on the label instead. */
+input[type='file'].visually-hidden:focus-visible + label,
+label.button:has(+ input[type='file']:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* Earlier versions */
+.editor-versions {
+  margin-top: 0.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+.editor-versions__title {
+  font-size: 1.125rem;
+}
+.editor-versions__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.editor-versions__item {
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.editor-versions__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0;
+}
+.editor-versions__item .field__help {
+  margin: 0.25rem 0;
+}
+.editor-versions__preview {
+  margin-top: 0.5rem;
+}
+
+/* ---------------------------------------------------------------------------------
+ * Lists
+ */
+
+.list-editor__items {
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+.list-editor__item {
+  margin: 0 0 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--white, #fff);
+}
+.list-editor__item.is-dragging {
+  opacity: 0.5;
+}
+.list-editor__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.5rem 0.75rem;
+}
+.list-editor__handle {
+  display: inline-grid;
+  place-items: center;
+  min-width: 2rem;
+  min-height: 2.75rem;
+  color: var(--muted);
+  font-weight: 700;
+  letter-spacing: -0.2em;
+  cursor: grab;
+}
+.list-editor__title {
+  flex: 1 1 10rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.list-editor__buttons .button {
+  padding: 0.375rem 0.875rem;
+}
+.list-editor__fields {
+  padding: 0.5rem 1rem 0.75rem;
+  border-top: 1px solid var(--line);
+}
+.list-editor__field + .list-editor__field {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px dashed var(--line);
+}
+.list-editor__removed {
+  margin-top: 1rem;
+}
+.list-editor__removed summary {
+  min-height: 2.75rem;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------------------------------------
+ * Dialogs: publish summary, link (the image library is media-picker.js's own)
+ */
+
+.editor-dialog {
+  width: min(40rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  padding: 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 1rem/1.55 var(--font);
+}
+.editor-dialog--wide {
+  width: min(64rem, calc(100vw - 2rem));
+}
+.editor-dialog::backdrop {
+  background: rgb(4 30 38 / 0.55);
+}
+.editor-dialog input,
+.editor-dialog select,
+.editor-dialog textarea {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 2px solid var(--input-border);
+  border-radius: 10px;
+  background: var(--white, #fff);
+  color: var(--ink);
+  font: inherit;
+}
+.editor-dialog .field {
+  margin-bottom: 1rem;
+}
+.publish-summary__line {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+.publish-summary__list {
+  max-height: 16rem;
+  overflow-y: auto;
+  padding-left: 1.25rem;
+}
+.publish-summary__list li {
+  margin-bottom: 0.5rem;
+}
+.publish-summary__where {
+  color: var(--muted);
+}
+.publish-summary__after {
+  display: block;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* ---------------------------------------------------------------------------------
+ * All text & images
+ */
+
+.text-search {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+  gap: 0 1rem;
+  align-items: end;
+}
+.text-search .field {
+  margin: 0;
+}
+@media (max-width: 48rem) {
+  .text-search {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+}
+.text-contents__title {
+  font-size: 1.125rem;
+}
+.text-contents__list {
+  columns: 16rem;
+  margin: 0;
+  padding-left: 1.25rem;
+}
+.text-contents__list li {
+  break-inside: avoid;
+  margin-bottom: 0.25rem;
+}
+.text-page__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+  margin: 0 0 0.5rem;
+  padding-top: 1rem;
+  border-top: 2px solid var(--ink);
+}
+.text-page__head h2 {
+  margin: 0;
+}
+.text-page__head h2:focus {
+  outline: none;
+}
+.text-page__head .button {
+  margin-left: auto;
+}
+.text-page__section {
+  margin-top: 1.5rem;
+  color: var(--muted);
+}
+.text-page__kind {
+  font-weight: 400;
+}
+.text-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.text-item {
+  margin: 0 0 0.75rem;
+  padding: 1rem 1.25rem;
+  background: var(--white, #fff);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.text-item__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  margin-bottom: 0.25rem;
+}
+.text-item__label {
+  font-weight: 700;
+}
+.text-item__badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+.text-item__editor {
+  margin-top: 1rem;
+  padding: 1rem 1.25rem;
+  border-left: 4px solid var(--lagoon);
+  background: var(--paper);
+  border-radius: 0 12px 12px 0;
+}
+.text-list__items {
+  margin: 0 0 0.75rem;
+}
+
+.block-value {
+  margin: 0 0 0.75rem;
+  overflow-wrap: anywhere;
+}
+.block-value--text {
+  white-space: pre-line;
+}
+.block-value--empty {
+  color: var(--muted);
+  font-style: italic;
+}
+.block-value__dest {
+  color: var(--muted);
+}
+.block-value--image {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+.block-value--image p {
+  margin: 0;
+}
+.block-value__thumb {
+  width: 8rem;
+  height: 6rem;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--note-bg);
+}
+.block-value__no-image {
+  display: grid;
+  place-items: center;
+  width: 8rem;
+  height: 6rem;
+  border: 2px dashed var(--line);
+  border-radius: 8px;
+  color: var(--muted);
+}
+
+/* ---------------------------------------------------------------------------------
+ * Approval review: live and draft side by side (§8.5)
+ */
+
+.admin-main:has(.review-compare) {
+  max-width: none;
+}
+.review-compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
+  gap: 1rem;
+}
+.review-compare__side {
+  margin: 0;
+}
+.review-compare__caption {
+  margin-bottom: 0.5rem;
+  font-weight: 700;
+}
+.review-compare__frame {
+  display: block;
+  width: 100%;
+  height: 60vh;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--white, #fff);
+}
+.review-table td {
+  min-width: 14rem;
+}
+.review-decide {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  gap: 1rem;
+}
+
+/* ---------------------------------------------------------------------------------
+ * Overlay: inside the page being edited (html.cms-editing, set by editor-overlay.js).
+ * The public site's own .cms-badge rules (site.css) still draw the badges; these add
+ * the dashed outline and label on hover and focus (§8.3) and the selected state.
+ */
+
+html.cms-editing [data-cms-key],
+html.cms-editing [data-cms-source] {
+  cursor: pointer;
+}
+html.cms-editing .cms-hover,
+html.cms-editing [data-cms-key]:focus-visible,
+html.cms-editing [data-cms-source]:focus-visible {
+  outline: 2px dashed #0a6b8a;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 5px rgb(255 255 255 / 0.85);
+}
+html.cms-editing .cms-selected {
+  outline: 3px solid #ff6b57;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px rgb(255 255 255 / 0.85);
+}
+html.cms-editing .cms-overlay-label {
+  position: absolute;
+  z-index: 2147483000;
+  max-width: 22rem;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #0b2f38;
+  color: #fbfcfa;
+  font: 600 16px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html.cms-editing .cms-overlay-label[hidden] {
+  display: none;
+}
+/* An image chosen for a slot that had none yet ("No image yet", cms.img in edit mode)
+   is previewed inside that slot, which keeps its markers, focus and Draft badge until
+   the page is reloaded with the real <img>. */
+html.cms-editing .cms-empty-image--filled {
+  padding: 0;
+  border: 0;
+  min-height: 0;
+  background: none;
+}
+html.cms-editing .cms-image-preview {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: inherit;
+}
+@media (prefers-reduced-motion: reduce) {
+  html.cms-editing {
+    scroll-behavior: auto;
+  }
+}

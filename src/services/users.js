@@ -1,0 +1,913 @@
+// Staff accounts (§4, §9.11, §15): passwords, lockout, MFA (TOTP + recovery codes),
+// invites, roles, disabling and "sign out everywhere". Routes and the Team screen call
+// these functions; nothing else writes to users, user_roles, invites, invite_roles or
+// mfa_recovery_codes, so every rule below holds no matter which screen made the change.
+//
+// Secrets kept by this module and how:
+//   password       bcrypt hash (cost 12)
+//   TOTP secret    AES-256-GCM ciphertext under MFA_ENC_KEY, bound to the user id
+//   recovery code  SHA-256 hash; each code carries ~78 bits of randomness, so a fast
+//                  hash is enough (bcrypt would cost ~0.3 s per stored code per try)
+//   invite token   SHA-256 hash of 256 random bits; only the emailed link has the token
+
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomInt } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import bcrypt from 'bcryptjs';
+import { generateSecret, generateURI, verifySync } from 'otplib';
+import QRCode from 'qrcode';
+import { z } from 'zod';
+import config, { ROOT_DIR } from '../config.js';
+import db from '../db.js';
+import { audit } from './audit.js';
+import { getSetting } from './settings.js';
+import { ROLES } from '../middleware/roles.js';
+import { HttpError } from '../middleware/errors.js';
+
+// ---------------------------------------------------------------------------------
+// Policy constants (§15)
+
+/**
+ * bcrypt work factor. §15 fixes 12 (~250 ms per hash on a t4g instance). Tests use 4
+ * (the library's minimum): the suites create and sign in dozens of accounts, and at 12
+ * every one costs a quarter of a second of CPU, which multiplies across the four
+ * parallel test files. The cost is stored inside each hash, so nothing hashed under
+ * test settings could ever be mistaken for a production hash.
+ */
+export const BCRYPT_COST = config.isTest ? 4 : 12;
+export const PASSWORD_MIN_LENGTH = 12;
+// bcrypt ignores everything after 72 bytes. Refusing longer passwords is more honest
+// than silently accepting characters that make no difference.
+export const PASSWORD_MAX_BYTES = 72;
+export const MAX_FAILED_LOGINS = 5;
+export const LOCK_MINUTES = 15;
+export const INVITE_DAYS = 7; // §9.11
+export const RECOVERY_CODE_COUNT = 10;
+/** The Authenticator-app label shown next to the code on the phone. */
+export const TOTP_ISSUER = 'SRCA';
+// ±1 step of 30 s (§15). otplib v13 takes the tolerance in seconds.
+const TOTP_TOLERANCE_SECONDS = 30;
+
+export const ROLE_KEYS = Object.freeze(Object.values(ROLES));
+
+const emailSchema = z.email().max(254);
+
+/** Lower-cased, trimmed email (citext compares case-insensitively; this keeps logs and keys consistent too). */
+export function normalizeEmail(email) {
+  return String(email ?? '').trim().toLowerCase();
+}
+
+// ---------------------------------------------------------------------------------
+// Passwords
+
+const COMMON = new Set(
+  readFileSync(path.join(ROOT_DIR, 'src', 'data', 'common-passwords.txt'), 'utf8')
+    .split('\n')
+    .map((l) => l.trim().toLowerCase())
+    .filter((l) => l && !l.startsWith('#')),
+);
+
+/**
+ * Is this password on (or trivially built from) the common-passwords list?
+ * Beyond an exact match it catches the usual ways people stretch a short password to
+ * twelve characters: a listed word with digits or symbols around it ("Summer2024!!",
+ * "1234password"), and padding with one or two repeated characters ("aaaaaaaaaaaa").
+ * @param {string} password
+ * @param {string[]} [personal] words that must not be the whole password either (the
+ *   person's email name), for the same reason
+ */
+export function isCommonPassword(password, personal = []) {
+  const lower = String(password).toLowerCase();
+  if (COMMON.has(lower)) return true;
+  if (new Set(lower).size < 4) return true;
+  const core = lower.replace(/^[^a-z]+|[^a-z]+$/g, '');
+  if (core.length >= 3 && (COMMON.has(core) || personal.includes(core))) return true;
+  return personal.includes(lower);
+}
+
+/**
+ * Check a new password against §15. Returns null when acceptable, otherwise a reason
+ * the page turns into an editable message.
+ * @param {string} password
+ * @param {{email?: string}} [context]
+ * @returns {null|'too_short'|'too_long'|'too_common'}
+ */
+export function passwordProblem(password, { email } = {}) {
+  const pw = String(password ?? '');
+  // Length in characters (code points), so an accented or non-Latin passphrase is
+  // measured the way the person counts it.
+  if ([...pw].length < PASSWORD_MIN_LENGTH) return 'too_short';
+  if (Buffer.byteLength(pw, 'utf8') > PASSWORD_MAX_BYTES) return 'too_long';
+  const local = normalizeEmail(email).split('@')[0];
+  if (isCommonPassword(pw, local && local.length >= 3 ? [local] : [])) return 'too_common';
+  return null;
+}
+
+export function hashPassword(password) {
+  return bcrypt.hash(String(password), BCRYPT_COST);
+}
+
+// A real hash to compare against when the email is unknown or the account cannot sign
+// in, so those answers take as long as a wrong password and response time does not
+// reveal which emails have accounts (§15 "generic error messages").
+let dummyHash;
+async function burnPasswordCheck(password) {
+  dummyHash ??= await bcrypt.hash('srca-dummy-password-for-timing', BCRYPT_COST);
+  await bcrypt.compare(String(password ?? ''), dummyHash);
+}
+
+// ---------------------------------------------------------------------------------
+// Reading users
+
+function toUser(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    email: row.email,
+    displayName: row.display_name,
+    roles: (row.roles ?? []).filter(Boolean).sort(),
+    status: row.status,
+    mfaEnabled: row.mfa_enabled,
+    lastLoginAt: row.last_login_at ?? null,
+    lockedUntil: row.locked_until ?? null,
+    createdAt: row.created_at,
+  };
+}
+
+function userQuery(q = db) {
+  return q('users as u')
+    .leftJoin('user_roles as ur', 'ur.user_id', 'u.id')
+    .leftJoin('roles as r', 'r.id', 'ur.role_id')
+    .groupBy('u.id')
+    .select(
+      'u.id', 'u.email', 'u.display_name', 'u.status', 'u.mfa_enabled', 'u.last_login_at', 'u.locked_until', 'u.created_at',
+      db.raw('coalesce(array_agg(r.key order by r.key) filter (where r.key is not null), \'{}\') as roles'),
+    );
+}
+
+/** One user with roles, or null. Never includes hashes or secrets. */
+export async function getUser(id, q = db) {
+  if (!Number.isSafeInteger(Number(id))) return null;
+  return toUser(await userQuery(q).where('u.id', Number(id)).first());
+}
+
+/** One user by email (any status), or null. */
+export async function getUserByEmail(email, q = db) {
+  return toUser(await userQuery(q).where('u.email', normalizeEmail(email)).first());
+}
+
+/**
+ * Every account for the Team screen (§9.11): roles, status, last sign-in, MFA on/off.
+ * @returns {Promise<Array<ReturnType<typeof toUser>>>}
+ */
+export async function listUsers() {
+  const rows = await userQuery().orderByRaw("u.status = 'disabled', lower(coalesce(u.display_name, u.email::text))");
+  return rows.map(toUser);
+}
+
+/** The signed-in user for loadUser: active accounts only, in the req.user shape. */
+export async function getSessionUser(id) {
+  const user = await getUser(id);
+  if (!user || user.status !== 'active') return null;
+  return { id: user.id, email: user.email, displayName: user.displayName, roles: user.roles, mfaEnabled: user.mfaEnabled };
+}
+
+/** True when every role the user holds is `field` (§15: those sessions last 30 days). */
+export function isFieldOnly(user) {
+  const roles = user?.roles ?? [];
+  return roles.length > 0 && roles.every((r) => r === ROLES.FIELD);
+}
+
+/**
+ * Must this user pass MFA to sign in? Always for staff (§4); for field-only accounts
+ * the admin may switch it off (require_mfa_for_field), for phones without an
+ * authenticator app. Someone who already enrolled keeps being asked: the setting
+ * exists for people who can't use codes, not to weaken accounts that can.
+ */
+export async function mfaRequired(user) {
+  if (user.mfaEnabled) return true;
+  if (!isFieldOnly(user)) return true;
+  return Boolean(await getSetting('require_mfa_for_field'));
+}
+
+// ---------------------------------------------------------------------------------
+// Signing in
+
+/**
+ * Check an email and password, applying the account lockout (§15: 5 failures lock the
+ * account for 15 minutes, on top of the per-IP rate limit). Every outcome is audited;
+ * the caller shows the same generic message for all failures.
+ * @returns {Promise<{ok: true, user: object} | {ok: false}>}
+ */
+export async function authenticate(email, password, req) {
+  const parsed = emailSchema.safeParse(normalizeEmail(email));
+  const row = parsed.success ? await db('users').where('email', parsed.data).first('id', 'password_hash', 'status') : null;
+
+  if (!row) {
+    await burnPasswordCheck(password);
+    // The attempted email is not recorded: it may be a typo of someone's personal address.
+    await audit(req, { action: 'auth.login_failure', entityType: 'user', reason: 'unknown account', actorLabel: 'sign-in attempt' });
+    return { ok: false };
+  }
+  if (row.status !== 'active' || !row.password_hash) {
+    await burnPasswordCheck(password);
+    await audit(req, { action: 'auth.login_failure', entityType: 'user', entityId: row.id, reason: `account ${row.status}`, actorLabel: 'sign-in attempt' });
+    return { ok: false };
+  }
+  const attempt = await startAttempt(row.id);
+  if (!attempt.allowed) {
+    // Locked accounts still pay the bcrypt cost, so timing does not reveal the lock.
+    await burnPasswordCheck(password);
+    await refusedAttempt(row.id, req);
+    return { ok: false };
+  }
+  if (!(await bcrypt.compare(String(password ?? ''), row.password_hash))) {
+    await failAttempt(row.id, req, 'wrong password', attempt);
+    return { ok: false };
+  }
+  // The password was right, so this try is not a failure. Nothing more is cleared: a
+  // run of wrong codes before it still counts, or someone holding the password could
+  // alternate it with code guesses forever. A completed sign-in clears the run.
+  await refundAttempt(row.id);
+  return { ok: true, user: await getUser(row.id) };
+}
+
+// The lockout counts each try *before* the secret is checked (startAttempt), not after
+// it fails. Checking first and counting afterwards let every request already in flight
+// read "not locked": ten parallel guesses were all checked against a limit of five.
+// Claiming a slot with one conditional UPDATE means at most MAX_FAILED_LOGINS secrets
+// are ever compared per lock window, however many requests arrive at once, without
+// holding a row lock (and a pool connection) through a 250 ms bcrypt compare.
+//
+// failed_logins is the run so far, including tries still in flight. The try that takes
+// it to MAX sets locked_until at once, so later requests are refused while it is being
+// checked; if that try turns out right, refundAttempt lifts the lock again. When a lock
+// has run out, the next try starts a new run at 1.
+
+/**
+ * Claim one password, code or recovery-code try for this account.
+ * @returns {Promise<{allowed: boolean, lastTry: boolean}>} allowed false → locked (do
+ *   not check the secret); lastTry → this try reached the limit and set the lock
+ */
+export async function startAttempt(userId) {
+  const { rows } = await db.raw(
+    `update users set
+       failed_logins = case when locked_until <= now() then 1 else failed_logins + 1 end,
+       locked_until  = case
+         when (case when locked_until <= now() then 1 else failed_logins + 1 end) >= ? then now() + make_interval(mins => ?)
+         when locked_until <= now() then null
+         else locked_until end
+     where id = ? and (locked_until is null or locked_until <= now())
+     returning failed_logins >= ? as last_try`,
+    [MAX_FAILED_LOGINS, LOCK_MINUTES, userId, MAX_FAILED_LOGINS],
+  );
+  if (!rows.length) return { allowed: false, lastTry: false };
+  return { allowed: true, lastTry: Boolean(rows[0].last_try) };
+}
+
+/** A try that turned out right gives its slot back, and lifts the lock if it was the one that set it. */
+export async function refundAttempt(userId) {
+  await db.raw(
+    `update users set
+       failed_logins = greatest(failed_logins - 1, 0),
+       locked_until  = case when failed_logins >= ? then null else locked_until end
+     where id = ? and failed_logins > 0`,
+    [MAX_FAILED_LOGINS, userId],
+  );
+}
+
+/** Audit a try refused because the account is locked (it was never checked). */
+export async function refusedAttempt(userId, req) {
+  await audit(req, { action: 'auth.login_failure', entityType: 'user', entityId: userId, reason: 'account locked', actorLabel: 'sign-in attempt' });
+}
+
+/**
+ * Record a wrong password or code (already counted by startAttempt). Wrong MFA codes
+ * count too: by then the attacker has the password, and the lock is what keeps them
+ * from walking the code space.
+ * @param {{lastTry: boolean}} attempt what startAttempt returned for this try
+ * @returns {Promise<{locked: boolean}>}
+ */
+export async function failAttempt(userId, req, reason, attempt) {
+  await audit(req, { action: 'auth.login_failure', entityType: 'user', entityId: userId, reason, actorLabel: 'sign-in attempt' });
+  // Re-read rather than trust lastTry alone: a parallel try that turned out right may
+  // have refunded its slot and lifted the lock in the meantime.
+  const locked = attempt?.lastTry ? await isLocked(userId) : false;
+  if (locked) {
+    await audit(req, {
+      action: 'auth.lockout',
+      entityType: 'user',
+      entityId: userId,
+      after: { lockedMinutes: LOCK_MINUTES },
+      reason: `${MAX_FAILED_LOGINS} failed attempts`,
+      actorLabel: 'system',
+    });
+  }
+  return { locked };
+}
+
+/** Is the account locked right now? */
+export async function isLocked(userId) {
+  const row = await db('users').where('id', userId).first(db.raw('coalesce(locked_until > now(), false) as locked'));
+  return Boolean(row?.locked);
+}
+
+/**
+ * A correct code during a re-check ends the run of failures (the lockout counts
+ * consecutive failures), including a lock its own try set by being the fifth.
+ */
+export async function clearFailures(userId) {
+  await db('users')
+    .where('id', userId)
+    .where((q) => q.where('failed_logins', '>', 0).orWhereNotNull('locked_until'))
+    .update({ failed_logins: 0, locked_until: null });
+}
+
+/**
+ * The database half of a completed sign-in: clear the failure counter, stamp
+ * last_login_at, audit auth.login_success. The session half is in routes/auth.js.
+ * @param {number} userId
+ * @param {import('express').Request} req
+ * @param {'password'|'password+code'|'password+recovery_code'|'invite'|'invite+code'} method
+ */
+export async function recordLogin(userId, req, method) {
+  await db('users').where('id', userId).update({ failed_logins: 0, locked_until: null, last_login_at: db.fn.now() });
+  await audit(req, { action: 'auth.login_success', entityType: 'user', entityId: userId, actorUserId: userId, after: { method } });
+}
+
+// ---------------------------------------------------------------------------------
+// MFA: TOTP secrets
+
+const ENC_VERSION = 'v1';
+
+/**
+ * Encrypt a TOTP secret with AES-256-GCM under MFA_ENC_KEY (§15). The user id is the
+ * additional authenticated data, so a ciphertext copied onto another account's row
+ * fails to decrypt instead of handing that account someone else's codes. The version
+ * prefix leaves room to rotate the key later.
+ * @returns {string} 'v1.<iv>.<tag>.<ciphertext>' (base64url parts)
+ */
+export function encryptSecret(secret, userId) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', config.mfaEncKey, iv);
+  cipher.setAAD(Buffer.from(`user:${userId}`));
+  const ct = Buffer.concat([cipher.update(String(secret), 'utf8'), cipher.final()]);
+  return [ENC_VERSION, iv.toString('base64url'), cipher.getAuthTag().toString('base64url'), ct.toString('base64url')].join('.');
+}
+
+/** Inverse of encryptSecret; throws when the value was tampered with or the key is wrong. */
+export function decryptSecret(enc, userId) {
+  const [version, iv, tag, ct] = String(enc).split('.');
+  if (version !== ENC_VERSION || !iv || !tag || !ct) throw new Error('Unrecognised MFA secret format');
+  const decipher = createDecipheriv('aes-256-gcm', config.mfaEncKey, Buffer.from(iv, 'base64url'));
+  decipher.setAAD(Buffer.from(`user:${userId}`));
+  decipher.setAuthTag(Buffer.from(tag, 'base64url'));
+  return Buffer.concat([decipher.update(Buffer.from(ct, 'base64url')), decipher.final()]).toString('utf8');
+}
+
+/**
+ * Which 30 s step a 6-digit code belongs to, if it matches the secret now (±1 step);
+ * null otherwise. Malformed input is just "no". The step is what makes a code
+ * single-use (verifyUserTotp).
+ * @returns {number|null}
+ */
+export function totpStep(secret, code) {
+  const token = String(code ?? '').replace(/\s+/g, '');
+  if (!/^\d{6}$/.test(token)) return null;
+  try {
+    const result = verifySync({ secret, token, epochTolerance: TOTP_TOLERANCE_SECONDS });
+    return result.valid === true ? result.timeStep : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Does a 6-digit code match the secret now (±1 step)? */
+export function checkTotp(secret, code) {
+  return totpStep(secret, code) !== null;
+}
+
+/**
+ * Begin enrolment: a fresh secret, encrypted for this user. The route keeps only this
+ * ciphertext in the session until the person proves their app works, so the raw
+ * secret is never stored anywhere, not even in the session table.
+ * @param {{id: number}} user
+ * @returns {string} secretEnc
+ */
+export function newMfaSecret(user) {
+  return encryptSecret(generateSecret(), user.id);
+}
+
+/**
+ * What the set-up page shows for a pending secret: the key grouped in fours for typing
+ * by hand, and a QR code as a data: URL (the CSP allows data: images, and the secret
+ * never travels in a request of its own).
+ * @param {{id: number, email: string}} user
+ * @param {string} secretEnc from newMfaSecret
+ */
+export async function enrolmentDetails(user, secretEnc) {
+  const secret = decryptSecret(secretEnc, user.id);
+  const otpauthUrl = generateURI({ issuer: TOTP_ISSUER, label: user.email, secret });
+  const qrDataUrl = await QRCode.toDataURL(otpauthUrl, { errorCorrectionLevel: 'M', margin: 2, width: 240 });
+  return { secret, secretGrouped: secret.match(/.{1,4}/g).join(' '), qrDataUrl };
+}
+
+/**
+ * Check a code against the user's enrolled secret, and spend it. RFC 6238 §5.2: a
+ * code is accepted at most once, so only a step later than the last one used counts.
+ * The conditional UPDATE claims the step atomically, so the same code sent from two
+ * pending sign-ins at once (an attacker replaying a phished code alongside the owner)
+ * lets exactly one through. The cost: someone signing in on two devices within the
+ * same 30 s waits for the next code.
+ */
+export async function verifyUserTotp(userId, code) {
+  const row = await db('users').where({ id: userId, mfa_enabled: true }).first('mfa_secret_enc');
+  if (!row?.mfa_secret_enc) return false;
+  const step = totpStep(decryptSecret(row.mfa_secret_enc, userId), code);
+  if (step === null) return false;
+  const claimed = await db('users')
+    .where({ id: userId, mfa_enabled: true })
+    .whereRaw('coalesce(mfa_last_step, -1) < ?', [step])
+    .update({ mfa_last_step: step });
+  return claimed === 1;
+}
+
+// ---------------------------------------------------------------------------------
+// MFA: recovery codes
+
+// No 0/O, 1/I/L or U: codes are copied by hand from paper.
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTVWXYZ23456789';
+const CODE_LENGTH = 16;
+
+function newRecoveryCode() {
+  let s = '';
+  for (let i = 0; i < CODE_LENGTH; i += 1) s += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
+  return s.match(/.{4}/g).join('-');
+}
+
+/** Upper-case, drop spaces and dashes; null when it cannot be a recovery code. */
+export function normalizeRecoveryCode(input) {
+  const s = String(input ?? '').toUpperCase().replace(/[\s-]+/g, '');
+  if (s.length !== CODE_LENGTH || [...s].some((c) => !CODE_ALPHABET.includes(c))) return null;
+  return s;
+}
+
+const hashCode = (normalized) => createHash('sha256').update(normalized).digest('hex');
+
+async function replaceRecoveryCodes(trx, userId) {
+  const codes = Array.from({ length: RECOVERY_CODE_COUNT }, newRecoveryCode);
+  await trx('mfa_recovery_codes').where('user_id', userId).delete();
+  await trx('mfa_recovery_codes').insert(codes.map((c) => ({ user_id: userId, code_hash: hashCode(normalizeRecoveryCode(c)) })));
+  return codes;
+}
+
+/**
+ * Finish enrolment: store the secret, turn MFA on and issue 10 new recovery codes.
+ * The plain codes are returned once, for the page that shows them; only hashes are kept.
+ * @param {number} userId
+ * @param {string} secretEnc
+ * @param {object} req
+ * @param {{step?: number|null}} [opts] the step of the code that proved the app works
+ *   (from totpStep), spent here so that same code cannot sign in again (RFC 6238 §5.2)
+ * @returns {Promise<string[]>} the recovery codes, formatted XXXX-XXXX-XXXX-XXXX
+ */
+export async function enableMfa(userId, secretEnc, req, { step = null } = {}) {
+  // Fails loudly if the session's ciphertext does not belong to this user.
+  decryptSecret(secretEnc, userId);
+  return db.transaction(async (trx) => {
+    await trx('users').where('id', userId).update({ mfa_enabled: true, mfa_secret_enc: secretEnc, mfa_last_step: step });
+    const codes = await replaceRecoveryCodes(trx, userId);
+    await audit(req, { action: 'mfa.enrol', entityType: 'user', entityId: userId, actorUserId: userId, after: { mfaEnabled: true, recoveryCodes: RECOVERY_CODE_COUNT } }, trx);
+    return codes;
+  });
+}
+
+/**
+ * Spend a recovery code. The UPDATE … WHERE used_at IS NULL makes it single-use even
+ * when the same code is submitted twice at once.
+ * @returns {Promise<{ok: boolean, remaining: number}>}
+ */
+export async function useRecoveryCode(userId, input, req) {
+  const normalized = normalizeRecoveryCode(input);
+  if (!normalized) return { ok: false, remaining: await remainingRecoveryCodes(userId) };
+  const used = await db('mfa_recovery_codes')
+    .where({ user_id: userId, code_hash: hashCode(normalized) })
+    .whereNull('used_at')
+    .update({ used_at: db.fn.now() })
+    .returning('id');
+  const remaining = await remainingRecoveryCodes(userId);
+  if (used.length) {
+    await audit(req, { action: 'mfa.recovery_used', entityType: 'user', entityId: userId, actorUserId: userId, after: { remaining } });
+  }
+  return { ok: used.length > 0, remaining };
+}
+
+export async function remainingRecoveryCodes(userId) {
+  const row = await db('mfa_recovery_codes').where('user_id', userId).whereNull('used_at').count({ n: '*' }).first();
+  return Number(row?.n ?? 0);
+}
+
+/**
+ * "Make new recovery codes" (Your account): replaces all 10, so printed old ones stop
+ * working at once. Put requireRecentMfa in front of the route (§15).
+ * @returns {Promise<string[]>} the new codes, to show once
+ */
+export async function regenerateRecoveryCodes(userId, req) {
+  return db.transaction(async (trx) => {
+    const row = await trx('users').where({ id: userId, mfa_enabled: true }).forUpdate().first('id');
+    if (!row) throw new HttpError(409, 'mfa_not_enabled', 'Set up your sign-in code first.');
+    const codes = await replaceRecoveryCodes(trx, userId);
+    await audit(req, { action: 'mfa.recovery_regenerate', entityType: 'user', entityId: userId, after: { recoveryCodes: codes.length } }, trx);
+    return codes;
+  });
+}
+
+/**
+ * Admin "Reset MFA" (§9.11): forget the secret and codes and end every session, so
+ * the person enrols again at their next sign-in. The route must sit behind
+ * requireRecentMfa (§15).
+ */
+export async function resetMfa(userId, req) {
+  await db.transaction(async (trx) => {
+    const before = await trx('users').where('id', userId).forUpdate().first('id', 'mfa_enabled');
+    if (!before) throw new HttpError(404, 'not_found', 'That person was not found.');
+    await trx('users').where('id', userId).update({ mfa_enabled: false, mfa_secret_enc: null, mfa_last_step: null });
+    await trx('mfa_recovery_codes').where('user_id', userId).delete();
+    await deleteSessions(trx, userId);
+    await audit(req, { action: 'mfa.reset', entityType: 'user', entityId: userId, before: { mfaEnabled: before.mfa_enabled }, after: { mfaEnabled: false } }, trx);
+  });
+}
+
+// ---------------------------------------------------------------------------------
+// Sessions
+
+/**
+ * Delete every session of a user: signed-in ones (sess.userId, indexed) and ones
+ * half-way through sign-in (sess.pending.userId). Their next request is signed out;
+ * a phone's next sync gets 401 (§10.10).
+ */
+async function deleteSessions(q, userId) {
+  const id = String(userId);
+  const { rowCount } = await q.raw(
+    `delete from "session" where sess ->> 'userId' = ? or sess -> 'pending' ->> 'userId' = ?`,
+    [id, id],
+  );
+  return rowCount ?? 0;
+}
+
+/**
+ * "Sign out all devices" (§9.11, lost phone §10.10).
+ * @returns {Promise<number>} how many sessions ended
+ */
+export async function signOutEverywhere(userId, req) {
+  return db.transaction(async (trx) => {
+    const count = await deleteSessions(trx, userId);
+    await audit(req, { action: 'user.sign_out_everywhere', entityType: 'user', entityId: userId, after: { sessionsEnded: count } }, trx);
+    return count;
+  });
+}
+
+// ---------------------------------------------------------------------------------
+// Roles and status (Team screen, §9.11)
+
+async function roleIds(q, keys) {
+  const rows = await q('roles').whereIn('key', keys).select('id', 'key');
+  if (rows.length !== new Set(keys).size) throw new HttpError(400, 'unknown_role', 'One of those roles does not exist.');
+  return rows;
+}
+
+// The owner runs the site alone (§1.3): removing or disabling the last admin would
+// leave nobody able to invite, reset MFA or change settings, and the only way back
+// would be the command line.
+async function assertAnotherAdmin(trx, userId) {
+  const target = await getUser(userId, trx);
+  if (!target?.roles.includes(ROLES.ADMIN) || target.status !== 'active') return;
+  const row = await trx('users as u')
+    .join('user_roles as ur', 'ur.user_id', 'u.id')
+    .join('roles as r', 'r.id', 'ur.role_id')
+    .where({ 'r.key': ROLES.ADMIN, 'u.status': 'active' })
+    .whereNot('u.id', userId)
+    .count({ n: '*' })
+    .first();
+  if (Number(row.n) === 0) throw new HttpError(409, 'last_admin', 'At least one active admin must remain.');
+}
+
+const rolesSchema = z.array(z.enum(ROLE_KEYS)).min(1).max(ROLE_KEYS.length);
+
+/**
+ * Replace a user's roles. Audits one user.role_grant / user.role_revoke per change.
+ * Callers put requireRecentMfa in front (§15 "re-check MFA before a role change").
+ *
+ * A change also ends any open sign-up link for an existing account. "Send a new
+ * sign-up link" copies the roles the person holds at that moment, and accepting a link
+ * grants its roles; a link sent before a demotion would otherwise hand back the role
+ * that was just removed. An admin who still wants the person to reset their password
+ * sends a new link, which carries the new roles.
+ */
+export async function setUserRoles(userId, roles, req) {
+  const wanted = [...new Set(rolesSchema.parse(roles))];
+  return db.transaction(async (trx) => {
+    // Lock the account row so a role change and an invite acceptance for the same
+    // person happen one after the other, never interleaved.
+    const locked = await trx('users').where('id', userId).forUpdate().first('id');
+    const user = locked ? await getUser(userId, trx) : null;
+    if (!user) throw new HttpError(404, 'not_found', 'That person was not found.');
+    const grant = wanted.filter((r) => !user.roles.includes(r));
+    const revoke = user.roles.filter((r) => !wanted.includes(r));
+    if (revoke.includes(ROLES.ADMIN)) await assertAnotherAdmin(trx, userId);
+    if (grant.length) {
+      const ids = await roleIds(trx, grant);
+      await trx('user_roles').insert(ids.map((r) => ({ user_id: userId, role_id: r.id, granted_by: req?.user?.id ?? null }))).onConflict(['user_id', 'role_id']).ignore();
+    }
+    if (revoke.length) {
+      const ids = await roleIds(trx, revoke);
+      await trx('user_roles').where('user_id', userId).whereIn('role_id', ids.map((r) => r.id)).delete();
+    }
+    for (const role of grant) await audit(req, { action: 'user.role_grant', entityType: 'user', entityId: userId, before: { roles: user.roles }, after: { roles: wanted, role } }, trx);
+    for (const role of revoke) await audit(req, { action: 'user.role_revoke', entityType: 'user', entityId: userId, before: { roles: user.roles }, after: { roles: wanted, role } }, trx);
+    // An invited person's roles live on their invite and the Team screen changes them by
+    // inviting again, so only links to existing accounts are ended here.
+    if ((grant.length || revoke.length) && user.status !== 'invited') {
+      await endOpenInvites(trx, req, user, { reason: 'roles changed' });
+    }
+    return getUser(userId, trx);
+  });
+}
+
+/**
+ * Disable (signs them out everywhere, §9.11) or re-enable an account. Disabling also
+ * ends any open sign-up link: accepting one sets a new password, and a disabled person
+ * must not be able to use it to let themselves back in.
+ * @param {'active'|'disabled'} status
+ */
+export async function setUserStatus(userId, status, req) {
+  if (!['active', 'disabled'].includes(status)) throw new HttpError(400, 'invalid_status');
+  return db.transaction(async (trx) => {
+    const row = await trx('users').where('id', userId).forUpdate().first('id', 'email', 'status', 'password_hash');
+    if (!row) throw new HttpError(404, 'not_found', 'That person was not found.');
+    if (row.status === status) return getUser(userId, trx);
+    if (status === 'active' && !row.password_hash) {
+      throw new HttpError(409, 'invite_pending', 'This person has not accepted their invite yet. Send them a new invite instead.');
+    }
+    if (status === 'disabled') {
+      await assertAnotherAdmin(trx, userId);
+      await deleteSessions(trx, userId);
+      await endOpenInvites(trx, req, row, { reason: 'account disabled' });
+    }
+    await trx('users').where('id', userId).update({ status });
+    await audit(req, { action: status === 'disabled' ? 'user.disable' : 'user.enable', entityType: 'user', entityId: userId, before: { status: row.status }, after: { status } }, trx);
+    return getUser(userId, trx);
+  });
+}
+
+// ---------------------------------------------------------------------------------
+// Invites (§9.11, §10.10)
+
+const hashToken = (token) => createHash('sha256').update(String(token)).digest('hex');
+
+/**
+ * End every open sign-up link for this person. The rows stay (expired now) so the
+ * history of who was invited remains.
+ * @param {{id: number, email: string}} user
+ * @param {{audit?: boolean, reason?: string}} [opts] audit as user.invite_withdraw
+ *   (off when a newer link simply replaces the old one)
+ * @returns {Promise<number[]>} ids of the links that were still open
+ */
+async function endOpenInvites(trx, req, user, { audit: record = true, reason } = {}) {
+  const ended = await trx('invites')
+    .where('email', user.email)
+    .whereNull('accepted_at')
+    .where('expires_at', '>', trx.fn.now())
+    .update({ expires_at: trx.fn.now() })
+    .returning('id');
+  const ids = ended.map((r) => r.id);
+  if (ids.length && record) {
+    await audit(req, { action: 'user.invite_withdraw', entityType: 'user', entityId: user.id, reason, after: { invites: ids } }, trx);
+  }
+  return ids;
+}
+
+/** The link that goes in the invite email (or is printed by scripts/create-admin.mjs). */
+export function inviteUrl(token) {
+  return `${config.publicBaseUrl}/invite/${token}`;
+}
+
+/**
+ * Pull the token out of whatever someone pasted on "Have an invite?" (§10.10): the
+ * whole link, the link without https://, or just the code.
+ * @returns {string|null}
+ */
+export function extractInviteToken(input) {
+  const s = String(input ?? '').trim();
+  const m = /(?:^|\/invite\/)([A-Za-z0-9_-]{40,64})(?:[/?#\s]|$)/.exec(s);
+  return m ? m[1] : null;
+}
+
+const inviteSchema = z.object({
+  email: emailSchema,
+  roles: rolesSchema,
+  invitedBy: z.number().int().positive().nullish(),
+  allowExisting: z.boolean().default(false),
+  actorLabel: z.string().max(120).nullish(),
+});
+
+/**
+ * Invite someone (§9.11): an invited user row (so the Team list shows them), a 7-day
+ * token stored hashed, and the roles to grant on acceptance. Any earlier open invite
+ * for the same email stops working, so only the newest link is live.
+ *
+ * Re-inviting a person who already has an account is refused unless allowExisting is
+ * set (the command-line bootstrap and an admin's deliberate "send a new invite"): on
+ * acceptance it replaces their password and MFA, which is the recovery route for a
+ * forgotten password or a lost phone.
+ *
+ * The caller sends the email (services/email.js, "staff invite" template, §13).
+ * @param {{email: string, roles: string[], invitedBy?: number|null, allowExisting?: boolean, actorLabel?: string}} input
+ * @param {import('express').Request|null} req
+ * @returns {Promise<{token: string, url: string, expiresAt: Date, inviteId: number, userId: number}>}
+ */
+export async function createInvite(input, req) {
+  const { email, roles, invitedBy, allowExisting, actorLabel } = inviteSchema.parse({ ...input, email: normalizeEmail(input?.email) });
+  const token = randomBytes(32).toString('base64url');
+  return db.transaction(async (trx) => {
+    let user = await trx('users').where('email', email).forUpdate().first('id', 'status');
+    if (user && user.status !== 'invited' && !allowExisting) {
+      throw new HttpError(409, 'user_exists', 'That person already has an account.');
+    }
+    // A link would let a disabled person choose a new password and walk back in.
+    // Enabling the account is a separate, deliberate step (acceptInvite refuses too).
+    if (user?.status === 'disabled') {
+      throw new HttpError(409, 'account_disabled', 'This account is disabled. Enable it first, then send a new sign-up link.');
+    }
+    if (!user) [user] = await trx('users').insert({ email, status: 'invited' }).returning(['id', 'status']);
+    // invites.invited_by is required. The very first admin is created from the command
+    // line with nobody to name, so their invite names themselves; the audit row below
+    // records who really issued it ('command line').
+    const inviter = invitedBy ?? req?.user?.id ?? user.id;
+    // Only the newest link works. Not audited as a withdrawal: the user.invite row
+    // below already says a new link replaced the old one.
+    await endOpenInvites(trx, req, { id: user.id, email }, { audit: false });
+    const [invite] = await trx('invites')
+      .insert({ email, token_hash: hashToken(token), invited_by: inviter, expires_at: trx.raw('now() + make_interval(days => ?)', [INVITE_DAYS]) })
+      .returning(['id', 'expires_at']);
+    const ids = await roleIds(trx, roles);
+    await trx('invite_roles').insert(ids.map((r) => ({ invite_id: invite.id, role_id: r.id })));
+    await audit(req, { action: 'user.invite', entityType: 'user', entityId: user.id, actorLabel, after: { email, roles, expiresAt: invite.expires_at, existingAccount: user.status !== 'invited' } }, trx);
+    return { token, url: inviteUrl(token), expiresAt: invite.expires_at, inviteId: invite.id, userId: user.id };
+  });
+}
+
+/**
+ * Withdraw every open invite for this person (Team screen): the links stop working at
+ * once. The invite rows stay (expired now) so the history of who was invited remains.
+ * @returns {Promise<number>} how many open links were ended
+ */
+export async function withdrawInvite(userId, req) {
+  return db.transaction(async (trx) => {
+    const user = await trx('users').where('id', userId).forUpdate().first('id', 'email');
+    if (!user) throw new HttpError(404, 'not_found', 'That person was not found.');
+    return (await endOpenInvites(trx, req, user)).length;
+  });
+}
+
+/**
+ * The hourly "expire invites" job (§12, src/jobs/auth.js). A link already stops working
+ * the moment expires_at passes (findInvite compares it with now()), so an hour's delay
+ * here can never leave a dead link usable; storing an "expired" flag would only be a
+ * second copy of that comparison. What the job adds is the record: each link that ran
+ * out unused gets one user.invite_expire row in Activity, so the owner can see who
+ * never signed up and send a new link.
+ *
+ * Withdrawn and replaced links are not "expired": endOpenInvites moves their expires_at
+ * to the moment they were ended, so only a link that lived its full INVITE_DAYS
+ * (created_at and expires_at come from the same now() in createInvite) qualifies.
+ * Idempotent: a link that already has its row is skipped, so a rerun after a restart
+ * writes nothing new.
+ * @returns {Promise<{expired: number}>}
+ */
+export async function expireInvites() {
+  return db.transaction(async (trx) => {
+    const lapsed = await trx('invites as i')
+      .join('users as u', 'u.email', 'i.email')
+      .whereNull('i.accepted_at')
+      .where('i.expires_at', '<=', trx.fn.now())
+      .whereRaw('i.expires_at >= i.created_at + make_interval(days => ?)', [INVITE_DAYS])
+      .whereNotExists(function alreadyRecorded() {
+        this.select(1)
+          .from('audit_log as a')
+          .where('a.action', 'user.invite_expire')
+          .where('a.entity_type', 'user')
+          .whereRaw('a.entity_id = u.id::text')
+          .whereRaw("(a.after ->> 'inviteId')::bigint = i.id");
+      })
+      .orderBy('i.id')
+      .select('i.id', 'i.email', 'i.expires_at', 'u.id as user_id');
+    for (const row of lapsed) {
+      await audit(null, {
+        action: 'user.invite_expire',
+        entityType: 'user',
+        entityId: row.user_id,
+        actorLabel: 'system',
+        after: { inviteId: row.id, email: row.email, expiredAt: row.expires_at },
+      }, trx);
+    }
+    return { expired: lapsed.length };
+  });
+}
+
+/**
+ * Look up an invite by its token. 'disabled': the link is still in date but the account
+ * it belongs to was disabled, so it cannot be used (see setUserStatus).
+ * @returns {Promise<{state: 'open'|'expired'|'used'|'disabled'|'unknown', invite?: {id: number, email: string, roles: string[], expiresAt: Date}}>}
+ */
+export async function findInvite(token, q = db) {
+  if (!/^[A-Za-z0-9_-]{40,64}$/.test(String(token ?? ''))) return { state: 'unknown' };
+  const row = await q('invites as i')
+    .leftJoin('invite_roles as ir', 'ir.invite_id', 'i.id')
+    .leftJoin('roles as r', 'r.id', 'ir.role_id')
+    .leftJoin('users as u', 'u.email', 'i.email')
+    .where('i.token_hash', hashToken(token))
+    .groupBy('i.id', 'u.status')
+    .first(
+      'i.id', 'i.email', 'i.expires_at', 'i.accepted_at', 'i.invited_by', 'u.status as account_status',
+      q.raw('i.expires_at <= now() as expired'),
+      q.raw("coalesce(array_agg(r.key order by r.key) filter (where r.key is not null), '{}') as roles"),
+    );
+  if (!row) return { state: 'unknown' };
+  const invite = { id: row.id, email: row.email, roles: row.roles, expiresAt: row.expires_at, invitedBy: row.invited_by };
+  if (row.accepted_at) return { state: 'used', invite };
+  if (row.expired) return { state: 'expired', invite };
+  if (row.account_status === 'disabled') return { state: 'disabled', invite };
+  return { state: 'open', invite };
+}
+
+/**
+ * Accept an invite (§9.11): set the name and password, activate the account, grant the
+ * invite's roles, and end any older sessions (when the invite replaced a lost password
+ * or phone, those sessions belong to the old credentials). MFA enrolment follows in
+ * the route. Throws 410 invite_invalid when the token is unknown, used or expired, or
+ * the account was disabled, and 400 password_<reason> when the password fails §15.
+ *
+ * Granting the invite's roles is safe for an existing account because its links only
+ * ever carry the roles it holds now: setUserRoles and setUserStatus end open links in
+ * the same transaction as the change.
+ * @returns {Promise<object>} the activated user
+ */
+export async function acceptInvite(token, { displayName, password }, req) {
+  const name = String(displayName ?? '').trim().replace(/\s+/g, ' ');
+  if (!name || name.length > 120) throw new HttpError(400, 'name_invalid', 'Please enter your name.');
+  const invalid = () => new HttpError(410, 'invite_invalid', 'This invite link can no longer be used.');
+  return db.transaction(async (trx) => {
+    const peek = await findInvite(token, trx);
+    if (peek.state !== 'open') throw invalid();
+    // Locks are taken account row first, then invite rows, the same order as
+    // createInvite, setUserRoles and setUserStatus, so a role change or a disable racing
+    // this acceptance waits for it (or it for them) instead of deadlocking. The invite
+    // lock also serialises two simultaneous acceptances of one link. Re-read after both.
+    let user = await trx('users').where('email', peek.invite.email).forUpdate().first('id', 'status', 'mfa_enabled');
+    await trx('invites').where('id', peek.invite.id).forUpdate().first('id');
+    const found = await findInvite(token, trx);
+    if (found.state !== 'open') throw invalid();
+    const { invite } = found;
+    const problem = passwordProblem(password, { email: invite.email });
+    if (problem) throw new HttpError(400, `password_${problem}`, 'Please choose a different password.');
+
+    if (!user) [user] = await trx('users').insert({ email: invite.email, status: 'invited' }).returning(['id', 'status', 'mfa_enabled']);
+    const before = await getUser(user.id, trx);
+
+    await trx('users').where('id', user.id).update({
+      display_name: name,
+      password_hash: await hashPassword(password),
+      status: 'active',
+      failed_logins: 0,
+      locked_until: null,
+      // New credentials mean new MFA: the invite may exist because the old phone is gone.
+      mfa_enabled: false,
+      mfa_secret_enc: null,
+      mfa_last_step: null,
+    });
+    await trx('mfa_recovery_codes').where('user_id', user.id).delete();
+    await trx.raw(
+      `insert into user_roles (user_id, role_id, granted_by)
+       select ?, ir.role_id, ? from invite_roles ir where ir.invite_id = ?
+       on conflict (user_id, role_id) do nothing`,
+      [user.id, invite.invitedBy === user.id ? null : invite.invitedBy, invite.id],
+    );
+    await trx('invites').where('id', invite.id).update({ accepted_at: trx.fn.now() });
+    await deleteSessions(trx, user.id);
+
+    const after = await getUser(user.id, trx);
+    await audit(req, {
+      action: 'user.invite_accept',
+      entityType: 'user',
+      entityId: user.id,
+      actorUserId: user.id,
+      before: { status: before.status, roles: before.roles, mfaEnabled: before.mfaEnabled },
+      after: { status: after.status, roles: after.roles, displayName: after.displayName },
+    }, trx);
+    for (const role of after.roles.filter((r) => !before.roles.includes(r))) {
+      await audit(req, { action: 'user.role_grant', entityType: 'user', entityId: user.id, actorUserId: user.id, after: { role, viaInvite: invite.id } }, trx);
+    }
+    return after;
+  });
+}

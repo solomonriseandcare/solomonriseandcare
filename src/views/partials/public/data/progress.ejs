@@ -1,0 +1,16 @@
+<%#
+  A project's progress bar (§5.3 v_project_progress, §6.3): completion % or on-schedule %,
+  with words that say which one it is ("labelled to match"). The number is the view's
+  public_progress_pct, worked out as if entries still waiting for review did not exist
+  (§2.2): sending an entry never moves the public bar, approving it does. Nothing is
+  measured yet → the words say so and no bar is drawn, since an empty bar would read as
+  0% done.
+    progress  { kind, pct, labelKey } from toProject() in src/routes/public.js
+    id        unique on the page, ties the bar to its words (aria-labelledby)
+-%>
+<div class="progress">
+  <%- cms.text(progress.labelKey, { attrs: { class: 'progress__label', id: `${id}-label` }, vars: { count: progress.pct ?? '' } }) %>
+<% if (progress.pct != null) { -%>
+  <progress max="100" value="<%= progress.pct %>" aria-labelledby="<%= id %>-label"></progress>
+<% } -%>
+</div>

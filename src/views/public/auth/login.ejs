@@ -1,0 +1,33 @@
+<%# Staff sign-in (§6.3, §10.10). Every word comes from src/content/pages/auth.js.
+    The autocomplete hints let password managers fill and save credentials, and nothing
+    blocks pasting (§15 "allow paste and password managers"). %>
+<section class="auth" aria-labelledby="auth-title">
+  <%- cms.text('auth.login.title', { tag: 'h1', attrs: { id: 'auth-title', class: 'auth__title' } }) %>
+  <%- cms.text('auth.login.intro', { tag: 'p', attrs: { class: 'auth__intro' } }) %>
+  <% if (signedOut) { %>
+  <div class="notice auth__notice" role="status"><%- cms.text('auth.login.signed_out', { tag: 'p' }) %></div>
+  <% } %>
+  <%- include('_error', { error }) %>
+  <form class="form auth__form" method="post" action="/login">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <% if (next) { %><input type="hidden" name="next" value="<%= next %>"><% } %>
+    <div class="field">
+      <label class="field__label" for="login-email"><%- cms.text('auth.login.email_label') %></label>
+      <input class="control" id="login-email" name="email" type="email" autocomplete="username" spellcheck="false"
+             maxlength="254" required value="<%= email %>"<% if (error) { %> aria-describedby="form-error" aria-invalid="true"<% } %>>
+    </div>
+    <div class="field">
+      <label class="field__label" for="login-password"><%- cms.text('auth.login.password_label') %></label>
+      <input class="control" id="login-password" name="password" type="password" autocomplete="current-password"
+             maxlength="1024" required<% if (error) { %> aria-describedby="form-error" aria-invalid="true"<% } %>>
+    </div>
+    <div class="button-row">
+      <button class="button button--primary" type="submit"><%- cms.text('auth.login.submit') %></button>
+    </div>
+  </form>
+  <div class="auth__aside">
+    <%- cms.text('auth.login.invite_note', { tag: 'p' }) %>
+    <p><%- cms.link('auth.login.invite_link') %></p>
+    <%- cms.text('auth.login.help', { tag: 'p', attrs: { class: 'field__help' } }) %>
+  </div>
+</section>

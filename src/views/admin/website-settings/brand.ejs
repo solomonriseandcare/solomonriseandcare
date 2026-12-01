@@ -1,0 +1,126 @@
+<%#
+  Website → Brand (§6.4, §6.5, §8.6): the logo, the site name and the accent colour.
+  Locals: logo (block, or null in a build without a logo block), logoChoices [{id,
+  label, thumbWidth, thumbHeight, isExample, usable}], logoValue, standardLogo ({src,
+  thumbWidth, thumbHeight} of the code's default, or null), names [block],
+  accent (block or null), accentValue, accentCheck (checkAccent result plus `lines`),
+  liveAccentFellBack, defaultAccent, values, errors, savedFirst, history, canEdit,
+  canPublish, needsApproval, summary, seen, when, currentText(block).
+
+  The live contrast check, the colour picker, the coloured samples and the logo upload
+  are added by public/js/admin/settings.js; the server shows the same figures and
+  refuses the same colours without it.
+%>
+<header class="page-header">
+  <h1 class="page-header__title">Brand</h1>
+  <p class="page-header__lede">The logo, name and colour used across the public website.</p>
+</header>
+<p><a href="/admin/website">Back to Website</a></p>
+
+<%- include('_errors') %>
+
+<form method="post" action="/admin/website/brand" class="form" novalidate>
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+
+  <% if (logo) { const err = errors[logo.key]; %>
+  <fieldset class="fieldset" id="<%= logo.anchor %>"<% if (err) { %> aria-describedby="brand-logo-error"<% } %>>
+    <legend class="fieldset__legend">Logo</legend>
+    <p class="field__help">Shown at the top of every page, on a dark background, so choose a light or white version. The site name is written beside it. The logo files from the brand kit are already in <a href="/admin/media">Photos &amp; files</a>.<% if (canEdit) { %> <span data-logo-upload-fallback>To use another picture, upload it there first (as a PNG, JPEG or WebP image), then choose it here.</span><% } %></p>
+    <%- include('_status', { block: logo }) %>
+    <p class="field__help" data-logo-thumb-note hidden>Each picture is shown on the dark colour of the top bar, as visitors will see it. A logo you can’t see here won’t show on the website either.</p>
+    <div class="check-list" data-logo-choices>
+      <div class="check">
+        <input type="radio" id="brand-logo-standard" name="logo" value=""<% if (!logoValue) { %> checked<% } %><% if (!canEdit) { %> disabled<% } %>>
+        <label for="brand-logo-standard">
+          <% if (standardLogo) { %><img src="<%= standardLogo.src %>" alt="" width="<%= standardLogo.thumbWidth %>" height="<%= standardLogo.thumbHeight %>" decoding="async" class="logo-choice__thumb" data-logo-thumb><% } %>
+          The standard SRCA logo from the brand kit
+        </label>
+      </div>
+      <% for (const c of logoChoices) { %>
+      <div class="check">
+        <input type="radio" id="brand-logo-<%= c.id %>" name="logo" value="<%= c.id %>"<% if (logoValue === c.id) { %> checked<% } %><% if (!canEdit) { %> disabled<% } %>>
+        <label for="brand-logo-<%= c.id %>">
+          <img src="/media/<%= c.id %>?size=thumb" alt="" width="<%= c.thumbWidth %>" height="<%= c.thumbHeight %>" loading="lazy" decoding="async" class="logo-choice__thumb" data-logo-thumb>
+          <%= c.label %>
+          <% if (c.isExample) { %><span class="badge badge--example">Example</span><% } %>
+          <% if (!c.usable) { %><span class="badge badge--danger">Can’t be shown publicly</span><% } %>
+        </label>
+      </div>
+      <% } %>
+    </div>
+    <% if (canEdit) { %>
+    <%# Shown by settings.js: the picture is shrunk and stripped of camera details in the
+        browser before it is sent (resize.js), so without the script the upload goes
+        through Photos & files, as the sentence above says. No name attribute: the file
+        goes to the library on its own, and only the chosen picture's id is saved. %>
+    <div class="field" data-logo-upload hidden>
+      <label class="field__label" for="brand-logo-upload">Or upload a new logo</label>
+      <span class="field__help" id="brand-logo-upload-help">A PNG, JPEG or WebP image; a PNG with a see-through background looks best. It is added to Photos &amp; files and chosen in the list above. Visitors see it once you publish.</span>
+      <input class="control" type="file" id="brand-logo-upload" accept="image/png,image/jpeg,image/webp" aria-describedby="brand-logo-upload-help" data-logo-upload-input>
+      <progress max="1" value="0" hidden aria-label="Upload progress" data-logo-upload-bar></progress>
+      <p class="field__help" role="status" data-logo-upload-status></p>
+    </div>
+    <% } %>
+    <% if (err) { %><p class="field__error" id="brand-logo-error"><%= err %></p><% } %>
+    <%- include('_versions', { block: logo, versions: history[logo.key] ?? [] }) %>
+  </fieldset>
+  <% } %>
+
+  <% if (names.length) { %>
+  <fieldset class="fieldset">
+    <legend class="fieldset__legend">Name</legend>
+    <% for (const block of names) { %>
+    <%- include('_field', { block, value: values[block.key] ?? currentText(block), error: errors[block.key], versions: history[block.key] ?? [] }) %>
+    <% } %>
+    <p class="field__help">The name is also written in the browser tab title and the copyright line. Change those in <a href="/admin/website/navigation">Navigation &amp; footer</a>.</p>
+  </fieldset>
+  <% } %>
+
+  <% if (accent) { const err = errors[accent.key]; %>
+  <fieldset class="fieldset" id="<%= accent.anchor %>" data-accent>
+    <legend class="fieldset__legend">Accent colour</legend>
+    <p class="field__help" id="brand-accent-rules">Used for buttons, lines and highlights. To stay readable it needs at least 3:1 against both the light and the dark backgrounds, and words on buttons need 4.5:1. Button words switch between dark brown and white by themselves.</p>
+    <%- include('_status', { block: accent }) %>
+    <% if (liveAccentFellBack) { %>
+    <div class="notice notice--warning"><p>The colour saved for the website doesn’t pass these checks, so visitors see the original coral instead.</p></div>
+    <% } %>
+    <div class="field">
+      <label class="field__label" for="brand-accent">Colour code</label>
+      <span class="field__help" id="brand-accent-help">A # followed by six letters or numbers, for example <%= defaultAccent %> (the original coral).</span>
+      <input class="control" type="text" id="brand-accent" name="accent" value="<%= accentValue %>" maxlength="7" spellcheck="false" autocomplete="off"
+        data-accent-input aria-describedby="brand-accent-help brand-accent-result"<% if (!accentCheck.ok) { %> aria-invalid="true"<% } %><% if (!canEdit) { %> readonly<% } %>>
+    </div>
+    <div id="brand-accent-result" data-accent-result aria-live="polite">
+      <p class="badge <%= accentCheck.ok ? 'badge--ok' : 'badge--danger' %>"><%= accentCheck.ok ? 'Readable: this colour can be used' : 'This colour can’t be used' %></p>
+      <% for (const p of accentCheck.problems) { %><p class="field__error"><%= p.message %></p><% } %>
+      <% for (const n of accentCheck.notes) { %><p class="field__help"><%= n %></p><% } %>
+      <% for (const line of accentCheck.lines) { %><p class="field__help"><%= line %></p><% } %>
+    </div>
+    <div data-accent-samples hidden>
+      <p><span class="button" data-sample="button">A button in this colour</span></p>
+      <p data-sample="on-dark">A highlight on the dark background</p>
+      <p data-sample="on-light">A line on the light background</p>
+    </div>
+    <% if (canEdit) { %>
+    <p class="button-row">
+      <button type="submit" class="button" form="brand-reset">Reset to default</button>
+    </p>
+    <% } %>
+    <%- include('_versions', { block: accent, versions: history[accent.key] ?? [] }) %>
+  </fieldset>
+  <% } %>
+
+  <%- include('_publish') %>
+</form>
+
+<% if (accent && canEdit) { %>
+<%# Its own form, so pressing Enter in a field never resets the colour. %>
+<form id="brand-reset" method="post" action="/admin/website/brand" hidden>
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <input type="hidden" name="action" value="reset_accent">
+  <input type="hidden" name="seen:<%= accent.key %>" value="<%= seen[accent.key] %>">
+</form>
+<% } %>
+<%- include('_restore-form', { back: 'brand' }) %>
+<script type="module" src="<%= asset('/js/admin/stories.js') %>"></script>
+<script type="module" src="<%= asset('/js/admin/settings.js') %>"></script>

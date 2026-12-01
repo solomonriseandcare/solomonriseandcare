@@ -1,0 +1,31 @@
+<%#
+  The bottom of each screen (§8.5): how many changes are waiting, then Save draft,
+  Publish changes (or "Send for approval" for an editor while approval is required,
+  §4 note 1) and Discard. "Save draft" comes first so pressing Enter in a field only
+  ever saves a draft.
+  Locals: canEdit, canPublish, needsApproval, summary {pending, waiting}.
+%>
+<div class="panel" id="publish">
+  <% if (summary.pending) { %>
+  <p><strong><%= summary.pending %> <%= summary.pending === 1 ? 'change is' : 'changes are' %> not on the website yet.</strong>
+    <% if (summary.waiting) { %><%= summary.waiting === summary.pending ? (summary.pending === 1 ? 'It is' : 'They are') : `${summary.waiting} of them ${summary.waiting === 1 ? 'is' : 'are'}` %> waiting for an admin’s approval.<% } %></p>
+  <% } else { %>
+  <p>Everything on this page is on the website.</p>
+  <% } %>
+  <% if (canEdit) { %>
+  <p class="button-row">
+    <button type="submit" class="button" name="action" value="save">Save draft</button>
+    <% if (canPublish) { %>
+    <button type="submit" class="button button--primary" name="action" value="publish"><%= needsApproval ? 'Send for approval' : 'Publish changes' %></button>
+    <% if (summary.pending) { %>
+    <button type="submit" class="button button--danger" name="action" value="discard"
+      data-confirm="Throw away the changes that aren’t published yet? The website stays as it is, and the discarded words stay under “Earlier versions”."
+      data-confirm-title="Discard unpublished changes" data-confirm-label="Discard">Discard unpublished changes</button>
+    <% } %>
+    <% } %>
+  </p>
+  <% if (needsApproval) { %><p class="field__help">Approval before publishing is switched on, so an admin checks your changes before they go live.</p><% } %>
+  <% } else { %>
+  <p class="field__help">You can look at these settings. Ask an editor or an admin to change them.</p>
+  <% } %>
+</div>

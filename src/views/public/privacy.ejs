@@ -1,0 +1,13 @@
+<%# Privacy policy (§6.3, §14, §15): editable formatted text seeded from the "Policy
+    text" section of docs/PRIVACY_POLICY.md, with the "Draft for SRCA review" notice
+    above it until the owner clears that block. -%>
+<%- include("../partials/public/page-hero", { hero }) %>
+
+<section class="section">
+  <div class="wrap stack">
+<% if (cms.value('privacy.draft_notice') || editMode) { -%>
+    <%- cms.text('privacy.draft_notice', { tag: 'p', attrs: { class: 'draft-notice' } }) %>
+<% } -%>
+    <%- cms.rich('privacy.body', { attrs: { class: 'prose' } }) %>
+  </div>
+</section>

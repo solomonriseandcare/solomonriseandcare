@@ -1,0 +1,48 @@
+<%# Contact (§6.3): the named contact people (an editable list, a placeholder until SRCA
+    names them, §8.8), the office details and email, and the shared inquiry form with
+    the type chosen by the visitor (default "Other"; the form reads ?type= and
+    ?project= itself, src/routes/site/inquiries.js). #message-form is the form's address for
+    links such as Get involved → "Volunteer or mentor".
+
+    The email is the footer's block, so it is set once. As in the footer, it becomes a
+    mailto: link only once the owner has typed something shaped like an address. -%>
+<%
+  const people = cms.list('contact.people.items');
+  const email = String(cms.value('global.footer.email') ?? '').trim();
+  const isEmail = !cms.isPlaceholder('global.footer.email') && /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(email);
+-%>
+<%- include("../partials/public/page-hero", { hero }) %>
+
+<div class="section">
+  <div class="wrap contact">
+    <div class="contact__info stack">
+      <section aria-labelledby="contact-people-heading">
+        <%- cms.text('contact.people.heading', { tag: 'h2', attrs: { id: 'contact-people-heading' } }) %>
+<% if (people.length) { -%>
+        <ul class="people people--compact">
+<% for (const item of people) { -%>
+          <%- include('../partials/public/person-card', { item, emailLabelKey: 'contact.people.email_label' }) %>
+<% } -%>
+        </ul>
+<% } else { -%>
+        <%- cms.text('contact.people.empty', { tag: 'p' }) %>
+<% } -%>
+      </section>
+
+      <section aria-labelledby="contact-details-heading">
+        <%- cms.text('contact.details.heading', { tag: 'h2', attrs: { id: 'contact-details-heading' } }) %>
+        <%- cms.rich('contact.details.body', { attrs: { class: 'prose' } }) %>
+<% if (isEmail) { -%>
+        <p><%- cms.text('global.footer.email_label') %> <%- cms.text('global.footer.email', { tag: 'a', attrs: { href: `mailto:${email}` } }) %></p>
+<% } else { -%>
+        <%- cms.text('global.footer.email', { tag: 'p' }) %>
+<% } -%>
+      </section>
+    </div>
+
+    <section class="contact__form" id="message-form" aria-labelledby="contact-form-heading">
+      <%- cms.text('contact.form.heading', { tag: 'h2', attrs: { id: 'contact-form-heading' } }) %>
+      <%- include('../partials/public/inquiry-form') %>
+    </section>
+  </div>
+</div>

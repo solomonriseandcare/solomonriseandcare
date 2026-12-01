@@ -1,0 +1,38 @@
+<%#
+  Needs changes, Reject or Withdraw (§9.7): each needs a written comment, so each has
+  its own page. Being a separate step, it is also the confirmation a destructive action
+  needs (§9.1), with or without JavaScript.
+  Locals: action ('needs-changes' | 'reject' | 'withdraw'), d (the action's wording
+  from routes/admin/entries.js), entry, value, error, closesConflict (Reject or
+  Withdraw on an entry with a phone version waiting for a choice).
+%>
+<p><a href="/admin/entries/<%= entry.id %>">← Back to the entry</a></p>
+<section class="confirm-page" aria-labelledby="decide-heading">
+  <h1 id="decide-heading" class="page-header__title"><%= d.heading %></h1>
+  <dl class="details-list">
+    <dt>Entry</dt><dd><%= entry.entryTypeLabel %>: <%= entry.projectName %></dd>
+    <dt>Sent by</dt><dd><%= entry.submittedByName %></dd>
+    <dt>Visit date</dt><dd><%= entry.visitDateText %></dd>
+  </dl>
+  <p><%= d.explain %></p>
+  <% if (closesConflict) { %>
+  <p class="notice notice--warning">This entry also has a version from the phone waiting for a choice. <%= action === 'reject' ? 'Rejecting' : 'Withdrawing' %> the entry marks that version as not used; it stays in the entry’s history.</p>
+  <% } %>
+  <% if (error) { %>
+  <div class="notice notice--error" role="alert" tabindex="-1" id="form-errors"><p><%= error %></p></div>
+  <% } %>
+  <form method="post" action="/admin/entries/<%= entry.id %>/<%= action %>" class="form" novalidate>
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="expectedVersion" value="<%= entry.version %>">
+    <div class="field">
+      <label class="field__label" for="decide-text"><%= d.label %></label>
+      <span class="field__help" id="decide-text-help"><%= d.help %></span>
+      <textarea class="control" id="decide-text" name="<%= d.field %>" maxlength="2000" required aria-describedby="decide-text-help<%= error ? ' decide-text-error' : '' %>"<% if (error) { %> aria-invalid="true"<% } %>><%= value %></textarea>
+      <% if (error) { %><p class="field__error" id="decide-text-error"><%= error %></p><% } %>
+    </div>
+    <p class="button-row">
+      <button type="submit" class="button <%= d.danger ? 'button--danger' : 'button--primary' %>"><%= d.button %></button>
+      <a class="button" href="/admin/entries/<%= entry.id %>">Cancel</a>
+    </p>
+  </form>
+</section>

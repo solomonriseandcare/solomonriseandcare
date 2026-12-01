@@ -1,0 +1,80 @@
+<%#
+  Website → Edit pages (§8.3): the page in an iframe at /{path}?edit=1, the selected
+  item's controls in a side panel, a Phone / Tablet / Desktop width toggle, and
+  Publish changes (or Send for approval, §4 note 1) with a summary first.
+  public/js/admin/editor.js draws everything interactive; without JavaScript the page
+  points to All text & images instead.
+  Locals: pages [{name, label, path}], current, unmapped (a page with nothing to show
+  here), editorData (for the script), canEdit, canPublish, sendForApproval.
+%>
+<link rel="stylesheet" href="<%= asset('/css/editor.css') %>">
+<header class="page-header">
+  <h1 class="page-header__title">Edit pages</h1>
+  <p class="page-header__lede"><%= canEdit ? 'Click any outlined text, picture or button on the page to change it. Changes save as drafts by themselves.' : 'Click any outlined text, picture or button to see where it comes from. Only editors and admins can change the website.' %></p>
+</header>
+
+<noscript>
+  <p class="notice notice--warning">The visual editor needs JavaScript. <a href="/admin/website/text">All text &amp; images</a> lists every text and picture with the same controls.</p>
+</noscript>
+<% if (unmapped) { %>
+<p class="notice">“<%= unmapped %>” has no page of its own to show here. <a href="/admin/website/text?page=<%= encodeURIComponent(unmapped) %>">See its text in All text &amp; images</a>.</p>
+<% } %>
+
+<% if (!current) { %>
+<%- include('../../partials/admin/empty', { emptyTitle: 'No pages to show yet.', emptyText: 'Use All text & images to change the website’s text.', emptyAction: { href: '/admin/website/text', label: 'All text & images' } }) %>
+<% } else { %>
+<div class="site-editor" data-site-editor>
+  <div class="site-editor__bar">
+    <form class="site-editor__page" method="get" action="/admin/website/edit" data-editor-page-form>
+      <label class="field__label" for="editor-page">Page</label>
+      <div class="site-editor__page-row">
+        <select id="editor-page" name="page" data-editor-page>
+          <% for (const p of pages) { %>
+          <option value="<%= p.name %>"<%= p.name === current.name ? ' selected' : '' %>><%= p.label %></option>
+          <% } %>
+        </select>
+        <button type="submit" class="button" data-editor-page-open>Open</button>
+      </div>
+    </form>
+    <div class="site-editor__widths" role="group" aria-label="Preview width">
+      <button type="button" class="button site-editor__width" data-editor-width="phone" aria-pressed="false">Phone</button>
+      <button type="button" class="button site-editor__width" data-editor-width="tablet" aria-pressed="false">Tablet</button>
+      <button type="button" class="button site-editor__width" data-editor-width="desktop" aria-pressed="true">Desktop</button>
+    </div>
+    <div class="site-editor__actions">
+      <p class="site-editor__status" role="status" data-editor-status></p>
+      <div class="button-row">
+        <button type="button" class="button" data-editor-everything>Everything on this page</button>
+        <% if (canPublish) { %>
+        <button type="button" class="button button--primary" data-editor-publish><%= sendForApproval ? 'Send for approval' : 'Publish changes' %></button>
+        <% } %>
+      </div>
+    </div>
+  </div>
+
+  <div class="site-editor__body">
+    <div class="site-editor__stage" data-editor-stage>
+      <iframe class="site-editor__frame" data-editor-frame title="<%= current.label %> page, as visitors see it, with your drafts" src="<%= current.path %>?edit=1"></iframe>
+    </div>
+    <aside class="site-editor__panel" aria-labelledby="editor-panel-title" data-editor-panel tabindex="-1">
+      <h2 id="editor-panel-title" class="site-editor__panel-title">Choose something to change</h2>
+      <p>Click any outlined text, picture or button on the page. You can also press Tab to move through them and Enter to choose one.</p>
+      <p>Text that isn’t on the page itself, such as the title in the browser tab, is under <strong>Everything on this page</strong>.</p>
+    </aside>
+  </div>
+</div>
+
+<dialog class="editor-dialog" data-publish-dialog aria-labelledby="publish-dialog-title">
+  <form method="dialog" class="editor-dialog__form">
+    <h2 id="publish-dialog-title" data-publish-title>Publish changes</h2>
+    <div data-publish-body></div>
+    <div class="button-row">
+      <button type="button" class="button button--primary" data-publish-confirm>Publish now</button>
+      <button type="submit" class="button" value="cancel">Cancel</button>
+    </div>
+  </form>
+</dialog>
+<% } %>
+
+<script type="application/json" id="site-editor-data"><%- jsonForScript(editorData) %></script>
+<script type="module" src="<%= asset('/js/admin/editor.js') %>"></script>

@@ -1,0 +1,57 @@
+<%#
+  Footer on every public page (§6.2): the call-to-action band, then the small links,
+  the contact email, the copyright line and the map credit. Every word is a CMS block
+  (src/content/pages/global.js); the year is the only value filled in here (§8.1).
+  Contact keeps the same place on every page (WCAG 3.2.6, §16).
+-%>
+<%
+  const FOOTER_LINKS = [
+    ['about', '/about'],
+    ['impact', '/about/impact'],
+    // There is no Our work index page (§6.3 has one page per pillar); Our impact is
+    // the hub whose "Our work" cards link to all three.
+    ['our_work', '/about/impact#our-work'],
+    ['businesses', '/our-businesses'],
+    ['accountability', '/about/accountability'],
+    ['project_board', '/get-involved/project-board'],
+    ['privacy', '/privacy'],
+    ['accessibility', '/accessibility'],
+  ];
+  // The email block starts as an honest placeholder sentence (§8.8). It only becomes a
+  // mailto: link once the owner has replaced it with something shaped like an address,
+  // so the placeholder is never offered as something to click.
+  const email = String(cms.value('global.footer.email') ?? '').trim();
+  const isEmail = !cms.isPlaceholder('global.footer.email') && /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(email);
+-%>
+<footer class="site-footer surface-dark">
+  <section class="site-footer__cta" aria-labelledby="site-footer-heading">
+    <div class="wrap">
+      <%- cms.text('global.footer.cta_heading', { tag: 'h2', attrs: { id: 'site-footer-heading', class: 'site-footer__heading' } }) %>
+      <%- cms.text('global.footer.cta_text', { tag: 'p', attrs: { class: 'site-footer__text' } }) %>
+      <div class="site-footer__buttons">
+        <%- cms.text('global.footer.cta_get_involved', { tag: 'a', attrs: { href: '/get-involved', class: 'button button--primary button--large' } }) %>
+        <%- cms.text('global.footer.cta_contact', { tag: 'a', attrs: { href: '/contact', class: 'button button--on-dark button--large' } }) %>
+      </div>
+    </div>
+  </section>
+  <div class="site-footer__base">
+    <div class="wrap">
+      <nav aria-label="<%= cms.value('global.footer.links_label') %>">
+        <ul class="site-footer__links">
+<% for (const [key, href] of FOOTER_LINKS) { -%>
+          <li><%- cms.text(`global.footer.${key}`, { tag: 'a', attrs: { href, 'aria-current': locals.currentPath === href ? 'page' : false } }) %></li>
+<% } -%>
+        </ul>
+      </nav>
+      <div class="site-footer__meta">
+<% if (isEmail) { -%>
+        <p class="site-footer__email"><%- cms.text('global.footer.email_label') %> <%- cms.text('global.footer.email', { tag: 'a', attrs: { href: `mailto:${email}` } }) %></p>
+<% } else { -%>
+        <%- cms.text('global.footer.email', { tag: 'p', attrs: { class: 'site-footer__email' } }) %>
+<% } -%>
+        <%- cms.text('global.footer.copyright', { tag: 'p', vars: { year: new Date().getFullYear() } }) %>
+        <%- cms.text('global.footer.map_credit', { tag: 'p' }) %>
+      </div>
+    </div>
+  </div>
+</footer>

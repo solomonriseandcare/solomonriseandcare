@@ -1,0 +1,17 @@
+<%#
+  The shared confirmation dialog for destructive actions (§9.1). A form (or its
+  submit button) gets data-confirm="Delete this photo? This cannot be undone." and
+  optionally data-confirm-label="Delete photo" and data-confirm-title, and shell.js
+  opens this dialog before the form is sent. Scripts call confirmAction({...}) from
+  shell.js. Cancel is focused first so pressing Enter by habit never destroys anything.
+%>
+<dialog class="confirm-dialog" id="admin-confirm" aria-labelledby="admin-confirm-title" aria-describedby="admin-confirm-message">
+  <form method="dialog" class="confirm-dialog__form">
+    <h2 class="confirm-dialog__heading" id="admin-confirm-title">Are you sure?</h2>
+    <p class="confirm-dialog__text" id="admin-confirm-message"></p>
+    <p class="button-row">
+      <button type="submit" value="cancel" class="button" data-confirm-cancel autofocus>Cancel</button>
+      <button type="submit" value="confirm" class="button button--danger" data-confirm-ok>Yes, continue</button>
+    </p>
+  </form>
+</dialog>

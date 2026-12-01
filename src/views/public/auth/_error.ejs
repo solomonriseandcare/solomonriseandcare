@@ -1,0 +1,8 @@
+<%# Form-level error for the sign-in screens. `error` is a CMS key (never raw text) so
+    the wording stays editable; role="alert" announces it as soon as the page loads.
+    Inputs point at it with aria-describedby="form-error". %>
+<% if (error) { %>
+<div class="notice notice--error auth__error" id="form-error" role="alert">
+  <%- cms.text(error, { tag: 'p' }) %>
+</div>
+<% } %>

@@ -1,0 +1,27 @@
+<%#
+  Consented photos of a project or business (§6.3), as thumbnails (§16: thumbnails in
+  lists). Only media in v_media_public_usable reaches this partial (loadPhotos in
+  src/routes/public.js), and /media/:id answers 404 publicly for anything else, so a
+  withdrawn consent removes a photo from here and from the image URL alike (§9.9).
+    photos  photoView() items
+    name    the project or business name, for photos with no description of their own
+-%>
+<div class="card-grid photo-grid">
+<% for (const photo of photos) { -%>
+  <figure class="content-card photo-grid__item"<%- cms.source('media', photo.id) %>>
+    <div class="content-card__media">
+      <img src="<%= photo.src %>" alt="<%= photo.alt ?? cms.value('project.photos.alt', { vars: { project: name } }) %>"<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="lazy" decoding="async">
+    </div>
+<% if (photo.caption || photo.isExample) { -%>
+    <figcaption class="content-card__body">
+<% if (photo.isExample) { -%>
+      <span><%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %></span>
+<% } -%>
+<% if (photo.caption) { -%>
+      <span class="content-card__meta"><%= photo.caption %></span>
+<% } -%>
+    </figcaption>
+<% } -%>
+  </figure>
+<% } -%>
+</div>

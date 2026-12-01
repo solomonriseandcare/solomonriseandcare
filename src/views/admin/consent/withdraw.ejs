@@ -1,0 +1,64 @@
+<%#
+  Admin → People & consent → Record a withdrawal (§9.9: "date and reason"). The page
+  says exactly what will change before anything does, from the same data the cascade
+  uses, and is itself the confirmation step (no second pop-up). Everything listed
+  happens in one transaction when the button is pressed (services/consent.js
+  withdrawConsent).
+  Locals: consent, impact {photoCount, publicPhotoCount, storyCount,
+  publishedStoryCount, places, draftPlaces}, values, errors, today.
+%><%
+  const c = consent;
+  const err = (name) => errors[name];
+  const invalid = (name) => (err(name) ? ' aria-invalid="true"' : '');
+  const n = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+%>
+<header class="page-header">
+  <h1 class="page-header__title">Record a withdrawal</h1>
+  <p class="page-header__lede"><%= c.consenterName %> no longer agrees to appear in SRCA’s photos or stories (<%= c.subjectText %>).</p>
+</header>
+
+<% if (errors._form) { %>
+<div class="notice notice--error" role="alert" tabindex="-1" id="form-errors"><p><%= errors._form %></p></div>
+<% } else if (Object.keys(errors).length) { %>
+<div class="notice notice--error" role="alert" tabindex="-1" id="form-errors"><p>Please fix the highlighted parts below.</p></div>
+<% } %>
+
+<section class="admin-section" aria-labelledby="withdraw-what-title">
+  <h2 id="withdraw-what-title">What happens straight away</h2>
+  <ul>
+    <% if (impact.photoCount) { %>
+    <li><%= n(impact.photoCount, 'linked photo', 'linked photos') %> will be hidden from the website<% if (impact.publicPhotoCount) { %> (<%= impact.publicPhotoCount %> <%= impact.publicPhotoCount === 1 ? 'is' : 'are' %> on it now)<% } %>. <%= impact.photoCount === 1 ? 'It stays' : 'They stay' %> stored for SRCA’s records.</li>
+    <% } else { %>
+    <li>No photos are linked to this consent.</li>
+    <% } %>
+    <% if (impact.storyCount) { %>
+    <li><%= n(impact.storyCount, 'story', 'stories') %> will be withdrawn<% if (impact.publishedStoryCount) { %> and taken off the website<% } %>.</li>
+    <% } %>
+    <% for (const place of impact.places) { %>
+    <li><%= place.label %> will show another picture: an earlier one that can still be used, or the project’s next usable photo, or its illustration.</li>
+    <% } %>
+    <% if (impact.draftPlaces.length) { %>
+    <li><%= n(impact.draftPlaces.length, 'unpublished draft', 'unpublished drafts') %> using these photos will be changed to leave them out.</li>
+    <% } %>
+    <li>The withdrawal is written to the activity history. It can’t be undone; if the person agrees again later, add a new consent record.</li>
+  </ul>
+</section>
+
+<form method="post" action="/admin/consent/<%= c.id %>/withdraw" class="panel">
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <div class="field">
+    <label class="field__label" for="withdraw-date">Date they withdrew consent</label>
+    <input class="control" id="withdraw-date" name="withdrawnOn" type="date" max="<%= today %>" value="<%= values.withdrawnOn ?? '' %>"<%- invalid('withdrawnOn') %><% if (err('withdrawnOn')) { %> aria-describedby="withdraw-date-error"<% } %>>
+    <% if (err('withdrawnOn')) { %><p class="field__error" id="withdraw-date-error"><%= err('withdrawnOn') %></p><% } %>
+  </div>
+  <div class="field">
+    <label class="field__label" for="withdraw-reason">Reason</label>
+    <span class="field__help" id="withdraw-reason-help">For example “Asked the field officer in person on a visit”. Only staff see this.</span>
+    <textarea class="control" id="withdraw-reason" name="reason" rows="4" maxlength="1000" required aria-describedby="withdraw-reason-help<% if (err('reason')) { %> withdraw-reason-error<% } %>"<%- invalid('reason') %>><%= values.reason ?? '' %></textarea>
+    <% if (err('reason')) { %><p class="field__error" id="withdraw-reason-error"><%= err('reason') %></p><% } %>
+  </div>
+  <p class="button-row">
+    <button type="submit" class="button button--danger">Record withdrawal</button>
+    <a class="button" href="/admin/consent/<%= c.id %>">Cancel</a>
+  </p>
+</form>

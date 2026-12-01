@@ -1,0 +1,126 @@
+<%#
+  A project's Public text section (§9.6 "Publishable text: summary, goals, cover
+  image"; §5.1 versions). Saving makes a new draft version; Publish puts the draft on
+  the website (or, for an editor while approval is required, sends it for approval,
+  §4 note 1); every version stays in "See earlier versions" and can be restored into
+  a new draft.
+  Locals: project, tabs, activeTab, canEdit, values {summary, goals, coverMediaId},
+  errors, hasLive, hasDraft, versions [{id, versionNo, savedAt, savedBy, changeNote,
+  isLive, isDraft, summary, goals}], covers [{id, label}], canPublish,
+  sendsForApproval, approvalRequested, expectedUpdatedAt.
+%>
+<%- include('_tabs', { project, tabs, activeTab }) %>
+
+<section class="admin-section" aria-labelledby="text-title">
+  <h2 id="text-title">Public text</h2>
+  <p>
+    <% if (!hasLive) { %>Not published yet: the website has no text for this project.
+    <% } else if (hasDraft) { %>The website shows the published text. You have changes that are not published yet.
+    <% } else { %>The website shows this text.<% } %>
+    <% if (!project.isPublished) { %> The project itself is not shown on the website; turn that on in Details.<% } %>
+  </p>
+  <% if (approvalRequested) { %><p class="notice notice--warning">Sent for approval. An admin will publish it.</p><% } %>
+
+  <% if (canEdit) { %>
+  <%- include('_errors', { errors }) %>
+  <form method="post" action="/admin/projects/<%= project.id %>/text" class="form" novalidate>
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="expectedUpdatedAt" value="<%= expectedUpdatedAt %>">
+    <div class="field">
+      <label class="field__label" for="text-summary">Summary</label>
+      <span class="field__help" id="text-summary-help">A few sentences for the project page: what the project is and who it is for. Up to 4000 characters.</span>
+      <textarea class="control" id="text-summary" name="summary" maxlength="4000" aria-describedby="text-summary-help<%= errors.summary ? ' text-summary-error' : '' %>"<% if (errors.summary) { %> aria-invalid="true"<% } %>><%= values.summary %></textarea>
+      <% if (errors.summary) { %><p class="field__error" id="text-summary-error"><%= errors.summary %></p><% } %>
+    </div>
+    <div class="field">
+      <label class="field__label" for="text-goals">Goals</label>
+      <span class="field__help" id="text-goals-help">What the project aims to change. Numbers on the website come only from approved field entries, so describe aims here, not results.</span>
+      <textarea class="control" id="text-goals" name="goals" maxlength="4000" aria-describedby="text-goals-help<%= errors.goals ? ' text-goals-error' : '' %>"<% if (errors.goals) { %> aria-invalid="true"<% } %>><%= values.goals %></textarea>
+      <% if (errors.goals) { %><p class="field__error" id="text-goals-error"><%= errors.goals %></p><% } %>
+    </div>
+    <div class="field">
+      <label class="field__label" for="text-cover">Cover image</label>
+      <span class="field__help" id="text-cover-help"><%= covers.length ? 'Only images that may be shown publicly are listed: website images, and field photos whose consent allows it.' : 'No images can be used publicly yet. Add them in Photos & files.' %></span>
+      <select class="control" id="text-cover" name="coverMediaId" aria-describedby="text-cover-help<%= errors.coverMediaId ? ' text-cover-error' : '' %>"<% if (errors.coverMediaId) { %> aria-invalid="true"<% } %>>
+        <option value="">No cover image</option>
+        <% for (const c of covers) { %><option value="<%= c.id %>"<%= values.coverMediaId === c.id ? ' selected' : '' %>><%= c.label %></option><% } %>
+        <% if (values.coverMediaId && !covers.some((c) => c.id === values.coverMediaId)) { %><option value="<%= values.coverMediaId %>" selected>The current image (it can no longer be shown publicly)</option><% } %>
+      </select>
+      <% if (errors.coverMediaId) { %><p class="field__error" id="text-cover-error"><%= errors.coverMediaId %></p><% } %>
+    </div>
+    <div class="field">
+      <label class="field__label" for="text-note">What changed (optional)</label>
+      <span class="field__help" id="text-note-help">A short note shown in the list of earlier versions.</span>
+      <input class="control" id="text-note" name="changeNote" type="text" maxlength="500" aria-describedby="text-note-help">
+    </div>
+    <p class="button-row">
+      <button type="submit" class="button" name="action" value="save">Save draft</button>
+      <% if (canPublish) { %>
+      <button type="submit" class="button button--primary" name="action" value="publish"><%= sendsForApproval ? 'Send for approval' : 'Publish' %></button>
+      <% } %>
+    </p>
+  </form>
+  <% } else { %>
+  <section class="panel" aria-labelledby="text-current-title">
+    <h3 id="text-current-title">Current text</h3>
+    <dl class="details-list">
+      <dt>Summary</dt><dd><%= values.summary || 'None yet' %></dd>
+      <dt>Goals</dt><dd><%= values.goals || 'None yet' %></dd>
+    </dl>
+  </section>
+  <% } %>
+</section>
+
+<section class="admin-section" aria-labelledby="versions-title">
+  <h2 id="versions-title">See earlier versions</h2>
+  <% if (versions.length) { %>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th scope="col">Version</th>
+          <th scope="col">Saved</th>
+          <th scope="col">Note</th>
+          <th scope="col">Text</th>
+          <% if (canEdit) { %><th scope="col">Actions</th><% } %>
+        </tr>
+      </thead>
+      <tbody>
+        <% for (const v of versions) { %>
+        <tr>
+          <th scope="row">
+            <%= v.versionNo %>
+            <% if (v.isLive) { %><span class="badge badge--ok">On the website</span><% } %>
+            <% if (v.isDraft) { %><span class="badge badge--waiting">Draft</span><% } %>
+          </th>
+          <td><%= v.savedAt %><br><span class="field__help"><%= v.savedBy %></span></td>
+          <td><%= v.changeNote ?? '' %></td>
+          <td>
+            <details>
+              <summary>Preview version <%= v.versionNo %></summary>
+              <p><strong>Summary:</strong> <%= v.summary ?? 'None' %></p>
+              <p><strong>Goals:</strong> <%= v.goals ?? 'None' %></p>
+              <p><strong>Cover image:</strong> <%= v.coverMediaId ? 'Chosen' : 'None' %></p>
+            </details>
+          </td>
+          <% if (canEdit) { %>
+          <td>
+            <% if (!v.isDraft && !(v.isLive && !hasDraft)) { %>
+            <form method="post" action="/admin/projects/<%= project.id %>/text/restore/<%= v.id %>"
+              data-confirm="Copy version <%= v.versionNo %> into a new draft? Your current draft stays in this list. The website does not change until you publish."
+              data-confirm-title="Restore version <%= v.versionNo %>" data-confirm-label="Restore">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <button type="submit" class="button button--link" aria-label="Restore version <%= v.versionNo %>">Restore</button>
+            </form>
+            <% } %>
+          </td>
+          <% } %>
+        </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+  <% } else { %>
+  <%- include('../../partials/admin/empty', { emptyTitle: 'No versions yet.', emptyText: 'Each time the text is saved, a version is kept here so you can go back to it.' }) %>
+  <% } %>
+</section>

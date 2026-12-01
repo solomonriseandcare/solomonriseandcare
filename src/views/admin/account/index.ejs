@@ -1,0 +1,54 @@
+<%#
+  Your account (§9.1 user menu: MFA settings and Sign out). Rendered by
+  src/routes/admin/account.js. Locals: me {name, email, roles, mfaOn}, codesLeft,
+  codesTotal, codesLow, sessions.
+%>
+<header class="page-header">
+  <h1 class="page-header__title">Your account</h1>
+</header>
+
+<section class="admin-section panel" aria-labelledby="account-details">
+  <h2 id="account-details">Your details</h2>
+  <dl class="details-list">
+    <dt>Name</dt><dd><%= me.name %></dd>
+    <dt>Email</dt><dd><%= me.email %></dd>
+    <dt>Can work as</dt><dd><%= me.roles %></dd>
+  </dl>
+  <p class="field__help">An admin can change what you can do on the Team screen.</p>
+</section>
+
+<section class="admin-section panel" aria-labelledby="account-mfa">
+  <h2 id="account-mfa">Sign-in code app</h2>
+  <% if (me.mfaOn) { %>
+  <p><span class="badge badge--ok">Set up</span> Each time you sign in, you type the 6-digit code from the app on your phone.</p>
+  <h3>Recovery codes</h3>
+  <p>If you lose your phone, a recovery code lets you sign in once instead of the 6-digit code.</p>
+  <% if (codesLeft === 0) { %>
+  <p class="notice notice--warning">You have no recovery codes left. Make new ones now, so a lost phone cannot lock you out.</p>
+  <% } else if (codesLow) { %>
+  <p class="notice notice--warning">Only <%= codesLeft %> of your <%= codesTotal %> recovery codes are left. Make new ones soon.</p>
+  <% } else { %>
+  <p><%= codesLeft %> of your <%= codesTotal %> recovery codes are unused.</p>
+  <% } %>
+  <p><a class="button" href="/admin/account/recovery-codes">Make new recovery codes</a></p>
+  <p class="field__help">You may be asked for a code from your app first. New phone? Ask an admin to reset your sign-in codes, then set up the app again when you next sign in.</p>
+  <% } else { %>
+  <p><span class="badge badge--waiting">Not set up yet</span> You will be asked to set up the app the next time you sign in.</p>
+  <% } %>
+</section>
+
+<section class="admin-section panel" aria-labelledby="account-devices">
+  <h2 id="account-devices">Where you are signed in</h2>
+  <p>
+    <% if (sessions > 1) { %>You are signed in on <%= sessions %> devices or browsers, including this one.
+    <% } else { %>You are signed in only here.<% } %>
+  </p>
+  <div class="button-row">
+    <form method="post" action="/logout">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <button type="submit" class="button">Sign out</button>
+    </form>
+    <a class="button button--danger" href="/admin/account/sign-out-everywhere">Sign out everywhere</a>
+  </div>
+  <p class="field__help">Sign out everywhere if you used a computer or phone you no longer have.</p>
+</section>

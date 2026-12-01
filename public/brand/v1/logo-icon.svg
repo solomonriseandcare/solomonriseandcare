@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="8 -3.5 120 120" width="120" height="120" role="img" aria-labelledby="logo-icon-title logo-icon-desc">
+<title id="logo-icon-title">Solomon Rise &amp; Care Association icon (colour)</title>
+<desc id="logo-icon-desc">A sunrise over three rising pillars on a shared baseline, standing for education, basic needs and job creation.</desc>
+<!-- Solomon Rise & Care Association brand kit, from the team's logo artwork. Changed only where the build spec (6.5) requires: sun rays 7 units wide (were 4) so no stroke is under 1.5 px at 32 px; canvas squared around the mark. Built by scripts/brand-export.mjs with the outline option; see brand/BRAND_GUIDE.md. -->
+<g transform="translate(12 7)">
+  <circle cx="56" cy="24" r="13" fill="#F2C14E"/>
+  <path d="M56 3v-3M40 8l-5-6M72 8l5-6" fill="none" stroke="#F2C14E" stroke-width="7" stroke-linecap="round"/>
+  <rect x="13" y="55" width="20" height="37" rx="8" fill="#287A57"/>
+  <rect x="46" y="43" width="20" height="49" rx="8" fill="#123A52"/>
+  <rect x="79" y="31" width="20" height="61" rx="8" fill="#287A57"/>
+  <path d="M7 99h98" fill="none" stroke="#123A52" stroke-width="7" stroke-linecap="round"/>
+</g>
+</svg>

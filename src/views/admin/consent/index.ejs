@@ -1,0 +1,115 @@
+<%#
+  Admin → People & consent (§9.9 "List: filters for withdrawn, child, allows photo
+  and allows story. Columns: consenter name, relationship, subject, date, method, and
+  where the consent is used"). Names are shown because only admins and editors reach
+  this screen (consent.manage); they never appear on the public site unless allowed.
+  The filters are a plain GET form, so a filtered list can be bookmarked.
+  Locals: rows, filters, anyFilter, total, page, pageCount, prevHref, nextHref.
+%><%
+  const sel = (a, b) => (a === b ? ' selected' : '');
+%>
+<header class="page-header">
+  <h1 class="page-header__title">People &amp; consent</h1>
+  <p class="page-header__actions"><a class="button button--primary" href="/admin/consent/new">Add a consent record</a></p>
+  <p class="page-header__lede">Each record says who agreed to appear in SRCA’s photos or stories, to what, and when. Field staff add them from the phone; add one here from a paper form.</p>
+</header>
+
+<form method="get" action="/admin/consent" class="panel" role="search" aria-labelledby="consent-filter-title">
+  <h2 id="consent-filter-title">Show only</h2>
+  <div class="field">
+    <label class="field__label" for="filter-q">Name contains</label>
+    <span class="field__help" id="filter-q-help">The person who agreed, or the person shown.</span>
+    <input class="control" id="filter-q" name="q" type="search" maxlength="100" value="<%= filters.q ?? '' %>" aria-describedby="filter-q-help">
+  </div>
+  <div class="field">
+    <label class="field__label" for="filter-status">Withdrawn</label>
+    <select class="control" id="filter-status" name="status">
+      <option value="">Either</option>
+      <option value="active"<%= sel(filters.status, 'active') %>>Still in place</option>
+      <option value="withdrawn"<%= sel(filters.status, 'withdrawn') %>>Withdrawn</option>
+    </select>
+  </div>
+  <div class="field">
+    <label class="field__label" for="filter-subject">Person shown</label>
+    <select class="control" id="filter-subject" name="subject">
+      <option value="">Adult or child</option>
+      <option value="adult"<%= sel(filters.subject, 'adult') %>>Adults</option>
+      <option value="child"<%= sel(filters.subject, 'child') %>>Children</option>
+    </select>
+  </div>
+  <div class="field">
+    <label class="field__label" for="filter-photo">Agreed to photos</label>
+    <select class="control" id="filter-photo" name="photo">
+      <option value="">Either</option>
+      <option value="yes"<%= sel(filters.photo, 'yes') %>>Yes</option>
+      <option value="no"<%= sel(filters.photo, 'no') %>>No</option>
+    </select>
+  </div>
+  <div class="field">
+    <label class="field__label" for="filter-story">Agreed to stories</label>
+    <select class="control" id="filter-story" name="story">
+      <option value="">Either</option>
+      <option value="yes"<%= sel(filters.story, 'yes') %>>Yes</option>
+      <option value="no"<%= sel(filters.story, 'no') %>>No</option>
+    </select>
+  </div>
+  <p class="button-row">
+    <button type="submit" class="button button--primary">Show records</button>
+    <% if (anyFilter) { %><a class="button" href="/admin/consent">Show all records</a><% } %>
+  </p>
+</form>
+
+<section class="admin-section" aria-labelledby="consent-list-title">
+  <h2 id="consent-list-title"><%= anyFilter ? 'Matching records' : 'All records' %> (<%= total %>)</h2>
+  <% if (rows.length) { %>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th scope="col">Who agreed</th>
+          <th scope="col">Relationship</th>
+          <th scope="col">Person shown</th>
+          <th scope="col">Date</th>
+          <th scope="col">How</th>
+          <th scope="col">Where it is used</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% for (const c of rows) { %>
+        <tr>
+          <th scope="row">
+            <a href="/admin/consent/<%= c.id %>"><%= c.consenterName %></a>
+            <% if (c.withdrawnAt) { %><span class="badge badge--danger">Withdrawn <%= c.withdrawnText %></span><% } %>
+            <% if (c.isExample) { %><span class="badge badge--example">Example</span><% } %>
+          </th>
+          <td><%= c.relationshipLabel %></td>
+          <td><%= c.subjectText %><br><span class="field__help"><%= c.permissionsText %></span></td>
+          <td><%= c.obtainedText %></td>
+          <td><%= c.methodLabel %></td>
+          <td><%= c.usedText %><% if (c.projectName) { %><br><span class="field__help"><%= c.projectName %></span><% } %></td>
+        </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+  <% if (pageCount > 1) { %>
+  <nav aria-label="Pages of records">
+    <p class="button-row">
+      <% if (prevHref) { %><a class="button" href="<%= prevHref %>">Previous page</a><% } %>
+      <span>Page <%= page %> of <%= pageCount %></span>
+      <% if (nextHref) { %><a class="button" href="<%= nextHref %>">Next page</a><% } %>
+    </p>
+  </nav>
+  <% } %>
+  <% } else if (anyFilter) { %>
+  <%- include('../../partials/admin/empty', {
+        emptyTitle: 'No records match.',
+        emptyText: 'Try fewer filters, or check the spelling of the name.',
+        emptyAction: { href: '/admin/consent', label: 'Show all records' } }) %>
+  <% } else { %>
+  <%- include('../../partials/admin/empty', {
+        emptyTitle: 'No consent records yet.',
+        emptyText: 'When field staff post a photo of people or a story, the consent they record on the phone appears here. You can also add one from a paper form.',
+        emptyAction: { href: '/admin/consent/new', label: 'Add a consent record' } }) %>
+  <% } %>
+</section>

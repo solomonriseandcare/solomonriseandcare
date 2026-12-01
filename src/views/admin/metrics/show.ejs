@@ -1,0 +1,175 @@
+<%#
+  One number we count (§9.6 metric definitions): whether the website shows it and the
+  admin's approval, how it is counted, its public text (Save draft → Publish → See
+  earlier versions, the same controls as every publishable record, §8.5), and the link
+  to the entries behind its public figure (§9.7 provenance).
+  Locals: metric (services/metrics.js getMetric), pillars, choices, canEdit, canApprove,
+  approvedText, settingsValues, settingsErrors, textValues, textErrors, versions,
+  expectedUpdatedAt.
+%>
+<p><a href="/admin/projects/numbers">← Numbers we count</a></p>
+<header class="page-header">
+  <h1 class="page-header__title"><%= metric.label %></h1>
+  <p class="page-header__lede">
+    <span class="badge <%= metric.stateLabel === 'On the website' ? 'badge--ok' : metric.isApproved ? 'badge--waiting' : 'badge--off' %>"><%= metric.stateLabel %></span>
+    <% if (metric.isExample) { %><span class="badge badge--example">Example</span><% } %>
+    <% if (metric.needsDefinition) { %><span class="badge badge--needs">Needs SRCA’s definition</span><% } %>
+  </p>
+</header>
+
+<section class="admin-section panel" aria-labelledby="metric-website-title">
+  <h2 id="metric-website-title">On the website</h2>
+  <% if (metric.isApproved && metric.isPublic) { %>
+  <p>The website shows this number, worked out from approved field entries, with the date of the latest one.</p>
+  <% } else if (metric.isApproved) { %>
+  <p>Approved, but not shown: switch on “Show on the website” below to show it.</p>
+  <% } else if (metric.isPublic) { %>
+  <p>Not shown yet: it is switched on, but an admin has not approved it.</p>
+  <% } else { %>
+  <p>Not shown on the website. Field staff can still be asked for it, and their entries keep every value.</p>
+  <% } %>
+  <dl class="details-list">
+    <dt>Approved</dt><dd><%= approvedText ?? 'Not yet' %></dd>
+    <dt>Values sent so far</dt><dd><%= metric.valueCount %></dd>
+  </dl>
+  <p><a href="/admin/projects/numbers/<%= metric.id %>/sources">Where does this number come from?</a></p>
+  <% if (canApprove) { %>
+  <% if (!metric.isApproved) { %>
+  <% if (metric.needsDefinition || !metric.hasLiveText) { %>
+  <p class="notice notice--warning">Before approving, write what this number means in SRCA’s own words and publish it (below). “How we avoid counting twice” can stay empty, but not the setup text that starts “Needs SRCA definition”.</p>
+  <% } else { %>
+  <form method="post" action="/admin/projects/numbers/<%= metric.id %>/approve">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <p class="button-row"><button type="submit" class="button button--primary">Approve for the public site</button></p>
+  </form>
+  <% } %>
+  <% } else { %>
+  <form method="post" action="/admin/projects/numbers/<%= metric.id %>/unapprove"
+    data-confirm="Remove the approval? The website stops showing this number straight away." data-confirm-title="Remove approval" data-confirm-label="Remove approval">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <p class="button-row"><button type="submit" class="button button--danger">Remove approval</button></p>
+  </form>
+  <% } %>
+  <% } %>
+</section>
+
+<section class="admin-section panel" aria-labelledby="metric-settings-title">
+  <h2 id="metric-settings-title">How it is counted</h2>
+  <% if (canEdit) { %>
+  <p class="field__help">Changing what it counts, the kind of number, the currency, how entries are added up or which entries count removes its approval, so the website never shows a figure nobody approved.</p>
+  <%- include('../projects/_errors', { errors: settingsErrors }) %>
+  <form method="post" action="/admin/projects/numbers/<%= metric.id %>/settings" class="form" novalidate>
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="expectedUpdatedAt" value="<%= expectedUpdatedAt %>">
+    <%- include('_settings-fields', { values: settingsValues, errors: settingsErrors, pillars, choices, idPrefix: 'settings' }) %>
+    <ul class="check-list">
+      <li class="check">
+        <input type="checkbox" id="settings-public" name="isPublic" value="on"<%= settingsValues.isPublic ? ' checked' : '' %>>
+        <label for="settings-public">Show on the website</label>
+        <span class="field__help">It appears only once it is also approved.</span>
+      </li>
+    </ul>
+    <p class="button-row"><button type="submit" class="button button--primary">Save</button></p>
+  </form>
+  <% } else { %>
+  <dl class="details-list">
+    <dt>What it counts</dt><dd><%= metric.unit %><%= metric.currency && metric.currency !== metric.unit ? ` (${metric.currency})` : '' %></dd>
+    <dt>Kind of number</dt><dd><%= metric.valueTypeLabel %></dd>
+    <dt>How the website adds up entries</dt><dd><%= metric.aggregationLabel %></dd>
+    <dt>Which entries count</dt><dd><%= metric.periodLabel %></dd>
+    <dt>Pillar</dt><dd><%= metric.pillarName ?? 'Any pillar' %></dd>
+    <dt>Show on the website</dt><dd><%= metric.isPublic ? 'Yes' : 'No' %></dd>
+  </dl>
+  <p class="field__help">Only admins change how a number is counted.</p>
+  <% } %>
+</section>
+
+<section class="admin-section panel" aria-labelledby="metric-text-title">
+  <h2 id="metric-text-title">What it means</h2>
+  <p>
+    <% if (!metric.hasLiveText) { %>Not published yet.
+    <% } else if (metric.hasUnpublishedText) { %>Field staff and the website use the published text. You have changes that are not published yet.
+    <% } else { %>Field staff and the website use this text.<% } %>
+  </p>
+  <% if (canEdit) { %>
+  <%- include('../projects/_errors', { errors: textErrors }) %>
+  <form method="post" action="/admin/projects/numbers/<%= metric.id %>/text" class="form" novalidate>
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="expectedUpdatedAt" value="<%= expectedUpdatedAt %>">
+    <%- include('_text-fields', { values: textValues, errors: textErrors, idPrefix: 'text' }) %>
+    <div class="field">
+      <label class="field__label" for="text-note">What changed (optional)</label>
+      <span class="field__help" id="text-note-help">A short note shown in the list of earlier versions.</span>
+      <input class="control" id="text-note" name="changeNote" type="text" maxlength="500" aria-describedby="text-note-help">
+    </div>
+    <p class="button-row">
+      <button type="submit" class="button" name="action" value="save">Save draft</button>
+      <button type="submit" class="button button--primary" name="action" value="publish">Publish</button>
+      <% if (metric.hasUnpublishedText) { %>
+      <button type="submit" class="button" name="action" value="discard"
+        data-confirm="Throw away the unpublished changes? They stay in the list of earlier versions." data-confirm-title="Discard draft" data-confirm-label="Discard draft">Discard draft</button>
+      <% } %>
+    </p>
+  </form>
+  <% } else { %>
+  <dl class="details-list">
+    <dt>Name</dt><dd><%= metric.liveLabel ?? metric.label %></dd>
+    <dt>What this number means</dt><dd><%= metric.live?.definitionText || 'Not written yet' %></dd>
+    <dt>How we avoid counting twice</dt><dd><%= metric.live?.dedupeRuleText || 'Not written yet' %></dd>
+  </dl>
+  <% } %>
+</section>
+
+<section class="admin-section" aria-labelledby="metric-versions-title">
+  <h2 id="metric-versions-title">See earlier versions</h2>
+  <% if (versions.length) { %>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th scope="col">Version</th>
+          <th scope="col">Saved</th>
+          <th scope="col">Note</th>
+          <th scope="col">Text</th>
+          <% if (canEdit) { %><th scope="col">Actions</th><% } %>
+        </tr>
+      </thead>
+      <tbody>
+        <% for (const v of versions) { %>
+        <tr>
+          <th scope="row">
+            <%= v.versionNo %>
+            <% if (v.isLive) { %><span class="badge badge--ok">Published</span><% } %>
+            <% if (v.isDraft) { %><span class="badge badge--waiting">Draft</span><% } %>
+          </th>
+          <td><%= v.savedAt %><br><span class="field__help"><%= v.savedBy %></span></td>
+          <td><%= v.changeNote ?? '' %></td>
+          <td>
+            <details>
+              <summary>Preview version <%= v.versionNo %></summary>
+              <p><strong>Name:</strong> <%= v.label %></p>
+              <p><strong>What this number means:</strong> <%= v.definitionText || 'Empty' %></p>
+              <p><strong>How we avoid counting twice:</strong> <%= v.dedupeRuleText || 'Empty' %></p>
+            </details>
+          </td>
+          <% if (canEdit) { %>
+          <td>
+            <% if (!v.isDraft && !(v.isLive && !metric.hasUnpublishedText)) { %>
+            <form method="post" action="/admin/projects/numbers/<%= metric.id %>/text/restore/<%= v.id %>"
+              data-confirm="Copy version <%= v.versionNo %> into a new draft? Nothing changes for field staff or the website until you publish."
+              data-confirm-title="Restore version <%= v.versionNo %>" data-confirm-label="Restore">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <button type="submit" class="button button--link" aria-label="Restore version <%= v.versionNo %>">Restore</button>
+            </form>
+            <% } %>
+          </td>
+          <% } %>
+        </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+  <% } else { %>
+  <%- include('../../partials/admin/empty', { emptyTitle: 'No versions yet.', emptyText: 'Each time the text is saved, a version is kept here so you can go back to it.' }) %>
+  <% } %>
+</section>

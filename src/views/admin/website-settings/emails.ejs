@@ -1,0 +1,33 @@
+<%#
+  Website → Emails (§8.6, §13): every email the system sends, and the line at the
+  bottom of all of them. Locals: rows [{key, label, sentTo, subject, pending,
+  waiting}], canEdit.
+%>
+<header class="page-header">
+  <h1 class="page-header__title">Emails</h1>
+  <p class="page-header__lede">The words of every email the system sends. Words in braces, like {name}, are filled in for each person when the email is sent.</p>
+</header>
+<p><a href="/admin/website">Back to Website</a></p>
+
+<div class="table-wrap">
+  <table class="table">
+    <caption class="visually-hidden">Emails the system sends</caption>
+    <thead>
+      <tr><th scope="col">Email</th><th scope="col">Sent to</th><th scope="col">Subject line</th><th scope="col">State</th></tr>
+    </thead>
+    <tbody>
+      <% for (const r of rows) { %>
+      <tr>
+        <th scope="row"><a href="/admin/website/emails/<%= r.key %>"><%= r.label %></a></th>
+        <td><%= r.sentTo %></td>
+        <td><%= r.subject ?? '' %></td>
+        <td>
+          <% if (r.waiting) { %><span class="badge badge--waiting">Sent for approval</span>
+          <% } else if (r.pending) { %><span class="badge badge--waiting">Not published yet</span>
+          <% } else { %><span class="badge badge--ok">In use</span><% } %>
+        </td>
+      </tr>
+      <% } %>
+    </tbody>
+  </table>
+</div>

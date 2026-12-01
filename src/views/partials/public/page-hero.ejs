@@ -1,0 +1,29 @@
+<%#
+  The dark band at the top of every inner page (§6.4: hero areas are dark, inner-page
+  h1 is clamp(44px, 7vw, 96px)).
+    hero     { titleKey, introKey, introRich } resolved by src/routes/public.js
+    heading  text from a database record, used when hero.titleKey is null
+    source   { type, id } for that record, so the editor and the content-coverage test
+             know where the words come from (§8.1)
+    example  true on sample records: shows the "Example" badge (§2.3)
+-%>
+<%
+  const h = locals.hero ?? {};
+-%>
+<section class="page-hero surface-dark">
+  <div class="wrap">
+<% if (locals.example) { -%>
+    <p class="page-hero__meta"><%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %></p>
+<% } -%>
+<% if (h.titleKey) { -%>
+    <%- cms.text(h.titleKey, { tag: 'h1', attrs: { class: 'page-hero__title' } }) %>
+<% } else if (locals.heading) { -%>
+    <h1 class="page-hero__title"<%- cms.source(source.type, source.id) %>><%= heading %></h1>
+<% } -%>
+<% if (h.introKey) { -%>
+    <%- h.introRich
+      ? cms.rich(h.introKey, { attrs: { class: 'page-hero__intro' } })
+      : cms.text(h.introKey, { tag: 'p', attrs: { class: 'page-hero__intro' } }) %>
+<% } -%>
+  </div>
+</section>

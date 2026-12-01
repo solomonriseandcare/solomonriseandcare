@@ -1,0 +1,62 @@
+<%#
+  "See earlier versions" (§8.5) for a story or a business profile: who saved each
+  version and when, its note, a preview of its fields, and Restore (copies it into a
+  new draft; the website changes only on Publish). Shared by both screens so the
+  history looks and works the same everywhere.
+  Locals: versions [{id, versionNo, savedAt, savedBy, changeNote, isLive, isDraft,
+  preview: [{label, value}]}], hasDraft, canRestore, restoreBase (the form action
+  without the version id), liveLabel (what "live" means here).
+%>
+<section class="admin-section" aria-labelledby="versions-title">
+  <h2 id="versions-title">See earlier versions</h2>
+  <% if (versions.length) { %>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th scope="col">Version</th>
+          <th scope="col">Saved</th>
+          <th scope="col">Note</th>
+          <th scope="col">Preview</th>
+          <% if (canRestore) { %><th scope="col">Actions</th><% } %>
+        </tr>
+      </thead>
+      <tbody>
+        <% for (const v of versions) { %>
+        <tr>
+          <th scope="row">
+            <%= v.versionNo %>
+            <% if (v.isLive) { %><span class="badge badge--ok"><%= liveLabel %></span><% } %>
+            <% if (v.isDraft) { %><span class="badge badge--waiting">Draft</span><% } %>
+          </th>
+          <td><%= v.savedAt %><br><span class="field__help"><%= v.savedBy %></span></td>
+          <td><%= v.changeNote ?? '' %></td>
+          <td>
+            <details>
+              <summary>Preview version <%= v.versionNo %></summary>
+              <% for (const f of v.preview) { %>
+              <p><strong><%= f.label %>:</strong> <%= f.value %></p>
+              <% } %>
+            </details>
+          </td>
+          <% if (canRestore) { %>
+          <td>
+            <% if (!v.isDraft && !(v.isLive && !hasDraft)) { %>
+            <form method="post" action="<%= restoreBase %>/<%= v.id %>"
+              data-confirm="Copy version <%= v.versionNo %> into a new draft? Your current draft stays in this list. The website does not change until you publish."
+              data-confirm-title="Restore version <%= v.versionNo %>" data-confirm-label="Restore">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <button type="submit" class="button button--link" aria-label="Restore version <%= v.versionNo %>">Restore</button>
+            </form>
+            <% } %>
+          </td>
+          <% } %>
+        </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+  <% } else { %>
+  <%- include('../../partials/admin/empty', { emptyTitle: 'No versions yet.', emptyText: 'Each time this is saved, a version is kept here so you can go back to it.' }) %>
+  <% } %>
+</section>

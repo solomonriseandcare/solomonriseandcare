@@ -1,0 +1,56 @@
+<%# Accountability (§6.3): "Where the money goes" (a placeholder until SRCA approves
+    figures, never invented), the published reports and documents from public_documents
+    grouped by category, governance (placeholder) and how SRCA handles data and consent.
+    Data: accountabilityData() in src/routes/public.js. Each document row is its own
+    record (data-cms-source "document:<id>") so the editor points the owner to
+    Website → Documents. The "PDF" note and the period are separated by CSS, so the page
+    has no visible punctuation outside the CMS. -%>
+<%- include("../partials/public/page-hero", { hero }) %>
+
+<section class="section" aria-labelledby="accountability-money-heading">
+  <div class="wrap">
+    <%- cms.text('accountability.money.heading', { tag: 'h2', attrs: { id: 'accountability-money-heading' } }) %>
+    <%- cms.rich('accountability.money.body', { attrs: { class: 'prose' } }) %>
+  </div>
+</section>
+
+<section class="section section--sand" aria-labelledby="accountability-documents-heading">
+  <div class="wrap">
+    <%- cms.text('accountability.documents.heading', { tag: 'h2', attrs: { id: 'accountability-documents-heading' } }) %>
+<% if (documentGroups.length) { -%>
+<% for (const group of documentGroups) { -%>
+    <div class="doc-group">
+      <%- cms.text(group.headingKey, { tag: 'h3', attrs: { id: `documents-${group.category}` } }) %>
+      <ul class="doc-list" aria-labelledby="documents-<%= group.category %>">
+<% for (const d of group.documents) { -%>
+        <li class="doc-list__item"<%- cms.source('document', d.id) %>>
+          <a class="doc-list__link" href="<%= d.href %>"><%= d.title %></a>
+          <span class="doc-list__meta"><%- cms.text('accountability.documents.file_type') %><% if (d.period) { %><span><%= d.period %></span><% } %></span>
+<% if (d.isExample) { -%>
+          <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
+<% } -%>
+        </li>
+<% } -%>
+      </ul>
+    </div>
+<% } -%>
+<% } else { -%>
+    <%- cms.text('accountability.documents.empty', { tag: 'p' }) %>
+<% } -%>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="accountability-governance-heading">
+  <div class="wrap">
+    <%- cms.text('accountability.governance.heading', { tag: 'h2', attrs: { id: 'accountability-governance-heading' } }) %>
+    <%- cms.rich('accountability.governance.body', { attrs: { class: 'prose' } }) %>
+  </div>
+</section>
+
+<section class="section section--sand" aria-labelledby="accountability-data-heading">
+  <div class="wrap stack">
+    <%- cms.text('accountability.data.heading', { tag: 'h2', attrs: { id: 'accountability-data-heading' } }) %>
+    <%- cms.rich('accountability.data.body', { attrs: { class: 'prose' } }) %>
+    <p><%- cms.link('accountability.data.privacy_link') %></p>
+  </div>
+</section>

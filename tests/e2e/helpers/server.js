@@ -1,0 +1,148 @@
+// The app under test, started by global setup and stopped by global teardown.
+//
+// Not Playwright's `webServer` option: Playwright 1.65 starts webServer BEFORE
+// globalSetup and stops it AFTER globalTeardown (runner: plugin setup tasks run first),
+// so the server would boot against a database that doesn't exist yet and the database
+// would be dropped under a running server. Starting it here keeps the order right:
+// database → accounts → server → tests → server stopped → database dropped.
+//
+// The server runs exactly as in production (`node server.js`: registry sync, jobs,
+// graceful SIGTERM), with NODE_ENV=development so its request log is written to
+// test-results/<database>/server.log for debugging a failed run (the run's own output
+// directory, helpers/target.js, so two runs side by side never share a file).
+//
+// "Ready" means this child serves the port, not merely that something answers there:
+// an E2E_PORT someone else's server already holds would otherwise pass the health
+// check, and the whole suite would run against the wrong app and database. So the port
+// is checked before the spawn, and once the child has tried to listen, a probe request
+// must turn up in the child's own log (only it writes to that file). Its start-up line
+// alone proves nothing: Express 5's app.listen hands a failed bind (EADDRINUSE) to the
+// same callback that logs "SRCA web listening", and the child then stays up unbound.
+
+import { spawn } from 'node:child_process';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { ROOT_DIR } from '../../../scripts/lib/dbsetup.mjs';
+import { portFree } from './target.js';
+
+/** @param {{outputDir: string}} target */
+export const serverLog = ({ outputDir }) => path.join(outputDir, 'server.log');
+const READY_TIMEOUT_MS = 60_000;
+const STOP_TIMEOUT_MS = 15_000;
+
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === 'EPERM';
+  }
+};
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function logTail(file, lines = 30) {
+  if (!existsSync(file)) return '(no server log)';
+  return readFileSync(file, 'utf8').trimEnd().split('\n').slice(-lines).join('\n');
+}
+
+/** True when some JSON line of the child's log satisfies `test`. */
+function logHas(log, test) {
+  if (!existsSync(log)) return false;
+  return readFileSync(log, 'utf8')
+    .split('\n')
+    .some((line) => {
+      try {
+        return test(JSON.parse(line));
+      } catch {
+        return false;
+      }
+    });
+}
+
+// The app's start-up line for the port ("SRCA web listening", server.js), matched on
+// the port and the word "listening" so a small rewording there does not break runs.
+const triedToListen = (log, port) => logHas(log, (e) => e.port === port && /listening/i.test(e.msg ?? ''));
+
+/**
+ * Whether the server answering `baseURL` is this child: a request to a page that
+ * doesn't exist (so it is request-logged, unlike /api/health) must appear in the
+ * child's log under the X-Request-Id the answer carries (src/app.js sets both).
+ */
+async function answeredByChild(baseURL, log) {
+  const res = await fetch(`${baseURL}/e2e-start-probe`, { signal: AbortSignal.timeout(2000) });
+  const id = res.headers.get('x-request-id');
+  if (!id) return false;
+  for (let i = 0; i < 20; i += 1) {
+    if (logHas(log, (e) => e.req?.id === id)) return true;
+    await sleep(100); // the log line is written as the response finishes
+  }
+  return false;
+}
+
+/**
+ * Start `node server.js` on the run's port and database and wait until it says it is
+ * listening and /api/health answers. The child's pid goes into E2E_SERVER_PID so
+ * teardown can stop it even though it is loaded as a separate module.
+ * @param {{port: number, dbName: string, baseURL: string, outputDir: string}} target
+ */
+export async function startServer(target) {
+  const { port, dbName, baseURL } = target;
+  if (!(await portFree(port))) {
+    throw new Error(`E2E_PORT ${port} is already in use by another process. Choose a free port between 20000 and 29999, or leave E2E_PORT unset to have one picked.`);
+  }
+  const log = serverLog(target);
+  mkdirSync(path.dirname(log), { recursive: true });
+  const out = openSync(log, 'w');
+  let exited = null;
+  const child = spawn(process.execPath, ['server.js'], {
+    cwd: ROOT_DIR,
+    env: {
+      ...process.env,
+      NODE_ENV: 'development',
+      PORT: String(port),
+      DB_NAME: dbName,
+      // Origin checks (CSRF, §15) and links in emails must name this server.
+      PUBLIC_BASE_URL: baseURL,
+      EMAIL_MODE: 'log',
+    },
+    stdio: ['ignore', out, out],
+  });
+  closeSync(out);
+  child.once('exit', (code, signal) => {
+    exited = { code, signal };
+  });
+  process.env.E2E_SERVER_PID = String(child.pid);
+
+  const deadline = Date.now() + READY_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    if (exited) throw new Error(`The app exited during start-up (${JSON.stringify(exited)}). Last log lines:\n${logTail(log)}`);
+    if (triedToListen(log, port)) {
+      let healthy = false;
+      try {
+        healthy = (await fetch(`${baseURL}/api/health`, { signal: AbortSignal.timeout(2000) })).ok;
+      } catch {
+        /* not answering yet */
+      }
+      if (healthy) {
+        if (await answeredByChild(baseURL, log).catch(() => false)) return;
+        await stopServer();
+        throw new Error(`Port ${port} answers, but not from the app this run started (its log has no record of the request): another process took the port. Run again to pick another one. Last log lines:\n${logTail(log)}`);
+      }
+    }
+    await sleep(250);
+  }
+  await stopServer();
+  throw new Error(`The app did not start listening on port ${port} and answer ${baseURL}/api/health within ${READY_TIMEOUT_MS / 1000} s. Last log lines:\n${logTail(log)}`);
+}
+
+/** SIGTERM (server.js drains requests and closes its pool), then SIGKILL if it hangs. */
+export async function stopServer() {
+  const pid = Number(process.env.E2E_SERVER_PID);
+  if (!pid || !alive(pid)) return;
+  process.kill(pid, 'SIGTERM');
+  const deadline = Date.now() + STOP_TIMEOUT_MS;
+  while (alive(pid) && Date.now() < deadline) await sleep(100);
+  if (alive(pid)) process.kill(pid, 'SIGKILL');
+  delete process.env.E2E_SERVER_PID;
+}

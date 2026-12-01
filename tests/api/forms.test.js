@@ -1,0 +1,775 @@
+// The shared inquiry form (§6.3) and the CRM intake behind it (§9.4), §21.1 #9 and #11:
+//   - the form renders every field of the §6.3 table, all shown without JavaScript,
+//     with errors tied to their fields and answers kept after a failed check;
+//   - conditional required fields and the consent box are enforced by the server;
+//   - spam controls (§15): honeypot, signed render time 3 s–24 h, at most 3 links, an
+//     identical message within 10 minutes; suspected spam is stored, flagged, not emailed;
+//   - rate limits: 5 per hour per IP, 3 per hour per email;
+//   - intake: one contact and record per email, the "another contact" suggestion for a
+//     known organization under a new email, owners, the auto-reply and notifications.
+
+import { test, describe, before, beforeEach, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { parse } from 'node-html-parser';
+import { createTestApp } from '../helpers/app.js';
+import { createUser, csrfFrom } from '../helpers/auth.js';
+
+const { app, agent, db } = await createTestApp();
+const { signRenderTime, checkRenderTime, countLinks, spamCheck, SPAM_RULES } = await import('../../src/services/spam.js');
+const { contactSuggestionFor, receiveInquiry, greetingName, clearInquiryLookups, INQUIRY_FIELD_RULES } = await import('../../src/services/crm.js');
+const emailService = await import('../../src/services/email.js');
+const { inquiryFormLocals } = await import('../../src/routes/site/inquiries.js');
+const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
+const { helpersFor } = await import('../../src/services/cms.js');
+const { setSettings, clearSettingsCache } = await import('../../src/services/settings.js');
+
+const HOUR = 60 * 60 * 1000;
+let seq = 0;
+let settingsAdmin;
+let rangeId;
+const project = {};
+
+before(async () => {
+  settingsAdmin = await createUser({ roles: ['admin'], displayName: 'Settings admin' });
+  [{ id: rangeId }] = await db('giving_ranges').orderBy('sort_order').limit(1).select('id');
+  const [type] = await db('project_types').orderBy('id').limit(1).select('id');
+  const [focus] = await db('focus_areas').where({ key: 'water' }).select('id');
+  const [province] = await db('provinces').orderBy('id').limit(1).select('id');
+  const base = { project_type_id: type.id, focus_area_id: focus.id, province_id: province.id, area_label: 'Test area', start_date: '2026-01-05' };
+  [project.published] = await db('projects').insert({ ...base, slug: 'forms-test-tank', name: 'Forms test tank', is_published: true }).returning(['id', 'slug', 'name']);
+  [project.draft] = await db('projects').insert({ ...base, slug: 'forms-test-draft', name: 'Not public yet', is_published: false }).returning(['id', 'slug']);
+  [project.example] = await db('projects')
+    .insert({ ...base, slug: 'forms-test-sample', name: 'Sample canoe library', is_published: true, is_example: true })
+    .returning(['id', 'slug', 'name']);
+});
+
+after(() => emailService.setEmailTransportForTests());
+
+beforeEach(async () => {
+  await resetRateLimits();
+});
+
+// ---------------------------------------------------------------------------------
+// Helpers
+
+/** A visitor with a session and its CSRF token (the sign-in page renders one for anyone). */
+async function visitor() {
+  const a = agent();
+  const page = await a.get('/login').expect(200);
+  return { a, csrf: csrfFrom(page.text), sid: sidOf(page) };
+}
+
+function sidOf(res) {
+  const cookie = (res.headers['set-cookie'] ?? []).find((c) => c.startsWith('srca.sid='));
+  if (!cookie) return null;
+  const value = decodeURIComponent(cookie.split(';')[0].slice('srca.sid='.length));
+  return value.slice(2, value.lastIndexOf('.'));
+}
+
+const uniqueEmail = (label) => `${label}-${process.pid}-${++seq}@example.org`;
+
+/** A complete, valid funder inquiry; override or drop (undefined) any field. */
+function answers(over = {}) {
+  seq += 1;
+  return {
+    type: 'funder',
+    name: 'Ana Tester',
+    email: uniqueEmail('funder'),
+    phone: '+1 (801) 555-0100',
+    organization: `Test Foundation ${seq}`,
+    role: 'Program officer',
+    country: 'US',
+    state: 'UT',
+    pillars: ['education', 'jobs'],
+    support: ['funding'],
+    giving_range: String(rangeId),
+    message: `We would like to talk about funding (${seq}).`,
+    newsletter: '1',
+    consent: '1',
+    source_page: '/get-involved/donate/nonprofits',
+    form_ts: signRenderTime(Date.now() - 5000),
+    website: '',
+    ...over,
+  };
+}
+
+function encode(fields) {
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(fields)) {
+    if (v === undefined) continue;
+    for (const one of Array.isArray(v) ? v : [v]) params.append(k, one);
+  }
+  return params.toString();
+}
+
+/**
+ * POST the form as a browser would. Every test starts from fresh rate-limit counts, so
+ * tests that send many forms aren't stopped by the limits; the rate-limit tests pass
+ * keepLimits to count across sends.
+ */
+async function send(over = {}, who, { keepLimits = false } = {}) {
+  if (!keepLimits) await resetRateLimits();
+  const v = who ?? (await visitor());
+  const sent = answers(over);
+  const res = await v.a.post('/inquiries').type('form').send(encode({ _csrf: v.csrf, ...sent }));
+  return { res, visitor: v, sent };
+}
+
+const inquiriesFor = (email) =>
+  db('inquiries as i').join('crm_contacts as c', 'c.id', 'i.contact_id').where('c.email', email.trim().toLowerCase()).orderBy('i.id').select('i.*');
+
+/** The answers and messages the server kept in the session for the page to show. */
+async function keptForm(sid) {
+  const row = await db('session').where({ sid }).first('sess');
+  const sess = typeof row?.sess === 'string' ? JSON.parse(row.sess) : row?.sess;
+  return sess?.inquiryForm ?? null;
+}
+
+async function emailsFor(inquiryId) {
+  return db('email_log').where({ related_type: 'inquiry', related_id: String(inquiryId) }).orderBy('id').select('template_key', 'to_email', 'status');
+}
+
+// ---------------------------------------------------------------------------------
+
+describe('the form on the page (§6.3)', () => {
+  /** Render the partial the way a page does, from a fake request. */
+  async function renderForm(reqLike, locals = {}) {
+    const inquiryForm = await inquiryFormLocals({ path: '/contact', query: {}, session: {}, ...reqLike });
+    const html = await new Promise((resolve, reject) =>
+      app.render('partials/public/inquiry-form', { cms: helpersFor(null), csrfToken: 'test-token', inquiryForm, ...locals }, (err, out) => (err ? reject(err) : resolve(out))),
+    );
+    return parse(html);
+  }
+
+  test('every field of the §6.3 table is there, and every conditional field is shown without JavaScript', async () => {
+    const doc = await renderForm({ query: { project: project.published.slug } }, { inquiryType: 'donor' });
+    const form = doc.querySelector('form#inquiry-form');
+    assert.equal(form.getAttribute('method'), 'post');
+    assert.equal(form.getAttribute('action'), '/inquiries');
+
+    const radios = form.querySelectorAll('input[type=radio][name=type]');
+    assert.deepEqual(radios.map((r) => r.getAttribute('value')), ['donor', 'funder', 'business', 'university', 'nonprofit', 'volunteer_mentor', 'other']);
+    assert.ok(form.querySelector('#inq-type-donor').hasAttribute('checked'), 'the page preset is chosen');
+    const summary = form.querySelector('.inquiry-type__summary').text.replace(/\s+/g, ' ').trim();
+    assert.match(summary, /^I'm getting in touch as: Donor · Change$/);
+
+    for (const name of ['name', 'email', 'phone', 'organization', 'role', 'university', 'program', 'message']) {
+      assert.ok(form.querySelector(`[name=${name}]`), `${name} field`);
+      assert.ok(form.querySelector(`label[for=inq-${name}]`), `${name} has a label`);
+    }
+    assert.equal(form.querySelectorAll('#inq-country option').length, 250, 'every ISO country plus the prompt');
+    assert.equal(form.querySelectorAll('#inq-state option').length, 52, '50 states, DC and the prompt');
+    assert.equal(form.querySelectorAll('input[name=pillars]').length, 3);
+    assert.equal(form.querySelectorAll('input[name=support]').length, 5);
+    assert.equal(form.querySelectorAll('#inq-giving_range option').length, 7);
+    assert.ok(form.querySelector('input[type=checkbox][name=newsletter]'));
+    const consent = form.querySelector('input[type=checkbox][name=consent]');
+    assert.ok(consent.hasAttribute('required'), 'consent is required');
+    assert.equal(form.querySelector('[data-cms-key="forms.inquiry.privacy_link"]').getAttribute('href'), '/privacy');
+    assert.equal(form.querySelector('input[name=source_page]').getAttribute('value'), '/contact');
+    assert.equal(form.querySelector('input[name=_csrf]').getAttribute('value'), 'test-token');
+    assert.equal(checkRenderTime(form.querySelector('input[name=form_ts]').getAttribute('value'), Date.now() + 5000), null, 'a valid signed time stamp');
+    const honeypot = form.querySelector('input[name=website]');
+    assert.equal(honeypot.getAttribute('tabindex'), '-1');
+    assert.equal(honeypot.closest('[aria-hidden=true]')?.classList.contains('sr-only'), true, 'hidden from sight and screen readers');
+    assert.equal(form.querySelector('input[name=project]').getAttribute('value'), project.published.slug);
+    assert.match(form.querySelector('.inquiry-form__project').text, /Forms test tank/);
+    assert.equal(form.querySelector('.inquiry-form__project .badge--example'), null, 'a real project has no "Example" badge');
+
+    // Without JavaScript nothing is hidden (§6.3); only the "(required)" markers follow the preset.
+    for (const el of form.querySelectorAll('[data-show-for], [data-show-when-country]')) {
+      assert.equal(el.hasAttribute('hidden'), false, 'conditional fields are rendered visible');
+    }
+    const orgMarker = form.querySelector('label[for=inq-organization] [data-required-marker]');
+    assert.ok(orgMarker.hasAttribute('hidden'), 'organization is optional for donors');
+    assert.ok(!form.querySelector('label[for=inq-giving_range] [data-required-marker]').hasAttribute('hidden'), 'giving range is required for donors');
+
+    // The browser script gets the server's own rules.
+    const config = JSON.parse(doc.querySelector('#inquiry-form-config').text);
+    assert.deepEqual(config.rules, JSON.parse(JSON.stringify(INQUIRY_FIELD_RULES)));
+    assert.ok(config.messages.consent.text);
+  });
+
+  test('every visible word is CMS text or marked data, and nothing breaks the CSP (§8.1, §15)', async () => {
+    const doc = await renderForm({}, {});
+    const unmarked = [];
+    const walk = (node, marked) => {
+      if (node.nodeType === 3) {
+        if (!marked && node.text.trim()) unmarked.push(node.text.trim());
+        return;
+      }
+      if (node.rawTagName?.toLowerCase() === 'script') return;
+      const here = marked || (node.attributes && ('data-cms-key' in node.attributes || 'data-cms-source' in node.attributes));
+      for (const child of node.childNodes) walk(child, here);
+    };
+    walk(doc, false);
+    assert.deepEqual(unmarked, []);
+    for (const el of doc.querySelectorAll('*')) {
+      assert.equal(el.hasAttribute('style'), false, 'no style attribute');
+      assert.ok(!Object.keys(el.attributes).some((a) => a.toLowerCase().startsWith('on')), 'no inline handler');
+      if (el.rawTagName === 'script') assert.ok(el.getAttribute('src') || el.getAttribute('type') === 'application/json', 'no inline script');
+    }
+    // ?type= presets the form when the page doesn't (Get involved → "Volunteer or mentor").
+    const viaQuery = await renderForm({ query: { type: 'volunteer_mentor' } });
+    assert.ok(viaQuery.querySelector('#inq-type-volunteer_mentor').hasAttribute('checked'));
+    const unknown = await renderForm({ query: { type: 'hacker', project: project.draft.slug } });
+    assert.ok(unknown.querySelector('#inq-type-other').hasAttribute('checked'), 'default "Other" (§6.3)');
+    assert.equal(unknown.querySelector('input[name=project]'), null, 'an unpublished project is never named');
+  });
+
+  test('answers sent back keep their values, and each message is tied to its field', async () => {
+    const session = {
+      inquiryForm: {
+        path: '/contact',
+        at: Date.now(),
+        values: { type: 'nonprofit', name: 'Kept <Name>', email: 'kept@example.org', message: 'Kept message', pillars: ['jobs'], country: 'US', newsletter: true },
+        errors: { organization: 'organization', state: 'state', consent: 'consent' },
+      },
+    };
+    const doc = await renderForm({ session });
+    assert.equal(session.inquiryForm, undefined, 'shown once, then forgotten');
+    assert.ok(doc.querySelector('#inq-type-nonprofit').hasAttribute('checked'), "the visitor's own choice wins over the default");
+    assert.equal(doc.querySelector('#inq-name').getAttribute('value'), 'Kept <Name>');
+    assert.match(doc.toString(), /value="Kept &lt;Name&gt;"/, 'escaped');
+    assert.equal(doc.querySelector('#inq-message').text, 'Kept message');
+    assert.ok(doc.querySelector('#inq-pillars-jobs').hasAttribute('checked'));
+    assert.ok(doc.querySelector('#inq-country option[value=US]').hasAttribute('selected'));
+
+    const summary = doc.querySelector('#inquiry-errors');
+    assert.equal(summary.hasAttribute('hidden'), false);
+    assert.equal(summary.getAttribute('tabindex'), '-1', 'the script moves focus here');
+    assert.deepEqual(summary.querySelectorAll('a').map((a) => a.getAttribute('href')), ['#inq-organization', '#inq-state', '#inq-consent']);
+    const org = doc.querySelector('#inq-organization');
+    assert.equal(org.getAttribute('aria-invalid'), 'true');
+    assert.deepEqual(org.getAttribute('aria-describedby').split(' '), ['inq-organization-help', 'inq-organization-error']);
+    assert.equal(doc.querySelector('#inq-organization-error').getAttribute('data-cms-key'), 'forms.inquiry.errors.organization');
+    assert.equal(doc.querySelector('#inq-name').hasAttribute('aria-invalid'), false);
+
+    // Another page's leftovers stay put for that page.
+    const elsewhere = { inquiryForm: { ...session, path: '/get-involved/nonprofits', values: {}, errors: { name: 'name' }, at: Date.now() } };
+    const other = await renderForm({ session: elsewhere });
+    assert.ok(other.querySelector('#inquiry-errors').hasAttribute('hidden'));
+    assert.ok(elsewhere.inquiryForm, 'not consumed by another page');
+  });
+
+  test('"Help with this project" on a sample project shows its "Example" badge (§2.3)', async () => {
+    const doc = await renderForm({ query: { project: project.example.slug } });
+    const line = doc.querySelector('.inquiry-form__project');
+    assert.match(line.text, /Sample canoe library/);
+    const badge = line.querySelector('.badge--example');
+    assert.ok(badge, 'the badge is next to the project name');
+    assert.equal(badge.getAttribute('data-cms-key'), 'global.example_badge', 'the one editable "Example" wording');
+    assert.equal(badge.text, 'Example');
+
+    // With example data hidden the sample project is not named at all.
+    await setSettings({ show_example_data: false }, settingsAdmin);
+    try {
+      const hidden = await renderForm({ query: { project: project.example.slug } });
+      assert.equal(hidden.querySelector('.inquiry-form__project'), null);
+    } finally {
+      await setSettings({ show_example_data: true }, settingsAdmin);
+    }
+  });
+
+  test('only the seven §5.2 kinds are offered, even after another is added on the Data screen', async () => {
+    const [press] = await db('inquiry_types').insert({ key: 'press', label: 'Journalist or media', sort_order: 99 }).returning('id');
+    clearInquiryLookups();
+    try {
+      const doc = await renderForm({});
+      assert.equal(doc.querySelector('#inq-type-press'), null, 'a kind the server would refuse is never offered');
+      assert.equal(doc.querySelectorAll('input[name=type]').length, 7);
+      const config = JSON.parse(doc.querySelector('#inquiry-form-config').text);
+      assert.equal(config.types.press, undefined);
+    } finally {
+      await db('inquiry_types').where({ id: press.id }).del();
+      clearInquiryLookups();
+    }
+  });
+});
+
+describe('sending the form (§6.3, §9.4)', () => {
+  test('a valid inquiry is stored with its answers, then redirects back with the editable thank-you', async () => {
+    const { res, visitor: v, sent } = await send({ email: '  Ana.Valid@Example.org ', project: project.published.slug });
+    assert.equal(res.status, 303);
+    assert.equal(res.headers.location, '/get-involved/donate/nonprofits');
+
+    const [inquiry] = await inquiriesFor('ana.valid@example.org');
+    assert.ok(inquiry, 'stored under the normalized email');
+    assert.equal(inquiry.organization_and_role, `${sent.organization}, Program officer`);
+    assert.equal(inquiry.country_code, 'US');
+    assert.equal(inquiry.region, 'UT');
+    assert.equal(inquiry.giving_range_id, rangeId);
+    assert.equal(inquiry.consent_to_contact, true);
+    assert.equal(inquiry.newsletter_opt_in, true);
+    assert.equal(inquiry.source_page, '/get-involved/donate/nonprofits');
+    assert.equal(inquiry.project_id, project.published.id);
+    assert.equal(inquiry.is_spam, false);
+    assert.match(inquiry.ip_hash, /^[0-9a-f]{64}$/, 'a salted hash, never the address (§15)');
+    assert.ok(!inquiry.ip_hash.includes('127.0.0.1'));
+    const pillars = await db('inquiry_pillars as ip').join('pillars as p', 'p.id', 'ip.pillar_id').where('ip.inquiry_id', inquiry.id).pluck('p.key');
+    assert.deepEqual(pillars.sort(), ['education', 'jobs']);
+    const support = await db('inquiry_support_types as s').join('support_types as t', 't.id', 's.support_type_id').where('s.inquiry_id', inquiry.id).pluck('t.key');
+    assert.deepEqual(support, ['funding']);
+
+    const record = await db('crm_records').where({ id: inquiry.record_id }).first();
+    assert.equal(record.status, 'new');
+    assert.equal(record.record_kind, 'organization');
+    assert.equal(record.display_name, sent.organization);
+    assert.equal(record.relationship_type, 'funder');
+    const contact = await db('crm_contacts').where({ id: inquiry.contact_id }).first();
+    assert.equal(contact.is_primary, true);
+    assert.equal(contact.role_title, 'Program officer');
+    assert.equal(contact.newsletter_opt_in, true);
+
+    // The flash shows once on the next page (§6.3 "friendly, editable success message").
+    const next = await v.a.get('/get-involved/donate/nonprofits').expect(200);
+    assert.match(next.text, /Thank you\. Your message has been sent/);
+  });
+
+  test('the auto-reply goes to the visitor and the notification to staff, with minimal data (§13, §15)', async () => {
+    const email = uniqueEmail('mail');
+    await send({ email, name: 'Mail Person', message: 'A private message that must stay out of email.' });
+    const [inquiry] = await inquiriesFor(email);
+    assert.ok(inquiry.auto_reply_sent_at, 'auto_reply_sent_at is set');
+    const sent = await emailsFor(inquiry.id);
+    assert.deepEqual(
+      sent.filter((e) => e.template_key === 'inquiry_auto_reply').map((e) => e.to_email),
+      [email],
+    );
+    const notes = sent.filter((e) => e.template_key === 'inquiry_notification');
+    assert.ok(notes.some((e) => e.to_email === settingsAdmin.email), 'no owner and no notification address: every admin hears');
+    assert.ok(sent.every((e) => e.status === 'logged'));
+    const subjects = await db('email_log').where({ related_type: 'inquiry', related_id: String(inquiry.id) }).pluck('subject');
+    assert.ok(subjects.every((s) => !s.includes('private message')));
+  });
+
+  test('the type\'s default owner owns the new record and gets the notification; else the Settings address', async () => {
+    const owner = await createUser({ roles: ['editor'], displayName: 'Business owner person' });
+    await db('inquiry_types').where({ key: 'business' }).update({ default_owner_id: owner.id });
+    try {
+      const email = uniqueEmail('biz');
+      await send({ type: 'business', email, giving_range: undefined });
+      const [inquiry] = await inquiriesFor(email);
+      const record = await db('crm_records').where({ id: inquiry.record_id }).first();
+      assert.equal(record.owner_id, owner.id);
+      const notified = (await emailsFor(inquiry.id)).filter((e) => e.template_key === 'inquiry_notification').map((e) => e.to_email);
+      assert.deepEqual(notified, [owner.email]);
+      const note = await db('crm_notes').where({ record_id: record.id, kind: 'assignment' }).first();
+      assert.match(note.body, /Business owner person/);
+    } finally {
+      await db('inquiry_types').where({ key: 'business' }).update({ default_owner_id: null });
+    }
+
+    await setSettings({ notification_email: 'office@example.org' }, settingsAdmin);
+    try {
+      const email = uniqueEmail('office');
+      await send({ email });
+      const [inquiry] = await inquiriesFor(email);
+      const notified = (await emailsFor(inquiry.id)).filter((e) => e.template_key === 'inquiry_notification').map((e) => e.to_email);
+      assert.deepEqual(notified, ['office@example.org']);
+    } finally {
+      await setSettings({ notification_email: null }, settingsAdmin);
+    }
+  });
+
+  test('with the auto-reply switched off, only staff are emailed', async () => {
+    await setSettings({ auto_reply_enabled: false }, settingsAdmin);
+    try {
+      const email = uniqueEmail('quiet');
+      await send({ email });
+      const [inquiry] = await inquiriesFor(email);
+      assert.equal(inquiry.auto_reply_sent_at, null);
+      const sent = await emailsFor(inquiry.id);
+      assert.equal(sent.filter((e) => e.template_key === 'inquiry_auto_reply').length, 0);
+      assert.ok(sent.some((e) => e.template_key === 'inquiry_notification'));
+    } finally {
+      await setSettings({ auto_reply_enabled: true }, settingsAdmin);
+      clearSettingsCache();
+    }
+  });
+
+  test('a cross-site post is refused, and the redirect never leaves the site', async () => {
+    const v = await visitor();
+    await v.a.post('/inquiries').type('form').send(encode(answers())).expect(403); // no token
+    await v.a.post('/inquiries').set('Origin', 'https://evil.example').type('form').send(encode({ _csrf: v.csrf, ...answers() })).expect(403);
+    for (const bad of ['//evil.example/x', '/\\evil.example', 'https://evil.example', 'javascript:alert(1)']) {
+      const { res } = await send({ source_page: bad });
+      assert.equal(res.headers.location, '/contact', bad);
+    }
+  });
+});
+
+describe('required fields (§6.3, §21.1 #11)', () => {
+  async function expectSentBack(over, expectedErrors) {
+    const email = over.email ?? uniqueEmail('invalid');
+    const { res, visitor: v } = await send({ ...over, email });
+    assert.equal(res.status, 303);
+    assert.equal(res.headers.location, `${over.source_page ?? '/get-involved/donate/nonprofits'}#inquiry-errors`);
+    const kept = await keptForm(v.sid);
+    assert.deepEqual(Object.keys(kept.errors), expectedErrors);
+    assert.equal((await inquiriesFor(email)).length, 0, 'nothing stored');
+    return kept;
+  }
+
+  test('consent is required', async () => {
+    const kept = await expectSentBack({ consent: undefined }, ['consent']);
+    assert.equal(kept.errors.consent, 'consent');
+    assert.equal(kept.values.name, 'Ana Tester', 'answers are kept for the visitor');
+  });
+
+  test('the always-required fields', async () => {
+    await expectSentBack(
+      { type: undefined, name: '  ', email: 'not-an-email', country: undefined, pillars: undefined, support: undefined, message: ' ' },
+      ['type', 'name', 'email', 'country', 'pillars', 'support', 'message'],
+    );
+    await expectSentBack({ phone: 'call me maybe', pillars: ['education', 'not-a-pillar'] }, ['phone', 'pillars']);
+    await expectSentBack({ message: 'x'.repeat(4001) }, ['message']);
+  });
+
+  test('organization and role: required unless donor or volunteer/mentor', async () => {
+    for (const type of ['funder', 'business', 'nonprofit', 'other']) {
+      await expectSentBack({ type, organization: '', role: '' }, ['organization', 'role']);
+    }
+    for (const type of ['donor', 'volunteer_mentor']) {
+      const email = uniqueEmail(type);
+      const { res } = await send({ type, email, organization: '', role: '' });
+      assert.equal(res.headers.location, '/get-involved/donate/nonprofits');
+      const [inquiry] = await inquiriesFor(email);
+      assert.equal(inquiry.organization_and_role, null);
+      const record = await db('crm_records').where({ id: inquiry.record_id }).first();
+      assert.equal(record.record_kind, 'individual');
+      assert.equal(record.display_name, 'Ana Tester');
+    }
+  });
+
+  test('giving range: donors and funders only', async () => {
+    await expectSentBack({ type: 'donor', giving_range: '' }, ['giving_range']);
+    await expectSentBack({ type: 'funder', giving_range: '999' }, ['giving_range']);
+    // Without JavaScript a nonprofit can still pick one; it is not stored (§5.2).
+    const email = uniqueEmail('np');
+    await send({ type: 'nonprofit', email });
+    const [inquiry] = await inquiriesFor(email);
+    assert.equal(inquiry.giving_range_id, null);
+  });
+
+  test('university and program: universities only, and the university is the organization', async () => {
+    await expectSentBack({ type: 'university', organization: '', university: '', program: '' }, ['university', 'program']);
+    const email = uniqueEmail('uni');
+    await send({ type: 'university', email, organization: '', university: 'Example University', program: 'Information Systems', role: 'Professor' });
+    const [inquiry] = await inquiriesFor(email);
+    assert.equal(inquiry.university_program, 'Example University, Information Systems');
+    assert.equal(inquiry.organization_and_role, 'Example University, Professor', 'not asked twice (WCAG 3.3.7)');
+    const record = await db('crm_records').where({ id: inquiry.record_id }).first();
+    assert.equal(record.display_name, 'Example University');
+
+    const other = uniqueEmail('not-uni');
+    await send({ type: 'funder', email: other, university: 'Stray University', program: 'Stray' });
+    assert.equal((await inquiriesFor(other))[0].university_program, null);
+
+    // An organization typed before switching to University (or, without JavaScript,
+    // into the box universities don't use) is not asked of universities, so not kept.
+    const stale = uniqueEmail('stale-org');
+    await send({ type: 'university', email: stale, organization: 'Stale Org From Business', university: 'Real University', program: 'Engineering', role: 'Lecturer' });
+    const [uni] = await inquiriesFor(stale);
+    assert.equal(uni.organization_and_role, 'Real University, Lecturer');
+    assert.equal((await db('crm_records').where({ id: uni.record_id }).first()).display_name, 'Real University');
+  });
+
+  test('state: required for the United States, not stored for other countries', async () => {
+    await expectSentBack({ country: 'US', state: '' }, ['state']);
+    await expectSentBack({ country: 'US', state: 'XX' }, ['state']);
+    await expectSentBack({ country: 'ZZ' }, ['country']);
+    const email = uniqueEmail('sb');
+    await send({ country: 'SB', state: 'UT', email });
+    const [inquiry] = await inquiriesFor(email);
+    assert.equal(inquiry.country_code, 'SB');
+    assert.equal(inquiry.region, null);
+  });
+});
+
+describe('spam controls (§15)', () => {
+  test('the rules on their own', () => {
+    const now = Date.now();
+    assert.equal(checkRenderTime(signRenderTime(now - 5000), now), null);
+    assert.equal(checkRenderTime(signRenderTime(now - 2999), now), 'too_fast');
+    assert.equal(checkRenderTime(signRenderTime(now - 24 * HOUR - 1), now), 'expired');
+    assert.equal(checkRenderTime(signRenderTime(now - 23 * HOUR), now), null);
+    const stamp = signRenderTime(now - 60_000);
+    assert.equal(checkRenderTime(stamp.replace(/^\d+/, String(now - 10 * 60_000)), now), 'bad_timestamp', 'backdating breaks the signature');
+    assert.equal(checkRenderTime('', now), 'missing_timestamp');
+    assert.equal(checkRenderTime('garbage', now), 'bad_timestamp');
+    assert.equal(countLinks('see https://a.org, http://b.org and www.c.org or <a href="x">d</a> [url=e]'), 5);
+    assert.equal(countLinks('Our site is example.org'), 0);
+    assert.equal(spamCheck({ honeypot: 'http://x', timestamp: stamp, text: '' }, now), 'honeypot');
+    assert.equal(SPAM_RULES.honeypotField, 'website');
+  });
+
+  async function expectSpam(over, reasonKey) {
+    const email = uniqueEmail('spam');
+    const { res, visitor: v } = await send({ ...over, email });
+    assert.equal(res.status, 303, 'a script sees the same answer as a person');
+    assert.equal(res.headers.location, '/get-involved/donate/nonprofits');
+    const [inquiry] = await inquiriesFor(email);
+    assert.ok(inquiry, 'suspected spam is stored, never dropped');
+    assert.equal(inquiry.is_spam, true);
+    assert.ok(inquiry.spam_reason.startsWith(`${reasonKey}:`), inquiry.spam_reason);
+    assert.deepEqual(await emailsFor(inquiry.id), [], 'nobody is emailed about spam');
+    const contact = await db('crm_contacts').where({ id: inquiry.contact_id }).first();
+    assert.equal(contact.newsletter_opt_in, false, 'spam never subscribes anyone');
+    const record = await db('crm_records').where({ id: inquiry.record_id }).first();
+    assert.equal(record.owner_id, null);
+    const flash = await v.a.get('/contact').expect(200);
+    assert.match(flash.text, /Thank you\. Your message has been sent/);
+  }
+
+  test('the honeypot', async () => {
+    await expectSpam({ website: 'https://cheap-pills.example' }, 'honeypot');
+  });
+
+  test('the signed render time: under 3 s, over 24 h, altered or missing', async () => {
+    await expectSpam({ form_ts: signRenderTime() }, 'too_fast');
+    await expectSpam({ form_ts: signRenderTime(Date.now() - 25 * HOUR) }, 'expired');
+    await expectSpam({ form_ts: signRenderTime(Date.now() - 5000).replace(/.$/, (c) => (c === 'A' ? 'B' : 'A')) }, 'bad_timestamp');
+    await expectSpam({ form_ts: undefined }, 'missing_timestamp');
+  });
+
+  test('more than 3 links', async () => {
+    await expectSpam({ message: 'http://a.example http://b.example http://c.example http://d.example' }, 'too_many_links');
+    const email = uniqueEmail('three-links');
+    await send({ email, message: 'Our site https://a.example, our report https://b.example and https://c.example' });
+    assert.equal((await inquiriesFor(email))[0].is_spam, false, 'three links are fine');
+  });
+
+  test('a form sent back for fixing keeps its first time stamp, so sending it again at once is not spam', async () => {
+    const v = await visitor();
+    const opened = signRenderTime(Date.now() - 20_000);
+    const email = uniqueEmail('fixing');
+    // A donor without JavaScript forgets the giving range; the server sends it back.
+    const first = await send({ type: 'donor', email, giving_range: '', organization: '', role: '', form_ts: opened, source_page: '/contact' }, v);
+    assert.equal(first.res.headers.location, '/contact#inquiry-errors');
+    const page = await v.a.get('/contact').expect(200);
+    const stamp = parse(page.text).querySelector('input[name=form_ts]').getAttribute('value');
+    assert.equal(stamp, opened, 'the page carries the stamp from when the form was first opened');
+    // They choose a range and send straight away, well inside 3 s of the page reload.
+    await send({ type: 'donor', email, organization: '', role: '', form_ts: stamp, source_page: '/contact' }, v);
+    const [inquiry] = await inquiriesFor(email);
+    assert.equal(inquiry.is_spam, false, inquiry.spam_reason);
+    assert.ok(inquiry.auto_reply_sent_at);
+
+    // An altered stamp is never carried over: the page signs a fresh one.
+    const w = await visitor();
+    await send({ type: 'donor', email: uniqueEmail('forged'), giving_range: '', form_ts: 'forged.stamp', source_page: '/contact' }, w);
+    const again = parse((await w.a.get('/contact').expect(200)).text).querySelector('input[name=form_ts]').getAttribute('value');
+    assert.notEqual(again, 'forged.stamp');
+    assert.equal(checkRenderTime(again, Date.now() + 5000), null);
+  });
+
+  test('a web address in the name is spam, so SRCA never emails it to anyone', async () => {
+    assert.equal(spamCheck({ timestamp: signRenderTime(Date.now() - 5000), text: 'hi', name: 'Claim at https://prize.example/now' }), 'link_in_name');
+    assert.equal(spamCheck({ timestamp: signRenderTime(Date.now() - 5000), text: 'hi', name: 'Ana Tester' }), null);
+    await expectSpam({ name: 'You won! Claim at https://claim-prize.example/now before Friday', message: 'hi' }, 'link_in_name');
+    await expectSpam({ name: 'Visit www.claim-prize.example', message: 'hi' }, 'link_in_name');
+  });
+
+  test('the auto-reply greets by name only when it reads like a name (§15 minimal data in emails)', async () => {
+    for (const ok of ['Ana Tester', "Seán O'Brien-Núñez", 'J. R. Smith', '李小龙', 'Mere  Tuhaka']) {
+      assert.equal(greetingName(ok), ok.replace(/\s+/g, ' '), ok);
+    }
+    for (const bad of [
+      'you won US$5,000! Claim at claim-prize.example/now',
+      'Visit claim-prize.com today',
+      'Call +1 800 555 0100',
+      'name@example.org',
+      '<b>Bold</b>',
+      'one two three four five six seven',
+      'A'.repeat(61),
+      '',
+    ]) {
+      assert.equal(greetingName(bad), null, bad);
+    }
+
+    // What actually leaves through SES (a stand-in client here: nothing is sent).
+    const sent = [];
+    emailService.setEmailTransportForTests({ mode: 'ses', sesClient: { send: async (cmd) => (sent.push(cmd.input), { MessageId: `fake-${sent.length}` }) } });
+    try {
+      const target = `reflect-${process.pid}-${++seq}@solomonriseandcare.org`;
+      await send({ email: target, name: 'You won! Claim at claim-prize.example/now before Friday', message: 'hi there' });
+      const reply = sent.find((m) => m.Destination.ToAddresses.includes(target));
+      assert.ok(reply, 'the person still gets their auto-reply');
+      const text = reply.Content.Simple.Body.Text.Data;
+      assert.match(text, /^Hello there,/, 'greeted with the neutral CMS word');
+      assert.doesNotMatch(text + reply.Content.Simple.Body.Html.Data, /claim-prize|won|Friday/i, 'no visitor text reaches a stranger');
+
+      const named = `named-${process.pid}-${++seq}@solomonriseandcare.org`;
+      await send({ email: named, name: 'Mere Tuhaka', message: 'hello again' });
+      assert.match(sent.find((m) => m.Destination.ToAddresses.includes(named)).Content.Simple.Body.Text.Data, /^Hello Mere Tuhaka,/);
+    } finally {
+      emailService.setEmailTransportForTests();
+    }
+  });
+
+  test('an identical message within 10 minutes: ignored from the same address, spam from another', async () => {
+    const email = uniqueEmail('twice');
+    const message = `Exactly the same words ${seq}`;
+    const v = await visitor();
+    const first = await send({ email, message }, v);
+    const again = await send({ email: email.toUpperCase(), message }, v);
+    assert.equal(again.res.headers.location, first.res.headers.location);
+    const rows = await inquiriesFor(email);
+    assert.equal(rows.length, 1, 'a double send is one inquiry');
+    assert.equal((await emailsFor(rows[0].id)).filter((e) => e.template_key === 'inquiry_auto_reply').length, 1, 'and one auto-reply');
+
+    await expectSpam({ message }, 'repeated_message');
+
+    // After 10 minutes the same words are a new inquiry again.
+    await db('inquiries').where({ id: rows[0].id }).update({ submitted_at: db.raw("now() - interval '11 minutes'") });
+    await db('inquiries').where('message', message).andWhere('is_spam', true).update({ submitted_at: db.raw("now() - interval '11 minutes'") });
+    await send({ email, message }, v);
+    assert.equal((await inquiriesFor(email)).length, 2);
+  });
+});
+
+describe('rate limits (§15)', () => {
+  test('3 per hour per email', async () => {
+    const email = uniqueEmail('limit-email');
+    for (let i = 0; i < 3; i += 1) {
+      const { res } = await send({ email, message: `Message number ${i}` }, undefined, { keepLimits: true });
+      assert.equal(res.status, 303);
+    }
+    const { res } = await send({ email, message: 'One too many' }, undefined, { keepLimits: true });
+    assert.equal(res.status, 429);
+    assert.equal((await inquiriesFor(email)).length, 3);
+  });
+
+  test('5 per hour per IP', async () => {
+    for (let i = 0; i < 5; i += 1) {
+      const { res } = await send({ email: uniqueEmail('limit-ip') }, undefined, { keepLimits: true });
+      assert.equal(res.status, 303);
+    }
+    const email = uniqueEmail('limit-ip');
+    const { res } = await send({ email }, undefined, { keepLimits: true });
+    assert.equal(res.status, 429);
+    assert.equal((await inquiriesFor(email)).length, 0);
+  });
+});
+
+describe('CRM intake (§9.4, §21.1 #9)', () => {
+  test('the same email twice gives one contact and one record with two inquiries', async () => {
+    const email = uniqueEmail('repeat');
+    await send({ email, message: 'First message', newsletter: undefined });
+    await send({ email: `  ${email.toUpperCase()} `, message: 'Second message', name: 'Different Spelling', newsletter: '1' });
+    const rows = await inquiriesFor(email);
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0].record_id, rows[1].record_id);
+    assert.equal(rows[0].contact_id, rows[1].contact_id);
+    assert.equal(await db('crm_contacts').where({ email }).count('* as n').first().then((r) => r.n), 1);
+    const contact = await db('crm_contacts').where({ id: rows[0].contact_id }).first();
+    assert.equal(contact.name, 'Ana Tester', 'a later form never overwrites the name staff know');
+    assert.equal(contact.newsletter_opt_in, true, 'a later opt-in is recorded');
+    assert.ok(contact.newsletter_opt_in_at);
+  });
+
+  test('a new email under a known organization gives the "add as another contact" suggestion', async () => {
+    const first = uniqueEmail('org-a');
+    await send({ email: first, organization: 'Solomon Water Partners', name: 'First Contact' });
+    const second = uniqueEmail('org-b');
+    await send({ email: second, organization: '  solomon water partners ', name: 'Second Contact' });
+
+    const [a] = await inquiriesFor(first);
+    const [b] = await inquiriesFor(second);
+    assert.notEqual(a.record_id, b.record_id, 'never merged automatically: staff confirm it');
+    assert.equal(b.possible_duplicate_of, a.id);
+    assert.deepEqual(await contactSuggestionFor(b.id), {
+      contactId: b.contact_id,
+      contactName: 'Second Contact',
+      recordId: a.record_id,
+      recordName: 'Solomon Water Partners',
+    });
+    assert.equal(await contactSuggestionFor(a.id), null);
+  });
+
+  test('a known organization added by hand gets the suggestion on the new record\'s timeline', async () => {
+    const [handAdded] = await db('crm_records')
+      .insert({ display_name: 'Island Builders Ltd', record_kind: 'organization', relationship_type: 'business', country_code: 'SB' })
+      .returning('id');
+    const email = uniqueEmail('builders');
+    await send({ type: 'business', email, organization: 'Island Builders Ltd', name: 'Builder Person', giving_range: undefined });
+    const [inquiry] = await inquiriesFor(email);
+    assert.notEqual(inquiry.record_id, handAdded.id);
+    assert.equal(inquiry.possible_duplicate_of, null);
+    const note = await db('crm_notes').where({ record_id: inquiry.record_id, kind: 'system' }).first();
+    assert.match(note.body, /Island Builders Ltd/);
+    assert.match(note.body, /Builder Person/);
+  });
+
+  test('a known contact under a new organization name is matched by email, not by name', async () => {
+    const email = uniqueEmail('moved');
+    await send({ email, organization: 'Old Employer' });
+    await send({ email, organization: 'New Employer', message: 'Writing from my new job' });
+    const rows = await inquiriesFor(email);
+    assert.equal(rows.length, 2);
+    assert.equal(rows[1].record_id, rows[0].record_id);
+    assert.equal(rows[1].possible_duplicate_of, null);
+  });
+
+  test('spam sent with a real person\'s address, then that person: their inquiry takes the record over (§9.4)', async () => {
+    const owner = await createUser({ roles: ['editor'], displayName: 'Donor desk person' });
+    await db('inquiry_types').where({ key: 'donor' }).update({ default_owner_id: owner.id });
+    try {
+      const address = uniqueEmail('borrowed');
+      await send({ email: address, type: 'other', name: 'BUY CHEAP PILLS', organization: 'Spam Inc', role: 'Bot', phone: '000', website: 'https://pills.example', giving_range: undefined });
+      const [spam] = await inquiriesFor(address);
+      assert.equal(spam.is_spam, true);
+
+      await send({ email: address, type: 'donor', name: 'Real Donor', organization: '', role: '', phone: '', country: 'SB', state: '', message: 'I would like to give.' });
+      const [, real] = await inquiriesFor(address);
+      assert.equal(real.is_spam, false);
+      assert.equal(real.record_id, spam.record_id, 'still one contact per email');
+      const record = await db('crm_records').where({ id: real.record_id }).first();
+      assert.deepEqual(
+        [record.display_name, record.record_kind, record.relationship_type, record.owner_id, record.status, record.country_code, record.region],
+        ['Real Donor', 'individual', 'donor', owner.id, 'new', 'SB', null],
+      );
+      const contact = await db('crm_contacts').where({ id: real.contact_id }).first();
+      assert.deepEqual([contact.name, contact.role_title, contact.phone, contact.newsletter_opt_in], ['Real Donor', null, null, true]);
+      const notes = await db('crm_notes').where({ record_id: record.id }).orderBy('id').select('kind', 'body');
+      assert.ok(notes.some((n) => n.kind === 'assignment' && n.body.includes('Donor desk person')), 'the assignment is on the timeline');
+      assert.ok(notes.some((n) => n.kind === 'system' && /looks like spam/.test(n.body)), 'staff can see why the details changed');
+      const notified = (await emailsFor(real.id)).filter((e) => e.template_key === 'inquiry_notification').map((e) => e.to_email);
+      assert.deepEqual(notified, [owner.email]);
+
+      // From now on the record is the real person's: later answers only fill gaps.
+      await send({ email: address, type: 'funder', name: 'Someone Else', organization: 'Other Org', message: 'A third message' });
+      const later = await db('crm_records').where({ id: record.id }).first();
+      assert.equal(later.display_name, 'Real Donor');
+      assert.equal((await db('crm_contacts').where({ id: contact.id }).first()).name, 'Real Donor');
+    } finally {
+      await db('inquiry_types').where({ key: 'donor' }).update({ default_owner_id: null });
+    }
+  });
+
+  test('a record staff added by hand is never taken over, even if only spam has used its address', async () => {
+    const address = uniqueEmail('hand-added');
+    const [rec] = await db('crm_records')
+      .insert({ display_name: 'Coral Reef Trust', record_kind: 'organization', relationship_type: 'funder', country_code: 'AU' })
+      .returning('id');
+    await db('crm_contacts').insert({ record_id: rec.id, name: 'Known Person', email: address, is_primary: true });
+    await send({ email: address, website: 'https://pills.example', name: 'Bot' });
+    await send({ email: address, name: 'Known Person Again', organization: 'Something Else' });
+    const record = await db('crm_records').where({ id: rec.id }).first();
+    assert.equal(record.display_name, 'Coral Reef Trust');
+    assert.equal((await db('crm_contacts').where({ email: address }).first()).name, 'Known Person');
+  });
+
+  test('the intake service refuses what the database would (consent, message length)', async () => {
+    const base = {
+      type: 'other', name: 'Direct', email: uniqueEmail('direct'), organization: 'Org', role: 'Role', countryCode: 'SB',
+      pillarKeys: ['education'], supportKeys: ['expertise'], message: 'Hello', sourcePage: '/contact',
+    };
+    await assert.rejects(receiveInquiry({ ...base, consent: false }));
+    await assert.rejects(receiveInquiry({ ...base, consent: true, message: 'x'.repeat(4001) }));
+    const ok = await receiveInquiry({ ...base, consent: true });
+    assert.equal(ok.status, 'created');
+    assert.equal(ok.newRecord, true);
+  });
+});

@@ -1,0 +1,230 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  SRCA network (build spec 17.2): one VPC across two Availability Zones with two public
+  subnets (load balancer and Elastic Beanstalk instances), two private subnets (RDS), an
+  internet gateway, no NAT gateway, four security groups and the RDS DB subnet group.
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: srca-prod
+    AllowedPattern: '^[a-z][a-z0-9-]{1,30}$'
+    Description: Prefix for resource names and tags, e.g. srca-prod.
+  VpcCidr:
+    Type: String
+    Default: 10.42.0.0/16
+    AllowedPattern: '^10\.\d{1,3}\.0\.0/16$'
+    Description: >-
+      The VPC's /16 range. 10.42.0.0/16 overlaps neither the IS 404 labs' 10.10.0.0/16 nor
+      the default VPC. Subnets are the /24s .0, .1 (public) and .10, .11 (private).
+
+Resources:
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: !Ref VpcCidr
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - { Key: Name, Value: !Sub '${EnvironmentName}-vpc' }
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - { Key: Name, Value: !Sub '${EnvironmentName}-igw' }
+
+  InternetGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Vpc
+      InternetGatewayId: !Ref InternetGateway
+
+  # --- Public subnets: the Application Load Balancer and the EB instances -------------
+  # The instances get public IPs for outbound calls (SES, Secrets Manager) because there
+  # is no NAT gateway; app-sg still accepts traffic only from the load balancer.
+  PublicSubnet1:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [0, !GetAZs '']
+      CidrBlock: !Select [0, !Cidr [!Ref VpcCidr, 12, 8]]   # x.x.0.0/24
+      MapPublicIpOnLaunch: true
+      Tags:
+        - { Key: Name, Value: !Sub '${EnvironmentName}-public-1' }
+
+  PublicSubnet2:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [1, !GetAZs '']
+      CidrBlock: !Select [1, !Cidr [!Ref VpcCidr, 12, 8]]   # x.x.1.0/24
+      MapPublicIpOnLaunch: true
+      Tags:
+        - { Key: Name, Value: !Sub '${EnvironmentName}-public-2' }
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags:
+        - { Key: Name, Value: !Sub '${EnvironmentName}-public-rt' }
+
+  PublicDefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: InternetGatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  PublicSubnet1RouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      SubnetId: !Ref PublicSubnet1
+
+  PublicSubnet2RouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      SubnetId: !Ref PublicSubnet2
+
+  # --- Private subnets: RDS only. No route to the internet (no NAT gateway). ----------
+  PrivateSubnet1:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [0, !GetAZs '']
+      CidrBlock: !Select [10, !Cidr [!Ref VpcCidr, 12, 8]]  # x.x.10.0/24
+      MapPublicIpOnLaunch: false
+      Tags:
+        - { Key: Name, Value: !Sub '${EnvironmentName}-private-1' }
+
+  PrivateSubnet2:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [1, !GetAZs '']
+      CidrBlock: !Select [11, !Cidr [!Ref VpcCidr, 12, 8]]  # x.x.11.0/24
+      MapPublicIpOnLaunch: false
+      Tags:
+        - { Key: Name, Value: !Sub '${EnvironmentName}-private-2' }
+
+  PrivateRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags:
+        - { Key: Name, Value: !Sub '${EnvironmentName}-private-rt' }
+
+  PrivateSubnet1RouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      RouteTableId: !Ref PrivateRouteTable
+      SubnetId: !Ref PrivateSubnet1
+
+  PrivateSubnet2RouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      RouteTableId: !Ref PrivateRouteTable
+      SubnetId: !Ref PrivateSubnet2
+
+  # --- Security groups (17.2) --------------------------------------------------------
+  AlbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: !Sub '${EnvironmentName}-alb-sg'
+      GroupDescription: alb-sg - HTTP and HTTPS from anywhere to the load balancer
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: HTTP from anywhere (redirected to HTTPS) }
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: HTTPS from anywhere }
+      Tags:
+        - { Key: Name, Value: !Sub '${EnvironmentName}-alb-sg' }
+
+  AppSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: !Sub '${EnvironmentName}-app-sg'
+      GroupDescription: app-sg - port 80 from the load balancer only
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, SourceSecurityGroupId: !Ref AlbSecurityGroup, Description: HTTP from alb-sg only }
+      Tags:
+        - { Key: Name, Value: !Sub '${EnvironmentName}-app-sg' }
+
+  # No inbound rules. CloudShell VPC environments use this group to reach the database.
+  CloudShellSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: !Sub '${EnvironmentName}-cloudshell-sg'
+      GroupDescription: cloudshell-sg - no inbound traffic; source group for CloudShell VPC environments
+      VpcId: !Ref Vpc
+      Tags:
+        - { Key: Name, Value: !Sub '${EnvironmentName}-cloudshell-sg' }
+
+  DbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: !Sub '${EnvironmentName}-db-sg'
+      GroupDescription: db-sg - PostgreSQL from app-sg and cloudshell-sg only
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 5432, ToPort: 5432, SourceSecurityGroupId: !Ref AppSecurityGroup, Description: PostgreSQL from app-sg }
+        - { IpProtocol: tcp, FromPort: 5432, ToPort: 5432, SourceSecurityGroupId: !Ref CloudShellSecurityGroup, Description: PostgreSQL from cloudshell-sg }
+      Tags:
+        - { Key: Name, Value: !Sub '${EnvironmentName}-db-sg' }
+
+  DbSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupName: !Sub '${EnvironmentName}-db-subnets'
+      DBSubnetGroupDescription: !Sub 'Private subnets for the ${EnvironmentName} RDS instance'
+      SubnetIds:
+        - !Ref PrivateSubnet1
+        - !Ref PrivateSubnet2
+      Tags:
+        - { Key: Name, Value: !Sub '${EnvironmentName}-db-subnets' }
+
+Outputs:
+  VpcId:
+    Description: VPC ID
+    Value: !Ref Vpc
+    Export: { Name: !Sub '${EnvironmentName}-VpcId' }
+  PublicSubnetIds:
+    Description: Public subnets (load balancer and EB instances), comma-separated
+    Value: !Join [',', [!Ref PublicSubnet1, !Ref PublicSubnet2]]
+    Export: { Name: !Sub '${EnvironmentName}-PublicSubnetIds' }
+  PrivateSubnetIds:
+    Description: Private subnets (RDS), comma-separated
+    Value: !Join [',', [!Ref PrivateSubnet1, !Ref PrivateSubnet2]]
+    Export: { Name: !Sub '${EnvironmentName}-PrivateSubnetIds' }
+  PublicSubnet1Id:
+    Value: !Ref PublicSubnet1
+  PublicSubnet2Id:
+    Value: !Ref PublicSubnet2
+  PrivateSubnet1Id:
+    Value: !Ref PrivateSubnet1
+  PrivateSubnet2Id:
+    Value: !Ref PrivateSubnet2
+  AlbSecurityGroupId:
+    Description: alb-sg
+    Value: !Ref AlbSecurityGroup
+    Export: { Name: !Sub '${EnvironmentName}-AlbSecurityGroupId' }
+  AppSecurityGroupId:
+    Description: app-sg
+    Value: !Ref AppSecurityGroup
+    Export: { Name: !Sub '${EnvironmentName}-AppSecurityGroupId' }
+  DbSecurityGroupId:
+    Description: db-sg
+    Value: !Ref DbSecurityGroup
+    Export: { Name: !Sub '${EnvironmentName}-DbSecurityGroupId' }
+  CloudShellSecurityGroupId:
+    Description: cloudshell-sg
+    Value: !Ref CloudShellSecurityGroup
+    Export: { Name: !Sub '${EnvironmentName}-CloudShellSecurityGroupId' }
+  DbSubnetGroupName:
+    Description: RDS DB subnet group
+    Value: !Ref DbSubnetGroup
+    Export: { Name: !Sub '${EnvironmentName}-DbSubnetGroupName' }

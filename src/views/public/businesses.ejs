@@ -1,0 +1,39 @@
+<%# Our businesses (§6.3): every published SRCA business with what it does, its stage and
+    start date, and its two figures from v_business_figures (people employed, progress
+    toward self-sustaining), each with its as-of date or "Not reported yet". Data comes
+    from businessesData() in src/routes/public.js. -%>
+<%- include("../partials/public/page-hero", { hero }) %>
+
+<section class="section">
+  <div class="wrap">
+<% if (businesses.length) { -%>
+    <div class="card-grid">
+<% for (const b of businesses) { -%>
+      <article class="content-card business-card"<%- cms.source('business', b.id) %>>
+<% if (b.photo) { -%>
+        <div class="content-card__media">
+          <img src="<%= b.photo.src %>" alt="<%= b.photo.alt ?? cms.value('project.photos.alt', { vars: { project: b.name } }) %>"<% if (b.photo.width) { %> width="<%= b.photo.width %>" height="<%= b.photo.height %>"<% } %> loading="lazy" decoding="async"<%- cms.source('media', b.photo.id) %>>
+        </div>
+<% } -%>
+        <div class="content-card__body">
+          <p class="content-card__meta">
+            <%- cms.text('businesses.profile.stage') %> <%- cms.text(`businesses.stage.${b.stage}`, { attrs: { class: 'badge' } }) %>
+<% if (b.isExample || b.photo?.isExample) { -%>
+            <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
+<% } -%>
+          </p>
+          <h2 class="content-card__title"><a href="/our-businesses/<%= b.slug %>"><%= b.name %></a></h2>
+<% if (b.whatItDoes) { -%>
+          <p><%= b.whatItDoes %></p>
+<% } -%>
+          <%- cms.text('businesses.profile.started_on', { tag: 'p', attrs: { class: 'content-card__meta' }, vars: { date: b.startedText } }) %>
+          <%- include('../partials/public/data/business-figures', { business: b }) %>
+        </div>
+      </article>
+<% } -%>
+    </div>
+<% } else { -%>
+    <%- cms.text('businesses.empty', { tag: 'p', attrs: { class: 'lede' } }) %>
+<% } -%>
+  </div>
+</section>

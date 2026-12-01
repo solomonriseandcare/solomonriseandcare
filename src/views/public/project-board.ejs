@@ -1,0 +1,56 @@
+<%# Project board, the public project status page (§6.3): filter chips by pillar, status
+    and province, then every published project and business as a card (cover, name,
+    focus, area, status, progress, next check-in, last approved update, summary, "Help
+    with this project"); projects featured on the map get a star and come first.
+    The chips are plain links (?pillar=…&status=…&province=…) answered by the server, so
+    they work without JavaScript; public/js/site/board.js then filters in place. All
+    cards are rendered and those outside the filters carry `hidden`, so both paths
+    show exactly the same cards. Data comes from boardData() in src/routes/public.js. -%>
+<%- include("../partials/public/page-hero", { hero }) %>
+
+<% if (total === 0) { -%>
+<section class="section">
+  <div class="wrap">
+    <%- cms.text('project_board.empty', { tag: 'p', attrs: { class: 'lede' } }) %>
+  </div>
+</section>
+<% } else { -%>
+<section class="section section--tight section--sand" data-board>
+  <div class="wrap stack">
+    <nav class="board-filters" aria-label="<%= cms.value('project_board.filters.label') %>">
+<% for (const group of groups) { -%>
+      <div class="board-filters__group" role="group" aria-labelledby="board-filter-<%= group.name %>">
+        <%- cms.text(group.labelKey, { tag: 'p', attrs: { id: `board-filter-${group.name}`, class: 'board-filters__label ui-heading' } }) %>
+        <ul class="pill-row">
+<% for (const chip of group.chips) { -%>
+          <li>
+<% if (chip.label != null) { -%>
+            <a href="<%= chip.href %>" class="pill board-chip" data-filter-group="<%= group.name %>" data-filter-value="<%= chip.value %>"<% if (chip.current) { %> aria-current="true"<% } %><%- cms.source(chip.source.type, chip.source.id) %>><%= chip.label %></a>
+<% } else { -%>
+            <%- cms.text(chip.labelKey ?? 'project_board.filters.all', { tag: 'a', attrs: { href: chip.href, class: 'pill board-chip', 'data-filter-group': group.name, 'data-filter-value': chip.value, 'aria-current': chip.current ? 'true' : false } }) %>
+<% } -%>
+          </li>
+<% } -%>
+        </ul>
+      </div>
+<% } -%>
+    </nav>
+    <p class="board__count" role="status" data-board-count><%- cms.text('project_board.filters.count', { vars: { count: shown } }) %></p>
+  </div>
+</section>
+
+<section class="section">
+  <div class="wrap">
+    <div class="board__none stack" data-board-none<% if (shown > 0) { %> hidden<% } %>>
+      <%- cms.text('project_board.filters.no_match', { tag: 'p', attrs: { class: 'lede' } }) %>
+      <p><%- cms.text('project_board.filters.clear', { tag: 'a', attrs: { href: clearHref, class: 'button', 'data-board-clear': true } }) %></p>
+    </div>
+    <div class="card-grid" data-board-list>
+<% for (const card of cards) { -%>
+      <%- include('../partials/public/data/project-card', { project: card, headingTag: 'h2', board: true }) %>
+<% } -%>
+    </div>
+  </div>
+</section>
+<script type="application/json" id="board-data"><%- jsonForScript({ countTemplate: cms.value('project_board.filters.count'), path: '/get-involved/project-board' }) %></script>
+<% } -%>

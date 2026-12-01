@@ -1,0 +1,7 @@
+<%#
+  A check-in's state as a badge (§5.3 states, plain words from services/checkins.js
+  STATE_LABELS). Colour is never the only signal: the word is always shown.
+  Locals: checkin {state, stateLabel}.
+%><%
+  const badgeClass = { overdue: 'badge--danger', due: 'badge--needs', submitted: 'badge--waiting', done: 'badge--ok', skipped: 'badge--off' }[checkin.state] ?? '';
+%><span class="badge <%= badgeClass %>"><%= checkin.stateLabel %></span>

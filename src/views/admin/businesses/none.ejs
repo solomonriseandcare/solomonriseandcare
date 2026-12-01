@@ -1,0 +1,13 @@
+<%#
+  Shown for /admin/projects/:id/business when the project is not a business. Business
+  profiles belong to job-creation projects only (§5.2, §9.6), and services/projects.js
+  starts one automatically when a project is a small business, so the way forward is
+  to change the kind of project, not to make a profile here.
+  Locals: project, tabs, activeTab.
+%>
+<%- include('../projects/_tabs', { project, tabs, activeTab }) %>
+<section class="admin-section" aria-labelledby="no-business-title">
+  <h2 id="no-business-title">This project is not a business</h2>
+  <p>Business profiles are for job-creation projects. When a project’s kind is a small business, its profile is started automatically.</p>
+  <p><a class="button" href="/admin/projects/<%= project.id %>">Open the project’s details</a></p>
+</section>

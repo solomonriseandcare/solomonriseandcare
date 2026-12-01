@@ -1,0 +1,30 @@
+<%# Get involved (§6.3): cards for Donate, Universities, Nonprofits, Project board and
+    "Volunteer or mentor" (which opens the Contact form with that type chosen). The
+    cards are an editable list (src/content/pages/getInvolved.js), so the owner can
+    reword, reorder or add one. An empty explanation is left out publicly but kept as
+    a clickable slot in the editor. -%>
+<%
+  const cards = cms.list('get_involved.cards.items');
+-%>
+<%- include("../partials/public/page-hero", { hero }) %>
+
+<section class="section" aria-labelledby="get-involved-cards-heading">
+  <div class="wrap">
+    <%- cms.text('get_involved.cards.heading', { tag: 'h2', attrs: { id: 'get-involved-cards-heading' } }) %>
+    <ul class="card-grid card-list">
+<% for (const item of cards) { -%>
+      <li class="content-card">
+        <div class="content-card__body">
+          <%- cms.text(`${item.key}.title`, { tag: 'h3', attrs: { class: 'content-card__title', id: `get-involved-card-${item.id}` } }) %>
+<% if (item.fields.text || editMode) { -%>
+          <%- cms.text(`${item.key}.text`, { tag: 'p' }) %>
+<% } -%>
+          <div class="content-card__footer">
+            <%- cms.link(`${item.key}.link`, { attrs: { class: 'button button--primary', 'aria-describedby': `get-involved-card-${item.id}` } }) %>
+          </div>
+        </div>
+      </li>
+<% } -%>
+    </ul>
+  </div>
+</section>

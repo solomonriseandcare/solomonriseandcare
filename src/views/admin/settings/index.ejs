@@ -1,0 +1,110 @@
+<%#
+  Admin → Settings (§9.13). Built from src/routes/admin/settings.js GROUPS, so every
+  setting has one label, one help line and one rule.
+  Locals: groups [{id, legend, fields: [{key, kind, label, help, min, max, step}]}],
+  values {key: string|boolean|string[]}, errors {key: message}, mfaWasOn, weekdays,
+  timeZones, changed {key: "Last changed …"}.
+
+  Each checkbox follows a hidden "0" with the same name: the server reads the last
+  value, so an unticked box is still sent (see the route).
+%>
+<header class="page-header">
+  <h1 class="page-header__title">Settings</h1>
+  <p class="page-header__lede">Options for the whole system. Every change is recorded in Activity history.</p>
+</header>
+
+<% if (Object.keys(errors).length) { %>
+<div class="notice notice--error" role="alert" id="form-errors">
+  <p>Nothing was saved. Please fix the highlighted settings below.</p>
+</div>
+<% } %>
+
+<form method="post" action="/admin/settings" class="form" data-settings-form novalidate>
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+
+  <% for (const group of groups) { %>
+  <fieldset class="fieldset" id="settings-<%= group.id %>">
+    <legend class="fieldset__legend"><%= group.legend %></legend>
+
+    <% for (const f of group.fields) {
+         const id = `setting-${f.key}`;
+         const err = errors[f.key];
+         const described = [`${id}-help`, changed[f.key] ? `${id}-changed` : null, err ? `${id}-error` : null].filter(Boolean).join(' ');
+    %>
+    <% if (f.kind === 'boolean') { %>
+    <div class="check" id="<%= id %>-field">
+      <input type="hidden" name="<%= f.key %>" value="0">
+      <input type="checkbox" id="<%= id %>" name="<%= f.key %>" value="1"<% if (values[f.key]) { %> checked<% } %>
+        aria-describedby="<%= described %>"<% if (err) { %> aria-invalid="true"<% } %>
+        <% if (f.key === 'require_mfa_for_field') { %> data-mfa-field data-was-on="<%= mfaWasOn %>"<% } %>>
+      <label for="<%= id %>"><%= f.label %></label>
+      <span class="field__help" id="<%= id %>-help"><%= f.help %></span>
+      <% if (changed[f.key]) { %><span class="field__help" id="<%= id %>-changed"><%= changed[f.key] %></span><% } %>
+      <% if (err) { %><p class="field__error" id="<%= id %>-error"><%= err %></p><% } %>
+    </div>
+    <% if (f.key === 'require_mfa_for_field') { %>
+    <%# Always in the page for people without JavaScript; settings.js hides it until the box is unticked. %>
+    <div class="notice notice--warning" data-mfa-warning id="mfa-warning">
+      <p><strong>Before you turn sign-in codes off for field accounts:</strong> field staff would sign in with a password only. Anyone who learns or guesses a password, or picks up a phone that is still signed in, could then send entries and photos as that person for up to 30 days.</p>
+      <p>Turn this off only for phones that can’t run a sign-in code app, and turn it back on as soon as you can. Accounts that can use the admin always need a code.</p>
+      <% if (mfaWasOn) { %>
+      <div class="check">
+        <input type="hidden" name="confirm_mfa_off" value="0">
+        <input type="checkbox" id="confirm-mfa-off" name="confirm_mfa_off" value="1">
+        <label for="confirm-mfa-off">I understand the risk. Turn sign-in codes off for field accounts.</label>
+      </div>
+      <% } %>
+    </div>
+    <% } %>
+
+    <% } else if (f.kind === 'days') { %>
+    <fieldset class="fieldset" id="<%= id %>" aria-describedby="<%= described %>">
+      <legend class="field__label"><%= f.label %></legend>
+      <span class="field__help" id="<%= id %>-help"><%= f.help %></span>
+      <input type="hidden" name="business_days" value="">
+      <div class="check-list">
+        <% for (const day of weekdays) { %>
+        <div class="check">
+          <input type="checkbox" id="<%= id %>-<%= day.value %>" name="business_days" value="<%= day.value %>"<% if (values.business_days.includes(String(day.value))) { %> checked<% } %>>
+          <label for="<%= id %>-<%= day.value %>"><%= day.label %></label>
+        </div>
+        <% } %>
+      </div>
+      <% if (changed[f.key]) { %><span class="field__help" id="<%= id %>-changed"><%= changed[f.key] %></span><% } %>
+      <% if (err) { %><p class="field__error" id="<%= id %>-error"><%= err %></p><% } %>
+    </fieldset>
+
+    <% } else { %>
+    <div class="field">
+      <label class="field__label" for="<%= id %>"><%= f.label %></label>
+      <span class="field__help" id="<%= id %>-help"><%= f.help %></span>
+      <% if (f.kind === 'timezone') { %>
+      <select class="control" id="<%= id %>" name="<%= f.key %>" aria-describedby="<%= described %>"<% if (err) { %> aria-invalid="true"<% } %>>
+        <% for (const zone of timeZones) { %>
+        <option value="<%= zone %>"<% if (zone === values[f.key]) { %> selected<% } %>><%= zone.replaceAll('_', ' ') %></option>
+        <% } %>
+      </select>
+      <% } else if (f.kind === 'number') { %>
+      <input class="control" id="<%= id %>" name="<%= f.key %>" type="number" inputmode="decimal" min="<%= f.min %>" max="<%= f.max %>" step="<%= f.step %>"
+        value="<%= values[f.key] %>" aria-describedby="<%= described %>"<% if (err) { %> aria-invalid="true"<% } %>>
+      <% } else { %>
+      <input class="control" id="<%= id %>" name="<%= f.key %>" type="<%= f.kind === 'url' ? 'url' : f.kind === 'email' ? 'email' : 'text' %>"
+        maxlength="<%= f.kind === 'email' ? 254 : 2000 %>" spellcheck="false" autocomplete="off"
+        <% if (f.kind === 'url') { %>placeholder="https://"<% } %>
+        value="<%= values[f.key] %>" aria-describedby="<%= described %>"<% if (err) { %> aria-invalid="true"<% } %>>
+      <% } %>
+      <% if (changed[f.key]) { %><span class="field__help" id="<%= id %>-changed"><%= changed[f.key] %></span><% } %>
+      <% if (err) { %><p class="field__error" id="<%= id %>-error"><%= err %></p><% } %>
+    </div>
+    <% } %>
+    <% } %>
+  </fieldset>
+  <% } %>
+
+  <p class="button-row">
+    <button type="submit" class="button button--primary">Save settings</button>
+    <a class="button" href="/admin/settings">Cancel</a>
+  </p>
+</form>
+
+<script type="module" src="<%= asset('/js/admin/settings.js') %>"></script>

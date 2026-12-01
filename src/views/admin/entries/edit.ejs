@@ -1,0 +1,48 @@
+<%#
+  Correct a field entry (§9.7 "staff edits … create a revision"): the visit date, the
+  note and the numbers. Saving keeps the earlier version in the entry's history. A
+  phone still holding the earlier version will send its own fix as a second version,
+  shown side by side, so neither change is lost.
+  Locals: entry, numbers [{id, label, unit, valueType, value}], values {visitDate,
+  note, expectedVersion}, errors.
+%>
+<p><a href="/admin/entries/<%= entry.id %>">← Back to the entry</a></p>
+<header class="page-header">
+  <h1 class="page-header__title">Correct this entry</h1>
+  <p class="page-header__lede"><%= entry.entryTypeLabel %>: <%= entry.projectName %>, sent by <%= entry.submittedByName %>.</p>
+</header>
+<p>Your changes are saved as a new version. The earlier version stays in the entry’s history.<% if (entry.status === 'approved') { %> This entry is approved, so changed numbers count toward the results straight away.<% } %></p>
+
+<%- include('../projects/_errors', { errors }) %>
+<form method="post" action="/admin/entries/<%= entry.id %>/edit" class="form" novalidate>
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <input type="hidden" name="expectedVersion" value="<%= values.expectedVersion %>">
+  <div class="field">
+    <label class="field__label" for="edit-visit-date">Visit date</label>
+    <input class="control" id="edit-visit-date" name="visitDate" type="date" required value="<%= values.visitDate %>"<% if (errors.visitDate) { %> aria-invalid="true" aria-describedby="edit-visit-date-error"<% } %>>
+    <% if (errors.visitDate) { %><p class="field__error" id="edit-visit-date-error"><%= errors.visitDate %></p><% } %>
+  </div>
+  <div class="field">
+    <label class="field__label" for="edit-note"><%= entry.entryType === 'story' ? 'Story' : 'Note' %></label>
+    <span class="field__help" id="edit-note-help">Up to 2000 characters.</span>
+    <textarea class="control" id="edit-note" name="note" maxlength="2000" aria-describedby="edit-note-help<%= errors.note ? ' edit-note-error' : '' %>"<% if (errors.note) { %> aria-invalid="true"<% } %>><%= values.note %></textarea>
+    <% if (errors.note) { %><p class="field__error" id="edit-note-error"><%= errors.note %></p><% } %>
+  </div>
+  <% if (numbers.length) { %>
+  <fieldset class="fieldset">
+    <legend class="fieldset__legend">Numbers</legend>
+    <p class="field__help">Leave a box empty to remove that number from the entry.</p>
+    <% for (const n of numbers) { const name = `metric-${n.id}`; %>
+    <div class="field">
+      <label class="field__label" for="edit-<%= name %>"><%= n.label %><%= n.unit ? ` (${n.unit})` : '' %></label>
+      <input class="control" id="edit-<%= name %>" name="<%= name %>" type="number" min="0" step="<%= n.valueType === 'integer' ? '1' : 'any' %>" inputmode="<%= n.valueType === 'integer' ? 'numeric' : 'decimal' %>" value="<%= n.value %>"<% if (errors[name]) { %> aria-invalid="true" aria-describedby="edit-<%= name %>-error"<% } %>>
+      <% if (errors[name]) { %><p class="field__error" id="edit-<%= name %>-error"><%= errors[name] %></p><% } %>
+    </div>
+    <% } %>
+  </fieldset>
+  <% } %>
+  <p class="button-row">
+    <button type="submit" class="button button--primary">Save as a new version</button>
+    <a class="button" href="/admin/entries/<%= entry.id %>">Cancel</a>
+  </p>
+</form>

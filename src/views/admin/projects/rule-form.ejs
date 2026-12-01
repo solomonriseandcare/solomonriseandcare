@@ -1,0 +1,174 @@
+<%#
+  The check-in editor (§9.6: "a plain-language sentence builder with a live preview"),
+  for a project's plan (mode 'project') and for the templates (mode 'template').
+
+  It is an ordinary form, so it works without JavaScript: the server shows the effect
+  on upcoming check-ins on a confirmation page before saving an edit.
+  public/js/admin/checkins.js adds the live preview (the sentence, what field staff will
+  see, the next 3 due dates and "This changes 4 upcoming check-ins") and asks in the
+  shared dialog before an edit that changes check-ins.
+
+  The controls are stacked, each with its own visible label, rather than set inline in
+  one sentence: admin.css (owned by the Admin area) styles every select and input
+  full-width and has no inline-control style, and style="" is forbidden by the CSP. The
+  sentence they build is shown, live, at the top of the preview, so the owner still
+  reads the plan as one sentence. The "every N" box names its unit for the chosen
+  schedule (intervalText), so "2" can't be misread under "Every 3 months".
+
+  Locals: heading, lede, mode, action, cancelHref, submitLabel, expectedUpdatedAt,
+  values (camelCase), errors, preview (previewRule() result or null), metrics,
+  entryTypes, schedules, intervalText {label, help}, defaultsByType, clientData.
+%><%
+  const err = (name) => errors[name];
+  const invalid = (name) => (err(name) ? ' aria-invalid="true"' : '');
+  const describedBy = (name, help) => {
+    const ids = [];
+    if (help) ids.push(`rule-${name}-help`);
+    if (err(name)) ids.push(`rule-${name}-error`);
+    return ids.length ? ` aria-describedby="${ids.join(' ')}"` : '';
+  };
+  const typeDefaults = new Set(defaultsByType[values.entryType] ?? []);
+  const ticked = new Set([...(values.metricIds ?? []).map(Number), ...typeDefaults]);
+  const defaultFor = (id) => Object.entries(defaultsByType).filter(([, ids]) => ids.includes(id)).map(([type]) => type);
+  const typeLabel = Object.fromEntries(entryTypes.map((t) => [t.key, t.label]));
+%>
+<p><a href="<%= cancelHref %>">← Back</a></p>
+<header class="page-header">
+  <h1 class="page-header__title"><%= heading %></h1>
+  <% if (lede) { %><p class="page-header__lede"><%= lede %></p><% } %>
+</header>
+
+<%- include('_errors', { errors }) %>
+
+<form method="post" action="<%= action %>" class="form" data-rule-form novalidate>
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <% if (expectedUpdatedAt) { %><input type="hidden" name="expectedUpdatedAt" value="<%= expectedUpdatedAt %>"><% } %>
+  <input type="hidden" name="confirmImpact" value="" data-confirm-impact>
+
+  <div class="field">
+    <label class="field__label" for="rule-name">Name of this check-in</label>
+    <span class="field__help" id="rule-name-help">Field staff see this name, for example “Monthly check-in” or “After photos”.</span>
+    <input class="control" id="rule-name" name="name" type="text" maxlength="80" required value="<%= values.name ?? '' %>"<%- invalid('name') %><%- describedBy('name', true) %>>
+    <% if (err('name')) { %><p class="field__error" id="rule-name-error"><%= err('name') %></p><% } %>
+  </div>
+
+  <fieldset class="fieldset">
+    <legend class="fieldset__legend">When it happens</legend>
+    <div class="field">
+      <label class="field__label" for="rule-schedule">How often</label>
+      <select class="control" id="rule-schedule" name="schedule" required<%- invalid('schedule') %><%- describedBy('schedule') %>>
+        <% for (const s of schedules) { %><option value="<%= s.key %>"<%= values.schedule === s.key ? ' selected' : '' %>><%= s.label %></option><% } %>
+      </select>
+      <% if (err('schedule')) { %><p class="field__error" id="rule-schedule-error"><%= err('schedule') %></p><% } %>
+    </div>
+    <div class="field" data-when-repeating>
+      <label class="field__label" for="rule-interval" data-interval-label><%= intervalText.label %></label>
+      <span class="field__help" id="rule-intervalCount-help"><span data-interval-help><%= intervalText.help %></span> Not used for a check-in that happens once.</span>
+      <input class="control" id="rule-interval" name="intervalCount" type="number" inputmode="numeric" min="1" max="99" step="1" value="<%= values.intervalCount ?? 1 %>"<%- invalid('intervalCount') %><%- describedBy('intervalCount', true) %>>
+      <% if (err('intervalCount')) { %><p class="field__error" id="rule-intervalCount-error"><%= err('intervalCount') %></p><% } %>
+    </div>
+    <div class="field">
+      <label class="field__label" for="rule-offset">Due how many days after the project starts</label>
+      <span class="field__help" id="rule-firstDueOffsetDays-help">For a check-in that repeats, this is the first one. 0 means on the day the project starts.</span>
+      <input class="control" id="rule-offset" name="firstDueOffsetDays" type="number" inputmode="numeric" min="0" max="3650" step="1" value="<%= values.firstDueOffsetDays ?? 0 %>"<%- invalid('firstDueOffsetDays') %><%- describedBy('firstDueOffsetDays', true) %>>
+      <% if (err('firstDueOffsetDays')) { %><p class="field__error" id="rule-firstDueOffsetDays-error"><%= err('firstDueOffsetDays') %></p><% } %>
+    </div>
+    <% if (mode === 'project') { %>
+    <div class="field">
+      <label class="field__label" for="rule-end">Stop after (optional)</label>
+      <span class="field__help" id="rule-endDate-help">Leave empty to keep going until the project ends.</span>
+      <input class="control" id="rule-end" name="endDate" type="date" value="<%= values.endDate ?? '' %>"<%- invalid('endDate') %><%- describedBy('endDate', true) %>>
+      <% if (err('endDate')) { %><p class="field__error" id="rule-endDate-error"><%= err('endDate') %></p><% } %>
+    </div>
+    <% } %>
+  </fieldset>
+
+  <fieldset class="fieldset">
+    <legend class="fieldset__legend">What field staff send</legend>
+    <div class="field">
+      <label class="field__label" for="rule-entry-type">Kind of update</label>
+      <span class="field__help" id="rule-entryType-help">People served and Business numbers updates always ask for their own numbers, shown ticked below.</span>
+      <select class="control" id="rule-entry-type" name="entryType" required<%- invalid('entryType') %><%- describedBy('entryType', true) %>>
+        <% for (const t of entryTypes) { %><option value="<%= t.key %>"<%= values.entryType === t.key ? ' selected' : '' %>><%= t.label %></option><% } %>
+      </select>
+      <% if (err('entryType')) { %><p class="field__error" id="rule-entryType-error"><%= err('entryType') %></p><% } %>
+    </div>
+    <div class="field">
+      <label class="field__label" for="rule-photos">Photos needed</label>
+      <span class="field__help" id="rule-photosRequired-help">0 means no photo is required.</span>
+      <input class="control" id="rule-photos" name="photosRequired" type="number" inputmode="numeric" min="0" max="20" step="1" value="<%= values.photosRequired ?? 0 %>"<%- invalid('photosRequired') %><%- describedBy('photosRequired', true) %>>
+      <% if (err('photosRequired')) { %><p class="field__error" id="rule-photosRequired-error"><%= err('photosRequired') %></p><% } %>
+    </div>
+    <fieldset class="fieldset" aria-describedby="rule-metrics-help<%= err('metricIds') ? ' rule-metricIds-error' : '' %>">
+      <legend class="fieldset__legend">Numbers to send</legend>
+      <p class="field__help" id="rule-metrics-help">Tick each number field staff must enter, for example Attendance.</p>
+      <ul class="check-list">
+        <% for (const m of metrics) { const types = defaultFor(m.id); %>
+        <li class="check">
+          <input type="checkbox" id="rule-metric-<%= m.id %>" name="metricIds" value="<%= m.id %>" data-metric data-default-for="<%= types.join(' ') %>"<%= ticked.has(m.id) ? ' checked' : '' %><% if (types.length) { %> aria-describedby="rule-metric-<%= m.id %>-help"<% } %>>
+          <label for="rule-metric-<%= m.id %>"><%= m.label %> (<%= m.unit %>)</label>
+          <% if (types.length) { %><span class="field__help" id="rule-metric-<%= m.id %>-help">Always asked for <%= types.map((t) => typeLabel[t]).join(' and ') %> updates.</span><% } %>
+        </li>
+        <% } %>
+      </ul>
+      <% if (err('metricIds')) { %><p class="field__error" id="rule-metricIds-error"><%= err('metricIds') %></p><% } %>
+      <%# A new tab, so the check-in being written here is not lost while the number is defined. %>
+      <% if (canAddNumber) { %><p><a href="/admin/projects/numbers/new" target="_blank" rel="noopener">+ New number<span class="visually-hidden"> (opens in a new tab)</span></a> <span class="field__help">After adding it, reload this page to tick it.</span></p><% } %>
+    </fieldset>
+    <ul class="check-list">
+      <li class="check">
+        <input type="checkbox" id="rule-report" name="reportRequired"<%= values.reportRequired ? ' checked' : '' %>>
+        <label for="rule-report">A written report</label>
+      </li>
+    </ul>
+  </fieldset>
+
+  <fieldset class="fieldset">
+    <legend class="fieldset__legend">Late and complete</legend>
+    <div class="field">
+      <label class="field__label" for="rule-window">Overdue how many days after it is due</label>
+      <span class="field__help" id="rule-dueWindowDays-help">Until then it shows as due. 0 means overdue the next day.</span>
+      <input class="control" id="rule-window" name="dueWindowDays" type="number" inputmode="numeric" min="0" max="365" step="1" value="<%= values.dueWindowDays ?? 7 %>"<%- invalid('dueWindowDays') %><%- describedBy('dueWindowDays', true) %>>
+      <% if (err('dueWindowDays')) { %><p class="field__error" id="rule-dueWindowDays-error"><%= err('dueWindowDays') %></p><% } %>
+    </div>
+    <ul class="check-list">
+      <li class="check">
+        <input type="checkbox" id="rule-completion" name="countsTowardCompletion"<%= values.countsTowardCompletion ? ' checked' : '' %> aria-describedby="rule-completion-help<%= err('countsTowardCompletion') ? ' rule-countsTowardCompletion-error' : '' %>">
+        <label for="rule-completion">Counts toward project completion</label>
+        <span class="field__help" id="rule-completion-help">For milestones such as before and after photos. The project’s bar then shows “% complete”. A check-in that repeats counts only if it stops on a date.</span>
+        <% if (err('countsTowardCompletion')) { %><p class="field__error" id="rule-countsTowardCompletion-error"><%= err('countsTowardCompletion') %></p><% } %>
+      </li>
+    </ul>
+    <div class="field">
+      <label class="field__label" for="rule-weight">Weight (1 to 10)</label>
+      <span class="field__help" id="rule-weight-help">How much it counts toward completion compared with the project’s other completion check-ins.</span>
+      <input class="control" id="rule-weight" name="weight" type="number" inputmode="numeric" min="1" max="10" step="1" value="<%= values.weight ?? 1 %>"<%- invalid('weight') %><%- describedBy('weight', true) %>>
+      <% if (err('weight')) { %><p class="field__error" id="rule-weight-error"><%= err('weight') %></p><% } %>
+    </div>
+  </fieldset>
+
+  <section class="panel" aria-labelledby="rule-preview-title" data-rule-preview>
+    <h2 id="rule-preview-title">Preview</h2>
+    <div aria-live="polite">
+      <p><strong data-preview="sentence"><%= preview?.sentence ?? 'Fill in the boxes above to see the check-in described here.' %></strong></p>
+      <p>Field staff will see: “<span data-preview="fieldStaffText"><%= preview?.fieldStaffText ?? '' %></span>”</p>
+      <p data-preview="nextDue"><% if (preview?.nextDueText) { %><%= preview.datesFor === 'example' ? 'If a project started today, the next due dates would be' : 'Next due dates' %>: <%= preview.nextDueText %><% } %></p>
+      <p data-preview="rules"><%= [preview?.startText, preview?.overdueText, preview?.completionText, preview?.endText].filter(Boolean).join(' ') %></p>
+      <p data-preview="note"><%= preview?.note ?? '' %></p>
+      <div data-preview="impact">
+        <% if (preview?.impact && !preview.impact.error && mode === 'project') { %>
+        <p><strong><%= preview.impact.summary %></strong></p>
+        <% if (preview.impact.details.length) { %><ul><% for (const d of preview.impact.details) { %><li><%= d %></li><% } %></ul><% } %>
+        <% } %>
+      </div>
+    </div>
+  </section>
+
+  <p class="button-row">
+    <button type="submit" class="button button--primary"><%= submitLabel %></button>
+    <a class="button" href="<%= cancelHref %>">Cancel</a>
+  </p>
+</form>
+
+<script type="application/json" id="rule-form-data"><%- jsonForScript(clientData) %></script>
+<script type="module" src="<%= asset('/js/admin/checkins.js') %>"></script>

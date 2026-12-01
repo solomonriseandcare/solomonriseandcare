@@ -1,0 +1,286 @@
+// In-process background jobs (§12). No cron daemon or queue service: SRCA runs one or
+// two small instances, so a timer in each instance plus a Postgres advisory lock is
+// enough to make sure only one instance runs a given job.
+//
+// Jobs are declared in src/jobs/*.js (one file per area, auto-loaded):
+//   import { registerJob } from '../jobs.js';
+//   registerJob('checkins.generate', { every: 'day', at: '02:00', tz: 'staff' }, async () => { … });
+//
+// Schedules:
+//   { every: 'day',  at: 'HH:MM', tz: 'staff' | 'UTC' | <IANA zone> }
+//   { every: 'hour', minute: 0-59 }                       (default minute 0)
+//   { every: 'week', day: 'mon'…'sun', at: 'HH:MM', tz }
+// 'staff' means the Staff time zone setting (§9.13), falling back to STAFF_TZ.
+//
+// Every job must be safe to run twice (e.g. INSERT … ON CONFLICT DO NOTHING): the
+// lock prevents overlap, not a rerun after a restart or a manual "run now".
+//
+// Work that must happen at save time (§12: "when a project or rule is saved, generate
+// its check-ins at once") does NOT go through runJobNow. runJobNow skips whenever the
+// lock is held: by a scheduled run (held for MIN_LOCK_HOLD_MS after it ends), or by
+// another admin's save a moment earlier. A run that started before the save committed
+// would not see the new rule either. So the save handler calls the job's idempotent
+// service function for that one project directly, after its transaction commits and
+// outside the lock; ON CONFLICT (rule_id, due_date) DO NOTHING makes overlapping with
+// the nightly run harmless. Keep each job a thin loop over such a function so both
+// paths share one implementation.
+
+import { createHash } from 'node:crypto';
+import { readdirSync, existsSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import path from 'node:path';
+import config from './config.js';
+import db from './db.js';
+import logger from './logger.js';
+
+const log = logger.child({ component: 'jobs' });
+const jobs = new Map();
+const timers = new Map();
+let started = false;
+
+// Both instances fire at (almost) the same instant. The winner keeps the lock for at
+// least this long, so the other instance's attempt, a few seconds late because of
+// clock skew or a busy event loop, still finds it taken instead of running a second
+// time right after a quick job finished.
+const MIN_LOCK_HOLD_MS = 2 * 60 * 1000;
+// setTimeout cannot wait longer than ~24.8 days; we also re-plan at least hourly so a
+// changed Staff time zone setting takes effect without a restart.
+const MAX_SLEEP_MS = 60 * 60 * 1000;
+
+const DAYS = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
+
+/** 64-bit advisory lock key for a job (stable across instances and deploys). */
+export function jobLockKey(name) {
+  return createHash('sha256').update(`srca.job:${name}`).digest().readBigInt64BE(0).toString();
+}
+
+function parseHHMM(at) {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(at ?? '');
+  if (!m) throw new Error(`Schedule time must be "HH:MM", got "${at}"`);
+  return [Number(m[1]), Number(m[2])];
+}
+
+function validateSchedule(s) {
+  if (s?.every === 'day') parseHHMM(s.at);
+  else if (s?.every === 'week') {
+    parseHHMM(s.at);
+    if (!(s.day in DAYS)) throw new Error(`Weekly schedule needs day: mon…sun, got "${s.day}"`);
+  } else if (s?.every === 'hour') {
+    const m = s.minute ?? 0;
+    if (!Number.isInteger(m) || m < 0 || m > 59) throw new Error('Hourly schedule minute must be 0-59');
+  } else throw new Error('Schedule "every" must be day, hour or week');
+}
+
+// Wall-clock parts of an instant in a time zone.
+function partsIn(tz, date) {
+  const f = new Intl.DateTimeFormat('en-US', {
+    timeZone: tz,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    weekday: 'short',
+  });
+  const p = Object.fromEntries(f.formatToParts(date).map((x) => [x.type, x.value]));
+  return {
+    y: Number(p.year),
+    mo: Number(p.month),
+    d: Number(p.day),
+    h: Number(p.hour),
+    mi: Number(p.minute),
+    s: Number(p.second),
+    dow: DAYS[p.weekday.toLowerCase().slice(0, 3)],
+  };
+}
+
+/**
+ * The UTC instant at which the wall clock in `tz` reads y-mo-d h:mi. A local time
+ * skipped by a daylight-saving jump resolves to the moment after the jump (so a job
+ * at 02:00 on the spring-forward day runs at 03:00 rather than not at all).
+ */
+function zonedToUtc(tz, y, mo, d, h, mi) {
+  const target = Date.UTC(y, mo - 1, d, h, mi);
+  let guess = target;
+  for (let i = 0; i < 3; i++) {
+    const p = partsIn(tz, new Date(guess));
+    const seen = Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi);
+    if (seen === target) return guess;
+    guess += target - seen;
+  }
+  return guess;
+}
+
+async function resolveTz(tz) {
+  if (tz && tz !== 'staff') return tz;
+  try {
+    // Imported lazily so jobs.js does not pin the settings module at load time.
+    const { getSetting } = await import('./services/settings.js');
+    const fromSettings = await getSetting('staff_time_zone');
+    if (fromSettings) {
+      new Intl.DateTimeFormat('en-US', { timeZone: fromSettings });
+      return fromSettings;
+    }
+  } catch (err) {
+    log.warn({ err }, 'could not read the staff time zone setting; using STAFF_TZ');
+  }
+  return config.staffTz;
+}
+
+/**
+ * Next run time (ms since epoch) strictly after `now`.
+ * @param {object} schedule
+ * @param {number} now
+ */
+export async function nextRunAt(schedule, now = Date.now()) {
+  if (schedule.every === 'hour') {
+    const minute = schedule.minute ?? 0;
+    const d = new Date(now);
+    let t = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), minute);
+    if (t <= now) t += 60 * 60 * 1000;
+    return t;
+  }
+  const tz = await resolveTz(schedule.tz);
+  const [h, mi] = parseHHMM(schedule.at);
+  const today = partsIn(tz, new Date(now));
+  // Walk forward day by day (at most 8) in the zone's calendar until a slot is after now.
+  for (let add = 0; add <= 8; add++) {
+    const day = new Date(Date.UTC(today.y, today.mo - 1, today.d + add));
+    const dow = day.getUTCDay();
+    if (schedule.every === 'week' && dow !== DAYS[schedule.day]) continue;
+    const t = zonedToUtc(tz, day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate(), h, mi);
+    if (t > now) return t;
+  }
+  throw new Error('could not compute the next run time');
+}
+
+/**
+ * Declare a job. Registering the same name twice is an error (it would run twice).
+ * @param {string} name e.g. 'checkins.generate'
+ * @param {object} schedule see the header comment
+ * @param {() => Promise<unknown>} fn
+ */
+export function registerJob(name, schedule, fn) {
+  if (jobs.has(name)) throw new Error(`Job "${name}" is already registered`);
+  if (typeof fn !== 'function') throw new Error(`Job "${name}" needs a function`);
+  validateSchedule(schedule);
+  jobs.set(name, { name, schedule, fn, lastRun: null, lastError: null });
+  if (started) plan(jobs.get(name));
+}
+
+/**
+ * Run a job under its advisory lock. Session-level lock on a dedicated pooled
+ * connection, because a transaction-level lock would hold a transaction open (and
+ * row versions alive) for the whole job.
+ * @returns {Promise<{ran: boolean, result?: unknown, error?: Error}>}
+ */
+async function runLocked(job, { holdMs = 0 } = {}) {
+  const key = jobLockKey(job.name);
+  const conn = await db.client.acquireConnection();
+  const startedAt = Date.now();
+  try {
+    const { rows } = await conn.query('SELECT pg_try_advisory_lock($1::bigint) AS ok', [key]);
+    if (!rows[0].ok) {
+      log.info({ job: job.name }, 'job skipped: another instance holds its lock');
+      return { ran: false };
+    }
+    try {
+      log.info({ job: job.name }, 'job started');
+      const result = await job.fn();
+      job.lastRun = new Date();
+      job.lastError = null;
+      log.info({ job: job.name, ms: Date.now() - startedAt }, 'job finished');
+      return { ran: true, result };
+    } catch (error) {
+      job.lastError = error;
+      log.error({ job: job.name, err: error }, 'job failed');
+      return { ran: true, error };
+    } finally {
+      const wait = holdMs - (Date.now() - startedAt);
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait).unref());
+      await conn.query('SELECT pg_advisory_unlock($1::bigint)', [key]).catch(() => {});
+    }
+  } finally {
+    await db.client.releaseConnection(conn);
+  }
+}
+
+/**
+ * Run a whole job now: an admin "run now" button, or a test. Respects the lock and
+ * returns { ran:false } without waiting if it is held (a run is in progress or just
+ * finished), so it is not the save-time path: see the header comment.
+ * Throws if the job itself throws, so callers and tests see the failure.
+ * @param {string} name
+ * @returns {Promise<{ran: boolean, result?: unknown}>}
+ */
+export async function runJobNow(name) {
+  const job = jobs.get(name);
+  if (!job) throw new Error(`Unknown job "${name}"`);
+  const out = await runLocked(job);
+  if (out.error) throw out.error;
+  return out;
+}
+
+// `after` is the slot just handled, so a timer that fires a millisecond early can
+// never schedule the same slot again.
+function plan(job, after = 0) {
+  clearTimeout(timers.get(job.name));
+  nextRunAt(job.schedule, Math.max(Date.now(), after))
+    .then((at) => {
+      if (!started) return;
+      const delta = at - Date.now();
+      const due = delta <= MAX_SLEEP_MS;
+      const wait = Math.min(Math.max(delta, 0), MAX_SLEEP_MS);
+      const t = setTimeout(async () => {
+        if (due) await runLocked(job, { holdMs: MIN_LOCK_HOLD_MS }).catch((err) => log.error({ err, job: job.name }, 'job runner error'));
+        if (started) plan(job, due ? at : 0);
+      }, wait);
+      t.unref?.();
+      timers.set(job.name, t);
+    })
+    .catch((err) => log.error({ err, job: job.name }, 'could not schedule job'));
+}
+
+/**
+ * Import every src/jobs/*.js so their registerJob calls run. Idempotent. Tests call it
+ * (instead of startJobs) to use runJobNow without starting timers.
+ */
+export async function loadJobs() {
+  const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'jobs');
+  if (!existsSync(dir)) return [...jobs.keys()];
+  for (const file of readdirSync(dir).filter((f) => f.endsWith('.js')).sort()) {
+    await import(pathToFileURL(path.join(dir, file)).href);
+  }
+  return [...jobs.keys()];
+}
+
+/**
+ * Load and schedule every job. Called once by server.js after the app is built.
+ * Never starts under NODE_ENV=test: tests must be deterministic and call runJobNow.
+ */
+export async function startJobs() {
+  if (config.isTest || started) return;
+  await loadJobs();
+  started = true;
+  for (const job of jobs.values()) plan(job);
+  log.info({ jobs: [...jobs.keys()] }, 'jobs scheduled');
+}
+
+/** Stop all timers (graceful shutdown). */
+export function stopJobs() {
+  started = false;
+  for (const t of timers.values()) clearTimeout(t);
+  timers.clear();
+}
+
+/** Registered jobs with their schedules and last outcome (for an admin status view). */
+export function listJobs() {
+  return [...jobs.values()].map(({ name, schedule, lastRun, lastError }) => ({
+    name,
+    schedule,
+    lastRun,
+    lastError: lastError ? String(lastError.message ?? lastError) : null,
+  }));
+}

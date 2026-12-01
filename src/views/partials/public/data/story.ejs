@@ -1,0 +1,26 @@
+<%#
+  One published story (§6.3 "success stories"). Only stories whose consent allows a
+  story and is in force reach this partial (listPublicStories in services/stories.js).
+  The person is named only when their consent allows it (§5.2): story.name is null
+  otherwise and the line is left out.
+    story        a loadStories() item (src/routes/public.js)
+    showProject  true where stories from several projects mix (Our impact, Our work):
+                 adds a link to the story's project
+-%>
+<article class="content-card story"<%- cms.source('story', story.id) %>>
+  <div class="content-card__body">
+<% if (story.isExample) { -%>
+    <p class="content-card__meta"><%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %></p>
+<% } -%>
+    <h3 class="content-card__title"><%= story.title %></h3>
+<% for (const paragraph of story.paragraphs) { -%>
+    <p><%= paragraph %></p>
+<% } -%>
+<% if (story.name) { -%>
+    <%- cms.text('project.stories.name', { tag: 'p', attrs: { class: 'content-card__meta' }, vars: { name: story.name } }) %>
+<% } -%>
+<% if (locals.showProject) { -%>
+    <p class="content-card__meta"><a href="/projects/<%= story.project.slug %>"<%- cms.source('project', story.project.id) %>><%= story.project.name %></a></p>
+<% } -%>
+  </div>
+</article>

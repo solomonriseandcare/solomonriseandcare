@@ -1,0 +1,32 @@
+<%#
+  Skip a check-in (§9.6: "for example, during a school holiday. A reason is required;
+  skipped check-ins don't count as overdue"). Its own page, so the reason is asked for
+  without JavaScript, and the skip is a deliberate second step. Audited with the reason.
+  Locals: checkin (services/checkins.js getCheckin), reason, errors, back.
+%>
+<section class="confirm-page" aria-labelledby="skip-heading">
+  <h1 id="skip-heading" class="page-header__title">Skip “<%= checkin.name %>”?</h1>
+  <dl class="details-list">
+    <dt>Project</dt><dd><%= checkin.projectName %></dd>
+    <dt>Due</dt><dd><%= checkin.dueLabel %> (<%= checkin.dueText %>)</dd>
+    <dt>Field staff send</dt><dd><%= checkin.needsText %></dd>
+  </dl>
+  <p>Field staff stop seeing it, and it never counts as overdue. You can undo this later.</p>
+  <% if (errors.reason) { %>
+  <div class="notice notice--error" role="alert" tabindex="-1" id="form-errors"><p>Please say why it is skipped.</p></div>
+  <% } %>
+  <form method="post" action="/admin/projects/checkins/<%= checkin.id %>/skip" class="form" novalidate>
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="back" value="<%= back %>">
+    <div class="field">
+      <label class="field__label" for="skip-reason">Why is it skipped?</label>
+      <span class="field__help" id="skip-reason-help">For example “School holiday” or “Road closed after the cyclone”. Kept in the activity history.</span>
+      <textarea class="control" id="skip-reason" name="reason" maxlength="500" required aria-describedby="skip-reason-help<%= errors.reason ? ' skip-reason-error' : '' %>"<% if (errors.reason) { %> aria-invalid="true"<% } %>><%= reason %></textarea>
+      <% if (errors.reason) { %><p class="field__error" id="skip-reason-error"><%= errors.reason %></p><% } %>
+    </div>
+    <p class="button-row">
+      <button type="submit" class="button button--primary">Skip this check-in</button>
+      <a class="button" href="<%= back %>">Cancel</a>
+    </p>
+  </form>
+</section>

@@ -1,0 +1,74 @@
+<%# Our impact hub (§6.3): headline results with "How we count this", the Our work cards
+    (section id "our-work": the footer's Our work link lands there), Our businesses, the
+    map tour link and recent stories. Data comes from impactData() in
+    src/routes/public.js; every number is read from v_public_results (§2.2). -%>
+<%- include("../partials/public/page-hero", { hero }) %>
+
+<section class="section" aria-labelledby="impact-results-heading">
+  <div class="wrap">
+    <%- cms.text('impact.results.heading', { tag: 'h2', attrs: { id: 'impact-results-heading' } }) %>
+<% if (results.length) { -%>
+    <div class="card-grid figure-list">
+<% for (const result of results) { -%>
+      <%- include('../partials/public/data/figure', { result }) %>
+<% } -%>
+    </div>
+<% } else { -%>
+    <%- cms.text('impact.results.empty', { tag: 'p', attrs: { class: 'lede' } }) %>
+<% } -%>
+  </div>
+</section>
+
+<section class="section section--sand" id="our-work" aria-labelledby="impact-our-work-heading">
+  <div class="wrap">
+    <%- cms.text('impact.our_work.heading', { tag: 'h2', attrs: { id: 'impact-our-work-heading' } }) %>
+    <%- cms.text('impact.our_work.intro', { tag: 'p', attrs: { class: 'lede' } }) %>
+    <div class="card-grid">
+<% for (const pillar of pillars) { -%>
+      <article class="content-card">
+        <div class="content-card__body">
+<% if (pillar.titleKey) { -%>
+          <h3 class="content-card__title"><%- cms.text(pillar.titleKey, { tag: 'a', attrs: { href: pillar.href } }) %></h3>
+<% } else { -%>
+          <h3 class="content-card__title"><a href="<%= pillar.href %>"<%- cms.source('pillar', pillar.id) %>><%= pillar.name %></a></h3>
+<% } -%>
+<% if (pillar.introKey) { -%>
+          <%- cms.text(pillar.introKey, { tag: 'p' }) %>
+<% } -%>
+        </div>
+      </article>
+<% } -%>
+    </div>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="impact-businesses-heading">
+  <div class="wrap stack">
+    <%- cms.text('impact.businesses.heading', { tag: 'h2', attrs: { id: 'impact-businesses-heading' } }) %>
+    <%- cms.text('impact.businesses.text', { tag: 'p', attrs: { class: 'lede' } }) %>
+    <p class="button-row"><%- cms.text('impact.businesses.link', { tag: 'a', attrs: { href: '/our-businesses', class: 'button' } }) %></p>
+  </div>
+</section>
+
+<section class="section section--sand" aria-labelledby="impact-map-heading">
+  <div class="wrap stack">
+    <%- cms.text('impact.map.heading', { tag: 'h2', attrs: { id: 'impact-map-heading' } }) %>
+    <%- cms.text('impact.map.text', { tag: 'p', attrs: { class: 'lede' } }) %>
+    <p class="button-row"><%- cms.text('impact.map.link', { tag: 'a', attrs: { href: '/', class: 'button' } }) %></p>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="impact-stories-heading">
+  <div class="wrap">
+    <%- cms.text('impact.stories.heading', { tag: 'h2', attrs: { id: 'impact-stories-heading' } }) %>
+<% if (stories.length) { -%>
+    <div class="card-grid">
+<% for (const story of stories) { -%>
+      <%- include('../partials/public/data/story', { story, showProject: true }) %>
+<% } -%>
+    </div>
+<% } else { -%>
+    <%- cms.text('impact.stories.empty', { tag: 'p' }) %>
+<% } -%>
+  </div>
+</section>

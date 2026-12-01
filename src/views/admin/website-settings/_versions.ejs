@@ -1,0 +1,34 @@
+<%#
+  "Earlier versions" for one block (§8.5): the newest five, who saved each and when,
+  and Restore, which copies a version into the draft (the website changes only on
+  Publish). The Restore buttons submit the page's separate #website-restore form
+  (_restore-form.ejs) through their form attribute, because forms can't be nested.
+  Locals: block, versions [{id, versionNo, savedAt, savedBy, note, text, mediaId,
+  altText, isLive, isDraft, restorable}], canEdit.
+%>
+<% if (versions.length > 1) { %>
+<details>
+  <summary>Earlier versions</summary>
+  <ul>
+    <% for (const v of versions) { %>
+    <li>
+      <strong>Version <%= v.versionNo %></strong>, <%= v.savedAt %>, <%= v.savedBy %>
+      <% if (v.isLive) { %><span class="badge badge--ok">On the website</span><% } %>
+      <% if (v.isDraft) { %><span class="badge badge--waiting">Draft</span><% } %>
+      <br>
+      <% if (block.type === 'image') { %>
+      <span><%= v.mediaId ? `An image from Photos & files${v.altText ? `: ${v.altText}` : ''}` : 'The standard logo' %></span>
+      <% } else { %>
+      <span>“<%= (v.text ?? '').length > 160 ? `${v.text.slice(0, 160)}…` : (v.text ?? '') %>”</span>
+      <% } %>
+      <% if (v.note) { %><br><span class="field__help"><%= v.note %></span><% } %>
+      <% if (canEdit && v.restorable) { %>
+      <br><button type="submit" class="button button--link" form="website-restore" name="versionId" value="<%= v.id %>"
+        data-confirm="Copy version <%= v.versionNo %> into your draft? The website doesn’t change until you publish."
+        data-confirm-title="Restore version <%= v.versionNo %>" data-confirm-label="Restore">Restore version <%= v.versionNo %></button>
+      <% } %>
+    </li>
+    <% } %>
+  </ul>
+</details>
+<% } %>

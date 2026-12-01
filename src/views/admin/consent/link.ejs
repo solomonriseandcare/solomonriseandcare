@@ -1,0 +1,72 @@
+<%#
+  Admin → People & consent → Link photos (§9.9 "link it to photos"). The search is a
+  GET form (bookmarkable, no script needed); the ticked photos are one POST. Photos
+  from the consent's own project come first. Linking marks a photo as showing people;
+  the server decides again what each link does to the photo's public use.
+  Locals: consent, filters {q, projectId}, projects [{id, name}], photos, limit, errors.
+%><% const c = consent; %>
+<header class="page-header">
+  <h1 class="page-header__title">Link photos to <%= c.consenterName %>’s consent</h1>
+  <p class="page-header__lede">Tick each photo this person appears in. A photo of people can be shown on the website only when everyone in it has agreed to photos.</p>
+</header>
+
+<% if (!c.allowsPhoto) { %>
+<p class="notice notice--warning">This person did not agree to photos. Linking them to a photo stops that photo from being shown on the website.</p>
+<% } %>
+
+<form method="get" action="/admin/consent/<%= c.id %>/photos" class="panel" role="search" aria-labelledby="link-filter-title">
+  <h2 id="link-filter-title">Find photos</h2>
+  <div class="field">
+    <label class="field__label" for="link-q">Description, caption or project contains</label>
+    <input class="control" id="link-q" name="q" type="search" maxlength="100" value="<%= filters.q ?? '' %>">
+  </div>
+  <div class="field">
+    <label class="field__label" for="link-project">Project</label>
+    <select class="control" id="link-project" name="projectId">
+      <option value="">Any project</option>
+      <% for (const p of projects) { %><option value="<%= p.id %>"<%= filters.projectId === p.id ? ' selected' : '' %>><%= p.name %></option><% } %>
+    </select>
+  </div>
+  <p class="button-row">
+    <button type="submit" class="button">Find photos</button>
+    <% if (filters.q || filters.projectId) { %><a class="button" href="/admin/consent/<%= c.id %>/photos">Show all photos</a><% } %>
+  </p>
+</form>
+
+<% if (errors._form || errors.mediaIds) { %>
+<div class="notice notice--error" role="alert" tabindex="-1" id="form-errors"><p><%= errors._form ?? errors.mediaIds %></p></div>
+<% } %>
+
+<section class="admin-section" aria-labelledby="link-photos-title">
+  <h2 id="link-photos-title">Photos you can link</h2>
+  <% if (photos.length) { %>
+  <form method="post" action="/admin/consent/<%= c.id %>/photos">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <fieldset class="fieldset"<% if (errors.mediaIds) { %> aria-invalid="true"<% } %>>
+      <legend class="fieldset__legend">Photos showing this person</legend>
+      <% if (photos.length >= limit) { %><p class="field__help">Showing the newest <%= limit %>. Search or choose a project to find others.</p><% } %>
+      <ul class="check-list">
+        <% for (const p of photos) { %>
+        <li class="check">
+          <input type="checkbox" id="link-<%= p.id %>" name="mediaIds" value="<%= p.id %>" aria-describedby="link-<%= p.id %>-help">
+          <label for="link-<%= p.id %>">
+            <img src="/media/<%= p.id %>?size=thumb" alt="<%= p.altText || `${p.kindLabel} from ${p.when}` %>" width="<%= p.thumbWidth %>" height="<%= p.thumbHeight %>" loading="lazy" decoding="async"><br>
+            <strong><%= p.kindLabel %><% if (p.projectName) { %>, <%= p.projectName %><% } %></strong>
+          </label>
+          <span class="field__help" id="link-<%= p.id %>-help"><%= p.when %> · <%= p.usable ? 'Can be shown on the website now' : `Hidden: ${p.hiddenLabel}` %><% if (p.isExample) { %> · Example<% } %></span>
+        </li>
+        <% } %>
+      </ul>
+    </fieldset>
+    <p class="button-row">
+      <button type="submit" class="button button--primary">Link ticked photos</button>
+      <a class="button" href="/admin/consent/<%= c.id %>">Cancel</a>
+    </p>
+  </form>
+  <% } else { %>
+  <%- include('../../partials/admin/empty', {
+        emptyTitle: (filters.q || filters.projectId) ? 'No photos match.' : 'There are no photos to link yet.',
+        emptyText: 'Photos arrive from the field app with each update, and website images are added in Photos & files.',
+        emptyAction: { href: `/admin/consent/${c.id}`, label: 'Back to the consent record' } }) %>
+  <% } %>
+</section>

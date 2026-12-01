@@ -1,0 +1,24 @@
+<%# The 6-digit code (§15): at sign-in (mode "signin") and before sensitive actions
+    (mode "recheck", which returns to `next`). autocomplete="one-time-code" lets phones
+    offer the code from the authenticator. %>
+<section class="auth" aria-labelledby="auth-title">
+  <%- cms.text('auth.mfa.title', { tag: 'h1', attrs: { id: 'auth-title', class: 'auth__title' } }) %>
+  <%- cms.text(mode === 'recheck' ? 'auth.mfa.recheck_intro' : 'auth.mfa.intro', { tag: 'p', attrs: { class: 'auth__intro' } }) %>
+  <%- include('_error', { error }) %>
+  <form class="form auth__form" method="post" action="/mfa">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <% if (next) { %><input type="hidden" name="next" value="<%= next %>"><% } %>
+    <div class="field">
+      <label class="field__label" for="mfa-code"><%- cms.text('auth.mfa.code_label') %></label>
+      <input class="control auth__code" id="mfa-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code"
+             pattern="[0-9 ]*" maxlength="7" required<% if (error) { %> aria-describedby="form-error" aria-invalid="true"<% } %>>
+    </div>
+    <div class="button-row">
+      <button class="button button--primary" type="submit"><%- cms.text('auth.mfa.submit') %></button>
+    </div>
+  </form>
+  <div class="auth__aside">
+    <p><%- cms.link('auth.mfa.recovery_link', { attrs: { href: next ? '/mfa/recovery?next=' + encodeURIComponent(next) : '/mfa/recovery' } }) %></p>
+    <% if (mode === 'signin') { %><p><%- cms.link('auth.mfa.cancel_link') %></p><% } %>
+  </div>
+</section>

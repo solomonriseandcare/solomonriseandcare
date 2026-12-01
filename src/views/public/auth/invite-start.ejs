@@ -1,0 +1,19 @@
+<%# "Have an invite?" (§10.10): paste the emailed link or just its code; the route
+    pulls the token out and opens the invite page. %>
+<section class="auth" aria-labelledby="auth-title">
+  <%- cms.text('auth.invite_start.title', { tag: 'h1', attrs: { id: 'auth-title', class: 'auth__title' } }) %>
+  <%- cms.text('auth.invite_start.intro', { tag: 'p', attrs: { class: 'auth__intro' } }) %>
+  <%- include('_error', { error }) %>
+  <form class="form auth__form" method="post" action="/invite">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="field">
+      <label class="field__label" for="invite-link"><%- cms.text('auth.invite_start.label') %></label>
+      <input class="control" id="invite-link" name="link" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"
+             maxlength="2000" required value="<%= value %>"<% if (error) { %> aria-describedby="form-error" aria-invalid="true"<% } %>>
+    </div>
+    <div class="button-row">
+      <button class="button button--primary" type="submit"><%- cms.text('auth.invite_start.submit') %></button>
+    </div>
+  </form>
+  <p class="auth__aside"><%- cms.link('auth.invite_start.back_link') %></p>
+</section>

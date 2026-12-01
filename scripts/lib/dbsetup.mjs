@@ -1,0 +1,228 @@
+// Shared database setup for `npm run db:reset`, `npm run seed:demo` and the test
+// helper, so a developer's database, every test database and (by following the same
+// order in CloudShell, §17.4) production are built identically:
+//   db/roles.sql → db/schema.sql → db/seed.sql [→ db/seed-demo.sql]
+//
+// It talks to Postgres with plain `pg` and a superuser URL (DB_ADMIN_URL). It must not
+// import src/config.js: the test helper calls it before the app's configuration is
+// allowed to load (DB_NAME has to be set first).
+
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import pg from 'pg';
+
+export const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+export const DB_DIR = path.join(ROOT_DIR, 'db');
+
+// The schema owner (§5.4). Schema and seed run under this role so table ownership and
+// default grants come out exactly as they will in production.
+export const OWNER_ROLE = 'srca_owner';
+
+// Names we are willing to drop. Anything else (postgres, template0/1, other projects'
+// databases on a shared server) is refused outright.
+const SAFE_DB_NAME = /^srca(_[a-z0-9_]{1,50})?$/;
+
+/** Load the repo's .env without overriding variables already set (Node built-in). */
+export function loadLocalEnv() {
+  const file = path.join(ROOT_DIR, '.env');
+  if (existsSync(file)) process.loadEnvFile(file);
+}
+
+/** 64-bit advisory-lock key from a name, as a string pg can cast to bigint. */
+export function lockKey(name) {
+  return createHash('sha256').update(name).digest().readBigInt64BE(0).toString();
+}
+
+// Roles are cluster-wide. Parallel test files all run roles.sql and ALTER ROLE at
+// once, and concurrent CREATE ROLE/GRANT on the same role fail with "tuple
+// concurrently updated", so cluster-level steps are serialized with an advisory lock.
+// Advisory locks are per database, so the lock is always taken in the maintenance DB.
+const CLUSTER_LOCK = lockKey('srca.dbsetup.cluster');
+
+function urlFor(adminUrl, database) {
+  const url = new URL(adminUrl);
+  url.pathname = `/${database}`;
+  return url.toString();
+}
+
+async function connect(adminUrl, database) {
+  const client = new pg.Client({
+    connectionString: database ? urlFor(adminUrl, database) : adminUrl,
+    application_name: 'srca-dbsetup',
+  });
+  await client.connect();
+  return client;
+}
+
+/**
+ * Read a file from db/, failing with a message that says who owns it, because during
+ * phase 1 the SQL files are written in parallel with this script.
+ */
+export function readSql(file) {
+  const full = path.join(DB_DIR, file);
+  if (!existsSync(full)) {
+    throw new Error(`db/${file} is missing. It is written by the schema engineer; db:reset cannot run without it.`);
+  }
+  return readFileSync(full, 'utf8');
+}
+
+// The SQL files are also run with psql in CloudShell (§17.4), so they may carry psql
+// settings such as `\set ON_ERROR_STOP on`. Those are no-ops for us; any other psql
+// meta-command (\connect, \i) would change meaning, so it is an error.
+function stripPsqlMeta(sql, file) {
+  return sql
+    .split('\n')
+    .map((line, i) => {
+      if (!/^\s*\\/.test(line)) return line;
+      if (/^\s*\\(set|pset|timing|echo|qecho)\b/.test(line)) return '';
+      throw new Error(`db/${file}:${i + 1}: psql command "${line.trim()}" is not supported by db:reset`);
+    })
+    .join('\n');
+}
+
+function describeSqlError(err, sql, file) {
+  let where = `db/${file}`;
+  if (err.position) {
+    const before = sql.slice(0, Number(err.position) - 1);
+    const line = before.split('\n').length;
+    const col = before.length - before.lastIndexOf('\n');
+    where += `:${line}:${col}`;
+  }
+  const extra = [err.detail, err.hint, err.where].filter(Boolean).join(' | ');
+  const wrapped = new Error(`${where}: ${err.message}${extra ? ` (${extra})` : ''}`);
+  wrapped.cause = err;
+  return wrapped;
+}
+
+/**
+ * Run one db/ file on an open client. Multiple statements are allowed (simple query
+ * protocol), so files run exactly as written.
+ * @param {pg.Client} client
+ * @param {string} file e.g. 'schema.sql'
+ * @param {{asRole?: string}} [opts] run under SET ROLE so objects are owned by that role
+ */
+export async function runSqlFile(client, file, { asRole } = {}) {
+  const sql = stripPsqlMeta(readSql(file), file);
+  if (asRole) await client.query(`SET ROLE ${client.escapeIdentifier(asRole)}`);
+  try {
+    await client.query(sql);
+  } catch (err) {
+    throw describeSqlError(err, sql, file);
+  } finally {
+    if (asRole) await client.query('RESET ROLE').catch(() => {});
+  }
+}
+
+function assertSafeName(dbName) {
+  if (!SAFE_DB_NAME.test(dbName)) {
+    throw new Error(`Refusing to touch database "${dbName}": names must look like srca or srca_<something>.`);
+  }
+}
+
+async function roleExists(client, role) {
+  const { rows } = await client.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [role]);
+  return rows.length > 0;
+}
+
+/**
+ * Drop (terminating its connections) and recreate a database, then build it:
+ * roles.sql (cluster-wide, idempotent), the app role's password, then schema.sql and
+ * seed.sql as srca_owner.
+ *
+ * @param {object} o
+ * @param {string} o.adminUrl     superuser URL (DB_ADMIN_URL)
+ * @param {string} o.dbName       database to (re)create
+ * @param {string} o.appUser      the app's login role (DB_USERNAME, srca_app)
+ * @param {string} o.appPassword  password to set on appUser (DB_PASSWORD)
+ * @param {string[]} [o.files]    files to run after roles.sql, default schema + seed
+ * @param {(msg: string) => void} [o.log]
+ */
+export async function resetDatabase({ adminUrl, dbName, appUser, appPassword, files = ['schema.sql', 'seed.sql'], log = () => {} }) {
+  if (!adminUrl) throw new Error('DB_ADMIN_URL is not set (see .env.example, "local scripts only").');
+  if (!appPassword) throw new Error('DB_PASSWORD is not set; the app role needs a password to log in.');
+  assertSafeName(dbName);
+  // Fail before dropping anything if a file is missing.
+  for (const f of ['roles.sql', ...files]) readSql(f);
+
+  const maint = await connect(adminUrl);
+  let target;
+  try {
+    await maint.query('SELECT pg_advisory_lock($1::bigint)', [CLUSTER_LOCK]);
+    try {
+      log(`Dropping and recreating database ${dbName}`);
+      // WITH (FORCE) (Postgres 13+) terminates other sessions, e.g. a dev server left running.
+      await maint.query(`DROP DATABASE IF EXISTS ${maint.escapeIdentifier(dbName)} WITH (FORCE)`);
+      await maint.query(`CREATE DATABASE ${maint.escapeIdentifier(dbName)}`);
+
+      target = await connect(adminUrl, dbName);
+      log('Running db/roles.sql');
+      // Run inside the new database: roles are global, but any default privileges or
+      // schema grants roles.sql declares are per database.
+      await runSqlFile(target, 'roles.sql');
+
+      if (!(await roleExists(target, appUser))) {
+        throw new Error(`db/roles.sql did not create the app role "${appUser}" (DB_USERNAME).`);
+      }
+      // escapeLiteral doubles quotes and backslashes, so any generated password is safe.
+      await target.query(
+        `ALTER ROLE ${target.escapeIdentifier(appUser)} WITH LOGIN PASSWORD ${target.escapeLiteral(appPassword)}`,
+      );
+      if (await roleExists(target, OWNER_ROLE)) {
+        // From Postgres 15 only the database owner may create objects in `public`, so the
+        // owner role must own the database for schema.sql to run under it.
+        await target.query(`ALTER DATABASE ${target.escapeIdentifier(dbName)} OWNER TO ${OWNER_ROLE}`);
+      }
+    } finally {
+      await maint.query('SELECT pg_advisory_unlock($1::bigint)', [CLUSTER_LOCK]).catch(() => {});
+    }
+
+    const asRole = (await roleExists(target, OWNER_ROLE)) ? OWNER_ROLE : undefined;
+    if (!asRole) log(`Warning: role ${OWNER_ROLE} not found; running schema as the superuser`);
+    for (const f of files) {
+      log(`Running db/${f}${asRole ? ` as ${asRole}` : ''}`);
+      await runSqlFile(target, f, { asRole });
+    }
+  } finally {
+    await target?.end().catch(() => {});
+    await maint.end().catch(() => {});
+  }
+}
+
+/** Run one more file (e.g. seed-demo.sql) against an existing database as srca_owner. */
+export async function runFileOn({ adminUrl, dbName, file, log = () => {} }) {
+  if (!adminUrl) throw new Error('DB_ADMIN_URL is not set (see .env.example, "local scripts only").');
+  assertSafeName(dbName);
+  readSql(file);
+  const client = await connect(adminUrl, dbName);
+  try {
+    const asRole = (await roleExists(client, OWNER_ROLE)) ? OWNER_ROLE : undefined;
+    log(`Running db/${file} on ${dbName}${asRole ? ` as ${asRole}` : ''}`);
+    await runSqlFile(client, file, { asRole });
+  } finally {
+    await client.end().catch(() => {});
+  }
+}
+
+/** Drop a database, terminating its connections. Missing databases are ignored. */
+export async function dropDatabase({ adminUrl, dbName }) {
+  assertSafeName(dbName);
+  const maint = await connect(adminUrl);
+  try {
+    await maint.query(`DROP DATABASE IF EXISTS ${maint.escapeIdentifier(dbName)} WITH (FORCE)`);
+  } finally {
+    await maint.end().catch(() => {});
+  }
+}
+
+/** Names of databases starting with a prefix (used to sweep abandoned test databases). */
+export async function listDatabases({ adminUrl, prefix }) {
+  const maint = await connect(adminUrl);
+  try {
+    const { rows } = await maint.query('SELECT datname FROM pg_database WHERE starts_with(datname, $1)', [prefix]);
+    return rows.map((r) => r.datname);
+  } finally {
+    await maint.end().catch(() => {});
+  }
+}

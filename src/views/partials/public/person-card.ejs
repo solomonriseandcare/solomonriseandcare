@@ -1,0 +1,28 @@
+<%#
+  One person from an editable list (§6.3): About → Board and leadership (name, role,
+  photo) and Contact → Who to contact (plus email). Each field is a block of the list
+  item, so the visual editor opens each one on its own (§8.3), and an empty photo is a
+  clickable slot in edit mode (cms.img).
+    item           a cms.list() item
+    emailLabelKey  Contact only: the words before the person's email address
+  An address is a mailto: link only once it looks like one, so a half-typed draft is
+  never offered as something to click (the footer email follows the same rule).
+-%>
+<%
+  const email = String(item.fields.email ?? '').trim();
+  const isEmail = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(email);
+-%>
+<li class="person">
+  <%- cms.img(`${item.key}.photo`, { size: 'thumb', attrs: { class: 'person__photo' } }) %>
+  <div class="person__body">
+    <%- cms.text(`${item.key}.name`, { tag: 'h3', attrs: { class: 'person__name' } }) %>
+    <%- cms.text(`${item.key}.role`, { tag: 'p', attrs: { class: 'person__role' } }) %>
+<% if (locals.emailLabelKey) { -%>
+<% if (isEmail) { -%>
+    <p class="person__email"><%- cms.text(emailLabelKey) %> <%- cms.text(`${item.key}.email`, { tag: 'a', attrs: { href: `mailto:${email}` } }) %></p>
+<% } else { -%>
+    <%- cms.text(`${item.key}.email`, { tag: 'p', attrs: { class: 'person__email' } }) %>
+<% } -%>
+<% } -%>
+  </div>
+</li>

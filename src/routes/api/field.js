@@ -1,0 +1,158 @@
+// Field sync API (§11.2), mounted at /api/field. The logic lives in services/sync.js,
+// services/consent.js and services/media.js; this file is the HTTP contract.
+//
+// Every route needs a signed-in account with the field role, or admin for testing
+// (capability field.use, §4), the header `X-SRCA-Client: field`, and stays under the
+// fieldApi limit (600 per 15 min per user, §15). There is no CSRF token here: the
+// service worker replays queued requests long after the page that made them, so
+// csrf.js lets /api/field skip the token when that header is present and the body is
+// JSON or multipart, and relies on the SameSite=Lax cookie, the header (which forces
+// a CORS preflight we never grant) and the Origin check instead (§15).
+//
+// Contract (camelCase JSON; errors are {"error":{"code","message","details"?}}):
+//
+// GET /bootstrap[?since=ISO]
+//   200 {serverTime, today, user {id, displayName, firstName, roles},
+//        settings {photoMaxPx, photoQuality, wifiOnlyDefault, upcomingDays},
+//        metricDefinitions [{id, key, label, unit, valueType}],
+//        entryTypeDefaults {people_served: [ids], business_metrics: [ids]},
+//        projects [{id, name, kind: project|business, area, focus, focusName, pillar,
+//                   pillarName, publicLat, publicLon, coverThumbUrl, isExample,
+//                   progress {kind: completion|on_schedule, pct, pctWithSubmitted},
+//                   nextDue {id, name, dueDate, state} | null,
+//                   checkins [{id, name, dueDate, dueBy, state, entryType,
+//                              photosRequired, reportRequired, metricIds}]}],
+//        myReports [{id, status, reviewComment, version}]}
+//   with a strong ETag; If-None-Match with the same tag → 304 and no body.
+//   - checkins: overdue, due, or upcoming within the field_upcoming_days setting, the
+//     tracked ones (v_checkins.is_tracked: the plan's, and past ones an edit kept on an
+//     earlier version of their rule) on active projects (a paused project lists, but
+//     asks for nothing). Each carries the requirements of the rule row it belongs to.
+//     metricIds are every number the check-in asks for: its entry type's defaults
+//     plus its own (§5.2). It is the list the post's requirement check uses.
+//   - nextDue: the project's earliest open check-in, even beyond the window.
+//   - since: pass the previous answer's serverTime. myReports then holds only posts
+//     changed since (with a 10-minute overlap); without it, the last 60 days.
+//
+// POST /consents   body [{id, consenterName, relationship, subjectKind, subjectName,
+//                   allowsPhoto, allowsStory, allowsName, method, language?, obtainedAt}]
+//   200 {accepted: [ids], rejected: [ids]}. accepted = stored now or already stored by
+//   this user (safe to repeat); rejected = id taken by another person's record.
+//
+// POST /reports    body {id, projectId, entryType, visitDate, deviceCreatedAt, note,
+//                   checkinIds, metrics {definitionId: value}, gps {lat, lon, accuracy,
+//                   status}, consentIds, photoIds, appVersion}
+//   photoIds (added to §11.2): ids of the photos that will upload for this post. The
+//   photo requirement of each ticked check-in is counted from it. A ticked check-in id
+//   that no longer exists (removed from the plan while the phone was offline) is
+//   dropped and the post is kept; one that belongs to another project is refused.
+//   planAsOf (added, optional): the serverTime of the bootstrap the phone showed. A
+//   ticked check-in that existed then but whose rule changed since keeps its link
+//   without the requirement check, since the phone asked for the earlier requirements.
+//   201 {id, status: "pending_review"} · 200 {id, duplicate: true, status} (already
+//   received from this user) · 409 id_conflict (id used by someone else) ·
+//   403 not_assigned · 422 checkin_not_in_project | checkin_requirements_unmet
+//   (details.checkins[{checkinId, name, missing[{kind: photos|report|number, …}]}]) |
+//   empty_post | unknown_number | invalid_number | consent_not_found
+//
+// POST /reports/:id/revisions   body {revisionId, baseVersion, …the same fields as a
+//                   post (id, projectId and deviceCreatedAt optional)}
+//   201 {id, revisionId, applied, conflict, version, status} · 200 the same plus
+//   duplicate: true · 404 report_not_found · 403 not_your_report | not_assigned ·
+//   409 id_conflict · 422 as for posts, or report_mismatch.
+//   applied: baseVersion was current, the post now has `version` and waits for review.
+//   conflict: someone changed the post first; both versions are kept for an editor.
+//
+// PUT /photos/:id   multipart: photo (JPEG, ≤ 3 MB), thumb (JPEG, ≤ 200 KB, optional),
+//                   meta (a text field, or a part holding JSON) {reportId, sha256, width,
+//                   height, takenAt, peopleInPhoto: none|yes|unknown, keepInternal,
+//                   consentIds}
+//   201 {id, reviewStatus: "pending"} · 200 {id, duplicate: true, reviewStatus} (same
+//   id, same SHA-256) · 409 id_conflict (same id, different content) · 404
+//   report_not_found · 403 not_your_report · 413 too_large · 422 unsupported_file
+//   (not a JPEG by its bytes) | exif_present | unreadable_image | sha256_mismatch |
+//   consent_required | consent_without_people (consentIds with peopleInPhoto other
+//   than yes) | consent_not_found
+
+import { Router } from 'express';
+import multer from 'multer';
+import { z } from 'zod';
+import { requireCan, requireFieldClient } from '../../middleware/auth.js';
+import { fieldApi } from '../../middleware/rateLimits.js';
+import { HttpError } from '../../middleware/errors.js';
+import { createReport, createRevision, getBootstrap, storeFieldPhoto } from '../../services/sync.js';
+import { recordConsents } from '../../services/consent.js';
+import { LIMITS } from '../../services/media.js';
+
+const router = Router();
+
+// Signed-in check first, so an expired session gets the 401 the sync engine turns
+// into "Sign in to send your saved posts" (§10.7); the limiter then counts per user.
+router.use(requireCan('field.use'), requireFieldClient, fieldApi);
+
+const idParam = z.uuid();
+
+/** True when If-None-Match names this tag (weak comparison, as RFC 9110 §13.1.2 requires). */
+function matchesEtag(header, etag) {
+  if (!header) return false;
+  if (header.trim() === '*') return true;
+  return header.split(',').some((tag) => tag.trim().replace(/^W\//, '') === etag);
+}
+
+router.get('/bootstrap', async (req, res) => {
+  const { body, etag } = await getBootstrap(req.user, req.query);
+  // no-cache, not no-store: the browser may keep it but must revalidate every time,
+  // so a second account signing in on the same phone never sees the first one's copy.
+  res.set({ ETag: etag, 'Cache-Control': 'private, no-cache' });
+  if (matchesEtag(req.get('If-None-Match'), etag)) return res.status(304).end();
+  res.json(body);
+});
+
+router.post('/consents', async (req, res) => {
+  res.json(await recordConsents(req.user, req.body));
+});
+
+router.post('/reports', async (req, res) => {
+  const { status, body } = await createReport(req.user, req.body);
+  res.status(status).json(body);
+});
+
+router.post('/reports/:id/revisions', async (req, res) => {
+  const { status, body } = await createRevision(req.user, idParam.parse(req.params.id), req.body);
+  res.status(status).json(body);
+});
+
+// Memory storage (§3): the bytes go straight into Postgres, never to disk. fileSize is
+// the photo's 3 MB; the smaller thumbnail limit is checked in sync.js. The other limits
+// stop a request from smuggling in extra parts.
+const photoUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: LIMITS.fieldPhoto, files: 3, fields: 3, parts: 6, fieldSize: 16 * 1024 },
+}).fields([
+  { name: 'photo', maxCount: 1 },
+  { name: 'thumb', maxCount: 1 },
+  { name: 'meta', maxCount: 1 },
+]);
+
+/** meta arrives as a text field, or as a JSON Blob part when the app appends one. */
+function readMeta(req) {
+  const raw = req.files?.meta?.[0]?.buffer?.toString('utf8') ?? req.body?.meta;
+  if (typeof raw !== 'string' || raw.length > 16 * 1024) throw new HttpError(400, 'invalid_input', 'The photo details are missing.');
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new HttpError(400, 'invalid_input', 'The photo details could not be read.');
+  }
+}
+
+router.put('/photos/:id', photoUpload, async (req, res) => {
+  const id = idParam.parse(req.params.id);
+  const { status, body } = await storeFieldPhoto(req.user, id, {
+    meta: readMeta(req),
+    photo: req.files?.photo?.[0],
+    thumb: req.files?.thumb?.[0],
+  });
+  res.status(status).json(body);
+});
+
+export default router;

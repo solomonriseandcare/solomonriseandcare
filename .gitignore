@@ -1,34 +1,15 @@
-# Secrets — never commit
-.env
-.env.*
-!.env.example
-
-# Android signing keys — kept in the shared password manager
-*.keystore
-*.jks
-
-# Dependencies
+# Dependencies are installed from package-lock.json (npm ci); never committed.
 node_modules/
 
-# Logs
-logs/
-*.log
-npm-debug.log*
+# Local secrets. Production values live in AWS Secrets Manager (§17.6).
+.env
 
-# Build / test output
-coverage/
+# Build and test output.
 dist/
-android/app/build/
-android/.gradle/
-android/build/
+test-results/
+playwright-report/
 
-# Elastic Beanstalk CLI (keep .ebextensions/ tracked)
-.elasticbeanstalk/*
-!.elasticbeanstalk/*.cfg.yml
-!.elasticbeanstalk/*.global.yml
+# Per-engineer scratch space.
+.scratch/
 
-# OS / editor
 .DS_Store
-Thumbs.db
-.vscode/
-.idea/

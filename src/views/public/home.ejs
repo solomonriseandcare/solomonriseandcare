@@ -1,0 +1,86 @@
+<%# Home (§6.3 row 1, §7.1): the scroll-map tour, the headline results and Featured
+    projects; the footer's call-to-action band comes from the layout.
+
+    The tour is the Appendix C prototype ported (§7): partials/public/tour-stage.ejs is
+    its sticky stage, partials/public/tour-list.ejs the Featured list it rebuilds, and
+    public/js/map/tour.js drives both. Everything a visitor reads is a CMS block
+    (home.js) or a pin record, rendered here first so the page reads without
+    JavaScript (§7.1 "No-JS fallback") and so the script's first frame matches it.
+
+    Locals (src/routes/public.js homeData):
+      pinsData     the GeoJSON FeatureCollection GET /api/public/map-pins answers
+                   (§11.1), embedded as #pins-data so the tour draws at once (§7.10)
+      pinsEtag     optional: that body's ETag (services/pins.js strongEtag)
+      pins         the same pins as list cards; only their thumbnail sizes are read
+                   here, so every <img> has its width and height (§16)
+      previewPins  staff preview: the tour polls the preview answer (drafts included)
+      results      up to four v_public_results figures
+    and, for the layout, bodyClass 'site--map' (the top bar over the map, §7.1),
+    styles ['/css/tour.css'] and scripts ['/js/map/tour.js']. -%>
+<%
+  // The list the tour will show, in its order (§7.10: tour_order, then title). The
+  // script applies the same filter and order to the same data, so the stop numbers
+  // printed here are the ones it uses.
+  const MEDIA = /^\/media\/([A-Za-z0-9_.:-]{1,200})(?:\?|$)/;
+  const thumbs = new Map((locals.pins ?? []).filter((p) => p.photo).map((p) => [String(p.id), p.photo]));
+  const known = Array.isArray(locals.pinsData?.features);
+  const orderOf = (p) => (p.order === null || p.order === '' || !Number.isFinite(Number(p.order)) ? 999 : Number(p.order));
+  const items = (known ? locals.pinsData.features : [])
+    .filter((f) => f?.properties?.id != null && f.properties.title && f.properties.area && Array.isArray(f.geometry?.coordinates))
+    .map((f) => {
+      const mediaId = MEDIA.exec(f.properties.photo ?? '')?.[1] ?? null;
+      const thumb = mediaId ? thumbs.get(String(f.properties.id)) : null;
+      return { ...f.properties, mediaId, thumbWidth: thumb?.width ?? null, thumbHeight: thumb?.height ?? null };
+    })
+    .sort((a, b) => orderOf(a) - orderOf(b) || String(a.title).localeCompare(String(b.title)));
+  // §7.10: counts are spelled out up to twelve; the same words as core.js WORDS.
+  const WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'];
+  const tour = {
+    items,
+    known,
+    n: items.length,
+    howMany: WORDS[items.length] ?? String(items.length),
+    examples: items.some((p) => p.isExample === true),
+    // §7.1: in the editor the tour is laid out statically so every text can be clicked.
+    isStatic: cms.mode === 'edit',
+    preview: Boolean(locals.previewPins),
+  };
+-%>
+<%- cms.text('home.tour.skip_link', { tag: 'a', attrs: { class: 'skip-link skip', href: '#featured' } }) %>
+<%- include('../partials/public/tour-svg-defs') %>
+<%- include('../partials/public/tour-stage', { tour }) %>
+
+<%# §6.3: up to four figures from v_public_results, each with its "As of" date, and the
+    whole section hidden when there are none (§7.13). -%>
+<% if (results.length) { -%>
+<section class="section" id="results" aria-labelledby="results-h">
+  <div class="wrap">
+    <%- cms.text('home.results.heading', { tag: 'h2', attrs: { id: 'results-h' } }) %>
+    <div class="card-grid figure-list">
+<% for (const result of results) { -%>
+      <%- include('../partials/public/data/figure', { result }) %>
+<% } -%>
+    </div>
+    <p class="button-row section__more"><%- cms.link('home.results.more_link', { attrs: { class: 'button' } }) %></p>
+  </div>
+</section>
+<% } -%>
+
+<%- include('../partials/public/tour-list', { tour }) %>
+
+<%# data-etag: the API's ETag for this same body (pinsEtag, when homeData passes it), so
+    the tour's first poll can ask If-None-Match and get a 304 (§7.10, §11.1). -%>
+<% if (known) { -%>
+<script type="application/json" id="pins-data"<% if (locals.pinsEtag) { %> data-etag="<%= locals.pinsEtag %>"<% } %>><%- jsonForScript(locals.pinsData) %></script>
+<% } -%>
+<%# The visitor-facing words the script puts on the page (§7.12 rule 7), read from the
+    CMS here because the browser has no other way to reach them. Preview mode reads
+    drafts, as every other block on the page does. -%>
+<script type="application/json" id="tour-strings"><%- jsonForScript(Object.fromEntries([
+  'home.hero.loading', 'home.hero.lede', 'home.hero.lede_one', 'home.hero.lede_none', 'home.hero.unreachable',
+  'home.hero.example_chip', 'home.featured.example_note', 'home.featured.show_on_map', 'home.featured.see_project',
+  'home.tour.previous', 'home.tour.next', 'home.tour.finish', 'home.tour.pin_label', 'home.tour.rail_item',
+  'home.tour.stop_count', 'home.tour.live_stop', 'home.tour.metric_line',
+  'home.outro.heading', 'home.outro.heading_one', 'home.outro.heading_none', 'home.outro.text', 'home.outro.text_example',
+  'global.example_badge', 'project.photos.alt',
+].map((key) => [key, cms.value(key)]))) %></script>

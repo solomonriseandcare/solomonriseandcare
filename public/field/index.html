@@ -1,0 +1,71 @@
+<!doctype html>
+<!--
+  SRCA Field app shell (§10). Static on purpose: the service worker serves this file
+  from its cache with no signal, and the CSP (§15) allows no inline script or style,
+  so app.js fills in every word from strings.js (data-t attributes) and draws the screens.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#041e26">
+<meta name="color-scheme" content="light">
+<title>SRCA Field</title>
+<link rel="manifest" href="/field/manifest.webmanifest">
+<link rel="icon" href="/field/icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/brand/v1/apple-touch-icon.png">
+<link rel="stylesheet" href="/field/field.css">
+<link rel="modulepreload" href="/field/sync.js">
+<link rel="modulepreload" href="/field/idb.js">
+<link rel="modulepreload" href="/field/strings.js">
+<link rel="modulepreload" href="/field/ui.js">
+<script type="module" src="/field/app.js"></script>
+</head>
+<body>
+<a class="skip" href="#main" data-t="app.skip"></a>
+<div id="chrome" class="chrome" hidden>
+  <div id="topline" class="topline" hidden>
+    <button type="button" id="signout" class="linkbtn" data-testid="sign-out" data-t="home.signOut"></button>
+  </div>
+  <header class="topbar">
+    <img class="topbar__logo" src="/field/icons/icon.svg" width="32" height="32" alt="" data-t-alt="app.logo">
+    <nav class="tabs" data-t-aria="nav.label">
+      <a class="tab" href="#home" data-tab="home" data-testid="tab-home" data-t="nav.home"></a>
+      <a class="tab" href="#projects" data-tab="projects" data-testid="tab-projects" data-t="nav.projects"></a>
+    </nav>
+    <button type="button" id="sync-btn" class="syncbtn" data-testid="sync-now">
+      <svg class="syncbtn__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3M18 3v4h-4M6 21v-4h4"/></svg>
+      <span id="badge" class="badge" data-testid="sync-badge" hidden></span>
+    </button>
+  </header>
+  <div id="banner" class="banner is-empty" aria-live="polite" data-testid="sync-banner">
+    <span id="banner-text" class="banner__text" data-testid="sync-banner-text"></span>
+    <button type="button" id="banner-action" class="banner__action" data-testid="sync-banner-action" hidden></button>
+    <span class="banner__track" hidden><span id="banner-progress" class="banner__progress"></span></span>
+  </div>
+  <div id="update" class="update" hidden>
+    <button type="button" id="update-btn" class="update__btn" data-testid="update-ready" data-t="update.ready"></button>
+  </div>
+</div>
+<main id="main" class="main" tabindex="-1">
+  <p id="opening" class="opening" data-t="app.opening"></p>
+  <section id="screen-home" class="screen" data-testid="screen-home" hidden></section>
+  <section id="screen-projects" class="screen" data-testid="screen-projects" hidden></section>
+  <section id="screen-project" class="screen" data-testid="screen-project" hidden></section>
+  <section id="screen-gate" class="screen gate" data-testid="screen-gate" hidden></section>
+</main>
+<div id="toast" class="toast" role="status" aria-live="polite" data-testid="toast"></div>
+<input type="file" id="camera" accept="image/*" capture="environment" data-testid="camera-input" hidden>
+<dialog id="confirm" class="sheet sheet--small" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+  <h2 id="confirm-title" class="sheet__title"></h2>
+  <p id="confirm-message"></p>
+  <div class="btn-row">
+    <button type="button" id="confirm-no" class="btn" data-testid="confirm-no"></button>
+    <button type="button" id="confirm-yes" class="btn btn--primary" data-testid="confirm-yes"></button>
+  </div>
+</dialog>
+<dialog id="consent-sheet" class="sheet" data-testid="consent-sheet"></dialog>
+<dialog id="write-sheet" class="sheet" data-testid="write-sheet"></dialog>
+<dialog id="picker-sheet" class="sheet" aria-labelledby="picker-title" data-testid="picker-sheet"></dialog>
+</body>
+</html>

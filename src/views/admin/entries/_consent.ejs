@@ -1,0 +1,12 @@
+<%#
+  One consent record, as §9.7 lists it: consenter name, relationship, adult or child,
+  when, method, plus what it allows and whether it was withdrawn. Names are staff-only
+  (§5.2); this is an admin page.
+  Locals: c (services/reports.js consentView).
+%>
+<strong><%= c.consenterName %></strong> (<%= c.relationshipLabel.toLowerCase() %><%= c.subjectName ? `, for ${c.subjectName}` : '' %>)
+· <%= c.subjectLabel %>
+· <%= c.allowsText %>
+· <%= c.methodLabel %>, <%= c.obtainedText %>
+<% if (c.withdrawnAt) { %> <span class="badge badge--danger">Withdrawn <%= c.withdrawnText %></span><% } %>
+<% if (c.isExample) { %> <span class="badge badge--example">Example</span><% } %>

@@ -1,0 +1,12 @@
+<%# The 10 recovery codes, shown exactly once, straight after MFA set-up (§15). They
+    are rendered into this response and kept nowhere in plain text; the page is sent
+    with Cache-Control: no-store so the browser does not keep a copy either. %>
+<section class="auth" aria-labelledby="auth-title">
+  <%- cms.text('auth.recovery_codes.title', { tag: 'h1', attrs: { id: 'auth-title', class: 'auth__title' } }) %>
+  <%- cms.text('auth.recovery_codes.intro', { tag: 'p', attrs: { class: 'auth__intro' } }) %>
+  <ol class="auth__codes"<%- cms.source('recovery_codes', 'new') %> id="recovery-codes">
+    <% for (const code of codes) { %><li><code><%= code %></code></li>
+    <% } %>
+  </ol>
+  <p><%- cms.text('auth.recovery_codes.continue', { tag: 'a', attrs: { href: destination, class: 'button button--primary' } }) %></p>
+</section>

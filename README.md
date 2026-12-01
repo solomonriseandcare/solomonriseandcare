@@ -1,101 +1,475 @@
-# Solomon Rise and Care
+# SRCA web: public website, staff admin and field app
 
-Web platform for the Solomon Rise and Care Association (SRCA). One Express app
-serves three audiences:
+Version 1.0, the first release of the web system for **Solomon Rise & Care Association
+(SRCA)**, a nonprofit charitable association in the Solomon Islands. SRCA had no website
+before this one, so there is nothing to upgrade or migrate.
 
-- **Public site**: information for the community and supporters
-- **Admin site**: staff management tools
-- **Field PWA**: an offline-capable app for field staff, later wrapped for Android
+One Express app serves three surfaces:
 
-Infrastructure details (account IDs, ARNs, DNS records, runbook notes) live in
-[docs/infrastructure.md](docs/infrastructure.md).
+| Surface | Address | For |
+|---|---|---|
+| Public website (scroll-map tour on Home) | `/` | Donors, funders, partners |
+| Admin (website editor, approvals, CRM, check-in plans, map pins) | `/admin` | The owner and US staff |
+| Field app (offline-first PWA) | `/field/` | Field staff on Android phones |
 
-## Status
+**Build status: phases 1 to 5 of 9 are complete** (Foundation; Check-in plans and the
+field app; Review → public; Public site, CMS and brand; Map tour and pin editor). The
+core loop runs up to its last step (staff follow-up in the CRM screens, phase 6):
+field staff record visits, numbers, notes and photos with consent on a phone with no
+signal; every post arrives exactly once and waits in **Field entries**; an editor
+approves it (never their own); the approved, dated numbers update Our impact, Our work,
+Our businesses, the Project board, project pages and the map tour on Home (a scroll
+journey from island to island, one stop per featured project, whose pins appear only
+once their project has an approved entry), each figure with its "As of" date;
+and visitors send inquiries through one shared form on every Get involved, Donate and
+Contact page, which stores them, sends the auto-reply and notifies the owner. Every
+word, image, button and menu label on the public site is editable by the owner in
+**Website** (a visual editor with drafts, publish, approval and earlier versions; All
+text & images; Navigation & footer; Brand; Emails; Documents), **Photos & files** and
+**Map & featured projects** (the pin editor: which projects the tour visits, where, in
+what order, with drafts, approval and earlier versions). The logo and brand kit (`brand/`, `npm run brand:export`) are in place as a first draft
+for the team to refine. Phases 6 and 7 add the CRM screens and the university project
+board; phase 8 deploys to AWS; phase 9 hardens and finishes the documents.
+Until SRCA sends its own text and photos, public pages show honest placeholders that
+the owner replaces in the admin ("Needs SRCA content"; admin Home lists each one).
+Nothing about SRCA is made up.
 
-| Area | Status |
-|---|---|
-| Admin mailbox, Google Workspace, account conventions | Done |
-| Domains on Cloudflare + email DNS records | Done |
-| AWS Organization, Sydney region enabled, ACM certificate | Done |
-| VPC, RDS PostgreSQL, Elastic Beanstalk, HTTPS load balancer | Planned |
-| App code (Express app, schema, PWA) | Planned |
-| Android app (Trusted Web Activity) on Google Play | Planned |
-| Secondary domain redirect | Planned |
+## Architecture
 
-## Tech stack
+A single Node.js 24 / Express 5 app renders every page on the server with EJS and
+serves small vanilla JavaScript modules and hand-written CSS from `public/` (no
+framework, bundler or build step). All data lives in PostgreSQL 17, reached through
+Knex as the least-privileged `srca_app` role; images and PDFs are stored in the
+database too, and sessions live there so any number of app instances can share them.
+The public site reads only published, approved data through SQL views; every visible
+word and image on it comes from a CMS registry (`src/content/`) whose blocks and lists
+are versioned in the database, so the owner edits them in the admin (a same-origin
+editor frame over the real page in `?edit=1` mode) and publishes or restores them, with
+an optional admin approval step; a content-coverage test fails the build if any visible
+text escapes the registry. The shared inquiry form posts to `/inquiries`, which applies
+the §15 spam rules and stores a CRM record, contact and inquiry before emailing the
+auto-reply and the owner. Field staff use an
+offline-first PWA at `/field/` (vanilla ES modules, a service worker and IndexedDB) that
+keeps posts, photos and consents on the phone and sends them through idempotent APIs
+(`/api/field/*`) whenever there is signal; check-in plans set in the admin tell the
+phone what each project needs and when, and a nightly job writes the dates. Staff
+review each post in the admin; only approved entries feed the public figures, which are
+computed by SQL views (`v_public_results`, `v_project_results`, `v_pillar_results`,
+`v_business_figures`, `v_project_progress`) rather than typed in, and photos and stories
+reach the public only through consent-aware views and services, so a withdrawal hides
+them everywhere at once. Home's scroll-map tour is the Appendix C prototype ported into
+ES modules (`public/js/map/`): pure timeline and camera maths in `core.js` (shared with
+the pin editor and Node tests), a canvas renderer drawn at once from the inline pin data
+and the bundled coastline, then self-hosted Lenis and MapLibre after first paint
+(skipped on slow connections); it polls `GET /api/public/map-pins` (ETag, 304) every
+30 s, so a pin published in `/admin/map` reaches open pages within a minute. In
+production the app runs on Elastic Beanstalk behind an Application
+Load Balancer in `ap-southeast-2`, with Amazon RDS, SES for email and Secrets Manager
+for secrets (phase 8).
 
-- **App:** Node.js, Express, EJS templates, Knex
-- **Database:** PostgreSQL (Amazon RDS in production)
-- **Hosting:** AWS Elastic Beanstalk in `ap-southeast-2` (Sydney), chosen for low
-  latency to Honiara via the Coral Sea Cable (Planned)
-- **DNS:** Cloudflare
-- **Email:** Google Workspace
+## What works now (feature status)
 
-## Repo layout (Planned)
+Statuses: **Built, tested** (automated tests cover it) · **Partial** (part of it
+exists; the rest is scheduled) · **Not started** (a later phase) · **Deferred** (not in
+version 1.0, by decision).
 
-Only `.gitignore` and `.env.example` exist so far. The rest is the agreed
-target structure.
+| Area | Status | Notes and evidence |
+|---|---|---|
+| Repository, config, scripts | Built, tested | `src/config.js` validates every variable at boot; `npm run db:reset`, `seed:demo`, `create-admin`, `vendor`, `zip`, `smoke`. `tests/api/health.test.js` |
+| Database: roles, schema, seed | Built, tested | `db/roles.sql`, `db/schema.sql` (63 tables, 11 views, every §5.2 table), `db/seed.sql` (roles, pillars, provinces, countries, project types, metric definitions, check-in templates, settings), `db/seed-demo.sql` (six example projects with plans and check-ins, plus approved example entries, placeholder pictures, consents, stories and business figures; all `is_example`). `db:reset` rebuilds from empty and can run twice in a row |
+| ERD and normalization | Built | `db/erd.md` (Mermaid, full and by area), `db/normalization.md` (UNF to 3NF per table), generated from the live catalog |
+| Sign-in, MFA, recovery codes | Built, tested | Two-step sign-in, TOTP (single-use codes), 10 hashed recovery codes, 5-try lockout, re-check before sensitive actions. `tests/api/auth.test.js` |
+| Invites and team management | Built, tested | Admin → Team: invite, roles, resend, withdraw, new sign-up link, sign out all devices, reset MFA, disable/enable. `tests/api/team.test.js`, E2E owner flow |
+| Roles (admin, editor, viewer, field) | Built, tested | `src/middleware/roles.js` capability map from §4. `tests/api/roles.test.js` |
+| Sessions | Built, tested | Postgres sessions; 12 h idle for staff, 30 days for field-only accounts, 24 h for a visitor with a form open (no session at all on pages without a form); ID regenerated at sign-in and after MFA; an expired form shows an editable "This form has expired" page with a way back |
+| CSRF, security headers, HTTPS fallback | Built, tested | Synchronizer token + Origin/Referer check, field-API exemption; helmet with the §15 CSP; HSTS on the custom domain. `tests/api/csrf.test.js`, `health.test.js` |
+| Rate limits | Built, tested | Sign-in, forms, portal links, field APIs, media (per-instance memory store) |
+| Audit log | Built, tested | Append-only at the database level; sign-ins, MFA, user and role changes, publishes, settings, projects and plans, review decisions (`report.*`), consents and withdrawals (`consent.*`), stories, business profiles and numbers, website content (`content.*`: publish, approval, send back, list changes), photos and files (`media.*`) and documents (`document.*`). The Activity screen to read it arrives later |
+| Versions service (drafts, publish, restore) | Built, tested | One implementation for every publishable table (§5.1). `tests/api/versions.test.js` |
+| CMS registry and helpers | Built, tested | Every public string and image is a registry key (`src/content/pages/*.js`); edit and preview modes; "Needs SRCA content" placeholders. `tests/api/cms.test.js`, `pages.test.js` |
+| Content coverage (§8.1, §21.1 #13) | Built, tested | Every public route (found from the app's routers, dynamic addresses from links the site prints) is rendered as a visitor, as staff, with example data hidden, with the owner's own entries filled in, with form errors and on the sign-in steps; any visible text, image, illustration, alt/title/aria-label/placeholder or tab title outside a `data-cms-key` / `data-cms-source` element fails. `tests/api/content-coverage.test.js` |
+| Settings (service and screen) | Built, tested | Typed and range-checked (§9.13); each change audited. Admin → Settings: example data, approval before publishing, online giving link (https only), staff time zone, business days, inquiry response limit, auto-reply, notification email, field photo size and quality, Wi-Fi-only default, upcoming days, field sign-in codes (turning them off needs a confirmation tick). `tests/api/settings.test.js`, `settings-screen.test.js` |
+| Public layout: top bar, menus, footer | Built, tested | Brand-kit logo and favicons; hover (120 ms open, 300 ms close), click and keyboard menus, the Donate flyout, the phone Menu panel with a focus trap; works without JavaScript. `tests/e2e/foundation.spec.js`, `tests/e2e/nav.spec.js` |
+| Public pages (§6.3) | Built, tested | Every §6.3 page with its content as CMS blocks and lists: Home (mission, pillar links, headline results, featured projects), About (mission, history, board, legal status, partners from the CRM, team size), Our impact, Our work per pillar, Our businesses, Accountability (where the money goes, published documents by category, data and consent), Contact (named people, the form), Get involved, Donate (why give, ways to give, three path cards, the "no payments" note, an optional "Give online" button), the three Donate paths with FAQs, Universities, Nonprofits, Project board, project pages, Privacy and Accessibility (drafts for SRCA review). Placeholders where SRCA must supply facts. `tests/api/public-pages.test.js`, `public-pages-data.test.js`, `tests/e2e/a11y-public.spec.js` |
+| Shared inquiry form (§6.3, §15) | Built, tested | One partial on every form page with the type preset ("I'm getting in touch as: Donor · Change"); conditional fields (organization, giving range, university and program) shown by script and always present without it; required consent box and privacy link; country and US state lists; `?project=` preselects a project. `POST /inquiries`: CSRF, rate limit, zod, honeypot, signed render time (3 s to 24 h), link and repeat rules; suspected spam is stored and flagged, never refused; repeat submitters are matched by email; auto-reply and owner notification. `tests/api/forms.test.js` (§21.1 #11) |
+| Visual editor and All text & images (§8.3) | Built, tested | Website → Edit pages: the real page in a frame with outlines and labels, a side panel per type (text with counter, formatted text toolbar, image with Replace/Upload/description/decorative, link with page picker), lists (add, remove and put back, drag or Move up/Move down, Undo the new order), autosave as drafts, Phone/Tablet/Desktop, "This comes from … Edit it there" for data. Website → All text & images: the same controls in a searchable, keyboard-only list. `tests/api/content-api.test.js`, `tests/e2e/owner.spec.js` |
+| Publishing, approval and history (§8.5, §8.7) | Built, tested | Publish a page or one item with a summary first ("3 changes on Home"); guardrails (required, image description, field-photo consent, length, link warnings, the accent rule); Require approval before publishing turns an editor's button into Send for approval, and admins approve or send back in Approvals with Live vs. Draft side by side; See earlier versions with Restore. `tests/api/content-api.test.js`, `approvals.test.js`, `tests/e2e/owner.spec.js` (§21.2 owner flow) |
+| Navigation & footer, Brand, Emails, Documents (§8.6) | Built, tested | Every menu and footer label; logo (pick or upload), site name and accent colour (3:1 on paper and deep, button text switching dark/white, Reset to default, served as `/brand.css`); every email template's subject and body with token checks; Accountability documents with title, category and period. `tests/api/settings-screen.test.js`, `media-library.test.js` |
+| Photos & files (media library, §8.4) | Built, tested | Grid with Website images / Field photos you can use / Documents filters and search; drag-and-drop upload resized in the browser (≤ 1600 px, 400 px thumbnail, no metadata), PDFs up to 10 MB; detail with description, caption, credit, linked consents, "Used on", Replace (same address everywhere), soft delete blocked while in use; locks that name the reason a photo can't be used. `tests/api/media-library.test.js` |
+| "Needs content" checklist (§8.8) | Built, tested | Admin Home: "N sections still need your content", each linking to where it is filled in; placeholders show a neutral sentence publicly and a yellow badge in the editor. `tests/api/settings-screen.test.js`, `cms.test.js` |
+| Logo and brand kit (§6.5) | Built, tested | `brand/` full and icon logos in colour, black and white (editable SVG), `brand/BRAND_GUIDE.md` (clear space, minimum sizes, palette with contrast table, fonts, one-colour print, photo style), `brand/LICENSE.md`; `npm run brand:export` renders 42 PNGs, 6 PDFs, favicons, the apple-touch icon and the PWA icons into `public/brand/v1/` and `public/field/icons/`, deterministically. `tests/api/brand-files.test.js` |
+| Colour contrast (§6.4, §21.1 #14) | Built, tested | Every text and UI colour pair used on every public page (with and without script, at three widths), the admin and the field shell meets WCAG AA; coral is never small text on a light background. `tests/api/contrast.test.js` |
+| Public results (§5.3) and `/api/public/results` | Built, tested | Every public number comes from approved, non-withdrawn entries through SQL views, with "As of" the latest counted visit date; example data only while `show_example_data` is on; public progress bars count approved check-ins only; signed-in staff get "Where does this number come from?" on every figure. `tests/api/public-results.test.js` (§21.1 #6), `public-pages-data.test.js`, `metrics.test.js` |
+| Field entries review (§9.7) | Built, tested | Queue (waiting oldest first, filters), entry page with requirements ✓/✗, numbers, photos and consents, staff-only location and mini-map; Approve (per-photo choice), Send back for changes, Reject, Withdraw, staff corrections as new versions, both versions side by side for a conflict, "Where does this number come from?". Nobody approves their own entry. `tests/api/review.test.js` |
+| Approvals inbox (§9.3) and admin Home | Built, tested | Field entries, new photos after approval, stories, website page text and images (one row per page, opening a Live vs. Draft review), and project and business text sent for approval; later phases add sections by dropping in a file. `tests/api/approvals.test.js`, `admin-shell.test.js`, `content-api.test.js` |
+| Numbers we count (metric definitions, §9.6) | Built, tested | Admins add numbers, edit their meaning and counting rule (versioned), and approve them for the public site; a placeholder meaning can't be approved. `tests/api/metrics.test.js` |
+| People & consent (§9.9) | Built, tested | Search and filters, add a consent from a paper form, link and unlink photos, record a withdrawal: one transaction that hides the photos (404), withdraws stories, moves pins and website images to another picture, and audits it all. `tests/api/consent-withdrawal.test.js` (§21.1 #8), `tests/e2e/core-loop.spec.js` |
+| Stories and business profiles (§9.6) | Built, tested | Draft stories from approved story entries or written by staff, always tied to a consent; names only when allowed; publish, send for approval, take off the website (with a confirmation page), discard, restore. Business name, text, photo, stage and start date; figures read-only from approved entries. `tests/api/stories.test.js`, `businesses.test.js` |
+| Media serving (`/media/:id`, §11.4) | Built, tested | Visitors get a file only while it is publicly usable (else 404); staff see any file, field accounts their own and their projects'; strong ETags, thumbnails, PDFs as downloads, a sandboxing CSP on every file. `tests/api/media-serving.test.js` |
+| Admin shell and Home | Built, tested | Sidebar by role, Home cards (the overdue check-ins card links to the overdue list; "Website changes waiting" and "Sections that need content" link to the right screens), "?" tips, the admin guide inside the admin. Areas from later phases show "arrives in a later phase". `tests/api/admin-shell.test.js`, `settings-screen.test.js` |
+| Email (log and SES) and templates | Built, tested | `EMAIL_MODE=log` locally; the invite, inquiry auto-reply and inquiry notification emails are live, each editable in Website → Emails; the other templates are written for later phases. SES itself is not yet tried against AWS. `tests/api/email.test.js`, `forms.test.js` |
+| Background jobs | Built, tested | Advisory-locked runner; `invites.expire` (hourly), `email_log.prune` (weekly) and `checkins.generate` (daily). `tests/api/jobs.test.js`, `checkins.test.js` |
+| Health checks | Built, tested | `GET /api/health` (load balancer), `GET /api/health/deep` (admins: database and proxy check) |
+| Projects & check-ins (admin) | Built, tested | List with filters; add a project (its type's template plan, a business profile for job-creation types and its check-ins are made at once); Details, Public text (drafts, publish, earlier versions), Check-in plan, Field team and Progress pages; cross-project list of upcoming and overdue check-ins. `tests/api/projects.test.js`, `tests/api/checkins.test.js` |
+| Check-in plans: rule editor, templates, generator | Built, tested | Plain-language rule editor with a live preview of the sentence, what field staff see and the next due dates; templates per project type; edits change only check-ins due after today; skip with a reason and undo; `v_checkins` states; nightly `checkins.generate` job (02:00 staff time, idempotent). `tests/api/checkins.test.js` (§21.1 #5) |
+| Progress (completion and on-schedule) | Built, tested | Read only from `v_project_progress` (§5.3); shown on the Progress page, the plan page and in the field app; public bars use its approved-only `public_*` columns. `tests/api/checkins.test.js` |
+| Field app (offline PWA) | Built, tested | `/field/`: Home, Projects and Project screens; works with no signal after the first visit; photo resize and re-encode on the phone (no EXIF or GPS leaves the phone); per-person consent; GPS that never blocks a post; outbox with automatic and Background Sync, retry with backoff, Wi-Fi-only photos; "Fix and resend"; brand-kit icons. Field app version `1.0.0-p4.2`. `tests/e2e/offline.spec.js` (the 10-entry airplane-mode test, §21.2) |
+| Field sync APIs | Built, tested | `GET /api/field/bootstrap` (ETag and 304), `POST /consents`, `POST /reports`, `POST /reports/:id/revisions`, `PUT /photos/:id`; every write is idempotent by its client id; posts arrive `pending_review`; check-in requirements enforced. `tests/api/field-*.test.js` (§21.1 #1 to #3, #5) |
+| Photo checks and storage | Built, tested | JPEG only by its bytes; EXIF, XMP, IPTC and anything after the image's end are refused; SHA-256 checked; stored in Postgres (`media_blobs`) as pending review. `tests/api/field-photos.test.js` |
+| Consent records from the phone | Built, tested | Who agreed, how and when, per person, for each photo and story; a child needs a parent or guardian; "keep internal" when unsure. `tests/api/field-photos.test.js`, `field-reports.test.js` |
+| Map tour on Home (§7) | Built, tested | The Appendix C prototype ported, not rewritten: the same timeline, camera, easing, cards, pins, snapping, Lenis, HUD, rail, outro and canvas fallback, measured equal to the prototype at 41 scroll positions on 1440×900 and 390×844 (`docs/TOUR_COMPARISON.md`). Added per §7.8: numbered pins, a connector line and card notch, dimming, two-way highlight, live region. Server-rendered Featured projects (works without JavaScript), a still layout in edit mode, a "Reduce motion" toggle, "Load detailed map" on slow connections, example badges, every word from the CMS. `tests/e2e/tour.spec.js` (every stop by scrolling, rail and previous/next; Show on map; reduced motion; connector and numbers), `tests/api/map-art.test.js`, `tests/api/public-pages.test.js`, `tests/api/contrast.test.js`, `tests/api/content-coverage.test.js` |
+| Public pins API (§11.1) | Built, tested | `GET /api/public/map-pins`: GeoJSON in tour order, only pins that pass the §7.10 gate (published, project published with an approved entry and a location, card text, example data only when allowed), points rounded to 2 decimals, strong ETag and 304, 30 s cache; Home embeds the same body. `tests/api/pins.test.js` (§21.1 #7) |
+| Pin editor `/admin/map` (§9.5) | Built, tested | Full-height map with the pin list, Feature a project, card text, location by click, drag, arrow keys or typed coordinates (moves the project's public location; refused outside the Solomon Islands), zoom, illustration, photo (latest approved, library, upload with its description), consent box, status, live preview card, reorder, earlier versions, soft delete, conflict messages, Preview tour, approval review (Approve, Send back with a note) when approval is required. `tests/api/admin-map.test.js`, `tests/api/pins.test.js`, `tests/e2e/pin-flow.spec.js` (a published pin appears on an open Home page within 30 s) |
+| Project pages' static map | Built | A small canvas map of the project's rounded public area (`public/js/site/static-map.js`, drawn by `canvas.js`'s `drawStaticMap`). The slot is checked by `tests/api/public-pages-data.test.js`; the drawing was checked by hand (`docs/img/tour/project-static-map.jpg`) |
+| CRM screens, holidays API, CSV exports, Data screen | Not started | Phase 6. Inquiries are already stored (records, contacts, inquiries) and emailed, but there is no screen to read or answer them until then |
+| University project board | Not started | Phase 7 |
+| Deploy to AWS, `assetlinks.json`, Play wrapper | Not started | Phase 8 |
+| Performance, accessibility audit, threat model, runbook, remaining docs | Partial | Phase 9. Started: `docs/THREAT_MODEL.md`; `docs/PERFORMANCE.md` with Home's 3G measurements and `scripts/perf-3g.mjs` (phase 5); CSS and JS served brotli-compressed with year-long caching (`tests/api/static-assets.test.js`) |
+| Online payments | Not built, by design | Donate pages end at the inquiry form and staff follow up; tax deductibility for US donors is not simple for an overseas NGO, and no page promises it. A "Give online" button appears only if an admin sets an https giving link in Settings |
+| AI features (triage, draft replies, donor updates) | Deferred | Team decision; the plan goes in `docs/AI_PLAN.md` (phase 9) |
+| Video on Home | Deferred | Not in version 1.0 |
 
+## Local setup
+
+You need **Node.js 24**, **npm** and **PostgreSQL 17**. The simplest Postgres is Docker
+(any free port works; this example uses 55433 so it never clashes with another local
+Postgres):
+
+```sh
+docker run -d --name srca-pg -e POSTGRES_PASSWORD=choose-a-local-password \
+  -p 55433:5432 postgres:17
 ```
-app.js              Express entry point
-routes/             public, admin, field, auth, wellknown
-views/              public, admin, field, partials (EJS)
-public/             css, js, img
-public/field/       PWA manifest + service worker
-db/                 schema.sql, seed.sql, knexfile.js
-lib/                shared helpers
-tests/              automated tests
-docs/               project documentation
-.ebextensions/      Elastic Beanstalk config
-android/            Trusted Web Activity project (Bubblewrap)
-.env.example        environment variable NAMES only
+
+Then:
+
+```sh
+npm ci
+cp .env.example .env
 ```
 
-## Secrets & configuration
+Fill in `.env` (empty values use the defaults listed below):
 
-| Where | How secrets are handled |
+- `DB_PORT=55433` (or your port).
+- `DB_ADMIN_URL=postgres://postgres:choose-a-local-password@localhost:55433/postgres`:
+  the superuser connection `db:reset` and the tests use to create databases.
+- `DB_PASSWORD`: any password; `db:reset` gives it to the `srca_app` role.
+- `SESSION_SECRET`, `MFA_ENC_KEY`, `IP_HASH_SALT`: 32 random bytes each, base64. Make
+  them with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"`.
+  Without them the app makes temporary ones for each run (with a warning), so sessions
+  and sign-in codes from an earlier run stop working after a restart.
+
+`db:reset` stops with "DB_PASSWORD is not set" or "DB_ADMIN_URL is not set" until those
+two are filled in. Then build the database, start the app and create the first admin:
+
+```sh
+npm run db:reset && npm run seed:demo
+npm run dev                                   # http://localhost:8080
+npm run create-admin -- --email you@example.org
+```
+
+`create-admin` prints a one-time sign-up link in the terminal. Open it, choose a name
+and password, and set up a sign-in code app. Locally, emails are written to the log
+(`EMAIL_MODE=log`), never sent.
+
+Working next to teammates on one Postgres? Give yourself a database and port:
+`DB_NAME=srca_yourname npm run db:reset`, then `PORT=2xxxx DB_NAME=srca_yourname npm run dev`.
+
+**Trying the field app.** In the admin, invite someone with the **Field staff** role
+(Team), add them to a project's **Field team** (Projects & check-ins → a project → Field
+team), then open `/field/` in Chrome on an Android phone or with the browser's phone
+emulation and sign in. After the first visit it opens with no connection; posts wait on
+the phone ("Saved on phone") and send when there is signal. An admin may also use the
+field app, but sees only the projects whose field team includes them. On a phone the
+field app needs HTTPS (or `localhost`) for the service worker and the camera.
+
+**Trying the review loop.** Sent posts appear in the admin under **Field entries** (and
+**Approvals**). Sign in as someone other than the sender, open the entry, choose a
+website verdict for each photo and **Approve entry**; Our impact, the Project board,
+Our businesses and the project's page then show the new figures with their "As of"
+date. Signed in, each figure has a "Where does this number come from?" link. Only
+numbers an admin approved in **Projects & check-ins → Numbers we count** appear on Our
+impact; the demo seed approves one example number.
+
+## Scripts
+
+| Command | What it does |
 |---|---|
-| Local dev | Untracked `.env` file |
-| In git | `.env.example` with variable **names only**, no values |
-| Production | AWS Secrets Manager, injected into Beanstalk (Planned) |
+| `npm run dev` | Start the app with `node --watch` (restarts on file changes) |
+| `npm start` | Start the app (`node server.js`; Beanstalk's Procfile does the same) |
+| `npm run db:reset` | Drop and rebuild `DB_NAME` from `db/roles.sql`, `schema.sql` and `seed.sql`. Refuses production and any name not shaped like `srca` or `srca_<name>` |
+| `npm run seed:demo` | Add `db/seed-demo.sql` (example data, all marked `is_example`) to `DB_NAME`: the six example projects with their check-in plans, check-ins dated around today (overdue, due, upcoming and skipped), approved example field entries with placeholder pictures, consents, stories and business figures (so the public data pages have something to show), and an example field account and editor who are invited only (no password; an admin sends the invite again from Team) |
+| `npm run create-admin -- --email …` | Print a one-time sign-up link for an admin (also the way back in if the only admin loses phone and recovery codes) |
+| `npm run vendor` | Copy MapLibre 5.24.0, Lenis 1.2.3 and the fonts into `public/` (committed, so deploys need no build) |
+| `npm run brand:export` | Render `brand/*.svg` with Playwright's Chromium into `public/brand/v1/` (PNG at 16, 32, 48, 180, 192, 512 and 1024 px, a one-page PDF of each variant, `favicon.svg`, `favicon-32.png`, `apple-touch-icon.png`, PWA icons) and `public/field/icons/`, and rewrite the generated logo section of `db/seed.sql`. Unchanged artwork produces identical files. When the artwork changes, bump `BRAND_VERSION` in the script first (published brand files are cached for a year) |
+| `npm test` | API tests (`node:test` + supertest), four files in parallel, each on its own throwaway database |
+| `npm run test:e2e` | Playwright end-to-end tests (Chromium, "Pixel 7") on a freshly rebuilt database |
+| `npm run smoke` | Read-only check of a running server (`BASE_URL=https://… npm run smoke`); used after deploys and in the restore test |
+| `npm run zip` | Write `dist/srca-web.zip` for Elastic Beanstalk (no `node_modules`, `.env` or `dist`) |
+| `node scripts/make-demo-images.mjs` | Redraw the demo seed's placeholder pictures (flat illustrations, no people) with Playwright's Chromium and write them into `db/seed-demo.sql` |
+| `node scripts/art-export.mjs` | Rewrite the generated "map illustrations" section of `db/seed.sql` from the six §7.9 scenes in `public/js/map/art.js`, so they appear in Photos & files. Run it after changing `art.js` |
+| `node scripts/perf-3g.mjs <path> [runs]` | Load a page on Chrome's "3G" preset with a 4× CPU slowdown and print first paint, largest paint and when the tour's map draws (`BASE=` the server, default `http://localhost:8080`; `VERBOSE=1` prints the waterfall). Results go in `docs/PERFORMANCE.md` |
 
-`.gitignore` must include: `.env`, `node_modules`, `*.keystore`, `*.jks`.
+## Environment variables
 
-Never commit passwords, API keys, keystores, or MFA backup codes. These go in the
-shared password manager.
+The app reads only `process.env` (through `src/config.js`). Locally `.env` supplies
+them; in production they are Elastic Beanstalk environment properties, and the secrets
+among them come from AWS Secrets Manager. Empty values count as unset.
+
+| Name | What it is for | Default |
+|---|---|---|
+| `NODE_ENV` | `development`, `test` or `production`. Production turns on secure cookies and stops at boot if a secret is missing | `development` |
+| `PORT` | Port the app listens on (Beanstalk's nginx proxies to 8080) | `8080` |
+| `DB_HOST` | Postgres host (the RDS endpoint in production) | `localhost` |
+| `DB_PORT` | Postgres port | `5432` |
+| `DB_NAME` | Database name | `srca` |
+| `DB_USERNAME` | Login the app uses: always `srca_app` | `srca_app` |
+| `DB_PASSWORD` | Password for `DB_USERNAME` (secret) | none |
+| `DB_SSL` | `true` to require verified TLS to the database (true on RDS) | `false` |
+| `SESSION_SECRET` | Signs the session cookie (secret) | random per run outside production |
+| `MFA_ENC_KEY` | 32-byte base64 key that encrypts sign-in code secrets with AES-256-GCM (secret) | random per run outside production |
+| `IP_HASH_SALT` | Salt for hashing IP addresses before they are stored (secret) | random per run outside production |
+| `AWS_REGION` | Region for SES | `ap-southeast-2` |
+| `EMAIL_MODE` | `log` writes emails to the log and `email_log`; `ses` sends through Amazon SES | `log` |
+| `MAIL_FROM` | Sender address | `SRCA <hello@solomonriseandcare.org>` |
+| `PUBLIC_BASE_URL` | Public origin for links in emails and redirects, e.g. `https://solomonriseandcare.org` | `http://localhost:<PORT>` |
+| `STAFF_TZ` | Staff time zone for schedules and digests (the Settings screen can override it) | `America/Denver` |
+| `TWA_PACKAGE_NAME` | Android package name of the Play wrapper | `org.solomonriseandcare.field` |
+| `TWA_SHA256_FINGERPRINTS` | Comma-separated signing-key fingerprints for `/.well-known/assetlinks.json` (phase 8) | empty |
+| `ADMIN_EMAIL` | Email `npm run create-admin` uses when `--email` is not given | empty |
+| `DB_POOL_MAX` | Optional: database connections per app instance; keep instances × this under the database's limit | `10` (tests: 3) |
+| `DB_ADMIN_URL` | Local scripts and tests only: Postgres superuser URL for creating databases. Never set on Beanstalk | none |
+
+Test-only: `E2E_PORT` (default: a free port in 20000-29999, never 8080) and
+`E2E_DB_NAME` (default `srca_e2e_<pid>_<random>`; must start with `srca_e2e`, because the
+run drops and rebuilds it) choose where an end-to-end run lives; `E2E_KEEP_DB=1` keeps
+its database afterwards. `BASE_URL` points `npm run smoke` at a server.
+
+## Tests
+
+```sh
+npm test                                   # 789 API tests, about 20 s
+npx playwright install chromium            # once, before the first E2E run
+npm run test:e2e                           # 69 end-to-end tests, about 9 minutes
+npx playwright test tests/e2e/offline.spec.js   # only the airplane-mode test (about 1.6 min)
+```
+
+API tests (`tests/api/`) each create a database named `srca_test_<pid>_<random>` and
+drop it afterwards (leftovers from crashed runs are swept on the next run), so they
+never touch your database. Sign-in in tests goes through the real `/login` → `/mfa`
+pages. Phase 2 added `checkins.test.js` (generation is idempotent, every `v_checkins`
+state around a fixed "today", completion and on-schedule progress, edits change only
+future check-ins), `projects.test.js`, and the field API files: `field-reports.test.js`
+(one row for the same post sent twice and for 10 parallel identical posts; a post whose
+ticked check-in lacks a requirement is refused), `field-photos.test.js` (same id and
+SHA-256 → 200, different SHA-256 → 409, EXIF → 422, people with no consent → 422),
+`field-access.test.js` (unassigned projects → 403, nobody else's posts) and
+`field-bootstrap.test.js`. Phase 3 added `review.test.js` (approve, send back, reject,
+withdraw, corrections, conflicts; nobody approves their own entry, §21.1 #4),
+`approvals.test.js`, `metrics.test.js`, `public-results.test.js` (only approved,
+non-withdrawn data, example data only when allowed, "As of" the latest included visit
+date, §21.1 #6), `public-pages-data.test.js` (an approved entry updates the Project
+board, Our impact and the business figures with their dates; pillar shares; example
+badges; every word CMS text), `consent-withdrawal.test.js` (the one-transaction
+cascade, §21.1 #8), `media-serving.test.js`, `stories.test.js` and `businesses.test.js`.
+Phase 4 added `content-coverage.test.js` (§8.1, §21.1 #13: every public route, in every
+state that changes its words, has no visible text, image or attribute outside a CMS
+block or marked data, and the rule itself is tested against planted words),
+`contrast.test.js` (§21.1 #14: every colour pair in use meets its WCAG target; the
+palette matches §6.4 exactly), `forms.test.js` (§21.1 #11: rate limits, honeypot, the
+signed render time, conditional required fields, the consent box, spam stored not
+refused, repeat submitters, auto-reply and notification), `content-api.test.js` (drafts,
+publish, guardrails, lists, approval, restore), `media-library.test.js`,
+`settings-screen.test.js` (Settings, Navigation & footer, Brand, Emails, admin Home's
+phase 4 cards), `public-pages.test.js` (every §6.3 page's content) and
+`brand-files.test.js` (every logo, export and icon exists, matches its source and keeps
+its minimum stroke widths). Phase 5 added `pins.test.js` (§21.1 #7: draft, in-review,
+withdrawn and deleted pins and projects with no approved entry are excluded; points are
+rounded to 2 decimals and out-of-bounds ones refused; ETag and 304; the photo rule; the
+editor API's permissions, versions, reorder, conflicts, delete and approval),
+`admin-map.test.js` (the pin editor page and its client logic), `map-art.test.js` (the
+prototype fixture's SHA-256, the ported illustrations and their seed rows) and
+`static-assets.test.js` (brotli and the caching rules for CSS and JS).
+
+Each E2E run (`tests/e2e/`) picks its own free port and builds its own database with
+the demo seed and test accounts, starts `node server.js`, and drops the database at the
+end; its server log, traces and screenshots are in `test-results/<database>/`.
+`foundation.spec.js` checks every public page inside the layout, the menus with mouse,
+keyboard and no JavaScript, the owner's first sign-in, and axe scans. `offline.spec.js`
+is the client's acceptance test (§21.2): sign in, go offline, make 10 posts with photos
+that carry EXIF GPS while ticking due check-ins, reload offline, come back over a
+throttled connection (2000 ms, 50,000 bytes/s), cut the connection halfway through a
+photo, and check that exactly 10 posts and the right photos arrive, with no EXIF, an
+empty outbox and the check-ins shown as Waiting. `checkin-plan.spec.js` (§21.2): an
+admin sets "School: every month, 1 photo + attendance", the phone shows it with its
+requirements, and posting then approving it marks it done and moves the progress bar.
+`core-loop.spec.js`: a post with a consented photo and a public number changes nothing
+public until an editor approves it; then the Project board bar, the Our impact figure
+and its "As of" date, the project page's figure and photo update; recording the
+person's consent withdrawal then removes the photo from every public page (404).
+`tour.spec.js` (§21.2, about 4 minutes, at 1440×900 and on a Pixel 7) reaches every stop
+by scrolling, by the rail and by previous/next, checks that the connector line and the
+numbers match the open card at each stop (by sampling the map's canvas), follows
+Featured projects → Show on map, and checks reduced motion from the system setting,
+the cookie and the toggle, and that tabbing never scrolls the stage.
+`pin-flow.spec.js` (§21.2, about 40 s): an editor features a project that has an
+approved entry, types its location, publishes, and an already-open Home page shows the
+pin after its next 30 s poll.
+
+## Deploy (summary; the full steps arrive in phase 8)
+
+Production is AWS in `ap-southeast-2`: Elastic Beanstalk (Node.js 24, behind an
+Application Load Balancer, HTTP redirected to HTTPS), Amazon RDS for PostgreSQL 17
+reachable only from the app and CloudShell, Secrets Manager for `DB_PASSWORD`,
+`SESSION_SECRET`, `MFA_ENC_KEY` and `IP_HASH_SALT`, SES with DKIM, SPF and DMARC, and
+DNS for `solomonriseandcare.org`. In outline:
+
+1. Create the network from `infra/vpc.yaml` and the RDS instance.
+2. From CloudShell, run `db/roles.sql`, `db/schema.sql` and `db/seed.sql` once (never
+   `db:reset` and never `seed-demo.sql` in production).
+3. `npm run zip` and upload `dist/srca-web.zip` to Beanstalk with the environment
+   properties and secrets above.
+4. `npm run create-admin -- --email …` against production for the owner's first link.
+5. `BASE_URL=https://solomonriseandcare.org npm run smoke`, then sign in and open
+   `/api/health/deep` to confirm the database and proxy settings.
+
+`docs/RUNBOOK.md` (phase 8) will hold the exact commands, rollback, the restore test and
+the hand-over checklist.
 
 ## Git workflow
 
-- `main` is protected. Nobody commits directly to it.
-- Create one feature branch per Trello card, e.g. `field/offline-sync`.
-- Open a pull request to merge into `main`.
-- Merge at least daily to avoid long-lived branches.
+The repository is `github.com/solomonriseandcare/solomonriseandcare`. `main` always
+works and is what gets deployed.
 
-## Accounts & ownership
+1. Branch from an up-to-date `main`: `git switch -c feature/<area>-<short-name>`.
+2. Commit small, clear changes. Never commit `.env` or anything secret.
+3. Run `npm test` and `npm run test:e2e` before pushing.
+4. Push and open a pull request into `main`; a teammate reviews it.
+5. Merge when it is approved and green, then delete the branch.
 
-- **Central admin mailbox:** `admin@solomonriseandcare.org` (Google Workspace).
-  - `contact@` is a Google Group for the team.
-  - `no-reply@` is an alias on `admin@`.
-- **Service sign-ups use admin@solomonriseandcare.org
-- **2-Step Verification** is on for `admin@`. Backup codes are kept in the shared
-  password manager.
-- **SRCA owns** all accounts and domains. Billing moves to SRCA's card at handoff.
+Who owns which files, and the code contracts everyone builds against, are in
+`docs/CONVENTIONS.md`. Decisions made where the specification was silent are in
+`docs/DECISIONS.md`; requirement-by-requirement status is in `docs/REQUIREMENTS_STATUS.md`.
 
-See the [account inventory](docs/infrastructure.md#account-inventory) for the
-full list of services.
+## Known issues
 
-## Android / Play Store (Planned)
+- **Inquiries have no staff screen yet.** The form stores every inquiry as a CRM record,
+  contact and inquiry, sends the auto-reply and emails the owner (the inquiry type's
+  default owner, else Settings → Notification email, else every active admin), but the
+  CRM screens to read, answer and export them arrive in phase 6. Admin Home's "New
+  inquiries" card counts them meanwhile.
+- **Phase 6 constraints already fixed by this phase** (see `docs/DECISIONS.md` §21 to §23):
+  the website shows only the seven built-in inquiry types (`crm_records.relationship_type`
+  has a CHECK on them), so the Data screen must keep `inquiry_types.key` read-only and
+  call `clearInquiryLookups()` from `src/services/crm.js` after editing inquiry types,
+  pillars, support types or giving ranges; "Mark as not spam" on the only inquiry of a
+  spam-made record must assign the type's default owner and write the assignment note;
+  deleting an inquiry, contact or CRM record must leave the person's name, email, phone
+  and message out of the audit row, as `docs/PRIVACY_POLICY.md` promises; and the
+  website editor's "Edit it there" links point at `/admin/crm/:id` and
+  `/admin/data/<table>`, which show "arrives in a later phase" until then.
+- **An expired form keeps the visitor's words only in their browser.** When a form's
+  security token has expired (a session over 24 hours old), the visitor sees an editable
+  "This form has expired" page that tells them to use Back to copy their message; most
+  browsers restore the typed text on Back. Keeping the answers on the server would mean
+  accepting a token-less POST, which weakens the CSRF protection for a rare case.
+- **Team size needs the owner's confirmation.** About shows the specification's "About
+  115 people work with SRCA" (§1.1, §6.3) as an editable default; its help text asks
+  the owner to confirm the figure before launch.
+- **The accessibility statement says pages are tested by keyboard alone.** The menus,
+  the Menu panel and the forms are tested that way automatically (`tests/e2e/nav.spec.js`,
+  `foundation.spec.js`), but the full manual keyboard walkthrough recorded in
+  `docs/ACCESSIBILITY.md` is still "Not yet measured" (phase 9). Do it, or soften that
+  sentence, before launch.
+- **Logo minimum size.** The full logo's thinnest letters ("ASSOCIATION") need at least
+  320 px of width on screen and 56 mm in print (`brand/BRAND_GUIDE.md` §2.5); below that,
+  use the icon. Thickening the wordmark is left to the team in Figma (the guide gives
+  the steps, including bumping `BRAND_VERSION`).
+- **Website images marked "people in photo" with no consent linked are still usable.**
+  §5.3 makes every approved website image usable; the Photos & files detail page warns
+  when such a picture has no consent linked. Hiding them automatically would need a
+  change to `v_media_public_usable` and the team's agreement.
+- **Home's hero has no picture by default.** `home.hero.image` is an optional image the
+  owner chooses (only consented photos are allowed, §6.4); when set it fills the map
+  stage behind the headline, dimmed. Our work and project pages don't use the six map
+  illustrations, so a project without a usable photo has no cover image there.
+- A field photo first marked "nobody shown" that later had a consent linked and then
+  unlinked stays off the website (fail-closed, `docs/DECISIONS.md` §17) until someone
+  sets **People in this photo** back to "No" in Photos & files, or links a consent that
+  allows photos.
+- When a post's check-in link was kept without the requirement check because the plan
+  changed after the phone downloaded it (`planAsOf`, see `docs/DECISIONS.md`), nothing
+  records that, and the review screen does not say "sent under the earlier plan". It
+  needs a flag on `field_report_checkins` or a comparison with the rule's `updated_at`.
+- SRCA's own numbers (people served, attendance, employees…) are seeded as drafts with
+  "Needs SRCA definition" and are not approved for the public site, so Our impact shows
+  only the example number until SRCA writes and approves their meaning (Numbers we
+  count). Business figures do not wait for that approval (§6.3).
+- The field app's version (`APP_VERSION` in `public/field/version.js`, now
+  `1.0.0-p4.2`) is bumped by hand. Any change to a file the service worker precaches
+  (anything in `public/field/`, or `/js/map/coastline.js`) needs a bump, or phones keep
+  the old app.
+- Background Sync (sending while the app is closed) works in Chrome on Android, but the
+  E2E test cannot exercise it: Chromium refuses Background Sync in the test's permission
+  set, so the test sends everything from the open page. It needs a check on a real
+  phone (the §21.3 demo).
+- The check-in rule editor asks the server for a preview as soon as it opens; while the
+  name is still empty the answer is a 400 ("Give this check-in a name."), which the
+  page shows as a hint but the browser also logs as a console error.
+- The demo seed's field and editor accounts are invited only, with no password (a
+  password in a committed file would be a known credential). Send the invite again from
+  Team, or create your own accounts.
+- `/.well-known/assetlinks.json` is an empty stub until phase 8.
+- Most public text is placeholder copy until SRCA supplies its own words and photos;
+  admin Home lists every section that still needs content (14 with the demo seed).
+  The privacy policy and accessibility statement are drafts for SRCA's review; the
+  questions for the reviewer are listed in `docs/PRIVACY_POLICY.md`.
+- Three of the six §12 jobs exist (`invites.expire`, `email_log.prune`,
+  `checkins.generate`); the others come with their features.
+- Rate limits are kept in each instance's memory, so with two instances a client can
+  get up to twice the limit; the database-backed account lockout is shared.
+- MapLibre 5.24.0 (pinned by the specification) has advisory GHSA-jrc7-96c5-q579 in its
+  popup HTML path. The code never passes untrusted text to `Popup.setHTML`.
+- The app trusts two proxy hops (the load balancer, then Beanstalk's nginx). If nginx
+  is ever set to pass `X-Forwarded-For` through unchanged, `TRUST_PROXY_HOPS` in
+  `src/app.js` must drop to 1 in the same change.
+- SES sending has not been tried against AWS yet (phase 8); locally email is logged.
+- **Home's first paint on the 3G preset is close to the 5 s budget:** 4.78–4.84 s
+  measured locally over HTTP/2 (about 150 ms to spare), and the canvas map draws at
+  about 8 s. It must be re-measured on the deployed site (`BASE=https://solomonriseandcare.org
+  node scripts/perf-3g.mjs / 3`); if there is room, `modulepreload` for the tour's five
+  imports would draw the map about 2.5 s sooner (`docs/PERFORMANCE.md`). The other
+  pages' budgets and the field app's 250 KB are measured in phase 9.
+- **The pin editor's approval review has no end-to-end test yet.** Approve and Send
+  back are covered by `tests/api/pins.test.js` and `admin-map.test.js`, and were walked
+  through by hand against the API at the phase 5 gate; an E2E walk (editor sends, admin sends back from Approvals, editor
+  sees the note, admin approves) is phase 9 work.
+- **A pin's card shows its project's first public figure.** Which figure a card shows
+  can't be chosen yet; it is the first by number id, the same one the project page lists
+  first.
+- **Moving a pin moves its project's public location at once,** even while approval is
+  required (the editor says so). Location isn't a versioned field anywhere (the project
+  form changes it directly too), so it has no draft or approval step.
 
-The field PWA will be packaged as a Trusted Web Activity
-(`org.solomonriseandcare.field`) and released through Google Play: internal
-testing first, then a closed test, then production. See
-[docs/infrastructure.md](docs/infrastructure.md#android--google-play-planned).
+## Documents
 
-## Handoff actions for SRCA
-
-- [ ] Move AWS and Google Workspace billing to SRCA's card.
-- [ ] Provide SRCA's D-U-N-S number, so we can create a Google Play organization
-      account and transfer the app to it.
-- [ ] Apply for Google for Nonprofits (Workspace then costs $0).
-- [ ] Confirm that the Cloudflare and registrar accounts for both domains are
-      owned under `admin@`.
+- `docs/ADMIN_GUIDE.md`: plain-language guide for the owner (also shown inside the admin):
+  publishing an update (the visual editor, lists, earlier versions, approval, menu,
+  brand, emails, Photos & files, documents), featuring projects on the home page map,
+  filling in SRCA's own content, settings,
+  approving a field entry, projects and check-in plans, Numbers we count, the field team
+  and the field app, stories and business profiles, recording a consent withdrawal,
+  adding a team member and signing out a lost phone.
+- `docs/CONVENTIONS.md`: code contracts and file ownership.
+- `docs/DECISIONS.md`: decisions where the specification was silent.
+- `docs/REQUIREMENTS_STATUS.md`: every client requirement with its status and evidence.
+- `docs/THREAT_MODEL.md`: started in phase 1; completed in phase 9.
+- `docs/TOUR_COMPARISON.md`: the phase 5 side-by-side check of the Home tour against the
+  Appendix C prototype, with screenshot pairs in `docs/img/tour/`.
+- `docs/PERFORMANCE.md`: page-speed method and measurements (Home so far; every page in
+  phase 9).
+- `docs/PRIVACY_POLICY.md` and `docs/ACCESSIBILITY.md`: the drafts for SRCA's review that
+  seed `/privacy` and `/accessibility` (a test keeps the page defaults and the documents
+  word for word the same).
+- `brand/BRAND_GUIDE.md` and `brand/LICENSE.md`: logo use, palette and contrast, fonts,
+  print and photo guidance; SRCA owns the logo and brand.
+- `db/erd.md`, `db/normalization.md`: the data model.

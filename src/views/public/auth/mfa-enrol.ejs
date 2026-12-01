@@ -1,0 +1,32 @@
+<%# First-time MFA set-up (§4: forced at first sign-in for staff). The QR code is a
+    data: URL rendered on the server (the CSP allows data: images); the same key is
+    printed for people who can't scan. The key and the recovery codes are generated per
+    person, not words anyone edits, so they are marked as data (cms.source, §8.1); keep
+    `id` last, tests/helpers/auth.js reads the key with id="mfa-secret">. %>
+<section class="auth" aria-labelledby="auth-title">
+  <%- cms.text('auth.mfa_enrol.title', { tag: 'h1', attrs: { id: 'auth-title', class: 'auth__title' } }) %>
+  <%- cms.text('auth.mfa_enrol.intro', { tag: 'p', attrs: { class: 'auth__intro' } }) %>
+  <%- include('_error', { error }) %>
+  <ol class="auth__steps">
+    <li><%- cms.text('auth.mfa_enrol.step_app', { tag: 'p' }) %></li>
+    <li>
+      <%- cms.text('auth.mfa_enrol.step_scan', { tag: 'p' }) %>
+      <img class="auth__qr" src="<%= qrDataUrl %>" width="240" height="240" alt="<%= cms.value('auth.mfa_enrol.qr_alt') %>" data-cms-key="auth.mfa_enrol.qr_alt">
+      <p><%- cms.text('auth.mfa_enrol.manual_label') %> <code class="auth__secret"<%- cms.source('mfa_key', 'new') %> id="mfa-secret"><%= secretGrouped %></code></p>
+    </li>
+    <li>
+      <form class="form auth__form" method="post" action="/mfa">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <% if (next) { %><input type="hidden" name="next" value="<%= next %>"><% } %>
+        <div class="field">
+          <label class="field__label" for="mfa-code"><%- cms.text('auth.mfa_enrol.step_code') %></label>
+          <input class="control auth__code" id="mfa-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code"
+                 pattern="[0-9 ]*" maxlength="7" required<% if (error) { %> aria-describedby="form-error" aria-invalid="true"<% } %>>
+        </div>
+        <div class="button-row">
+          <button class="button button--primary" type="submit"><%- cms.text('auth.mfa_enrol.submit') %></button>
+        </div>
+      </form>
+    </li>
+  </ol>
+</section>

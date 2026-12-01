@@ -1,0 +1,2073 @@
+# Decisions
+
+The build specification is the source of truth. This file records (1) the decisions the
+specification itself asks us to write down, and (2) every choice we made where the
+specification was silent or needed interpreting, each with a short reason. New entries
+are added at the end of each build phase, grouped by area, without repeating one
+another. "§" numbers refer to the specification.
+
+## 1. Decisions the specification lists (§20)
+
+| Decision | Why |
+|---|---|
+| **GPS is automatic but non-blocking.** The field app records location when the phone has a fix, and a post never waits for or requires one. | Field staff work where a fix can take minutes or never come; losing a visit report over GPS would be worse than a report without coordinates. |
+| **Images and PDFs are stored in PostgreSQL (`bytea`), not S3.** | One store to back up, restore and secure; the volumes are small (photos are resized on the phone), and a single RDS backup then covers everything. |
+| **No NAT gateway.** App instances sit in public subnets behind the load balancer, with security groups allowing only the load balancer in. | Saves about US$30+ a month on a small nonprofit budget; "private app subnets + NAT" is documented as the hardening option with its cost (phase 8). |
+| **MapLibre GL JS pinned at 5.24.0** (and Lenis 1.2.3), self-hosted in `public/vendor/`. | The tour (Appendix C) was matched against this exact version. Its advisory GHSA-jrc7-96c5-q579 (popup HTML) is accepted with a rule: never pass untrusted text to `Popup.setHTML`; build popup DOM with `textContent` (also in `docs/CONVENTIONS.md`). |
+| **The bounds change:** the map's north edge moves from −5.5 to −4.9 (bounds lon 155.0–170.5, lat −12.9 to −4.9). | Keeps Ontong Java atoll (Malaita Province) inside the area pins can be placed. |
+| **Three admin roles plus field accounts** (admin, editor, viewer, field). | The brief asks for admin, editor and viewer; field staff need a fourth kind of account that can use only the field app. |
+| **AI features are deferred** (triage, draft replies, donor updates). | Team decision for version 1.0; the plan, safeguards and test approach go in `docs/AI_PLAN.md`. |
+| **Donate is an inquiry, not a payment.** Donate pages end at the shared inquiry form, and staff follow up with giving options; only an admin-approved external giving link may add a "Give online" button. | SRCA has no donation process yet and wants donors and partners to go through the inquiry/CRM flow; tax deductibility for US donors to an overseas NGO is not simple. |
+
+## 2. Foundation: app pipeline, configuration and operations (phase 1)
+
+- **Proxy trust is 2 hops** (`TRUST_PROXY_HOPS` in `src/app.js`), not §15's 1. In the
+  §17.6 deployment a request passes the ALB and then Beanstalk's nginx; with 1 hop
+  every visitor would share the ALB's address, collapsing the per-IP limits and the
+  salted `ip_hash`. Two hops is still unspoofable. nginx must keep its default
+  `X-Forwarded-For` handling; if that ever changes, drop to 1 in the same change.
+- **`GET /api/health/deep`** (admins only, `no-store`) also returns the client IP and
+  protocol the app sees, as the post-deploy check for the proxy setting. The address
+  goes back to the caller only and is never logged or stored.
+- **`/api/health` is mounted before the session middleware**, so a load-balancer probe
+  never reads the session table and a database outage does not mark instances unhealthy.
+- **CSP is exactly §15's list, plus `frame-src 'self'`.** Helmet runs with its defaults
+  off so it adds nothing else (such as `upgrade-insecure-requests`). Without
+  `frame-src`, browsers fall back to `child-src blob:` and refuse the same-origin iframe
+  the §8.3 visual editor needs; cross-origin frames stay blocked.
+- **Referrer-Policy is `same-origin`**, not helmet's `no-referrer`, because no-referrer
+  makes browsers send `Origin: null` on same-origin form posts, which would fail the
+  §15 Origin check.
+- **HSTS** (`max-age=31536000`) is sent only when `NODE_ENV=production` and
+  `PUBLIC_BASE_URL` is https on a host other than `*.elasticbeanstalk.com`: that is how
+  "once the custom domain works" is detected without a new variable.
+- **The app's HTTPS redirect** fires only when `X-Forwarded-Proto` is present and says
+  http, and it redirects to `PUBLIC_BASE_URL` (308 for non-GET), so health checks are
+  never redirected and a forged Host header cannot choose the target.
+- **Two environment names beyond §3:** `DB_POOL_MAX` (optional pool size per instance,
+  default 10, to stay within a small RDS's connection limit) and `DB_ADMIN_URL` (local
+  scripts and tests only; never on Beanstalk, where the SQL runs from CloudShell).
+- **Empty variables count as unset**, so `cp .env.example .env` gets the defaults.
+  Outside production, missing `SESSION_SECRET`, `MFA_ENC_KEY` or `IP_HASH_SALT` get
+  random values for that process with a warning; production stops at boot.
+- **RDS TLS always verifies the certificate** (CA bundle in `certs/`, added in phase 8,
+  falling back to `NODE_EXTRA_CA_CERTS`); never `rejectUnauthorized: false`.
+- **Database types:** bigints arrive as JS numbers and `date` columns as `YYYY-MM-DD`
+  strings, avoiding `'12'` vs `12` comparisons and off-by-one-day time-zone bugs.
+- **Sessions share the Knex pool** through a small adapter (one connection cap per
+  instance). Expired-session pruning is off under test.
+- **Static caching:** vendor, fonts, brand and any `?v=` URL are cached for a year;
+  `public/field/**` and `.html` are `no-cache` because the service worker owns offline
+  caching; everything else 5 minutes. `asset(path)` adds `?v=` + the first 10 hex of the
+  file's SHA-256 (cached in production only, so CSS edits show in development).
+- **`jsonForScript()`** escapes `<`, `>` and `&` as unicode escapes: the safe way to put
+  data in `<script type="application/json">` under the no-inline-script CSP.
+- **Request logs** strip query strings and replace token-like path segments with
+  `:token`, keeping invite tokens and visitors' emails out of logs while keeping UUIDs.
+- **Body limits:** urlencoded 64 kB (`extended: false`), JSON 256 kB; uploads use multer
+  on their own routes.
+- **Error pages are public pages**, so their text comes from CMS keys
+  (`src/content/pages/errors.js`); `HttpError` messages go only to API clients and logs.
+- **`maplibre-gl` and `lenis` are devDependencies**: production serves the committed
+  copies in `public/vendor/`.
+- **`npm run zip`** also leaves out `.git`, `.scratch`, `test-results` and
+  `playwright-report`, and stores paths from the repo root so `Procfile`, `.platform`
+  and `.ebextensions` sit where Beanstalk looks.
+
+### Background jobs
+
+- **Each job computes its exact next run in the target time zone**; a time skipped by
+  daylight saving runs just after the jump. Missed runs are not caught up after a
+  restart, which prevents duplicate digests on every deploy.
+- **The instance that wins a job's advisory lock holds it at least 2 minutes**, because
+  both instances fire at nearly the same moment and a quick job would otherwise release
+  the lock before the other tried. Tested with two processes: exactly one ran.
+- **Jobs are registered in `src/jobs/<area>.js`**, loaded automatically, owned by area.
+- **`runJobNow` is for "run now" buttons and tests only**; it returns `{ran: false}`
+  without waiting while the lock is held. §12's "when a project or rule is saved,
+  generate its check-ins at once" calls the job's idempotent per-project function
+  directly rather than the job; `ON CONFLICT (rule_id, due_date) DO NOTHING` makes an
+  overlap with the nightly run harmless, and a save never waits behind a long run.
+  (Phase 2 moved that call inside the save's own transaction, after locking the project
+  row: see section 11.)
+- **"Expire invites" (hourly)** switches nothing off, because a link already stops
+  working the moment `expires_at` passes. It writes one `user.invite_expire` audit row
+  (actor "system") per link that ran out unused, so the owner sees who never signed up.
+  A natural expiry is `expires_at >= created_at + 7 days` (withdrawn or replaced links
+  have `expires_at` moved earlier); reruns are idempotent. People still "invited" keep
+  that status, because a disabled account could not be sent a new link.
+- **`email_log` prune (weekly, Sunday 04:00 UTC)** deletes rows older than 180 days; it
+  is retention housekeeping, logged by the job runner rather than audited.
+
+## 3. Database (phase 1)
+
+### Running the SQL
+
+- **`schema.sql` runs in one transaction** with `SET LOCAL ROLE srca_owner` and plain
+  `CREATE` (no `IF NOT EXISTS`): a failure leaves nothing behind, a second run on a live
+  database fails loudly, and it behaves the same through `db:reset` or psql in CloudShell.
+- **`roles.sql` makes `srca_owner` the database owner** (since Postgres 15 only the
+  owner can create objects in `public`), and grants `srca_owner` to a non-superuser
+  runner with INHERIT and SET (since Postgres 16 the RDS master gets only ADMIN on roles
+  it creates). Tested with a simulated non-superuser master.
+- **`roles.sql` is safe to run concurrently**: no `ALTER ROLE` or `COMMENT ON ROLE`, and
+  `CREATE ROLE` catches both `duplicate_object` and `unique_violation`. `db:reset`
+  serializes the cluster-wide steps with an advisory lock (tested with 8 parallel builds).
+- **`db:reset` and the test helper refuse any database name not shaped like `srca` or
+  `srca_<lowercase>`**, protecting `postgres`, the templates and other projects.
+- **SQL errors report `file:line:column`**; harmless psql settings lines are skipped so
+  the same files run in CloudShell.
+
+### Roles and grants
+
+- **CONNECT and TEMP are taken from PUBLIC**; only `srca_app` and `srca_readonly` get
+  CONNECT back (least privilege: `srca_app` cannot even create temp tables).
+- **`srca_readonly` is a NOLOGIN group role** (grant it to a named login; no shared
+  password). Beyond §5.4's exclusions it is also denied password hashes, invite and
+  portal token hashes, the MFA columns (including `users.mfa_last_step`) and the whole
+  `mfa_recovery_codes` table, because §9.14 treats password, MFA and token columns alike.
+- **`srca_app` gets only SELECT on views** (simple views are otherwise auto-updatable).
+
+### Table design
+
+- **`updated_at` is `timestamptz(3)`**, set by one trigger with `clock_timestamp()` that
+  skips no-op updates. It doubles as the optimistic-locking token, and a JS Date holds
+  only milliseconds; no-op saves do not break someone else's lock.
+- **`created_at` is on every table** except `session` (the library's fixed shape).
+- **All six publishable records also have** `published_by/at`,
+  `approval_requested_by/at` and `approval_note` (§8.5 records who published, and "Send
+  for approval" needs a place on records without a status column).
+- **Version pointers are composite foreign keys** `(id, published_version_id)` →
+  `versions(<record>_id, id)`, so a record can only point at its own versions.
+  Convention: `draft_version_id` is the newest saved version, `published_version_id` the
+  live one; after publishing they are equal (seeds point both at version 1).
+- **Controlled redundancy kept consistent by composite keys:** inquiries and
+  applications `(record_id, contact_id)` → `crm_contacts`; stories `(project_id,
+  report_id)` → `field_reports`; `crm_notes (record_id, inquiry_id)` → `inquiries`, all
+  `ON UPDATE CASCADE`, so moving a contact to another record moves its inquiries and
+  notes too. Added in phase 1 because version 1.0 has no migrations.
+- **`map_pins.project_id` is unique only among pins not soft-deleted** (a plain unique
+  constraint would stop a project ever being featured again).
+- **`crm_contacts.email` is nullable**, with a CHECK requiring email or phone (staff
+  add phone-only contacts by hand); uniqueness still applies to every email.
+- **Added `media.keep_internal`** (the field app's "Keep this photo internal") and
+  **`consent_records.is_example`** (example stories need example consents). Elsewhere
+  `is_example` is on root rows only; children inherit it.
+- **Added `users.mfa_last_step`** (gate, phase 1): the newest 30 s sign-in code step
+  the account has used, so each code works once (section 5).
+- **Added `unique(giving_ranges.label)`** (a natural key for an idempotent seed), the
+  `pg_trgm` extension with trigram indexes for CRM and media search (no pgcrypto;
+  `gen_random_uuid()` is built in), `STORAGE EXTERNAL` on media bytes (already
+  compressed), and expression indexes on `session` for `sess->>'userId'` and the
+  pending sign-in's user id ("sign out all devices" uses both through a BitmapOr).
+- **Multi-column CHECKs have descriptive names** (e.g. `checkins_skip_needs_reason`) so
+  the Data screen can map violations to plain messages.
+- **Rules enforced in the database as well as in routes:** no self-approval of field
+  reports (CHECK); a `review_scores` trigger for conflict of interest, the criterion's
+  maximum and same-problem; active users need a name and password. A conflict of
+  interest declared after scoring is refused (the phase 7 service must delete that
+  reviewer's scores and clear the recommendation in the same transaction).
+- **PDF and SVG rules:** PDFs only for documents, SVG only for site images; the
+  field-photo JPEG-only check is left to the upload code.
+
+### Views and results
+
+- **"Today" is `srca_today()`**: the `srca.today` setting when set (tests), otherwise
+  the current date in the `staff_time_zone` setting. Invalid settings rows fall back to
+  §9.13's defaults (`show_example_data` true, `America/Denver`), matching the settings
+  service; the time zone is checked by catching the conversion error (pg_timezone_names
+  cost 4 to 36 ms per lookup).
+- **`checkin_due_dates()`** is the one schedule function the generator and progress view
+  share. Months are added to the first due date, not chained (Jan 31 → Feb 28 → Mar 31).
+- **`v_project_progress`** counts completion-rule occurrences not yet generated (the
+  generator works 60 days ahead) and leaves skipped check-ins out of the total, so a
+  long recurring rule never shows 100% early. (Phase 2 narrowed "not yet generated" to
+  dates that will still be written, and added `v_checkins.is_tracked`: section 11.)
+- **`v_public_results`:** month, quarter and year metrics cover the calendar period of
+  the newest included entry (`period_start` exposed); metrics without data still get a
+  row with a null value. "latest" adds each project's latest value; "max" is the single
+  highest included value, not a sum of maxima. Percent metrics (unit "percent" or "%")
+  are averaged, never added (e.g. progress toward self-sustaining is the mean of each
+  business's latest value, rounded to 1 decimal).
+- **"Included entries"** are the entries that actually make the number (each project's
+  newest in the window for latest; the entry or tied entries holding the maximum for
+  max). `as_of_date` and `source_report_count` use that set.
+- **Helper views** `v_public_metrics`, `v_public_metric_entries` (also the "Where does
+  this number come from?" list) and `v_project_results` make Our impact, project pages
+  and pin cards apply one gate and one aggregation.
+- **Example badges on figures:** `v_public_results` and `v_project_results` carry one
+  `is_example` meaning "show the Example badge" (the metric, an entry or its project is
+  an example); `v_business_figures` keeps the row flag and adds per-figure flags.
+- **`v_business_figures` does not wait for the employees and self-sustaining
+  definitions to be approved** (§6.3 requires the figures on every business page; the
+  seeded definitions are drafts), but respects `show_example_data`.
+- **`v_media_public_usable`** also accepts PDFs used by a published public document,
+  excludes `keep_internal` media, and hides example media when example data is off.
+  **`v_project_latest_photo`** uses only photos from approved entries.
+
+### Seed data
+
+- **Metric starting values:** people_served sum/all time; employees latest/all time;
+  hours_worked sum/month; monthly_revenue (SBD) latest/month; self_sustaining_progress
+  percent latest/all time; attendance latest/month. Pillars: jobs for the four business
+  metrics, education for attendance, none for people_served. All are drafts; version 1
+  of each metric's text is published so "has unpublished changes" starts false. The
+  example metric `example_people_reached` is approved and `is_example`.
+- **Check-in templates:** recurring check-ins are first due one interval after the start
+  (30/90/365 days); "once at start" is day 0; Households helped is day 60 with the After
+  photos; the Monthly visit has no hard requirement; weight 1, window 7 days.
+- **Entry-type default numbers are resolved in code by key**, not stored as rule
+  metrics; a check-in's own numbers are added on top.
+- **Settings:** "empty" and "—" are stored as JSON null; `business_days` is the ISO
+  weekday list `[1,2,3,4,5]`.
+- **Reference lists:** the province is seeded literally as §5.2 writes it ("Honiara
+  (capital territory)"); countries use short English names generated from
+  `src/data/countries.js`; US states are the 50 states plus DC (territories are
+  separate countries).
+- **`seed-demo.sql` grows by phase**, each phase in its own banner and transaction,
+  looking up earlier rows by slug or key; phase 1 adds no rows.
+
+### Database documents
+
+- **`db/erd.md` and `db/normalization.md` are generated from the live catalog** after
+  `db:reset`, so every column, key and foreign key matches what `schema.sql` creates.
+- **Crow's-foot markers are derived mechanically**; "one or more" is never drawn,
+  because no constraint can force a parent to have children. Solid lines mark
+  identifying relationships, dashed non-identifying.
+- **Composite keys share one line** with a label such as `contact_id (same record_id)`
+  and appear separately in the foreign-key table. The `id` of the six publishable
+  records is marked PK only, since the version-pointer columns carry the FK and line.
+- **Superkey and partial uniques are not drawn as UK or 1:1**; they are explained in
+  notes. Area diagrams leave out the "who did it" lines to `users` outside the Identity
+  area (they are listed under each diagram) so `users` does not become a hub of 40+ lines.
+- **Normalization starts from 23 named source documents** (screens and forms in the
+  spec), with one subsection per step per table (`<table> · UNF/1NF/2NF/3NF`), so the
+  1NF to 3NF splits are real derivations the team can copy into its spreadsheet.
+- **Documented exceptions, not findings:** CHECK coupling rules, defaults copied then
+  edited, and "as submitted" snapshots are not functional dependencies; `media`'s
+  content columns are written only with the bytes; `session.sess`/`expire` belong to
+  the session library.
+
+## 4. Roles and permissions (phase 1)
+
+- **Routes check one named capability with `requireCan(...)`** instead of repeating
+  role lists, and the name is resolved when the route is declared, so a typo fails at
+  boot. Capabilities beyond the required names cover §4's view cells (`admin.home`,
+  `website.view`, `website.approve`, `projects.view`, `metrics.view`, `metrics.edit`,
+  `entries.view`, `board.view`).
+- **Approvals uses `entries.review`** (admin, editor): a viewer could never empty it.
+  **Map & featured projects and Photos & files use `website.view`** (viewers may look,
+  not change). **People & consent uses `consent.manage`**, hidden from viewers, because
+  the records name community members and children.
+- **Signed-in field-only accounts see "Field app" instead of "Admin"** in the public
+  top bar, and may only be redirected to `/field/*` after sign-in, because they get a
+  403 at `/admin` (§4).
+
+## 5. Sign-in and account security (phase 1)
+
+- **Sign-in is two steps** (password, then code), with the session ID regenerated after
+  each. A planted session ID is useless and a password alone grants nothing. Pending
+  sign-ins expire after 15 minutes.
+- **Sign-in codes are single-use** (gate, phase 1; RFC 6238 §5.2). `verifyUserTotp`
+  claims the code's 30 s step in `users.mfa_last_step` with a conditional UPDATE and
+  accepts only a later step, so a code seen or phished together with the password
+  cannot be replayed within its ±30 s window, even from a parallel sign-in. The code
+  that finishes set-up is spent too. The cost: signing in on two devices within one
+  half-minute needs the next code. (Replaces the earlier "no replay protection" choice.)
+- **Lockout bookkeeping:** each password, code or recovery-code try is claimed with a
+  conditional UPDATE before the secret is checked, so at most 5 are compared per
+  15-minute lock window however many arrive in parallel, without holding a row lock
+  through bcrypt. A correct password gives its try back but does not reset the run (so
+  wrong codes still add up); a completed sign-in clears it. Wrong codes during first-time
+  set-up do not count (people are still learning the app; the rate limit still applies).
+- **Rate limits:** sign-in allows 10 failures per 15 min per IP + email (the §15 row,
+  counting failures only, because an office of field staff shares one public IP), plus
+  30 wrong credentials per 15 min per IP (only 401 answers count). The same limiter
+  covers `/mfa`, `/mfa/recovery` and `/invite/:token`. Forms: 5/h per IP plus 3/h per
+  email; portal links 3/h per email; field APIs per user; media per IP. All use the
+  per-instance memory store; the database lockout holds across instances.
+- **Passwords:** bcrypt cost 12 (cost 4 under `NODE_ENV=test`; the cost is stored in each
+  hash). At most 72 UTF-8 bytes, because bcrypt silently ignores the rest. The common
+  password list is transcribed (downloading needs approval): SecLists top-1000 (MIT),
+  lower-cased and de-duplicated, plus 91 long breach-common passwords, since every
+  top-1000 entry is already under 12 characters. A listed word padded with digits or
+  symbols, fewer than 4 distinct characters, or the email's local part is also refused.
+- **TOTP secrets** are encrypted with AES-256-GCM using the user id as authenticated
+  data in a versioned `v1.` format, so a ciphertext copied onto another account fails
+  and the key can be rotated later.
+- **Recovery codes** are 16 characters from an alphabet without 0/O/1/I/L/U (about
+  78 bits), shown as `XXXX-XXXX-XXXX-XXXX` and stored as SHA-256 (that much randomness
+  makes a fast hash safe). They are rendered straight from the enrolment POST, never
+  stored or redirected to; all auth pages send `Cache-Control: no-store`. They don't
+  wrap on narrow phones, because they are copied by hand.
+- **MFA for field accounts:** an account that already enrolled is still asked for a
+  code when `require_mfa_for_field` is off (the setting exists for phones without an
+  authenticator, not to weaken accounts that have one). A session that never passed MFA
+  ends on its next request if the account now needs MFA (the setting switched back on,
+  an admin-site role added, or a code app set up elsewhere).
+- **Session idle limits follow the account's current roles on every request:** 30 days
+  for field-only accounts, 12 hours otherwise (cookie `srca.sid`, rolling); written only
+  when it changes.
+- **CSRF:** the token is created lazily on first render, so anonymous visitors reading
+  pages without forms create no session row. The Origin check accepts the configured
+  public origin or the request's own scheme and host (localhost ports and the
+  Beanstalk name work); with neither Origin nor Referer the token alone decides.
+  Multipart forms may carry the token as `?_csrf=` (multer parses the body after the
+  check). The field exemption needs `/api/field/*` **and** `X-SRCA-Client: field`
+  **and** a JSON or multipart body (otherwise 415).
+- **Signed-out non-GET requests** to protected routes redirect to `/login` without
+  `next=` (a POST address can't be shown after sign-in).
+- **Added `GET /api/auth/session`** (`{user, csrfToken}`) for admin `fetch` calls, the
+  field app and tests; `POST /logout` answers 204 to field and JSON clients.
+- **Audit:** sign-in attempts are recorded with actor "sign-in attempt" and never store
+  the attempted email; credential-named keys in before/after are masked; IPs are stored
+  only as a salted hash (`hashIp()`, shared with inquiries).
+
+### Invites and accounts
+
+- **An invite creates the user row as "invited" immediately**, and a newer invite ends
+  older open ones, so the Team list shows invited people and only one link is ever live.
+- **A new sign-up link is the only recovery route** for a forgotten password or lost
+  phone (§15 has no self-service reset). Re-inviting an existing account needs a
+  deliberate choice (`allowExisting`: the CLI or the admin's "Send a new sign-up link");
+  accepting replaces the password and MFA and ends old sessions.
+- **Disabled accounts cannot get or use a link** (409 / 410); enabling is a separate,
+  audited admin step, so "Disable" is never undone as a side effect of password
+  recovery. Changing someone's roles or disabling them ends their open links in the
+  same transaction (audited `user.invite_withdraw`).
+- **Account changes lock the users row first, then invite rows**, in every function, so
+  they never deadlock.
+- **The bootstrap invite from `create-admin`** names the new admin as `invited_by`
+  (the column is required and there is no other inviter); the role is granted with
+  `granted_by = NULL` and the audit row says "command line (create-admin)".
+- **The last active admin cannot lose the admin role or be disabled** (409
+  `last_admin`), and the Team screen refuses acting on your own account (sign out,
+  reset, disable, remove your own Admin role), so one mis-click can't lock the owner out.
+- **"Sign out everywhere"** deletes sessions for the user id and for half-finished
+  sign-ins of that user (a lost phone mid-sign-in is ended too).
+
+## 6. Team screen and email (phase 1)
+
+- **Each email template is a plain-text subject and message** (blank line = new
+  paragraph) plus one shared footer; the HTML copy is generated from that text, so what
+  the owner types is exactly what arrives. Keys are `emails.<template>.subject/.body`
+  with snake_case template names for every §13 template; `src/content/pages/emails.js`
+  also exports each template's tokens for the phase 4 Emails screen.
+- **Only addresses typed into the template, or tokens marked as links, become links**,
+  and token values are forced onto one line, so text a visitor typed can never become a
+  link we send on their behalf.
+- **Emails use live (published) wording only**, falling back to the registry default;
+  drafts are never sent, because jobs have no preview.
+- **Reserved example domains** (`example.*`, `*.test`, `*.invalid`, `*.localhost`) are
+  logged and never handed to SES, so demo data can't cause bounces.
+- **Log mode writes full message text only outside production**; in production it
+  writes recipient, template and subject (bodies carry single-use links).
+- **SES calls time out after 10 s with at most 2 attempts**, and the SDK loads only on
+  first use. `setEmailTransportForTests` works only under `NODE_ENV=test`.
+- **Inviting, resending and "Send a new sign-up link" need a recent MFA check**, like
+  role changes, because each creates a link that grants roles or replaces a password.
+- **Destructive Team actions are links to confirmation pages**, which work without
+  JavaScript and give the MFA re-check a page to return to.
+- **Invited people appear in the one Team list** with their link status; "Withdraw
+  invite" handles a wrong address.
+- **Your account is at `/admin/account`**; "Sign out everywhere" posts to the one
+  `/logout` implementation.
+- **Row-action links carry the person's name in `aria-label`** (starting with the
+  visible text, WCAG 2.5.3) instead of a hidden span, which had widened the page on phones.
+
+## 7. CMS, versions and settings (phase 1)
+
+- **Publishing keeps `draft_version_id` equal to `published_version_id`** rather than
+  clearing it (as the schema and seeds document); "has unpublished changes" means the
+  draft is set and differs from the published version.
+- **Saving content identical to the working copy creates no version**, and typing back
+  the live content drops the pending draft, since §8.3 autosaves every 2 s.
+- **Restore copies the old version into a new draft** ("Restored version N"); history is
+  never rewritten. Publishing with nothing pending is a quiet no-op.
+- **One publish guard for every kind:** each media field must be publicly usable (the
+  §8.7 consent rule); pin- and story-specific gates stay in their services, which share
+  the transaction. The versions service never changes status columns.
+- **Audited actions are `<prefix>.publish` and `<prefix>.restore`**; draft saves and
+  discards are not audited (the versions table records who saved what).
+- **Content saves** clear columns that don't apply to the block type, enforce maximum
+  lengths (rich text by visible characters) and refuse unsafe links.
+- **When consent is withdrawn, an image falls back** to the newest older version whose
+  image is usable now, or the default illustration.
+- **Placeholders:** a placeholder's default is itself a neutral public sentence (no
+  brackets or TODO); publishing the owner's own content clears the flag; placeholder
+  or unsafe links render as plain text, never a dead or dangerous link.
+- **Modes:** `?edit=1` by an admin or editor edits; `?preview=1` (or `?edit=1` by a
+  viewer) previews drafts without badges; visitors can't switch modes.
+- **If content can't be loaded**, public pages serve the last cached snapshot or the
+  registry defaults (logged); edit and preview show the error instead, so nobody edits
+  blind. Content is not loaded for `/api/` and `/media/`.
+- **Registry rules, checked with zod at boot:** duplicate keys stop the app; text and
+  rich-text blocks and list fields must declare `maxLength` (a link label defaults to
+  80); image defaults must be self-hosted `/img` or `/brand` paths with width, height
+  and alt text unless decorative (alt up to 500). `blockSchema` and `listSchema` are
+  exported so tests can prove a bad declaration is refused.
+- **Boot sync** refreshes code-owned metadata, never changes a block's type, and
+  updates the default text only of blocks nobody has edited, with row locks and SKIP
+  LOCKED (a block being saved is about to stop being "untouched"; waiting could
+  deadlock and stop the boot). Such refreshes are audited as `content.publish` by
+  "system". Renamed or removed keys keep their rows and history, drop out of the
+  checklist and are logged.
+- **Lists** have keys ending in `.items` (no block key may sit under a list key);
+  `defaultItems` are created once, at the first sync (Donate's four "Ways to give"),
+  and an item the owner removes is never re-added.
+- **Uniform page keys:** `<page>.meta.title/.meta.description/.hero.title/.hero.intro`;
+  Our work pages are keyed by pillar key, Donate audience pages as
+  `donate.individuals/businesses/nonprofits`. Home's headline is two words
+  (`home.hero.title_word_1/2`, §7.1) and its mission line is `home.hero.intro`.
+- **The contact email reuses `global.footer.email`** (the owner fills it once); it
+  becomes a mailto link only when it is no longer a placeholder and looks like an
+  address. "Giving examples" (§8.8) are three placeholders, one per Donate audience.
+- **Links:** whether a link leaves the site is decided from its scheme after
+  browser-style normalisation, independent of the environment's base URL; any backslash
+  is refused. Tokens in formatted text are filled before a second sanitize pass.
+- **The CMS helpers' `link()` returns a complete `<a data-cms-key>`** and `value()` the
+  raw value for attributes and `<title>`, so the content-coverage test finds every
+  visible string inside a `data-cms-key` element.
+- **Settings ranges where §9.13 is silent:** photo size 800–2000 px, quality 0.4–0.95,
+  upcoming check-ins 1–60 days (the generator works 60 days ahead), response limit 1–30
+  business days, at least one business day; the giving link must be https; a 10 s
+  cache; a stored value that no longer validates falls back to the default with a
+  warning; one audit row per changed key. Ids from phones are checked as any
+  8-4-4-4-12 hex value (`z.guid()`), as Postgres accepts.
+
+## 8. Public layout (phase 1)
+
+- **Menu and footer labels are CMS text; the links are fixed in templates** (§6.1), so
+  the owner can rename items but not break the menu.
+- **Menus:** the Donate flyout opens to the left (Get involved sits near the right edge),
+  offset to meet the parent card with no gap. A hover-opened menu closes when the
+  pointer leaves (300 ms); a button-opened one stays until Escape, an outside click or
+  focus leaving; clicking the chevron of a hover-opened menu pins it. Escape closes the
+  innermost menu holding focus and returns focus to its button. "On hover or focus" is
+  implemented as keyboard focus (`:focus-visible`) on the parent link on desktop, so a
+  mouse click does not open a menu by itself; a hover menu holding keyboard focus stays
+  open after the pointer leaves (WCAG 1.4.13). Phones (≤ 760 px) expand groups only by
+  the chevron. A keyboard-activated chevron always toggles, matching `aria-expanded`.
+- **Without JavaScript**, desktop menus open with CSS `:hover`/`:focus-within`, and on
+  phones "Menu" is a link to `#site-nav` that `:target` opens. Chevrons are
+  `visibility: hidden` until `nav.js` loads, so nothing shifts (CLS) and nothing breaks
+  if the script fails. The phone panel makes the rest of the page inert as well as
+  trapping Tab.
+- **The top bar is dark on every page** with light dropdown cards; the Home blur sits on
+  `.site-top::before` (a backdrop filter on the header would trap the fixed phone panel).
+- **The footer "Our work" link goes to `/about/impact#our-work`** (§6.3 has no Our work
+  index; the impact hub holds the three cards).
+- **The tab title is a CMS block** `{name} · Solomon Rise & Care Association`; page
+  headings fall back to the menu label if a page module is missing (the test fails
+  loudly if a fallback is used).
+- **One shared "Example" label** (`global.example_badge`) for every sample record (§2.3).
+- **`/projects/:slug` and `/our-businesses/:slug` answer 404** unless the record is
+  published and visible under `show_example_data`, never an empty 200.
+- **Staff preview shows a fixed "Draft" ribbon** when drafts are rendered (only staff see
+  it, like the editor's own badges).
+- **Contrast fixes:** progress bars fill with ink, not coral (coral on the track is
+  about 2:1, below WCAG 1.4.11's 3:1); form controls keep §6.4's `#c6d6d2` border plus an
+  inset muted bottom edge (5.3:1).
+- **Class names avoid the prototype's** (`.content-card`, `.button`, `.skip-link`
+  instead of `.card`, `.btn`, `.skip`) so phase 5 can port `tour.css` unchanged.
+- **The bare layout** (sign-in, portal, print) loads `site.css` and is `noindex`.
+- **CMS editor markers are styled only in edit mode**, so preview looks exactly like the
+  public page (§8.3).
+
+## 9. Admin layout (phase 1)
+
+- **Area addresses and router files are fixed one-word nouns**: `/admin/{approvals,
+  crm, website, map, projects, entries, media, consent, board, team, data, activity,
+  settings}` plus `/admin/account`. Until a phase adds `<area>.js`, `areas.js` shows an
+  "arrives in a later phase" screen behind the area's real capability.
+- **The sidebar is built in JS from `can()`** and passed to the layout; without it the
+  layout draws no sidebar (show less rather than guess permissions in a template). The
+  shell locals are built for all of `/admin` before the role guard, so the guard's own
+  403 has the full shell and a field-only account's 403 points to the field app.
+- **Home cards appear only for lists the person can open.** "New inquiries" means not
+  yet answered by staff and not spam; "Website changes waiting" counts records with an
+  approval request across the six publishable tables (admins only); "Sections that need
+  content" groups placeholder blocks by page and section (from the registry until the
+  CMS has synced) and links to `/admin/website?page=<page>`. The greeting uses the staff
+  time zone.
+- **Destructive actions use `data-confirm`** and one shared dialog that focuses Cancel
+  first (no inline JS; a habitual Enter never deletes). Without JavaScript such forms
+  submit directly, so screens with destructive actions also offer a confirmation page.
+- **Toasts:** errors stay until closed, others close after 8 s (WCAG 2.2.1);
+  server-rendered flash messages are re-inserted after load so screen readers announce
+  them. `adminFetch` shows the server's own plain 4xx message but its own wording for
+  sign-in, CSRF and MFA-needed failures.
+- **The guide renderer** escapes everything and allows only https, mailto, same-site and
+  `#` links; no new dependency. The guide is cached in production only.
+- **The admin skip link's focus ring** follows §6.4's dark-background rule (2 px lagoon,
+  3 px offset), because it appears over the dark top bar.
+- **Shared class vocabulary** follows the Team screen (`button`, `page-header`,
+  `notice`, `table`, `field__help`, `confirm-dialog`).
+
+## 10. Testing and team process (phase 1)
+
+- **Test databases** are named `srca_test_<pid>_<random>` and dropped after each file;
+  ones whose process died are removed on the next run. Tests log nothing (four files
+  run in parallel and trigger errors on purpose).
+- **Sign-in codes in tests come from `freshTotp()`** (gate), which remembers the steps
+  already used per secret and, rarely, waits for the next step, because the server now
+  spends each code once.
+- **Playwright runs one worker** against a database it rebuilds from empty on every run,
+  with its own name and port (the tests share one server and a per-IP sign-in limit).
+- **Hover-timing E2E tests measure inside the page**, from pointer events to the class
+  change (open within 110–300 ms, close within 290–600 ms), so harness latency can't
+  cause flakes.
+- **File ownership by area** is recorded in `docs/CONVENTIONS.md` §2 (including job
+  files and the content page modules); `README.md` and this file are written by the
+  phase gate.
+- **The threat model was started in phase 1** (`docs/THREAT_MODEL.md`) to keep the
+  sign-in findings from this phase; phase 9 completes it.
+
+## 11. Projects and check-in plans (phase 2)
+
+### What a plan change touches
+
+- **Past and upcoming are split at today** (staff time zone). A check-in due on or before
+  today is past, and no plan change alters it; only check-ins due after today are
+  re-dated, added or removed. Keeping the live rule's id stable also keeps check-in ids
+  held offline on phones valid.
+- **Earlier versions of a rule.** An edit that changes what check-ins ask for or how
+  they count, or switches once ↔ repeating, copies the old rule into an inactive
+  `project_checkin_rules` row (`end_date` = the last day it applied) and moves the past
+  check-ins, and any reported off-schedule ones, onto it. The live rule keeps its id. A
+  rename alone, or a schedule-only edit of a repeating rule, changes the rule in place.
+  Why: the schema keeps requirements on the rule and computes states in views, and
+  §9.6 says past check-ins stay as they were. No column links the versions, so admin
+  lists label these check-ins "From an earlier version of the plan".
+- **`v_checkins.is_tracked`** = the rule is active, or the check-in is due on or before
+  the inactive row's `end_date`, or an approved or waiting entry covers it.
+  `v_project_progress`, overall on-schedule, the admin lists, the Home overdue count and
+  the field bootstrap all filter on it, so they agree. Past check-ins of earlier versions
+  and of removed rules keep counting as overdue until they are sent or skipped.
+- **One-time check-ins are a single milestone, never split.** While nobody has reported
+  on it, an edit applies to its open check-in even after its date has passed, and moving
+  the date moves it with the same id; the impact summary then says "including the one
+  due X that field staff have not sent yet". Once reported, only its name can change
+  (409 `checkin_finished`).
+- **Removing a rule, or starting again from the template,** keeps past check-ins and
+  deletes only upcoming ones nobody sent. An admin-only option (`data.manage`) also
+  removes past check-ins nobody sent, for a plan set up by mistake, audited as
+  `checkin_rule.delete_with_history` / `checkin_plan.apply_template_with_history`. After
+  a template restart that keeps the past, the new plan starts after today.
+- **Upcoming check-ins with an entry are kept**, and a skip on a date that stays on the
+  schedule carries over.
+- **Pausing or completing a project** removes its upcoming check-ins that have no entry;
+  making it active again writes future dates only. Why: paused projects should not pile
+  up overdue check-ins.
+
+### Generation and progress
+
+- **The generator writes only dates after today.** Exceptions: (1) when a plan is first
+  set up (a project created as active, switched from planned to active, or a template
+  applied when nothing has been reported) it also writes past dates, and only while the
+  project has no check-in due on or before today; (2) a brand-new rule may also get a
+  date that falls today. Why: an edit or the nightly job never creates a check-in that
+  is already late, while a project entered after it began still shows what was due.
+- **Plan changes, skips and generation lock the project row** (`FOR NO KEY UPDATE`) and
+  save-time generation runs inside the save's own transaction. Why: this stops a nightly
+  `INSERT … SELECT` racing an edit and writing back removed dates, and a plan and its
+  check-ins change together. Field-report foreign-key checks do not wait on this lock.
+- **A rule's `start_date` always mirrors the project's start date.** Changing the
+  project start re-anchors the active rules (future check-ins only), and rule end dates
+  equal to the old project end follow a new project end. Why: the editor speaks only of
+  "N days after the project starts".
+- **"Not yet generated" in `v_project_progress` counts only dates that will still be
+  written:** every date of a planned project, future dates of an active or paused one,
+  none for a completed one. Dates stop at the earlier of the rule's and the project's
+  end. A "once" rule that already has its check-in gets no second one. Why: a rule added
+  later would otherwise cap completion below 100% for good.
+- **A repeating check-in that counts toward completion needs a stop date.** Without
+  one, the project's end date is used; if the project has none, the save is refused
+  (422 `completion_needs_end`). A template's repeating completion rule copied to a
+  project with no end date keeps its requirements but does not count toward completion.
+  Why: the §5.2 constraint, and there is no finite total to divide by.
+- **Plan cards, the API plan list and the editor preview show `plannedDueDates()`:**
+  real check-ins due today or later that are still to do, then the dates the nightly job
+  will add (beyond the 60-day window for active projects, after today for paused ones,
+  from today for planned ones).
+- **On-schedule with nothing sent yet reads "No check-ins sent yet"** (the same as the
+  field app), not "Nothing due yet", which could contradict a "Due since …" line.
+
+### Editor and screens
+
+- **Edit summaries and previews come from a rolled-back run of the real change.** The
+  form sends the summary's signature, and the server skips its own confirmation page
+  only when the signature still matches. Why: §9.6 says show the summary first, and it
+  must not disagree with what saving does.
+- **The rule editor uses stacked, labelled controls** with the sentence built live in a
+  preview panel; the "every N" label names the unit for the chosen schedule. The project
+  sections are separate pages (Details, Public text, Check-in plan, Field team,
+  Progress). Why: `admin.css` has no inline-control or tab styles, `style=""` is
+  forbidden by the CSP, and separate pages work without JavaScript and can be bookmarked.
+- **Skipping is refused (409 `has_update`) on a check-in that already has an update**,
+  and an audited **Undo skip** (`checkin.unskip`) exists for a mis-click.
+- **The admin Home overdue card links to the cross-project overdue list**, filtered the
+  same way as the count.
+
+### Projects
+
+- **A project is a business when its type's default focus area is job creation** (the
+  seeded "Small business"); its `business_profiles` row and a first draft version are
+  created automatically. Why: it keeps working if the owner renames the type.
+- **Public coordinates are rounded to 2 decimals on the server** and checked against
+  §7.12 (lat −12.9 to −4.9, lon 155.0 to 170.5) rather than Appendix C's −13, because
+  §7.12 and the database CHECK agree on −12.9.
+- **Ticking "Show on the website" counts as publishing:** it needs `website.publish`,
+  and while "Require approval before publishing" is on only an admin may do it. An
+  editor's Publish of the public text then becomes a request for approval
+  (`project.request_approval`). Why: §4 note 1.
+- **The field team accepts field-role accounts, admins** (testing the field app, §4) and
+  invited people whose open invite grants the field role, so teams can be set up before
+  someone signs up.
+
+### Demo data
+
+- **The demo seed uses the six example projects of §7.14** (so phase 5 pins attach by
+  slug), with dates relative to `srca_today()` and check-ins generated by
+  `checkin_due_dates()`, mirroring the app's generator, so the demo always shows overdue,
+  due, upcoming and skipped states without hand-written dates.
+- **The demo seed's field and editor accounts are invited only**, with no password and
+  an invite link nobody holds; an admin uses Team → "Send the invite again". A password
+  in a committed seed file would be a known credential. Tests and E2E create their own
+  users.
+- **The nightly job is registered in `src/jobs/checkins.js`** (the auto-loaded area
+  file), leaving `src/jobs.js` untouched.
+
+## 12. Field sync API (phase 2)
+
+### Protocol additions to §11.2
+
+- **`photoIds`** (uuid[], at most 30) on posts and revisions. The photo requirement of a
+  ticked check-in counts the distinct ids the post declares, because photos upload after
+  their post (§11.2 step 2).
+- **`planAsOf`** (optional) on posts and revisions: the `serverTime` of the bootstrap the
+  phone showed. The requirement check is skipped, and the link kept, only for a ticked
+  check-in where `checkin.created_at <= planAsOf < rule.updated_at`. Both times come
+  from the database, so a made-up timestamp only reaches check-ins whose rule really
+  changed after they were written, and an editor still reviews every post (§11.2 step 5).
+  Posts queued by older app versions fall back to `deviceCreatedAt`. Why the server's
+  time rather than only `deviceCreatedAt`: it compares directly with `rule.updated_at`,
+  and it covers a phone that synced, went offline, and saved a post after an admin's edit
+  but before it could download the new plan, the usual case in the provinces. Nothing
+  records yet that a link was kept this way (see README known issues; phase 3).
+- **A ticked check-in id that no longer exists is dropped** from the post's links and
+  the post is saved (201); one that belongs to another project is still refused (422
+  `checkin_not_in_project`). The empty-post check uses the payload as sent. Why: plan
+  edits delete upcoming check-ins nobody sent, and a 4xx parks a post on the phone for
+  good (§10.7 rule 7), losing the visit.
+- **A check-in's required numbers are its entry type's defaults plus the rule's own**,
+  from one function in `services/checkins.js`; the bootstrap's `metricIds` is the same
+  list, so the phone's live ✓/✗ and the server's 422 cannot disagree.
+- **Consents answer `rejected: [ids]`** for ids already owned by another person's
+  record; without it a client would retry forever.
+- **A new photo answers 201** `{id, reviewStatus: 'pending'}` (the spec fixed only 200
+  for the same SHA and 409).
+- **Bootstrap extras (additive):** `today`, each project's `isExample`, `focusName`,
+  `pillarName`, `nextDue {id, name, dueDate, state}` (the earliest open check-in,
+  overdue included, any horizon, since `v_project_progress.next_due_date` excludes
+  overdue and has no name), check-in `dueBy`, metric `key`.
+- **Error codes:** 422 for content problems (`exif_present`, `unsupported_file`,
+  `unreadable_image`, `sha256_mismatch`, `consent_required`, `consent_not_found`,
+  `checkin_requirements_unmet` with per-check-in `missing[{kind: photos|report|number}]`,
+  `checkin_not_in_project`, `empty_post`, `unknown_number`, `invalid_number`,
+  `report_mismatch`); 400 for schema failures.
+
+### Idempotency and access
+
+- **Repeats (report id, `revisionId`, photo id) are recognised before validation**, so a
+  retry after a lost response gets its 2xx even if the worker was unassigned or a
+  check-in was skipped meanwhile; `ON CONFLICT DO NOTHING` then settles real races.
+- **`createReport` uses an untargeted `ON CONFLICT DO NOTHING`** instead of §11.2's
+  `ON CONFLICT (id)`. `field_reports` also has `UNIQUE (project_id, id)`, which can only
+  clash when `id` does, so the meaning is the same; under concurrency the targeted form
+  could raise 23505 (a 500) instead of a duplicate 200.
+- **Assignment applies to admins in the field app too** (§4's table says "assigned
+  projects and businesses only" for both), and an unknown project gets the same 403
+  `not_assigned` as an unassigned one, so ids can't be probed.
+- **Other people's posts:** 403 `not_your_report` for revisions and photos; reusing
+  someone else's id gets 409 `id_conflict` without echoing their status.
+- **Photos for one's own already-accepted post are accepted without re-checking
+  assignment**; refusing later would strand part of an accepted post.
+- **A post or photo may link only consents the same user recorded** (else 422
+  `consent_not_found`, which also signals that the consent batch hasn't arrived yet);
+  declared consents get `consent_records.report_id` set when still null.
+
+### Revisions ("Fix and resend")
+
+- **An applied revision** (`baseVersion` = current) replaces content, links and numbers,
+  sets `version + 1` and status `pending_review` even from approved (§11.2), and leaves
+  the review fields untouched.
+- **A conflict revision** keeps the live post untouched with `version = baseVersion + 1`.
+  Before the first applied revision the original post is snapshotted as revision 1
+  (base 0, no client id), so every version stays comparable. A revision may not change
+  the project (422 `report_mismatch`); its optional id echo must match the URL.
+
+### Bootstrap
+
+- **Only overdue, due and upcoming check-ins are sent** (strict §11.2), only for active
+  projects; paused and completed projects are listed with no check-ins and `nextDue`
+  null. The phone shows Waiting and ticked states from its own copies. Why: the spec
+  text is explicit, §12 generates only for active projects, and field staff should not
+  be asked for updates on paused work.
+- **`since`** filters `myReports` to `updated_at ≥ since − 10 min` (covers commit lag);
+  without it, the last 60 days (matching history pruning); capped at 500. Projects and
+  check-ins are always sent in full.
+- **ETag** = SHA-256 (base64url) over the body minus `serverTime`; `If-None-Match` uses
+  weak comparison (RFC 9110); `Cache-Control: private, no-cache` so the browser
+  revalidates and a second account on the phone never sees a cached copy.
+- **Read in one `REPEATABLE READ READ ONLY` transaction**, so states, progress and
+  statuses agree.
+- **A business's name is its business profile's working-copy name**; a project's cover
+  is its working-copy cover (not deleted), else `v_project_latest_photo`.
+
+### Numbers, GPS and photos
+
+- **Numbers:** ≥ 0, ≤ 1e12, whole for integer metrics, ≤ 100 for percent units; null
+  means an empty box. `visitDate` must lie between 2000-01-01 and the latest calendar
+  date on Earth (UTC+14). GPS coordinates are stored only when the status is `captured`.
+- **Photo checks go beyond §10.4's "EXIF APP1" wording.** The declared Content-Type is
+  ignored and the magic bytes decide. Refused as metadata (422 `exif_present`): EXIF in
+  any APPn segment, XMP, APP13 Photoshop/IPTC, PNG raw-profile text chunks (exif, xmp,
+  iptc, 8bim), and any data after a JPEG's end marker, a PNG's IEND or a WebP's RIFF end
+  (`details.metadata` includes `trailing`). Each of these can carry the same GPS (§2.7),
+  and the phone's canvas re-encode never writes them. Trailing bytes that are all zero
+  are allowed (some encoders pad), and ICC colour profiles are allowed. A JPEG without
+  its end marker gets 422 `unreadable_image`. Stored width and height are parsed from
+  the JPEG; the declared ones are ignored.
+- **The thumbnail is optional but checked when present** (JPEG, no metadata, ≤ 200 KB
+  → 413), because `media_blobs.thumb` is nullable and a missing thumbnail shouldn't
+  strand a photo. `meta` is accepted as a text field or a JSON file part, so FormData
+  strings and Blobs both work.
+- **Test fixtures come from a pure-Node baseline JPEG encoder**, a hand-built EXIF GPS
+  block (example Honiara-area coordinates) and a zlib PNG (`tests/fixtures/
+  make-fixtures.mjs`): no image dependency, byte-identical on every rebuild.
+
+### Server robustness
+
+- **A request whose client disconnected before its body arrived** is logged at warn with
+  the reason and no stack, and gets no response; a multer limit error (413) still drains
+  the body and answers normally. Why: dropped uploads are routine on field networks and
+  would otherwise be logged as 500s that bury real faults.
+- **Session-length constants live in `src/middleware/auth.js`**, beside
+  `applySessionLifetime`, and `app.js` re-exports them. This broke an import cycle that
+  hung startup when an admin API area file imported `auth.js`, so those files now use
+  `requireCan` like the rest of the app.
+- **`server.js` exits when it cannot listen** (Express 5 passes the error to the
+  callback), so Beanstalk restarts it instead of keeping a process that holds no port.
+
+## 13. Field app (phase 2)
+
+### Storage, versions and caching
+
+- **Field app version `1.0.0-p2.4`.** `APP_VERSION` lives in `public/field/version.js`,
+  is bumped by hand whenever a precached file changes, and names the shell cache. Why:
+  there is no build step to hash files (§3), and a service worker only updates when its
+  own module bytes change.
+- **A 7th IndexedDB store, `drafts`** (one per person and project, photos included).
+  Why: Android often kills the browser while the camera app is open on low-memory
+  phones, which would lose an unsaved photo.
+- **The service worker precaches with `cache: 'no-cache'`**: unchanged files cost a 304,
+  and a new version never precaches a stale HTTP-cache copy.
+- **Cover thumbnails are stored as Blobs in the `projects` store** (§10.6), and the
+  service worker's thumbnail cache is emptied on sign-out, so one person's images don't
+  stay on a shared phone.
+- **No `src/routes/site/field.js`:** `express.static` already serves `/field/**`
+  no-cache, `sw.js` as JavaScript and the manifest with the right type.
+
+### Sync engine
+
+- **Order: consents, then every report oldest first, then all photos one at a time**
+  (§10.7 rule 5). Reports are tiny and carry the numbers, so on a weak signal they all
+  arrive before the first photo starts, and a dropped connection only restarts the photo
+  in flight. The "photo N of M" banner counts across the whole queue.
+- **An item counts as confirmed only when the server answers 2xx and echoes its id**
+  (report id, `revisionId`, photo id, consent `accepted`); a 2xx without the echo is
+  treated as unreachable, because captive Wi-Fi portals answer 200 with their own HTML.
+- **Answers:** 409 and other 4xx (400/403/404/422, or a consent listed as `rejected`)
+  park that item as "Couldn't send. Contact support" with Try again, and the run moves
+  on; 401 stops the run; 408, 429, 5xx, network failures and timeouts back off and
+  retry (§10.7 rule 7). One exception: on 422 `consent_not_found`, if the post's consents
+  are still unsent on the phone, the app sends them and retries the report once, because
+  this happens when a post is saved after a running sync already sent its consent batch.
+- **Every run first checks `GET /api/auth/session`.** A different person's session
+  clears the cached projects and history, and only rows with the matching `userId` are
+  ever sent (§10.10). On open, with a cached profile and `navigator.onLine` true, the app
+  waits up to 5 s for that check before drawing anything ("Opening…"); with no
+  connection it opens straight away. Every person's outbox is kept; a new person with no
+  field access sees the forbidden screen.
+- **Signing out while offline sets `pendingLogout`**, and the next run ends the server
+  session first, so the still-valid cookie can't sign the person straight back in.
+- **Background Sync:** on a failure the service worker's handler rejects (the browser
+  schedules its own retry) and never re-registers from inside the sync event, which
+  would refire immediately and spin while the server is down; the page re-registers
+  after each failure. Automatic triggers do nothing while `navigator.onLine` is false;
+  Sync now always tries, so plain offline time doesn't push the backoff up.
+- **Wi-Fi only treats only `connection.type === 'wifi'` as Wi-Fi**; the banner's Send now
+  asks the same mobile-data question as Sync now (§10.7 rule 6).
+- **Each outbox post keeps a copy of the check-ins it covers**, carried into history,
+  because the bootstrap leaves out submitted and done check-ins and §10.2's Waiting and
+  ticked states would otherwise disappear after sync.
+
+### Posting
+
+- **The app enforces the server's number rules before Post**, with specific messages,
+  so a post is never parked as "Couldn't send" for a typo.
+- **GPS:** a fix only counts as the visit's location while it is under 60 s old (§10.5's
+  `maximumAge`); Post always asks for a new one. A post saved before any fix arrives gets
+  status `skipped` and is filled in if a fix arrives while it is still on the phone. A
+  post fixed and resent keeps the original visit's location, since fixes are often made
+  later at the office.
+- **Consent sheet:** every permission (show photo, share story, show name) starts
+  unticked, and Save needs at least one ticked per person; a person who agreed to nothing
+  is recorded with "Keep this photo/story internal" (§10.3 step 5), so a refusal is
+  never saved as a consent. The name and the method (They told me / Signed paper form)
+  must be filled in. A child becomes relationship `parent_or_guardian`, with an optional
+  child's name. Closing the "people in photo?" sheet without an answer stores
+  `peopleInPhoto: 'unknown'` and keeps the photo internal, and if anyone recorded has
+  "Show this photo publicly" unticked the whole photo stays internal (§10.3 "not sure →
+  internal").
+- **A story needs its subject's consent answered** (recorded, or "Keep this story
+  internal", which sends no story consent). The app asks after Write, when the type
+  becomes Story, when a story check-in is ticked, and on Post, which refuses until it is
+  answered.
+
+### Screens
+
+- **Due chips:** "Overdue N days" counts from the due date; "Due today", "Due tomorrow"
+  and "Due {weekday}" within a week; "In N days" beyond; once posted the chip loses its
+  red tone. The spec gives only examples.
+- **A project with no progress yet** (server `pct` null) shows a label and no bar: "No
+  completion check-ins yet" or "No check-ins sent yet". Showing 0% would read as failing.
+- **Post is a full-width fixed bar**, with scroll padding top and bottom, because a
+  floating button covered chips and inputs (WCAG 2.4.11).
+- **The retry banner rounds its countdown up to whole minutes**, because it is an
+  `aria-live` region and a seconds countdown would be read aloud every few seconds.
+- **The signed-out banner's text links to `/login?next=/field/`**, since §10.8 lists no
+  action for that state but the person needs a way to sign in.
+- **Thumbnail object URLs are keyed by photo or project**, and lists redraw only when
+  what they show changes, because bursts of sync events otherwise leaked URLs and stole
+  keyboard focus.
+- **Mini-map:** the narrowest view is 360 map units (about 130 km), and the GPS dot is
+  only included in the framing when it falls inside 150–175°E, 0–16°S, so a bad fix or a
+  phone abroad doesn't wreck the view. `coastline.js` (shared with the phase 5 tour)
+  also exports `LON0`, `LAT0`, `K`, `CX` and `KM`; everything else was moved unchanged
+  except `BOUNDS.lat1 = -4.9` (the bounds change).
+- **Temporary icon:** an abstract sun over water in the site palette, drawn by
+  `scripts/field-icons.mjs` with only `node:zlib`; it claims nothing about SRCA and is
+  replaced by the brand kit in phase 4.
+
+## 14. End-to-end tests (phase 2)
+
+- **Each run is self-contained:** a free port in 20000-29999 and a database named
+  `srca_e2e_<runner pid>_<random>`, chosen once in the config and passed on through
+  `E2E_PORT`, `E2E_DB_NAME` and `E2E_BASE_URL` (workers re-load the config, so only the
+  environment keeps all processes in agreement; the pid lets later runs sweep databases
+  from crashed runs). `E2E_DB_NAME` must match `srca_e2e[_…]` and `E2E_PORT` may not be
+  8080, because the run drops and rebuilds that database.
+- **Global setup starts `node server.js` itself** instead of Playwright's `webServer`,
+  because Playwright 1.65 starts `webServer` before global setup (before the database
+  exists) and stops it after teardown (after the database is dropped). The app counts as
+  ready only when the port was free before the spawn, the child logged its start-up
+  line, `/api/health` answers, and a probe's `X-Request-Id` appears in the child's own
+  log. It runs with `NODE_ENV=development`, keeping the real boot path (registry sync,
+  jobs, graceful SIGTERM).
+- **Each run's output** (server log, traces, screenshots, `.last-run.json`) lives in
+  `test-results/<database>/`; folders from runs that have exited are swept at the next
+  start. Side effect: `--last-failed` only works between runs that use the same
+  `E2E_DB_NAME`.
+- **Test accounts are created in a child process** with the API tests' `createUser`
+  (`e2e-admin/editor/field@example.org`, fresh TOTP secrets, the field account on every
+  example project), because `config.js` reads its settings once at import; missing
+  `MFA_ENC_KEY`, `SESSION_SECRET` and `IP_HASH_SALT` are generated so the child and the
+  server share them. Sign-in picks the TOTP step from `users.mfa_last_step` (the server
+  spends each code once), and each step times out after 15 s with the page's error text.
+- **Phone by default:** the desktop project runs only `*.desktop.spec.js`; everything
+  else runs as "Pixel 7".
+- **Camera fixtures are generated in memory** (2000 × 1500, so the 1600 px shrink runs,
+  with EXIF GPS pointing somewhere other than the phone's Geolocation), so no photo of
+  anyone is committed and every run uses identical bytes.
+- **Network control:** Playwright's `setOffline` handles offline, the reload and the
+  hand-over (it also covers the service worker); a page CDP session carries the throttle
+  once Playwright switches off (measured: the session that switched emulation on first
+  keeps control, and `navigator.onLine` follows the latest call). Only the geolocation
+  permission is granted, which makes Chromium refuse Background Sync, so every byte
+  travels over the throttled page connection; the test asserts no field API request came
+  from the worker.
+- **The mid-photo cut uses a forward HTTP proxy** chosen through the context's `proxy`
+  option (Playwright forces `<-loopback>` into Chromium's bypass list, so localhost goes
+  through it while the page keeps its origin, cookie, CSRF and service-worker scope). It
+  cuts at half of the multipart body's Content-Length, inside the photo's own bytes,
+  ends the upstream connection gracefully so the app reads the half body, resets the
+  browser's connections, and stays down until `restore()` so Chromium's automatic resend
+  can't heal the cut. It listens on 127.0.0.1 on an OS-picked port and forwards only to
+  the run's own app origin. (Measured: Chromium's offline emulation lets an in-flight
+  throttled request complete, and `route.abort()` fails one before it leaves the page.)
+- **Check-ins are picked from the phone's own bootstrap copy:** 10 due or overdue,
+  non-story, taken in turn from each project, each with as many photos as it requires
+  (at least 1), so the test is date-independent against the relative-date demo seed.
+- **The offline spec runs once per database** (no retries; `--repeat-each` fails on the
+  second attempt with a clear message): its 10 posts use up 10 of the seed's due
+  check-ins, and a flaky acceptance test should be read, not retried.
+- **Server-side assertions read the database** through a superuser connection
+  (`helpers/db.js`, used for reads only), because the admin review screen arrives in
+  phase 3 and the stored image bytes (`media_blobs`) must be inspected directly.
+
+## 15. Review: Field entries, Approvals and Numbers we count (phase 3)
+
+### Decisions and the states they start from
+
+- **Which decision from which state.** Approve works from Waiting and from Sent back
+  for changes; Send back and Reject only from those two waiting states; Withdraw only
+  from Approved. A reviewer may change their mind until a decision is final, and an
+  approved entry changes only through the audited Withdraw.
+- **Self-approval (§4 note 2) is about approving.** Approving, correcting an approved
+  entry or approving its photos is refused for one's own entry (403 `own_entry`);
+  sending one's own entry back, rejecting or withdrawing it is allowed, since none of
+  those can inflate results. Admin+field users don't see their own entries in their
+  Approvals inbox; the queue still lists them, marked "You sent this", and Home's count
+  stays global so it matches the queue it links to.
+- **Nothing unseen is approved.** Approving is refused while two versions of the entry
+  wait for a choice (409 `conflict_open`) and on a stale form (409 `stale_entry`).
+- **Reject and Withdraw close an open conflict instead of refusing.** A phone version
+  still waiting for "Keep this version" is marked not used in the same transaction and
+  listed in the audit row (`after.phoneVersionsNotUsed`); it stays in the history.
+  Closing an entry publishes nothing, and refusing would delay "take this off the
+  results now".
+- **One comment column.** The needs-changes comment and the reject or withdraw reason
+  are stored in `field_reports.review_comment`, and approving clears it, so the phone
+  never shows a stale "needs changes"; the audit log keeps every comment.
+- **Withdrawing an approved entry reverts only its numbers and check-ins.** Its photos
+  and any story stay as they are, so a wrong number never breaks a page; taking a
+  person's photo or story down is a consent withdrawal (§9.9).
+- **A check-in covered by two entries.** Approving removes the link from the entry that
+  does not complete it and records the move in the `report.approve` audit row; by
+  default an already-approved entry keeps the check-in, so credit never moves silently
+  (§9.7: the other stays a regular approved entry).
+
+### Photos during review
+
+- **"Keep internal only" sets `media.review_status = 'rejected'`** and never touches
+  `media.keep_internal`, which stays the field worker's own choice (§10.3): their
+  refusal on the phone can't be overridden, and both reviewer choices can be reversed
+  per photo. Keeping a public photo internal runs `consent.fallBackFromMedia` in the
+  same transaction (CMS cache cleared after commit).
+- **The approve form preselects "Approve photo" only for photos that could go public**
+  under `v_media_public_usable`; every other photo defaults to internal, so a hurried
+  click never approves a photo nobody may see.
+- **Photos that arrive after approval** (§10.7 uploads photos after their report) stay
+  pending and get their own Approve / Keep internal buttons on the entry page, so
+  nobody approves a photo they haven't seen. Such entries count as waiting: one
+  definition, `WAITING_SQL` in `services/reports.js`, feeds the queue's "Waiting for
+  review" list, Home's "Field entries to review" card and the Approvals section (which
+  also lists open conflicts).
+- **Rejecting an entry marks its still-pending photos 'rejected'**, so photos from a
+  rejected entry are never offered for the website.
+- **Viewers** (entries.view without consent.manage) see how many consent records an
+  entry and each photo has and the photo's website verdict, never who gave consent or
+  what they allowed; the records are removed in the service, so they never reach the
+  template (§4, §5.2).
+- **The entry page's mini-map imports `drawMiniMap` from `/field/minimap.js`** rather
+  than copying it: the same renderer and look, no tiles, no third-party code.
+
+### Conflicts and staff corrections
+
+- **Keeping the phone's version** gives it the next version number, marks the replaced
+  live revision 'discarded', re-links its consents and drops check-in or number links
+  that no longer exist, so `field_reports.version` always matches one kept revision.
+- **Staff corrections cover visit date, note and numbers only** and leave the status
+  as it is (editing a waiting entry is part of reviewing it). The sender may not
+  correct their own approved entry; rejected and withdrawn entries are closed to edits.
+
+### Stories from approved entries
+
+- **Approving a story entry calls `stories.createStoryFromEntry` inside the approval
+  transaction**, so there is one rule for drafts: one story per entry (idempotent),
+  titled "Story from {project}", the note cut at a word to 1500 characters with an
+  ellipsis (the flash and the change note say so; notes may hold 2000, stories 1500,
+  §5.2), linked to the entry's non-withdrawn, story-allowing consent that is not
+  attached to a photo (the story's subject), else the earliest. Nothing is published.
+- **Lock order.** `approveEntry` updates the status and creates the draft story (which
+  share-locks the story's consent) before touching photo rows, the same order as
+  consent withdrawal (consent, then stories and media), so an approval and a
+  withdrawal on the same consent wait for each other instead of deadlocking.
+
+### Queue, Home and the Approvals inbox
+
+- **Queue order:** waiting and conflict lists oldest first (§9.7); decided lists newest
+  decision first; "All" newest received first.
+- **Home:** "Field entries to review" uses `reports.countWaiting()`, so it matches the
+  queue's default list; "Project progress" orders active projects by the later of the
+  project's `updated_at` and its newest entry's.
+- **Approvals is a registry.** Sections register through `registerApprovalSource()` or
+  a module in `src/services/approvals/` (auto-imported in name order), each with key,
+  label, capability, order, `count()`, `list()` and optional `listHref` / `emptyText`,
+  so later phases add sections without editing Approvals. The Field entries section
+  also lists entries with two versions waiting, even if decided; the Stories section
+  lists draft, in-review and sent-for-approval stories and links to the project's
+  Stories tab (`/admin/projects/{id}/stories#story-{id}`, §9.6).
+- **Website changes sent for approval live in one section**,
+  `src/services/approvals/website-changes.js` (project text and business profiles so
+  far). Phase 4 adds its blocks and lists to that file rather than a second section.
+
+### Numbers we count (metric definitions, §9.6)
+
+- **Address:** `/admin/projects/numbers`, inside Projects & check-ins where §9.6 places
+  it; `metrics.js` loads before `projects.js` alphabetically, so it matches before
+  `/projects/:id`.
+- **What clears an approval.** Changing unit, value type, currency, aggregation or
+  period clears it; changing "Show on the website" or the pillar does not. The site
+  never shows a figure computed differently from the one approved.
+- **No placeholder goes public as an explanation.** Approval is refused (422
+  `needs_definition`) while the published meaning is empty or the seed's "Needs SRCA
+  definition", or the counting rule is that text; an empty counting rule is allowed
+  (the figure then shows none). Once approved, publishing text that fails the same
+  check is refused with the draft kept; the approval is not removed automatically.
+- **A new number's key** is made from its label (lower_snake, `_2`/`_3` when taken) and
+  never changes. Its first text is published at creation, like the seeds, but it
+  starts not public and not approved.
+
+## 16. Public results and data pages (phase 3)
+
+### Approved-only figures, progress and check-ins
+
+- **Public progress is approved-only** (§2.2 wins over showing §5.3's on-schedule
+  share, which counts check-ins sent but not yet reviewed). New schema objects:
+  `v_checkins.public_state` (no 'submitted'), `is_public_tracked` and
+  `public_done_by_example`, and `v_project_progress`'s `public_progress_pct`,
+  `public_progress_is_example`, `public_next_due_date`, `public_approved_report_count`,
+  `public_last_approved_visit_date` and `public_last_update_is_example`. They behave as
+  if entries waiting for review, and example entries while `show_example_data` is off,
+  did not exist: a check-in sent inside its window counts nowhere publicly until
+  approved, and one past its window stays Overdue. Staff columns keep §5.3's meaning
+  (admin Home's "Check-ins on schedule" and the phone still use them). The phase 5 map
+  reads the `public_*` columns. The earlier column `on_schedule_pct_approved` was
+  removed: it was wrong for check-ins still inside their window, and nothing used it.
+- **Recent check-ins** on a project page (§6.3 "done or overdue") are the latest 6
+  tracked check-ins in public state done or overdue: the check-in's name, its due date
+  and a badge. No people are named.
+- **The progress bar.** "{count}% complete" or "{count}% of check-ins on schedule",
+  following the rule's kind. With nothing measurable yet the words say "Progress not
+  measured yet" and no bar is drawn, since an empty bar would read as 0%.
+- **Example badges on progress.** On a real project, progress and a recent check-in
+  marked done only by sample entries carry the Example badge (card, project page);
+  example projects already carry one, so they get no second badge.
+- **Empty states** say results appear "once SRCA publishes figures", not "once entries
+  are reviewed": a reviewed entry makes no public figure until SRCA approves the number
+  for the website (§9.6).
+- **Shared figure wording** (As of {date}, How we count this, What this number means,
+  How we avoid counting twice, Based on {n} / Based on 1 entry) is declared once in
+  `src/content/pages/impact.js`, labelled "used on many pages", and reused everywhere,
+  so the owner edits it in one place. The keys keep their `impact.results.*` names.
+
+### Results API (§11.1)
+
+- **`/api/public/results`** returns a bare array: the 7 §11.1 fields plus `key` (labels
+  are editable), `isExample` (§2.3) and `countingRule`; `pillar` is the pillar's key. A
+  metric with no counted entry is left out (it would have no number and no As-of date).
+  `Cache-Control: public, max-age=30, must-revalidate`, like the pins API.
+
+### Where a number comes from (§9.7)
+
+- **Every public figure links to its sources for signed-in staff**, decided per request
+  from metrics.view. Signed-in pages are already `private, no-store`, so no shared
+  cache can carry the link to visitors; its wording is a CMS block. Our impact links to
+  `/admin/projects/numbers/:id/sources`, a project's figure adds `?projectId=`, a
+  pillar's share adds `?pillarId=`, and a business figure links to the single entry it
+  comes from. With both parameters `projectId` wins; a bad value falls back to the Our
+  impact list, so an old bookmark still opens.
+
+### Our work pages and each pillar's share
+
+- **"That pillar's results" (§6.3)** are (1) the numbers assigned to the pillar, with
+  their Our impact figure, then (2) every public number with no pillar ("Any pillar"),
+  counted over only that pillar's projects (`projects.focus_area_id` →
+  `focus_areas.pillar_id`) with `v_public_results`' rules. Without (2), people_served,
+  seeded with no pillar because it covers every area, could never appear on a pillar
+  page. Approved entries of unpublished projects still count, as on Our impact.
+- **The share has its own §5.3-style views**, new in this phase:
+  `v_pillar_metric_entries` (the entries that count; its provenance list) and
+  `v_pillar_results` (the figure). They narrow `v_public_metric_entries`' counted rows
+  to projects whose newest period is the pillar's newest period, which gives exactly
+  the per-pillar window with no second set of ranking rules, and neither the page nor
+  the admin computes the figure inline, so the list and the number cannot disagree.
+- **Shared page parts.** Our work pages share section headings and empty states
+  (`our_work.common.*`); only meta, hero and goals are per pillar, so a pillar added
+  later through the Data screen still gets a complete page.
+
+### Project board, cards and formats
+
+- **Card wording and the four status words** live in `projectBoard.js` and are reused
+  by Our work cards and project pages.
+- **The star means "featured on the map":** a live, published pin with a published
+  version, on a project with at least one approved entry, ordered by `tour_order`. That
+  mirrors the map's own gate, so the star never promises a pin the tour leaves out.
+- **Filters** are `?pillar=<page address>&status=<status>&province=<id>`; values that
+  are invalid or name nothing are ignored rather than answering 400, so old or
+  hand-typed links still show the board. Provinces are offered only where a published
+  project exists. The board renders every card and marks those outside the filters
+  `hidden`; the server and `board.js` match on the same three data attributes, so the
+  paths with and without JavaScript agree, and `board.js` uses `replaceState` so filter
+  clicks don't pile up history entries.
+- **Formats:** dates "Mar 5, 2026", next check-in "March 2026"; numbers with en-US
+  grouping, whole numbers without decimals, others to 1 decimal (2 for money), percent
+  units as "45%". Card summaries are cut at a word after about 220 characters; the
+  project page shows the full summary.
+- **Cover image:** the project's published cover if publicly usable, else its newest
+  usable field photo (`v_project_latest_photo`), else none (the six illustrations
+  arrive in phase 5). Photos are thumbnails only, with no link to the full size, to
+  keep pages light on slow connections.
+
+### Project and business pages
+
+- **Check-in plan sentences** are built from CMS pieces (schedule phrase, "with", "and",
+  "a photo", "{count} photos", "a written report") plus the numbers' published labels;
+  a number with no published label is left out. Quarterly is worded as every 3×N
+  months; one-time phrases get a comma before "with". Only active rules show, each
+  with its name; the wrapper carries `data-cms-source="checkin_rule:id"`.
+- **Stories** come only from `stories.listPublicStories()`; a person's name appears only
+  when the consent allows it, through the CMS line `project.stories.name`.
+- **Business pages:** a business with no published text uses its project's name; its
+  help link is `/contact?project=<project address>`. A figure carries its own Example
+  badge only on a real business. Story, photo and business sections are left out when
+  empty; results, goals and check-ins sections show a CMS empty-state sentence.
+
+## 17. People & consent and media serving (phase 3)
+
+### Serving files (`/media/:id`, §11.4)
+
+- **Who sees non-public files:** admins, editors and viewers see any file (§11.4);
+  field-only accounts see public files plus their own uploads and the photos and covers
+  of their assigned projects (§4 limits them to those projects). Anything else answers
+  404, never 403, even when If-None-Match matches, so nobody can probe which ids exist.
+- **ETags and types.** A thumbnail's ETag is `"<sha256>-thumb"` (the SHA-256 describes
+  the full file, and a strong ETag must change with the bytes); its Content-Type comes
+  from its magic bytes (thumbnails have no stored type). `size=thumb` for a file with no
+  thumbnail (PDFs, seeded SVGs) sends the full file.
+- **Every media response carries `Content-Security-Policy: default-src 'none';
+  sandbox`**, so a seeded SVG or a PDF opened directly can never run script on the
+  site's origin. PDFs download as `srca-<id>.pdf` (media rows have no file name).
+
+### What a consent link means
+
+- **A linked consent always means "someone is shown".** Linking marks the photo
+  `people_in_photo = 'yes'`; the field API refuses consents with "nobody" or "not
+  sure" (422 `consent_without_people`); `v_media_public_usable` and the reviewer's
+  website note apply the consent checks to any field photo with links.
+- **`keep_internal` is never changed on field photos**: it is the field worker's own
+  choice, shown that way on the review screen. A link to a consent that refuses photos
+  hides the picture through `v_media_public_usable` only while the link exists, so
+  unlinking a mistaken link is a full undo.
+- **Unlinking does not reverse the "yes" mark.** A field photo first marked "nobody
+  shown" stays off the website if its only consent link is removed, until a consent
+  that allows photos is linked. This is fail-closed under §2.5 "consent first": the app
+  can't tell whether the link or the original "nobody" was the mistake (documented on
+  `unlinkMedia`). An editor's "People in this photo" correction belongs to the phase 4
+  Photos & files screen (§8.4).
+- **Website images obey linked consents too** in `v_media_public_usable`, so the view
+  is the single guarantee; a withdrawal also sets `keep_internal` on linked website
+  images as a second guard (their links can never be removed afterwards, so the flag
+  never needs undoing).
+- **A consent added in the admin must allow at least one thing**, the phone's rule.
+
+### The withdrawal cascade (§9.9)
+
+- **The cascade rewrites version history**, not only read-time checks: pins clear
+  `photo_media_id` (falling to the project's newest usable photo, then the
+  illustration), image blocks take their newest earlier usable version (or the registry
+  default; versions with no description that aren't marked decorative are skipped,
+  since they would fail §8.7's alt-text check), and project covers and business photos
+  are cleared, so the admin screens, the history and "Used on" agree with the public.
+  Read-time checks stay as the safety net. The same fallback runs whenever a link,
+  unlink or "Keep internal only" stops a picture being usable.
+- **Fallback versions publish immediately**, even with "Require approval before
+  publishing" on: taking a picture down must not wait for a second person.
+- **An editor's pending draft on an affected record is kept:** set aside, the live
+  version republished without the photo, then the draft restored (minus the photo if
+  it used it), with its approval request restored when it didn't use the photo.
+- **One savepoint per record inside the single transaction.** A record that can't be
+  rewritten is listed in `needsAttention` and the flash instead of rolling back the
+  withdrawal: a failed withdrawal is the worse outcome, and the public is already
+  protected by the read-time checks.
+- **Stories are withdrawn by `stories.withdrawStoriesForConsent`** (status 'withdrawn',
+  audited `story.withdraw`), called after the consent row is locked and marked. Lock
+  order everywhere: the consent row first, then stories.
+- **Withdrawal date:** today means now; a past day means the start of that day in the
+  staff time zone, never earlier than `obtained_at`. Future dates and dates before the
+  consent was given are refused (422).
+- **A withdrawal can't be undone:** a second attempt is 409 `already_withdrawn`, and a
+  withdrawn consent can be neither linked nor unlinked (the link keeps its photos
+  hidden). If the person agrees again, staff add a new record.
+- **Audit actions** `consent.create`, `consent.link_media`, `consent.unlink_media`,
+  `consent.withdraw`; names are left out of the audit snapshots (minimal data).
+- **The list** shows 50 per page, newest consent first; bad filter values in a
+  hand-edited address are ignored.
+
+## 18. Stories and business profiles (phase 3)
+
+- **Admin pages live under the project** (`/admin/projects/:id/stories` and `/business`):
+  §9.6 makes them project tabs, and the sidebar marks Projects & check-ins with no
+  change to `areas.js`.
+- **Story statuses.** 'withdrawn' is set only by a consent withdrawal and is final
+  (read-only, never republished); an editor's "Take off the website" sets 'draft'. A
+  live story whose new draft is sent for approval stays 'published' and carries
+  `approval_requested_*`; 'in_review' is only for stories not yet live, otherwise asking
+  for approval of an edit would take the live story down.
+- **Consent locking.** Every path that depends on a consent share-locks the consent row
+  before the story, the withdrawal's order, so a publish and a withdrawal queue rather
+  than deadlock, and whichever commits second sees the other.
+- **Names (§5.2 "names are staff-only").** The public name is the subject's, or the
+  consenter's when they agreed for themselves, and only with `allows_name`; a guardian's
+  name is never shown. Publishing is refused (422 `name_not_allowed`) when the title or
+  text contains the subject's full name without `allows_name`, or a parent's or
+  guardian's name at all (they agreed for the child, not to be named, and naming them
+  identifies the child). Only whole names are checked (first names alone are too common
+  to refuse on), and the name the public list itself would show is never refused.
+- **The story consent picker** offers consents from this project's own entries plus
+  consents entered without an entry; one given for another project's entry is about
+  someone in that project.
+- **Discard draft is refused for a record never published**; `versions.discardDraft`
+  would otherwise leave it with no text at all.
+- **Taking off and cancelling.** Cancelling the approval request of a record that was
+  never live is audited as `story.cancel_approval` / `business.cancel_approval`, not
+  `*.unpublish`. The flash afterwards is worded from what the service found (`wasLive`),
+  not from the button pressed, so it stays true when someone else acted first.
+- **Both ask on a page of their own** (gate, phase 3). "Take off the website" and
+  "Cancel the approval request" are links to a confirmation page
+  (`views/admin/businesses/confirm.ejs`, shared with stories), as on Team, so the
+  question is asked even without JavaScript (CONVENTIONS "Admin shell"). Its button
+  reads "Yes, cancel the request" next to "Cancel", so two buttons never both start
+  with "Cancel".
+- **Business profiles.** Stage and start date are plain columns (§5.2), saved directly
+  and audited `business.update`; name, text and photo are versioned. Publishing sets
+  `is_published = true`, "Take off the website" sets it false. A newly chosen photo must
+  already be in `v_media_public_usable`; keeping one that has since lost its consent is
+  allowed, so the rest can still be fixed, and Publish then refuses it. Figures come
+  from `v_business_figures`; with example data switched off, the admin says so instead
+  of "Not reported yet". Viewers never see consent names or withdrawal reasons on story
+  pages (§4 gives viewers no People & consent access).
+
+## 19. Database, app and demo data (phase 3)
+
+- **JIT is switched off per connection** (a `pg` startup option), not with ALTER ROLE:
+  the progress views otherwise spend about 350 ms compiling a sub-millisecond query,
+  and the option travels with the app to RDS with no extra DDL step or round trip.
+- **A redirect carrying a flash saves the session first** (app-wide), and sign-in steps
+  save explicitly; only those cases, since saving on every redirect would create
+  session rows for anonymous visitors.
+- **Demo data for phase 3** ticks only 2 check-ins (the rainwater installation photos,
+  100% complete; the co-op's first monthly numbers, 25% on schedule); the other approved
+  entries are "Something else" posts, because the offline E2E test needs 10 due or
+  overdue check-ins and phase 2 leaves 13.
+- **Only the approved example number (`example_people_reached`) feeds Our impact.**
+  SRCA's own seeded numbers stay unapproved with "Needs SRCA definition" text;
+  approving them would publish that placeholder.
+- **Demo pictures** are flat SVG illustrations drawn by Playwright's Chromium
+  (`scripts/make-demo-images.mjs`: 960×640 JPEG plus a 240×160 thumbnail, quality 0.72),
+  embedded as base64 that Postgres decodes (about 191 KB), so the seed stays plain SQL;
+  they pass the same no-EXIF/XMP/IPTC/trailing-bytes rules as uploads. No photo of a
+  real person is committed.
+- **Phase 3 demo rows use fixed UUIDs** with an `e3` prefix (entries `e3000000-…`,
+  consents `e3c00000-…`, media `e3a00000-…`, stories `e3500000-…`), so rows can link by
+  id and the section is safe to run twice.
+
+## 20. End-to-end tests (phase 3)
+
+- **The core-loop and check-in plan specs build their own School / education project**
+  through the admin instead of using a seeded school: the offline spec needs every due
+  check-in the demo seed leaves, and runs after them alphabetically.
+- **A second field account, `field2`**, starts on no project and is added to each
+  spec's field team through the admin; posting as `field` would add projects to that
+  phone and break the offline spec's exact count of 6.
+- **The test check-in counts toward completion** with an end date of today + 40 days
+  (always 2 check-ins), so only approval, never posting, can move the public bar; the
+  expected 50% is confirmed against `v_project_progress`.
+- **Staff use Desktop Chrome contexts** while the phone stays a Pixel 7 (§1.1), and
+  separate contexts keep the staff and field sessions apart.
+- **Our impact is checked as before/after** (+17 on the value, +1 on the entry count,
+  As of = the post's visit date), so it holds whatever the seed or earlier specs
+  counted. Project and consenter names carry a random tag, so specs can be repeated in
+  one database and the consent search finds only that record.
+- **Waiting for the right thing.** Admin form helpers wait for the navigation the POST
+  causes, not just a matching address (a form that redirects to its own address would
+  pass early); `postAndSend` waits for a new history record and empty outbox stores
+  (an empty outbox alone also holds just before Post saves anything; this race caused
+  the first core-loop failure).
+
+## 21. Public pages and their content (phase 4)
+
+### Home
+- **Featured projects always renders**, with §7.13's "No published projects yet." when
+  no pin is public, instead of being hidden: §7.13 and the prototype give it an empty
+  state, and `#featured` is the target of the tour's skip link and the outro's "See
+  featured projects".
+- **Featured pins use the §7.10 public gate and order** (published, not deleted, card
+  text present, a published project with a public location and at least one approved
+  entry, the example rule; `tour_order`, then title by `localeCompare`), so the list
+  never shows a pin the tour leaves out and a card's index equals its stop number.
+- **A pin's photo** is its own photo only when publicly usable and
+  `photo_consent_confirmed`, else the project's newest usable photo, else none (phase 5
+  adds the illustration), as §7.10 says.
+- **"Show on map" links to `#story` with `data-go=<stop index>`** (the hero section's
+  id): without script it lands on the map area, and the phase 5 tour can catch
+  `data-go` clicks as the prototype does.
+- **The hero image is an optional CMS image, `home.hero.image`, with no default
+  picture.** §21.2's owner flow changes it, §6.4 allows only consented photos, and the
+  illustrations arrive in phase 5; in edit mode `cms.img` draws a "No image yet"
+  stand-in so the owner can choose one. Phase 5 may move it into the tour stage but must
+  keep it inside `#hero`.
+
+### About, Contact, Get involved and Donate
+- **The mission is a rich-text block, `about.mission.body`**, holding §6.3's mission and
+  job-creation seed copy word for word, so SRCA's vision, mission and values (several
+  paragraphs and a list) fit later. The hero intro became the neutral "Who we are, how
+  we started and who we work with." so the mission isn't shown twice.
+- **Team size stays exactly "About 115 people work with SRCA"** (§1.1, §6.3 seed copy,
+  no full stop). Its help text asks the owner to confirm the headcount before launch;
+  the gate could not check SRCA's own materials in this run, so no other figure is
+  quoted.
+- **Contact gets a placeholder rich block, `contact.details.body`** ("Our office address
+  and phone numbers will be published here soon."), for office and postal addresses and
+  phone numbers; the email reuses the footer's placeholder `global.footer.email`, so it
+  is entered once.
+- **Get involved cards and Donate path cards are CMS lists** with title, text and link
+  fields and fixed default destinations; menu labels stay text-only (§6.1 fixes the
+  structure in code).
+- **"Volunteer or mentor" links to `/contact?type=volunteer_mentor#message-form`.** The
+  form partial reads `?type=` itself; Contact passes no preset (so the default is
+  Other), and the other form pages pass `inquiryType` as a page local.
+- **Donate copy never promises or implies tax deductibility** (client guidance: it is
+  complicated for US donors to an overseas NGO), and a test enforces it. "Why give" uses
+  SRCA's own programme descriptions without numbers; `donate.note.questions` invites
+  giving and tax questions in the message; the FAQ defaults say there is no online
+  payment and point to Our impact and Accountability. "What your support makes
+  possible" stays a §8.8 placeholder (giving examples).
+- **"Give online"** opens in the same tab with `rel="noopener"`, an inline external-link
+  icon and a screen-reader hint. The route checks again that the setting is https and
+  passes it through `safeHref`, because a value could reach the table outside the
+  Settings screen.
+
+### About's partners, Accountability and Universities
+- **Partners show only `public_name`, an http(s) website and a usable logo**; the logo is
+  decorative because the name sits beside it as text. The CRM `display_name` never
+  appears; example partners are badged and follow `show_example_data`.
+- **Documents are grouped in a fixed category order** (money first,
+  `DOCUMENT_CATEGORIES` in `accountability.js`); empty groups are left out; links go to
+  `/media/:id`; the "PDF" label and the period are separated by CSS, so no punctuation
+  sits outside the CMS.
+- **Universities includes the university form now** (the shared phase 4 form); Open
+  problems shows its empty-state sentence (true until phase 7), and two marked PHASE 7
+  SLOT comments hold the board and the funded teams.
+
+### Layout, logo and messages
+- **The top bar logo is the CMS image `global.brand.logo`**, default
+  `/brand/v1/logo-icon-white.svg` (byte-identical to the seeded media item; registry
+  image defaults can only be `/img` or `/brand` paths), 40×40 and decorative. The SRCA
+  name follows as real text and is the link's name, so screen readers don't hear it
+  twice; CSS sizes the logo by height, so a replacement of another shape keeps its
+  proportions.
+- **Every form section sits on the paper background, never sand**: axe flagged the
+  form's muted help text at 4.25:1 on sand.
+- **Flash messages on public pages carry an optional `key`** naming their CMS block, so
+  the layout marks them with `data-cms-key` (contract in `docs/CONVENTIONS.md`).
+- **The MFA set-up key and recovery codes count as generated data** (`cms.source`), not
+  CMS text: they are per-person secrets, not words anyone edits.
+
+### Privacy policy and accessibility statement
+- **Bold lead-ins instead of headings** in both page bodies, because §8.2 rich text
+  allows no headings. A test compares the registry defaults word by word with the
+  "Policy text" and "Statement text" sections of `docs/PRIVACY_POLICY.md` and
+  `docs/ACCESSIBILITY.md`, so they can't drift apart.
+- **The privacy policy states only what the system does**: the fields collected, the
+  consent box, the newsletter opt-in, the salted IP hash, the three §14 cookies with
+  lifetimes from the code (12 h, 30 days for field accounts, 180 days, 1 year), no
+  trackers, AWS Sydney, the 180-day email-log purge, spam kept rather than deleted,
+  consent and withdrawal, area-level locations, deleted data kept in RDS automated
+  backups for up to 7 days (§15), and how to ask for access, correction or deletion. It
+  names no law, registration or privacy officer; questions for SRCA's reviewer are
+  listed in the document.
+- **Cookie wording follows the code:** `srca.sid` is set when a page containing a form is
+  opened (the CSRF token is created lazily at render); pages without forms set no
+  cookie and create no session row.
+- **A phase 6 constraint written into the policy:** audit entries for deleting an
+  inquiry, contact or CRM record hold only the table and id, never the person's name,
+  email, phone or message (`audit_log` is append-only); otherwise the policy must say
+  the history keeps them.
+- **The Accessibility hero intro stays "We want everyone to be able to use this
+  website."** (`tests/api/cms.test.js` pins it); the statement's first paragraph was
+  reworded so the sentence isn't repeated.
+
+## 22. The shared inquiry form (phase 4)
+
+### Route and rendering
+- **The form posts to `POST /inquiries`** (`src/routes/site/inquiries.js`) and redirects
+  back to the page it came from; the spec names no address, and area files are named
+  after their URL. A source path that could leave the site (`//host`, `/\host`, a full
+  URL) falls back to `/contact`.
+- **Every public GET gets `res.locals.inquiryForm`** from a middleware in the site router
+  (choices cached 60 s, a fresh signed time stamp, `?project=`, kept answers), so pages
+  only include the partial. If the database fails there, the page still renders without
+  the form.
+- **Answers sent back for fixing are kept in the session for that one page**, shown once
+  and dropped after 30 minutes; the session is saved before the redirect (the shared
+  redirect wrapper only saves first when there is a flash).
+- **Error messages are one CMS block per field**, plus `message_long`, `too_long` and the
+  list heading; no other per-error variants.
+- **Data rows are marked for the editor** with `data-cms-source` (`inquiry_type:id`,
+  `pillar:id`, `support_type:id`, `giving_range:id`, `project:id`, and `countries:all` /
+  `us_states:all` on the two selects).
+
+### Fields
+- **"Organization and role" and "University and program" are two boxes each**, joined
+  into `organization_and_role` and `university_program` as "A, B": the record is named
+  after the organization, the contact's `role_title` is filled, and organization names
+  can be matched exactly.
+- **For universities the organization box is hidden** and the university name is used,
+  so the same name isn't asked twice (WCAG 3.3.7); the record is named after the
+  university even if a no-script visitor also filled the organization box.
+- **Giving range is required for donors and funders** ("Prefer not to say" is an option);
+  university and program are required for universities. Answers the chosen type doesn't
+  ask for (organization, university, program, giving range) are dropped on the server
+  (`isShownFor`), because without script every box is on the page.
+- **A new record is an organization record named after the organization**, except for
+  donors and volunteers/mentors, who are individuals named after the person even if
+  they give an employer.
+- **A later inquiry from a known contact only fills an empty phone and role** and can
+  turn the newsletter opt-in on, never off: staff edits are never overwritten, and
+  unticking a box is not an unsubscribe.
+
+### Spam rules (§15)
+- **Every time-stamp failure** (missing, altered, under 3 s, over 24 h) and messages with
+  more than 3 links are stored as spam, not refused: §15 says suspected spam goes to the
+  Spam filter and is never deleted, and refusing would tell scripts which rule they
+  broke.
+- **The time stamp is an HMAC of the render time keyed on `SESSION_SECRET`** with its own
+  context string: no session row is needed and it works across instances. On send-back
+  the original stamp is reused only if it is genuine and unexpired (accepted, or
+  `too_fast`), so a send-back can't turn a forged or expired stamp into a valid one.
+- **An identical message within 10 minutes** from the same email is ignored (no new row,
+  same thank-you); from a different email it is stored as spam with reason
+  `repeated_message`. "Ignored" covers double sends while a stranger's message is never
+  dropped.
+- **A web address in the name box is a fifth spam signal, `link_in_name`**, using the
+  same `countLinks` pattern as the message rule: real people don't type URLs as their
+  name, and this stops SRCA sending its own DKIM-signed email with attacker links. The
+  organization box isn't checked (it never goes into an email, and people may type
+  their website there). The name limit stays 200, because length alone doesn't stop
+  reflection.
+- **Suspected spam gets no owner, no newsletter opt-in, no `last_activity_at` bump and
+  no emails**, but still creates a record and contact (`inquiries.record_id` and
+  `contact_id` are NOT NULL).
+- **A genuine inquiry takes over a spam-made record** only when every inquiry on it is
+  still flagged as spam and the record was created in the same transaction as its first
+  inquiry (`created_at = min(submitted_at)`), so a record staff added by hand is never
+  overwritten. A takeover resets the status to New, keeps any owner staff set, and
+  leaves a plain-language system note on the timeline.
+
+### Emails
+- **Who gets the notification:** the record's owner, else the type's default owner, else
+  the `notification_email` setting, else every active admin; disabled owners are
+  skipped. This combines §9.4's "all admins if none" with the notification-email
+  setting.
+- **The auto-reply greets by name only when `greetingName()` accepts it** (≤ 60
+  characters, ≤ 6 words, letters, marks, `'’.-` and spaces, nothing shaped like a
+  domain); otherwise it uses `forms.inquiry.reply_greeting_fallback` ("there"). People
+  with unusual names still get a reply, just a neutral one.
+- **`auto_reply_sent_at` is set when `sendEmail` returns `sent` or `logged`**: in log
+  mode the reply exists and staff can read it.
+
+### Sessions and expired forms
+- **Visitor sessions last 24 h, rolling** (`VISITOR_SESSION_MS = SPAM_RULES.maxAgeMs`),
+  matching the form's signed render-time window, so a form left open overnight still
+  sends. §15's idle limits cover accounts only; a half-finished sign-in keeps the 12 h
+  staff default.
+- **A refused CSRF token on a page renders an editable "This form has expired" page**,
+  not the 403 "no access" page. Its "Open the form again" button uses only the path and
+  query of a same-origin Referer; cross-site, protocol-relative or missing Referers get
+  no button. JSON answers are unchanged (`csrf_failed`). The visitor's typed message is
+  not kept on the server (the page tells them to use Back, where most browsers restore
+  it): keeping it would mean accepting a token-less POST.
+
+## 23. Website editing (phase 4)
+
+### Structure
+- **The overlay is a module `editor.js` attaches from the admin page into the
+  same-origin iframe**; it only adds `editor.css` to the framed page. The page under
+  edit stays what visitors get, no editor code reaches visitors, and neither the public
+  layout nor `app.js` had to change.
+- **All website-editing rules live in `src/services/approvals-website.js`**, so the
+  content API, the Website screens, the inbox and the Brand/Navigation/Emails screens
+  share one meaning of "a change", "waiting" and "can't publish".
+- **The page list** (plain name → address, in site order) is one list in code; pillar,
+  first published project and first published business addresses come from the
+  database; pages with no address (Emails, Error pages, Staff sign-in) are only in All
+  text & images. `/admin/website?page=X` redirects to All text & images for that page
+  (admin Home's "needs content" links use it).
+- **Viewers can open Edit pages and All text & images read-only** (§4 gives viewers
+  "view" of the website editor).
+- **Endpoints beyond §11.3's list** (`GET /content`, `GET /content/blocks/:key`,
+  discard, approve, send-back, sources, `GET /content-lists/:key`, restore an item, and
+  reorder as `POST …/items/reorder {itemIds}`) are needed for Discard draft, the admin's
+  review, "Edit it there" and Put back.
+
+### Approval and publishing
+- **Website page changes are their own Approvals section**, `website_pages` (order 20,
+  "Website changes: page text and images", opening `/admin/website/review`), next to
+  "Website changes: projects and businesses" (21), which opens the record's own screen.
+  Requests are stored per block but listed one row per page, and Approve publishes only
+  the keys shown on the review screen: an admin never approves something they didn't
+  see.
+- **Editing after Send for approval keeps the request open** and marks the item "Changed
+  after it was sent": the admin always approves the newest draft, and says so.
+- **Publishing is all-or-nothing:** any guardrail problem answers 422 `cannot_publish`
+  with every problem, and `dryRun` returns the summary (§8.3 asks for a summary first).
+- **Too-long text is checked again at publish** (a limit tightened in code after a draft
+  was saved must still hold, §8.7); unknown internal links and a dropped `{token}` are
+  warnings only, so urgent fixes aren't blocked.
+- **The accent colour's §6.4 rule also runs at publish** (`problemsFor`), so every way of
+  publishing that block shares one rule.
+- **A "Needs SRCA content" flag follows what is published:** true only while the
+  registry declares a placeholder and the published content equals the default (or a
+  starting version the sync wrote). List-item blocks are never placeholders.
+
+### Lists
+- **List order and removal take effect at once** (`content_list_items` has no draft for
+  them). Removing a live item counts as a publish; removed items stay in the database
+  and can be put back as drafts. A field of a new item brings the whole item into a
+  publish, and a new item counts as one change.
+- **Only a change to the order visitors see counts as a publish:** the server compares
+  the relative order of published items before and after, so editors may move drafts
+  while approval is required. The editor applies the same rule and turns Move up/Move
+  down off (with a note) rather than letting a keyboard user hit a refusal.
+- **Undo for list order lives in the editor** ("Undo the new order", re-posting the
+  previous order): `sort_order` has no version table in §5.2; the audit
+  (`content.list_reorder` before/after) is the lasting record.
+
+### Panel behaviour
+- **Autosave waits 800 ms after typing stops**, well inside §8.3's 2 s. Every open block
+  editor is flushed before any action that publishes, redraws or leaves the screen.
+- **Every text block uses a textarea** (§8.3); for single-line texts Enter is blocked,
+  because a line break would silently become a space on the page.
+- **Choosing an image with no description typed copies the library's description in**;
+  a photo without usable consent can be saved as a draft but not published (as
+  `versions.publish`).
+- **Image Replace and Upload reuse `media-picker.js` and `resize.js`**; a slot with no
+  picture draws its preview inside the edit-mode placeholder, so selection, focus and
+  the Draft badge carry on until the frame reloads.
+- **"Edit it there" destinations for dynamic records:** project text, business profile,
+  story, metric, the project plan, the Data screens for pillars, focus areas, provinces,
+  inquiry types, support types and giving ranges (`/admin/data/<table>`), `/admin/crm/:id`
+  for partners, `/admin/map` for pins, `/admin/media` for photos. Until phases 5 and 6
+  those addresses show "arrives in a later phase" behind the right capability. Unknown
+  kinds say the text comes from SRCA's records; there is never a fake edit button. Which
+  kinds also show "Numbers and dates from field data" is a client-side set.
+
+## 24. Photos & files and documents (phase 4)
+
+### What the library holds
+- **Website images, PDFs, and field photos only once a reviewer approved them** (§8.4);
+  pending and "keep internal only" photos stay in Field entries. University application
+  and progress-report PDFs are left out of the library and its routes: they are private
+  board records (`board.view`), and viewers can open the library.
+- **Approved field photos that can't be used publicly are listed with a lock** under
+  "Field photos you can use", while the picker lists only usable ones: staff see why and
+  can fix it, but no screen can save a photo publishing would refuse. Lock messages name
+  the actual reason; §8.4's "no consent recorded" is used only when that is the cause.
+- **Seeded brand-kit logos are told apart from demo media by `image/svg+xml`**, not an
+  `is_example` flag: logos are real website images (§2.3), and uploads refuse SVG, so
+  only `seed.sql` can add SVG rows.
+
+### Uploading
+- **The server checks the 1600 px limit and that the thumbnail is the same picture**
+  (≤ 400 px, same proportions within 1 px), so the §16 budget holds for requests that
+  don't come from the page.
+- **WebP when the browser can write it, otherwise JPEG at 0.8** (transparent areas
+  painted white); WebP keeps logo transparency. PDFs get `people_in_photo = 'none'`.
+- **Uploading the same bytes again returns the existing item** (200, `duplicate: true`),
+  so a double drop or a retry creates no copies.
+- **Upload is script-first, but the forms still post multipart without script** (at most
+  5 files per request; the API takes 1, because multer holds every part in memory), and
+  every other action is a plain form with its own confirmation page (§9.1). Multer
+  errors come back as a flash on the form's page, which says what the limits are.
+- **The picker is styled through `element.style`**, so it needs nothing in `admin.css`.
+
+### Using, replacing and deleting
+- **"In use"** means a record's live version or unpublished draft (`mediaUsage`), any
+  `public_documents` row, a CRM partner logo or a university file; older versions don't
+  count, because publishing a restored version re-checks the picture
+  (`media_not_usable`). Stories have no picture column, so "Used on" never lists one; a
+  field photo's own entry is shown as "From", not as a use.
+- **Replace keeps the media id and swaps the bytes** (every use updates at once, and the
+  SHA-256 ETag changes so caches refetch). It is refused for field photos and for images
+  with consent records linked, because a consent covers that exact picture.
+- **Setting "people in photo" to none while consents are linked is refused** (422
+  `consent_without_people`), as in the field API; a change that makes a used picture
+  unusable calls `fallBackFromMedia` in the same transaction. Consent links change
+  through `consent.js` after the field edits commit, and withdrawn or missing consents
+  are checked first, so such a request writes nothing.
+- **`v_media_public_usable` is unchanged:** §5.3 makes every approved website image
+  usable ("decided means decided"). The view is already stricter than the spec on
+  refused or withdrawn consents, and the detail page warns when a picture marked "people
+  in photo" has no consent linked.
+
+### While "Require approval before publishing" is on
+- **Live changes need an admin:** publishing a document, editing a published one, and
+  Replace of a file with a live use answer 403 `approval_required` for editors.
+  `public_documents` and `media` have no draft or approval columns, so there is nowhere
+  to hold an editor's pending change; taking an item down never waits. Only live uses
+  count, because a file used only in a draft reaches the public through that draft's
+  own approval. `liveChangesNeedAdmin` is also true for anyone without
+  `website.publish`, so the service holds even if a route forgets. The refusal is
+  checked after comparing the form with the saved row, so saving an unchanged form
+  never fails.
+- **Descriptions, captions and the people-in-photo answer stay editable by editors:**
+  blocking them would block accessibility fixes, editors already hold
+  `consent.manage`, publishing refuses unusable pictures, and every change is audited.
+- **Documents live at `/admin/website/documents`**, so the sidebar shows Website as
+  current (§8.6). Unpublishing keeps the last `published_at`/`published_by` so the list
+  can say when it was last on the page; removing a document deletes only its row, and
+  its PDF stays in Photos & files.
+
+## 25. Brand, settings and admin Home (phase 4)
+
+- **The accent colour rule:** §6.4 asks for 3:1 against both `--paper` and `--deep`, but
+  its own default coral is only 2.7:1 on paper. Every colour must meet 3:1 on both and
+  have button words reaching 4.5:1 (dark `#2b0d07` by default, white only when dark
+  falls short); the default coral is the single exception, so "Reset to default" always
+  works.
+- **The accent is the CMS text block `global.brand.accent`, not a setting:** §4 and §8.6
+  make the brand part of website editing (editors allowed, publish and approval rules,
+  version history). It is declared in `global.js`.
+- **The contrast and email-token checks live in `public/js/admin/settings.js`** and the
+  server imports them, so the live check in the browser and the server's refusal can
+  never disagree.
+- **`/brand.css` is cached 60 s for visitors** (strong ETag, 304), close to the CMS's
+  30 s cache; it blocks rendering, so it must not cost a round trip on every page. It is
+  linked without the `asset()` hash, because it is a dynamic route the owner changes.
+  Staff previewing with `?preview=1` get the draft colour and no caching, and the route
+  keeps a coral fallback as a second line of defence.
+- **Logo choices are usable website images only** (field photos excluded), SVG first,
+  labelled by caption (the brand-kit files share one description). A chosen logo is
+  saved as decorative, because the site name sits beside it in the same link. The server
+  accepts any public website image (or the logo already saved) by id, checked with
+  `z.guid()` because seeded ids are fixed strings.
+- **Uploading a logo uses a file box on the Brand screen**, not the shared picker (which
+  lists field photos and has no filter). The upload only adds the picture to Photos &
+  files and selects it; the logo changes when the form is saved or published, so the
+  same checks, approval rule and §8.7 guardrails apply. A new upload has no description
+  until someone adds one, and is labelled by its file name meanwhile.
+- **Saving, publishing, approval, discard and restore reuse `approvals-website.js`.**
+  Drafts are saved first, so if a guardrail then stops publishing, the drafts stay and
+  the form says so. A hidden per-field timestamp (`seen:<key>`) protects against
+  overwriting someone else's change (§9.5); publishing or discarding a draft the person
+  never saw is refused too.
+- **Email token problems:** a change is held only for problems it introduces itself, and
+  ticking "Keep these words" lets it through (§8.6 says warn, not forbid). A removed
+  `{link}` is a problem, because the email is useless without it.
+- **Settings form:** each help text reads its numeric limits from `SETTING_SCHEMAS`; a
+  hidden "0" before each checkbox means every field is always sent, so a request that
+  leaves a setting out leaves it unchanged; turning off field sign-in codes needs a
+  server-checked confirmation tick, turning them on needs none.
+- **Admin Home:** "Sections that need content" uses `cms.listNeedsContent()`, so filled
+  lists and renamed keys drop off and the count can reach zero; each item links to
+  Navigation, Brand or Email words, or to All text & images searched for that label.
+  "Website changes waiting" keeps its count equal to the Approvals inbox (admins only);
+  unpublished drafts are an extra line, not added to the count.
+
+## 26. Logo and brand kit (phase 4)
+
+- **The sun rays were thickened from 4 to 7 units** (the baseline's weight) in every
+  file, rather than dropped from a small variant: one mark at every size, and the
+  thinnest stroke is 1.87 px at 32 px. At 16 px the rays merge into one gold sunrise
+  shape (documented).
+- **§6.5's "no stroke under 1.5 px at 32 px" is checked on the icon**, the variant used at
+  small sizes (top bar, favicons, app icons). No outlined wordmark can meet it at 32 px
+  (the "ASSOCIATION" strokes would be 0.34 px), and the guide says so.
+- **The full logo's minimum size is 320 px wide on screen and 56 mm in print**, raised
+  from 180 px / 38 mm, so its thinnest letters stay at least 1 px on screen and 0.5 pt
+  (0.18 mm, twice the usual print-shop limit) in print. The icon's 24 px / 8 mm minimums
+  already pass. The 16, 32 and 48 px full-logo PNGs exist because §6.5 asks for them,
+  and the guide marks them as below the minimum. Nothing in the app shows the full logo.
+- **The artwork is otherwise unchanged**, so the published `/brand/v1` files stay valid.
+  Thickening "ASSOCIATION" is left to the team in Figma; the guide gives the steps (save
+  over the SVGs, bump `BRAND_VERSION`, lower the guide's and the test's minimum). The SVG
+  comments about the rays stay as they are, because editing them would change bytes in
+  year-cached files.
+- **The wordmark is outlined from Figtree 700/600** (the `@fontsource/figtree` files),
+  not Noto Sans, which isn't installed and couldn't be added; a small WOFF/TrueType
+  reader with GPOS kerning (`node:zlib` only) replaces opentype.js, checked against
+  Chromium's rendering to within 1 px at 2×. Team sizes, positions and spacing are kept.
+- **Canvases:** the full logo is trimmed from 900 to 568 units wide (the right margin
+  mirrors the left) so it doesn't crowd a bar; the icon canvas is square and centred so
+  favicons and app icons are balanced.
+- **Exports go to `public/brand/v1/`** (`BRAND_VERSION`), because `/brand/**` is cached for
+  a year; the script refuses to overwrite a published SVG whose artwork differs, and a
+  re-render whose PDF differs only in Chromium's dates doesn't rewrite it, so the export
+  is deterministic (checked again at the phase 4 gate: no file changed).
+- **PNGs and PDFs have transparent backgrounds;** PDFs are single-page vectors sized from
+  the viewBox, so white PDFs look blank on screen, as the guide explains. Full-logo PNG
+  sizes are widths.
+- **Icons:** `favicon.svg`, `favicon-32.png`, the "any" app icons and the field top-bar
+  icon show the colour icon on a white rounded tile, so Deep Ocean stays visible on dark
+  tabs and launchers; the maskable icon is full-bleed with the mark inside the 40% safe
+  zone; the apple-touch icon is opaque, because iOS fills transparency with black. All
+  live in `public/brand/v1/` (one versioned location), plus the field app's copies.
+- **The six SVGs are seeded as website images** (alt "Solomon Rise & Care Association", a
+  caption naming the variant, people "none", approved, `is_example = false`), keyed by
+  SHA-256 so re-runs are idempotent. The seed section is generated by `brand:export`
+  between markers, inside the seed's transaction, and a test catches drift.
+- **The field app's `APP_VERSION` went to `1.0.0-p4.2`** (new icons and `index.html`,
+  then the `field.css` focus-ring fix), so phones pick up the new shell.
+- **In the guide, SRCA's own tagline "Rising Together, Caring Forever"** replaces the
+  team's suggestion, and contrast ratios were recomputed (Deep Ocean on white is
+  11.98:1, not 8.94:1).
+- **`brand/LICENSE.md` states SRCA's ownership** as §6.5 decides; contributor sign-off is
+  a handover task, and trademark status is left unstated rather than invented (§2.1).
+
+## 27. Acceptance tests and contrast (phase 4)
+
+### Content coverage (§8.1, §21.1 #13)
+- **Routes come from the app's routers**, and dynamic addresses are filled from links the
+  site prints, so a new page is covered without editing the test and only records a
+  visitor can reach are rendered. The invite link uses a made-up sample token.
+- **Attributes count:** words in `alt`, `title`, `aria-label` and `placeholder`, the tab
+  title and the meta description must match a published CMS text (with `{tokens}`
+  filled in). `global.meta.title_pattern` is used only for the tab-title check.
+- **Tokens:** `{count}`, `{n}` and `{year}` match only numbers; date and name tokens match
+  any text, because the site formats dates several ways. A block with no letters once its
+  tokens are removed (the record pages' `{name}` tab titles) is not used as a general
+  matcher; those are checked against the record on the page.
+- **`data-cms-data` allows only numbers and dates** (checked by pattern), so the §8.1
+  exception can't hide ordinary text; the © year is a `{year}` token inside CMS text.
+- **Words inside a `data-cms-source` region are checked against values stored in the
+  database** (the CMS, session, log and settings tables excluded; a label with its first
+  letter lowercased also counts), which catches fixed words written into a record's card
+  without new template attributes. Recovery codes and the MFA key are checked by shape,
+  because only a hash or an encrypted copy is stored.
+- **An inline `<svg>` counts as an illustration unless `aria-hidden="true"`.**
+
+### Contrast (§6.4, §21.1 #14)
+- **Styles are worked out from the rendered HTML plus the parsed CSS**, because most rules
+  set only a text colour and only the page shows the background behind it. Script-drawn
+  rules carrying both colours are checked directly. Elements with `hidden` are checked
+  as if visible (scripts reveal them); pages are checked with and without the `js` class
+  at 412, 820 and 1280 px; the skip links are treated as sitting over the dark top bar,
+  where they are positioned.
+- **UI components (3:1):** focus rings, form-field edges, progress fill against its track
+  and ticked boxes. Button fills aren't checked: the button's text identifies it, and
+  §6.4 itself puts coral fills on light backgrounds.
+- **Admin form fields keep §6.4's input border `#c6d6d2` and add an inset muted bottom
+  edge** for WCAG 1.4.11, the same approach as the public `.control`.
+- **The field app:** `field.css` need not declare `--accent` (the public site's brand
+  setting, which the offline app doesn't load). `ui.js` draws its screens in the
+  browser, so the test checks the server-sent shell in every banner state, the rules that
+  set both colours, and dark text colours on the light surfaces, deciding which rules sit
+  on a dark fill by selector. A full axe scan of the drawn field screens stays §21.2 work
+  for phase 9.
+
+### End-to-end specs
+- **The owner spec** finds the hero image as any CMS image inside `#hero`, uploads a
+  fixture photo with "Upload new", and restores the version just before the live one;
+  the missing-image check is a soft assertion so the headline publish-and-restore is
+  still exercised and reported on every run.
+- **Menu tests stay in one Pixel 7 file** and switch the desktop blocks to 1440×900;
+  timings are measured inside the page from pointer and class-change events, so runner
+  lag can't skew them.
+- **The axe spec finds pages by following links** from Home, `/login` and `/invite`
+  (specs can't load the routers), keeps one page per query type, uses axe's WCAG
+  2.0/2.1/2.2 A and AA rules, and fails on serious or critical issues.
+- **Shared helpers live in `tests/e2e/helpers/`** even though API tests use them too; they
+  take the app's modules as arguments instead of importing `src/`.
+
+## 28. Map tour (phase 5)
+
+### Porting the prototype (Appendix C)
+- **`core.js` keeps the prototype's script-wide state** (`W`, `H`, `mobile`, `reduce`,
+  `pins`, `N`, `SEG`, `T`, `HOLD`, `OUTRO_P`) as exported live bindings changed only
+  through `setStage`, `setReduce` and `setPins`. A module can't let importers assign its
+  variables, and this way the function bodies stay line for line.
+- **`snapTarget(p, dir)` takes the scroll direction as an argument.** The direction
+  belongs to the page's scroll listener; passing it keeps `core.js` free of the DOM and
+  testable in Node.
+- **`clean()` adds `focusName`, `photoAlt`, `metric`, `url` (same-site `/projects` or
+  `/our-businesses` paths only) and `isExample`, and the API adapter
+  (`fromFeature` / `fromCollection`) sits in `core.js`.** The real card needs these
+  fields, and keeping the adapter beside `clean()` lets Node tests run it.
+- **Spelled-out counts use a `{how_many}` token and the number words (`WORDS`) stay in
+  code.** The content-coverage test treats `{count}` as digits; the server prints "six
+  projects" so visitors without JavaScript and the first paint match the script. Number
+  words are number formatting, like digits; the sentences around them are CMS texts.
+- **The pin pop-in stagger is `min(.07, .45/(N−1))` instead of §7.7's fixed `.07`.** With
+  the fixed value the 10th pin stops at scale .87 and pins from the 11th on never
+  appear; with 7 pins or fewer (the demo has 6) the timing is the prototype's exactly.
+- **The connector, its ring and the card notch are drawn on the overlay canvas, and the
+  card highlight is an `::after` overlay.** The card's `clip-path` would cut off a CSS
+  notch, and the line must follow a moving pin every frame.
+- **The prototype fixture (`tests/fixtures/prototype/index.html`) is spec lines
+  2543–3496 with the trailing line break.** That range matches Appendix C's SHA-256
+  exactly; the side-by-side check (`docs/TOUR_COMPARISON.md`) runs a scratch copy whose
+  fonts and scripts point at the self-hosted files.
+- **Basemap (§7.15):** the prototype's `PATHS` (Natural Earth 1:10m coastlines, public
+  domain) in `public/js/map/coastline.js`. Later option, not in this build: a
+  self-hosted Protomaps PMTiles file over the `pmtiles://` protocol, credited
+  "© OpenStreetMap contributors", swapped in at `mapStyle()` in `public/js/map/core.js`
+  (the prototype's `initML()` swap point).
+
+### Home around the tour
+- **The top bar floats over the map only while the map is under it** (`tour.js` keeps
+  `body.site--bar-float` in step); below the tour, and without JavaScript, it is solid
+  `--deep`. §7.1's translucent gradient over §6.4's light sections left text and hover
+  colours well under 4.5:1. Nothing changes while the tour is on screen.
+- **One still layout for edit mode and for no JavaScript** (`.story--static` and
+  `html:not(.js)` in one selector list); `tour.js` also sets the `js` class.
+  `@media (scripting: none)` fails the contrast test's media-query parser, and
+  `html:not(.js)` is the switch `nav.js` and `site.css` already use. Measured: the still
+  layout is never painted when JavaScript runs.
+- **The Featured list is server-rendered with the prototype's `.list/.item` markup on a
+  light sand background,** and the script redraws it from data as `rebuild()` does,
+  except in edit mode and on the first rebuild when nothing changed. §7.1 asks for a
+  no-JavaScript list and §6.4 for light content sections; the server can't run `art.js`,
+  so illustrations arrive as `figure[data-art]` and the script fills them.
+- **An "Example" badge sits over the picture** on sample tour cards and Featured items
+  (§2.3); on the picture it leaves the prototype's card layout unchanged.
+- **The owner's hero picture (`home.hero.image`) fills the stage behind the headline,
+  dimmed, and fades with the hero;** in the still layout it is a 720 px block. An empty
+  image leaves the prototype's hero untouched, and the owner flow test needs
+  `#hero img`.
+- **`.outro h2` and `.list h2` reset letter-spacing and text wrapping,** because
+  `site.css`'s `h2` rules otherwise moved the outro heading's line break and the panel's
+  height.
+- **Staff preview.** On `?preview=1` (or `?edit=1`) Home shows draft and waiting pins
+  using their working copy, and the script polls `/api/public/map-pins?preview=1`; in
+  edit mode it doesn't poll, or a preview would revert to the public map after 30 s. The
+  ribbon "Preview — includes drafts" (§9.5) shows whenever staff preview Home, even with
+  no CMS drafts, because draft pins are records rather than blocks; it sits under the
+  top bar, where it covers neither the phone card's buttons nor the HUD.
+- **"Reduce motion" sits above the HUD on desktop and under the top bar on phones,**
+  hidden until JavaScript runs. It changes motion live (stops Lenis, clears the
+  shutter's inline styles) and writes `srca_motion` (SameSite=Lax, a year, Secure on
+  https). §7.11 puts it "in the HUD area", but the HUD is `aria-hidden`, so the button
+  can't go inside it. The visitor's own choice wins over the system's
+  `prefers-reduced-motion`: the spec doesn't say which wins, and a toggle the visitor
+  chose should.
+- **"Load detailed map" appears only when MapLibre was skipped for connection reasons,**
+  not when WebGL is missing: without WebGL it couldn't load anyway.
+- **Card photos load as their stop comes near** (`data-src`, a one-stop look-ahead, stop
+  1 fetched once the intro begins), not with the page (§16).
+- **Project pages get a static map:** a 640×360 canvas framed with span 700 at the
+  rounded public location, decorative, with the area as its caption, inside the
+  existing `data-project-map` slot. No new CMS key, and the phase 3 test's slot stays.
+- **§7.9's illustrations are seeded into `db/seed.sql`** (site assets, not example data)
+  through a generated, marked section written by `node scripts/art-export.mjs`,
+  mirroring the brand kit's logo section; the SHA-256 is the natural key, so the seed
+  can run twice.
+- **Removed:** Home's phase 4 hero and featured-card partials and their CSS, and
+  `home.ejs`'s fallback that linked the tour files in the body, now that the tour
+  partials replace them and the route passes the files to the layout's `<head>`.
+
+### Accessibility of the tour (§7.11, WCAG 2.2)
+- **The MapLibre canvas gets `tabindex="-1"`** (public tour and pin editor): `#map` is
+  `aria-hidden`, and MapLibre's focusable canvas would add an invisible tab stop. In the
+  editor, keyboard placement uses the selected pin's arrow keys and the coordinate
+  fields.
+- **Only `#story` and `#featured` links are intercepted** (§7.4's two), and focus moves to
+  `#featured`; "Show on map" in the list focuses that stop's pin after the flight. The
+  prototype intercepted every `#` link, which broke the layout's skip link to `#main`.
+- **Focus after tour navigation (2.4.3)** goes to the same arrow on the destination card
+  (or its title when that arrow is disabled); Finish goes to the outro heading, Back to
+  the start to the `h1`, Load detailed map to Reduce motion. Focus moves after the flight
+  lands, never onto anything inert.
+- **Hero elements get `visibility: hidden` once faded to 0,** because the pills are now
+  links and must leave the tab order when invisible.
+- **Pins are tabbable only while wholly on the stage,** below the `scroll-padding-top`
+  line and not under an open card (2.4.3, 2.4.11). The stage uses `overflow: clip` (with
+  `overflow: hidden` as the fallback and a scroll reset) so nothing can scroll the sticky
+  map out of view.
+- **The 44 px rule is met with real 44 px boxes,** not invisible hit areas: the hero
+  pills are taller than the prototype's 32 px labels, and cards grow about 14 px.
+- **The rail's label is "{place}: go to {name}",** because axe reported
+  label-content-name-mismatch (2.5.3) for "Go to {name}".
+- **"Skip the map tour" also carries the site's `skip-link` class:** it shows over the
+  dark top bar, and the contrast test treats `a.skip-link` that way; the prototype's
+  `.skip` rules still place it.
+- **The active pin's permanent label (§7.8 rule 4) stays beside the pin while it fits,**
+  otherwise it is centred above the pin, wrapped and kept 16 px from the stage edges;
+  "above" keeps it off the connector, which comes from the side on desktop and from
+  below on a phone.
+- **Pin labels follow 1.4.13:** a hover label can itself be hovered, and Escape dismisses
+  hover and focus labels. The active pin's label is part of the stop, not hover content,
+  so it stays.
+- **A pin with keyboard focus is exempt from the 45 % hold dimming** (1.4.11); hovered
+  pins are not, to keep §7.8's dimming otherwise intact.
+
+### Performance (§16)
+- **`public/css/**` and `public/js/**` are served brotli quality 11,** compressed once per
+  file per process and kept in memory (`brotliStatic` in `src/app.js`). Pages keep
+  `compression`'s quality 4, since they are built per request. Vendor files are
+  excluded: they load after first paint, and MapLibre is too large to hold twice.
+- **Unversioned ES modules under `public/js/` are served `no-cache` with an ETag,** never
+  cached for a fixed time. Their importer is a year-cached `?v=` URL, and a stale module
+  missing an export would stop the page's script from linking. Versioning the import
+  specifiers was rejected: it needs content rewriting and transitive hashes, and tests
+  import `/js/map/core.js` by its plain URL to share the tour's module instance.
+- **Home leaves out the body-font preload and doesn't `modulepreload` the tour's
+  imports.** On the 3G preset every byte fetched beside the render-blocking CSS delays
+  the first paint, whatever its priority. Measured first paint 4.78–4.84 s over HTTP/2
+  and 4.80–4.94 s over HTTP/1.1 (5.18–5.34 s before); the canvas map draws at about
+  8 s on HTTP/2. Other pages keep the font preload. Method and figures:
+  `docs/PERFORMANCE.md`, `scripts/perf-3g.mjs`; re-measured on the deployed site in
+  phase 8/9.
+- **`docs/PERFORMANCE.md` was started in phase 5 with Home's figures,** because the
+  measurements behind these choices belong there; phase 9 extends it to every page and
+  the field app's 250 KB budget.
+
+## 29. Map pins and the pin editor (phase 5)
+
+### What a pin may do (`src/services/pins.js`)
+- **Out-of-bounds points are refused (422 "Set a location inside the Solomon Islands.")
+  rather than clamped.** §21.1 #7 says rejected, and a silent clamp could move a pin to
+  another island unnoticed. The point is rounded first, as `services/projects.js` does,
+  so a point that rounds onto the edge is accepted.
+- **"Has an approved entry" is `v_project_progress.public_approved_report_count`,** both
+  for showing a pin and for refusing to publish it: the same column the Project board
+  reads, so a hidden example entry never qualifies a real project.
+- **Moving a pin moves the project's public location at once and isn't held for
+  approval:** it isn't a versioned field, and the project form already lets editors
+  change it directly. The move is audited as `project.update` and also bumps the pin's
+  `updated_at`, so another editor's open form detects it.
+- **A form that moves the pin also sends the point it loaded (`fromLat`/`fromLon`).** The
+  Projects screen can move a project without touching the pin, so when the project has
+  moved since, the save gets 409 "Someone else changed this pin. Reload to see their
+  version." rather than silently undoing that move. Text-only saves send no point, and
+  the editor sends a point only when the form actually moved it (rounded comparison).
+- **`PATCH` requires `updatedAt` (400 without it) and accepts `expectedUpdatedAt` as
+  another name for it:** §11.3 calls it `updatedAt`, the team convention
+  `expectedUpdatedAt`, and requiring it means the conflict check can't be skipped by
+  accident.
+- **Validation follows §9.5's order:** rules 2–3 (card text, then location) on every
+  save; rules 4–5 (photo consent, an approved entry) plus "the photo is publicly usable"
+  when publishing or sending for approval, so the inbox never fills with pins an admin
+  could never approve.
+- **A chosen photo must have a library description before Publish, Send for approval or
+  Approve (422 `missing_alt`, §8.7).** The fallback to the project's latest field photo
+  is exempt, because nobody chose it; the tour then uses the CMS wording "Photo from
+  {project}". Choosing a different photo without a consent tick resets
+  `photoConsentConfirmed` to false on the server, since §9.5 says a new photo starts
+  unticked.
+- **Approval (§4 note 1, §8.5).** Choosing Published while approval is required (and the
+  person isn't an admin) becomes Send for approval. A pin already on the map keeps
+  status `published` and its live version, with `approval_requested_at` set; a pin not
+  yet live goes to `in_review`. Asking for approval never takes a pin off the map, as
+  with stories. Draft and Withdrawn never wait for approval, but taking a live pin down
+  needs publish permission. `POST /:id/send-back {note}` (admins only) is "Send back with
+  a note"; Approve is `POST /:id/publish` by an admin.
+- **Reorder accepts `{id, move: −1|1}` (swap with a neighbour) or `{ids: [...]}`;** a full
+  order that doesn't name exactly the current pins gets 409 `order_changed`. Only rows
+  whose number changes are rewritten, so other editors' open forms stay valid. While
+  approval is required, an editor who changes the order of published pins gets 403
+  `approval_required`, as the website lists do. The editor sends `{id, move}`, which is
+  §9.5's "swaps neighbours" and can't conflict with a list someone else changed.
+- **Delete is a soft delete that also clears the approval request and leaves gaps in
+  `tour_order`:** admin Home counts `approval_requested_at` even on deleted rows, and
+  renumbering would make everyone else's open forms stale.
+
+### What the public API shows (§7.10, §11.1)
+- **`isExample` is true when the pin, its project, its photo or its displayed figure is
+  example data:** §2.3 badges anything sample on the card. A real pin can therefore
+  carry the badge while the only public figure is the demo's example one.
+- **Each card's figure is the project's first `v_project_results` row by metric id,** the
+  same first figure its project page lists. Beyond §11.1 each feature adds
+  `valueText`, `unitText` and `asOfText` in the site's own number and date format,
+  `projectSlug`, and `photoWidth`/`photoHeight`; `photoAlt` is null when the photo has no
+  description, so the page uses its CMS wording instead.
+- **`formatFigure` moved to `src/services/metrics.js`:** it is the display format of
+  metric values, and a service importing it from a route made an import cycle.
+- **`projectUrl` is `/our-businesses/{slug}` when a published, visible business profile
+  exists, otherwise `/projects/{slug}`** (§7.7 "See project").
+- **Demo seed (§7.14):** `card_title` is left empty, so each card shows its project or
+  business name (which already match §7.14's titles); no photo is chosen, so each card
+  uses its project's newest usable example photo; `published_by` is the demo editor; the
+  section can run twice.
+
+### The pin editor (`/admin/map`, §9.5)
+- **It renders its own full page (no admin shell),** because §9.5 asks for a full-height
+  map with its own "Back to admin" header and the shell's sidebar would cover the map.
+  It loads `site.css`, `tour.css` and `pin-editor.css` (not `admin.css`, whose global
+  rules would restyle the ported panel); the few admin classes the media picker uses are
+  restyled in `pin-editor.css`.
+- **The page embeds the same payload `GET /api/admin/map-pins` returns,** so the list
+  draws on first paint; the API is read again only after a 404, a reorder conflict or a
+  removal. The preview's figure comes from the editor's own pin record (the same
+  first-figure rule as the public card), whatever the pin's status.
+- **Error messages follow the porting map** (403 → permission, 409 → conflict, otherwise
+  the connection message) with exact exceptions where that would mislead: 404 → "That
+  pin was removed elsewhere."; 400/422, other 409s and 403 `approval_required` show the
+  server's own sentence; 401 and an expired form say signed out or page open too long.
+- **Saving sends the status with the save,** and the server publishes or sends for
+  approval in the same transaction; the toast is the server's message, because only the
+  server knows whether a publish went live or was sent for approval.
+- **Status choices:** "Send for approval" is offered to every editing role and
+  "Published" only to people who may publish without approval (§9.5's list). A current
+  status the person can't choose is shown as an extra option, so the select never
+  misreports it.
+- **Escape closes the delete question, then the form, then the panel;** "Show pins"
+  brings a closed panel back, and the camera then treats panel and sheet as 0. Leaving
+  the page stays the "Back to admin" link's job.
+- **Feature a project leaves the card text empty, and the location empty when the
+  project has none** (hint "Click the map to place this project."): inventing a point
+  would silently move the project's public location.
+- **The consent box shows only when a photo is chosen** (library or upload): with "latest
+  approved photo" the card uses field photos whose consent is already recorded.
+- **Upload asks for the description before the file,** so nothing reaches the library
+  without the staff member's own words (the media picker's `requireDescription`, used
+  only here; website image blocks have their own description field, and asking twice
+  would be redundant entry, WCAG 3.3.7). A duplicate upload keeps the library's existing
+  description.
+- **Panel text is 16 px, checkboxes, radios and the slider are drawn in ink, the delete
+  question's buttons ink on white, and fields get `site.css`'s muted bottom edge:** §9.1
+  sets 16 px for admin type, and the prototype's coral controls and `#c6d6d2` borders
+  miss WCAG 1.4.11's 3:1. The preview card keeps the public card's sizes.
+- **Restore is hidden on the version the form already shows;** restoring it would change
+  nothing. **Preview tour opens `/?preview=1` in a new tab** (announced as such), so the
+  editor keeps its place.
+- **The approval review is drawn inside the pin editor,** because Approvals links each
+  pin row to `/admin/map?pin=<id>`; it shows only for a waiting pin and a person who may
+  approve. The "Sent for approval" card is the saved copy, not the form, so Approve
+  refuses after any form change and asks the admin to Save or Cancel first. The two
+  cards sit side by side while each column is at least 170 px and stack on a narrow
+  sheet; neither is inert, so screen readers read both. The deep link scrolls to the
+  review and focuses its heading. Toasts: "Approved. The public map will update for
+  visitors within a minute." and "Sent back with your note. The editor sees it when they
+  open this pin."
+
+## 30. Tests (phase 5)
+- **Read the page, don't hard-code the seed:** stop count, titles, areas and every
+  visitor-facing word come from `core.js` data and `#tour-strings`, because `pin-flow`
+  publishes a seventh pin earlier in the same run and the owner can reword any CMS text.
+- **The rail is tested on desktop only;** the phone run asserts that the rail, scale bar
+  and example chip are hidden (§7.7) and uses the bottom sheet's Previous/Next.
+- **"By scrolling" uses real mouse-wheel input plus the §7.4 snap,** measuring the
+  wheel-to-pixel ratio at the top of the tour, where it never snaps: Lenis multiplies by
+  0.9 and phone emulation divides by the pixel ratio, so a fixed delta would behave
+  differently per device.
+- **The connector is checked by sampling overlay-canvas pixels** along the line from the
+  card's edge (from `connector.js`'s `cardBox`) to the active pin's ring, plus a ring
+  check round every other pin: the only way to see a canvas drawing. A scratch run
+  scored 1.0 for the active pin and 0 for every other.
+- **Reduced-motion checks wait for the state `evalState` gives for the scroll position,
+  then two frames;** a fixed two-frame wait was flaky. The one fixed wait (1 s) shows
+  that no snap arrives, since a snap would start 160 ms after scrolling stops.
+- **`pin-flow` builds its own project and approved entry** (admin creates it, `field2`
+  posts a photo with no people, the editor approves): all six seed projects already have
+  pins, and `field` must keep exactly the example projects for the offline spec. It types
+  coordinates with 4 decimals to check the rounding in the editor, the project and the
+  API. Its visitor waits for the real 30 s poll (timeout 45 s) and asserts the pin
+  arrived at most 35 s after the save, on the same page (no reload), after a 200 from the
+  API; the poll interval is not shortened for the test.
+- **Home's featured tests set the seeded pins aside with a soft delete and put them
+  back,** so other tests in the file keep the demo seed and the one-live-pin-per-project
+  index still applies.

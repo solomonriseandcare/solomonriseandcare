@@ -1,0 +1,277 @@
+// Admin Home (§9.2): what needs attention today, as counts that link to their lists.
+//
+// Only cards whose numbers are already meaningful are built; the rest are listed in
+// home.ejs as slots for the phase that owns their data, because a card showing a
+// made-up or always-zero number would teach the owner to ignore the page (§2.2 spirit:
+// numbers come from data or are not shown).
+//
+// Phase 3 adds "Check-ins on schedule" (the key metric's second figure) and Project
+// progress. Both read v_project_progress / v_checkins through services/progress.js, so
+// Home, the project pages and the field app always show the same percentages.
+
+import { Router } from 'express';
+import db from '../../db.js';
+import config from '../../config.js';
+import { can } from '../../middleware/roles.js';
+import { requireCan } from '../../middleware/auth.js';
+import { REGISTRY } from '../../content/registry.js';
+import { getSetting } from '../../services/settings.js';
+import { listNeedsContent } from '../../services/cms.js';
+import { editorPages } from '../../services/approvals-website.js';
+import { settingsScreenFor } from './website-settings.js';
+import { overallOnSchedule, progressFor } from '../../services/progress.js';
+import { countWaiting } from '../../services/reports.js';
+import { formatDay, staffToday } from '../../services/checkins.js';
+
+const router = Router();
+
+/** count(*) arrives as a number (db.js parses bigint), but be explicit about 0 rows. */
+async function countOf(query) {
+  const row = await query.count({ n: '*' }).first();
+  return Number(row?.n ?? 0);
+}
+
+/** "Good morning" etc. in the staff time zone, where the office actually is (§9.13). */
+async function greetingWord(now = new Date()) {
+  let tz = config.staffTz;
+  try {
+    tz = (await getSetting('staff_time_zone')) || tz;
+  } catch {
+    // Settings unreadable is not worth failing Home over; the configured zone is fine.
+  }
+  const hour = Number(new Intl.DateTimeFormat('en-US', { hour: 'numeric', hourCycle: 'h23', timeZone: tz }).format(now));
+  if (hour < 12) return 'Good morning';
+  if (hour < 18) return 'Good afternoon';
+  return 'Good evening';
+}
+
+/**
+ * Where to fix one placeholder: the Navigation, Brand or Emails screen for the words
+ * those screens own, otherwise "All text & images" for its page, searched for the
+ * block's own label so the list opens on it.
+ */
+function placeholderHref({ key, page, label }) {
+  return settingsScreenFor(key) ?? `/admin/website/text?page=${encodeURIComponent(page)}&q=${encodeURIComponent(label)}`;
+}
+
+/**
+ * Sections still showing an honest "needs SRCA content" placeholder (§8.8), grouped by
+ * page and section because that is how the owner finds them, each placeholder with its
+ * own link. listNeedsContent() is the CMS's one definition of the checklist: a list's
+ * empty-state sentence stops counting once the list has a published item, and a block
+ * no page declares any more is left out, so the count can actually reach zero. Before
+ * the CMS has synced the registry at boot (an empty table) the registry's own flags
+ * say the same thing, so the checklist never wrongly reports "nothing left to do".
+ * @returns {Promise<Array<{page: string, section: string, href: string, labels: string[],
+ *   items: Array<{key: string, label: string, href: string}>}>>}
+ */
+async function sectionsNeedingContent() {
+  const synced = await db('content_blocks').first('id');
+  const rows = synced
+    ? await listNeedsContent()
+    : REGISTRY.filter((b) => b.placeholder).map((b) => ({ key: b.key, page: b.page, section: b.section, label: b.label }));
+
+  const groups = new Map();
+  for (const r of rows) {
+    const id = `${r.page}\u0000${r.section}`;
+    if (!groups.has(id)) groups.set(id, { page: r.page, section: r.section, labels: [], items: [] });
+    const g = groups.get(id);
+    g.labels.push(r.label);
+    g.items.push({ key: r.key, label: r.label, href: placeholderHref(r) });
+  }
+  return [...groups.values()].map((g) => {
+    // A section whose words all live on one settings screen opens that screen; any
+    // other section opens its page's list (website.js turns ?page= into that list).
+    const screens = new Set(g.items.map((it) => settingsScreenFor(it.key)?.split('#')[0] ?? null));
+    const only = screens.size === 1 ? [...screens][0] : null;
+    return { ...g, href: only ?? `/admin/website?page=${encodeURIComponent(g.page)}` };
+  });
+}
+
+/**
+ * Website words saved as drafts and not published yet, across every page (the
+ * editor's own per-page counts, so Home and Website → Pages agree).
+ */
+async function unpublishedWebsiteChanges() {
+  const pages = await editorPages();
+  return pages.reduce((n, p) => n + p.drafts, 0);
+}
+
+/**
+ * Everything sent for approval under the shared publishing pattern (§5.1, §8.5):
+ * each publishable table records the request the same way.
+ */
+async function websiteChangesWaiting() {
+  const tables = ['content_blocks', 'map_pins', 'stories', 'business_profiles', 'projects', 'metric_definitions'];
+  const counts = await Promise.all(tables.map((t) => countOf(db(t).whereNotNull('approval_requested_at'))));
+  return counts.reduce((a, b) => a + b, 0);
+}
+
+/**
+ * §9.2 "the 5 most recently updated active projects, with their bars and next due
+ * dates". A project counts as updated when its own record changes or one of its field
+ * entries does (arrives, is revised or is reviewed): that is the work the owner follows
+ * here, and a project edited once at set-up would otherwise never rise to the top.
+ * @returns {Promise<Array<{id: number, name: string, isExample: boolean, progress: object|null, nextDueText: string|null}>>}
+ */
+async function recentlyUpdatedProjects(limit = 5) {
+  const rows = await db('projects as p')
+    .leftJoin('field_reports as fr', 'fr.project_id', 'p.id')
+    .where('p.status', 'active')
+    .groupBy('p.id')
+    .orderByRaw('greatest(p.updated_at, max(fr.updated_at)) desc, p.id desc')
+    .limit(limit)
+    .select('p.id', 'p.name', 'p.is_example');
+  if (!rows.length) return [];
+  const [progress, today] = await Promise.all([progressFor(rows.map((r) => r.id)), staffToday()]);
+  return rows.map((r) => {
+    const p = progress.get(r.id) ?? null;
+    return { id: r.id, name: r.name, isExample: r.is_example, progress: p, nextDueText: p?.nextDue ? formatDay(p.nextDue, { today }) : null };
+  });
+}
+
+router.get('/', requireCan('admin.home'), async (req, res) => {
+  const user = req.user;
+  const cards = [];
+
+  // Each card is shown only to people who can open the list it links to, so a click
+  // never ends on "You do not have permission".
+  const jobs = [];
+  if (can(user, 'crm.view')) {
+    // "New" = not yet answered by staff and not spam: the CRM's "Awaiting response"
+    // (§9.4) before the business-day clock is applied.
+    jobs.push(
+      countOf(db('inquiries').whereNull('first_staff_response_at').where('is_spam', false)).then((count) =>
+        cards.push({
+          order: 1,
+          key: 'new-inquiries',
+          label: 'New inquiries',
+          hint: 'Waiting for a first reply from staff.',
+          href: '/admin/crm',
+          linkText: 'Open the CRM',
+          count,
+        }),
+      ),
+    );
+  }
+  if (can(user, 'entries.view')) {
+    jobs.push(
+      // The queue's default list, so the card and the list it opens agree: new entries
+      // and approved ones whose photos arrived after the decision (reports.js WAITING_SQL).
+      countWaiting().then((count) =>
+        cards.push({
+          order: 3,
+          key: 'entries-to-review',
+          label: 'Field entries to review',
+          hint: 'Sent from phones and waiting for a decision, including photos that arrived after approval.',
+          href: '/admin/entries',
+          linkText: 'Open field entries',
+          count,
+        }),
+      ),
+    );
+  }
+  if (can(user, 'projects.view')) {
+    // Only check-ins that can still be acted on: active projects, and tracked check-ins
+    // (v_checkins.is_tracked), which include the past ones an edit kept on an earlier
+    // version of a rule, so this count, the overdue list and v_project_progress agree.
+    jobs.push(
+      countOf(db('v_checkins').where({ state: 'overdue', is_tracked: true, project_status: 'active' })).then((count) =>
+        cards.push({
+          order: 4,
+          key: 'checkins-overdue',
+          label: 'Check-ins overdue',
+          hint: 'Planned updates that have not arrived on time.',
+          // The cross-project list filtered the same way, so the count and the list agree.
+          href: '/admin/projects/checkins?show=overdue',
+          linkText: 'See overdue check-ins',
+          count,
+          warn: count > 0,
+        }),
+      ),
+    );
+  }
+  if (can(user, 'website.approve')) {
+    // The count is what Approvals lists, so the card and the inbox it opens agree. With
+    // approval switched off (the default) nothing is ever sent, so the card also says
+    // why it is empty and points at drafts nobody has published yet, the other way a
+    // change can sit waiting.
+    jobs.push(
+      Promise.all([websiteChangesWaiting(), unpublishedWebsiteChanges(), getSetting('require_publish_approval')]).then(([count, drafts, approvalOn]) =>
+        cards.push({
+          order: 5,
+          key: 'website-changes',
+          label: 'Website changes waiting',
+          hint: 'Sent by editors for your approval before they go live.',
+          idleHint: approvalOn
+            ? 'Nothing waiting right now.'
+            : 'Nothing waiting. Approval before publishing is off in Settings, so editors publish their own changes.',
+          href: '/admin/approvals',
+          linkText: 'Open approvals',
+          count,
+          extra: drafts
+            ? { text: `${drafts} saved ${drafts === 1 ? 'change isn’t' : 'changes aren’t'} published yet`, href: '/admin/website' }
+            : null,
+        }),
+      ),
+    );
+  }
+  if (can(user, 'board.score')) {
+    jobs.push(
+      countOf(db('applications').whereIn('status', ['submitted', 'under_review'])).then((count) =>
+        cards.push({
+          order: 6,
+          key: 'applications-to-review',
+          label: 'University applications to review',
+          hint: 'Submitted by university teams and not yet decided.',
+          href: '/admin/board',
+          linkText: 'Open the university board',
+          count,
+        }),
+      ),
+    );
+  }
+
+  let onSchedule = null;
+  let projects = null;
+  if (can(user, 'projects.view')) {
+    jobs.push(
+      overallOnSchedule().then((v) => {
+        onSchedule = v;
+      }),
+      recentlyUpdatedProjects().then((list) => {
+        projects = list;
+      }),
+    );
+  }
+
+  let needsContent = null;
+  if (can(user, 'website.view')) {
+    jobs.push(
+      sectionsNeedingContent().then((sections) => {
+        needsContent = sections;
+        cards.push({
+          order: 7,
+          key: 'needs-content',
+          label: 'Sections that need content',
+          hint: 'Website sections still waiting for SRCA’s own words.',
+          href: '#needs-content',
+          linkText: 'See the list below',
+          count: sections.length,
+        });
+      }),
+    );
+  }
+
+  await Promise.all(jobs);
+  cards.sort((a, b) => a.order - b.order);
+
+  const name = user.displayName?.trim() || '';
+  return res.renderPage(
+    'admin/home',
+    { title: 'Home', greeting: `${await greetingWord()}${name ? `, ${name}` : ''}`, cards, needsContent, onSchedule, projects },
+    { layout: 'admin' },
+  );
+});
+
+export default router;
