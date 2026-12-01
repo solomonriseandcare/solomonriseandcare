@@ -1,17 +1,25 @@
 <%#
-  The one shared inquiry form (§6.3), used on Contact, the three Donate paths,
-  Universities and Nonprofits. Include it inside the page's own form section (the page
+  The one shared inquiry form (§6.3), used on Contact, Get involved, Donate and the
+  University project board. Include it inside the page's own form section (the page
   owns the heading above it), with an unescaped include:
 
     include('../partials/public/inquiry-form', { inquiryType: 'donor' })
 
-  inquiryType  optional preset: donor, funder, business, university, nonprofit,
-               volunteer_mentor or other. Without it the form uses ?type=, then "Other".
-               The Donate path routes already pass it as a page local.
+  inquiryType     optional preset: donor, funder, business, university, nonprofit or
+                  volunteer_mentor. Without it the form uses ?type=, then Donor. Routes
+                  pass it as a page local (src/routes/public.js `extra`).
+  formMode        'standard' (default), 'open' or 'donate' (see the top of
+                  src/routes/site/inquiries.js); also a page local:
+                    open    every kind of inquiry laid out as buttons, none chosen;
+                    donate  step 1, a featured project or "Where it's needed most";
+                            step 2, the ways to give; step 3, the donor's details. The
+                            areas of work and type of support are not asked.
+  donateProjects  in the donate mode: the featured projects (loadProjects() items)
 
   Everything else comes from res.locals.inquiryForm, which src/routes/site/inquiries.js
-  prepares on every public page view (the choices, the signed time stamp, ?project=,
-  and answers sent back for fixing). Without it (a database error) nothing renders.
+  prepares on every public page view (the choices, the public projects, the signed time
+  stamp, ?project=, and answers sent back for fixing). Without it (a database error)
+  nothing renders.
 
   Without JavaScript every field is shown and the form posts, redirects and flashes
   (§6.3); the help under each conditional field says who it is for.
@@ -22,9 +30,15 @@
 <%
   const f = locals.inquiryForm;
   if (f && f.types.length > 0) {
-    const type = f.resolveType(locals.inquiryType);
-    const current = f.types.find((t) => t.key === type);
+    const mode = ['open', 'donate'].includes(locals.formMode) ? locals.formMode : 'standard';
+    const donate = mode === 'donate';
+    // Null in the open mode until the visitor picks one.
+    const type = f.resolveType(locals.inquiryType, mode);
+    const current = f.types.find((t) => t.key === type) ?? null;
     const v = f.values;
+    const chosenProject = v.project ?? f.projectSlug;
+    const ways = donate ? cms.list(f.waysList) : [];
+    const donateProjects = donate && Array.isArray(locals.donateProjects) ? locals.donateProjects : [];
     const errs = f.errors;
     const errorFields = Object.keys(errs);
 
@@ -46,14 +60,17 @@
     const conditional = (name) => ` data-show-for="${f.rules[name].showFor.join(' ')}" data-required-for="${f.rules[name].requiredFor.join(' ')}"`;
     // Where each entry in the error list jumps to: the control, or a group's first box.
     const targetOf = (name) =>
-      name === 'type' ? `inq-type-${type}`
+      name === 'type' ? `inq-type-${type ?? f.types[0].key}`
       : name === 'pillars' ? `inq-pillars-${f.pillars[0]?.key}`
       : name === 'support' ? `inq-support-${f.supportTypes[0]?.key}`
+      : name === 'ways' && donate ? `inq-ways-${ways[0]?.id}`
+      : name === 'project' && donate ? `inq-project-${donateProjects[0]?.slug ?? 'general'}`
       : `inq-${name}`;
     const has = (list, key) => Array.isArray(list) && list.includes(key);
 
     const errorNames = ['summary', ...f.fields, 'message_long', 'too_long'];
     const config = {
+      mode,
       rules: f.rules,
       fields: f.fields,
       usCode: f.usCode,
@@ -62,7 +79,7 @@
       messages: Object.fromEntries(errorNames.map((n) => [n, { key: `forms.inquiry.errors.${n}`, text: cms.value(`forms.inquiry.errors.${n}`) }])),
     };
 -%>
-<form id="inquiry-form" class="form inquiry-form" method="post" action="<%= f.action %>" data-inquiry-form>
+<form id="inquiry-form" class="form inquiry-form inquiry-form--<%= mode %>" method="post" action="<%= f.action %>" data-inquiry-form<% if (donate) { %> aria-label="<%= cms.value('donate.form.label') %>"<% } %>>
   <div class="notice notice--error inquiry-form__errors" id="inquiry-errors" role="alert" tabindex="-1" data-error-summary<%- errorFields.length ? ' aria-labelledby="inquiry-errors-title"' : ' hidden' %>>
 <% if (errorFields.length) { -%>
     <%- cms.text('forms.inquiry.errors.summary', { tag: 'p', attrs: { id: 'inquiry-errors-title', class: 'inquiry-form__errors-title' } }) %>
@@ -77,10 +94,7 @@
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
   <input type="hidden" name="source_page" value="<%= f.sourcePage %>">
   <input type="hidden" name="<%= f.timestampField %>" value="<%= f.stamp %>">
-<% if (f.project) { -%>
-  <input type="hidden" name="project" value="<%= f.project.slug %>">
-  <p class="inquiry-form__project"><%- cms.text('forms.inquiry.project_label') %> <strong<%- cms.source('project', f.project.id) %>><%= f.project.name %></strong><% if (f.project.isExample) { %> <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %><% } %></p>
-<% } -%>
+  <input type="hidden" name="form_mode" value="<%= mode %>">
 
   <%# §15 honeypot: off screen, skipped by screen readers and the Tab key; people never fill it. -%>
   <div class="sr-only" aria-hidden="true">
@@ -88,6 +102,83 @@
     <input type="text" id="inq-<%= f.honeypotField %>" name="<%= f.honeypotField %>" value="" tabindex="-1" autocomplete="off">
   </div>
 
+<% if (donate) { -%>
+  <%# Step 1: sponsor a featured project, or give where it's needed most. -%>
+  <fieldset class="fieldset donate-step" id="inq-project"<%- describedBy('project', false) %>>
+    <legend class="donate-step__title"><%- cms.text('donate.form.step_project') %> <%- required() %></legend>
+<% if (cms.value('donate.form.step_project_help') || editMode) { -%>
+    <%- cms.text('donate.form.step_project_help', { tag: 'p', attrs: { class: 'field__help' } }) %>
+<% } -%>
+    <%- errorEl('project') %>
+<% if (!donateProjects.length) { -%>
+    <%- cms.text('donate.form.no_projects', { tag: 'p', attrs: { class: 'field__help' } }) %>
+<% } -%>
+    <ul class="choice-grid choice-grid--projects">
+<% for (const p of donateProjects) { -%>
+      <li>
+        <label class="choice choice--project"<%- cms.source('project', p.id) %>>
+          <input class="choice__input" type="radio" id="inq-project-<%= p.slug %>" name="project" value="<%= p.slug %>"<%= chosenProject === p.slug ? ' checked' : '' %>>
+<% if (p.photo) { -%>
+          <img class="choice__media" src="<%= p.photo.src %>" alt=""<% if (p.photo.width) { %> width="<%= p.photo.width %>" height="<%= p.photo.height %>"<% } %> loading="lazy" decoding="async">
+<% } -%>
+          <span class="choice__title"><%= p.name %></span>
+          <span class="choice__text"><%= p.area %></span>
+<% if (p.isExample || p.photo?.isExample) { -%>
+          <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
+<% } -%>
+        </label>
+      </li>
+<% } -%>
+      <li>
+        <label class="choice choice--project choice--general">
+          <input class="choice__input" type="radio" id="inq-project-general" name="project" value="<%= f.generalGift %>"<%= chosenProject === f.generalGift ? ' checked' : '' %>>
+          <%- cms.text('donate.form.needed_most', { attrs: { class: 'choice__title' } }) %>
+<% if (cms.value('donate.form.needed_most_text') || editMode) { -%>
+          <%- cms.text('donate.form.needed_most_text', { attrs: { class: 'choice__text' } }) %>
+<% } -%>
+        </label>
+      </li>
+    </ul>
+  </fieldset>
+
+  <%# Step 2: one or more ways to give, from the Donate page's own list. -%>
+  <fieldset class="fieldset donate-step" id="inq-ways"<%- describedBy('ways', false) %>>
+    <legend class="donate-step__title"><%- cms.text('donate.form.step_ways') %> <%- required() %></legend>
+<% if (cms.value('donate.form.step_ways_help') || editMode) { -%>
+    <%- cms.text('donate.form.step_ways_help', { tag: 'p', attrs: { class: 'field__help' } }) %>
+<% } -%>
+    <%- errorEl('ways') %>
+    <ul class="choice-grid">
+<% for (const item of ways) { -%>
+      <li>
+        <label class="choice">
+          <input class="choice__input" type="checkbox" id="inq-ways-<%= item.id %>" name="ways" value="<%= item.id %>"<%= has(v.ways, String(item.id)) ? ' checked' : '' %>>
+          <%- cms.text(`${item.key}.title`, { attrs: { class: 'choice__title' } }) %>
+<% if (item.fields.text || editMode) { -%>
+          <%- cms.text(`${item.key}.text`, { attrs: { class: 'choice__text' } }) %>
+<% } -%>
+        </label>
+      </li>
+<% } -%>
+    </ul>
+  </fieldset>
+
+  <%# Step 3: the donor's details, the standard form without areas or support. -%>
+  <%- cms.text('donate.form.step_details', { tag: 'h3', attrs: { class: 'donate-step__title donate-step__title--heading' } }) %>
+<% } -%>
+
+<% if (mode === 'open') { -%>
+  <%# Get involved: every kind laid out as a button, none chosen until the visitor picks. -%>
+  <fieldset class="fieldset inquiry-type__choices inquiry-type--open"<%- describedBy('type', false) %>>
+    <legend class="fieldset__legend"><%- cms.text('forms.inquiry.type_label') %> <%- required() %></legend>
+    <%- errorEl('type') %>
+    <ul class="choice-grid choice-grid--types">
+<% for (const t of f.types) { -%>
+      <li><label class="choice choice--type"><input class="choice__input" type="radio" id="inq-type-<%= t.key %>" name="type" value="<%= t.key %>"<%= t.key === type ? ' checked' : '' %>> <span class="choice__title"<%- cms.source('inquiry_type', t.id) %>><%= t.label %></span></label></li>
+<% } -%>
+    </ul>
+  </fieldset>
+<% } else { -%>
   <details class="inquiry-type" data-type-picker<%= errs.type ? ' open' : '' %>>
     <summary class="inquiry-type__summary">
       <%- cms.text('forms.inquiry.type_label') %>
@@ -105,6 +196,8 @@
       </ul>
     </fieldset>
   </details>
+
+<% } -%>
 
   <div class="field">
     <label class="field__label" for="inq-name"><%- cms.text('forms.inquiry.name') %> <%- required() %></label>
@@ -176,6 +269,7 @@
     </select>
   </div>
 
+<% if (!donate) { -%>
   <fieldset class="fieldset" id="inq-pillars"<%- describedBy('pillars', true) %>>
     <legend class="fieldset__legend"><%- cms.text('forms.inquiry.pillars') %> <%- required() %></legend>
     <%- help('pillars') %>
@@ -197,6 +291,7 @@
 <% } -%>
     </ul>
   </fieldset>
+<% } -%>
 
   <div class="field"<%- conditional('giving_range') %>>
     <label class="field__label" for="inq-giving_range"><%- cms.text('forms.inquiry.giving_range') %> <%- requiredFor('giving_range') %></label>
@@ -209,6 +304,29 @@
 <% } -%>
     </select>
   </div>
+
+<% if (!donate && f.projects.length) { -%>
+  <%# Which project the message is about (optional); "Help with this project" picks it. -%>
+  <div class="field">
+    <label class="field__label" for="inq-project"><%- cms.text('forms.inquiry.project') %></label>
+    <%- help('project') %>
+    <select class="control" id="inq-project" name="project"<%- describedBy('project', true) %>>
+      <option value="" data-cms-key="forms.inquiry.project_none"><%= cms.value('forms.inquiry.project_none') %></option>
+<% const exampleProjects = f.projects.filter((p) => p.isExample); -%>
+<% for (const p of f.projects.filter((x) => !x.isExample)) { -%>
+      <option value="<%= p.slug %>"<%= chosenProject === p.slug ? ' selected' : '' %><%- cms.source('project', p.id) %>><%= p.name %></option>
+<% } -%>
+<% if (exampleProjects.length) { -%>
+      <%# Sample projects (§2.3) sit under the one editable "Example" wording. -%>
+      <optgroup label="<%= cms.value('global.example_badge') %>">
+<% for (const p of exampleProjects) { -%>
+        <option value="<%= p.slug %>"<%= chosenProject === p.slug ? ' selected' : '' %><%- cms.source('project', p.id) %>><%= p.name %></option>
+<% } -%>
+      </optgroup>
+<% } -%>
+    </select>
+  </div>
+<% } -%>
 
   <div class="field">
     <label class="field__label" for="inq-message"><%- cms.text('forms.inquiry.message') %> <%- required() %></label>

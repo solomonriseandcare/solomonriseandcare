@@ -35,12 +35,12 @@ The target throughout is **WCAG 2.2 level AA** (§2.8, §16).
   Escape key.
 - The map on the home page follows your device's reduced-motion setting and has its own
   switch to reduce motion. The projects it shows are also listed as text below the map
-  and on the Project board.
+  and on the Our impact page.
 - Pages are kept small so they load on slow and costly connections.
 
 **Known limitations.** The map tour on the home page is visual: everything it shows is
 also available as text in the list of featured projects and on the
-[Project board](/get-involved/project-board). Some documents on our Accountability page
+[Our impact](/about/impact#our-work) page. Some documents on our Accountability page
 are PDF files that may not be fully accessible. If you need one in another format,
 please ask us.
 
@@ -85,7 +85,7 @@ on a Pixel 7 and at 1440×900, against the demo seed. The test finds the pages t
 visitor does, by following links from Home and the sign-in page, and fails if any page
 listed in §6.3 is missing from what it found. It found 31 pages: every §6.3 page
 (including Our impact, the three Our work pages, Our businesses, the Project board and
-sign-in), the invite page, every project and business page the demo data publishes,
+sign-in; the Project board has since been removed, 2026-12-01), the invite page, every project and business page the demo data publishes,
 and the contact form opened as "Volunteer or mentor" and as "Help with this project".
 
 - Result: 0 serious or critical violations on every page at both sizes, and in the

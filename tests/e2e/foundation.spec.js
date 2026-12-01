@@ -24,12 +24,7 @@ const PUBLIC_PAGES = [
   '/contact',
   '/get-involved',
   '/get-involved/donate',
-  '/get-involved/donate/individuals',
-  '/get-involved/donate/businesses',
-  '/get-involved/donate/nonprofits',
   '/get-involved/universities',
-  '/get-involved/nonprofits',
-  '/get-involved/project-board',
   '/privacy',
   '/accessibility',
 ];
@@ -75,9 +70,7 @@ test.describe('menus on a phone (§6.1)', () => {
     await expect(page.locator('#site-nav')).toBeVisible();
     await expect(open).toHaveAttribute('aria-expanded', 'true');
     await page.locator('[aria-controls="site-menu-get-involved"]').tap();
-    await page.locator('[aria-controls="site-menu-donate"]').tap();
-    await expect(page.locator('#site-menu-donate a[href="/get-involved/donate/nonprofits"]')).toBeVisible();
-    await page.keyboard.press('Escape');
+    await expect(page.locator('#site-menu-get-involved a[href="/get-involved/universities"]')).toBeVisible();
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await expect(page.locator('#site-nav')).toBeHidden();
@@ -102,24 +95,17 @@ test.describe('menus on a phone (§6.1)', () => {
 test.describe('menus on a desktop (§6.1)', () => {
   test.use({ viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false });
 
-  test('dropdowns and the Donate flyout work with the keyboard', async ({ page }) => {
+  test('dropdowns work with the keyboard', async ({ page }) => {
     await page.goto('/about');
     const gi = page.locator('[aria-controls="site-menu-get-involved"]');
     await gi.focus();
     await page.keyboard.press('Enter');
     await expect(page.locator('#site-menu-get-involved')).toBeVisible();
     await expect(gi).toHaveAttribute('aria-expanded', 'true');
+    // Donate is a plain item in the menu (no flyout since 2026-12-01).
+    await expect(page.locator('[aria-controls="site-menu-donate"]')).toHaveCount(0);
 
-    const donate = page.locator('[aria-controls="site-menu-donate"]');
-    await donate.focus();
-    await page.keyboard.press('Enter');
-    await expect(page.locator('#site-menu-donate')).toBeVisible();
-
-    // Escape closes the innermost menu first and hands focus back to its button.
-    await page.keyboard.press('Escape');
-    await expect(page.locator('#site-menu-donate')).toBeHidden();
-    await expect(donate).toBeFocused();
-    await expect(page.locator('#site-menu-get-involved')).toBeVisible();
+    // Escape closes the menu and hands focus back to its button.
     await page.keyboard.press('Escape');
     await expect(page.locator('#site-menu-get-involved')).toBeHidden();
     await expect(gi).toBeFocused();
@@ -163,43 +149,22 @@ test.describe('menus on a desktop (§6.1)', () => {
     expect(closeDelay).toBeLessThan(600);
   });
 
-  test('the chevrons open the menus and the Donate flyout with the mouse', async ({ page }) => {
+  test('the chevrons open the menus with the mouse', async ({ page }) => {
     await page.goto('/about');
     const gi = page.locator('[aria-controls="site-menu-get-involved"]');
     await gi.click();
-    await expect(page.locator('#site-menu-get-involved')).toBeVisible();
+    await expect(page.locator('#site-menu-get-involved a[href="/get-involved/donate"]')).toBeVisible();
     await expect(gi).toHaveAttribute('aria-expanded', 'true');
-
-    const donate = page.locator('[aria-controls="site-menu-donate"]');
-    await donate.click();
-    await expect(page.locator('#site-menu-donate a[href="/get-involved/donate/businesses"]')).toBeVisible();
-    await expect(donate).toHaveAttribute('aria-expanded', 'true');
 
     // A clicked menu stays put when the pointer wanders off (only hover menus close).
     await page.mouse.move(200, 600);
     await page.waitForTimeout(500);
-    await expect(page.locator('#site-menu-donate')).toBeVisible();
-
-    await donate.click();
-    await expect(page.locator('#site-menu-donate')).toBeHidden();
     await expect(page.locator('#site-menu-get-involved')).toBeVisible();
 
     // A click anywhere else on the page closes it.
     await page.locator('main#main h1').click();
     await expect(page.locator('#site-menu-get-involved')).toBeHidden();
     await expect(gi).toHaveAttribute('aria-expanded', 'false');
-  });
-
-  test('hovering Donate opens its flyout, which stays open while the pointer is in it', async ({ page }) => {
-    await page.goto('/about');
-    await page.locator('li:has(> #site-menu-get-involved) > .site-nav__row > a').hover();
-    await expect(page.locator('#site-menu-get-involved')).toBeVisible();
-    await page.locator('li:has(> #site-menu-donate) > .site-nav__row > a').hover();
-    await expect(page.locator('#site-menu-donate')).toBeVisible();
-    await page.locator('#site-menu-donate a[href="/get-involved/donate/nonprofits"]').hover();
-    await page.waitForTimeout(500);
-    await expect(page.locator('#site-menu-donate')).toBeVisible();
-    await expect(page.locator('#site-menu-get-involved')).toBeVisible();
   });
 
   test('keyboard focus on a parent link opens its menu', async ({ page }) => {

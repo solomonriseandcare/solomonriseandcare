@@ -8,6 +8,16 @@
 //   POST /inquiries        CSRF (app-wide) → rate limits → validation → spam rules →
 //                          services/crm.js intake → redirect back with a flash.
 //
+// The form comes in three modes, posted back in form_mode so the server checks what
+// the visitor was shown:
+//   standard  Contact and the University project board: the kind of inquiry starts on
+//             the page's preset or Donor, with "Change" to pick another;
+//   open      Get involved: every kind is laid out and none is chosen, so the visitor
+//             picks the one that describes them;
+//   donate    Donate: a featured project (or "Where it's needed most") and one or more
+//             ways to give come first, then the donor's details; the areas of work and
+//             type of support are not asked, because those two steps answer them.
+//
 // It works without JavaScript (§6.3): the post redirects (303) to the page it came
 // from, either with the CMS's thank-you message as a flash or, when something needs
 // fixing, with the answers and the messages kept in the session for that page's next
@@ -24,13 +34,14 @@ import { z } from 'zod';
 import { forms } from '../../middleware/rateLimits.js';
 import { hashIp } from '../../services/audit.js';
 import {
+  FORM_TYPE_KEYS,
   INQUIRY_FIELD_RULES,
   INQUIRY_LIMITS,
-  INQUIRY_TYPE_KEYS,
   findPublicProject,
   inquiryLookups,
   isRequiredFor,
   isShownFor,
+  listPublicProjects,
   receiveInquiry,
 } from '../../services/crm.js';
 import { SPAM_RULES, checkRenderTime, signRenderTime, spamCheck } from '../../services/spam.js';
@@ -41,9 +52,13 @@ const router = Router();
 /**
  * The form's fields in the order the page shows them. The error list at the top of the
  * form follows this order, and each has a CMS message 'forms.inquiry.errors.<name>'
- * (src/content/pages/forms.js).
+ * (src/content/pages/forms.js). Donate's two steps, the project and the ways to give,
+ * come first on that page; elsewhere the project is an optional list that is never
+ * wrong (an unknown one is treated as none) and there are no ways to give.
  */
 export const FIELD_NAMES = Object.freeze([
+  'project',
+  'ways',
   'type',
   'name',
   'email',
@@ -65,6 +80,19 @@ export const FIELD_NAMES = Object.freeze([
 // once; an abandoned one is dropped after this long rather than reappearing later.
 const STICKY_MS = 30 * 60 * 1000;
 const FALLBACK_PAGE = '/contact';
+
+/** The form's modes (see the top of this file); anything else is 'standard'. */
+export const FORM_MODES = Object.freeze(['standard', 'open', 'donate']);
+const modeOf = (value) => (FORM_MODES.includes(value) ? value : 'standard');
+
+/**
+ * Donate's "Where it's needed most": the project step's value for no particular
+ * project. The underscore can never start a project slug, so it can't collide with one.
+ */
+export const GENERAL_GIFT = '_general';
+
+/** Donate's ways to give: the published items of the CMS list, as the page shows them. */
+const WAYS_LIST = 'donate.ways.items';
 
 // ---------------------------------------------------------------------------------
 // Validation
@@ -88,9 +116,11 @@ const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
  * the conditional rules come from INQUIRY_FIELD_RULES, the same object the partial and
  * the browser script use.
  * @param {Awaited<ReturnType<typeof inquiryLookups>>} lookups
+ * @param {{mode: string, wayIds: Set<string>}} opts
  */
-function formSchema(lookups) {
-  const typeKeys = new Set(lookups.types.map((t) => t.key));
+function formSchema(lookups, { mode, wayIds }) {
+  const donate = mode === 'donate';
+  const typeKeys = new Set(lookups.types.filter((t) => FORM_TYPE_KEYS.includes(t.key)).map((t) => t.key));
   const pillarKeys = new Set(lookups.pillars.map((p) => p.key));
   const supportKeys = new Set(lookups.supportTypes.map((s) => s.key));
   const rangeIds = new Set(lookups.givingRanges.map((g) => String(g.id)));
@@ -100,7 +130,7 @@ function formSchema(lookups) {
       // Every field goes through text()/choices first, so a missing one is a plain
       // "fix this" issue and the conditional rules below still run: the visitor sees
       // every problem at once, not one per attempt.
-      type: text(40).refine((t) => typeKeys.has(t) && INQUIRY_TYPE_KEYS.includes(t)),
+      type: text(40).refine((t) => typeKeys.has(t)),
       name: text(INQUIRY_LIMITS.name).pipe(z.string().min(1)),
       email: text(INQUIRY_LIMITS.email).pipe(z.email()),
       phone: optionalText(INQUIRY_LIMITS.phone).refine((v) => v === null || PHONE.test(v)),
@@ -110,8 +140,10 @@ function formSchema(lookups) {
       program: optionalText(INQUIRY_LIMITS.program),
       country: text(2).refine(isCountryCode),
       state: optionalText(2),
-      pillars: choices.refine((keys) => keys.length > 0 && keys.every((k) => pillarKeys.has(k))),
-      support: choices.refine((keys) => keys.length > 0 && keys.every((k) => supportKeys.has(k))),
+      // Not asked on Donate (its project and ways to give answer them), so not checked.
+      pillars: donate ? choices : choices.refine((keys) => keys.length > 0 && keys.every((k) => pillarKeys.has(k))),
+      support: donate ? choices : choices.refine((keys) => keys.length > 0 && keys.every((k) => supportKeys.has(k))),
+      ways: donate ? choices.refine((ids) => ids.length > 0 && ids.every((id) => wayIds.has(id))) : choices,
       giving_range: optionalText(10),
       // A textarea posts line breaks as CRLF while the browser's 4,000-character count
       // treats each as one character; normalise first so a message the page accepted
@@ -119,7 +151,8 @@ function formSchema(lookups) {
       message: z.preprocess((v) => (typeof v === 'string' ? v.replace(/\r\n?/g, '\n').trim() : v ?? ''), z.string().max(INQUIRY_LIMITS.message)),
       newsletter: ticked,
       consent: ticked,
-      project: optionalText(80),
+      // Donate's first step must be answered: a project, or "Where it's needed most".
+      project: donate ? text(80).refine((v) => v === GENERAL_GIFT || SLUG.test(v)) : optionalText(80),
     })
     .superRefine((v, ctx) => {
       const issue = (field, message) => ctx.addIssue({ code: 'custom', path: [field], message });
@@ -175,6 +208,7 @@ function stickyValues(body) {
     state: one(body.state, 2),
     pillars: many(body.pillars),
     support: many(body.support),
+    ways: many(body.ways),
     giving_range: one(body.giving_range, 10),
     message: one(body.message, INQUIRY_LIMITS.message),
     newsletter: body.newsletter === '1',
@@ -190,12 +224,17 @@ const saveSession = (req) => new Promise((resolve, reject) => req.session.save((
 
 /**
  * Pick the kind of inquiry the form opens with: answers being fixed, then the page's
- * own preset (the Donate paths, Universities, Nonprofits), then ?type= (Get involved →
- * "Volunteer or mentor" links to /contact?type=volunteer_mentor), then "Other" (§6.3).
+ * own preset (Donate, the University project board), then ?type=, then Donor (team
+ * request, 2026-12-01). In the 'open' mode (Get involved) nothing is chosen unless the
+ * visitor chose it, so the result can be null there.
  */
 function typeResolver(types, sticky, queryType) {
   const known = new Set(types.map((t) => t.key));
-  return (pagePreset) => [sticky?.type, pagePreset, queryType, 'other'].find((t) => typeof t === 'string' && known.has(t)) ?? types[0]?.key;
+  return (pagePreset, mode = 'standard') => {
+    const fallback = mode === 'open' ? [] : ['donor'];
+    const found = [sticky?.type, pagePreset, queryType, ...fallback].find((t) => typeof t === 'string' && known.has(t));
+    return found ?? (mode === 'open' ? null : types[0]?.key);
+  };
 }
 
 /**
@@ -204,7 +243,9 @@ function typeResolver(types, sticky, queryType) {
  * @param {import('express').Request} req
  */
 export async function inquiryFormLocals(req) {
-  const lookups = await inquiryLookups();
+  const [lookups, projects] = await Promise.all([inquiryLookups(), listPublicProjects()]);
+  // "Other" is a CRM relationship type, not a choice on the public form.
+  const types = lookups.types.filter((t) => FORM_TYPE_KEYS.includes(t.key));
   let sticky = null;
   const kept = req.session?.inquiryForm;
   if (kept) {
@@ -218,8 +259,9 @@ export async function inquiryFormLocals(req) {
     }
   }
   const query = req.query ?? {};
+  // The project the form starts on: the one being fixed, or ?project= from "Help with
+  // this project". The list only offers public projects, so anything else selects none.
   const projectSlug = sticky ? sticky.values.project : typeof query.project === 'string' ? query.project : null;
-  const project = projectSlug && SLUG.test(projectSlug) ? await findPublicProject(projectSlug) : null;
   const values = sticky?.values ?? {};
 
   return {
@@ -231,8 +273,11 @@ export async function inquiryFormLocals(req) {
     stamp: sticky?.stamp ?? signRenderTime(),
     honeypotField: SPAM_RULES.honeypotField,
     timestampField: SPAM_RULES.timestampField,
-    project,
-    types: lookups.types,
+    projectSlug: typeof projectSlug === 'string' && (projectSlug === GENERAL_GIFT || SLUG.test(projectSlug)) ? projectSlug : '',
+    projects,
+    generalGift: GENERAL_GIFT,
+    waysList: WAYS_LIST,
+    types,
     pillars: lookups.pillars,
     supportTypes: lookups.supportTypes,
     givingRanges: lookups.givingRanges,
@@ -244,7 +289,7 @@ export async function inquiryFormLocals(req) {
     fields: FIELD_NAMES,
     values,
     errors: sticky?.errors ?? {},
-    resolveType: typeResolver(lookups.types, values, typeof query.type === 'string' ? query.type : null),
+    resolveType: typeResolver(types, values, typeof query.type === 'string' ? query.type : null),
     isRequiredFor,
     isShownFor,
   };
@@ -269,23 +314,34 @@ router.use(async (req, res, next) => {
 router.post('/inquiries', forms, async (req, res) => {
   const body = req.body ?? {};
   const sourcePage = sourcePageOf(body.source_page);
+  const mode = modeOf(body.form_mode);
+  const { cms } = res.locals;
+  // Donate's ways to give, as the page offered them (published items, in order).
+  const ways = mode === 'donate' ? cms.list(WAYS_LIST).map((item) => ({ id: String(item.id), label: String(item.fields.title ?? '').trim() })) : [];
   const lookups = await inquiryLookups();
-  const parsed = formSchema(lookups).safeParse(body);
+  const parsed = formSchema(lookups, { mode, wayIds: new Set(ways.map((w) => w.id)) }).safeParse(body);
 
-  if (!parsed.success) {
+  // Send the answers back to the page with what needs fixing.
+  const sendBack = async (errors) => {
     // Only a genuine stamp is carried over (a too-fast one included: the time the
     // visitor spends fixing counts). An altered, missing or expired one is not, so a
     // send-back can never launder a stamp; the page then signs a fresh one.
     const submittedStamp = body[SPAM_RULES.timestampField];
     const stampCheck = checkRenderTime(submittedStamp);
     const stamp = stampCheck === null || stampCheck === 'too_fast' ? submittedStamp : undefined;
-    req.session.inquiryForm = { path: sourcePage, values: stickyValues(body), errors: errorsFrom(parsed.error), stamp, at: Date.now() };
+    req.session.inquiryForm = { path: sourcePage, values: stickyValues(body), errors, stamp, at: Date.now() };
     await saveSession(req);
     return res.redirect(303, `${sourcePage}#inquiry-errors`);
-  }
+  };
+
+  if (!parsed.success) return sendBack(errorsFrom(parsed.error));
 
   const v = parsed.data;
-  const project = v.project ? await findPublicProject(v.project) : null;
+  const project = v.project && v.project !== GENERAL_GIFT ? await findPublicProject(v.project) : null;
+  // A project unpublished while the Donate page was open can't be sponsored: the donor
+  // chooses again rather than having the choice dropped without a word.
+  if (mode === 'donate' && v.project !== GENERAL_GIFT && !project) return sendBack({ project: 'project' });
+
   const spamReason = spamCheck({
     honeypot: body[SPAM_RULES.honeypotField],
     timestamp: body[SPAM_RULES.timestampField],
@@ -293,6 +349,7 @@ router.post('/inquiries', forms, async (req, res) => {
     name: v.name,
   });
 
+  const chosenWays = new Set(v.ways);
   await receiveInquiry(
     {
       type: v.type,
@@ -310,8 +367,10 @@ router.post('/inquiries', forms, async (req, res) => {
       program: isShownFor('program', v.type) ? v.program : null,
       countryCode: v.country,
       region: v.country === US_COUNTRY_CODE ? v.state : null,
-      pillarKeys: v.pillars,
-      supportKeys: v.support,
+      // Donate doesn't ask for these: the sponsored project gives the area of work.
+      pillarKeys: mode === 'donate' ? (project ? [project.pillarKey] : []) : v.pillars,
+      supportKeys: mode === 'donate' ? [] : v.support,
+      waysToGive: ways.filter((w) => chosenWays.has(w.id) && w.label).map((w) => w.label),
       givingRangeId: isShownFor('giving_range', v.type) && v.giving_range ? Number(v.giving_range) : null,
       message: v.message,
       newsletter: v.newsletter,
@@ -324,7 +383,7 @@ router.post('/inquiries', forms, async (req, res) => {
 
   // `key` lets the layout mark the message as CMS text (§8.1), so the editor can open it
   // and the content-coverage test can tell it apart from hard-coded words.
-  req.session.flash = { type: 'success', key: 'forms.inquiry.success', message: res.locals.cms.value('forms.inquiry.success') };
+  req.session.flash = { type: 'success', key: 'forms.inquiry.success', message: cms.value('forms.inquiry.success') };
   return res.redirect(303, sourcePage);
 });
 

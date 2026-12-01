@@ -45,3 +45,9 @@
   </select>
   <% if (errors.pillarId) { %><p class="field__error" id="<%= idPrefix %>-pillarId-error"><%= errors.pillarId %></p><% } %>
 </div>
+<div class="field">
+  <label class="field__label" for="<%= idPrefix %>-publicOrder">Position on Our impact</label>
+  <span class="field__help" id="<%= idPrefix %>-publicOrder-help">Where this number sits in the “Results so far” table on Our impact, and in other lists of figures: lower numbers come first (0 to 999). Numbers with the same position are listed by pillar, then oldest first.</span>
+  <input class="control" id="<%= idPrefix %>-publicOrder" name="publicOrder" type="number" inputmode="numeric" min="0" max="999" step="1" value="<%= values.publicOrder ?? 0 %>" aria-describedby="<%= idPrefix %>-publicOrder-help<%= errors.publicOrder ? ` ${idPrefix}-publicOrder-error` : '' %>"<% if (errors.publicOrder) { %> aria-invalid="true"<% } %>>
+  <% if (errors.publicOrder) { %><p class="field__error" id="<%= idPrefix %>-publicOrder-error"><%= errors.publicOrder %></p><% } %>
+</div>

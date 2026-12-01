@@ -74,7 +74,7 @@ function initTopBar(header) {
       // One menu at a time per level: opening "About" closes "Get involved".
       for (const sibling of siblingsOf(item)) if (isOpen(sibling)) setOpen(sibling, false);
     } else {
-      // Closing a menu closes the Donate flyout inside it too.
+      // Closing a menu closes any menu open inside it too.
       for (const child of items) if (child !== item && item.contains(child) && isOpen(child)) setOpen(child, false);
     }
   }

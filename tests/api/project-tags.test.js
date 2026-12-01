@@ -129,7 +129,7 @@ describe('tags on the project form', () => {
 });
 
 describe('Our impact', () => {
-  test('three key figures, every published project with its tags, and a filter that works without JavaScript', async () => {
+  test('a table of results, every published project with its tags, and a filter that works without JavaScript', async () => {
     const school = await create(people.admin, { isPublished: 'on' });
     const water = await create(people.admin, { isPublished: 'on', tagsSent: '1', tagIds: [await tagId('basic-needs')] });
     await create(people.admin); // not published: neither listed nor counted
@@ -138,11 +138,28 @@ describe('Our impact', () => {
     assert.equal(doc.querySelector('.page-hero__intro'), null, 'no sentence under the heading');
     assert.equal(doc.querySelector('.page-hero__bg-img').getAttribute('src'), '/img/heroes/impact.jpg');
 
-    const figures = doc.querySelectorAll('.impact-figure');
-    assert.deepEqual(figures.map((f) => text(f.querySelector('.impact-figure__label'))), ['People reached', 'Projects', 'Provinces reached']);
-    const published = await db('projects').where({ is_published: true }).count('* as n').first();
-    assert.equal(text(figures[1].querySelector('.impact-figure__number')), String(published.n));
-    assert.equal(doc.querySelectorAll('.impact-figures a, .impact-figures details').length, 0, 'the figures link nowhere');
+    // "Results so far" is a table of the public results (team request, 2026-12-01), one
+    // row per v_public_results figure with a number, in the order staff set.
+    const expected = await db('v_public_results as r')
+      .join('metric_definitions as md', 'md.id', 'r.metric_definition_id')
+      .leftJoin('pillars as pl', 'pl.id', 'r.pillar_id')
+      .whereNotNull('r.value')
+      .andWhere('r.source_report_count', '>', 0)
+      .orderByRaw('md.public_order, pl.sort_order nulls last, r.metric_definition_id')
+      .pluck('r.metric_definition_id');
+    const table = doc.querySelector('#results table.results-table');
+    if (expected.length) {
+      assert.deepEqual(table.querySelectorAll('thead th').map(text), ['Result', 'Number', 'As of']);
+      assert.deepEqual(table.querySelectorAll('tbody tr').map((tr) => tr.getAttribute('data-cms-source')), expected.map((id) => `metric:${id}`));
+      for (const tr of table.querySelectorAll('tbody tr')) {
+        assert.ok(text(tr.querySelector('.results-table__value')), 'a number');
+        assert.ok(tr.querySelector('details.results-table__how'), 'how we count it');
+      }
+    } else {
+      assert.equal(table, null);
+      assert.ok(doc.querySelector('#results [data-cms-key="impact.results.empty"]'));
+    }
+    assert.equal(doc.querySelector('.impact-figures'), null, 'no figure boxes');
 
     const card = (id) => doc.querySelector(`[data-impact-card][data-cms-source="project:${id}"]`);
     assert.deepEqual(card(school.id).querySelectorAll('.pill').map(text), ['Education']);

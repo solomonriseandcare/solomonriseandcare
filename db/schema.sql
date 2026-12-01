@@ -354,6 +354,10 @@ create table metric_definitions (
   period                 text not null check (period in ('month', 'quarter', 'year', 'all_time')),
   pillar_id              smallint references pillars (id),
   is_public              boolean not null default false,
+  -- Where the number sits in Our impact's "Results so far" table (and every other list
+  -- of public figures): lowest first, then by pillar and age. Not part of how it is
+  -- counted, so changing it never clears the approval.
+  public_order           smallint not null default 0 check (public_order between 0 and 999),
   -- Admin "Approve for the public site" (§9.6). approved_by is null only for the seeded
   -- example metric, which no person approved.
   approved_by            bigint references users (id),
@@ -1107,6 +1111,10 @@ create table inquiries (
   organization_and_role    text check (char_length(organization_and_role) <= 200),
   university_program       text check (char_length(university_program) <= 200),
   giving_range_id          smallint references giving_ranges (id),
+  -- Donate's "Ways to give" buttons, as the labels the visitor saw ("One-time gift;
+  -- Monthly support"). The choices are website text the owner can reword, so the words
+  -- are kept rather than a key that could later mean something else.
+  ways_to_give             text check (char_length(ways_to_give) <= 500),
   country_code             char(2) not null references countries (code),
   region                   text check (char_length(region) <= 100),
   message                  text not null check (char_length(message) between 1 and 4000),

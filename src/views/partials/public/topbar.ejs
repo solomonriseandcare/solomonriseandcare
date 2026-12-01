@@ -21,15 +21,13 @@
       { key: 'accountability', href: '/about/accountability' },
       { key: 'contact', href: '/contact' },
     ] },
+    // Get involved, Donate and the University project board, with Get involved's own
+    // page repeated first, as About's is; Donate has no menu of its own (team request,
+    // 2026-12-01).
     { key: 'get_involved', href: '/get-involved', menuId: 'site-menu-get-involved', children: [
-      { key: 'donate', href: '/get-involved/donate', menuId: 'site-menu-donate', children: [
-        { key: 'donate_individuals', href: '/get-involved/donate/individuals' },
-        { key: 'donate_businesses', href: '/get-involved/donate/businesses' },
-        { key: 'donate_nonprofits', href: '/get-involved/donate/nonprofits' },
-      ] },
+      { key: 'get_involved', href: '/get-involved' },
+      { key: 'donate', href: '/get-involved/donate' },
       { key: 'universities', href: '/get-involved/universities' },
-      { key: 'nonprofits', href: '/get-involved/nonprofits' },
-      { key: 'project_board', href: '/get-involved/project-board' },
     ] },
   ];
 
