@@ -1418,6 +1418,12 @@ nothing was changed, so run it again.
 
 ## (k) Redeploys and rollback
 
+0. **If the release adds a file to `db/migrations/`, apply it first**, before the new
+   version is deployed: [`DB_INIT.md`](DB_INIT.md), "Applying a migration"
+   (`node scripts/db-init.mjs --migrate db/migrations/<file>.sql` from the db-init
+   bundle of the same commit). The release of 2026-12-01 that merged PRs #3 and #4 needs
+   `2026-12-01-after-4af5c83.sql`. `node scripts/db-init.mjs --check` lists what has been
+   applied.
 1. On the developer machine: `npm run zip` on the commit being released.
 2. In CloudShell: **Actions → Upload file** → `dist/srca-web.zip` (it replaces
    `~/srca-web.zip`), then refresh the unpacked copy and register a new version:
@@ -1464,8 +1470,14 @@ for i in 1 2 3; do aws elasticbeanstalk wait environment-updated --environment-n
 )
 ```
 
-Version 1.0 has no database migrations, so an application rollback does not need a
-database change.
+An application rollback does not need a database change, because migrations follow
+the backward-compatibility rule in [`DB_INIT.md`](DB_INIT.md) ("Writing the next
+migration"): they only add what the newer code uses (columns with a default or that
+may be empty, relaxed NOT NULL), so the older version runs on the migrated database. A
+migration that cannot follow the rule says so in its header, and rolling back past it
+needs the snapshot taken before it. Undoing a migration itself means restoring
+the snapshot taken before it (`DB_INIT.md`, "Applying a migration", and step (n)), which
+also loses everything written since.
 
 **Changing an option.** An option set in f.3 overrides `.ebextensions` for good;
 editing `.ebextensions` will not change it. Change it on the environment instead, for
