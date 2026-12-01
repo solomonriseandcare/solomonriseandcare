@@ -83,23 +83,26 @@
 <section class="section section--sand" aria-labelledby="about-facts-heading">
   <div class="wrap">
     <%- cms.text('about.facts.heading', { tag: 'h2', attrs: { id: 'about-facts-heading' } }) %>
-    <%# The team, then SRCA's contact details as cards of their own (user request,
-        2026-12-01). The details are Contact's block and the footer's email, so they are
-        written once for Contact, the footer and here; each list item becomes a card.
-        In the site editor the list keeps its own box, so it can still be chosen. -%>
-    <div class="about-facts<%= editMode ? ' about-facts--editing' : '' %>">
-      <div class="about-facts__item">
-        <%- cms.text('about.team.heading', { tag: 'p', attrs: { class: 'about-facts__label' } }) %>
-        <%- cms.text('about.team.size', { tag: 'p', attrs: { class: 'about-facts__value' } }) %>
+    <%# The team, then SRCA's contact details, in the two columns Our mission uses for
+        What we do and Our values, the details as the same labelled list as on Contact
+        (user request, 2026-12-01). They are Contact's block and the footer's email, so
+        they are written once for Contact, the footer and here. -%>
+    <div class="about-columns about-facts">
+      <div>
+        <%- cms.text('about.team.heading', { tag: 'h3', attrs: { class: 'about-subheading' } }) %>
+        <%- cms.text('about.team.size', { tag: 'p', attrs: { class: 'about-facts__team' } }) %>
       </div>
-      <%- cms.rich('contact.details.body', { attrs: { class: 'about-facts__list' } }) %>
-      <ul class="about-facts__list">
+      <div>
+        <%- cms.text('contact.details.heading', { tag: 'h3', attrs: { class: 'about-subheading' } }) %>
+        <%- cms.rich('contact.details.body', { attrs: { class: 'prose label-list' } }) %>
+        <ul class="prose label-list label-list--continued">
 <% if (isEmail) { -%>
-        <li><strong><%- cms.text('contact.details.email_label') %></strong> <%- cms.text('global.footer.email', { tag: 'a', attrs: { href: `mailto:${email}` } }) %></li>
+          <li><strong><%- cms.text('contact.details.email_label') %></strong> <%- cms.text('global.footer.email', { tag: 'a', attrs: { href: `mailto:${email}` } }) %></li>
 <% } else { -%>
-        <li><strong><%- cms.text('contact.details.email_label') %></strong> <%- cms.text('global.footer.email') %></li>
+          <li><strong><%- cms.text('contact.details.email_label') %></strong> <%- cms.text('global.footer.email') %></li>
 <% } -%>
-      </ul>
+        </ul>
+      </div>
     </div>
   </div>
 </section>

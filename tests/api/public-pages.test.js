@@ -149,7 +149,7 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     // (DECISIONS §48), and no level is skipped.
     assert.deepEqual(
       m.querySelectorAll('h1, h2, h3, h4, h5, h6').map((h) => `${h.tagName.toLowerCase()} ${h.text.trim()}`),
-      ['h1 About SRCA', 'h2 Our mission', 'h3 What we do', 'h3 Our values', 'h2 Our history', 'h2 Our founders', 'h3 Corey Lindley', 'h3 Janis Lindley', 'h2 Organization details'],
+      ['h1 About SRCA', 'h2 Our mission', 'h3 What we do', 'h3 Our values', 'h2 Our history', 'h2 Our founders', 'h3 Corey Lindley', 'h3 Janis Lindley', 'h2 Organization details', 'h3 Our team', 'h3 Contact details'],
     );
   });
 

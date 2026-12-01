@@ -2392,6 +2392,11 @@ body.bare:has(.auth) {
   margin-top: -1px;
 }
 
+/* A list continued by another (Contact's details, then the email) reads as one list. */
+.label-list:has(+ .label-list--continued) > ul {
+  margin-bottom: 0;
+}
+
 .label-list li:last-child {
   border-bottom: 1px solid var(--line);
 }
@@ -2488,56 +2493,9 @@ body.bare:has(.auth) {
   }
 }
 
-.about-facts {
-  display: grid;
-  /* At most three across, so the cards wrap the same way on every wide screen. */
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(240px, calc((100% - 36px) / 3))), 1fr));
-  gap: 18px;
+/* Organization details: Our mission's two columns (.about-columns); the team's
+   sentence reads like the lede of the list beside it. */
+.about-facts__team {
   margin: 0;
-}
-
-/* The contact list's items are cards in the same grid as the team: the list and its
-   wrapper step aside (display: contents) outside the site editor. */
-.about-facts__list,
-.about-facts__list > ul {
-  display: contents;
-}
-
-.about-facts--editing .about-facts__list {
-  display: block;
-  grid-column: 1 / -1;
-}
-
-.about-facts--editing .about-facts__list > ul {
-  display: grid;
-  grid-template-columns: inherit;
-  gap: 18px;
-}
-
-.about-facts ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.about-facts__item,
-.about-facts__list li {
-  margin: 0;
-  padding: 18px 20px;
-  border-radius: var(--r);
-  background: #fff;
-  font-size: 17px;
-}
-
-.about-facts__label,
-.about-facts__list li > strong:first-child {
-  display: block;
-  margin: 0 0 6px;
-  color: var(--muted);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.about-facts__value {
-  margin: 0;
+  font-size: 18px;
 }
