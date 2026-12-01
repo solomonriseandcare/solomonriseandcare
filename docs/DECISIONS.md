@@ -2516,3 +2516,23 @@ The team asked for two changes to the top bar (§6.1) on 2026-12-01:
 
 `tests/e2e/nav.spec.js` and `foundation.spec.js` now start keyboard checks from the logo,
 and the About menu's expected links begin with `/about`.
+
+## 38. Field accounts sign in without a sign-in code (team request)
+
+On 2026-12-01 the team decided that field logins should not need MFA. The spec (§4, §9.13)
+made field codes optional but on by default; the default is now off:
+
+- `require_mfa_for_field` defaults to `false` in `db/seed.sql` and
+  `src/services/settings.js`. Admin, editor and viewer accounts always need a code; that
+  is unchanged (`mfaRequired` in `src/services/users.js`).
+- Why: field staff use shared or basic phones, often without an authenticator app, and
+  the field app must work for them on the first visit.
+- The safeguards that remain: a field account can only post to its assigned projects,
+  every entry is reviewed before anything is public, an admin can sign a person out
+  everywhere from Team, and an admin can turn codes back on in Settings (no
+  confirmation needed to make accounts safer; turning them off again still asks for
+  one).
+- Someone who already set up a code app keeps being asked for it, as before. To stop
+  that for a field account, use Team → Reset sign-in codes.
+- `docs/THREAT_MODEL.md` records the trade-off.
+

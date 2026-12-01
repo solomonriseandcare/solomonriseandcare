@@ -92,7 +92,7 @@ describe('Settings (§9.13)', () => {
     business_days: ['', '1', '2', '3', '4', '5'],
     inquiry_response_business_days: '5',
     auto_reply_enabled: '1',
-    require_mfa_for_field: '1',
+    require_mfa_for_field: '0', // off by default (team decision, DECISIONS §38)
     field_photo_max_px: '1600',
     field_photo_quality: '0.7',
     field_wifi_only_default: '0',
@@ -203,11 +203,16 @@ describe('Settings (§9.13)', () => {
     const now = await settings.getSettings();
     assert.equal(now.field_upcoming_days, 21);
     assert.equal(now.show_example_data, true, 'a missing checkbox is not read as "off"');
-    assert.equal(now.require_mfa_for_field, true);
+    assert.equal(now.require_mfa_for_field, false);
     await postForm(admin.a, '/admin/settings', { field_upcoming_days: '14' }, { expect: 303 });
   });
 
   test('switching field sign-in codes off needs an explicit confirmation, and is audited (§4)', async () => {
+    // Off by default (DECISIONS §38): turn it on first. That needs no confirmation,
+    // because it only makes accounts safer.
+    await postForm(admin.a, '/admin/settings', { ...DEFAULT_FORM, require_mfa_for_field: '1' }, { expect: 303 });
+    settings.clearSettingsCache();
+    assert.equal(await settings.getSetting('require_mfa_for_field'), true);
     const page = await admin.a.get('/admin/settings').expect(200);
     assert.match(page.text, /data-mfa-warning/);
     assert.match(page.text, /could then send entries and photos as that person/);
@@ -227,10 +232,10 @@ describe('Settings (§9.13)', () => {
     const flash = flashOf((await admin.a.get('/admin/settings').expect(200)).text);
     assert.match(decode(flash), /sign in with a password only/);
 
-    // Turning it back on needs no confirmation: it only makes accounts safer.
+    // Back to the default (off) for the tests that follow.
     await postForm(admin.a, '/admin/settings', DEFAULT_FORM, { expect: 303 });
     settings.clearSettingsCache();
-    assert.equal(await settings.getSetting('require_mfa_for_field'), true);
+    assert.equal(await settings.getSetting('require_mfa_for_field'), false);
   });
 });
 

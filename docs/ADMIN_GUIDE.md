@@ -118,7 +118,7 @@ Where to find it: **Settings** in the menu. Only admins can change settings.
 - **Online giving link**: leave it empty unless SRCA has an approved page where people can give online. When it holds a web address starting with https, a **Give online** button appears on the Donate page. Without it, Donate pages end at the inquiry form and your team replies with giving options.
 - **Send an automatic reply to each inquiry** and **Notification email** (where new inquiries are announced when no one looks after that kind of inquiry).
 - **Staff time zone**, **Business days** and **Inquiry response limit** decide when an inquiry counts as waiting too long.
-- The field app settings: the largest photo size and its quality, whether photos wait for Wi-Fi unless field staff change it, how far ahead upcoming check-ins show, and whether field accounts need sign-in codes. Turning sign-in codes off asks you to confirm, because it makes a lost phone riskier.
+- The field app settings: the largest photo size and its quality, whether photos wait for Wi-Fi unless field staff change it, how far ahead upcoming check-ins show, and whether field accounts need sign-in codes (off by default, so field staff use a password only). Turning sign-in codes off again after switching them on asks you to confirm, because it makes a lost phone riskier.
 
 Each change is saved for everyone at once and recorded in the activity history.
 
@@ -207,7 +207,7 @@ Where to find them: **Projects & check-ins** → a project → **Stories**, or *
 
 Share these steps with field staff. The field app works on an Android phone with Chrome, even with no signal.
 
-1. On the phone, open the website address followed by **/field/** and sign in with the email and password from the invite (field staff are asked for a sign-in code about once a month).
+1. On the phone, open the website address followed by **/field/** and sign in with the email and password from the invite. Field staff do not need a sign-in code app unless you switch that on in Settings.
 2. Choose **Install app** on Home so it opens like any other app.
 3. **Home** shows the projects on your field team and the **Next updates** that are due, with what each one needs (for example a photo and attendance). **Overdue** ones are red.
 4. Open a project, tick the check-in you are doing, then **Add photo**, type the numbers, and **Write** a note if needed. When a photo shows people, the app asks who agreed. Children need a parent or guardian. If you are not sure, keep the photo internal.
