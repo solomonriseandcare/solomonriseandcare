@@ -1,0 +1,33 @@
+<%#
+  Website changes waiting for an admin (§8.5), one row per page. The same rows appear
+  in Approvals (services/approvals-website.js).
+  Locals: groups [{page, since, by [names], blocks}], plural.
+%>
+<link rel="stylesheet" href="<%= asset('/css/editor.css') %>">
+<header class="page-header">
+  <h1 class="page-header__title">Website changes to review</h1>
+  <p class="page-header__lede">Changes editors sent for approval. Open a page to compare the live page with the draft, then approve or send it back with a note.</p>
+</header>
+
+<% if (!groups.length) { %>
+<%- include('../../partials/admin/empty', { emptyTitle: 'Nothing is waiting.', emptyText: 'When “Require approval before publishing” is on in Settings, the changes editors send for approval appear here and in Approvals.', emptyAction: { href: '/admin/approvals', label: 'Open Approvals' } }) %>
+<% } else { %>
+<div class="table-wrap">
+  <table class="table">
+    <caption class="visually-hidden">Pages with changes waiting for approval, oldest first</caption>
+    <thead>
+      <tr><th scope="col">Page</th><th scope="col">Changes</th><th scope="col">Sent by</th><th scope="col"><span class="visually-hidden">Open</span></th></tr>
+    </thead>
+    <tbody>
+      <% for (const g of groups) { %>
+      <tr>
+        <th scope="row"><a href="/admin/website/review?page=<%= encodeURIComponent(g.page) %>"><%= g.page %></a></th>
+        <td><%= plural(g.blocks.length, 'change') %><br><span class="field__help"><%= g.blocks.slice(0, 3).map((b) => b.label).join(' · ') %></span></td>
+        <td><%= g.by.join(', ') || '—' %></td>
+        <td><a class="button" href="/admin/website/review?page=<%= encodeURIComponent(g.page) %>">Review<span class="visually-hidden"> <%= g.page %></span></a></td>
+      </tr>
+      <% } %>
+    </tbody>
+  </table>
+</div>
+<% } %>

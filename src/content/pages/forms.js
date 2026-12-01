@@ -1,10 +1,25 @@
-// CMS registry declarations: the one shared inquiry form used on Contact, Donate,
-// Universities, Nonprofits and project pages (§6.3 "One shared inquiry form"). Labels
-// follow the spec's field table; validation messages are added with the form itself.
+// CMS registry declarations: the one shared inquiry form used on Contact, the three
+// Donate paths, Universities and Nonprofits (§6.3 "One shared inquiry form"). Every
+// word the form shows is here (§8.1): labels, help, the drop-down prompts, validation
+// messages and the thank-you message. The pages own their own section heading above
+// the form (e.g. 'contact.form.heading'), so the form itself has none.
+//
+// Values from the database are not here: the kinds of inquiry, the three areas of
+// work, the support types and the giving ranges are rows (§5.2) edited on the Data
+// screen, and countries and US states come from src/data/countries.js. The form marks
+// them with data-cms-source instead.
+//
+// The partial (src/views/partials/public/inquiry-form.ejs) and public/js/site/forms.js
+// read the error messages by field name: 'forms.inquiry.errors.<field>'. Keep the
+// names in step with FIELD_NAMES in src/routes/site/inquiries.js.
 
 const PAGE = 'Message form (used on many pages)';
 const FORM = 'Form';
 const FIELDS = 'Field labels';
+const HELP = 'Help under the fields';
+const CHOICES = 'Drop-down lists';
+const ERRORS = 'Messages when something is missing';
+const HIDDEN = 'Hidden from visitors';
 
 const label = (name, text, help) => ({
   key: `forms.inquiry.${name}`,
@@ -18,24 +33,79 @@ const label = (name, text, help) => ({
   ...(help ? { help } : {}),
 });
 
+const helpText = (name, field, text) => ({
+  key: `forms.inquiry.help.${name}`,
+  page: PAGE,
+  section: HELP,
+  label: `Help under "${field}"`,
+  type: 'text',
+  default: text,
+  maxLength: 200,
+});
+
+const error = (name, field, text) => ({
+  key: `forms.inquiry.errors.${name}`,
+  page: PAGE,
+  section: ERRORS,
+  label: `When "${field}" needs fixing`,
+  type: 'text',
+  default: text,
+  maxLength: 160,
+  required: true,
+  help: 'Shown next to the field, and in the list at the top of the form, when the form is sent with this field missing or wrong.',
+});
+
 export const blocks = [
-  { key: 'forms.inquiry.heading', page: PAGE, section: FORM, label: 'Heading above the form', type: 'text', default: 'Get in touch', maxLength: 90, required: true },
-  { key: 'forms.inquiry.intro', page: PAGE, section: FORM, label: 'Introduction above the form', type: 'text', default: 'Tell us a little about yourself and how you would like to help.', maxLength: 300 },
   { key: 'forms.inquiry.type_label', page: PAGE, section: FORM, label: 'Words before the kind of inquiry', type: 'text', default: "I'm getting in touch as:", maxLength: 60, required: true },
   { key: 'forms.inquiry.type_change', page: PAGE, section: FORM, label: 'Link to change the kind of inquiry', type: 'text', default: 'Change', maxLength: 30, required: true },
+  // §6.3 writes the line as "Donor · Change". The dot is its own block so it is on the
+  // page even before any stylesheet loads, and screen readers skip it (aria-hidden).
+  {
+    key: 'forms.inquiry.type_separator',
+    page: PAGE,
+    section: FORM,
+    label: 'Mark between the kind of inquiry and "Change"',
+    type: 'text',
+    default: '·',
+    maxLength: 5,
+    help: 'A small dot by default. Screen readers skip it.',
+  },
+  {
+    key: 'forms.inquiry.type_legend',
+    page: PAGE,
+    section: FORM,
+    label: 'Question above the list of kinds of inquiry',
+    type: 'text',
+    default: 'Which best describes you?',
+    maxLength: 80,
+    required: true,
+    help: 'Shown when a visitor opens "Change". The choices themselves come from the list of inquiry types.',
+  },
   { key: 'forms.inquiry.required_hint', page: PAGE, section: FORM, label: 'Marker after a required field', type: 'text', default: '(required)', maxLength: 30, required: true },
+  {
+    key: 'forms.inquiry.project_label',
+    page: PAGE,
+    section: FORM,
+    label: 'Words before the project name',
+    type: 'text',
+    default: 'About the project:',
+    maxLength: 60,
+    required: true,
+    help: 'Shown when a visitor comes from "Help with this project". The project name follows.',
+  },
 
   label('name', 'Name'),
   label('email', 'Email'),
   label('phone', 'Phone'),
-  label('organization', 'Organization and role'),
+  label('organization', 'Organization'),
+  label('role', 'Your role'),
+  label('university', 'University'),
+  label('program', 'Program or department'),
   label('country', 'Country'),
   label('state', 'State'),
   label('pillars', 'Areas you are interested in'),
   label('support', 'Type of support'),
   label('giving_range', 'Giving range'),
-  label('university', 'University'),
-  label('program', 'Program'),
   label('message', 'Message'),
   label('newsletter', 'Send me occasional news from SRCA'),
   label('consent', 'You may contact me about this', 'Every form has this box, and visitors must tick it before sending.'),
@@ -49,6 +119,32 @@ export const blocks = [
     maxLength: 60,
     required: true,
   },
+  {
+    key: 'forms.inquiry.placeholder.email',
+    page: PAGE,
+    section: FIELDS,
+    label: 'Example shown inside the empty email box',
+    type: 'text',
+    default: 'name@example.org',
+    maxLength: 60,
+    help: 'Disappears as soon as the visitor starts typing, so the label and help carry anything important.',
+  },
+
+  helpText('email', 'Email', 'We use this only to reply to you.'),
+  helpText('phone', 'Phone', 'Include your country code.'),
+  helpText('organization', 'Organization', 'Not needed if you are getting in touch as a donor, or as a volunteer or mentor.'),
+  helpText('role', 'Your role', 'For example, program officer or owner. Not needed for donors, volunteers or mentors.'),
+  helpText('university', 'University', 'Only for university partnerships.'),
+  helpText('state', 'State', 'Only for the United States.'),
+  helpText('pillars', 'Areas you are interested in', 'Choose one or more.'),
+  helpText('support', 'Type of support', 'Choose one or more.'),
+  helpText('giving_range', 'Giving range', 'Only for donors and funders. "Prefer not to say" is fine.'),
+  helpText('message', 'Message', 'Up to 4,000 characters.'),
+
+  { key: 'forms.inquiry.choose_country', page: PAGE, section: CHOICES, label: 'First line of the country list', type: 'text', default: 'Choose a country', maxLength: 40, required: true },
+  { key: 'forms.inquiry.choose_state', page: PAGE, section: CHOICES, label: 'First line of the state list', type: 'text', default: 'Choose a state', maxLength: 40, required: true },
+  { key: 'forms.inquiry.choose_giving_range', page: PAGE, section: CHOICES, label: 'First line of the giving range list', type: 'text', default: 'Choose a range', maxLength: 40, required: true },
+
   { key: 'forms.inquiry.submit', page: PAGE, section: FORM, label: 'Send button', type: 'text', default: 'Send message', maxLength: 40, required: true },
   {
     key: 'forms.inquiry.success',
@@ -59,6 +155,60 @@ export const blocks = [
     default: 'Thank you. Your message has been sent, and our team will reply by email.',
     maxLength: 240,
     required: true,
+  },
+
+  {
+    key: 'forms.inquiry.errors.summary',
+    page: PAGE,
+    section: ERRORS,
+    label: 'Heading of the list of things to fix',
+    type: 'text',
+    default: 'Please check the form. Some answers need fixing:',
+    maxLength: 120,
+    required: true,
+    help: 'Appears at the top of the form when it is sent with something missing, followed by a link to each field.',
+  },
+  error('type', 'I\'m getting in touch as', 'Choose what best describes you.'),
+  error('name', 'Name', 'Enter your name.'),
+  error('email', 'Email', 'Enter your email address, like name@example.org.'),
+  error('phone', 'Phone', 'Enter a phone number using only digits, spaces and + ( ) -.'),
+  error('organization', 'Organization', 'Enter the name of your organization.'),
+  error('role', 'Your role', 'Enter your role.'),
+  error('university', 'University', 'Enter the name of your university.'),
+  error('program', 'Program or department', 'Enter your program or department.'),
+  error('country', 'Country', 'Choose your country.'),
+  error('state', 'State', 'Choose your state.'),
+  error('pillars', 'Areas you are interested in', 'Choose at least one area.'),
+  error('support', 'Type of support', 'Choose at least one type of support.'),
+  error('giving_range', 'Giving range', 'Choose a giving range, or "Prefer not to say".'),
+  error('message', 'Message', 'Write a message.'),
+  error('message_long', 'Message (too long)', 'Your message is too long. Please keep it under 4,000 characters.'),
+  error('consent', 'You may contact me about this', 'Tick this box so we can reply to you.'),
+  error('too_long', 'any text box (too long)', 'This answer is too long. Please shorten it.'),
+
+  {
+    key: 'forms.inquiry.honeypot',
+    page: PAGE,
+    section: HIDDEN,
+    label: 'Label of the hidden anti-spam box',
+    type: 'text',
+    default: 'Leave this box empty',
+    maxLength: 60,
+    required: true,
+    help: 'Visitors never see this box; automated spam fills it in, which is how it is caught. Screen readers skip it too.',
+  },
+  // Here rather than with the email templates because it is about what the Name box
+  // may hold: services/crm.js greetingName() keeps links and the like out of email.
+  {
+    key: 'forms.inquiry.reply_greeting_fallback',
+    page: PAGE,
+    section: HIDDEN,
+    label: 'Greeting word in the automatic reply when the name can\'t be used',
+    type: 'text',
+    default: 'there',
+    maxLength: 40,
+    required: true,
+    help: 'The automatic reply starts with "Hello" and the visitor\'s name. When the Name box holds something that isn\'t a name, such as a web address or numbers, this word is used instead ("Hello there,"), so nobody can make SRCA email their text to someone else.',
   },
 ];
 

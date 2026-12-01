@@ -40,17 +40,22 @@ fixed** and the owning engineer replaces the body (then drops the mark here).
 | Roles | `src/middleware/roles.js` (change only with §4) |
 | CMS | `src/services/{cms,versions}.js`, `src/middleware/cmsLocals.js`, `src/content/registry.js`, `src/content/pages/*.js` except `global.js`, `auth.js` and `emails.js` (so `_page.js`, `errors.js`, `forms.js` and the page modules) |
 | Settings | `src/services/settings.js` |
-| Public site | `src/routes/public.js`, `src/routes/site/*.js`, `src/routes/api/public.js` (results API built in P3; STUB for map pins until P5), `src/views/layouts/{public,bare}.ejs`, `src/views/public/*.ejs` (including `error.ejs`), `src/views/partials/public/*` (including `data/*`, the P3 figure, card, progress, story, business-figure and photo partials), `public/css/site.css`, `public/js/site/*`, `src/content/pages/global.js`, `src/data/countries.js` (the inquiry-form country and state lists) |
-| Admin | `src/views/layouts/admin.ejs`, `src/routes/admin/*.js` except `team.js`, `account.js` and the review, consent and stories rows below, `src/routes/api/admin/*.js`, `src/views/admin/*` except those rows' folders, `src/views/partials/admin/*`, `public/css/admin.css`, `public/js/admin/*` except `team.js`, `docs/ADMIN_GUIDE.md` |
+| Public site | `src/routes/public.js`, `src/routes/site/*.js` except the inquiry form's and brand's rows, `src/routes/api/public.js` (results API built in P3; STUB for map pins until P5), `src/views/layouts/{public,bare}.ejs`, `src/views/public/*.ejs` (including `error.ejs`), `src/views/partials/public/*` (including `data/*`, the P3 figure, card, progress, story, business-figure and photo partials), `public/css/site.css`, `public/js/site/*`, `src/content/pages/global.js`, `src/data/countries.js` (the inquiry-form country and state lists) |
+| Admin | `src/views/layouts/admin.ejs`, `src/routes/admin/*.js` except `team.js`, `account.js` and the review, consent, stories and P4 rows, `src/routes/api/admin/*.js`, `src/views/admin/*` except those rows' folders, `src/views/partials/admin/*`, `public/css/admin.css`, `public/js/admin/*` except `team.js`, `docs/ADMIN_GUIDE.md` |
 | Review & approvals (P3) | `src/services/{reports,approvals,metrics}.js`, `src/services/approvals/*.js` (one file per inbox section), `src/routes/admin/{entries,approvals,metrics}.js`, `src/views/admin/{entries,approvals,metrics}/*`, `public/js/admin/entries.js`, admin Home's phase 3 parts (`src/routes/admin/home.js`, `src/views/admin/home.ejs`) |
 | People & consent (P3) | `src/routes/admin/consent.js`, `src/views/admin/consent/*`, `public/js/admin/consent.js`, the admin and withdrawal half of `src/services/consent.js` (the field half stays with Field app) |
 | Stories & businesses (P3) | `src/services/{stories,businesses}.js`, `src/routes/admin/{stories,businesses}.js`, `src/views/admin/{stories,businesses}/*`, `public/js/admin/stories.js`, `scripts/make-demo-images.mjs`, the Phase 3 section of `db/seed-demo.sql` |
 | Team & email | `src/routes/admin/{team,account}.js`, `src/views/admin/{team,account}/*`, `public/js/admin/team.js`, `src/services/email.js`, `src/jobs/email.js`, `src/views/email/*`, `src/content/pages/emails.js` |
 | Check-ins & projects | `src/services/{checkins,progress,projects}.js`, `src/jobs/checkins.js`, `src/routes/admin/projects.js`, `src/routes/api/admin/checkins.js`, `src/views/admin/projects/*`, `public/js/admin/{checkins,projects}.js` (the Admin area rows above exclude these) |
-| Field app | `src/routes/api/field.js`, `src/services/{sync,consent,media}.js` (`media.js` validation and insert-only storage; CMS extends it for the P4 admin uploads), `public/field/*`, `public/js/map/coastline.js` (the shared basemap; the P5 tour imports it), `scripts/field-icons.mjs` (temporary icons, deleted in P4) |
+| Field app | `src/routes/api/field.js`, `src/services/{sync,consent,media}.js` (`media.js` validation and insert-only storage; the media library row below extends it), `public/field/*` except `public/field/icons/**` (brand kit), `public/js/map/coastline.js` (the shared basemap; the P5 tour imports it) |
+| Inquiry form (P4) | `src/views/partials/public/inquiry-form.ejs`, `public/js/site/forms.js`, `src/routes/site/inquiries.js`, `src/services/{crm,spam}.js` (P6 extends `crm.js`), `src/content/pages/forms.js`, `tests/api/forms.test.js` |
+| Website editor (P4) | `src/services/approvals-website.js`, `src/services/approvals/website-pages.js`, `src/routes/admin/website.js`, `src/routes/api/admin/content.js`, `src/views/admin/website/*`, `public/js/admin/{editor,editor-overlay}.js`, `public/css/editor.css`, `tests/api/content-api.test.js` |
+| Media library (P4) | the library half of `src/services/media.js` (from `LIBRARY_PX` down), `src/routes/admin/{media,documents}.js`, `src/routes/api/admin/media.js`, `src/views/admin/{media,documents}/*`, `public/js/admin/{media,media-picker,resize}.js`, `tests/api/media-library.test.js` |
+| Settings & brand (P4) | `src/routes/admin/{settings,website-settings}.js`, `src/views/admin/{settings,website-settings}/*`, `public/js/admin/settings.js`, `src/routes/site/brand-css.js`, admin Home's phase 4 cards (`src/routes/admin/home.js`, `src/views/admin/home.ejs`), `tests/api/settings-screen.test.js` |
+| Brand kit (P4) | `brand/**`, `public/brand/**`, `public/field/icons/**`, `scripts/brand-export.mjs`, the generated `-- >>> brand kit logos` section of `db/seed.sql` (never hand-edit it: change `brand/*.svg` and run `npm run brand:export`), `tests/api/brand-files.test.js` |
 | Media serving | `src/routes/media.js` |
 | Deploy | `src/routes/wellKnown.js` (STUB), `.platform/`, `.ebextensions/`, `infra/`, `certs/` |
-| Tests | each area owns `tests/api/<area>.test.js` and `tests/e2e/<area>.spec.js`; shared (change with care): `tests/helpers/*`, `tests/fixtures/*` (rebuilt by `make-fixtures.mjs`), and the e2e infrastructure `playwright.config.js`, `tests/e2e/global-{setup,teardown}.js`, `tests/e2e/helpers/*`, `tests/e2e/fixtures/*` |
+| Tests | each area owns `tests/api/<area>.test.js` and `tests/e2e/<area>.spec.js`; the phase 4 acceptance tests (`tests/api/{content-coverage,contrast}.test.js`, `tests/e2e/{owner,nav,a11y-public}.spec.js`) guard every area; shared (change with care): `tests/helpers/*`, `tests/fixtures/*` (rebuilt by `make-fixtures.mjs`), and the e2e infrastructure `playwright.config.js`, `tests/e2e/global-{setup,teardown}.js`, `tests/e2e/helpers/*`, `tests/e2e/fixtures/*` |
 
 `README.md` and `docs/DECISIONS.md` are written by the phase gate only: return your
 decisions in your report instead.
@@ -120,9 +125,11 @@ Never log passwords, tokens, session ids, email bodies or beneficiary data.
 Session lifetime: cookie `srca.sid`, rolling. `applySessionLifetime(req, user)` (this
 file) sets 30 days (`FIELD_SESSION_MS`) for field-only accounts and 12 h
 (`STAFF_SESSION_MS`) otherwise, at sign-in and on every request, so a role change takes
-effect on the next click. Sign-in stores `req.session.userId` and `mfaAt`; `loadUser`
-ends a session without `mfaAt` whose account now needs MFA (field MFA switched back on,
-or an admin-site role given).
+effect on the next click. A visitor's session (nobody signed in, no sign-in under way)
+gets 24 h (`VISITOR_SESSION_MS`, the inquiry form's `SPAM_RULES.maxAgeMs`), so a form
+left open overnight still sends. Sign-in stores `req.session.userId` and `mfaAt`;
+`loadUser` ends a session without `mfaAt` whose account now needs MFA (field MFA
+switched back on, or an admin-site role given).
 
 Auth routes (`src/routes/auth.js`): `GET/POST /login`, `/mfa`, `/mfa/recovery`, `/invite`,
 `/invite/:token` (bare layout, every word from `src/content/pages/auth.js`).
@@ -262,7 +269,10 @@ SES. `renderEmail(templateKey, data, textOverride)` renders a draft for previews
 `throw new HttpError(status, code, message?, details?)` (or `httpError(...)`). API
 responses are always **`{"error":{"code":"snake_case","message":"Plain sentence."}}`**
 (+ `details` when useful, e.g. zod `fields`). Page errors render `public/error.ejs`
-with CMS text. Uncaught errors → 500 with a reference id; details only in the log.
+with CMS text: kind `not_found`, `forbidden` (401/403), `too_many` or `generic`, except
+a refused CSRF token (`csrf_failed`), which renders `form_expired` ("This form has
+expired") with a button back to the same-site page the form was on. Uncaught errors →
+500 with a reference id; details only in the log.
 
 ### Rendering — `res.renderPage(view, locals, { layout })`
 Renders `src/views/<view>.ejs`, then `src/views/layouts/<layout>.ejs` with `body` plus
@@ -308,17 +318,23 @@ CMS blocks; their links are fixed in the templates (§6.1). Shared classes: `.wr
 overdue,done,waiting,skipped,upcoming,example}`, `.as-of`, `.sr-only`. The class names
 avoid the prototype's (`.card`, `.btn`) so the phase 5 `tour.css` can be ported as is.
 Sign-in screens use the `bare` layout (no chrome, same `site.css`) and `.auth*` classes.
+Both layouts link `/brand.css` after `site.css` (the Brand screen's accent overrides
+`--accent` and `--on-accent`, so colour accents through those two variables only) and the
+brand kit's favicons.
 
 ### Flash messages
-After a form POST: `req.session.flash = { type: 'success'|'error'|'info', message }` then
+After a form POST: `req.session.flash = { type: 'success'|'error'|'info', message, key? }` then
 redirect (303). The next `renderPage` passes it as `flash` and clears it; layouts show it
 once in a `role="status"` region. On public pages, `message` must come from the CMS
-(`cms.value(key)`).
+(`cms.value(key)`) and `key` names that block, so the public and bare layouts mark the
+message with `data-cms-key` (§8.1; the content-coverage test fails without it).
 
 ### Static assets
 Reference with `asset('/css/site.css')` → `/css/site.css?v=<hash>` (cached for a year).
 `public/vendor/**`, `public/fonts/**`, `public/brand/**` are always cached for a year,
-so never change a file there in place; add a new name. `public/field/**` is `no-cache`
+so never change a file there in place; add a new name. Brand files live under a version
+folder (`/brand/v1/…`): when the artwork changes, bump `BRAND_VERSION` in
+`scripts/brand-export.mjs` and run `npm run brand:export`. `public/field/**` is `no-cache`
 (the service worker caches). Fonts: copy the `@font-face` rules from
 `public/fonts/fonts.css` into `site.css` (stable names `figtree-{400,500,600,700}.woff2`,
 `instrument-serif-400.woff2`, `instrument-serif-400-italic.woff2`). Vendor:
@@ -428,9 +444,13 @@ worker's own choice.
 Built in: field entries (order 10; leaves out the signed-in user's own entries, which
 they can't approve, and lists approved entries with new photos, badge "New photos to
 review", href `…#photos`), stories ready to publish (40);
-`src/services/approvals/website-changes.js` (20) lists project text and business
-profiles sent for approval: P4 adds its blocks and lists **to that file**, P5 adds
-`approvals/map-pins.js` (30), P7 the university sources (50). Admin Home's "Website
+`src/services/approvals/website-changes.js` (21, "Website changes: projects and
+businesses") lists project text and business profiles sent for approval; the website's
+own page text and images are a separate section, `website_pages` (20, "Website
+changes: page text and images", one row per page, opening `/admin/website/review`),
+defined in `src/services/approvals-website.js` and re-exported by
+`approvals/website-pages.js`. P5 adds `approvals/map-pins.js` (30), P7 the university
+sources (50). Admin Home's "Website
 changes waiting" card counts `approval_requested_at` on six tables, so every kind that
 can be sent for approval must be listed in a source.
 
@@ -505,6 +525,61 @@ and tabs from `projectSectionLocals(req, projectId, activeTab)` in
 the approval request" are links to `GET …/unpublish`, a confirmation page
 (`src/views/admin/businesses/confirm.ejs`, shared by both) that posts to the same address.
 
+### Inquiry form — `src/views/partials/public/inquiry-form.ejs` (§6.3)
+A page includes it with `<%- include('../partials/public/inquiry-form') %>`; the preset
+type is the page's `inquiryType` local, else `?type=`, else "Other". Everything else
+(choices, the signed render time, `?project=`, answers kept after a refused submit) is
+`res.locals.inquiryForm`, set on every public GET by `src/routes/site/inquiries.js`,
+which also handles `POST /inquiries` (CSRF → `forms` rate limit → zod → §15 spam rules →
+`crm.receiveInquiry` → 303 back to the source page with the thank-you flash).
+`services/crm.js`: `receiveInquiry`, `contactSuggestionFor`, `notificationRecipients`,
+`greetingName(name)` (the name an email may greet someone with, or null),
+`inquiryLookups` / `clearInquiryLookups` (call after editing inquiry types, pillars,
+support types or giving ranges), `findPublicProject`, `INQUIRY_FIELD_RULES`.
+`services/spam.js`: `SPAM_RULES`, `signRenderTime`, `checkRenderTime`,
+`spamCheck({honeypot, timestamp, text, name})` (`name` is optional; a web address in it
+is reason `link_in_name`, so pass the applicant's name whenever an email will greet
+them), `countLinks`, `spamReasonText` (the P7 application form reuses them). Suspected spam is
+stored with `is_spam` and a reason, gets the same thank-you, and emails nobody.
+
+### Website editing — `src/services/approvals-website.js` (§8.3, §8.5, §8.7)
+The one meaning of "a change", "waiting" and "can't publish" for the visual editor,
+All text & images, Navigation & footer, Brand and Emails. `editorPages()` (plain page
+names → addresses), `pageContent({page, q})`, `getBlock`, `getList`, `saveBlock(key,
+input, {req})`, `discardBlock`, `blockVersions`, `restoreBlock`, `mustSendForApproval(user)`,
+`publishSummary(target)` / `publishChanges(target, {req})` (`target` is `{page}` or
+`{keys}` → `{published, sentForApproval, count, pages, changes, problems, warnings}`;
+any guardrail problem → 422 `cannot_publish` with `details.problems`), `approveChanges`,
+`sendBackChanges`, `waitingChanges`, the list functions (`addItem`, `updateItem`,
+`reorderItems`, `removeItem`, `restoreItem`, `removedItems`; `reorderItems` refuses a
+change to the order of published items without `website.publish` (403 `forbidden`), or
+for an editor while approval is required (403 `approval_required`), like `removeItem`),
+`describeSource(type, id)`
+("This comes from … Edit it there"), `knownPaths`, `destinationPages`. Edit mode is
+`/{path}?edit=1` in the editor's iframe; `public/js/admin/editor-overlay.js` is
+attached from the admin page, so no editor code reaches visitors. JSON:
+`/api/admin/content`, `/api/admin/content-lists/:key/items`.
+
+### Media library — `src/services/media.js` (library half), `GET/POST /api/admin/media` (§8.4)
+`listLibrary`, `getLibraryItem`, `mediaUses` ("Used on"), `uploadLibraryFile`,
+`updateLibraryItem`, `replaceLibraryFile` (same id, new bytes; while "Require approval
+before publishing" is on, `liveChangesNeedAdmin(user)` is true for editors, and Replace
+of a file with a live use, publishing a document, or changing a published one answers
+403 `approval_required`; taking down never waits), `deleteLibraryItem`
+(soft; 409 `media_in_use` names each place), and the documents functions behind
+Website → Documents. Uploads refuse SVG and any image over 1600 px or carrying
+metadata. A screen that chooses a picture uses the picker:
+`<button type="button" data-media-picker="#input" data-media-picker-preview="#img">` with
+`/js/admin/media-picker.js` loaded, or `openMediaPicker()` from a script; uploads from a
+script use `uploadToLibrary(file)` from `/js/admin/resize.js`.
+
+### Brand — `GET /brand.css` (`src/routes/site/brand-css.js`, §6.4)
+Serves `:root{--accent;--on-accent}` from the CMS block `global.brand.accent` (60 s
+cache, ETag; `?preview=1` shows staff the draft). `public/js/admin/settings.js` exports
+`checkAccent` and `findTokenProblems`, imported by both the browser and the server so
+the live check and the refusal agree. The logo is the CMS image `global.brand.logo`;
+the name `global.brand.full_name` / `short_name`.
+
 ## 5. How to add…
 
 - **An admin area:** create `src/routes/admin/<area>.js` that default-exports a
@@ -547,6 +622,10 @@ the approval request" are links to `GET …/unpublish`, a confirmation page
   `addCheckin`, `approveEntry`, `withdrawConsent`); public data cards:
   `helpers/site.js` (`projectCard`, `readProgress`, `readFigure`, `siteDay`,
   `addDays`); one online post: `helpers/field-post.js` (`takePhoto`, `postAndSend`).
+  Every public page: `helpers/site-pages.js` (`publicRoutes`, `discoverPages`,
+  `pageLinks`; the API tests use it too, passing the app's modules in); the owner's
+  own content filled in (contact person, board member, partner, report):
+  `helpers/owner-content.js` (`fillOwnerContent`).
   Global setup also creates `field2` (`e2e-field2@example.org`, on no project) for
   specs that set up their own project; `field` must keep exactly the example
   projects (the offline spec counts them).

@@ -1,11 +1,43 @@
-// CMS registry declarations: the Privacy policy page (§6.3). The body is a short
-// draft limited to what this website itself does (§15 Privacy, §2.5, §2.6), marked
-// "Draft for SRCA review" until SRCA replaces it; the full draft for review lives in
-// docs/PRIVACY_POLICY.md (§20). It states no SRCA practice the spec does not set.
+// CMS registry declarations: the Privacy policy page (§6.3). The body is seeded from
+// the "Policy text" section of docs/PRIVACY_POLICY.md (§20), marked "Draft for SRCA
+// review" until SRCA approves it. It describes what this website itself does (§14
+// cookies, §15 privacy, §2.5 consent, §2.6 forms) and states no legal fact about SRCA
+// (§2.1). tests/api/public-pages.test.js checks the two texts still match, so a
+// change to one without the other fails the build.
+//
+// Formatted text allows only p, strong, em, a, ul, ol, li and br (§8.2), so each
+// paragraph opens with its topic in bold instead of a heading.
+//
+// Two statements follow the system rather than the visitor's intent, because that is
+// what actually happens: srca.sid is set when a page with a form is opened (csrf.js
+// creates the form's token, and so the session, when the page renders, not when the
+// form is sent), and deleted data lingers in the RDS daily backups for their 7-day
+// retention (§15 Backups).
 
 import { pageBasics } from './_page.js';
 
 const PAGE = 'Privacy policy';
+
+const POLICY = [
+  '<p><strong>Who we are.</strong> This website belongs to Solomon Rise &amp; Care Association (SRCA), a nonprofit charitable association in the Solomon Islands. To ask about this policy or about your information, please use the form on our <a href="/contact">Contact page</a>.</p>',
+  '<p><strong>What we collect when you send us a message.</strong> Our message form asks for your name, email address and country (and your state, if you live in the United States), the areas and kinds of support you are interested in, and your message. Depending on who you are, it may also ask for your organization and role, your university and program, or a giving range. Your phone number is optional. We also record which page you sent the form from, and when.</p>',
+  '<p><strong>Why we collect it.</strong> We use it to reply to you, to pass your message to the right person on our team, and to keep a record of our conversation with you. We ask only for what we need to do that.</p>',
+  '<p><strong>Your consent.</strong> Every form has a "You may contact me about this" box, which you must tick before sending. We send you news only if you also tick the box asking for it, and you can ask us to stop at any time.</p>',
+  '<p><strong>Internet addresses.</strong> When you send a form, we keep your internet (IP) address only in a scrambled form (a salted hash) that cannot be turned back into the address. We use it to protect our forms from spam and abuse.</p>',
+  '<p><strong>Cookies.</strong> This website uses no advertising or analytics cookies, so it does not ask for cookie consent. It uses up to three cookies:</p>',
+  '<ul>' +
+    '<li><strong>srca.sid</strong> (essential) keeps your session. It is set when you open a page with a form, where it holds the security code that protects the form, and when staff sign in. It ends 12 hours after your last visit, or after 30 days for field staff using their phones.</li>' +
+    '<li><strong>srca_admin_prefs</strong> (functional, staff only) remembers list filters in the staff area for 180 days.</li>' +
+    '<li><strong>srca_motion</strong> (functional) remembers for one year whether you chose to reduce motion on the home page map.</li>' +
+    '</ul>',
+  '<p><strong>No tracking.</strong> This website does not load fonts, scripts or images from other companies, and it does not use analytics or advertising trackers.</p>',
+  '<p><strong>Who can see your information.</strong> Only SRCA staff with a staff account can see the messages you send. Staff accounts are protected by a password and a second sign-in step. This website does not pass your information to anyone else.</p>',
+  '<p><strong>Services we use.</strong> This website and its database are hosted by Amazon Web Services (AWS) in Sydney, Australia. Emails we send, such as the automatic reply to your message, go through Amazon’s email service.</p>',
+  '<p><strong>How long we keep it.</strong> We keep your messages and contact details for as long as we need them to work with you, and you can ask us to delete them at any time. When we delete your information, copies stay in our automatic daily backups for up to 7 days before they are gone. Messages that our spam checks flag are set aside for staff to check rather than deleted, so a real message is never lost. Records of the emails we send are deleted after 180 days.</p>',
+  '<p><strong>Photos and stories.</strong> Photos of people and personal stories appear on this website only with the consent of everyone shown, or of a parent or guardian for a child. Each consent records who gave it and when. If consent is withdrawn, the photo or story is removed from the website straight away. Project locations are shown at area level only: exact locations recorded by our field staff are seen only by our staff.</p>',
+  '<p><strong>Your choices.</strong> You can ask us what information we hold about you, ask us to correct or delete it, or ask us to stop sending you news. Please use the form on our <a href="/contact">Contact page</a> and tell us what you would like us to do.</p>',
+  '<p><strong>Changes to this policy.</strong> When this policy changes, we will update this page.</p>',
+].join('');
 
 export const blocks = [
   ...pageBasics({
@@ -32,13 +64,7 @@ export const blocks = [
     section: 'Policy',
     label: 'Privacy policy text',
     type: 'rich_text',
-    default:
-      '<p><strong>What we collect.</strong> When you send us a message, we collect what you enter in the form: your name and email address and, if you choose to give them, your phone number, organization, country and message. We use them to reply to you and to keep a record of our conversation.</p>' +
-      '<p><strong>Newsletter.</strong> We send you news only if you tick the box asking for it.</p>' +
-      '<p><strong>No tracking.</strong> This website does not use advertising or analytics trackers, and it does not load fonts or scripts from other companies.</p>' +
-      '<p><strong>Internet addresses.</strong> We keep your internet (IP) address only in a scrambled form that cannot be turned back into the address. We use it to protect our forms from abuse.</p>' +
-      '<p><strong>Photos and stories.</strong> Photos of people and personal stories are published only with the consent of the people shown, or of a parent or guardian for a child, and are removed if consent is withdrawn.</p>' +
-      '<p><strong>Questions.</strong> To ask about the information we hold about you, please contact us using the form on our <a href="/contact">Contact page</a>.</p>',
+    default: POLICY,
     maxLength: 12000,
     required: true,
   },

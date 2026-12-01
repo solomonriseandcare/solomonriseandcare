@@ -1,0 +1,88 @@
+<%#
+  Admin → Website (§8.3): the two ways to change the public website, and every page
+  with what is waiting on it.
+  Locals: pages [{name, label, path, blocks, drafts, placeholders, waiting}],
+  totals {drafts, placeholders, waiting}, canEdit, canPublish, canApprove,
+  sendForApproval, plural(n, word).
+%>
+<link rel="stylesheet" href="<%= asset('/css/editor.css') %>">
+<header class="page-header">
+  <h1 class="page-header__title">Website</h1>
+  <p class="page-header__lede">Change the words, pictures and buttons on the public website. Your changes are saved as drafts, so nothing is public until you publish it.</p>
+</header>
+
+<% if (!canEdit) { %>
+<p class="notice">You can look at every page and its text here. Only editors and admins can change the website.</p>
+<% } else if (sendForApproval) { %>
+<p class="notice notice--warning">Approval is switched on: when you finish your changes, choose <strong>Send for approval</strong> and an admin publishes them.</p>
+<% } %>
+
+<section class="admin-section website-choices" aria-label="Ways to edit the website">
+  <div class="panel website-choice">
+    <h2>Edit pages</h2>
+    <p>See a page the way visitors do and click any text, picture or button to change it. Try it on a phone, tablet or desktop width.</p>
+    <p class="website-choice__action"><a class="button button--primary" href="/admin/website/edit">Edit pages</a></p>
+  </div>
+  <div class="panel website-choice">
+    <h2>All text &amp; images</h2>
+    <p>Every text and picture on the website in one list you can search, grouped by page. It works fully with the keyboard and includes text that only appears in some situations, such as form messages and the browser-tab title.</p>
+    <p class="website-choice__action"><a class="button" href="/admin/website/text">See all text &amp; images</a></p>
+  </div>
+  <% if (canApprove) { %>
+  <div class="panel website-choice">
+    <h2>Changes to approve</h2>
+    <p><%= totals.waiting ? `${plural(totals.waiting, 'change')} sent by editors ${totals.waiting === 1 ? 'is' : 'are'} waiting for you.` : 'Nothing is waiting. When “Require approval before publishing” is on, editors’ changes wait here for you.' %></p>
+    <p class="website-choice__action"><a class="button" href="/admin/website/review">Review changes</a></p>
+  </div>
+  <% } %>
+</section>
+
+<section class="admin-section" aria-labelledby="website-more-title">
+  <h2 id="website-more-title">More website settings</h2>
+  <ul class="action-list">
+    <li><a href="/admin/website/navigation">Navigation &amp; footer</a></li>
+    <li><a href="/admin/website/brand">Brand</a></li>
+    <li><a href="/admin/website/emails">Emails</a></li>
+    <li><a href="/admin/website/documents">Documents</a></li>
+    <li><a href="/admin/media">Photos &amp; files</a></li>
+  </ul>
+</section>
+
+<section class="admin-section" aria-labelledby="website-pages-title">
+  <h2 id="website-pages-title">Pages</h2>
+  <p>
+    <%= totals.drafts ? `${plural(totals.drafts, 'change')} not published yet.` : 'Every change is published.' %>
+    <%= totals.placeholders ? `${plural(totals.placeholders, 'text')} still need SRCA’s own words.` : '' %>
+  </p>
+  <div class="table-wrap">
+    <table class="table">
+      <caption class="visually-hidden">Pages of the website and what is waiting on each</caption>
+      <thead>
+        <tr>
+          <th scope="col">Page</th>
+          <th scope="col">Not published yet</th>
+          <th scope="col">Needs SRCA content</th>
+          <th scope="col">Open</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% for (const p of pages) { %>
+        <tr>
+          <th scope="row">
+            <%= p.label %>
+            <% if (p.waiting) { %><span class="badge badge--waiting">Waiting for approval</span><% } %>
+          </th>
+          <td><%= p.drafts || '—' %></td>
+          <td><% if (p.placeholders) { %><span class="badge badge--needs"><%= p.placeholders %></span><% } else { %>—<% } %></td>
+          <td>
+            <ul class="action-list">
+              <% if (p.path) { %><li><a href="/admin/website/edit?page=<%= encodeURIComponent(p.name) %>">Edit visually<span class="visually-hidden">: <%= p.label %></span></a></li><% } %>
+              <li><a href="/admin/website/text?page=<%= encodeURIComponent(p.name) %>">See all text<span class="visually-hidden">: <%= p.label %></span></a></li>
+            </ul>
+          </td>
+        </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+</section>

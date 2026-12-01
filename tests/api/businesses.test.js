@@ -68,18 +68,24 @@ describe('the phase 3 demo data', () => {
   });
 
   test('everything it adds is example data, and pictures are clean, usable and have no people', async () => {
+    // db/seed.sql (not the demo seed) puts the brand kit's logo SVGs in the library as
+    // real, non-example website images (§6.5). Uploads refuse SVG, so the SVG type
+    // marks exactly those rows; everything else here is the demo seed's.
+    const notLogo = (q, col = 'mime_type') => q.whereNot(col, 'image/svg+xml');
     for (const table of ['field_reports', 'consent_records', 'media', 'stories', 'business_profiles']) {
-      const notExample = await db(table).where({ is_example: false }).count({ n: '*' }).first();
+      const q = db(table).where({ is_example: false });
+      if (table === 'media') notLogo(q);
+      const notExample = await q.count({ n: '*' }).first();
       assert.equal(notExample.n, 0, `${table}: every demo row is example data`);
     }
-    const media = await db('media').select('id', 'people_in_photo', 'review_status', 'alt_text', 'report_id');
+    const media = await notLogo(db('media')).select('id', 'people_in_photo', 'review_status', 'alt_text', 'report_id');
     assert.equal(media.length, 8);
     assert.ok(media.every((m) => m.people_in_photo === 'none' && /^Example illustration/.test(m.alt_text) && m.report_id));
-    const usable = await db('v_media_public_usable').pluck('media_id');
+    const usable = await notLogo(db('v_media_public_usable as u').join('media as m', 'm.id', 'u.media_id'), 'm.mime_type').pluck('u.media_id');
     assert.equal(usable.length, 7, 'all but the waiting entry’s picture');
 
     const { inspectJpeg } = await import('../../src/services/media.js');
-    const blobs = await db('media_blobs').select('data', 'thumb');
+    const blobs = await notLogo(db('media_blobs as b').join('media as m', 'm.id', 'b.media_id'), 'm.mime_type').select('b.data', 'b.thumb');
     for (const b of blobs) {
       for (const buf of [b.data, b.thumb]) assert.deepEqual(inspectJpeg(buf)?.metadata, [], 'no EXIF, XMP, IPTC or trailing bytes');
     }

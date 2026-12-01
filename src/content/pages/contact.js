@@ -1,9 +1,10 @@
-// CMS registry declarations: Contact (§6.3). The named contact people are SRCA's to
-// supply, so the list starts empty behind a placeholder sentence (§8.8). The contact
-// email is the footer's block, 'global.footer.email' (a placeholder in global.js): the
-// page shows that same block under its "Email" heading, so the owner fills it in once.
+// CMS registry declarations: Contact (§6.3). The named contact people and the office
+// details are SRCA's to supply, so both start as placeholders (§2.1, §8.8). The
+// contact email is the footer's block, 'global.footer.email' (a placeholder in
+// global.js): the page shows that same block, so the owner fills it in once and the
+// footer and this page can never disagree.
 
-import { pageBasics, heading } from './_page.js';
+import { pageBasics, placeholderRich, heading } from './_page.js';
 
 const PAGE = 'Contact';
 
@@ -29,8 +30,28 @@ export const blocks = [
     placeholder: true,
     help: 'Visitors see this only while the list of contact people is empty.',
   },
+  {
+    key: 'contact.people.email_label',
+    page: PAGE,
+    section: 'People to contact',
+    label: 'Words before each person’s email address',
+    type: 'text',
+    default: 'Email:',
+    maxLength: 30,
+    required: true,
+  },
 
-  heading({ key: 'contact.details.heading', page: PAGE, section: 'Email', text: 'Email' }),
+  heading({ key: 'contact.details.heading', page: PAGE, section: 'Contact details', text: 'Contact details' }),
+  // Formatted text so one block can hold an office address, a postal address, phone
+  // numbers and opening hours, as paragraphs or a list.
+  placeholderRich({
+    key: 'contact.details.body',
+    page: PAGE,
+    section: 'Contact details',
+    label: 'Office address and phone numbers',
+    sentence: 'Our office address and phone numbers will be published here soon.',
+    help: 'For example, the office and postal addresses and phone numbers. The email address is set once, in the footer.',
+  }),
 
   heading({ key: 'contact.form.heading', page: PAGE, section: 'Message form', text: 'Send us a message' }),
 ];

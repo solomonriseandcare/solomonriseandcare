@@ -447,6 +447,42 @@ describe('placeholders (§8.8)', () => {
     assert.ok(!(await cms.listNeedsContent()).some((r) => r.key === 'about.history.body'));
   });
 
+  // The site shows the starting sentence again, so the editor badge and Admin Home's
+  // checklist must come back with it (§8.8).
+  test('restoring and republishing the starting sentence makes it a placeholder again', async () => {
+    const key = 'about.legal.body';
+    const id = await publishText(key, '<p>Real SRCA words.</p>');
+    assert.equal((await db('content_blocks').where({ id }).first()).is_placeholder, false);
+
+    const first = await db('content_versions').where({ block_id: id, version_no: 1 }).first('id');
+    await versions.restore('content_block', first.id, { user: editor });
+    await versions.publish('content_block', id, { user: editor });
+    assert.equal((await db('content_blocks').where({ id }).first()).is_placeholder, true);
+    cms.clearCache();
+    assert.match((await helpers()).rich(key), /data-cms-placeholder><p>Details of SRCA’s legal status will be published here soon\.<\/p>/);
+    assert.match((await asEditor()).rich(key), /Needs SRCA content/);
+    assert.ok((await cms.listNeedsContent()).some((r) => r.key === key));
+
+    // An older starting sentence (written before the code's default changed) counts too.
+    const older = '<p>An earlier starting sentence.</p>';
+    const [{ max }] = await db('content_versions').where({ block_id: id }).max({ max: 'version_no' });
+    const [old] = await db('content_versions')
+      .insert({ block_id: id, version_no: max + 1, text_value: older, created_by: null, change_note: 'Starting text' })
+      .returning('id');
+    await versions.restore('content_block', old.id, { user: editor });
+    await versions.publish('content_block', id, { user: editor });
+    assert.equal((await db('content_blocks').where({ id }).first()).is_placeholder, true);
+
+    // Words that only start like the placeholder are the owner's own.
+    await publishText(key, '<p>Details of SRCA’s legal status will be published here soon. More.</p>');
+    assert.equal((await db('content_blocks').where({ id }).first()).is_placeholder, false);
+
+    // Leave the block as the other tests expect it: the starting sentence, live.
+    const back = await db('content_versions').where({ block_id: id, version_no: 1 }).first('id');
+    await versions.restore('content_block', back.id, { user: editor });
+    await versions.publish('content_block', id, { user: editor });
+  });
+
   test('a list’s empty-state placeholder stops counting once the list has an item', async () => {
     const needs = async () => (await cms.listNeedsContent()).map((r) => r.key);
     assert.ok((await needs()).includes('contact.people.empty'));

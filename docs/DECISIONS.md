@@ -1297,3 +1297,488 @@ another. "§" numbers refer to the specification.
   pass early); `postAndSend` waits for a new history record and empty outbox stores
   (an empty outbox alone also holds just before Post saves anything; this race caused
   the first core-loop failure).
+
+## 21. Public pages and their content (phase 4)
+
+### Home
+- **Featured projects always renders**, with §7.13's "No published projects yet." when
+  no pin is public, instead of being hidden: §7.13 and the prototype give it an empty
+  state, and `#featured` is the target of the tour's skip link and the outro's "See
+  featured projects".
+- **Featured pins use the §7.10 public gate and order** (published, not deleted, card
+  text present, a published project with a public location and at least one approved
+  entry, the example rule; `tour_order`, then title by `localeCompare`), so the list
+  never shows a pin the tour leaves out and a card's index equals its stop number.
+- **A pin's photo** is its own photo only when publicly usable and
+  `photo_consent_confirmed`, else the project's newest usable photo, else none (phase 5
+  adds the illustration), as §7.10 says.
+- **"Show on map" links to `#story` with `data-go=<stop index>`** (the hero section's
+  id): without script it lands on the map area, and the phase 5 tour can catch
+  `data-go` clicks as the prototype does.
+- **The hero image is an optional CMS image, `home.hero.image`, with no default
+  picture.** §21.2's owner flow changes it, §6.4 allows only consented photos, and the
+  illustrations arrive in phase 5; in edit mode `cms.img` draws a "No image yet"
+  stand-in so the owner can choose one. Phase 5 may move it into the tour stage but must
+  keep it inside `#hero`.
+
+### About, Contact, Get involved and Donate
+- **The mission is a rich-text block, `about.mission.body`**, holding §6.3's mission and
+  job-creation seed copy word for word, so SRCA's vision, mission and values (several
+  paragraphs and a list) fit later. The hero intro became the neutral "Who we are, how
+  we started and who we work with." so the mission isn't shown twice.
+- **Team size stays exactly "About 115 people work with SRCA"** (§1.1, §6.3 seed copy,
+  no full stop). Its help text asks the owner to confirm the headcount before launch;
+  the gate could not check SRCA's own materials in this run, so no other figure is
+  quoted.
+- **Contact gets a placeholder rich block, `contact.details.body`** ("Our office address
+  and phone numbers will be published here soon."), for office and postal addresses and
+  phone numbers; the email reuses the footer's placeholder `global.footer.email`, so it
+  is entered once.
+- **Get involved cards and Donate path cards are CMS lists** with title, text and link
+  fields and fixed default destinations; menu labels stay text-only (§6.1 fixes the
+  structure in code).
+- **"Volunteer or mentor" links to `/contact?type=volunteer_mentor#message-form`.** The
+  form partial reads `?type=` itself; Contact passes no preset (so the default is
+  Other), and the other form pages pass `inquiryType` as a page local.
+- **Donate copy never promises or implies tax deductibility** (client guidance: it is
+  complicated for US donors to an overseas NGO), and a test enforces it. "Why give" uses
+  SRCA's own programme descriptions without numbers; `donate.note.questions` invites
+  giving and tax questions in the message; the FAQ defaults say there is no online
+  payment and point to Our impact and Accountability. "What your support makes
+  possible" stays a §8.8 placeholder (giving examples).
+- **"Give online"** opens in the same tab with `rel="noopener"`, an inline external-link
+  icon and a screen-reader hint. The route checks again that the setting is https and
+  passes it through `safeHref`, because a value could reach the table outside the
+  Settings screen.
+
+### About's partners, Accountability and Universities
+- **Partners show only `public_name`, an http(s) website and a usable logo**; the logo is
+  decorative because the name sits beside it as text. The CRM `display_name` never
+  appears; example partners are badged and follow `show_example_data`.
+- **Documents are grouped in a fixed category order** (money first,
+  `DOCUMENT_CATEGORIES` in `accountability.js`); empty groups are left out; links go to
+  `/media/:id`; the "PDF" label and the period are separated by CSS, so no punctuation
+  sits outside the CMS.
+- **Universities includes the university form now** (the shared phase 4 form); Open
+  problems shows its empty-state sentence (true until phase 7), and two marked PHASE 7
+  SLOT comments hold the board and the funded teams.
+
+### Layout, logo and messages
+- **The top bar logo is the CMS image `global.brand.logo`**, default
+  `/brand/v1/logo-icon-white.svg` (byte-identical to the seeded media item; registry
+  image defaults can only be `/img` or `/brand` paths), 40×40 and decorative. The SRCA
+  name follows as real text and is the link's name, so screen readers don't hear it
+  twice; CSS sizes the logo by height, so a replacement of another shape keeps its
+  proportions.
+- **Every form section sits on the paper background, never sand**: axe flagged the
+  form's muted help text at 4.25:1 on sand.
+- **Flash messages on public pages carry an optional `key`** naming their CMS block, so
+  the layout marks them with `data-cms-key` (contract in `docs/CONVENTIONS.md`).
+- **The MFA set-up key and recovery codes count as generated data** (`cms.source`), not
+  CMS text: they are per-person secrets, not words anyone edits.
+
+### Privacy policy and accessibility statement
+- **Bold lead-ins instead of headings** in both page bodies, because §8.2 rich text
+  allows no headings. A test compares the registry defaults word by word with the
+  "Policy text" and "Statement text" sections of `docs/PRIVACY_POLICY.md` and
+  `docs/ACCESSIBILITY.md`, so they can't drift apart.
+- **The privacy policy states only what the system does**: the fields collected, the
+  consent box, the newsletter opt-in, the salted IP hash, the three §14 cookies with
+  lifetimes from the code (12 h, 30 days for field accounts, 180 days, 1 year), no
+  trackers, AWS Sydney, the 180-day email-log purge, spam kept rather than deleted,
+  consent and withdrawal, area-level locations, deleted data kept in RDS automated
+  backups for up to 7 days (§15), and how to ask for access, correction or deletion. It
+  names no law, registration or privacy officer; questions for SRCA's reviewer are
+  listed in the document.
+- **Cookie wording follows the code:** `srca.sid` is set when a page containing a form is
+  opened (the CSRF token is created lazily at render); pages without forms set no
+  cookie and create no session row.
+- **A phase 6 constraint written into the policy:** audit entries for deleting an
+  inquiry, contact or CRM record hold only the table and id, never the person's name,
+  email, phone or message (`audit_log` is append-only); otherwise the policy must say
+  the history keeps them.
+- **The Accessibility hero intro stays "We want everyone to be able to use this
+  website."** (`tests/api/cms.test.js` pins it); the statement's first paragraph was
+  reworded so the sentence isn't repeated.
+
+## 22. The shared inquiry form (phase 4)
+
+### Route and rendering
+- **The form posts to `POST /inquiries`** (`src/routes/site/inquiries.js`) and redirects
+  back to the page it came from; the spec names no address, and area files are named
+  after their URL. A source path that could leave the site (`//host`, `/\host`, a full
+  URL) falls back to `/contact`.
+- **Every public GET gets `res.locals.inquiryForm`** from a middleware in the site router
+  (choices cached 60 s, a fresh signed time stamp, `?project=`, kept answers), so pages
+  only include the partial. If the database fails there, the page still renders without
+  the form.
+- **Answers sent back for fixing are kept in the session for that one page**, shown once
+  and dropped after 30 minutes; the session is saved before the redirect (the shared
+  redirect wrapper only saves first when there is a flash).
+- **Error messages are one CMS block per field**, plus `message_long`, `too_long` and the
+  list heading; no other per-error variants.
+- **Data rows are marked for the editor** with `data-cms-source` (`inquiry_type:id`,
+  `pillar:id`, `support_type:id`, `giving_range:id`, `project:id`, and `countries:all` /
+  `us_states:all` on the two selects).
+
+### Fields
+- **"Organization and role" and "University and program" are two boxes each**, joined
+  into `organization_and_role` and `university_program` as "A, B": the record is named
+  after the organization, the contact's `role_title` is filled, and organization names
+  can be matched exactly.
+- **For universities the organization box is hidden** and the university name is used,
+  so the same name isn't asked twice (WCAG 3.3.7); the record is named after the
+  university even if a no-script visitor also filled the organization box.
+- **Giving range is required for donors and funders** ("Prefer not to say" is an option);
+  university and program are required for universities. Answers the chosen type doesn't
+  ask for (organization, university, program, giving range) are dropped on the server
+  (`isShownFor`), because without script every box is on the page.
+- **A new record is an organization record named after the organization**, except for
+  donors and volunteers/mentors, who are individuals named after the person even if
+  they give an employer.
+- **A later inquiry from a known contact only fills an empty phone and role** and can
+  turn the newsletter opt-in on, never off: staff edits are never overwritten, and
+  unticking a box is not an unsubscribe.
+
+### Spam rules (§15)
+- **Every time-stamp failure** (missing, altered, under 3 s, over 24 h) and messages with
+  more than 3 links are stored as spam, not refused: §15 says suspected spam goes to the
+  Spam filter and is never deleted, and refusing would tell scripts which rule they
+  broke.
+- **The time stamp is an HMAC of the render time keyed on `SESSION_SECRET`** with its own
+  context string: no session row is needed and it works across instances. On send-back
+  the original stamp is reused only if it is genuine and unexpired (accepted, or
+  `too_fast`), so a send-back can't turn a forged or expired stamp into a valid one.
+- **An identical message within 10 minutes** from the same email is ignored (no new row,
+  same thank-you); from a different email it is stored as spam with reason
+  `repeated_message`. "Ignored" covers double sends while a stranger's message is never
+  dropped.
+- **A web address in the name box is a fifth spam signal, `link_in_name`**, using the
+  same `countLinks` pattern as the message rule: real people don't type URLs as their
+  name, and this stops SRCA sending its own DKIM-signed email with attacker links. The
+  organization box isn't checked (it never goes into an email, and people may type
+  their website there). The name limit stays 200, because length alone doesn't stop
+  reflection.
+- **Suspected spam gets no owner, no newsletter opt-in, no `last_activity_at` bump and
+  no emails**, but still creates a record and contact (`inquiries.record_id` and
+  `contact_id` are NOT NULL).
+- **A genuine inquiry takes over a spam-made record** only when every inquiry on it is
+  still flagged as spam and the record was created in the same transaction as its first
+  inquiry (`created_at = min(submitted_at)`), so a record staff added by hand is never
+  overwritten. A takeover resets the status to New, keeps any owner staff set, and
+  leaves a plain-language system note on the timeline.
+
+### Emails
+- **Who gets the notification:** the record's owner, else the type's default owner, else
+  the `notification_email` setting, else every active admin; disabled owners are
+  skipped. This combines §9.4's "all admins if none" with the notification-email
+  setting.
+- **The auto-reply greets by name only when `greetingName()` accepts it** (≤ 60
+  characters, ≤ 6 words, letters, marks, `'’.-` and spaces, nothing shaped like a
+  domain); otherwise it uses `forms.inquiry.reply_greeting_fallback` ("there"). People
+  with unusual names still get a reply, just a neutral one.
+- **`auto_reply_sent_at` is set when `sendEmail` returns `sent` or `logged`**: in log
+  mode the reply exists and staff can read it.
+
+### Sessions and expired forms
+- **Visitor sessions last 24 h, rolling** (`VISITOR_SESSION_MS = SPAM_RULES.maxAgeMs`),
+  matching the form's signed render-time window, so a form left open overnight still
+  sends. §15's idle limits cover accounts only; a half-finished sign-in keeps the 12 h
+  staff default.
+- **A refused CSRF token on a page renders an editable "This form has expired" page**,
+  not the 403 "no access" page. Its "Open the form again" button uses only the path and
+  query of a same-origin Referer; cross-site, protocol-relative or missing Referers get
+  no button. JSON answers are unchanged (`csrf_failed`). The visitor's typed message is
+  not kept on the server (the page tells them to use Back, where most browsers restore
+  it): keeping it would mean accepting a token-less POST.
+
+## 23. Website editing (phase 4)
+
+### Structure
+- **The overlay is a module `editor.js` attaches from the admin page into the
+  same-origin iframe**; it only adds `editor.css` to the framed page. The page under
+  edit stays what visitors get, no editor code reaches visitors, and neither the public
+  layout nor `app.js` had to change.
+- **All website-editing rules live in `src/services/approvals-website.js`**, so the
+  content API, the Website screens, the inbox and the Brand/Navigation/Emails screens
+  share one meaning of "a change", "waiting" and "can't publish".
+- **The page list** (plain name → address, in site order) is one list in code; pillar,
+  first published project and first published business addresses come from the
+  database; pages with no address (Emails, Error pages, Staff sign-in) are only in All
+  text & images. `/admin/website?page=X` redirects to All text & images for that page
+  (admin Home's "needs content" links use it).
+- **Viewers can open Edit pages and All text & images read-only** (§4 gives viewers
+  "view" of the website editor).
+- **Endpoints beyond §11.3's list** (`GET /content`, `GET /content/blocks/:key`,
+  discard, approve, send-back, sources, `GET /content-lists/:key`, restore an item, and
+  reorder as `POST …/items/reorder {itemIds}`) are needed for Discard draft, the admin's
+  review, "Edit it there" and Put back.
+
+### Approval and publishing
+- **Website page changes are their own Approvals section**, `website_pages` (order 20,
+  "Website changes: page text and images", opening `/admin/website/review`), next to
+  "Website changes: projects and businesses" (21), which opens the record's own screen.
+  Requests are stored per block but listed one row per page, and Approve publishes only
+  the keys shown on the review screen: an admin never approves something they didn't
+  see.
+- **Editing after Send for approval keeps the request open** and marks the item "Changed
+  after it was sent": the admin always approves the newest draft, and says so.
+- **Publishing is all-or-nothing:** any guardrail problem answers 422 `cannot_publish`
+  with every problem, and `dryRun` returns the summary (§8.3 asks for a summary first).
+- **Too-long text is checked again at publish** (a limit tightened in code after a draft
+  was saved must still hold, §8.7); unknown internal links and a dropped `{token}` are
+  warnings only, so urgent fixes aren't blocked.
+- **The accent colour's §6.4 rule also runs at publish** (`problemsFor`), so every way of
+  publishing that block shares one rule.
+- **A "Needs SRCA content" flag follows what is published:** true only while the
+  registry declares a placeholder and the published content equals the default (or a
+  starting version the sync wrote). List-item blocks are never placeholders.
+
+### Lists
+- **List order and removal take effect at once** (`content_list_items` has no draft for
+  them). Removing a live item counts as a publish; removed items stay in the database
+  and can be put back as drafts. A field of a new item brings the whole item into a
+  publish, and a new item counts as one change.
+- **Only a change to the order visitors see counts as a publish:** the server compares
+  the relative order of published items before and after, so editors may move drafts
+  while approval is required. The editor applies the same rule and turns Move up/Move
+  down off (with a note) rather than letting a keyboard user hit a refusal.
+- **Undo for list order lives in the editor** ("Undo the new order", re-posting the
+  previous order): `sort_order` has no version table in §5.2; the audit
+  (`content.list_reorder` before/after) is the lasting record.
+
+### Panel behaviour
+- **Autosave waits 800 ms after typing stops**, well inside §8.3's 2 s. Every open block
+  editor is flushed before any action that publishes, redraws or leaves the screen.
+- **Every text block uses a textarea** (§8.3); for single-line texts Enter is blocked,
+  because a line break would silently become a space on the page.
+- **Choosing an image with no description typed copies the library's description in**;
+  a photo without usable consent can be saved as a draft but not published (as
+  `versions.publish`).
+- **Image Replace and Upload reuse `media-picker.js` and `resize.js`**; a slot with no
+  picture draws its preview inside the edit-mode placeholder, so selection, focus and
+  the Draft badge carry on until the frame reloads.
+- **"Edit it there" destinations for dynamic records:** project text, business profile,
+  story, metric, the project plan, the Data screens for pillars, focus areas, provinces,
+  inquiry types, support types and giving ranges (`/admin/data/<table>`), `/admin/crm/:id`
+  for partners, `/admin/map` for pins, `/admin/media` for photos. Until phases 5 and 6
+  those addresses show "arrives in a later phase" behind the right capability. Unknown
+  kinds say the text comes from SRCA's records; there is never a fake edit button. Which
+  kinds also show "Numbers and dates from field data" is a client-side set.
+
+## 24. Photos & files and documents (phase 4)
+
+### What the library holds
+- **Website images, PDFs, and field photos only once a reviewer approved them** (§8.4);
+  pending and "keep internal only" photos stay in Field entries. University application
+  and progress-report PDFs are left out of the library and its routes: they are private
+  board records (`board.view`), and viewers can open the library.
+- **Approved field photos that can't be used publicly are listed with a lock** under
+  "Field photos you can use", while the picker lists only usable ones: staff see why and
+  can fix it, but no screen can save a photo publishing would refuse. Lock messages name
+  the actual reason; §8.4's "no consent recorded" is used only when that is the cause.
+- **Seeded brand-kit logos are told apart from demo media by `image/svg+xml`**, not an
+  `is_example` flag: logos are real website images (§2.3), and uploads refuse SVG, so
+  only `seed.sql` can add SVG rows.
+
+### Uploading
+- **The server checks the 1600 px limit and that the thumbnail is the same picture**
+  (≤ 400 px, same proportions within 1 px), so the §16 budget holds for requests that
+  don't come from the page.
+- **WebP when the browser can write it, otherwise JPEG at 0.8** (transparent areas
+  painted white); WebP keeps logo transparency. PDFs get `people_in_photo = 'none'`.
+- **Uploading the same bytes again returns the existing item** (200, `duplicate: true`),
+  so a double drop or a retry creates no copies.
+- **Upload is script-first, but the forms still post multipart without script** (at most
+  5 files per request; the API takes 1, because multer holds every part in memory), and
+  every other action is a plain form with its own confirmation page (§9.1). Multer
+  errors come back as a flash on the form's page, which says what the limits are.
+- **The picker is styled through `element.style`**, so it needs nothing in `admin.css`.
+
+### Using, replacing and deleting
+- **"In use"** means a record's live version or unpublished draft (`mediaUsage`), any
+  `public_documents` row, a CRM partner logo or a university file; older versions don't
+  count, because publishing a restored version re-checks the picture
+  (`media_not_usable`). Stories have no picture column, so "Used on" never lists one; a
+  field photo's own entry is shown as "From", not as a use.
+- **Replace keeps the media id and swaps the bytes** (every use updates at once, and the
+  SHA-256 ETag changes so caches refetch). It is refused for field photos and for images
+  with consent records linked, because a consent covers that exact picture.
+- **Setting "people in photo" to none while consents are linked is refused** (422
+  `consent_without_people`), as in the field API; a change that makes a used picture
+  unusable calls `fallBackFromMedia` in the same transaction. Consent links change
+  through `consent.js` after the field edits commit, and withdrawn or missing consents
+  are checked first, so such a request writes nothing.
+- **`v_media_public_usable` is unchanged:** §5.3 makes every approved website image
+  usable ("decided means decided"). The view is already stricter than the spec on
+  refused or withdrawn consents, and the detail page warns when a picture marked "people
+  in photo" has no consent linked.
+
+### While "Require approval before publishing" is on
+- **Live changes need an admin:** publishing a document, editing a published one, and
+  Replace of a file with a live use answer 403 `approval_required` for editors.
+  `public_documents` and `media` have no draft or approval columns, so there is nowhere
+  to hold an editor's pending change; taking an item down never waits. Only live uses
+  count, because a file used only in a draft reaches the public through that draft's
+  own approval. `liveChangesNeedAdmin` is also true for anyone without
+  `website.publish`, so the service holds even if a route forgets. The refusal is
+  checked after comparing the form with the saved row, so saving an unchanged form
+  never fails.
+- **Descriptions, captions and the people-in-photo answer stay editable by editors:**
+  blocking them would block accessibility fixes, editors already hold
+  `consent.manage`, publishing refuses unusable pictures, and every change is audited.
+- **Documents live at `/admin/website/documents`**, so the sidebar shows Website as
+  current (§8.6). Unpublishing keeps the last `published_at`/`published_by` so the list
+  can say when it was last on the page; removing a document deletes only its row, and
+  its PDF stays in Photos & files.
+
+## 25. Brand, settings and admin Home (phase 4)
+
+- **The accent colour rule:** §6.4 asks for 3:1 against both `--paper` and `--deep`, but
+  its own default coral is only 2.7:1 on paper. Every colour must meet 3:1 on both and
+  have button words reaching 4.5:1 (dark `#2b0d07` by default, white only when dark
+  falls short); the default coral is the single exception, so "Reset to default" always
+  works.
+- **The accent is the CMS text block `global.brand.accent`, not a setting:** §4 and §8.6
+  make the brand part of website editing (editors allowed, publish and approval rules,
+  version history). It is declared in `global.js`.
+- **The contrast and email-token checks live in `public/js/admin/settings.js`** and the
+  server imports them, so the live check in the browser and the server's refusal can
+  never disagree.
+- **`/brand.css` is cached 60 s for visitors** (strong ETag, 304), close to the CMS's
+  30 s cache; it blocks rendering, so it must not cost a round trip on every page. It is
+  linked without the `asset()` hash, because it is a dynamic route the owner changes.
+  Staff previewing with `?preview=1` get the draft colour and no caching, and the route
+  keeps a coral fallback as a second line of defence.
+- **Logo choices are usable website images only** (field photos excluded), SVG first,
+  labelled by caption (the brand-kit files share one description). A chosen logo is
+  saved as decorative, because the site name sits beside it in the same link. The server
+  accepts any public website image (or the logo already saved) by id, checked with
+  `z.guid()` because seeded ids are fixed strings.
+- **Uploading a logo uses a file box on the Brand screen**, not the shared picker (which
+  lists field photos and has no filter). The upload only adds the picture to Photos &
+  files and selects it; the logo changes when the form is saved or published, so the
+  same checks, approval rule and §8.7 guardrails apply. A new upload has no description
+  until someone adds one, and is labelled by its file name meanwhile.
+- **Saving, publishing, approval, discard and restore reuse `approvals-website.js`.**
+  Drafts are saved first, so if a guardrail then stops publishing, the drafts stay and
+  the form says so. A hidden per-field timestamp (`seen:<key>`) protects against
+  overwriting someone else's change (§9.5); publishing or discarding a draft the person
+  never saw is refused too.
+- **Email token problems:** a change is held only for problems it introduces itself, and
+  ticking "Keep these words" lets it through (§8.6 says warn, not forbid). A removed
+  `{link}` is a problem, because the email is useless without it.
+- **Settings form:** each help text reads its numeric limits from `SETTING_SCHEMAS`; a
+  hidden "0" before each checkbox means every field is always sent, so a request that
+  leaves a setting out leaves it unchanged; turning off field sign-in codes needs a
+  server-checked confirmation tick, turning them on needs none.
+- **Admin Home:** "Sections that need content" uses `cms.listNeedsContent()`, so filled
+  lists and renamed keys drop off and the count can reach zero; each item links to
+  Navigation, Brand or Email words, or to All text & images searched for that label.
+  "Website changes waiting" keeps its count equal to the Approvals inbox (admins only);
+  unpublished drafts are an extra line, not added to the count.
+
+## 26. Logo and brand kit (phase 4)
+
+- **The sun rays were thickened from 4 to 7 units** (the baseline's weight) in every
+  file, rather than dropped from a small variant: one mark at every size, and the
+  thinnest stroke is 1.87 px at 32 px. At 16 px the rays merge into one gold sunrise
+  shape (documented).
+- **§6.5's "no stroke under 1.5 px at 32 px" is checked on the icon**, the variant used at
+  small sizes (top bar, favicons, app icons). No outlined wordmark can meet it at 32 px
+  (the "ASSOCIATION" strokes would be 0.34 px), and the guide says so.
+- **The full logo's minimum size is 320 px wide on screen and 56 mm in print**, raised
+  from 180 px / 38 mm, so its thinnest letters stay at least 1 px on screen and 0.5 pt
+  (0.18 mm, twice the usual print-shop limit) in print. The icon's 24 px / 8 mm minimums
+  already pass. The 16, 32 and 48 px full-logo PNGs exist because §6.5 asks for them,
+  and the guide marks them as below the minimum. Nothing in the app shows the full logo.
+- **The artwork is otherwise unchanged**, so the published `/brand/v1` files stay valid.
+  Thickening "ASSOCIATION" is left to the team in Figma; the guide gives the steps (save
+  over the SVGs, bump `BRAND_VERSION`, lower the guide's and the test's minimum). The SVG
+  comments about the rays stay as they are, because editing them would change bytes in
+  year-cached files.
+- **The wordmark is outlined from Figtree 700/600** (the `@fontsource/figtree` files),
+  not Noto Sans, which isn't installed and couldn't be added; a small WOFF/TrueType
+  reader with GPOS kerning (`node:zlib` only) replaces opentype.js, checked against
+  Chromium's rendering to within 1 px at 2×. Team sizes, positions and spacing are kept.
+- **Canvases:** the full logo is trimmed from 900 to 568 units wide (the right margin
+  mirrors the left) so it doesn't crowd a bar; the icon canvas is square and centred so
+  favicons and app icons are balanced.
+- **Exports go to `public/brand/v1/`** (`BRAND_VERSION`), because `/brand/**` is cached for
+  a year; the script refuses to overwrite a published SVG whose artwork differs, and a
+  re-render whose PDF differs only in Chromium's dates doesn't rewrite it, so the export
+  is deterministic (checked again at the phase 4 gate: no file changed).
+- **PNGs and PDFs have transparent backgrounds;** PDFs are single-page vectors sized from
+  the viewBox, so white PDFs look blank on screen, as the guide explains. Full-logo PNG
+  sizes are widths.
+- **Icons:** `favicon.svg`, `favicon-32.png`, the "any" app icons and the field top-bar
+  icon show the colour icon on a white rounded tile, so Deep Ocean stays visible on dark
+  tabs and launchers; the maskable icon is full-bleed with the mark inside the 40% safe
+  zone; the apple-touch icon is opaque, because iOS fills transparency with black. All
+  live in `public/brand/v1/` (one versioned location), plus the field app's copies.
+- **The six SVGs are seeded as website images** (alt "Solomon Rise & Care Association", a
+  caption naming the variant, people "none", approved, `is_example = false`), keyed by
+  SHA-256 so re-runs are idempotent. The seed section is generated by `brand:export`
+  between markers, inside the seed's transaction, and a test catches drift.
+- **The field app's `APP_VERSION` went to `1.0.0-p4.2`** (new icons and `index.html`,
+  then the `field.css` focus-ring fix), so phones pick up the new shell.
+- **In the guide, SRCA's own tagline "Rising Together, Caring Forever"** replaces the
+  team's suggestion, and contrast ratios were recomputed (Deep Ocean on white is
+  11.98:1, not 8.94:1).
+- **`brand/LICENSE.md` states SRCA's ownership** as §6.5 decides; contributor sign-off is
+  a handover task, and trademark status is left unstated rather than invented (§2.1).
+
+## 27. Acceptance tests and contrast (phase 4)
+
+### Content coverage (§8.1, §21.1 #13)
+- **Routes come from the app's routers**, and dynamic addresses are filled from links the
+  site prints, so a new page is covered without editing the test and only records a
+  visitor can reach are rendered. The invite link uses a made-up sample token.
+- **Attributes count:** words in `alt`, `title`, `aria-label` and `placeholder`, the tab
+  title and the meta description must match a published CMS text (with `{tokens}`
+  filled in). `global.meta.title_pattern` is used only for the tab-title check.
+- **Tokens:** `{count}`, `{n}` and `{year}` match only numbers; date and name tokens match
+  any text, because the site formats dates several ways. A block with no letters once its
+  tokens are removed (the record pages' `{name}` tab titles) is not used as a general
+  matcher; those are checked against the record on the page.
+- **`data-cms-data` allows only numbers and dates** (checked by pattern), so the §8.1
+  exception can't hide ordinary text; the © year is a `{year}` token inside CMS text.
+- **Words inside a `data-cms-source` region are checked against values stored in the
+  database** (the CMS, session, log and settings tables excluded; a label with its first
+  letter lowercased also counts), which catches fixed words written into a record's card
+  without new template attributes. Recovery codes and the MFA key are checked by shape,
+  because only a hash or an encrypted copy is stored.
+- **An inline `<svg>` counts as an illustration unless `aria-hidden="true"`.**
+
+### Contrast (§6.4, §21.1 #14)
+- **Styles are worked out from the rendered HTML plus the parsed CSS**, because most rules
+  set only a text colour and only the page shows the background behind it. Script-drawn
+  rules carrying both colours are checked directly. Elements with `hidden` are checked
+  as if visible (scripts reveal them); pages are checked with and without the `js` class
+  at 412, 820 and 1280 px; the skip links are treated as sitting over the dark top bar,
+  where they are positioned.
+- **UI components (3:1):** focus rings, form-field edges, progress fill against its track
+  and ticked boxes. Button fills aren't checked: the button's text identifies it, and
+  §6.4 itself puts coral fills on light backgrounds.
+- **Admin form fields keep §6.4's input border `#c6d6d2` and add an inset muted bottom
+  edge** for WCAG 1.4.11, the same approach as the public `.control`.
+- **The field app:** `field.css` need not declare `--accent` (the public site's brand
+  setting, which the offline app doesn't load). `ui.js` draws its screens in the
+  browser, so the test checks the server-sent shell in every banner state, the rules that
+  set both colours, and dark text colours on the light surfaces, deciding which rules sit
+  on a dark fill by selector. A full axe scan of the drawn field screens stays §21.2 work
+  for phase 9.
+
+### End-to-end specs
+- **The owner spec** finds the hero image as any CMS image inside `#hero`, uploads a
+  fixture photo with "Upload new", and restores the version just before the live one;
+  the missing-image check is a soft assertion so the headline publish-and-restore is
+  still exercised and reported on every run.
+- **Menu tests stay in one Pixel 7 file** and switch the desktop blocks to 1440×900;
+  timings are measured inside the page from pointer and class-change events, so runner
+  lag can't skew them.
+- **The axe spec finds pages by following links** from Home, `/login` and `/invite`
+  (specs can't load the routers), keeps one page per query type, uses axe's WCAG
+  2.0/2.1/2.2 A and AA rules, and fails on serious or critical issues.
+- **Shared helpers live in `tests/e2e/helpers/`** even though API tests use them too; they
+  take the app's modules as arguments instead of importing `src/`.

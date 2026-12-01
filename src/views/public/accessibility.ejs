@@ -1,3 +1,13 @@
-<%# Accessibility statement (§6.3). Phase 1 stub: heading and intro. Phase 4 adds the
-    editable statement, seeded from docs/ACCESSIBILITY.md and marked "Draft for SRCA review". -%>
+<%# Accessibility statement (§6.3, §16): editable formatted text seeded from the
+    "Statement text" section of docs/ACCESSIBILITY.md, with the "Draft for SRCA review"
+    notice above it until the owner clears that block. -%>
 <%- include("../partials/public/page-hero", { hero }) %>
+
+<section class="section">
+  <div class="wrap stack">
+<% if (cms.value('accessibility.draft_notice') || editMode) { -%>
+    <%- cms.text('accessibility.draft_notice', { tag: 'p', attrs: { class: 'draft-notice' } }) %>
+<% } -%>
+    <%- cms.rich('accessibility.body', { attrs: { class: 'prose' } }) %>
+  </div>
+</section>

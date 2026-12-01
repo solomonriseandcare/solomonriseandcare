@@ -1,6 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
-<rect width="100" height="100" rx="22" fill="#041e26"/>
-<path d="M26 50a24 24 0 0 1 48 0z" fill="#ff6b57"/>
-<rect x="20" y="56" width="60" height="7" rx="3.5" fill="#5fd3c6"/>
-<rect x="30" y="68" width="40" height="7" rx="3.5" fill="#5fd3c6"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100" role="img" aria-labelledby="tile-title">
+<title id="tile-title">Solomon Rise &amp; Care Association</title>
+<!-- The colour icon from brand/logo-icon.svg on a white tile; built by scripts/brand-export.mjs. -->
+<rect width="100" height="100" rx="20" fill="#FFFFFF"/>
+<svg x="9" y="9" width="82" height="82" viewBox="8 -3.5 120 120">
+<g transform="translate(12 7)">
+  <circle cx="56" cy="24" r="13" fill="#F2C14E"/>
+  <path d="M56 3v-3M40 8l-5-6M72 8l5-6" fill="none" stroke="#F2C14E" stroke-width="7" stroke-linecap="round"/>
+  <rect x="13" y="55" width="20" height="37" rx="8" fill="#287A57"/>
+  <rect x="46" y="43" width="20" height="49" rx="8" fill="#123A52"/>
+  <rect x="79" y="31" width="20" height="61" rx="8" fill="#287A57"/>
+  <path d="M7 99h98" fill="none" stroke="#123A52" stroke-width="7" stroke-linecap="round"/>
+</g>
+</svg>
 </svg>

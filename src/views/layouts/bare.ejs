@@ -8,10 +8,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title><%= locals.title ?? '' %></title>
+  <link rel="icon" href="/brand/v1/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/brand/v1/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="/brand/v1/apple-touch-icon.png">
   <link rel="stylesheet" href="<%= asset('/css/site.css') %>">
+  <%# Sign-in and portal buttons follow the brand's accent too (§6.4). %>
+  <link rel="stylesheet" href="/brand.css">
 </head>
 <body class="bare">
-  <% if (flash) { %><div class="flash flash--<%= flash.type %>" role="status"><%= flash.message %></div><% } %>
+  <% if (flash) { %><div class="flash flash--<%= flash.type %>" role="status"<% if (flash.key) { %> data-cms-key="<%= flash.key %>"<% } %>><%= flash.message %></div><% } %>
   <main id="main"><%- body %></main>
 </body>
 </html>

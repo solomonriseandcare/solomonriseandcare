@@ -1,0 +1,215 @@
+<%#
+  One file in Photos & files: the detail panel (§8.4). Preview, description (alt text),
+  caption and credit, whether people are in it, its consent records, "Used on" (every
+  page, pin, project and document using it), Replace and Delete.
+
+  Consent records name community members: only consent.manage sees them (canConsent);
+  viewers see the count. Every change is a plain form; Replace is resized in the
+  browser by public/js/admin/media.js when script runs, and posts as is otherwise.
+  Locals: item, picture, canEdit, canConsent, replaceNeedsAdmin (approval is required
+  and the website shows this file) with replaceInstead, linkable, peopleLabels, limits,
+  values, errors.
+%><%
+  const i = item;
+  const err = (k) => errors[k];
+  const describedBy = (id, k) => `${id}-help${err(k) ? ` ${id}-error` : ''}`;
+  const invalid = (k) => (err(k) ? ' aria-invalid="true"' : '');
+  const useBadge = (u) => (u.live ? ['badge--ok', 'On the website'] : u.draft ? ['badge--waiting', 'In an unpublished draft'] : ['badge--off', 'Private record']);
+  const accept = picture ? 'image/jpeg,image/png,image/webp' : 'application/pdf';
+%>
+<p><a href="/admin/media">Back to Photos &amp; files</a></p>
+<header class="page-header">
+  <h1 class="page-header__title"><%= title %></h1>
+  <p class="page-header__lede">
+    <span class="badge badge--off"><%= i.kindLabel %></span>
+    <% if (i.isExample) { %><span class="badge badge--example">Example</span><% } %>
+  </p>
+</header>
+
+<% if (err('_form')) { %>
+<div class="notice notice--error" role="alert"><p><%= err('_form') %></p></div>
+<% } %>
+
+<section class="panel media-detail__preview" aria-labelledby="preview-title">
+  <h2 id="preview-title">Preview</h2>
+  <% if (i.isPdf) { %>
+  <p><a class="button" href="<%= i.url %>">Download the PDF (<%= i.sizeText %>)</a></p>
+  <% } else { %>
+  <p><img class="media-detail__img" src="<%= i.thumbUrl %>" alt="<%= i.altText || 'This image has no description yet' %>" width="<%= i.box.width %>" height="<%= i.box.height %>" decoding="async"></p>
+  <p><a href="<%= i.url %>" target="_blank" rel="noopener">Open the full-size image<span class="visually-hidden"> (opens in a new tab)</span></a></p>
+  <% } %>
+
+  <% if (i.lock) { %>
+  <div class="notice notice--warning media-lock">
+    <p><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path fill="currentColor" d="M4 7V5a4 4 0 1 1 8 0v2h1v8H3V7zm2 0h4V5a2 2 0 1 0-4 0z"/></svg> <strong><%= i.lock.message %></strong></p>
+    <% if (i.lock.code === 'no_consent' || i.lock.code === 'people_unknown') { %>
+    <p>To use it, link a consent record for everyone who can be recognised in it<% if (canEdit) { %>, or, if nobody can be recognised, answer “No, nobody is in it” below<% } %>.</p>
+    <% } %>
+  </div>
+  <% } else if (i.isPdf) { %>
+  <p class="notice"><%= i.documentPublished ? 'On the Accountability page: anyone can download it.' : 'Not on the website: only staff can open it. Publish it under Website → Documents.' %></p>
+  <% } else { %>
+  <p class="notice">Can be used on the website.</p>
+  <% if (i.kind === 'site_image' && i.peopleInPhoto === 'yes' && !i.consentCount) { %>
+  <p class="notice notice--warning">People can be recognised in this image, but no consent record is linked. Link one for each person shown before you use it on the website.</p>
+  <% } %>
+  <% } %>
+
+  <dl class="details-list">
+    <dt>Size</dt>
+    <dd><%= i.width && i.height ? `${i.width} × ${i.height} pixels, ` : '' %><%= i.sizeText %></dd>
+    <dt>Added</dt>
+    <dd><%= i.addedText %></dd>
+    <% if (i.takenText) { %><dt>Taken</dt><dd><%= i.takenText %></dd><% } %>
+    <% if (i.sourceText) { %>
+    <dt>From</dt>
+    <dd><a href="/admin/entries/<%= i.source.reportId %>">Field entry: <%= i.sourceText %></a></dd>
+    <% } %>
+  </dl>
+</section>
+
+<section class="panel" aria-labelledby="details-title">
+  <h2 id="details-title"><%= picture ? 'Description' : 'Details' %></h2>
+  <% if (canEdit) { %>
+  <form method="post" action="/admin/media/<%= i.id %>" novalidate>
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="expectedUpdatedAt" value="<%= new Date(i.updatedAt).toISOString() %>">
+    <div class="field">
+      <label class="field__label" for="m-alt"><%= picture ? 'Describe this image for people who can’t see it' : 'Short description' %></label>
+      <span class="field__help" id="m-alt-help"><%= picture ? 'What does it show? One or two sentences, for example “Students carrying water containers past the new tank”. Pages use it unless they have their own.' : 'Helps staff find this file. For example “Annual report 2026, signed copy”.' %></span>
+      <textarea id="m-alt" name="altText" rows="3" maxlength="500" aria-describedby="<%= describedBy('m-alt', 'altText') %>"<%- invalid('altText') %>><%= values.altText %></textarea>
+      <% if (err('altText')) { %><p class="field__error" id="m-alt-error"><%= err('altText') %></p><% } %>
+    </div>
+    <div class="field">
+      <label class="field__label" for="m-caption">Caption (optional)</label>
+      <span class="field__help" id="m-caption-help">Shown under the picture on pages that show captions.</span>
+      <textarea id="m-caption" name="caption" rows="2" maxlength="500" aria-describedby="<%= describedBy('m-caption', 'caption') %>"<%- invalid('caption') %>><%= values.caption %></textarea>
+      <% if (err('caption')) { %><p class="field__error" id="m-caption-error"><%= err('caption') %></p><% } %>
+    </div>
+    <div class="field">
+      <label class="field__label" for="m-credit">Credit (optional)</label>
+      <span class="field__help" id="m-credit-help">Who took or made it, if they should be named.</span>
+      <input class="control" id="m-credit" name="credit" type="text" maxlength="200" value="<%= values.credit %>" aria-describedby="<%= describedBy('m-credit', 'credit') %>"<%- invalid('credit') %>>
+      <% if (err('credit')) { %><p class="field__error" id="m-credit-error"><%= err('credit') %></p><% } %>
+    </div>
+    <% if (picture) { %>
+    <fieldset class="fieldset" aria-describedby="<%= describedBy('m-people', 'peopleInPhoto') %>"<%- invalid('peopleInPhoto') %>>
+      <legend class="fieldset__legend">Can people be recognised in it?</legend>
+      <span class="field__help" id="m-people-help">A picture of people can be used on the website only when everyone in it has a consent record that allows photos. Children need their parent’s or guardian’s consent.</span>
+      <ul class="check-list">
+        <% for (const [value, label] of Object.entries(peopleLabels)) { %>
+        <li class="check">
+          <input type="radio" id="m-people-<%= value %>" name="peopleInPhoto" value="<%= value %>"<%= values.peopleInPhoto === value ? ' checked' : '' %>>
+          <label for="m-people-<%= value %>"><%= label %></label>
+        </li>
+        <% } %>
+      </ul>
+      <% if (err('peopleInPhoto')) { %><p class="field__error" id="m-people-error"><%= err('peopleInPhoto') %></p><% } %>
+    </fieldset>
+    <% } %>
+    <p class="button-row"><button type="submit" class="button button--primary">Save</button></p>
+  </form>
+  <% } else { %>
+  <dl class="details-list">
+    <dt>Description</dt><dd><%= i.altText || 'None yet' %></dd>
+    <dt>Caption</dt><dd><%= i.caption || 'None' %></dd>
+    <dt>Credit</dt><dd><%= i.credit || 'None' %></dd>
+    <% if (picture) { %><dt>People in it</dt><dd><%= peopleLabels[i.peopleInPhoto] %></dd><% } %>
+  </dl>
+  <% } %>
+</section>
+
+<% if (picture) { %>
+<section class="panel" id="consents" aria-labelledby="consents-title">
+  <h2 id="consents-title">Consent records</h2>
+  <% if (!canConsent) { %>
+  <p><%= i.consentCount === 1 ? '1 consent record is linked.' : `${i.consentCount} consent records are linked.` %> Only admins and editors can see consent records.</p>
+  <% } else if (i.consents.length) { %>
+  <ul class="needs-content">
+    <% for (const c of i.consents) { %>
+    <li class="needs-content__item">
+      <a href="/admin/consent/<%= c.id %>"><%= c.consenterName %></a>
+      <% if (c.withdrawnAt) { %><span class="badge badge--danger">Withdrawn <%= c.withdrawnText %></span>
+      <% } else if (c.allowsPhoto) { %><span class="badge badge--ok">Agreed to photos</span>
+      <% } else { %><span class="badge badge--off">Did not agree to photos</span><% } %>
+      <% if (c.isExample) { %><span class="badge badge--example">Example</span><% } %>
+      <span class="needs-content__what"><%= c.relationshipLabel %>. Shows <%= c.subjectText %>. Given <%= c.obtainedText %>.</span>
+      <% if (canEdit && !c.withdrawnAt) { %><a href="/admin/media/<%= i.id %>/consents/<%= c.id %>/unlink">Unlink<span class="visually-hidden"> <%= c.consenterName %>’s consent</span></a><% } %>
+    </li>
+    <% } %>
+  </ul>
+  <% } else { %>
+  <p>No consent records are linked to this picture.</p>
+  <% } %>
+
+  <% if (canConsent && canEdit) { %>
+  <form method="post" action="/admin/media/<%= i.id %>/consents">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <% if (linkable.length) { %>
+    <div class="field">
+      <label class="field__label" for="m-consent">Link a consent record</label>
+      <span class="field__help" id="m-consent-help">Choose the record of a person shown in this picture. If it is not in the list, add it in People &amp; consent first.</span>
+      <select class="control" id="m-consent" name="consentId" required aria-describedby="m-consent-help">
+        <option value="">Choose a record</option>
+        <% for (const c of linkable) { %><option value="<%= c.id %>"><%= c.label %></option><% } %>
+      </select>
+    </div>
+    <% } %>
+    <p class="button-row">
+      <% if (linkable.length) { %><button type="submit" class="button">Link this record</button><% } %>
+      <a class="button" href="/admin/consent/new">Add a consent record</a>
+    </p>
+  </form>
+  <% } %>
+</section>
+<% } %>
+
+<section class="panel" aria-labelledby="used-title">
+  <h2 id="used-title">Used on</h2>
+  <% if (i.usedOn.length) { %>
+  <ul class="needs-content">
+    <% for (const u of i.usedOn) { const [cls, text] = useBadge(u); %>
+    <li class="needs-content__item">
+      <% if (u.href) { %><a href="<%= u.href %>"><%= u.label %></a><% } else { %><span><%= u.label %></span><% } %>
+      <span class="badge <%= cls %>"><%= text %></span>
+    </li>
+    <% } %>
+  </ul>
+  <% } else { %>
+  <p>Not used anywhere yet.<% if (!i.isPdf && i.usable) { %> Choose it from any image on the website editor, a map pin or a project page.<% } %></p>
+  <% } %>
+</section>
+
+<% if (canEdit) { %>
+<section class="panel" aria-labelledby="replace-title">
+  <h2 id="replace-title">Replace the file</h2>
+  <% if (replaceNeedsAdmin) { %>
+  <p>This file is on the website now (see “Used on”), so while “Require approval before publishing” is switched on, only an admin can replace it. <%= replaceInstead %></p>
+  <% } else if (i.canReplace) { %>
+  <p class="field__help" id="m-replace-help">Every page that uses it shows the new file straight away. <%= picture ? `Choose a JPEG, PNG or WebP image; it is made smaller (at most ${limits.fullPx} pixels across) before it is sent.` : `Choose a PDF up to ${limits.pdfMb} MB.` %></p>
+  <form method="post" action="/admin/media/<%= i.id %>/replace?_csrf=<%= csrfToken %>" enctype="multipart/form-data" data-media-replace data-media-id="<%= i.id %>">
+    <div class="field">
+      <label class="field__label" for="m-replace">New file</label>
+      <input class="control" id="m-replace" name="file" type="file" accept="<%= accept %>" required aria-describedby="m-replace-help">
+    </div>
+    <p class="button-row"><button type="submit" class="button">Replace</button></p>
+    <p data-media-replace-status role="status"></p>
+  </form>
+  <% } else if (i.kind === 'field_photo') { %>
+  <p>Field photos can’t be replaced: each one is the record of a visit, and its consent covers that exact picture. Upload a new image instead.</p>
+  <% } else { %>
+  <p>This image can’t be replaced because consent records are linked to it, and they cover this exact picture. Upload the new image separately instead.</p>
+  <% } %>
+</section>
+
+<section class="panel" aria-labelledby="delete-title">
+  <h2 id="delete-title">Delete</h2>
+  <% if (i.usedOn.length) { %>
+  <p>It can’t be deleted while it is used. Choose a different <%= picture ? 'picture' : 'file' %> in the places listed under “Used on” first.</p>
+  <% } else { %>
+  <p>Deleting takes it out of Photos &amp; files and off the website. It stays stored for SRCA’s records.</p>
+  <p><a class="button button--danger" href="/admin/media/<%= i.id %>/delete">Delete this file</a></p>
+  <% } %>
+</section>
+<% } %>
+<script type="module" src="<%= asset('/js/admin/media.js') %>"></script>

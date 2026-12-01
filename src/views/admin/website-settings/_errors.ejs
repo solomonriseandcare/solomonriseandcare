@@ -1,0 +1,15 @@
+<%#
+  The message at the top of a refused form. `savedFirst`: the drafts were saved but
+  publishing stopped on a §8.7 guardrail, so the person knows nothing was lost.
+  Locals: errors, savedFirst.
+%>
+<% if (Object.keys(errors).length) { %>
+<div class="notice notice--error" role="alert" id="form-errors">
+  <% if (savedFirst) { %>
+  <p>Your changes are saved as a draft, but they can’t be published yet. Please fix the highlighted parts below, then publish again.</p>
+  <% } else { %>
+  <p>Nothing was saved. Please fix the highlighted parts below.</p>
+  <% } %>
+  <% if (errors._form) { %><p><%= errors._form %></p><% } %>
+</div>
+<% } %>

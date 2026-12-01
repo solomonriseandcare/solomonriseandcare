@@ -4,6 +4,7 @@
 // reach the client; they go to the log with the request id the page shows.
 
 import { ZodError } from 'zod';
+import config from '../config.js';
 import logger from '../logger.js';
 import { helpersFor } from '../services/cms.js';
 
@@ -83,6 +84,23 @@ function classify(err) {
   };
 }
 
+/**
+ * The page the refused form was on, as a path on this site, or null. Only a Referer
+ * from our own origin is used (a cross-site one is the very request CSRF refused), and
+ * only its path and query, so the link can never lead anywhere else.
+ */
+function sameSiteReferer(req) {
+  const referer = req.get('Referer');
+  if (!referer) return null;
+  try {
+    const url = new URL(referer);
+    const own = url.origin === config.publicOrigin || url.origin === `${req.protocol}://${req.get('host')}`;
+    return own && url.pathname.startsWith('/') && !url.pathname.startsWith('//') ? url.pathname + url.search : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Final router: nothing matched. */
 export function notFound(req, res, next) {
   next(new HttpError(404, 'not_found', DEFAULT_MESSAGES[404]));
@@ -124,10 +142,14 @@ export function errorHandler(err, req, res, next) {
       // Errors raised before cmsLocals ran (bad body, session store down) still need
       // the helpers, because error pages are public pages with editable text (§8.1).
       res.locals.cms ??= helpersFor(req);
-      const kind = { 404: 'not_found', 403: 'forbidden', 401: 'forbidden', 429: 'too_many' }[status] ?? 'generic';
+      // A refused CSRF token is nearly always an honest visitor whose session ended
+      // while the form sat open (idle limit, cleared cookies, a sign-in in another tab),
+      // not someone without access, so it gets its own words and a way back (§6.3).
+      const kind = code === 'csrf_failed' ? 'form_expired' : ({ 404: 'not_found', 403: 'forbidden', 401: 'forbidden', 429: 'too_many' }[status] ?? 'generic');
       const title = res.locals.cms.value(`errors.${kind}.title`);
       const layout = req.originalUrl.startsWith('/admin') && req.user ? 'admin' : 'public';
-      return res.renderPage('public/error', { status, kind, title, requestId: req.id }, { layout, onError: plain });
+      const backHref = kind === 'form_expired' ? sameSiteReferer(req) : null;
+      return res.renderPage('public/error', { status, kind, title, requestId: req.id, backHref }, { layout, onError: plain });
     } catch {
       return plain();
     }

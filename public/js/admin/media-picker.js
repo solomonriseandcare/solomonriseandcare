@@ -1,0 +1,353 @@
+// The image picker every editing screen embeds (§8.3 "Replace image (opens the
+// library)", §8.4 "the image picker offers usable field photos alongside website
+// images", §9.5 the pin editor's "library / upload" photo sources).
+//
+// It lists only pictures the public may see (GET /api/admin/media?filter=picker, which
+// reads v_media_public_usable), so a screen can't save a photo that publishing would
+// refuse for lack of consent (§8.7). It can also upload a new image (resize.js), which
+// becomes a website image and is chosen at once.
+//
+// Two ways to use it:
+//
+// 1. No script of your own: a button names the field it fills.
+//      <input type="hidden" id="cover" name="coverMediaId" value="…">
+//      <img id="cover-preview" src="…" alt="" width="240" height="160" hidden>
+//      <button type="button" class="button" data-media-picker="#cover"
+//              data-media-picker-preview="#cover-preview"
+//              data-media-picker-title="Choose the cover photo">Choose from Photos &amp; files</button>
+//      <script type="module" src="<%= asset('/js/admin/media-picker.js') %>"></script>
+//    Choosing sets the field's value (a <select> gains the option if it lacks it),
+//    fires `input` and `change` on it, updates the preview <img>, and fires
+//    `media-picked` (detail: the item) on the button. data-media-picker-upload="false"
+//    hides the upload part (for viewers, who can't upload).
+//
+// 2. From a script:
+//      import { openMediaPicker } from '/js/admin/media-picker.js';
+//      const item = await openMediaPicker({ title: 'Choose an image', selectedId });
+//      // null when cancelled, else {id, label, altText, width, height, thumbUrl, url, kind, …}
+//
+// Accessibility: a modal <dialog> (focus stays inside, Escape cancels, focus returns
+// to the button that opened it); the pictures are one radio group, so arrow keys move
+// between them and each is announced with its description; result counts and upload
+// progress are announced in a live region. Styles are set through element.style so the
+// dialog needs nothing from the page's stylesheet beyond the shared admin classes.
+
+import { adminFetch, toast } from './shell.js';
+import { kindOf, uploadToLibrary } from './resize.js';
+
+const SHOW_OPTIONS = [
+  ['', 'All pictures you can use'],
+  ['site_image', 'Website images'],
+  ['field_photo', 'Field photos'],
+];
+
+let seq = 0;
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') node.className = v;
+    else if (k === 'text') node.textContent = v;
+    else if (k === 'style') Object.assign(node.style, v);
+    else if (k.startsWith('aria-') || k.startsWith('data-') || k === 'for' || k === 'role') node.setAttribute(k, v);
+    else node[k] = v;
+  }
+  node.append(...children.filter(Boolean));
+  return node;
+}
+
+/**
+ * Open the picker and wait for a choice.
+ * @param {{ title?: string, selectedId?: string|null, allowUpload?: boolean }} [opts]
+ * @returns {Promise<object|null>} the chosen library item, or null when cancelled
+ */
+export function openMediaPicker({ title = 'Choose an image', selectedId = null, allowUpload = true } = {}) {
+  seq += 1;
+  const id = `media-picker-${seq}`;
+  const opener = document.activeElement;
+  const items = new Map();
+  let page = 1;
+  let pageCount = 1;
+  let chosen = selectedId;
+  let loading = null;
+
+  const heading = el('h2', { class: 'confirm-dialog__heading', id: `${id}-title`, text: title });
+  const intro = el('p', {
+    class: 'field__help',
+    id: `${id}-intro`,
+    text: 'Only pictures that may be shown on the website are listed: website images, and field photos whose consent allows it.',
+  });
+
+  const search = el('input', { class: 'control', type: 'search', id: `${id}-q`, maxLength: 100 });
+  const show = el('select', { class: 'control', id: `${id}-kind` }, ...SHOW_OPTIONS.map(([value, label]) => el('option', { value, text: label })));
+  const searchButton = el('button', { type: 'button', class: 'button', text: 'Search' });
+  const filters = el(
+    'div',
+    { role: 'search', style: { display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'end' } },
+    el('div', { class: 'field', style: { flex: '1 1 16rem', margin: '0' } }, el('label', { class: 'field__label', for: search.id, text: 'Description, caption or project contains' }), search),
+    el('div', { class: 'field', style: { flex: '0 1 14rem', margin: '0' } }, el('label', { class: 'field__label', for: show.id, text: 'Show' }), show),
+    searchButton,
+  );
+
+  const status = el('p', { role: 'status', style: { margin: '1rem 0 0.5rem' } });
+  const grid = el('div', {
+    style: {
+      display: 'grid',
+      gridTemplateColumns: 'repeat(auto-fill, minmax(10rem, 1fr))',
+      gap: '0.75rem',
+      maxHeight: 'min(40vh, 28rem)',
+      overflowY: 'auto',
+      padding: '0.25rem',
+    },
+  });
+  const group = el('fieldset', { class: 'fieldset', style: { margin: '0', padding: '0', border: '0' } }, el('legend', { class: 'visually-hidden', text: 'Pictures' }), grid);
+  // .button sets display, which beats the hidden attribute, so visibility is set here.
+  const more = el('button', { type: 'button', class: 'button', text: 'Show more pictures', style: { marginTop: '0.75rem', display: 'none' } });
+
+  const uploadInput = el('input', { class: 'control', type: 'file', id: `${id}-upload`, accept: 'image/jpeg,image/png,image/webp' });
+  const uploadBar = el('progress', { max: 1, value: 0, hidden: true, 'aria-label': 'Upload progress' });
+  const uploadStatus = el('p', { class: 'field__help', role: 'status' });
+  const upload = allowUpload
+    ? el(
+        'div',
+        { class: 'field', style: { marginTop: '1.25rem' } },
+        el('label', { class: 'field__label', for: uploadInput.id, text: 'Or upload a new image' }),
+        el('span', { class: 'field__help', id: `${id}-upload-help`, text: 'JPEG, PNG or WebP. It is made smaller and hidden camera details are removed before it is sent.' }),
+        uploadInput,
+        uploadBar,
+        uploadStatus,
+      )
+    : null;
+  if (upload) uploadInput.setAttribute('aria-describedby', `${id}-upload-help`);
+
+  const cancel = el('button', { type: 'button', class: 'button', text: 'Cancel' });
+  const use = el('button', { type: 'button', class: 'button button--primary', text: 'Use this picture', disabled: !chosen });
+  const buttons = el('div', { class: 'button-row', style: { justifyContent: 'flex-end', marginTop: '1.5rem' } }, cancel, use);
+
+  const body = el('div', { class: 'confirm-dialog__form' }, heading, intro, filters, status, group, more, upload, buttons);
+  const dialog = el(
+    'dialog',
+    {
+      class: 'confirm-dialog media-picker',
+      'aria-labelledby': heading.id,
+      'aria-describedby': intro.id,
+      style: { width: 'min(64rem, calc(100vw - 2rem))', maxHeight: 'calc(100vh - 2rem)', overflowY: 'auto' },
+    },
+    body,
+  );
+
+  function markChosen() {
+    for (const option of grid.querySelectorAll('label')) {
+      const radio = option.querySelector('input');
+      option.style.borderColor = radio.checked ? 'var(--ink)' : 'var(--line)';
+      option.style.boxShadow = radio.checked ? '0 0 0 2px var(--ink)' : '';
+    }
+    use.disabled = !chosen;
+  }
+
+  function option(item) {
+    items.set(item.id, item);
+    const radio = el('input', { type: 'radio', name: `${id}-choice`, value: item.id, checked: item.id === chosen, class: 'visually-hidden' });
+    const w = 160;
+    const h = item.width && item.height ? Math.max(1, Math.round((w * item.height) / item.width)) : 120;
+    const img = el('img', { src: item.thumbUrl, alt: '', width: w, height: h, loading: 'lazy', decoding: 'async', style: { width: '100%', height: 'auto', borderRadius: '8px' } });
+    const label = el(
+      'label',
+      {
+        style: {
+          // Positioned, so the visually hidden radio stays inside its card and
+          // focusing it never scrolls the list somewhere else.
+          position: 'relative',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '0.375rem',
+          padding: '0.5rem',
+          border: '2px solid var(--line)',
+          borderRadius: '12px',
+          background: 'var(--white)',
+          cursor: 'pointer',
+        },
+      },
+      radio,
+      img,
+      el('span', { text: item.label }),
+      el('span', { class: 'field__help', text: [item.kindLabel, item.project?.name, item.isExample ? 'Example' : null].filter(Boolean).join(' · ') }),
+    );
+    // The radio is visually hidden, so its focus ring is drawn on the card instead
+    // (WCAG 2.4.7).
+    radio.addEventListener('focus', () => {
+      label.style.outline = '2px solid var(--ink)';
+      label.style.outlineOffset = '2px';
+    });
+    radio.addEventListener('blur', () => {
+      label.style.outline = '';
+    });
+    radio.addEventListener('change', () => {
+      chosen = item.id;
+      markChosen();
+    });
+    // A double click is the quick way to choose; the button is the way for everyone.
+    label.addEventListener('dblclick', () => {
+      chosen = item.id;
+      finish(item);
+    });
+    return label;
+  }
+
+  async function load({ append = false } = {}) {
+    const params = new URLSearchParams({ filter: 'picker', page: String(page) });
+    if (search.value.trim()) params.set('q', search.value.trim());
+    if (show.value) params.set('kind', show.value);
+    const request = adminFetch(`/api/admin/media?${params}`);
+    loading = request;
+    status.textContent = 'Loading pictures…';
+    try {
+      const data = await request;
+      if (loading !== request) return; // a newer search has started
+      pageCount = data.pageCount;
+      if (!append) grid.replaceChildren();
+      grid.append(...data.items.map(option));
+      const hasMore = data.page < pageCount;
+      more.style.display = hasMore ? '' : 'none';
+      status.textContent = data.total
+        ? `${data.total === 1 ? '1 picture' : `${data.total} pictures`}${hasMore ? `, showing ${grid.children.length}` : ''}.`
+        : search.value.trim()
+          ? 'No pictures match. Try another word.'
+          : 'No pictures can be used on the website yet. Upload one below, or approve field photos in Field entries.';
+      markChosen();
+    } catch (err) {
+      status.textContent = err.message;
+    }
+  }
+
+  function runSearch() {
+    page = 1;
+    load();
+  }
+
+  let resolveChoice;
+  const result = new Promise((resolve) => {
+    resolveChoice = resolve;
+  });
+  let settled = false;
+  function finish(item) {
+    if (settled) return;
+    settled = true;
+    resolveChoice(item ?? null);
+    dialog.close();
+  }
+
+  searchButton.addEventListener('click', runSearch);
+  show.addEventListener('change', runSearch);
+  search.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      runSearch();
+    }
+  });
+  more.addEventListener('click', () => {
+    page += 1;
+    load({ append: true });
+  });
+  cancel.addEventListener('click', () => finish(null));
+  use.addEventListener('click', () => finish(chosen ? items.get(chosen) ?? { id: chosen } : null));
+  dialog.addEventListener('close', () => {
+    if (!settled) {
+      settled = true;
+      resolveChoice(null); // Escape
+    }
+    dialog.remove();
+    if (opener instanceof HTMLElement) opener.focus();
+  });
+
+  uploadInput.addEventListener('change', async () => {
+    const file = uploadInput.files?.[0];
+    uploadInput.value = '';
+    if (!file) return;
+    if (kindOf(file) !== 'image') {
+      uploadStatus.textContent = 'Choose a JPEG, PNG or WebP image.';
+      return;
+    }
+    uploadInput.disabled = true;
+    try {
+      const out = await uploadToLibrary(file, {
+        onStage: (stage) => {
+          uploadStatus.textContent = stage === 'preparing' ? 'Making it smaller and removing hidden camera details…' : 'Sending…';
+          uploadBar.hidden = stage !== 'sending';
+        },
+        onProgress: (fraction) => {
+          uploadBar.value = fraction;
+          uploadStatus.textContent = `Sending… ${Math.round(fraction * 100)}%`;
+        },
+      });
+      uploadBar.hidden = true;
+      chosen = out.item.id;
+      if (!items.has(out.item.id)) grid.prepend(option(out.item));
+      markChosen();
+      uploadStatus.textContent = `${out.duplicate ? 'It was already in Photos & files' : 'Uploaded'} and chosen. Describe it in Photos & files, or where you use it, so everyone can understand it.`;
+      grid.querySelector(`input[value="${CSS.escape(out.item.id)}"]`)?.focus();
+    } catch (err) {
+      uploadBar.hidden = true;
+      uploadStatus.textContent = `Not uploaded: ${err.message}`;
+    } finally {
+      uploadInput.disabled = false;
+    }
+  });
+
+  document.body.append(dialog);
+  dialog.showModal();
+  search.focus();
+  load();
+  return result;
+}
+
+// ---------------------------------------------------------------------------------
+// The no-script-of-your-own wiring: [data-media-picker] buttons
+
+function fillTarget(button, item) {
+  const target = document.querySelector(button.dataset.mediaPicker);
+  if (target) {
+    if (target instanceof HTMLSelectElement && ![...target.options].some((o) => o.value === item.id)) {
+      target.append(new Option(item.label ?? 'The picture you chose', item.id));
+    }
+    target.value = item.id;
+    target.dispatchEvent(new Event('input', { bubbles: true }));
+    target.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  const preview = button.dataset.mediaPickerPreview ? document.querySelector(button.dataset.mediaPickerPreview) : null;
+  if (preview instanceof HTMLImageElement) {
+    const w = Number(preview.getAttribute('width')) || 240;
+    preview.src = item.thumbUrl;
+    preview.alt = item.altText ?? '';
+    if (item.width && item.height) preview.setAttribute('height', String(Math.max(1, Math.round((w * item.height) / item.width))));
+    preview.hidden = false;
+  }
+  button.dispatchEvent(new CustomEvent('media-picked', { bubbles: true, detail: item }));
+}
+
+function wire() {
+  // The once-only flag must not be named data-media-picker: <html> would then match
+  // the button selector below, and every click on the page would open a picker.
+  const root = document.documentElement;
+  if (root.dataset.mediaPickerWired === 'ready') return;
+  root.dataset.mediaPickerWired = 'ready';
+  document.addEventListener('click', async (event) => {
+    const button = event.target instanceof Element ? event.target.closest('button[data-media-picker]') : null;
+    if (!button || button.disabled) return;
+    event.preventDefault();
+    const target = button.dataset.mediaPicker ? document.querySelector(button.dataset.mediaPicker) : null;
+    try {
+      const item = await openMediaPicker({
+        title: button.dataset.mediaPickerTitle || undefined,
+        selectedId: target?.value || null,
+        allowUpload: button.dataset.mediaPickerUpload !== 'false',
+      });
+      if (item) fillTarget(button, item);
+    } catch (err) {
+      toast(err.message || 'The picture list could not be opened.', { type: 'error' });
+    }
+  });
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire, { once: true });
+else wire();

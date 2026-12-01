@@ -165,7 +165,7 @@ export const ADMIN_AREAS = Object.freeze(
       href: '/admin/settings',
       capability: 'settings.manage',
       tip: 'Options for the whole system, such as working days and example data.',
-      guide: 'getting-around',
+      guide: 'settings',
       soon: 'Change options for the whole system, such as working days, the reply time limit and whether example data is shown.',
     },
     {

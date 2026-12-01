@@ -26,7 +26,7 @@ import { z } from 'zod';
 import db from '../db.js';
 import { audit } from './audit.js';
 import { HttpError } from '../middleware/errors.js';
-import { clearCache, sanitizeRich, richTextLength, safeHref } from './cms.js';
+import { clearCache, sanitizeRich, richTextLength, safeHref, showsStartingPlaceholder } from './cms.js';
 import { REGISTRY_BY_KEY } from '../content/registry.js';
 
 // ---------------------------------------------------------------------------------
@@ -62,8 +62,9 @@ const KIND_CONFIG = {
     prepare: prepareContentBlock,
     checkPublish: checkContentBlock,
     mediaFields: ['media_id'],
-    // Once the owner publishes their own words, the §8.8 checklist stops counting it.
-    onPublish: () => ({ is_placeholder: false }),
+    // Once the owner publishes their own words, the §8.8 checklist stops counting it;
+    // a restored starting sentence is still the placeholder, so it keeps counting.
+    onPublish: async (trx, block, version) => ({ is_placeholder: await showsStartingPlaceholder(trx, block, version) }),
   },
   project: {
     table: 'projects',
@@ -435,7 +436,7 @@ export async function publish(kind, recordId, opts = {}) {
         approval_requested_by: null,
         approval_requested_at: null,
         approval_note: null,
-        ...(cfg.onPublish ? cfg.onPublish(record) : {}),
+        ...(cfg.onPublish ? await cfg.onPublish(trx, record, draft) : {}),
       })
       .returning('*');
     const snapshot = (v) => (v ? { versionId: v.id, versionNo: v.version_no, ...fieldsOf(cfg, v) } : null);

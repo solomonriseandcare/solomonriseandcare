@@ -1,3 +1,37 @@
-<%# University project board (§6.3, §9.10). Phase 1 stub: heading and intro. Phase 7 adds
-    the open problems, how it works, funded teams and the university inquiry form. -%>
+<%# University project board (§6.3, §9.10). Phase 4: the page copy, "How it works"
+    and the university partnership inquiry form (type university). The open problems
+    and the funded teams come from their own tables in phase 7: their two slots are
+    marked below, and until then the Open problems section says there are none (true:
+    nothing can be opened before phase 7). -%>
 <%- include("../partials/public/page-hero", { hero }) %>
+
+<section class="section" id="open-problems" aria-labelledby="universities-problems-heading">
+  <div class="wrap">
+    <%- cms.text('universities.problems.heading', { tag: 'h2', attrs: { id: 'universities-problems-heading' } }) %>
+    <%# PHASE 7 SLOT: the open problems board (pillar, skills wanted, funding available,
+        closing date and Apply for each open problem, §6.3, §9.10). It replaces this
+        empty-state sentence whenever at least one problem is open. -%>
+    <%- cms.text('universities.problems.empty', { tag: 'p' }) %>
+  </div>
+</section>
+
+<section class="section section--sand" aria-labelledby="universities-how-heading">
+  <div class="wrap">
+    <%- cms.text('universities.how.heading', { tag: 'h2', attrs: { id: 'universities-how-heading' } }) %>
+    <%- cms.rich('universities.how.body', { attrs: { class: 'prose lede' } }) %>
+  </div>
+</section>
+
+<%# PHASE 7 SLOT: Funded teams and their milestone progress, published only (§6.3),
+    under the heading universities.funded.heading; the section is left out while no
+    funded team is published, so the page never shows an empty heading. -%>
+
+<section class="section" id="message-form" aria-labelledby="universities-form-heading">
+  <div class="wrap form-section">
+    <%- cms.text('universities.form.heading', { tag: 'h2', attrs: { id: 'universities-form-heading' } }) %>
+<% if (cms.value('universities.form.intro') || editMode) { -%>
+    <%- cms.text('universities.form.intro', { tag: 'p', attrs: { class: 'lede' } }) %>
+<% } -%>
+    <%- include('../partials/public/inquiry-form') %>
+  </div>
+</section>

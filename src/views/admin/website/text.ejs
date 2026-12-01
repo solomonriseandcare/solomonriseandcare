@@ -1,0 +1,125 @@
+<%#
+  Website → All text & images (§8.3 "Non-visual alternative"): every block and list,
+  searchable, grouped by page and section, with the same controls as the visual
+  editor. Each item's Edit button opens those controls in place (editor.js); the list
+  itself, the search and the page filter work without JavaScript, so everything can be
+  found and read with the keyboard alone.
+  Locals: pages, page (chosen page name or null), q, groups [{page, label, path, drafts,
+  sections [{section, blocks}], lists}], found, plural, editorData, canEdit, canPublish,
+  sendForApproval.
+%><%
+  let seq = 0;
+  const nextId = () => `item-${++seq}`;
+%>
+<link rel="stylesheet" href="<%= asset('/css/editor.css') %>">
+<header class="page-header">
+  <h1 class="page-header__title">All text &amp; images</h1>
+  <p class="page-header__lede">Every text and picture on the public website, grouped by page and section. Choose <strong>Edit</strong> to change one; changes save as drafts by themselves.</p>
+</header>
+
+<% if (!canEdit) { %>
+<p class="notice">You can read everything here. Only editors and admins can change the website.</p>
+<% } else if (sendForApproval) { %>
+<p class="notice notice--warning">Approval is switched on: <strong>Send for approval</strong> sends your changes to an admin, who publishes them.</p>
+<% } %>
+
+<form class="panel text-search" method="get" action="/admin/website/text" role="search" aria-label="Search the website’s text">
+  <div class="field">
+    <label class="field__label" for="text-q">Search</label>
+    <span class="field__help" id="text-q-help">Words from a label or from the text itself, for example “headline” or “donate”.</span>
+    <input type="search" id="text-q" name="q" value="<%= q %>" aria-describedby="text-q-help" maxlength="200">
+  </div>
+  <div class="field">
+    <label class="field__label" for="text-page">Page</label>
+    <select id="text-page" name="page">
+      <option value="">All pages</option>
+      <% for (const p of pages) { %>
+      <option value="<%= p.name %>"<%= p.name === page ? ' selected' : '' %>><%= p.label %></option>
+      <% } %>
+    </select>
+  </div>
+  <div class="button-row">
+    <button type="submit" class="button button--primary">Search</button>
+    <% if (q || page) { %><a class="button" href="/admin/website/text">Show everything</a><% } %>
+  </div>
+</form>
+
+<p role="status"><%= found ? `${plural(found, 'result')}${q ? ` for “${q}”` : ''}${page ? ` on ${page}` : ''}.` : `Nothing matches${q ? ` “${q}”` : ''}. Try another word, or choose All pages.` %></p>
+
+<% if (groups.length > 1) { %>
+<nav class="panel text-contents" aria-labelledby="text-contents-title">
+  <h2 id="text-contents-title" class="text-contents__title">Pages</h2>
+  <ul class="text-contents__list">
+    <% groups.forEach((g, i) => { %>
+    <li><a href="#page-<%= i %>"><%= g.label %></a><% if (g.drafts) { %> <span class="badge badge--waiting"><%= plural(g.drafts, 'draft') %></span><% } %></li>
+    <% }) %>
+  </ul>
+</nav>
+<% } %>
+
+<% groups.forEach((g, gi) => { %>
+<section class="admin-section text-page" aria-labelledby="page-<%= gi %>" data-text-page="<%= g.page %>">
+  <div class="text-page__head">
+    <h2 id="page-<%= gi %>" tabindex="-1"><%= g.label %></h2>
+    <ul class="action-list">
+      <% if (g.path) { %><li><a href="/admin/website/edit?page=<%= encodeURIComponent(g.page) %>">Edit this page visually</a></li><% } %>
+    </ul>
+    <% if (canPublish) { %>
+    <button type="button" class="button button--primary" data-publish-page="<%= g.page %>" data-publish-label="<%= g.label %>"><%= sendForApproval ? 'Send this page’s changes for approval' : 'Publish changes on this page' %></button>
+    <% } %>
+  </div>
+
+  <% for (const s of g.sections) { %>
+  <h3 class="text-page__section"><%= s.section %></h3>
+  <ul class="text-list">
+    <% for (const b of s.blocks) { const id = nextId(); %>
+    <li class="text-item" data-block-key="<%= b.key %>">
+      <div class="text-item__head">
+        <span class="text-item__label" id="<%= id %>-label"><%= b.label %></span>
+        <span class="text-item__badges" data-block-badges>
+          <% if (b.isPlaceholder) { %><span class="badge badge--needs">Needs SRCA content</span><% } %>
+          <% if (b.hasDraft) { %><span class="badge badge--waiting">Draft</span><% } %>
+          <% if (b.approval) { %><span class="badge badge--waiting">Waiting for approval</span><% } %>
+        </span>
+      </div>
+      <div data-block-value><%- include('_value', { v: b.current, type: b.type }) %></div>
+      <% if (b.help) { %><p class="field__help"><%= b.help %></p><% } %>
+      <button type="button" class="button" data-edit-block="<%= b.key %>" aria-expanded="false" aria-controls="<%= id %>-editor"><%= canEdit ? 'Edit' : 'Details' %><span class="visually-hidden">: <%= b.label %></span></button>
+      <div class="text-item__editor" id="<%= id %>-editor" role="region" aria-labelledby="<%= id %>-label" hidden></div>
+    </li>
+    <% } %>
+  </ul>
+  <% } %>
+
+  <% for (const l of g.lists) { const id = nextId(); const first = l.fields.find((f) => f.type === 'text'); %>
+  <h3 class="text-page__section"><%= l.label %> <span class="text-page__kind">(list)</span></h3>
+  <div class="text-item text-item--list" data-list-key="<%= l.key %>">
+    <% if (l.items.length) { %>
+    <ol class="text-list__items">
+      <% for (const it of l.items) { const t = first ? it.fields[first.name]?.current?.textValue : null; %>
+      <li><%= t || 'Untitled item' %><% if (it.isDraft) { %> <span class="badge badge--waiting">New, not published</span><% } %></li>
+      <% } %>
+    </ol>
+    <% } else { %>
+    <p>This list is empty, so the page shows its “nothing here yet” sentence.</p>
+    <% } %>
+    <button type="button" class="button" data-edit-list="<%= l.key %>" aria-expanded="false" aria-controls="<%= id %>-editor"><%= canEdit ? 'Edit this list' : 'See this list' %><span class="visually-hidden">: <%= l.label %></span></button>
+    <div class="text-item__editor" id="<%= id %>-editor" role="region" aria-label="<%= l.label %>" hidden></div>
+  </div>
+  <% } %>
+</section>
+<% }) %>
+
+<dialog class="editor-dialog" data-publish-dialog aria-labelledby="publish-dialog-title">
+  <form method="dialog" class="editor-dialog__form">
+    <h2 id="publish-dialog-title" data-publish-title>Publish changes</h2>
+    <div data-publish-body></div>
+    <div class="button-row">
+      <button type="button" class="button button--primary" data-publish-confirm>Publish now</button>
+      <button type="submit" class="button" value="cancel">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<script type="application/json" id="site-editor-data"><%- jsonForScript(editorData) %></script>
+<script type="module" src="<%= asset('/js/admin/editor.js') %>"></script>

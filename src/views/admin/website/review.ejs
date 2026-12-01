@@ -1,0 +1,103 @@
+<%#
+  Review one page's changes sent for approval (§8.5): the live page and the draft side
+  by side, each change's live and draft value, then Approve (publishes them) or Send
+  back with a note. Both forms post the keys shown here, so only what the admin saw is
+  decided. Works without JavaScript.
+  Locals: page, label, path, group ({blocks [block + liveText, draftText], by, since})
+  or null, summary ({problems, warnings}) or null, plural.
+%>
+<link rel="stylesheet" href="<%= asset('/css/editor.css') %>">
+<p><a href="/admin/approvals">← Approvals</a></p>
+<header class="page-header">
+  <h1 class="page-header__title">Review changes on <%= label %></h1>
+  <% if (group) { %>
+  <p class="page-header__lede"><%= plural(group.blocks.length, 'change') %> sent for approval<%= group.by.length ? ` by ${group.by.join(', ')}` : '' %>. The website shows the live version until you approve.</p>
+  <% } %>
+</header>
+
+<% if (!group) { %>
+<%- include('../../partials/admin/empty', { emptyTitle: 'Nothing is waiting on this page.', emptyText: 'These changes were already approved or sent back, or the editor discarded them.', emptyAction: { href: '/admin/approvals', label: 'Back to Approvals' } }) %>
+<% } else { %>
+
+<% if (path) { %>
+<section class="admin-section" aria-labelledby="review-preview-title">
+  <h2 id="review-preview-title">Live and draft, side by side</h2>
+  <div class="review-compare">
+    <figure class="review-compare__side">
+      <figcaption class="review-compare__caption">Live: what visitors see now</figcaption>
+      <iframe class="review-compare__frame" src="<%= path %>" title="<%= label %> as visitors see it now" loading="lazy"></iframe>
+    </figure>
+    <figure class="review-compare__side">
+      <figcaption class="review-compare__caption">Draft: after you approve</figcaption>
+      <iframe class="review-compare__frame" src="<%= path %>?preview=1" title="<%= label %> with the changes waiting for approval" loading="lazy"></iframe>
+    </figure>
+  </div>
+  <p class="field__help">The draft view shows every unpublished change on this page, including any not sent for approval yet. Only the changes listed below are published when you approve.</p>
+</section>
+<% } %>
+
+<section class="admin-section" aria-labelledby="review-changes-title">
+  <h2 id="review-changes-title">The changes</h2>
+  <div class="table-wrap">
+    <table class="table review-table">
+      <caption class="visually-hidden">Each change with its live and draft value</caption>
+      <thead>
+        <tr><th scope="col">What</th><th scope="col">Live now</th><th scope="col">Draft</th></tr>
+      </thead>
+      <tbody>
+        <% for (const b of group.blocks) { %>
+        <tr>
+          <th scope="row">
+            <%= b.label %><br><span class="field__help"><%= b.section %><%= b.list ? ` · ${b.list.itemStatus === 'draft' ? 'new item' : 'item'} in ${b.list.label}` : '' %></span>
+            <% if (b.approval?.changedSince) { %><br><span class="badge badge--waiting">Changed after it was sent</span><% } %>
+          </th>
+          <td><%- include('_value', { v: b.live, type: b.type, emptyText: 'Not on the website yet' }) %></td>
+          <td><%- include('_value', { v: b.current, type: b.type }) %></td>
+        </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<% if (summary && summary.problems.length) { %>
+<div class="notice notice--error" role="alert">
+  <p>These changes can’t be published yet:</p>
+  <ul>
+    <% for (const p of summary.problems) { %><li><strong><%= p.label %>:</strong> <%= p.message %></li><% } %>
+  </ul>
+  <p>Send them back with a note so the editor can fix them.</p>
+</div>
+<% } %>
+<% if (summary && summary.warnings.length) { %>
+<div class="notice notice--warning">
+  <p>Please check before approving:</p>
+  <ul>
+    <% for (const w of summary.warnings) { %><li><strong><%= w.label %>:</strong> <%= w.message %></li><% } %>
+  </ul>
+</div>
+<% } %>
+
+<div class="review-decide">
+  <form class="panel" method="post" action="/admin/website/review/approve">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="page" value="<%= page %>">
+    <% for (const b of group.blocks) { %><input type="hidden" name="keys" value="<%= b.key %>"><% } %>
+    <h2>Approve</h2>
+    <p>Publishes <%= group.blocks.length === 1 ? 'this change' : `these ${group.blocks.length} changes` %> on the website now.</p>
+    <button type="submit" class="button button--primary"<%= summary && summary.problems.length ? ' disabled' : '' %>>Approve and publish</button>
+  </form>
+  <form class="panel" method="post" action="/admin/website/review/send-back">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="page" value="<%= page %>">
+    <% for (const b of group.blocks) { %><input type="hidden" name="keys" value="<%= b.key %>"><% } %>
+    <h2>Send back with a note</h2>
+    <div class="field">
+      <label class="field__label" for="send-back-note">Note for the editor</label>
+      <span class="field__help" id="send-back-note-help">Say what to change. The website stays as it is, and the changes stay as drafts.</span>
+      <textarea id="send-back-note" name="note" required maxlength="1000" aria-describedby="send-back-note-help"></textarea>
+    </div>
+    <button type="submit" class="button">Send back</button>
+  </form>
+</div>
+<% } %>

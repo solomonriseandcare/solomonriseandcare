@@ -10,6 +10,11 @@
       days, and "% answered within 5 business days" (phase 6).
     - Recent activity, for people who can see Activity history.
 
+  Phase 4 (Website): the "Website changes waiting" card may carry `idleHint` (shown
+  at 0) and `extra` {text, href}: saved website drafts nobody has published.
+  needsContent [{page, section, href, items: [{key, label, href}]}] links each
+  placeholder to the screen where it is filled in.
+
   Phase 3 locals (people who can see projects only): onSchedule {pct, kept, overdue}
   from services/progress.js overallOnSchedule(), and projects [{id, name, isExample,
   progress, nextDueText}], the 5 most recently updated active projects.
@@ -29,7 +34,8 @@
         <span class="home-card__count"><%= card.count %></span>
         <span class="home-card__label"><%= card.label %></span>
       </a>
-      <p class="home-card__hint"><%= card.count === 0 ? 'Nothing waiting right now.' : card.hint %></p>
+      <p class="home-card__hint"><%= card.count === 0 ? (card.idleHint ?? 'Nothing waiting right now.') : card.hint %></p>
+      <% if (card.extra) { %><p class="home-card__hint"><a href="<%= card.extra.href %>"><%= card.extra.text %></a></p><% } %>
     </li>
     <% } %>
   </ul>
@@ -89,9 +95,13 @@
   <ul class="needs-content">
     <% for (const s of needsContent) { %>
     <li class="needs-content__item">
-      <a href="/admin/website?page=<%= encodeURIComponent(s.page) %>"><%= s.page %>: <%= s.section %></a>
+      <a href="<%= s.href %>"><%= s.page %>: <%= s.section %></a>
       <span class="badge badge--needs">Needs SRCA content</span>
-      <span class="needs-content__what"><%= s.labels.join(' · ') %></span>
+      <ul class="needs-content__what">
+        <% for (const it of s.items) { %>
+        <li><a href="<%= it.href %>" data-needs-key="<%= it.key %>"><%= it.label %></a></li>
+        <% } %>
+      </ul>
     </li>
     <% } %>
   </ul>

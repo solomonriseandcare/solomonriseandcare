@@ -444,6 +444,22 @@ h4 {
   white-space: nowrap;
 }
 
+/* The mark is sized by height so a replacement logo with another shape (Brand
+   settings, §6.4) keeps its own proportions; 32px clears brand/BRAND_GUIDE.md's
+   24px minimum for the icon. */
+.site-top__mark {
+  display: block;
+  flex: none;
+  width: auto;
+  height: 32px;
+}
+
+.site-top__names {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
 .site-top__wordmark {
   font-size: 18px;
   font-weight: 700;
@@ -1113,6 +1129,48 @@ textarea.control {
   list-style: none;
 }
 
+/* The shared inquiry form (partials/public/inquiry-form.ejs). "I'm getting in touch
+   as: Donor · Change" is a native <details>, so "Change" is styled as the link it acts
+   like; the error list takes focus after a refused submit (forms.js), and that
+   programmatic focus needs a visible ring even where :focus-visible stays off. */
+.inquiry-type {
+  margin: 0 0 18px;
+}
+
+.inquiry-type__summary {
+  min-height: 24px;
+  cursor: pointer;
+}
+
+.inquiry-type__change {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.inquiry-type__separator {
+  color: var(--muted);
+}
+
+.inquiry-form__errors,
+.inquiry-form__project {
+  margin: 0 0 18px;
+}
+
+.inquiry-form__errors:focus {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.inquiry-form__errors-title {
+  margin: 0 0 8px;
+  font-weight: 700;
+}
+
+.inquiry-form__error-list {
+  margin: 0;
+  padding-left: 20px;
+}
+
 /* ---------------------------------------------------------------------------------
  * Notices (#eef6f4, §6.4) and one-off flash messages after a form post.
  * ------------------------------------------------------------------------------- */
@@ -1579,6 +1637,313 @@ progress::-moz-progress-bar {
 
 .page-hero__intro + .page-hero__pills {
   margin-top: 24px;
+}
+
+/* ---------------------------------------------------------------------------------
+ * Phase 4 pages (§6.3): Home's sections, About, Accountability, Contact, Get involved,
+ * Donate, Universities, Nonprofits, Privacy and Accessibility.
+ * ------------------------------------------------------------------------------- */
+
+/* Home's hero band. The tour (phase 5) replaces the band with its sticky stage; until
+   then the band is tall enough to read as the start of the page, not a page title. */
+.home-top {
+  padding-block: clamp(56px, 10vw, 140px) clamp(48px, 8vw, 110px);
+}
+
+.home-hero__kicker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.home-hero__title {
+  max-width: none;
+}
+
+/* The optional hero picture sits under the pills; its empty edit-mode stand-in
+   (.cms-empty-image) takes the same place so the owner sees where it will go. */
+.home-hero__image,
+.home-hero .cms-empty-image {
+  display: block;
+  width: 100%;
+  max-width: 720px;
+  margin-top: 32px;
+  border-radius: var(--r);
+}
+
+.home-hero__image {
+  height: auto;
+}
+
+.section__more {
+  margin-top: 24px;
+}
+
+/* The example note sits on sand, where --muted is only 4.25:1, so it keeps the ink
+   colour (11:1) and is set apart by size instead. */
+.section__note {
+  max-width: 70ch;
+  margin: 0 0 24px;
+  font-size: 15px;
+}
+
+.featured-card__text {
+  flex: 1;
+}
+
+/* Lists laid out as card grids keep their list semantics (a screen reader announces
+   "list, 5 items") without bullets or indents. */
+.card-list,
+.people,
+.partners,
+.doc-list,
+.ways {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* People (About → Board and leadership, Contact → Who to contact). */
+.people {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: 18px;
+}
+
+.person {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: #fff;
+}
+
+/* On sand the white card itself is the edge; the line would only add noise. */
+.section--sand .person {
+  border-color: transparent;
+}
+
+.person__photo {
+  flex: none;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--media-bg);
+}
+
+.person__name {
+  margin: 0;
+  font-size: 18px;
+}
+
+.person__role,
+.person__email {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.person__email a {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.people--compact {
+  grid-template-columns: 1fr;
+}
+
+/* Partners (About): logo and public name. Logos are bounded by height so wide and
+   square marks line up. */
+.partners {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 14px;
+}
+
+.partner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  min-height: 72px;
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: #fff;
+}
+
+.partner__logo {
+  flex: none;
+  width: auto;
+  max-width: 120px;
+  height: 44px;
+  object-fit: contain;
+}
+
+.partner__name {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* Accountability: documents grouped by category. */
+.doc-group + .doc-group {
+  margin-top: 28px;
+}
+
+.doc-group h3 {
+  margin-bottom: 10px;
+}
+
+.doc-list {
+  display: grid;
+  gap: 8px;
+  max-width: 70ch;
+}
+
+.doc-list__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.doc-list__link {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.doc-list__meta {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* The separator is drawn here so the page has no visible punctuation outside the
+   CMS (§8.1 content-coverage test). */
+.doc-list__meta > * + *::before {
+  content: '·';
+  margin: 0 6px;
+}
+
+/* Contact: details beside the form on wide screens, stacked on phones. */
+.contact {
+  display: grid;
+  gap: clamp(32px, 5vw, 64px);
+}
+
+.contact__info h2,
+.contact__form h2 {
+  margin-top: 0;
+}
+
+.contact__info > section + section {
+  margin-top: 40px;
+}
+
+@media (min-width: 900px) {
+  .contact {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    align-items: start;
+  }
+}
+
+/* A form section reads best at a comfortable line length. */
+.form-section {
+  max-width: 820px;
+}
+
+.form-section > .giving-note {
+  margin-bottom: 24px;
+}
+
+/* Donate: ways to give, the no-payments note and the path cards. */
+.ways {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  gap: 14px;
+}
+
+.ways__item {
+  padding: 16px 18px;
+  border-radius: var(--r);
+  background: #fff;
+}
+
+.ways__title {
+  margin: 0;
+  font-weight: 700;
+}
+
+.ways__text {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.giving-note {
+  max-width: 70ch;
+  border-left: 4px solid var(--accent);
+}
+
+.giving-note__main {
+  font-weight: 600;
+}
+
+.giving-note .button-row {
+  margin-top: 14px;
+}
+
+/* The list reset above zeroes the margin .stack would add. */
+.giving-note + .card-list {
+  margin-top: 24px;
+}
+
+.icon-external {
+  flex: none;
+}
+
+/* Donate paths: questions and answers as native disclosure widgets, so they open
+   with Enter or Space and work without JavaScript. */
+.faq {
+  display: grid;
+  gap: 10px;
+  max-width: 820px;
+}
+
+.faq__item {
+  border-radius: 12px;
+  background: #fff;
+}
+
+.faq__question {
+  min-height: 44px;
+  padding: 12px 18px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.faq__answer {
+  padding: 0 18px 4px;
+}
+
+/* "Draft for SRCA review" on the Privacy and Accessibility pages: ink on sand is
+   11:1 and reads as a note, not an error. */
+.draft-notice {
+  display: inline-block;
+  margin: 0;
+  padding: 6px 12px;
+  border: 1px dashed var(--muted);
+  border-radius: 8px;
+  background: var(--sand);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
 }
 
 /* ---------------------------------------------------------------------------------

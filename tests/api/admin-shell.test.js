@@ -268,18 +268,20 @@ describe('Home (§9.2)', () => {
       assert.match(res.text, new RegExp(`${expected} sections? still needs? your content`));
     }
 
-    await db('content_blocks').insert([
-      { key: 'test.about.history', page: 'About', section: 'Our history', label: 'History', block_type: 'rich_text', is_placeholder: true },
-      { key: 'test.about.history_more', page: 'About', section: 'Our history', label: 'More history', block_type: 'rich_text', is_placeholder: true },
-      { key: 'test.about.board', page: 'About', section: 'Board and leadership', label: 'Board', block_type: 'rich_text', is_placeholder: true },
-      { key: 'test.home.title', page: 'Home', section: 'Top of page', label: 'Big headline', block_type: 'text', is_placeholder: false },
-    ]);
-    const tableCount = new Set((await db('content_blocks').where('is_placeholder', true).select('page', 'section')).map((r) => `${r.page}|${r.section}`)).size;
+    // Once synced, Home reads the CMS's own checklist (listNeedsContent), which leaves
+    // out keys no page declares any more and blocks the owner already filled in, so the
+    // count can reach zero. A renamed key and a filled-in placeholder prove both.
+    const cms = await import('../../src/services/cms.js');
+    await cms.syncRegistry();
+    await db('content_blocks').insert({ key: 'test.renamed.history', page: 'About', section: 'Old history', label: 'History', block_type: 'rich_text', is_placeholder: true });
+    await db('content_blocks').where({ key: 'about.legal.body' }).update({ is_placeholder: false });
+    const sections = new Set((await cms.listNeedsContent()).map((r) => `${r.page}|${r.section}`)).size;
     const res = await people.editor.get('/admin').expect(200);
-    assert.match(res.text, new RegExp(`<h2 id="needs-content-title">${tableCount} sections still need your content</h2>`));
+    assert.match(res.text, new RegExp(`<h2 id="needs-content-title">${sections} sections still need your content</h2>`));
     assert.match(res.text, /<a href="\/admin\/website\?page=About">About: Our history<\/a>\s*<span class="badge badge--needs">Needs SRCA content<\/span>/);
-    assert.match(res.text, /About: Board and leadership/);
-    assert.doesNotMatch(res.text, /Home: Top of page/);
+    assert.match(res.text, /data-needs-key="about\.history\.body"/);
+    assert.doesNotMatch(res.text, /About: Old history/);
+    assert.doesNotMatch(res.text, /About: Legal status/);
   });
 
   // "Check-ins on schedule" arrived with phase 3's progress views; the inquiry response

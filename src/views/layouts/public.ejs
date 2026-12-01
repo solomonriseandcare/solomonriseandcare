@@ -26,7 +26,14 @@
   <meta name="theme-color" content="#041e26">
   <%# Body text font only: every page uses it, and preloading saves one round trip on slow 3G (§16). -%>
   <link rel="preload" href="/fonts/figtree-400.woff2" as="font" type="font/woff2" crossorigin>
+  <%# Favicons from the brand kit (§6.5); without them browsers ask for /favicon.ico and get a 404. -%>
+  <link rel="icon" href="/brand/v1/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/brand/v1/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="/brand/v1/apple-touch-icon.png">
   <link rel="stylesheet" href="<%= asset('/css/site.css') %>">
+  <%# The owner's accent colour (Website → Brand, §6.4) overrides --accent/--on-accent, so
+      it must come after site.css. Staff previews ask for the draft colour. -%>
+  <link rel="stylesheet" href="/brand.css<%= locals.previewMode ? '?preview=1' : '' %>">
 <% for (const href of locals.styles ?? []) { -%>
   <link rel="stylesheet" href="<%= asset(href) %>">
 <% } -%>
@@ -40,7 +47,7 @@
   <%- include('../partials/public/topbar') %>
   <main id="main" tabindex="-1">
 <% if (locals.flash) { -%>
-    <div class="flash flash--<%= flash.type %>" role="status"><%= flash.message %></div>
+    <div class="flash flash--<%= flash.type %>" role="status"<% if (flash.key) { %> data-cms-key="<%= flash.key %>"<% } %>><%= flash.message %></div>
 <% } -%>
     <%- body %>
   </main>

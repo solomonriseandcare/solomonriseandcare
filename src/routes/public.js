@@ -3,9 +3,11 @@
 // there win; anything unmatched here falls through to the CMS-driven 404 page.
 //
 // Phase 1 rendered a stub of each page: the shared chrome plus the page's heading and
-// intro. Phase 3 fills in the pages fed by approved field data (Our impact, Our work,
+// intro. Phase 3 filled in the pages fed by approved field data (Our impact, Our work,
 // Our businesses, the Project board, project pages; "Data for the pages" below).
-// Phases 4–5 fill in the rest without touching the route list. Login, invites and MFA
+// Phase 4 fills in the rest (Home's non-tour sections, About, Accountability, Contact,
+// Get involved, Donate, Universities, Nonprofits, Privacy, Accessibility; "Phase 4
+// pages" below); phase 5 wraps Home's hero in the map tour. Login, invites and MFA
 // live in routes/auth.js.
 
 import { Router } from 'express';
@@ -15,8 +17,11 @@ import logger from '../logger.js';
 import { HttpError } from '../middleware/errors.js';
 import { can } from '../middleware/roles.js';
 import { REGISTRY_BY_KEY } from '../content/registry.js';
+import { DOCUMENT_CATEGORIES } from '../content/pages/accountability.js';
+import { safeHref } from '../services/cms.js';
 import { formatDay, requiredMetricIds } from '../services/checkins.js';
 import { PROJECT_STATUSES } from '../services/projects.js';
+import { getSetting } from '../services/settings.js';
 import { listPublicStories } from '../services/stories.js';
 
 const router = Router();
@@ -46,7 +51,8 @@ router.use((req, res, next) => {
  * @property {string} page    key prefix of the page's own CMS blocks
  * @property {string} fallback global.js label used until the page's keys exist
  * @property {boolean} [ownHeading] the view builds its own <h1> from other blocks
- * @property {object} [extra] extra locals for the view
+ * @property {object} [extra] extra locals for the view; `inquiryType` presets the
+ *   shared inquiry form (§6.3) that partials/public/inquiry-form.ejs reads
  * @property {(req: import('express').Request) => Promise<object>} [load] data locals
  */
 
@@ -54,39 +60,60 @@ router.use((req, res, next) => {
 const PAGES = [
   // Home's headline is two words that fly apart in the tour (§7.13), so home.ejs
   // renders its own heading and the page has no hero.title.
-  { path: '/', view: 'public/home', page: 'home', fallback: 'global.brand.full_name', ownHeading: true },
-  { path: '/about', view: 'public/about', page: 'about', fallback: 'global.nav.about' },
+  { path: '/', view: 'public/home', page: 'home', fallback: 'global.brand.full_name', ownHeading: true, load: () => homeData() },
+  { path: '/about', view: 'public/about', page: 'about', fallback: 'global.nav.about', load: () => aboutData() },
   { path: '/about/impact', view: 'public/impact', page: 'impact', fallback: 'global.nav.impact', load: () => impactData() },
-  { path: '/about/accountability', view: 'public/accountability', page: 'accountability', fallback: 'global.nav.accountability' },
+  {
+    path: '/about/accountability',
+    view: 'public/accountability',
+    page: 'accountability',
+    fallback: 'global.nav.accountability',
+    load: () => accountabilityData(),
+  },
   { path: '/our-businesses', view: 'public/businesses', page: 'businesses', fallback: 'global.footer.businesses', load: () => businessesData() },
+  // §6.3: no preset here, so the visitor chooses the type, starting from "Other". The
+  // form itself (src/routes/site/inquiries.js) reads ?type= and ?project=, which Get
+  // involved's "Volunteer or mentor" and a project's "Help with this project" send.
   { path: '/contact', view: 'public/contact', page: 'contact', fallback: 'global.nav.contact' },
   { path: '/get-involved', view: 'public/get-involved', page: 'get_involved', fallback: 'global.nav.get_involved' },
-  { path: '/get-involved/donate', view: 'public/donate', page: 'donate', fallback: 'global.nav.donate' },
-  // The three donor paths share one template; each presets the inquiry type (§6.3):
-  // nonprofits that fund work are institutional funders.
+  { path: '/get-involved/donate', view: 'public/donate', page: 'donate', fallback: 'global.nav.donate', load: () => donateData() },
+  // The three donor paths share one template, told its key prefix; each presets the
+  // inquiry type (§6.3): nonprofits that fund work are institutional funders.
   {
     path: '/get-involved/donate/individuals',
     view: 'public/donate-path',
     page: 'donate.individuals',
     fallback: 'global.nav.donate_individuals',
-    extra: { inquiryType: 'donor' },
+    extra: { prefix: 'donate.individuals', inquiryType: 'donor' },
   },
   {
     path: '/get-involved/donate/businesses',
     view: 'public/donate-path',
     page: 'donate.businesses',
     fallback: 'global.nav.donate_businesses',
-    extra: { inquiryType: 'business' },
+    extra: { prefix: 'donate.businesses', inquiryType: 'business' },
   },
   {
     path: '/get-involved/donate/nonprofits',
     view: 'public/donate-path',
     page: 'donate.nonprofits',
     fallback: 'global.nav.donate_nonprofits',
-    extra: { inquiryType: 'funder' },
+    extra: { prefix: 'donate.nonprofits', inquiryType: 'funder' },
   },
-  { path: '/get-involved/universities', view: 'public/universities', page: 'universities', fallback: 'global.nav.universities' },
-  { path: '/get-involved/nonprofits', view: 'public/nonprofits', page: 'nonprofits', fallback: 'global.nav.nonprofits' },
+  {
+    path: '/get-involved/universities',
+    view: 'public/universities',
+    page: 'universities',
+    fallback: 'global.nav.universities',
+    extra: { inquiryType: 'university' },
+  },
+  {
+    path: '/get-involved/nonprofits',
+    view: 'public/nonprofits',
+    page: 'nonprofits',
+    fallback: 'global.nav.nonprofits',
+    extra: { inquiryType: 'nonprofit' },
+  },
   {
     path: '/get-involved/project-board',
     view: 'public/project-board',
@@ -814,6 +841,187 @@ async function boardData(query) {
     clearHref: boardHref({}),
     scripts: ['/js/site/board.js'],
   };
+}
+
+// ---------------------------------------------------------------------------------
+// Phase 4 pages (§6.3): Home's non-tour sections, About, Accountability and Donate.
+// The same rules as above: dynamic records (pins, partners, documents) carry
+// their own data-cms-source in the templates, example rows follow the setting, and
+// images come only from v_media_public_usable.
+
+// Home shows up to four headline results (§6.3); Our impact shows them all.
+const HOME_RESULTS = 4;
+
+/**
+ * Home's Featured projects (§6.3 row 1): the published pins, with the map's own public
+ * gate (§7.10) so the list never offers a project the tour leaves out: a live,
+ * published pin with card text, on a published project that has a public location and
+ * at least one approved entry, and example pins only while the setting allows.
+ *
+ * Photo, first match wins (§7.10): the pin's chosen photo while it is usable and its
+ * consent was confirmed, then the project's newest usable field photo; otherwise none,
+ * and the phase 5 tour draws the pin's illustration (art_key).
+ *
+ * Order matches the tour (tour_order, then title by localeCompare, §7.10), so a card's
+ * index is its stop number and "Show on map" can say which stop to fly to.
+ */
+async function loadFeaturedPins() {
+  const rows = await db('map_pins as mp')
+    .join('map_pin_versions as v', 'v.id', 'mp.published_version_id')
+    .join('projects as p', 'p.id', 'mp.project_id')
+    .join('focus_areas as fa', 'fa.id', 'p.focus_area_id')
+    .leftJoin('v_project_progress as pg', 'pg.project_id', 'p.id')
+    .leftJoin('v_media_public_usable as pu', 'pu.media_id', 'v.photo_media_id')
+    .leftJoin('media as pm', 'pm.id', 'pu.media_id')
+    .leftJoin('v_project_latest_photo as lp', 'lp.project_id', 'p.id')
+    .where('mp.status', 'published')
+    .whereNull('mp.deleted_at')
+    .andWhere('p.is_published', true)
+    .whereNotNull('p.public_lat')
+    .whereNotNull('p.public_lon')
+    .whereRaw("btrim(v.card_text) <> ''")
+    // Approved entries only, read as if hidden example entries did not exist (§2.3).
+    .whereRaw('coalesce(pg.public_approved_report_count, 0) > 0')
+    .andWhere(exampleVisible('mp.is_example'))
+    .andWhere(exampleVisible('p.is_example'))
+    .select(
+      'mp.id',
+      'mp.tour_order',
+      'mp.is_example',
+      'v.card_title',
+      'v.card_text',
+      'v.photo_consent_confirmed',
+      'p.id as project_id',
+      'p.slug',
+      'p.name as project_name',
+      'p.area_label',
+      'p.is_example as project_is_example',
+      'fa.id as focus_id',
+      'fa.name as focus_name',
+      'pm.id as pin_photo_id',
+      'pm.width as pin_photo_width',
+      'pm.height as pin_photo_height',
+      'pm.alt_text as pin_photo_alt',
+      'pm.is_example as pin_photo_is_example',
+      'lp.media_id as latest_id',
+      'lp.width as latest_width',
+      'lp.height as latest_height',
+      'lp.alt_text as latest_alt',
+      'lp.is_example as latest_is_example',
+    );
+  const pins = rows.map((r) => {
+    const chosen = r.pin_photo_id && r.photo_consent_confirmed;
+    const photo = chosen
+      ? { id: r.pin_photo_id, width: r.pin_photo_width, height: r.pin_photo_height, alt: r.pin_photo_alt, isExample: r.pin_photo_is_example }
+      : r.latest_id
+        ? { id: r.latest_id, width: r.latest_width, height: r.latest_height, alt: r.latest_alt, isExample: r.latest_is_example }
+        : null;
+    return {
+      id: r.id,
+      tourOrder: r.tour_order,
+      title: r.card_title || r.project_name,
+      text: r.card_text,
+      area: r.area_label,
+      focus: { id: r.focus_id, name: r.focus_name },
+      project: { id: r.project_id, slug: r.slug, name: r.project_name },
+      isExample: Boolean(r.is_example || r.project_is_example),
+      photo: photoView(photo),
+    };
+  });
+  pins.sort((a, b) => a.tourOrder - b.tourOrder || a.title.localeCompare(b.title));
+  return pins;
+}
+
+async function homeData() {
+  const [results, pins] = await Promise.all([publicResults(), loadFeaturedPins()]);
+  return {
+    results: results.slice(0, HOME_RESULTS),
+    pins,
+    // §7.12 (1): the "Example data" chip and the list's example note show only while
+    // example pins are visible.
+    examplePins: pins.some((p) => p.isExample || p.photo?.isExample),
+  };
+}
+
+// A partner's website is shown as a link only when it is a plain web address; the
+// column allows only http(s) already (schema check), and safeHref refuses anything a
+// browser could misread, so a bad row loses its link rather than breaking the page.
+const webAddress = (href) => (/^https?:\/\//i.test(href ?? '') ? safeHref(href) : null);
+
+/**
+ * About → Current partners (§6.3): CRM records whose owner ticked "show as partner",
+ * by their public name, logo and link only. Nothing else from the CRM (contacts,
+ * notes, status) leaves the admin. The logo shows only while it is publicly usable.
+ */
+async function loadPartners() {
+  const rows = await db('crm_records as r')
+    .leftJoin('v_media_public_usable as u', 'u.media_id', 'r.public_logo_media_id')
+    .leftJoin('media as m', 'm.id', 'u.media_id')
+    .where('r.show_as_partner', true)
+    .whereNotNull('r.public_name')
+    .andWhere(exampleVisible('r.is_example'))
+    .orderByRaw('lower(r.public_name), r.id')
+    .select('r.id', 'r.public_name', 'r.public_website', 'r.is_example', 'm.id as logo_id', 'm.width as logo_width', 'm.height as logo_height');
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.public_name,
+    href: webAddress(r.public_website),
+    isExample: Boolean(r.is_example),
+    // The name sits beside the logo as text, so the logo itself is decorative.
+    logo: photoView({ id: r.logo_id, width: r.logo_width, height: r.logo_height, alt: '' }),
+  }));
+}
+
+async function aboutData() {
+  return { partners: await loadPartners() };
+}
+
+/**
+ * Accountability's reports and documents (§6.3, §8.6): published public_documents
+ * whose PDF is publicly usable (v_media_public_usable also applies the example rule),
+ * grouped by category in DOCUMENT_CATEGORIES order, newest first within a group.
+ * Empty groups are left out, so a heading never sits over nothing.
+ */
+async function loadDocuments() {
+  const rows = await db('public_documents as d')
+    .join('v_media_public_usable as u', 'u.media_id', 'd.media_id')
+    .join('media as m', 'm.id', 'd.media_id')
+    .where('d.is_published', true)
+    .orderBy([
+      { column: 'd.published_at', order: 'desc' },
+      { column: 'd.id', order: 'desc' },
+    ])
+    .select('d.id', 'd.title', 'd.category', 'd.period_label', 'd.media_id', 'm.is_example');
+  return DOCUMENT_CATEGORIES.map(({ category }) => ({
+    category,
+    headingKey: `accountability.documents.category_${category}`,
+    documents: rows
+      .filter((d) => d.category === category)
+      .map((d) => ({ id: d.id, title: d.title, period: d.period_label ?? null, href: `/media/${d.media_id}`, isExample: Boolean(d.is_example) })),
+  })).filter((g) => g.documents.length > 0);
+}
+
+async function accountabilityData() {
+  return { documentGroups: await loadDocuments() };
+}
+
+/**
+ * The approved external giving link (§6.3, §2.4), or null. Settings already refuses a
+ * non-https value on save; this checks again because the value can also arrive through
+ * the Data screen, and the button is the one place this site sends people to pay.
+ */
+async function givingLink() {
+  const value = await getSetting('online_giving_link');
+  if (typeof value !== 'string') return null;
+  try {
+    return new URL(value).protocol === 'https:' ? safeHref(value) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function donateData() {
+  return { givingLink: await givingLink() };
 }
 
 for (const def of RESOLVED) {

@@ -1,0 +1,422 @@
+// The phase 4 public pages (§6.3): Home's non-tour sections, About, Accountability,
+// Contact, Get involved, Donate and its three audience pages, Universities, Nonprofits,
+// Privacy and Accessibility. Each renders its sections from the CMS and data only
+// (§8.1); the "Give online" button appears only for an https link (§6.3, §2.4); the
+// partners list has its empty state; dynamic records (pins, partners, documents) follow
+// the show_example_data setting (§2.3); and the Privacy and Accessibility texts stay
+// in step with the drafts in docs/ (§6.3, §20).
+//
+// Runs on the demo seed, so Home has example results and the six example projects with
+// approved entries that pins can feature.
+
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parse } from 'node-html-parser';
+import { createTestApp } from '../helpers/app.js';
+import { signedInCookie } from '../helpers/auth.js';
+
+const { request, db } = await createTestApp({ files: ['seed-demo.sql'] });
+const { ROOT_DIR } = await import('../../src/config.js');
+const { REGISTRY_BY_KEY } = await import('../../src/content/registry.js');
+const { setSetting, clearSettingsCache } = await import('../../src/services/settings.js');
+const { syncRegistry } = await import('../../src/services/cms.js');
+
+// As server.js does at boot: lists get their starting items (ways to give, cards, FAQs).
+await syncRegistry();
+
+const PAGES = [
+  '/',
+  '/about',
+  '/about/accountability',
+  '/contact',
+  '/get-involved',
+  '/get-involved/donate',
+  '/get-involved/donate/individuals',
+  '/get-involved/donate/businesses',
+  '/get-involved/donate/nonprofits',
+  '/get-involved/universities',
+  '/get-involved/nonprofits',
+  '/privacy',
+  '/accessibility',
+];
+
+const page = async (path, opts = {}) => {
+  const req = request.get(path);
+  if (opts.cookie) req.set('Cookie', opts.cookie);
+  const res = await req.expect(200);
+  return parse(res.text, { comment: false });
+};
+const main = (doc) => doc.querySelector('main');
+const byKey = (root, key) => root.querySelector(`[data-cms-key="${key}"]`);
+
+/** Visible text outside any element marked as CMS content or dynamic data (§8.1). */
+function unmarkedText(root) {
+  const found = [];
+  const walk = (node, marked) => {
+    if (node.nodeType === 3) {
+      if (!marked && node.text.trim()) found.push(node.text.trim());
+      return;
+    }
+    const tag = node.rawTagName?.toLowerCase();
+    if (tag === 'script' || tag === 'template') return;
+    const here = marked || (node.attributes && ('data-cms-key' in node.attributes || 'data-cms-source' in node.attributes));
+    for (const child of node.childNodes) walk(child, here);
+  };
+  walk(root, false);
+  return found;
+}
+
+async function setShowExamples(on) {
+  await db('settings').where({ key: 'show_example_data' }).update({ value: JSON.stringify(on) });
+  clearSettingsCache();
+}
+
+describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)', () => {
+  test('each page answers 200 with no visible text outside a CMS block or data record', async () => {
+    for (const path of PAGES) {
+      const doc = await page(path);
+      assert.ok(main(doc).querySelector('h1'), `${path}: heading`);
+      assert.deepEqual(unmarkedText(main(doc)), [], `${path}: text outside the CMS`);
+    }
+  });
+
+  test('Home: the hero carries the mission line and the three pillar pills', async () => {
+    const m = main(await page('/'));
+    assert.equal(byKey(m, 'home.hero.intro').text, REGISTRY_BY_KEY.get('home.hero.intro').default);
+    const pills = m.querySelectorAll('.page-hero__pills a').map((a) => a.getAttribute('href'));
+    assert.deepEqual(pills, ['/our-work/education', '/our-work/basic-needs', '/our-work/job-creation']);
+    // The two headline words keep the ids the phase 5 tour animates.
+    assert.ok(m.querySelector('h1 #w1[data-cms-key="home.hero.title_word_1"]'));
+    assert.ok(m.querySelector('h1 #w2[data-cms-key="home.hero.title_word_2"]'));
+  });
+
+  test('Home: up to four headline results with their "As of" dates and a link to Our impact', async () => {
+    const m = main(await page('/'));
+    const figures = m.querySelectorAll('#results [data-cms-source^="metric:"]');
+    assert.ok(figures.length >= 1 && figures.length <= 4, `${figures.length} results`);
+    for (const f of figures) assert.match(byKey(f, 'impact.results.as_of').text, /^As of \w{3} \d{1,2}, \d{4}$/);
+    assert.equal(m.querySelector('#results [data-cms-key="home.results.more_link"]').getAttribute('href'), '/about/impact');
+  });
+
+  test('About: mission seed copy, placeholders for what only SRCA can supply, team size', async () => {
+    const m = main(await page('/about'));
+    assert.ok(byKey(m, 'about.mission.body').text.startsWith('Solomon Rise & Care Association (SRCA) is a nonprofit charitable association'));
+    for (const key of ['about.history.body', 'about.legal.body', 'about.board.empty']) {
+      assert.ok(byKey(m, key)?.hasAttribute('data-cms-placeholder'), `${key} is an honest placeholder (§8.8)`);
+    }
+    assert.equal(byKey(m, 'about.team.size').text, 'About 115 people work with SRCA');
+  });
+
+  test('Contact, Donate paths, Universities and Nonprofits end at the shared form with the right preset', async () => {
+    const expected = {
+      '/contact': 'other',
+      '/get-involved/donate/individuals': 'donor',
+      '/get-involved/donate/businesses': 'business',
+      '/get-involved/donate/nonprofits': 'funder',
+      '/get-involved/universities': 'university',
+      '/get-involved/nonprofits': 'nonprofit',
+    };
+    for (const [path, type] of Object.entries(expected)) {
+      const m = main(await page(path));
+      const form = m.querySelector('#message-form form');
+      assert.ok(form, `${path}: the form sits in #message-form`);
+      assert.equal(form.querySelector('input[name="type"][checked]')?.getAttribute('value'), type, `${path}: preset`);
+      assert.equal(form.querySelector('input[name="source_page"]').getAttribute('value'), path, `${path}: source page`);
+    }
+  });
+
+  test('Get involved: five cards, and "Volunteer or mentor" opens the form with that type', async () => {
+    const m = main(await page('/get-involved'));
+    const hrefs = m.querySelectorAll('.card-list a.button').map((a) => a.getAttribute('href'));
+    assert.deepEqual(hrefs, [
+      '/get-involved/donate',
+      '/get-involved/universities',
+      '/get-involved/nonprofits',
+      '/get-involved/project-board',
+      '/contact?type=volunteer_mentor#message-form',
+    ]);
+    const contact = main(await page('/contact?type=volunteer_mentor'));
+    assert.equal(contact.querySelector('#message-form input[name="type"][checked]').getAttribute('value'), 'volunteer_mentor');
+  });
+
+  test('Donate: ways to give without amounts, three path cards and the no-payments note', async () => {
+    const m = main(await page('/get-involved/donate'));
+    assert.deepEqual(
+      m.querySelectorAll('.ways__title').map((el) => el.text),
+      ['One-time gift', 'Monthly support', 'Sponsor a project', 'In-kind or skills'],
+    );
+    assert.doesNotMatch(m.querySelector('.ways').text, /[$\d]/, 'no amounts (§6.3)');
+    assert.deepEqual(
+      m.querySelectorAll('.card-list a.button').map((a) => a.getAttribute('href')),
+      ['/get-involved/donate/individuals', '/get-involved/donate/businesses', '/get-involved/donate/nonprofits'],
+    );
+    assert.equal(
+      byKey(m, 'donate.note.body').text,
+      "We don't take payments on this website. Tell us how you'd like to help and our team will reply with giving options.",
+    );
+  });
+
+  test('no Donate copy promises tax deductibility (client guidance)', async () => {
+    for (const path of PAGES.filter((p) => p.startsWith('/get-involved/donate'))) {
+      const text = main(await page(path)).text;
+      assert.doesNotMatch(text, /deductib|tax[- ]exempt|501\s*\(?c\)?/i, path);
+    }
+  });
+
+  test('Donate paths: "What your support makes possible" has no numbers, and the questions open without JavaScript', async () => {
+    for (const who of ['individuals', 'businesses', 'nonprofits']) {
+      const m = main(await page(`/get-involved/donate/${who}`));
+      assert.doesNotMatch(byKey(m, `donate.${who}.possible.body`).text, /\d/);
+      assert.ok(m.querySelectorAll('details.faq__item > summary').length >= 3, `${who}: questions and answers`);
+    }
+  });
+
+  test('Privacy and Accessibility are marked "Draft for SRCA review"', async () => {
+    for (const [path, key] of [
+      ['/privacy', 'privacy.draft_notice'],
+      ['/accessibility', 'accessibility.draft_notice'],
+    ]) {
+      assert.equal(byKey(main(await page(path)), key).text, 'Draft for SRCA review');
+    }
+  });
+
+  test('the privacy policy lists the three cookies (§14)', async () => {
+    const text = byKey(main(await page('/privacy')), 'privacy.body').text;
+    for (const cookie of ['srca.sid', 'srca_admin_prefs', 'srca_motion']) assert.ok(text.includes(cookie), cookie);
+  });
+
+  test('in the editor, placeholders carry the "Needs SRCA content" badge', async () => {
+    const { cookie } = await signedInCookie(['editor']);
+    const m = main(await page('/about?edit=1', { cookie }));
+    assert.ok(byKey(m, 'about.history.body').querySelector('.cms-badge--placeholder'));
+  });
+});
+
+describe('top bar logo (§6.5)', () => {
+  test('the white icon sits beside the site name, and the file exists', async () => {
+    const doc = await page('/about');
+    const logo = doc.querySelector('header .site-top__logo');
+    const img = logo.querySelector('img[data-cms-key="global.brand.logo"]');
+    assert.equal(img.getAttribute('alt'), '', 'decorative: the name beside it is the link text');
+    assert.ok(img.getAttribute('width') && img.getAttribute('height'));
+    assert.ok(existsSync(join(ROOT_DIR, 'public', img.getAttribute('src'))), `${img.getAttribute('src')} is served`);
+    assert.match(logo.text, /SRCA\s+Solomon Rise & Care Association/);
+  });
+});
+
+describe('the "Give online" button (§6.3, §2.4)', () => {
+  const giveOnline = async () => main(await page('/get-involved/donate')).querySelector('.giving-note a.button');
+
+  // Rows and settings each test changes are put back by that test (t.after), so the
+  // tests don't depend on their order.
+  test('appears only while the setting holds an https address, opening it with rel="noopener"', async (t) => {
+    t.after(async () => {
+      await db('settings').where({ key: 'online_giving_link' }).update({ value: 'null' });
+      clearSettingsCache();
+    });
+    assert.equal(await giveOnline(), null, 'hidden by default');
+
+    await setSetting('online_giving_link', 'https://give.example.org/srca', null);
+    clearSettingsCache();
+    const a = await giveOnline();
+    assert.equal(a.getAttribute('href'), 'https://give.example.org/srca');
+    assert.equal(a.getAttribute('rel'), 'noopener');
+    assert.ok(a.querySelector('svg.icon-external[aria-hidden="true"]'), 'external-link icon');
+    assert.ok(a.querySelector('[data-cms-key="donate.give_online.external_hint"].sr-only'), 'screen readers hear it leaves the site');
+    assert.equal(a.querySelector('[data-cms-key="donate.give_online.label"]').text, 'Give online');
+
+    // Settings refuses anything but https…
+    await assert.rejects(() => setSetting('online_giving_link', 'http://give.example.org', null));
+    // …and a value that reached the table another way is still never shown.
+    for (const bad of ['http://give.example.org', 'javascript:alert(1)', '//give.example.org', 'not a link']) {
+      await db('settings').where({ key: 'online_giving_link' }).update({ value: JSON.stringify(bad) });
+      clearSettingsCache();
+      assert.equal(await giveOnline(), null, `hidden for ${bad}`);
+    }
+  });
+});
+
+describe('current partners (About, §6.3)', () => {
+  test('an empty-state sentence until a record is shown as a partner, then its public name, logo and link', async (t) => {
+    let m = main(await page('/about'));
+    assert.ok(byKey(m, 'about.partners.empty'), 'empty state');
+    assert.equal(m.querySelectorAll('.partner').length, 0);
+
+    const record = (fields) => ({ record_kind: 'organization', relationship_type: 'nonprofit', country_code: 'US', ...fields });
+    const rows = await db('crm_records')
+      .insert([
+        record({ display_name: 'Private name A', show_as_partner: true, public_name: 'Partner Alpha', public_website: 'https://alpha.example.org' }),
+        record({ display_name: 'Private name B', show_as_partner: false, public_name: 'Not Listed Org' }),
+        record({ display_name: 'Private name C', show_as_partner: true, public_name: 'Example Partner', is_example: true }),
+      ])
+      .returning('id');
+    t.after(() => db('crm_records').whereIn('id', rows.map((r) => r.id)).del());
+
+    m = main(await page('/about'));
+    assert.equal(byKey(m, 'about.partners.empty'), null, 'the sentence goes once a partner is listed');
+    const names = m.querySelectorAll('.partner .partner__name').map((el) => el.childNodes[0].text);
+    assert.deepEqual(names, ['Example Partner', 'Partner Alpha'], 'only records shown as partners, by public name');
+    assert.ok(!m.text.includes('Private name'), 'the CRM display name never leaves the admin');
+    const alpha = m.querySelector(`.partner[data-cms-source="partner:${rows[0].id}"] a`);
+    assert.equal(alpha.getAttribute('href'), 'https://alpha.example.org');
+    assert.equal(alpha.getAttribute('rel'), 'noopener');
+    const example = m.querySelector(`.partner[data-cms-source="partner:${rows[2].id}"]`);
+    assert.ok(byKey(example, 'global.example_badge'), 'example partner is badged (§2.3)');
+
+    await setShowExamples(false);
+    try {
+      m = main(await page('/about'));
+      assert.deepEqual(
+        m.querySelectorAll('.partner .partner__name').map((el) => el.childNodes[0].text),
+        ['Partner Alpha'],
+        'example partners hidden by the setting',
+      );
+    } finally {
+      await setShowExamples(true);
+    }
+  });
+});
+
+describe('reports and documents (Accountability, §6.3)', () => {
+  test('published documents grouped by category, in a fixed order; example files follow the setting', async (t) => {
+    const pdf = (n, isExample = false) => ({
+      kind: 'document',
+      mime_type: 'application/pdf',
+      byte_size: 1000 + n,
+      sha256: createHash('sha256').update(`public-pages-doc-${n}`).digest('hex'),
+      review_status: 'approved',
+      is_example: isExample,
+    });
+    const media = await db('media').insert([pdf(1), pdf(2), pdf(3), pdf(4, true)]).returning('id');
+    const now = new Date();
+    const docs = await db('public_documents')
+      .insert([
+        { title: '2026 annual report', category: 'annual_report', media_id: media[0].id, period_label: '2026', is_published: true, published_at: now },
+        { title: 'Board charter', category: 'governance', media_id: media[1].id, is_published: true, published_at: now },
+        { title: 'Unpublished draft', category: 'annual_report', media_id: media[2].id, is_published: false },
+        { title: 'Example policy', category: 'policy', media_id: media[3].id, is_published: true, published_at: now },
+      ])
+      .returning('id');
+    t.after(async () => {
+      await db('public_documents').whereIn('id', docs.map((d) => d.id)).del();
+      await db('media').whereIn('id', media.map((x) => x.id)).del();
+    });
+
+    let m = main(await page('/about/accountability'));
+    assert.equal(byKey(m, 'accountability.documents.empty'), null);
+    assert.deepEqual(
+      m.querySelectorAll('.doc-group > h3').map((h) => h.getAttribute('data-cms-key')),
+      ['accountability.documents.category_annual_report', 'accountability.documents.category_governance', 'accountability.documents.category_policy'],
+    );
+    const report = m.querySelector(`[data-cms-source="document:${docs[0].id}"]`);
+    assert.equal(report.querySelector('a').getAttribute('href'), `/media/${media[0].id}`);
+    assert.ok(report.text.includes('2026'), 'period label');
+    assert.ok(!m.text.includes('Unpublished draft'));
+    assert.ok(byKey(m.querySelector(`[data-cms-source="document:${docs[3].id}"]`), 'global.example_badge'));
+
+    await setShowExamples(false);
+    try {
+      m = main(await page('/about/accountability'));
+      assert.ok(!m.text.includes('Example policy'), 'example document hidden by the setting');
+      assert.equal(m.querySelectorAll('.doc-group').length, 2);
+    } finally {
+      await setShowExamples(true);
+    }
+  });
+
+  test('with nothing published, the empty-state sentence shows', async () => {
+    assert.ok(byKey(main(await page('/about/accountability')), 'accountability.documents.empty'));
+  });
+});
+
+describe('Home: featured projects and results follow the pins and the setting (§6.3, §7.10)', () => {
+  /** A pin with one published version, as the phase 5 pin editor will write it. */
+  async function addPin(slug, { status = 'published', tourOrder, cardText = 'A sample card.', cardTitle = null, isExample = true }) {
+    const project = await db('projects').where({ slug }).first('id');
+    const [pin] = await db('map_pins').insert({ project_id: project.id, status, tour_order: tourOrder, is_example: isExample }).returning('id');
+    const [version] = await db('map_pin_versions')
+      .insert({ map_pin_id: pin.id, version_no: 1, card_title: cardTitle, card_text: cardText, art_key: 'bakery' })
+      .returning('id');
+    await db('map_pins').where({ id: pin.id }).update({ published_version_id: version.id, draft_version_id: version.id, published_at: new Date() });
+    return pin.id;
+  }
+
+  test('an empty-state sentence and no example chip while no pin is published', async () => {
+    const m = main(await page('/'));
+    assert.ok(byKey(m.querySelector('#featured'), 'home.featured.empty'));
+    assert.equal(byKey(m, 'home.hero.example_chip'), null);
+  });
+
+  test('published pins only, in tour order, with "Show on map" and "See project"; example data hidden by the setting', async (t) => {
+    const ids = [
+      await addPin('books-by-canoe', { tourOrder: 2, cardTitle: 'Books by canoe' }),
+      await addPin('bakery-training-kitchen', { tourOrder: 1 }),
+      await addPin('rainwater-tanks-for-village-schools', { status: 'draft', tourOrder: 3 }),
+      await addPin('cyclone-ready-home-repairs', { tourOrder: 4, cardText: '   ' }),
+    ];
+    t.after(async () => {
+      await db('map_pins').whereIn('id', ids).update({ published_version_id: null, draft_version_id: null });
+      await db('map_pin_versions').whereIn('map_pin_id', ids).del();
+      await db('map_pins').whereIn('id', ids).del();
+    });
+
+    let m = main(await page('/'));
+    const cards = m.querySelectorAll('#featured [data-cms-source^="pin:"]');
+    assert.deepEqual(
+      cards.map((c) => c.querySelector('h3').text),
+      ['Bakery training kitchen', 'Books by canoe'],
+      'published pins with card text, tour order first; a pin with no card title shows its project name',
+    );
+    const [first] = cards;
+    assert.equal(byKey(first, 'home.featured.show_on_map').getAttribute('data-go'), '0', 'stop number for the tour');
+    assert.equal(byKey(first, 'home.featured.see_project').getAttribute('href'), '/projects/bakery-training-kitchen');
+    assert.ok(byKey(first, 'global.example_badge'), 'example pins are badged (§2.3)');
+    assert.ok(byKey(m, 'home.hero.example_chip'), 'the hero shows the "Example data" chip');
+    assert.ok(byKey(m, 'home.featured.example_note'));
+
+    await setShowExamples(false);
+    try {
+      m = main(await page('/'));
+      assert.equal(m.querySelectorAll('[data-cms-source^="pin:"]').length, 0, 'example pins hidden');
+      assert.ok(byKey(m, 'home.featured.empty'));
+      assert.equal(byKey(m, 'home.hero.example_chip'), null);
+      assert.equal(m.querySelector('#results'), null, 'results section hidden when every result is example data');
+    } finally {
+      await setShowExamples(true);
+    }
+  });
+});
+
+describe('Privacy and Accessibility are seeded from the drafts in docs/ (§6.3)', () => {
+  // Words only, so markdown and HTML markup, quotes and apostrophes don't matter.
+  const words = (text) =>
+    text
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&amp;/g, '&')
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .toLowerCase()
+      .split(/[^a-z0-9&]+/)
+      .filter(Boolean);
+  const section = (file, heading) => {
+    const md = readFileSync(join(ROOT_DIR, 'docs', file), 'utf8');
+    const start = md.indexOf(`## ${heading}\n`);
+    assert.ok(start >= 0, `${file} has "## ${heading}"`);
+    const rest = md.slice(start + heading.length + 4);
+    const end = rest.search(/^## /m);
+    return end < 0 ? rest : rest.slice(0, end);
+  };
+
+  for (const [file, heading, key] of [
+    ['PRIVACY_POLICY.md', 'Policy text', 'privacy.body'],
+    ['ACCESSIBILITY.md', 'Statement text', 'accessibility.body'],
+  ]) {
+    test(`${key} matches "${heading}" in docs/${file}`, () => {
+      const md = readFileSync(join(ROOT_DIR, 'docs', file), 'utf8');
+      assert.match(md, /Draft for SRCA review/);
+      assert.deepEqual(words(REGISTRY_BY_KEY.get(key).default), words(section(file, heading)));
+    });
+  }
+});

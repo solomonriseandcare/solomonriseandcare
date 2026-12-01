@@ -4,7 +4,7 @@
 <section class="auth" aria-labelledby="auth-title">
   <%- cms.text('auth.recovery_codes.title', { tag: 'h1', attrs: { id: 'auth-title', class: 'auth__title' } }) %>
   <%- cms.text('auth.recovery_codes.intro', { tag: 'p', attrs: { class: 'auth__intro' } }) %>
-  <ol class="auth__codes" id="recovery-codes">
+  <ol class="auth__codes"<%- cms.source('recovery_codes', 'new') %> id="recovery-codes">
     <% for (const code of codes) { %><li><code><%= code %></code></li>
     <% } %>
   </ol>

@@ -1,6 +1,8 @@
 <%# First-time MFA set-up (§4: forced at first sign-in for staff). The QR code is a
     data: URL rendered on the server (the CSP allows data: images); the same key is
-    printed for people who can't scan. %>
+    printed for people who can't scan. The key and the recovery codes are generated per
+    person, not words anyone edits, so they are marked as data (cms.source, §8.1); keep
+    `id` last, tests/helpers/auth.js reads the key with id="mfa-secret">. %>
 <section class="auth" aria-labelledby="auth-title">
   <%- cms.text('auth.mfa_enrol.title', { tag: 'h1', attrs: { id: 'auth-title', class: 'auth__title' } }) %>
   <%- cms.text('auth.mfa_enrol.intro', { tag: 'p', attrs: { class: 'auth__intro' } }) %>
@@ -10,7 +12,7 @@
     <li>
       <%- cms.text('auth.mfa_enrol.step_scan', { tag: 'p' }) %>
       <img class="auth__qr" src="<%= qrDataUrl %>" width="240" height="240" alt="<%= cms.value('auth.mfa_enrol.qr_alt') %>" data-cms-key="auth.mfa_enrol.qr_alt">
-      <p><%- cms.text('auth.mfa_enrol.manual_label') %> <code class="auth__secret" id="mfa-secret"><%= secretGrouped %></code></p>
+      <p><%- cms.text('auth.mfa_enrol.manual_label') %> <code class="auth__secret"<%- cms.source('mfa_key', 'new') %> id="mfa-secret"><%= secretGrouped %></code></p>
     </li>
     <li>
       <form class="form auth__form" method="post" action="/mfa">

@@ -1,3 +1,78 @@
-<%# About (§6.3). Phase 1 stub: heading and intro. Phase 4 adds the mission, history,
-    board and leadership, legal status (placeholders, §8.8), current partners and team size. -%>
+<%# About (§6.3): mission, Our history, Board and leadership, Legal status (placeholders
+    until SRCA supplies them, §8.8), Current partners from the CRM (records with
+    show_as_partner: public name, logo and link only) and the team size. Data:
+    aboutData() in src/routes/public.js. -%>
+<%
+  const board = cms.list('about.board.members');
+-%>
 <%- include("../partials/public/page-hero", { hero }) %>
+
+<section class="section" aria-labelledby="about-mission-heading">
+  <div class="wrap">
+    <%- cms.text('about.mission.heading', { tag: 'h2', attrs: { id: 'about-mission-heading' } }) %>
+    <%- cms.rich('about.mission.body', { attrs: { class: 'prose lede' } }) %>
+  </div>
+</section>
+
+<section class="section section--sand" aria-labelledby="about-history-heading">
+  <div class="wrap">
+    <%- cms.text('about.history.heading', { tag: 'h2', attrs: { id: 'about-history-heading' } }) %>
+    <%- cms.rich('about.history.body', { attrs: { class: 'prose' } }) %>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="about-board-heading">
+  <div class="wrap">
+    <%- cms.text('about.board.heading', { tag: 'h2', attrs: { id: 'about-board-heading' } }) %>
+<% if (board.length) { -%>
+    <ul class="people">
+<% for (const item of board) { -%>
+      <%- include('../partials/public/person-card', { item }) %>
+<% } -%>
+    </ul>
+<% } else { -%>
+    <%- cms.text('about.board.empty', { tag: 'p' }) %>
+<% } -%>
+  </div>
+</section>
+
+<section class="section section--sand" aria-labelledby="about-legal-heading">
+  <div class="wrap">
+    <%- cms.text('about.legal.heading', { tag: 'h2', attrs: { id: 'about-legal-heading' } }) %>
+    <%- cms.rich('about.legal.body', { attrs: { class: 'prose' } }) %>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="about-partners-heading">
+  <div class="wrap">
+    <%- cms.text('about.partners.heading', { tag: 'h2', attrs: { id: 'about-partners-heading' } }) %>
+<% if (partners.length) { -%>
+    <ul class="partners">
+<% for (const p of partners) { -%>
+      <li class="partner"<%- cms.source('partner', p.id) %>>
+<% if (p.logo) { -%>
+        <img class="partner__logo" src="<%= p.logo.src %>" alt=""<% if (p.logo.width) { %> width="<%= p.logo.width %>" height="<%= p.logo.height %>"<% } %> loading="lazy" decoding="async">
+<% } -%>
+<% if (p.href) { -%>
+        <a class="partner__name" href="<%= p.href %>" rel="noopener"><%= p.name %><%- cms.text('global.external_link_hint', { attrs: { class: 'sr-only' } }) %></a>
+<% } else { -%>
+        <span class="partner__name"><%= p.name %></span>
+<% } -%>
+<% if (p.isExample) { -%>
+        <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
+<% } -%>
+      </li>
+<% } -%>
+    </ul>
+<% } else { -%>
+    <%- cms.text('about.partners.empty', { tag: 'p' }) %>
+<% } -%>
+  </div>
+</section>
+
+<section class="section section--sand" aria-labelledby="about-team-heading">
+  <div class="wrap">
+    <%- cms.text('about.team.heading', { tag: 'h2', attrs: { id: 'about-team-heading' } }) %>
+    <%- cms.text('about.team.size', { tag: 'p', attrs: { class: 'lede' } }) %>
+  </div>
+</section>

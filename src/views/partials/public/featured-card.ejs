@@ -1,0 +1,39 @@
+<%#
+  One Featured project on Home (§6.3, §7.13): the pin's leading photo, title, focus,
+  area and card text, with "Show on map" and "See project". The card is the pin record
+  (data-cms-source "pin:<id>", §8.1), so the editor sends the owner to the pin editor;
+  the button words are CMS blocks.
+    pin    a loadFeaturedPins() item (src/routes/public.js)
+    index  its stop number from 0, in tour order (§7.10)
+
+  "Show on map" is a link to the tour (#story) carrying the stop in data-go, the
+  prototype's attribute: without JavaScript it lands on the map, and the phase 5 tour
+  catches the click and flies to that stop. Both buttons are described by the card's
+  title for screen-reader link lists (WCAG 2.4.4), as on the project cards.
+-%>
+<%
+  const titleId = `featured-title-${pin.id}`;
+  const example = pin.isExample || pin.photo?.isExample;
+-%>
+<article class="content-card featured-card"<%- cms.source('pin', pin.id) %> data-pin-index="<%= index %>">
+<% if (pin.photo) { -%>
+  <figure class="content-card__media">
+    <img src="<%= pin.photo.src %>" alt="<%= pin.photo.alt ?? cms.value('project.photos.alt', { vars: { project: pin.project.name } }) %>"<% if (pin.photo.width) { %> width="<%= pin.photo.width %>" height="<%= pin.photo.height %>"<% } %> loading="lazy" decoding="async"<%- cms.source('media', pin.photo.id) %>>
+  </figure>
+<% } -%>
+  <div class="content-card__body">
+<% if (example) { -%>
+    <p class="content-card__meta"><%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %></p>
+<% } -%>
+    <h3 class="content-card__title" id="<%= titleId %>"><%= pin.title %></h3>
+    <ul class="pill-row">
+      <li><span class="pill"<%- cms.source('focus_area', pin.focus.id) %>><%= pin.focus.name %></span></li>
+    </ul>
+    <p class="content-card__meta"><%= pin.area %></p>
+    <p class="featured-card__text"><%= pin.text %></p>
+    <div class="content-card__footer">
+      <%- cms.text('home.featured.show_on_map', { tag: 'a', attrs: { href: '#story', class: 'button', 'data-go': index, 'aria-describedby': titleId } }) %>
+      <%- cms.text('home.featured.see_project', { tag: 'a', attrs: { href: `/projects/${pin.project.slug}`, class: 'button', 'aria-describedby': titleId } }) %>
+    </div>
+  </div>
+</article>

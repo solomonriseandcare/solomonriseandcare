@@ -1,7 +1,9 @@
 // CMS registry declarations: the University project board page,
 // /get-involved/universities (§6.3, §9.10). The open problems and funded teams come
-// from their own tables; "How it works" restates the process the board enforces
-// (apply → rubric review → milestone funding with progress reports).
+// from their own tables in phase 7; until then the page has the copy, "How it works"
+// and the university inquiry form. "How it works" restates the process the board
+// enforces (apply → rubric review → milestone funding with progress reports), not a
+// promise of funding.
 
 import { pageBasics, heading } from './_page.js';
 
@@ -44,6 +46,15 @@ export const blocks = [
 
   heading({ key: 'universities.funded.heading', page: PAGE, section: 'Funded teams', text: 'Funded teams' }),
   heading({ key: 'universities.form.heading', page: PAGE, section: 'Partnership form', text: 'Partner with SRCA as a university' }),
+  {
+    key: 'universities.form.intro',
+    page: PAGE,
+    section: 'Partnership form',
+    label: 'Sentence above the partnership form',
+    type: 'text',
+    default: 'Interested in a wider partnership between your university and SRCA? Tell us about your program and what you have in mind.',
+    maxLength: 300,
+  },
 ];
 
 export const lists = [];

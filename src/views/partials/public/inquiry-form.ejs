@@ -1,0 +1,236 @@
+<%#
+  The one shared inquiry form (§6.3), used on Contact, the three Donate paths,
+  Universities and Nonprofits. Include it inside the page's own form section (the page
+  owns the heading above it), with an unescaped include:
+
+    include('../partials/public/inquiry-form', { inquiryType: 'donor' })
+
+  inquiryType  optional preset: donor, funder, business, university, nonprofit,
+               volunteer_mentor or other. Without it the form uses ?type=, then "Other".
+               The Donate path routes already pass it as a page local.
+
+  Everything else comes from res.locals.inquiryForm, which src/routes/site/inquiries.js
+  prepares on every public page view (the choices, the signed time stamp, ?project=,
+  and answers sent back for fixing). Without it (a database error) nothing renders.
+
+  Without JavaScript every field is shown and the form posts, redirects and flashes
+  (§6.3); the help under each conditional field says who it is for.
+  public/js/site/forms.js then hides the fields the chosen kind of inquiry doesn't
+  ask for and checks the answers before sending. Every word is a CMS block
+  (src/content/pages/forms.js) or a database row marked with data-cms-source (§8.1).
+-%>
+<%
+  const f = locals.inquiryForm;
+  if (f && f.types.length > 0) {
+    const type = f.resolveType(locals.inquiryType);
+    const current = f.types.find((t) => t.key === type);
+    const v = f.values;
+    const errs = f.errors;
+    const errorFields = Object.keys(errs);
+
+    // Ids are fixed strings, never visitor input, so these helpers may build markup.
+    const errorEl = (name) =>
+      errs[name]
+        ? cms.text(`forms.inquiry.errors.${errs[name]}`, { tag: 'p', attrs: { class: 'field__error', id: `inq-${name}-error`, 'data-error-for': name } })
+        : `<p class="field__error" id="inq-${name}-error" data-error-for="${name}"></p>`;
+    const help = (name) => cms.text(`forms.inquiry.help.${name}`, { tag: 'p', attrs: { class: 'field__help', id: `inq-${name}-help` } });
+    const describedBy = (name, hasHelp) => {
+      const ids = [hasHelp ? `inq-${name}-help` : null, errs[name] ? `inq-${name}-error` : null].filter(Boolean);
+      return ids.length ? ` aria-describedby="${ids.join(' ')}"` : '';
+    };
+    const invalid = (name) => (errs[name] ? ' aria-invalid="true"' : '');
+    const required = (attrs = {}) => cms.text('forms.inquiry.required_hint', { attrs: { class: 'field__optional', ...attrs } });
+    // Conditional fields: the marker matches the kind of inquiry the page opened with;
+    // the script keeps it in step when the visitor changes it.
+    const requiredFor = (name) => required({ 'data-required-marker': true, hidden: !f.isRequiredFor(name, type) });
+    const conditional = (name) => ` data-show-for="${f.rules[name].showFor.join(' ')}" data-required-for="${f.rules[name].requiredFor.join(' ')}"`;
+    // Where each entry in the error list jumps to: the control, or a group's first box.
+    const targetOf = (name) =>
+      name === 'type' ? `inq-type-${type}`
+      : name === 'pillars' ? `inq-pillars-${f.pillars[0]?.key}`
+      : name === 'support' ? `inq-support-${f.supportTypes[0]?.key}`
+      : `inq-${name}`;
+    const has = (list, key) => Array.isArray(list) && list.includes(key);
+
+    const errorNames = ['summary', ...f.fields, 'message_long', 'too_long'];
+    const config = {
+      rules: f.rules,
+      fields: f.fields,
+      usCode: f.usCode,
+      maxMessage: f.limits.message,
+      types: Object.fromEntries(f.types.map((t) => [t.key, { id: t.id, label: t.label }])),
+      messages: Object.fromEntries(errorNames.map((n) => [n, { key: `forms.inquiry.errors.${n}`, text: cms.value(`forms.inquiry.errors.${n}`) }])),
+    };
+-%>
+<form id="inquiry-form" class="form inquiry-form" method="post" action="<%= f.action %>" data-inquiry-form>
+  <div class="notice notice--error inquiry-form__errors" id="inquiry-errors" role="alert" tabindex="-1" data-error-summary<%- errorFields.length ? ' aria-labelledby="inquiry-errors-title"' : ' hidden' %>>
+<% if (errorFields.length) { -%>
+    <%- cms.text('forms.inquiry.errors.summary', { tag: 'p', attrs: { id: 'inquiry-errors-title', class: 'inquiry-form__errors-title' } }) %>
+    <ul class="inquiry-form__error-list">
+<% for (const name of errorFields) { -%>
+      <li><%- cms.text(`forms.inquiry.errors.${errs[name]}`, { tag: 'a', attrs: { href: `#${targetOf(name)}`, 'data-error-link': name } }) %></li>
+<% } -%>
+    </ul>
+<% } -%>
+  </div>
+
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <input type="hidden" name="source_page" value="<%= f.sourcePage %>">
+  <input type="hidden" name="<%= f.timestampField %>" value="<%= f.stamp %>">
+<% if (f.project) { -%>
+  <input type="hidden" name="project" value="<%= f.project.slug %>">
+  <p class="inquiry-form__project"><%- cms.text('forms.inquiry.project_label') %> <strong<%- cms.source('project', f.project.id) %>><%= f.project.name %></strong><% if (f.project.isExample) { %> <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %><% } %></p>
+<% } -%>
+
+  <%# §15 honeypot: off screen, skipped by screen readers and the Tab key; people never fill it. -%>
+  <div class="sr-only" aria-hidden="true">
+    <label for="inq-<%= f.honeypotField %>"><%- cms.text('forms.inquiry.honeypot') %></label>
+    <input type="text" id="inq-<%= f.honeypotField %>" name="<%= f.honeypotField %>" value="" tabindex="-1" autocomplete="off">
+  </div>
+
+  <details class="inquiry-type" data-type-picker<%= errs.type ? ' open' : '' %>>
+    <summary class="inquiry-type__summary">
+      <%- cms.text('forms.inquiry.type_label') %>
+      <strong class="inquiry-type__current" data-type-current<%- cms.source('inquiry_type', current.id) %>><%= current.label %></strong>
+      <%- cms.text('forms.inquiry.type_separator', { attrs: { class: 'inquiry-type__separator', 'aria-hidden': 'true' } }) %>
+      <%- cms.text('forms.inquiry.type_change', { attrs: { class: 'inquiry-type__change' } }) %>
+    </summary>
+    <fieldset class="fieldset inquiry-type__choices"<%- describedBy('type', false) %>>
+      <legend class="fieldset__legend"><%- cms.text('forms.inquiry.type_legend') %></legend>
+      <%- errorEl('type') %>
+      <ul class="check-list">
+<% for (const t of f.types) { -%>
+        <li><label class="check"><input type="radio" id="inq-type-<%= t.key %>" name="type" value="<%= t.key %>"<%= t.key === type ? ' checked' : '' %>> <span<%- cms.source('inquiry_type', t.id) %>><%= t.label %></span></label></li>
+<% } -%>
+      </ul>
+    </fieldset>
+  </details>
+
+  <div class="field">
+    <label class="field__label" for="inq-name"><%- cms.text('forms.inquiry.name') %> <%- required() %></label>
+    <%- errorEl('name') %>
+    <input class="control" id="inq-name" name="name" type="text" autocomplete="name" maxlength="<%= f.limits.name %>" required value="<%= v.name ?? '' %>"<%- describedBy('name', false) %><%- invalid('name') %>>
+  </div>
+
+  <div class="field">
+    <label class="field__label" for="inq-email"><%- cms.text('forms.inquiry.email') %> <%- required() %></label>
+    <%- help('email') %>
+    <%- errorEl('email') %>
+    <input class="control" id="inq-email" name="email" type="email" autocomplete="email" inputmode="email" spellcheck="false" maxlength="<%= f.limits.email %>" required placeholder="<%= cms.value('forms.inquiry.placeholder.email') %>" value="<%= v.email ?? '' %>"<%- describedBy('email', true) %><%- invalid('email') %>>
+  </div>
+
+  <div class="field">
+    <label class="field__label" for="inq-phone"><%- cms.text('forms.inquiry.phone') %></label>
+    <%- help('phone') %>
+    <%- errorEl('phone') %>
+    <input class="control" id="inq-phone" name="phone" type="tel" autocomplete="tel" maxlength="<%= f.limits.phone %>" value="<%= v.phone ?? '' %>"<%- describedBy('phone', true) %><%- invalid('phone') %>>
+  </div>
+
+  <div class="field"<%- conditional('organization') %>>
+    <label class="field__label" for="inq-organization"><%- cms.text('forms.inquiry.organization') %> <%- requiredFor('organization') %></label>
+    <%- help('organization') %>
+    <%- errorEl('organization') %>
+    <input class="control" id="inq-organization" name="organization" type="text" autocomplete="organization" maxlength="<%= f.limits.organization %>" value="<%= v.organization ?? '' %>"<%- describedBy('organization', true) %><%- invalid('organization') %>>
+  </div>
+
+  <div class="field"<%- conditional('role') %>>
+    <label class="field__label" for="inq-role"><%- cms.text('forms.inquiry.role') %> <%- requiredFor('role') %></label>
+    <%- help('role') %>
+    <%- errorEl('role') %>
+    <input class="control" id="inq-role" name="role" type="text" autocomplete="organization-title" maxlength="<%= f.limits.role %>" value="<%= v.role ?? '' %>"<%- describedBy('role', true) %><%- invalid('role') %>>
+  </div>
+
+  <div class="field"<%- conditional('university') %>>
+    <label class="field__label" for="inq-university"><%- cms.text('forms.inquiry.university') %> <%- requiredFor('university') %></label>
+    <%- help('university') %>
+    <%- errorEl('university') %>
+    <input class="control" id="inq-university" name="university" type="text" maxlength="<%= f.limits.university %>" value="<%= v.university ?? '' %>"<%- describedBy('university', true) %><%- invalid('university') %>>
+  </div>
+
+  <div class="field"<%- conditional('program') %>>
+    <label class="field__label" for="inq-program"><%- cms.text('forms.inquiry.program') %> <%- requiredFor('program') %></label>
+    <%- errorEl('program') %>
+    <input class="control" id="inq-program" name="program" type="text" maxlength="<%= f.limits.program %>" value="<%= v.program ?? '' %>"<%- describedBy('program', false) %><%- invalid('program') %>>
+  </div>
+
+  <div class="field">
+    <label class="field__label" for="inq-country"><%- cms.text('forms.inquiry.country') %> <%- required() %></label>
+    <%- errorEl('country') %>
+    <select class="control" id="inq-country" name="country" autocomplete="country" required<%- describedBy('country', false) %><%- invalid('country') %><%- cms.source('countries', 'all') %>>
+      <option value="" data-cms-key="forms.inquiry.choose_country"><%= cms.value('forms.inquiry.choose_country') %></option>
+<% for (const c of f.countries) { -%>
+      <option value="<%= c.code %>"<%= v.country === c.code ? ' selected' : '' %>><%= c.name %></option>
+<% } -%>
+    </select>
+  </div>
+
+  <div class="field" data-show-when-country="<%= f.usCode %>">
+    <label class="field__label" for="inq-state"><%- cms.text('forms.inquiry.state') %> <%- required() %></label>
+    <%- help('state') %>
+    <%- errorEl('state') %>
+    <select class="control" id="inq-state" name="state" autocomplete="address-level1"<%- describedBy('state', true) %><%- invalid('state') %><%- cms.source('us_states', 'all') %>>
+      <option value="" data-cms-key="forms.inquiry.choose_state"><%= cms.value('forms.inquiry.choose_state') %></option>
+<% for (const s of f.states) { -%>
+      <option value="<%= s.code %>"<%= v.state === s.code ? ' selected' : '' %>><%= s.name %></option>
+<% } -%>
+    </select>
+  </div>
+
+  <fieldset class="fieldset" id="inq-pillars"<%- describedBy('pillars', true) %>>
+    <legend class="fieldset__legend"><%- cms.text('forms.inquiry.pillars') %> <%- required() %></legend>
+    <%- help('pillars') %>
+    <%- errorEl('pillars') %>
+    <ul class="check-list">
+<% for (const p of f.pillars) { -%>
+      <li><label class="check"><input type="checkbox" id="inq-pillars-<%= p.key %>" name="pillars" value="<%= p.key %>"<%= has(v.pillars, p.key) ? ' checked' : '' %>> <span<%- cms.source('pillar', p.id) %>><%= p.name %></span></label></li>
+<% } -%>
+    </ul>
+  </fieldset>
+
+  <fieldset class="fieldset" id="inq-support"<%- describedBy('support', true) %>>
+    <legend class="fieldset__legend"><%- cms.text('forms.inquiry.support') %> <%- required() %></legend>
+    <%- help('support') %>
+    <%- errorEl('support') %>
+    <ul class="check-list">
+<% for (const s of f.supportTypes) { -%>
+      <li><label class="check"><input type="checkbox" id="inq-support-<%= s.key %>" name="support" value="<%= s.key %>"<%= has(v.support, s.key) ? ' checked' : '' %>> <span<%- cms.source('support_type', s.id) %>><%= s.label %></span></label></li>
+<% } -%>
+    </ul>
+  </fieldset>
+
+  <div class="field"<%- conditional('giving_range') %>>
+    <label class="field__label" for="inq-giving_range"><%- cms.text('forms.inquiry.giving_range') %> <%- requiredFor('giving_range') %></label>
+    <%- help('giving_range') %>
+    <%- errorEl('giving_range') %>
+    <select class="control" id="inq-giving_range" name="giving_range"<%- describedBy('giving_range', true) %><%- invalid('giving_range') %>>
+      <option value="" data-cms-key="forms.inquiry.choose_giving_range"><%= cms.value('forms.inquiry.choose_giving_range') %></option>
+<% for (const g of f.givingRanges) { -%>
+      <option value="<%= g.id %>"<%= String(v.giving_range) === String(g.id) ? ' selected' : '' %><%- cms.source('giving_range', g.id) %>><%= g.label %></option>
+<% } -%>
+    </select>
+  </div>
+
+  <div class="field">
+    <label class="field__label" for="inq-message"><%- cms.text('forms.inquiry.message') %> <%- required() %></label>
+    <%- help('message') %>
+    <%- errorEl('message') %>
+    <textarea class="control" id="inq-message" name="message" rows="7" maxlength="<%= f.limits.message %>" required<%- describedBy('message', true) %><%- invalid('message') %>><%= v.message ?? '' %></textarea>
+  </div>
+
+  <div class="field">
+    <label class="check"><input type="checkbox" id="inq-newsletter" name="newsletter" value="1"<%= v.newsletter ? ' checked' : '' %>> <%- cms.text('forms.inquiry.newsletter') %></label>
+  </div>
+
+  <div class="field">
+    <%- errorEl('consent') %>
+    <label class="check"><input type="checkbox" id="inq-consent" name="consent" value="1" required<%= v.consent ? ' checked' : '' %><%- describedBy('consent', true) %><%- invalid('consent') %>> <span><%- cms.text('forms.inquiry.consent') %> <%- required() %></span></label>
+    <p class="field__help" id="inq-consent-help"><%- cms.link('forms.inquiry.privacy_link') %></p>
+  </div>
+
+  <div class="button-row">
+    <%- cms.text('forms.inquiry.submit', { tag: 'button', attrs: { type: 'submit', class: 'button button--primary' } }) %>
+  </div>
+</form>
+<script type="application/json" id="inquiry-form-config"><%- jsonForScript(config) %></script>
+<script type="module" src="<%= asset('/js/site/forms.js') %>"></script>
+<% } -%>

@@ -34,6 +34,18 @@ export const blocks = [
   { key: 'home.hero.title_word_1', page: PAGE, section: TOP, label: 'Big headline, first word', type: 'text', default: 'Solomon', maxLength: 20, required: true, help: 'The two headline words move apart as visitors scroll, so keep each one short.' },
   { key: 'home.hero.title_word_2', page: PAGE, section: TOP, label: 'Big headline, second word', type: 'text', default: 'Islands', maxLength: 20, required: true },
   { key: 'home.hero.intro', page: PAGE, section: TOP, label: 'Mission sentence under the headline', type: 'text', default: SEED.mission, maxLength: 400, required: true },
+  // §21.2's owner flow changes "the Home headline and hero image". No picture by
+  // default: §6.4 allows only consented photos, and the six illustrations arrive with
+  // the map tour (phase 5), so the hero shows nothing until the owner chooses one.
+  {
+    key: 'home.hero.image',
+    page: PAGE,
+    section: TOP,
+    label: 'Picture at the top of the page',
+    type: 'image',
+    default: { src: null, alt: '' },
+    help: 'A photo the people in it agreed to share. Leave it empty to show no picture.',
+  },
   { key: 'home.hero.loading', page: PAGE, section: TOP, label: 'Message while the projects load', type: 'text', default: 'Loading projects…', maxLength: 60, required: true },
   { key: 'home.hero.pill_education', page: PAGE, section: TOP, label: 'Education button', type: 'link', default: { label: 'Education', href: '/our-work/education' }, maxLength: 30, required: true },
   { key: 'home.hero.pill_basic_needs', page: PAGE, section: TOP, label: 'Clean water and shelter button', type: 'link', default: { label: 'Clean water & shelter', href: '/our-work/basic-needs' }, maxLength: 30, required: true },

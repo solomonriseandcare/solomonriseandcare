@@ -16,6 +16,9 @@ import { can } from '../../middleware/roles.js';
 import { requireCan } from '../../middleware/auth.js';
 import { REGISTRY } from '../../content/registry.js';
 import { getSetting } from '../../services/settings.js';
+import { listNeedsContent } from '../../services/cms.js';
+import { editorPages } from '../../services/approvals-website.js';
+import { settingsScreenFor } from './website-settings.js';
 import { overallOnSchedule, progressFor } from '../../services/progress.js';
 import { countWaiting } from '../../services/reports.js';
 import { formatDay, staffToday } from '../../services/checkins.js';
@@ -43,26 +46,55 @@ async function greetingWord(now = new Date()) {
 }
 
 /**
+ * Where to fix one placeholder: the Navigation, Brand or Emails screen for the words
+ * those screens own, otherwise "All text & images" for its page, searched for the
+ * block's own label so the list opens on it.
+ */
+function placeholderHref({ key, page, label }) {
+  return settingsScreenFor(key) ?? `/admin/website/text?page=${encodeURIComponent(page)}&q=${encodeURIComponent(label)}`;
+}
+
+/**
  * Sections still showing an honest "needs SRCA content" placeholder (§8.8), grouped by
- * page and section because that is how the owner finds them in the website editor.
- * content_blocks is the truth once the CMS has synced the registry at boot; before
- * that (an empty table) the registry's own placeholder flags say the same thing, so
- * the checklist never wrongly reports "nothing left to do".
- * @returns {Promise<Array<{page: string, section: string, labels: string[]}>>}
+ * page and section because that is how the owner finds them, each placeholder with its
+ * own link. listNeedsContent() is the CMS's one definition of the checklist: a list's
+ * empty-state sentence stops counting once the list has a published item, and a block
+ * no page declares any more is left out, so the count can actually reach zero. Before
+ * the CMS has synced the registry at boot (an empty table) the registry's own flags
+ * say the same thing, so the checklist never wrongly reports "nothing left to do".
+ * @returns {Promise<Array<{page: string, section: string, href: string, labels: string[],
+ *   items: Array<{key: string, label: string, href: string}>}>>}
  */
 async function sectionsNeedingContent() {
   const synced = await db('content_blocks').first('id');
   const rows = synced
-    ? await db('content_blocks').where('is_placeholder', true).orderBy(['page', 'section', 'label']).select('page', 'section', 'label')
-    : REGISTRY.filter((b) => b.placeholder).map((b) => ({ page: b.page, section: b.section, label: b.label }));
+    ? await listNeedsContent()
+    : REGISTRY.filter((b) => b.placeholder).map((b) => ({ key: b.key, page: b.page, section: b.section, label: b.label }));
 
   const groups = new Map();
   for (const r of rows) {
     const id = `${r.page}\u0000${r.section}`;
-    if (!groups.has(id)) groups.set(id, { page: r.page, section: r.section, labels: [] });
-    groups.get(id).labels.push(r.label);
+    if (!groups.has(id)) groups.set(id, { page: r.page, section: r.section, labels: [], items: [] });
+    const g = groups.get(id);
+    g.labels.push(r.label);
+    g.items.push({ key: r.key, label: r.label, href: placeholderHref(r) });
   }
-  return [...groups.values()];
+  return [...groups.values()].map((g) => {
+    // A section whose words all live on one settings screen opens that screen; any
+    // other section opens its page's list (website.js turns ?page= into that list).
+    const screens = new Set(g.items.map((it) => settingsScreenFor(it.key)?.split('#')[0] ?? null));
+    const only = screens.size === 1 ? [...screens][0] : null;
+    return { ...g, href: only ?? `/admin/website?page=${encodeURIComponent(g.page)}` };
+  });
+}
+
+/**
+ * Website words saved as drafts and not published yet, across every page (the
+ * editor's own per-page counts, so Home and Website → Pages agree).
+ */
+async function unpublishedWebsiteChanges() {
+  const pages = await editorPages();
+  return pages.reduce((n, p) => n + p.drafts, 0);
 }
 
 /**
@@ -160,16 +192,26 @@ router.get('/', requireCan('admin.home'), async (req, res) => {
     );
   }
   if (can(user, 'website.approve')) {
+    // The count is what Approvals lists, so the card and the inbox it opens agree. With
+    // approval switched off (the default) nothing is ever sent, so the card also says
+    // why it is empty and points at drafts nobody has published yet, the other way a
+    // change can sit waiting.
     jobs.push(
-      websiteChangesWaiting().then((count) =>
+      Promise.all([websiteChangesWaiting(), unpublishedWebsiteChanges(), getSetting('require_publish_approval')]).then(([count, drafts, approvalOn]) =>
         cards.push({
           order: 5,
           key: 'website-changes',
           label: 'Website changes waiting',
-          hint: 'Sent for your approval before they go live.',
+          hint: 'Sent by editors for your approval before they go live.',
+          idleHint: approvalOn
+            ? 'Nothing waiting right now.'
+            : 'Nothing waiting. Approval before publishing is off in Settings, so editors publish their own changes.',
           href: '/admin/approvals',
           linkText: 'Open approvals',
           count,
+          extra: drafts
+            ? { text: `${drafts} saved ${drafts === 1 ? 'change isn’t' : 'changes aren’t'} published yet`, href: '/admin/website' }
+            : null,
         }),
       ),
     );

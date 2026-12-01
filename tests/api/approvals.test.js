@@ -181,7 +181,10 @@ describe('website changes sent for approval (§9.3, §8.5)', () => {
     try {
       const res = await page(admin, '/admin/approvals').expect(200);
       assert.match(res.text, /data-approvals-section="website_changes"/);
-      assert.match(res.text, /Website changes \(1\)/);
+      assert.match(res.text, /Website changes: projects and businesses \(1\)/);
+      // Page text and images have their own section beside it; this one must not
+      // claim the whole website has nothing waiting (§2.9).
+      assert.doesNotMatch(res.text, /No website changes are waiting/);
       assert.match(res.text, /Public text: Approvals test tank/);
       assert.match(res.text, new RegExp(`href="/admin/projects/${projectId}/text"`));
       const home = await page(admin, '/admin').expect(200);

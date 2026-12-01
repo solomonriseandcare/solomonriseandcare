@@ -10,6 +10,7 @@
 import { can, hasRole } from './roles.js';
 import { HttpError } from './errors.js';
 import { getSessionUser, isFieldOnly, mfaRequired } from '../services/users.js';
+import { SPAM_RULES } from '../services/spam.js';
 
 // Session idle limits (§4, §10.10, §15) live here, beside applySessionLifetime, and
 // app.js imports them for the cookie default. They used to be imported from app.js,
@@ -20,6 +21,14 @@ import { getSessionUser, isFieldOnly, mfaRequired } from '../services/users.js';
 export const STAFF_SESSION_MS = 12 * 60 * 60 * 1000;
 /** Field-only session idle limit: 30 days, so MFA comes about once a month (§4). */
 export const FIELD_SESSION_MS = 30 * 24 * 60 * 60 * 1000;
+/**
+ * A visitor's session (nobody signed in): as long as the inquiry form's signed render
+ * time stays valid (§15 spam rules), so a form left open overnight can still be sent
+ * instead of failing its CSRF check at the staff limit. §15 sets idle limits only for
+ * accounts, and these sessions hold no more than a CSRF token, a flash message and a
+ * refused form's answers.
+ */
+export const VISITOR_SESSION_MS = SPAM_RULES.maxAgeMs;
 
 /** True for requests to the JSON APIs, which get JSON errors instead of redirects. */
 function isApi(req) {
@@ -78,7 +87,13 @@ export async function loadUser(req, res, next) {
   req.user = null;
   res.locals.user = null;
   const userId = req.session?.userId;
-  if (!userId) return next();
+  if (!userId) {
+    // A sign-in in progress keeps the staff limit; its own PENDING_MS ends it sooner
+    // anyway, and nothing about a half-signed-in session should outlast a staff one.
+    const signingIn = req.session?.pending || req.session?.mfaEnrol;
+    if (req.session && !signingIn && req.session.cookie.originalMaxAge !== VISITOR_SESSION_MS) req.session.cookie.maxAge = VISITOR_SESSION_MS;
+    return next();
+  }
   const user = await getSessionUser(userId);
   // mfaAt is a timestamp; only its absence means "never passed MFA" (an old check is
   // requireRecentMfa's business, not this one's).

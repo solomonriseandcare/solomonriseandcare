@@ -552,6 +552,9 @@ a:hover {
   border: 2px solid var(--input-border);
   border-radius: 10px;
   background: var(--white);
+  /* The §6.4 input border is ~1.5:1 on its own; a muted bottom edge (5.3:1) gives the
+     field the 3:1 outline WCAG 1.4.11 needs, the same fix as site.css .control. */
+  box-shadow: inset 0 -1px 0 var(--muted);
   color: var(--ink);
   font: 400 1rem/1.4 var(--font);
 }
@@ -596,6 +599,7 @@ a:hover {
 }
 .admin-main [aria-invalid='true'] {
   border-color: var(--error);
+  box-shadow: inset 0 -1px 0 var(--error);
 }
 .admin-main input:focus-visible,
 .admin-main select:focus-visible,
@@ -1001,4 +1005,57 @@ a:hover {
   font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
   font-size: 1.0625rem;
   letter-spacing: 0.08em;
+}
+
+/* Photos & files (§8.4). Thumbnails fill their card at a fixed 4:3 so the grid stays
+   even whatever each picture's shape; media.js sets the same sizes, these rules make
+   the grid right without script. */
+.media-card__img,
+.media-card__file {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 12px;
+  background: var(--note-bg);
+}
+.media-card__label {
+  display: block;
+  margin-top: 0.5rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.media-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+  margin: 0.5rem 0;
+}
+.media-card__lock {
+  display: flex;
+  gap: 0.375rem;
+  align-items: baseline;
+  color: var(--needs-text);
+  font-weight: 600;
+}
+.media-card--locked {
+  border-left-color: var(--needs-line);
+}
+.media-detail__img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 12px;
+}
+.media-upload__list:empty {
+  display: none;
+}
+
+/* Website → Brand: each logo choice sits on the top bar's dark colour, as visitors see
+   it; a white logo would vanish on the white panel. */
+.logo-choice__thumb {
+  box-sizing: content-box;
+  padding: 0.375rem;
+  border-radius: 0.5rem;
+  background: var(--deep);
 }

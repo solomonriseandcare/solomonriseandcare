@@ -42,12 +42,41 @@ export const blocks = [
   },
 
   // --- Name and logo -------------------------------------------------------------
-  // A text wordmark stands in for the logo until the brand kit (§6.5) lands in phase 4.
+  // The bar is always dark (§6.4), so the default is the one-colour white icon from the
+  // brand kit (§6.5; brand/BRAND_GUIDE.md: white variant on dark backgrounds). The name
+  // beside it stays real text rather than the full logo artwork: it is readable and
+  // translatable, scales with the visitor's text size, and "Brand settings" renames it
+  // without anyone redrawing a file. Decorative because that text is the link's name;
+  // an alt would make screen readers announce the name twice.
+  {
+    key: 'global.brand.logo',
+    page: PAGE,
+    section: TOP,
+    label: 'Logo in the top bar',
+    type: 'image',
+    default: { src: '/brand/v1/logo-icon-white.svg', alt: '', width: 40, height: 40, decorative: true },
+    help: 'The top bar is dark, so use a light (white) version of the logo. The site name is written beside it.',
+  },
+  // The accent colour from Website → Brand (§6.4, §8.6), served as /brand.css by
+  // src/routes/site/brand-css.js, which checks its contrast before using it and falls
+  // back to coral otherwise. A text block so it is versioned and published like any
+  // other website change; the Brand screen is where it is edited and checked.
+  {
+    key: 'global.brand.accent',
+    page: PAGE,
+    section: 'Brand',
+    label: 'Accent colour',
+    type: 'text',
+    default: '#ff6b57',
+    maxLength: 7,
+    required: true,
+    help: 'Change it in Website → Brand, which checks that buttons stay readable.',
+  },
   {
     key: 'global.brand.short_name',
     page: PAGE,
     section: TOP,
-    label: 'Short name shown as the logo',
+    label: 'Short name shown beside the logo',
     type: 'text',
     default: 'SRCA',
     maxLength: 12,
@@ -132,6 +161,19 @@ export const blocks = [
     type: 'text',
     default: 'Example',
     maxLength: 20,
+    required: true,
+  },
+
+  // Links that leave the site (a partner's website) say so to screen-reader users, who
+  // otherwise learn it only after the new page loads.
+  {
+    key: 'global.external_link_hint',
+    page: PAGE,
+    section: 'Labels used on many pages',
+    label: 'Hidden hint read out by screen readers on links to other websites',
+    type: 'text',
+    default: '(opens another website)',
+    maxLength: 60,
     required: true,
   },
 

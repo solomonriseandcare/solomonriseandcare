@@ -7,5 +7,9 @@
   <% if (kind === 'generic') { %>
   <p><%- cms.text('errors.reference_label') %> <code><%= requestId %></code></p>
   <% } %>
+  <% if (locals.backHref) { %>
+  <%# A same-site path chosen by errors.js; reloading it gives the form a fresh token. %>
+  <p><a class="button button--primary" href="<%= backHref %>"><%- cms.text('errors.form_expired.back') %></a></p>
+  <% } %>
   <p><%- cms.link('errors.home_link', { attrs: { class: 'button' } }) %></p>
 </section>

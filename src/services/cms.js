@@ -807,6 +807,26 @@ function untouchedBlocks(trx) {
     .select('b.id', 'b.key', 'b.block_type', 'b.is_placeholder', 'v.id as version_id', 'v.version_no', ...VERSION_FIELDS.map((c) => `v.${c}`));
 }
 
+/**
+ * Does this version of a block still show one of its "needs SRCA content" starting
+ * texts (§8.8)? Publishing used to clear the flag unconditionally, so restoring and
+ * republishing the starting sentence lost the editor badge and dropped the block off
+ * Admin Home's checklist while the site still showed it. Compared with the declared
+ * default and with every starting version this module wrote, so an older starting
+ * sentence (from before the code's default changed) counts too.
+ * @param {import('knex').Knex|import('knex').Knex.Transaction} conn
+ * @param {{id: number, key: string, block_type: string}} block
+ * @param {object} version a content_versions row (snake_case)
+ * @returns {Promise<boolean>}
+ */
+export async function showsStartingPlaceholder(conn, block, version) {
+  const decl = REGISTRY_BY_KEY.get(block.key);
+  if (!decl?.placeholder || decl.type !== block.block_type) return false;
+  if (sameVersion(version, versionColumnsFor(decl.type, decl.default))) return true;
+  const starts = await conn('content_versions').where({ block_id: block.id, change_note: STARTING_NOTE }).whereNull('created_by').select(VERSION_FIELDS);
+  return starts.some((s) => sameVersion(version, s));
+}
+
 function staleAgainstCode(row) {
   const decl = REGISTRY_BY_KEY.get(row.key);
   if (!decl || decl.type !== row.block_type) return null;

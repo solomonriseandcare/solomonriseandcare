@@ -39,7 +39,57 @@ Where to find it: choose your name at the top right, then **Your account and sig
 
 Where to find it: **Website** in the menu.
 
-You can change any text, image or button on the public website, preview it, and then publish it. Changes are saved as a draft first, so nothing is public until you choose **Publish changes**. Exact steps will be added here when the website editor is ready.
+You can change any text, image or button on the public website, preview it, and then publish it. Changes are saved as a draft first, so nothing is public until you choose **Publish changes**.
+
+1. Open **Website → Edit pages** and choose a page from the list.
+2. Click any outlined text, picture or button (or press Tab, then Enter) to change it in the panel on the right. Your changes save as drafts by themselves: the panel says **Draft saved**.
+3. Choose **Phone**, **Tablet** or **Desktop** to check how the page looks at that width.
+4. When you are ready, choose **Publish changes**. A summary shows what will change (for example "3 changes on Home") and anything that must be fixed first, such as a picture with no description. Choose **Publish now**.
+
+**Pictures.** In the panel, choose **Replace image** to pick one from Photos & files, or **Upload new**. Describe the picture for people who can't see it, or tick **This image is decorative** if it adds nothing to the words. Only photos whose people agreed to share them can be published.
+
+**Lists** (cards, questions and answers, board members, contact people): add an item, remove one (with **Put back** if you change your mind), or change the order by dragging or with **Move up** and **Move down**. A new order shows on the website straight away; **Undo the new order** puts the earlier one back. While **Require approval before publishing** is on, only an admin changes the order of items that are already on the website; editors can still move new items.
+
+**Undoing a change.** **Discard draft** throws away changes you haven't published. **See earlier versions** lists every version with who saved it and when; choose **Restore** to copy one into your draft, then publish it.
+
+**All text & images.** **Website → All text & images** lists every text and picture by page, including words that only appear sometimes (form messages, the browser-tab title). It has the same controls and works fully with the keyboard.
+
+**When approval is required.** When an admin has switched on **Require approval before publishing** (in **Settings**), editors see **Send for approval** instead of **Publish changes**. An admin finds the changes in **Approvals**, sees the live and draft pages side by side, and chooses **Approve and publish** or **Send back** with a note.
+
+**Menu, brand and emails.** **Website → Navigation & footer** changes the words in the menu and footer. **Website → Brand** changes the logo (pick one from Photos & files, or upload a new PNG, JPEG or WebP picture right there), the site name and the accent colour (a colour that would be hard to read is refused; **Reset to default** brings back the original). **Website → Emails** changes the words of each automatic email; words in curly brackets, such as {name}, are filled in for each person, so keep them.
+
+**Photos & files.** **Photos & files** holds every website picture, every PDF, and field photos once they are approved. Drag pictures onto the page or choose **Upload**; they are made smaller in your browser first. Open a picture to change its description, caption and credit, link the consent records of the people in it, see where it is used, replace it, or delete it. A picture that is in use can't be deleted until it is replaced there. A lock means the picture can't be used on the website yet, and says why.
+
+**Documents.** **Website → Documents** puts annual reports and governance documents on the Accountability page. Upload a PDF (or pick one already in Photos & files), give it a title, a category and a period such as "2026 annual report", then publish it. **Take off the website** hides it again. While **Require approval before publishing** is on, only an admin can publish a document or change a published one; take it off the website first, change it, then ask an admin to publish it again. The same goes for **Replace** on a picture or PDF the website shows.
+
+## Filling in SRCA's own content
+
+Where to find it: **Home** in the menu, the card **Sections that need content**.
+
+Some parts of the website need facts only SRCA can give: our history, board and leadership, legal status, where the money goes, the people to contact and the contact email, the goals on each Our work page, and examples of what support makes possible. Until you fill them in, visitors see a neutral sentence such as "Details will be published here soon." Nothing is made up.
+
+1. On **Home**, the card says how many sections still need your content ("14 sections still need your content") and lists each one.
+2. Choose one. It opens the place where those words are changed, usually **Website → All text & images** with that item found for you.
+3. Write SRCA's own words and publish them. The section then drops off the list. In **Edit pages**, sections still waiting show a yellow **Needs SRCA content** badge.
+
+Also check these before the website goes public:
+
+- **Team size.** The About page says "About 115 people work with SRCA". Change it if the number is different.
+- **Current partners** (About) and **Documents** (Accountability) start empty and show a short "nothing here yet" sentence. Documents come from **Website → Documents**; partners will come from CRM records marked to show as a partner, when the CRM screens are ready.
+- **Privacy** and **Accessibility** pages are drafts marked "Draft for SRCA review". Read them, change what SRCA wants changed, and remove the draft mark when they are approved.
+
+## Settings
+
+Where to find it: **Settings** in the menu. Only admins can change settings.
+
+- **Show example data on the website** is on until launch, so the website has sample projects to show. Example items carry an "Example" badge. Turning it off hides every example project, entry, story and number at once. Turn it off before the website goes public.
+- **Require approval before publishing**: when on, editors send their changes to an admin for approval instead of publishing them (see **Publishing an update**).
+- **Online giving link**: leave it empty unless SRCA has an approved page where people can give online. When it holds a web address starting with https, a **Give online** button appears on the Donate page. Without it, Donate pages end at the inquiry form and your team replies with giving options.
+- **Send an automatic reply to each inquiry** and **Notification email** (where new inquiries are announced when no one looks after that kind of inquiry).
+- **Staff time zone**, **Business days** and **Inquiry response limit** decide when an inquiry counts as waiting too long.
+- The field app settings: the largest photo size and its quality, whether photos wait for Wi-Fi unless field staff change it, how far ahead upcoming check-ins show, and whether field accounts need sign-in codes. Turning sign-in codes off asks you to confirm, because it makes a lost phone riskier.
+
+Each change is saved for everyone at once and recorded in the activity history.
 
 ## Approving a field entry
 
@@ -140,6 +190,8 @@ Before handing a phone to someone else, sign out from Home. Posts that have not 
 Where to find it: **CRM** in the menu.
 
 Every form sent from the website arrives here as an inquiry. Replying by email or logging a call or meeting counts as a response. Inquiries that wait more than 5 working days are marked so you can see them. Exact steps will be added here when the CRM is ready.
+
+What already happens today: when someone sends the form on a Get involved, Donate or Contact page, the website saves their inquiry, sends them an automatic reply (its words are in **Website → Emails**), and emails the person who looks after that kind of inquiry, or the **Notification email** in Settings, or every admin. For privacy, that email does not copy the message; it links to the inquiry in the staff site. Messages that look like spam are kept, marked as possible spam, and announced to nobody. Admin **Home** counts the new inquiries. The screens to read and answer them are the CRM, which is still being built.
 
 ## Exporting the CRM
 

@@ -64,9 +64,9 @@ describe('admin requests (§21.1 #10)', () => {
     }
   });
 
-  test('page form posts without a token get the 403 page', async () => {
+  test('page form posts without a token get the "form expired" 403 page', async () => {
     const res = await adminAgent.post('/logout').type('form').send({}).expect(403);
-    assert.match(res.text, /data-cms-key="errors\.forbidden\.title"/);
+    assert.match(res.text, /data-cms-key="errors\.form_expired\.title"/);
     // Still signed in: the forged sign-out did nothing.
     assert.ok((await adminAgent.get('/api/auth/session')).body.user);
   });
@@ -89,7 +89,50 @@ describe('admin requests (§21.1 #10)', () => {
 describe('anonymous forms', () => {
   test('the sign-in form needs its token', async () => {
     const res = await request.post('/login').type('form').send({ email: 'a@example.org', password: 'whatever whatever' }).expect(403);
-    assert.match(res.text, /data-cms-key="errors\.forbidden\.title"/);
+    assert.match(res.text, /data-cms-key="errors\.form_expired\.title"/);
+  });
+
+  // A visitor whose session ended while the form sat open is not someone without
+  // access (§6.3 friendly messages): they are told the form expired and offered the
+  // page they came from, never a page on another site.
+  test('a form sent after its session ended says it expired and links back to the same-site page', async () => {
+    const res = await request
+      .post('/inquiries')
+      .type('form')
+      .set('Referer', `${config.publicOrigin}/get-involved/donate/individuals?type=donor`)
+      .send({ _csrf: 'from-a-session-that-has-ended', name: 'A visitor', message: 'Hello' })
+      .expect(403);
+    assert.match(res.text, /<h1 data-cms-key="errors\.form_expired\.title">This form has expired<\/h1>/);
+    assert.match(res.text, /data-cms-key="errors\.form_expired\.body"/);
+    assert.doesNotMatch(res.text, /errors\.forbidden/);
+    assert.match(res.text, /<a class="button button--primary" href="\/get-involved\/donate\/individuals\?type=donor"><span data-cms-key="errors\.form_expired\.back">/);
+
+    const crossSite = await request.post('/inquiries').type('form').set('Referer', 'https://evil.example/contact').send({}).expect(403);
+    assert.match(crossSite.text, /data-cms-key="errors\.form_expired\.title"/);
+    assert.doesNotMatch(crossSite.text, /evil\.example|errors\.form_expired\.back/);
+
+    const noReferer = await request.post('/inquiries').type('form').send({}).expect(403);
+    assert.doesNotMatch(noReferer.text, /errors\.form_expired\.back/);
+  });
+
+  test('the JSON answer for a refused token is unchanged', async () => {
+    const res = await request.post('/api/admin/anything').send({}).expect(403);
+    assert.deepEqual(Object.keys(res.body.error).sort(), ['code', 'details', 'message']);
+    assert.equal(res.body.error.code, 'csrf_failed');
+  });
+
+  // The inquiry form's signed render time stays valid for 24 h (§15), so a visitor's
+  // session lasts as long; staff keep their 12 h idle limit.
+  test('a visitor session lasts 24 hours; a staff session 12', async () => {
+    // express-session sends Expires, not Max-Age; whole hours from now are enough.
+    const hoursLeft = (res) => {
+      const cookie = res.headers['set-cookie']?.find((c) => c.startsWith('srca.sid=')) ?? '';
+      return Math.round((Date.parse(/Expires=([^;]+)/i.exec(cookie)?.[1]) - Date.now()) / 3_600_000);
+    };
+    const visitor = agent();
+    assert.equal(hoursLeft(await visitor.get('/contact').expect(200)), 24);
+    assert.equal(hoursLeft(await visitor.get('/contact').expect(200)), 24, 'rolling: renewed on the next visit');
+    assert.equal(hoursLeft(await adminAgent.get('/admin').expect(200)), 12);
   });
 
   test('a visitor gets a session only when a page shows a form', async () => {

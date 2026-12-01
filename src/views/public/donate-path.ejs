@@ -1,5 +1,44 @@
 <%# Donate paths for individuals, businesses and nonprofits (§6.3), one template for all
-    three. `inquiryType` (donor, business or funder) is the type the inquiry form will be
-    preset to. Phase 1 stub: heading and intro. Phase 4 adds "What your support makes
-    possible", the FAQ and the form. -%>
+    three: the hero, "What your support makes possible" (words only, no numbers; a
+    placeholder until SRCA writes it, §8.8), the questions and answers, then the shared
+    inquiry form with its type preset (donor, business or funder: the route's
+    `inquiryType`, which the form partial reads). The no-payments note sits above the form so nobody
+    reaches it expecting a checkout (§2.4). `prefix` (donate.individuals, …) comes
+    from the route, so one template serves all three. -%>
+<%
+  const faq = cms.list(`${prefix}.faq.items`);
+-%>
 <%- include("../partials/public/page-hero", { hero }) %>
+
+<section class="section" aria-labelledby="donate-possible-heading">
+  <div class="wrap">
+    <%- cms.text(`${prefix}.possible.heading`, { tag: 'h2', attrs: { id: 'donate-possible-heading' } }) %>
+    <%- cms.rich(`${prefix}.possible.body`, { attrs: { class: 'prose lede' } }) %>
+  </div>
+</section>
+
+<% if (faq.length || editMode) { -%>
+<section class="section section--sand" aria-labelledby="donate-faq-heading">
+  <div class="wrap">
+    <%- cms.text(`${prefix}.faq.heading`, { tag: 'h2', attrs: { id: 'donate-faq-heading' } }) %>
+    <div class="faq">
+<% for (const item of faq) { -%>
+      <details class="faq__item">
+        <%- cms.text(`${item.key}.question`, { tag: 'summary', attrs: { class: 'faq__question' } }) %>
+        <%- cms.rich(`${item.key}.answer`, { attrs: { class: 'faq__answer prose' } }) %>
+      </details>
+<% } -%>
+    </div>
+  </div>
+</section>
+<% } -%>
+
+<section class="section" id="message-form" aria-labelledby="donate-form-heading">
+  <div class="wrap form-section">
+    <%- cms.text(`${prefix}.form.heading`, { tag: 'h2', attrs: { id: 'donate-form-heading' } }) %>
+    <div class="notice giving-note">
+      <%- cms.text('donate.note.body', { tag: 'p', attrs: { class: 'giving-note__main' } }) %>
+    </div>
+    <%- include('../partials/public/inquiry-form') %>
+  </div>
+</section>

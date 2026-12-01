@@ -1,3 +1,24 @@
-<%# Partnering as a nonprofit (§6.3), separate from donating. Phase 1 stub: heading and
-    intro. Phase 4 adds how SRCA partners with other organisations and the inquiry form. -%>
+<%# Partnering as a nonprofit (§6.3), separate from donating: how SRCA partners with
+    other nonprofits and NGOs, a pointer for nonprofits that fund work (they are
+    institutional funders, Donate → Nonprofits), then the inquiry form with type
+    nonprofit. The form sits on paper, never sand: its muted help text is 4.25:1 on
+    sand, under the 4.5:1 that small text needs. -%>
 <%- include("../partials/public/page-hero", { hero }) %>
+
+<section class="section section--sand" aria-labelledby="nonprofits-how-heading">
+  <div class="wrap stack">
+    <%- cms.text('nonprofits.how.heading', { tag: 'h2', attrs: { id: 'nonprofits-how-heading' } }) %>
+    <%- cms.rich('nonprofits.how.body', { attrs: { class: 'prose lede' } }) %>
+    <div class="notice">
+      <%- cms.text('nonprofits.funders.text', { tag: 'p' }) %>
+      <p><%- cms.link('nonprofits.funders.link') %></p>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="message-form" aria-labelledby="nonprofits-form-heading">
+  <div class="wrap form-section">
+    <%- cms.text('nonprofits.form.heading', { tag: 'h2', attrs: { id: 'nonprofits-form-heading' } }) %>
+    <%- include('../partials/public/inquiry-form') %>
+  </div>
+</section>
