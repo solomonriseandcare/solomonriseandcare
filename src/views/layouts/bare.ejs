@@ -1,0 +1,17 @@
+<%# Bare layout: a complete document with no site chrome, for sign-in screens, the
+    applicant portal and printable pages. It still loads site.css so these pages share
+    the public site's fonts, controls and focus rings instead of browser defaults. %>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title><%= locals.title ?? '' %></title>
+  <link rel="stylesheet" href="<%= asset('/css/site.css') %>">
+</head>
+<body class="bare">
+  <% if (flash) { %><div class="flash flash--<%= flash.type %>" role="status"><%= flash.message %></div><% } %>
+  <main id="main"><%- body %></main>
+</body>
+</html>

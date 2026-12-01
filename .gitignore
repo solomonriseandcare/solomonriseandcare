@@ -1,0 +1,15 @@
+# Dependencies are installed from package-lock.json (npm ci); never committed.
+node_modules/
+
+# Local secrets. Production values live in AWS Secrets Manager (§17.6).
+.env
+
+# Build and test output.
+dist/
+test-results/
+playwright-report/
+
+# Per-engineer scratch space.
+.scratch/
+
+.DS_Store

@@ -1,0 +1,19 @@
+<%# Signing in (or re-checking) with a single-use recovery code instead of the phone. %>
+<section class="auth" aria-labelledby="auth-title">
+  <%- cms.text('auth.mfa_recovery.title', { tag: 'h1', attrs: { id: 'auth-title', class: 'auth__title' } }) %>
+  <%- cms.text('auth.mfa_recovery.intro', { tag: 'p', attrs: { class: 'auth__intro' } }) %>
+  <%- include('_error', { error }) %>
+  <form class="form auth__form" method="post" action="/mfa/recovery">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <% if (next) { %><input type="hidden" name="next" value="<%= next %>"><% } %>
+    <div class="field">
+      <label class="field__label" for="recovery-code"><%- cms.text('auth.mfa_recovery.label') %></label>
+      <input class="control auth__code" id="recovery-code" name="code" type="text" autocomplete="off" autocapitalize="characters"
+             spellcheck="false" maxlength="40" required<% if (error) { %> aria-describedby="form-error" aria-invalid="true"<% } %>>
+    </div>
+    <div class="button-row">
+      <button class="button button--primary" type="submit"><%- cms.text('auth.mfa_recovery.submit') %></button>
+    </div>
+  </form>
+  <p class="auth__aside"><%- cms.link('auth.mfa_recovery.back_link', { attrs: { href: next ? '/mfa?next=' + encodeURIComponent(next) : '/mfa' } }) %></p>
+</section>

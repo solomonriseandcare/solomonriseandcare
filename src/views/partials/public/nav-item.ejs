@@ -1,0 +1,26 @@
+<%#
+  One top-bar menu item; includes itself for Donate's flyout.
+  node: { key, href, menuId?, children? }   key → global.nav.<key>
+  A parent is a real link plus a separate chevron button (§6.1), so clicking the label
+  always navigates and the button opens the menu for keyboard and touch users. The
+  button only works with nav.js, so site.css hides it until the script has run.
+-%>
+<%
+  const label = `global.nav.${node.key}`;
+  const current = locals.currentPath === node.href ? 'page' : false;
+-%>
+<% if (!node.children) { -%>
+<li class="site-nav__item"><%- cms.text(label, { tag: 'a', attrs: { class: 'site-nav__link', href: node.href, 'aria-current': current } }) %></li>
+<% } else { -%>
+<li class="site-nav__item site-nav__item--parent" data-nav-item>
+  <div class="site-nav__row">
+    <%- cms.text(label, { tag: 'a', attrs: { class: 'site-nav__link', href: node.href, 'aria-current': current } }) %>
+    <button class="site-nav__toggle" type="button" aria-expanded="false" aria-controls="<%= node.menuId %>" data-nav-toggle><%- cms.text('global.nav.submenu_toggle', { attrs: { class: 'sr' }, vars: { name: cms.value(label) } }) %></button>
+  </div>
+  <ul class="site-nav__menu" id="<%= node.menuId %>">
+<% for (const child of node.children) { -%>
+    <%- include('nav-item', { node: child }) %>
+<% } -%>
+  </ul>
+</li>
+<% } -%>

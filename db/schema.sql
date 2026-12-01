@@ -1,0 +1,2164 @@
+-- =============================================================================
+-- SRCA v1.0: database schema (db/schema.sql), build prompt §5
+-- =============================================================================
+-- Run order (§17.4): db/roles.sql → db/schema.sql → db/seed.sql [→ db/seed-demo.sql]
+--
+-- How this file runs
+--   * In one transaction. A failure leaves the database untouched instead of half
+--     built, and because every CREATE is plain (no IF NOT EXISTS), running it against
+--     a database that already has the schema fails loudly instead of quietly
+--     "succeeding" next to live data. `npm run db:reset` drops the database first.
+--   * As srca_owner (§5.4), so the app's login can never alter what it uses.
+--     db:reset already does SET ROLE; the SET LOCAL ROLE below covers a person running
+--     the file by hand with psql in CloudShell, so nothing ends up owned by the RDS
+--     master user.
+--   * No psql meta-commands: scripts/lib/dbsetup.mjs runs it through node-pg as well.
+--
+-- Conventions (§5.1), applied everywhere unless a comment says otherwise
+--   * snake_case. Every table has created_at timestamptz not null default now(),
+--     except `session`, whose shape belongs to connect-pg-simple.
+--   * updated_at on every table whose non-key columns change after insert, maintained
+--     by one trigger attached at the end of the file. Link tables (rows are only
+--     inserted or deleted), version tables and audit_log (immutable) have none.
+--   * Keys: uuid for rows created offline on phones or exposed in public URLs
+--     (field_reports, consent_records, media, stories), so phones can make ids
+--     without a server round trip and ids can't be guessed by counting. bigint
+--     generated always as identity everywhere else; smallint identity for the small
+--     reference lists §5.2 types as smallint.
+--   * Enumerations are text + CHECK, never enum types: adding a value is a one-line
+--     constraint change, not a type migration (§5.1).
+--   * Every foreign key column has an index (Postgres doesn't create one, and without
+--     it every delete of the referenced row scans the referencing table), and so does
+--     every list filter the prompt names.
+--   * Derived values are never stored (§5.1): check-in states, progress and public
+--     figures are views at the end of the file.
+--   * Example data (§2.3) is flagged with is_example on the root rows. Child rows
+--     (check-ins, metric values, versions, contacts, milestones) inherit it through
+--     their parent rather than repeat it, which would be a transitive dependency.
+--   * Deletes: rows that are parts of another row (versions, link tables, image bytes)
+--     cascade with it. References between independent things keep the default NO
+--     ACTION, so deleting something that is still used fails, and the Data screen
+--     (§9.14) can tell the admin what still uses it.
+--   * Columns or tables added beyond §5.2 are marked "Added:" with the reason.
+
+begin;
+set local role srca_owner;
+
+-- citext: case-insensitive email columns (§5.1), so "Ann@x.org" and "ann@x.org" are
+-- one contact for repeat-submitter matching (§9.4).
+-- pg_trgm: indexes for the admin "contains" searches (CRM search across name, email,
+-- organization and message, §9.4; media library search, §8.4). A btree can't serve
+-- ILIKE '%term%'; a trigram GIN index can. Both are trusted extensions, so srca_owner
+-- (the database owner) may create them without a superuser, which also works on RDS.
+create extension if not exists citext;
+create extension if not exists pg_trgm;
+
+-- No pgcrypto: gen_random_uuid() is built in since Postgres 13, and file hashes are
+-- computed in Node before insert.
+
+
+-- -----------------------------------------------------------------------------
+-- updated_at trigger function
+-- -----------------------------------------------------------------------------
+-- updated_at is also the optimistic-locking token (§9.5: "Someone else changed this
+-- pin. Reload to see their version."). node-pg turns timestamptz into a JS Date, which
+-- holds milliseconds only, so a microsecond value would never compare equal after a
+-- round trip through the browser. That is why every updated_at column is
+-- timestamptz(3): the value the client echoes back is exactly the stored one.
+-- clock_timestamp() rather than now(): now() is frozen at transaction start, so a long
+-- transaction that commits after a shorter one could stamp an older time on a newer
+-- change, and "most recently updated" lists would order them wrongly.
+create function set_updated_at() returns trigger
+language plpgsql
+as $$
+begin
+  new.updated_at := clock_timestamp();
+  return new;
+end;
+$$;
+
+
+-- =============================================================================
+-- Identity and access (§4, §5.2, §15)
+-- =============================================================================
+
+create table users (
+  id              bigint generated always as identity primary key,
+  email           citext not null unique check (email ~ '^[^@\s]+@[^@\s]+$'),
+  -- Null only while invited: the invitee chooses a name and password when accepting
+  -- (§9.11). The table CHECK below makes "active without a password" impossible.
+  display_name    text check (char_length(display_name) between 1 and 120),
+  password_hash   text,
+  status          text not null default 'invited' check (status in ('invited', 'active', 'disabled')),
+  mfa_enabled     boolean not null default false,
+  mfa_secret_enc  text,  -- AES-256-GCM ciphertext (MFA_ENC_KEY, §15), never the raw secret
+  -- The newest 30 s TOTP step this account has used. A code is accepted only for a
+  -- later step (RFC 6238 §5.2), so a code seen over someone's shoulder or phished
+  -- together with the password cannot be replayed inside its ±30 s window.
+  mfa_last_step   bigint check (mfa_last_step >= 0),
+  failed_logins   integer not null default 0 check (failed_logins >= 0),
+  locked_until    timestamptz,
+  last_login_at   timestamptz,
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz(3) not null default now(),
+  constraint users_active_needs_name_and_password
+    check (status = 'invited' or (display_name is not null and password_hash is not null)),
+  constraint users_mfa_needs_secret check (not mfa_enabled or mfa_secret_enc is not null)
+);
+
+create table roles (
+  id          smallint generated always as identity primary key,
+  key         text not null unique,
+  label       text not null,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz(3) not null default now()
+);
+
+create table user_roles (
+  user_id     bigint not null references users (id) on delete cascade,
+  role_id     smallint not null references roles (id),
+  -- Null when no person granted it (scripts/create-admin.mjs makes the first admin).
+  granted_by  bigint references users (id),
+  -- granted_at is the prompt's name for when the role was given; created_at is kept
+  -- as well so every table answers the same "when was this row made" question.
+  granted_at  timestamptz not null default now(),
+  created_at  timestamptz not null default now(),
+  primary key (user_id, role_id)
+);
+create index ix_user_roles_role_id on user_roles (role_id);
+create index ix_user_roles_granted_by on user_roles (granted_by);
+
+create table invites (
+  id           bigint generated always as identity primary key,
+  email        citext not null check (email ~ '^[^@\s]+@[^@\s]+$'),
+  token_hash   text not null unique,  -- only the hash is stored; the link carries the token
+  invited_by   bigint not null references users (id),
+  expires_at   timestamptz not null,
+  accepted_at  timestamptz,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz(3) not null default now()
+);
+create index ix_invites_invited_by on invites (invited_by);
+create index ix_invites_email on invites (email);
+-- The hourly "expire invites" job (§12) only looks at open invites.
+create index ix_invites_open_expires_at on invites (expires_at) where accepted_at is null;
+
+create table invite_roles (
+  invite_id   bigint not null references invites (id) on delete cascade,
+  role_id     smallint not null references roles (id),
+  created_at  timestamptz not null default now(),
+  primary key (invite_id, role_id)
+);
+create index ix_invite_roles_role_id on invite_roles (role_id);
+
+create table mfa_recovery_codes (
+  id          bigint generated always as identity primary key,
+  user_id     bigint not null references users (id) on delete cascade,
+  code_hash   text not null,  -- single-use codes are stored hashed (§15)
+  used_at     timestamptz,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz(3) not null default now()
+);
+create index ix_mfa_recovery_codes_user_id on mfa_recovery_codes (user_id);
+
+-- connect-pg-simple's own table, column for column (node_modules/connect-pg-simple/
+-- table.sql), because the library writes it with fixed SQL; it is the one table
+-- without created_at, and it is created here rather than by the library so that it is
+-- owned by srca_owner and the app needs no DDL rights. sess is `json` (not jsonb)
+-- because that is what the library expects; it is not one of the §5.1 jsonb columns.
+-- The library's "WITH (OIDS=FALSE)" clause is omitted: it has done nothing since
+-- Postgres 12.
+create table "session" (
+  "sid"     varchar not null collate "default",
+  "sess"    json not null,
+  "expire"  timestamp(6) not null,
+  constraint session_pkey primary key ("sid")
+);
+create index "IDX_session_expire" on "session" ("expire");
+-- Added: "Sign out all devices" and disabling a user delete that user's sessions by
+-- the userId kept inside sess (§5.2, §9.11); without an index that is a full scan.
+-- The delete also ends sign-ins stopped half-way (password done, MFA not yet), whose
+-- id sits at sess.pending.userId (src/routes/auth.js). It ORs the two conditions, and
+-- Postgres can only answer an OR from indexes (a BitmapOr) when every branch has one,
+-- so the second index is what keeps the first one in use.
+create index ix_session_user_id on "session" ((sess ->> 'userId'));
+create index ix_session_pending_user_id on "session" ((sess -> 'pending' ->> 'userId'));
+
+
+-- =============================================================================
+-- Reference lists (§5.2). Seeded by db/seed.sql.
+-- =============================================================================
+
+create table pillars (
+  id          smallint generated always as identity primary key,
+  key         text not null unique,
+  name        text not null,
+  page_slug   text not null unique check (page_slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
+  sort_order  smallint not null default 0,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz(3) not null default now()
+);
+
+create table focus_areas (
+  id          smallint generated always as identity primary key,
+  key         text not null unique,
+  name        text not null,
+  pillar_id   smallint not null references pillars (id),
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz(3) not null default now()
+);
+create index ix_focus_areas_pillar_id on focus_areas (pillar_id);
+
+create table provinces (
+  id          smallint generated always as identity primary key,
+  name        text not null unique,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz(3) not null default now()
+);
+
+-- ISO 3166-1 alpha-2. The natural code is the key: it is what forms submit and what
+-- the holidays API is called with, so a surrogate would add nothing.
+create table countries (
+  code        char(2) primary key check (code ~ '^[A-Z]{2}$'),
+  name        text not null,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz(3) not null default now()
+);
+
+-- A project type decides which check-in plan template a new project starts from (§9.6).
+create table project_types (
+  id                     bigint generated always as identity primary key,
+  name                   text not null unique,
+  default_focus_area_id  smallint references focus_areas (id),  -- null for "Other"
+  sort_order             smallint not null default 0,
+  created_at             timestamptz not null default now(),
+  updated_at             timestamptz(3) not null default now()
+);
+create index ix_project_types_default_focus_area_id on project_types (default_focus_area_id);
+
+
+-- =============================================================================
+-- Projects and businesses (§5.2)
+-- =============================================================================
+-- Publishable records (§5.1: projects, business_profiles, metric_definitions, stories,
+-- content_blocks, map_pins) all carry the same state columns:
+--   published_version_id  the version the public sees (null = never published)
+--   draft_version_id      the newest saved version. Saving inserts a version and moves
+--                         this pointer; publishing copies it into
+--                         published_version_id; restoring copies an old version into a
+--                         new one. "Has unpublished changes" is
+--                         draft_version_id IS DISTINCT FROM published_version_id.
+--   published_by, published_at
+--                         Added on all six (map_pins has them in §5.2): §8.5 says to
+--                         record who published and when.
+--   approval_requested_by, approval_requested_at, approval_note
+--                         Added: with "Require approval before publishing" on, an
+--                         editor's Publish becomes "Send for approval" (§4 note 1, §8.5)
+--                         and Approvals lists what is waiting. Pins and stories also
+--                         have an in_review status, but blocks, project text, business
+--                         profiles and metric text have no status, so the request is
+--                         recorded the same way on every publishable record and one
+--                         shared service (services/versions.js) can handle them all.
+--                         approval_note holds an admin's "Send back with a note".
+-- The two version pointers are composite foreign keys onto (<record>_id, id) of the
+-- versions table (added in the "Publishable pointers" section, once both tables
+-- exist), so a record can only ever point at one of its own versions.
+
+create table projects (
+  id                     bigint generated always as identity primary key,
+  slug                   text not null unique check (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and char_length(slug) <= 80),
+  name                   text not null check (char_length(name) between 1 and 120),
+  project_type_id        bigint not null references project_types (id),
+  focus_area_id          smallint not null references focus_areas (id),
+  province_id            smallint not null references provinces (id),
+  area_label             text not null check (char_length(area_label) between 1 and 120),  -- e.g. "Auki area, Malaita"
+  -- Public location, area level only (§2.7). numeric(5,2) rounds whatever is written to
+  -- 2 decimals (about 1 km), so even a bug upstream can't store a household-precise
+  -- point; the bounds are the map's Solomon Islands box (§7.12 rule 6). Null until
+  -- staff place the project.
+  public_lat             numeric(5,2) check (public_lat between -12.9 and -4.9),
+  public_lon             numeric(5,2) check (public_lon between 155.0 and 170.5),
+  status                 text not null default 'planned' check (status in ('planned', 'active', 'completed', 'paused')),
+  start_date             date not null,
+  end_date               date,
+  is_published           boolean not null default false,
+  is_example             boolean not null default false,
+  published_version_id   bigint,
+  draft_version_id       bigint,
+  published_by           bigint references users (id),
+  published_at           timestamptz,
+  approval_requested_by  bigint references users (id),
+  approval_requested_at  timestamptz,
+  approval_note          text check (char_length(approval_note) <= 1000),
+  created_at             timestamptz not null default now(),
+  updated_at             timestamptz(3) not null default now(),
+  constraint projects_location_both_or_neither check ((public_lat is null) = (public_lon is null)),
+  constraint projects_end_after_start check (end_date is null or end_date >= start_date)
+);
+create index ix_projects_project_type_id on projects (project_type_id);
+create index ix_projects_focus_area_id on projects (focus_area_id);
+create index ix_projects_province_id on projects (province_id);
+create index ix_projects_published_by on projects (published_by);
+create index ix_projects_approval_requested_by on projects (approval_requested_by);
+-- Projects list and Project board filters (§9.6, §6.3): status and published.
+create index ix_projects_status_published on projects (status, is_published);
+
+-- Field staff on a project: field accounts see and post only to these (§4).
+create table project_assignments (
+  project_id  bigint not null references projects (id) on delete cascade,
+  user_id     bigint not null references users (id) on delete cascade,
+  created_at  timestamptz not null default now(),
+  primary key (project_id, user_id)
+);
+create index ix_project_assignments_user_id on project_assignments (user_id);
+
+
+-- =============================================================================
+-- Metric definitions: what each public number means (§5.2, §9.6)
+-- =============================================================================
+
+create table metric_definitions (
+  id                     bigint generated always as identity primary key,
+  key                    text not null unique check (key ~ '^[a-z][a-z0-9_]*$'),
+  unit                   text not null check (char_length(unit) between 1 and 40),  -- shown after the number: "people", "hours", "SBD", "percent"
+  value_type             text not null check (value_type in ('integer', 'decimal', 'currency')),
+  -- ISO 4217, set exactly when value_type = 'currency'. §5.2's "defaulting to SBD for
+  -- revenue" is a per-type default, which a column DEFAULT can't express; the metric
+  -- form preselects SBD and the seed sets it.
+  currency               char(3) check (currency ~ '^[A-Z]{3}$'),
+  aggregation            text not null check (aggregation in ('sum', 'latest', 'max')),
+  period                 text not null check (period in ('month', 'quarter', 'year', 'all_time')),
+  pillar_id              smallint references pillars (id),
+  is_public              boolean not null default false,
+  -- Admin "Approve for the public site" (§9.6). approved_by is null only for the seeded
+  -- example metric, which no person approved.
+  approved_by            bigint references users (id),
+  approved_at            timestamptz,
+  is_example             boolean not null default false,
+  published_version_id   bigint,
+  draft_version_id       bigint,
+  published_by           bigint references users (id),
+  published_at           timestamptz,
+  approval_requested_by  bigint references users (id),
+  approval_requested_at  timestamptz,
+  approval_note          text check (char_length(approval_note) <= 1000),
+  created_at             timestamptz not null default now(),
+  updated_at             timestamptz(3) not null default now(),
+  constraint metric_definitions_currency_only_for_currency check ((value_type = 'currency') = (currency is not null)),
+  constraint metric_definitions_approval_has_time check (approved_by is null or approved_at is not null)
+);
+create index ix_metric_definitions_pillar_id on metric_definitions (pillar_id);
+create index ix_metric_definitions_approved_by on metric_definitions (approved_by);
+create index ix_metric_definitions_published_by on metric_definitions (published_by);
+create index ix_metric_definitions_approval_requested_by on metric_definitions (approval_requested_by);
+
+
+-- =============================================================================
+-- Check-in plans (§5.2, §9.6, §12)
+-- =============================================================================
+-- Schedule semantics, shared by the generator job and v_project_progress through
+-- checkin_due_dates() below: the first occurrence is due first_due_offset_days after
+-- the rule's start; recurring rules repeat every interval_count weeks / months /
+-- quarters / years after that; due_window_days later an unmet check-in is overdue.
+--
+-- Entry-type default numbers (§5.2: people_served entries ask for people served;
+-- business_metrics entries ask for employees, hours worked, monthly revenue and
+-- self-sustaining progress) are not stored as rule metrics. They are a fixed rule of
+-- the product, resolved by metric key in code; the *_rule_metrics tables hold only a
+-- check-in's own extra numbers, "added on top of these".
+
+create table checkin_template_rules (
+  id                        bigint generated always as identity primary key,
+  project_type_id           bigint not null references project_types (id) on delete cascade,
+  name                      text not null check (char_length(name) between 1 and 80),
+  entry_type                text not null check (entry_type in ('visit', 'people_served', 'business_metrics', 'story')),
+  schedule                  text not null check (schedule in ('once', 'weekly', 'monthly', 'quarterly', 'yearly')),
+  interval_count            smallint not null default 1 check (interval_count between 1 and 99),  -- "every N units"
+  first_due_offset_days     integer not null default 0 check (first_due_offset_days between 0 and 3650),
+  due_window_days           smallint not null default 7 check (due_window_days between 0 and 365),
+  photos_required           smallint not null default 0 check (photos_required between 0 and 20),
+  report_required           boolean not null default false,
+  -- Templates have no end date (projects do), so the "completion needs once or an end
+  -- date" rule is enforced on project_checkin_rules, when a template is copied.
+  counts_toward_completion  boolean not null default false,
+  weight                    smallint not null default 1 check (weight between 1 and 10),
+  sort_order                smallint not null default 0,
+  created_at                timestamptz not null default now(),
+  updated_at                timestamptz(3) not null default now()
+);
+create index ix_checkin_template_rules_project_type_id on checkin_template_rules (project_type_id, sort_order);
+
+-- Which numbers each template check-in asks for.
+create table checkin_template_rule_metrics (
+  rule_id               bigint not null references checkin_template_rules (id) on delete cascade,
+  metric_definition_id  bigint not null references metric_definitions (id),
+  created_at            timestamptz not null default now(),
+  primary key (rule_id, metric_definition_id)
+);
+create index ix_checkin_template_rule_metrics_metric on checkin_template_rule_metrics (metric_definition_id);
+
+-- A project's own plan: copied from its type's template when the project is created,
+-- then editable (§9.6).
+create table project_checkin_rules (
+  id                        bigint generated always as identity primary key,
+  project_id                bigint not null references projects (id) on delete cascade,
+  name                      text not null check (char_length(name) between 1 and 80),
+  entry_type                text not null check (entry_type in ('visit', 'people_served', 'business_metrics', 'story')),
+  schedule                  text not null check (schedule in ('once', 'weekly', 'monthly', 'quarterly', 'yearly')),
+  interval_count            smallint not null default 1 check (interval_count between 1 and 99),
+  first_due_offset_days     integer not null default 0 check (first_due_offset_days between 0 and 3650),
+  due_window_days           smallint not null default 7 check (due_window_days between 0 and 365),
+  photos_required           smallint not null default 0 check (photos_required between 0 and 20),
+  report_required           boolean not null default false,
+  counts_toward_completion  boolean not null default false,
+  weight                    smallint not null default 1 check (weight between 1 and 10),
+  sort_order                smallint not null default 0,
+  start_date                date not null,  -- "days after the project starts" counts from here
+  end_date                  date,
+  is_active                 boolean not null default true,
+  -- Provenance only. SET NULL so an admin can delete a template rule without being
+  -- blocked by every project that once copied it.
+  from_template_rule_id     bigint references checkin_template_rules (id) on delete set null,
+  created_at                timestamptz not null default now(),
+  updated_at                timestamptz(3) not null default now(),
+  constraint project_checkin_rules_end_after_start check (end_date is null or end_date >= start_date),
+  -- §5.2: a completion percentage needs a finite set of check-ins to divide by.
+  constraint project_checkin_rules_completion_needs_an_end
+    check (not counts_toward_completion or schedule = 'once' or end_date is not null)
+);
+create index ix_project_checkin_rules_project_id on project_checkin_rules (project_id, sort_order);
+create index ix_project_checkin_rules_from_template on project_checkin_rules (from_template_rule_id);
+
+create table project_checkin_rule_metrics (
+  rule_id               bigint not null references project_checkin_rules (id) on delete cascade,
+  metric_definition_id  bigint not null references metric_definitions (id),
+  created_at            timestamptz not null default now(),
+  primary key (rule_id, metric_definition_id)
+);
+create index ix_project_checkin_rule_metrics_metric on project_checkin_rule_metrics (metric_definition_id);
+
+-- One row per scheduled occurrence, generated up to 60 days ahead (§12). The state
+-- (upcoming, due, overdue, submitted, done, skipped) depends on today and on the
+-- entries covering it, so it lives in v_checkins, never here.
+-- Deleting a rule cascades to its check-ins, but field_report_checkins below blocks
+-- that once any entry covers one of them, so reported history can't vanish.
+create table checkins (
+  id              bigint generated always as identity primary key,
+  rule_id         bigint not null references project_checkin_rules (id) on delete cascade,
+  due_date        date not null,
+  skipped_at      timestamptz,
+  skipped_by      bigint references users (id),
+  skipped_reason  text check (char_length(skipped_reason) <= 500),
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz(3) not null default now(),
+  -- The generator's ON CONFLICT (rule_id, due_date) DO NOTHING relies on this (§12).
+  unique (rule_id, due_date),
+  constraint checkins_skip_fields_only_when_skipped
+    check (skipped_at is not null or (skipped_by is null and skipped_reason is null)),
+  -- §9.6: "A reason is required" to skip.
+  constraint checkins_skip_needs_reason
+    check (skipped_at is null or coalesce(char_length(btrim(skipped_reason)), 0) > 0)
+);
+create index ix_checkins_skipped_by on checkins (skipped_by);
+-- The field app's "next updates" and the daily digest select by due date (§10.2, §12).
+create index ix_checkins_due_date on checkins (due_date);
+
+
+-- =============================================================================
+-- Field data: entries ("posts" in the field app) and their history (§5.2, §10, §11.2)
+-- =============================================================================
+
+create table field_reports (
+  id                  uuid primary key default gen_random_uuid(),  -- made on the phone (§10.6); the default serves staff-created rows
+  project_id          bigint not null references projects (id),
+  entry_type          text not null check (entry_type in ('visit', 'people_served', 'business_metrics', 'story')),
+  submitted_by        bigint not null references users (id),
+  device_created_at   timestamptz not null,
+  received_at         timestamptz not null default now(),
+  visit_date          date not null,
+  note                text check (char_length(note) <= 2000),  -- for a story entry, the story text
+  -- Exact GPS is staff-only (§2.7, §15); public views never select these.
+  gps_lat             numeric(9,6) check (gps_lat between -90 and 90),
+  gps_lon             numeric(9,6) check (gps_lon between -180 and 180),
+  gps_accuracy_m      numeric(8,1) check (gps_accuracy_m >= 0),
+  gps_status          text not null check (gps_status in ('captured', 'unavailable', 'denied', 'skipped')),
+  status              text not null default 'pending_review'
+                        check (status in ('pending_review', 'needs_changes', 'approved', 'rejected', 'withdrawn')),
+  version             integer not null default 1 check (version >= 1),
+  reviewed_by         bigint references users (id),
+  reviewed_at         timestamptz,
+  review_comment      text check (char_length(review_comment) <= 2000),
+  client_app_version  text not null check (char_length(client_app_version) between 1 and 40),
+  is_example          boolean not null default false,
+  created_at          timestamptz not null default now(),
+  updated_at          timestamptz(3) not null default now(),
+  -- A post either has a fix or says why it doesn't (§10.5): coordinates exist exactly
+  -- when the status is "captured".
+  constraint field_reports_gps_matches_status
+    check ((gps_status = 'captured') = (gps_lat is not null and gps_lon is not null)),
+  -- §4 note 2, enforced in the database as well as the route: nobody approves their
+  -- own entry. (reviewed_by may be null only for seeded example data.)
+  constraint field_reports_no_self_approval
+    check (status <> 'approved' or reviewed_by is distinct from submitted_by),
+  -- Target of stories_report_belongs_to_project (a superkey, not a new rule).
+  unique (project_id, id)
+  -- The pillar is derived from the project and never stored (§5.2).
+);
+create index ix_field_reports_project_status on field_reports (project_id, status);
+create index ix_field_reports_submitted_by on field_reports (submitted_by);
+create index ix_field_reports_reviewed_by on field_reports (reviewed_by);
+-- The review queue: waiting entries, oldest first (§9.7).
+create index ix_field_reports_status_received on field_reports (status, received_at);
+
+-- Which check-ins an entry covers. checkin_id keeps NO ACTION on purpose (see checkins).
+create table field_report_checkins (
+  report_id   uuid not null references field_reports (id) on delete cascade,
+  checkin_id  bigint not null references checkins (id),
+  created_at  timestamptz not null default now(),
+  primary key (report_id, checkin_id)
+);
+create index ix_field_report_checkins_checkin_id on field_report_checkins (checkin_id);
+
+create table field_metric_values (
+  report_id             uuid not null references field_reports (id) on delete cascade,
+  metric_definition_id  bigint not null references metric_definitions (id),
+  value                 numeric not null,
+  created_at            timestamptz not null default now(),
+  updated_at            timestamptz(3) not null default now(),  -- a revision can change a value (§11.2)
+  primary key (report_id, metric_definition_id)
+);
+create index ix_field_metric_values_metric on field_metric_values (metric_definition_id);
+
+-- Every edit to an entry, from the phone ("Fix and resend") or the admin, so two
+-- people editing before a sync never lose work silently (§9.7, §11.2).
+create table field_report_revisions (
+  id                  bigint generated always as identity primary key,
+  report_id           uuid not null references field_reports (id) on delete cascade,
+  revision_client_id  uuid unique,  -- the phone's revisionId: resending the same revision is a no-op
+  version             integer not null check (version >= 1),
+  source              text not null check (source in ('device', 'staff')),
+  base_version        integer not null check (base_version >= 0),
+  -- jsonb exception 1 of 3 (§5.1): an immutable copy of the note, check-ins, metrics
+  -- and GPS exactly as that revision had them. It is history to show side by side,
+  -- never queried by field, and the live values stay normalized in field_reports,
+  -- field_report_checkins and field_metric_values.
+  snapshot            jsonb not null,
+  is_conflict         boolean not null default false,
+  created_by          bigint not null references users (id),
+  resolved_by         bigint references users (id),
+  resolved_at         timestamptz,
+  resolution          text check (resolution in ('kept', 'discarded')),
+  created_at          timestamptz not null default now(),
+  updated_at          timestamptz(3) not null default now(),
+  constraint field_report_revisions_resolution_has_time check ((resolution is null) = (resolved_at is null))
+);
+create index ix_field_report_revisions_report_id on field_report_revisions (report_id, version);
+create index ix_field_report_revisions_created_by on field_report_revisions (created_by);
+create index ix_field_report_revisions_resolved_by on field_report_revisions (resolved_by);
+-- Conflicts still waiting for an editor's "Keep this version" (§9.7).
+create index ix_field_report_revisions_open_conflicts on field_report_revisions (report_id)
+  where is_conflict and resolution is null;
+comment on column field_report_revisions.snapshot is
+  'Intentional jsonb exception (§5.1): immutable copy of an entry revision, shown for comparison, never queried by field.';
+
+
+-- =============================================================================
+-- Consent (§2.5, §9.9, §10.3)
+-- =============================================================================
+-- One row per person shown in a photo, or per story subject. Names are staff-only;
+-- the public site shows a name only when allows_name is true.
+
+create table consent_records (
+  id                 uuid primary key default gen_random_uuid(),  -- made on the phone or in the admin
+  consenter_name     text not null check (char_length(btrim(consenter_name)) between 1 and 120),  -- who gave consent
+  relationship       text not null check (relationship in ('self', 'parent_or_guardian')),
+  subject_kind       text not null check (subject_kind in ('adult', 'child')),
+  subject_name       text check (char_length(subject_name) <= 120),  -- the person shown, when not the consenter
+  allows_photo       boolean not null default false,
+  allows_story       boolean not null default false,
+  allows_name        boolean not null default false,
+  method             text not null check (method in ('verbal_recorded_by_staff', 'signed_paper', 'other')),
+  language           text check (char_length(language) <= 60),
+  obtained_by        bigint not null references users (id),
+  obtained_at        timestamptz not null,  -- when consent was given
+  report_id          uuid references field_reports (id),
+  withdrawn_at       timestamptz,
+  withdrawn_by       bigint references users (id),
+  withdrawal_reason  text check (char_length(withdrawal_reason) <= 1000),
+  -- Added: §2.3 requires every piece of example data to be labelled; example stories
+  -- and photos need example consents, which must be told apart from real ones.
+  is_example         boolean not null default false,
+  created_at         timestamptz not null default now(),
+  updated_at         timestamptz(3) not null default now(),
+  -- §2.5: children need a parent's or guardian's consent.
+  constraint consent_records_child_needs_guardian
+    check (subject_kind <> 'child' or relationship = 'parent_or_guardian'),
+  constraint consent_records_withdrawal_fields_only_when_withdrawn
+    check (withdrawn_at is not null or (withdrawn_by is null and withdrawal_reason is null)),
+  -- §9.9: a withdrawal records a date and a reason.
+  constraint consent_records_withdrawal_needs_reason
+    check (withdrawn_at is null or coalesce(char_length(btrim(withdrawal_reason)), 0) > 0)
+);
+create index ix_consent_records_report_id on consent_records (report_id);
+create index ix_consent_records_obtained_by on consent_records (obtained_by);
+create index ix_consent_records_withdrawn_by on consent_records (withdrawn_by);
+-- People & consent list filters (§9.9): withdrawn, child, allows photo, allows story.
+-- They are low-cardinality flags on a small table, so one composite index serves
+-- them rather than four single-flag indexes the planner would rarely choose.
+create index ix_consent_records_filters on consent_records (withdrawn_at, subject_kind, allows_photo, allows_story);
+
+
+-- =============================================================================
+-- Media: images and PDFs, bytes stored in Postgres (§3, §5.2, §8.4)
+-- =============================================================================
+
+create table media (
+  id               uuid primary key default gen_random_uuid(),  -- photo ids are made on the phone; media URLs are public (/media/:id)
+  kind             text not null check (kind in ('field_photo', 'site_image', 'document')),
+  mime_type        text not null check (mime_type in ('image/jpeg', 'image/png', 'image/webp', 'image/svg+xml', 'application/pdf')),
+  width            integer check (width > 0),   -- null for PDFs
+  height           integer check (height > 0),
+  byte_size        integer not null check (byte_size > 0),
+  sha256           text not null check (sha256 ~ '^[0-9a-f]{64}$'),  -- also the strong ETag (§11.4)
+  alt_text         text check (char_length(alt_text) <= 500),
+  caption          text check (char_length(caption) <= 500),
+  credit           text check (char_length(credit) <= 200),
+  people_in_photo  text not null default 'unknown' check (people_in_photo in ('none', 'yes', 'unknown')),
+  -- Added: the field app's "Keep this photo internal" and the reviewer's "Keep internal
+  -- only" (§10.3, §9.7, §11.2 keepInternal). Stored for records, never public: the
+  -- usability view excludes it regardless of consents.
+  keep_internal    boolean not null default false,
+  report_id        uuid references field_reports (id),
+  taken_at         timestamptz,
+  gps_lat          numeric(9,6) check (gps_lat between -90 and 90),     -- staff-only
+  gps_lon          numeric(9,6) check (gps_lon between -180 and 180),   -- staff-only
+  -- Field photos start pending and website uploads approved (§5.2); the column default
+  -- is the safe one, so a forgotten value can never make a photo public.
+  review_status    text not null default 'pending' check (review_status in ('pending', 'approved', 'rejected')),
+  uploaded_by      bigint references users (id),
+  deleted_at       timestamptz,  -- soft delete (§8.4)
+  is_example       boolean not null default false,
+  created_at       timestamptz not null default now(),
+  updated_at       timestamptz(3) not null default now(),
+  constraint media_documents_are_pdfs check ((kind = 'document') = (mime_type = 'application/pdf')),
+  -- §5.2: SVG only for seeded illustrations and logo files, which are site images.
+  constraint media_svg_only_site_images check (mime_type <> 'image/svg+xml' or kind = 'site_image')
+);
+create index ix_media_report_id on media (report_id);
+create index ix_media_uploaded_by on media (uploaded_by);
+-- Media library filters (§8.4): website images, usable field photos, documents.
+create index ix_media_kind_review on media (kind, review_status) where deleted_at is null;
+-- Media library search by description or caption (§8.4).
+create index ix_media_alt_text_trgm on media using gin (alt_text gin_trgm_ops);
+create index ix_media_caption_trgm on media using gin (caption gin_trgm_ops);
+
+-- Bytes live apart from media so list and search queries never read a megabyte of
+-- image per row; only the media-serving route selects from here (§5.2).
+create table media_blobs (
+  media_id    uuid primary key references media (id) on delete cascade,
+  data        bytea not null,
+  thumb       bytea,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz(3) not null default now()  -- "Replace" swaps the bytes (§8.4)
+);
+-- JPEG, PNG, WebP and PDF are already compressed, so trying to compress them again on
+-- every write only costs CPU. EXTERNAL keeps them out of line (TOAST) but uncompressed.
+alter table media_blobs alter column data set storage external;
+alter table media_blobs alter column thumb set storage external;
+
+-- Everyone shown in a photo, each with their own consent (§10.3).
+create table media_consents (
+  media_id           uuid not null references media (id) on delete cascade,
+  consent_record_id  uuid not null references consent_records (id),
+  created_at         timestamptz not null default now(),
+  primary key (media_id, consent_record_id)
+);
+create index ix_media_consents_consent_record_id on media_consents (consent_record_id);
+
+
+-- =============================================================================
+-- Version tables of the publishable records (§5.1)
+-- =============================================================================
+-- Each holds every saved version of a record's editable fields. Versions are never
+-- updated: saving inserts, restoring copies into a new row, so history can't be
+-- rewritten and the tables have no updated_at. created_by is null for versions the
+-- system wrote (seeds, CMS registry defaults at boot). unique (<record>_id, id) is the
+-- target of the record's composite pointer keys.
+
+create table project_versions (
+  id              bigint generated always as identity primary key,
+  project_id      bigint not null references projects (id) on delete cascade,
+  version_no      integer not null check (version_no >= 1),
+  summary         text check (char_length(summary) <= 4000),
+  goals           text check (char_length(goals) <= 4000),
+  cover_media_id  uuid references media (id),
+  created_by      bigint references users (id),
+  change_note     text check (char_length(change_note) <= 500),
+  created_at      timestamptz not null default now(),
+  unique (project_id, version_no),
+  unique (project_id, id)
+);
+create index ix_project_versions_cover_media_id on project_versions (cover_media_id);
+create index ix_project_versions_created_by on project_versions (created_by);
+
+-- One per SRCA business; every business is a job-creation project (§5.2). People
+-- employed and progress toward self-sustaining are not columns: they come only from
+-- approved metric values (v_business_figures).
+create table business_profiles (
+  id                     bigint generated always as identity primary key,
+  project_id             bigint not null unique references projects (id),
+  slug                   text not null unique check (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and char_length(slug) <= 80),
+  started_on             date not null,
+  stage                  text not null default 'training' check (stage in ('training', 'operating', 'community_run')),
+  is_published           boolean not null default false,
+  is_example             boolean not null default false,
+  published_version_id   bigint,
+  draft_version_id       bigint,
+  published_by           bigint references users (id),
+  published_at           timestamptz,
+  approval_requested_by  bigint references users (id),
+  approval_requested_at  timestamptz,
+  approval_note          text check (char_length(approval_note) <= 1000),
+  created_at             timestamptz not null default now(),
+  updated_at             timestamptz(3) not null default now()
+);
+create index ix_business_profiles_published_by on business_profiles (published_by);
+create index ix_business_profiles_approval_requested_by on business_profiles (approval_requested_by);
+
+create table business_profile_versions (
+  id                   bigint generated always as identity primary key,
+  business_profile_id  bigint not null references business_profiles (id) on delete cascade,
+  version_no           integer not null check (version_no >= 1),
+  name                 text not null check (char_length(name) between 1 and 120),
+  what_it_does         text check (char_length(what_it_does) <= 2000),
+  photo_media_id       uuid references media (id),
+  created_by           bigint references users (id),
+  change_note          text check (char_length(change_note) <= 500),
+  created_at           timestamptz not null default now(),
+  unique (business_profile_id, version_no),
+  unique (business_profile_id, id)
+);
+create index ix_business_profile_versions_photo on business_profile_versions (photo_media_id);
+create index ix_business_profile_versions_created_by on business_profile_versions (created_by);
+
+-- The public text of a metric: label, "What this number means", "How we avoid counting
+-- twice" (§9.6).
+create table metric_definition_versions (
+  id                    bigint generated always as identity primary key,
+  metric_definition_id  bigint not null references metric_definitions (id) on delete cascade,
+  version_no            integer not null check (version_no >= 1),
+  label                 text not null check (char_length(label) between 1 and 80),
+  definition_text       text not null check (char_length(definition_text) <= 2000),
+  dedupe_rule_text      text check (char_length(dedupe_rule_text) <= 2000),
+  created_by            bigint references users (id),
+  change_note           text check (char_length(change_note) <= 500),
+  created_at            timestamptz not null default now(),
+  unique (metric_definition_id, version_no),
+  unique (metric_definition_id, id)
+);
+create index ix_metric_definition_versions_created_by on metric_definition_versions (created_by);
+
+
+-- =============================================================================
+-- Stories (§5.2, §9.6, §9.7)
+-- =============================================================================
+
+create table stories (
+  id                     uuid primary key default gen_random_uuid(),
+  project_id             bigint not null references projects (id),
+  report_id              uuid references field_reports (id),
+  consent_record_id      uuid not null references consent_records (id),  -- no story without its subject's consent (§2.5)
+  status                 text not null default 'draft' check (status in ('draft', 'in_review', 'published', 'withdrawn')),
+  is_example             boolean not null default false,
+  published_version_id   bigint,
+  draft_version_id       bigint,
+  published_by           bigint references users (id),
+  published_at           timestamptz,
+  approval_requested_by  bigint references users (id),
+  approval_requested_at  timestamptz,
+  approval_note          text check (char_length(approval_note) <= 1000),
+  created_at             timestamptz not null default now(),
+  updated_at             timestamptz(3) not null default now(),
+  -- A story built from a field entry belongs to that entry's project. project_id is
+  -- still stored because stories written in the admin have no entry (§5.2 lists both);
+  -- this key stops the two disagreeing (db/normalization.md, stories 3NF). MATCH
+  -- SIMPLE skips the check when report_id is null.
+  constraint stories_report_belongs_to_project
+    foreign key (project_id, report_id) references field_reports (project_id, id) on update cascade
+);
+create index ix_stories_project_status on stories (project_id, status);
+create index ix_stories_report_id on stories (report_id);
+create index ix_stories_consent_record_id on stories (consent_record_id);
+create index ix_stories_published_by on stories (published_by);
+create index ix_stories_approval_requested_by on stories (approval_requested_by);
+
+create table story_versions (
+  id           bigint generated always as identity primary key,
+  story_id     uuid not null references stories (id) on delete cascade,
+  version_no   integer not null check (version_no >= 1),
+  title        text not null check (char_length(title) between 1 and 120),
+  body         text not null check (char_length(body) <= 1500),
+  created_by   bigint references users (id),
+  change_note  text check (char_length(change_note) <= 500),
+  created_at   timestamptz not null default now(),
+  unique (story_id, version_no),
+  unique (story_id, id)
+);
+create index ix_story_versions_created_by on story_versions (created_by);
+
+
+-- =============================================================================
+-- Website content: CMS (§5.2, §8)
+-- =============================================================================
+-- Blocks are declared in src/content/registry.js and inserted at boot with their
+-- default as published version 1 (§8.1).
+
+create table content_blocks (
+  id                     bigint generated always as identity primary key,
+  key                    text not null unique,
+  page                   text not null,
+  section                text not null,
+  label                  text not null,  -- the plain-language name editors see
+  block_type             text not null check (block_type in ('text', 'rich_text', 'image', 'link')),
+  max_length             integer check (max_length > 0),
+  required               boolean not null default false,
+  is_placeholder         boolean not null default false,
+  published_version_id   bigint,
+  draft_version_id       bigint,
+  published_by           bigint references users (id),
+  published_at           timestamptz,
+  approval_requested_by  bigint references users (id),
+  approval_requested_at  timestamptz,
+  approval_note          text check (char_length(approval_note) <= 1000),
+  created_at             timestamptz not null default now(),
+  updated_at             timestamptz(3) not null default now()
+);
+-- GET /api/admin/content?page= (§11.3).
+create index ix_content_blocks_page on content_blocks (page, section);
+-- "Sections that need content" on admin Home (§8.8).
+create index ix_content_blocks_placeholders on content_blocks (page) where is_placeholder;
+create index ix_content_blocks_published_by on content_blocks (published_by);
+create index ix_content_blocks_approval_requested_by on content_blocks (approval_requested_by);
+
+create table content_versions (
+  id           bigint generated always as identity primary key,
+  block_id     bigint not null references content_blocks (id) on delete cascade,
+  version_no   integer not null check (version_no >= 1),
+  text_value   text,
+  media_id     uuid references media (id),  -- null on an image block = the registry's default illustration
+  alt_text     text check (char_length(alt_text) <= 500),
+  decorative   boolean not null default false,
+  href         text check (char_length(href) <= 2000),
+  created_by   bigint references users (id),
+  change_note  text check (char_length(change_note) <= 500),
+  created_at   timestamptz not null default now(),
+  unique (block_id, version_no),
+  unique (block_id, id)
+);
+create index ix_content_versions_media_id on content_versions (media_id);
+create index ix_content_versions_created_by on content_versions (created_by);
+
+-- Repeatable groups (cards, FAQs, ways to give, contacts, board). Item fields are
+-- content blocks keyed "{list.key}.{item.id}.{field}"; the fields themselves are
+-- declared in the registry, not here (§5.2).
+create table content_lists (
+  id          bigint generated always as identity primary key,
+  key         text not null unique,
+  page        text not null,
+  label       text not null,
+  max_items   integer check (max_items > 0),  -- null = no limit (the registry's maxItems is optional)
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz(3) not null default now()
+);
+
+create table content_list_items (
+  id          bigint generated always as identity primary key,
+  list_id     bigint not null references content_lists (id) on delete cascade,
+  sort_order  integer not null default 0,
+  status      text not null default 'draft' check (status in ('draft', 'published', 'removed')),
+  created_by  bigint references users (id),
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz(3) not null default now()
+);
+-- Not unique on (list_id, sort_order): reordering rewrites positions row by row.
+create index ix_content_list_items_list on content_list_items (list_id, sort_order);
+create index ix_content_list_items_created_by on content_list_items (created_by);
+
+-- Files for the Accountability page (§6.3, §8.6).
+create table public_documents (
+  id            bigint generated always as identity primary key,
+  title         text not null check (char_length(title) between 1 and 200),
+  category      text not null check (category in ('where_the_money_goes', 'annual_report', 'governance', 'legal', 'policy')),
+  media_id      uuid not null references media (id),
+  period_label  text check (char_length(period_label) <= 60),  -- e.g. "2026"
+  is_published  boolean not null default false,
+  published_at  timestamptz,
+  published_by  bigint references users (id),  -- Added: §8.5 records who published
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz(3) not null default now(),
+  constraint public_documents_published_has_time check (not is_published or published_at is not null)
+);
+create index ix_public_documents_media_id on public_documents (media_id);
+create index ix_public_documents_published_by on public_documents (published_by);
+create index ix_public_documents_category on public_documents (category, is_published);
+
+-- Admin settings (§9.13). Keys are listed in db/seed.sql.
+create table settings (
+  key         text primary key check (key ~ '^[a-z][a-z0-9_]*$'),
+  -- jsonb exception 3 of 3 (§5.1): each setting is one opaque value of its own type
+  -- (boolean, number, string, list of weekdays). A column per setting would need DDL
+  -- for every new setting, and a text column would lose the types; settings are only
+  -- ever read whole, by key, never queried inside.
+  value       jsonb not null,
+  updated_by  bigint references users (id),
+  updated_at  timestamptz(3) not null default now(),
+  created_at  timestamptz not null default now()
+);
+create index ix_settings_updated_by on settings (updated_by);
+comment on column settings.value is
+  'Intentional jsonb exception (§5.1): one opaque typed value per setting key, read whole, never queried by field.';
+
+
+-- =============================================================================
+-- Map pins: featured projects and businesses on the home tour (§5.2, §7, §9.5)
+-- =============================================================================
+-- A pin has no location of its own: it is its project's public location (§9.5).
+
+create table map_pins (
+  id                     bigint generated always as identity primary key,
+  project_id             bigint not null references projects (id),
+  status                 text not null default 'draft' check (status in ('draft', 'in_review', 'published', 'withdrawn')),
+  tour_order             integer not null check (tour_order >= 0),
+  is_example             boolean not null default false,
+  published_by           bigint references users (id),
+  published_at           timestamptz,
+  deleted_at             timestamptz,  -- soft delete (§9.5)
+  published_version_id   bigint,
+  draft_version_id       bigint,
+  approval_requested_by  bigint references users (id),
+  approval_requested_at  timestamptz,
+  approval_note          text check (char_length(approval_note) <= 1000),
+  created_at             timestamptz not null default now(),
+  updated_at             timestamptz(3) not null default now()
+);
+-- "project_id unique" (§5.2), scoped to pins that aren't deleted. Removing a pin is a
+-- soft delete (§9.5), and a plain unique constraint would stop that project from ever
+-- being featured again; this keeps "one live pin per project" and allows re-featuring.
+create unique index ux_map_pins_project_live on map_pins (project_id) where deleted_at is null;
+create index ix_map_pins_project_id on map_pins (project_id);
+-- Tour order and the public gate read live pins only (§7.10).
+create index ix_map_pins_tour on map_pins (tour_order) where deleted_at is null;
+create index ix_map_pins_status on map_pins (status) where deleted_at is null;
+create index ix_map_pins_published_by on map_pins (published_by);
+create index ix_map_pins_approval_requested_by on map_pins (approval_requested_by);
+
+create table map_pin_versions (
+  id                       bigint generated always as identity primary key,
+  map_pin_id               bigint not null references map_pins (id) on delete cascade,
+  version_no               integer not null check (version_no >= 1),
+  card_title               text check (char_length(card_title) <= 60),  -- null = the project or business name
+  -- May be empty in a draft; the public gate requires it (§7.10).
+  card_text                text not null default '' check (char_length(card_text) <= 280),
+  span                     numeric(5,1) not null default 330 check (span between 200 and 700),
+  art_key                  text not null check (art_key in ('bakery', 'tank', 'house', 'solar', 'canoe', 'coconut')),
+  photo_media_id           uuid references media (id),  -- null = the project's latest usable photo
+  photo_consent_confirmed  boolean not null default false,
+  created_by               bigint references users (id),
+  change_note              text check (char_length(change_note) <= 500),
+  created_at               timestamptz not null default now(),
+  unique (map_pin_id, version_no),
+  unique (map_pin_id, id)
+);
+create index ix_map_pin_versions_photo on map_pin_versions (photo_media_id);
+create index ix_map_pin_versions_created_by on map_pin_versions (created_by);
+
+
+-- =============================================================================
+-- CRM: records, contacts, inquiries (§5.2, §9.4)
+-- =============================================================================
+
+create table crm_records (
+  id                    bigint generated always as identity primary key,
+  display_name          text not null check (char_length(btrim(display_name)) between 1 and 200),
+  record_kind           text not null check (record_kind in ('individual', 'organization')),
+  relationship_type     text not null
+                          check (relationship_type in ('donor', 'funder', 'business', 'university', 'nonprofit', 'volunteer_mentor', 'other')),
+  -- Shown as New, Contacted, In conversation, Partner/Donor, Closed (§5.2).
+  status                text not null default 'new'
+                          check (status in ('new', 'contacted', 'in_conversation', 'partner_donor', 'closed')),
+  owner_id              bigint references users (id),
+  country_code          char(2) not null references countries (code),
+  region                text check (char_length(region) <= 100),  -- the US state code when the country is US
+  -- Public partner listing, only with the partner's permission (§9.4).
+  show_as_partner       boolean not null default false,
+  public_name           text check (char_length(public_name) <= 200),
+  public_logo_media_id  uuid references media (id),
+  public_website        text check (public_website ~ '^https?://' and char_length(public_website) <= 500),
+  -- Kept by the CRM service whenever an inquiry, note or status change touches the
+  -- record. It could be derived from those rows, but §5.2 lists it as a column: the
+  -- 50-row CRM list sorts and filters on it, and deriving it per row would aggregate
+  -- three tables on every page view.
+  last_activity_at      timestamptz not null default now(),
+  is_example            boolean not null default false,
+  created_at            timestamptz not null default now(),
+  updated_at            timestamptz(3) not null default now(),
+  constraint crm_records_partner_needs_public_name check (not show_as_partner or public_name is not null)
+);
+create index ix_crm_records_owner_id on crm_records (owner_id);
+create index ix_crm_records_country_code on crm_records (country_code);
+create index ix_crm_records_public_logo on crm_records (public_logo_media_id);
+-- CRM list filters (§9.4): type, status, owner, date range, search.
+create index ix_crm_records_type_status on crm_records (relationship_type, status);
+create index ix_crm_records_status on crm_records (status);
+create index ix_crm_records_last_activity on crm_records (last_activity_at desc);
+create index ix_crm_records_display_name_trgm on crm_records using gin (display_name gin_trgm_ops);
+-- About → Current partners (§6.3).
+create index ix_crm_records_partners on crm_records (public_name) where show_as_partner;
+
+create table crm_contacts (
+  id                    bigint generated always as identity primary key,
+  record_id             bigint not null references crm_records (id) on delete cascade,
+  name                  text not null check (char_length(btrim(name)) between 1 and 200),
+  -- Unique across the CRM: repeat submitters match one contact by email (§9.4).
+  -- Nullable so staff can add a phone-only contact to a record by hand; the CHECK
+  -- below still requires some way to reach them.
+  email                 citext unique check (email ~ '^[^@\s]+@[^@\s]+$'),
+  phone                 text check (char_length(phone) <= 40),
+  role_title            text check (char_length(role_title) <= 120),
+  is_primary            boolean not null default false,
+  newsletter_opt_in     boolean not null default false,
+  newsletter_opt_in_at  timestamptz,
+  created_at            timestamptz not null default now(),
+  updated_at            timestamptz(3) not null default now(),
+  unique (record_id, id),  -- target of the inquiries/applications consistency keys
+  constraint crm_contacts_needs_email_or_phone check (email is not null or phone is not null),
+  constraint crm_contacts_opt_in_has_time check (not newsletter_opt_in or newsletter_opt_in_at is not null)
+);
+-- At most one primary contact per record. To move "primary", clear the old one and
+-- set the new one in two statements (a partial unique index is checked row by row).
+create unique index ux_crm_contacts_one_primary on crm_contacts (record_id) where is_primary;
+create index ix_crm_contacts_name_trgm on crm_contacts using gin (name gin_trgm_ops);
+-- citext has no trigram operator class; searches use email::text ILIKE to hit this.
+create index ix_crm_contacts_email_trgm on crm_contacts using gin ((email::text) gin_trgm_ops);
+
+create table inquiry_types (
+  id                smallint generated always as identity primary key,
+  key               text not null unique,
+  label             text not null,
+  default_owner_id  bigint references users (id),  -- notified on submission; all admins when null (§9.4)
+  sort_order        smallint not null default 0,
+  created_at        timestamptz not null default now(),
+  updated_at        timestamptz(3) not null default now()
+);
+create index ix_inquiry_types_default_owner on inquiry_types (default_owner_id);
+
+create table support_types (
+  id          smallint generated always as identity primary key,
+  key         text not null unique,
+  label       text not null,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz(3) not null default now()
+);
+
+create table giving_ranges (
+  id          smallint generated always as identity primary key,
+  -- Added unique: two identical ranges in the dropdown would be meaningless, and it
+  -- gives the seed a natural key to stay idempotent on.
+  label       text not null unique,
+  sort_order  smallint not null default 0,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz(3) not null default now()
+);
+
+create table inquiries (
+  id                       bigint generated always as identity primary key,
+  record_id                bigint not null references crm_records (id),
+  contact_id               bigint not null references crm_contacts (id),
+  inquiry_type_id          smallint not null references inquiry_types (id),
+  project_id               bigint references projects (id),  -- "Help with this project" (§6.3)
+  -- Required unless the type is donor or volunteer_mentor; university_program for
+  -- universities only; giving_range_id for donors and funders only (§5.2). Those
+  -- depend on the type's key, which lives in another table, so the form's zod schema
+  -- enforces them rather than a CHECK.
+  organization_and_role    text check (char_length(organization_and_role) <= 200),
+  university_program       text check (char_length(university_program) <= 200),
+  giving_range_id          smallint references giving_ranges (id),
+  country_code             char(2) not null references countries (code),
+  region                   text check (char_length(region) <= 100),
+  message                  text not null check (char_length(message) between 1 and 4000),
+  -- §2.6: every public form requires "You may contact me about this".
+  consent_to_contact       boolean not null check (consent_to_contact),
+  newsletter_opt_in        boolean not null default false,
+  source_page              text not null check (char_length(source_page) <= 500),
+  submitted_at             timestamptz not null default now(),
+  first_staff_response_at  timestamptz,  -- set by a logged call/meeting or an email reply (§9.4)
+  is_spam                  boolean not null default false,
+  spam_reason              text check (char_length(spam_reason) <= 200),
+  ip_hash                  text check (char_length(ip_hash) <= 128),  -- salted SHA-256, never the IP (§15); null when staff enter it
+  auto_reply_sent_at       timestamptz,
+  possible_duplicate_of    bigint references inquiries (id),
+  is_example               boolean not null default false,
+  created_at               timestamptz not null default now(),
+  updated_at               timestamptz(3) not null default now(),
+  constraint inquiries_not_duplicate_of_itself check (possible_duplicate_of <> id),
+  -- record_id is the record of contact_id. It is stored as well because §5.2 lists it
+  -- and every CRM screen filters inquiries by record; this key keeps the two from ever
+  -- disagreeing, and ON UPDATE CASCADE carries inquiries along when staff move a
+  -- contact onto another record ("Add {name} as another contact on {record}?").
+  constraint inquiries_contact_belongs_to_record
+    foreign key (record_id, contact_id) references crm_contacts (record_id, id) on update cascade,
+  -- Target of crm_notes_inquiry_belongs_to_record (a superkey, not a new rule).
+  unique (record_id, id)
+);
+create index ix_inquiries_record_contact on inquiries (record_id, contact_id);
+create index ix_inquiries_contact_id on inquiries (contact_id);
+create index ix_inquiries_inquiry_type_id on inquiries (inquiry_type_id);
+create index ix_inquiries_project_id on inquiries (project_id);
+create index ix_inquiries_giving_range_id on inquiries (giving_range_id);
+create index ix_inquiries_country_code on inquiries (country_code);
+create index ix_inquiries_possible_duplicate_of on inquiries (possible_duplicate_of);
+-- Date-range filter and "new inquiries" (§9.2, §9.4).
+create index ix_inquiries_submitted_at on inquiries (submitted_at desc);
+-- "Awaiting response" and the 5-business-day flag only look at unanswered, non-spam
+-- inquiries (§9.4).
+create index ix_inquiries_awaiting on inquiries (submitted_at) where first_staff_response_at is null and not is_spam;
+create index ix_inquiries_spam on inquiries (submitted_at) where is_spam;
+-- Spam control "an identical message within 10 minutes is ignored" (§15).
+create index ix_inquiries_message_md5 on inquiries (md5(message), submitted_at);
+-- CRM search across organization and message (§9.4).
+create index ix_inquiries_org_trgm on inquiries using gin (organization_and_role gin_trgm_ops);
+create index ix_inquiries_message_trgm on inquiries using gin (message gin_trgm_ops);
+
+create table inquiry_pillars (
+  inquiry_id  bigint not null references inquiries (id) on delete cascade,
+  pillar_id   smallint not null references pillars (id),
+  created_at  timestamptz not null default now(),
+  primary key (inquiry_id, pillar_id)
+);
+create index ix_inquiry_pillars_pillar_id on inquiry_pillars (pillar_id);  -- CRM "pillar" filter
+
+create table inquiry_support_types (
+  inquiry_id       bigint not null references inquiries (id) on delete cascade,
+  support_type_id  smallint not null references support_types (id),
+  created_at       timestamptz not null default now(),
+  primary key (inquiry_id, support_type_id)
+);
+create index ix_inquiry_support_types_support on inquiry_support_types (support_type_id);
+
+-- The record timeline (§9.4).
+create table crm_notes (
+  id          bigint generated always as identity primary key,
+  record_id   bigint not null references crm_records (id) on delete cascade,
+  inquiry_id  bigint references inquiries (id),
+  author_id   bigint references users (id),  -- null for system notes
+  kind        text not null check (kind in ('note', 'email_out', 'call_or_meeting', 'status_change', 'assignment', 'system')),
+  body        text not null check (char_length(body) <= 10000),
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz(3) not null default now(),  -- staff may edit notes (§4)
+  -- A note about an inquiry sits on that inquiry's record. Moving a contact to another
+  -- record cascades contact → inquiries → their notes in one statement, so the
+  -- conversation never stays behind on the old record. Null inquiry_id is unchecked.
+  constraint crm_notes_inquiry_belongs_to_record
+    foreign key (record_id, inquiry_id) references inquiries (record_id, id) on update cascade
+);
+create index ix_crm_notes_record_timeline on crm_notes (record_id, created_at desc);
+create index ix_crm_notes_inquiry_id on crm_notes (inquiry_id);
+create index ix_crm_notes_author_id on crm_notes (author_id);
+
+-- US public holidays from the Nager.Date API (§14), for business-day counting.
+create table holidays (
+  date          date not null,
+  country_code  char(2) not null references countries (code),
+  name          text not null,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz(3) not null default now(),  -- the daily refresh upserts names
+  primary key (date, country_code)
+);
+create index ix_holidays_country_code on holidays (country_code, date);
+
+
+-- =============================================================================
+-- University project board (§5.2, §9.10)
+-- =============================================================================
+
+create table open_problems (
+  id                     bigint generated always as identity primary key,
+  slug                   text not null unique check (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and char_length(slug) <= 80),
+  title                  text not null check (char_length(title) between 1 and 160),
+  summary                text not null check (char_length(summary) <= 1000),
+  details                text not null check (char_length(details) <= 10000),
+  pillar_id              smallint not null references pillars (id),
+  skills_wanted          text check (char_length(skills_wanted) <= 1000),
+  funding_available_usd  numeric(12,2) check (funding_available_usd >= 0),
+  -- Optional while a problem is a draft; an open problem needs both (CHECK below).
+  applications_open_at   timestamptz,
+  applications_close_at  timestamptz,
+  status                 text not null default 'draft' check (status in ('draft', 'open', 'closed', 'archived')),
+  is_example             boolean not null default false,
+  created_at             timestamptz not null default now(),
+  updated_at             timestamptz(3) not null default now(),
+  constraint open_problems_close_after_open
+    check (applications_close_at is null or applications_open_at is null or applications_close_at > applications_open_at),
+  constraint open_problems_open_needs_dates
+    check (status <> 'open' or (applications_open_at is not null and applications_close_at is not null))
+);
+create index ix_open_problems_pillar_id on open_problems (pillar_id);
+create index ix_open_problems_status on open_problems (status);
+
+create table rubric_criteria (
+  id           bigint generated always as identity primary key,
+  problem_id   bigint not null references open_problems (id) on delete cascade,
+  name         text not null check (char_length(name) between 1 and 120),
+  description  text check (char_length(description) <= 1000),
+  weight       numeric(4,2) not null check (weight > 0),
+  max_score    smallint not null default 5 check (max_score between 1 and 100),
+  sort_order   smallint not null default 0,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz(3) not null default now()
+);
+create index ix_rubric_criteria_problem_id on rubric_criteria (problem_id, sort_order);
+
+create table applications (
+  id                       bigint generated always as identity primary key,
+  problem_id               bigint not null references open_problems (id),
+  record_id                bigint not null references crm_records (id),   -- created or matched by email (§9.10)
+  contact_id               bigint not null references crm_contacts (id),  -- the lead contact
+  team_name                text not null check (char_length(team_name) between 1 and 120),
+  university_name          text not null check (char_length(university_name) between 1 and 200),
+  program                  text not null check (char_length(program) between 1 and 200),
+  faculty_advisor          text check (char_length(faculty_advisor) <= 200),
+  team_size                smallint not null check (team_size between 1 and 100),
+  proposal_summary         text not null check (char_length(proposal_summary) between 1 and 3000),
+  requested_amount_usd     numeric(12,2) not null check (requested_amount_usd >= 0),
+  proposed_start           date not null,
+  proposed_end             date not null,
+  status                   text not null default 'submitted'
+                             check (status in ('submitted', 'under_review', 'approved', 'declined', 'withdrawn', 'completed')),
+  submitted_at             timestamptz not null default now(),
+  decided_by               bigint references users (id),
+  decided_at               timestamptz,
+  decision_note            text check (char_length(decision_note) <= 4000),
+  -- The portal link's token is 32 random bytes; only its SHA-256 is stored (§9.10).
+  access_token_hash        text not null unique,
+  access_token_expires_at  timestamptz not null,
+  project_id               bigint references projects (id),  -- an approved team linked to a project
+  is_published             boolean not null default false,
+  is_example               boolean not null default false,
+  created_at               timestamptz not null default now(),
+  updated_at               timestamptz(3) not null default now(),
+  constraint applications_end_after_start check (proposed_end >= proposed_start),
+  -- Same reasoning as inquiries: the lead contact must belong to the record.
+  constraint applications_contact_belongs_to_record
+    foreign key (record_id, contact_id) references crm_contacts (record_id, id) on update cascade
+);
+-- Applications list filters: problem and status (§9.10).
+create index ix_applications_problem_status on applications (problem_id, status);
+create index ix_applications_status on applications (status);
+create index ix_applications_record_contact on applications (record_id, contact_id);
+create index ix_applications_contact_id on applications (contact_id);
+create index ix_applications_decided_by on applications (decided_by);
+create index ix_applications_project_id on applications (project_id);
+
+create table application_files (
+  application_id  bigint not null references applications (id) on delete cascade,
+  media_id        uuid not null references media (id),
+  created_at      timestamptz not null default now(),
+  primary key (application_id, media_id)
+);
+create index ix_application_files_media_id on application_files (media_id);
+
+create table application_reviews (
+  id                    bigint generated always as identity primary key,
+  application_id        bigint not null references applications (id) on delete cascade,
+  reviewer_id           bigint not null references users (id),
+  conflict_of_interest  boolean not null default false,
+  recommendation        text check (recommendation in ('fund', 'fund_with_changes', 'decline')),
+  overall_comment       text check (char_length(overall_comment) <= 4000),  -- null while the review is a draft
+  submitted_at          timestamptz,
+  created_at            timestamptz not null default now(),
+  updated_at            timestamptz(3) not null default now(),
+  unique (application_id, reviewer_id),
+  -- §4 note 2: someone who declared a conflict of interest can't score or recommend.
+  -- Scores are guarded by the two triggers below, one on each side.
+  constraint application_reviews_conflict_cannot_recommend
+    check (not conflict_of_interest or recommendation is null)
+);
+create index ix_application_reviews_reviewer_id on application_reviews (reviewer_id);
+
+create table review_scores (
+  review_id     bigint not null references application_reviews (id) on delete cascade,
+  criterion_id  bigint not null references rubric_criteria (id),
+  score         smallint not null check (score >= 0),  -- upper bound is the criterion's max_score (trigger below)
+  comment       text check (char_length(comment) <= 2000),
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz(3) not null default now(),
+  primary key (review_id, criterion_id)
+);
+create index ix_review_scores_criterion_id on review_scores (criterion_id);
+
+-- Whether a score is valid depends on three other tables: the review's conflict flag,
+-- the criterion's maximum, and whether the criterion belongs to the application's
+-- problem. A CHECK can't look at other tables, so a trigger enforces them, which also
+-- keeps the Data screen (§9.14) from bypassing the scoring rules.
+-- FOR SHARE on the review row: without it, a score saved at the same moment as the
+-- reviewer ticks "conflict of interest" could slip past both triggers, each reading
+-- the other's change as not yet committed. With it, the second one waits for the
+-- first to commit and then sees it.
+create function review_scores_guard() returns trigger
+language plpgsql
+as $$
+declare
+  v_conflict     boolean;
+  v_max_score    smallint;
+  v_same_problem boolean;
+begin
+  select ar.conflict_of_interest, rc.max_score, rc.problem_id = a.problem_id
+    into v_conflict, v_max_score, v_same_problem
+  from application_reviews ar
+  join applications a on a.id = ar.application_id
+  join rubric_criteria rc on rc.id = new.criterion_id
+  where ar.id = new.review_id
+  for share of ar;
+
+  if v_conflict then
+    raise exception 'This reviewer declared a conflict of interest, so they can''t score this application.'
+      using errcode = 'check_violation';
+  end if;
+  if not v_same_problem then
+    raise exception 'That scoring criterion belongs to a different problem.'
+      using errcode = 'check_violation';
+  end if;
+  if new.score > v_max_score then
+    raise exception 'The score must be between 0 and %.', v_max_score
+      using errcode = 'check_violation';
+  end if;
+  return new;
+end;
+$$;
+
+create trigger review_scores_guard
+  before insert or update on review_scores
+  for each row execute function review_scores_guard();
+
+-- The same rule from the review's side: ticking "conflict of interest" after scoring
+-- would leave scores that still feed the weighted average (§9.10). Refused, not
+-- deleted here, matching the recommendation CHECK above: the scoring service (or the
+-- Data screen) removes the scores in the same transaction, where the removal is
+-- audited, instead of a trigger deleting them where nobody sees it.
+create function application_reviews_conflict_guard() returns trigger
+language plpgsql
+as $$
+begin
+  if exists (select 1 from review_scores rs where rs.review_id = new.id) then
+    raise exception 'This reviewer has already scored this application. Remove their scores before recording a conflict of interest.'
+      using errcode = 'check_violation';
+  end if;
+  return new;
+end;
+$$;
+
+create trigger application_reviews_conflict_guard
+  before update of conflict_of_interest on application_reviews
+  for each row
+  when (new.conflict_of_interest and not old.conflict_of_interest)
+  execute function application_reviews_conflict_guard();
+
+create table milestones (
+  id                 bigint generated always as identity primary key,
+  application_id     bigint not null references applications (id) on delete cascade,
+  seq                smallint not null check (seq >= 1),
+  title              text not null check (char_length(title) between 1 and 160),
+  description        text check (char_length(description) <= 2000),
+  due_date           date not null,
+  amount_usd         numeric(12,2) not null check (amount_usd >= 0),
+  status             text not null default 'planned'
+                       check (status in ('planned', 'report_due', 'report_submitted', 'approved', 'funds_released', 'cancelled')),
+  approved_by        bigint references users (id),
+  approved_at        timestamptz,
+  released_at        timestamptz,
+  release_reference  text check (char_length(release_reference) <= 200),
+  created_at         timestamptz not null default now(),
+  updated_at         timestamptz(3) not null default now(),
+  unique (application_id, seq),
+  -- §9.10: releasing funds records the date and a reference (no payments in the app).
+  constraint milestones_release_needs_date_and_reference
+    check (status <> 'funds_released' or (released_at is not null and release_reference is not null))
+);
+create index ix_milestones_approved_by on milestones (approved_by);
+-- The daily job moves milestones to report_due 14 days before the due date (§12).
+create index ix_milestones_status_due on milestones (status, due_date);
+
+create table progress_reports (
+  id                bigint generated always as identity primary key,
+  milestone_id      bigint not null unique references milestones (id) on delete cascade,  -- one per milestone (§9.10)
+  submitted_at      timestamptz not null default now(),
+  body              text not null check (char_length(body) between 1 and 10000),
+  status            text not null default 'submitted' check (status in ('submitted', 'accepted', 'changes_requested')),
+  reviewer_id       bigint references users (id),
+  reviewed_at       timestamptz,
+  reviewer_comment  text check (char_length(reviewer_comment) <= 4000),
+  created_at        timestamptz not null default now(),
+  updated_at        timestamptz(3) not null default now()
+);
+create index ix_progress_reports_reviewer_id on progress_reports (reviewer_id);
+
+create table progress_report_files (
+  progress_report_id  bigint not null references progress_reports (id) on delete cascade,
+  media_id            uuid not null references media (id),
+  created_at          timestamptz not null default now(),
+  primary key (progress_report_id, media_id)
+);
+create index ix_progress_report_files_media_id on progress_report_files (media_id);
+
+
+-- =============================================================================
+-- Operations: audit log and email log (§5.2, §13, §15)
+-- =============================================================================
+
+-- Append-only at the database level: srca_app gets SELECT and INSERT only (grants at
+-- the end of this file), so even a compromised app can't rewrite history.
+create table audit_log (
+  id             bigint generated always as identity primary key,
+  at             timestamptz not null default now(),  -- when the event happened
+  actor_user_id  bigint references users (id),
+  actor_label    text check (char_length(actor_label) <= 120),  -- "system", "applicant #12"; null when a signed-in user acted
+  action         text not null check (action ~ '^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$'),  -- dotted: auth.login_success, pin.publish
+  entity_type    text check (char_length(entity_type) <= 60),
+  entity_id      text check (char_length(entity_id) <= 120),  -- text: entities have bigint, uuid or text (settings) keys
+  -- jsonb exception 2 of 3 (§5.1): immutable snapshots of the row before and after
+  -- the change, of whatever table it was. One column per audited table would make the
+  -- log a copy of the whole schema; these are read whole on the Activity screen and
+  -- never queried by field.
+  before         jsonb,
+  after          jsonb,
+  reason         text check (char_length(reason) <= 1000),
+  ip_hash        text check (char_length(ip_hash) <= 128),  -- salted hash, never the IP (§15)
+  request_id     text check (char_length(request_id) <= 100),  -- null for jobs and scripts
+  -- Same instant as `at` by default; kept so every table has the §5.1 created_at.
+  created_at     timestamptz not null default now(),
+  constraint audit_log_has_actor check (actor_user_id is not null or actor_label is not null)
+);
+-- Activity history filters: who, action, item, dates (§9.12).
+create index ix_audit_log_at on audit_log (at desc);
+create index ix_audit_log_actor on audit_log (actor_user_id, at desc);
+create index ix_audit_log_action on audit_log (action, at desc);
+create index ix_audit_log_entity on audit_log (entity_type, entity_id);
+comment on column audit_log.before is
+  'Intentional jsonb exception (§5.1): immutable snapshot of the changed row before the event, read whole.';
+comment on column audit_log.after is
+  'Intentional jsonb exception (§5.1): immutable snapshot of the changed row after the event, read whole.';
+
+create table email_log (
+  id                   bigint generated always as identity primary key,
+  to_email             citext not null,
+  template_key         text not null,
+  subject              text not null,
+  status               text not null default 'logged' check (status in ('logged', 'sent', 'failed')),
+  provider_message_id  text,  -- SES MessageId
+  error                text,
+  related_type         text,  -- what the email was about, e.g. 'inquiry', 'application'
+  related_id           text,
+  created_at           timestamptz not null default now(),
+  updated_at           timestamptz(3) not null default now()
+);
+-- The weekly job prunes rows older than 180 days (§12).
+create index ix_email_log_created_at on email_log (created_at);
+create index ix_email_log_related on email_log (related_type, related_id);
+
+
+-- =============================================================================
+-- Publishable pointers (§5.1)
+-- =============================================================================
+-- Each record points at its published and newest draft version. The keys are
+-- composite onto (<record>_id, id) so a record can only point at its own versions;
+-- they're added here because record and version tables reference each other.
+-- No indexes needed: the leading column of each key is the record's primary key.
+
+alter table projects
+  add constraint projects_published_version_fk foreign key (id, published_version_id) references project_versions (project_id, id),
+  add constraint projects_draft_version_fk     foreign key (id, draft_version_id)     references project_versions (project_id, id);
+
+alter table business_profiles
+  add constraint business_profiles_published_version_fk foreign key (id, published_version_id) references business_profile_versions (business_profile_id, id),
+  add constraint business_profiles_draft_version_fk     foreign key (id, draft_version_id)     references business_profile_versions (business_profile_id, id);
+
+alter table metric_definitions
+  add constraint metric_definitions_published_version_fk foreign key (id, published_version_id) references metric_definition_versions (metric_definition_id, id),
+  add constraint metric_definitions_draft_version_fk     foreign key (id, draft_version_id)     references metric_definition_versions (metric_definition_id, id);
+
+alter table stories
+  add constraint stories_published_version_fk foreign key (id, published_version_id) references story_versions (story_id, id),
+  add constraint stories_draft_version_fk     foreign key (id, draft_version_id)     references story_versions (story_id, id);
+
+alter table content_blocks
+  add constraint content_blocks_published_version_fk foreign key (id, published_version_id) references content_versions (block_id, id),
+  add constraint content_blocks_draft_version_fk     foreign key (id, draft_version_id)     references content_versions (block_id, id);
+
+alter table map_pins
+  add constraint map_pins_published_version_fk foreign key (id, published_version_id) references map_pin_versions (map_pin_id, id),
+  add constraint map_pins_draft_version_fk     foreign key (id, draft_version_id)     references map_pin_versions (map_pin_id, id);
+
+
+-- =============================================================================
+-- updated_at triggers
+-- =============================================================================
+-- Attached by looking for the column rather than listed by hand, so a table added
+-- later with an updated_at can't be forgotten. The WHEN clause skips no-op saves, so
+-- re-saving an unchanged pin doesn't invalidate someone else's optimistic lock.
+
+do $$
+declare
+  t text;
+begin
+  for t in
+    select c.relname
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    join pg_attribute a on a.attrelid = c.oid and a.attname = 'updated_at' and not a.attisdropped
+    where n.nspname = 'public' and c.relkind = 'r'
+    order by c.relname
+  loop
+    execute format(
+      'create trigger %I before update on %I for each row when (old.* is distinct from new.*) execute function set_updated_at()',
+      t || '_set_updated_at', t);
+  end loop;
+end;
+$$;
+
+
+-- =============================================================================
+-- Helper functions used by the views
+-- =============================================================================
+
+-- "Today" for check-in states (§5.3) is the date in the staff time zone (setting
+-- staff_time_zone, default America/Denver), not the server's: RDS runs in UTC, where
+-- it is already tomorrow for much of a Denver afternoon, and check-ins would turn
+-- overdue hours early.
+-- Tests need a fixed "today" to assert every state around (§21.1 #5). Instead of
+-- faking the clock, a test runs SET srca.today = '2026-03-15' on its connection (or
+-- SET LOCAL inside a transaction). A dotted custom setting needs no declaration;
+-- current_setting(..., true) gives null if it was never set and '' after RESET, hence
+-- the nullif. Production never sets it.
+-- A settings row that isn't a known time zone (it can be edited through psql or the
+-- Data screen) falls back to the §9.13 default instead of failing, the same way
+-- services/settings.js treats a row that no longer validates: one bad value must not
+-- break every check-in screen. Postgres has no cheap "is this a zone" test
+-- (pg_timezone_names reads the whole zone database, several ms per query), so the
+-- fallback catches the error the conversion raises; that's why this one is plpgsql.
+create function srca_today() returns date
+language plpgsql
+stable
+as $$
+declare
+  v_tz text;
+begin
+  if nullif(current_setting('srca.today', true), '') is not null then
+    return current_setting('srca.today')::date;
+  end if;
+  select s.value #>> '{}' into v_tz
+  from public.settings s
+  where s.key = 'staff_time_zone' and jsonb_typeof(s.value) = 'string';
+  begin
+    return (now() at time zone coalesce(v_tz, 'America/Denver'))::date;
+  exception when invalid_parameter_value then  -- 'time zone "…" not recognized'
+    return (now() at time zone 'America/Denver')::date;
+  end;
+end;
+$$;
+
+-- The show_example_data setting (§2.3), defaulting to true like §9.13 when the row is
+-- missing, so a database without seeds still behaves like a fresh install. A row that
+-- isn't a JSON boolean (a hand edit storing "true" as a string) gets the default too:
+-- casting it would raise, and every public figure, every /media request and every pin
+-- photo depends on this function.
+create function srca_show_example_data() returns boolean
+language sql
+stable
+as $$
+  select coalesce(
+    (select case when jsonb_typeof(s.value) = 'boolean' then (s.value)::boolean end
+     from public.settings s
+     where s.key = 'show_example_data'),
+    true);
+$$;
+
+-- Every due date of a check-in rule from its first occurrence through p_until
+-- (inclusive): first due = p_start + p_offset; recurring rules repeat every
+-- p_interval weeks / months / quarters / years. Months are added to the first due
+-- date (first + n months), never chained, so Jan 31 → Feb 28 → Mar 31 instead of
+-- drifting to the 28th. A recurring rule needs p_until (the generator passes today + 60
+-- days, capped by the rule's end_date); a 'once' rule with null p_until is unbounded.
+-- Kept in SQL so the check-in generator (§12) and v_project_progress use the same
+-- schedule; the daily job can then be one idempotent statement:
+--   insert into checkins (rule_id, due_date)
+--   select r.id, d from project_checkin_rules r join projects p on p.id = r.project_id
+--   cross join lateral checkin_due_dates(r.start_date, r.first_due_offset_days, r.schedule,
+--     r.interval_count, least(r.end_date, srca_today() + 60)) d
+--   where r.is_active and p.status = 'active'
+--   on conflict (rule_id, due_date) do nothing;
+create function checkin_due_dates(
+  p_start date, p_offset integer, p_schedule text, p_interval integer, p_until date
+) returns setof date
+language sql
+immutable
+parallel safe
+as $$
+  with base as (
+    select (p_start + p_offset) as due,
+           case p_schedule
+             when 'weekly'    then make_interval(weeks  => p_interval)
+             when 'monthly'   then make_interval(months => p_interval)
+             when 'quarterly' then make_interval(months => 3 * p_interval)
+             when 'yearly'    then make_interval(years  => p_interval)
+           end as step,
+           -- The fewest days one step can span, so (days available / this) bounds the
+           -- number of steps; the WHERE below drops any overshoot.
+           p_interval * case p_schedule
+             when 'weekly' then 7 when 'monthly' then 28 when 'quarterly' then 89 when 'yearly' then 365
+           end as min_step_days
+  )
+  select f.due
+  from base f
+  where p_schedule = 'once' and (p_until is null or f.due <= p_until)
+  union all
+  select (f.due + n * f.step)::date
+  from base f, generate_series(0, (p_until - f.due) / f.min_step_days) as n
+  where p_schedule <> 'once'
+    and p_until >= f.due
+    and (f.due + n * f.step)::date <= p_until
+  order by 1;
+$$;
+
+
+-- =============================================================================
+-- Views (§5.3): computed, never stored
+-- =============================================================================
+
+-- Each check-in with its project, rule, requirements and state. States are evaluated
+-- in the order §5.3 gives, so an entry covering an overdue check-in makes it
+-- "submitted", and skipping wins over everything. Entries that were rejected or
+-- withdrawn cover nothing, which is how a rejection sends a check-in back to due or
+-- overdue (§9.7). The requirements are the rule's own; metric_definition_ids are the
+-- check-in's own numbers, without the entry-type defaults (resolved in code).
+create view v_checkins as
+with today as (select srca_today() as d)
+select
+  c.id,
+  c.rule_id,
+  r.project_id,
+  p.name                       as project_name,
+  p.status                     as project_status,
+  p.is_example                 as project_is_example,
+  r.name                       as rule_name,
+  r.entry_type,
+  r.schedule,
+  r.interval_count,
+  r.photos_required,
+  r.report_required,
+  array(select m.metric_definition_id
+        from project_checkin_rule_metrics m
+        where m.rule_id = r.id
+        order by m.metric_definition_id) as metric_definition_ids,
+  r.counts_toward_completion,
+  r.weight,
+  r.is_active                  as rule_is_active,
+  c.due_date,
+  r.due_window_days,
+  c.due_date + r.due_window_days as due_by,  -- the last day before it turns overdue
+  c.skipped_at,
+  c.skipped_by,
+  c.skipped_reason,
+  cov.approved_count           as approved_report_count,
+  -- More than one covering entry is the "same check-in" conflict of §9.7.
+  cov.waiting_count            as waiting_report_count,
+  case
+    when c.skipped_at is not null               then 'skipped'
+    when cov.approved_count > 0                 then 'done'
+    when cov.waiting_count > 0                  then 'submitted'
+    when c.due_date + r.due_window_days < t.d   then 'overdue'
+    when c.due_date <= t.d                      then 'due'
+    else 'upcoming'
+  end                          as state,
+  c.due_date - t.d             as days_until_due,  -- negative once past; for "Due Fri", "In 9 days"
+  t.d                          as today
+from checkins c
+join project_checkin_rules r on r.id = c.rule_id
+join projects p on p.id = r.project_id
+cross join today t
+cross join lateral (
+  select (count(*) filter (where fr.status = 'approved'))::int as approved_count,
+         (count(*) filter (where fr.status in ('pending_review', 'needs_changes')))::int as waiting_count
+  from field_report_checkins frc
+  join field_reports fr on fr.id = frc.report_id
+  where frc.checkin_id = c.id
+) cov;
+
+-- One row per project: progress for the Project board, project pages, the field app
+-- and admin Home (§5.3).
+--   Completion (when any rule counts toward completion): done weight ÷ total weight of
+--   those rules' check-ins, rounded. "Those rules' check-ins" includes occurrences the
+--   generator hasn't written yet: it only works 60 days ahead (§12), and a monthly
+--   completion rule running a year would otherwise show 100% after its first two
+--   months. Skipped check-ins leave the total (a deliberately skipped visit shouldn't
+--   cap a project below 100%).
+--   On schedule: (done + submitted) ÷ (done + submitted + overdue) over check-ins due
+--   in the last 12 months; skipped, due and upcoming ones count in neither part.
+-- Added columns: overdue_count (admin Home), approved_report_count and
+-- last_approved_visit_date (the map's public gate "has at least one approved field
+-- entry" and the Project board's "Last approved update").
+create view v_project_progress as
+with ci as (
+  select
+    c.project_id,
+    sum(c.weight) filter (where c.counts_toward_completion and c.state <> 'skipped') as completion_weight,
+    sum(c.weight) filter (where c.counts_toward_completion and c.state = 'done')      as done_weight,
+    sum(c.weight) filter (where c.counts_toward_completion and c.state = 'submitted') as submitted_weight,
+    count(*) filter (where c.state in ('done', 'submitted')
+                       and c.due_date > (c.today - interval '12 months')::date and c.due_date <= c.today) as kept_12m,
+    count(*) filter (where c.state = 'overdue'
+                       and c.due_date > (c.today - interval '12 months')::date) as overdue_12m,
+    count(*) filter (where c.state = 'overdue') as overdue_count,
+    min(c.due_date) filter (where c.state in ('upcoming', 'due')) as next_due_date
+  from v_checkins c
+  group by c.project_id
+),
+not_yet_generated as (
+  select r.project_id, sum(r.weight) as weight
+  from project_checkin_rules r
+  cross join lateral checkin_due_dates(r.start_date, r.first_due_offset_days, r.schedule, r.interval_count, r.end_date) as d(due_date)
+  where r.counts_toward_completion
+    and r.is_active
+    and not exists (select 1 from checkins x where x.rule_id = r.id and x.due_date = d.due_date)
+  group by r.project_id
+),
+completion_rules as (
+  select distinct r.project_id from project_checkin_rules r where r.counts_toward_completion
+),
+approved as (
+  select fr.project_id, count(*)::int as approved_report_count, max(fr.visit_date) as last_approved_visit_date
+  from field_reports fr
+  where fr.status = 'approved'
+  group by fr.project_id
+),
+calc as (
+  select
+    p.id as project_id,
+    cr.project_id is not null as has_completion,
+    coalesce(ci.completion_weight, 0) + coalesce(ng.weight, 0) as total_weight,
+    coalesce(ci.done_weight, 0) as done_weight,
+    coalesce(ci.submitted_weight, 0) as submitted_weight,
+    coalesce(ci.kept_12m, 0) as kept_12m,
+    coalesce(ci.overdue_12m, 0) as overdue_12m,
+    coalesce(ci.overdue_count, 0)::int as overdue_count,
+    ci.next_due_date,
+    coalesce(a.approved_report_count, 0) as approved_report_count,
+    a.last_approved_visit_date
+  from projects p
+  left join ci on ci.project_id = p.id
+  left join not_yet_generated ng on ng.project_id = p.id
+  left join completion_rules cr on cr.project_id = p.id
+  left join approved a on a.project_id = p.id
+),
+pct as (
+  select
+    calc.*,
+    case when has_completion and total_weight > 0
+         then round(100.0 * done_weight / total_weight)::int end as completion_pct,
+    case when has_completion and total_weight > 0
+         then round(100.0 * (done_weight + submitted_weight) / total_weight)::int end as completion_pct_with_submitted,
+    case when kept_12m + overdue_12m > 0
+         then round(100.0 * kept_12m / (kept_12m + overdue_12m))::int end as on_schedule_pct
+  from calc
+)
+select
+  project_id,
+  case when has_completion then 'completion' else 'on_schedule' end as progress_kind,
+  completion_pct,
+  completion_pct_with_submitted,
+  on_schedule_pct,
+  -- The bar to draw, whichever kind applies (§10.2: approved solid, waiting striped).
+  -- On-schedule already counts submitted check-ins, so both values match for it.
+  case when has_completion then completion_pct else on_schedule_pct end as progress_pct,
+  case when has_completion then completion_pct_with_submitted else on_schedule_pct end as progress_pct_with_submitted,
+  next_due_date,
+  overdue_count,
+  approved_report_count,
+  last_approved_visit_date
+from pct;
+
+-- Added: the metrics the public may see, with their published text: is_public, approved
+-- by an admin, with a published text version, and hidden when example data is off.
+-- Shared by v_public_results and v_project_results so both apply the same gate.
+-- is_percent: percentages are averaged, never added (v_public_results). unit is free
+-- text (§5.2), so both ways an admin might write it count.
+create view v_public_metrics as
+select
+  md.id,
+  md.key,
+  mv.label,
+  mv.definition_text,
+  mv.dedupe_rule_text,
+  md.unit,
+  md.value_type,
+  md.currency,
+  md.aggregation,
+  md.period,
+  md.pillar_id,
+  pl.key as pillar_key,
+  md.is_example,
+  lower(btrim(md.unit)) in ('percent', '%') as is_percent
+from metric_definitions md
+join metric_definition_versions mv on mv.id = md.published_version_id
+left join pillars pl on pl.id = md.pillar_id
+where md.is_public
+  and md.approved_at is not null
+  and (srca_show_example_data() or not md.is_example);
+
+-- Added: every metric value that may feed a public figure: approved entries only (a
+-- withdrawn entry has status 'withdrawn', so it drops out), of public metrics, with
+-- example entries and example projects hidden when example data is off. Whether the
+-- project is published doesn't matter: approved field data counts toward the totals.
+--   is_example  the value comes from an example entry or an example project, so any
+--               figure made from it carries the "Example" badge (§2.3) even when the
+--               metric itself is real.
+--   counts_in_public_result / counts_in_project_result  whether the value is part of
+--               the Our impact figure (v_public_results) or of its project's figure
+--               (v_project_results). The admin's "Where does this number come from?"
+--               list (§9.7) is the rows with the flag set, so it names exactly the
+--               entries behind the number and can't disagree with it.
+-- A value counts when it is inside the figure's period window and
+--   sum     always;
+--   latest  it is its project's most recent value in the window;
+--   max     it equals the highest value in the window (tied values all count: each
+--           one alone supports the number).
+-- Period window: for month / quarter / year, the calendar period of the newest value
+-- (every project's newest for Our impact, the project's own newest for a project
+-- page), so "Hours worked" is that month's total, not a lifetime sum labelled
+-- monthly; all_time has no window.
+create view v_public_metric_entries as
+with pool as (
+  select
+    fmv.metric_definition_id,
+    fmv.report_id,
+    r.project_id,
+    fmv.value,
+    r.visit_date,
+    r.received_at,
+    (r.is_example or p.is_example) as is_example,
+    m.aggregation,
+    m.period
+  from field_metric_values fmv
+  join v_public_metrics m on m.id = fmv.metric_definition_id
+  join field_reports r on r.id = fmv.report_id
+  join projects p on p.id = r.project_id
+  where r.status = 'approved'
+    and (srca_show_example_data() or (not r.is_example and not p.is_example))
+),
+windowed as (
+  select
+    pool.*,
+    case when pool.period <> 'all_time' then
+      date_trunc(pool.period, (max(pool.visit_date) over (partition by pool.metric_definition_id))::timestamp)::date
+    end as result_period_start,
+    case when pool.period <> 'all_time' then
+      date_trunc(pool.period, (max(pool.visit_date) over (partition by pool.metric_definition_id, pool.project_id))::timestamp)::date
+    end as project_period_start
+  from pool
+),
+flagged as (
+  select
+    w.*,
+    (w.result_period_start is null or w.visit_date >= w.result_period_start) as in_result_period,
+    (w.project_period_start is null or w.visit_date >= w.project_period_start) as in_project_period
+  from windowed w
+),
+ranked as (
+  select
+    f.*,
+    -- Partitioning by the window flag ranks the values inside the window apart from
+    -- the older ones, which never count.
+    row_number() over (partition by f.metric_definition_id, f.project_id, f.in_result_period
+                       order by f.visit_date desc, f.received_at desc, f.report_id desc) as result_recency,
+    row_number() over (partition by f.metric_definition_id, f.project_id, f.in_project_period
+                       order by f.visit_date desc, f.received_at desc, f.report_id desc) as project_recency,
+    max(f.value) filter (where f.in_result_period)  over (partition by f.metric_definition_id)               as result_max,
+    max(f.value) filter (where f.in_project_period) over (partition by f.metric_definition_id, f.project_id) as project_max
+  from flagged f
+)
+select
+  metric_definition_id,
+  report_id,
+  project_id,
+  value,
+  visit_date,
+  received_at,
+  is_example,
+  result_period_start,
+  project_period_start,
+  in_result_period and case aggregation
+    when 'sum'    then true
+    when 'latest' then result_recency = 1
+    when 'max'    then value = result_max
+  end as counts_in_public_result,
+  in_project_period and case aggregation
+    when 'sum'    then true
+    when 'latest' then project_recency = 1
+    when 'max'    then value = project_max
+  end as counts_in_project_result
+from ranked;
+
+-- One row per public, approved metric (§5.3), including metrics with no data yet
+-- (value null, source_report_count 0; pages skip those), made of the entries
+-- v_public_metric_entries marks counts_in_public_result:
+--   sum     those values added up ("people served").
+--   latest  each project's most recent value, added up across projects ("employees" is
+--           every business's current headcount together, not one business's).
+--   max     the highest value.
+-- A percentage is never added up: 60% and 90% are not 150% of anything. For a percent
+-- metric, what sum and latest would add is averaged instead, so "progress toward
+-- self-sustaining" on Our impact is the average of the businesses' latest values,
+-- each business counted once. avg() of numeric carries 16 or more decimals, so it is
+-- rounded to one (trim_scale drops a trailing .0).
+-- as_of_date is the latest visit_date and source_report_count the number of entries
+-- among those that make the figure (§5.3). is_example is true when the metric is an
+-- example or any of those entries is, so a real metric's figure shows the "Example"
+-- badge (§2.3) while sample entries are part of it.
+create view v_public_results as
+with totals as (
+  select
+    e.metric_definition_id,
+    sum(e.value) as sum_value,
+    avg(e.value) as avg_value,
+    max(e.value) as max_value,
+    max(e.visit_date) as as_of_date,
+    min(e.result_period_start) as period_start,
+    -- One value per entry and metric (field_metric_values' primary key), so rows are entries.
+    count(*)::int as source_report_count,
+    bool_or(e.is_example) as includes_example
+  from v_public_metric_entries e
+  where e.counts_in_public_result
+  group by e.metric_definition_id
+)
+select
+  m.id as metric_definition_id,
+  m.key,
+  m.label,
+  m.definition_text,
+  m.dedupe_rule_text,
+  m.unit,
+  m.value_type,
+  m.currency,
+  m.aggregation,
+  m.period,
+  m.pillar_id,
+  m.pillar_key,
+  case
+    when m.aggregation = 'max' then t.max_value
+    when m.is_percent          then trim_scale(round(t.avg_value, 1))
+    else t.sum_value
+  end as value,
+  t.as_of_date,
+  t.period_start,
+  coalesce(t.source_report_count, 0) as source_report_count,
+  m.is_example or coalesce(t.includes_example, false) as is_example
+from v_public_metrics m
+left join totals t on t.metric_definition_id = m.id;
+
+-- Added: the same figures per project, for project pages, pillar pages and pin cards
+-- ("Approved metrics with as-of dates", §6.3, §7.10), so they can't disagree with
+-- Our impact about what counts. Made of the entries marked counts_in_project_result:
+-- the period window is the project's own newest period, latest is the project's most
+-- recent value, max its highest, and a percent metric's entries are averaged as
+-- above. Only projects with at least one included entry get a row.
+create view v_project_results as
+with totals as (
+  select
+    e.project_id,
+    e.metric_definition_id,
+    sum(e.value) as sum_value,
+    avg(e.value) as avg_value,
+    max(e.value) as max_value,
+    max(e.visit_date) as as_of_date,
+    min(e.project_period_start) as period_start,
+    count(*)::int as source_report_count,
+    bool_or(e.is_example) as includes_example
+  from v_public_metric_entries e
+  where e.counts_in_project_result
+  group by e.project_id, e.metric_definition_id
+)
+select
+  t.project_id,
+  m.id as metric_definition_id,
+  m.key,
+  m.label,
+  m.unit,
+  m.value_type,
+  m.currency,
+  m.aggregation,
+  m.period,
+  m.pillar_id,
+  m.pillar_key,
+  case
+    when m.aggregation = 'max' then t.max_value
+    when m.is_percent          then trim_scale(round(t.avg_value, 1))
+    else t.sum_value
+  end as value,
+  t.as_of_date,
+  t.period_start,
+  t.source_report_count,
+  m.is_example or t.includes_example as is_example
+from totals t
+join v_public_metrics m on m.id = t.metric_definition_id;
+
+-- For each business, the latest approved "employees" and "self-sustaining progress"
+-- values, each with its own as-of date (§5.3, §6.3), or nulls for "Not reported yet".
+-- Unlike v_public_results this doesn't wait for the metric definitions to be approved
+-- for the public site: §6.3 has every business profile show these two figures, and
+-- they are still only ever approved field data. Example businesses and example
+-- entries are hidden when example data is off.
+-- Example flags (§2.3): is_example marks the business itself (its profile or its
+-- project is an example); employees_is_example and self_sustaining_progress_is_example
+-- mark a figure taken from an example entry, so a real business's number carries the
+-- badge while it comes from sample data.
+create view v_business_figures as
+with latest as (
+  select distinct on (r.project_id, md.key)
+    r.project_id,
+    md.key,
+    fmv.value,
+    r.visit_date,
+    r.id as report_id,
+    r.is_example
+  from field_metric_values fmv
+  join metric_definitions md on md.id = fmv.metric_definition_id
+  join field_reports r on r.id = fmv.report_id
+  where md.key in ('employees', 'self_sustaining_progress')
+    and r.status = 'approved'
+    and (srca_show_example_data() or not r.is_example)
+  order by r.project_id, md.key, r.visit_date desc, r.received_at desc, r.id desc
+)
+select
+  bp.id          as business_profile_id,
+  bp.project_id,
+  bp.slug,
+  e.value        as employees,
+  e.visit_date   as employees_as_of,
+  e.report_id    as employees_report_id,
+  coalesce(e.is_example, false) as employees_is_example,
+  s.value        as self_sustaining_progress,
+  s.visit_date   as self_sustaining_progress_as_of,
+  s.report_id    as self_sustaining_progress_report_id,
+  coalesce(s.is_example, false) as self_sustaining_progress_is_example,
+  bp.is_example or p.is_example as is_example
+from business_profiles bp
+join projects p on p.id = bp.project_id
+left join latest e on e.project_id = bp.project_id and e.key = 'employees'
+left join latest s on s.project_id = bp.project_id and s.key = 'self_sustaining_progress'
+where srca_show_example_data() or (not bp.is_example and not p.is_example);
+
+-- Media that may appear on the public site (§5.3). /media/:id answers 404 to the
+-- public for anything not in this view (§11.4), so a consent withdrawal takes effect
+-- on the next request. Beyond §5.3's three cases:
+--   * keep_internal photos never qualify, whatever their consents say (§10.3).
+--   * A PDF qualifies only while a published Accountability document uses it, so
+--     application and progress-report files stay private (§9.10).
+--   * Example media is hidden when example data is off (§2.3).
+create view v_media_public_usable as
+select m.id as media_id
+from media m
+where m.deleted_at is null
+  and m.review_status = 'approved'
+  and not m.keep_internal
+  and (srca_show_example_data() or not m.is_example)
+  and (
+    m.kind = 'site_image'
+    or (m.kind = 'field_photo' and m.people_in_photo = 'none')
+    or (m.kind = 'field_photo' and m.people_in_photo = 'yes'
+        and exists (select 1 from media_consents mc where mc.media_id = m.id)
+        and not exists (
+          select 1
+          from media_consents mc
+          join consent_records cr on cr.id = mc.consent_record_id
+          where mc.media_id = m.id
+            and (not cr.allows_photo or cr.withdrawn_at is not null)))
+    or (m.kind = 'document'
+        and exists (select 1 from public_documents d where d.media_id = m.id and d.is_published))
+  );
+
+-- Each project's newest publicly usable field photo (§5.3), the pin card's fallback
+-- photo (§7.10). Only photos from approved entries: a withdrawn entry shouldn't stay
+-- the face of a project. Newest by when it was taken, else when it arrived.
+-- is_example: the photo or its entry is sample data, so a real project's card can
+-- badge an example photo (§2.3).
+create view v_project_latest_photo as
+select distinct on (r.project_id)
+  r.project_id,
+  m.id as media_id,
+  m.taken_at,
+  m.alt_text,
+  m.width,
+  m.height,
+  m.is_example or r.is_example as is_example
+from media m
+join v_media_public_usable u on u.media_id = m.id
+join field_reports r on r.id = m.report_id
+where m.kind = 'field_photo'
+  and r.status = 'approved'
+  and (srca_show_example_data() or not r.is_example)
+order by r.project_id, coalesce(m.taken_at, m.created_at) desc, m.id desc;
+
+
+-- =============================================================================
+-- Grants (§5.4)
+-- =============================================================================
+-- srca_app: read and write every table; read-only views; no DDL (it owns nothing and
+-- roles.sql gave it no CREATE anywhere); audit_log append-only.
+grant select, insert, update, delete on all tables in schema public to srca_app;
+-- "all tables" includes views, and simple views are auto-updatable; views are outputs,
+-- so writes go to the tables.
+revoke insert, update, delete on
+  v_checkins, v_project_progress, v_public_metrics, v_public_metric_entries,
+  v_public_results, v_project_results, v_business_figures, v_media_public_usable,
+  v_project_latest_photo
+from srca_app;
+-- §15: append-only at the database level.
+revoke update, delete on audit_log from srca_app;
+grant usage, select on all sequences in schema public to srca_app;
+
+-- srca_readonly: SELECT on everything except image bytes (media_blobs), sessions
+-- (session ids are bearer credentials) and credentials (§5.4). "The MFA columns" are
+-- users.mfa_enabled, users.mfa_secret_enc and users.mfa_last_step, plus the whole
+-- mfa_recovery_codes table, which is nothing but MFA data. Password hashes and invite/portal token hashes get the
+-- same treatment: §9.14 groups "password, MFA and token columns" as never shown, and a
+-- reporting role has no use for them. Column-level grants do this: a reporting query
+-- lists the columns it needs, and SELECT * on those three tables is refused.
+grant select on all tables in schema public to srca_readonly;
+revoke select on media_blobs, "session", mfa_recovery_codes from srca_readonly;
+revoke select on users, invites, applications from srca_readonly;
+grant select (id, email, display_name, status, failed_logins, locked_until, last_login_at, created_at, updated_at)
+  on users to srca_readonly;
+grant select (id, email, invited_by, expires_at, accepted_at, created_at, updated_at)
+  on invites to srca_readonly;
+grant select (id, problem_id, record_id, contact_id, team_name, university_name, program, faculty_advisor,
+              team_size, proposal_summary, requested_amount_usd, proposed_start, proposed_end, status,
+              submitted_at, decided_by, decided_at, decision_note, access_token_expires_at, project_id,
+              is_published, is_example, created_at, updated_at)
+  on applications to srca_readonly;
+
+-- The views' helper functions. Functions are executable by PUBLIC by default; the
+-- explicit grant documents who relies on them.
+grant execute on function srca_today(), srca_show_example_data(),
+  checkin_due_dates(date, integer, text, integer, date)
+to srca_app, srca_readonly;
+
+-- Tables created later by srca_owner get the same baseline automatically. Review any
+-- new table holding secrets or bytes: srca_readonly would see it until revoked, and
+-- srca_app would get UPDATE/DELETE unless it is meant to be append-only.
+alter default privileges for role srca_owner in schema public
+  grant select, insert, update, delete on tables to srca_app;
+alter default privileges for role srca_owner in schema public
+  grant usage, select on sequences to srca_app;
+alter default privileges for role srca_owner in schema public
+  grant select on tables to srca_readonly;
+
+commit;

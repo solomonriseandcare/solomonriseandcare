@@ -1,0 +1,410 @@
+// Public pages and their shared chrome (§6.1–6.3): every route renders with the top bar
+// and footer, addresses that name a record are checked against the database, and no
+// rendered page carries anything the §15 content security policy would block.
+//
+// The route list below is written out by hand from §6.3 rather than imported from
+// src/routes/public.js, so a page dropped from the router fails here.
+
+import { test, describe, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import ejs from 'ejs';
+import { parse } from 'node-html-parser';
+import { createTestApp } from '../helpers/app.js';
+import { signedInCookie } from '../helpers/auth.js';
+
+const { request, db } = await createTestApp();
+const { ROOT_DIR } = await import('../../src/config.js');
+const { MISSING_PAGE_KEYS } = await import('../../src/routes/public.js');
+const { helpersFor, renderAttrs, escapeHtml } = await import('../../src/services/cms.js');
+
+// §6.3, minus /login, /invite/:token and /mfa (the auth engineer's routes).
+const STATIC_ROUTES = [
+  '/',
+  '/about',
+  '/about/impact',
+  '/about/accountability',
+  '/our-work/education',
+  '/our-work/basic-needs',
+  '/our-work/job-creation',
+  '/our-businesses',
+  '/contact',
+  '/get-involved',
+  '/get-involved/donate',
+  '/get-involved/donate/individuals',
+  '/get-involved/donate/businesses',
+  '/get-involved/donate/nonprofits',
+  '/get-involved/universities',
+  '/get-involved/nonprofits',
+  '/get-involved/project-board',
+  '/privacy',
+  '/accessibility',
+];
+
+// One published example project with a published business profile, so the two
+// record pages have something real to find.
+const record = {};
+before(async () => {
+  const [type] = await db('project_types').orderBy('id').limit(1).select('id');
+  const [focus] = await db('focus_areas').where({ key: 'jobs' }).select('id');
+  const [province] = await db('provinces').orderBy('id').limit(1).select('id');
+  const [project] = await db('projects')
+    .insert({
+      slug: 'pages-test-bakery',
+      name: 'Pages test bakery',
+      project_type_id: type.id,
+      focus_area_id: focus.id,
+      province_id: province.id,
+      area_label: 'Test area',
+      start_date: '2026-01-05',
+      is_published: true,
+      is_example: true,
+    })
+    .returning(['id', 'slug']);
+  const [business] = await db('business_profiles')
+    .insert({ project_id: project.id, slug: 'pages-test-bakery-co', started_on: '2026-01-05', is_published: true, is_example: true })
+    .returning(['id', 'slug']);
+  await db('projects').insert({
+    slug: 'pages-test-unpublished',
+    name: 'Unpublished project',
+    project_type_id: type.id,
+    focus_area_id: focus.id,
+    province_id: province.id,
+    area_label: 'Test area',
+    start_date: '2026-01-05',
+    is_published: false,
+  });
+  Object.assign(record, { project, business });
+});
+
+const html = (res) => parse(res.text, { comment: false });
+
+/** Every rendered public page has the skip link, top bar, main and footer. */
+function assertChrome(res, path) {
+  const doc = html(res);
+  assert.ok(doc.querySelector('a.skip-link[href="#main"]'), `${path}: skip link`);
+  assert.ok(doc.querySelector('header.site-top nav#site-nav'), `${path}: top bar`);
+  assert.ok(doc.querySelector('main#main'), `${path}: main`);
+  assert.ok(doc.querySelector('footer.site-footer'), `${path}: footer`);
+  assert.ok(doc.querySelector('main h1'), `${path}: page heading`);
+  return doc;
+}
+
+/** Problems the CSP would cause: style attributes, inline script, inline handlers. */
+function cspProblems(doc) {
+  const problems = [];
+  for (const el of doc.querySelectorAll('*')) {
+    for (const name of Object.keys(el.attributes)) {
+      if (name.toLowerCase() === 'style') problems.push(`style= on <${el.rawTagName}>`);
+      if (/^on/i.test(name)) problems.push(`${name}= on <${el.rawTagName}>`);
+    }
+    if (el.rawTagName?.toLowerCase() === 'script') {
+      const type = el.getAttribute('type');
+      const inert = type === 'application/json';
+      if (!inert && (!el.getAttribute('src') || el.text.trim() !== '')) problems.push('inline <script>');
+    }
+    if (el.rawTagName?.toLowerCase() === 'style') problems.push('<style> element');
+  }
+  return problems;
+}
+
+/** Visible text outside any element marked as CMS content or dynamic data (§8.1). */
+function unmarkedText(doc) {
+  const found = [];
+  const walk = (node, marked) => {
+    if (node.nodeType === 3) {
+      if (!marked && node.text.trim()) found.push(node.text.trim());
+      return;
+    }
+    const tag = node.rawTagName?.toLowerCase();
+    if (tag === 'head' || tag === 'script' || tag === 'template') return;
+    const here = marked || (node.attributes && ('data-cms-key' in node.attributes || 'data-cms-source' in node.attributes));
+    for (const child of node.childNodes) walk(child, here);
+  };
+  walk(doc, false);
+  return found;
+}
+
+describe('every public page renders (§6.3)', () => {
+  test('each route answers 200 with the top bar, a heading and the footer', async () => {
+    for (const path of STATIC_ROUTES) {
+      const res = await request.get(path);
+      assert.equal(res.status, 200, `${path} → ${res.status}`);
+      assert.match(res.headers['content-type'], /text\/html/);
+      assert.equal(res.headers['cache-control'], 'no-cache', `${path}: HTML is revalidated (§16)`);
+      const doc = assertChrome(res, path);
+      // Every visible word is editable or comes from data (§8.1); the full
+      // content-coverage test arrives with the finished pages in phase 4.
+      assert.deepEqual(unmarkedText(doc.querySelector('body')), [], `${path}: text outside the CMS`);
+    }
+  });
+
+  test('a published project and business render their own page', async () => {
+    const p = await request.get(`/projects/${record.project.slug}`).expect(200);
+    const pd = assertChrome(p, 'project');
+    assert.equal(pd.querySelector('main h1').getAttribute('data-cms-source'), `project:${record.project.id}`);
+    assert.equal(pd.querySelector('main h1').text, 'Pages test bakery');
+    assert.ok(pd.querySelector('main [data-cms-key="global.example_badge"]'), 'example project shows the Example badge (§2.3)');
+
+    const b = await request.get(`/our-businesses/${record.business.slug}`).expect(200);
+    const bd = assertChrome(b, 'business');
+    assert.equal(bd.querySelector('main h1').getAttribute('data-cms-source'), `business:${record.business.id}`);
+  });
+
+  test('the browser tab title ends with the site name', async () => {
+    const doc = html(await request.get('/about').expect(200));
+    assert.match(doc.querySelector('title').text, /Solomon Rise & Care Association$/);
+  });
+
+  test('each page uses its own heading and tab title, not the menu-label fallback', async () => {
+    // The router falls back to a menu label so a page never breaks when its module is
+    // missing or renamed; this is where that shows up.
+    assert.deepEqual(MISSING_PAGE_KEYS, [], 'page CMS keys the router looks for but no module declares');
+    for (const path of STATIC_ROUTES.filter((p) => p !== '/')) {
+      const doc = html(await request.get(path).expect(200));
+      const key = doc.querySelector('main h1').getAttribute('data-cms-key') ?? '';
+      assert.match(key, /\.hero\.title$/, `${path}: heading is ${key}`);
+      assert.ok(doc.querySelector('meta[name="description"]')?.getAttribute('content'), `${path}: meta description`);
+    }
+    // Home's headline is the two tour words (§7.13).
+    const home = html(await request.get('/').expect(200));
+    assert.deepEqual(
+      home.querySelectorAll('main h1 [data-cms-key]').map((el) => el.getAttribute('data-cms-key')),
+      ['home.hero.title_word_1', 'home.hero.title_word_2'],
+    );
+  });
+});
+
+describe('addresses that name a record are checked (§6.3)', () => {
+  test('an unknown pillar is the editable 404 page, with the usual chrome', async () => {
+    for (const path of ['/our-work/nope', '/our-work/Education', '/our-work/education-', `/our-work/${'a'.repeat(81)}`]) {
+      const res = await request.get(path).expect(404);
+      const doc = assertChrome(res, path);
+      assert.ok(doc.querySelector('[data-cms-key="errors.not_found.title"]'), `${path}: CMS 404 text`);
+    }
+  });
+
+  test('unknown, unpublished or malformed project and business addresses are 404', async () => {
+    for (const path of [
+      '/projects/no-such-project',
+      '/projects/pages-test-unpublished',
+      '/projects/Bad_Slug',
+      '/our-businesses/no-such-business',
+      `/our-businesses/${record.project.slug}`, // a project slug is not a business slug
+    ]) {
+      await request.get(path).expect(404);
+    }
+  });
+
+  test('example records disappear when example data is switched off (§2.3)', async () => {
+    await db('settings')
+      .insert({ key: 'show_example_data', value: JSON.stringify(false) })
+      .onConflict('key')
+      .merge();
+    try {
+      await request.get(`/projects/${record.project.slug}`).expect(404);
+      await request.get(`/our-businesses/${record.business.slug}`).expect(404);
+    } finally {
+      await db('settings').where({ key: 'show_example_data' }).del();
+    }
+    await request.get(`/projects/${record.project.slug}`).expect(200);
+  });
+});
+
+describe('nothing the content security policy would block (§15)', () => {
+  test('no style attributes, inline scripts or inline handlers on any page', async () => {
+    const paths = [...STATIC_ROUTES, `/projects/${record.project.slug}`, `/our-businesses/${record.business.slug}`, '/our-work/nope'];
+    for (const path of paths) {
+      const res = await request.get(path);
+      assert.deepEqual(cspProblems(html(res)), [], path);
+    }
+  });
+
+  test('the stylesheet and menu script it links to are served', async () => {
+    const doc = html(await request.get('/').expect(200));
+    const css = doc.querySelector('link[rel="stylesheet"]').getAttribute('href');
+    const js = doc.querySelector('script[type="module"]').getAttribute('src');
+    assert.match(css, /^\/css\/site\.css\?v=[0-9a-f]{10}$/);
+    assert.match(js, /^\/js\/site\/nav\.js\?v=[0-9a-f]{10}$/);
+    const cssRes = await request.get(css).expect(200);
+    assert.equal(cssRes.headers['cache-control'], 'public, max-age=31536000, immutable');
+    await request.get(js).expect(200).expect('Content-Type', /javascript/);
+    // Every font the stylesheet names exists (self-hosted only, §3).
+    for (const [, url] of cssRes.text.matchAll(/url\('([^']+)'\)/g)) {
+      assert.match(url, /^\/fonts\//, `${url} is self-hosted`);
+      await request.get(url).expect(200);
+    }
+  });
+});
+
+describe('top bar (§6.1)', () => {
+  test('menus have the required structure and wiring', async () => {
+    const doc = html(await request.get('/about/impact').expect(200));
+    const nav = doc.querySelector('#site-nav');
+    const hrefs = nav.querySelectorAll('a[href]').map((a) => a.getAttribute('href'));
+    assert.deepEqual(
+      hrefs.filter((h) => h !== '#'),
+      [
+        '/',
+        '/about',
+        '/about/impact',
+        '/about/accountability',
+        '/contact',
+        '/get-involved',
+        '/get-involved/donate',
+        '/get-involved/donate/individuals',
+        '/get-involved/donate/businesses',
+        '/get-involved/donate/nonprofits',
+        '/get-involved/universities',
+        '/get-involved/nonprofits',
+        '/get-involved/project-board',
+        '/login',
+      ],
+    );
+    // Parent labels are links with a separate chevron button that controls a menu.
+    const toggles = nav.querySelectorAll('button[data-nav-toggle]');
+    assert.deepEqual(
+      toggles.map((b) => b.getAttribute('aria-controls')),
+      ['site-menu-about', 'site-menu-get-involved', 'site-menu-donate'],
+    );
+    for (const b of toggles) {
+      assert.equal(b.getAttribute('aria-expanded'), 'false');
+      assert.ok(doc.querySelector(`#${b.getAttribute('aria-controls')}`), 'controlled menu exists');
+      assert.ok(b.querySelector('[data-cms-key="global.nav.submenu_toggle"]').text.trim(), 'button has a name');
+    }
+    // The Donate flyout sits inside the Get involved menu.
+    assert.ok(doc.querySelector('#site-menu-get-involved #site-menu-donate'));
+    // The current page is marked for screen readers.
+    assert.equal(nav.querySelector('a[aria-current="page"]').getAttribute('href'), '/about/impact');
+    // Phone "Menu": a no-JavaScript link plus the button nav.js reveals.
+    assert.ok(doc.querySelector('a[data-nav-open-link][href="#site-nav"]'));
+    const open = doc.querySelector('button[data-nav-open]');
+    assert.equal(open.getAttribute('aria-controls'), 'site-nav');
+    assert.ok(open.hasAttribute('hidden'));
+  });
+
+  test('every label comes from the CMS; signed-out visitors see "Log in"', async () => {
+    const doc = html(await request.get('/').expect(200));
+    assert.deepEqual(unmarkedText(doc.querySelector('header.site-top')), []);
+    assert.equal(doc.querySelector('#site-nav a[href="/login"]').getAttribute('data-cms-key'), 'global.nav.login');
+  });
+
+  // Signed-in views use a ready-made session row, which goes through the real session
+  // store and loadUser exactly as a browser cookie would (same approach as the admin
+  // shell tests; sign-in itself is the auth tests' job).
+  const signedInAs = async (roles) => (await signedInCookie(roles)).cookie;
+
+  test('signed-in staff see "Admin"; field-only accounts get their app', async () => {
+    const cases = [
+      [['editor'], '/admin', 'global.nav.admin'],
+      [['viewer', 'field'], '/admin', 'global.nav.admin'],
+      [['field'], '/field/', 'global.nav.field_app'],
+    ];
+    for (const [roles, href, key] of cases) {
+      const cookie = await signedInAs(roles);
+      const res = await request.get('/about').set('Cookie', cookie).expect(200);
+      const doc = html(res);
+      const end = doc.querySelectorAll('.site-nav__list--end > li > a').map((a) => a.getAttribute('href'));
+      assert.deepEqual(end, [href], `${roles}: account link`);
+      assert.equal(doc.querySelector(`#site-nav a[href="${href}"]`).getAttribute('data-cms-key'), key);
+      assert.equal(doc.querySelector('#site-nav a[href="/login"]'), null);
+      assert.equal(res.headers['cache-control'], 'private, no-store', 'signed-in pages are not cached');
+    }
+  });
+});
+
+describe('footer (§6.2)', () => {
+  test('call-to-action band, small links, email, copyright and map credit', async () => {
+    const doc = html(await request.get('/contact').expect(200));
+    const footer = doc.querySelector('footer.site-footer');
+    assert.deepEqual(
+      footer.querySelectorAll('.site-footer__buttons a').map((a) => a.getAttribute('href')),
+      ['/get-involved', '/contact'],
+    );
+    assert.ok(footer.querySelector('h2[data-cms-key="global.footer.cta_heading"]'));
+    assert.deepEqual(
+      footer.querySelectorAll('.site-footer__links a').map((a) => a.getAttribute('href')),
+      [
+        '/about',
+        '/about/impact',
+        '/about/impact#our-work',
+        '/our-businesses',
+        '/about/accountability',
+        '/get-involved/project-board',
+        '/privacy',
+        '/accessibility',
+      ],
+    );
+    assert.equal(
+      footer.querySelector('[data-cms-key="global.footer.copyright"]').text,
+      `© ${new Date().getFullYear()} Solomon Rise & Care Association`,
+    );
+    assert.equal(footer.querySelector('[data-cms-key="global.footer.map_credit"]').text, 'Map data: Natural Earth (public domain)');
+    assert.deepEqual(unmarkedText(footer), []);
+  });
+
+  test('the placeholder contact email is a sentence, never a mailto link (§8.8)', async () => {
+    const doc = html(await request.get('/').expect(200));
+    const email = doc.querySelector('footer [data-cms-key="global.footer.email"]');
+    assert.equal(email.rawTagName, 'p');
+    assert.equal(doc.querySelector('footer a[href^="mailto:"]'), null);
+  });
+});
+
+describe('layout template', () => {
+  // Rendered directly so the cases the router cannot reach yet (a real address in the
+  // email block, the Home map hook, extra assets, a flash) are still checked.
+  async function renderLayout(locals = {}, cmsOverrides = {}, helperOverrides = {}) {
+    const cms = helpersFor({ query: {}, session: {}, user: null });
+    const value = cms.value;
+    // Stands in for content an owner has published, without a database round trip.
+    const patched = {
+      ...cms,
+      value: (key, opts) => (key in cmsOverrides ? cmsOverrides[key] : value(key, opts)),
+      text: (key, opts = {}) => {
+        if (!(key in cmsOverrides)) return cms.text(key, opts);
+        const tag = opts.tag ?? 'span';
+        return `<${tag}${renderAttrs({ 'data-cms-key': key, ...opts.attrs })}>${escapeHtml(cmsOverrides[key])}</${tag}>`;
+      },
+      isPlaceholder: (key) => (key in cmsOverrides ? false : cms.isPlaceholder(key)),
+      ...helperOverrides,
+    };
+    return ejs.renderFile(join(ROOT_DIR, 'src/views/layouts/public.ejs'), {
+      body: '<h1>Body</h1>',
+      cms: patched,
+      user: null,
+      flash: null,
+      currentPath: '/',
+      asset: (p) => p,
+      ...locals,
+    });
+  }
+
+  test('an email address typed into the footer becomes a mailto link', async () => {
+    const out = parse(await renderLayout({}, { 'global.footer.email': 'hello@example.org' }));
+    assert.equal(out.querySelector('footer a[href="mailto:hello@example.org"]').text, 'hello@example.org');
+  });
+
+  test('bodyClass, extra assets and a flash message reach the page', async () => {
+    const out = parse(
+      await renderLayout({
+        bodyClass: 'site--map',
+        styles: ['/css/tour.css'],
+        scripts: ['/js/map/tour.js'],
+        flash: { type: 'success', message: 'Thanks' },
+        title: 'Our impact',
+      }),
+    );
+    assert.equal(out.querySelector('body').getAttribute('class'), 'site site--map');
+    assert.ok(out.querySelector('link[href="/css/tour.css"]'));
+    assert.ok(out.querySelector('script[type="module"][src="/js/map/tour.js"]'));
+    assert.equal(out.querySelector('main .flash.flash--success[role="status"]').text, 'Thanks');
+    assert.equal(out.querySelector('title').text, 'Our impact · Solomon Rise & Care Association');
+    assert.equal(out.querySelector('.draft-ribbon'), null, 'no draft ribbon on the public page');
+  });
+
+  test('a staff preview that shows drafts says so (§8.3)', async () => {
+    const out = parse(await renderLayout({ previewMode: true }, {}, { draftsShown: () => 2 }));
+    assert.ok(out.querySelector('.draft-ribbon[role="status"]'));
+  });
+});

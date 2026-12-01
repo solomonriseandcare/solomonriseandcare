@@ -1,0 +1,1004 @@
+/*
+ * Staff admin styles (§9.1, §6.4, §16).
+ *
+ * Shared by every admin screen: screens reuse these classes (buttons, fields, tables,
+ * panels, badges, empty states) instead of adding their own, so the owner meets one
+ * consistent set of controls. Area-specific CSS goes near the end under a heading.
+ *
+ * Rules that shape everything below:
+ * - No text smaller than 16 px (§9.1). Sizes are in rem so browser zoom and the
+ *   user's default size still apply.
+ * - Colours are the §6.4 palette. Coral is ~2.7:1 on paper, so it is only a fill
+ *   (with dark text) or a line, never small text on a light background.
+ * - Focus: a 2 px ink ring on light surfaces, a 2 px lagoon ring with 3 px offset on
+ *   dark ones (§6.4). Nothing is sticky over the content, so focus is never hidden
+ *   behind a bar (WCAG 2.4.11).
+ * - Targets are at least 44 px tall: well above the 24 px minimum (§16), because the
+ *   owner is non-technical and some staff use the admin on a phone.
+ */
+
+/* Self-hosted Figtree (§3): only the weights the admin uses. */
+@font-face {
+  font-family: 'Figtree';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/figtree-400.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Figtree';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/figtree-600.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Figtree';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/figtree-700.woff2') format('woff2');
+}
+
+:root {
+  --deep: #041e26;
+  --lagoon: #5fd3c6;
+  --coral: #ff6b57;
+  --sand: #efe6d3;
+  --paper: #fbfcfa;
+  --ink: #0b2f38;
+  --muted: #557079;
+  --text: #e8f2f0;
+  --text2: #a7c3c1;
+  --line: #d3e0dd;
+  --r: 18px;
+  --accent: var(--coral);
+
+  --error: #b3261e;
+  --note-bg: #eef6f4;
+  --input-border: #c6d6d2;
+  --on-accent: #2b0d07;
+  --pill-text: #a8392a;
+  --pill-bg: #ffe8e2;
+  --needs-bg: #fff3c4;
+  --needs-text: #5c4400;
+  --needs-line: #d9b100;
+  --white: #ffffff;
+
+  --sidebar-w: 17rem;
+  --gap: 1.5rem;
+  --font: 'Figtree', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 100%;
+  -webkit-text-size-adjust: 100%;
+}
+
+body.admin {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 1rem/1.55 var(--font);
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-weight: 700;
+  line-height: 1.25;
+  margin: 0 0 0.75rem;
+}
+h2 {
+  font-size: 1.375rem;
+}
+h3 {
+  font-size: 1.125rem;
+}
+p {
+  margin: 0 0 1rem;
+}
+
+a {
+  color: var(--ink);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip-link {
+  position: absolute;
+  left: 1rem;
+  top: -10rem;
+  z-index: 100;
+  padding: 0.75rem 1rem;
+  background: var(--paper);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  font-weight: 600;
+}
+.skip-link:focus {
+  top: 1rem;
+}
+/* The link is paper, but it appears over the dark top bar, so the ring sits on --deep:
+ * an ink ring there is ~1.2:1 and invisible. Lagoon with a 3 px offset, as §6.4 asks
+ * for dark backgrounds and as the public site's skip link does. */
+.skip-link:focus-visible {
+  outline: 2px solid var(--lagoon);
+  outline-offset: 3px;
+}
+
+/* ---------------------------------------------------------------------------------
+ * Top bar
+ */
+
+.admin-topbar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  min-height: 4rem;
+  padding: 0.5rem 1.25rem;
+  background: var(--deep);
+  color: var(--text);
+}
+.admin-topbar a {
+  color: var(--text);
+}
+.admin-topbar :focus-visible,
+.admin-sidebar :focus-visible {
+  outline-color: var(--lagoon);
+  outline-offset: 3px;
+}
+.admin-topbar__brand {
+  font-weight: 700;
+  font-size: 1.125rem;
+  text-decoration: none;
+}
+.admin-topbar__site {
+  margin-left: auto;
+  color: var(--text2);
+}
+.admin-topbar__menu {
+  /* Shown only on narrow screens (see the media query at the end). */
+  display: none;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border: 2px solid var(--text2);
+  border-radius: 999px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+/* User menu: a <details> so it works without JavaScript; shell.js closes it on Escape
+   and outside clicks (WCAG 1.4.13: it stays open until dismissed, never on hover). */
+.user-menu {
+  position: relative;
+}
+.user-menu__toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border: 2px solid var(--text2);
+  border-radius: 999px;
+  cursor: pointer;
+  list-style: none;
+  font-weight: 600;
+}
+.user-menu__toggle::-webkit-details-marker {
+  display: none;
+}
+.user-menu__toggle::after {
+  content: '';
+  width: 0.5rem;
+  height: 0.5rem;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-0.15rem) rotate(45deg);
+}
+.user-menu[open] .user-menu__toggle::after {
+  transform: translateY(0.15rem) rotate(-135deg);
+}
+.user-menu__toggle:focus-visible {
+  outline: 2px solid var(--lagoon);
+  outline-offset: 3px;
+}
+.user-menu__panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.5rem);
+  z-index: 50;
+  min-width: 17rem;
+  padding: 0.75rem;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgb(4 30 38 / 0.18);
+}
+.user-menu__panel a {
+  color: var(--ink);
+}
+.user-menu__panel :focus-visible {
+  outline-color: var(--ink);
+  outline-offset: 2px;
+}
+.user-menu__list {
+  list-style: none;
+  margin: 0 0 0.75rem;
+  padding: 0;
+}
+.user-menu__list a {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 0.5rem;
+  border-radius: 8px;
+  text-decoration: none;
+}
+.user-menu__list a:hover {
+  background: var(--note-bg);
+}
+.user-menu__signout {
+  margin: 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+.user-menu__signout .button {
+  width: 100%;
+}
+
+/* ---------------------------------------------------------------------------------
+ * Frame and sidebar
+ */
+
+.admin-frame {
+  display: grid;
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  min-height: calc(100vh - 4rem);
+}
+
+.admin-frame--bare {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.admin-sidebar {
+  background: var(--deep);
+  color: var(--text);
+  padding: 1rem 0.75rem 2rem;
+  border-top: 1px solid rgb(232 242 240 / 0.12);
+}
+.admin-sidebar__list {
+  list-style: none;
+  margin: 0 0 1.5rem;
+  padding: 0;
+}
+.admin-sidebar__link {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.875rem;
+  border-left: 4px solid transparent;
+  border-radius: 0 10px 10px 0;
+  color: var(--text);
+  text-decoration: none;
+}
+.admin-sidebar__link:hover {
+  background: rgb(95 211 198 / 0.1);
+  text-decoration: underline;
+}
+.admin-sidebar__link[aria-current='page'] {
+  background: rgb(95 211 198 / 0.16);
+  border-left-color: var(--lagoon);
+  font-weight: 700;
+}
+.admin-sidebar__help {
+  margin: 0;
+  padding-top: 1rem;
+  border-top: 1px solid rgb(232 242 240 / 0.12);
+}
+.admin-sidebar__note {
+  color: var(--text2);
+  padding: 0 0.875rem;
+}
+
+/* ---------------------------------------------------------------------------------
+ * Main column
+ */
+
+.admin-main {
+  min-width: 0;
+  max-width: 77.5rem; /* 1240 px (§6.4) */
+  padding: 1.5rem 2rem 4rem;
+}
+.admin-main:focus {
+  outline: none;
+}
+
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.5rem 1.5rem;
+  margin: 0.5rem 0 1.5rem;
+}
+.page-header__title {
+  flex: 1 1 20rem;
+  margin: 0;
+  font-size: 2rem;
+}
+.page-header__lede {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 1.125rem;
+  color: var(--muted);
+}
+.page-header__actions {
+  margin: 0;
+}
+
+.admin-section {
+  margin: 0 0 2.5rem;
+}
+
+/* Messages inside the page (toasts are for short confirmations; these stay put). */
+.notice {
+  margin: 0 0 1.5rem;
+  padding: 0.875rem 1rem;
+  border-left: 6px solid var(--lagoon);
+  border-radius: 10px;
+  background: var(--note-bg);
+}
+.notice > :last-child {
+  margin-bottom: 0;
+}
+.notice--error {
+  border-left-color: var(--error);
+  background: #fdecea;
+  color: #7a1712;
+  font-weight: 600;
+}
+.notice--warning {
+  border-left-color: var(--needs-line);
+  background: var(--needs-bg);
+  color: var(--needs-text);
+}
+
+/* The one-line "?" tip (§9.1). */
+.admin-tip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin: 0 0 1.5rem;
+  padding: 0.625rem 1rem;
+  background: var(--note-bg);
+  border-radius: 12px;
+}
+.admin-tip__icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 700;
+}
+.admin-tip__text {
+  flex: 1 1 20rem;
+}
+.admin-tip__link {
+  font-weight: 600;
+}
+
+.panel {
+  margin: 0 0 var(--gap);
+  padding: 1.5rem;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+
+/* ---------------------------------------------------------------------------------
+ * Buttons: .button alone is the everyday (secondary) look; add --primary for the main
+ * action on a screen and --danger for destructive ones.
+ */
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 1.25rem;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 600 1rem/1.2 var(--font);
+  text-decoration: none;
+  cursor: pointer;
+}
+.button:hover {
+  background: var(--note-bg);
+}
+.button:disabled,
+.button[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+/* Coral fill with dark text (§6.4); the darker border keeps the edge visible on paper. */
+.button--primary {
+  background: var(--accent);
+  border-color: var(--pill-text);
+  color: var(--on-accent);
+}
+.button--primary:hover {
+  background: #ff8371;
+}
+.button--danger {
+  background: var(--error);
+  border-color: var(--error);
+  color: var(--white);
+}
+.button--danger:hover {
+  background: #8f1e18;
+}
+.button--link {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-decoration: underline;
+}
+.button--link:hover {
+  background: none;
+  text-decoration-thickness: 2px;
+}
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+/* Lists of row actions (Team and other tables). */
+.action-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.action-list a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+.action-list__danger {
+  color: var(--error);
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------------------------------------
+ * Forms: labels and errors sit next to their inputs (§16)
+ */
+
+.field {
+  margin: 0 0 1.25rem;
+}
+.field__label {
+  display: block;
+  margin-bottom: 0.375rem;
+  font-weight: 600;
+}
+.field__help {
+  display: block;
+  margin: 0 0 0.375rem;
+  color: var(--muted);
+}
+.field__error {
+  margin: 0.375rem 0 0;
+  color: var(--error);
+  font-weight: 600;
+}
+.control,
+.admin-main input[type='text'],
+.admin-main input[type='email'],
+.admin-main input[type='search'],
+.admin-main input[type='url'],
+.admin-main input[type='number'],
+.admin-main input[type='date'],
+.admin-main input[type='password'],
+.admin-main select,
+.admin-main textarea {
+  width: 100%;
+  max-width: 40rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 2px solid var(--input-border);
+  border-radius: 10px;
+  background: var(--white);
+  color: var(--ink);
+  font: 400 1rem/1.4 var(--font);
+}
+.admin-main textarea {
+  min-height: 8rem;
+}
+.fieldset {
+  margin: 0 0 1.25rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.fieldset__legend {
+  padding: 0 0.375rem;
+  font-weight: 700;
+}
+.check-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* Box, label and its help line: the label sits beside the box, the help below it. */
+.check {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 0.75rem;
+  align-items: start;
+  padding: 0.5rem 0;
+}
+.check input {
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0.125rem 0 0;
+  accent-color: var(--ink);
+}
+.check label {
+  cursor: pointer;
+}
+.check .field__help {
+  grid-column: 2;
+  margin: 0;
+}
+.admin-main [aria-invalid='true'] {
+  border-color: var(--error);
+}
+.admin-main input:focus-visible,
+.admin-main select:focus-visible,
+.admin-main textarea:focus-visible {
+  border-color: var(--ink);
+}
+
+/* ---------------------------------------------------------------------------------
+ * Tables
+ */
+
+/* position: relative makes the scroll box the containing block for anything
+   absolutely positioned inside it (e.g. .visually-hidden text in a cell); without it
+   such text escapes the box and widens the whole page on a phone. */
+.table-wrap {
+  position: relative;
+  overflow-x: auto;
+}
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--white);
+}
+.table th,
+.table td {
+  padding: 0.75rem;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.table thead th {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.table tbody th {
+  font-weight: 600;
+}
+.table tbody tr:hover {
+  background: var(--note-bg);
+}
+
+/* ---------------------------------------------------------------------------------
+ * Badges
+ */
+
+.badge {
+  display: inline-block;
+  background: var(--note-bg);
+  color: var(--ink);
+  padding: 0.0625rem 0.625rem;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-weight: 600;
+  white-space: nowrap;
+}
+/* §8.8: the yellow "Needs SRCA content" badge. */
+.badge--needs {
+  background: var(--needs-bg);
+  border-color: var(--needs-line);
+  color: var(--needs-text);
+}
+.badge--ok {
+  background: #e3f4ee;
+  border-color: #2f7d63;
+  color: #1d5a46;
+}
+.badge--waiting {
+  background: var(--needs-bg);
+  border-color: var(--needs-line);
+  color: var(--needs-text);
+}
+.badge--off {
+  background: #edf1f0;
+  border-color: #8a9c9f;
+  color: #3d4f53;
+}
+.badge--example {
+  background: var(--pill-bg);
+  color: var(--pill-text);
+}
+.badge--danger {
+  background: var(--error);
+  color: var(--white);
+}
+
+/* ---------------------------------------------------------------------------------
+ * Empty states (§9.1: say what to do next)
+ */
+
+.empty-state {
+  padding: 2rem 1.5rem;
+  border: 2px dashed var(--line);
+  border-radius: var(--r);
+  background: var(--white);
+}
+.empty-state__title {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+.empty-state__text {
+  max-width: 44rem;
+  color: var(--muted);
+}
+.empty-state__action {
+  margin: 0;
+}
+
+/* ---------------------------------------------------------------------------------
+ * Toasts (plain words, §9.1). Fixed at the bottom so they never cover the top of the
+ * page where focus usually is; errors stay until closed.
+ */
+
+.admin-toasts {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 200;
+  display: grid;
+  gap: 0.5rem;
+  width: min(26rem, calc(100vw - 2rem));
+  pointer-events: none;
+}
+.admin-toasts__region {
+  display: grid;
+  gap: 0.5rem;
+}
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.875rem 1rem;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--paper);
+  box-shadow: 0 10px 28px rgb(4 30 38 / 0.25);
+  pointer-events: auto;
+}
+.toast--success {
+  border-left: 6px solid var(--lagoon);
+}
+.toast--info {
+  border-left: 6px solid var(--text2);
+}
+.toast--error {
+  background: var(--error);
+  color: var(--white);
+}
+.toast__text {
+  flex: 1;
+  margin: 0;
+}
+.toast__close {
+  flex: none;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  margin: -0.5rem -0.5rem -0.5rem 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: 600 1rem/1 var(--font);
+  cursor: pointer;
+}
+.toast__close:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
+}
+
+/* ---------------------------------------------------------------------------------
+ * Confirmation (§9.1: every destructive action asks first): the shared <dialog>, and
+ * the full-page version screens use as their no-script path.
+ */
+
+.confirm-dialog {
+  width: min(32rem, calc(100vw - 2rem));
+  padding: 0;
+  border: 0;
+  border-radius: var(--r);
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 24px 60px rgb(4 30 38 / 0.35);
+}
+.confirm-dialog::backdrop {
+  background: rgb(4 30 38 / 0.6);
+}
+.confirm-dialog__form {
+  margin: 0;
+  padding: 1.5rem;
+}
+.confirm-dialog__heading {
+  font-size: 1.375rem;
+}
+.confirm-dialog .button-row {
+  justify-content: flex-end;
+  margin: 1.5rem 0 0;
+}
+.confirm-page {
+  max-width: 40rem;
+}
+
+/* ---------------------------------------------------------------------------------
+ * Home (§9.2)
+ */
+
+.home-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.home-card {
+  display: flex;
+  flex-direction: column;
+  padding: 1.25rem;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-left: 6px solid var(--lagoon);
+  border-radius: var(--r);
+}
+.home-card--warn {
+  border-left-color: var(--error);
+}
+.home-card--warn .home-card__count {
+  color: var(--error);
+}
+.home-card__link {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  text-decoration: none;
+}
+.home-card__link:hover .home-card__label {
+  text-decoration: underline;
+}
+.home-card__count {
+  font-size: 2.5rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+.home-card__label {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+.home-card__hint {
+  margin: 0.5rem 0 0;
+  color: var(--muted);
+}
+
+.needs-content {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.needs-content__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--line);
+}
+.needs-content__item a {
+  font-weight: 600;
+}
+.needs-content__what {
+  flex-basis: 100%;
+  color: var(--muted);
+}
+
+/* ---------------------------------------------------------------------------------
+ * Team (§9.11)
+ */
+
+.team-table__name {
+  display: block;
+}
+.team-table__email,
+.team-table__note {
+  display: block;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/* ---------------------------------------------------------------------------------
+ * Admin guide
+ */
+
+.guide {
+  max-width: 48rem;
+}
+.guide__contents {
+  margin: 0 0 2rem;
+  padding: 1rem 1.25rem;
+  background: var(--note-bg);
+  border-radius: 12px;
+}
+.guide__contents-title {
+  font-size: 1.125rem;
+}
+.guide__contents ol {
+  margin: 0;
+  padding-left: 1.5rem;
+}
+.guide__contents li {
+  padding: 0.125rem 0;
+}
+.guide__body h2 {
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+.guide__body li {
+  margin-bottom: 0.375rem;
+}
+
+/* ---------------------------------------------------------------------------------
+ * Phones: the sidebar becomes a menu (§9.1). Without JavaScript the Menu link targets
+ * the sidebar, so :target shows it; shell.js uses .is-open and aria-expanded instead.
+ */
+
+@media (max-width: 52rem) {
+  .admin-topbar {
+    flex-wrap: wrap;
+    padding: 0.5rem 1rem;
+  }
+  .admin-topbar__menu {
+    display: inline-flex;
+  }
+  .admin-topbar__site {
+    display: none;
+  }
+  .user-menu {
+    margin-left: auto;
+  }
+  .user-menu__name {
+    max-width: 9rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .admin-frame {
+    display: block;
+  }
+  .admin-sidebar:not(:target):not(.is-open) {
+    display: none;
+  }
+  .admin-main {
+    padding: 1rem 1rem 4rem;
+  }
+  .page-header__title {
+    font-size: 1.625rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---------------------------------------------------------------------------------
+ * Your account (src/views/admin/account/*)
+ * ------------------------------------------------------------------------------- */
+/* Label beside value on wide screens, stacked on phones; no browser-default indent. */
+.details-list {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.5rem 1.5rem;
+  margin: 0 0 1rem;
+}
+.details-list dt {
+  font-weight: 600;
+}
+.details-list dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 30rem) {
+  .details-list {
+    grid-template-columns: 1fr;
+    gap: 0.125rem;
+  }
+  .details-list dd {
+    margin-bottom: 0.5rem;
+  }
+}
+
+/* Recovery codes are copied by hand: monospace, spaced, two columns that print well. */
+.recovery-codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: 0.5rem 1.5rem;
+  margin: 0 0 1rem;
+  padding-left: 2rem;
+}
+.recovery-codes code {
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-size: 1.0625rem;
+  letter-spacing: 0.08em;
+}

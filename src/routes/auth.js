@@ -1,0 +1,390 @@
+// Staff sign-in, invites and MFA (§4, §6.3, §10.10, §15). Mounted at / by app.js.
+//
+//   GET  /login, POST /login        email + password
+//   GET  /mfa,   POST /mfa          6-digit code: set up at first sign-in, then checked
+//                                  at every sign-in and again before sensitive actions
+//                                  (requireRecentMfa sends people to /mfa?next=…)
+//   GET  /mfa/recovery, POST …      sign in with a single-use recovery code instead
+//   GET  /invite, POST /invite      "Have an invite?": paste the link or code
+//   GET  /invite/:token, POST …     accept an invite: name + password, then MFA
+//   POST /logout                    sign out (everywhere=1: every device)
+//   GET  /api/auth/session          who is signed in + CSRF token, for admin and field scripts
+//
+// Sign-in is two steps. A correct password starts a *pending* sign-in: the session id
+// is regenerated (so a session id planted before sign-in is useless) and the session
+// holds only { pending: { userId, … } }, which grants nothing; loadUser ignores it.
+// Passing MFA completes it: the id is regenerated again and userId is set. Accounts
+// that need no MFA (field-only, with require_mfa_for_field off) complete at once.
+
+import { Router } from 'express';
+import { z } from 'zod';
+import * as users from '../services/users.js';
+import { audit } from '../services/audit.js';
+import { applySessionLifetime } from '../middleware/auth.js';
+import { signIn as signInLimit } from '../middleware/rateLimits.js';
+import { can } from '../middleware/roles.js';
+
+const router = Router();
+
+// A half-finished sign-in is forgotten after 15 minutes: someone who walks away from
+// the code prompt starts again with their password.
+const PENDING_MS = 15 * 60 * 1000;
+const VIEWS = 'public/auth';
+
+// Every screen here can show a QR secret, recovery codes or a token; none may be cached
+// by the browser or anything in between (renderPage keeps a Cache-Control already set).
+router.use(['/login', '/logout', '/mfa', '/invite', '/api/auth'], (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+
+// ---------------------------------------------------------------------------------
+// Where to go after signing in
+
+/**
+ * A same-site path from ?next=, or null. Absolute URLs, protocol-relative "//host"
+ * and backslash tricks are refused (open-redirect protection), and so are the sign-in
+ * pages themselves, which would loop.
+ */
+export function safeNext(raw) {
+  if (typeof raw !== 'string' || raw.length > 1000) return null;
+  if (!raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\') || /[\u0000-\u001f\u007f]/.test(raw)) return null;
+  let url;
+  try {
+    url = new URL(raw, 'http://srca.invalid');
+  } catch {
+    return null;
+  }
+  if (url.origin !== 'http://srca.invalid') return null;
+  if (/^\/(login|logout|mfa|invite)(\/|$)/.test(url.pathname)) return null;
+  return url.pathname + url.search;
+}
+
+/** §6.3: field-only users go to /field/, everyone else to /admin, unless a safe next= says otherwise. */
+function destinationFor(user, next) {
+  const fieldOnly = users.isFieldOnly(user);
+  const home = fieldOnly ? '/field/' : '/admin';
+  const path = safeNext(next);
+  if (!path) return home;
+  if (path === '/field' || path.startsWith('/field/')) return can(user, 'field.use') ? path : home;
+  // A field-only account can open nothing else that needs signing in.
+  return fieldOnly ? home : path;
+}
+
+// ---------------------------------------------------------------------------------
+// Session steps
+
+function regenerate(req) {
+  return new Promise((resolve, reject) => req.session.regenerate((err) => (err ? reject(err) : resolve())));
+}
+
+function destroy(req) {
+  return new Promise((resolve) => {
+    if (!req.session) return resolve();
+    req.session.destroy(() => resolve());
+  });
+}
+
+/** Password (or invite) accepted, MFA still to come. */
+async function beginPending(req, user, { next, via }) {
+  await regenerate(req);
+  req.session.pending = { userId: user.id, email: user.email, next: safeNext(next), via, at: Date.now() };
+}
+
+/**
+ * Finish signing in. The cookie lifetime depends on who signed in (§15 idle limits);
+ * loadUser re-applies it on every request in case their roles change later.
+ * @returns {Promise<string>} where to send them
+ */
+async function completeSignIn(req, user, method, { mfa, next }) {
+  await regenerate(req);
+  req.session.userId = user.id;
+  if (mfa) req.session.mfaAt = Date.now();
+  applySessionLifetime(req, user);
+  await users.recordLogin(user.id, req, method);
+  return destinationFor(user, next);
+}
+
+function pendingOf(req) {
+  const p = req.session?.pending;
+  if (!p) return null;
+  if (!(Date.now() - p.at <= PENDING_MS)) {
+    delete req.session.pending;
+    delete req.session.mfaEnrol;
+    return null;
+  }
+  return p;
+}
+
+/**
+ * Who the MFA screens are for and why: 'signin' (pending sign-in) or 'recheck' (a
+ * signed-in person sent here by requireRecentMfa). Null → nobody; go to /login.
+ */
+async function mfaContext(req) {
+  if (req.user) {
+    const next = safeNext(req.body?.next ?? req.query.next);
+    return { mode: 'recheck', user: req.user, stage: req.user.mfaEnabled ? 'verify' : 'enrol', next };
+  }
+  const p = pendingOf(req);
+  if (!p) return null;
+  const user = await users.getUser(p.userId);
+  if (!user || user.status !== 'active') {
+    delete req.session.pending;
+    return null;
+  }
+  return { mode: 'signin', user, stage: user.mfaEnabled ? 'verify' : 'enrol', next: p.next, via: p.via };
+}
+
+const withNext = (path, next) => (next ? `${path}?next=${encodeURIComponent(next)}` : path);
+
+// ---------------------------------------------------------------------------------
+// Rendering (every visible word comes from src/content/pages/auth.js)
+
+function render(res, view, titleKey, locals, status = 200) {
+  res.status(status);
+  return res.renderPage(`${VIEWS}/${view}`, { title: res.locals.cms.value(titleKey), error: null, ...locals }, { layout: 'bare' });
+}
+
+const renderLogin = (res, locals, status) =>
+  render(res, 'login', 'auth.login.title', { next: '', email: '', signedOut: false, ...locals }, status);
+
+function renderVerify(res, ctx, { error = null, status = 200 } = {}) {
+  return render(res, 'mfa-verify', 'auth.mfa.title', { mode: ctx.mode, next: ctx.mode === 'recheck' ? ctx.next : null, error }, status);
+}
+
+async function renderEnrol(req, res, ctx, { error = null, status = 200 } = {}) {
+  // One secret per attempt: a wrong code re-shows the same QR so nobody has to rescan.
+  if (req.session.mfaEnrol?.userId !== ctx.user.id) {
+    req.session.mfaEnrol = { userId: ctx.user.id, secretEnc: users.newMfaSecret(ctx.user) };
+  }
+  const { secretGrouped, qrDataUrl } = await users.enrolmentDetails(ctx.user, req.session.mfaEnrol.secretEnc);
+  return render(res, 'mfa-enrol', 'auth.mfa_enrol.title', { mode: ctx.mode, next: ctx.mode === 'recheck' ? ctx.next : null, secretGrouped, qrDataUrl, error }, status);
+}
+
+function renderRecovery(res, ctx, { error = null, status = 200 } = {}) {
+  return render(res, 'mfa-recovery', 'auth.mfa_recovery.title', { mode: ctx.mode, next: ctx.mode === 'recheck' ? ctx.next : null, error }, status);
+}
+
+const renderInviteStart = (res, locals = {}, status = 200) => render(res, 'invite-start', 'auth.invite_start.title', { value: '', ...locals }, status);
+const renderInviteInvalid = (res) => render(res, 'invite-invalid', 'auth.invite_invalid.title', {}, 410);
+
+// ---------------------------------------------------------------------------------
+// Sign in
+
+const loginSchema = z.object({
+  email: z.string().max(320).default(''),
+  password: z.string().max(1024).default(''),
+  next: z.string().max(1000).optional(),
+});
+
+router.get('/login', async (req, res) => {
+  if (req.user) return res.redirect(303, destinationFor(req.user, req.query.next));
+  return renderLogin(res, { next: safeNext(req.query.next) ?? '', signedOut: req.query.signed_out === '1' });
+});
+
+router.post('/login', signInLimit, async (req, res) => {
+  const parsed = loginSchema.safeParse(req.body ?? {});
+  const { email, password, next } = parsed.success ? parsed.data : { email: '', password: '' };
+  const keep = { next: safeNext(next) ?? '', email: email.trim().slice(0, 254) };
+  if (!email.trim() || !password) return renderLogin(res, { ...keep, error: 'auth.login.missing' }, 400);
+
+  const result = await users.authenticate(email, password, req);
+  if (!result.ok) return renderLogin(res, { ...keep, error: 'auth.login.error' }, 401);
+
+  const { user } = result;
+  if (await users.mfaRequired(user)) {
+    await beginPending(req, user, { next, via: 'login' });
+    return res.redirect(303, '/mfa');
+  }
+  return res.redirect(303, await completeSignIn(req, user, 'password', { mfa: false, next }));
+});
+
+// ---------------------------------------------------------------------------------
+// MFA
+
+const codeSchema = z.object({ code: z.string().max(40).default(''), next: z.string().max(1000).optional() });
+
+router.get('/mfa', async (req, res) => {
+  const ctx = await mfaContext(req);
+  if (!ctx) return res.redirect(303, '/login');
+  return ctx.stage === 'enrol' ? renderEnrol(req, res, ctx) : renderVerify(res, ctx);
+});
+
+router.post('/mfa', signInLimit, async (req, res) => {
+  const ctx = await mfaContext(req);
+  if (!ctx) return res.redirect(303, '/login');
+  const { code } = codeSchema.safeParse(req.body ?? {}).data ?? { code: '' };
+
+  if (ctx.stage === 'enrol') {
+    const enrol = req.session.mfaEnrol;
+    if (enrol?.userId !== ctx.user.id) return renderEnrol(req, res, ctx, { error: 'auth.mfa_enrol.error', status: 400 });
+    const { secret } = await users.enrolmentDetails(ctx.user, enrol.secretEnc);
+    // Wrong codes while setting up don't count toward the lockout: people are still
+    // learning the app, and the rate limiter already caps guessing.
+    const step = users.totpStep(secret, code);
+    if (step === null) return renderEnrol(req, res, ctx, { error: 'auth.mfa_enrol.error', status: 401 });
+
+    const codes = await users.enableMfa(ctx.user.id, enrol.secretEnc, req, { step });
+    delete req.session.mfaEnrol;
+    let destination;
+    if (ctx.mode === 'signin') {
+      destination = await completeSignIn(req, ctx.user, ctx.via === 'invite' ? 'invite+code' : 'password+code', { mfa: true, next: ctx.next });
+    } else {
+      req.session.mfaAt = Date.now();
+      destination = destinationFor(ctx.user, ctx.next);
+    }
+    // Shown in this response, never stored: the codes exist in plain text only here.
+    return render(res, 'recovery-codes', 'auth.recovery_codes.title', { codes, destination });
+  }
+
+  // The try is counted before the code is checked (services/users.js startAttempt), so
+  // parallel guesses cannot all slip in under the five-failure lock.
+  const attempt = await users.startAttempt(ctx.user.id);
+  if (!attempt.allowed) {
+    await users.refusedAttempt(ctx.user.id, req);
+    return renderVerify(res, ctx, { error: 'auth.login.error', status: 401 });
+  }
+  if (!(await users.verifyUserTotp(ctx.user.id, code))) {
+    await users.failAttempt(ctx.user.id, req, ctx.mode === 'recheck' ? 'wrong sign-in code (re-check)' : 'wrong sign-in code', attempt);
+    return renderVerify(res, ctx, { error: 'auth.mfa.error', status: 401 });
+  }
+  if (ctx.mode === 'signin') {
+    return res.redirect(303, await completeSignIn(req, ctx.user, ctx.via === 'invite' ? 'invite+code' : 'password+code', { mfa: true, next: ctx.next }));
+  }
+  await users.clearFailures(ctx.user.id);
+  req.session.mfaAt = Date.now();
+  return res.redirect(303, destinationFor(ctx.user, ctx.next));
+});
+
+router.get('/mfa/recovery', async (req, res) => {
+  const ctx = await mfaContext(req);
+  if (!ctx) return res.redirect(303, '/login');
+  if (ctx.stage === 'enrol') return res.redirect(303, withNext('/mfa', ctx.mode === 'recheck' ? ctx.next : null));
+  return renderRecovery(res, ctx);
+});
+
+router.post('/mfa/recovery', signInLimit, async (req, res) => {
+  const ctx = await mfaContext(req);
+  if (!ctx) return res.redirect(303, '/login');
+  if (ctx.stage === 'enrol') return res.redirect(303, '/mfa');
+  const { code } = codeSchema.safeParse(req.body ?? {}).data ?? { code: '' };
+
+  const attempt = await users.startAttempt(ctx.user.id);
+  if (!attempt.allowed) {
+    await users.refusedAttempt(ctx.user.id, req);
+    return renderRecovery(res, ctx, { error: 'auth.login.error', status: 401 });
+  }
+  const result = await users.useRecoveryCode(ctx.user.id, code, req);
+  if (!result.ok) {
+    await users.failAttempt(ctx.user.id, req, 'wrong recovery code', attempt);
+    return renderRecovery(res, ctx, { error: 'auth.mfa_recovery.error', status: 401 });
+  }
+  let destination;
+  if (ctx.mode === 'signin') {
+    destination = await completeSignIn(req, ctx.user, 'password+recovery_code', { mfa: true, next: ctx.next });
+  } else {
+    await users.clearFailures(ctx.user.id);
+    req.session.mfaAt = Date.now();
+    destination = destinationFor(ctx.user, ctx.next);
+  }
+  const notice = String(res.locals.cms.value('auth.mfa_recovery.used_notice')).replace('{count}', String(result.remaining));
+  req.session.flash = { type: 'info', message: notice };
+  return res.redirect(303, destination);
+});
+
+// ---------------------------------------------------------------------------------
+// Invites
+
+router.get('/invite', (req, res) => renderInviteStart(res));
+
+router.post('/invite', (req, res) => {
+  const { link } = z.object({ link: z.string().max(2000).default('') }).parse(req.body ?? {});
+  const token = users.extractInviteToken(link);
+  if (!token) return renderInviteStart(res, { value: link.slice(0, 300), error: 'auth.invite_start.error' }, 400);
+  return res.redirect(303, `/invite/${token}`);
+});
+
+const acceptSchema = z.object({
+  displayName: z.string().max(200).default(''),
+  password: z.string().max(1024).default(''),
+  passwordConfirm: z.string().max(1024).default(''),
+});
+
+function renderInvite(res, invite, token, locals = {}, status = 200) {
+  return render(res, 'invite', 'auth.invite.title', { email: invite.email, token, displayName: '', ...locals }, status);
+}
+
+router.get('/invite/:token', async (req, res) => {
+  const found = await users.findInvite(req.params.token);
+  if (found.state !== 'open') return renderInviteInvalid(res);
+  return renderInvite(res, found.invite, req.params.token);
+});
+
+router.post('/invite/:token', signInLimit, async (req, res) => {
+  const { token } = req.params;
+  const found = await users.findInvite(token);
+  if (found.state !== 'open') return renderInviteInvalid(res);
+  const { displayName, password, passwordConfirm } = acceptSchema.parse(req.body ?? {});
+  const name = displayName.trim();
+
+  let error = null;
+  if (!name || name.length > 120) error = 'auth.invite.error_name';
+  else if (password !== passwordConfirm) error = 'auth.invite.error_mismatch';
+  else {
+    const problem = users.passwordProblem(password, { email: found.invite.email });
+    if (problem) error = `auth.invite.error_${problem}`;
+  }
+  if (error) return renderInvite(res, found.invite, token, { displayName: name.slice(0, 120), error }, 400);
+
+  let user;
+  try {
+    user = await users.acceptInvite(token, { displayName: name, password }, req);
+  } catch (err) {
+    // Lost a race with another tab, or expired between the two reads.
+    if (err?.code === 'invite_invalid') return renderInviteInvalid(res);
+    throw err;
+  }
+  // Holding the emailed link and choosing a password is the first factor; MFA follows
+  // straight away so the account is never usable without it (§9.11).
+  if (await users.mfaRequired(user)) {
+    await beginPending(req, user, { next: null, via: 'invite' });
+    return res.redirect(303, '/mfa');
+  }
+  return res.redirect(303, await completeSignIn(req, user, 'invite', { mfa: false, next: null }));
+});
+
+// ---------------------------------------------------------------------------------
+// Sign out
+
+const logoutSchema = z.object({ everywhere: z.enum(['1', 'true']).optional() });
+
+router.post('/logout', async (req, res) => {
+  const { everywhere } = logoutSchema.safeParse(req.body ?? {}).data ?? {};
+  if (req.user) {
+    if (everywhere) await users.signOutEverywhere(req.user.id, req);
+    else await audit(req, { action: 'auth.logout', entityType: 'user', entityId: req.user.id });
+  }
+  await destroy(req);
+  res.clearCookie('srca.sid', { path: '/' });
+  // The field app signs out with fetch and handles the answer itself (§10.10).
+  if (req.get('X-SRCA-Client') === 'field' || req.accepts(['html', 'json']) === 'json') return res.status(204).end();
+  return res.redirect(303, '/login?signed_out=1');
+});
+
+// ---------------------------------------------------------------------------------
+// Session info for scripts
+
+/**
+ * { user, csrfToken } for the admin's fetch calls (X-CSRF-Token) and the field app's
+ * "am I signed in?" check. No token for signed-out callers, so polling this never
+ * creates a session row.
+ */
+router.get('/api/auth/session', (req, res) => {
+  const u = req.user;
+  res.json({
+    user: u ? { id: u.id, email: u.email, displayName: u.displayName, roles: u.roles } : null,
+    csrfToken: u ? String(res.locals.csrfToken) : null,
+  });
+});
+
+export default router;

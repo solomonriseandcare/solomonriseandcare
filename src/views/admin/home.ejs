@@ -1,0 +1,64 @@
+<%#
+  Admin Home (§9.2). Cards come from src/routes/admin/home.js, already limited to what
+  this user can open.
+
+  Slots for later phases (not shown until their data and rules exist, never as
+  stand-in numbers):
+    - Card "Inquiries waiting over 5 business days" (red): needs the CRM's business-day
+      clock with holidays and the staff time zone (phase 6).
+    - Key metric: median first staff response time over the last 30 days in business
+      days, and "% answered within 5 business days" (phase 6).
+    - Key metric: "Check-ins on schedule", the overall on-schedule % across active
+      projects from v_project_progress (phases 2 and 3).
+    - Project progress: the 5 most recently updated active projects with their bars
+      and next due dates (phases 2 and 3).
+    - Recent activity, for people who can see Activity history.
+%>
+<header class="page-header">
+  <h1 class="page-header__title"><%= greeting %></h1>
+  <p class="page-header__lede">Here is what is waiting for you today.</p>
+</header>
+
+<section class="admin-section" aria-labelledby="home-waiting-title">
+  <h2 class="visually-hidden" id="home-waiting-title">Waiting for you</h2>
+  <% if (cards.length) { %>
+  <ul class="home-cards">
+    <% for (const card of cards) { %>
+    <li class="home-card<%= card.warn ? ' home-card--warn' : '' %>" data-card="<%= card.key %>">
+      <a class="home-card__link" href="<%= card.href %>">
+        <span class="home-card__count"><%= card.count %></span>
+        <span class="home-card__label"><%= card.label %></span>
+      </a>
+      <p class="home-card__hint"><%= card.count === 0 ? 'Nothing waiting right now.' : card.hint %></p>
+    </li>
+    <% } %>
+  </ul>
+  <% } else { %>
+  <%- include('../partials/admin/empty', {
+        emptyTitle: 'Nothing to show here yet.',
+        emptyText: 'Use the menu to open the parts of the admin you work in.' }) %>
+  <% } %>
+</section>
+
+<% if (needsContent) { %>
+<section class="admin-section panel" id="needs-content" aria-labelledby="needs-content-title">
+  <% if (needsContent.length) { %>
+  <h2 id="needs-content-title"><%= needsContent.length %> <%= needsContent.length === 1 ? 'section still needs' : 'sections still need' %> your content</h2>
+  <p>Until you fill these in, the public website shows a neutral sentence such as “Details will be published here soon.”</p>
+  <ul class="needs-content">
+    <% for (const s of needsContent) { %>
+    <li class="needs-content__item">
+      <a href="/admin/website?page=<%= encodeURIComponent(s.page) %>"><%= s.page %>: <%= s.section %></a>
+      <span class="badge badge--needs">Needs SRCA content</span>
+      <span class="needs-content__what"><%= s.labels.join(' · ') %></span>
+    </li>
+    <% } %>
+  </ul>
+  <% } else { %>
+  <h2 id="needs-content-title">Every section has your content</h2>
+  <%- include('../partials/admin/empty', {
+        emptyTitle: 'Nothing left to fill in.',
+        emptyText: 'To change any wording on the website, open Website in the menu.' }) %>
+  <% } %>
+</section>
+<% } %>

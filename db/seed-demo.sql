@@ -1,0 +1,26 @@
+-- =============================================================================
+-- SRCA v1.0: demo data (db/seed-demo.sql)
+-- =============================================================================
+-- Run order (§17.4): db/roles.sql → db/schema.sql → db/seed.sql → db/seed-demo.sql
+-- Locally: `npm run seed:demo` (after `npm run db:reset`), which runs this file as
+-- srca_owner on the existing database.
+--
+-- EVERY ROW IN THIS FILE IS EXAMPLE DATA (§2.3). It is not about real SRCA work, real
+-- people or real places beyond area names:
+--   * every root row sets is_example = true (projects, business profiles, map pins,
+--     field entries, consents, media, stories, CRM records, inquiries, open problems,
+--     applications). Rows that belong to one of those (check-ins, metric values,
+--     versions, contacts, milestones) inherit the flag through their parent.
+--   * the public site shows an "Example" badge on it, and the show_example_data
+--     setting hides all of it at once (it is on until launch, §9.13).
+--   * it never invents facts about SRCA (§2.1): copy comes from the build prompt's
+--     example tables (§7.14) or says plainly that it is a sample.
+--
+-- How the file grows: each build phase appends its own section below, between a
+-- "BEGIN phase N" and an "END phase N" banner, and wraps that section in its own
+-- transaction so one phase's mistake can't leave another's data half loaded. Later
+-- sections may use earlier ones' rows, looked up by slug or key, never by id.
+-- Phase 1 adds no demo data; the reference lists it needs are in db/seed.sql.
+--
+-- Not for production: when SRCA launches, example data is hidden with the setting,
+-- and this file is simply never run against the production database.

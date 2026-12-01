@@ -1,0 +1,19 @@
+<%#
+  The Admin guide, rendered from docs/ADMIN_GUIDE.md by src/routes/admin/guide.js.
+  guideHtml is produced by that file's escape-first renderer, which is why it is the
+  one value here output unescaped.
+%>
+<article class="guide">
+  <header class="page-header">
+    <h1 class="page-header__title"><%= guideTitle %></h1>
+  </header>
+  <% if (contents.length) { %>
+  <nav class="guide__contents" aria-labelledby="guide-contents-title">
+    <h2 class="guide__contents-title" id="guide-contents-title">Topics</h2>
+    <ol>
+      <% for (const h of contents) { %><li><a href="#<%= h.id %>"><%= h.text %></a></li><% } %>
+    </ol>
+  </nav>
+  <% } %>
+  <div class="guide__body"><%- guideHtml %></div>
+</article>

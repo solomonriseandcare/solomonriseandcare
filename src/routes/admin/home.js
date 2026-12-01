@@ -1,0 +1,187 @@
+// Admin Home (§9.2): what needs attention today, as counts that link to their lists.
+//
+// Only cards whose numbers are already meaningful are built; the rest are listed in
+// home.ejs as slots for the phase that owns their data, because a card showing a
+// made-up or always-zero number would teach the owner to ignore the page (§2.2 spirit:
+// numbers come from data or are not shown).
+
+import { Router } from 'express';
+import db from '../../db.js';
+import config from '../../config.js';
+import { can } from '../../middleware/roles.js';
+import { requireCan } from '../../middleware/auth.js';
+import { REGISTRY } from '../../content/registry.js';
+import { getSetting } from '../../services/settings.js';
+
+const router = Router();
+
+/** count(*) arrives as a number (db.js parses bigint), but be explicit about 0 rows. */
+async function countOf(query) {
+  const row = await query.count({ n: '*' }).first();
+  return Number(row?.n ?? 0);
+}
+
+/** "Good morning" etc. in the staff time zone, where the office actually is (§9.13). */
+async function greetingWord(now = new Date()) {
+  let tz = config.staffTz;
+  try {
+    tz = (await getSetting('staff_time_zone')) || tz;
+  } catch {
+    // Settings unreadable is not worth failing Home over; the configured zone is fine.
+  }
+  const hour = Number(new Intl.DateTimeFormat('en-US', { hour: 'numeric', hourCycle: 'h23', timeZone: tz }).format(now));
+  if (hour < 12) return 'Good morning';
+  if (hour < 18) return 'Good afternoon';
+  return 'Good evening';
+}
+
+/**
+ * Sections still showing an honest "needs SRCA content" placeholder (§8.8), grouped by
+ * page and section because that is how the owner finds them in the website editor.
+ * content_blocks is the truth once the CMS has synced the registry at boot; before
+ * that (an empty table) the registry's own placeholder flags say the same thing, so
+ * the checklist never wrongly reports "nothing left to do".
+ * @returns {Promise<Array<{page: string, section: string, labels: string[]}>>}
+ */
+async function sectionsNeedingContent() {
+  const synced = await db('content_blocks').first('id');
+  const rows = synced
+    ? await db('content_blocks').where('is_placeholder', true).orderBy(['page', 'section', 'label']).select('page', 'section', 'label')
+    : REGISTRY.filter((b) => b.placeholder).map((b) => ({ page: b.page, section: b.section, label: b.label }));
+
+  const groups = new Map();
+  for (const r of rows) {
+    const id = `${r.page}\u0000${r.section}`;
+    if (!groups.has(id)) groups.set(id, { page: r.page, section: r.section, labels: [] });
+    groups.get(id).labels.push(r.label);
+  }
+  return [...groups.values()];
+}
+
+/**
+ * Everything sent for approval under the shared publishing pattern (§5.1, §8.5):
+ * each publishable table records the request the same way.
+ */
+async function websiteChangesWaiting() {
+  const tables = ['content_blocks', 'map_pins', 'stories', 'business_profiles', 'projects', 'metric_definitions'];
+  const counts = await Promise.all(tables.map((t) => countOf(db(t).whereNotNull('approval_requested_at'))));
+  return counts.reduce((a, b) => a + b, 0);
+}
+
+router.get('/', requireCan('admin.home'), async (req, res) => {
+  const user = req.user;
+  const cards = [];
+
+  // Each card is shown only to people who can open the list it links to, so a click
+  // never ends on "You do not have permission".
+  const jobs = [];
+  if (can(user, 'crm.view')) {
+    // "New" = not yet answered by staff and not spam: the CRM's "Awaiting response"
+    // (§9.4) before the business-day clock is applied.
+    jobs.push(
+      countOf(db('inquiries').whereNull('first_staff_response_at').where('is_spam', false)).then((count) =>
+        cards.push({
+          order: 1,
+          key: 'new-inquiries',
+          label: 'New inquiries',
+          hint: 'Waiting for a first reply from staff.',
+          href: '/admin/crm',
+          linkText: 'Open the CRM',
+          count,
+        }),
+      ),
+    );
+  }
+  if (can(user, 'entries.view')) {
+    jobs.push(
+      countOf(db('field_reports').where('status', 'pending_review')).then((count) =>
+        cards.push({
+          order: 3,
+          key: 'entries-to-review',
+          label: 'Field entries to review',
+          hint: 'Sent from phones and waiting for approval.',
+          href: '/admin/entries',
+          linkText: 'Open field entries',
+          count,
+        }),
+      ),
+    );
+  }
+  if (can(user, 'projects.view')) {
+    // Only check-ins that can still be acted on: active projects and active plan rules.
+    jobs.push(
+      countOf(db('v_checkins').where({ state: 'overdue', rule_is_active: true, project_status: 'active' })).then((count) =>
+        cards.push({
+          order: 4,
+          key: 'checkins-overdue',
+          label: 'Check-ins overdue',
+          hint: 'Planned updates that have not arrived on time.',
+          href: '/admin/projects',
+          linkText: 'Open projects',
+          count,
+          warn: count > 0,
+        }),
+      ),
+    );
+  }
+  if (can(user, 'website.approve')) {
+    jobs.push(
+      websiteChangesWaiting().then((count) =>
+        cards.push({
+          order: 5,
+          key: 'website-changes',
+          label: 'Website changes waiting',
+          hint: 'Sent for your approval before they go live.',
+          href: '/admin/approvals',
+          linkText: 'Open approvals',
+          count,
+        }),
+      ),
+    );
+  }
+  if (can(user, 'board.score')) {
+    jobs.push(
+      countOf(db('applications').whereIn('status', ['submitted', 'under_review'])).then((count) =>
+        cards.push({
+          order: 6,
+          key: 'applications-to-review',
+          label: 'University applications to review',
+          hint: 'Submitted by university teams and not yet decided.',
+          href: '/admin/board',
+          linkText: 'Open the university board',
+          count,
+        }),
+      ),
+    );
+  }
+
+  let needsContent = null;
+  if (can(user, 'website.view')) {
+    jobs.push(
+      sectionsNeedingContent().then((sections) => {
+        needsContent = sections;
+        cards.push({
+          order: 7,
+          key: 'needs-content',
+          label: 'Sections that need content',
+          hint: 'Website sections still waiting for SRCA’s own words.',
+          href: '#needs-content',
+          linkText: 'See the list below',
+          count: sections.length,
+        });
+      }),
+    );
+  }
+
+  await Promise.all(jobs);
+  cards.sort((a, b) => a.order - b.order);
+
+  const name = user.displayName?.trim() || '';
+  return res.renderPage(
+    'admin/home',
+    { title: 'Home', greeting: `${await greetingWord()}${name ? `, ${name}` : ''}`, cards, needsContent },
+    { layout: 'admin' },
+  );
+});
+
+export default router;

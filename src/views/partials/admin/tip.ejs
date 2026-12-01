@@ -1,0 +1,11 @@
+<%#
+  The one-line "?" tip every admin screen carries (§9.1), with a link into the Admin
+  guide. The "?" is decorative; screen readers hear "Tip:" instead.
+%>
+<% if (tipText) { %>
+<p class="admin-tip">
+  <span class="admin-tip__icon" aria-hidden="true">?</span>
+  <span class="admin-tip__text"><span class="visually-hidden">Tip: </span><%= tipText %></span>
+  <a class="admin-tip__link" href="<%= guideHref %>">Admin guide</a>
+</p>
+<% } %>

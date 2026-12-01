@@ -1,0 +1,11 @@
+<%# Error page rendered by src/middleware/errors.js. Owned by the public-site engineer.
+    Every visible word comes from the CMS (src/content/pages/errors.js); `kind` picks
+    the pair of texts, and the reference is the request id staff can find in the logs. %>
+<section class="error-page">
+  <%- cms.text(`errors.${kind}.title`, { tag: 'h1' }) %>
+  <%- cms.text(`errors.${kind}.body`, { tag: 'p' }) %>
+  <% if (kind === 'generic') { %>
+  <p><%- cms.text('errors.reference_label') %> <code><%= requestId %></code></p>
+  <% } %>
+  <p><%- cms.link('errors.home_link', { attrs: { class: 'button' } }) %></p>
+</section>

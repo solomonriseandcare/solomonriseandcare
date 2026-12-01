@@ -1,0 +1,182 @@
+// Who is signed in, and the guards every route uses (§4, §15). The exported names and
+// responses are the contract in docs/CONVENTIONS.md.
+//
+// The session holds only ids and timestamps: userId (kept at the top level of `sess`
+// so "sign out everywhere" can delete a user's rows by an indexed lookup, §5.2) and
+// mfaAt (when MFA was last passed). Roles and status are read from the database on
+// every request rather than cached in the session, so disabling someone or removing a
+// role takes effect on their very next click, not when their session happens to end.
+
+import { can, hasRole } from './roles.js';
+import { HttpError } from './errors.js';
+import { getSessionUser, isFieldOnly, mfaRequired } from '../services/users.js';
+// app.js imports this file too; the constants are only read inside request handlers,
+// after both modules have finished loading, so the cycle is harmless.
+import { FIELD_SESSION_MS, STAFF_SESSION_MS } from '../app.js';
+
+/** True for requests to the JSON APIs, which get JSON errors instead of redirects. */
+function isApi(req) {
+  return req.originalUrl.startsWith('/api/');
+}
+
+function deny(req, res, next, status) {
+  if (isApi(req)) {
+    const code = status === 401 ? 'unauthenticated' : 'forbidden';
+    const message = status === 401 ? 'Please sign in.' : 'You do not have permission to do that.';
+    return res.status(status).json({ error: { code, message } });
+  }
+  if (status === 401) {
+    // Only GET pages are worth coming back to; after sign-in a POST URL would 404.
+    const back = req.method === 'GET' ? `?next=${encodeURIComponent(req.originalUrl)}` : '';
+    return res.redirect(303, `/login${back}`);
+  }
+  // Pages get the shared, editable 403 page from the error handler.
+  return next(new HttpError(403, 'forbidden'));
+}
+
+function regenerate(req) {
+  return new Promise((resolve, reject) => req.session.regenerate((err) => (err ? reject(err) : resolve())));
+}
+
+/**
+ * Idle limit for this person's session as their roles stand now (§15): 30 days for
+ * field-only accounts, so a field worker meets MFA about once a month (§4), 12 hours
+ * for everyone else. The cookie is rolling, so the limit counts from the last request.
+ * Applied at sign-in and again on every request, so a field worker who is given an
+ * admin-site role does not keep a 30-day session into the admin.
+ * @param {import('express').Request} req
+ * @param {{roles: string[]}} user
+ */
+export function applySessionLifetime(req, user) {
+  const ms = isFieldOnly(user) ? FIELD_SESSION_MS : STAFF_SESSION_MS;
+  if (req.session.cookie.originalMaxAge !== ms) req.session.cookie.maxAge = ms;
+}
+
+/**
+ * Loads the signed-in user from the session onto `req.user` and `res.locals.user`:
+ * `null` or `{ id, email, displayName, roles: string[], mfaEnabled }`.
+ *
+ * A session is replaced with an empty one, so nothing from it (pending flash, CSRF
+ * token) outlives it, when:
+ * - the account was disabled or deleted;
+ * - the session never passed MFA but the account now needs it. A field-only account
+ *   may sign in with its password alone while require_mfa_for_field is off (§4); if an
+ *   admin turns the setting back on (say, after a lost phone), gives the person an
+ *   admin-site role, or the person sets up a code app, that session no longer meets
+ *   the rule it was granted under. Ending it, rather than sending it to /mfa, matters:
+ *   the code app would then be set up by whoever holds the phone, without the password.
+ * @type {import('express').RequestHandler}
+ */
+export async function loadUser(req, res, next) {
+  req.user = null;
+  res.locals.user = null;
+  const userId = req.session?.userId;
+  if (!userId) return next();
+  const user = await getSessionUser(userId);
+  // mfaAt is a timestamp; only its absence means "never passed MFA" (an old check is
+  // requireRecentMfa's business, not this one's).
+  const passedMfa = req.session.mfaAt != null;
+  if (!user || (!passedMfa && (await mfaRequired(user)))) {
+    if (user) req.log?.info({ userId }, 'session ended: the account now needs MFA');
+    await regenerate(req);
+    return next();
+  }
+  applySessionLifetime(req, user);
+  req.user = user;
+  res.locals.user = user;
+  next();
+}
+
+/**
+ * Requires a signed-in user. Pages redirect to /login?next=…; /api returns JSON 401.
+ * @type {import('express').RequestHandler}
+ */
+export function requireAuth(req, res, next) {
+  if (!req.user) return deny(req, res, next, 401);
+  next();
+}
+
+/**
+ * Requires at least one of the roles. Not signed in → as requireAuth; signed in
+ * without the role → 403 (page or JSON).
+ * @param {...string} roles role keys from ROLES in roles.js
+ * @returns {import('express').RequestHandler}
+ */
+export function requireRole(...roles) {
+  return (req, res, next) => {
+    if (!req.user) return deny(req, res, next, 401);
+    if (!hasRole(req.user, ...roles)) return deny(req, res, next, 403);
+    next();
+  };
+}
+
+/**
+ * Requires a capability from the §4 map (roles.js `can`). Same responses as requireRole.
+ * @param {string} capability e.g. 'crm.export'
+ * @returns {import('express').RequestHandler}
+ */
+export function requireCan(capability) {
+  // Resolve the name once at startup: an unknown capability throws here, when the
+  // route file loads, instead of on the first request.
+  can(null, capability);
+  return (req, res, next) => {
+    if (!req.user) return deny(req, res, next, 401);
+    if (!can(req.user, capability)) return deny(req, res, next, 403);
+    next();
+  };
+}
+
+/**
+ * Field sync APIs (§11.2, §15): requires the header `X-SRCA-Client: field`. Queued
+ * requests replayed by the service worker cannot carry a fresh CSRF token, so this
+ * header (which a cross-site form cannot set without a CORS preflight we never
+ * approve), the SameSite=Lax cookie and an Origin check stand in for it (see csrf.js).
+ * Missing header → JSON 400 `{error:{code:'field_client_required'}}`.
+ * @type {import('express').RequestHandler}
+ */
+export function requireFieldClient(req, res, next) {
+  if (req.get('X-SRCA-Client') !== 'field') {
+    return res.status(400).json({ error: { code: 'field_client_required', message: 'Missing X-SRCA-Client header.' } });
+  }
+  next();
+}
+
+/**
+ * Same-origin path to come back to after the MFA prompt. For a GET it is the page
+ * itself; a POST (e.g. a CSV export button) cannot be replayed by a redirect, so the
+ * person returns to the page the form was on and presses the button again.
+ */
+function returnPath(req) {
+  if (req.method === 'GET') return req.originalUrl;
+  const referer = req.get('Referer');
+  if (referer) {
+    try {
+      const url = new URL(referer);
+      if (url.host === req.get('host')) return url.pathname + url.search;
+    } catch {
+      /* fall through */
+    }
+  }
+  return '/admin';
+}
+
+/**
+ * Requires an MFA check within the last `minutes` (§15: CSV export, role change, MFA
+ * reset re-check after 15 minutes). Pages redirect to /mfa?next=…; /api returns JSON
+ * 403 `{error:{code:'mfa_required'}}`, and the admin page then sends the person to
+ * /mfa?next=<that page> itself.
+ * @param {number} [minutes=15]
+ * @returns {import('express').RequestHandler}
+ */
+export function requireRecentMfa(minutes = 15) {
+  const windowMs = minutes * 60 * 1000;
+  return (req, res, next) => {
+    if (!req.user) return deny(req, res, next, 401);
+    const at = Number(req.session?.mfaAt);
+    if (at && Date.now() - at <= windowMs) return next();
+    if (isApi(req)) {
+      return res.status(403).json({ error: { code: 'mfa_required', message: 'Please confirm your sign-in code again.' } });
+    }
+    return res.redirect(303, `/mfa?next=${encodeURIComponent(returnPath(req))}`);
+  };
+}

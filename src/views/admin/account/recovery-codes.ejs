@@ -1,0 +1,26 @@
+<%#
+  New recovery codes, shown exactly once (§15: 10 single-use codes, stored hashed).
+  Rendered straight from the POST in src/routes/admin/account.js; the page is
+  private and no-store, and the codes exist nowhere else in plain form.
+  Locals: codes [string].
+%>
+<header class="page-header">
+  <h1 class="page-header__title">Your new recovery codes</h1>
+</header>
+
+<div class="notice notice--warning" role="status">
+  <p>Save these now. You will not see them again, and your old codes no longer work.</p>
+</div>
+
+<section class="admin-section panel" aria-labelledby="codes-heading">
+  <h2 id="codes-heading">Codes</h2>
+  <ol class="recovery-codes">
+    <% for (const code of codes) { %>
+    <li><code><%= code %></code></li>
+    <% } %>
+  </ol>
+  <p>Each code works once. Keep them somewhere safe and away from your phone: printed and locked away, or in a password manager.</p>
+  <p>To use one, choose <strong>Lost your phone? Use a recovery code</strong> on the screen that asks for your 6-digit code.</p>
+</section>
+
+<p class="button-row"><a class="button button--primary" href="/admin/account">I have saved them</a></p>

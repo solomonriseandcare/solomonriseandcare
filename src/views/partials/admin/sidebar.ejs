@@ -1,0 +1,18 @@
+<%#
+  Sidebar of admin areas. `shell.nav` is already filtered to what this user's roles
+  allow (src/routes/admin/areas.js), so nothing here decides permissions.
+%>
+<nav id="admin-sidebar" class="admin-sidebar" aria-label="Admin sections" data-admin-nav>
+  <% if (shell.nav.length) { %>
+  <ul class="admin-sidebar__list">
+    <% for (const item of shell.nav) { %>
+    <li><a class="admin-sidebar__link" href="<%= item.href %>" data-admin-area="<%= item.key %>"<% if (item.current) { %> aria-current="page"<% } %>><%= item.label %></a></li>
+    <% } %>
+  </ul>
+  <% } else if (shell.canUseFieldApp) { %>
+  <p class="admin-sidebar__note">This account is for the field app.</p>
+  <p><a class="admin-sidebar__link" href="/field/">Open the field app</a></p>
+  <% } %>
+  <%# The guide is an admin page too: a field-only account would only reach another 403. %>
+  <% if (shell.canUseAdmin) { %><p class="admin-sidebar__help"><a class="admin-sidebar__link" href="/admin/guide">Admin guide</a></p><% } %>
+</nav>

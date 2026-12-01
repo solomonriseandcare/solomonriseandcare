@@ -1,0 +1,91 @@
+// Disposable database per test process (§21.1). `npm test` runs each test file in its
+// own process (four at a time), so each file gets its own database named
+// srca_test_<pid>_<random> and parallel runs, or several engineers testing at once,
+// never see each other's rows.
+//
+// It must run BEFORE anything imports src/config.js, because config reads DB_NAME and
+// NODE_ENV once. Test files therefore import the app only through tests/helpers/app.js
+// (dynamic import after setup), never statically.
+
+import { after } from 'node:test';
+import { randomBytes } from 'node:crypto';
+import { loadLocalEnv, resetDatabase, dropDatabase, listDatabases } from '../../scripts/lib/dbsetup.mjs';
+
+const PREFIX = 'srca_test_';
+
+let current = null;
+const teardowns = [];
+
+function pidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === 'EPERM';
+  }
+}
+
+// A crashed or interrupted run cannot drop its database (exit handlers cannot await),
+// so each new run removes databases whose owning process is gone. Databases of live
+// processes (another engineer's tests running right now) are left alone.
+async function sweepAbandoned(adminUrl) {
+  const names = await listDatabases({ adminUrl, prefix: PREFIX });
+  for (const name of names) {
+    const pid = Number(/^srca_test_(\d+)_/.exec(name)?.[1]);
+    if (pid && pid !== process.pid && !pidAlive(pid)) {
+      await dropDatabase({ adminUrl, dbName: name }).catch(() => {});
+    }
+  }
+}
+
+/**
+ * Register work to run before the database is dropped (e.g. closing the app's pool).
+ * @param {() => Promise<void>|void} fn
+ */
+export function registerTeardown(fn) {
+  teardowns.push(fn);
+}
+
+/**
+ * Drop this process's test database (after running registered teardowns). Runs
+ * automatically after the file's tests; call it yourself only outside node:test.
+ */
+export async function cleanupTestDb() {
+  if (!current) return;
+  const { adminUrl, name } = current;
+  current = null;
+  for (const fn of teardowns.splice(0).reverse()) await fn();
+  await dropDatabase({ adminUrl, dbName: name });
+}
+
+/**
+ * Create (once per process) a fresh database built from db/roles.sql, schema.sql and
+ * seed.sql, and point this process at it: DB_NAME, DB_POOL_MAX=3, NODE_ENV=test.
+ * @param {{ files?: string[] }} [opts] extra files after seed.sql, e.g. ['seed-demo.sql']
+ * @returns {Promise<{ name: string, adminUrl: string }>}
+ */
+export async function useTestDb({ files = [] } = {}) {
+  if (current) return current;
+  loadLocalEnv();
+  const adminUrl = process.env.DB_ADMIN_URL;
+  if (!adminUrl) throw new Error('DB_ADMIN_URL is not set: tests need a Postgres superuser URL (see .env.example).');
+
+  const name = `${PREFIX}${process.pid}_${randomBytes(4).toString('hex')}`;
+  await sweepAbandoned(adminUrl);
+  await resetDatabase({
+    adminUrl,
+    dbName: name,
+    appUser: process.env.DB_USERNAME ?? 'srca_app',
+    appPassword: process.env.DB_PASSWORD,
+    files: ['schema.sql', 'seed.sql', ...files],
+  });
+
+  process.env.NODE_ENV = 'test';
+  process.env.DB_NAME = name;
+  // 3 per file × 4 files in parallel stays well under the server's connection cap.
+  process.env.DB_POOL_MAX = '3';
+
+  current = { name, adminUrl };
+  after(cleanupTestDb);
+  return current;
+}

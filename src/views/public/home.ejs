@@ -1,0 +1,17 @@
+<%# Home (§6.3). Phase 1 stub: the hero words the tour will use (§7.1, §7.13): kicker,
+    the two-word headline, the mission line and the three pillar links. Phase 5 replaces
+    this with the scroll-map tour: it passes bodyClass "site--map" so the top bar floats
+    over the map, and adds /css/tour.css and the map modules through the `styles` and
+    `scripts` locals of layouts/public.ejs. Headline results and Featured projects follow. -%>
+<section class="page-hero surface-dark">
+  <div class="wrap">
+    <%- cms.text('home.hero.kicker', { tag: 'p', attrs: { class: 'page-hero__kicker' } }) %>
+    <h1 class="page-hero__title"><%- cms.text('home.hero.title_word_1') %> <%- cms.text('home.hero.title_word_2') %></h1>
+    <%- cms.text('home.hero.intro', { tag: 'p', attrs: { class: 'page-hero__intro' } }) %>
+    <ul class="pill-row page-hero__pills">
+      <li><%- cms.link('home.hero.pill_education', { attrs: { class: 'pill' } }) %></li>
+      <li><%- cms.link('home.hero.pill_basic_needs', { attrs: { class: 'pill' } }) %></li>
+      <li><%- cms.link('home.hero.pill_jobs', { attrs: { class: 'pill' } }) %></li>
+    </ul>
+  </div>
+</section>

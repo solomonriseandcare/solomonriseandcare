@@ -1,0 +1,5 @@
+<%# Our work, one page per pillar (§6.3). The route has already checked the address
+    against pillars.page_slug. Phase 1 stub: the heading, which is the pillar name from the
+    database until the pillar page has its own words. Phase 3 adds goals, projects,
+    stories and the pillar results with as-of dates. -%>
+<%- include("../partials/public/page-hero", { hero, heading: pillar.name, source: { type: "pillar", id: pillar.id } }) %>

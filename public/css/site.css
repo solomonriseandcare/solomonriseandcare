@@ -1,0 +1,1462 @@
+/*
+ * Public website styles (§6.4). Hand-written, mobile-first, no framework (§3).
+ *
+ * Layers, in order: fonts → tokens → base → surfaces and focus → layout → top bar →
+ * footer → shared components that later pages use (buttons, pills, cards, forms,
+ * notices, progress, badges, flash) → motion.
+ *
+ * Class names avoid the prototype tour's short names (.card, .btn, .item, .top, .skip,
+ * .list, .grid…): tour.css (phase 5) ports the prototype CSS unchanged on top of this
+ * file, so sharing a name would leak rules in both directions.
+ *
+ * Colour rules worth knowing before adding anything:
+ *  - Coral (--accent) is about 2.7:1 on paper, so it is only ever a fill, icon, line or
+ *    large display text, never small text on a light background (§6.4).
+ *  - Text pairs used here all reach 4.5:1 and UI edges 3:1 (§16, §21.1 test 14).
+ */
+
+/* ---------------------------------------------------------------------------------
+ * Fonts. Copied from public/fonts/fonts.css rather than linked, to save a request on
+ * slow 3G (§16). swap keeps text readable while the files arrive.
+ * ------------------------------------------------------------------------------- */
+@font-face {
+  font-family: 'Figtree';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/figtree-400.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Figtree';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/figtree-500.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Figtree';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/figtree-600.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Figtree';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/figtree-700.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Instrument Serif';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/instrument-serif-400.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Instrument Serif';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/instrument-serif-400-italic.woff2') format('woff2');
+}
+
+/* ---------------------------------------------------------------------------------
+ * Tokens. The first block is §6.4's palette verbatim; the brand settings (phase 4)
+ * override only --accent and --on-accent, so everything coloured "accent" reads them.
+ * ------------------------------------------------------------------------------- */
+:root {
+  --deep: #041e26;
+  --lagoon: #5fd3c6;
+  --coral: #ff6b57;
+  --sand: #efe6d3;
+  --paper: #fbfcfa;
+  --ink: #0b2f38;
+  --muted: #557079;
+  --text: #e8f2f0;
+  --text2: #a7c3c1;
+  --line: #d3e0dd;
+  --r: 18px;
+  --accent: var(--coral);
+
+  /* §6.4 "other colours" */
+  --pill-text: #a8392a;
+  --pill-bg: #ffe8e2;
+  --on-accent: #2b0d07; /* text on an accent fill; brand settings may flip it to #fff */
+  --error: #b3261e;
+  --note: #eef6f4; /* notes and hover backgrounds */
+  --input-line: #c6d6d2;
+  --error-bg: #fff1ef; /* the prototype's confirm background; #b3261e on it is 6:1 */
+  --media-bg: #dcecea; /* image wells before a photo loads, as in the prototype */
+
+  --font-body: Figtree, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Instrument Serif', Georgia, serif;
+
+  --bar-h: 56px; /* phones; 64px from 761px (§6.1) */
+  --max: 1240px;
+  --gutter: max(5vw, 16px);
+}
+
+@media (min-width: 761px) {
+  :root {
+    --bar-h: 64px;
+  }
+}
+
+/* ---------------------------------------------------------------------------------
+ * Base
+ * ------------------------------------------------------------------------------- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  /* The sticky bar must never cover a focused element (WCAG 2.4.11, §7.11). */
+  scroll-padding-top: calc(var(--bar-h) + 8px);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  color: var(--ink);
+  font: 16px/1.55 var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+/* The menu panel on phones covers the page; the page behind must not scroll. */
+html.nav-open {
+  overflow: hidden;
+}
+
+main {
+  display: block;
+  flex: 1 0 auto;
+}
+
+/* main is focused only by the skip link (tabindex=-1); a ring around the whole page
+   would be noise, and it is not a control (2.4.7 covers controls). */
+main:focus {
+  outline: none;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+img,
+svg,
+video,
+canvas {
+  max-width: 100%;
+}
+
+img {
+  height: auto;
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 0.15em;
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+p {
+  margin: 0 0 1em;
+}
+
+/* Display headings use the serif; UI headings use Figtree 700 (§6.4). */
+h1,
+h2,
+.display {
+  font-family: var(--font-display);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+h1 {
+  margin: 0 0 0.3em;
+  font-size: clamp(44px, 7vw, 96px);
+  line-height: 0.98;
+}
+
+h2 {
+  margin: 0 0 0.4em;
+  font-size: clamp(32px, 4.6vw, 54px);
+  line-height: 1.04;
+}
+
+h3,
+h4,
+.ui-heading {
+  margin: 0 0 0.4em;
+  font-family: var(--font-body);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+h3 {
+  font-size: clamp(20px, 2vw, 24px);
+}
+
+h4 {
+  font-size: 18px;
+}
+
+/* Visually hidden but read by screen readers (same rule as the prototype's .sr). */
+.sr,
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------------------------
+ * Surfaces and focus. Two ring styles, chosen by the background the control sits on
+ * (§6.4): lagoon with a 3px gap on dark, ink on light. Light is the default because
+ * content sections are light; dark areas opt in with .surface-dark.
+ * ------------------------------------------------------------------------------- */
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.surface-dark {
+  background: var(--deep);
+  color: var(--text);
+}
+
+.surface-dark :focus-visible,
+.surface-dark:focus-visible {
+  outline-color: var(--lagoon);
+  outline-offset: 3px;
+}
+
+/* Declared after .surface-dark so a light panel inside a dark area (a dropdown under
+   the top bar) gets the ink ring again. */
+.surface-light {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.surface-light :focus-visible,
+.surface-light:focus-visible {
+  outline-color: var(--ink);
+  outline-offset: 2px;
+}
+
+/* The skip link is light, but its ring is drawn over the dark top bar. */
+.skip-link {
+  position: absolute;
+  left: 12px;
+  top: -120px;
+  z-index: 100;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.skip-link:focus {
+  top: 8px;
+}
+
+.skip-link:focus-visible {
+  outline: 2px solid var(--lagoon);
+  outline-offset: 3px;
+}
+
+/* ---------------------------------------------------------------------------------
+ * Layout
+ * ------------------------------------------------------------------------------- */
+
+/* Content is at most 1240px wide (§6.4), with side gutters on small screens. */
+.wrap {
+  width: min(var(--max), 100% - 2 * var(--gutter));
+  margin-inline: auto;
+}
+
+.section {
+  padding-block: clamp(48px, 7vw, 96px);
+}
+
+.section--sand {
+  background: var(--sand);
+}
+
+.section--tight {
+  padding-block: clamp(28px, 4vw, 48px);
+}
+
+/* Dark band at the top of every inner page: map and hero areas are dark (§6.4). */
+.page-hero {
+  padding-block: clamp(40px, 7vw, 96px) clamp(36px, 6vw, 72px);
+}
+
+.page-hero__title {
+  margin: 0;
+  max-width: 18ch;
+}
+
+.page-hero__intro {
+  margin: 20px 0 0;
+  max-width: 60ch;
+  font-size: clamp(17px, 1.6vw, 20px);
+  color: var(--text2);
+}
+
+/* Lagoon on deep is 9:1, so the small kicker can use it (coral could not). */
+.page-hero__kicker {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--lagoon);
+}
+
+.page-hero__pills {
+  margin-top: 24px;
+}
+
+.page-hero__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+
+/* Error pages (src/views/public/error.ejs, rendered by the error handler). */
+.error-page {
+  width: min(var(--max), 100% - 2 * var(--gutter));
+  margin-inline: auto;
+  padding-block: clamp(48px, 8vw, 120px);
+}
+
+.error-page > p {
+  max-width: 60ch;
+}
+
+.lede {
+  max-width: 60ch;
+  font-size: clamp(17px, 1.6vw, 20px);
+}
+
+.prose {
+  max-width: 70ch;
+}
+
+.prose a {
+  color: var(--ink);
+}
+
+.prose ul,
+.prose ol {
+  padding-left: 1.3em;
+}
+
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
+  gap: 18px;
+}
+
+.stack > * + * {
+  margin-top: 16px;
+}
+
+/* ---------------------------------------------------------------------------------
+ * Top bar (§6.1). Sticky on inner pages; body.site--map makes it fixed over the Home
+ * map with the §7.1 translucent gradient. 56px on phones, 64px from 761px.
+ *
+ * Mobile-first: the base rules are the phone bar (logo + "Menu") and its full-height
+ * panel of expandable groups; the 761px block turns the same markup into the desktop
+ * row with dropdown cards. 760px is §6.1's breakpoint and nav.js matches it.
+ * ------------------------------------------------------------------------------- */
+.site-top {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  height: var(--bar-h);
+}
+
+.site--map .site-top {
+  position: fixed;
+  inset: 0 0 auto;
+  background: transparent;
+}
+
+/* The blur lives on a pseudo-element: backdrop-filter on the header itself would make
+   it the containing block for position:fixed children, trapping the phone menu panel
+   inside a 56px-tall box. */
+.site--map .site-top::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(rgba(4, 30, 38, 0.85), rgba(4, 30, 38, 0.55));
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+.site-top__bar {
+  display: flex;
+  align-items: stretch;
+  gap: clamp(8px, 2vw, 28px);
+  height: 100%;
+  width: min(var(--max), 100% - 2 * var(--gutter));
+  margin-inline: auto;
+}
+
+.site-top__logo {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  gap: 10px;
+  min-height: 44px;
+  color: var(--text);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.site-top__wordmark {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+/* The full name only joins the wordmark once the bar has room for it. */
+.site-top__fullname {
+  display: none;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text2);
+}
+
+/* "Menu" exists twice: a link to #site-nav that works without JavaScript, and the
+   real button nav.js swaps in. Both share this look so the swap does not shift. */
+.site-top__menu,
+.site-nav__close {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid rgba(232, 242, 240, 0.35);
+  border-radius: 99px;
+  background: none;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.site-top__menu {
+  margin-left: auto;
+}
+
+.site-top__menu:hover,
+.site-nav__close:hover {
+  border-color: var(--lagoon);
+}
+
+/* Phones: the menu is a full-height panel, closed until "Menu" opens it. */
+.site-nav {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: none;
+  flex-direction: column;
+  padding: 0 var(--gutter) 40px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--deep);
+  color: var(--text);
+}
+
+.site-nav.is-open {
+  display: flex;
+}
+
+/* Without JavaScript, "Menu" is a link to #site-nav and :target opens the panel. */
+html:not(.js) .site-nav:target {
+  display: flex;
+}
+
+.site-nav__head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  height: var(--bar-h);
+}
+
+.site-nav__list,
+.site-nav__menu {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.site-nav__list {
+  display: flex;
+  flex-direction: column;
+}
+
+.site-nav__item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid rgba(232, 242, 240, 0.14);
+}
+
+.site-nav__menu .site-nav__item {
+  border-bottom: 0;
+}
+
+.site-nav__row {
+  display: flex;
+  flex: 1;
+  align-items: center;
+}
+
+.site-nav__link {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  min-height: 52px;
+  padding: 0 4px;
+  border-radius: 8px;
+  font-size: 19px;
+  font-weight: 600;
+  text-decoration: none;
+  color: inherit;
+}
+
+.site-nav__link:hover {
+  color: var(--lagoon);
+}
+
+.site-nav__link[aria-current='page'] {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.45em;
+}
+
+.site-nav__menu {
+  display: none;
+  padding: 0 0 10px 16px;
+}
+
+.site-nav__menu .site-nav__link {
+  min-height: 44px;
+  font-size: 17px;
+  font-weight: 500;
+}
+
+/* Groups start closed with JavaScript; without it nothing could open them, so every
+   link is simply listed. */
+.site-nav__item.is-open > .site-nav__menu,
+html:not(.js) .site-nav__menu {
+  display: block;
+}
+
+/* The chevron is drawn with borders so the button needs no icon file and no text
+   node outside the CMS; its accessible name is a visually hidden CMS label. */
+.site-nav__toggle {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.site-nav__menu .site-nav__toggle {
+  height: 44px;
+}
+
+.site-nav__toggle::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 0.2s;
+}
+
+.site-nav__toggle[aria-expanded='true']::before {
+  transform: translateY(2px) rotate(225deg);
+}
+
+.site-nav__toggle:hover {
+  color: var(--lagoon);
+}
+
+/* Without JavaScript the chevrons would be dead buttons in the Tab order that announce
+   "collapsed" over menus CSS is already showing (WCAG 4.1.2), so they are taken out of
+   the Tab order and the accessibility tree. visibility rather than the hidden attribute
+   used for "Menu": the chevrons keep their width, so nothing in the bar shifts when
+   nav.js loads and shows them (CLS, §16). */
+html:not(.js) .site-nav__toggle {
+  visibility: hidden;
+}
+
+/* Desktop: one row in the bar, dropdown cards under it, Donate's flyout to the side. */
+@media (min-width: 761px) {
+  .site-top__menu,
+  .site-nav__close,
+  .site-nav__head {
+    display: none;
+  }
+
+  .site-nav {
+    position: static;
+    z-index: auto;
+    display: flex;
+    flex: 1;
+    flex-direction: row;
+    align-items: stretch;
+    gap: inherit;
+    padding: 0;
+    overflow: visible;
+    background: none;
+  }
+
+  .site-nav__list {
+    flex-direction: row;
+    align-items: stretch;
+    gap: clamp(2px, 1.2vw, 18px);
+  }
+
+  .site-nav__list--end {
+    margin-left: auto;
+  }
+
+  .site-nav__item {
+    flex-direction: row;
+    align-items: center;
+    border-bottom: 0;
+  }
+
+  .site-nav__link {
+    flex: none;
+    min-height: 44px;
+    padding: 0 8px;
+    font-size: 15px;
+  }
+
+  .site-nav__toggle {
+    width: 28px;
+    height: 44px;
+  }
+
+  .site-nav__menu {
+    position: absolute;
+    top: 100%;
+    left: -8px;
+    z-index: 2;
+    display: none;
+    min-width: 230px;
+    padding: 8px;
+    border-radius: 14px;
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow: 0 18px 40px -12px rgba(2, 18, 24, 0.5);
+  }
+
+  /* A light card under the dark bar, so its controls take the light-surface ring.
+     Not .surface-light in the markup: on phones the same list sits on the dark panel. */
+  .site-nav__menu :focus-visible {
+    outline-color: var(--ink);
+    outline-offset: 2px;
+  }
+
+  /* Menus on the right-hand side open leftwards so they never run off the screen. */
+  .site-nav__list--end > .site-nav__item > .site-nav__menu {
+    left: auto;
+    right: -8px;
+  }
+
+  /* Without JavaScript, CSS opens the menus on hover and keyboard focus instead.
+     With it, nav.js owns opening so the 120/300ms delays (§6.1) apply. */
+  html:not(.js) .site-nav__menu {
+    display: none;
+  }
+
+  .site-nav__item.is-open > .site-nav__menu,
+  html:not(.js) .site-nav__item:hover > .site-nav__menu,
+  html:not(.js) .site-nav__item:focus-within > .site-nav__menu {
+    display: block;
+  }
+
+  .site-nav__menu .site-nav__link {
+    flex: 1;
+    min-height: 40px;
+    padding: 0 12px;
+    font-size: 15px;
+    color: var(--ink);
+  }
+
+  .site-nav__menu .site-nav__link:hover,
+  .site-nav__menu .site-nav__toggle:hover {
+    background: var(--note);
+    color: var(--ink);
+  }
+
+  .site-nav__menu .site-nav__toggle {
+    width: 36px;
+    height: 40px;
+  }
+
+  /* The flyout opens to the left, so its chevron points left. */
+  .site-nav__menu .site-nav__toggle::before,
+  .site-nav__menu .site-nav__toggle[aria-expanded='true']::before {
+    transform: translateX(2px) rotate(135deg);
+  }
+
+  /* Offset by the parent card's 8px padding so the flyout meets the card's outer edge:
+     no gap for the pointer to fall through on its way across. */
+  .site-nav__menu .site-nav__menu {
+    top: -8px;
+    left: auto;
+    right: calc(100% + 8px);
+  }
+}
+
+@media (min-width: 1001px) {
+  .site-top__fullname {
+    display: inline;
+  }
+}
+
+/* ---------------------------------------------------------------------------------
+ * Footer (§6.2)
+ * ------------------------------------------------------------------------------- */
+.site-footer {
+  flex: none;
+}
+
+.site-footer__cta {
+  padding-block: clamp(48px, 7vw, 96px);
+  border-bottom: 1px solid rgba(232, 242, 240, 0.12);
+}
+
+.site-footer__heading {
+  margin: 0 0 12px;
+  font-size: clamp(36px, 4.6vw, 54px);
+}
+
+.site-footer__text {
+  margin: 0 0 28px;
+  max-width: 50ch;
+  font-size: clamp(16px, 1.5vw, 19px);
+  color: var(--text2);
+}
+
+.site-footer__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.site-footer__base {
+  padding-block: 28px 40px;
+  font-size: 14px;
+  color: var(--text2);
+}
+
+.site-footer__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 0 0 18px;
+  padding: 0;
+  list-style: none;
+}
+
+.site-footer__links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px; /* ≥ 24px target (2.5.8) with room for a thumb */
+  color: var(--text);
+  text-decoration: none;
+}
+
+.site-footer__links a:hover {
+  color: var(--lagoon);
+  text-decoration: underline;
+}
+
+.site-footer__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 28px;
+  margin: 0;
+}
+
+.site-footer__meta p {
+  margin: 0;
+}
+
+.site-footer__email a {
+  color: var(--text);
+}
+
+/* ---------------------------------------------------------------------------------
+ * Buttons. 44px tall everywhere (well over the 24px minimum, §16).
+ * ------------------------------------------------------------------------------- */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 20px;
+  border: 1px solid var(--input-line);
+  border-radius: 99px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.button:hover {
+  background: var(--note);
+}
+
+/* Primary: accent fill with dark text (§6.4); 6.4:1 with the default coral. */
+.button--primary,
+.button--primary:hover {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.button--primary:hover {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+/* Secondary on dark areas (the prototype's .btn). */
+.button--on-dark {
+  border-color: rgba(232, 242, 240, 0.35);
+  background: rgba(4, 30, 38, 0.4);
+  color: var(--text);
+}
+
+.button--on-dark:hover {
+  border-color: var(--lagoon);
+  background: rgba(4, 30, 38, 0.4);
+}
+
+.button--large {
+  min-height: 56px;
+  padding: 14px 30px;
+  font-size: 17px;
+}
+
+.button:disabled,
+.button[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* External links ("Give online", §6.3) carry a small arrow drawn in CSS. */
+.button--external::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-top: 2px solid currentColor;
+  border-right: 2px solid currentColor;
+  transform: translateY(1px);
+}
+
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* ---------------------------------------------------------------------------------
+ * Pills (focus areas, pillars): #a8392a on #ffe8e2 is 5.4:1 (§6.4).
+ * ------------------------------------------------------------------------------- */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 4px 11px;
+  border-radius: 99px;
+  background: var(--pill-bg);
+  color: var(--pill-text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-decoration: none;
+}
+
+a.pill {
+  min-height: 32px;
+}
+
+a.pill:hover {
+  text-decoration: underline;
+}
+
+.pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* ---------------------------------------------------------------------------------
+ * Cards: 18px radius (§6.4). "content-card" because the tour owns ".card".
+ * ------------------------------------------------------------------------------- */
+.content-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: #fff;
+  color: var(--ink);
+}
+
+.content-card__media {
+  margin: 0;
+  aspect-ratio: 5 / 3;
+  overflow: hidden;
+  background: var(--media-bg);
+}
+
+.content-card__media > img,
+.content-card__media > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.content-card__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  padding: 18px 22px 20px;
+}
+
+.content-card__title {
+  margin: 4px 0 0;
+  font-size: 21px;
+}
+
+.content-card__title a {
+  text-decoration: none;
+}
+
+.content-card__title a:hover {
+  text-decoration: underline;
+}
+
+.content-card__meta {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.content-card__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 12px;
+}
+
+/* ---------------------------------------------------------------------------------
+ * Forms. Labels, help and errors are tied to inputs in the markup (§16); these rules
+ * only make the states visible.
+ * ------------------------------------------------------------------------------- */
+.form {
+  max-width: 720px;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 18px;
+}
+
+.field__label,
+.fieldset__legend {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.field__optional {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.field__help {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.field__error {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--error);
+}
+
+.field__error:empty {
+  display: none;
+}
+
+/* #c6d6d2 is the border §6.4 asks for; on its own it is ~1.5:1, so a muted bottom
+   edge (5.3:1) gives the field the 3:1 outline WCAG 1.4.11 needs. */
+.control {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 1px solid var(--input-line);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: inset 0 -1px 0 var(--muted);
+  color: var(--ink);
+  font-size: 16px; /* 16px stops phones zooming into the field */
+}
+
+textarea.control {
+  min-height: 120px;
+  resize: vertical;
+}
+
+.control[aria-invalid='true'] {
+  border-color: var(--error);
+  box-shadow: inset 0 -1px 0 var(--error);
+}
+
+.fieldset {
+  margin: 0 0 18px;
+  padding: 0;
+  border: 0;
+}
+
+.fieldset__legend {
+  margin-bottom: 8px;
+  padding: 0;
+}
+
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 32px;
+  font-size: 15px;
+}
+
+.check input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 1px 0 0;
+  accent-color: var(--ink);
+}
+
+.check-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* ---------------------------------------------------------------------------------
+ * Notices (#eef6f4, §6.4) and one-off flash messages after a form post.
+ * ------------------------------------------------------------------------------- */
+.notice {
+  padding: 14px 18px;
+  border-radius: 12px;
+  background: var(--note);
+  color: var(--ink);
+}
+
+.notice > :last-child {
+  margin-bottom: 0;
+}
+
+.notice--error {
+  background: var(--error-bg);
+  color: var(--error);
+}
+
+.flash {
+  width: min(var(--max), 100% - 2 * var(--gutter));
+  margin: 18px auto;
+  padding: 12px 16px;
+  border-left: 4px solid var(--ink);
+  border-radius: 10px;
+  background: var(--note);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.flash--success {
+  border-left-color: var(--lagoon);
+}
+
+.flash--error {
+  border-left-color: var(--error);
+  background: var(--error-bg);
+  color: var(--error);
+}
+
+/* ---------------------------------------------------------------------------------
+ * Progress bars (Project board, project pages, businesses). The fill is ink, not
+ * coral: the bar is a graphic that must reach 3:1 against its track (1.4.11), and
+ * coral on the light track is only ~2:1. The label beside it carries the number.
+ * ------------------------------------------------------------------------------- */
+.progress {
+  display: grid;
+  gap: 6px;
+}
+
+.progress__label {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+progress {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 10px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 99px;
+  background: var(--line);
+  color: var(--ink);
+}
+
+progress::-webkit-progress-bar {
+  border-radius: 99px;
+  background: var(--line);
+}
+
+progress::-webkit-progress-value {
+  border-radius: 99px;
+  background: var(--ink);
+}
+
+progress::-moz-progress-bar {
+  border-radius: 99px;
+  background: var(--ink);
+}
+
+.surface-dark progress,
+.surface-dark progress::-webkit-progress-bar {
+  background: rgba(232, 242, 240, 0.2);
+}
+
+.surface-dark progress::-webkit-progress-value {
+  background: var(--lagoon);
+}
+
+.surface-dark progress::-moz-progress-bar {
+  background: var(--lagoon);
+}
+
+/* ---------------------------------------------------------------------------------
+ * Status badges. The words carry the meaning (never colour alone, 1.4.1); the dot is
+ * decoration. Text is ink on #eef6f4 (13:1) or error red on its tint (6:1).
+ * ------------------------------------------------------------------------------- */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 2px 10px;
+  border-radius: 99px;
+  background: var(--note);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.badge::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.badge--planned::before {
+  border: 2px solid var(--muted);
+  background: transparent;
+}
+
+.badge--active::before,
+.badge--due::before {
+  background: var(--accent);
+}
+
+.badge--completed::before,
+.badge--done::before {
+  background: var(--ink);
+}
+
+.badge--paused::before,
+.badge--skipped::before,
+.badge--upcoming::before {
+  background: var(--muted);
+}
+
+.badge--waiting::before {
+  border: 2px dashed var(--ink);
+  background: transparent;
+}
+
+.badge--overdue {
+  background: var(--error-bg);
+  color: var(--error);
+}
+
+.badge--overdue::before {
+  background: var(--error);
+}
+
+/* "Example" on every sample record (§2.3): neutral and dashed, so it never reads as
+   a status. Lagoon on dark, like the prototype's chip. */
+.badge--example {
+  border: 1px dashed var(--muted);
+  background: #fff;
+  color: var(--muted);
+}
+
+.badge--example::before {
+  display: none;
+}
+
+.surface-dark .badge--example {
+  border: 1px solid rgba(95, 211, 198, 0.45);
+  background: transparent;
+  color: var(--lagoon);
+}
+
+/* "As of {date}" lines under numbers from data (§2.2). */
+.as-of {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.surface-dark .as-of {
+  color: var(--text2);
+}
+
+/* Staff preview only (§8.3): ink on sand is 11:1 and reads as "not the real page". */
+.draft-ribbon {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 60;
+  max-width: calc(100% - 24px);
+  margin: 0;
+  padding: 8px 16px;
+  border: 2px dashed var(--ink);
+  border-radius: 12px;
+  background: var(--sand);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------------------------------------
+ * Editor markers (§8.3, §8.8). cms.js only emits badges and data-cms-type in edit
+ * mode, so these never reach visitors or the plain preview. Ink on sand (11:1) and
+ * paper on ink keep the badges readable on light and dark sections alike.
+ * ------------------------------------------------------------------------------- */
+.cms-badge {
+  display: inline-block;
+  margin: 0 0 0 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font: 600 13px/1.4 var(--font-body);
+  letter-spacing: 0;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.cms-badge--placeholder {
+  border: 1px dashed var(--ink);
+  background: var(--sand);
+  color: var(--ink);
+}
+
+.cms-badge--draft {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+[data-cms-type][data-cms-draft] {
+  outline: 2px dashed var(--muted);
+  outline-offset: 3px;
+}
+
+.cms-empty-image {
+  display: grid;
+  place-items: center;
+  min-height: 160px;
+  padding: 16px;
+  border: 2px dashed var(--muted);
+  border-radius: var(--r);
+  background: var(--media-bg);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------------------------------------
+ * Sign-in screens (bare layout: /login, /invite, /mfa). One narrow card, because
+ * these are used on phones by field staff as often as on desktops.
+ * ------------------------------------------------------------------------------- */
+.bare > main {
+  padding: 0 var(--gutter);
+}
+
+.auth {
+  max-width: 28rem;
+  margin: 48px auto;
+}
+
+.auth__title {
+  margin-bottom: 8px;
+  font: 700 28px/1.2 var(--font-body);
+}
+
+.auth__intro {
+  margin-bottom: 20px;
+  color: var(--muted);
+}
+
+.auth__notice,
+.auth__error {
+  margin-bottom: 18px;
+}
+
+.auth__aside {
+  margin-top: 28px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.auth__steps {
+  display: grid;
+  gap: 18px;
+  margin: 0 0 18px;
+  padding-left: 1.4em;
+}
+
+/* The QR code needs a white quiet zone to scan, whatever the page background. */
+.auth__qr {
+  display: block;
+  margin: 12px 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  background: #fff;
+}
+
+.auth__secret,
+.auth__code,
+.auth__codes code {
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  letter-spacing: 0.08em;
+}
+
+.auth__secret {
+  overflow-wrap: anywhere;
+}
+
+/* Recovery codes are copied by hand onto paper: a code must never break across lines,
+   so the grid drops to one column on phones and shows two where they fit. */
+.auth__codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: 8px 24px;
+  margin: 0 0 24px;
+  padding: 16px 16px 16px 2.2em;
+  border-radius: 12px;
+  background: var(--note);
+  font-size: 15px;
+}
+
+.auth__codes code {
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+@media print {
+  .auth__codes {
+    background: none;
+  }
+}
+
+/* ---------------------------------------------------------------------------------
+ * Motion. Nothing on these pages depends on animation, so reduced motion simply
+ * turns it off (§16).
+ * ------------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

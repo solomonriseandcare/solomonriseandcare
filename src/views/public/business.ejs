@@ -1,0 +1,4 @@
+<%# One SRCA business (§6.3). The route only finds published, visible profiles. Phase 1
+    stub: the business name. Phase 3 adds people employed and progress toward
+    self-sustaining from v_business_figures, start date, stage, photos and stories. -%>
+<%- include("../partials/public/page-hero", { hero: null, heading: business.name, source: { type: "business", id: business.id }, example: business.isExample }) %>

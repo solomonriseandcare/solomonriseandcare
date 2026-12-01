@@ -1,0 +1,33 @@
+<%#
+  Admin top bar: site name, the phone menu button and the user menu (§9.1).
+  Without a shell (see the layout) there is no sidebar, so no menu button either.
+  The menu button is a link to the sidebar's id so it works without JavaScript (the
+  sidebar shows via :target); shell.js turns it into a real toggle with aria-expanded.
+  The user menu is a <details> for the same reason. Sign out is a POST with the CSRF
+  token, so a link on another site cannot sign staff out.
+%>
+<header class="admin-topbar">
+  <% if (shell) { %><a class="admin-topbar__menu" href="#admin-sidebar" data-nav-toggle aria-controls="admin-sidebar">Menu</a><% } %>
+  <a class="admin-topbar__brand" href="/admin">SRCA admin</a>
+  <a class="admin-topbar__site" href="/">View the website</a>
+  <% if (user) { %>
+  <details class="user-menu" data-user-menu>
+    <summary class="user-menu__toggle">
+      <span class="visually-hidden">Account menu for </span><span class="user-menu__name"><%= user.displayName || user.email %></span>
+    </summary>
+    <div class="user-menu__panel">
+      <ul class="user-menu__list">
+        <% if (!shell || shell.canUseAdmin) { %>
+        <li><a href="/admin/account">Your account and sign-in codes</a></li>
+        <li><a href="/admin/guide">Admin guide</a></li>
+        <% } %>
+        <% if (shell?.canUseFieldApp) { %><li><a href="/field/">Open the field app</a></li><% } %>
+      </ul>
+      <form class="user-menu__signout" method="post" action="/logout">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <button type="submit" class="button">Sign out</button>
+      </form>
+    </div>
+  </details>
+  <% } %>
+</header>

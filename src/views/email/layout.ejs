@@ -1,0 +1,36 @@
+<%#
+  The HTML copy of every email (§13: "plain text plus simple HTML"). The words come
+  from the CMS (src/content/pages/emails.js) and arrive here already split into
+  paragraphs of nodes by src/services/email.js, so this file only lays them out and
+  every value goes through EJS's escaping output tag.
+
+  Emails are not web pages: the site's CSP does not apply and mail clients strip
+  external stylesheets, so the few styles live in this one <style> element. There are
+  no images, fonts or tracking pixels (§0 rule 6): nothing loads from anywhere.
+
+  Locals: subject (string), paragraphs (Array<Array<{t:'text'|'br'|'a', v?, href?}>>),
+  footer (string), lang (string).
+%><!doctype html>
+<html lang="<%= lang %>">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title><%= subject %></title>
+<style>
+  body { margin: 0; padding: 24px 16px; background: #fbfcfa; color: #1b2a2f; font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  .email { max-width: 560px; margin: 0 auto; }
+  .email p { margin: 0 0 16px; }
+  .email a { color: #0b5c6b; word-break: break-all; }
+  .email__footer { margin-top: 32px; padding-top: 16px; border-top: 1px solid #d5dcd8; color: #4a5a5f; font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="email">
+<% for (const para of paragraphs) { %>
+<p><% for (const n of para) { %><% if (n.t === 'br') { %><br><% } else if (n.t === 'a') { %><a href="<%= n.href %>"><%= n.v %></a><% } else { %><%= n.v %><% } %><% } %></p>
+<% } %>
+<p class="email__footer"><%= footer %></p>
+</div>
+</body>
+</html>

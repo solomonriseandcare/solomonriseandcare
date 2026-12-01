@@ -1,0 +1,57 @@
+<%#
+  Public layout: skip link, top bar (§6.1), the page, footer (§6.2).
+  Receives `body` (the rendered view) plus every local the view got. Optional locals:
+    title        page name for the browser tab, already read from the CMS
+    description  meta description, already read from the CMS
+    bodyClass    extra <body> classes; 'site--map' floats the top bar over the Home map (§7.1)
+    styles       extra stylesheets under public/, e.g. ['/css/tour.css']
+    scripts      extra ES modules under public/, e.g. ['/js/site/forms.js']
+  The CSP (§15) forbids inline code and style attributes: pages pass data in
+  <script type="application/json"> and style with classes.
+-%>
+<%
+  const tabTitle = locals.title
+    ? cms.value('global.meta.title_pattern', { vars: { name: locals.title } })
+    : cms.value('global.brand.full_name');
+-%>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= tabTitle %></title>
+<% if (locals.description) { -%>
+  <meta name="description" content="<%= locals.description %>">
+<% } -%>
+  <meta name="theme-color" content="#041e26">
+  <%# Body text font only: every page uses it, and preloading saves one round trip on slow 3G (§16). -%>
+  <link rel="preload" href="/fonts/figtree-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="<%= asset('/css/site.css') %>">
+<% for (const href of locals.styles ?? []) { -%>
+  <link rel="stylesheet" href="<%= asset(href) %>">
+<% } -%>
+  <script type="module" src="<%= asset('/js/site/nav.js') %>"></script>
+<% for (const src of locals.scripts ?? []) { -%>
+  <script type="module" src="<%= asset(src) %>"></script>
+<% } -%>
+</head>
+<body class="site<%= locals.bodyClass ? ` ${locals.bodyClass}` : '' %>">
+  <%- cms.text('global.skip_link', { tag: 'a', attrs: { class: 'skip-link', href: '#main' } }) %>
+  <%- include('../partials/public/topbar') %>
+  <main id="main" tabindex="-1">
+<% if (locals.flash) { -%>
+    <div class="flash flash--<%= flash.type %>" role="status"><%= flash.message %></div>
+<% } -%>
+    <%- body %>
+  </main>
+  <%- include('../partials/public/footer') %>
+<%
+  // §8.3: a preview that shows unpublished drafts says so. Checked after the footer so
+  // drafts in the chrome count too. Only signed-in staff ever reach preview mode, so
+  // the wording is editor chrome, like the CMS's own "Draft" badges in cms.js.
+  if (locals.previewMode && cms.draftsShown() > 0) {
+-%>
+  <p class="draft-ribbon" role="status">Draft: this preview shows changes that are not published yet</p>
+<% } -%>
+</body>
+</html>

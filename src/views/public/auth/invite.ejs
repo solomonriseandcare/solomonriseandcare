@@ -1,0 +1,35 @@
+<%# Accepting an invite (§9.11): name and password; MFA set-up follows on /mfa.
+    The email is shown as a read-only field with autocomplete="username" so password
+    managers save the new password against the right account. %>
+<section class="auth" aria-labelledby="auth-title">
+  <%- cms.text('auth.invite.title', { tag: 'h1', attrs: { id: 'auth-title', class: 'auth__title' } }) %>
+  <%- cms.text('auth.invite.intro', { tag: 'p', attrs: { class: 'auth__intro' } }) %>
+  <%- include('_error', { error }) %>
+  <form class="form auth__form" method="post" action="/invite/<%= token %>">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="field">
+      <label class="field__label" for="invite-email"><%- cms.text('auth.invite.email_label') %></label>
+      <input class="control" id="invite-email" type="email" autocomplete="username" readonly value="<%= email %>">
+    </div>
+    <div class="field">
+      <label class="field__label" for="invite-name"><%- cms.text('auth.invite.name_label') %></label>
+      <input class="control" id="invite-name" name="displayName" type="text" autocomplete="name" maxlength="120" required
+             value="<%= displayName %>"<% if (error === 'auth.invite.error_name') { %> aria-describedby="form-error" aria-invalid="true"<% } %>>
+    </div>
+    <div class="field">
+      <label class="field__label" for="invite-password"><%- cms.text('auth.invite.password_label') %></label>
+      <%- cms.text('auth.invite.password_help', { tag: 'p', attrs: { class: 'field__help', id: 'invite-password-help' } }) %>
+      <input class="control" id="invite-password" name="password" type="password" autocomplete="new-password" minlength="12"
+             maxlength="1024" required
+             aria-describedby="invite-password-help<% if (error && error !== 'auth.invite.error_name') { %> form-error<% } %>"<% if (error && error !== 'auth.invite.error_name') { %> aria-invalid="true"<% } %>>
+    </div>
+    <div class="field">
+      <label class="field__label" for="invite-confirm"><%- cms.text('auth.invite.confirm_label') %></label>
+      <input class="control" id="invite-confirm" name="passwordConfirm" type="password" autocomplete="new-password" minlength="12"
+             maxlength="1024" required<% if (error === 'auth.invite.error_mismatch') { %> aria-describedby="form-error" aria-invalid="true"<% } %>>
+    </div>
+    <div class="button-row">
+      <button class="button button--primary" type="submit"><%- cms.text('auth.invite.submit') %></button>
+    </div>
+  </form>
+</section>

@@ -1,0 +1,20 @@
+<%#
+  The role checkboxes shared by "Invite someone" and "Change what they can do".
+  Locals: roles [{key,label,help}], selected [keys], error (string|undefined), legend.
+  public/js/admin/team.js shows the "choose at least one" message before submitting;
+  the server checks it again.
+%>
+<fieldset class="fieldset" data-roles<% if (error) { %> aria-describedby="roles-error"<% } %>>
+  <legend class="fieldset__legend"><%= legend %></legend>
+  <p class="field__help">Choose one or more. A person can hold several roles.</p>
+  <p class="field__error" id="roles-error" data-roles-error<% if (!error) { %> hidden<% } %>><%= error || 'Choose at least one role.' %></p>
+  <ul class="check-list">
+    <% for (const r of roles) { %>
+    <li class="check">
+      <input type="checkbox" id="role-<%= r.key %>" name="roles" value="<%= r.key %>" aria-describedby="role-<%= r.key %>-help"<% if (selected.includes(r.key)) { %> checked<% } %>>
+      <label for="role-<%= r.key %>"><strong><%= r.label %></strong></label>
+      <span class="field__help" id="role-<%= r.key %>-help"><%= r.help %></span>
+    </li>
+    <% } %>
+  </ul>
+</fieldset>
