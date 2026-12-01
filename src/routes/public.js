@@ -1014,7 +1014,9 @@ function recordBanner(photo, fallbackPage) {
 // The Our businesses list page was retired at the user's request (2026-12-01): its
 // address sends visitors to Our impact's project list, so an old link still lands
 // somewhere useful. Each business's own page below is unchanged.
-router.get('/our-businesses', (req, res) => res.redirect(301, '/about/impact#our-work'));
+// 302, not 301: browsers keep a 301 for good, and the list may come back when SRCA's
+// businesses open (DECISIONS §49).
+router.get('/our-businesses', (req, res) => res.redirect(302, '/about/impact#our-work'));
 
 router.get('/our-businesses/:slug', async (req, res) => {
   const slug = parseSlug(req.params.slug);

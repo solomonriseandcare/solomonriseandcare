@@ -3079,6 +3079,8 @@ sections.
     closing line), in the same edited voice. Formatted text can't hold headings, so they
     are blocks of their own rather than bold labels inside the mission.
   - `about.history.photo`: a photo of Corey and Janis beside Our history.
+    The user kept this small portrait (2026-12-01): the larger photos of the couple in the
+    team materials are group shots, mostly of other people, at the 220 px circle.
   - Our founders: `about.founders.heading` and, for each of Corey and Janis,
     `about.founders.{corey,janis}.photo`, `.name`, `.role` ("Co-founder") and `.bio`
     (SRCA's Founders Bio, in full sentences).
@@ -3149,12 +3151,14 @@ The user asked for these changes on 2026-12-01, one at a time, after §48.
   keys (`about.legal.heading`, `about.legal.body`) so nothing published is lost; their
   registry page is now Accountability. About's "At a glance" is renamed
   **Organization details** and holds the team size and where SRCA is based.
-- **The Our businesses list page is retired.** `/our-businesses` answers 301 to
-  `/about/impact#our-work`, so old links still land on the projects. Each business's
+- **The Our businesses list page is retired.** `/our-businesses` answers 302 to
+  `/about/impact#our-work`, so old links still land on the projects. It is a 302, not a
+  301, because browsers keep a 301 for good and the list may come back when SRCA's
+  businesses open. Each business's
   own page (`/our-businesses/:slug`) stays, linked from its project. The list's view is
   gone; its registry blocks stay so its words are not lost. Approvals' page order drops
   "Our businesses". The shared page finder (`tests/e2e/helpers/site-pages.js`) skips
-  301 and 308 answers: a redirect is not a page, and where it points is checked in its
+  301, 302, 307 and 308 answers: a redirect is not a page, and where it points is checked in its
   own right.
 - **Footer.** The Our work, Our businesses and University project board links left the
   footer. The project board is still in the Get involved menu, and the Our work pages
@@ -3209,9 +3213,23 @@ The user asked for these changes on 2026-12-01, one at a time, after §48.
   (decorative, so the screen's words stay all CMS text); the stylesheet test now
   accepts self-hosted `/brand/` files beside `/fonts/`.
 - Tests: `tests/api/public-pages.test.js` (Organization details in the About outline,
-  legal status first on Accountability, the contact link, the 301, Contact's plain
+  legal status first on Accountability, the contact link, the 302, Contact's plain
   form), `tests/api/forms.test.js` (a Contact message is filed as "Other" with nothing
   about money kept),
   `tests/api/pages.test.js` (footer links, the stylesheet's files),
   `tests/api/client-content.test.js` (legal status on Accountability) and the page lists
   in `page-banners`, `content-coverage`, `a11y-public` and `foundation`.
+- **Review fixes before the 2026-12-01 deploy.** Four things from the review of this pass
+  were fixed before it went to the preview:
+  - The business pages' registry page is named `Business pages`, matching Approvals' page
+    order, so they are back in Website → Edit pages. A test checks that every named page
+    in the order exists in the registry.
+  - "Scroll to explore" carries the same dark text halo as the tour's HUD, because it now
+    stays over the map (bare text over land was about 2.9:1).
+  - Governance, Contact and the two goals blocks are the team's arrangement or wording,
+    so the loader publishes them with their own change notes (`EDITED_NOTE`,
+    `GOALS_NOTE`) instead of "SRCA's own words".
+  - `/our-businesses` answers 302 rather than 301, as described above.
+  The "Draft for SRCA review" notices on Privacy and Accessibility stay; the user never
+  asked to remove them, and SRCA has not reviewed either text.
+
