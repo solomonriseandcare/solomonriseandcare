@@ -381,6 +381,21 @@ before(async () => {
   // As server.js does at boot (§8.1): every declared key gets its published version 1,
   // so pages render from the database exactly as in production.
   await syncRegistry();
+  // A problem with no funding, so the crawl also reaches the submission form (the demo
+  // seed's problems all have funding and show the application form).
+  const pillar = await db('pillars').orderBy('sort_order').first('id');
+  await db('open_problems').insert({
+    slug: 'coverage-no-funding',
+    title: 'Coverage problem with no funding',
+    summary: 'A summary.',
+    details: 'Some details.',
+    pillar_id: pillar.id,
+    funding_available_usd: null,
+    applications_open_at: db.raw("now() - interval '1 day'"),
+    applications_close_at: db.raw("now() + interval '30 days'"),
+    status: 'open',
+    is_example: true,
+  });
   rules = { ...(await cmsRules()), isRecordText: await recordRule() };
   routes = await publicRoutes(ROOT_DIR);
   // Records the site never links to: an invite link and an applicant's portal link
@@ -429,6 +444,7 @@ test('the routers list every §6.3 page, and each dynamic route has real records
     assert.ok(routes.includes(pattern), `${pattern} is a public route`);
     assert.ok(pages.some((p) => p.pattern === pattern && p.status === 200), `${pattern} has at least one published record to render`);
   }
+  assert.ok(pages.some((p) => p.path.endsWith('/apply/coverage-no-funding') && p.status === 200), 'the submission form is crawled');
   assert.equal(pages.filter((p) => p.pattern === '/our-work/:pillar' && p.status === 200).length, 3, 'all three pillar pages');
 });
 

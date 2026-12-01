@@ -509,8 +509,9 @@ const projectStarter = (app) => ({
   projectTypeId: '',
   provinceId: '',
   areaLabel: '',
-  startDate: app.proposedStart,
-  endDate: app.proposedEnd,
+  // A submission has no proposed dates: staff fill them in.
+  startDate: app.proposedStart ?? '',
+  endDate: app.proposedEnd ?? '',
 });
 
 const canCreateProject = [canManage, requireCan('projects.edit')];

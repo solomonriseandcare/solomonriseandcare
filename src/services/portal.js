@@ -57,6 +57,7 @@ export const APPLICATION_LIMITS = Object.freeze({
   facultyAdvisor: 200,
   teamSize: 100,
   proposalSummary: 3000,
+  workLink: 500,
   // numeric(12,2)
   amount: 9_999_999_999.99,
   proposalBytes: LIMITS.pdf,
@@ -205,8 +206,18 @@ async function staffZone() {
 // ---------------------------------------------------------------------------------
 // The public board page (§6.3 University project board)
 
+/**
+ * What a problem takes (team request, 2026-12-01): one with funding takes applications
+ * for it, before the work; one without funding (none set, or 0) takes submissions of
+ * finished work.
+ * @param {string|number|null} funding open_problems.funding_available_usd
+ * @returns {'application'|'submission'}
+ */
+export const problemKind = (funding) => (funding != null && Number(funding) > 0 ? 'application' : 'submission');
+
 function toProblem(row, tz) {
   return {
+    kind: problemKind(row.funding_available_usd),
     id: row.id,
     slug: row.slug,
     title: row.title,
@@ -347,11 +358,14 @@ const applicationSchema = z
     university: z.string().trim().min(1).max(APPLICATION_LIMITS.university),
     program: z.string().trim().min(1).max(APPLICATION_LIMITS.program),
     facultyAdvisor: z.string().trim().max(APPLICATION_LIMITS.facultyAdvisor).nullable().default(null),
-    teamSize: z.number().int().min(1).max(APPLICATION_LIMITS.teamSize),
+    // 'submission' leaves the four funding answers out (null) and may carry a link.
+    kind: z.enum(['application', 'submission']).default('application'),
+    teamSize: z.number().int().min(1).max(APPLICATION_LIMITS.teamSize).nullable().default(null),
     proposalSummary: z.string().trim().min(1).max(APPLICATION_LIMITS.proposalSummary),
-    requestedAmountUsd: z.number().min(0).max(APPLICATION_LIMITS.amount),
-    proposedStart: isoDate,
-    proposedEnd: isoDate,
+    workLink: z.string().trim().max(APPLICATION_LIMITS.workLink).regex(/^https?:\/\/\S+$/i).nullable().default(null),
+    requestedAmountUsd: z.number().min(0).max(APPLICATION_LIMITS.amount).nullable().default(null),
+    proposedStart: isoDate.nullable().default(null),
+    proposedEnd: isoDate.nullable().default(null),
     countryCode: z.string().length(2),
     region: z.string().max(100).nullable().default(null),
     consent: z.literal(true),
@@ -359,7 +373,16 @@ const applicationSchema = z
     isExample: z.boolean().default(false),
   })
   .strict()
-  .refine((v) => v.proposedEnd >= v.proposedStart, { path: ['proposedEnd'], message: 'The end date is before the start date.' });
+  .superRefine((v, ctx) => {
+    const issue = (path, message) => ctx.addIssue({ code: 'custom', path: [path], message });
+    if (v.kind === 'application') {
+      for (const f of ['teamSize', 'requestedAmountUsd', 'proposedStart', 'proposedEnd']) if (v[f] == null) issue(f, 'An application needs this answer.');
+      if (v.proposedStart && v.proposedEnd && v.proposedEnd < v.proposedStart) issue('proposedEnd', 'The end date is before the start date.');
+      if (v.workLink != null) issue('workLink', 'Only a submission carries a link.');
+    } else {
+      for (const f of ['requestedAmountUsd', 'proposedStart', 'proposedEnd']) if (v[f] != null) issue(f, 'A submission asks for no funding.');
+    }
+  });
 
 /** A file name as the applicant's computer called it, for staff and the portal's list. */
 function cleanFileName(name) {
@@ -446,12 +469,13 @@ async function matchApplicant(trx, { name, email, university, countryCode, regio
 /** What staff read in the CRM's Spam filter for an application that looked like spam. */
 function spamInquiryMessage(data, problemTitle) {
   const lines = [
-    `University application for "${problemTitle}". It looked like spam, so it was not added to the University board and no file was kept.`,
-    `Team: ${data.teamName} (${data.teamSize})`,
+    `University ${data.kind === 'submission' ? 'submission' : 'application'} for "${problemTitle}". It looked like spam, so it was not added to the University board and no file was kept.`,
+    data.teamSize ? `Team: ${data.teamName} (${data.teamSize})` : `Team: ${data.teamName}`,
     `University and program: ${data.university}, ${data.program}`,
     data.facultyAdvisor ? `Faculty advisor: ${data.facultyAdvisor}` : null,
-    `Amount asked for: US$${formatUsd(data.requestedAmountUsd)}`,
-    `Proposed dates: ${data.proposedStart} to ${data.proposedEnd}`,
+    data.requestedAmountUsd != null ? `Amount asked for: US$${formatUsd(data.requestedAmountUsd)}` : null,
+    data.proposedStart ? `Proposed dates: ${data.proposedStart} to ${data.proposedEnd}` : null,
+    data.workLink ? `Link to their work: ${data.workLink}` : null,
     '',
     data.proposalSummary,
   ];
@@ -512,9 +536,13 @@ async function recordSpamApplication(data, problem, { ipHash, reason }) {
  * @throws {HttpError} 409 problem_closed when the problem stopped taking applications;
  *   the media.js upload errors (400 file_missing, 413 too_large, 422 unsupported_file)
  */
-export async function submitApplication(input, { proposal, proposalName = null, ipHash = null, spamReason = null, req = null }) {
+export async function submitApplication(input, { proposal = null, proposalName = null, ipHash = null, spamReason = null, req = null }) {
   const data = applicationSchema.parse({ ...input, email: normalizeEmail(input.email) });
-  const file = validateUpload(proposal, { allowed: ['application/pdf'], maxBytes: APPLICATION_LIMITS.proposalBytes, label: 'proposal' });
+  // An application's PDF proposal is required; a submission's PDF is optional, but a
+  // submission must show the work somehow: a link, a PDF or both.
+  const hasFile = Buffer.isBuffer(proposal) && proposal.length > 0;
+  if (data.kind === 'submission' && !hasFile && !data.workLink) throw new HttpError(422, 'work_missing', 'Add a link to your work or attach a PDF.');
+  const file = data.kind === 'application' || hasFile ? validateUpload(proposal, { allowed: ['application/pdf'], maxBytes: APPLICATION_LIMITS.proposalBytes, label: 'proposal' }) : null;
 
   const result = await db.transaction(async (trx) => {
     // Locked for share so a problem closed by staff while this runs is either seen as
@@ -525,8 +553,11 @@ export async function submitApplication(input, { proposal, proposalName = null, 
       .whereRaw(ACCEPTING('p'))
       .whereRaw(SHOWN('p'))
       .forShare('p')
-      .first('p.id', 'p.title', 'p.is_example', 'pl.key as pillar_key');
+      .first('p.id', 'p.title', 'p.is_example', 'p.funding_available_usd', 'pl.key as pillar_key');
     if (!problem) throw new HttpError(409, 'problem_closed', 'This problem is no longer taking applications.');
+    // Staff changed the problem's funding while the team filled in the form, so it now
+    // takes the other kind of answer: the team looks again rather than sending the wrong one.
+    if (problemKind(problem.funding_available_usd) !== data.kind) throw new HttpError(409, 'problem_changed', 'This problem changed while you were filling in the form.');
 
     // The same lock the inquiry intake takes, so an inquiry and an application from one
     // new address at the same moment can't create two contacts for it.
@@ -556,26 +587,31 @@ export async function submitApplication(input, { proposal, proposalName = null, 
       isExample: data.isExample,
     });
 
-    const { inserted, id: mediaId } = await insertMedia(
-      trx,
-      {
-        kind: 'document',
-        mime_type: file.mimeType,
-        byte_size: file.byteSize,
-        sha256: file.sha256,
-        caption: cleanFileName(proposalName),
-        keep_internal: true,
-        review_status: 'pending',
-        is_example: data.isExample || problem.is_example,
-      },
-      { data: proposal },
-    );
-    if (!inserted) throw new Error('portal: the proposal file could not be stored');
+    let mediaId = null;
+    if (file) {
+      const stored = await insertMedia(
+        trx,
+        {
+          kind: 'document',
+          mime_type: file.mimeType,
+          byte_size: file.byteSize,
+          sha256: file.sha256,
+          caption: cleanFileName(proposalName),
+          keep_internal: true,
+          review_status: 'pending',
+          is_example: data.isExample || problem.is_example,
+        },
+        { data: proposal },
+      );
+      if (!stored.inserted) throw new Error('portal: the proposal file could not be stored');
+      mediaId = stored.id;
+    }
 
     const { token, hash } = newToken();
     const [application] = await trx('applications')
       .insert({
         problem_id: problem.id,
+        kind: data.kind,
         record_id: match.recordId,
         contact_id: match.contactId,
         team_name: data.teamName,
@@ -584,6 +620,7 @@ export async function submitApplication(input, { proposal, proposalName = null, 
         faculty_advisor: data.facultyAdvisor || null,
         team_size: data.teamSize,
         proposal_summary: data.proposalSummary,
+        work_link: data.workLink,
         requested_amount_usd: data.requestedAmountUsd,
         proposed_start: data.proposedStart,
         proposed_end: data.proposedEnd,
@@ -593,12 +630,15 @@ export async function submitApplication(input, { proposal, proposalName = null, 
         is_example: data.isExample || problem.is_example,
       })
       .returning(['id']);
-    await trx('application_files').insert({ application_id: application.id, media_id: mediaId });
+    if (mediaId) await trx('application_files').insert({ application_id: application.id, media_id: mediaId });
 
     await trx('crm_notes').insert({
       record_id: match.recordId,
       kind: 'system',
-      body: `${data.name} applied to the open problem "${problem.title}" for the team "${data.teamName}" (application #${application.id}).`,
+      body:
+        data.kind === 'submission'
+          ? `${data.name} submitted the team "${data.teamName}"'s work on the open problem "${problem.title}" (submission #${application.id}).`
+          : `${data.name} applied to the open problem "${problem.title}" for the team "${data.teamName}" (application #${application.id}).`,
     });
 
     // No personal details in the audit row (the application holds them); who and what.
@@ -609,6 +649,7 @@ export async function submitApplication(input, { proposal, proposalName = null, 
         entityType: 'application',
         entityId: application.id,
         after: {
+          kind: data.kind,
           problemId: problem.id,
           recordId: match.recordId,
           contactId: match.contactId,
@@ -634,7 +675,7 @@ export async function submitApplication(input, { proposal, proposalName = null, 
   out.email = await sendApplicantEmail({
     to: data.email,
     name: data.name,
-    templateKey: 'applicant_confirmation',
+    templateKey: data.kind === 'submission' ? 'submission_confirmation' : 'applicant_confirmation',
     data: { problem: problemTitle, link: portalUrl(result.token) },
     applicationId: result.applicationId,
   });
