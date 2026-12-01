@@ -7,7 +7,6 @@
 //   - at every stop the connector line runs from the open card to that stop's pin, and
 //     the pin, the card's pill, its footer and the live region carry the same number
 //     and project (§7.8);
-//   - Featured projects → "Show on map" scrolls to that stop;
 //   - reduced motion works whether it comes from the system setting or from the page's
 //     own "Reduce motion" toggle and its srca_motion cookie (§7.11).
 //
@@ -57,10 +56,9 @@ const VIEWPORTS = [
 
 // A tour card, found by the stop it belongs to (data-i).
 const card = (page, i) => page.locator(`#cards .card[data-i="${i}"]`);
-// Featured projects → "Show on map" for stop i: a link outside the tour that sends it
-// to that stop, on the desktop and on a phone alike.
-const showOnMap = (page, tour, i) =>
-  page.locator('#featured #grid .item').nth(i).getByRole('link', { name: tour.strings['home.featured.show_on_map'], exact: true });
+// Stop i's map pin, the way to a stop on the desktop and on a phone alike (the rail is
+// desktop-only). Clicked by its event, since an open card can sit over another pin.
+const pinClick = (page, i) => page.locator(`#pins .pin[data-go="${i}"]`).dispatchEvent('click');
 
 /**
  * Scroll straight to y, as a visitor dragging the scrollbar would, then wait until the
@@ -244,28 +242,6 @@ for (const vp of VIEWPORTS) {
       });
     }
 
-    test('Featured projects: "Show on map" scrolls to that stop', async ({ page }) => {
-      test.setTimeout(180_000);
-      await openTour(page);
-      const tour = await tourModel(page);
-      const items = page.locator('#featured #grid .item');
-      await expect(items).toHaveCount(tour.n);
-
-      for (let i = 0; i < tour.n; i += 1) {
-        // From the Featured section itself, below the tour, where no magnetic stop can
-        // pull the page away while the visitor reaches for the button.
-        await page.locator('#featured').evaluate((el) => el.scrollIntoView());
-        await settle(page);
-        const item = items.nth(i);
-        // The list is the tour in the same order, with the same stop numbers (§7.8 rule 1).
-        await expect(item.locator('h3')).toHaveText(tour.pins[i].title);
-        await expect(item.locator('.pill .num')).toHaveText(String(i + 1));
-        await item.getByRole('link', { name: tour.strings['home.featured.show_on_map'], exact: true }).click();
-        await expectStop(page, tour, i, `"Show on map" on featured project ${i + 1}`);
-        await expectNumbersMatch(page, tour, i);
-      }
-    });
-
     test('reduced motion from the system setting: no smoothing or snapping, a still camera that cuts, cards that only fade', async ({ page }) => {
       test.setTimeout(120_000);
       await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -347,11 +323,11 @@ for (const vp of VIEWPORTS) {
         expect((await measureConnector(page, 1)).line, 'no line while the card is under half open').toBeLessThan(0.5);
       });
 
-      await test.step('"Show on map" jumps straight to each stop', async () => {
+      await test.step('a pin jumps straight to its stop', async () => {
         for (let i = 0; i < tour.n; i += 1) {
-          await showOnMap(page, tour, i).click();
-          await expectAtOnce(page, yAt(tour, tour.hold[i]), `"Show on map" for stop ${i + 1}`);
-          await expectStop(page, tour, i, `"Show on map" for stop ${i + 1}`);
+          await pinClick(page, i);
+          await expectAtOnce(page, yAt(tour, tour.hold[i]), `pin ${i + 1}`);
+          await expectStop(page, tour, i, `pin ${i + 1}`);
         }
         await jumpTo(page, yAt(tour, tour.outroP));
         await expectOutro(page, 'Scrolling to the end');
@@ -391,9 +367,9 @@ for (const vp of VIEWPORTS) {
         const tour = await tourModel(page);
         await jumpTo(page, yAt(tour, tour.hold[0]));
         await expectStop(page, tour, 0, 'Scrolling');
-        await showOnMap(page, tour, 1).click();
-        await expectAtOnce(page, yAt(tour, tour.hold[1]), '"Show on map"');
-        await expectStop(page, tour, 1, '"Show on map"');
+        await pinClick(page, 1);
+        await expectAtOnce(page, yAt(tour, tour.hold[1]), 'pin 2');
+        await expectStop(page, tour, 1, 'pin 2');
       });
 
       await test.step('the choice survives a reload', async () => {

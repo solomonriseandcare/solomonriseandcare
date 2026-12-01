@@ -3,6 +3,13 @@
   SRCA Field app shell (§10). Static on purpose: the service worker serves this file
   from its cache with no signal, and the CSP (§15) allows no inline script or style,
   so app.js fills in every word from strings.js (data-t attributes) and draws the screens.
+
+  First load on a slow link: the "Opening…" line ships in the HTML (app.js still
+  re-fills it from strings.js), so something shows as soon as the page and its CSS
+  arrive instead of after every module has loaded. Every module app.js needs is
+  preloaded here, so the browser fetches them all at once rather than one import
+  level at a time (each level is a full round trip on 3G). Measured in
+  docs/PERFORMANCE.md.
 -->
 <html lang="en">
 <head>
@@ -19,6 +26,11 @@
 <link rel="modulepreload" href="/field/idb.js">
 <link rel="modulepreload" href="/field/strings.js">
 <link rel="modulepreload" href="/field/ui.js">
+<link rel="modulepreload" href="/field/version.js">
+<link rel="modulepreload" href="/field/photo.js">
+<link rel="modulepreload" href="/field/photo-worker.js">
+<link rel="modulepreload" href="/field/minimap.js">
+<link rel="modulepreload" href="/js/map/coastline.js">
 <script type="module" src="/field/app.js"></script>
 </head>
 <body>
@@ -48,7 +60,7 @@
   </div>
 </div>
 <main id="main" class="main" tabindex="-1">
-  <p id="opening" class="opening" data-t="app.opening"></p>
+  <p id="opening" class="opening" data-t="app.opening">Opening…</p>
   <section id="screen-home" class="screen" data-testid="screen-home" hidden></section>
   <section id="screen-projects" class="screen" data-testid="screen-projects" hidden></section>
   <section id="screen-project" class="screen" data-testid="screen-project" hidden></section>

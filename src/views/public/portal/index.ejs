@@ -1,0 +1,192 @@
+<%#
+  An applicant's private page (§9.10 "Applicant portal"),
+  /get-involved/universities/my/:token: status, the decision note, the milestones with
+  their due dates, amounts and status, a progress report form for each milestone that
+  takes one, and "Email me a new link".
+
+  The application and its milestones are records (data-cms-source); every fixed word
+  is a block in src/content/pages/universities.js. The lead contact's name and email
+  are not shown: whoever holds the link sees the application, not who sent it.
+
+  Locals (src/routes/site/universities.js):
+    application  services/portal.js loadPortal()
+    reportForm   { actionFor(milestoneId), milestoneId, body, errors, limits }: the
+                 report sent back for fixing, if any, belongs to milestoneId
+    linkForm     see _new-link.ejs
+  Report forms are multipart, so the CSRF token rides in the action address.
+-%>
+<%
+  const a = application;
+  const rf = reportForm;
+  const APP_BADGE = { submitted: 'waiting', under_review: 'waiting', approved: 'active', declined: 'paused', withdrawn: 'skipped', completed: 'completed' };
+  const MILESTONE_BADGE = { planned: 'planned', report_due: 'due', report_submitted: 'waiting', approved: 'done', funds_released: 'completed', cancelled: 'skipped' };
+  const REPORT_BADGE = { submitted: 'waiting', accepted: 'done', changes_requested: 'overdue' };
+  const lines = (s) => String(s ?? '').split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  const showMilestones = a.milestones.length > 0 || a.status === 'approved' || a.status === 'completed';
+  const reportMessages = ['summary', 'body', 'body_long', 'files_count', 'file_type', 'file_size'];
+  const config = {
+    kind: 'report',
+    maxBytes: rf.limits.fileBytes,
+    maxFiles: rf.limits.files,
+    maxBody: rf.limits.body,
+    types: rf.limits.types,
+    messages: Object.fromEntries(reportMessages.map((n) => [n, { key: `universities.portal.report.errors.${n}`, text: cms.value(`universities.portal.report.errors.${n}`) }])),
+  };
+-%>
+<section class="page-hero surface-dark">
+  <div class="wrap">
+<% if (a.isExample) { -%>
+    <p class="page-hero__meta"><%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %></p>
+<% } -%>
+    <%- cms.text('universities.portal.title', { tag: 'h1', attrs: { class: 'page-hero__title' } }) %>
+    <%- cms.text('universities.portal.private_note', { tag: 'p', attrs: { class: 'page-hero__intro' } }) %>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="portal-summary-heading">
+  <div class="wrap stack"<%- cms.source('application', a.id) %>>
+    <h2 id="portal-summary-heading"><%- cms.text('universities.portal.problem_label') %> <span<%- cms.source('open_problem', a.problem.id) %>><%= a.problem.title %></span></h2>
+    <p><%- cms.text('universities.portal.team_label') %> <strong><%= a.teamName %></strong></p>
+    <p><%= a.universityName %></p>
+    <p><%- cms.text('universities.portal.status_label') %> <%- cms.text(`universities.portal.status.${a.status}`, { attrs: { class: `badge badge--${APP_BADGE[a.status] ?? 'waiting'}` } }) %></p>
+<% if (a.submittedText) { -%>
+    <%- cms.text('universities.portal.submitted', { tag: 'p', attrs: { class: 'as-of' }, vars: { date: a.submittedText } }) %>
+<% } -%>
+<% if (a.expiresText) { -%>
+    <%- cms.text('universities.portal.expires', { tag: 'p', attrs: { class: 'as-of' }, vars: { date: a.expiresText } }) %>
+<% } -%>
+  </div>
+</section>
+
+<% if (a.decisionNote) { -%>
+<section class="section section--tight" aria-labelledby="portal-decision-heading">
+  <div class="wrap stack">
+    <%- cms.text('universities.portal.decision_heading', { tag: 'h2', attrs: { id: 'portal-decision-heading' } }) %>
+    <div class="prose"<%- cms.source('application', a.id) %>>
+<% for (const line of lines(a.decisionNote)) { -%>
+      <p><%= line %></p>
+<% } -%>
+    </div>
+  </div>
+</section>
+<% } -%>
+
+<% if (showMilestones) { -%>
+<%# Sand behind white milestone cards; the report forms' muted help text sits on the cards' white. -%>
+<section class="section section--sand" id="milestones" aria-labelledby="portal-milestones-heading">
+  <div class="wrap">
+    <%- cms.text('universities.portal.milestones_heading', { tag: 'h2', attrs: { id: 'portal-milestones-heading' } }) %>
+<% if (a.milestones.length === 0) { -%>
+    <%- cms.text('universities.portal.milestones_empty', { tag: 'p' }) %>
+<% } else { -%>
+    <ol class="card-list stack">
+<% for (const m of a.milestones) {
+     const r = m.report;
+     const mine = rf.milestoneId === m.id;
+     const errs = mine ? rf.errors : {};
+     const errorFields = Object.keys(errs);
+     const fid = `report-${m.id}`;
+     const describedBy = (name, hasHelp) => {
+       const ids = [hasHelp ? `${fid}-${name}-help` : null, errs[name] ? `${fid}-${name}-error` : null].filter(Boolean);
+       return ids.length ? ` aria-describedby="${ids.join(' ')}"` : '';
+     };
+-%>
+      <li class="content-card" id="milestone-<%= m.id %>">
+        <div class="content-card__body"<%- cms.source('milestone', m.id) %>>
+          <h3 class="content-card__title"><%= m.title %></h3>
+          <p class="content-card__meta">
+            <%- cms.text(`universities.portal.milestone_status.${m.status}`, { attrs: { class: `badge badge--${MILESTONE_BADGE[m.status] ?? 'planned'}` } }) %>
+            <%# doc-list__meta draws the "·" between the two, so no punctuation sits outside the CMS. -%>
+            <span class="doc-list__meta"><%- cms.text('universities.portal.milestone_due', { vars: { date: m.dueText } }) %><%- cms.text('universities.portal.milestone_amount', { vars: { count: m.amountText } }) %></span>
+          </p>
+<% for (const line of lines(m.description)) { -%>
+          <p><%= line %></p>
+<% } -%>
+<% if (r) { -%>
+          <div class="stack"<%- cms.source('progress_report', r.id) %>>
+            <h4><%- cms.text('universities.portal.report.heading') %></h4>
+            <p class="content-card__meta">
+              <%- cms.text(`universities.portal.report.status.${r.status}`, { attrs: { class: `badge badge--${REPORT_BADGE[r.status] ?? 'waiting'}` } }) %>
+<% if (r.sentText) { -%>
+              <%- cms.text('universities.portal.report.sent', { vars: { date: r.sentText } }) %>
+<% } -%>
+            </p>
+<% for (const line of lines(r.body)) { -%>
+            <p><%= line %></p>
+<% } -%>
+<% if (r.files.length) { -%>
+            <p><%- cms.text('universities.portal.report.files') %></p>
+            <ul>
+<% for (const file of r.files) { -%>
+              <li<%- cms.source('media', file.id) %>><%= file.name || '' %></li>
+<% } -%>
+            </ul>
+<% } -%>
+<% if (r.comment && r.status !== 'submitted') { -%>
+            <div class="notice">
+              <p><%- cms.text('universities.portal.report.comment') %></p>
+<% for (const line of lines(r.comment)) { -%>
+              <p><%= line %></p>
+<% } -%>
+            </div>
+<% } -%>
+          </div>
+<% } -%>
+<% if (m.canReport) { -%>
+          <form class="form" method="post" enctype="multipart/form-data" action="<%= rf.actionFor(m.id) %>?_csrf=<%= csrfToken %>" data-report-form>
+            <div class="notice notice--error inquiry-form__errors" id="<%= fid %>-errors" role="alert" tabindex="-1" data-error-summary<%- errorFields.length ? ` aria-labelledby="${fid}-errors-title"` : ' hidden' %>>
+<% if (errorFields.length) { -%>
+              <%- cms.text('universities.portal.report.errors.summary', { tag: 'p', attrs: { id: `${fid}-errors-title`, class: 'inquiry-form__errors-title' } }) %>
+              <ul class="inquiry-form__error-list">
+<% for (const name of errorFields) { -%>
+                <li><%- cms.text(`universities.portal.report.errors.${errs[name]}`, { tag: 'a', attrs: { href: name === 'not_open' ? `#milestone-${m.id}` : `#${fid}-${name}`, 'data-error-link': name } }) %></li>
+<% } -%>
+              </ul>
+<% } -%>
+            </div>
+<% if (r) { -%>
+            <%- cms.text('universities.portal.report.resend_note', { tag: 'p' }) %>
+<% } -%>
+            <div class="field">
+              <label class="field__label" for="<%= fid %>-body"><%- cms.text('universities.portal.report.body') %> <%- cms.text('forms.inquiry.required_hint', { attrs: { class: 'field__optional' } }) %></label>
+              <%- cms.text('universities.portal.report.body_help', { tag: 'p', attrs: { class: 'field__help', id: `${fid}-body-help` } }) %>
+<% if (errs.body) { -%>
+              <%- cms.text(`universities.portal.report.errors.${errs.body}`, { tag: 'p', attrs: { class: 'field__error', id: `${fid}-body-error`, 'data-error-for': 'body' } }) %>
+<% } else { -%>
+              <p class="field__error" id="<%= fid %>-body-error" data-error-for="body"></p>
+<% } -%>
+              <textarea class="control" id="<%= fid %>-body" name="body" rows="8" maxlength="<%= rf.limits.body %>" required<%- describedBy('body', true) %><%- errs.body ? ' aria-invalid="true"' : '' %>><%= mine ? rf.body : '' %></textarea>
+            </div>
+            <div class="field">
+              <label class="field__label" for="<%= fid %>-files"><%- cms.text('universities.portal.report.files_label') %> <%- cms.text('universities.apply.optional_hint', { attrs: { class: 'field__optional' } }) %></label>
+              <%- cms.text('universities.portal.report.files_help', { tag: 'p', attrs: { class: 'field__help', id: `${fid}-files-help` } }) %>
+<% if (errs.files) { -%>
+              <%- cms.text(`universities.portal.report.errors.${errs.files}`, { tag: 'p', attrs: { class: 'field__error', id: `${fid}-files-error`, 'data-error-for': 'files' } }) %>
+<% } else { -%>
+              <p class="field__error" id="<%= fid %>-files-error" data-error-for="files"></p>
+<% } -%>
+              <input class="control" id="<%= fid %>-files" name="files" type="file" multiple accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png"<%- describedBy('files', true) %><%- errs.files ? ' aria-invalid="true"' : '' %>>
+            </div>
+            <div class="button-row">
+              <%- cms.text('universities.portal.report.submit', { tag: 'button', attrs: { type: 'submit', class: 'button button--primary' } }) %>
+            </div>
+          </form>
+<% } else if (errs.not_open) { -%>
+          <%- cms.text('universities.portal.report.errors.not_open', { tag: 'p', attrs: { class: 'notice notice--error', role: 'alert' } }) %>
+<% } else if (a.status === 'approved' && m.status === 'planned') { -%>
+          <%# Reports follow §9.10's order (planned → report_due → …): say when the form appears. -%>
+          <%- cms.text('universities.portal.report.opens_note', { tag: 'p', attrs: { class: 'as-of' } }) %>
+<% } -%>
+        </div>
+      </li>
+<% } -%>
+    </ol>
+<% } -%>
+  </div>
+</section>
+<% } -%>
+
+<%- include('_new-link', { linkForm, intro: true }) %>
+<% if (a.milestones.some((m) => m.canReport)) { -%>
+<script type="application/json" id="report-config"><%- jsonForScript(config) %></script>
+<% } -%>

@@ -8,6 +8,8 @@ const PAGE = 'Home';
 const TOP = 'Top of page (map tour)';
 const TOUR = 'Map tour controls';
 
+const FIGURES = 'Headline figures';
+
 export const blocks = [
   {
     key: 'home.meta.title',
@@ -49,13 +51,10 @@ export const blocks = [
   { key: 'home.hero.loading', page: PAGE, section: TOP, label: 'Message while the projects load', type: 'text', default: 'Loading projects…', maxLength: 60, required: true },
   // §7.10 lede and outro counts. The number is spelled out ("six", §7.10 "Spell out
   // 0–12"), so its token is {how_many}: {count} would promise digits (§8.2 tokens).
-  { key: 'home.hero.lede', page: PAGE, section: TOP, label: 'Line under the headline when there are projects', type: 'text', default: 'Scroll to travel island to island through {how_many} projects.', maxLength: 120, required: true, help: '{how_many} is filled in with the number of projects on the map, written as a word ("six").' },
-  { key: 'home.hero.lede_one', page: PAGE, section: TOP, label: 'Line under the headline when there is one project', type: 'text', default: 'Scroll to travel island to island through {how_many} project.', maxLength: 120, required: true, help: '{how_many} is filled in with "one".' },
+  { key: 'home.hero.lede', page: PAGE, section: TOP, label: 'Line under the headline when there are projects', type: 'text', default: 'Scroll through featured projects.', maxLength: 120, required: true, help: 'You can include {how_many}: it is filled in with the number of projects on the map, written as a word ("six").' },
+  { key: 'home.hero.lede_one', page: PAGE, section: TOP, label: 'Line under the headline when there is one project', type: 'text', default: 'Scroll through our featured project.', maxLength: 120, required: true, help: 'You can include {how_many}: it is filled in with "one".' },
   { key: 'home.hero.lede_none', page: PAGE, section: TOP, label: 'Line under the headline when no projects are published', type: 'text', default: 'No projects are published yet.', maxLength: 120, required: true },
   { key: 'home.hero.unreachable', page: PAGE, section: TOP, label: "Line under the headline when the projects can't be loaded", type: 'text', default: "Projects can't be reached right now.", maxLength: 120, required: true },
-  { key: 'home.hero.pill_education', page: PAGE, section: TOP, label: 'Education button', type: 'link', default: { label: 'Education', href: '/our-work/education' }, maxLength: 30, required: true },
-  { key: 'home.hero.pill_basic_needs', page: PAGE, section: TOP, label: 'Clean water and shelter button', type: 'link', default: { label: 'Clean water & shelter', href: '/our-work/basic-needs' }, maxLength: 30, required: true },
-  { key: 'home.hero.pill_jobs', page: PAGE, section: TOP, label: 'Job creation button', type: 'link', default: { label: 'Job creation', href: '/our-work/job-creation' }, maxLength: 30, required: true },
   { key: 'home.hero.example_chip', page: PAGE, section: TOP, label: 'Label shown while example projects are on the map', type: 'text', default: 'Example data', maxLength: 30, required: true },
 
   { key: 'home.tour.skip_link', page: PAGE, section: TOUR, label: 'Link that skips past the map tour', type: 'text', default: 'Skip the map tour', maxLength: 40, required: true },
@@ -82,17 +81,51 @@ export const blocks = [
   { key: 'home.outro.text_example', page: PAGE, section: 'End of the map tour', label: 'Closing text while example projects are shown', type: 'text', default: 'These are example projects, not real SRCA work. Locations are kept at area level only.', maxLength: 240, required: true },
   // §7.12 rule 8. The destinations are fixed in the template; only the words change.
   { key: 'home.outro.get_involved', page: PAGE, section: 'End of the map tour', label: 'Main button at the end of the tour (goes to Get involved)', type: 'text', default: 'Get involved', maxLength: 40, required: true },
-  { key: 'home.outro.see_featured', page: PAGE, section: 'End of the map tour', label: 'Button that jumps to the featured projects', type: 'text', default: 'See featured projects', maxLength: 40, required: true },
+  { key: 'home.outro.see_projects', page: PAGE, section: 'End of the map tour', label: 'Button that goes to the projects on Our impact', type: 'text', default: 'See projects', maxLength: 40, required: true },
   { key: 'home.outro.back', page: PAGE, section: 'End of the map tour', label: 'Button that goes back to the start of the tour', type: 'text', default: 'Back to the start', maxLength: 40, required: true },
 
-  { key: 'home.results.heading', page: PAGE, section: 'Results', label: 'Heading above the results', type: 'text', default: "What we've achieved so far", maxLength: 90, required: true },
+  // The section shows Our impact's three headline figures; their words are edited there.
+  // The three headline figures (keyFigures in src/routes/public.js). Their keys keep
+  // the impact.figures.* names they had when Our impact showed them too; since the
+  // team asked for a results table there (2026-12-01), only Home shows them.
+  {
+    key: 'impact.figures.people',
+    page: PAGE,
+    section: FIGURES,
+    label: 'Words under the number of people reached',
+    type: 'text',
+    default: 'People reached',
+    maxLength: 40,
+    required: true,
+    help: 'The number is the approved “people served” figure from field entries.',
+  },
+  {
+    key: 'impact.figures.projects',
+    page: PAGE,
+    section: FIGURES,
+    label: 'Words under the number of projects',
+    type: 'text',
+    default: 'Projects',
+    maxLength: 40,
+    required: true,
+    help: 'The number counts the projects shown on the website.',
+  },
+  {
+    key: 'impact.figures.provinces',
+    page: PAGE,
+    section: FIGURES,
+    label: 'Words under the third number',
+    type: 'text',
+    default: 'Provinces reached',
+    maxLength: 40,
+    required: true,
+    help: 'For now the number counts the provinces that have a project on the website.',
+  },
+  { key: 'home.results.heading', page: PAGE, section: 'Results', label: 'Heading above the three headline figures', type: 'text', default: "What we've achieved so far", maxLength: 90, required: true },
   { key: 'home.results.more_link', page: PAGE, section: 'Results', label: 'Link to the Our impact page', type: 'link', default: { label: 'See our impact', href: '/about/impact' }, maxLength: 40, required: true },
 
-  { key: 'home.featured.heading', page: PAGE, section: 'Featured projects', label: 'Heading above the featured projects', type: 'text', default: 'Featured projects', maxLength: 90, required: true },
-  { key: 'home.featured.example_note', page: PAGE, section: 'Featured projects', label: 'Note shown while example projects are listed', type: 'text', default: 'Example data: sample projects, not real SRCA work. Locations are shown at area level, never at a household or village point.', maxLength: 240, required: true },
-  { key: 'home.featured.empty', page: PAGE, section: 'Featured projects', label: 'Message when there are no projects to show', type: 'text', default: 'No published projects yet.', maxLength: 160, required: true },
-  { key: 'home.featured.show_on_map', page: PAGE, section: 'Featured projects', label: 'Button that shows a project on the map', type: 'text', default: 'Show on map', maxLength: 30, required: true },
-  { key: 'home.featured.see_project', page: PAGE, section: 'Featured projects', label: 'Button that opens a project', type: 'text', default: 'See project', maxLength: 30, required: true },
+  // Kept under its first name: the tour's cards and the pin editor's preview use it.
+  { key: 'home.featured.see_project', page: PAGE, section: TOUR, label: 'Button on a tour card that opens the project', type: 'text', default: 'See project', maxLength: 30, required: true },
 ];
 
 export const lists = [];

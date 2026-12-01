@@ -9,7 +9,12 @@
 //     max-age allows (§9.9 "cached for at most 5 minutes").
 //   * Admin-site staff (admin, editor, viewer) see any item: reviewing photos, consent
 //     and drafts needs the ones the public can't see. Those answers are private and
-//     never stored, so a hidden photo doesn't linger in a shared or disk cache.
+//     never stored, so a hidden photo doesn't linger in a shared or disk cache. The
+//     one exception is the University board's files (application proposals, progress
+//     report files): §4 gives the board to admins and editors only (board.view), so a
+//     viewer gets the same 404 as anyone else for them. Which files those are is
+//     services/media.js BOARD_FILE_SQL, a mark that stays when the application or report
+//     is deleted or its files replaced, so this rule never fails open for them.
 //   * A field-only account sees what the public sees plus pictures of its own work:
 //     its own uploads and the photos and covers of projects it is assigned to (§4
 //     "Field accounts see and post only to their assigned projects"). That is all the
@@ -25,8 +30,8 @@ import { z } from 'zod';
 import db from '../db.js';
 import { HttpError } from '../middleware/errors.js';
 import { media as mediaLimit } from '../middleware/rateLimits.js';
-import { ADMIN_SITE_ROLES, hasRole } from '../middleware/roles.js';
-import { detectType } from '../services/media.js';
+import { ADMIN_SITE_ROLES, can, hasRole } from '../middleware/roles.js';
+import { detectType, isBoardFile } from '../services/media.js';
 
 const router = Router();
 
@@ -101,7 +106,9 @@ router.get('/media/:id', mediaLimit, async (req, res) => {
 
   let visibility = null;
   if (meta.is_public) visibility = 'public';
-  else if (req.user && hasRole(req.user, ...ADMIN_SITE_ROLES)) visibility = 'private';
+  else if (req.user && hasRole(req.user, ...ADMIN_SITE_ROLES)) {
+    if (can(req.user, 'board.view') || !(await isBoardFile(db, meta.id))) visibility = 'private';
+  }
   else if (req.user && req.user.roles.length && (await fieldUserMaySee(req.user.id, meta.id))) visibility = 'private';
   if (!visibility) throw notFound();
 

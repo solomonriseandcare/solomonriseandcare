@@ -9,12 +9,12 @@ One Express app serves three surfaces:
 | Surface | Address | For |
 |---|---|---|
 | Public website (scroll-map tour on Home) | `/` | Donors, funders, partners |
-| Admin (website editor, approvals, CRM, check-in plans, map pins) | `/admin` | The owner and US staff |
+| Admin (website editor, approvals, CRM, check-in plans, map pins, university board) | `/admin` | The owner and US staff |
 | Field app (offline-first PWA) | `/field/` | Field staff on Android phones |
 
-**Build status: phases 1 to 6 of 9 are complete** (Foundation; Check-in plans and the
+**Build status: phases 1 to 7 of 9 are complete** (Foundation; Check-in plans and the
 field app; Review → public; Public site, CMS and brand; Map tour and pin editor; CRM and
-the Data screen). The core loop now runs end to end:
+the Data screen; University project board). The core loop now runs end to end:
 field staff record visits, numbers, notes and photos with consent on a phone with no
 signal; every post arrives exactly once and waits in **Field entries**; an editor
 approves it (never their own); the approved, dated numbers update Our impact, Our work,
@@ -33,8 +33,12 @@ text & images; Navigation & footer; Brand; Emails; Documents), **Photos & files*
 what order, with drafts, approval and earlier versions). The logo and brand kit (`brand/`, `npm run brand:export`) are in place as a first draft
 for the team to refine. Admins can also list, search, view, add, change and delete
 rows in every table on the **Data** screen, through the same rules as the main
-screens. Phase 7 adds the university project board; phase 8 deploys to AWS; phase 9
-hardens and finishes the documents.
+screens. The **University board** lets SRCA post open problems for university student
+teams: teams apply on the website with a PDF proposal, reviewers score each application
+against the problem's weighted criteria (with a conflict-of-interest box), an admin
+approves or declines it, and an approved team is funded milestone by milestone, sending
+a progress report for each from its own private page; no money moves in the system.
+Phase 8 deploys to AWS; phase 9 hardens and finishes the documents.
 Until SRCA sends its own text and photos, public pages show honest placeholders that
 the owner replaces in the admin ("Needs SRCA content"; admin Home lists each one).
 Nothing about SRCA is made up.
@@ -73,7 +77,16 @@ ES modules (`public/js/map/`): pure timeline and camera maths in `core.js` (shar
 the pin editor and Node tests), a canvas renderer drawn at once from the inline pin data
 and the bundled coastline, then self-hosted Lenis and MapLibre after first paint
 (skipped on slow connections); it polls `GET /api/public/map-pins` (ETag, 304) every
-30 s, so a pin published in `/admin/map` reaches open pages within a minute. In
+30 s, so a pin published in `/admin/map` reaches open pages within a minute. The
+university board (`src/services/board.js` for staff, `src/services/portal.js` for
+applicants) reuses the same pieces: applications arrive through a multipart form with the
+inquiry form's spam rules and become CRM records and contacts; each application has one
+private portal link (`/get-involved/universities/my/:token`, 32 random bytes stored only
+as a SHA-256 hash, 90 days), replaced by every email the team is sent; proposal PDFs and
+report files are private board records in the same `media` tables, never usable on the
+public site; the weighted score is computed by SQL when read, never stored; and the
+daily `milestones.report_due` job (07:00 staff time) asks teams for their report 14
+days before each milestone is due. In
 production the app runs on Elastic Beanstalk behind an Application
 Load Balancer in `ap-southeast-2`, with Amazon RDS, SES for email and Secrets Manager
 for secrets (see Deploy below).
@@ -94,14 +107,14 @@ version 1.0, by decision).
 | Roles (admin, editor, viewer, field) | Built, tested | `src/middleware/roles.js` capability map from §4. `tests/api/roles.test.js` |
 | Sessions | Built, tested | Postgres sessions; 12 h idle for staff, 30 days for field-only accounts, 24 h for a visitor with a form open (no session at all on pages without a form); ID regenerated at sign-in and after MFA; an expired form shows an editable "This form has expired" page with a way back |
 | CSRF, security headers, HTTPS fallback | Built, tested | Synchronizer token + Origin/Referer check, field-API exemption; helmet with the §15 CSP; HSTS on the custom domain. `tests/api/csrf.test.js`, `health.test.js` |
-| Rate limits | Built, tested | Sign-in, forms, portal links, field APIs, media (per-instance memory store) |
-| Audit log | Built, tested | Append-only at the database level; sign-ins, MFA, user and role changes, publishes, settings, projects and plans, review decisions (`report.*`), consents and withdrawals (`consent.*`), stories, business profiles and numbers, website content (`content.*`: publish, approval, send back, list changes), photos and files (`media.*`), documents (`document.*`), the CRM (`crm.*`, including `crm.export_csv` with the filter and row count) and every Data screen write (`data.create`, `data.update`, `data.delete`; deleting a CRM record, contact or inquiry records which row, never the person's details). The Activity history screen to read it is not started |
+| Rate limits | Built, tested | Sign-in, forms (inquiries and applications share the per-email count), portal links (3 an hour per IP and per email), field APIs, media (per-instance memory store). `tests/api/auth.test.js`, `forms.test.js`, `portal.test.js` |
+| Audit log | Built, tested | Append-only at the database level; sign-ins, MFA, user and role changes, publishes, settings, projects and plans, review decisions (`report.*`), consents and withdrawals (`consent.*`), stories, business profiles and numbers, website content (`content.*`: publish, approval, send back, list changes), photos and files (`media.*`), documents (`document.*`), the CRM (`crm.*`, including `crm.export_csv` with the filter and row count), the university board (`application.submit`, `board.*`: problems, criteria, reviews and conflicts, decisions, milestones, reports, releases, the public-site toggle) and every Data screen write (`data.create`, `data.update`, `data.delete`; deleting a CRM record, contact or inquiry records which row, never the person's details). The Activity history screen to read it is not started |
 | Versions service (drafts, publish, restore) | Built, tested | One implementation for every publishable table (§5.1). `tests/api/versions.test.js` |
 | CMS registry and helpers | Built, tested | Every public string and image is a registry key (`src/content/pages/*.js`); edit and preview modes; "Needs SRCA content" placeholders. `tests/api/cms.test.js`, `pages.test.js` |
 | Content coverage (§8.1, §21.1 #13) | Built, tested | Every public route (found from the app's routers, dynamic addresses from links the site prints) is rendered as a visitor, as staff, with example data hidden, with the owner's own entries filled in, with form errors and on the sign-in steps; any visible text, image, illustration, alt/title/aria-label/placeholder or tab title outside a `data-cms-key` / `data-cms-source` element fails. `tests/api/content-coverage.test.js` |
-| Settings (service and screen) | Built, tested | Typed and range-checked (§9.13); each change audited. Admin → Settings: example data, approval before publishing, online giving link (https only), staff time zone, business days, inquiry response limit, auto-reply, notification email, field photo size and quality, Wi-Fi-only default, upcoming days, field sign-in codes (turning them off needs a confirmation tick). `tests/api/settings.test.js`, `settings-screen.test.js` |
+| Settings (service and screen) | Built, tested | Typed and range-checked (§9.13); each change audited. Admin → Settings: example data, approval before publishing, online giving link (https only), staff time zone, business days, inquiry response limit, auto-reply, notification email, field photo size and quality, Wi-Fi-only default, upcoming days, field sign-in codes (off by default by team decision, DECISIONS §44; turning them off again needs a confirmation tick). `tests/api/settings.test.js`, `settings-screen.test.js` |
 | Public layout: top bar, menus, footer | Built, tested | Brand-kit logo and favicons; hover (120 ms open, 300 ms close), click and keyboard menus, the Donate flyout, the phone Menu panel with a focus trap; works without JavaScript. `tests/e2e/foundation.spec.js`, `tests/e2e/nav.spec.js` |
-| Public pages (§6.3) | Built, tested | Every §6.3 page with its content as CMS blocks and lists: Home (mission, pillar links, headline results, featured projects), About (mission, history, board, legal status, partners from the CRM, team size), Our impact, Our work per pillar, Our businesses, Accountability (where the money goes, published documents by category, data and consent), Contact (named people, the form), Get involved (the shared form with every kind of inquiry laid out), Donate (one form in three steps: a featured project or where it's needed most, the ways to give, the donor's details; the "no payments" note, an optional "Give online" button), the University project board (open problems posted in Admin → University board, each with its own page where teams apply for funding or submit their work), project pages, Privacy and Accessibility (drafts for SRCA review). Placeholders where SRCA must supply facts. `tests/api/public-pages.test.js`, `public-pages-data.test.js`, `tests/e2e/a11y-public.spec.js` |
+| Public pages (§6.3) | Built, tested | Every §6.3 page with its content as CMS blocks and lists: Home (mission, pillar links, headline results, featured projects), About (mission, history, board, legal status, partners from the CRM, team size), Our impact, Our work per pillar, Our businesses, Accountability (where the money goes, published documents by category, data and consent), Contact (named people, the form), Get involved (the shared form with every kind of inquiry laid out), Donate (one form in three steps: a featured project or where it's needed most, the ways to give, the donor's details; the "no payments" note, an optional "Give online" button), the University project board (open problems taking applications, funded teams with their milestone progress, the inquiry form), project pages, Privacy and Accessibility (drafts for SRCA review). Placeholders where SRCA must supply facts. `tests/api/public-pages.test.js`, `public-pages-data.test.js`, `tests/e2e/a11y-public.spec.js` |
 | Shared inquiry form (§6.3, §15) | Built, tested | One partial on every form page with the type preset ("I'm getting in touch as: Donor · Change"; no "Other"), or every kind laid out on Get involved, or Donate's steps; conditional fields (organization, giving range, university and program) shown by script and always present without it; required consent box and privacy link; country and US state lists; an optional project list, which `?project=` preselects. `POST /inquiries`: CSRF, rate limit, zod, honeypot, signed render time (3 s to 24 h), link and repeat rules; suspected spam is stored and flagged, never refused; repeat submitters are matched by email; auto-reply and owner notification. `tests/api/forms.test.js` (§21.1 #11) |
 | Visual editor and All text & images (§8.3) | Built, tested | Website → Edit pages: the real page in a frame with outlines and labels, a side panel per type (text with counter, formatted text toolbar, image with Replace/Upload/description/decorative, link with page picker), lists (add, remove and put back, drag or Move up/Move down, Undo the new order), autosave as drafts, Phone/Tablet/Desktop, "This comes from … Edit it there" for data. Website → All text & images: the same controls in a searchable, keyboard-only list. `tests/api/content-api.test.js`, `tests/e2e/owner.spec.js` |
 | Publishing, approval and history (§8.5, §8.7) | Built, tested | Publish a page or one item with a summary first ("3 changes on Home"); guardrails (required, image description, field-photo consent, length, link warnings, the accent rule); Require approval before publishing turns an editor's button into Send for approval, and admins approve or send back in Approvals with Live vs. Draft side by side; See earlier versions with Restore. `tests/api/content-api.test.js`, `approvals.test.js`, `tests/e2e/owner.spec.js` (§21.2 owner flow) |
@@ -112,19 +125,19 @@ version 1.0, by decision).
 | Colour contrast (§6.4, §21.1 #14) | Built, tested | Every text and UI colour pair used on every public page (with and without script, at three widths), the admin and the field shell meets WCAG AA; coral is never small text on a light background. `tests/api/contrast.test.js` |
 | Public results (§5.3) and `/api/public/results` | Built, tested | Every public number comes from approved, non-withdrawn entries through SQL views, with "As of" the latest counted visit date; example data only while `show_example_data` is on; public progress bars count approved check-ins only; signed-in staff get "Where does this number come from?" on every figure. `tests/api/public-results.test.js` (§21.1 #6), `public-pages-data.test.js`, `metrics.test.js` |
 | Field entries review (§9.7) | Built, tested | Queue (waiting oldest first, filters), entry page with requirements ✓/✗, numbers, photos and consents, staff-only location and mini-map; Approve (per-photo choice), Send back for changes, Reject, Withdraw, staff corrections as new versions, both versions side by side for a conflict, "Where does this number come from?". Nobody approves their own entry. `tests/api/review.test.js` |
-| Approvals inbox (§9.3) and admin Home | Built, tested | Field entries, new photos after approval, stories, website page text and images (one row per page, opening a Live vs. Draft review), and project and business text sent for approval; later phases add sections by dropping in a file. `tests/api/approvals.test.js`, `admin-shell.test.js`, `content-api.test.js` |
+| Approvals inbox (§9.3) and admin Home | Built, tested | Field entries, new photos after approval, stories, website page text and images (one row per page, opening a Live vs. Draft review), project and business text sent for approval, map pins, and university applications and progress reports (phase 7); a new section is added by dropping in a file. `tests/api/approvals.test.js`, `admin-shell.test.js`, `content-api.test.js`, `board.test.js` |
 | Numbers we count (metric definitions, §9.6) | Built, tested | Admins add numbers, edit their meaning and counting rule (versioned), and approve them for the public site; a placeholder meaning can't be approved. `tests/api/metrics.test.js` |
 | People & consent (§9.9) | Built, tested | Search and filters, add a consent from a paper form, link and unlink photos, record a withdrawal: one transaction that hides the photos (404), withdraws stories, moves pins and website images to another picture, and audits it all. `tests/api/consent-withdrawal.test.js` (§21.1 #8), `tests/e2e/core-loop.spec.js` |
 | Stories and business profiles (§9.6) | Built, tested | Draft stories from approved story entries or written by staff, always tied to a consent; names only when allowed; publish, send for approval, take off the website (with a confirmation page), discard, restore. Business name, text, photo, stage and start date; figures read-only from approved entries. `tests/api/stories.test.js`, `businesses.test.js` |
 | Media serving (`/media/:id`, §11.4) | Built, tested | Visitors get a file only while it is publicly usable (else 404); staff see any file, field accounts their own and their projects'; strong ETags, thumbnails, PDFs as downloads, a sandboxing CSP on every file. `tests/api/media-serving.test.js` |
-| Admin shell and Home | Built, tested | Sidebar by role, Home cards (New inquiries, the red Inquiries waiting over 5 business days, field entries, overdue check-ins, website changes, sections that need content), each linking to its list, with example rows left out once example data is hidden; the key metric: median first staff response time over the last 30 days in business days and "% answered within 5 business days", plus "Check-ins on schedule"; "?" tips, the admin guide inside the admin. University board and Activity history show "arrives in a later phase". `tests/api/admin-shell.test.js`, `settings-screen.test.js`, `crm.test.js` |
-| Email (log and SES) and templates | Built, tested | `EMAIL_MODE=log` locally; the invite, inquiry auto-reply, inquiry notification, overdue digest and CRM reply emails are live, each editable in Website → Emails (the digest's line wording and the reply's starting texts too); every send is in `email_log`. The university templates are written for phase 7. SES itself is not yet tried against AWS. `tests/api/email.test.js`, `forms.test.js`, `crm.test.js` |
-| Background jobs | Built, tested | Advisory-locked runner; `invites.expire` (hourly), `email_log.prune` (weekly), `checkins.generate` (02:00 staff time), `holidays.refresh` (03:00 UTC, and once at boot while the table is empty) and `digest.send` (08:00 staff time, safe to re-run). Milestones → `report_due` comes with phase 7. `tests/api/jobs.test.js`, `checkins.test.js`, `holidays.test.js`, `email.test.js` |
+| Admin shell and Home | Built, tested | Sidebar by role, Home cards (New inquiries, the red Inquiries waiting over 5 business days, field entries, overdue check-ins, website changes, sections that need content, University applications to review and progress reports waiting), each linking to its list, with example rows left out once example data is hidden; the key metric: median first staff response time over the last 30 days in business days and "% answered within 5 business days", plus "Check-ins on schedule"; "?" tips, the admin guide inside the admin. Activity history still shows "arrives in a later phase". `tests/api/admin-shell.test.js`, `settings-screen.test.js`, `crm.test.js` |
+| Email (log and SES) and templates | Built, tested | `EMAIL_MODE=log` locally; the invite, inquiry auto-reply, inquiry notification, overdue digest and CRM reply emails are live, each editable in Website → Emails (the digest's line wording and the reply's starting texts too); every send is in `email_log`. The four applicant emails (confirmation, decision, milestone report due, progress report reviewed) and "new portal link" are live too, each carrying a fresh portal link, with the words that fill `{decision}` and `{result}` editable alongside them. SES itself is not yet tried against AWS. `tests/api/email.test.js`, `forms.test.js`, `crm.test.js`, `board.test.js`, `portal.test.js` |
+| Background jobs | Built, tested | Advisory-locked runner; all six §12 jobs: `invites.expire` (hourly), `email_log.prune` (weekly), `checkins.generate` (02:00 staff time), `holidays.refresh` (03:00 UTC, and once at boot while the table is empty), `milestones.report_due` (07:00 staff time; also run when staff save a milestone due within 14 days; idempotent) and `digest.send` (08:00 staff time, safe to re-run). `tests/api/jobs.test.js`, `checkins.test.js`, `holidays.test.js`, `email.test.js`, `board.test.js` |
 | Health checks | Built, tested | `GET /api/health` (load balancer), `GET /api/health/deep` (admins: database and proxy check) |
 | Projects & check-ins (admin) | Built, tested | List with filters; add a project (its type's template plan, a business profile for job-creation types and its check-ins are made at once); Details, Public text (drafts, publish, earlier versions), Check-in plan, Field team and Progress pages; cross-project list of upcoming and overdue check-ins. `tests/api/projects.test.js`, `tests/api/checkins.test.js` |
 | Check-in plans: rule editor, templates, generator | Built, tested | Plain-language rule editor with a live preview of the sentence, what field staff see and the next due dates; templates per project type; edits change only check-ins due after today; skip with a reason and undo; `v_checkins` states; nightly `checkins.generate` job (02:00 staff time, idempotent). `tests/api/checkins.test.js` (§21.1 #5) |
 | Progress (completion and on-schedule) | Built, tested | Read only from `v_project_progress` (§5.3); shown on the Progress page, the plan page and in the field app; public bars use its approved-only `public_*` columns. `tests/api/checkins.test.js` |
-| Field app (offline PWA) | Built, tested | `/field/`: Home, Projects and Project screens; works with no signal after the first visit; photo resize and re-encode on the phone (no EXIF or GPS leaves the phone); per-person consent; GPS that never blocks a post; outbox with automatic and Background Sync, retry with backoff, Wi-Fi-only photos; "Fix and resend"; brand-kit icons. Field app version `1.0.0-p4.2`. `tests/e2e/offline.spec.js` (the 10-entry airplane-mode test, §21.2) |
+| Field app (offline PWA) | Built, tested | `/field/`: Home, Projects and Project screens; works with no signal after the first visit; photo resize and re-encode on the phone (no EXIF or GPS leaves the phone); per-person consent; GPS that never blocks a post; outbox with automatic and Background Sync, retry with backoff, Wi-Fi-only photos; "Fix and resend"; brand-kit icons. Field app version `1.0.0-p9.1`. `tests/e2e/offline.spec.js` (the 10-entry airplane-mode test, §21.2) |
 | Field sync APIs | Built, tested | `GET /api/field/bootstrap` (ETag and 304), `POST /consents`, `POST /reports`, `POST /reports/:id/revisions`, `PUT /photos/:id`; every write is idempotent by its client id; posts arrive `pending_review`; check-in requirements enforced. `tests/api/field-*.test.js` (§21.1 #1 to #3, #5) |
 | Photo checks and storage | Built, tested | JPEG only by its bytes; EXIF, XMP, IPTC and anything after the image's end are refused; SHA-256 checked; stored in Postgres (`media_blobs`) as pending review. `tests/api/field-photos.test.js` |
 | Consent records from the phone | Built, tested | Who agreed, how and when, per person, for each photo and story; a child needs a parent or guardian; "keep internal" when unsure. `tests/api/field-photos.test.js`, `field-reports.test.js` |
@@ -140,10 +153,14 @@ version 1.0, by decision).
 | CRM CSV exports (§9.4) | Built, tested | Admin only: Records, Contacts and Inquiries for the current filter; a confirmation page states the row count; MFA re-check after 15 minutes; UTF-8 with a BOM; cells starting `= + - @` get a leading `'`; audited as `crm.export_csv` with the filter and row count. `tests/api/csv.test.js` (§21.1 #9) |
 | Data screen (§9.14) | Built, tested | `/admin/data` and `/api/admin/data/:table`, admin only: every table in `src/admin/tables.js` can be listed, searched, viewed, added, changed and deleted, or shows its documented reason; writes go through the main screens' services (versions, rules, audit); deletes are soft where history matters and blocked, with the rows named, while anything refers to them; sign-in tables need a fresh sign-in code. `tests/api/data-screen.test.js` (§21.1 #12) |
 | Activity history screen (§9.12) | Not started | No phase in §19 names it; planned with phase 9. Meanwhile the audit log is written and readable (read-only) on the Data screen |
-| University project board | Not started | Phase 7 |
+| University board: open problems and scoring guides (§9.10) | Built, tested | `/admin/board`: admins add and edit problems (title, summary, details, pillar, skills, funding, open and close days in staff time, status) with weighted criteria (name, description, weight, highest score; move up and down); a problem opens only with a criterion; a scored criterion can't be removed. Editors read the board and score; viewers can't open it (§4). `tests/api/board.test.js` |
+| University board: applications, scoring and decisions (§9.10) | Built, tested | List filtered by problem and status, with "waiting for my review / a decision" shared by Approvals and admin Home; detail with team, university, program, advisor, proposal and its PDF, reviews and the CRM record. Score each criterion 0 to its maximum with comments and a recommendation; drafts never count; a conflict of interest blocks scoring (page, service and database) and removes earlier scores; the weighted score (to one decimal) appears once a review is submitted. Admins approve or decline (a note is needed to decline) once, emailing the team a fresh portal link and noting it on the CRM record; link the team to a project or create one; Show on the public site. `tests/api/board.test.js`, `tests/e2e/university.spec.js` |
+| University board: milestones, progress reports and funds (§9.10) | Built, tested | Admins add milestones (title, due day, US$ amount) to approved teams; planned → report due (14 days ahead, daily job) → report sent → approved → funds released (day and reference), or cancelled; committed and released totals per team and board-wide; Mark as completed. Progress reports appear under their milestone and in Approvals (admins): Accept approves the milestone, Request changes lets the team send it again. No payment is processed anywhere. `tests/api/board.test.js`, `portal.test.js`, `tests/e2e/university.spec.js` |
+| Public application form and applicant portal (§9.10) | Built, tested | `/get-involved/universities/apply/:problem`: the §9.10 fields plus country (and US state) for the CRM record, a PDF proposal up to 10 MB checked by its bytes, the consent box; works without JavaScript; the inquiry form's spam rules (suspected spam is kept as a flagged CRM inquiry, its file dropped) and rate limits; creates or matches the university CRM record and contact by email; confirmation email with the portal link. `/get-involved/universities/my/:token`: status, decision note, milestones with due dates, amounts and states, and a progress report form (text plus up to 3 PDF, JPEG or PNG files, 10 MB each; photos stripped of location data in the browser and refused with metadata on the server) once a milestone is due; "Email me a new link" (rate-limited, same answer whether or not the email matched); replaced, expired and unknown links answer 410 with a way to ask for a new one; never cached or indexed. `tests/api/portal.test.js`, `tests/e2e/university.spec.js` (application through decision to an accepted progress report, with axe scans of the applicant's pages) |
+| University board files | Built, tested | Proposals and report files are kept in Postgres as private board records: never in Photos & files, never usable on the public site, served by `/media/:id` only to admins and editors (404 for everyone else), refused if their id is typed into a website picture, a partner logo or an Accountability document; deleting an application, milestone or report on the Data screen soft-deletes its files and audits each. `tests/api/portal.test.js` |
 | Deploy to AWS (§17) | Built, not yet deployed | The CloudShell runbook `infra/README.md` (network stack `infra/vpc.yaml`, RDS, secrets, IAM, Beanstalk with environment secrets, health checks, SES, Cloudflare DNS with DMARC, the IS 404 outputs, first admin, deploys and rollback, secret rotation, teardown, the restore test), `infra/DB_INIT.md` with `scripts/db-init.mjs`, `infra/iam/`, `.ebextensions/01-options.config`, `.platform/nginx/`, `docs/RUNBOOK.md`, `docs/COSTS.md`. Checked locally: the db-init bundle and `scripts/db-init.mjs` against PostgreSQL 17 (`infra/DB_INIT.md`, "How this was tested"), and every runbook block parses as bash. Nothing has run against AWS yet; `infra/README.md` lists what to watch on the first run |
 | `/.well-known/assetlinks.json` (§11.1, §17.8) | Built, tested | Built from `TWA_PACKAGE_NAME` and `TWA_SHA256_FINGERPRINTS`, answered before the session layer with a 5-minute public cache; an empty fingerprint list until the Play app exists. `tests/api/well-known.test.js` |
-| Google Play wrapper (§17.8, optional) | Documented, not built | `twa/README.md`: Bubblewrap, the internal testing track, linking the app signing key |
+| Android app (§17.8) | Built (sideloaded demo) | Google Play skipped for the Friday demo: a signed APK (Bubblewrap, package `org.solomonriseandcare.field`) is installed directly on demo phones; key fingerprint in `TWA_SHA256_FINGERPRINTS`. `twa/README.md` |
 | Performance, accessibility audit, threat model, runbook, remaining docs | Partial | Phase 9. Started: `docs/THREAT_MODEL.md`; `docs/RUNBOOK.md` and `docs/COSTS.md` (phase 8); `docs/PERFORMANCE.md` with Home's 3G measurements and `scripts/perf-3g.mjs` (phase 5); CSS and JS served brotli-compressed with year-long caching (`tests/api/static-assets.test.js`) |
 | Online payments | Not built, by design | Donate pages end at the inquiry form and staff follow up; tax deductibility for US donors is not simple for an overseas NGO, and no page promises it. A "Give online" button appears only if an admin sets an https giving link in Settings |
 | AI features (triage, draft replies, donor updates) | Deferred | Team decision; the plan goes in `docs/AI_PLAN.md` (phase 9) |
@@ -220,6 +237,19 @@ so restarting `npm run dev` resets them locally. On its first start with an empt
 the Nager.Date API; with no internet, business days count weekends only until the next
 daily refresh. Admins also see **Data**, where every table can be looked up and fixed.
 
+**Trying the university board.** The demo seed adds two example open problems with
+their scoring guides and two example applications (one approved, with milestones and a
+progress report waiting) on the example university's CRM record. Apply to a problem
+from Get involved → Universities (wait a few seconds before sending, as a person would;
+the PDF is required). The confirmation email, with the team's private link, is written
+to the log (`EMAIL_MODE=log`). In the admin, **University board** → the application:
+score it (editors and admins), then **Approve** with a note and **Add a milestone**
+(one due within 14 days turns to Report due at once and emails the team). Open the
+newest link from the log to send the progress report, then accept it in the admin and
+record the release of funds. Each email to the team carries a new link and the earlier
+one stops working, so always follow the newest. The seeded example applications' links
+are random values nobody holds, so to see the applicant's side, make your own application.
+
 ## Scripts
 
 | Command | What it does |
@@ -278,9 +308,9 @@ its database afterwards. `BASE_URL` points `npm run smoke` at a server.
 ## Tests
 
 ```sh
-npm test                                   # 986 API tests, about 30 s
+npm test                                   # 1047 API tests, about 40 s
 npx playwright install chromium            # once, before the first E2E run
-npm run test:e2e                           # 69 end-to-end tests, about 9 minutes
+npm run test:e2e                           # 70 end-to-end tests, about 8 minutes
 npx playwright test tests/e2e/offline.spec.js   # only the airplane-mode test (about 1.6 min)
 ```
 
@@ -333,7 +363,19 @@ quoting, admin only, the MFA re-check, the filter in all three files, the audit 
 and `data-screen.test.js` (§21.1 #12: `tables.js` matches the live database; every table
 supports list, view, create, update and delete or has its documented reason; deleting a
 referenced row is refused with a plain message naming the rows; writes go through the
-main screens' services).
+main screens' services). Phase 7 added `board.test.js` (who may do what on the board,
+§4; problems open only with a criterion and use staff-time days; a scored criterion
+can't be removed; a conflict of interest blocks scoring in the page, the service and the
+database and removes earlier scores; the weighted score counts submitted reviews only;
+decisions are admin-only, made once, emailed with a fresh portal link and noted in the
+CRM; milestones planned → report due by the job and at save time → report sent →
+approved → funds released, or changes requested; Approvals and Home count the same
+applications) and `portal.test.js` (portal links: 32 random bytes, only the SHA-256
+stored, 90 days, replaced by each email; the private page and its 410 for bad links;
+"Email me a new link" with its matching rules and rate limits; the application form's
+fields, PDF checks, spam rules, rate limits and CRM matching; progress reports with
+files checked by their bytes and no EXIF; board files never reachable outside the
+board, even by id; the board page's problems and funded teams; every word is CMS text).
 
 Each E2E run (`tests/e2e/`) picks its own free port and builds its own database with
 the demo seed and test accounts, starts `node server.js`, and drops the database at the
@@ -358,7 +400,16 @@ Featured projects → Show on map, and checks reduced motion from the system set
 the cookie and the toggle, and that tabbing never scrolls the stage.
 `pin-flow.spec.js` (§21.2, about 40 s): an editor features a project that has an
 approved entry, types its location, publishes, and an already-open Home page shows the
-pin after its next 30 s poll.
+pin after its next 30 s poll. `university.spec.js` (§19 phase 7, about 40 s): a visitor
+applies on a phone with a PDF proposal; an editor scores every criterion and the
+weighted score appears; a second reviewer declares a conflict of interest and a score
+sent anyway is refused; an admin approves with a note and adds two milestones, the first
+due within 14 days so it turns to Report due; the applicant follows the newest emailed
+link (earlier ones answer 410), sees the decision and milestones, and sends a progress
+report with a PDF and a phone photo whose EXIF location never reaches the server; the
+admin accepts it and the milestone is approved. Its axe scans cover the application form
+with its errors, the private page, a report sent back and the "link no longer works"
+page.
 
 ## Deploy
 
@@ -409,6 +460,28 @@ Who owns which files, and the code contracts everyone builds against, are in
   Saturday) the Friday before still counts as a business day. Only nationwide public
   holidays are stored; an admin can add a day on the Data screen (Holidays), and the
   daily refresh never removes it.
+- **Each university application has one working portal link.** Every email to a team
+  (confirmation, decision, report due, report reviewed, new link) carries a new link and
+  the previous one stops working, even when two emails go out seconds apart, because
+  §5.2 stores one link hash per application and links are kept only as hashes. A team
+  that opens an older email sees "This link no longer works" and can have a fresh link
+  emailed at once. If SRCA wants older links to keep working, that needs a separate
+  table of link hashes (a schema change), not a quick fix.
+- **A request for a new portal link that doesn't come from the current link never
+  replaces a link issued in the last 24 hours** (the answer is the same either way), so
+  knowing a student's email is not enough to keep revoking their link. A team whose
+  newest email is lost within a day of it being sent asks SRCA, or uses the current link.
+- **A team can send a progress report only once a milestone is Report due** (14 days
+  before it is due, or after Request changes). A team that finishes early asks SRCA to
+  move the due date nearer; the private page says so on planned milestones.
+- **The University board has one end-to-end test, on a phone.** The applicant's pages
+  are scanned by axe on the Pixel 7 only (`a11y-public.spec.js` covers the shared layout
+  at both sizes, and the desktop states were checked by hand); declining an application,
+  cancelling a milestone and Request changes are covered by API tests only.
+- **The Data screen writes the board tables directly** (audited, with the schema's checks
+  and triggers guarding conflict-of-interest scores and released funds), not through
+  `services/board.js`, so a milestone or decision changed there sends no email and runs
+  none of the board screen's extra rules. Use the University board screens for normal work.
 - **The CRM has API tests but no end-to-end browser test yet.** `crm.test.js`,
   `csv.test.js`, `holidays.test.js` and `data-screen.test.js` cover the §21.1 checks,
   and the phase 6 gate walked the form → CRM → call, reply, export and Data screen
@@ -462,7 +535,7 @@ Who owns which files, and the code contracts everyone builds against, are in
   only the example number until SRCA writes and approves their meaning (Numbers we
   count). Business figures do not wait for that approval (§6.3).
 - The field app's version (`APP_VERSION` in `public/field/version.js`, now
-  `1.0.0-p4.2`) is bumped by hand. Any change to a file the service worker precaches
+  `1.0.0-p9.1`) is bumped by hand. Any change to a file the service worker precaches
   (anything in `public/field/`, or `/js/map/coastline.js`) needs a bump, or phones keep
   the old app.
 - Background Sync (sending while the app is closed) works in Chrome on Android, but the
@@ -481,9 +554,6 @@ Who owns which files, and the code contracts everyone builds against, are in
   admin Home lists every section that still needs content (14 with the demo seed).
   The privacy policy and accessibility statement are drafts for SRCA's review; the
   questions for the reviewer are listed in `docs/PRIVACY_POLICY.md`.
-- Five of the six §12 jobs exist (`invites.expire`, `email_log.prune`,
-  `checkins.generate`, `holidays.refresh`, `digest.send`); moving milestones to
-  `report_due` comes with the university board (phase 7).
 - Rate limits are kept in each instance's memory, so with two instances a client can
   get up to twice the limit; the database-backed account lockout is shared.
 - MapLibre 5.24.0 (pinned by the specification) has advisory GHSA-jrc7-96c5-q579 in its
@@ -521,7 +591,7 @@ Who owns which files, and the code contracts everyone builds against, are in
   filling in SRCA's own content, settings,
   approving a field entry, projects and check-in plans, Numbers we count, the field team
   and the field app, stories and business profiles, answering an inquiry, exporting the
-  CRM, using the Data screen, recording a consent withdrawal, adding a team member and
+  CRM, running the university board, using the Data screen, recording a consent withdrawal, adding a team member and
   signing out a lost phone.
 - `docs/CONVENTIONS.md`: code contracts and file ownership.
 - `docs/DECISIONS.md`: decisions where the specification was silent.

@@ -344,15 +344,49 @@ export async function insertMedia(trx, media, { data, thumb = null, consentIds =
   return { inserted: true, id };
 }
 
+/**
+ * University board files (§9.10: proposal PDFs, progress-report files and photos) are
+ * private board records: §4 gives the board to admins and editors only, so they stay
+ * out of the library and the Accountability document picker, and routes/media.js
+ * serves them to board.view only. Either of two marks makes a file one:
+ *   - How services/portal.js stores them: a document or site_image kept internal and
+ *     never reviewed. Nothing else makes that combination (library uploads and the
+ *     seed's files start approved; a consent withdrawal marks an approved website image
+ *     keep_internal; Field entries reviews field photos only; the Data screen can't
+ *     change kind, keep_internal or review_status). This is the mark that counts, because
+ *     it outlives the link rows: those go with an application, milestone or report
+ *     deleted on the Data screen (ON DELETE CASCADE), and a rule made of link rows alone
+ *     turned a deleted team's proposal into an ordinary library PDF that a viewer could
+ *     open and an editor could publish.
+ *   - A link row, for a file an admin attached by hand on the Data screen.
+ * SQL over `media as m`; STORED_AS_BOARD_FILE_SQL is the first mark alone (the files a
+ * board record owns, as opposed to a library file someone linked to it).
+ */
+export const STORED_AS_BOARD_FILE_SQL = `(m.kind in ('document', 'site_image') and m.keep_internal and m.review_status = 'pending')`;
+export const BOARD_FILE_SQL = `(${STORED_AS_BOARD_FILE_SQL}
+  or exists (select 1 from application_files af where af.media_id = m.id)
+  or exists (select 1 from progress_report_files pf where pf.media_id = m.id))`;
+
+/**
+ * Is this file a University board file (BOARD_FILE_SQL)?
+ * @param {import('knex').Knex|import('knex').Knex.Transaction} conn
+ * @param {string} mediaId
+ * @returns {Promise<boolean>}
+ */
+export async function isBoardFile(conn, mediaId) {
+  const { rows } = await conn.raw(`select exists (select 1 from media m where m.id = ? and ${BOARD_FILE_SQL}) as board`, [mediaId]);
+  return rows[0].board;
+}
+
 // =================================================================================
 // The admin media library: Photos & files (§8.4, §9.8, §11.3) and the Accountability
 // page's documents (§8.6, public_documents).
 //
 // What the library holds: website images, field photos once a reviewer approved them
 // (pending and "keep internal only" ones belong to Field entries, §9.7), and PDFs.
-// University application and progress-report files are kind 'document' too, but they
-// are private board records (§9.10, board.view), so they never appear here, where
-// viewers can look.
+// University application and progress-report files are documents and website images
+// too, but they are private board records (BOARD_FILE_SQL, §9.10, board.view), so they
+// never appear here, where viewers can look.
 //
 // Whether a picture may be shown publicly is never stored: every answer here reads
 // v_media_public_usable (§5.3), the same view the media route and the CMS read, so the
@@ -426,9 +460,8 @@ export async function liveChangesNeedAdmin(user) {
   return Boolean(await getSetting('require_publish_approval')) && !can(user, 'website.approve');
 }
 
-// Board files are private records (see the header); excluded wherever the library reads.
-const NOT_BOARD_FILE = `not exists (select 1 from application_files af where af.media_id = m.id)
-  and not exists (select 1 from progress_report_files pf where pf.media_id = m.id)`;
+// Board files are private records (BOARD_FILE_SQL); excluded wherever the library reads.
+const NOT_BOARD_FILE = `not ${BOARD_FILE_SQL}`;
 
 function librarySelect(conn) {
   return [
@@ -720,7 +753,7 @@ function looksLikeSvg(buf) {
  * validateUpload with the library's wording. The shared messages speak to the field
  * app ("add it again from the app"); here the person is at a desk with a file.
  */
-export function checkLibraryFile(buf, { allowed, maxBytes, label }) {
+function checkLibraryFile(buf, { allowed, maxBytes, label }) {
   if (Buffer.isBuffer(buf) && buf.length && !detectType(buf) && looksLikeSvg(buf)) {
     throw new HttpError(422, 'svg_not_allowed', 'SVG files can’t be uploaded, because they can carry code. Save the picture as PNG or JPEG and upload that instead.');
   }

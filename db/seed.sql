@@ -524,7 +524,7 @@ on conflict (label) do nothing;
 --   business_days                   number[] [1,2,3,4,5]  ISO weekdays, Monday = 1 (Mon–Fri)
 --   inquiry_response_business_days  number   5      the "awaiting response" limit (§9.4)
 --   auto_reply_enabled              boolean  true   send the inquiry auto-reply (§13)
---   require_mfa_for_field           boolean  true   MFA for field-only accounts (§4)
+--   require_mfa_for_field           boolean  false  MFA for field-only accounts (§4; off by team decision, DECISIONS §44)
 --   field_photo_max_px              number   1600   long edge after shrinking (§10.4)
 --   field_photo_quality             number   0.7    JPEG quality (§10.4)
 --   field_wifi_only_default         boolean  false  "Send photos on Wi-Fi only" default (§10.2)
@@ -540,7 +540,7 @@ insert into settings (key, value) values
   ('business_days',                  '[1, 2, 3, 4, 5]'),
   ('inquiry_response_business_days', '5'),
   ('auto_reply_enabled',             'true'),
-  ('require_mfa_for_field',          'true'),
+  ('require_mfa_for_field',          'false'),
   ('field_photo_max_px',             '1600'),
   ('field_photo_quality',            '0.7'),
   ('field_wifi_only_default',        'false'),

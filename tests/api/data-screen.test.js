@@ -146,7 +146,7 @@ before(async () => {
   fx.inquiry = inq.id;
   fx.supportTypes = await db('support_types').orderBy('id').pluck('id');
 
-  const [problem] = await db('open_problems').insert({ slug: 'data-problem', title: 'Data problem', summary: 'S', deliverable: 'D', pillar_id: fx.pillars[0], is_example: true }).returning('id');
+  const [problem] = await db('open_problems').insert({ slug: 'data-problem', title: 'Data problem', summary: 'S', details: 'D', pillar_id: fx.pillars[0], is_example: true }).returning('id');
   fx.problem = problem.id;
   const [criterion] = await db('rubric_criteria').insert({ problem_id: problem.id, name: 'Impact', weight: 1 }).returning('id');
   fx.criterion = criterion.id;
@@ -284,7 +284,7 @@ const CASES = {
   inquiry_pillars: () => ({ create: { inquiry_id: fx.inquiry, pillar_id: fx.pillars[0] }, update: { pillar_id: fx.pillars[1] } }),
   inquiry_support_types: () => ({ create: { inquiry_id: fx.inquiry, support_type_id: fx.supportTypes[0] }, update: { support_type_id: fx.supportTypes[1] } }),
   crm_notes: () => ({ create: { record_id: fx.record, kind: 'note', body: 'Called them.' }, update: { body: 'Called them back.' } }),
-  open_problems: () => ({ create: { slug: 'test-problem', title: 'Test problem', summary: 'Short.', deliverable: 'Long.', pillar_id: fx.pillars[0] }, update: { status: 'closed' } }),
+  open_problems: () => ({ create: { slug: 'test-problem', title: 'Test problem', summary: 'Short.', details: 'Long.', pillar_id: fx.pillars[0] }, update: { status: 'closed' } }),
   rubric_criteria: () => ({ create: { problem_id: fx.problem, name: 'Feasibility', weight: '1.5' }, update: { max_score: 10 } }),
   applications: () => ({ existing: String(fx.application2), update: { team_name: 'Team two, renamed' } }),
   application_files: () => ({ create: { application_id: fx.application, media_id: fx.file1 }, update: { media_id: fx.file2 } }),

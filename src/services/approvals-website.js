@@ -34,6 +34,7 @@ import {
   sanitizeRich,
 } from './cms.js';
 import { auditRequest, discardDraft, listVersions, publish, restore, saveDraft } from './versions.js';
+import { isBoardFile } from './media.js';
 // The same §6.4 colour rule the Brand screen and /brand.css use, shared with the browser.
 import { checkAccent } from '../../public/js/admin/settings.js';
 
@@ -519,11 +520,14 @@ function pickFields(type, input) {
  * A chosen image must be a picture in the library (not a document, not deleted). Its
  * library description is copied in when the editor gave none, so choosing a described
  * photo never trips the "describe this image" guardrail for no reason.
+ * A University board photo (a team's progress-report picture) is a private board record
+ * (§9.10): the picker never offers one, and an id typed in by hand gets the same answer
+ * as a missing file, so a block can't point at it even as a draft.
  */
 async function checkImage(conn, fields, currentMediaId) {
   if (!fields.mediaId) return fields;
   const m = await conn('media').where({ id: fields.mediaId }).first('id', 'kind', 'mime_type', 'alt_text', 'deleted_at');
-  if (!m || m.deleted_at || m.kind === 'document' || !m.mime_type.startsWith('image/')) {
+  if (!m || m.deleted_at || m.kind === 'document' || !m.mime_type.startsWith('image/') || (await isBoardFile(conn, m.id))) {
     throw new HttpError(422, 'media_not_found', 'That image is not in the library any more. Choose another one.');
   }
   if (fields.altText === undefined && fields.mediaId !== currentMediaId && m.alt_text) return { ...fields, altText: m.alt_text };
@@ -1248,10 +1252,19 @@ const SOURCE_TYPES = {
     const p = await db('map_pins as m').join('projects as p', 'p.id', 'm.project_id').where('m.id', id).first('p.name');
     return p && { area: 'Map & featured projects', name: p.name, href: '/admin/map' };
   },
-  // University project board problems are posted and changed in Admin → University board.
+  // Get involved → Universities (§9.10): problems, funded teams and their milestones
+  // are University board records, edited on its screens.
   open_problem: async (id) => {
-    const p = await db('open_problems').where({ id }).first('title');
-    return p && { area: 'University board', name: p.title, href: `/admin/board/problems/${id}` };
+    const p = await db('open_problems').where({ id }).first('id', 'title');
+    return p && { area: 'University board', name: p.title, href: `/admin/board/problems/${p.id}` };
+  },
+  application: async (id) => {
+    const a = await db('applications').where({ id }).first('id', 'team_name');
+    return a && { area: 'University board', name: a.team_name, href: `/admin/board/applications/${a.id}` };
+  },
+  milestone: async (id) => {
+    const m = await db('milestones').where({ id }).first('id', 'application_id', 'title');
+    return m && { area: 'University board', name: m.title, href: `/admin/board/applications/${m.application_id}#milestone-${m.id}` };
   },
 };
 

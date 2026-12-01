@@ -1,0 +1,17 @@
+<%#
+  The three headline figures (people reached, projects, provinces reached), as Home
+  shows them: big numbers with their words, no links or counting notes. Built by
+  keyFigures() in src/routes/public.js; the words are CMS blocks in home.js.
+    figures  [{ key, value, source: {type, id}, isExample }]
+-%>
+    <ul class="impact-figures__list">
+<% for (const f of figures) { -%>
+      <li class="impact-figure"<%- cms.source(f.source.type, f.source.id) %>>
+        <span class="impact-figure__number"><%= f.value %></span>
+        <%- cms.text(f.key, { attrs: { class: 'impact-figure__label' } }) %>
+<% if (f.isExample) { -%>
+        <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
+<% } -%>
+      </li>
+<% } -%>
+    </ul>

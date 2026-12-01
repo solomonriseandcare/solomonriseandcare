@@ -40,7 +40,7 @@ fixed** and the owning engineer replaces the body (then drops the mark here).
 | Roles | `src/middleware/roles.js` (change only with §4) |
 | CMS | `src/services/{cms,versions}.js`, `src/middleware/cmsLocals.js`, `src/content/registry.js`, `src/content/pages/*.js` except `global.js`, `auth.js` and `emails.js` (so `_page.js`, `errors.js`, `forms.js` and the page modules) |
 | Settings | `src/services/settings.js` |
-| Public site | `src/routes/public.js`, `src/routes/site/*.js` except the inquiry form's and brand's rows, `src/routes/api/public.js` (the results API; the map-pins route is the Map pins row's), `src/views/layouts/{public,bare}.ejs`, `src/views/public/*.ejs` (including `error.ejs`; `home.ejs` with the Map tour row), `src/views/partials/public/*` except the Map tour row's `tour-*.ejs` (including `data/*`, the P3 figure, card, progress, story, business-figure and photo partials), `public/css/site.css`, `public/js/site/*` except `static-map.js`, `src/content/pages/global.js`, `src/data/countries.js` (the inquiry-form country and state lists) |
+| Public site | `src/routes/public.js`, `src/routes/site/*.js` except the inquiry form's, brand's and University board's rows, `src/routes/api/public.js` (the results API; the map-pins route is the Map pins row's), `src/views/layouts/{public,bare}.ejs`, `src/views/public/*.ejs` (including `error.ejs`; `home.ejs` with the Map tour row; `universities*.ejs` are the University board's), `src/views/partials/public/*` except the Map tour row's `tour-*.ejs` (including `data/*`, the P3 figure, card, progress, story, business-figure and photo partials), `public/css/site.css`, `public/js/site/*` except `static-map.js`, `src/content/pages/global.js`, `src/data/countries.js` (the inquiry-form country and state lists) |
 | Admin | `src/views/layouts/admin.ejs`, `src/routes/admin/*.js` except `team.js`, `account.js` and the review, consent, stories, P4, P5 and P6 rows, `src/routes/api/admin/*.js` except the P4, P5 and P6 rows', `src/views/admin/*` except those rows' folders, `src/views/partials/admin/*`, `public/css/admin.css`, `public/js/admin/*` except `team.js` and those rows', `docs/ADMIN_GUIDE.md` |
 | Review & approvals (P3) | `src/services/{reports,approvals,metrics}.js`, `src/services/approvals/*.js` (one file per inbox section), `src/routes/admin/{entries,approvals,metrics}.js`, `src/views/admin/{entries,approvals,metrics}/*`, `public/js/admin/entries.js`, admin Home's phase 3 parts (`src/routes/admin/home.js`, `src/views/admin/home.ejs`) |
 | People & consent (P3) | `src/routes/admin/consent.js`, `src/views/admin/consent/*`, `public/js/admin/consent.js`, the admin and withdrawal half of `src/services/consent.js` (the field half stays with Field app) |
@@ -60,6 +60,8 @@ fixed** and the owning engineer replaces the body (then drops the mark here).
 | Business days & digest (P6) | `src/services/holidays.js`, `src/jobs/holidays.js`, the digest half of `src/services/email.js` (`buildOverdueDigest`, `sendOverdueDigest`) and its `digest.send` registration in `src/jobs/email.js`, `registerJob`'s `atBoot` option in `src/jobs.js`, `tests/api/{holidays,jobs}.test.js` |
 | CRM exports (P6) | `src/services/csv.js`, `src/routes/admin/crm-export.js`, `tests/api/csv.test.js` |
 | Data screen (P6) | `src/admin/tables.js`, `src/services/data.js`, `src/routes/admin/data.js`, `src/routes/api/admin/data.js`, `src/views/admin/data/*`, `public/js/admin/data.js`, `tests/api/data-screen.test.js` |
+| University board, staff (P7) | `src/services/{board,approvals-board}.js`, `src/services/approvals/university.js`, `src/jobs/board.js`, `src/routes/admin/board.js`, `src/views/admin/board/*`, `public/js/admin/board.js`, admin Home's phase 7 card (`src/routes/admin/home.js`, `src/views/admin/home.ejs`), the Phase 7 section of `db/seed-demo.sql`, `tests/api/board.test.js` |
+| University board, public (P7) | `src/services/portal.js`, `src/routes/site/universities.js`, `src/views/public/universities*.ejs`, `src/views/public/portal/*`, `src/content/pages/universities.js`, `public/js/site/apply.js`, `tests/api/portal.test.js`, `tests/e2e/university.spec.js` (with the shared `helpers/{email,accounts}.js` and `helpers/create-account.mjs`) |
 | Media serving | `src/routes/media.js` |
 | Deploy | `src/routes/wellKnown.js`, `.platform/`, `.ebextensions/`, `infra/`, `certs/`, `docs/PERFORMANCE.md` (started in P5 with Home's figures; P8/P9 re-measure on the deployed site and add every page) |
 | Tests | each area owns `tests/api/<area>.test.js` and `tests/e2e/<area>.spec.js`; the phase 4 acceptance tests (`tests/api/{content-coverage,contrast}.test.js`, `tests/e2e/{owner,nav,a11y-public}.spec.js`) guard every area; shared (change with care): `tests/helpers/*`, `tests/fixtures/*` (rebuilt by `make-fixtures.mjs`), and the e2e infrastructure `playwright.config.js`, `tests/e2e/global-{setup,teardown}.js`, `tests/e2e/helpers/*`, `tests/e2e/fixtures/*` |
@@ -185,8 +187,13 @@ also needs a same-site `Origin` or `Referer`. Field APIs: `/api/field/*` with he
 ### Rate limits — `src/middleware/rateLimits.js`
 `signIn, forms, portalLink, fieldApi, media` (middleware). Put them on the route:
 `router.post('/login', signIn, handler)`. `signIn` is two limits: 10 failures per 15 min
-per IP + email, plus 30 wrong credentials (401 answers) per 15 min per IP. `forms` and `portalLink` key on the email too,
-so on multipart routes put them **after** multer (the email must be in `req.body`).
+per IP + email, plus 30 wrong credentials (401 answers) per 15 min per IP. `forms` is
+5 per hour per IP plus 3 per hour per email; `portalLink` is 3 per hour per IP plus 3
+per hour per email. The per-email halves need the email in `req.body`, so a multipart
+route uses `forms`' two halves, exported as `formsPerIp` and `formsPerEmail`: the
+per-IP one **before** multer (a client over its limit is refused before any upload is
+read) and the per-email one **after** it:
+`router.post(path, formsPerIp, upload, formsPerEmail, handler)`.
 Tests call `await resetRateLimits()`. Per-instance memory stores (see the file for why).
 
 ### CMS — `res.locals.cms` in every view (`src/services/cms.js`)
@@ -387,7 +394,9 @@ so far: `invites.expire` (hourly; records each sign-up link that ran out unused 
 (daily 02:00 staff time; `generateAllCheckins()` in `services/checkins.js`),
 `holidays.refresh` (daily 03:00 UTC, and at start-up while `holidays` is empty;
 `refreshHolidays()`) and `digest.send` (daily 08:00 staff time;
-`sendOverdueDigest()` in `services/email.js`). P7 adds the milestones job. Schedules:
+`sendOverdueDigest()` in `services/email.js`) and `milestones.report_due` (daily 07:00
+staff time, `src/jobs/board.js`; `markReportsDue()` in `services/board.js`, which saving
+a milestone also calls with `{milestoneIds}`). Schedules:
 `{every:'day', at:'02:00', tz:'staff'|'UTC'|<zone>}`, `{every:'hour', minute:0}`,
 `{every:'week', day:'sun', at:'04:00', tz}`. Each run holds `pg_try_advisory_lock` so
 only one instance runs it; jobs must still be idempotent. Jobs never start under
@@ -492,7 +501,11 @@ changes: page text and images", one row per page, opening `/admin/website/review
 defined in `src/services/approvals-website.js` and re-exported by
 `approvals/website-pages.js`. Map pins (30, "Map pins sent for approval", key `map_pins`)
 live in `src/services/approvals-pins.js`, re-exported by `approvals/map-pins.js`; each
-row opens `/admin/map?pin=<id>`. P7 adds the university sources (50). Admin Home's "Website
+row opens `/admin/map?pin=<id>`. The University board's two sections live in
+`src/services/approvals-board.js`, re-exported by `approvals/university.js`:
+`university_applications` (50, `board.score`, the board's "waiting for you" rule) and
+`university_progress_reports` (51, `board.manage`; each row opens
+`/admin/board/applications/<id>#milestone-<id>`). Admin Home's "Website
 changes waiting" card counts `approval_requested_at` on six tables, so every kind that
 can be sent for approval must be listed in a source.
 
@@ -534,7 +547,8 @@ only through `v_media_public_usable` / `v_project_latest_photo`; stories only th
 ### Media — `GET /media/:id?size=thumb|full` (`src/routes/media.js`, §11.4)
 The only code that reads `media_blobs`. Visitors get a file only while it is in
 `v_media_public_usable` (else 404, never 403, even with a matching ETag); admin,
-editor and viewer see any file; field-only accounts see public files, their own
+editor and viewer see any file except University board files, which need `board.view`
+(viewers get 404); field-only accounts see public files, their own
 uploads and their assigned projects' photos. ETag is the SHA-256 (`"<sha>-thumb"` for
 thumbnails); public `max-age=300`, staff-only `private, no-store`; PDFs download.
 
@@ -583,7 +597,8 @@ support types or giving ranges), `findPublicProject`, `INQUIRY_FIELD_RULES`.
 `services/spam.js`: `SPAM_RULES`, `signRenderTime`, `checkRenderTime`,
 `spamCheck({honeypot, timestamp, text, name})` (`name` is optional; a web address in it
 is reason `link_in_name`, so pass the applicant's name whenever an email will greet
-them), `countLinks`, `spamReasonText` (the P7 application form reuses them). Suspected spam is
+them), `countLinks`, `spamReasonText` (the University application form reuses them;
+a suspected-spam application becomes a spam university inquiry). Suspected spam is
 stored with `is_spam` and a reason, gets the same thank-you, and emails nobody.
 
 ### Website editing — `src/services/approvals-website.js` (§8.3, §8.5, §8.7)
@@ -599,7 +614,8 @@ any guardrail problem → 422 `cannot_publish` with `details.problems`), `approv
 change to the order of published items without `website.publish` (403 `forbidden`), or
 for an editor while approval is required (403 `approval_required`), like `removeItem`),
 `describeSource(type, id)`
-("This comes from … Edit it there"), `knownPaths`, `destinationPages`. Edit mode is
+("This comes from … Edit it there"; `SOURCE_TYPES` knows every `cms.source` type a
+public page prints, including the board's `open_problem`, `application` and `milestone`), `knownPaths`, `destinationPages`. Edit mode is
 `/{path}?edit=1` in the editor's iframe; `public/js/admin/editor-overlay.js` is
 attached from the admin page, so no editor code reaches visitors. JSON:
 `/api/admin/content`, `/api/admin/content-lists/:key/items`.
@@ -720,7 +736,8 @@ record page, admin Home's red card, the exports and the digest all use it.
 (admin Home's cards and key metrics, the 08:00 digest) leave example rows out while
 `show_example_data` is off (SQL `srca_show_example_data() or not is_example`); lists,
 record pages and exports keep showing them with their "Example" label, and a Home card
-whose list shows more says how many example rows it left out (`extra`). A reply is
+whose list shows more says how many example rows it left out (`extra`, one `{text, href}`
+or a list of them). A reply is
 due by the end of the Nth business day after the staff day it arrived, and overdue from
 the next day on, weekends included. `makeCalendar({tz, businessDays, holidays})` for
 tests and loops; `startOfDayIn(tz, day)`, `dayIn(tz, instant)`. `refreshHolidays()`
@@ -815,6 +832,66 @@ inquiries are never deleted, and their `submitted_at` is fixed once added (reply
 count from it); CRM timeline entries other than written notes are kept; a business
 profile that was public is taken off the website, not deleted.
 
+### University board — `src/services/board.js` (staff), `src/services/portal.js` (public) (§9.10)
+Applicants are not users: the only key to an application is its portal link,
+`/get-involved/universities/my/:token`. **Portal** (`portal.js`): `issueToken(applicationId,
+{trx})` → `{token, url, path, expiresAt}` (32 random bytes base64url; only the SHA-256 is
+stored in `applications.access_token_hash`; 90 days; replaces the previous link, so
+every email that carries a link calls it and the earlier link stops working; never log a
+token), `findByToken(token)` → `{state: 'valid'|'expired'|'unknown', applicationId}` (the
+portal answers anything but valid with one 410 page), `hashToken`, `portalPath`,
+`portalUrl`; `publicBoard()` / `listOpenProblems()` / `listFundedTeams()` /
+`getPublicProblem(slug)` (accepting = status open and now between the open and close
+instants; funded teams only when published, with no amounts); `submitApplication(input,
+{proposal, spamReason, ipHash, req})` (one transaction: matches or creates the CRM record
+and lead contact by email under the intake's `srca.crm.intake:<email>` lock, stores the
+PDF, inserts the application, a CRM note and the audit row `applicant #<id>`; emails
+`applicant_confirmation` after commit; spam becomes a spam university inquiry with no
+file kept); `loadPortal(id)`, `canReport(appStatus, milestoneStatus, reportStatus)` (the
+one rule for the page and the POST), `submitProgressReport`, `requestNewLink({token,
+email})` → `{count, deliver()}` (the route answers identically whatever matched, then
+delivers; without the application's current link it leaves alone any link issued in
+the last 24 hours, so someone who only knows the address can't keep replacing it).
+`canReport` allows a `report_due` milestone only (a first report, or the re-send after
+Request changes, which puts the milestone back to `report_due`). A re-sent report's
+new files replace the old ones, which keep their `progress_report_files` rows but are
+soft-deleted, so code reading a report's current files filters `media.deleted_at is
+null`. A new applicant email under a university name already in the CRM gets a new
+record plus a `system` note with the §9.4 same-name suggestion (the form matches by
+email only). Board files are `keep_internal` media with review status `pending`
+(proposal PDF `document`, report files `document` / `site_image`): that pair is what
+marks them (`services/media.js` `BOARD_FILE_SQL` / `isBoardFile(conn, id)`, which also
+count a link row), so they stay board files after their application or report is
+deleted. They are kept out of the media library and the Accountability document
+picker and served by `/media/:id` only to `board.view` (viewers get 404); store any
+new board file the same way. Deleting an application, milestone or progress report on
+the Data screen soft-deletes its files in the same transaction.
+**Staff** (`board.js`; routes check `board.view` / `board.score` / `board.manage`, and
+every write checks again): problems and criteria (`createProblem`, `updateProblem`,
+`addCriterion`, `updateCriterion`, `moveCriterion`, `removeCriterion`; a problem opens
+only with a criterion; dates are staff-time days), `listApplications(filters, {user})`,
+`getApplication(id, {user})`, `applicationsForRecord(recordId)` (the CRM record page's
+list, shown to `board.view` only), `saveReview` (draft or submit; submit needs every
+criterion and a recommendation), `setConflictOfInterest` (removes that reviewer's scores;
+schema triggers refuse scores with a conflict too), `decideApplication` (admin, once, not
+by an admin with a conflict), `setPublished`, `linkProject`,
+`createProjectForApplication`, `completeApplication`, milestones (`addMilestone`,
+`updateMilestone`, `cancelMilestone`, `releaseFunds`; order planned → report_due →
+report_submitted → approved → funds_released, or cancelled), `reviewProgressReport`
+(accept approves the milestone; changes needs a comment and sends it back to
+report_due), `markReportsDue({milestoneIds})`, `boardTotals()` (committed vs released).
+One weighted score, `weightedScores(conn)` / `weightedScoresFor(ids)`: per review
+Σ(weight × score ÷ max) ÷ Σ weight over submitted, conflict-free reviews, averaged,
+as a percentage; computed on read, never stored. One "waiting for you" rule,
+`waitingCondition(user)` → `{sql, bindings}` on `applications as a` (admins: every
+undecided one; editors: undecided ones they have not submitted or declared a conflict
+on), shared by the list filter, Approvals and `waitingCounts(user)` (Home's card;
+`{applications, examplesLeftOut, progressReports}`). Emails to a team go through one
+helper that issues a fresh link (messages sent together share it); the words filling
+`{decision}` / `{result}` are the CMS blocks `emails.applicant_decision.word_{approved,
+declined}` and `emails.progress_report_reviewed.word_{accepted,changes}`. Every change
+audits `board.*`; the decision also writes a `system` note on the team's CRM record.
+
 ## 5. How to add…
 
 - **An admin area:** create `src/routes/admin/<area>.js` that default-exports a
@@ -868,7 +945,14 @@ profile that was public is taken off the website, not deleted.
   the real 30 s poll).
   Global setup also creates `field2` (`e2e-field2@example.org`, on no project) for
   specs that set up their own project; `field` must keep exactly the example
-  projects (the offline spec counts them).
+  projects (the offline spec counts them). Extra staff accounts:
+  `helpers/accounts.js` `addAccount(key, {roles, displayName})` creates an
+  MFA-enrolled account usable with `signIn(page, key)` / `staffSession(browser, key)`.
+  Emails: `helpers/email.js` `loggedEmail({templateKey, relatedType, relatedId})` →
+  `{row, text}` (the `email_log` row plus the text the run's server logged, which needs
+  `EMAIL_MODE=log` outside production, as `helpers/server.js` starts it) and
+  `portalPathIn(text)`. `university.spec.js` (application → scoring → decision →
+  progress report) takes about 20 s.
 - **A job:** `src/jobs/<area>.js` calling `registerJob(...)`.
 - **A table or column:** `db/schema.sql`, its descriptor in `src/admin/tables.js`, and,
   when a main screen writes it through a service, a `HOOKS` entry in

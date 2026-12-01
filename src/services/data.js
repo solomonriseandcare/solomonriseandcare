@@ -55,7 +55,7 @@ import { createMetric, updateMetricSettings, saveMetricText } from './metrics.js
 import { staffEdit, withdrawEntry, rejectEntry } from './reports.js';
 import { createConsent, withdrawConsent, linkMedia, unlinkMedia } from './consent.js';
 import { createStory, saveStoryText } from './stories.js';
-import { updateLibraryItem, deleteLibraryItem, createDocument, updateDocument, deleteDocument, publishDocument, unpublishDocument } from './media.js';
+import { updateLibraryItem, deleteLibraryItem, createDocument, updateDocument, deleteDocument, publishDocument, unpublishDocument, STORED_AS_BOARD_FILE_SQL } from './media.js';
 import { addItem, removeItem, restoreItem, saveBlock } from './approvals-website.js';
 import {
   createRecord,
@@ -1126,6 +1126,49 @@ async function deleteForGood(ctx) {
   return { soft: false };
 }
 
+/**
+ * A University board row deleted for good takes its files with it (§9.10). The link
+ * rows cascade away with the row (db/schema.sql), so the files are soft-deleted in the
+ * same transaction, as replaced report files are (services/portal.js): kept for the
+ * record, listed nowhere. services/media.js still knows them as board files by how they
+ * were stored (BOARD_FILE_SQL), so none becomes library material a viewer could open or
+ * an editor could publish. Only files stored as board files go: a library file an
+ * admin linked by hand may be on a page, and stays. `filesOf(trx, id)` names the row's
+ * linked files.
+ */
+function boardDeleteHook(filesOf) {
+  return {
+    previewDelete: async (ctx) => ({ blockers: await findBlockers(ctx.t, ctx.key) }),
+    async delete(ctx) {
+      const blockers = await findBlockers(ctx.t, ctx.key);
+      if (blockers.length) throw new HttpError(409, 'in_use', blockerSentence(ctx.t, blockers), { blockers });
+      let removed = 0;
+      try {
+        await db.transaction(async (trx) => {
+          const linked = await filesOf(trx, ctx.key.id);
+          const gone = linked.length
+            ? await trx('media as m').whereIn('m.id', linked).whereNull('m.deleted_at').whereRaw(STORED_AS_BOARD_FILE_SQL).forUpdate().pluck('m.id')
+            : [];
+          if (gone.length) await trx('media').whereIn('id', gone).update({ deleted_at: trx.fn.now(), updated_at: trx.fn.now() });
+          for (const id of gone) {
+            await audit(ctx.req, { action: 'media.delete', entityType: 'media', entityId: id, reason: `Removed with ${ctx.t.one} ${keyString(ctx.t, ctx.before)} on the Data screen.` }, trx);
+          }
+          removed = gone.length;
+          await trx(ctx.t.name).where(ctx.key).del();
+        });
+      } catch (err) {
+        throw dbError(ctx.t, err);
+      }
+      const files = removed === 1 ? 'Its file was' : `Its ${removed} files were`;
+      return { soft: false, message: `${capital(ctx.t.one)} deleted.${removed ? ` ${files} removed with it and kept for the record.` : ''}` };
+    },
+  };
+}
+
+/** The files of a milestone's progress report (a milestone has at most one, §5.2). */
+const milestoneFiles = (trx, milestoneIds) =>
+  trx('progress_report_files as pf').join('progress_reports as pr', 'pr.id', 'pf.progress_report_id').whereIn('pr.milestone_id', milestoneIds).pluck('pf.media_id');
+
 const HOOKS = {
   users: {
     update: {
@@ -1706,6 +1749,13 @@ const HOOKS = {
       return { soft: true, message: 'Pin removed from the map. The project can be featured again.' };
     },
   },
+
+  applications: boardDeleteHook(async (trx, id) => [
+    ...(await trx('application_files').where({ application_id: id }).pluck('media_id')),
+    ...(await milestoneFiles(trx, trx('milestones').where({ application_id: id }).select('id'))),
+  ]),
+  milestones: boardDeleteHook((trx, id) => milestoneFiles(trx, [id])),
+  progress_reports: boardDeleteHook((trx, id) => trx('progress_report_files').where({ progress_report_id: id }).pluck('media_id')),
 };
 
 // Every *_versions table: adding a row saves a new draft through the record's own

@@ -700,10 +700,11 @@ describe('approval before publishing (§4 note 1, §8.5, §9.3)', () => {
   });
 });
 
-describe('Home (§7.10 "First paint", §7.7 Featured list)', () => {
-  test('Featured projects lists the public pins in tour order', async () => {
+describe('Home (§7.10 "First paint")', () => {
+  test('#pins-data holds the public pins in tour order', async () => {
     const res = await request.get('/').expect(200);
-    const ids = [...res.text.matchAll(/data-cms-source="pin:(\d+)"/g)].map((m) => Number(m[1]));
+    const json = /<script type="application\/json" id="pins-data"[^>]*>([\s\S]*?)<\/script>/.exec(res.text)[1];
+    const ids = JSON.parse(json).features.map((f) => Number(f.properties.id));
     assert.deepEqual(ids, await publicIds());
   });
 

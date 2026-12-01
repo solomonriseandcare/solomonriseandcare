@@ -178,9 +178,18 @@ a:hover {
   outline-offset: 3px;
 }
 .admin-topbar__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
   font-weight: 700;
   font-size: 1.125rem;
   text-decoration: none;
+}
+.admin-topbar__logo {
+  display: block;
+  flex: none;
+  width: auto;
+  height: 2rem;
 }
 .admin-topbar__site {
   margin-left: auto;
@@ -1081,4 +1090,18 @@ a:hover {
 .inline-form .field__error {
   flex-basis: 100%;
   margin: 0;
+}
+
+/* Small phones: the logo alone, so the bar stays on one line. The words stay for
+   screen readers (the same rule as .visually-hidden), so the link keeps its name. */
+@media (max-width: 30rem) {
+  .admin-topbar__name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }

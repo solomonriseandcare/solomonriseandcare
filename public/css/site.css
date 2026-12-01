@@ -2262,3 +2262,76 @@ progress::-moz-progress-bar {
     transform: none;
   }
 }
+
+/* The three headline figures (partials/public/data/key-figures.ejs), shown on Home. */
+.impact-figures__list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(20px, 4vw, 56px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.impact-figure {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding-top: 22px;
+  border-top: 2px solid var(--lagoon);
+}
+
+.impact-figure__number {
+  font-family: var(--font-display);
+  font-size: clamp(64px, 10vw, 136px);
+  line-height: 0.9;
+  letter-spacing: -0.02em;
+  color: var(--lagoon);
+  font-variant-numeric: lining-nums;
+}
+
+.impact-figure__label {
+  font-size: clamp(16px, 1.5vw, 20px);
+  font-weight: 600;
+  color: var(--text);
+}
+
+@media (max-width: 640px) {
+  .impact-figures__list {
+    grid-template-columns: 1fr;
+  }
+
+  .impact-figure {
+    flex-direction: row;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    padding-top: 16px;
+  }
+}
+
+/* Home's copy of the headline figures: a light section of its own after the map tour. */
+.impact-figures--light {
+  padding-block: clamp(48px, 7vw, 96px);
+}
+
+.impact-figures--light .impact-figures__list {
+  margin-top: clamp(20px, 3vw, 32px);
+}
+
+.impact-figures--light .impact-figure {
+  border-top: 3px solid var(--accent);
+}
+
+.impact-figures--light .impact-figure__number {
+  color: var(--ink);
+}
+
+.impact-figures--light .impact-figure__label {
+  color: var(--muted);
+}
+
+.impact-figures--light:focus {
+  outline: none;
+}

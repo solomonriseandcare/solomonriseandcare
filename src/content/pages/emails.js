@@ -134,7 +134,7 @@ export const templates = [
       'Hello {name},',
       'Thank you for applying to work on "{problem}" with Solomon Rise & Care Association (SRCA). We have received your application.',
       'You can check its progress on your private page:\n{link}',
-      'Keep this link private: anyone who has it can see your application.',
+      'Each email we send you has a new link, and the links in our earlier emails stop working. Keep this link private: anyone who has it can see your application.',
     ].join('\n\n'),
   },
   {
@@ -152,6 +152,7 @@ export const templates = [
       'Hello {name},',
       'There is a decision on your application for "{problem}": {decision}.',
       'Read the details on your private page:\n{link}',
+      'Each email we send you has a new link, and the links in our earlier emails stop working. Keep this link private: anyone who has it can see your application.',
     ].join('\n\n'),
   },
   {
@@ -169,6 +170,7 @@ export const templates = [
       'Hello {name},',
       'A progress report for the milestone "{milestone}" is due on {due_date}.',
       'Send it from your private page:\n{link}',
+      'Each email we send you has a new link, and the links in our earlier emails stop working. Keep this link private: anyone who has it can see your application.',
     ].join('\n\n'),
   },
   {
@@ -186,6 +188,7 @@ export const templates = [
       'Hello {name},',
       'Your progress report for "{milestone}" has been reviewed: {result}.',
       "See the reviewer's comments on your private page:\n{link}",
+      'Each email we send you has a new link, and the links in our earlier emails stop working. Keep this link private: anyone who has it can see your application.',
     ].join('\n\n'),
   },
   {
@@ -333,6 +336,42 @@ export const REPLY_STARTER_TEXTS = Object.freeze([
 /** The CMS key holding one starting text's words. */
 export const replyStarterKey = (key) => `emails.${REPLY}.starter_${key}`;
 
+// The words that fill {decision} and {result} in the university board's emails (§9.10,
+// §13). They are chosen by what staff decided, so they can't live in the message
+// itself, yet they are still the owner's words (§13 "all editable"): each is its own
+// block in its template's section. services/board.js reads them by key.
+const OUTCOME_MAX = 60;
+const OUTCOME_WORD_DECLS = [
+  {
+    template: 'applicant_decision',
+    token: 'decision',
+    key: 'word_approved',
+    label: 'Word for {decision} when the application is approved',
+    default: 'approved',
+  },
+  {
+    template: 'applicant_decision',
+    token: 'decision',
+    key: 'word_declined',
+    label: 'Word for {decision} when the application is declined',
+    default: 'not approved this time',
+  },
+  {
+    template: 'progress_report_reviewed',
+    token: 'result',
+    key: 'word_accepted',
+    label: 'Word for {result} when the report is accepted',
+    default: 'accepted',
+  },
+  {
+    template: 'progress_report_reviewed',
+    token: 'result',
+    key: 'word_changes',
+    label: 'Word for {result} when changes are requested',
+    default: 'changes requested',
+  },
+];
+
 /** "You can use: {name} (their name), {link} (the link)." for the editor's help line. */
 function tokenHelp(tokens) {
   const parts = Object.entries(tokens).map(([name, t]) => `{${name}} (${t.label})`);
@@ -385,6 +424,17 @@ export const blocks = [
     maxLength: d.maxLength ?? LINE_MAX,
     required: true,
     help: d.help,
+  })),
+  ...OUTCOME_WORD_DECLS.map((d) => ({
+    key: `emails.${d.template}.${d.key}`,
+    page: 'Emails',
+    section: TEMPLATES_BY_KEY.get(d.template).label,
+    label: d.label,
+    type: 'text',
+    default: d.default,
+    maxLength: OUTCOME_MAX,
+    required: true,
+    help: `Put into the message wherever {${d.token}} appears, so keep it short and in lower case.`,
   })),
   {
     key: 'emails.common.footer',

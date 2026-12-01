@@ -28,7 +28,7 @@ describe('defaults', () => {
       business_days: [1, 2, 3, 4, 5],
       inquiry_response_business_days: 5,
       auto_reply_enabled: true,
-      require_mfa_for_field: true,
+      require_mfa_for_field: false, // off by team decision (DECISIONS §44)
       field_photo_max_px: 1600,
       field_photo_quality: 0.7,
       field_wifi_only_default: false,
@@ -61,17 +61,18 @@ describe('defaults', () => {
 
 describe('changing settings', () => {
   test('a change is stored as typed JSON, read back at once, and audited with before and after', async () => {
-    await settings.setSetting('require_mfa_for_field', false, admin);
-    assert.equal(await stored('require_mfa_for_field'), false);
-    assert.equal(await settings.getSetting('require_mfa_for_field'), false);
+    await settings.setSetting('require_mfa_for_field', true, admin);
+    assert.equal(await stored('require_mfa_for_field'), true);
+    assert.equal(await settings.getSetting('require_mfa_for_field'), true);
     const row = await db('settings').where({ key: 'require_mfa_for_field' }).first();
     assert.equal(row.updated_by, admin.id);
 
     const [entry] = await auditsFor('require_mfa_for_field');
     assert.equal(entry.actor_user_id, admin.id);
     assert.equal(entry.entity_type, 'setting');
-    assert.deepEqual(entry.before, { require_mfa_for_field: true });
-    assert.deepEqual(entry.after, { require_mfa_for_field: false });
+    assert.deepEqual(entry.before, { require_mfa_for_field: false });
+    assert.deepEqual(entry.after, { require_mfa_for_field: true });
+    await settings.setSetting('require_mfa_for_field', false, admin);
   });
 
   test('setting the same value again writes no audit entry', async () => {

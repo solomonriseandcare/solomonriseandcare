@@ -79,21 +79,31 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     }
   });
 
-  test('Home: the hero carries the mission line and the three pillar pills', async () => {
+  test('Home: the hero carries the mission line and the scroll line, no buttons; the tour ends with "See projects"', async () => {
     const m = main(await page('/'));
     assert.equal(byKey(m, 'home.hero.intro').text, REGISTRY_BY_KEY.get('home.hero.intro').default);
-    const pills = m.querySelectorAll('.page-hero__pills a').map((a) => a.getAttribute('href'));
-    assert.deepEqual(pills, ['/our-work/education', '/our-work/basic-needs', '/our-work/job-creation']);
+    assert.equal(m.querySelector('#hero a'), null, 'no pillar buttons in the hero');
+    assert.equal(m.querySelector('#lede').text.trim(), 'Scroll through featured projects.');
+    assert.equal(byKey(m, 'home.outro.see_projects').getAttribute('href'), '/about/impact#our-work');
+    assert.equal(m.querySelector('#featured'), null, 'no Featured projects list');
     // The two headline words keep the ids the phase 5 tour animates.
     assert.ok(m.querySelector('h1 #w1[data-cms-key="home.hero.title_word_1"]'));
     assert.ok(m.querySelector('h1 #w2[data-cms-key="home.hero.title_word_2"]'));
   });
 
-  test('Home: up to four headline results with their "As of" dates and a link to Our impact', async () => {
+  test('Home: Our impact’s three headline figures and a link to Our impact', async () => {
     const m = main(await page('/'));
-    const figures = m.querySelectorAll('#results [data-cms-source^="metric:"]');
-    assert.ok(figures.length >= 1 && figures.length <= 4, `${figures.length} results`);
-    for (const f of figures) assert.match(byKey(f, 'impact.results.as_of').text, /^As of \w{3} \d{1,2}, \d{4}$/);
+    const figures = m.querySelectorAll('#results .impact-figure');
+    assert.deepEqual(
+      figures.map((f) => f.querySelector('.impact-figure__label').text),
+      ['People reached', 'Projects', 'Provinces reached'],
+    );
+    const impact = parse((await request.get('/about/impact').expect(200)).text);
+    assert.deepEqual(
+      figures.map((f) => f.querySelector('.impact-figure__number').text),
+      impact.querySelectorAll('.impact-figure__number').map((n) => n.text),
+      'the same numbers as Our impact',
+    );
     assert.equal(m.querySelector('#results [data-cms-key="home.results.more_link"]').getAttribute('href'), '/about/impact');
   });
 
@@ -364,11 +374,11 @@ describe('Home: featured projects and results follow the pins and the setting (�
 
   test('an empty-state sentence and no example chip while no pin is published', async () => {
     const m = main(await page('/'));
-    assert.ok(byKey(m.querySelector('#featured'), 'home.featured.empty'));
+    assert.ok(byKey(m, 'home.hero.lede_none'));
     assert.equal(byKey(m, 'home.hero.example_chip'), null);
   });
 
-  test('published pins only, in tour order, with "Show on map" and "See project"; example data hidden by the setting', async (t) => {
+  test('published pins only, in tour order, with "See project"; example data hidden by the setting', async (t) => {
     const ids = [
       await addPin('books-by-canoe', { tourOrder: 2, cardTitle: 'Books by canoe' }),
       await addPin('bakery-training-kitchen', { tourOrder: 1 }),
@@ -381,29 +391,27 @@ describe('Home: featured projects and results follow the pins and the setting (�
       await db('map_pins').whereIn('id', ids).del();
     });
 
-    let m = main(await page('/'));
-    const cards = m.querySelectorAll('#featured [data-cms-source^="pin:"]');
+    const tourPins = (doc) =>
+      JSON.parse(/<script type="application\/json" id="pins-data"[^>]*>([\s\S]*?)<\/script>/.exec(doc.toString())[1]).features.map((f) => f.properties);
+    let doc = await page('/');
+    let m = main(doc);
     assert.deepEqual(
-      cards.map((c) => c.querySelector('h3').text),
+      tourPins(doc).map((p) => p.title),
       ['Bakery training kitchen', 'Books by canoe'],
       'published pins with card text, tour order first; a pin with no card title shows its project name',
     );
-    const [first] = cards;
-    assert.equal(byKey(first, 'home.featured.show_on_map').getAttribute('data-go'), '0', 'stop number for the tour');
     // §7.7 "See project": the bakery has a published business profile, so its card
     // links to the business page.
-    assert.equal(byKey(first, 'home.featured.see_project').getAttribute('href'), '/our-businesses/bakery-training-kitchen');
-    assert.ok(byKey(first, 'global.example_badge'), 'example pins are badged (§2.3)');
+    assert.equal(tourPins(doc)[0].projectUrl, '/our-businesses/bakery-training-kitchen');
     assert.ok(byKey(m, 'home.hero.example_chip'), 'the hero shows the "Example data" chip');
-    assert.ok(byKey(m, 'home.featured.example_note'));
 
     await setShowExamples(false);
     try {
-      m = main(await page('/'));
-      assert.equal(m.querySelectorAll('[data-cms-source^="pin:"]').length, 0, 'example pins hidden');
-      assert.ok(byKey(m, 'home.featured.empty'));
+      doc = await page('/');
+      m = main(doc);
+      assert.equal(tourPins(doc).length, 0, 'example pins hidden');
+      assert.ok(byKey(m, 'home.hero.lede_none'));
       assert.equal(byKey(m, 'home.hero.example_chip'), null);
-      assert.equal(m.querySelector('#results'), null, 'results section hidden when every result is example data');
     } finally {
       await setShowExamples(true);
     }

@@ -1,266 +1,623 @@
-// The University project board (team request, 2026-12-01): admins post open problems
-// in Admin → University board as drafts and publish them; the public board lists the
-// open ones until they are closed or their last day passes; teams answer a funded
-// problem with an application and an unfunded one with a submission (a link and an
-// optional PDF); staff read the answers and move them through their statuses.
+// The university board's staff half (§9.10), §21.1 #4 and the phase 7 rules:
+//   - role limits (§4): editors score but can't decide, change problems or handle
+//     milestones; viewers can't open the board at all;
+//   - a conflict of interest blocks scoring (§4 note 2), through the screens, the
+//     service and the schema's own triggers (the Data screen's path);
+//   - the weighted score: each review's weighted share of the maximum, averaged over
+//     submitted reviews only, shown once one review is submitted;
+//   - decisions: admin only, once, emailed with a fresh portal link, on the CRM record;
+//   - milestones: planned → report_due (the daily job, 14 days ahead, and at save time)
+//     → report_submitted → approved → funds_released, or cancelled; committed vs
+//     released; progress reports accepted or sent back;
+//   - open problems and rubrics; Approvals and admin Home count the same applications;
+//     every change is audited.
 
-import { test, describe, before, beforeEach } from 'node:test';
+import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { parse } from 'node-html-parser';
+import { randomBytes } from 'node:crypto';
 import { createTestApp } from '../helpers/app.js';
-import { csrfFrom } from '../helpers/auth.js';
+import { signedInCookie } from '../helpers/auth.js';
 
-const { request, agent, db } = await createTestApp();
-const { signedInCookie } = await import('../helpers/auth.js');
-const { signRenderTime } = await import('../../src/services/spam.js');
-const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
-const { staffToday } = await import('../../src/services/checkins.js');
+const { request, db } = await createTestApp();
+const board = await import('../../src/services/board.js');
+const { approvalsFor } = await import('../../src/services/approvals.js');
+const { loadJobs, runJobNow, listJobs } = await import('../../src/jobs.js');
+const { setSetting } = await import('../../src/services/settings.js');
+const { findByToken } = await import('../../src/services/portal.js');
+const { setEmailTransportForTests } = await import('../../src/services/email.js');
 
-const people = {};
-let pillarId;
 let seq = 0;
+const unique = (label) => `${label}-${process.pid}-${++seq}-${randomBytes(2).toString('hex')}`;
 
 async function session(roles) {
-  const { id, cookie } = await signedInCookie(roles);
+  const { id, cookie } = await signedInCookie(roles, { displayName: `Board ${roles.join(' ')} ${++seq}` });
   const res = await request.get('/api/auth/session').set('Cookie', cookie).expect(200);
-  return { id, cookie, csrf: res.body.csrfToken };
+  return { id, cookie, csrf: res.body.csrfToken, user: { id, roles, displayName: `Board ${roles.join(' ')}` } };
 }
-
 const page = (who, url) => request.get(url).set('Cookie', who.cookie);
-const form = (who, url, body) => request.post(url).set('Cookie', who.cookie).set('X-CSRF-Token', who.csrf).type('form').send(body);
-const text = (el) => el?.text.replace(/\s+/g, ' ').trim() ?? null;
-const PDF = Buffer.from('%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n');
+const form = (who, url, body = {}) => request.post(url).set('Cookie', who.cookie).set('X-CSRF-Token', who.csrf).type('form').send(body);
 
-function addDays(iso, n) {
+const today = async () => (await db.raw('select srca_today()::text as d')).rows[0].d;
+const addDays = (iso, n) => {
   const d = new Date(`${iso}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
+};
+const auditRows = (action, entityId) => db('audit_log').where({ action, entity_id: String(entityId) });
+
+let pillarId;
+let admin;
+let admin2;
+let editor;
+let editor2;
+let viewer;
+
+/** A problem with a two-criterion rubric: weight 2 out of 5, weight 1 out of 10. */
+async function problemWithRubric({ status = 'open' } = {}) {
+  const [p] = await db('open_problems')
+    .insert({
+      slug: unique('problem'),
+      title: `Test problem ${seq}`,
+      summary: 'A test problem.',
+      details: 'Details of a test problem.',
+      pillar_id: pillarId,
+      applications_open_at: db.raw("now() - interval '1 day'"),
+      applications_close_at: db.raw("now() + interval '30 days'"),
+      status,
+    })
+    .returning('id');
+  const [c1] = await db('rubric_criteria').insert({ problem_id: p.id, name: 'Fit', weight: 2, max_score: 5, sort_order: 1 }).returning('id');
+  const [c2] = await db('rubric_criteria').insert({ problem_id: p.id, name: 'Feasibility', weight: 1, max_score: 10, sort_order: 2 }).returning('id');
+  return { id: p.id, c1: c1.id, c2: c2.id };
 }
 
-/** Post a problem as the admin; returns its row. */
-async function post(over = {}, { publish = true } = {}) {
-  seq += 1;
-  const res = await form(people.admin, '/admin/board/problems', {
-    title: `Water filter challenge ${process.pid}-${seq}`,
-    summary: 'Village tanks need a cheap filter.',
-    deliverable: 'A tested design for a filter that costs under US$20 to build.',
-    pillarId,
-    skillsWanted: 'Civil engineering',
-    fundingUsd: '',
-    closesOn: '',
-    ...(publish ? { publish: '1' } : {}),
-    ...over,
-  });
-  assert.equal(res.status, 303, `posted (got ${res.status})`);
-  const id = Number(/\/admin\/board\/problems\/(\d+)/.exec(res.headers.location)[1]);
-  return db('open_problems').where({ id }).first();
+/** An application as the public form stores it (the form itself is the portal's test). */
+async function application(problemId, over = {}, { email } = {}) {
+  const [record] = await db('crm_records')
+    .insert({ display_name: unique('Test University'), record_kind: 'organization', relationship_type: 'university', country_code: 'US' })
+    .returning('id');
+  const [contact] = await db('crm_contacts').insert({ record_id: record.id, name: 'Ana Lead', email: email ?? `${unique('lead')}@example.org`, is_primary: true }).returning('id');
+  const [a] = await db('applications')
+    .insert({
+      problem_id: problemId,
+      record_id: record.id,
+      contact_id: contact.id,
+      team_name: unique('Team'),
+      university_name: 'Test University',
+      program: 'Information Systems',
+      team_size: 4,
+      proposal_summary: 'We will build it.',
+      requested_amount_usd: 1500,
+      proposed_start: '2027-01-01',
+      proposed_end: '2027-06-01',
+      access_token_hash: randomBytes(32).toString('hex'),
+      access_token_expires_at: new Date(Date.now() + 86_400_000),
+      ...over,
+    })
+    .returning(['id', 'access_token_hash']);
+  return { id: a.id, recordId: record.id, tokenHash: a.access_token_hash };
 }
 
-/** A visitor with a session and its CSRF token. */
-async function visitor() {
-  const a = agent();
-  const res = await a.get('/login').expect(200);
-  return { a, csrf: csrfFrom(res.text) };
+/** Approve through the service (decisions themselves are tested below). */
+async function approved(problemId) {
+  const app = await application(problemId);
+  await board.decideApplication(app.id, { decision: 'approve' }, { user: admin.user });
+  return app;
 }
 
-/** Send a team's answer as a browser would (multipart, token in the address). */
-async function answer(problem, fields = {}, { file = null } = {}) {
-  await resetRateLimits();
-  const v = await visitor();
-  seq += 1;
-  const all = {
-    team_name: `Team ${seq}`,
-    university: 'Example State University',
-    program: 'Civil Engineering',
-    advisor: '',
-    name: 'Lead Student',
-    email: `team-${process.pid}-${seq}@example.edu`,
-    country: 'US',
-    state: 'UT',
-    proposal: 'We built a sand and charcoal filter and tested it for a month.',
-    consent: '1',
-    form_ts: signRenderTime(Date.now() - 5000),
-    website: '',
-    ...fields,
-  };
-  let req = v.a.post(`/get-involved/universities/problems/${problem.slug}?_csrf=${encodeURIComponent(v.csrf)}`);
-  for (const [k, val] of Object.entries(all)) if (val !== undefined) req = req.field(k, val);
-  if (file) req = req.attach('file', file.data, { filename: file.name, contentType: file.type });
-  const res = await req;
-  return { res, v, email: all.email };
+/** What the portal does when a team sends a report (services/portal.js submitProgressReport). */
+async function sendReport(milestoneId, body = 'Here is our progress.') {
+  const existing = await db('progress_reports').where({ milestone_id: milestoneId }).first('id');
+  if (existing) await db('progress_reports').where({ id: existing.id }).update({ status: 'submitted', body });
+  else await db('progress_reports').insert({ milestone_id: milestoneId, body });
+  await db('milestones').where({ id: milestoneId }).update({ status: 'report_submitted' });
+  return (await db('progress_reports').where({ milestone_id: milestoneId }).first('id')).id;
 }
 
 before(async () => {
-  people.admin = await session(['admin']);
-  people.editor = await session(['editor']);
-  people.viewer = await session(['viewer']);
-  ({ id: pillarId } = await db('pillars').where({ key: 'basic_needs' }).first('id'));
+  ({ id: pillarId } = await db('pillars').orderBy('id').first('id'));
+  [admin, admin2, editor, editor2, viewer] = await Promise.all([session(['admin']), session(['admin']), session(['editor']), session(['editor']), session(['viewer'])]);
 });
 
-beforeEach(async () => {
-  await resetRateLimits();
+after(async () => {
+  setEmailTransportForTests();
+  await setSetting('show_example_data', true, null).catch(() => {});
 });
 
-describe('Admin → University board', () => {
-  test('only admins post problems; editors look and viewers can’t open it', async () => {
-    assert.equal((await page(people.admin, '/admin/board')).status, 200);
-    assert.equal((await page(people.editor, '/admin/board')).status, 200);
-    assert.equal((await page(people.viewer, '/admin/board')).status, 403);
-    assert.equal((await page(people.editor, '/admin/board/problems/new')).status, 403);
-    const refused = await form(people.editor, '/admin/board/problems', { title: 'x', summary: 'x', deliverable: 'x', pillarId });
-    assert.equal(refused.status, 403);
+// ---------------------------------------------------------------------------------
+
+describe('who may do what (§4)', () => {
+  test('a viewer cannot open the board; editors and admins can', async () => {
+    const p = await problemWithRubric();
+    const app = await application(p.id);
+    await page(viewer, '/admin/board').expect(403);
+    await page(viewer, `/admin/board/applications/${app.id}`).expect(403);
+    for (const who of [editor, admin]) {
+      const list = await page(who, '/admin/board').expect(200);
+      assert.match(list.text, new RegExp(`data-application-id="${app.id}"`));
+      await page(who, `/admin/board/applications/${app.id}`).expect(200);
+      await page(who, `/admin/board/problems/${p.id}`).expect(200);
+    }
   });
 
-  test('a problem is saved as a draft with its own address, and a missing field is named', async () => {
-    const draft = await post({}, { publish: false });
-    assert.equal(draft.status, 'draft');
-    assert.match(draft.slug, /^water-filter-challenge-/);
-    assert.equal(draft.deliverable, 'A tested design for a filter that costs under US$20 to build.');
-
-    const bad = await form(people.admin, '/admin/board/problems', { title: '', summary: 'x', deliverable: '', pillarId, fundingUsd: 'lots', closesOn: '31/03/2027' });
-    assert.equal(bad.status, 422);
-    const doc = parse(bad.text);
-    assert.ok(doc.querySelector('#problem-title-error'));
-    assert.ok(doc.querySelector('#problem-deliverable-error'));
-    assert.ok(doc.querySelector('#problem-funding-error'));
-    assert.match(text(doc.querySelector('#problem-closes-error')), /2027-03-31/);
+  test('editors cannot decide, change problems, publish or touch milestones', async () => {
+    const p = await problemWithRubric();
+    const app = await application(p.id);
+    const res = await form(editor, `/admin/board/applications/${app.id}/decision`, { decision: 'approve' }).expect(403);
+    assert.doesNotMatch(res.text, /Application approved/);
+    assert.equal((await db('applications').where({ id: app.id }).first('status')).status, 'submitted');
+    await form(editor, '/admin/board/problems', { title: 'X', summary: 'X', details: 'X', pillarId, status: 'draft' }).expect(403);
+    await form(editor, `/admin/board/problems/${p.id}/criteria`, { name: 'X', weight: '1', maxScore: '5' }).expect(403);
+    await form(editor, `/admin/board/applications/${app.id}/publish`, { published: '1' }).expect(403);
+    await form(editor, `/admin/board/applications/${app.id}/milestones`, { title: 'X', dueOn: '2027-02-01', amountUsd: '10' }).expect(403);
+    // The service refuses too, so a script or job can't skip the rule.
+    await assert.rejects(board.decideApplication(app.id, { decision: 'approve' }, { user: editor.user }), { status: 403 });
+    // And the page offers an editor no decision form.
+    const detail = await page(editor, `/admin/board/applications/${app.id}`).expect(200);
+    assert.doesNotMatch(detail.text, /data-decision-form/);
+    assert.match(detail.text, /data-review-form/);
   });
 
-  test('publish, close and take back: the board shows a problem only while it is open', async () => {
-    const p = await post({}, { publish: false });
-    const onBoard = async () => parse((await request.get('/get-involved/universities').expect(200)).text).querySelector(`[data-cms-source="open_problem:${p.id}"]`);
-    assert.equal(await onBoard(), null, 'a draft is not on the board');
-    await request.get(`/get-involved/universities/problems/${p.slug}`).expect(404);
-
-    const state = (action) => form(people.admin, `/admin/board/problems/${p.id}/state`, { action });
-    assert.equal((await state('publish')).status, 303);
-    const row = await db('open_problems').where({ id: p.id }).first();
-    assert.equal(row.status, 'open');
-    assert.equal(row.published_by, people.admin.id);
-    assert.ok(await onBoard(), 'published: on the board');
-
-    assert.equal((await state('close')).status, 303);
-    assert.equal(await onBoard(), null, 'closed: off the board');
-    assert.equal((await state('unpublish')).status, 303);
-    assert.equal((await db('open_problems').where({ id: p.id }).first()).status, 'draft');
+  test('the website editor says where board records shown on the public page are edited (§8.3)', async () => {
+    const { describeSource } = await import('../../src/services/approvals-website.js');
+    const p = await problemWithRubric();
+    const app = await approved(p.id);
+    const { milestoneId } = await board.addMilestone(app.id, { title: 'Source check', dueOn: '2030-01-01', amountUsd: '5' }, { user: admin.user });
+    assert.equal((await describeSource('open_problem', String(p.id))).href, `/admin/board/problems/${p.id}`);
+    assert.equal((await describeSource('application', String(app.id))).href, `/admin/board/applications/${app.id}`);
+    const m = await describeSource('milestone', String(milestoneId));
+    assert.equal(m.area, 'University board');
+    assert.equal(m.href, `/admin/board/applications/${app.id}#milestone-${milestoneId}`);
   });
 
-  test('a problem leaves the board after its last day, and can’t be published past it', async () => {
-    const today = await staffToday();
-    const lastDay = await post({ closesOn: today });
-    const card = (doc, id) => doc.querySelector(`[data-cms-source="open_problem:${id}"]`);
-    assert.ok(card(parse((await request.get('/get-involved/universities')).text), lastDay.id), 'open on its last day');
-
-    const past = await post({ closesOn: addDays(today, 10) });
-    await db('open_problems').where({ id: past.id }).update({ closes_on: addDays(today, -1) });
-    assert.equal(card(parse((await request.get('/get-involved/universities')).text), past.id), null, 'gone the day after');
-    await request.get(`/get-involved/universities/problems/${past.slug}`).expect(404);
-
-    await form(people.admin, `/admin/board/problems/${past.id}/state`, { action: 'close' });
-    const again = await form(people.admin, `/admin/board/problems/${past.id}/state`, { action: 'publish' });
-    assert.equal(again.status, 303);
-    assert.equal((await db('open_problems').where({ id: past.id }).first()).status, 'closed', 'still closed');
+  test('the area shows the real screens, not the "later phase" placeholder', async () => {
+    const res = await page(admin, '/admin/board').expect(200);
+    assert.doesNotMatch(res.text, /arrives in a later build phase/);
+    assert.match(res.text, /data-admin-area="board" aria-current="page"/);
+    assert.doesNotMatch(res.text, /\sstyle="/);
   });
 });
 
-describe('The public board and each problem’s page', () => {
-  test('a funded problem takes an application, an unfunded one a submission', async () => {
-    const funded = await post({ fundingUsd: '5,000', title: 'Funded filter' });
-    const unfunded = await post({ title: 'Unfunded filter' });
-    const board = parse((await request.get('/get-involved/universities').expect(200)).text);
-    const card = (id) => board.querySelector(`[data-cms-source="open_problem:${id}"]`);
-    assert.equal(text(card(funded.id).querySelector('.button')), 'Apply for funding');
-    assert.match(text(card(funded.id)), /Funding available: US\$5,000/);
-    assert.equal(text(card(unfunded.id).querySelector('.button')), 'Submit a project');
-    assert.equal(card(unfunded.id).querySelector('.button').getAttribute('href'), `/get-involved/universities/problems/${unfunded.slug}`);
+// ---------------------------------------------------------------------------------
 
-    const apply = parse((await request.get(`/get-involved/universities/problems/${funded.slug}`).expect(200)).text);
-    assert.equal(text(apply.querySelector('h1')), funded.title);
-    for (const name of ['team_size', 'amount', 'start', 'end']) assert.ok(apply.querySelector(`[name="${name}"]`), `application asks for ${name}`);
-    assert.equal(apply.querySelector('[name="file"]'), null);
-    assert.match(apply.querySelector('form').getAttribute('action'), /\?_csrf=/);
+describe('open problems and their scoring guide', () => {
+  test('a new problem is a draft; it opens only once it has a criterion; dates are staff-time days', async () => {
+    const opens = addDays(await today(), 1);
+    const closes = addDays(opens, 20);
+    const fields = { title: 'Water tank reminders', summary: 'Short.', details: 'Long.', pillarId: String(pillarId), fundingAvailableUsd: '2,500', opensOn: opens, closesOn: closes };
 
-    const submit = parse((await request.get(`/get-involved/universities/problems/${unfunded.slug}`).expect(200)).text);
-    for (const name of ['work_link', 'file']) assert.ok(submit.querySelector(`[name="${name}"]`), `submission asks for ${name}`);
-    assert.equal(submit.querySelector('[name="amount"]'), null);
+    const refused = await form(admin, '/admin/board/problems', { ...fields, status: 'open' }).expect(422);
+    assert.match(refused.text, /Add at least one scoring criterion before opening/);
+
+    const created = await form(admin, '/admin/board/problems', { ...fields, status: 'draft' }).expect(303);
+    const id = Number(/\/admin\/board\/problems\/(\d+)/.exec(created.headers.location)[1]);
+    const row = await db('open_problems').where({ id }).first();
+    assert.equal(row.status, 'draft');
+    assert.equal(row.slug, 'water-tank-reminders');
+    assert.equal(Number(row.funding_available_usd), 2500);
+    const problem = await board.getProblem(id);
+    assert.equal(problem.opensOn, opens, 'the opening day reads back as typed');
+    assert.equal(problem.closesOn, closes, 'the closing day reads back as typed');
+    assert.ok(row.applications_close_at > row.applications_open_at);
+    assert.equal((await auditRows('board.problem_create', id)).length, 1);
+
+    await form(admin, `/admin/board/problems/${id}/criteria`, { name: 'Fit', weight: '2', maxScore: '5' }).expect(303);
+    await form(admin, `/admin/board/problems/${id}/criteria`, { name: 'Cost', weight: '0', maxScore: '5' }).expect(422);
+    await form(admin, `/admin/board/problems/${id}`, { ...fields, title: 'Water tank reminders, renamed', status: 'open' }).expect(303);
+    const opened = await db('open_problems').where({ id }).first();
+    assert.equal(opened.status, 'open');
+    assert.equal(opened.slug, 'water-tank-reminders', 'the address stays when the title changes');
+    assert.equal((await auditRows('board.problem_update', id)).length, 1);
+
+    const closeBeforeOpen = await form(admin, `/admin/board/problems/${id}`, { ...fields, closesOn: addDays(opens, -1), status: 'open' }).expect(422);
+    assert.match(closeBeforeOpen.text, /must close on or after the day they open/);
   });
 
-  test('a submission with a link and a PDF is stored privately, in the CRM too', async () => {
-    const p = await post({ title: 'Submission target' });
-    const { res, email } = await answer(p, { work_link: 'https://drive.example.org/our-filter' }, { file: { data: PDF, name: 'report.pdf', type: 'application/pdf' } });
-    assert.equal(res.status, 303);
-    assert.equal(res.headers.location, `/get-involved/universities/problems/${p.slug}`);
-
-    const row = await db('applications').where({ problem_id: p.id }).first();
-    assert.equal(row.kind, 'submission');
-    assert.equal(row.work_link, 'https://drive.example.org/our-filter');
-    assert.equal(row.requested_amount_usd, null);
-    const contact = await db('crm_contacts').where({ id: row.contact_id }).first();
-    assert.equal(contact.email, email);
-    const record = await db('crm_records').where({ id: row.record_id }).first();
-    assert.deepEqual([record.display_name, record.relationship_type], ['Example State University', 'university']);
-
-    const [file] = await db('application_files as af').join('media as m', 'm.id', 'af.media_id').where('af.application_id', row.id).select('m.*');
-    assert.deepEqual([file.kind, file.review_status], ['document', 'pending']);
-    await request.get(`/media/${file.id}`).expect(404);
-    assert.equal((await page(people.editor, `/media/${file.id}`)).status, 200, 'staff can open it');
+  test('a scored criterion can’t be removed or have its maximum lowered below a given score', async () => {
+    const p = await problemWithRubric();
+    const app = await application(p.id);
+    await board.saveReview(app.id, { [`score_${p.c2}`]: '8' }, { user: editor.user });
+    await assert.rejects(board.removeCriterion(p.id, p.c2, { user: admin.user }), { status: 409, code: 'criterion_in_use' });
+    await assert.rejects(board.updateCriterion(p.id, p.c2, { name: 'Feasibility', weight: '1', maxScore: '5' }, { user: admin.user }), { status: 409, code: 'max_below_scores' });
+    const confirm = await page(admin, `/admin/board/problems/${p.id}/criteria/${p.c2}/remove`).expect(200);
+    assert.match(confirm.text, /can’t be removed/);
+    // An unscored one goes, after its confirmation page.
+    await page(admin, `/admin/board/problems/${p.id}/criteria/${p.c1}/remove`).expect(200);
+    await form(admin, `/admin/board/problems/${p.id}/criteria/${p.c1}/remove`).expect(303);
+    assert.equal(await db('rubric_criteria').where({ id: p.c1 }).first(), undefined);
+    assert.equal((await auditRows('board.criterion_remove', p.c1)).length, 1);
   });
 
-  test('an application needs a team size, an amount and dates in order', async () => {
-    const p = await post({ title: 'Application target', fundingUsd: '2500' });
-    const { res } = await answer(p, { team_size: '0', amount: 'a lot', start: '2027-05-01', end: '2027-04-01' });
-    assert.equal(res.status, 303);
-    assert.match(res.headers.location, /#team-form-errors$/);
-    assert.equal(await db('applications').where({ problem_id: p.id }).first(), undefined);
-
-    const ok = await answer(p, { team_size: '4', amount: '$2,000', start: '2027-02-01', end: '2027-05-31' });
-    assert.equal(ok.res.status, 303);
-    const row = await db('applications').where({ problem_id: p.id }).first();
-    assert.equal(row.kind, 'application');
-    assert.equal(Number(row.requested_amount_usd), 2000);
-    assert.equal(row.team_size, 4);
-  });
-
-  test('the answers that need fixing come back with a message under each field', async () => {
-    const p = await post({ title: 'Fix me' });
-    const { res, v } = await answer(p, { team_name: '', email: 'not-an-email', work_link: 'ftp://nope' }, { file: { data: Buffer.from('not a pdf'), name: 'x.pdf', type: 'application/pdf' } });
-    assert.match(res.headers.location, /#team-form-errors$/);
-    const doc = parse((await v.a.get(`/get-involved/universities/problems/${p.slug}`).expect(200)).text);
-    for (const name of ['team_name', 'email', 'work_link', 'file']) assert.ok(doc.querySelector(`#team-${name}-error`), `${name} has a message`);
-    assert.equal(doc.querySelector('#team-university').getAttribute('value'), 'Example State University', 'answers are kept');
-    assert.equal(await db('applications').where({ problem_id: p.id }).first(), undefined);
-  });
-
-  test('spam (the hidden box filled in) is thanked and dropped', async () => {
-    const p = await post({ title: 'Spam target' });
-    const { res } = await answer(p, { website: 'https://spam.example' });
-    assert.equal(res.status, 303);
-    assert.equal(res.headers.location, `/get-involved/universities/problems/${p.slug}`);
-    assert.equal(await db('applications').where({ problem_id: p.id }).first(), undefined);
+  test('criteria move up and down by button', async () => {
+    const p = await problemWithRubric({ status: 'draft' });
+    await form(admin, `/admin/board/problems/${p.id}/criteria/${p.c2}/move`, { direction: 'up' }).expect(303);
+    assert.deepEqual(await db('rubric_criteria').where({ problem_id: p.id }).orderBy('sort_order').pluck('id'), [p.c2, p.c1]);
   });
 });
 
-describe('Reading the answers', () => {
-  test('staff read an answer and move it along; a problem with answers can’t be deleted', async () => {
-    const p = await post({ title: 'Answered problem' });
-    await answer(p);
-    const row = await db('applications').where({ problem_id: p.id }).first();
+// ---------------------------------------------------------------------------------
 
-    const list = parse((await page(people.editor, `/admin/board/problems/${p.id}`).expect(200)).text);
-    assert.ok(list.querySelector(`a[href="/admin/board/responses/${row.id}"]`));
-    const one = parse((await page(people.editor, `/admin/board/responses/${row.id}`).expect(200)).text);
-    assert.match(text(one.querySelector('main') ?? one), /We built a sand and charcoal filter/);
+describe('conflict of interest blocks scoring (§4 note 2)', () => {
+  test('ticking the box blocks the scoring form, the service and the database', async () => {
+    const p = await problemWithRubric();
+    const app = await application(p.id);
+    await form(editor, `/admin/board/applications/${app.id}/conflict`, { conflict: '1' }).expect(303);
 
-    assert.equal((await form(people.editor, `/admin/board/responses/${row.id}`, { status: 'approved', note: 'Strong work.' })).status, 303);
-    const decided = await db('applications').where({ id: row.id }).first();
-    assert.deepEqual([decided.status, decided.decided_by, decided.decision_note], ['approved', people.editor.id, 'Strong work.']);
+    const res = await form(editor, `/admin/board/applications/${app.id}/review`, { [`score_${p.c1}`]: '4', [`score_${p.c2}`]: '5', recommendation: 'fund', intent: 'submit' }).expect(403);
+    assert.match(res.text, /conflict of interest/);
+    const review = await db('application_reviews').where({ application_id: app.id, reviewer_id: editor.id }).first();
+    assert.equal(review.conflict_of_interest, true);
+    assert.equal(review.submitted_at, null);
+    assert.equal((await db('review_scores').where({ review_id: review.id })).length, 0);
 
-    const del = await form(people.admin, `/admin/board/problems/${p.id}/delete`, {});
-    assert.equal(del.status, 303);
-    assert.ok(await db('open_problems').where({ id: p.id }).first(), 'kept');
+    // The page says so instead of offering the form.
+    const detail = await page(editor, `/admin/board/applications/${app.id}`).expect(200);
+    assert.match(detail.text, /You declared a conflict of interest, so you can’t score this application/);
+    assert.doesNotMatch(detail.text, /data-review-form/);
 
-    const empty = await post({ title: 'Nobody answered' }, { publish: false });
-    assert.equal((await form(people.admin, `/admin/board/problems/${empty.id}/delete`, {})).status, 303);
-    assert.equal(await db('open_problems').where({ id: empty.id }).first(), undefined);
+    // The Data screen's path: a score written straight into the table is refused too.
+    await assert.rejects(db('review_scores').insert({ review_id: review.id, criterion_id: p.c1, score: 3 }), /conflict of interest/);
+    assert.equal((await auditRows('board.review_conflict', app.id)).length, 1);
+  });
+
+  test('declaring a conflict after scoring removes the scores, which stop counting', async () => {
+    const p = await problemWithRubric();
+    const app = await application(p.id);
+    await board.saveReview(app.id, { [`score_${p.c1}`]: '5', [`score_${p.c2}`]: '10', recommendation: 'fund', submit: true }, { user: editor.user });
+    assert.equal((await board.weightedScoresFor([app.id])).get(app.id).pct, 100);
+
+    const out = await board.setConflictOfInterest(app.id, { conflict: '1' }, { user: editor.user });
+    assert.deepEqual(out, { changed: true, scoresRemoved: 2 });
+    assert.equal((await board.weightedScoresFor([app.id])).get(app.id), undefined, 'no weighted score once the only review is a conflict');
+    const audit = await auditRows('board.review_conflict', app.id).first();
+    assert.equal(audit.after.scoresRemoved, 2);
+
+    // A mistake can be undone before the decision; scoring is open again.
+    await board.setConflictOfInterest(app.id, { conflict: '' }, { user: editor.user });
+    await board.saveReview(app.id, { [`score_${p.c1}`]: '1' }, { user: editor.user });
+  });
+
+  test('an admin who declared a conflict leaves the decision to another admin', async () => {
+    const p = await problemWithRubric();
+    const app = await application(p.id);
+    await board.setConflictOfInterest(app.id, { conflict: '1' }, { user: admin.user });
+    await assert.rejects(board.decideApplication(app.id, { decision: 'approve' }, { user: admin.user }), { status: 403, code: 'conflict_of_interest' });
+    await board.decideApplication(app.id, { decision: 'approve' }, { user: admin2.user });
+  });
+});
+
+// ---------------------------------------------------------------------------------
+
+describe('the weighted score (§9.10)', () => {
+  test('appears once a review is submitted; drafts and conflicts never count', async () => {
+    const p = await problemWithRubric();
+    const app = await application(p.id);
+    const shown = async () => /data-weighted-score>([\s\S]*?)<\/p>/.exec((await page(admin, `/admin/board/applications/${app.id}`).expect(200)).text)[1];
+
+    // A draft: saved, but no score yet. The first save moves the application on.
+    await form(editor, `/admin/board/applications/${app.id}/review`, { [`score_${p.c1}`]: '4', [`score_${p.c2}`]: '5', intent: 'draft' }).expect(303);
+    assert.equal((await db('applications').where({ id: app.id }).first('status')).status, 'under_review');
+    assert.match(await shown(), /No review has been submitted yet/);
+
+    // Submitting needs every criterion and a recommendation.
+    const refused = await form(editor, `/admin/board/applications/${app.id}/review`, { [`score_${p.c1}`]: '4', intent: 'submit' }).expect(422);
+    assert.match(refused.text, /Score this criterion before you submit/);
+    assert.match(refused.text, /Choose a recommendation before you submit/);
+    await form(editor, `/admin/board/applications/${app.id}/review`, { [`score_${p.c1}`]: '6', [`score_${p.c2}`]: '5', recommendation: 'fund', intent: 'submit' }).expect(422);
+
+    // Editor: Fit 4/5 (weight 2), Feasibility 5/10 (weight 1) → (2×0.8 + 1×0.5) ÷ 3 = 70%.
+    await form(editor, `/admin/board/applications/${app.id}/review`, { [`score_${p.c1}`]: '4', [`score_${p.c2}`]: '5', recommendation: 'fund_with_changes', intent: 'submit' }).expect(303);
+    assert.match(await shown(), /70%[\s\S]*from 1 submitted review/);
+
+    // A second reviewer gives full marks → 100%; the average is 85%.
+    await board.saveReview(app.id, { [`score_${p.c1}`]: '5', [`score_${p.c2}`]: '10', recommendation: 'fund', submit: true }, { user: editor2.user });
+    assert.match(await shown(), /85%[\s\S]*from 2 submitted reviews/);
+    // A third reviewer's draft (all zeros) changes nothing.
+    await board.saveReview(app.id, { [`score_${p.c1}`]: '0', [`score_${p.c2}`]: '0' }, { user: admin.user });
+    assert.deepEqual((await board.weightedScoresFor([app.id])).get(app.id), { pct: 85, reviewCount: 2 });
+
+    // The list reads the same query.
+    const { rows } = await board.listApplications({ problem: p.id }, { user: admin.user });
+    assert.equal(rows.find((r) => r.id === app.id).weightedPct, 85);
+
+    // A new weight applies at once: Fit weight 1 → editor (0.8 + 0.5)/2 = 65%, editor2 100% → 82.5%.
+    await board.updateCriterion(p.id, p.c1, { name: 'Fit', weight: '1', maxScore: '5' }, { user: admin.user });
+    assert.equal((await board.weightedScoresFor([app.id])).get(app.id).pct, 82.5);
+    assert.equal((await auditRows('board.review_submit', app.id)).length, 2);
+  });
+});
+
+// ---------------------------------------------------------------------------------
+
+describe('decisions (admin only)', () => {
+  test('approve: once, emailed with a fresh portal link, noted on the CRM record, audited', async () => {
+    const p = await problemWithRubric();
+    const app = await application(p.id);
+    const res = await form(admin, `/admin/board/applications/${app.id}/decision`, { decision: 'approve', note: 'Well done.' }).expect(303);
+    assert.equal(res.headers.location, `/admin/board/applications/${app.id}#decision`);
+    const row = await db('applications').where({ id: app.id }).first();
+    assert.equal(row.status, 'approved');
+    assert.equal(row.decided_by, admin.id);
+    assert.ok(row.decided_at);
+    assert.equal(row.decision_note, 'Well done.');
+    assert.notEqual(row.access_token_hash, app.tokenHash, 'a new link was issued (only its hash is stored)');
+
+    const mail = await db('email_log').where({ template_key: 'applicant_decision', related_type: 'application', related_id: String(app.id) }).first();
+    assert.equal(mail.status, 'logged');
+    assert.match(mail.subject, /A decision on your application/);
+    const note = await db('crm_notes').where({ record_id: app.recordId, kind: 'system' }).first();
+    assert.match(note.body, /approved the application/);
+    const audit = await auditRows('board.application_approve', app.id).first();
+    assert.equal(audit.actor_user_id, admin.id);
+    assert.equal(audit.after.status, 'approved');
+
+    // The CRM record links back to the application, for the people who may open the board.
+    const crmPage = await page(admin, `/admin/crm/${app.recordId}`).expect(200);
+    assert.match(crmPage.text, new RegExp(`href="/admin/board/applications/${app.id}"`));
+    assert.doesNotMatch((await page(viewer, `/admin/crm/${app.recordId}`).expect(200)).text, /data-crm-applications/, 'viewers have no board');
+
+    // Only once; and reviews close with the decision.
+    await form(admin, `/admin/board/applications/${app.id}/decision`, { decision: 'decline', note: 'Changed my mind.' }).expect(409);
+    await assert.rejects(board.saveReview(app.id, { [`score_${p.c1}`]: '3' }, { user: editor.user }), { status: 409, code: 'already_decided' });
+  });
+
+  test('the emailed link is the one that now opens the portal; the decision is in the owner’s words', async () => {
+    // A stand-in SES client: the token only ever exists inside the email, so read it there.
+    // The address is not a reserved example domain, which would only be logged.
+    const sent = [];
+    setEmailTransportForTests({ mode: 'ses', sesClient: { send: async (cmd) => (sent.push(cmd.input), { MessageId: 'test-1' }) } });
+    try {
+      const p = await problemWithRubric();
+      const app = await application(p.id, {}, { email: `${unique('lead')}@university-test.edu` });
+      const { email } = await board.decideApplication(app.id, { decision: 'decline', note: 'Not this time.' }, { user: admin.user });
+      assert.equal(email.status, 'sent');
+      const text = sent[0].Content.Simple.Body.Text.Data;
+      assert.match(text, /not approved this time/);
+      assert.doesNotMatch(text, /Not this time\./, 'the note is read on the private page, not in the inbox');
+      const token = /\/get-involved\/universities\/my\/([A-Za-z0-9_-]+)/.exec(text)?.[1];
+      assert.ok(token, 'the email carries the portal link');
+      assert.deepEqual(await findByToken(token), { state: 'valid', applicationId: app.id });
+      assert.equal((await findByToken('x'.repeat(43))).state, 'unknown');
+    } finally {
+      setEmailTransportForTests();
+    }
+  });
+
+  test('decline needs a note for the team', async () => {
+    const p = await problemWithRubric();
+    const app = await application(p.id);
+    const res = await form(admin, `/admin/board/applications/${app.id}/decision`, { decision: 'decline' }).expect(422);
+    assert.match(res.text, /Write a short note for the team/);
+    assert.equal((await db('applications').where({ id: app.id }).first('status')).status, 'submitted');
+    await form(admin, `/admin/board/applications/${app.id}/decision`, { decision: 'decline', note: 'Not this round.' }).expect(303);
+    assert.equal((await db('applications').where({ id: app.id }).first('status')).status, 'declined');
+    assert.equal((await auditRows('board.application_decline', app.id)).length, 1);
+  });
+
+  test('show on the public site: only a funded team, and audited', async () => {
+    const p = await problemWithRubric();
+    const app = await application(p.id);
+    await form(admin, `/admin/board/applications/${app.id}/publish`, { published: '1' }).expect(409);
+    await board.decideApplication(app.id, { decision: 'approve' }, { user: admin.user });
+    await form(admin, `/admin/board/applications/${app.id}/publish`, { published: '1' }).expect(303);
+    assert.equal((await db('applications').where({ id: app.id }).first('is_published')).is_published, true);
+    await form(admin, `/admin/board/applications/${app.id}/publish`, {}).expect(303);
+    assert.equal((await db('applications').where({ id: app.id }).first('is_published')).is_published, false);
+    assert.equal((await auditRows('board.application_publish', app.id)).length, 1);
+    assert.equal((await auditRows('board.application_unpublish', app.id)).length, 1);
+  });
+
+  test('an approved team is linked to an existing project, or gets a new one', async () => {
+    const p = await problemWithRubric();
+    const app = await approved(p.id);
+    const [type] = await db('project_types').orderBy('sort_order').limit(1).select('id');
+    const [province] = await db('provinces').orderBy('name').limit(1).select('id');
+    const res = await form(admin, `/admin/board/applications/${app.id}/new-project`, {
+      name: unique('Team project'),
+      projectTypeId: String(type.id),
+      provinceId: String(province.id),
+      areaLabel: 'Auki area, Malaita',
+      startDate: '2027-01-01',
+      endDate: '',
+    }).expect(303);
+    assert.equal(res.headers.location, `/admin/board/applications/${app.id}#project`);
+    const row = await db('applications').where({ id: app.id }).first('project_id');
+    const project = await db('projects').where({ id: row.project_id }).first();
+    assert.equal(project.status, 'planned');
+    assert.equal(project.is_published, false);
+    assert.ok((await db('project_checkin_rules').where({ project_id: project.id })).length > 0, 'it starts with its kind’s check-in plan');
+    // Unlink, then link it again from the list.
+    await form(admin, `/admin/board/applications/${app.id}/project`, { projectId: '' }).expect(303);
+    assert.equal((await db('applications').where({ id: app.id }).first('project_id')).project_id, null);
+    await form(admin, `/admin/board/applications/${app.id}/project`, { projectId: String(project.id) }).expect(303);
+    assert.equal((await db('applications').where({ id: app.id }).first('project_id')).project_id, project.id);
+    assert.equal((await auditRows('board.application_link_project', app.id)).length, 3);
+  });
+});
+
+// ---------------------------------------------------------------------------------
+
+describe('milestones (§9.10) and the daily job (§12)', () => {
+  test('the job is registered daily, in staff time', async () => {
+    await loadJobs();
+    const job = listJobs().find((j) => j.name === 'milestones.report_due');
+    assert.deepEqual(job?.schedule, { every: 'day', at: '07:00', tz: 'staff' });
+  });
+
+  test('only an approved application gets milestones', async () => {
+    const p = await problemWithRubric();
+    const app = await application(p.id);
+    await assert.rejects(board.addMilestone(app.id, { title: 'First', dueOn: '2027-03-01', amountUsd: '500' }, { user: admin.user }), { status: 409, code: 'not_approved' });
+  });
+
+  test('planned → report_due 14 days ahead, by the job (idempotent) and at save time', async () => {
+    const p = await problemWithRubric();
+    const app = await approved(p.id);
+    const t = await today();
+    const later = await form(admin, `/admin/board/applications/${app.id}/milestones`, { title: 'Prototype', dueOn: addDays(t, 30), amountUsd: '1,000' }).expect(303);
+    assert.equal(later.headers.location, `/admin/board/applications/${app.id}#milestones`);
+    const soon = await board.addMilestone(app.id, { title: 'Interviews', dueOn: addDays(t, 10), amountUsd: '250.50' }, { user: admin.user });
+    assert.equal(soon.reportDue, true, 'due within 14 days: asked for its report at once');
+    const rows = await db('milestones').where({ application_id: app.id }).orderBy('seq');
+    assert.deepEqual(rows.map((m) => [m.seq, m.status]), [[1, 'planned'], [2, 'report_due']]);
+    const dueMails = () => db('email_log').where({ template_key: 'milestone_report_due' }).whereIn('related_id', rows.map((m) => String(m.id)));
+    assert.equal((await dueMails()).length, 1);
+
+    // The job moves the first once its date comes within 14 days, and only once.
+    await db('milestones').where({ id: rows[0].id }).update({ due_date: addDays(t, 14) });
+    await loadJobs();
+    assert.equal((await runJobNow('milestones.report_due')).ran, true);
+    assert.equal((await db('milestones').where({ id: rows[0].id }).first('status')).status, 'report_due');
+    await runJobNow('milestones.report_due');
+    assert.equal((await dueMails()).length, 2, 'a rerun emails nobody again');
+    const audit = await auditRows('board.milestone_report_due', rows[0].id);
+    assert.equal(audit.length, 1);
+    assert.equal(audit[0].actor_label, 'system');
+
+    // Moving the date out again puts it back to Planned (no report yet).
+    await board.updateMilestone(rows[0].id, { title: 'Prototype', dueOn: addDays(t, 40), amountUsd: '1000' }, { user: admin.user });
+    assert.equal((await db('milestones').where({ id: rows[0].id }).first('status')).status, 'planned');
+  });
+
+  test('emails in quick succession: the newest one’s link opens the team’s page', async () => {
+    // The accepted trade-off of one stored link per application (services/board.js
+    // emailTeam): Approve, then a milestone already due within 14 days, sends two emails
+    // seconds apart, and only the second one's link still works. What must never break is
+    // that the newest email's link does.
+    const sent = [];
+    setEmailTransportForTests({ mode: 'ses', sesClient: { send: async (cmd) => (sent.push(cmd.input), { MessageId: `test-${sent.length}` }) } });
+    try {
+      const p = await problemWithRubric();
+      const app = await application(p.id, {}, { email: `${unique('lead')}@university-test.edu` });
+      await board.decideApplication(app.id, { decision: 'approve' }, { user: admin.user });
+      const { reportDue } = await board.addMilestone(app.id, { title: 'Interviews', dueOn: addDays(await today(), 10), amountUsd: '250' }, { user: admin.user });
+      assert.equal(reportDue, true);
+      const tokens = sent.map((m) => /\/get-involved\/universities\/my\/([A-Za-z0-9_-]+)/.exec(m.Content.Simple.Body.Text.Data)?.[1]);
+      assert.equal(tokens.length, 2, 'the decision, then the report-due notice');
+      assert.ok(tokens.every(Boolean), 'each email carries a link');
+      assert.deepEqual(await findByToken(tokens[1]), { state: 'valid', applicationId: app.id }, 'the newest link works');
+      assert.equal((await findByToken(tokens[0])).state, 'unknown', 'the link it replaced opens the "no longer works" page');
+    } finally {
+      setEmailTransportForTests();
+    }
+  });
+
+  test('report_submitted → approved → funds_released; changes requested go back to report_due', async () => {
+    const p = await problemWithRubric();
+    const app = await approved(p.id);
+    const t = await today();
+    const { milestoneId: m1 } = await board.addMilestone(app.id, { title: 'First', dueOn: addDays(t, 5), amountUsd: '500' }, { user: admin.user });
+    const { milestoneId: m2 } = await board.addMilestone(app.id, { title: 'Second', dueOn: addDays(t, 60), amountUsd: '1000' }, { user: admin.user });
+
+    // Funds can't be released before the milestone is approved.
+    await assert.rejects(board.releaseFunds(m1, { releasedOn: t, reference: 'TX-1' }, { user: admin.user }), { status: 409, code: 'not_approved' });
+
+    // The team reports; an admin asks for changes (a comment is required).
+    const rid = await sendReport(m1);
+    const needsComment = await form(admin, `/admin/board/applications/${app.id}/reports/${rid}/review`, { decision: 'changes' }).expect(422);
+    assert.match(needsComment.text, /Say what the team should change/);
+    await form(admin, `/admin/board/applications/${app.id}/reports/${rid}/review`, { decision: 'changes', comment: 'Add the interview notes.' }).expect(303);
+    assert.equal((await db('progress_reports').where({ id: rid }).first('status')).status, 'changes_requested');
+    assert.equal((await db('milestones').where({ id: m1 }).first('status')).status, 'report_due');
+    const reviewedMail = await db('email_log').where({ template_key: 'progress_report_reviewed', related_id: String(rid) });
+    assert.equal(reviewedMail.length, 1);
+
+    // Details are locked once the team has reported.
+    await sendReport(m1, 'Now with the notes.');
+    await assert.rejects(board.updateMilestone(m1, { title: 'First!', dueOn: addDays(t, 5), amountUsd: '500' }, { user: admin.user }), { status: 409, code: 'milestone_locked' });
+
+    // Editors can't review reports.
+    await form(editor, `/admin/board/applications/${app.id}/reports/${rid}/review`, { decision: 'accept' }).expect(403);
+    // Accept → the milestone is approved.
+    await form(admin, `/admin/board/applications/${app.id}/reports/${rid}/review`, { decision: 'accept' }).expect(303);
+    const approvedRow = await db('milestones').where({ id: m1 }).first();
+    assert.equal(approvedRow.status, 'approved');
+    assert.equal(approvedRow.approved_by, admin.id);
+    await assert.rejects(board.reviewProgressReport(rid, { decision: 'accept' }, { user: admin.user }), { status: 409, code: 'already_reviewed' });
+
+    // Release: a day (not in the future) and a reference.
+    const future = await form(admin, `/admin/board/applications/${app.id}/milestones/${m1}/release`, { releasedOn: addDays(t, 2), reference: 'TX-9' }).expect(422);
+    assert.match(future.text, /can’t be in the future/);
+    await form(admin, `/admin/board/applications/${app.id}/milestones/${m1}/release`, { releasedOn: t, reference: '' }).expect(422);
+    await form(admin, `/admin/board/applications/${app.id}/milestones/${m1}/release`, { releasedOn: t, reference: 'TX-9' }).expect(303);
+    const released = await db('milestones').where({ id: m1 }).first();
+    assert.equal(released.status, 'funds_released');
+    assert.equal(released.release_reference, 'TX-9');
+    assert.ok(released.released_at);
+    await assert.rejects(board.cancelMilestone(m1, {}, { user: admin.user }), { status: 409, code: 'milestone_final' });
+
+    // Committed vs released (§9.10), then the second milestone is cancelled.
+    let detail = await board.getApplication(app.id);
+    assert.deepEqual([detail.totals.committed, detail.totals.released], [1500, 500]);
+    await assert.rejects(board.completeApplication(app.id, { user: admin.user }), { status: 409, code: 'milestones_open' });
+    await page(admin, `/admin/board/applications/${app.id}/milestones/${m2}/cancel`).expect(200);
+    await form(admin, `/admin/board/applications/${app.id}/milestones/${m2}/cancel`, { reason: 'Plan changed.' }).expect(303);
+    detail = await board.getApplication(app.id);
+    assert.deepEqual([detail.totals.committed, detail.totals.released], [500, 500]);
+    assert.equal((await auditRows('board.milestone_cancel', m2).first()).reason, 'Plan changed.');
+    for (const action of ['board.milestone_create', 'board.milestone_funds_release']) assert.ok((await auditRows(action, m1)).length >= 1, action);
+    assert.equal((await auditRows('board.progress_report_accept', rid)).length, 1);
+    assert.equal((await auditRows('board.progress_report_changes', rid)).length, 1);
+
+    // Nothing left open: the work can be marked completed.
+    await form(admin, `/admin/board/applications/${app.id}/complete`).expect(303);
+    assert.equal((await db('applications').where({ id: app.id }).first('status')).status, 'completed');
+  });
+
+  test('a milestone can’t be changed through another team’s address', async () => {
+    const p = await problemWithRubric();
+    const a1 = await approved(p.id);
+    const a2 = await approved(p.id);
+    const { milestoneId } = await board.addMilestone(a1.id, { title: 'Mine', dueOn: '2030-01-01', amountUsd: '1' }, { user: admin.user });
+    await page(admin, `/admin/board/applications/${a2.id}/milestones/${milestoneId}/edit`).expect(404);
+    await form(admin, `/admin/board/applications/${a2.id}/milestones/${milestoneId}/cancel`).expect(404);
+  });
+});
+
+// ---------------------------------------------------------------------------------
+
+describe('Approvals and admin Home count the same applications (§9.2, §9.3)', () => {
+  test('an editor’s section empties as they review; progress reports wait on admins only', async () => {
+    await db('applications').whereIn('status', ['submitted', 'under_review']).update({ status: 'withdrawn' });
+    const p = await problemWithRubric();
+    const app = await application(p.id);
+    const section = async (who, key) => (await approvalsFor(who.user)).find((s) => s.key === key);
+
+    assert.deepEqual((await section(editor, 'university_applications')).items.map((i) => i.id), [app.id]);
+    assert.equal((await section(editor, 'university_progress_reports')), undefined, 'editors don’t see progress reports');
+    const home = async (who) => Number(/data-card="applications-to-review">\s*<a class="home-card__link" href="([^"]*)">\s*<span class="home-card__count">(\d+)</.exec((await page(who, '/admin').expect(200)).text)?.[2]);
+    assert.equal(await home(editor), 1);
+
+    await board.saveReview(app.id, { [`score_${p.c1}`]: '3', [`score_${p.c2}`]: '3', recommendation: 'decline', submit: true }, { user: editor.user });
+    assert.equal((await section(editor, 'university_applications')).count, 0);
+    assert.equal(await home(editor), 0);
+    assert.equal((await section(admin, 'university_applications')).count, 1, 'still waiting on the admin’s decision');
+    assert.equal(await home(admin), 1);
+    const list = await page(editor, '/admin/board?waiting=1').expect(200);
+    assert.doesNotMatch(list.text, new RegExp(`data-application-id="${app.id}"`));
+
+    // A progress report waiting.
+    await board.decideApplication(app.id, { decision: 'approve' }, { user: admin.user });
+    const { milestoneId } = await board.addMilestone(app.id, { title: 'Report me', dueOn: '2030-01-01', amountUsd: '5' }, { user: admin.user });
+    const rid = await sendReport(milestoneId);
+    const reports = await section(admin, 'university_progress_reports');
+    assert.ok(reports.items.some((i) => i.id === rid && i.href === `/admin/board/applications/${app.id}#milestone-${milestoneId}`));
+    assert.match((await page(admin, '/admin')).text, /progress reports? (is|are) waiting for your review/);
+  });
+
+  test('example applications drop out of the count when example data is hidden, and the card says so', async () => {
+    await db('applications').whereIn('status', ['submitted', 'under_review']).update({ status: 'withdrawn' });
+    const p = await problemWithRubric();
+    await application(p.id, { is_example: true });
+    const card = async () => /data-card="applications-to-review">([\s\S]*?)<\/li>/.exec((await page(admin, '/admin').expect(200)).text)[1];
+    assert.match(await card(), /home-card__count">1</);
+    await setSetting('show_example_data', false, null);
+    try {
+      const html = await card();
+      assert.match(html, /home-card__count">0</);
+      assert.match(html, /The list also shows 1 example application/);
+    } finally {
+      await setSetting('show_example_data', true, null);
+    }
   });
 });

@@ -37,8 +37,12 @@ Residual risk:
 
 - A real-time phishing page that relays the password and a fresh code before the owner
   uses it still works; only phishing-resistant keys (passkeys) would stop that.
-- **Field MFA opt-out:** when an admin switches `require_mfa_for_field` off, field-only
-  accounts without a code app sign in with a password alone. Such a session ends on its
+- **Field accounts sign in with a password only (team decision, DECISIONS §44).**
+  `require_mfa_for_field` now defaults to off (the spec's default was on), so field-only
+  accounts without a code app sign in with a password alone. What limits the damage of a
+  stolen field password: field accounts can only post entries to their assigned projects,
+  every entry waits for staff review before anything is public, and an admin can sign the
+  person out everywhere from Team. An admin can switch codes back on in Settings at any time. Such a session ends on its
   next request (within the 10 s settings cache) once the setting is switched back on or
   the person is given an admin-site role. Accounts that already set up a code app are
   always asked for it.

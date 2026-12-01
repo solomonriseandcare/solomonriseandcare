@@ -1,5 +1,5 @@
 <%#
-  Admin top bar: site name, the phone menu button and the user menu (§9.1).
+  Admin top bar: the logo and site name, the phone menu button and the user menu (§9.1).
   Without a shell (see the layout) there is no sidebar, so no menu button either.
   The menu button is a link to the sidebar's id so it works without JavaScript (the
   sidebar shows via :target); shell.js turns it into a real toggle with aria-expanded.
@@ -8,7 +8,9 @@
 %>
 <header class="admin-topbar">
   <% if (shell) { %><a class="admin-topbar__menu" href="#admin-sidebar" data-nav-toggle aria-controls="admin-sidebar">Menu</a><% } %>
-  <a class="admin-topbar__brand" href="/admin">SRCA admin</a>
+  <%# The white logo mark, as on the public site's dark top bar; the words name the link,
+      so the mark is decoration. -%>
+  <a class="admin-topbar__brand" href="/admin"><img class="admin-topbar__logo" src="/brand/v1/logo-icon-white.svg" alt="" width="40" height="40"><span class="admin-topbar__name">SRCA admin</span></a>
   <a class="admin-topbar__site" href="/">View the website</a>
   <% if (user) { %>
   <details class="user-menu" data-user-menu>

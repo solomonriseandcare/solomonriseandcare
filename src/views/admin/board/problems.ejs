@@ -1,0 +1,57 @@
+<%#
+  Admin → University board → Open problems (§9.10): every problem with its area of
+  work, status, closing day and how many applications it has, open ones first.
+  Locals: problems [{id, title, pillarName, statusLabel, status, closesText,
+  applicationCount, waitingCount, fundingText, isExample}], canManage.
+%><%
+  const tone = { open: 'badge--ok', draft: 'badge--needs', closed: 'badge--off', archived: 'badge--off' };
+%>
+<header class="page-header">
+  <h1 class="page-header__title">Open problems</h1>
+  <% if (canManage) { %><p class="page-header__actions"><a class="button button--primary" href="/admin/board/problems/new">Add an open problem</a></p><% } %>
+  <p class="page-header__lede">Problems university teams can apply to work on. An open problem shows on Get involved → Universities until its closing day.</p>
+</header>
+
+<%- include('_tabs', { current: 'problems' }) %>
+
+<section class="admin-section" aria-labelledby="problems-title">
+  <h2 id="problems-title">All problems (<%= problems.length %>)</h2>
+  <% if (problems.length) { %>
+  <div class="table-wrap">
+    <table class="table">
+      <caption class="visually-hidden">Open problems for university teams, open ones first</caption>
+      <thead>
+        <tr>
+          <th scope="col">Problem</th>
+          <th scope="col">Area of work</th>
+          <th scope="col">Status</th>
+          <th scope="col">Applications close</th>
+          <th scope="col">Funding available</th>
+          <th scope="col">Applications</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% for (const p of problems) { %>
+        <tr data-problem-id="<%= p.id %>">
+          <th scope="row"><a href="/admin/board/problems/<%= p.id %>"><%= p.title %></a><% if (p.isExample) { %> <span class="badge badge--example">Example</span><% } %></th>
+          <td><%= p.pillarName %></td>
+          <td><span class="badge <%= tone[p.status] ?? '' %>"><%= p.statusLabel %></span></td>
+          <td><%= p.closesText || 'Not set' %></td>
+          <td><%= p.fundingText || 'Not stated' %></td>
+          <td>
+            <% if (p.applicationCount) { %><a href="/admin/board?problem=<%= p.id %>"><%= p.applicationCount %></a><% if (p.waitingCount) { %> <span class="field__help">(<%= p.waitingCount %> waiting)</span><% } %><% } else { %>None yet<% } %>
+          </td>
+        </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+  <% } else { %>
+  <%- include('../../partials/admin/empty', {
+        emptyTitle: 'No problems yet.',
+        emptyText: canManage
+          ? 'Add a problem a university team could help solve. Save it as a draft, add how applications are scored, then open it for applications.'
+          : 'An admin adds the problems. When one is open, teams can apply to it from the website.',
+        emptyAction: canManage ? { href: '/admin/board/problems/new', label: 'Add an open problem' } : undefined }) %>
+  <% } %>
+</section>

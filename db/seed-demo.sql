@@ -4298,3 +4298,134 @@ commit;
 -- =============================================================================
 -- END phase 6
 -- =============================================================================
+
+
+-- =============================================================================
+-- BEGIN phase 7: Phase 7 — example open problems, rubrics and applications
+-- =============================================================================
+-- What the university board (§9.10) needs to show something before SRCA posts its own
+-- problems: two open example problems, each with a scoring guide (rubric), one example
+-- application waiting to be scored, and one example application already approved, with
+-- two milestones, one of which has a progress report waiting for an admin, so Approvals,
+-- admin Home's card, the milestone totals and Get involved → Universities' funded teams
+-- all have something to show.
+--
+-- Every problem and application is example data (is_example = true, §2.3); rubric
+-- criteria, milestones and the report belong to them. Titles and texts say plainly that
+-- they are samples and not real requests or teams: §2.1 rules out inventing SRCA's needs,
+-- partners or funding, so the amounts are sample figures shown only with the "Example"
+-- badge, and hidden with the rest by the show_example_data setting. The teams are
+-- fictional, attached to phase 6's "Example State University" CRM record (type
+-- university, §9.10 "each application creates or matches a CRM record"); every address
+-- is on example.org, which email sending never delivers to.
+--
+-- Dates are relative to "today" in the staff time zone (srca_today()), so a fresh demo
+-- always has problems open for applications and a milestone whose report is due. No
+-- reviews are seeded: a review belongs to a real staff account (§4 note 2 is about the
+-- person scoring), so the scoring screens start empty for whoever tries them.
+--
+-- Portal links: each application needs a link hash; these are hashes of random values
+-- nobody holds (as phase 2's invites), so no example portal can be opened until staff
+-- send a decision or a new link. Rows are found again by slug and team name, never by
+-- id, and each insert skips what already exists, so loading the file twice adds nothing.
+begin;
+
+-- Problems open and close on staff-time-zone days (services/board.js): from the first
+-- instant of the opening day to the last second of the closing day.
+insert into open_problems (slug, title, summary, details, pillar_id, skills_wanted, funding_available_usd,
+                           applications_open_at, applications_close_at, status, is_example)
+select v.slug, v.title, v.summary, v.details, pl.id, v.skills, v.funding,
+       (srca_today() - v.opened_days_ago)::timestamp at time zone tz.zone,
+       ((srca_today() + v.closes_in_days)::timestamp + time '23:59:59') at time zone tz.zone,
+       'open', true
+from (values
+  ('example-problem-simple-sales-records',
+   'Example problem: simple sales records for a small business (sample)',
+   'This is an example open problem, shown so the university board has something to display. It is not a real request from SRCA.',
+   E'This is sample text, to be replaced or archived when SRCA posts its own problems.\n\nImagine a small business whose sales are written in a notebook. A student team could design a simple, low-cost way to record daily sales and see monthly totals, one that works on a basic phone without a steady internet connection.\n\nA good result would be easy to learn in an afternoon and would not depend on paid software.',
+   'jobs', 'Example: spreadsheet or app design, interviewing the people who would use it, writing simple training materials.',
+   2000.00, 14, 45),
+  ('example-problem-water-tank-cleaning-reminders',
+   'Example problem: reminders to clean a rainwater tank (sample)',
+   'This is an example open problem, shown so the university board has something to display. It is not a real request from SRCA.',
+   E'This is sample text, to be replaced or archived when SRCA posts its own problems.\n\nImagine a community rainwater tank that should be cleaned and checked on a regular schedule. A student team could design a simple way to remind the people who look after it, and to keep a record of each check, without relying on mobile data.\n\nA good result would be cheap to run and easy to hand over to the community.',
+   'basic_needs', 'Example: public health, simple engineering, designing for low-cost phones.',
+   1500.00, 7, 30)
+) as v (slug, title, summary, details, pillar_key, skills, funding, opened_days_ago, closes_in_days)
+join pillars pl on pl.key = v.pillar_key
+cross join (select coalesce((select s.value #>> '{}' from settings s where s.key = 'staff_time_zone' and jsonb_typeof(s.value) = 'string'), 'America/Denver') as zone) tz
+on conflict (slug) do nothing;
+
+-- The scoring guides. Weights and maximums are the kind of guide an owner might write;
+-- criteria are added only to a problem that has none yet, so a rerun adds nothing.
+insert into rubric_criteria (problem_id, name, description, weight, max_score, sort_order)
+select p.id, v.name, v.description, v.weight, v.max_score, v.sort_order
+from (values
+  ('example-problem-simple-sales-records', 'Fit with the problem', 'Does the proposal answer the problem as described? (Example criterion.)', 2.00, 5, 1),
+  ('example-problem-simple-sales-records', 'Feasibility', 'Can this team deliver it in the time and budget it proposes? (Example criterion.)', 1.50, 5, 2),
+  ('example-problem-simple-sales-records', 'Benefit to the people who would use it', 'Would it be easy to learn and keep using? (Example criterion.)', 1.00, 5, 3),
+  ('example-problem-water-tank-cleaning-reminders', 'Fit with the problem', 'Does the proposal answer the problem as described? (Example criterion.)', 2.00, 5, 1),
+  ('example-problem-water-tank-cleaning-reminders', 'Simplicity', 'Could the people looking after the tank run it without help? (Example criterion.)', 1.00, 10, 2)
+) as v (slug, name, description, weight, max_score, sort_order)
+join open_problems p on p.slug = v.slug and p.is_example
+where not exists (select 1 from rubric_criteria rc where rc.problem_id = p.id and rc.name = v.name);
+
+-- The team lead of the first example team: a second contact on phase 6's example
+-- university record, as staff would have placed them after the CRM's same-name
+-- suggestion (the application form matches by email only and leaves that suggestion
+-- as a note).
+insert into crm_contacts (record_id, name, email, role_title, is_primary, newsletter_opt_in, created_at)
+select r.id, 'Example Team Lead', 'team.lead.example@example.org', 'Student team lead (example)', false, false, now() - interval '3 days'
+from crm_records r
+where r.is_example and r.display_name = 'Example State University'
+on conflict (email) do nothing;
+
+insert into applications (problem_id, record_id, contact_id, team_name, university_name, program, faculty_advisor, team_size,
+                          proposal_summary, requested_amount_usd, proposed_start, proposed_end,
+                          status, submitted_at, decided_at, decision_note,
+                          access_token_hash, access_token_expires_at, is_published, is_example)
+select p.id, c.record_id, c.id, v.team, 'Example State University', v.program, 'Example Professor', v.team_size,
+       v.proposal, v.requested, srca_today() + v.start_in, srca_today() + v.end_in,
+       v.status, now() - v.age, case when v.status = 'approved' then now() - v.age + interval '4 days' end, v.note,
+       encode(sha256(convert_to(gen_random_uuid()::text || clock_timestamp()::text || v.team, 'UTF8')), 'hex'),
+       now() + interval '90 days', v.published, true
+from (values
+  ('example-problem-simple-sales-records', 'team.lead.example@example.org', 'Example Student Team A',
+   'Information Systems (example)', 4,
+   E'This is an example application, shown so staff can try scoring one before real teams apply.\n\nThe example team proposes to interview the people who would use a sales record, design a paper-and-phone version together with them, test it for a month and write a one-page guide.',
+   1500.00, 30, 120, 'submitted', interval '3 days', null::text, false),
+  ('example-problem-water-tank-cleaning-reminders', 'professor.example@example.org', 'Example Student Team B',
+   'Civil Engineering (example)', 3,
+   E'This is an example application that has already been approved, shown so staff can see milestones and a progress report.\n\nThe example team proposes a printed checklist and a text-message reminder, tested with the people who look after one tank.',
+   1500.00, -20, 70, 'approved', interval '24 days',
+   'Example decision note: approved as a sample, so the milestones on this page have something to show.', true)
+) as v (slug, email, team, program, team_size, proposal, requested, start_in, end_in, status, age, note, published)
+join open_problems p on p.slug = v.slug and p.is_example
+join crm_contacts c on c.email = v.email
+join crm_records r on r.id = c.record_id and r.is_example
+where not exists (select 1 from applications a where a.is_example and a.team_name = v.team);
+
+-- The approved example's milestones: the first due in a week (so its report is due,
+-- and has been sent), the second later in the plan. Amounts add up to what was asked.
+insert into milestones (application_id, seq, title, description, due_date, amount_usd, status)
+select a.id, v.seq, v.title, v.description, srca_today() + v.due_in, v.amount, v.status
+from (values
+  (1, 'Example milestone: checklist agreed with the people who use the tank', 'A sample milestone.', 7, 500.00, 'report_submitted'),
+  (2, 'Example milestone: reminders tested for a month', 'A sample milestone.', 60, 1000.00, 'planned')
+) as v (seq, title, description, due_in, amount, status)
+join applications a on a.is_example and a.team_name = 'Example Student Team B'
+on conflict (application_id, seq) do nothing;
+
+insert into progress_reports (milestone_id, submitted_at, body, status)
+select m.id, now() - interval '1 day',
+       E'This is an example progress report, shown so staff can try accepting a report or asking for changes.\n\nThe example team says the checklist was tried twice and changed once after feedback.',
+       'submitted'
+from milestones m
+join applications a on a.id = m.application_id and a.is_example and a.team_name = 'Example Student Team B'
+where m.seq = 1
+on conflict (milestone_id) do nothing;
+
+commit;
+-- =============================================================================
+-- END phase 7
+-- =============================================================================

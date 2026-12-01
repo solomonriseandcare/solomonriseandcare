@@ -369,6 +369,9 @@ async function check(state, path, { cookie, expect = [200], res } = {}) {
   return r;
 }
 
+// Token pages answer an unknown link with 410 Gone whoever asks, signed in or not.
+const GONE_PATTERNS = ['/invite/:token', '/get-involved/universities/my/:token'];
+
 const report = (rows) =>
   rows
     .flatMap((r) => r.problems.map((p) => `[${r.state}] ${r.path}: ${p}`))
@@ -378,19 +381,19 @@ before(async () => {
   // As server.js does at boot (§8.1): every declared key gets its published version 1,
   // so pages render from the database exactly as in production.
   await syncRegistry();
-  // Two open problems on the University project board, one with funding (its page asks
-  // for an application) and one without (a submission), so both forms are rendered;
-  // the board links to each problem's page, which is how the crawl finds them.
-  const pillar = await db('pillars').orderBy('sort_order').first('id');
-  await db('open_problems').insert([
-    { slug: 'coverage-funded', title: 'Coverage funded problem', summary: 'A summary.', deliverable: 'A deliverable.', pillar_id: pillar.id, skills_wanted: 'Some skills.', funding_available_usd: 5000, closes_on: '2099-12-31', status: 'open', published_at: new Date(), is_example: true },
-    { slug: 'coverage-unfunded', title: 'Coverage unfunded problem', summary: 'A summary.', deliverable: 'A deliverable.', pillar_id: pillar.id, status: 'open', published_at: new Date(), is_example: true },
-  ]);
   rules = { ...(await cmsRules()), isRecordText: await recordRule() };
   routes = await publicRoutes(ROOT_DIR);
-  // Records the site never links to: an invite link arrives by email, and an unknown
-  // token renders the "link no longer works" page, which is public text too.
-  const samples = { '/invite/:token': ['/invite/this-link-does-not-exist'] };
+  // Records the site never links to: an invite link and an applicant's portal link
+  // (§9.10) arrive by email, and an unknown token renders the "link no longer works"
+  // page, which is public text too. A working portal page is checked word by word in
+  // portal.test.js, which can issue a link through the real application flow.
+  // Nothing on the site links to the Our work pages any more (Home's pillar buttons and
+  // Our impact's Our work cards are gone), but they still answer, so check them too.
+  const samples = {
+    '/invite/:token': ['/invite/this-link-does-not-exist'],
+    '/get-involved/universities/my/:token': ['/get-involved/universities/my/this-link-does-not-exist'],
+    '/our-work/:pillar': ['/our-work/education', '/our-work/basic-needs', '/our-work/job-creation'],
+  };
   const found = await discoverPages({
     routes,
     samples,
@@ -422,7 +425,7 @@ test('the routers list every §6.3 page, and each dynamic route has real records
     '/login',
   ];
   for (const path of section63) assert.ok(routes.includes(path), `${path} is a public route`);
-  for (const pattern of ['/our-work/:pillar', '/our-businesses/:slug', '/projects/:slug', '/get-involved/universities/problems/:slug']) {
+  for (const pattern of ['/our-work/:pillar', '/our-businesses/:slug', '/projects/:slug']) {
     assert.ok(routes.includes(pattern), `${pattern} is a public route`);
     assert.ok(pages.some((p) => p.pattern === pattern && p.status === 200), `${pattern} has at least one published record to render`);
   }
@@ -433,7 +436,7 @@ test('as a visitor, with example data shown: every public page is CMS text or ma
   const start = results.length;
   for (const { path, pattern } of pages) {
     // Sign-in steps without a sign-in in progress redirect to /login (checked below with one).
-    const expect = pattern === '/invite/:token' ? [410] : ['/mfa', '/mfa/recovery'].includes(pattern) ? [303] : [200];
+    const expect = GONE_PATTERNS.includes(pattern) ? [410] : ['/mfa', '/mfa/recovery'].includes(pattern) ? [303] : [200];
     await check('visitor', path, { expect });
   }
   const rows = results.slice(start);
@@ -447,12 +450,16 @@ test('as signed-in staff: the Admin menu label and the "where does this number c
   const start = results.length;
   for (const { path, pattern } of pages) {
     if (pattern && ['/login', '/mfa', '/mfa/recovery', '/invite', '/invite/:token'].includes(pattern)) continue; // a signed-in person is sent on
-    await check('staff', path, { cookie });
+    await check('staff', path, { cookie, expect: GONE_PATTERNS.includes(pattern) ? [410] : [200] });
   }
   const rows = results.slice(start);
   assert.deepEqual(rows.filter((r) => !r.statusOk).map((r) => `${r.path} → ${r.status}`), []);
-  const home = await get('/', cookie);
-  assert.match(home.text, /data-cms-key="impact\.results\.source_link"/, 'the staff-only link really rendered, so this pass checked it');
+  // Figures with their staff-only source link are on project and Our work pages now.
+  let linked = false;
+  for (const { path } of pages.filter((pg) => /^\/(projects|our-work)\//.test(pg.path))) {
+    if (/data-cms-key="impact\.results\.source_link"/.test((await get(path, cookie)).text)) linked = true;
+  }
+  assert.ok(linked, 'the staff-only link really rendered, so this pass checked it');
   assert.equal(report(rows), '', 'nothing visible outside the CMS');
 });
 
@@ -463,7 +470,7 @@ test('with example data hidden: the empty states are CMS text', async () => {
     for (const { path, pattern } of pages) {
       if (['/mfa', '/mfa/recovery'].includes(pattern)) continue;
       // Example records are gone, so their addresses get the editable 404 page.
-      await check('examples hidden', path, { expect: pattern === '/invite/:token' ? [410] : [200, 404] });
+      await check('examples hidden', path, { expect: GONE_PATTERNS.includes(pattern) ? [410] : [200, 404] });
     }
     const rows = results.slice(start);
     assert.deepEqual(rows.filter((r) => !r.statusOk).map((r) => `${r.path} → ${r.status}`), []);
@@ -479,7 +486,7 @@ test('with the owner’s own entries filled in (contact person, board, footer em
   // The new words are CMS text and records now, so the rules are built again.
   rules = { ...(await cmsRules()), isRecordText: await recordRule() };
   const start = results.length;
-  for (const path of ['/', '/about', '/about/accountability', '/contact', '/get-involved/donate/individuals']) await check('owner content', path);
+  for (const path of ['/', '/about', '/about/accountability', '/contact', '/get-involved/donate']) await check('owner content', path);
   const rows = results.slice(start);
   const about = await get('/about');
   assert.match(about.text, new RegExp(`data-cms-source="partner:${partnerId}"`), 'the partner really rendered');
@@ -511,24 +518,6 @@ test('the inquiry form sent back with errors, and its thank-you message, are CMS
     assert.match(sentBack.headers.location, new RegExp(`^${path}#inquiry-errors$`));
     const withErrors = await check('form sent back', path, { res: await visitor.get(path) });
     assert.match(withErrors.text, /data-cms-key="forms\.inquiry\.errors\.summary"/, 'the error summary really rendered');
-  }
-
-  // A team's answer on an open problem's page, sent back with every message showing.
-  const { signRenderTime } = await import('../../src/services/spam.js');
-  for (const slug of ['coverage-funded', 'coverage-unfunded']) {
-    const problemPath = `/get-involved/universities/problems/${slug}`;
-    const problemPage = await visitor.get(problemPath).expect(200);
-    await resetRateLimits();
-    // Multipart, so the token is in the form's action address (middleware/csrf.js).
-    const action = parsePage(problemPage.text).querySelector('main form').getAttribute('action');
-    const back = await visitor
-      .post(action)
-      .field('form_ts', signRenderTime(Date.now() - 5000))
-      .field('email', 'not-an-email')
-      .expect(303);
-    assert.match(back.headers.location, new RegExp(`^${problemPath}#team-form-errors$`));
-    const withErrors = await check('team form sent back', problemPath, { res: await visitor.get(problemPath) });
-    assert.match(withErrors.text, /data-cms-key="universities\.respond\.errors\.summary"/, 'the error summary really rendered');
   }
 
   // A complete inquiry: the redirect carries the thank-you as a flash message.

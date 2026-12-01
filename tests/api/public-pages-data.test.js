@@ -268,8 +268,8 @@ describe('an approved entry updates the public pages, with as-of dates (§19 pha
     assert.equal(card.querySelector('progress').getAttribute('value'), '0', 'a waiting entry does not move the public bar');
     assert.equal(card.querySelector('[data-cms-key="project_card.last_update"]'), null);
 
-    const home = await get('/');
-    assert.equal(home.querySelector('#results [data-cms-source^="metric:"]'), null, 'no figure from a waiting entry');
+    const projectPage = await get('/projects/pages-bakery');
+    assert.equal(projectPage.querySelector('[aria-labelledby="project-results-heading"] [data-cms-source^="metric:"]'), null, 'no figure from a waiting entry');
 
     const business = await get('/our-businesses/pages-bakery-co');
     assert.equal(business.querySelectorAll('[data-cms-key="businesses.profile.not_reported"]').length, 2);
@@ -283,8 +283,15 @@ describe('an approved entry updates the public pages, with as-of dates (§19 pha
     assert.equal(text(card.querySelector('.progress__label')), '50% complete', 'the words name the kind of progress');
     assert.equal(text(card.querySelector('[data-cms-key="project_card.last_update"]')), 'Last approved update Mar 10, 2026');
 
-    const home = await get('/');
-    const figure = home.querySelector('#results [data-cms-source^="metric:"]');
+    // The full figure (date, "How we count this") is on the project page and is a row of
+    // Our impact's "Results so far" table; Home shows only the headline numbers.
+    const impact = await get('/about/impact');
+    const row = impact.querySelector('#results tbody tr[data-cms-source^="metric:"]');
+    assert.ok(row, 'a row of the results table');
+    assert.equal(text(row.querySelector('.results-table__value')), '12');
+    assert.equal(text(row.querySelector('time')), 'Mar 10, 2026');
+    const projectPage = await get('/projects/pages-bakery');
+    const figure = projectPage.querySelector('[aria-labelledby="project-results-heading"] [data-cms-source^="metric:"]');
     assert.ok(figure, 'the figure appears');
     assert.equal(text(figure.querySelector('.figure__label')), 'Label of pages_people');
     assert.equal(text(figure.querySelector('.figure__number')), '12');
@@ -451,18 +458,14 @@ describe('"Where does this number come from?" (§9.7)', () => {
     const { cookie } = await signedInCookie(['viewer']);
     const metricId = (await db('metric_definitions').where({ key: 'pages_people' }).first('id')).id;
 
-    const visitor = await get('/');
+    const visitor = await get('/projects/pages-bakery');
     assert.equal(visitor.querySelector('[data-cms-key="impact.results.source_link"]'), null);
 
-    const staffHome = html(await request.get('/').set('Cookie', cookie).expect(200));
-    const link = staffHome.querySelector(`#results [data-cms-source="metric:${metricId}"] a[data-cms-key="impact.results.source_link"]`);
-    assert.ok(link, 'Home’s figure links to its sources');
-    assert.equal(link.getAttribute('href'), `/admin/projects/numbers/${metricId}/sources`);
-    assert.equal(text(link), 'Where does this number come from?');
-
     const staffProject = html(await request.get('/projects/pages-bakery').set('Cookie', cookie).expect(200));
-    const projectLink = staffProject.querySelector(`[aria-labelledby="project-results-heading"] a[data-cms-key="impact.results.source_link"]`);
-    assert.equal(projectLink.getAttribute('href'), `/admin/projects/numbers/${metricId}/sources?projectId=${ctx.bakery}`);
+    const link = staffProject.querySelector(`[aria-labelledby="project-results-heading"] a[data-cms-key="impact.results.source_link"]`);
+    assert.ok(link, 'the project’s figure links to its sources');
+    assert.equal(link.getAttribute('href'), `/admin/projects/numbers/${metricId}/sources?projectId=${ctx.bakery}`);
+    assert.equal(text(link), 'Where does this number come from?');
     const businessLinks = staffProject.querySelectorAll(`.business-figures a[data-cms-key="impact.results.source_link"]`);
     assert.equal(businessLinks.length, 2, 'each business figure links to the entry behind it');
     assert.match(businessLinks[0].getAttribute('href'), /^\/admin\/entries\/[0-9a-f-]{36}$/);
@@ -541,10 +544,11 @@ describe('example data, photos and stories (§2.3, §2.5)', () => {
     await setShowExamples(true);
     assert.ok((await cardOf(ctx.example)).querySelector('[data-cms-key="global.example_badge"]'));
     assert.equal((await cardOf(ctx.bakery)).querySelector('[data-cms-key="global.example_badge"]'), null, 'real projects have no badge');
-    const home = await get('/');
-    const figure = home.querySelector('#results [data-cms-source^="metric:"]');
-    assert.equal(text(figure.querySelector('.figure__number')), '112');
-    assert.ok(figure.querySelector('[data-cms-key="global.example_badge"]'), 'a figure that includes example entries is badged');
+    // The all-projects figure, as the public results API serves it.
+    const people = async () => (await request.get('/api/public/results').expect(200)).body.find((r) => r.key === 'pages_people');
+    const on = await people();
+    assert.equal(on.value, 112);
+    assert.equal(on.isExample, true, 'a figure that includes example entries is flagged for its badge');
     assert.ok((await get('/our-businesses')).querySelector(`[data-cms-source="business:${ctx.exampleBusiness}"]`));
 
     await setShowExamples(false);
@@ -552,9 +556,9 @@ describe('example data, photos and stories (§2.3, §2.5)', () => {
       assert.equal(await cardOf(ctx.example), null);
       assert.equal((await get('/our-work/basic-needs')).querySelector(`[data-cms-source="project:${ctx.example}"]`), null);
       assert.equal((await get('/our-businesses')).querySelector(`[data-cms-source="business:${ctx.exampleBusiness}"]`), null);
-      const off = (await get('/')).querySelector('#results [data-cms-source^="metric:"]');
-      assert.equal(text(off.querySelector('.figure__number')), '12');
-      assert.equal(off.querySelector('[data-cms-key="global.example_badge"]'), null);
+      const off = await people();
+      assert.equal(off.value, 12);
+      assert.equal(off.isExample, false);
       await request.get('/projects/pages-example').expect(404);
       await request.get('/our-businesses/pages-example-co').expect(404);
     } finally {

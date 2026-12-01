@@ -265,24 +265,24 @@ describe('rendering helpers (§8.2)', () => {
 
   test('links: safe destinations only, rel="noopener" outside the site', async () => {
     const c0 = await helpers();
-    assert.equal(c0.link('home.hero.pill_education'), '<a href="/our-work/education" data-cms-key="home.hero.pill_education">Education</a>');
+    assert.equal(c0.link('accountability.data.privacy_link'), '<a href="/privacy" data-cms-key="accountability.data.privacy_link">Read our privacy policy</a>');
     await publishText('home.results.more_link', 'Elsewhere', { href: 'https://example.org/report' });
     const c = await helpers();
     assert.equal(c.link('home.results.more_link', { attrs: { class: 'button' } }), '<a href="https://example.org/report" rel="noopener" data-cms-key="home.results.more_link" class="button">Elsewhere</a>');
     assert.deepEqual(c.value('home.results.more_link'), { label: 'Elsewhere', href: 'https://example.org/report' });
     // A destination that is no longer acceptable renders as text, never as a link.
-    const id = await blockId('home.hero.pill_jobs');
+    const id = await blockId('nonprofits.funders.link');
     const [v] = await db('content_versions').insert({ block_id: id, version_no: 9, text_value: 'Jobs', href: 'javascript:alert(1)' }).returning('id');
     await db('content_blocks').where({ id }).update({ published_version_id: v.id, draft_version_id: v.id });
     cms.clearCache();
-    assert.equal((await helpers()).link('home.hero.pill_jobs'), '<span data-cms-key="home.hero.pill_jobs">Jobs</span>');
+    assert.equal((await helpers()).link('nonprofits.funders.link'), '<span data-cms-key="nonprofits.funders.link">Jobs</span>');
     // Browsers read "\" as "/", so "/\host" would be a link to another site.
     for (const bad of ['javascript:x', 'data:text/html,x', '//evil.example', '/\\evil.example', '/\\/evil.example', '\\\\evil.example', 'https:evil.example', 'java\tscript:x', 'ftp://x']) {
       assert.equal(cms.safeHref(bad), null, bad);
     }
     for (const good of ['/about', '#form', '?type=donor', 'https://example.org', 'mailto:a@example.org', 'tel:+6771234']) assert.equal(cms.safeHref(good), good, good);
     await assert.rejects(
-      versions.saveDraft('content_block', await blockId('home.hero.pill_education'), { href: '/\\evil.example' }, { user: editor }),
+      versions.saveDraft('content_block', await blockId('accountability.data.privacy_link'), { href: '/\\evil.example' }, { user: editor }),
       (e) => e.status === 422 && e.code === 'bad_link',
     );
   });
@@ -338,7 +338,7 @@ describe('rendering helpers (§8.2)', () => {
   test('every text, formatted-text and link block has a length limit, and saves respect it (§8.7)', async () => {
     for (const b of REGISTRY.filter((x) => x.type !== 'image')) assert.ok(b.maxLength > 0, b.key);
     for (const l of LISTS) for (const f of l.fields.filter((x) => x.type !== 'image')) assert.ok(f.maxLength > 0, `${l.key}.${f.name}`);
-    const id = await blockId('home.hero.pill_jobs');
+    const id = await blockId('home.featured.see_project');
     assert.equal((await db('content_blocks').where({ id }).first()).max_length, 30);
     await assert.rejects(
       versions.saveDraft('content_block', id, { textValue: 'x'.repeat(31) }, { user: editor }),

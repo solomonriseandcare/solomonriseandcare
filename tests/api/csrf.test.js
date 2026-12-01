@@ -99,7 +99,7 @@ describe('anonymous forms', () => {
     const res = await request
       .post('/inquiries')
       .type('form')
-      .set('Referer', `${config.publicOrigin}/get-involved/donate/individuals?type=donor`)
+      .set('Referer', `${config.publicOrigin}/get-involved/donate?type=donor`)
       .send({ _csrf: 'from-a-session-that-has-ended', name: 'A visitor', message: 'Hello' })
       .expect(403);
     assert.match(res.text, /<h1 data-cms-key="errors\.form_expired\.title">This form has expired<\/h1>/);

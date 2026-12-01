@@ -1,0 +1,12 @@
+// University board background job (§12 "Daily: move milestones to report_due"). The
+// rule lives in services/board.js markReportsDue, which a milestone's save also calls
+// for that one milestone, so a milestone added 10 days before it is due is moved (and
+// the team told) at once rather than at the next run.
+
+import { registerJob } from '../jobs.js';
+import { markReportsDue } from '../services/board.js';
+
+// 07:00 staff time: after the staff day has turned over (the 14 days count from
+// srca_today()), clear of the 02:00 and 03:00 jobs, and before the 08:00 digest. The
+// "report due" emails then reach US university teams in their morning.
+registerJob('milestones.report_due', { every: 'day', at: '07:00', tz: 'staff' }, () => markReportsDue());
