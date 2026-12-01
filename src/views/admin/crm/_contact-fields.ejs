@@ -1,0 +1,18 @@
+<%#
+  A contact's details: name, email, phone, role, newsletter. Shared by "Add another
+  contact" on the record screen and the contact's own edit page.
+  Locals: prefix, values, errors.
+%><%
+  const err = (n) => errors[n];
+  const on = (v) => v === true || v === '1' || v === 'on' || v === 'true';
+%>
+<%- include('_field', { id: `${prefix}-name`, name: 'name', label: 'Name', value: values.name, error: err('name'), maxlength: 200, required: true }) %>
+<%- include('_field', { id: `${prefix}-email`, name: 'email', label: 'Email address', help: 'An email address or a phone number is needed. Each email address belongs to one contact only.', value: values.email, error: err('email'), type: 'email', maxlength: 254, autocomplete: 'off' }) %>
+<%- include('_field', { id: `${prefix}-phone`, name: 'phone', label: 'Phone (optional)', value: values.phone, error: err('phone'), type: 'tel', maxlength: 40 }) %>
+<%- include('_field', { id: `${prefix}-roleTitle`, name: 'roleTitle', label: 'Role or job title (optional)', value: values.roleTitle, error: err('roleTitle'), maxlength: 120 }) %>
+<ul class="check-list">
+  <li class="check">
+    <input type="checkbox" id="<%= prefix %>-newsletter" name="newsletter" value="1"<% if (on(values.newsletter)) { %> checked<% } %>>
+    <label for="<%= prefix %>-newsletter">They asked for the newsletter</label>
+  </li>
+</ul>

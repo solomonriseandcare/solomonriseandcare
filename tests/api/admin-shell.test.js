@@ -231,18 +231,32 @@ describe('Home (§9.2)', () => {
     const cardsOf = async (who) => [...(await people[who].get('/admin').expect(200)).text.matchAll(/data-card="([a-z-]+)"/g)].map((m) => m[1]);
     assert.deepEqual(await cardsOf('admin'), [
       'new-inquiries',
+      'inquiries-overdue',
       'entries-to-review',
       'checkins-overdue',
       'website-changes',
       'applications-to-review',
       'needs-content',
     ]);
-    assert.deepEqual(await cardsOf('editor'), ['new-inquiries', 'entries-to-review', 'checkins-overdue', 'applications-to-review', 'needs-content']);
-    assert.deepEqual(await cardsOf('viewer'), ['new-inquiries', 'entries-to-review', 'checkins-overdue', 'needs-content']);
+    assert.deepEqual(await cardsOf('editor'), [
+      'new-inquiries',
+      'inquiries-overdue',
+      'entries-to-review',
+      'checkins-overdue',
+      'applications-to-review',
+      'needs-content',
+    ]);
+    assert.deepEqual(await cardsOf('viewer'), ['new-inquiries', 'inquiries-overdue', 'entries-to-review', 'checkins-overdue', 'needs-content']);
   });
 
   test('counts come from the data: an unanswered inquiry is counted, spam is not', async () => {
-    const countOf = (html) => Number(/data-card="new-inquiries">\s*<a class="home-card__link" href="\/admin\/crm">\s*<span class="home-card__count">(\d+)</.exec(html)?.[1]);
+    // The card links to the CRM list filtered the same way (phase 6), so the address
+    // carries a query string. A missing card must fail rather than compare NaN to NaN.
+    const countOf = (html) => {
+      const m = /data-card="new-inquiries">\s*<a class="home-card__link" href="\/admin\/crm[^"]*">\s*<span class="home-card__count">(\d+)</.exec(html);
+      assert.ok(m, 'the New inquiries card shows a count');
+      return Number(m[1]);
+    };
     const before = countOf((await people.viewer.get('/admin').expect(200)).text);
 
     const [{ id: recordId }] = await db('crm_records')
@@ -284,11 +298,13 @@ describe('Home (§9.2)', () => {
     assert.doesNotMatch(res.text, /About: Legal status/);
   });
 
-  // "Check-ins on schedule" arrived with phase 3's progress views; the inquiry response
-  // figures stay hidden until the CRM (phase 6) can compute them.
-  test('no made-up numbers: later-phase metrics are not shown', async () => {
+  // "Check-ins on schedule" arrived with phase 3's progress views and the inquiry
+  // response figures with the CRM's business-day clock (phase 6); the figures
+  // themselves are checked in crm.test.js. Both key metrics are on Home (§9.2).
+  test('both key metrics are shown, computed from the data', async () => {
     const res = await people.admin.get('/admin').expect(200);
-    assert.doesNotMatch(res.text, /median|waiting over 5 business days/i);
+    assert.ok(res.text.includes('data-key-metric="inquiry-response-time"'));
+    assert.ok(res.text.includes('data-key-metric="checkins-on-schedule"'));
   });
 });
 

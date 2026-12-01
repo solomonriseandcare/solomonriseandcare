@@ -5,8 +5,8 @@ key markers, and every relationship with its cardinality and optionality.
 
 The diagrams were generated from the live catalog of a database built by
 `npm run db:reset` from `db/schema.sql` (not typed from the spec), so they match what the
-SQL actually creates: **63 tables, 611 columns and
-137 foreign keys**. When `db/schema.sql` changes, this file must change with
+SQL actually creates: **63 tables, 613 columns and
+138 foreign keys**. When `db/schema.sql` changes, this file must change with
 it. The normalization reasoning for the same tables is in
 [`normalization.md`](normalization.md).
 
@@ -94,8 +94,8 @@ submitted by exactly one user; each user has submitted zero or more field report
 
 ## 2. Full diagram
 
-All 63 tables with all 611 columns, and all
-137 foreign keys drawn as 133 lines (the four composite consistency keys,
+All 63 tables with all 613 columns, and all
+138 foreign keys drawn as 134 lines (the four composite consistency keys,
 two "contact belongs to the record", "story's entry is on its project" and "note's inquiry
 is on its record", each share a line with the plain key between the same tables; see
 section 6).
@@ -681,6 +681,7 @@ erDiagram
     text ip_hash "nullable"
     timestamptz auto_reply_sent_at "nullable"
     bigint possible_duplicate_of FK "to inquiries; nullable"
+    bigint possible_duplicate_record_id FK "to crm_records; nullable"
     boolean is_example
     timestamptz created_at
     timestamptz_3 updated_at
@@ -959,6 +960,7 @@ erDiagram
   giving_ranges |o..o{ inquiries : "giving_range_id"
   countries ||..o{ inquiries : "country_code"
   inquiries |o..o{ inquiries : "possible_duplicate_of"
+  crm_records |o..o{ inquiries : "possible_duplicate_record_id"
   inquiries ||--o{ inquiry_pillars : "inquiry_id"
   pillars ||--o{ inquiry_pillars : "pillar_id"
   inquiries ||--o{ inquiry_support_types : "inquiry_id"
@@ -1777,6 +1779,7 @@ erDiagram
     text ip_hash "nullable"
     timestamptz auto_reply_sent_at "nullable"
     bigint possible_duplicate_of FK "to inquiries; nullable"
+    bigint possible_duplicate_record_id FK "to crm_records; nullable"
     boolean is_example
     timestamptz created_at
     timestamptz_3 updated_at
@@ -1836,6 +1839,7 @@ erDiagram
   giving_ranges |o..o{ inquiries : "giving_range_id"
   countries ||..o{ inquiries : "country_code"
   inquiries |o..o{ inquiries : "possible_duplicate_of"
+  crm_records |o..o{ inquiries : "possible_duplicate_record_id"
   inquiries ||--o{ inquiry_pillars : "inquiry_id"
   pillars ||--o{ inquiry_pillars : "pillar_id"
   inquiries ||--o{ inquiry_support_types : "inquiry_id"
@@ -2168,36 +2172,37 @@ say what still uses it.
 | 105 | `inquiries.giving_range_id` | `giving_ranges.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
 | 106 | `inquiries.country_code` | `countries.code` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
 | 107 | `inquiries.possible_duplicate_of` | `inquiries.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 108 | `inquiry_pillars.inquiry_id` | `inquiries.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
-| 109 | `inquiry_pillars.pillar_id` | `pillars.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
-| 110 | `inquiry_support_types.inquiry_id` | `inquiries.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
-| 111 | `inquiry_support_types.support_type_id` | `support_types.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
-| 112 | `crm_notes.record_id, inquiry_id` | `inquiries.record_id, id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying (shares the `inquiry_id` line) | no action |
-| 113 | `crm_notes.record_id` | `crm_records.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
-| 114 | `crm_notes.inquiry_id` | `inquiries.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 115 | `crm_notes.author_id` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 116 | `holidays.country_code` | `countries.code` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
-| 117 | `open_problems.pillar_id` | `pillars.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
-| 118 | `rubric_criteria.problem_id` | `open_problems.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
-| 119 | `applications.problem_id` | `open_problems.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
-| 120 | `applications.record_id, contact_id` | `crm_contacts.record_id, id` | `\|\|` | `o{` | 1 | 0..* | non-identifying (shares the `contact_id` line) | no action |
-| 121 | `applications.record_id` | `crm_records.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
-| 122 | `applications.contact_id` | `crm_contacts.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
-| 123 | `applications.decided_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 124 | `applications.project_id` | `projects.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 125 | `application_files.application_id` | `applications.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
-| 126 | `application_files.media_id` | `media.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
-| 127 | `application_reviews.application_id` | `applications.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
-| 128 | `application_reviews.reviewer_id` | `users.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
-| 129 | `review_scores.review_id` | `application_reviews.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
-| 130 | `review_scores.criterion_id` | `rubric_criteria.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
-| 131 | `milestones.application_id` | `applications.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
-| 132 | `milestones.approved_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 133 | `progress_reports.milestone_id` | `milestones.id` | `\|\|` | `o\|` | 1 | 0..1 | non-identifying | cascade |
-| 134 | `progress_reports.reviewer_id` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 135 | `progress_report_files.progress_report_id` | `progress_reports.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
-| 136 | `progress_report_files.media_id` | `media.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
-| 137 | `audit_log.actor_user_id` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 108 | `inquiries.possible_duplicate_record_id` | `crm_records.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | set null |
+| 109 | `inquiry_pillars.inquiry_id` | `inquiries.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
+| 110 | `inquiry_pillars.pillar_id` | `pillars.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
+| 111 | `inquiry_support_types.inquiry_id` | `inquiries.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
+| 112 | `inquiry_support_types.support_type_id` | `support_types.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
+| 113 | `crm_notes.record_id, inquiry_id` | `inquiries.record_id, id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying (shares the `inquiry_id` line) | no action |
+| 114 | `crm_notes.record_id` | `crm_records.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
+| 115 | `crm_notes.inquiry_id` | `inquiries.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 116 | `crm_notes.author_id` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 117 | `holidays.country_code` | `countries.code` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
+| 118 | `open_problems.pillar_id` | `pillars.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
+| 119 | `rubric_criteria.problem_id` | `open_problems.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
+| 120 | `applications.problem_id` | `open_problems.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
+| 121 | `applications.record_id, contact_id` | `crm_contacts.record_id, id` | `\|\|` | `o{` | 1 | 0..* | non-identifying (shares the `contact_id` line) | no action |
+| 122 | `applications.record_id` | `crm_records.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
+| 123 | `applications.contact_id` | `crm_contacts.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
+| 124 | `applications.decided_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 125 | `applications.project_id` | `projects.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 126 | `application_files.application_id` | `applications.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
+| 127 | `application_files.media_id` | `media.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
+| 128 | `application_reviews.application_id` | `applications.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
+| 129 | `application_reviews.reviewer_id` | `users.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
+| 130 | `review_scores.review_id` | `application_reviews.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
+| 131 | `review_scores.criterion_id` | `rubric_criteria.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
+| 132 | `milestones.application_id` | `applications.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
+| 133 | `milestones.approved_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 134 | `progress_reports.milestone_id` | `milestones.id` | `\|\|` | `o\|` | 1 | 0..1 | non-identifying | cascade |
+| 135 | `progress_reports.reviewer_id` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 136 | `progress_report_files.progress_report_id` | `progress_reports.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
+| 137 | `progress_report_files.media_id` | `media.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
+| 138 | `audit_log.actor_user_id` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
 
 ---
 
@@ -2265,7 +2270,11 @@ record carries its inquiries and their notes in one statement. In the diagrams e
 the plain `report_id` or `inquiry_id` line; section 4 lists them separately.
 
 **Self-reference.** `inquiries.possible_duplicate_of → inquiries.id` (zero or one
-original; an inquiry can be flagged as a possible duplicate of another).
+original; an inquiry can be flagged as a possible duplicate of another). Its companion
+`inquiries.possible_duplicate_record_id → crm_records.id` carries the same §9.4
+suggestion when the matching organization's record was added by staff and has no inquiry
+to point at; the check `inquiries_one_duplicate_pointer` allows at most one of the two, so
+the suggested record is never stored twice.
 
 **Many-to-many link tables** (solid lines, composite primary keys): `user_roles`,
 `invite_roles`, `project_assignments`, `checkin_template_rule_metrics`,

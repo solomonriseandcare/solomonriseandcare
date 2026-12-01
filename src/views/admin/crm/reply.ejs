@@ -1,0 +1,73 @@
+<%#
+  Admin → CRM → a record → Reply by email (§9.4 "pick a template, edit the text, send
+  via SES"). Pick a starting text, edit it, choose who it goes to and which inquiry it
+  answers, send. It goes through services/email.js with the "Reply from the CRM"
+  template, which adds the greeting, the sender's name and SRCA's footer (all editable
+  in Website → Emails). Sending counts as a staff response (§9.4).
+  Without JavaScript, "Use this text" reloads the page with the chosen starting text;
+  public/js/admin/crm.js swaps it in place instead.
+  Locals: record, contacts (with email), unreachable, answerChoices, starters, available,
+  values {contactId, answers, starter, body}, errors.
+%><%
+  const sel = (a, b) => (String(a ?? '') === String(b) ? ' selected' : '');
+%>
+<header class="page-header">
+  <h1 class="page-header__title">Reply to <%= record.name %></h1>
+  <p><a href="/admin/crm/<%= record.id %>">Back to the record</a></p>
+</header>
+
+<% if (!available) { %>
+<div class="notice notice--warning">
+  <p>Replying by email is not set up on this server yet. Reply from your own email for now, then add a note on the record, or log a call or meeting.</p>
+</div>
+<% } else if (!contacts.length) { %>
+<%- include('../../partials/admin/empty', {
+      emptyTitle: 'Nobody on this record has an email address.',
+      emptyText: 'Add an email address to a contact first, or log a call or meeting instead.',
+      emptyAction: { href: `/admin/crm/${record.id}#contacts`, label: 'Go to Contacts' } }) %>
+<% } else { %>
+
+<%- include('_errors', { errors }) %>
+
+<form method="get" action="/admin/crm/<%= record.id %>/reply" class="panel" aria-labelledby="reply-start-title">
+  <h2 id="reply-start-title">Start from</h2>
+  <input type="hidden" name="contactId" value="<%= values.contactId %>">
+  <input type="hidden" name="answers" value="<%= values.answers %>">
+  <div class="field">
+    <label class="field__label" for="reply-starter">Starting text</label>
+    <span class="field__help" id="reply-starter-help">Choose one, then change the words below as you need. Parts in [square brackets] must be replaced before sending.</span>
+    <select class="control" id="reply-starter" name="starter" aria-describedby="reply-starter-help" data-reply-starter>
+      <% for (const s of starters) { %><option value="<%= s.key %>"<%- sel(values.starter, s.key) %>><%= s.label %></option><% } %>
+    </select>
+  </div>
+  <p class="button-row" data-no-js-only><button type="submit" class="button">Use this text</button></p>
+</form>
+
+<form method="post" action="/admin/crm/<%= record.id %>/reply" class="panel" novalidate data-reply-form>
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <input type="hidden" name="starter" value="<%= values.starter %>" data-reply-starter-value>
+  <div class="field">
+    <label class="field__label" for="reply-contact">To</label>
+    <select class="control" id="reply-contact" name="contactId"<% if (errors.contactId) { %> aria-invalid="true" aria-describedby="reply-contact-error"<% } %>>
+      <% for (const c of contacts) { %><option value="<%= c.id %>"<%- sel(values.contactId, c.id) %>><%= c.name %> (<%= c.email %>)</option><% } %>
+    </select>
+    <% if (errors.contactId) { %><p class="field__error" id="reply-contact-error"><%= errors.contactId %></p><% } %>
+    <% if (unreachable.length) { %><p class="field__help">Not listed, because they have no email address: <%= unreachable.map((c) => c.name).join(', ') %>.</p><% } %>
+  </div>
+  <div class="field">
+    <label class="field__label" for="reply-answers">Which inquiry does it answer?</label>
+    <span class="field__help" id="reply-answers-help">Sending counts as the staff response to it.</span>
+    <select class="control" id="reply-answers" name="answers" aria-describedby="reply-answers-help<%= errors.answers ? ' reply-answers-error' : '' %>"<% if (errors.answers) { %> aria-invalid="true"<% } %>>
+      <% for (const c of answerChoices.choices) { %><option value="<%= c.value %>"<%- sel(values.answers, c.value) %>><%= c.label %></option><% } %>
+    </select>
+    <% if (errors.answers) { %><p class="field__error" id="reply-answers-error"><%= errors.answers %></p><% } %>
+  </div>
+  <%- include('_field', { id: 'reply-body', name: 'body', label: 'Your message', help: 'SRCA’s greeting (“Hello” and their name), your name and the usual footer are added around it.', value: values.body, error: errors.body, rows: 10, maxlength: 4000, required: true }) %>
+  <p class="button-row">
+    <button type="submit" class="button button--primary">Send email</button>
+    <a class="button" href="/admin/crm/<%= record.id %>">Cancel</a>
+  </p>
+</form>
+<script type="application/json" id="reply-starters"><%- jsonForScript(Object.fromEntries(starters.map((s) => [s.key, s.body]))) %></script>
+<% } %>
+<script type="module" src="<%= asset('/js/admin/crm.js') %>"></script>

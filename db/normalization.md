@@ -1504,13 +1504,13 @@ One submission of the shared inquiry form, with its staff tracking (§6.3, §9.4
 ##### inquiries · UNF
 
 From D18:
-`INQUIRY_SUBMISSION (name, email, phone, organization and role, inquiry type label, {pillar name}, {support type label}, giving range label, university program, country, region, message, consent to contact, newsletter opt-in, source page, project name, submitted at, first staff response at, spam, spam reason, IP hash, auto-reply sent at, possible duplicate of, example, record)`
+`INQUIRY_SUBMISSION (name, email, phone, organization and role, inquiry type label, {pillar name}, {support type label}, giving range label, university program, country, region, message, consent to contact, newsletter opt-in, source page, project name, submitted at, first staff response at, spam, spam reason, IP hash, auto-reply sent at, possible duplicate of, possibly the same organization as, example, record)`
 
 ##### inquiries · 1NF
 
 - The pillar and support-type groups → `inquiry_pillars`, `inquiry_support_types`.
 - Primary key: surrogate `id` (submissions have no natural key).
-  `inquiries (id, record_id, contact_name, contact_email, contact_phone, inquiry_type_label, organization_and_role, university_program, giving_range_label, country_code, region, message, consent_to_contact, newsletter_opt_in, source_page, project_name, submitted_at, first_staff_response_at, is_spam, spam_reason, ip_hash, auto_reply_sent_at, possible_duplicate_of, is_example)`
+  `inquiries (id, record_id, contact_name, contact_email, contact_phone, inquiry_type_label, organization_and_role, university_program, giving_range_label, country_code, region, message, consent_to_contact, newsletter_opt_in, source_page, project_name, submitted_at, first_staff_response_at, is_spam, spam_reason, ip_hash, auto_reply_sent_at, possible_duplicate_of, possible_duplicate_record_id, is_example)`
 
 ##### inquiries · 2NF
 
@@ -1532,8 +1532,14 @@ Single-column key. In 2NF.
   on this submission; the contact's flag is the current state), `organization_and_role`.
 - Which optional fields apply depends on the type (§5.2); that is validated by the form's
   zod schema, a coupling rule, not a dependency.
+- `possible_duplicate_record_id` (added beyond §5.2's minimum) holds the §9.4 "another
+  contact on {record}?" suggestion when the matching record was added by staff and has
+  no inquiry for `possible_duplicate_of` to point at. With both set, the record would be
+  stored twice (`possible_duplicate_of → record_id` already names it), a transitive
+  dependency; the check `inquiries_one_duplicate_pointer` allows at most one, so each
+  row names the suggested record exactly once.
 
-**inquiries** (id PK, record_id FK→crm_contacts FK→crm_records, contact_id FK→crm_contacts, inquiry_type_id FK→inquiry_types, project_id FK→projects, organization_and_role, university_program, giving_range_id FK→giving_ranges, country_code FK→countries, region, message, consent_to_contact, newsletter_opt_in, source_page, submitted_at, first_staff_response_at, is_spam, spam_reason, ip_hash, auto_reply_sent_at, possible_duplicate_of FK→inquiries, is_example, created_at, updated_at)
+**inquiries** (id PK, record_id FK→crm_contacts FK→crm_records, contact_id FK→crm_contacts, inquiry_type_id FK→inquiry_types, project_id FK→projects, organization_and_role, university_program, giving_range_id FK→giving_ranges, country_code FK→countries, region, message, consent_to_contact, newsletter_opt_in, source_page, submitted_at, first_staff_response_at, is_spam, spam_reason, ip_hash, auto_reply_sent_at, possible_duplicate_of FK→inquiries, possible_duplicate_record_id FK→crm_records, is_example, created_at, updated_at)
 
 #### `inquiry_pillars`
 

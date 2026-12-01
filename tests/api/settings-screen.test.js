@@ -645,6 +645,26 @@ describe('Website → Emails (§8.6, §13)', () => {
     assert.equal(await liveText('emails.staff_invite.body'), (await import('../../src/content/pages/emails.js')).TEMPLATES_BY_KEY.get('staff_invite').body);
   });
 
+  test('words a template declares beyond its subject and message are on its own screen', async () => {
+    const { DIGEST_LINES, replyStarterKey } = await import('../../src/content/pages/emails.js');
+    const { settingsScreenFor } = await import('../../src/routes/admin/website-settings.js');
+    const digest = await viewer.a.get('/admin/website/emails/overdue_digest').expect(200);
+    assert.match(digest.text, /Lines in the list of overdue items/);
+    for (const key of Object.values(DIGEST_LINES)) {
+      assert.match(digest.text, new RegExp(`<input class="control" type="text" id="[^"]+" name="${key.replaceAll('.', '\\.')}"`), `${key} is a one-line field`);
+      assert.equal(settingsScreenFor(key), `/admin/website/emails/overdue_digest#block-${key.replaceAll('.', '-')}`);
+    }
+    const reply = await viewer.a.get('/admin/website/emails/crm_reply').expect(200);
+    assert.match(reply.text, /Starting texts for replies/);
+    assert.match(reply.text, new RegExp(`<textarea[^>]+name="${replyStarterKey('giving_options').replaceAll('.', '\\.')}"`));
+
+    // Saved and restored like the message itself.
+    const line = DIGEST_LINES.inquiryLine;
+    await postForm(editor.a, '/admin/website/emails/overdue_digest', { [line]: '- #{inquiry_number}, due {reply_due}', action: 'save' }, { expect: 303 });
+    assert.equal(await draftText(line), '- #{inquiry_number}, due {reply_due}');
+    await postForm(editor.a, '/admin/website/emails/overdue_digest', { action: 'discard' }, { expect: 303 });
+  });
+
   test('published words are what the next email uses', async () => {
     await postForm(admin.a, '/admin/website/emails/inquiry_auto_reply', { [SUBJECT]: 'Thanks for writing, {name}', action: 'publish' }, { expect: 303 });
     const out = await email.renderEmail('inquiry_auto_reply', { name: 'Sam' });

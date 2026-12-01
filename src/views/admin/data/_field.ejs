@@ -1,0 +1,42 @@
+<%#
+  One input on a Data screen form, drawn from a field of services/data.js formModel():
+  { name, id, label, help, type, required, blankLabel, value, checked, error,
+    maxLength, min, max, inputType, inputMode, options, search }.
+  A reference to a small table is a dropdown; to a big one it is a text box for the
+  row's number with a search list that public/js/admin/data.js fills as you type
+  (without JavaScript, the number from the linked list works the same).
+%><%
+  const ids = [];
+  if (f.help || f.search) ids.push(`${f.id}-help`);
+  if (f.error) ids.push(`${f.id}-error`);
+  const describedBy = ids.length ? ` aria-describedby="${ids.join(' ')}"` : '';
+  const invalid = f.error ? ' aria-invalid="true"' : '';
+  const req = f.required ? ' required' : '';
+%>
+<% if (f.type === 'boolean') { %>
+<div class="check field">
+  <input type="checkbox" id="<%= f.id %>" name="<%= f.name %>"<%= f.checked ? ' checked' : '' %><%- invalid %><%- describedBy %>>
+  <label for="<%= f.id %>"><%= f.label %></label>
+  <% if (f.help) { %><span class="field__help" id="<%= f.id %>-help"><%= f.help %></span><% } %>
+  <% if (f.error) { %><p class="field__error" id="<%= f.id %>-error"><%= f.error %></p><% } %>
+</div>
+<% } else { %>
+<div class="field">
+  <label class="field__label" for="<%= f.id %>"><%= f.label %><%= f.required ? '' : ' (optional)' %></label>
+  <% if (f.help || f.search) { %><span class="field__help" id="<%= f.id %>-help"><%= f.help ?? '' %><% if (f.search) { %><%= f.help ? ' ' : '' %>Type a few letters to search, or the number shown in <a href="<%= f.search.listHref %>">the list</a>.<% if (f.search.label) { %> Now: <%= f.search.label %>.<% } %><% } %></span><% } %>
+  <% if (f.options) { %>
+  <select class="control" id="<%= f.id %>" name="<%= f.name %>"<%- req %><%- invalid %><%- describedBy %>>
+    <option value=""><%= f.blankLabel %></option>
+    <% for (const o of f.options) { %><option value="<%= o.value %>"<%= String(o.value) === String(f.value) ? ' selected' : '' %>><%= o.label %></option><% } %>
+  </select>
+  <% } else if (f.search) { %>
+  <input class="control" id="<%= f.id %>" name="<%= f.name %>" type="text" autocomplete="off" value="<%= f.value %>" list="<%= f.id %>-options" data-ref-search="<%= f.search.url %>"<%- req %><%- invalid %><%- describedBy %>>
+  <datalist id="<%= f.id %>-options"></datalist>
+  <% } else if (f.type === 'longtext' || f.type === 'json') { %>
+  <textarea class="control" id="<%= f.id %>" name="<%= f.name %>" rows="<%= f.type === 'json' ? 4 : 5 %>"<% if (f.maxLength) { %> maxlength="<%= f.maxLength %>"<% } %><%- req %><%- invalid %><%- describedBy %>><%= f.value %></textarea>
+  <% } else { %>
+  <input class="control" id="<%= f.id %>" name="<%= f.name %>" type="<%= f.inputType ?? 'text' %>" value="<%= f.value %>"<% if (f.maxLength) { %> maxlength="<%= f.maxLength %>"<% } %><% if (f.inputType === 'number') { %> step="1"<% if (f.min != null) { %> min="<%= f.min %>"<% } %><% if (f.max != null) { %> max="<%= f.max %>"<% } %><% } %><% if (f.inputMode) { %> inputmode="<%= f.inputMode %>"<% } %> autocomplete="off"<%- req %><%- invalid %><%- describedBy %>>
+  <% } %>
+  <% if (f.error) { %><p class="field__error" id="<%= f.id %>-error"><%= f.error %></p><% } %>
+</div>
+<% } %>

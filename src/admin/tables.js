@@ -1,0 +1,1680 @@
+// The Data screen's description of every table (§9.14): what each column is called in
+// plain words, how it is edited, which other table it points at, and what the screen
+// may and may not do with the table. src/services/data.js reads only this file to
+// build its lists, forms, validation and delete checks, so adding a table to
+// db/schema.sql means adding it here (tests/api/data-screen.test.js fails until every
+// table and column in the database is described).
+//
+// This file is pure data: no database, no services. The behaviour that routes a write
+// through a main screen's service (versions, check-in plans, consent…) lives in
+// services/data.js, keyed by table name.
+//
+// Column fields
+//   name      the database column
+//   label     what the admin sees (plain language, §2.9)
+//   type      key | text | longtext | integer | decimal | boolean | date | datetime |
+//             email | url | uuid | choice | ref | json | secret
+//               key     a value the database makes (identity): never typed in
+//               secret  password, MFA and token columns: never selected, never shown
+//                       (§9.14 documented exception)
+//   required  must have a value (the column is NOT NULL with no default)
+//   readOnly  shown, never edited here (the system or a main screen maintains it)
+//   fixed     typed when the row is added, then read-only (keys other code relies on,
+//             and the parent a row belongs to)
+//   maxLength, min, max   the CHECK limits, so a bad value gets a plain message first
+//   options   [value, label] pairs for a choice (the CHECK's values)
+//   ref       the table a reference points at (its one-column key)
+//   help      one line under the input
+//   versionField  on a *_versions table: the camelCase field services/versions.js saves
+//   blockTypes    content_versions only: the block types the field belongs to
+//
+// Table fields
+//   name, label (plural), one (singular, lower case), group, about (one line)
+//   key       the primary key column(s); a composite key is written "a,b" in addresses
+//   title     columns that name a row in lists, pickers and messages
+//   actions   { list, view, create, update, delete }: true, or the plain-language reason
+//             it is not offered here (the documented exceptions, §9.14 and §21.1 #12)
+//   deleteHow what Delete does, shown before anyone confirms; tables without it are
+//             deleted for good, and only once nothing else refers to the row
+//   deleteNeedsReason  Delete asks why (it records a withdrawal or rejection)
+//   sensitive changes need a sign-in code from the last 15 minutes (§15: role changes)
+//   versions  publishable records (§5.1): the table holding their saved versions
+//   mainScreen where people normally change these rows: { label, href }
+
+// ---------------------------------------------------------------------------------
+// Column builders. Short on purpose: 63 tables are described below.
+
+const col = (name, label, type, extra = {}) => ({ name, label, type, ...extra });
+const idKey = (label = 'Number') => col('id', label, 'key', { readOnly: true });
+const uuidKey = (label = 'Identifier') => col('id', label, 'uuid', { readOnly: true, help: 'Made by the system or the phone.' });
+const text = (name, label, maxLength, extra) => col(name, label, 'text', { maxLength, ...extra });
+const longtext = (name, label, maxLength, extra) => col(name, label, 'longtext', { maxLength, ...extra });
+const int = (name, label, min, max, extra) => col(name, label, 'integer', { min, max, ...extra });
+const dec = (name, label, extra) => col(name, label, 'decimal', extra);
+const bool = (name, label, extra) => col(name, label, 'boolean', extra);
+const date = (name, label, extra) => col(name, label, 'date', extra);
+const when = (name, label, extra) => col(name, label, 'datetime', extra);
+const ref = (name, label, table, extra) => col(name, label, 'ref', { ref: table, ...extra });
+const choice = (name, label, options, extra) => col(name, label, 'choice', { options, ...extra });
+const secret = (name, label) => col(name, label, 'secret', { readOnly: true });
+const json = (name, label, extra) => col(name, label, 'json', extra);
+
+const createdAt = (label = 'Added') => when('created_at', label, { readOnly: true });
+const updatedAt = () => when('updated_at', 'Last changed', { readOnly: true });
+const stamps = () => [createdAt(), updatedAt()];
+const example = () => bool('is_example', 'Example data', { help: 'Sample data for the demo. The public site labels it “Example”.' });
+
+/** The state columns every publishable record shares (§5.1, db/schema.sql). */
+const publishState = (versionsTable) => [
+  ref('published_version_id', 'Version on the website', versionsTable, { readOnly: true }),
+  ref('draft_version_id', 'Newest saved version', versionsTable, { readOnly: true }),
+  ref('published_by', 'Published by', 'users', { readOnly: true }),
+  when('published_at', 'Published', { readOnly: true }),
+  ref('approval_requested_by', 'Sent for approval by', 'users', { readOnly: true }),
+  when('approval_requested_at', 'Sent for approval', { readOnly: true }),
+  longtext('approval_note', 'Note from the approver', 1000, { readOnly: true }),
+];
+
+/** The columns every *_versions table shares besides its own fields. */
+const versionMeta = (recordColumn, recordLabel, recordTable) => [
+  idKey('Version number'),
+  ref(recordColumn, recordLabel, recordTable, { required: true, fixed: true }),
+  int('version_no', 'Version', 1, 2147483647, { readOnly: true }),
+];
+const versionTail = () => [
+  ref('created_by', 'Saved by', 'users', { readOnly: true }),
+  text('change_note', 'Change note', 500, { help: 'Optional: what changed and why.' }),
+  createdAt('Saved'),
+];
+
+// ---------------------------------------------------------------------------------
+// Shared option lists (the CHECK constraints' values in plain words)
+
+const ENTRY_TYPES = [
+  ['visit', 'Visit'],
+  ['people_served', 'People served'],
+  ['business_metrics', 'Business numbers'],
+  ['story', 'Story'],
+];
+const SCHEDULES = [
+  ['once', 'Once'],
+  ['weekly', 'Every week'],
+  ['monthly', 'Every month'],
+  ['quarterly', 'Every three months'],
+  ['yearly', 'Every year'],
+];
+const PUBLISH_STATUSES = [
+  ['draft', 'Draft'],
+  ['in_review', 'Waiting for approval'],
+  ['published', 'On the website'],
+  ['withdrawn', 'Withdrawn'],
+];
+const RELATIONSHIP_TYPES = [
+  ['donor', 'Donor'],
+  ['funder', 'Funder'],
+  ['business', 'Business'],
+  ['university', 'University'],
+  ['nonprofit', 'Nonprofit'],
+  ['volunteer_mentor', 'Volunteer or mentor'],
+  ['other', 'Other'],
+];
+
+// Reasons shared by several tables. Each names where to go instead.
+const VERSION_HISTORY = 'Saved versions are the record’s history and are never changed or removed. To change the text, edit the record itself or add a version here: either way a new version is saved.';
+const FROM_REGISTRY = 'The website’s pages declare these, and the system adds them when it starts. Change the words and pictures by editing the block (a new draft is saved), or on the Website screen.';
+const TEAM_INVITE = 'A new account needs a sign-up link the person opens to choose their own password and sign-in code. Use Team → Invite someone, which emails the link.';
+
+// ---------------------------------------------------------------------------------
+// Groups, in the order the Data screen lists them
+
+export const GROUPS = Object.freeze([
+  { key: 'people', label: 'People and sign-in' },
+  { key: 'reference', label: 'Lists used in forms' },
+  { key: 'projects', label: 'Projects and businesses' },
+  { key: 'plans', label: 'Check-in plans' },
+  { key: 'numbers', label: 'Numbers we count' },
+  { key: 'field', label: 'Field entries' },
+  { key: 'consent', label: 'Consent and stories' },
+  { key: 'media', label: 'Photos and files' },
+  { key: 'website', label: 'Website' },
+  { key: 'crm', label: 'CRM' },
+  { key: 'board', label: 'University board' },
+  { key: 'system', label: 'System records' },
+]);
+
+// ---------------------------------------------------------------------------------
+// The tables
+
+const T = [];
+
+// --- People and sign-in (§4, §9.11). Changes here need a recent sign-in code (§15).
+
+T.push({
+  name: 'users',
+  label: 'Staff accounts',
+  one: 'staff account',
+  group: 'people',
+  about: 'Everyone who can sign in to the admin or the field app.',
+  key: ['id'],
+  title: ['display_name', 'email'],
+  sensitive: true,
+  mainScreen: { label: 'Team', href: '/admin/team' },
+  actions: { create: TEAM_INVITE, update: true, delete: true },
+  deleteHow: 'Accounts are never deleted, because their name stays on everything they did. This turns the account off (Disabled) and signs the person out everywhere. You can turn it back on later by changing Account to Active.',
+  columns: [
+    idKey(),
+    col('email', 'Email address', 'email', { required: true, maxLength: 254 }),
+    text('display_name', 'Name', 120, { help: 'Required once the person has accepted their invite.' }),
+    secret('password_hash', 'Password'),
+    choice('status', 'Account', [['invited', 'Invited, not signed up yet'], ['active', 'Active'], ['disabled', 'Disabled']], {
+      help: 'Disabled signs the person out everywhere. Invited accounts become active when the person accepts their link.',
+    }),
+    // §9.14 "MFA columns are never shown", read as the database team did for
+    // srca_readonly (db/schema.sql grants): the on/off flag counts as an MFA column.
+    secret('mfa_enabled', 'Sign-in code app'),
+    secret('mfa_secret_enc', 'Sign-in code secret'),
+    secret('mfa_last_step', 'Last sign-in code used'),
+    int('failed_logins', 'Wrong passwords in a row', 0, 2147483647, { readOnly: true }),
+    when('locked_until', 'Locked until', { readOnly: true }),
+    when('last_login_at', 'Last signed in', { readOnly: true }),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'roles',
+  label: 'Roles',
+  one: 'role',
+  group: 'people',
+  about: 'What a person can do: admin, editor, viewer or field staff (§4).',
+  key: ['id'],
+  title: ['label', 'key'],
+  sensitive: true,
+  actions: {
+    create: 'The four roles are fixed: the permission rules are written for exactly these. You can change how a role is named.',
+    update: true,
+    delete: 'The four roles are fixed: the permission rules are written for exactly these. You can change how a role is named.',
+  },
+  columns: [
+    idKey(),
+    text('key', 'Code name', 40, { required: true, fixed: true, help: 'Used by the system; it never changes.' }),
+    text('label', 'Name shown', 80, { required: true }),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'user_roles',
+  label: 'Roles given to people',
+  one: 'role given to a person',
+  group: 'people',
+  about: 'Which roles each person holds. A person can hold more than one.',
+  key: ['user_id', 'role_id'],
+  title: ['user_id', 'role_id'],
+  sensitive: true,
+  mainScreen: { label: 'Team', href: '/admin/team' },
+  actions: { create: true, update: true, delete: true },
+  deleteHow: 'The person loses this role at once. The last active admin can’t lose the admin role.',
+  columns: [
+    ref('user_id', 'Person', 'users', { required: true, fixed: true }),
+    ref('role_id', 'Role', 'roles', { required: true }),
+    ref('granted_by', 'Given by', 'users', { readOnly: true }),
+    when('granted_at', 'Given', { readOnly: true }),
+    createdAt(),
+  ],
+});
+
+T.push({
+  name: 'invites',
+  label: 'Sign-up links',
+  one: 'sign-up link',
+  group: 'people',
+  about: 'Links emailed to new staff. Only a fingerprint of each link is stored.',
+  key: ['id'],
+  title: ['email', 'expires_at'],
+  sensitive: true,
+  mainScreen: { label: 'Team', href: '/admin/team' },
+  actions: { create: TEAM_INVITE, update: true, delete: true },
+  deleteHow: 'The link stops working at once. The row stays as a record that the link was sent.',
+  columns: [
+    idKey(),
+    col('email', 'Sent to', 'email', { readOnly: true }),
+    secret('token_hash', 'Link fingerprint'),
+    ref('invited_by', 'Sent by', 'users', { readOnly: true }),
+    // Only ever moved earlier (services/data.js): a later time would reopen a withdrawn
+    // or replaced link, past the 7 days a sign-up link lasts (§9.11).
+    when('expires_at', 'Works until', {
+      required: true,
+      help: 'It can only be made to end sooner; set it to now to end the link. A new link with its own 7 days comes from Team → Invite someone.',
+    }),
+    when('accepted_at', 'Used', { readOnly: true }),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'invite_roles',
+  label: 'Roles on sign-up links',
+  one: 'role on a sign-up link',
+  group: 'people',
+  about: 'The roles a person gets when they accept their sign-up link.',
+  key: ['invite_id', 'role_id'],
+  title: ['invite_id', 'role_id'],
+  sensitive: true,
+  mainScreen: { label: 'Team', href: '/admin/team' },
+  actions: {
+    create: 'A link’s roles are fixed when it is sent. To change them, send a new link from Team with the right roles.',
+    update: 'A link’s roles are fixed when it is sent. To change them, send a new link from Team with the right roles.',
+    delete: 'A link’s roles are fixed when it is sent. To change them, send a new link from Team with the right roles.',
+  },
+  columns: [ref('invite_id', 'Sign-up link', 'invites', { required: true, fixed: true }), ref('role_id', 'Role', 'roles', { required: true, fixed: true }), createdAt()],
+});
+
+T.push({
+  name: 'mfa_recovery_codes',
+  label: 'Recovery codes',
+  one: 'recovery code',
+  group: 'people',
+  about: 'Single-use codes for signing in without the code app. Only fingerprints are stored.',
+  key: ['id'],
+  title: ['user_id', 'used_at'],
+  sensitive: true,
+  actions: {
+    create: 'Recovery codes are made in sets of ten and shown once to their owner, under Your account → New recovery codes.',
+    update: 'Recovery codes can only be used or removed. Their owner makes new ones under Your account.',
+    delete: true,
+  },
+  deleteHow: 'This code stops working at once. Its owner can make a new set under Your account.',
+  columns: [idKey(), ref('user_id', 'Person', 'users', { readOnly: true }), secret('code_hash', 'Code fingerprint'), when('used_at', 'Used', { readOnly: true }), ...stamps()],
+});
+
+T.push({
+  name: 'session',
+  label: 'Sign-in sessions',
+  one: 'sign-in session',
+  group: 'people',
+  hidden: true,
+  about: 'Who is signed in where.',
+  key: ['sid'],
+  title: ['sid'],
+  actions: {
+    list: 'Sign-in sessions are hidden: each one works like a key to someone’s account. To sign a person out, use Team → Sign out all devices.',
+    view: 'Sign-in sessions are hidden: each one works like a key to someone’s account. To sign a person out, use Team → Sign out all devices.',
+    create: 'Sign-in sessions are hidden: each one works like a key to someone’s account.',
+    update: 'Sign-in sessions are hidden: each one works like a key to someone’s account.',
+    delete: 'Sign-in sessions are hidden. To sign a person out, use Team → Sign out all devices.',
+  },
+  columns: [secret('sid', 'Session'), secret('sess', 'Session contents'), secret('expire', 'Ends')],
+});
+
+// --- Lists used in forms (§5.2 reference tables)
+
+T.push({
+  name: 'pillars',
+  label: 'Pillars',
+  one: 'pillar',
+  group: 'reference',
+  about: 'SRCA’s three areas of work. Each has its own page under Our work.',
+  key: ['id'],
+  title: ['name'],
+  actions: { create: true, update: true, delete: true },
+  columns: [
+    idKey(),
+    text('key', 'Code name', 40, { required: true, fixed: true, help: 'Lower-case letters and _ only; the system refers to it, so it can’t change later.' }),
+    text('name', 'Name', 120, { required: true }),
+    text('page_slug', 'Page address', 80, { required: true, help: 'The end of the page’s web address, e.g. “basic-needs”: lower-case letters, numbers and hyphens.' }),
+    int('sort_order', 'Position in lists', -32768, 32767),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'focus_areas',
+  label: 'Focus areas',
+  one: 'focus area',
+  group: 'reference',
+  about: 'The kinds of work under each pillar, e.g. clean water or shelter.',
+  key: ['id'],
+  title: ['name'],
+  actions: { create: true, update: true, delete: true },
+  columns: [
+    idKey(),
+    text('key', 'Code name', 40, { required: true, fixed: true, help: 'Lower-case letters and _ only; it can’t change later.' }),
+    text('name', 'Name', 120, { required: true }),
+    ref('pillar_id', 'Pillar', 'pillars', { required: true }),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'provinces',
+  label: 'Provinces',
+  one: 'province',
+  group: 'reference',
+  about: 'Provinces of the Solomon Islands, used to place projects.',
+  key: ['id'],
+  title: ['name'],
+  actions: { create: true, update: true, delete: true },
+  columns: [idKey(), text('name', 'Name', 120, { required: true }), ...stamps()],
+});
+
+T.push({
+  name: 'countries',
+  label: 'Countries',
+  one: 'country',
+  group: 'reference',
+  about: 'The country list in forms (ISO 3166-1).',
+  key: ['code'],
+  title: ['name', 'code'],
+  actions: { create: true, update: true, delete: true },
+  columns: [
+    text('code', 'Two-letter code', 2, { required: true, fixed: true, help: 'Two capital letters, e.g. SB.' }),
+    text('name', 'Name', 120, { required: true }),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'project_types',
+  label: 'Project types',
+  one: 'project type',
+  group: 'reference',
+  about: 'Kinds of project. Each starts new projects from its own check-in plan.',
+  key: ['id'],
+  title: ['name'],
+  mainScreen: { label: 'Projects & check-ins', href: '/admin/projects' },
+  actions: { create: true, update: true, delete: true },
+  deleteHow: 'The project type and its starting check-in plan are deleted for good. It can only be deleted while no project uses it.',
+  columns: [
+    idKey(),
+    text('name', 'Name', 120, { required: true }),
+    ref('default_focus_area_id', 'Usual focus area', 'focus_areas'),
+    int('sort_order', 'Position in lists', -32768, 32767),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'inquiry_types',
+  label: 'Inquiry types',
+  one: 'inquiry type',
+  group: 'reference',
+  about: 'The “I am a…” choices on the contact form, and who is told about each.',
+  key: ['id'],
+  title: ['label'],
+  actions: { create: true, update: true, delete: true },
+  columns: [
+    idKey(),
+    text('key', 'Code name', 40, { required: true, fixed: true, help: 'The form only offers the seven built-in code names; a new one needs a change to the website’s code.' }),
+    text('label', 'Name shown', 120, { required: true }),
+    ref('default_owner_id', 'Who is told about new ones', 'users', { help: 'Leave empty to tell every admin.' }),
+    int('sort_order', 'Position in lists', -32768, 32767),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'support_types',
+  label: 'Support types',
+  one: 'support type',
+  group: 'reference',
+  about: 'The “How would you like to help?” choices on the contact form.',
+  key: ['id'],
+  title: ['label'],
+  actions: { create: true, update: true, delete: true },
+  columns: [
+    idKey(),
+    text('key', 'Code name', 40, { required: true, fixed: true, help: 'Lower-case letters and _ only; it can’t change later.' }),
+    text('label', 'Name shown', 120, { required: true }),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'giving_ranges',
+  label: 'Giving ranges',
+  one: 'giving range',
+  group: 'reference',
+  about: 'The amount choices donors and funders see on the contact form.',
+  key: ['id'],
+  title: ['label'],
+  actions: { create: true, update: true, delete: true },
+  columns: [idKey(), text('label', 'Name shown', 120, { required: true }), int('sort_order', 'Position in lists', -32768, 32767), ...stamps()],
+});
+
+T.push({
+  name: 'holidays',
+  label: 'Public holidays',
+  one: 'public holiday',
+  group: 'reference',
+  about: 'Days that don’t count as business days when timing inquiry replies. Filled in automatically.',
+  key: ['date', 'country_code'],
+  title: ['name', 'date'],
+  actions: { create: true, update: true, delete: true },
+  columns: [
+    date('date', 'Date', { required: true, fixed: true }),
+    ref('country_code', 'Country', 'countries', { required: true, fixed: true }),
+    text('name', 'Name', 200, { required: true }),
+    ...stamps(),
+  ],
+});
+
+// --- Projects and businesses (§5.2, §9.6)
+
+T.push({
+  name: 'projects',
+  label: 'Projects',
+  one: 'project',
+  group: 'projects',
+  about: 'Every project and business. The public text is saved in versions.',
+  key: ['id'],
+  title: ['name'],
+  versions: 'project_versions',
+  mainScreen: { label: 'Projects & check-ins', href: '/admin/projects' },
+  actions: { create: true, update: true, delete: true },
+  deleteHow: 'The project, its field team, its check-in plan and its saved text are deleted for good. It can only be deleted while nothing else (field entries, stories, map pins, inquiries) refers to it.',
+  columns: [
+    idKey(),
+    text('slug', 'Web address', 80, { readOnly: true, help: 'Made from the name when the project is added, and kept so links keep working.' }),
+    text('name', 'Name', 120, { required: true }),
+    ref('project_type_id', 'Project type', 'project_types', { required: true }),
+    ref('focus_area_id', 'Focus area', 'focus_areas', { required: true }),
+    ref('province_id', 'Province', 'provinces', { required: true }),
+    text('area_label', 'Area', 120, { required: true, help: 'For example “Auki area, Malaita”.' }),
+    dec('public_lat', 'Map latitude', { help: 'Area only, rounded to 2 decimals. Between −12.9 and −4.9.' }),
+    dec('public_lon', 'Map longitude', { help: 'Area only, rounded to 2 decimals. Between 155.0 and 170.5.' }),
+    choice('status', 'Status', [['planned', 'Planned'], ['active', 'Active'], ['completed', 'Completed'], ['paused', 'Paused']]),
+    date('start_date', 'Start date', { required: true }),
+    date('end_date', 'End date'),
+    bool('is_published', 'Shown on the website'),
+    example(),
+    ...publishState('project_versions'),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'project_versions',
+  label: 'Project text versions',
+  one: 'project text version',
+  group: 'projects',
+  about: 'Every saved version of a project’s summary, goals and cover picture.',
+  key: ['id'],
+  title: ['project_id', 'version_no'],
+  versionOf: { table: 'projects', kind: 'project', column: 'project_id' },
+  actions: { create: true, update: VERSION_HISTORY, delete: VERSION_HISTORY },
+  columns: [
+    ...versionMeta('project_id', 'Project', 'projects'),
+    longtext('summary', 'Summary', 4000, { versionField: 'summary' }),
+    longtext('goals', 'Goals', 4000, { versionField: 'goals' }),
+    ref('cover_media_id', 'Cover picture', 'media', { versionField: 'coverMediaId' }),
+    ...versionTail(),
+  ],
+});
+
+T.push({
+  name: 'project_assignments',
+  label: 'Field teams',
+  one: 'field team member',
+  group: 'projects',
+  about: 'Which field staff work on which project. They see only these projects on the phone.',
+  key: ['project_id', 'user_id'],
+  title: ['project_id', 'user_id'],
+  mainScreen: { label: 'Projects & check-ins', href: '/admin/projects' },
+  actions: { create: true, update: true, delete: true },
+  deleteHow: 'The person comes off this project’s field team. Their past entries stay.',
+  columns: [ref('project_id', 'Project', 'projects', { required: true, fixed: true }), ref('user_id', 'Field staff member', 'users', { required: true }), createdAt()],
+});
+
+T.push({
+  name: 'business_profiles',
+  label: 'Business profiles',
+  one: 'business profile',
+  group: 'projects',
+  about: 'The public profile of each SRCA business. Its name and text are saved in versions.',
+  key: ['id'],
+  title: ['slug'],
+  versions: 'business_profile_versions',
+  mainScreen: { label: 'Projects & check-ins', href: '/admin/projects' },
+  actions: { create: true, update: true, delete: true },
+  // Soft once it has been public, like the Businesses screen's "Take off the website"
+  // (§9.14 "soft wherever history matters"); only a profile nobody ever saw goes for good.
+  deleteHow:
+    'A profile on the website (or waiting for approval) is taken off it and kept, with its saved versions; publish it again from the business’s page under Projects. One that was on the website before is kept for the record. Only a profile that was never on the website is deleted for good.',
+  columns: [
+    idKey(),
+    ref('project_id', 'Project', 'projects', { required: true, fixed: true }),
+    text('slug', 'Web address', 80, { required: true, fixed: true, help: 'Lower-case letters, numbers and hyphens. It can’t change later, so links keep working.' }),
+    date('started_on', 'Started', { required: true }),
+    choice('stage', 'Stage', [['training', 'Training'], ['operating', 'Operating'], ['community_run', 'Run by the community']]),
+    bool('is_published', 'Shown on the website', { readOnly: true, help: 'Publish or take it down from the business’s page under Projects.' }),
+    example(),
+    ...publishState('business_profile_versions'),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'business_profile_versions',
+  label: 'Business profile versions',
+  one: 'business profile version',
+  group: 'projects',
+  about: 'Every saved version of a business’s name, description and photo.',
+  key: ['id'],
+  title: ['name', 'version_no'],
+  versionOf: { table: 'business_profiles', kind: 'business_profile', column: 'business_profile_id' },
+  actions: { create: true, update: VERSION_HISTORY, delete: VERSION_HISTORY },
+  columns: [
+    ...versionMeta('business_profile_id', 'Business profile', 'business_profiles'),
+    text('name', 'Business name', 120, { required: true, versionField: 'name' }),
+    longtext('what_it_does', 'What it does', 2000, { versionField: 'whatItDoes' }),
+    ref('photo_media_id', 'Photo', 'media', { versionField: 'photoMediaId' }),
+    ...versionTail(),
+  ],
+});
+
+// --- Check-in plans (§5.2, §9.6)
+
+const ruleColumns = () => [
+  text('name', 'Name', 80, { required: true }),
+  choice('entry_type', 'Kind of update', ENTRY_TYPES, { required: true }),
+  choice('schedule', 'How often', SCHEDULES, { required: true }),
+  int('interval_count', 'Every how many (weeks, months…)', 1, 99),
+  int('first_due_offset_days', 'First due, days after the start', 0, 3650),
+  int('due_window_days', 'Days before it counts as overdue', 0, 365),
+  int('photos_required', 'Photos needed', 0, 20),
+  bool('report_required', 'Written note needed'),
+  bool('counts_toward_completion', 'Counts toward “complete”', { help: 'Only for a one-time check-in, or one with an end date.' }),
+  int('weight', 'Weight (1–10)', 1, 10),
+  int('sort_order', 'Position in the plan', -32768, 32767, { readOnly: true }),
+];
+
+T.push({
+  name: 'checkin_template_rules',
+  label: 'Starting check-in plans',
+  one: 'starting check-in',
+  group: 'plans',
+  about: 'The check-ins each project type starts with. Existing projects keep their own plans.',
+  key: ['id'],
+  title: ['name'],
+  mainScreen: { label: 'Projects & check-ins', href: '/admin/projects/templates' },
+  actions: { create: true, update: true, delete: true },
+  deleteHow: 'This check-in is taken out of the project type’s starting plan. Projects that already copied it keep their own copy.',
+  columns: [idKey(), ref('project_type_id', 'Project type', 'project_types', { required: true, fixed: true }), ...ruleColumns(), ...stamps()],
+});
+
+T.push({
+  name: 'checkin_template_rule_metrics',
+  label: 'Numbers asked for in starting plans',
+  one: 'number asked for in a starting plan',
+  group: 'plans',
+  about: 'The extra numbers a starting check-in asks field staff for.',
+  key: ['rule_id', 'metric_definition_id'],
+  title: ['rule_id', 'metric_definition_id'],
+  actions: { create: true, update: true, delete: true },
+  deleteHow: 'The starting check-in stops asking for this number.',
+  columns: [
+    ref('rule_id', 'Starting check-in', 'checkin_template_rules', { required: true, fixed: true }),
+    ref('metric_definition_id', 'Number', 'metric_definitions', { required: true }),
+    createdAt(),
+  ],
+});
+
+T.push({
+  name: 'project_checkin_rules',
+  label: 'Project check-in plans',
+  one: 'project check-in',
+  group: 'plans',
+  about: 'Each project’s own plan: what field staff send, and how often.',
+  key: ['id'],
+  title: ['name'],
+  mainScreen: { label: 'Projects & check-ins', href: '/admin/projects' },
+  actions: { create: true, update: true, delete: true },
+  deleteHow: 'The check-in is taken out of the plan. Upcoming check-ins with no update go; past ones and their updates stay.',
+  columns: [
+    idKey(),
+    ref('project_id', 'Project', 'projects', { required: true, fixed: true }),
+    ...ruleColumns(),
+    date('start_date', 'Counts from', { readOnly: true, help: 'The project’s start date.' }),
+    date('end_date', 'Stops on'),
+    bool('is_active', 'In the current plan', { readOnly: true, help: 'No means an earlier version of a check-in, kept for the check-ins it already made.' }),
+    ref('from_template_rule_id', 'Copied from', 'checkin_template_rules', { readOnly: true }),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'project_checkin_rule_metrics',
+  label: 'Numbers asked for in project plans',
+  one: 'number asked for in a project plan',
+  group: 'plans',
+  about: 'The extra numbers a project’s check-in asks field staff for.',
+  key: ['rule_id', 'metric_definition_id'],
+  title: ['rule_id', 'metric_definition_id'],
+  actions: { create: true, update: true, delete: true },
+  deleteHow: 'The check-in stops asking for this number. Past check-ins keep what they asked for.',
+  columns: [
+    ref('rule_id', 'Project check-in', 'project_checkin_rules', { required: true, fixed: true }),
+    ref('metric_definition_id', 'Number', 'metric_definitions', { required: true }),
+    createdAt(),
+  ],
+});
+
+T.push({
+  name: 'checkins',
+  label: 'Check-ins',
+  one: 'check-in',
+  group: 'plans',
+  about: 'One row per due date in a project’s plan. Whether it is done or overdue is worked out, never stored.',
+  key: ['id'],
+  title: ['due_date', 'rule_id'],
+  mainScreen: { label: 'Projects & check-ins', href: '/admin/projects' },
+  actions: { create: true, update: true, delete: true },
+  columns: [
+    idKey(),
+    ref('rule_id', 'Project check-in', 'project_checkin_rules', { required: true, fixed: true }),
+    date('due_date', 'Due', { required: true }),
+    when('skipped_at', 'Skipped', { readOnly: true }),
+    ref('skipped_by', 'Skipped by', 'users', { readOnly: true }),
+    longtext('skipped_reason', 'Why it was skipped', 500, { help: 'Write a reason to skip it; clear it to bring it back.' }),
+    ...stamps(),
+  ],
+});
+
+// --- Numbers we count (§5.2, §9.6)
+
+T.push({
+  name: 'metric_definitions',
+  label: 'Numbers we count',
+  one: 'number',
+  group: 'numbers',
+  about: 'What each public figure means and how it adds up. The label and meaning are saved in versions.',
+  key: ['id'],
+  title: ['key'],
+  versions: 'metric_definition_versions',
+  mainScreen: { label: 'Projects & check-ins → Numbers we count', href: '/admin/projects/numbers' },
+  actions: { create: true, update: true, delete: true },
+  deleteHow: 'The number and its saved text are deleted for good. It can only be deleted while no field entry or check-in uses it.',
+  columns: [
+    idKey(),
+    text('key', 'Code name', 60, { readOnly: true, help: 'Made from the label when the number is added.' }),
+    text('unit', 'Unit', 40, { required: true, help: 'Shown after the number, e.g. people, hours, SBD, percent.' }),
+    choice('value_type', 'Kind of number', [['integer', 'Whole number'], ['decimal', 'Decimal'], ['currency', 'Money']], { required: true }),
+    text('currency', 'Currency', 3, { help: 'Three capital letters, e.g. SBD. Only for money.' }),
+    choice('aggregation', 'How entries add up', [['sum', 'Add them up'], ['latest', 'Latest one'], ['max', 'Highest one']], { required: true }),
+    choice('period', 'Over what time', [['month', 'Each month'], ['quarter', 'Each quarter'], ['year', 'Each year'], ['all_time', 'All time']], { required: true }),
+    ref('pillar_id', 'Pillar', 'pillars'),
+    bool('is_public', 'Shown on the website', { help: 'Only approved numbers appear.' }),
+    ref('approved_by', 'Approved by', 'users', { readOnly: true }),
+    when('approved_at', 'Approved', { readOnly: true }),
+    example(),
+    ...publishState('metric_definition_versions'),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'metric_definition_versions',
+  label: 'Number text versions',
+  one: 'number text version',
+  group: 'numbers',
+  about: 'Every saved version of a number’s label, meaning and counting rule.',
+  key: ['id'],
+  title: ['label', 'version_no'],
+  versionOf: { table: 'metric_definitions', kind: 'metric_definition', column: 'metric_definition_id' },
+  actions: { create: true, update: VERSION_HISTORY, delete: VERSION_HISTORY },
+  columns: [
+    ...versionMeta('metric_definition_id', 'Number', 'metric_definitions'),
+    text('label', 'Label', 80, { required: true, versionField: 'label' }),
+    longtext('definition_text', 'What this number means', 2000, { required: true, versionField: 'definitionText' }),
+    longtext('dedupe_rule_text', 'How we avoid counting twice', 2000, { versionField: 'dedupeRuleText' }),
+    ...versionTail(),
+  ],
+});
+
+// --- Field entries (§5.2, §9.7, §10)
+
+T.push({
+  name: 'field_reports',
+  label: 'Field entries',
+  one: 'field entry',
+  group: 'field',
+  about: 'Updates sent from the phones. New ones always wait for review.',
+  key: ['id'],
+  title: ['visit_date', 'entry_type'],
+  mainScreen: { label: 'Field entries', href: '/admin/entries' },
+  // Not added here: an entry made on this screen could be sent in a field worker's name
+  // and then approved by the admin who made it, getting round "nobody approves their
+  // own entry" (§9.7, §21.1 #4), and it would skip the field app's checks.
+  actions: {
+    create:
+      'Entries come from the field app, which checks the project, the check-ins, the photos and the consent, and records who sent it. To fix an entry, use Change: it is a staff edit, kept in the entry’s history.',
+    update: true,
+    delete: true,
+  },
+  deleteHow: 'Entries are kept for the record. A waiting entry is rejected; an approved one is withdrawn, so its numbers leave the website. Please say why.',
+  deleteNeedsReason: true,
+  columns: [
+    uuidKey(),
+    ref('project_id', 'Project', 'projects', { required: true, fixed: true }),
+    choice('entry_type', 'Kind of update', ENTRY_TYPES, { required: true, fixed: true }),
+    ref('submitted_by', 'Sent by', 'users', { required: true, fixed: true }),
+    when('device_created_at', 'Made on the phone', { required: true, fixed: true }),
+    when('received_at', 'Received', { readOnly: true }),
+    date('visit_date', 'Visit date', { required: true }),
+    longtext('note', 'Note or story', 2000),
+    dec('gps_lat', 'Latitude (staff only)', { fixed: true }),
+    dec('gps_lon', 'Longitude (staff only)', { fixed: true }),
+    dec('gps_accuracy_m', 'Location accuracy in metres', { fixed: true }),
+    choice('gps_status', 'Location', [['captured', 'Recorded'], ['unavailable', 'Not available'], ['denied', 'Not allowed on the phone'], ['skipped', 'Not taken']], { required: true, fixed: true }),
+    choice('status', 'Review', [['pending_review', 'Waiting for review'], ['needs_changes', 'Sent back for changes'], ['approved', 'Approved'], ['rejected', 'Rejected'], ['withdrawn', 'Withdrawn']], {
+      readOnly: true,
+      help: 'Decided on the Field entries screen.',
+    }),
+    int('version', 'Version', 1, 2147483647, { readOnly: true }),
+    ref('reviewed_by', 'Reviewed by', 'users', { readOnly: true }),
+    when('reviewed_at', 'Reviewed', { readOnly: true }),
+    longtext('review_comment', 'Review comment', 2000, { readOnly: true }),
+    text('client_app_version', 'Field app version', 40, { required: true, fixed: true }),
+    example(),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'field_report_checkins',
+  label: 'Check-ins covered by entries',
+  one: 'check-in covered by an entry',
+  group: 'field',
+  about: 'Which check-ins each field entry answers.',
+  key: ['report_id', 'checkin_id'],
+  title: ['report_id', 'checkin_id'],
+  mainScreen: { label: 'Field entries', href: '/admin/entries' },
+  // A link marks a check-in done once its entry is approved, so making one is the field
+  // app's job: it refuses a check-in from another project or one whose photos, note or
+  // numbers are missing (§21.1 #5). Removing one is what a reviewer does when two
+  // entries cover the same check-in (§9.7), so Delete stays, with a reason.
+  actions: {
+    create:
+      'Check-ins are ticked on the phone, which checks that each one belongs to the entry’s project and has its photos, note and numbers. When two entries cover the same check-in, the reviewer chooses which one completes it on Field entries.',
+    update:
+      'Check-ins are ticked on the phone, which checks that each one belongs to the entry’s project and has its photos, note and numbers. To stop an entry covering a check-in, delete this row.',
+    delete: true,
+  },
+  deleteHow:
+    'The entry stops covering this check-in. If the entry was approved, the check-in goes back to due or overdue unless another approved entry covers it. The entry itself is not changed. Please say why.',
+  deleteNeedsReason: true,
+  columns: [ref('report_id', 'Field entry', 'field_reports', { required: true, fixed: true }), ref('checkin_id', 'Check-in', 'checkins', { required: true, fixed: true }), createdAt()],
+});
+
+T.push({
+  name: 'field_metric_values',
+  label: 'Numbers in entries',
+  one: 'number in an entry',
+  group: 'field',
+  about: 'The numbers field staff sent. Changing one is a staff edit of the entry, kept in its history.',
+  key: ['report_id', 'metric_definition_id'],
+  title: ['metric_definition_id', 'value'],
+  mainScreen: { label: 'Field entries', href: '/admin/entries' },
+  actions: { create: true, update: true, delete: true },
+  deleteHow: 'The number is taken out of the entry as a staff edit; the entry keeps its earlier version in its history.',
+  columns: [
+    ref('report_id', 'Field entry', 'field_reports', { required: true, fixed: true }),
+    ref('metric_definition_id', 'Number', 'metric_definitions', { required: true, fixed: true }),
+    dec('value', 'Value', { required: true }),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'field_report_revisions',
+  label: 'Entry history',
+  one: 'entry revision',
+  group: 'field',
+  about: 'Every earlier version of an entry, from the phone or a staff edit, kept for comparison.',
+  key: ['id'],
+  title: ['report_id', 'version'],
+  mainScreen: { label: 'Field entries', href: '/admin/entries' },
+  actions: {
+    create: 'Revisions are written when the phone sends a fix or staff edit an entry, so the history always matches what happened.',
+    update: 'Revisions are history and never change. A conflict is settled with “Keep this version” on the entry’s page.',
+    delete: 'Revisions are history and are kept with their entry.',
+  },
+  columns: [
+    idKey(),
+    ref('report_id', 'Field entry', 'field_reports', { readOnly: true }),
+    col('revision_client_id', 'Phone’s revision code', 'uuid', { readOnly: true }),
+    int('version', 'Version', 1, 2147483647, { readOnly: true }),
+    choice('source', 'Made by', [['device', 'The phone'], ['staff', 'Staff']], { readOnly: true }),
+    int('base_version', 'Based on version', 0, 2147483647, { readOnly: true }),
+    json('snapshot', 'Content of this version', { readOnly: true }),
+    bool('is_conflict', 'Two versions at once', { readOnly: true }),
+    ref('created_by', 'Made by', 'users', { readOnly: true }),
+    ref('resolved_by', 'Settled by', 'users', { readOnly: true }),
+    when('resolved_at', 'Settled', { readOnly: true }),
+    choice('resolution', 'Outcome', [['kept', 'Kept'], ['discarded', 'Not used']], { readOnly: true }),
+    ...stamps(),
+  ],
+});
+
+// --- Consent and stories (§2.5, §9.9)
+
+T.push({
+  name: 'consent_records',
+  label: 'Consent records',
+  one: 'consent record',
+  group: 'consent',
+  about: 'Who agreed to appear in photos and stories, to what, and when. Names are for staff only.',
+  key: ['id'],
+  title: ['consenter_name', 'obtained_at'],
+  mainScreen: { label: 'People & consent', href: '/admin/consent' },
+  actions: { create: true, update: true, delete: true },
+  deleteHow: 'Consent records are kept. This records a withdrawal: its photos leave the website at once, its stories are withdrawn, and pages showing those photos fall back to another picture. It can’t be undone. Please say why.',
+  deleteNeedsReason: true,
+  columns: [
+    uuidKey(),
+    text('consenter_name', 'Who agreed', 120, { required: true }),
+    choice('relationship', 'Who they are', [['self', 'The person shown'], ['parent_or_guardian', 'Their parent or guardian']], { required: true, fixed: true }),
+    choice('subject_kind', 'Person shown is', [['adult', 'An adult'], ['child', 'A child']], { required: true, fixed: true }),
+    text('subject_name', 'Name of the person shown', 120, { help: 'When it is not the person who agreed.' }),
+    bool('allows_photo', 'Agreed to photos', { fixed: true }),
+    bool('allows_story', 'Agreed to stories', { fixed: true }),
+    bool('allows_name', 'Agreed to their name being shown', { fixed: true }),
+    choice('method', 'How they agreed', [['verbal_recorded_by_staff', 'Out loud, recorded by staff'], ['signed_paper', 'Signed a paper form'], ['other', 'Another way']], { required: true }),
+    text('language', 'Language', 60),
+    ref('obtained_by', 'Recorded by', 'users', { readOnly: true }),
+    when('obtained_at', 'When they agreed', { required: true, help: 'When adding a record, only the day is kept.' }),
+    ref('report_id', 'From field entry', 'field_reports', { readOnly: true }),
+    when('withdrawn_at', 'Withdrawn', { readOnly: true }),
+    ref('withdrawn_by', 'Withdrawal recorded by', 'users', { readOnly: true }),
+    longtext('withdrawal_reason', 'Why it was withdrawn', 1000, { readOnly: true }),
+    example(),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'stories',
+  label: 'Stories',
+  one: 'story',
+  group: 'consent',
+  about: 'Stories from the field. The title and text are saved in versions.',
+  key: ['id'],
+  title: ['status', 'project_id'],
+  versions: 'story_versions',
+  mainScreen: { label: 'Projects & check-ins → Stories', href: '/admin/projects' },
+  actions: { create: true, update: true, delete: true },
+  deleteHow: 'Stories are kept for the record. This withdraws the story: it comes off the website at once and can’t be published again.',
+  columns: [
+    uuidKey(),
+    ref('project_id', 'Project', 'projects', { required: true, fixed: true }),
+    ref('report_id', 'From field entry', 'field_reports', { fixed: true }),
+    ref('consent_record_id', 'Consent that covers it', 'consent_records', { required: true, fixed: true }),
+    choice('status', 'Status', PUBLISH_STATUSES, { readOnly: true, help: 'Publish it from the story’s page under Projects.' }),
+    example(),
+    ...publishState('story_versions'),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'story_versions',
+  label: 'Story versions',
+  one: 'story version',
+  group: 'consent',
+  about: 'Every saved version of a story’s title and text.',
+  key: ['id'],
+  title: ['title', 'version_no'],
+  versionOf: { table: 'stories', kind: 'story', column: 'story_id' },
+  actions: { create: true, update: VERSION_HISTORY, delete: VERSION_HISTORY },
+  columns: [
+    ...versionMeta('story_id', 'Story', 'stories'),
+    text('title', 'Title', 120, { required: true, versionField: 'title' }),
+    longtext('body', 'Story', 1500, { required: true, versionField: 'body' }),
+    ...versionTail(),
+  ],
+});
+
+// --- Photos and files (§8.4)
+
+const MEDIA_BYTES = 'The image and PDF files themselves are managed in Photos & files, which checks every upload.';
+
+T.push({
+  name: 'media',
+  label: 'Photos and files',
+  one: 'photo or file',
+  group: 'media',
+  about: 'Every image and PDF, with its description and who may see it. The file bytes are kept separately.',
+  key: ['id'],
+  title: ['alt_text', 'caption', 'kind'],
+  mainScreen: { label: 'Photos & files', href: '/admin/media' },
+  actions: { create: `Files are added by uploading them. ${MEDIA_BYTES}`, update: true, delete: true },
+  deleteHow: 'The file is removed from the library and the website (kept for the record). It can’t be removed while a page, pin or project still uses it.',
+  columns: [
+    uuidKey(),
+    choice('kind', 'Kind', [['field_photo', 'Field photo'], ['site_image', 'Website image'], ['document', 'PDF document']], { readOnly: true }),
+    choice('mime_type', 'File type', [['image/jpeg', 'JPEG'], ['image/png', 'PNG'], ['image/webp', 'WebP'], ['image/svg+xml', 'SVG'], ['application/pdf', 'PDF']], { readOnly: true }),
+    int('width', 'Width (pixels)', 1, 2147483647, { readOnly: true }),
+    int('height', 'Height (pixels)', 1, 2147483647, { readOnly: true }),
+    int('byte_size', 'Size (bytes)', 1, 2147483647, { readOnly: true }),
+    text('sha256', 'File fingerprint', 64, { readOnly: true }),
+    longtext('alt_text', 'Description for people who can’t see it', 500),
+    longtext('caption', 'Caption', 500),
+    text('credit', 'Credit', 200),
+    choice('people_in_photo', 'People in it', [['none', 'Nobody'], ['yes', 'Yes'], ['unknown', 'Not known yet']]),
+    bool('keep_internal', 'Kept internal', { readOnly: true }),
+    ref('report_id', 'From field entry', 'field_reports', { readOnly: true }),
+    when('taken_at', 'Taken', { readOnly: true }),
+    dec('gps_lat', 'Latitude (staff only)', { readOnly: true }),
+    dec('gps_lon', 'Longitude (staff only)', { readOnly: true }),
+    choice('review_status', 'Review', [['pending', 'Waiting for review'], ['approved', 'Approved'], ['rejected', 'Kept internal']], { readOnly: true }),
+    ref('uploaded_by', 'Uploaded by', 'users', { readOnly: true }),
+    when('deleted_at', 'Removed', { readOnly: true }),
+    example(),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'media_blobs',
+  label: 'File contents',
+  one: 'file content',
+  group: 'media',
+  hidden: true,
+  about: 'The bytes of each image and PDF.',
+  key: ['media_id'],
+  title: ['media_id'],
+  mainScreen: { label: 'Photos & files', href: '/admin/media' },
+  actions: { list: MEDIA_BYTES, view: MEDIA_BYTES, create: MEDIA_BYTES, update: MEDIA_BYTES, delete: MEDIA_BYTES },
+  columns: [
+    col('media_id', 'File', 'ref', { ref: 'media', readOnly: true }),
+    secret('data', 'File'),
+    secret('thumb', 'Small copy'),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'media_consents',
+  label: 'Consent for photos',
+  one: 'consent for a photo',
+  group: 'media',
+  about: 'Which consent records cover each photo. A photo of people is public only when everyone shown agreed.',
+  key: ['media_id', 'consent_record_id'],
+  title: ['media_id', 'consent_record_id'],
+  mainScreen: { label: 'People & consent', href: '/admin/consent' },
+  actions: { create: true, update: true, delete: true },
+  deleteHow: 'The consent record no longer covers this photo. A withdrawn consent stays linked so its photos stay off the website.',
+  columns: [ref('media_id', 'Photo', 'media', { required: true, fixed: true }), ref('consent_record_id', 'Consent record', 'consent_records', { required: true }), createdAt()],
+});
+
+T.push({
+  name: 'public_documents',
+  label: 'Accountability documents',
+  one: 'accountability document',
+  group: 'media',
+  about: 'The PDFs listed on the Accountability page.',
+  key: ['id'],
+  title: ['title'],
+  mainScreen: { label: 'Website → Documents', href: '/admin/documents' },
+  actions: { create: true, update: true, delete: true },
+  deleteHow: 'The document comes off the Accountability page and its list. Its PDF stays in Photos & files.',
+  columns: [
+    idKey(),
+    text('title', 'Title', 200, { required: true }),
+    choice('category', 'Kind', [['where_the_money_goes', 'Where the money goes'], ['annual_report', 'Annual report'], ['governance', 'Governance'], ['legal', 'Legal'], ['policy', 'Policy']], { required: true }),
+    ref('media_id', 'PDF', 'media', { required: true }),
+    text('period_label', 'Period', 60, { help: 'For example “2026”.' }),
+    bool('is_published', 'On the Accountability page'),
+    when('published_at', 'Last published', { readOnly: true }),
+    ref('published_by', 'Published by', 'users', { readOnly: true }),
+    ...stamps(),
+  ],
+});
+
+// --- Website (§8)
+
+T.push({
+  name: 'content_blocks',
+  label: 'Website text and images',
+  one: 'website block',
+  group: 'website',
+  about: 'Every editable text, image and button on the public site. Their content is saved in versions.',
+  key: ['id'],
+  title: ['label', 'key'],
+  versions: 'content_versions',
+  mainScreen: { label: 'Website', href: '/admin/website' },
+  actions: { create: FROM_REGISTRY, update: true, delete: FROM_REGISTRY },
+  columns: [
+    idKey(),
+    text('key', 'Code name', 200, { readOnly: true }),
+    text('page', 'Page', 120, { readOnly: true }),
+    text('section', 'Section', 120, { readOnly: true }),
+    text('label', 'What it is', 200, { readOnly: true }),
+    choice('block_type', 'Kind', [['text', 'Text'], ['rich_text', 'Formatted text'], ['image', 'Image'], ['link', 'Button or link']], { readOnly: true }),
+    int('max_length', 'Longest allowed', 1, 2147483647, { readOnly: true }),
+    bool('required', 'Can’t be empty', { readOnly: true }),
+    bool('is_placeholder', 'Still needs SRCA content', { readOnly: true }),
+    ...publishState('content_versions'),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'content_versions',
+  label: 'Website text versions',
+  one: 'website text version',
+  group: 'website',
+  about: 'Every saved version of every website block.',
+  key: ['id'],
+  title: ['block_id', 'version_no'],
+  versionOf: { table: 'content_blocks', kind: 'content_block', column: 'block_id' },
+  actions: { create: true, update: VERSION_HISTORY, delete: VERSION_HISTORY },
+  columns: [
+    ...versionMeta('block_id', 'Website block', 'content_blocks'),
+    longtext('text_value', 'Text', 20000, { versionField: 'textValue', blockTypes: ['text', 'rich_text', 'link'] }),
+    ref('media_id', 'Image', 'media', { versionField: 'mediaId', blockTypes: ['image'], help: 'Leave empty for the page’s own illustration.' }),
+    longtext('alt_text', 'Image description', 500, { versionField: 'altText', blockTypes: ['image'] }),
+    bool('decorative', 'Decorative image', { versionField: 'decorative', blockTypes: ['image'] }),
+    text('href', 'Link goes to', 2000, { versionField: 'href', blockTypes: ['link'] }),
+    ...versionTail(),
+  ],
+});
+
+T.push({
+  name: 'content_lists',
+  label: 'Website lists',
+  one: 'website list',
+  group: 'website',
+  about: 'Repeating groups on the website: cards, questions, contacts, board members.',
+  key: ['id'],
+  title: ['label', 'key'],
+  mainScreen: { label: 'Website', href: '/admin/website' },
+  actions: { create: FROM_REGISTRY, update: FROM_REGISTRY, delete: FROM_REGISTRY },
+  columns: [
+    idKey(),
+    text('key', 'Code name', 200, { readOnly: true }),
+    text('page', 'Page', 120, { readOnly: true }),
+    text('label', 'What it is', 200, { readOnly: true }),
+    int('max_items', 'Most items', 1, 2147483647, { readOnly: true }),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'content_list_items',
+  label: 'Website list items',
+  one: 'website list item',
+  group: 'website',
+  about: 'The items in each website list. Their words are website blocks named after the item.',
+  key: ['id'],
+  title: ['list_id', 'sort_order'],
+  mainScreen: { label: 'Website', href: '/admin/website' },
+  actions: { create: true, update: true, delete: true },
+  deleteHow: 'The item is removed from its list (and from the website if it is shown). It is kept, so it can be put back by changing Status to Draft.',
+  columns: [
+    idKey(),
+    ref('list_id', 'List', 'content_lists', { required: true, fixed: true }),
+    int('sort_order', 'Position', -2147483648, 2147483647),
+    choice('status', 'Status', [['draft', 'Draft'], ['published', 'On the website'], ['removed', 'Removed']], {
+      help: 'Publish an item from the Website screen. Here you can only remove it or put a removed one back (as a draft).',
+    }),
+    ref('created_by', 'Added by', 'users', { readOnly: true }),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'settings',
+  label: 'Settings',
+  one: 'setting',
+  group: 'website',
+  about: 'Options for the whole system. Each value is checked before it is saved.',
+  key: ['key'],
+  title: ['key'],
+  mainScreen: { label: 'Settings', href: '/admin/settings' },
+  actions: {
+    create: 'The settings are a fixed list. Change their values here or on the Settings screen.',
+    update: true,
+    delete: 'The settings are a fixed list. To go back to the starting value, enter it again (Settings shows each default).',
+  },
+  columns: [
+    text('key', 'Setting', 60, { readOnly: true }),
+    json('value', 'Value', { required: true, help: 'Type true or false, a number, text in "double quotes", or a list like [1,2,3]. The Settings screen explains each value.' }),
+    ref('updated_by', 'Changed by', 'users', { readOnly: true }),
+    updatedAt(),
+    createdAt(),
+  ],
+});
+
+T.push({
+  name: 'map_pins',
+  label: 'Map pins',
+  one: 'map pin',
+  group: 'website',
+  about: 'The featured projects on the home page map, in tour order. The card text is saved in versions.',
+  key: ['id'],
+  title: ['project_id', 'tour_order'],
+  versions: 'map_pin_versions',
+  mainScreen: { label: 'Map & featured projects', href: '/admin/map' },
+  actions: { create: true, update: true, delete: true },
+  deleteHow: 'The pin comes off the map (kept for the record). The project can be featured again later.',
+  columns: [
+    idKey(),
+    ref('project_id', 'Project', 'projects', { required: true, fixed: true }),
+    choice('status', 'Status', PUBLISH_STATUSES, { readOnly: true, help: 'Publish pins on the Map & featured projects screen.' }),
+    int('tour_order', 'Position in the tour', 0, 2147483647, { readOnly: true, help: 'Move pins up and down on the Map & featured projects screen.' }),
+    example(),
+    ref('published_by', 'Published by', 'users', { readOnly: true }),
+    when('published_at', 'Published', { readOnly: true }),
+    when('deleted_at', 'Removed', { readOnly: true }),
+    ref('published_version_id', 'Version on the website', 'map_pin_versions', { readOnly: true }),
+    ref('draft_version_id', 'Newest saved version', 'map_pin_versions', { readOnly: true }),
+    ref('approval_requested_by', 'Sent for approval by', 'users', { readOnly: true }),
+    when('approval_requested_at', 'Sent for approval', { readOnly: true }),
+    longtext('approval_note', 'Note from the approver', 1000, { readOnly: true }),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'map_pin_versions',
+  label: 'Map pin versions',
+  one: 'map pin version',
+  group: 'website',
+  about: 'Every saved version of a pin’s card.',
+  key: ['id'],
+  title: ['card_title', 'version_no'],
+  versionOf: { table: 'map_pins', kind: 'map_pin', column: 'map_pin_id' },
+  actions: { create: true, update: VERSION_HISTORY, delete: VERSION_HISTORY },
+  columns: [
+    ...versionMeta('map_pin_id', 'Map pin', 'map_pins'),
+    text('card_title', 'Card title', 60, { versionField: 'cardTitle', help: 'Leave empty to use the project’s name.' }),
+    longtext('card_text', 'Card text', 280, { versionField: 'cardText' }),
+    dec('span', 'Zoom (200–700 km across)', { versionField: 'span' }),
+    choice('art_key', 'Illustration', [['bakery', 'Bakery'], ['tank', 'Water tank'], ['house', 'House'], ['solar', 'Solar'], ['canoe', 'Canoe'], ['coconut', 'Coconut']], {
+      required: true,
+      versionField: 'artKey',
+    }),
+    ref('photo_media_id', 'Photo', 'media', { versionField: 'photoMediaId', help: 'Leave empty for the project’s newest usable photo.' }),
+    bool('photo_consent_confirmed', 'Consent for the photo checked', { versionField: 'photoConsentConfirmed' }),
+    ...versionTail(),
+  ],
+});
+
+// --- CRM (§5.2, §9.4)
+
+T.push({
+  name: 'crm_records',
+  label: 'CRM records',
+  one: 'CRM record',
+  group: 'crm',
+  about: 'Donors, funders, partners and anyone who has written in.',
+  key: ['id'],
+  title: ['display_name'],
+  mainScreen: { label: 'CRM', href: '/admin/crm' },
+  actions: { create: true, update: true, delete: true },
+  deleteHow: 'The record, its contacts and its notes are deleted for good. It can only be deleted while it has no inquiries or applications.',
+  columns: [
+    idKey(),
+    text('display_name', 'Name', 200, { required: true }),
+    choice('record_kind', 'Person or organisation', [['individual', 'A person'], ['organization', 'An organisation']], { required: true }),
+    choice('relationship_type', 'Relationship', RELATIONSHIP_TYPES, { required: true }),
+    choice('status', 'Status', [['new', 'New'], ['contacted', 'Contacted'], ['in_conversation', 'In conversation'], ['partner_donor', 'Partner/Donor'], ['closed', 'Closed']]),
+    ref('owner_id', 'Owner', 'users'),
+    ref('country_code', 'Country', 'countries', { required: true }),
+    text('region', 'State or region', 100),
+    bool('show_as_partner', 'Listed as a partner on the website', { help: 'Only with the partner’s permission. Needs a public name.' }),
+    text('public_name', 'Public name', 200),
+    ref('public_logo_media_id', 'Public logo', 'media'),
+    col('public_website', 'Public website', 'url', { maxLength: 500 }),
+    when('last_activity_at', 'Last activity'),
+    example(),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'crm_contacts',
+  label: 'CRM contacts',
+  one: 'CRM contact',
+  group: 'crm',
+  about: 'The people at each CRM record. Each email address belongs to one contact.',
+  key: ['id'],
+  title: ['name', 'email'],
+  mainScreen: { label: 'CRM', href: '/admin/crm' },
+  actions: { create: true, update: true, delete: true },
+  deleteHow:
+    'The contact is deleted for good. Someone who has sent an inquiry or a university application can’t be deleted, because those messages were theirs: move them to another record on the CRM instead.',
+  columns: [
+    idKey(),
+    ref('record_id', 'CRM record', 'crm_records', { required: true, fixed: true, help: 'To move a contact to another record, use “Move to another record” on the CRM.' }),
+    text('name', 'Name', 200, { required: true }),
+    col('email', 'Email address', 'email', { maxLength: 254, help: 'An email address or a phone number is needed.' }),
+    text('phone', 'Phone', 40),
+    text('role_title', 'Role', 120),
+    bool('is_primary', 'Main contact', { help: 'One per record.' }),
+    bool('newsletter_opt_in', 'Wants the newsletter'),
+    when('newsletter_opt_in_at', 'Asked for the newsletter', { readOnly: true }),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'inquiries',
+  label: 'Inquiries',
+  one: 'inquiry',
+  group: 'crm',
+  about: 'Every message sent through the website’s forms.',
+  key: ['id'],
+  title: ['submitted_at', 'organization_and_role'],
+  mainScreen: { label: 'CRM', href: '/admin/crm' },
+  // §15 "Suspected spam … is never deleted", and a real inquiry is the CRM's record of
+  // what was asked, so neither is offered a delete.
+  actions: {
+    create: true,
+    update: true,
+    delete:
+      'Inquiries are kept as the record of what people sent, and suspected spam is never deleted. To set one aside, mark it as spam on the CRM, or here with Change → Suspected spam.',
+  },
+  columns: [
+    idKey(),
+    ref('record_id', 'CRM record', 'crm_records', { required: true }),
+    ref('contact_id', 'Contact', 'crm_contacts', { required: true, help: 'Must be a contact of the CRM record above.' }),
+    ref('inquiry_type_id', 'Inquiry type', 'inquiry_types', { required: true }),
+    ref('project_id', 'About project', 'projects'),
+    text('organization_and_role', 'Organisation and role', 200),
+    text('university_program', 'University programme', 200),
+    ref('giving_range_id', 'Giving range', 'giving_ranges'),
+    ref('country_code', 'Country', 'countries', { required: true }),
+    text('region', 'State or region', 100),
+    longtext('message', 'Message', 4000, { required: true }),
+    bool('consent_to_contact', 'Agreed to be contacted', { required: true, help: 'Every inquiry needs this (§2.6).' }),
+    bool('newsletter_opt_in', 'Wants the newsletter'),
+    text('source_page', 'Sent from page', 500, { required: true }),
+    // The response-time figures and the overdue flag count from this (§9.2, §9.4), so
+    // it is set when the inquiry is added and never moved afterwards.
+    when('submitted_at', 'Sent', { fixed: true, help: 'When it arrived (left empty: now). It can’t change later, because reply times are counted from it.' }),
+    // §9.4: only an email reply or a logged call or meeting is a staff response, and
+    // the CRM sets this when one happens; typing a date would clear "Awaiting response".
+    when('first_staff_response_at', 'First answered', { readOnly: true, help: 'Set when someone replies by email or logs a call or meeting on the CRM.' }),
+    bool('is_spam', 'Suspected spam'),
+    text('spam_reason', 'Why it looks like spam', 200),
+    secret('ip_hash', 'Network fingerprint'),
+    when('auto_reply_sent_at', 'Automatic reply sent', { readOnly: true }),
+    ref('possible_duplicate_of', 'Possibly the same as', 'inquiries'),
+    ref('possible_duplicate_record_id', 'Possibly the same organization as', 'crm_records', {
+      help: 'Used instead of “Possibly the same as” when that organization’s record has no inquiry. Fill in one of the two, not both.',
+    }),
+    example(),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'inquiry_pillars',
+  label: 'Pillars in inquiries',
+  one: 'pillar in an inquiry',
+  group: 'crm',
+  about: 'Which areas of work each inquiry is about.',
+  key: ['inquiry_id', 'pillar_id'],
+  title: ['inquiry_id', 'pillar_id'],
+  actions: { create: true, update: true, delete: true },
+  columns: [ref('inquiry_id', 'Inquiry', 'inquiries', { required: true, fixed: true }), ref('pillar_id', 'Pillar', 'pillars', { required: true }), createdAt()],
+});
+
+T.push({
+  name: 'inquiry_support_types',
+  label: 'Support offered in inquiries',
+  one: 'support offered in an inquiry',
+  group: 'crm',
+  about: 'Which kinds of help each inquiry offers.',
+  key: ['inquiry_id', 'support_type_id'],
+  title: ['inquiry_id', 'support_type_id'],
+  actions: { create: true, update: true, delete: true },
+  columns: [ref('inquiry_id', 'Inquiry', 'inquiries', { required: true, fixed: true }), ref('support_type_id', 'Support type', 'support_types', { required: true }), createdAt()],
+});
+
+T.push({
+  name: 'crm_notes',
+  label: 'CRM notes',
+  one: 'CRM note',
+  group: 'crm',
+  about: 'The timeline of each CRM record: notes, emails, calls and changes.',
+  key: ['id'],
+  title: ['kind', 'created_at'],
+  mainScreen: { label: 'CRM', href: '/admin/crm' },
+  actions: { create: true, update: true, delete: true },
+  deleteHow:
+    'Only a written note can be deleted, and it is deleted for good. Calls and meetings (they can count as answering an inquiry), emails sent, status and owner changes and automatic notes stay on the timeline.',
+  columns: [
+    idKey(),
+    ref('record_id', 'CRM record', 'crm_records', { required: true, fixed: true }),
+    ref('inquiry_id', 'About inquiry', 'inquiries', { readOnly: true }),
+    ref('author_id', 'Written by', 'users', { readOnly: true }),
+    choice('kind', 'Kind', [['note', 'Note'], ['email_out', 'Email sent'], ['call_or_meeting', 'Call or meeting'], ['status_change', 'Status change'], ['assignment', 'Owner change'], ['system', 'System']], {
+      required: true,
+      fixed: true,
+      help: 'Add a note or a call or meeting; the other kinds are written by the system.',
+    }),
+    longtext('body', 'Text', 10000, { required: true }),
+    ...stamps(),
+  ],
+});
+
+// --- University board (§5.2, §9.10). The board's own screens arrive in phase 7.
+
+T.push({
+  name: 'open_problems',
+  label: 'Open problems',
+  one: 'open problem',
+  group: 'board',
+  about: 'Problems posted for university student teams to solve.',
+  key: ['id'],
+  title: ['title'],
+  actions: { create: true, update: true, delete: true },
+  columns: [
+    idKey(),
+    text('slug', 'Web address', 80, { required: true, help: 'Lower-case letters, numbers and hyphens.' }),
+    text('title', 'Title', 160, { required: true }),
+    longtext('summary', 'Summary', 1000, { required: true }),
+    longtext('details', 'Details', 10000, { required: true }),
+    ref('pillar_id', 'Pillar', 'pillars', { required: true }),
+    longtext('skills_wanted', 'Skills wanted', 1000),
+    dec('funding_available_usd', 'Funding available (US$)'),
+    when('applications_open_at', 'Applications open'),
+    when('applications_close_at', 'Applications close'),
+    choice('status', 'Status', [['draft', 'Draft'], ['open', 'Open'], ['closed', 'Closed'], ['archived', 'Archived']], { help: 'Open needs both application dates.' }),
+    example(),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'rubric_criteria',
+  label: 'Scoring criteria',
+  one: 'scoring criterion',
+  group: 'board',
+  about: 'How applications to each problem are scored.',
+  key: ['id'],
+  title: ['name'],
+  actions: { create: true, update: true, delete: true },
+  columns: [
+    idKey(),
+    ref('problem_id', 'Open problem', 'open_problems', { required: true, fixed: true }),
+    text('name', 'Name', 120, { required: true }),
+    longtext('description', 'Description', 1000),
+    dec('weight', 'Weight', { required: true, help: 'More than 0, e.g. 1.5.' }),
+    int('max_score', 'Highest score', 1, 100),
+    int('sort_order', 'Position', -32768, 32767),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'applications',
+  label: 'Applications',
+  one: 'application',
+  group: 'board',
+  about: 'Applications from university teams. Each team follows its application through a private link.',
+  key: ['id'],
+  title: ['team_name', 'university_name'],
+  actions: {
+    create: 'Applications arrive through the public application form, which creates the team’s private link and emails it to them.',
+    update: true,
+    delete: true,
+  },
+  columns: [
+    idKey(),
+    ref('problem_id', 'Open problem', 'open_problems', { required: true, fixed: true }),
+    ref('record_id', 'CRM record', 'crm_records', { required: true }),
+    ref('contact_id', 'Lead contact', 'crm_contacts', { required: true, help: 'Must be a contact of the CRM record above.' }),
+    text('team_name', 'Team name', 120, { required: true }),
+    text('university_name', 'University', 200, { required: true }),
+    text('program', 'Programme', 200, { required: true }),
+    text('faculty_advisor', 'Faculty advisor', 200),
+    int('team_size', 'Team size', 1, 100, { required: true }),
+    longtext('proposal_summary', 'Proposal summary', 3000, { required: true }),
+    dec('requested_amount_usd', 'Amount asked for (US$)', { required: true }),
+    date('proposed_start', 'Proposed start', { required: true }),
+    date('proposed_end', 'Proposed end', { required: true }),
+    choice('status', 'Status', [['submitted', 'Submitted'], ['under_review', 'Under review'], ['approved', 'Approved'], ['declined', 'Declined'], ['withdrawn', 'Withdrawn'], ['completed', 'Completed']]),
+    when('submitted_at', 'Submitted'),
+    ref('decided_by', 'Decided by', 'users'),
+    when('decided_at', 'Decided'),
+    longtext('decision_note', 'Decision note', 4000),
+    secret('access_token_hash', 'Private link fingerprint'),
+    when('access_token_expires_at', 'Private link works until', { readOnly: true }),
+    ref('project_id', 'Linked project', 'projects'),
+    bool('is_published', 'Shown on the website'),
+    example(),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'application_files',
+  label: 'Application files',
+  one: 'application file',
+  group: 'board',
+  about: 'Files attached to applications.',
+  key: ['application_id', 'media_id'],
+  title: ['application_id', 'media_id'],
+  actions: { create: true, update: true, delete: true },
+  columns: [ref('application_id', 'Application', 'applications', { required: true, fixed: true }), ref('media_id', 'File', 'media', { required: true }), createdAt()],
+});
+
+T.push({
+  name: 'application_reviews',
+  label: 'Application reviews',
+  one: 'application review',
+  group: 'board',
+  about: 'Each reviewer’s recommendation on an application.',
+  key: ['id'],
+  title: ['application_id', 'reviewer_id'],
+  actions: { create: true, update: true, delete: true },
+  columns: [
+    idKey(),
+    ref('application_id', 'Application', 'applications', { required: true, fixed: true }),
+    ref('reviewer_id', 'Reviewer', 'users', { required: true, fixed: true }),
+    bool('conflict_of_interest', 'Has a conflict of interest', { help: 'A reviewer with a conflict can’t score or recommend.' }),
+    choice('recommendation', 'Recommendation', [['fund', 'Fund'], ['fund_with_changes', 'Fund with changes'], ['decline', 'Decline']]),
+    longtext('overall_comment', 'Comment', 4000),
+    when('submitted_at', 'Submitted'),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'review_scores',
+  label: 'Review scores',
+  one: 'review score',
+  group: 'board',
+  about: 'The score a reviewer gave on each criterion.',
+  key: ['review_id', 'criterion_id'],
+  title: ['criterion_id', 'score'],
+  actions: { create: true, update: true, delete: true },
+  columns: [
+    ref('review_id', 'Review', 'application_reviews', { required: true, fixed: true }),
+    ref('criterion_id', 'Criterion', 'rubric_criteria', { required: true, fixed: true }),
+    int('score', 'Score', 0, 100, { required: true, help: 'Up to the criterion’s highest score.' }),
+    longtext('comment', 'Comment', 2000),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'milestones',
+  label: 'Milestones',
+  one: 'milestone',
+  group: 'board',
+  about: 'The steps of an approved team’s project, with the funds for each.',
+  key: ['id'],
+  title: ['title'],
+  actions: { create: true, update: true, delete: true },
+  columns: [
+    idKey(),
+    ref('application_id', 'Application', 'applications', { required: true, fixed: true }),
+    int('seq', 'Step number', 1, 32767, { required: true }),
+    text('title', 'Title', 160, { required: true }),
+    longtext('description', 'Description', 2000),
+    date('due_date', 'Due', { required: true }),
+    dec('amount_usd', 'Amount (US$)', { required: true }),
+    choice('status', 'Status', [['planned', 'Planned'], ['report_due', 'Report due'], ['report_submitted', 'Report sent'], ['approved', 'Approved'], ['funds_released', 'Funds released'], ['cancelled', 'Cancelled']], {
+      help: 'Funds released needs the date and a reference.',
+    }),
+    ref('approved_by', 'Approved by', 'users'),
+    when('approved_at', 'Approved'),
+    when('released_at', 'Funds released'),
+    text('release_reference', 'Release reference', 200),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'progress_reports',
+  label: 'Progress reports',
+  one: 'progress report',
+  group: 'board',
+  about: 'What a team reports at each milestone.',
+  key: ['id'],
+  title: ['milestone_id', 'submitted_at'],
+  actions: { create: true, update: true, delete: true },
+  columns: [
+    idKey(),
+    ref('milestone_id', 'Milestone', 'milestones', { required: true, fixed: true, help: 'One report per milestone.' }),
+    when('submitted_at', 'Sent'),
+    longtext('body', 'Report', 10000, { required: true }),
+    choice('status', 'Status', [['submitted', 'Sent'], ['accepted', 'Accepted'], ['changes_requested', 'Changes asked for']]),
+    ref('reviewer_id', 'Reviewed by', 'users'),
+    when('reviewed_at', 'Reviewed'),
+    longtext('reviewer_comment', 'Reviewer’s comment', 4000),
+    ...stamps(),
+  ],
+});
+
+T.push({
+  name: 'progress_report_files',
+  label: 'Progress report files',
+  one: 'progress report file',
+  group: 'board',
+  about: 'Files attached to progress reports.',
+  key: ['progress_report_id', 'media_id'],
+  title: ['progress_report_id', 'media_id'],
+  actions: { create: true, update: true, delete: true },
+  columns: [ref('progress_report_id', 'Progress report', 'progress_reports', { required: true, fixed: true }), ref('media_id', 'File', 'media', { required: true }), createdAt()],
+});
+
+// --- System records (§15)
+
+T.push({
+  name: 'audit_log',
+  label: 'Activity history',
+  one: 'activity entry',
+  group: 'system',
+  about: 'Who changed what, and when. It can only be added to, never changed.',
+  key: ['id'],
+  title: ['action', 'at'],
+  mainScreen: { label: 'Activity history', href: '/admin/activity' },
+  actions: {
+    create: 'The activity history is written by the system as things happen.',
+    update: 'The activity history can only be added to, never changed (the database itself refuses), so it can be trusted.',
+    delete: 'The activity history can only be added to, never changed (the database itself refuses), so it can be trusted.',
+  },
+  columns: [
+    idKey(),
+    when('at', 'When', { readOnly: true }),
+    ref('actor_user_id', 'Who', 'users', { readOnly: true }),
+    text('actor_label', 'Who (not a staff account)', 120, { readOnly: true }),
+    text('action', 'What happened', 120, { readOnly: true }),
+    text('entity_type', 'Kind of item', 60, { readOnly: true }),
+    text('entity_id', 'Item', 120, { readOnly: true }),
+    json('before', 'Before', { readOnly: true }),
+    json('after', 'After', { readOnly: true }),
+    longtext('reason', 'Reason', 1000, { readOnly: true }),
+    secret('ip_hash', 'Network fingerprint'),
+    text('request_id', 'Request reference', 100, { readOnly: true }),
+    createdAt('Recorded'),
+  ],
+});
+
+T.push({
+  name: 'email_log',
+  label: 'Emails sent',
+  one: 'email record',
+  group: 'system',
+  about: 'Every email the system sent or tried to send. Rows older than 180 days are removed weekly.',
+  key: ['id'],
+  title: ['subject', 'to_email'],
+  actions: {
+    create: 'This is a record of emails the system sent, so only the system writes it.',
+    update: 'This is a record of emails the system sent, so it can’t be changed.',
+    delete: true,
+  },
+  deleteHow: 'This record of an email is deleted for good (the email itself was already sent or not).',
+  columns: [
+    idKey(),
+    col('to_email', 'To', 'email', { readOnly: true }),
+    text('template_key', 'Kind of email', 120, { readOnly: true }),
+    text('subject', 'Subject', 500, { readOnly: true }),
+    choice('status', 'Status', [['logged', 'Written to the log (not sent)'], ['sent', 'Sent'], ['failed', 'Could not be sent']], { readOnly: true }),
+    text('provider_message_id', 'Email service reference', 200, { readOnly: true }),
+    longtext('error', 'Problem', 2000, { readOnly: true }),
+    text('related_type', 'About', 60, { readOnly: true }),
+    text('related_id', 'About item', 120, { readOnly: true }),
+    ...stamps(),
+  ],
+});
+
+// ---------------------------------------------------------------------------------
+// Checks and indexes, done once at import so a typo fails at boot, not on a click
+
+const IDENT = /^[a-z_][a-z0-9_]*$/;
+const TYPES = new Set(['key', 'text', 'longtext', 'integer', 'decimal', 'boolean', 'date', 'datetime', 'email', 'url', 'uuid', 'choice', 'ref', 'json', 'secret']);
+const ACTIONS = ['list', 'view', 'create', 'update', 'delete'];
+
+for (const t of T) {
+  if (!IDENT.test(t.name)) throw new Error(`tables.js: bad table name ${t.name}`);
+  if (!GROUPS.some((g) => g.key === t.group)) throw new Error(`tables.js: ${t.name} has unknown group ${t.group}`);
+  const names = new Set();
+  for (const c of t.columns) {
+    if (!IDENT.test(c.name) || names.has(c.name)) throw new Error(`tables.js: ${t.name}.${c.name} is not a valid, unique column name`);
+    if (!TYPES.has(c.type)) throw new Error(`tables.js: ${t.name}.${c.name} has unknown type ${c.type}`);
+    if (c.type === 'ref' && !c.ref) throw new Error(`tables.js: ${t.name}.${c.name} needs ref`);
+    if (c.type === 'choice' && !c.options?.length) throw new Error(`tables.js: ${t.name}.${c.name} needs options`);
+    names.add(c.name);
+  }
+  for (const k of [...t.key, ...t.title]) if (!names.has(k)) throw new Error(`tables.js: ${t.name} names unknown column ${k}`);
+  // Anything not marked otherwise is offered: list and view always are, except on the
+  // two hidden tables.
+  t.actions = Object.freeze(Object.fromEntries(ACTIONS.map((a) => [a, t.actions?.[a] ?? true])));
+  t.columns = Object.freeze(t.columns.map((c) => Object.freeze(c)));
+  t.columnsByName = new Map(t.columns.map((c) => [c.name, c]));
+}
+
+/** Every table, in the order the Data screen shows them. */
+export const TABLES = Object.freeze(T.map((t) => Object.freeze(t)));
+
+/** Table descriptor by name. */
+export const TABLES_BY_NAME = new Map(TABLES.map((t) => [t.name, t]));
+
+for (const t of TABLES) {
+  for (const c of t.columns) {
+    if (c.type === 'ref' && !TABLES_BY_NAME.has(c.ref)) throw new Error(`tables.js: ${t.name}.${c.name} refers to unknown table ${c.ref}`);
+  }
+  for (const name of [t.versions, t.versionOf?.table].filter(Boolean)) {
+    if (!TABLES_BY_NAME.has(name)) throw new Error(`tables.js: ${t.name} names unknown table ${name}`);
+  }
+}
+
+/** Is this action offered on this table? (true, or a reason string when it is not) */
+export function allows(table, action) {
+  return table.actions[action] === true;
+}
+
+/** The reason an action is not offered, or null when it is. */
+export function reasonNot(table, action) {
+  return table.actions[action] === true ? null : table.actions[action];
+}
+
+export default TABLES;
