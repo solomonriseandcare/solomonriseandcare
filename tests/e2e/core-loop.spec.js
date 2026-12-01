@@ -27,7 +27,7 @@ import { signIn, testUser } from './helpers/auth.js';
 import { query, closeDb } from './helpers/db.js';
 import { openFieldApp } from './helpers/field.js';
 import { addCheckin, addToFieldTeam, approveEntry, createProject, staffSession, withdrawConsent } from './helpers/admin.js';
-import { addDays, projectCard, readFigure, readProgress, siteDay } from './helpers/site.js';
+import { addDays, projectCard, readFigure, readHeadline, readProgress, siteDay } from './helpers/site.js';
 import { postAndSend, takePhoto } from './helpers/field-post.js';
 import { cameraPhoto } from './fixtures/camera-photos.mjs';
 
@@ -97,19 +97,13 @@ test('an approved field entry updates the Project board and Our impact with its 
     });
 
     const before = await publicResult(metric.id);
-    // Home's results carry the full figure (number, "As of" date, "How we count this");
-    // Our impact shows only the headline numbers.
-    await test.step('before: an empty bar on the Project board, the Home figure as it stands', async () => {
+    // The seed's public metric is Our impact's "People reached" headline number; the
+    // full figure (its date, "How we count this") is on the project page.
+    await test.step('before: an empty bar on the Project board, People reached as it stands', async () => {
       await page.goto('/get-involved/project-board');
       expect(await readProgress(projectCard(page, project.id))).toEqual({ label: '0% complete', pct: 0 });
-      await page.goto('/');
-      const figure = await readFigure(page, metric.id);
-      if (before.sources) {
-        expect(figure?.value).toBe(before.value);
-        expect(figure?.asOf).toBe(`As of ${siteDay(before.asOf)}`);
-      } else {
-        expect(figure, 'no figure until an approved entry counts').toBeNull();
-      }
+      await page.goto('/about/impact');
+      expect(await readHeadline(page, metric.id)).toBe(before.sources ? before.value : null);
     });
 
     let reportId;
@@ -162,12 +156,11 @@ test('an approved field entry updates the Project board and Our impact with its 
       await expect(card.locator(`img[src="${thumbUrl}"]`)).toHaveCount(1);
     });
 
-    await test.step('the Home figure and its "As of" date update', async () => {
-      await page.goto('/');
-      const figure = await readFigure(page, metric.id);
-      expect(figure?.value).toBe(after.value);
-      expect(figure?.asOf).toBe(`As of ${siteDay(report.visit_date)}`);
-      expect(figure?.sourceLine).toContain(String(after.sources));
+    await test.step('People reached on Our impact and Home updates', async () => {
+      for (const path of ['/about/impact', '/']) {
+        await page.goto(path);
+        expect(await readHeadline(page, metric.id), path).toBe(after.value);
+      }
     });
 
     await test.step('the project page shows the figure and the consented photo', async () => {

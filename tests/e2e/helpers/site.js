@@ -49,6 +49,19 @@ export async function readFigure(page, metricId) {
   };
 }
 
+/**
+ * A headline figure (Our impact and Home: People reached, partials/public/data/
+ * key-figures.ejs) for a metric, as a number, or null when the page shows none for it.
+ * @param {import('@playwright/test').Page} page
+ * @param {number} metricId
+ * @returns {Promise<number|null>}
+ */
+export async function readHeadline(page, metricId) {
+  const item = page.locator(`.impact-figure[data-cms-source="metric:${metricId}"]`).first();
+  if (!(await item.count())) return null;
+  return Number((await item.locator('.impact-figure__number').innerText()).replace(/[,%\s]/g, ''));
+}
+
 const SITE_DAY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 
 /**

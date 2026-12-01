@@ -1296,6 +1296,7 @@ test('every public page: every colour pair meets WCAG AA, and coral is never sma
   const seen = new Set();
   let home = null;
   let project = null;
+  let impact = null;
   for (const { path: p, status } of pages) {
     if (status !== 200 && status !== 410) continue;
     // One page per template is enough for colours: the six project pages share one.
@@ -1306,6 +1307,7 @@ test('every public page: every colour pair meets WCAG AA, and coral is never sma
     const cascade = await checkHtml(p, res.text);
     if (p === '/') home = cascade;
     if (!project && p.startsWith('/projects/')) project = cascade;
+    if (p === '/about/impact') impact = cascade;
   }
   // The cascade really reads the stylesheets: these are §6.4's own pairs, found on Home.
   const desktop = { vp: VIEWPORTS[2] };
@@ -1318,9 +1320,9 @@ test('every public page: every colour pair meets WCAG AA, and coral is never sma
   assert.equal(probe(home, '#site-menu-about a', desktop).fg, '#0b2f38', 'with ink links');
   assert.deepEqual(probe(home, '#site-menu-about a'), { fg: '#e8f2f0', bg: '#041e26', px: 17 }, 'phone panel: text on deep');
   assert.deepEqual(probe(home, '.site-footer .button--primary'), { fg: '#2b0d07', bg: '#ff6b57', px: 17 }, 'primary button: #2b0d07 on coral');
-  // §7.7's card pill, on a Featured projects card.
-  assert.equal(probe(home, '.item .pill').fg, '#a8392a', 'pill text');
-  assert.equal(probe(home, '.item .pill').bg, '#ffe8e2', 'on the pill colour');
+  // The card pill, on a project card on Our impact.
+  assert.equal(probe(impact, '.impact-card .pill').fg, '#a8392a', 'pill text');
+  assert.equal(probe(impact, '.impact-card .pill').bg, '#ffe8e2', 'on the pill colour');
   assert.ok(totalPairs > 5000, `${totalPairs} pairs checked`);
   // A signed-in reader sees "Admin" and the staff-only source links.
   for (const p of ['/', '/about/impact']) await checkHtml(`${p} (signed in)`, (await request.get(p).set('Cookie', cookie)).text);

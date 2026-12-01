@@ -2159,3 +2159,28 @@ progress::-moz-progress-bar {
     transform: none;
   }
 }
+
+/* Home's copy of the headline figures: a light section of its own after the map tour. */
+.impact-figures--light {
+  padding-block: clamp(48px, 7vw, 96px);
+}
+
+.impact-figures--light .impact-figures__list {
+  margin-top: clamp(20px, 3vw, 32px);
+}
+
+.impact-figures--light .impact-figure {
+  border-top: 3px solid var(--accent);
+}
+
+.impact-figures--light .impact-figure__number {
+  color: var(--ink);
+}
+
+.impact-figures--light .impact-figure__label {
+  color: var(--muted);
+}
+
+.impact-figures--light:focus {
+  outline: none;
+}

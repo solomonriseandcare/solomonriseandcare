@@ -9,17 +9,7 @@
 
 <section class="impact-figures surface-dark" aria-label="<%= cms.value('impact.figures.label') %>">
   <div class="wrap">
-    <ul class="impact-figures__list">
-<% for (const f of figures) { -%>
-      <li class="impact-figure"<%- cms.source(f.source.type, f.source.id) %>>
-        <span class="impact-figure__number"><%= f.value %></span>
-        <%- cms.text(f.key, { attrs: { class: 'impact-figure__label' } }) %>
-<% if (f.isExample) { -%>
-        <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
-<% } -%>
-      </li>
-<% } -%>
-    </ul>
+    <%- include('../partials/public/data/key-figures', { figures }) %>
   </div>
 </section>
 

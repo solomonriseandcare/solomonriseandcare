@@ -184,16 +184,14 @@ test('an editor features a project with an approved entry, types its location an
       expect(after.n).toBe(before.n + 1);
       const i = after.pins.findIndex((p) => p.title === projectName);
       expect(i, 'the new pin joins the tour').toBeGreaterThanOrEqual(0);
-      // §7.10: the lede, the list and the rail are rebuilt with the new count.
+      // §7.10: the lede, the pins and the rail are rebuilt with the new count.
       await expect(visitor.locator('#lede')).toHaveText(fill(after.strings['home.hero.lede'], { how_many: countWord(after.n).toLowerCase() }));
       await expect(visitor.locator('#rail button')).toHaveCount(after.n);
-      const item = visitor.locator('#grid .item').nth(i);
-      await expect(item.locator('h3')).toHaveText(projectName);
-
-      await visitor.locator('#featured').evaluate((el) => el.scrollIntoView());
-      await settle(visitor);
-      await item.getByRole('link', { name: after.strings['home.featured.show_on_map'], exact: true }).click();
-      await expectStop(visitor, after, i, `"Show on map" on the new featured project`);
+      // Its pin on the map takes the visitor to its stop (Home has no Featured list).
+      const pin = visitor.locator('#pins .pin').nth(i);
+      await expect(pin.locator('.tip')).toHaveText(projectName);
+      await pin.dispatchEvent('click');
+      await expectStop(visitor, after, i, 'the new project’s pin');
       await expectNumbersMatch(visitor, after, i);
       await expectConnector(visitor, after, i);
       const open = visitor.locator(`#cards .card[data-i="${i}"]`);
