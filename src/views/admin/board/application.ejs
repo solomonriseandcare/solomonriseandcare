@@ -21,7 +21,7 @@
 <header class="page-header">
   <h1 class="page-header__title"><%= app.teamName %></h1>
   <p class="page-header__lede">
-    <%= app.universityName %> · applied for <a href="/admin/board/problems/<%= app.problem.id %>"><%= app.problem.title %></a>
+    <%= app.universityName %> · <%= app.isSubmission ? 'submitted finished work for' : 'applied for' %> <a href="/admin/board/problems/<%= app.problem.id %>"><%= app.problem.title %></a>
     <span class="badge <%= statusTone[app.status] ?? '' %>" data-application-status="<%= app.status %>"><%= app.statusLabel %></span>
     <% if (app.isExample) { %><span class="badge badge--example">Example</span><% } %>
     <% if (app.isPublished) { %><span class="badge badge--ok">On the website</span><% } %>
@@ -32,21 +32,26 @@
 <section class="admin-section panel" aria-labelledby="team-title" id="team">
   <h2 id="team-title">The team</h2>
   <dl class="details-list">
-    <dt>Team</dt><dd><%= app.teamName %> (<%= app.teamSize %> <%= app.teamSize === 1 ? 'person' : 'people' %>)</dd>
+    <dt>Team</dt><dd><%= app.teamName %><% if (app.teamSize) { %> (<%= app.teamSize %> <%= app.teamSize === 1 ? 'person' : 'people' %>)<% } %></dd>
+    <dt>Kind</dt><dd><%= app.isSubmission ? 'Submission of finished work (the problem has no funding)' : 'Application for funding' %></dd>
     <dt>University</dt><dd><%= app.universityName %></dd>
     <dt>Program</dt><dd><%= app.program %></dd>
     <dt>Faculty advisor</dt><dd><%= app.facultyAdvisor || 'None given' %></dd>
     <dt>Lead contact</dt><dd><%= app.contact.name %><% if (app.contact.role) { %>, <%= app.contact.role %><% } %><br><a href="mailto:<%= app.contact.email %>"><%= app.contact.email %></a></dd>
     <dt>In the CRM</dt>
     <dd><% if (canSeeCrm) { %><a href="/admin/crm/<%= app.recordId %>" data-crm-record><%= app.recordName %></a><% } else { %><%= app.recordName %><% } %><br><span class="field__help">Replies, calls and notes with this team are kept on its CRM record.</span></dd>
+    <% if (app.isSubmission) { %>
+    <dt>Link to their work</dt><dd><% if (app.workLink) { %><a href="<%= app.workLink %>" rel="noopener noreferrer" data-work-link><%= app.workLink %></a> <span class="field__help">(opens another website)</span><% } else { %>None given<% } %></dd>
+    <% } else { %>
     <dt>Requested</dt><dd><%= app.requestedText %></dd>
     <dt>Proposed dates</dt><dd><%= app.proposedText %></dd>
+    <% } %>
     <dt>Received</dt><dd><%= app.submittedText %></dd>
   </dl>
 </section>
 
 <section class="admin-section" aria-labelledby="proposal-title" id="proposal">
-  <h2 id="proposal-title">Proposal</h2>
+  <h2 id="proposal-title"><%= app.isSubmission ? 'What they made' : 'Proposal' %></h2>
   <% for (const para of app.proposalParagraphs) { %><p><% para.forEach((line, i) => { %><% if (i) { %><br><% } %><%= line %><% }) %></p><% } %>
   <h3>Files</h3>
   <% if (app.files.length) { %>

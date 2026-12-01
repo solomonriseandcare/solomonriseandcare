@@ -280,6 +280,8 @@ University student teams apply on the website (Get involved → Universities) to
 **Posting an open problem (admins)**
 
 1. Open **University board**, then **Add an open problem**. Write the title, a short summary, the details, the area of work, the skills wanted and, if you wish, the funding available. Choose the days applications open and close. It is saved as a draft, which the website doesn't show.
+   - **With funding**, teams **apply** before they start: their team size, the amount they ask for, their dates and a PDF proposal.
+   - **Without funding** (left empty, or 0), teams **submit their finished work** instead: what they made, and a link, a PDF or both. Submissions are scored and decided like applications, and are marked **Submission** in the list.
 2. Under **How applications are scored**, add the criteria reviewers score: a name, what to look for, a **Weight** (1 is normal, 2 counts twice as much) and a **Highest score** (5 is usual). **Move up** and **Move down** change their order.
 3. Change the status to **Open for applications** and save. The problem appears on the website from its opening day until the end of its closing day. A problem needs at least one criterion before it can open.
 

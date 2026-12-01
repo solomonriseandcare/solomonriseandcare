@@ -2867,16 +2867,29 @@ boxes.
   accepts an inquiry with no areas or support; the standard form still requires both.
   The step numbers are drawn by CSS counters, so they follow the steps.
 
-### University project board
+### University project board: submissions of finished work
 
-The team also asked for open problems that admins post and teams answer. Phase 7's
-University board (sections 36 to 41) already does this: admins add problems, open and
-close them, and teams apply on each problem's page and follow their application in the
-portal. That build is used as it is. Two parts of the request it doesn't cover yet: a
-**submission of finished work** (a link and a PDF) for a problem with no funding, in
-place of an application, and a separate **"what we are looking for"** field (the
-problem's details hold it for now). They are left for the team to decide on.
+The team asked for open problems that teams answer with **an application when the
+problem has funding, and a submission of their finished work when it has none**. Phase
+7's University board (sections 36 to 41) already handles problems and applications;
+submissions are added to it rather than built beside it:
 
+- **A problem's funding decides what it takes** (`portal.problemKind`): an amount above
+  0 takes applications; none, or 0, takes submissions. The board card says "Submit a
+  project" and "No funding: teams submit their finished work", and the problem's page
+  shows the submission form with its own heading, labels and send button.
+- **A submission is an `applications` row with `kind = 'submission'`.** It has no team
+  size, amount or dates (those columns became nullable, with checks per kind), may have
+  a `work_link`, and its PDF is optional; it must show the work by a link, a PDF or
+  both. Everything else is the application's path: CRM matching, the private portal
+  link, its own confirmation email (`submission_confirmation`), scoring, decisions and
+  the admin screens, which mark it **Submission** and show the link instead of the
+  amount and dates.
+- **If staff change a problem's funding while a team fills in the form**, the service
+  refuses the answer of the wrong kind (409 `problem_changed`) and the form asks the
+  team to read the problem again.
+- A separate "what we are looking for" field was not added: the problem's details hold
+  it.
 
 ## 46. SRCA's own text and photos from its content pack (team decision)
 

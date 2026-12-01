@@ -23,6 +23,8 @@ const SECTION_13 = [
   'overdue_digest',
   'staff_invite',
   'applicant_confirmation',
+  // Added with submissions of finished work (team request, 2026-12-01).
+  'submission_confirmation',
   'applicant_decision',
   'milestone_report_due',
   'progress_report_reviewed',

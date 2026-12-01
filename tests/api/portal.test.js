@@ -1048,3 +1048,108 @@ describe('every word is the owner’s (§8.1)', () => {
     assert.deepEqual(unmarkedWords(board.text), [], 'board page');
   });
 });
+
+// ---------------------------------------------------------------------------------
+// Submissions of finished work (team request, 2026-12-01): a problem with no funding
+// takes the team's work (a description, and a link, a PDF or both) instead of an
+// application for money.
+
+describe('submissions of finished work (problems with no funding)', () => {
+  /** The answers a submission sends: no team size, amount or dates; a link instead. */
+  const submission = (over = {}) => ({ team_size: undefined, requested_amount: undefined, proposed_start: undefined, proposed_end: undefined, work_link: 'https://drive.example.org/our-water-log', ...over });
+
+  test('a problem with no funding asks for the work, not for money', async () => {
+    const problem = await makeProblem({ funding_available_usd: null });
+    const page = parse((await request.get(`${portal.APPLY_PATH}/${problem.slug}`).expect(200)).text);
+    assert.ok(page.querySelector('[data-cms-key="universities.apply.submission_form_heading"]'));
+    assert.ok(page.querySelector('[data-cms-key="universities.problems.no_funding"]'));
+    for (const name of ['team_size', 'requested_amount', 'proposed_start', 'proposed_end']) assert.equal(page.querySelector(`[name="${name}"]`), null, `${name} not asked`);
+    assert.ok(page.querySelector('input[name="work_link"]'));
+    assert.equal(page.querySelector('input[name="proposal"]').hasAttribute('required'), false, 'the PDF is optional');
+    assert.equal(JSON.parse(page.querySelector('#apply-config').text).submission, true);
+
+    const board = parse((await request.get(BOARD).expect(200)).text);
+    const card = board.querySelector(`[data-cms-source="open_problem:${problem.id}"]`);
+    assert.equal(card.querySelector('.button').getAttribute('data-cms-key'), 'universities.problems.submit');
+    // Funding of 0 is no funding too; a funded problem still takes applications.
+    const zero = await makeProblem({ funding_available_usd: 0 });
+    assert.ok(parse((await request.get(`${portal.APPLY_PATH}/${zero.slug}`).expect(200)).text).querySelector('input[name="work_link"]'));
+    const funded = await makeProblem();
+    assert.equal(parse((await request.get(`${portal.APPLY_PATH}/${funded.slug}`).expect(200)).text).querySelector('input[name="work_link"]'), null);
+  });
+
+  test('a submission with a link is stored as one, in the CRM too, and its own email goes out', async () => {
+    const problem = await makeProblem({ funding_available_usd: null });
+    const { res, sent, visitor: v } = await apply(problem, submission(), { file: null });
+    assert.equal(res.status, 303);
+    assert.equal(res.headers.location, BOARD);
+    assert.match((await v.a.get(BOARD).expect(200)).text, /data-cms-key="universities\.apply\.submission_success"/);
+
+    const [app] = await applicationsFor(sent.email);
+    assert.equal(app.kind, 'submission');
+    assert.equal(app.work_link, 'https://drive.example.org/our-water-log');
+    assert.deepEqual([app.team_size, app.requested_amount_usd, app.proposed_start, app.proposed_end], [null, null, null, null]);
+    assert.equal((await db('application_files').where({ application_id: app.id })).length, 0);
+    const note = await db('crm_notes').where({ record_id: app.record_id }).orderBy('id', 'desc').first();
+    assert.match(note.body, /submitted the team .* work on the open problem/);
+
+    const mail = sentTo(sent.email).at(-1);
+    assert.match(mail.Content.Simple.Subject.Data, /^We received your project: /);
+    assert.ok(tokenIn(mail.Content.Simple.Body.Text.Data), 'with the private link');
+  });
+
+  test('a submission with only a PDF is kept privately like a proposal', async () => {
+    const problem = await makeProblem({ funding_available_usd: null });
+    const { res, sent } = await apply(problem, submission({ work_link: '' }));
+    assert.equal(res.headers.location, BOARD);
+    const [app] = await applicationsFor(sent.email);
+    assert.equal(app.work_link, null);
+    const [file] = await db('application_files as f').join('media as m', 'm.id', 'f.media_id').where('f.application_id', app.id).select('m.*');
+    assert.deepEqual([file.kind, file.keep_internal], ['document', true]);
+    await request.get(`/media/${file.id}`).expect(404);
+  });
+
+  test('a submission needs a link or a PDF, and a link must be a web address', async () => {
+    const problem = await makeProblem({ funding_available_usd: null });
+    const here = `${portal.APPLY_PATH}/${problem.slug}`;
+    const none = await apply(problem, submission({ work_link: '' }), { file: null });
+    assert.equal(none.res.headers.location, `${here}#apply-errors`);
+    let page = parse((await none.visitor.a.get(here).expect(200)).text);
+    assert.ok(page.querySelector('#app-work-error[data-cms-key="universities.apply.errors.work"]'));
+
+    const bad = await apply(problem, submission({ work_link: 'our drive folder' }), { file: null });
+    page = parse((await bad.visitor.a.get(here).expect(200)).text);
+    assert.ok(page.querySelector('#app-work_link-error[data-cms-key="universities.apply.errors.work_link"]'));
+    assert.equal((await applicationsFor(none.sent.email)).length + (await applicationsFor(bad.sent.email)).length, 0);
+  });
+
+  test('funding answers sent anyway are not stored, and a problem that gains funding mid-way is checked again', async () => {
+    const problem = await makeProblem({ funding_available_usd: null });
+    const { sent } = await apply(problem, submission({ team_size: '9', requested_amount: '5000', proposed_start: '2027-01-01', proposed_end: '2027-02-01' }), { file: null });
+    const [app] = await applicationsFor(sent.email);
+    assert.deepEqual([app.team_size, app.requested_amount_usd, app.proposed_start], [null, null, null]);
+
+    // The service refuses a submission for a problem that now has funding.
+    const funded = await makeProblem();
+    await assert.rejects(
+      portal.submitApplication(
+        { problemId: funded.id, kind: 'submission', name: 'N', email: uniqueEmail(), teamName: 'T', university: 'U', program: 'P', proposalSummary: 'Work.', workLink: 'https://example.org/x', countryCode: 'NZ', consent: true, sourcePage: '/x' },
+        {},
+      ),
+      (e) => e.code === 'problem_changed',
+    );
+  });
+
+  test('staff see a submission as one on the board', async () => {
+    const problem = await makeProblem({ funding_available_usd: null });
+    const { sent } = await apply(problem, submission(), { file: null });
+    const [app] = await applicationsFor(sent.email);
+    const { cookie } = await signedInCookie(['editor']);
+    const page = parse((await request.get(`/admin/board/applications/${app.id}`).set('Cookie', cookie).expect(200)).text);
+    assert.equal(page.querySelector('[data-work-link]').getAttribute('href'), 'https://drive.example.org/our-water-log');
+    assert.match(page.querySelector('#proposal-title').text, /What they made/);
+    assert.doesNotMatch(page.querySelector('#team').text, /Requested/);
+    const list = parse((await request.get(`/admin/board?problem=${problem.id}`).set('Cookie', cookie).expect(200)).text);
+    assert.match(list.querySelector(`[data-application-id="${app.id}"]`).text, /Submission/);
+  });
+});
