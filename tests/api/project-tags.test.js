@@ -129,7 +129,7 @@ describe('tags on the project form', () => {
 });
 
 describe('Our impact', () => {
-  test('a table of results, every published project with its tags, and a filter that works without JavaScript', async () => {
+  test('three headline figures, every published project with its tags, and a filter that works without JavaScript', async () => {
     const school = await create(people.admin, { isPublished: 'on' });
     const water = await create(people.admin, { isPublished: 'on', tagsSent: '1', tagIds: [await tagId('basic-needs')] });
     await create(people.admin); // not published: neither listed nor counted
@@ -138,30 +138,10 @@ describe('Our impact', () => {
     assert.equal(doc.querySelector('.page-hero__intro'), null, 'no sentence under the heading');
     assert.equal(doc.querySelector('.page-hero__bg-img').getAttribute('src'), '/img/heroes/impact.jpg');
 
-    // "Results so far" is a table of the public results (team request, 2026-12-01), one
-    // row per v_public_results figure with a number, in the order staff set.
-    const expected = await db('v_public_results as r')
-      .join('metric_definitions as md', 'md.id', 'r.metric_definition_id')
-      .leftJoin('pillars as pl', 'pl.id', 'r.pillar_id')
-      .whereNotNull('r.value')
-      .andWhere('r.source_report_count', '>', 0)
-      .orderByRaw('md.public_order, pl.sort_order nulls last, r.metric_definition_id')
-      .pluck('r.metric_definition_id');
-    const table = doc.querySelector('#results table.results-table');
-    if (expected.length) {
-      assert.deepEqual(table.querySelectorAll('thead th').map(text), ['Result', 'Number', 'As of']);
-      assert.deepEqual(table.querySelectorAll('tbody tr').map((tr) => tr.getAttribute('data-cms-source')), expected.map((id) => `metric:${id}`));
-      for (const tr of table.querySelectorAll('tbody tr')) {
-        assert.ok(text(tr.querySelector('.results-table__value')), 'a number');
-        assert.ok(tr.querySelector('details.results-table__how'), 'how we count it');
-      }
-    } else {
-      assert.equal(table, null);
-      assert.ok(doc.querySelector('#results [data-cms-key="impact.results.empty"]'));
-    }
-    // The three headline figures sit in the header, above the table (user request).
+    // The three headline figures sit in the header (user request); there is no results table.
     const figures = doc.querySelectorAll('.impact-figures .impact-figure');
     assert.deepEqual(figures.map((f) => text(f.querySelector('.impact-figure__label'))), ['Children kept in school', 'WASH stations built for families', 'Local jobs created']);
+    assert.equal(doc.querySelector('.results-table'), null, 'no results table');
     const hero = doc.querySelector('.page-hero.page-hero--joined');
     assert.ok(hero?.nextElementSibling?.classList.contains('impact-figures'), 'the figures follow the banner');
 

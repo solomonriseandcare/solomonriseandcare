@@ -1,6 +1,5 @@
 <%# Our impact: the heading over a darkened photo that fades into the three headline
-    figures (people reached, projects, provinces reached), the "Results so far" table, every
-    published project with its tags and a filter by tag (section id "our-work": the
+    figures (one per area of work), every published project with its tags and a filter by tag (section id "our-work": the
     footer's Our work link lands there), then recent stories. Data comes from
     impactData() in src/routes/public.js.
     The tag chips are plain links (?tag=…) answered by the server, so they work without
@@ -11,61 +10,6 @@
 <section class="impact-figures surface-dark" aria-label="<%= cms.value('impact.figures.label') %>">
   <div class="wrap">
     <%- include('../partials/public/data/key-figures', { figures }) %>
-  </div>
-</section>
-
-<%# Results so far: one row per public result (v_public_results), in the order staff set
-    in Projects → Numbers. Each row is the metric's record (data-cms-source), so the
-    editor sends staff there; "How we count this" works without JavaScript (a native
-    <details>), and signed-in staff also get the §9.7 source link. -%>
-<section class="section" id="results" aria-labelledby="impact-results-heading">
-  <div class="wrap">
-    <%- cms.text('impact.results.heading', { tag: 'h2', attrs: { id: 'impact-results-heading' } }) %>
-<% if (results.length) { -%>
-    <div class="results-table__scroll">
-      <table class="results-table" aria-labelledby="impact-results-heading">
-        <thead>
-          <tr>
-            <%- cms.text('impact.results.col_result', { tag: 'th', attrs: { scope: 'col' } }) %>
-            <%- cms.text('impact.results.col_number', { tag: 'th', attrs: { scope: 'col', class: 'results-table__number' } }) %>
-            <%- cms.text('impact.results.col_as_of', { tag: 'th', attrs: { scope: 'col' } }) %>
-          </tr>
-        </thead>
-        <tbody>
-<% for (const r of results) {
-     const basedOnKey = r.sourceCount === 1 ? 'impact.results.based_on_one' : 'impact.results.based_on'; -%>
-          <tr<%- cms.source('metric', r.metricId) %>>
-            <th scope="row">
-              <span class="results-table__label"><%= r.label %></span>
-<% if (r.isExample) { -%>
-              <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
-<% } -%>
-              <details class="results-table__how">
-                <%- cms.text('impact.results.how_we_count', { tag: 'summary' }) %>
-<% if (r.definition) { -%>
-                <%- cms.text('impact.results.definition_label', { tag: 'h3' }) %>
-                <p><%= r.definition %></p>
-<% } -%>
-<% if (r.countingRule) { -%>
-                <%- cms.text('impact.results.counting_rule_label', { tag: 'h3' }) %>
-                <p><%= r.countingRule %></p>
-<% } -%>
-                <%- cms.text(basedOnKey, { tag: 'p', attrs: { class: 'as-of' }, vars: { n: r.sourceCount } }) %>
-              </details>
-<% if (locals.showSources && r.sourceHref) { -%>
-              <p class="figure__source"><%- cms.text('impact.results.source_link', { tag: 'a', attrs: { href: r.sourceHref } }) %></p>
-<% } -%>
-            </th>
-            <td class="results-table__number"><span class="results-table__value"><%= r.display.number %></span><% if (r.display.unit) { %> <span class="results-table__unit"><%= r.display.unit %></span><% } %></td>
-            <td><time data-cms-data datetime="<%= r.asOf %>"><%= r.asOfText %></time></td>
-          </tr>
-<% } -%>
-        </tbody>
-      </table>
-    </div>
-<% } else { -%>
-    <%- cms.text('impact.results.empty', { tag: 'p', attrs: { class: 'lede' } }) %>
-<% } -%>
   </div>
 </section>
 

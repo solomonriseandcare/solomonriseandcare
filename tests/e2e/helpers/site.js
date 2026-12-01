@@ -65,19 +65,6 @@ export async function readFigure(page, metricId) {
   };
 }
 
-/**
- * A metric's row in Our impact's "Results so far" table, as a number, or null when the
- * table has no row for it.
- * @param {import('@playwright/test').Page} page on /about/impact
- * @param {number} metricId
- * @returns {Promise<number|null>}
- */
-export async function readResultRow(page, metricId) {
-  const row = page.locator(`.results-table tr[data-cms-source="metric:${metricId}"]`).first();
-  if (!(await row.count())) return null;
-  return Number((await row.locator('.results-table__value').innerText()).replace(/[,%\s]/g, ''));
-}
-
 const SITE_DAY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 
 /**

@@ -791,7 +791,6 @@ async function impactData(req) {
 
   return {
     figures,
-    results,
     cards,
     chips,
     shown: cards.filter((c) => !c.hidden).length,

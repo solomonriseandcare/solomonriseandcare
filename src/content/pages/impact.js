@@ -1,11 +1,10 @@
 // CMS registry declarations: Our impact, plus the wording every figure from field data
 // carries wherever it appears (Our work, project and business pages, Home).
 //
-// Our impact itself is a "Results so far" table (team request, 2026-12-01: a table
-// rather than figure boxes), every published project with its tags and a filter by
-// tag, then recent stories. The results are counted from data (v_public_results),
-// never typed; staff choose which numbers appear, name them and order them in
-// Projects → Numbers, and change only the words around them here.
+// Our impact itself is three headline figures in the header, one per area of work
+// (user decision, 2026-12-01: the "Results so far" table was removed), every published
+// project with its tags and a filter by tag, then recent stories. The figures are
+// counted from data (v_public_results), never typed; staff change only their words.
 //
 // The shared figure wording is declared once here rather than per page so the owner
 // changes "As of {date}" in one place and no page can drift into a different phrasing
@@ -16,7 +15,6 @@ import { pageBasics, heading, heroImage } from './_page.js';
 
 const PAGE = 'Our impact';
 const TOP = 'Top of page';
-const RESULTS = 'Results so far';
 const PROJECTS = 'Our projects';
 const FIGURES = 'Figures from field data (used on many pages)';
 
@@ -31,23 +29,7 @@ export const blocks = [
   }),
   // The three headline figures in the header (their words are declared with Home's,
   // in home.js, as one wording serves both pages).
-  { key: 'impact.figures.label', page: PAGE, section: 'Top of page', label: 'Name of the headline figures for screen readers', type: 'text', default: 'Our impact in numbers', maxLength: 60, required: true },
-  // --- Results so far (team request, 2026-12-01: a table instead of figure boxes) -----
-  heading({ key: 'impact.results.heading', page: PAGE, section: RESULTS, text: 'Results so far' }),
-  { key: 'impact.results.col_result', page: PAGE, section: RESULTS, label: 'Table heading: what each result is', type: 'text', default: 'Result', maxLength: 40, required: true },
-  { key: 'impact.results.col_number', page: PAGE, section: RESULTS, label: 'Table heading: the number', type: 'text', default: 'Number', maxLength: 40, required: true },
-  { key: 'impact.results.col_as_of', page: PAGE, section: RESULTS, label: 'Table heading: the date of the newest reviewed entry', type: 'text', default: 'As of', maxLength: 40, required: true },
-  {
-    key: 'impact.results.empty',
-    page: PAGE,
-    section: RESULTS,
-    label: 'Message when there are no results to show yet',
-    type: 'text',
-    default: 'Results will appear here once our team has reviewed entries from the field.',
-    maxLength: 200,
-    required: true,
-    help: 'The table lists the numbers approved for the website in Projects → Numbers; their names and order are set there.',
-  },
+  { key: 'impact.figures.label', page: PAGE, section: TOP, label: 'Name of the headline figures for screen readers', type: 'text', default: 'Our impact in numbers', maxLength: 60, required: true },
 
   heading({ key: 'impact.projects.heading', page: PAGE, section: PROJECTS, text: 'Our projects' }),
   { key: 'impact.projects.filter_label', page: PAGE, section: PROJECTS, label: 'Name of the tag filter for screen readers', type: 'text', default: 'Filter projects by tag', maxLength: 60, required: true },

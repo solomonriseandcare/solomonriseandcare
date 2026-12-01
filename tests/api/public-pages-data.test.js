@@ -283,13 +283,8 @@ describe('an approved entry updates the public pages, with as-of dates (§19 pha
     assert.equal(text(card.querySelector('.progress__label')), '50% complete', 'the words name the kind of progress');
     assert.equal(text(card.querySelector('[data-cms-key="project_card.last_update"]')), 'Last approved update Mar 10, 2026');
 
-    // The full figure (date, "How we count this") is on the project page and is a row of
-    // Our impact's "Results so far" table; Home shows only the headline numbers.
-    const impact = await get('/about/impact');
-    const row = impact.querySelector('#results tbody tr[data-cms-source^="metric:"]');
-    assert.ok(row, 'a row of the results table');
-    assert.equal(text(row.querySelector('.results-table__value')), '12');
-    assert.equal(text(row.querySelector('time')), 'Mar 10, 2026');
+    // The full figure (date, "How we count this") is on the project page; Home and Our
+    // impact show only the three headline numbers.
     const projectPage = await get('/projects/pages-bakery');
     const figure = projectPage.querySelector('[aria-labelledby="project-results-heading"] [data-cms-source^="metric:"]');
     assert.ok(figure, 'the figure appears');
