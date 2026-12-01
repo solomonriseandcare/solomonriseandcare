@@ -14,7 +14,9 @@ const { clearCache } = await import('../../src/services/cms.js');
 
 after(() => email.setEmailTransportForTests());
 
-// The nine templates §13 lists, by the keys the rest of the app sends with.
+// The nine templates §13 lists, by the keys the rest of the app sends with, plus the
+// CRM's reply wrapper (§9.4 "Reply by email: pick a template"), which is edited the
+// same way.
 const SECTION_13 = [
   'inquiry_auto_reply',
   'inquiry_notification',
@@ -25,6 +27,7 @@ const SECTION_13 = [
   'milestone_report_due',
   'progress_report_reviewed',
   'portal_link',
+  'crm_reply',
 ];
 
 /** Publish new words for a CMS key the way the CMS does: a version, the pointer, a cache clear. */

@@ -12,9 +12,9 @@ One Express app serves three surfaces:
 | Admin (website editor, approvals, CRM, check-in plans, map pins) | `/admin` | The owner and US staff |
 | Field app (offline-first PWA) | `/field/` | Field staff on Android phones |
 
-**Build status: phases 1 to 5 of 9 are complete** (Foundation; Check-in plans and the
-field app; Review → public; Public site, CMS and brand; Map tour and pin editor). The
-core loop runs up to its last step (staff follow-up in the CRM screens, phase 6):
+**Build status: phases 1 to 6 of 9 are complete** (Foundation; Check-in plans and the
+field app; Review → public; Public site, CMS and brand; Map tour and pin editor; CRM and
+the Data screen). The core loop now runs end to end:
 field staff record visits, numbers, notes and photos with consent on a phone with no
 signal; every post arrives exactly once and waits in **Field entries**; an editor
 approves it (never their own); the approved, dated numbers update Our impact, Our work,
@@ -22,14 +22,19 @@ Our businesses, the Project board, project pages and the map tour on Home (a scr
 journey from island to island, one stop per featured project, whose pins appear only
 once their project has an approved entry), each figure with its "As of" date;
 and visitors send inquiries through one shared form on every Get involved, Donate and
-Contact page, which stores them, sends the auto-reply and notifies the owner. Every
+Contact page, which stores them, sends the auto-reply and notifies the owner; staff
+then follow up in the **CRM** (records, contacts, inquiries, statuses, owners, notes,
+calls and email replies, a red flag on inquiries waiting over 5 business days, a daily
+08:00 summary email, spam kept under its own tab, and admin-only CSV exports). Every
 word, image, button and menu label on the public site is editable by the owner in
 **Website** (a visual editor with drafts, publish, approval and earlier versions; All
 text & images; Navigation & footer; Brand; Emails; Documents), **Photos & files** and
 **Map & featured projects** (the pin editor: which projects the tour visits, where, in
 what order, with drafts, approval and earlier versions). The logo and brand kit (`brand/`, `npm run brand:export`) are in place as a first draft
-for the team to refine. Phases 6 and 7 add the CRM screens and the university project
-board; phase 8 deploys to AWS; phase 9 hardens and finishes the documents.
+for the team to refine. Admins can also list, search, view, add, change and delete
+rows in every table on the **Data** screen, through the same rules as the main
+screens. Phase 7 adds the university project board; phase 8 deploys to AWS; phase 9
+hardens and finishes the documents.
 Until SRCA sends its own text and photos, public pages show honest placeholders that
 the owner replaces in the admin ("Needs SRCA content"; admin Home lists each one).
 Nothing about SRCA is made up.
@@ -48,7 +53,13 @@ editor frame over the real page in `?edit=1` mode) and publishes or restores the
 an optional admin approval step; a content-coverage test fails the build if any visible
 text escapes the registry. The shared inquiry form posts to `/inquiries`, which applies
 the §15 spam rules and stores a CRM record, contact and inquiry before emailing the
-auto-reply and the owner. Field staff use an
+auto-reply and the owner; the CRM screens (`/admin/crm`) read and answer them, with one
+business-day clock (`src/services/holidays.js`: Mon–Fri in the staff time zone minus US
+public holidays, refreshed daily from the Nager.Date API into the `holidays` table and
+never fetched during a request) deciding which inquiries are overdue for the list, admin
+Home, the exports and the 08:00 digest. The Data screen (`/admin/data`) is one generic
+screen driven by `src/admin/tables.js`, whose writes go through the main screens'
+services so versions, rules and the audit log still apply. Field staff use an
 offline-first PWA at `/field/` (vanilla ES modules, a service worker and IndexedDB) that
 keeps posts, photos and consents on the phone and sends them through idempotent APIs
 (`/api/field/*`) whenever there is signal; check-in plans set in the admin tell the
@@ -84,7 +95,7 @@ version 1.0, by decision).
 | Sessions | Built, tested | Postgres sessions; 12 h idle for staff, 30 days for field-only accounts, 24 h for a visitor with a form open (no session at all on pages without a form); ID regenerated at sign-in and after MFA; an expired form shows an editable "This form has expired" page with a way back |
 | CSRF, security headers, HTTPS fallback | Built, tested | Synchronizer token + Origin/Referer check, field-API exemption; helmet with the §15 CSP; HSTS on the custom domain. `tests/api/csrf.test.js`, `health.test.js` |
 | Rate limits | Built, tested | Sign-in, forms, portal links, field APIs, media (per-instance memory store) |
-| Audit log | Built, tested | Append-only at the database level; sign-ins, MFA, user and role changes, publishes, settings, projects and plans, review decisions (`report.*`), consents and withdrawals (`consent.*`), stories, business profiles and numbers, website content (`content.*`: publish, approval, send back, list changes), photos and files (`media.*`) and documents (`document.*`). The Activity screen to read it arrives later |
+| Audit log | Built, tested | Append-only at the database level; sign-ins, MFA, user and role changes, publishes, settings, projects and plans, review decisions (`report.*`), consents and withdrawals (`consent.*`), stories, business profiles and numbers, website content (`content.*`: publish, approval, send back, list changes), photos and files (`media.*`), documents (`document.*`), the CRM (`crm.*`, including `crm.export_csv` with the filter and row count) and every Data screen write (`data.create`, `data.update`, `data.delete`; deleting a CRM record, contact or inquiry records which row, never the person's details). The Activity history screen to read it is not started |
 | Versions service (drafts, publish, restore) | Built, tested | One implementation for every publishable table (§5.1). `tests/api/versions.test.js` |
 | CMS registry and helpers | Built, tested | Every public string and image is a registry key (`src/content/pages/*.js`); edit and preview modes; "Needs SRCA content" placeholders. `tests/api/cms.test.js`, `pages.test.js` |
 | Content coverage (§8.1, §21.1 #13) | Built, tested | Every public route (found from the app's routers, dynamic addresses from links the site prints) is rendered as a visitor, as staff, with example data hidden, with the owner's own entries filled in, with form errors and on the sign-in steps; any visible text, image, illustration, alt/title/aria-label/placeholder or tab title outside a `data-cms-key` / `data-cms-source` element fails. `tests/api/content-coverage.test.js` |
@@ -106,9 +117,9 @@ version 1.0, by decision).
 | People & consent (§9.9) | Built, tested | Search and filters, add a consent from a paper form, link and unlink photos, record a withdrawal: one transaction that hides the photos (404), withdraws stories, moves pins and website images to another picture, and audits it all. `tests/api/consent-withdrawal.test.js` (§21.1 #8), `tests/e2e/core-loop.spec.js` |
 | Stories and business profiles (§9.6) | Built, tested | Draft stories from approved story entries or written by staff, always tied to a consent; names only when allowed; publish, send for approval, take off the website (with a confirmation page), discard, restore. Business name, text, photo, stage and start date; figures read-only from approved entries. `tests/api/stories.test.js`, `businesses.test.js` |
 | Media serving (`/media/:id`, §11.4) | Built, tested | Visitors get a file only while it is publicly usable (else 404); staff see any file, field accounts their own and their projects'; strong ETags, thumbnails, PDFs as downloads, a sandboxing CSP on every file. `tests/api/media-serving.test.js` |
-| Admin shell and Home | Built, tested | Sidebar by role, Home cards (the overdue check-ins card links to the overdue list; "Website changes waiting" and "Sections that need content" link to the right screens), "?" tips, the admin guide inside the admin. Areas from later phases show "arrives in a later phase". `tests/api/admin-shell.test.js`, `settings-screen.test.js` |
-| Email (log and SES) and templates | Built, tested | `EMAIL_MODE=log` locally; the invite, inquiry auto-reply and inquiry notification emails are live, each editable in Website → Emails; the other templates are written for later phases. SES itself is not yet tried against AWS. `tests/api/email.test.js`, `forms.test.js` |
-| Background jobs | Built, tested | Advisory-locked runner; `invites.expire` (hourly), `email_log.prune` (weekly) and `checkins.generate` (daily). `tests/api/jobs.test.js`, `checkins.test.js` |
+| Admin shell and Home | Built, tested | Sidebar by role, Home cards (New inquiries, the red Inquiries waiting over 5 business days, field entries, overdue check-ins, website changes, sections that need content), each linking to its list, with example rows left out once example data is hidden; the key metric: median first staff response time over the last 30 days in business days and "% answered within 5 business days", plus "Check-ins on schedule"; "?" tips, the admin guide inside the admin. University board and Activity history show "arrives in a later phase". `tests/api/admin-shell.test.js`, `settings-screen.test.js`, `crm.test.js` |
+| Email (log and SES) and templates | Built, tested | `EMAIL_MODE=log` locally; the invite, inquiry auto-reply, inquiry notification, overdue digest and CRM reply emails are live, each editable in Website → Emails (the digest's line wording and the reply's starting texts too); every send is in `email_log`. The university templates are written for phase 7. SES itself is not yet tried against AWS. `tests/api/email.test.js`, `forms.test.js`, `crm.test.js` |
+| Background jobs | Built, tested | Advisory-locked runner; `invites.expire` (hourly), `email_log.prune` (weekly), `checkins.generate` (02:00 staff time), `holidays.refresh` (03:00 UTC, and once at boot while the table is empty) and `digest.send` (08:00 staff time, safe to re-run). Milestones → `report_due` comes with phase 7. `tests/api/jobs.test.js`, `checkins.test.js`, `holidays.test.js`, `email.test.js` |
 | Health checks | Built, tested | `GET /api/health` (load balancer), `GET /api/health/deep` (admins: database and proxy check) |
 | Projects & check-ins (admin) | Built, tested | List with filters; add a project (its type's template plan, a business profile for job-creation types and its check-ins are made at once); Details, Public text (drafts, publish, earlier versions), Check-in plan, Field team and Progress pages; cross-project list of upcoming and overdue check-ins. `tests/api/projects.test.js`, `tests/api/checkins.test.js` |
 | Check-in plans: rule editor, templates, generator | Built, tested | Plain-language rule editor with a live preview of the sentence, what field staff see and the next due dates; templates per project type; edits change only check-ins due after today; skip with a reason and undo; `v_checkins` states; nightly `checkins.generate` job (02:00 staff time, idempotent). `tests/api/checkins.test.js` (§21.1 #5) |
@@ -121,7 +132,14 @@ version 1.0, by decision).
 | Public pins API (§11.1) | Built, tested | `GET /api/public/map-pins`: GeoJSON in tour order, only pins that pass the §7.10 gate (published, project published with an approved entry and a location, card text, example data only when allowed), points rounded to 2 decimals, strong ETag and 304, 30 s cache; Home embeds the same body. `tests/api/pins.test.js` (§21.1 #7) |
 | Pin editor `/admin/map` (§9.5) | Built, tested | Full-height map with the pin list, Feature a project, card text, location by click, drag, arrow keys or typed coordinates (moves the project's public location; refused outside the Solomon Islands), zoom, illustration, photo (latest approved, library, upload with its description), consent box, status, live preview card, reorder, earlier versions, soft delete, conflict messages, Preview tour, approval review (Approve, Send back with a note) when approval is required. `tests/api/admin-map.test.js`, `tests/api/pins.test.js`, `tests/e2e/pin-flow.spec.js` (a published pin appears on an open Home page within 30 s) |
 | Project pages' static map | Built | A small canvas map of the project's rounded public area (`public/js/site/static-map.js`, drawn by `canvas.js`'s `drawStaticMap`). The slot is checked by `tests/api/public-pages-data.test.js`; the drawing was checked by hand (`docs/img/tour/project-static-map.jpg`) |
-| CRM screens, holidays API, CSV exports, Data screen | Not started | Phase 6. Inquiries are already stored (records, contacts, inquiries) and emailed, but there is no screen to read or answer them until then |
+| CRM records list (§9.4) | Built, tested | `/admin/crm`: Name, Type, Status, Owner, Pillars of interest, Last activity, an "Awaiting response" badge; filters by type, status, pillar, owner (anyone, me, nobody), awaiting response, not answered yet, date range and a search across name, email, organization and message; 50 rows a page; the filter remembered in `srca_admin_prefs` (180 days); a **Possible spam** tab; **Add a record**. `tests/api/crm.test.js` |
+| CRM record page (§9.4) | Built, tested | Status New → Contacted → In conversation → Partner/Donor → Closed, one step at a time, Closed from anywhere (a stale page can't skip a step); owner (admins and editors); contacts (add, edit, main contact, remove someone who never wrote, move to another record); every inquiry with its form answers, source page, project and reply-due date; timeline of notes, calls and meetings, status and owner changes and emails sent; Add a note; Log a call or meeting and Reply by email (a starting text, edited, sent through the `crm_reply` template), both counting as the staff response; Mark as spam / not spam; the website partner listing (About → Current partners). `tests/api/crm.test.js` |
+| Repeat submitters and the "another contact" suggestion | Built, tested | Email trimmed and lowercased; the same email gives one contact and record; the same organization under a new email (including one staff added by hand) shows "Add {name} as another contact on {record}?" with Yes and No. `tests/api/crm.test.js`, `forms.test.js` |
+| 5-business-day flag and the holidays API (§9.4, §14) | Built, tested | Business days Mon–Fri (Settings) in the staff time zone minus US public holidays from `holidays`; the Nager.Date v4 API with the legacy v3 one as fallback, 5 s timeout, keeps stored data on failure and falls back to weekends only; a logged call or email reply clears the flag. `tests/api/holidays.test.js`, `crm.test.js` (§21.1 #9, the API mocked) |
+| Daily digest (§9.4, §12) | Built, tested | 08:00 staff time: each owner's inquiries waiting over the limit and the overdue check-ins per project, in one editable email per person. `tests/api/email.test.js`, `jobs.test.js` |
+| CRM CSV exports (§9.4) | Built, tested | Admin only: Records, Contacts and Inquiries for the current filter; a confirmation page states the row count; MFA re-check after 15 minutes; UTF-8 with a BOM; cells starting `= + - @` get a leading `'`; audited as `crm.export_csv` with the filter and row count. `tests/api/csv.test.js` (§21.1 #9) |
+| Data screen (§9.14) | Built, tested | `/admin/data` and `/api/admin/data/:table`, admin only: every table in `src/admin/tables.js` can be listed, searched, viewed, added, changed and deleted, or shows its documented reason; writes go through the main screens' services (versions, rules, audit); deletes are soft where history matters and blocked, with the rows named, while anything refers to them; sign-in tables need a fresh sign-in code. `tests/api/data-screen.test.js` (§21.1 #12) |
+| Activity history screen (§9.12) | Not started | No phase in §19 names it; planned with phase 9. Meanwhile the audit log is written and readable (read-only) on the Data screen |
 | University project board | Not started | Phase 7 |
 | Deploy to AWS (§17) | Built, not yet deployed | The CloudShell runbook `infra/README.md` (network stack `infra/vpc.yaml`, RDS, secrets, IAM, Beanstalk with environment secrets, health checks, SES, Cloudflare DNS with DMARC, the IS 404 outputs, first admin, deploys and rollback, secret rotation, teardown, the restore test), `infra/DB_INIT.md` with `scripts/db-init.mjs`, `infra/iam/`, `.ebextensions/01-options.config`, `.platform/nginx/`, `docs/RUNBOOK.md`, `docs/COSTS.md`. Checked locally: the db-init bundle and `scripts/db-init.mjs` against PostgreSQL 17 (`infra/DB_INIT.md`, "How this was tested"), and every runbook block parses as bash. Nothing has run against AWS yet; `infra/README.md` lists what to watch on the first run |
 | `/.well-known/assetlinks.json` (§11.1, §17.8) | Built, tested | Built from `TWA_PACKAGE_NAME` and `TWA_SHA256_FINGERPRINTS`, answered before the session layer with a 5-minute public cache; an empty fingerprint list until the Play app exists. `tests/api/well-known.test.js` |
@@ -192,6 +210,16 @@ date. Signed in, each figure has a "Where does this number come from?" link. Onl
 numbers an admin approved in **Projects & check-ins → Numbers we count** appear on Our
 impact; the demo seed approves one example number.
 
+**Trying the CRM.** Send the form on any Get involved, Donate or Contact page (a form
+sent within 3 seconds of opening is kept as suspected spam, as are more than 3 links or
+the same message from another address within 10 minutes). It appears in the admin
+under **CRM** with its auto-reply and staff notification in the log (`EMAIL_MODE=log`).
+Each IP may send 5 forms an hour and each email 3; the counts live in the app's memory,
+so restarting `npm run dev` resets them locally. On its first start with an empty
+`holidays` table the app fetches this year's and next year's US public holidays from
+the Nager.Date API; with no internet, business days count weekends only until the next
+daily refresh. Admins also see **Data**, where every table can be looked up and fixed.
+
 ## Scripts
 
 | Command | What it does |
@@ -250,7 +278,7 @@ its database afterwards. `BASE_URL` points `npm run smoke` at a server.
 ## Tests
 
 ```sh
-npm test                                   # 789 API tests, about 20 s
+npm test                                   # 986 API tests, about 30 s
 npx playwright install chromium            # once, before the first E2E run
 npm run test:e2e                           # 69 end-to-end tests, about 9 minutes
 npx playwright test tests/e2e/offline.spec.js   # only the airplane-mode test (about 1.6 min)
@@ -291,7 +319,21 @@ rounded to 2 decimals and out-of-bounds ones refused; ETag and 304; the photo ru
 editor API's permissions, versions, reorder, conflicts, delete and approval),
 `admin-map.test.js` (the pin editor page and its client logic), `map-art.test.js` (the
 prototype fixture's SHA-256, the ported illustrations and their seed rows) and
-`static-assets.test.js` (brotli and the caching rules for CSS and JS).
+`static-assets.test.js` (brotli and the caching rules for CSS and JS). Phase 6 added
+`crm.test.js` (§21.1 #9: the same email twice gives one contact and record with two
+inquiries; a new email under a known organization gives the "add as another contact"
+suggestion; statuses New → Contacted → In conversation → Partner/Donor → Closed; overdue
+after 5 business days counting weekends and a seeded US holiday, with the weekends-only
+fallback when the holidays API fails; a logged call clears the flag; role limits, the
+list, filters and the prefs cookie, contacts, notes, replies, spam and the partner
+listing), `holidays.test.js` (business-day maths, the SQL cut-off against the rule
+across a DST change, the refresh with `fetch` mocked: v4, the v3 fallback, both
+failing, the 5 s timeout), `csv.test.js` (§21.1 #9: formulas neutralized, BOM and
+quoting, admin only, the MFA re-check, the filter in all three files, the audit entry)
+and `data-screen.test.js` (§21.1 #12: `tables.js` matches the live database; every table
+supports list, view, create, update and delete or has its documented reason; deleting a
+referenced row is refused with a plain message naming the rows; writes go through the
+main screens' services).
 
 Each E2E run (`tests/e2e/`) picks its own free port and builds its own database with
 the demo seed and test accounts, starts `node server.js`, and drops the database at the
@@ -362,21 +404,26 @@ Who owns which files, and the code contracts everyone builds against, are in
 
 ## Known issues
 
-- **Inquiries have no staff screen yet.** The form stores every inquiry as a CRM record,
-  contact and inquiry, sends the auto-reply and emails the owner (the inquiry type's
-  default owner, else Settings → Notification email, else every active admin), but the
-  CRM screens to read, answer and export them arrive in phase 6. Admin Home's "New
-  inquiries" card counts them meanwhile.
-- **Phase 6 constraints already fixed by this phase** (see `docs/DECISIONS.md` §21 to §23):
-  the website shows only the seven built-in inquiry types (`crm_records.relationship_type`
-  has a CHECK on them), so the Data screen must keep `inquiry_types.key` read-only and
-  call `clearInquiryLookups()` from `src/services/crm.js` after editing inquiry types,
-  pillars, support types or giving ranges; "Mark as not spam" on the only inquiry of a
-  spam-made record must assign the type's default owner and write the assignment note;
-  deleting an inquiry, contact or CRM record must leave the person's name, email, phone
-  and message out of the audit row, as `docs/PRIVACY_POLICY.md` promises; and the
-  website editor's "Edit it there" links point at `/admin/crm/:id` and
-  `/admin/data/<table>`, which show "arrives in a later phase" until then.
+- **Holidays are stored on their actual date, not the observed weekday.** The Nager.Date
+  API gives no observed dates, so when a holiday falls on a weekend (July 4, 2026 is a
+  Saturday) the Friday before still counts as a business day. Only nationwide public
+  holidays are stored; an admin can add a day on the Data screen (Holidays), and the
+  daily refresh never removes it.
+- **The CRM has API tests but no end-to-end browser test yet.** `crm.test.js`,
+  `csv.test.js`, `holidays.test.js` and `data-screen.test.js` cover the §21.1 checks,
+  and the phase 6 gate walked the form → CRM → call, reply, export and Data screen
+  flow by hand against a running server; a Playwright walk of the §21.3 demo steps 8
+  and 9 (inquiry from Donate → Individuals, the auto-reply in the CRM, export) is
+  phase 9 work.
+- **Edits keep their values in the activity history.** Deleting a CRM record, contact or
+  inquiry's row records only which row went (`docs/PRIVACY_POLICY.md`'s promise), but
+  an earlier edit of a contact's details on the Data screen, or a record renamed in the
+  CRM, keeps the old and new values in `audit_log`, which is append-only. If SRCA wants
+  an erasure request to cover those too, those audit rows should record only which
+  fields changed (as the CRM's own contact edits already do), and the policy should say
+  so before launch.
+- **The Activity history screen (§9.12) is not built yet;** the audit log can be read on
+  the Data screen meanwhile.
 - **An expired form keeps the visitor's words only in their browser.** When a form's
   security token has expired (a session over 24 hours old), the visitor sees an editable
   "This form has expired" page that tells them to use Back to copy their message; most
@@ -434,8 +481,9 @@ Who owns which files, and the code contracts everyone builds against, are in
   admin Home lists every section that still needs content (14 with the demo seed).
   The privacy policy and accessibility statement are drafts for SRCA's review; the
   questions for the reviewer are listed in `docs/PRIVACY_POLICY.md`.
-- Three of the six §12 jobs exist (`invites.expire`, `email_log.prune`,
-  `checkins.generate`); the others come with their features.
+- Five of the six §12 jobs exist (`invites.expire`, `email_log.prune`,
+  `checkins.generate`, `holidays.refresh`, `digest.send`); moving milestones to
+  `report_due` comes with the university board (phase 7).
 - Rate limits are kept in each instance's memory, so with two instances a client can
   get up to twice the limit; the database-backed account lockout is shared.
 - MapLibre 5.24.0 (pinned by the specification) has advisory GHSA-jrc7-96c5-q579 in its
@@ -443,9 +491,11 @@ Who owns which files, and the code contracts everyone builds against, are in
 - The app trusts two proxy hops (the load balancer, then Beanstalk's nginx). If nginx
   is ever set to pass `X-Forwarded-For` through unchanged, `TRUST_PROXY_HOPS` in
   `src/app.js` must drop to 1 in the same change.
-- SES sending has not been tried against AWS yet; locally email is logged. Step (g2) of
-  `infra/README.md` tests it on the first deploy. Until SES grants production access,
-  only verified addresses receive mail (`docs/RUNBOOK.md`, "The SES sandbox").
+- SES sending has not been tried against AWS yet; locally email is logged. The CRM's
+  Reply by email, the auto-reply, the notification and the 08:00 digest all go through
+  the same `sendEmail`. Step (g2) of `infra/README.md` tests it on the first deploy. SES
+  production access was granted on 2026-12-01, so mail is no longer limited to verified
+  addresses (`docs/RUNBOOK.md`, "The SES sandbox").
 - **Home's first paint on the 3G preset is close to the 5 s budget:** 4.78–4.84 s
   measured locally over HTTP/2 (about 150 ms to spare), and the canvas map draws at
   about 8 s. It must be re-measured on the deployed site (`BASE=https://solomonriseandcare.org
@@ -470,8 +520,9 @@ Who owns which files, and the code contracts everyone builds against, are in
   brand, emails, Photos & files, documents), featuring projects on the home page map,
   filling in SRCA's own content, settings,
   approving a field entry, projects and check-in plans, Numbers we count, the field team
-  and the field app, stories and business profiles, recording a consent withdrawal,
-  adding a team member and signing out a lost phone.
+  and the field app, stories and business profiles, answering an inquiry, exporting the
+  CRM, using the Data screen, recording a consent withdrawal, adding a team member and
+  signing out a lost phone.
 - `docs/CONVENTIONS.md`: code contracts and file ownership.
 - `docs/DECISIONS.md`: decisions where the specification was silent.
 - `docs/REQUIREMENTS_STATUS.md`: every client requirement with its status and evidence.

@@ -2072,7 +2072,327 @@ another. "§" numbers refer to the specification.
   back,** so other tests in the file keep the demo seed and the one-live-pin-per-project
   index still applies.
 
-## 31. Deployment (phase 8)
+## 31. CRM: records, contacts and inquiries (phase 6)
+
+### The records list and its filters
+- **One filter vocabulary for the list and the exports:** `q, type, status, pillar,
+  owner=<id>|me|none, awaiting=1, waiting=1` (not answered yet)`, spam=1, from, to`;
+  values that don't parse are dropped. The export buttons pass the list's own address
+  straight through, so a file always holds what the list shows.
+- **A record matches the inquiry filters only when one of its inquiries meets them
+  all,** and the date range uses the day a hand-added record was created. The exports
+  use the same rule (`applyInquiryFilter`), so the list and the files agree.
+- **Records that exist only because of spam** are left out of the list and its count
+  and shown under the **Possible spam** tab: §15 says spam goes to its own filter and is
+  never deleted. One definition (`MADE_BY_ITS_FIRST_INQUIRY` in `src/services/crm.js`:
+  the record was created at its earliest inquiry's `submitted_at`) serves the intake,
+  the list, its count and the exports. A record with no inquiries, or added by hand
+  before its first inquiry, is never treated as made by spam.
+- **The remembered filter** (`srca_admin_prefs`, §14) stores the list's query string
+  under a `crm` key: HttpOnly, SameSite=Lax, Secure in production, Path=/admin,
+  180 days. The Spam view and the page number are never remembered, so the list
+  reopens on what someone was working through.
+
+### Statuses, owners and the timeline
+- **A closed record can be reopened, only as New.** People write again months later;
+  restarting the sequence keeps §9.4's order intact.
+- **A status change carries the status the person was looking at** (`from`); a
+  mismatch is refused with 409, so two people clicking at once can't skip a step.
+- **Only written notes and call or meeting notes can be edited.** Emails sent, status
+  and owner changes and the system's own notes are history. There is no "edited" marker,
+  because the `updated_at` trigger also fires when notes move with a contact.
+- **A refused form on the record page redraws the whole page** with that form's
+  messages and answers: a no-JavaScript fallback that keeps everything else current.
+
+### The staff response: calls and replies
+- **A call or reply answers every waiting inquiry on the record by default,** or one
+  chosen inquiry, or none. Talking to someone answers what they asked, and the choice
+  stays explicit.
+- **Replies use an ordinary editable template, `crm_reply`, beside §13's nine.** §9.4
+  says "pick a template, edit the text, send": the wrapper (greeting, sign-off,
+  subject) is edited in Website → Emails like every other email, and the message is
+  what staff write. `replyByEmailAvailable()` turns a missing template into a plain
+  message instead of an error.
+- **Four neutral starting texts** live in one place, `src/content/pages/emails.js`
+  (`REPLY_STARTER_TEXTS`, `replyStarterKey`), as CMS blocks
+  `emails.crm_reply.starter_<key>` shown on that template's own Emails screen;
+  `services/crm.js` imports them (no copy to drift, no import cycle). They promise
+  nothing SRCA hasn't decided; the owner writes SRCA's ways to give into "Ways to give".
+- **A reply still holding `[square brackets]` is refused, and a failed send records
+  nothing** and is not a response: nobody receives placeholder text, and the timeline
+  never claims an email that didn't go.
+- **The SES failure log keeps a scrubbed message** (addresses replaced by `[address]`)
+  plus the error's name, code and HTTP status. The message is what tells sandbox
+  rejection, throttling and network faults apart; the raw error object is never logged.
+  `email_log.error` keeps the full text beside the address it already stores, for its
+  180 days. `loggableError` is exported from `services/email.js` for other callers.
+
+### Contacts and the "add as another contact" suggestion
+- **Moving a contact** uses the schema's ON UPDATE CASCADE keys. A record left with no
+  contacts, inquiries or applications, and not listed as a partner, is removed after its
+  remaining notes move to the new record, so the history follows the person.
+- **A contact who sent an inquiry or application can't be removed;** staff move them
+  instead. Those rows are the conversation, and the foreign key forbids it anyway.
+- **An organization added by hand gets the same suggestion** through a new nullable
+  column, `inquiries.possible_duplicate_record_id` (references `crm_records`, on delete
+  set null; §5.2 allows documented added columns). The check
+  `inquiries_one_duplicate_pointer` allows at most one of it and `possible_duplicate_of`,
+  so the suggested record is never stored twice (3NF, `db/normalization.md`). Staff see
+  the same Yes/No banner either way; the old "Possible match" timeline note is gone.
+
+### Spam
+- **`spam_reason` is stored as `<rule key>: <sentence>`** so it stays filterable; staff
+  screens and the Inquiries export show only the sentence (`spamReasonForStaff`). The
+  export's "Suspected spam" column is the one to filter on.
+- **"Not spam" on a record that only spam made gives it the owner the intake would
+  have** (the inquiry type's default owner, with the same assignment note), because the
+  intake gives spam no owner. A record that already had a genuine inquiry keeps its
+  owner question to staff. This was a phase 4 hand-over item; the phase 6 gate added it.
+
+### Privacy in the activity history
+- **Deleting a CRM record, contact or inquiry row audits which row went, never its
+  contents** (`data.delete` keeps only the ids; `crm.contact_delete` no longer stores the
+  name). `audit_log` is append-only, and `docs/PRIVACY_POLICY.md` promises a deletion
+  leaves no name, email, phone or message there. Earlier edits still keep their values
+  (README, Known issues): changing that is a decision for SRCA with the policy.
+
+### Admin Home's inquiry figures (§9.2)
+- **The two inquiry cards count CRM records, not inquiries.** They open the records
+  list, and one person who wrote twice is one conversation. The labels keep §9.2's
+  wording.
+- **"% answered within N business days"** counts only inquiries whose outcome is known
+  (answered, or past the limit unanswered) over the last 30 staff days; the median
+  counts answered ones, and a same-day reply is 0 business days. One still inside its
+  limit may yet be answered on time.
+- **Example data on staff screens follows one rule** (`docs/CONVENTIONS.md`, Business
+  days): figures that ask for attention (Home's cards and key metrics, including
+  "Check-ins on schedule" and "Check-ins overdue", and the 08:00 digest) leave example
+  rows out while `show_example_data` is off (SQL `srca_show_example_data() or not
+  is_example`). Staff lists, record pages and CSV exports keep showing example rows,
+  labelled, so they can be found and cleaned up; a card whose list shows more says how
+  many example rows it left out.
+- **The demo seed lists no example partner on the public site:** §2.1 forbids invented
+  partners.
+- **No global `[hidden]{display:none !important}` rule** was added to `admin.css` this
+  late in the phase: it would change every admin screen, and `public/js/admin/crm.js`
+  already handles it. Only a wrap rule for `.details-list pre` was added.
+
+## 32. Business days, holidays and the daily digest (phase 6)
+
+### Holidays from the Nager.Date API (§14)
+- **Only nationwide public holidays are stored** (v4: `nationalHoliday` and
+  `holidayTypes` containing Public; v3: `global` and `types` containing Public); entries
+  missing those flags are kept. State-only, observance and bank-only days (Good Friday,
+  Lincoln's Birthday, the bank-only Columbus Day) are working days for most US staff.
+- **Dates are stored as the API gives them,** with no shift to an observed weekday
+  (July 4, 2026 is a Saturday): the specification is silent and the API gives no
+  observed dates.
+- **A refresh only inserts and renames, never deletes,** so a bad or partial answer
+  can't empty the table and a day an admin adds on the Data screen survives. An empty
+  list, or a body that isn't a list, counts as a failed refresh (every US year has
+  public holidays). The years are the UTC year of the run and the next; older rows stay,
+  so late-December inquiries still count correctly in January.
+- **Each instance caches the list for 60 seconds;** a refresh clears its own copy at
+  once. A list page reads the table once, and a day added on the Data screen counts
+  everywhere within a minute.
+- **"Refresh once at boot if the table is empty"** (§12) is an optional `atBoot` check
+  on `registerJob`. It doesn't block `listen()` and runs under the job's lock and
+  2-minute hold, so two instances starting together refresh once. The job lives in
+  `src/jobs/holidays.js`, the digest in `src/jobs/email.js`, as CONVENTIONS requires.
+
+### The overdue rule (§9.4)
+- **A reply is due by the end of the Nth business day after the staff day the inquiry
+  arrived** (N = Settings → Inquiry response limit, default 5), and it is overdue from
+  the next day on, weekends included. This stops the flag switching off and on over a
+  weekend; a Saturday inquiry starts counting on Monday.
+- **`responseOverdueCutoff` turns the rule into one `submitted_at` instant** (the start
+  of the staff day after the last overdue day), so SQL uses the `ix_inquiries_awaiting`
+  index. A test checks it matches `isResponseOverdue` every 37 minutes over 45 days at
+  five "now" times, including across the Denver DST change.
+- **`businessDaysBetween` counts (from, to]:** the same day is 0, Friday to Monday is 1.
+  That is the measure for "median first response time in business days".
+- **One condition everywhere:** not spam, no first response, submitted before the
+  cut-off. The CRM list's badge and filter, the record page, Home's red card, the
+  export's "waiting too long" column and the digest were checked to agree. Closed
+  records are still flagged: an unanswered inquiry is unanswered whatever the status.
+
+### The 08:00 digest (§12)
+- **Inquiries go to the record's owner, else the type's default owner, else the
+  notification email, else every admin** (`crm.notificationRecipients`, the same rule
+  as the new-inquiry email; imported lazily because `crm.js` imports `email.js`).
+  **Overdue check-ins go to the notification email, else every active admin:**
+  projects have no owner column, and these are the people who already hear about
+  inquiries nobody owns.
+- **Example inquiries and projects appear only while `show_example_data` is on,**
+  marked as examples (§2.3); after launch they stop costing anyone attention.
+- **Re-runs are safe through `email_log`** (`related_type 'digest'`, `related_id` = the
+  staff date; sent or logged rows are skipped, failed ones retried). The job lock
+  prevents overlap, not a rerun after a restart.
+- **The wording is the owner's:** the subject and body are the editable template (with
+  `{summary}`, `{inquiry_count}` and `{checkin_count}`), and each line's phrase is a CMS
+  block on the digest's Emails page, because a phrase repeated per item can't live in
+  one template string. Plurals use separate `_one` blocks (one-day limit, one project,
+  one overdue check-in), like `home.hero.lede_one`. A shared inbox with no staff account
+  is greeted with an editable word ("Hello team,").
+- **At most 20 lines per section,** then "…and N more in the staff site";
+  `DIGEST_MAX_LINES` lives in `src/content/pages/emails.js` so the help text and the cap
+  can't disagree.
+- **The link opens the CRM's overdue list** when a person has only inquiries waiting;
+  anyone with overdue check-ins too lands on admin Home, which has a card for each.
+- **Sent every day, weekends included:** §12 says daily.
+- **Website → Emails edits every block declared under `emails.<template>.`,** not just
+  subject and body (blocks over 300 characters get a text box). The token check still
+  covers subject and body only, since the digest lines have their own tokens. That is
+  how the CRM starting texts and the digest lines appear on their template's screen.
+
+## 33. CRM exports (phase 6)
+- **The confirmation is a GET page and the download a POST from its button.** It works
+  without JavaScript, gives the MFA re-check a page to come back to (as Team does), and
+  keeps the hand-over of data behind a CSRF-protected POST. The page reuses Team's
+  `admin/team/confirm` view, which gained an optional `cancelLabel` (Team's pages are
+  unchanged).
+- **MFA is re-checked on both the GET and the POST:** the GET so `/mfa` returns to the
+  page, the POST because it hands over the data and a page may sit open for more than
+  15 minutes.
+- **The filter travels only in the query string;** the export never reads the prefs
+  cookie, so the file matches exactly what the link and the confirmation page say.
+- **The Inquiries file narrows the inquiries themselves** (area of work, dates, waiting,
+  spam) with `crm.applyInquiryFilter`; Contacts holds every contact of the matched
+  records. All three files then describe the rows the list shows.
+- **The audit row is written before streaming,** on its own committed connection, as
+  `crm.export_csv` with `{export, filter, rowCount}` (owner "me" stored as the user's
+  id), so a cut-off download is still recorded and the entry stays meaningful after
+  records change hands. Count and rows come from one REPEATABLE READ, read-only
+  transaction, so the audited count equals the file's rows exactly.
+- **Streaming uses a Postgres cursor** (DECLARE/FETCH, 500 rows a batch) rather than a
+  new dependency.
+- **Only text cells are neutralized** (`= + - @`, tab and CR get a leading `'`); numbers
+  the app computes, Yes/No and empty cells are not, since prefixing ids would corrupt
+  them. Fields are quoted only when RFC 4180 requires it (quotes wouldn't stop formulas
+  anyway).
+- **Plain-language cells:** Yes/No for true/false, and times as `YYYY-MM-DD HH:MM` on the
+  staff clock, a format every spreadsheet reads as a date (§2.9).
+- **`ip_hash` is left out of the Inquiries file:** it identifies no one to staff and
+  exists only to spot spam inside the app (§15, minimal data).
+- **Example rows are included and marked in an "Example" column;** the admin shows
+  example data regardless of `show_example_data`, which governs the public site.
+- **An unknown export kind is a 404** (zod enum), and the file name is generated as
+  `srca-crm-<kind>-<staff date>.csv` with an allowlist check, so no user text reaches
+  `Content-Disposition`.
+
+## 34. The Data screen (phase 6, §9.14)
+
+### How tables are described
+- **`src/admin/tables.js` is pure data;** each table's write behaviour lives in
+  `services/data.js` `HOOKS`, keyed by table name. The description can then be checked
+  against `information_schema` in a test, and `tables.js` stays a readable list of every
+  table.
+- **Foreign keys come from `pg_constraint` and NOT NULL columns from
+  `information_schema`,** each read once per process, so the delete check and the
+  empty-box rules can never disagree with the database's real constraints. NOT NULL
+  columns with a default may be left empty when adding (the default applies) but not
+  emptied later; NOT NULL text with a default becomes `''`.
+- **Hidden columns:** `users.mfa_enabled` is treated as an MFA column (matching the
+  `srca_readonly` grants), and `inquiries.ip_hash` and `audit_log.ip_hash` are hidden
+  too. MFA on/off is visible in Team.
+- **Reference boxes** are a dropdown for tables up to 300 rows, otherwise a number box
+  with a datalist search (`/api/admin/data/:table?pick=1`): no 1000-option selects, and
+  it still works without JavaScript.
+
+### Writes go through the main screens' services
+- **Soft deletes follow each main screen:** account → Disabled; sign-up link → expires
+  now; field entry → reject or withdraw; consent → withdrawal; story → withdrawn; photo
+  or file → the library's delete; map pin → removed; list item → removed; a check-in in a
+  plan that has updates → retired. Entries and consents ask for a reason. A story delete
+  sets `withdrawn` directly, in a transaction and audited, because no service withdraws a
+  single story.
+- **Publishable records** (pages, projects, stories, pins and so on) show their working
+  text (the draft, else the live version); a change is saved as a new draft through the
+  kind's own save, and the Data screen never publishes (§5.1). `*_versions` tables:
+  create saves a new draft; update and delete are documented exceptions, since versions
+  are immutable by design.
+- **Whole-form text services** (project, business, number, story) get the working
+  version merged in, because their schemas want every field; `pins.updatePin` and
+  `saveBlock` get only the changed fields, so their own rules apply (a new photo resets
+  the consent tick; a block keeps only its type's fields). `checkText` refuses only
+  missing required version fields; empty text is left to each service.
+- **Order of a multi-part update:** the text first (it has the most rules that can't be
+  checked in advance), then the hook, then plain columns. Hook rules that can be checked
+  in advance run first (`update.check`). Anything left is reported honestly
+  (`partlySaved`), not rolled back, because the services commit in their own
+  transactions.
+- **Create with text:** the Data screen's own insert is taken back when the text is
+  refused (nothing else knows the row yet). A record a service made (a project with its
+  copied plan, check-ins and audit) is kept: `data.create` is audited with
+  `textNotSaved`, and the person gets 201 with `warning`, so a retry doesn't duplicate it.
+- **Auditing:** service-backed writes audit `data.*` after the service commits (services
+  own their transactions); direct writes audit inside their own transaction. Only columns
+  that really changed are written, so a no-op save writes nothing. Date-times are
+  datetime-local in the staff time zone, converted in SQL with `at time zone`, and a
+  value equal to the minute counts as unchanged (seconds aren't lost on re-save).
+- **Sign-in tables** ("People and sign-in") need a sign-in code from the last
+  15 minutes, as Team's role changes do (§15). Removing a person's only role is refused
+  with "disable the account instead", as Team does.
+- **Creating a CRM record pre-checks the status step and the partner name** before
+  `createRecord` runs, because status and partner listing are separate service calls and
+  a refusal there would leave half a record. CRM calls logged here answer no inquiry,
+  only notes and call notes can be added, and `crm_contacts.record_id` is fixed (moving
+  is the CRM screen's Move): which inquiries a call answers is a CRM-screen choice.
+
+### Deletes
+- **A hard delete is blocked while rows refer to it,** following ON DELETE CASCADE
+  children up to 3 levels and not counting rows deleted together (such as a record's
+  version pointers). §9.14's "blocked while referenced" must include rows a cascade
+  would hit, for example a project whose check-ins have entries.
+- **A business profile** that is live or waiting is taken off the website (soft); one
+  published before is kept (409 `kept`); one never public is deleted for good once
+  nothing uses it. A mistaken, never-public profile stays deletable.
+- **`crm_notes`:** only written notes can be deleted; call or meeting notes are kept
+  because one may be the response that set `first_staff_response_at`.
+- **`field_report_checkins` keeps a hard delete with a required reason,** because
+  unlinking a check-in is what approval's "which entry completes it" choice does
+  (§9.7); the entry's revision snapshot is left as approval leaves it.
+
+### Documented exceptions (each with its reason in `tables.js`)
+- §9.14's four: `audit_log` read-only, `session` hidden, `media_blobs` managed in Photos
+  & files, and password, MFA and token columns never shown.
+- Staff accounts and sign-up links can't be added here (Team → Invite); the four roles
+  can't be added or deleted; roles on sign-up links are fixed when the link is sent;
+  recovery codes can't be added or edited.
+- Website blocks and lists come from the registry (lists also can't be edited);
+  settings are a fixed list; photos and files are added in Photos & files;
+  applications only come from the public form (which issues the private link).
+- Field entries and the check-ins they cover are never added here, and check-in links
+  never edited: staff never create entries on any main screen, and re-running the field
+  app's checks would still leave a self-approval hole. Entry history
+  (`field_report_revisions`) can't be added, changed or deleted; the email log can't be
+  added or changed.
+- Inquiries are never deleted (mark them as spam), and an inquiry's `submitted_at` is
+  fixed once it exists, because reply times and the overdue flag count from it. A
+  project's web address is read-only, and a business profile's is fixed once added, so
+  public links keep working.
+
+### API and responses
+- **An action that isn't offered answers 405 `not_offered`** with the plain reason; a
+  GET page shows the reason with 200. "Documented exception" isn't a permission problem,
+  so 403 would mislead.
+- **Shapes:** top-level keys camelCase; a row's values keyed by column name, version
+  fields nested as `{ version: {...} }`. POST may return `warning`; refusals may be 409
+  `kept`; part-way refusals carry `details.saved` and `details.textSaved` (documented in
+  the header of `src/routes/api/admin/data.js`). Callers naming a column they can't
+  write get 422 rather than a silent ignore; forms ignore stray fields.
+
+## 35. Database documents and tests (phase 6)
+- **`db/erd.md` counts were corrected** to 63 tables, 613 columns and 138 foreign keys
+  (134 relationship lines); before this phase the header said 611 columns while the
+  diagram listed 612. The totals match a database freshly built from `schema.sql`.
+- **The CRM, export, holidays and Data screen tests** (`crm.test.js`, `csv.test.js`,
+  `holidays.test.js`, `data-screen.test.js`) mock the holidays API with a stubbed
+  `fetch` and the email transport with `setEmailTransportForTests`, so no test reaches
+  the internet or SES. The Data screen test reads every table from `tables.js` and the
+  live catalog, so a table added without a descriptor fails the build.
+
+## 36. Deployment (phase 8)
 The commands are in `infra/README.md` (steps (a) to (n)), `infra/DB_INIT.md`,
 `infra/iam/README.md` and `twa/README.md`.
 

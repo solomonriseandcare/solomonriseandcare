@@ -17,7 +17,7 @@ CloudShell (in the console, signed in with an administrator role), after
 | Instance role and its permissions | [`infra/iam/README.md`](../infra/iam/README.md) |
 | Google Play wrapper and `assetlinks.json` | [`twa/README.md`](../twa/README.md) |
 | Monthly costs | [`docs/COSTS.md`](COSTS.md) |
-| Why things are set up this way | [`docs/DECISIONS.md`](DECISIONS.md) §31 |
+| Why things are set up this way | [`docs/DECISIONS.md`](DECISIONS.md) §36 |
 
 ## Health checks
 

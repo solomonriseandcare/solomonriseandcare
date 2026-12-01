@@ -1,0 +1,66 @@
+<%#
+  Admin → Data → Delete a row (§9.14 safeguards). This page is the confirmation: it
+  says what Delete does for this table (soft where history matters, for good
+  otherwise) and, for a delete for good, lists every row that still uses this one, in
+  which case there is no Delete button, only the way to those rows. A row this table
+  never deletes (a timeline entry the CRM keeps, a profile that was public) says why,
+  with no button either. Tables whose delete records a withdrawal or a rejection ask
+  why.
+  Locals: table, preview { key, href, title, how, needsReason, refusal, blockers
+  [{label, one, count, rows [{title, href}], href}] }, reason, errors.
+%><%
+  const t = table;
+  const p = preview;
+  const blocked = p.blockers.length > 0;
+  const err = errors.reason ?? null;
+%>
+<p><a href="<%= p.href %>">← <%= p.title %></a></p>
+<header class="page-header">
+  <h1 class="page-header__title">Delete <%= p.title %>?</h1>
+  <p class="page-header__lede"><%= t.label %></p>
+</header>
+
+<% if (errors._form) { %>
+<div class="notice notice--error" role="alert" tabindex="-1" id="form-errors"><p><%= errors._form %></p></div>
+<% } %>
+
+<section class="admin-section" aria-labelledby="delete-what-title">
+  <h2 id="delete-what-title">What happens</h2>
+  <p><%= p.how %></p>
+</section>
+
+<% if (p.refusal) { %>
+<section class="admin-section" aria-labelledby="delete-kept-title">
+  <h2 id="delete-kept-title">This one can’t be deleted</h2>
+  <p><%= p.refusal %></p>
+  <p class="button-row"><a class="button" href="<%= p.href %>">Back to the <%= t.one %></a></p>
+</section>
+<% } else if (blocked) { %>
+<section class="admin-section" aria-labelledby="delete-blocked-title">
+  <h2 id="delete-blocked-title">It can’t be deleted yet</h2>
+  <p>Other records still use this <%= t.one %>. Change or remove them first, then come back.</p>
+  <ul>
+    <% for (const b of p.blockers) { %>
+    <li>
+      <% if (b.href) { %><a href="<%= b.href %>"><%= b.count %> <%= b.count === 1 ? b.one : b.label.toLowerCase() %></a><% } else { %><%= b.count %> <%= b.count === 1 ? b.one : b.label.toLowerCase() %><% } %>:
+      <%= b.rows.map((r) => r.title).join(', ') %><%= b.count > b.rows.length ? ` and ${b.count - b.rows.length} more` : '' %>
+    </li>
+    <% } %>
+  </ul>
+  <p class="button-row"><a class="button" href="<%= p.href %>">Back to the <%= t.one %></a></p>
+</section>
+<% } else { %>
+<form method="post" action="<%= p.href %>/delete" class="panel">
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <div class="field">
+    <label class="field__label" for="delete-reason"><%= p.needsReason ? 'Why?' : 'Why? (optional)' %></label>
+    <span class="field__help" id="delete-reason-help">Kept in the activity history<%= p.needsReason ? ' and with the record' : '' %>.</span>
+    <textarea class="control" id="delete-reason" name="reason" rows="3" maxlength="1000"<%= p.needsReason ? ' required' : '' %> aria-describedby="delete-reason-help<%= err ? ' delete-reason-error' : '' %>"<%- err ? ' aria-invalid="true"' : '' %>><%= reason %></textarea>
+    <% if (err) { %><p class="field__error" id="delete-reason-error"><%= err %></p><% } %>
+  </div>
+  <p class="button-row">
+    <button type="submit" class="button button--danger">Delete</button>
+    <a class="button" href="<%= p.href %>">Cancel</a>
+  </p>
+</form>
+<% } %>

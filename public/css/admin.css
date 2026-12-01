@@ -983,6 +983,13 @@ a:hover {
   margin: 0;
   overflow-wrap: anywhere;
 }
+/* Long stored values (settings, activity before/after on the Data screen) keep their
+   line breaks but wrap, so a phone never scrolls the whole page sideways. */
+.details-list pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 @media (max-width: 30rem) {
   .details-list {
     grid-template-columns: 1fr;

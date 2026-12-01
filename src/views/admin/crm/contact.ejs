@@ -1,0 +1,20 @@
+<%#
+  Admin → CRM → a record → Edit contact. Locals: contact, values, errors.
+%>
+<header class="page-header">
+  <h1 class="page-header__title">Edit <%= contact.name %></h1>
+  <p><a href="/admin/crm/<%= contact.recordId %>#contacts">Back to the record</a></p>
+</header>
+
+<%- include('_errors', { errors }) %>
+
+<form method="post" action="/admin/crm/<%= contact.recordId %>/contacts/<%= contact.id %>" class="panel" novalidate>
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <%- include('_contact-fields', { prefix: 'crm-contact', values, errors }) %>
+  <p class="field__help">Changing the email address changes which record future messages from that address join.</p>
+  <p class="button-row">
+    <button type="submit" class="button button--primary">Save contact</button>
+    <a class="button" href="/admin/crm/<%= contact.recordId %>#contacts">Cancel</a>
+  </p>
+</form>
+<script type="module" src="<%= asset('/js/admin/crm.js') %>"></script>

@@ -41,11 +41,11 @@ fixed** and the owning engineer replaces the body (then drops the mark here).
 | CMS | `src/services/{cms,versions}.js`, `src/middleware/cmsLocals.js`, `src/content/registry.js`, `src/content/pages/*.js` except `global.js`, `auth.js` and `emails.js` (so `_page.js`, `errors.js`, `forms.js` and the page modules) |
 | Settings | `src/services/settings.js` |
 | Public site | `src/routes/public.js`, `src/routes/site/*.js` except the inquiry form's and brand's rows, `src/routes/api/public.js` (the results API; the map-pins route is the Map pins row's), `src/views/layouts/{public,bare}.ejs`, `src/views/public/*.ejs` (including `error.ejs`; `home.ejs` with the Map tour row), `src/views/partials/public/*` except the Map tour row's `tour-*.ejs` (including `data/*`, the P3 figure, card, progress, story, business-figure and photo partials), `public/css/site.css`, `public/js/site/*` except `static-map.js`, `src/content/pages/global.js`, `src/data/countries.js` (the inquiry-form country and state lists) |
-| Admin | `src/views/layouts/admin.ejs`, `src/routes/admin/*.js` except `team.js`, `account.js` and the review, consent, stories, P4 and P5 rows, `src/routes/api/admin/*.js` except the P4 and P5 rows', `src/views/admin/*` except those rows' folders, `src/views/partials/admin/*`, `public/css/admin.css`, `public/js/admin/*` except `team.js` and those rows', `docs/ADMIN_GUIDE.md` |
+| Admin | `src/views/layouts/admin.ejs`, `src/routes/admin/*.js` except `team.js`, `account.js` and the review, consent, stories, P4, P5 and P6 rows, `src/routes/api/admin/*.js` except the P4, P5 and P6 rows', `src/views/admin/*` except those rows' folders, `src/views/partials/admin/*`, `public/css/admin.css`, `public/js/admin/*` except `team.js` and those rows', `docs/ADMIN_GUIDE.md` |
 | Review & approvals (P3) | `src/services/{reports,approvals,metrics}.js`, `src/services/approvals/*.js` (one file per inbox section), `src/routes/admin/{entries,approvals,metrics}.js`, `src/views/admin/{entries,approvals,metrics}/*`, `public/js/admin/entries.js`, admin Home's phase 3 parts (`src/routes/admin/home.js`, `src/views/admin/home.ejs`) |
 | People & consent (P3) | `src/routes/admin/consent.js`, `src/views/admin/consent/*`, `public/js/admin/consent.js`, the admin and withdrawal half of `src/services/consent.js` (the field half stays with Field app) |
 | Stories & businesses (P3) | `src/services/{stories,businesses}.js`, `src/routes/admin/{stories,businesses}.js`, `src/views/admin/{stories,businesses}/*`, `public/js/admin/stories.js`, `scripts/make-demo-images.mjs`, the Phase 3 section of `db/seed-demo.sql` |
-| Team & email | `src/routes/admin/{team,account}.js`, `src/views/admin/{team,account}/*`, `public/js/admin/team.js`, `src/services/email.js`, `src/jobs/email.js`, `src/views/email/*`, `src/content/pages/emails.js` |
+| Team & email | `src/routes/admin/{team,account}.js`, `src/views/admin/{team,account}/*` (`team/confirm.ejs` is also the CRM export's confirmation page: keep its locals), `public/js/admin/team.js`, `src/services/email.js` (the digest half is the Business days row's), `src/jobs/email.js`, `src/views/email/*`, `src/content/pages/emails.js` |
 | Check-ins & projects | `src/services/{checkins,progress,projects}.js`, `src/jobs/checkins.js`, `src/routes/admin/projects.js`, `src/routes/api/admin/checkins.js`, `src/views/admin/projects/*`, `public/js/admin/{checkins,projects}.js` (the Admin area rows above exclude these) |
 | Field app | `src/routes/api/field.js`, `src/services/{sync,consent,media}.js` (`media.js` validation and insert-only storage; the media library row below extends it), `public/field/*` except `public/field/icons/**` (brand kit), `public/js/map/coastline.js` (the shared basemap; the P5 tour imports it) |
 | Inquiry form (P4) | `src/views/partials/public/inquiry-form.ejs`, `public/js/site/forms.js`, `src/routes/site/inquiries.js`, `src/services/{crm,spam}.js` (P6 extends `crm.js`), `src/content/pages/forms.js`, `tests/api/forms.test.js` |
@@ -56,6 +56,10 @@ fixed** and the owning engineer replaces the body (then drops the mark here).
 | Map tour (P5) | `public/js/map/{core,art,canvas,connector,tour}.js`, `public/css/tour.css`, `src/views/partials/public/tour-{stage,list,svg-defs,icon}.ejs`, Home's tour (`src/views/public/home.ejs`, `src/content/pages/home.js`), the project page's static map (`public/js/site/static-map.js`), `tests/fixtures/prototype/index.html` (Appendix C byte for byte; never edit), `docs/TOUR_COMPARISON.md`, `docs/img/tour/*`, `tests/e2e/{tour,pin-flow}.spec.js`, `tests/e2e/helpers/tour.js`, `scripts/art-export.mjs` and the generated `-- >>> map illustrations` section of `db/seed.sql` (§7.9's six scenes in the media library; never hand-edit it: change `art.js` and run `node scripts/art-export.mjs`), `tests/api/map-art.test.js` |
 | Map pins (P5) | `src/services/{pins,approvals-pins}.js`, `src/services/approvals/map-pins.js`, `src/routes/api/admin/map-pins.js`, the `GET /map-pins` route in `src/routes/api/public.js`, the §7.14 section of `db/seed-demo.sql`, `tests/api/pins.test.js` |
 | Pin editor (P5) | `src/routes/admin/map.js`, `src/views/admin/map/*`, `public/js/admin/pins.js`, `public/css/pin-editor.css`, `tests/api/admin-map.test.js` |
+| CRM screen (P6) | `src/routes/admin/crm.js`, `src/views/admin/crm/*`, `public/js/admin/crm.js`, the staff half of `src/services/crm.js` (from "Staff half (phase 6)" down; the intake above it is the Inquiry form row's), admin Home's phase 6 parts (`src/routes/admin/home.js`, `src/views/admin/home.ejs`), the Phase 6 section of `db/seed-demo.sql`, `tests/api/crm.test.js` |
+| Business days & digest (P6) | `src/services/holidays.js`, `src/jobs/holidays.js`, the digest half of `src/services/email.js` (`buildOverdueDigest`, `sendOverdueDigest`) and its `digest.send` registration in `src/jobs/email.js`, `registerJob`'s `atBoot` option in `src/jobs.js`, `tests/api/{holidays,jobs}.test.js` |
+| CRM exports (P6) | `src/services/csv.js`, `src/routes/admin/crm-export.js`, `tests/api/csv.test.js` |
+| Data screen (P6) | `src/admin/tables.js`, `src/services/data.js`, `src/routes/admin/data.js`, `src/routes/api/admin/data.js`, `src/views/admin/data/*`, `public/js/admin/data.js`, `tests/api/data-screen.test.js` |
 | Media serving | `src/routes/media.js` |
 | Deploy | `src/routes/wellKnown.js`, `.platform/`, `.ebextensions/`, `infra/`, `certs/`, `docs/PERFORMANCE.md` (started in P5 with Home's figures; P8/P9 re-measure on the deployed site and add every page) |
 | Tests | each area owns `tests/api/<area>.test.js` and `tests/e2e/<area>.spec.js`; the phase 4 acceptance tests (`tests/api/{content-coverage,contrast}.test.js`, `tests/e2e/{owner,nav,a11y-public}.spec.js`) guard every area; shared (change with care): `tests/helpers/*`, `tests/fixtures/*` (rebuilt by `make-fixtures.mjs`), and the e2e infrastructure `playwright.config.js`, `tests/e2e/global-{setup,teardown}.js`, `tests/e2e/helpers/*`, `tests/e2e/fixtures/*` |
@@ -114,7 +118,9 @@ One Knex instance, connected as `srca_app` (no DDL; audit_log is SELECT/INSERT o
   spend ~350 ms compiling a sub-millisecond query.
 
 ### Logger — `req.log` in requests, `import logger from '../logger.js'` elsewhere
-Never log passwords, tokens, session ids, email bodies or beneficiary data.
+Never log passwords, tokens, session ids, email bodies or beneficiary data. Log errors
+that may quote a recipient (SES, `email_log` inserts) through `services/email.js`
+`loggableError(err)` (addresses masked), never as the raw `err`.
 
 ### Auth — `src/middleware/auth.js`
 | Export | Behaviour |
@@ -268,6 +274,21 @@ writes `email_log`. Subject and body are CMS keys `emails.<templateKey>.subject`
 template's tokens). `EMAIL_MODE=log` logs instead of sending (full text outside
 production only); reserved example domains (`example.org`, `*.test`, …) are never sent to
 SES. `renderEmail(templateKey, data, textOverride)` renders a draft for previews.
+Templates: §13's nine plus `crm_reply` (the CRM's reply wrapper: `{name}`, `{message}`,
+`{sender}`; its starting texts are the blocks `emails.crm_reply.starter_<key>`,
+`REPLY_STARTER_TEXTS` / `replyStarterKey` in `src/content/pages/emails.js`). Blocks a
+template declares under `emails.<template>.` beyond `subject` and `body` are edited on
+that template's Website → Emails screen, below the message. The digest (§12): `buildOverdueDigest({now})` →
+`{date, days, recipients: [{to, name, inquiryCount, checkinCount, projectCount, data}]}`
+(no email sent) and `sendOverdueDigest({now})` → `{date, sent, skipped, failed}`. An
+overdue inquiry goes to `crm.notificationRecipients(record owner ?? type's default
+owner)`; overdue check-ins (projects have no owner) to the notification email or every
+admin. Minimal data (§15): inquiry number, kind and dates only. One digest per person
+per staff day, tracked in `email_log` (`related_type 'digest'`, `related_id` = the
+staff date): sent or logged ones are skipped on a re-run, failed ones retried. Every
+phrase of the digest's `{summary}` is a CMS text block, `emails.overdue_digest.*`
+(`DIGEST_LINES` in `src/content/pages/emails.js`, with `_one` variants for 1); the
+shared-inbox greeting is `emails.overdue_digest.shared_inbox_greeting`.
 
 ### Errors — `src/middleware/errors.js`
 `throw new HttpError(status, code, message?, details?)` (or `httpError(...)`). API
@@ -356,12 +377,17 @@ folder (`/brand/v1/…`): when the artwork changes, bump `BRAND_VERSION` in
 `/vendor/maplibre-gl/maplibre-gl.{js,css}`, `/vendor/lenis/lenis.min.js` (sets `window.Lenis`).
 
 ### Jobs — `src/jobs.js`
-`registerJob(name, schedule, fn)`, `runJobNow(name)`, `startJobs()`, `loadJobs()`,
-`listJobs()`. Put registrations in `src/jobs/<area>.js` (auto-loaded). Registered so
-far: `invites.expire` (hourly; records each sign-up link that ran out unused as
+`registerJob(name, schedule, fn, { atBoot })`, `runJobNow(name)`, `startJobs()`,
+`loadJobs()`, `listJobs()`. Put registrations in `src/jobs/<area>.js` (auto-loaded).
+`atBoot: async () => boolean` also runs the job once just after `startJobs()` when it
+answers true (not awaited, under the same lock and hold as a scheduled run). Registered
+so far: `invites.expire` (hourly; records each sign-up link that ran out unused as
 `user.invite_expire`, since a link already stops working at `expires_at`),
-`email_log.prune` (weekly; deletes rows older than 180 days) and `checkins.generate`
-(daily 02:00 staff time; `generateAllCheckins()` in `services/checkins.js`). Schedules:
+`email_log.prune` (weekly; deletes rows older than 180 days), `checkins.generate`
+(daily 02:00 staff time; `generateAllCheckins()` in `services/checkins.js`),
+`holidays.refresh` (daily 03:00 UTC, and at start-up while `holidays` is empty;
+`refreshHolidays()`) and `digest.send` (daily 08:00 staff time;
+`sendOverdueDigest()` in `services/email.js`). P7 adds the milestones job. Schedules:
 `{every:'day', at:'02:00', tz:'staff'|'UTC'|<zone>}`, `{every:'hour', minute:0}`,
 `{every:'week', day:'sun', at:'04:00', tz}`. Each run holds `pg_try_advisory_lock` so
 only one instance runs it; jobs must still be idempotent. Jobs never start under
@@ -676,6 +702,117 @@ sends a point only when the form moved it, with the loaded point as `fromLat`/`f
 The media picker's `requireDescription: true` (used here) asks for a new upload's
 description before its file.
 
+### Business days — `src/services/holidays.js` (§9.4, §12, §14)
+The one clock for "waiting too long". Business days are Settings → Business days in
+the staff time zone, minus US public holidays stored in `holidays` (never read from the
+API during a request). `getBusinessCalendar()` → a calendar with synchronous `dayOf`,
+`today(now)`, `isBusinessDay`, `addBusinessDays(day, n)`, `businessDaysBetween(from,
+to)` (counts (from, to]: same day 0, Friday → Monday 1), `responseDueDate(submittedAt,
+days)`, `isResponseOverdue(submittedAt, days, now)` and `responseOverdueCutoff(days,
+now)` → `{lastOverdueDay, submittedBefore}`; async wrappers with the same names take
+`{calendar, days, now}` (days default: Settings → Inquiry response limit).
+**Overdue** = not spam, `first_staff_response_at` null, and `submitted_at <
+(await responseOverdueCutoff()).submittedBefore`: the CRM list's badge and filter, the
+record page, admin Home's red card, the exports and the digest all use it.
+**Example data on staff screens (§2.3), one rule:** figures that ask for attention
+(admin Home's cards and key metrics, the 08:00 digest) leave example rows out while
+`show_example_data` is off (SQL `srca_show_example_data() or not is_example`); lists,
+record pages and exports keep showing them with their "Example" label, and a Home card
+whose list shows more says how many example rows it left out (`extra`). A reply is
+due by the end of the Nth business day after the staff day it arrived, and overdue from
+the next day on, weekends included. `makeCalendar({tz, businessDays, holidays})` for
+tests and loops; `startOfDayIn(tz, day)`, `dayIn(tz, instant)`. `refreshHolidays()`
+(this year and next from the Nager.Date v4 API, the legacy v3 one as fallback, 5 s
+timeout; never throws, never deletes, keeps stored rows on failure; with nothing
+stored the calendar counts weekends only), `holidaysMissing()`. The holiday list is
+cached 60 s per instance: tests that insert holidays call `clearHolidayCache()`.
+
+### CRM — `src/services/crm.js` staff half (§9.4), screens at `/admin/crm`
+Statuses `RECORD_STATUSES` / `STATUS_LABELS` (New → Contacted → In conversation →
+Partner/Donor → Closed, one step at a time, Closed from anywhere, a closed record
+reopens as New): `nextStatuses(status)`, `changeStatus(id, {status, from}, opts)` (409
+when `from` is not the current status). Every write takes `opts = {req}` or `{user}`
+and leaves a timeline note (`crm_notes`) and bumps `last_activity_at`; ones that change
+what the public sees, remove or send something also audit `crm.<verb>`
+(`record_create, record_update, status_change, owner_change, partner_update,
+note_update, reply_send, contact_create, contact_update, contact_primary,
+contact_delete, contact_move, suggestion_dismiss, inquiry_spam, inquiry_not_spam`).
+- List: `crmClock(now?)` (`{now, days, submittedBefore, calendar, today}`),
+  `parseRecordFilters(query)` (keys `RECORD_FILTER_KEYS`: `q, type, status, pillar,
+  owner=<id>|me|none, awaiting, waiting, spam, from, to`; bad values dropped),
+  `recordFilterParams(f)` (the query string for links), `applyRecordFilter(qb, f,
+  clock, {user})` on `crm_records as r`, `applyInquiryFilter(qb, f, clock, alias)` (a
+  record matches when one inquiry meets every inquiry condition), `listRecords(f,
+  {page, user})` (50 a page, `CRM_PAGE_SIZE`), `listSpam`, `countSpam`,
+  `ownerFilterChoices`. The list remembers its filter in the `srca_admin_prefs` cookie
+  (JSON `{crm: '<query string>'}`, Path=/admin, HttpOnly, SameSite=Lax, 180 days);
+  the Spam view and page number are never remembered.
+- Record: `getRecord(id)`, `createRecord`, `updateRecordDetails`, `assignOwner` /
+  `assignableOwners()` (active admins and editors), `updatePartnerListing` (About →
+  Current partners), `addNote`, `editNote` (notes and call notes only),
+  `logCallOrMeeting(id, {body, answers: 'all'|'none'|<inquiryId>})` → `{noteId,
+  answered}`, `sendReply(id, {contactId, answers, body})` (template `crm_reply`,
+  starting texts `replyStarters()`: the published words of the CMS blocks
+  `replyStarterKey(key)` = `emails.crm_reply.starter_<key>`, shipped as
+  `REPLY_STARTERS`; text still holding `[square brackets]` is refused;
+  a failed send records nothing). A call or a reply is the staff response: it sets
+  `first_staff_response_at` on the inquiries it answers, and a later one never moves it.
+- Contacts: `addContact`, `updateContact`, `makePrimaryContact`, `removeContact` (only
+  someone who never sent an inquiry or application), `moveContact(id, contactId,
+  {targetRecordId})` (their inquiries follow; an emptied record is removed),
+  `keepSeparate` (answers the "Add {name} as another contact on {record}?" suggestion,
+  which points at the matching record's latest inquiry, `possible_duplicate_of`, or at a
+  record added by hand that has none, `possible_duplicate_record_id`; never both).
+  `setInquirySpam(id, inquiryId, spam)`: spam is flagged, never deleted; "not spam" on
+  a record only spam made gives it the type's default owner, as the intake would have.
+  Deleting a CRM record, contact or inquiry audits which row went, never the person's
+  details (`docs/PRIVACY_POLICY.md`).
+  `spamReasonForStaff(stored)`: the stored `spam_reason` without its rule key, as staff
+  read it (record page, Spam tab, Inquiries export).
+- Admin Home: `inquiryCounts()` → `{waiting, overdue, examplesLeftOut: {waiting,
+  overdue}, days}` (records, as the CRM list counts them; example inquiries only while
+  `show_example_data` is on), `responseTimes({days: 30})` (median first response in
+  business days and % answered within the limit, same example rule).
+
+### CRM exports — `src/routes/admin/crm-export.js`, `src/services/csv.js` (§9.4)
+`GET /admin/crm/export/{records|contacts|inquiries}?<list filter>` is the confirmation
+page (row count, the filter in words; Team's `admin/team/confirm` view); `POST` on the
+same address streams the file. Both `requireCan('crm.export')` (admin) and
+`requireRecentMfa(15)`; the download writes `crm.export_csv` (filter and row count)
+before the first byte, and reads count and rows in one read-only REPEATABLE READ
+snapshot. The filter travels only in the address: the CRM list links its buttons with
+`recordFilterParams` of the effective (remembered) filter. `csv.js`: `neutralizeFormula`
+(a text cell starting `= + - @`, tab or CR gets a leading `'`), `csvCell`, `csvRow`,
+`csvChunks`, `toCsv`, `csvFilename`, `sendCsv(res, {filename, columns, rows})` (UTF-8
+BOM, CRLF, RFC 4180 quoting, `Cache-Control: private, no-store`), `cursorRows(trx,
+query)` (a server-side cursor, 500 rows a fetch).
+
+### Data screen — `/admin/data`, `/api/admin/data/:table` (§9.14, admin only)
+`src/admin/tables.js` describes every table and column (plain labels, input types,
+CHECK limits and choices, references, read-only, fixed and secret columns, and each
+action as offered or a written reason). **Add a descriptor in the same change as any
+`db/schema.sql` table or column**: `data-screen.test.js` compares it with the database.
+Writes go through `src/services/data.js` `HOOKS`, keyed by table name: a table with a
+main-screen service writes through it (route a new table to its service there);
+publishable records and `*_versions` save a new draft through the kind's own save
+(`projects.saveProjectText`, `businesses.saveBusinessText`, `metrics.saveMetricText`,
+`stories.saveStoryText`, `pins.updatePin`, `approvals-website.saveBlock`; never
+publish); other tables are written directly with their audit row. A hook may add
+`update.check` (refusals known before anything is written) and `previewDelete`
+(`{ blockers }` or `{ refusal }` for the confirmation page). A change refused part-way
+audits what was written (`data.update`, `after.partial: true`) and says so; a create
+whose text is refused after a service made the record returns 201 with `warning`. Every
+write also audits `data.create|update|delete`. Deletes are soft where the main screen's are;
+a hard delete is refused (409 `in_use`) while rows refer to it, following ON DELETE
+CASCADE chains, and the refusal names them. Changes to sign-in tables need a sign-in
+code from the last 15 minutes. The JSON API's shapes and errors are in the header of
+`src/routes/api/admin/data.js`. Exceptions (405 `not_offered` with the reason):
+`audit_log` read-only, `session` and `media_blobs` hidden, secret columns never selected;
+field entries and the check-ins they cover are not added here (field app only);
+inquiries are never deleted, and their `submitted_at` is fixed once added (reply times
+count from it); CRM timeline entries other than written notes are kept; a business
+profile that was public is taken off the website, not deleted.
+
 ## 5. How to add…
 
 - **An admin area:** create `src/routes/admin/<area>.js` that default-exports a
@@ -731,6 +868,9 @@ description before its file.
   specs that set up their own project; `field` must keep exactly the example
   projects (the offline spec counts them).
 - **A job:** `src/jobs/<area>.js` calling `registerJob(...)`.
+- **A table or column:** `db/schema.sql`, its descriptor in `src/admin/tables.js`, and,
+  when a main screen writes it through a service, a `HOOKS` entry in
+  `src/services/data.js` (the Data screen then uses that service too).
 - **An Approvals section** (§9.3): add `src/services/approvals/<name>.js` whose default
   export is a source (shape under Contracts → Approvals inbox). No other edit.
 

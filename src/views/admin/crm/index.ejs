@@ -1,0 +1,151 @@
+<%#
+  Admin → CRM, the records list (§9.4): Name, Type, Status, Owner, Pillars of interest
+  and Last activity, 50 to a page, with the "Awaiting response" badge on any record
+  whose inquiry has waited longer than the response limit. The filters are a plain GET
+  form (so a filtered list can be bookmarked); the route remembers them in the
+  srca_admin_prefs cookie. Admins also get the three CSV exports, each carrying this
+  filter (src/routes/admin/crm-export.js).
+  Locals: filters, summary[], anyFilter, types, pillars, owners, statuses, days, total,
+  page, pageCount, prevHref, nextHref, rows, spamCount, canEdit, exportLinks|null.
+%><%
+  const sel = (a, b) => (String(a ?? '') === String(b) ? ' selected' : '');
+%>
+<header class="page-header">
+  <h1 class="page-header__title">CRM</h1>
+  <% if (canEdit) { %><p class="page-header__actions"><a class="button button--primary" href="/admin/crm/new">Add a record</a></p><% } %>
+  <p class="page-header__lede">Everyone who has contacted SRCA, and partners added by hand. Open a record to read its inquiries, reply and keep notes.</p>
+</header>
+
+<%- include('_tabs', { current: 'records', spamCount }) %>
+
+<%# Folded away until it is needed, so the list is the first thing on the screen; open
+    while a filter is on, so what is applied can be seen and changed. %>
+<details class="panel"<% if (anyFilter) { %> open<% } %>>
+<summary>Filter the list</summary>
+<form method="get" action="/admin/crm" role="search" aria-label="Filter the CRM list" data-crm-filters>
+  <input type="hidden" name="filter" value="1">
+  <div class="field">
+    <label class="field__label" for="filter-q">Search</label>
+    <span class="field__help" id="filter-q-help">A name, email address, organization or words from a message.</span>
+    <input class="control" id="filter-q" name="q" type="search" maxlength="100" value="<%= filters.q ?? '' %>" aria-describedby="filter-q-help">
+  </div>
+  <div class="field">
+    <label class="field__label" for="filter-type">Type</label>
+    <select class="control" id="filter-type" name="type">
+      <option value="">Any type</option>
+      <% for (const t of types) { %><option value="<%= t.key %>"<%- sel(filters.type, t.key) %>><%= t.label %></option><% } %>
+    </select>
+  </div>
+  <div class="field">
+    <label class="field__label" for="filter-status">Status</label>
+    <select class="control" id="filter-status" name="status">
+      <option value="">Any status</option>
+      <% for (const s of statuses) { %><option value="<%= s.key %>"<%- sel(filters.status, s.key) %>><%= s.label %></option><% } %>
+    </select>
+  </div>
+  <div class="field">
+    <label class="field__label" for="filter-pillar">Interested in</label>
+    <select class="control" id="filter-pillar" name="pillar">
+      <option value="">Any area of work</option>
+      <% for (const p of pillars) { %><option value="<%= p.key %>"<%- sel(filters.pillar, p.key) %>><%= p.name %></option><% } %>
+    </select>
+  </div>
+  <div class="field">
+    <label class="field__label" for="filter-owner">Looked after by</label>
+    <select class="control" id="filter-owner" name="owner">
+      <option value="">Anyone or nobody</option>
+      <option value="me"<%- sel(filters.owner, 'me') %>>Me</option>
+      <option value="none"<%- sel(filters.owner, 'none') %>>Nobody yet</option>
+      <% for (const o of owners) { %><option value="<%= o.id %>"<%- sel(filters.owner, o.id) %>><%= o.name %><%= o.active ? '' : ' (no longer on the team)' %></option><% } %>
+    </select>
+  </div>
+  <fieldset class="fieldset">
+    <legend class="fieldset__legend">Replies</legend>
+    <ul class="check-list">
+      <li class="check"><input type="checkbox" id="filter-awaiting" name="awaiting" value="1"<% if (filters.awaiting) { %> checked<% } %>><label for="filter-awaiting">Awaiting response only: waiting over <%= days %> business <%= days === 1 ? 'day' : 'days' %></label></li>
+      <li class="check"><input type="checkbox" id="filter-waiting" name="waiting" value="1"<% if (filters.waiting) { %> checked<% } %>><label for="filter-waiting">Not answered yet, however long</label></li>
+    </ul>
+  </fieldset>
+  <fieldset class="fieldset">
+    <legend class="fieldset__legend">Inquiry received between</legend>
+    <p class="field__help" id="filter-dates-help">For a record added by hand, the day it was added.</p>
+    <div class="field">
+      <label class="field__label" for="filter-from">From</label>
+      <input class="control" id="filter-from" name="from" type="date" value="<%= filters.from ?? '' %>" aria-describedby="filter-dates-help">
+    </div>
+    <div class="field">
+      <label class="field__label" for="filter-to">To</label>
+      <input class="control" id="filter-to" name="to" type="date" value="<%= filters.to ?? '' %>" aria-describedby="filter-dates-help">
+    </div>
+  </fieldset>
+  <p class="button-row">
+    <button type="submit" class="button button--primary">Show records</button>
+    <% if (anyFilter) { %><a class="button" href="/admin/crm?filter=1">Clear the filters</a><% } %>
+  </p>
+</form>
+</details>
+
+<section class="admin-section" aria-labelledby="crm-list-title">
+  <h2 id="crm-list-title"><%= anyFilter ? 'Matching records' : 'All records' %> (<%= total %>)</h2>
+  <% if (anyFilter) { %><p data-crm-summary>Showing records <%= summary.join(', ') %>. This filter is remembered on this computer. <a href="/admin/crm?filter=1">Clear the filters</a></p><% } %>
+  <% if (exportLinks) { %>
+  <p class="button-row">
+    <span>Download as a spreadsheet (CSV):</span>
+    <% for (const link of exportLinks) { %><a class="button" href="<%= link.href %>"><%= link.label %></a><% } %>
+  </p>
+  <% } %>
+  <% if (rows.length) { %>
+  <div class="table-wrap">
+    <table class="table">
+      <caption class="visually-hidden">CRM records, most recent activity first</caption>
+      <thead>
+        <tr>
+          <th scope="col">Name</th>
+          <th scope="col">Type</th>
+          <th scope="col">Status</th>
+          <th scope="col">Owner</th>
+          <th scope="col">Pillars of interest</th>
+          <th scope="col">Last activity</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% for (const r of rows) { %>
+        <tr data-record-id="<%= r.id %>">
+          <th scope="row">
+            <a href="/admin/crm/<%= r.id %>"><%= r.name %></a>
+            <% if (r.overdueCount) { %><span class="badge badge--danger" data-awaiting>Awaiting response</span><% } else if (r.waitingCount) { %><span class="badge badge--waiting">Not answered yet</span><% } %>
+            <% if (r.isPartner) { %><span class="badge badge--ok">Partner on the website</span><% } %>
+            <% if (r.isExample) { %><span class="badge badge--example">Example</span><% } %>
+            <% if (r.contactName) { %><br><span class="field__help"><%= r.contactName %></span><% } %>
+          </th>
+          <td><%= r.typeLabel %><br><span class="field__help"><%= r.kindLabel %></span></td>
+          <td><%= r.statusLabel %></td>
+          <td><%= r.ownerName ?? 'Nobody yet' %></td>
+          <td><%= r.pillars.length ? r.pillars.join(', ') : '—' %></td>
+          <td><%= r.lastActivityText %></td>
+        </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+  <% if (pageCount > 1) { %>
+  <nav aria-label="Pages of records">
+    <p class="button-row">
+      <% if (prevHref) { %><a class="button" href="<%= prevHref %>">Previous page</a><% } %>
+      <span>Page <%= page %> of <%= pageCount %></span>
+      <% if (nextHref) { %><a class="button" href="<%= nextHref %>">Next page</a><% } %>
+    </p>
+  </nav>
+  <% } %>
+  <% } else if (anyFilter) { %>
+  <%- include('../../partials/admin/empty', {
+        emptyTitle: 'No records match.',
+        emptyText: 'Try fewer filters, or check the spelling of what you searched for.',
+        emptyAction: { href: '/admin/crm?filter=1', label: 'Clear the filters' } }) %>
+  <% } else { %>
+  <%- include('../../partials/admin/empty', {
+        emptyTitle: 'No records yet.',
+        emptyText: 'When someone sends the form on the website, their inquiry and a record appear here. You can also add a partner who never used the form.',
+        emptyAction: canEdit ? { href: '/admin/crm/new', label: 'Add a record' } : undefined }) %>
+  <% } %>
+</section>

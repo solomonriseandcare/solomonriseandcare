@@ -604,7 +604,7 @@ Notes:
   the `MAIL_FROM=` line below to that full form and paste f.3 and f.4 (or apply it with
   `update-environment`, end of (k)); if Beanstalk rejects it, go back to the bare
   address. The lasting fix is a small code change, recorded in
-  [`../docs/DECISIONS.md`](../docs/DECISIONS.md) §31: a `MAIL_FROM_NAME` property
+  [`../docs/DECISIONS.md`](../docs/DECISIONS.md) §36: a `MAIL_FROM_NAME` property
   without `&` (for example `Solomon Rise and Care Association`) that the app combines
   with the address.
 
@@ -1300,7 +1300,7 @@ Deployments use `RollingWithAdditionalBatch` with batches of one
 (`.ebextensions/01-options.config`): a new instance starts first, so the site stays up
 while the environment runs a single instance. Plain `Rolling`, the literal value for
 spec 17.6's "rolling deployment policy", would take the only instance out of service
-for each deploy; the choice is recorded in `docs/DECISIONS.md` §31.
+for each deploy; the choice is recorded in `docs/DECISIONS.md` §36.
 
 **Rollback** to an earlier version (the bundles stay in S3):
 

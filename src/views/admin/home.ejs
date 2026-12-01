@@ -4,11 +4,14 @@
 
   Slots for later phases (not shown until their data and rules exist, never as
   stand-in numbers):
-    - Card "Inquiries waiting over 5 business days" (red): needs the CRM's business-day
-      clock with holidays and the staff time zone (phase 6).
-    - Key metric: median first staff response time over the last 30 days in business
-      days, and "% answered within 5 business days" (phase 6).
     - Recent activity, for people who can see Activity history.
+
+  Phase 6 (CRM, people who can see the CRM only): the "New inquiries" card and the red
+  "Inquiries waiting over N business days" card (counts of CRM records, as the list they
+  open; `extra` says how many example records the list shows beyond the count once
+  example data is hidden), and responseMetric {periodDays,
+  limitDays, received, answered, medianDays, pct, onTime, decided, pending} from
+  services/crm.js responseTimes(): the key metric's first figure.
 
   Phase 4 (Website): the "Website changes waiting" card may carry `idleHint` (shown
   at 0) and `extra` {text, href}: saved website drafts nobody has published.
@@ -17,7 +20,9 @@
 
   Phase 3 locals (people who can see projects only): onSchedule {pct, kept, overdue}
   from services/progress.js overallOnSchedule(), and projects [{id, name, isExample,
-  progress, nextDueText}], the 5 most recently updated active projects.
+  progress, nextDueText}], the 5 most recently updated active projects. The "Check-ins
+  overdue" card's `extra`, like the CRM cards', counts example check-ins the list shows
+  beyond the number once example data is hidden.
 %>
 <header class="page-header">
   <h1 class="page-header__title"><%= greeting %></h1>
@@ -45,6 +50,28 @@
         emptyText: 'Use the menu to open the parts of the admin you work in.' }) %>
   <% } %>
 </section>
+
+<% if (responseMetric) { %>
+<%
+  const m = responseMetric;
+  const bd = (n) => `business ${n === 1 ? 'day' : 'days'}`;
+  const medianText = m.medianDays == null ? null : m.medianDays === 0 ? 'The same business day' : `${m.medianDays.toLocaleString('en-US', { maximumFractionDigits: 1 })} ${bd(m.medianDays)}`;
+%>
+<section class="admin-section panel" aria-labelledby="home-response-title" data-key-metric="inquiry-response-time">
+  <h2 id="home-response-title">How fast we answer inquiries</h2>
+  <% if (m.received === 0) { %>
+  <p>No inquiries arrived in the last <%= m.periodDays %> days, so there is nothing to measure yet.</p>
+  <% } else { %>
+  <dl class="details-list">
+    <dt>Median first reply</dt>
+    <dd data-metric="median"><% if (medianText) { %><span class="home-card__count"><%= medianText %></span><% } else { %>Not answered yet<% } %></dd>
+    <dt>Answered within <%= m.limitDays %> <%= bd(m.limitDays) %></dt>
+    <dd data-metric="pct"><% if (m.pct != null) { %><span class="home-card__count"><%= m.pct %>%</span><% } else { %>Too early to tell<% } %></dd>
+  </dl>
+  <p>Of the <%= m.received %> <%= m.received === 1 ? 'inquiry' : 'inquiries' %> received in the last <%= m.periodDays %> days (not counting spam), staff have answered <%= m.answered %>. <% if (m.decided) { %><%= m.onTime %> of <%= m.decided %> got a reply, call or meeting within <%= m.limitDays %> <%= bd(m.limitDays) %>.<% } %><% if (m.pending) { %> <%= m.pending %> still <%= m.pending === 1 ? 'has' : 'have' %> time left and <%= m.pending === 1 ? 'is' : 'are' %> not counted in the percentage yet.<% } %> Business days skip weekends and US public holidays.</p>
+  <% } %>
+</section>
+<% } %>
 
 <% if (onSchedule) { %>
 <section class="admin-section panel" aria-labelledby="home-on-schedule-title" data-key-metric="checkins-on-schedule">

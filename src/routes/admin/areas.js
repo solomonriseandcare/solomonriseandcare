@@ -147,7 +147,7 @@ export const ADMIN_AREAS = Object.freeze(
       href: '/admin/data',
       capability: 'data.manage',
       tip: 'Every table in the system, for fixes the other screens cannot make.',
-      guide: 'getting-around',
+      guide: 'using-the-data-screen',
       soon: 'Look up, add, change or remove any record in the system when the other screens cannot do it.',
     },
     {

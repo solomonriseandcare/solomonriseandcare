@@ -688,18 +688,22 @@ describe('CRM intake (§9.4, §21.1 #9)', () => {
     assert.equal(await contactSuggestionFor(a.id), null);
   });
 
-  test('a known organization added by hand gets the suggestion on the new record\'s timeline', async () => {
+  test('a known organization added by hand (no inquiry yet) gets the same suggestion, pointing at the record', async () => {
     const [handAdded] = await db('crm_records')
       .insert({ display_name: 'Island Builders Ltd', record_kind: 'organization', relationship_type: 'business', country_code: 'SB' })
       .returning('id');
     const email = uniqueEmail('builders');
     await send({ type: 'business', email, organization: 'Island Builders Ltd', name: 'Builder Person', giving_range: undefined });
     const [inquiry] = await inquiriesFor(email);
-    assert.notEqual(inquiry.record_id, handAdded.id);
-    assert.equal(inquiry.possible_duplicate_of, null);
-    const note = await db('crm_notes').where({ record_id: inquiry.record_id, kind: 'system' }).first();
-    assert.match(note.body, /Island Builders Ltd/);
-    assert.match(note.body, /Builder Person/);
+    assert.notEqual(inquiry.record_id, handAdded.id, 'never merged automatically');
+    assert.equal(inquiry.possible_duplicate_of, null, 'the record has no inquiry to point at');
+    assert.equal(inquiry.possible_duplicate_record_id, handAdded.id);
+    assert.deepEqual(await contactSuggestionFor(inquiry.id), {
+      contactId: inquiry.contact_id,
+      contactName: 'Builder Person',
+      recordId: handAdded.id,
+      recordName: 'Island Builders Ltd',
+    });
   });
 
   test('a known contact under a new organization name is matched by email, not by name', async () => {

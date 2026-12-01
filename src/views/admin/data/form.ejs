@@ -1,0 +1,67 @@
+<%#
+  Admin → Data → Add or Change a row (§9.14). Only the columns a person may type into
+  are inputs; the rest of the row is listed underneath as it is. For a publishable
+  record (§5.1) the public text has its own group: changing it saves a new draft
+  version, published later from the main screen, so nothing on the website changes
+  from here. A refused form comes back with what was typed and a message under each
+  box. expectedUpdatedAt makes a save on top of someone else's change fail plainly.
+  Locals: table, form (services/data.js formModel), action, cancelHref, errors.
+%><%
+  const t = table;
+  const count = Object.keys(errors).filter((k) => k !== '_form').length;
+%>
+<p><a href="<%= cancelHref %>">← <%= form.mode === 'create' ? t.label : form.title %></a></p>
+<header class="page-header">
+  <h1 class="page-header__title"><%= title %></h1>
+  <p class="page-header__lede"><%= t.label %>: <%= t.about %></p>
+</header>
+
+<% if (t.mainScreen) { %>
+<p class="notice">This is usually done on <a href="<%= t.mainScreen.href %>"><%= t.mainScreen.label %></a>. A change here follows the same rules.</p>
+<% } %>
+
+<% if (form.formError || count) { %>
+<div class="notice notice--error" role="alert" tabindex="-1" id="form-errors">
+  <p><%= form.formError ?? 'Please fix the highlighted parts below.' %></p>
+</div>
+<% } %>
+
+<form method="post" action="<%= action %>" class="panel" novalidate>
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <% if (form.expectedUpdatedAt) { %><input type="hidden" name="expectedUpdatedAt" value="<%= form.expectedUpdatedAt %>"><% } %>
+
+  <% if (form.fields.length) { %>
+  <% for (const f of form.fields) { %><%- include('_field', { f }) %><% } %>
+  <% } else if (!form.versionFields.length) { %>
+  <p>Nothing here can be changed.</p>
+  <% } %>
+
+  <% if (form.versionFields.length) { %>
+  <input type="hidden" name="_versionFields" value="1">
+  <fieldset class="fieldset">
+    <legend class="fieldset__legend">Public text</legend>
+    <p class="field__help"><%= form.mode === 'create' ? 'Saved as the first version.' : 'Changing any of this saves a new draft version. The website keeps showing the published version until someone publishes the draft on the main screen.' %></p>
+    <% for (const f of form.versionFields) { %><%- include('_field', { f }) %><% } %>
+  </fieldset>
+  <% } %>
+
+  <p class="button-row">
+    <button type="submit" class="button button--primary"><%= form.mode === 'create' ? `Add ${t.one}` : 'Save changes' %></button>
+    <a class="button" href="<%= cancelHref %>">Cancel</a>
+  </p>
+</form>
+
+<% if (form.fixed.length) { %>
+<section class="admin-section" aria-labelledby="data-fixed-title">
+  <h2 id="data-fixed-title">Not changed here</h2>
+  <p class="field__help">The system or a main screen keeps these up to date.</p>
+  <dl class="details-list">
+    <% for (const f of form.fixed) { %>
+    <dt><%= f.label %></dt>
+    <dd><% if (f.empty) { %><span class="field__help">Empty</span><% } else if (f.href) { %><a href="<%= f.href %>"><%= f.text %></a><% } else { %><%= f.text %><% } %></dd>
+    <% } %>
+  </dl>
+</section>
+<% } %>
+
+<script type="module" src="<%= asset('/js/admin/data.js') %>"></script>
