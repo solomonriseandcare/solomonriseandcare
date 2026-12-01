@@ -1,7 +1,8 @@
 // The client-content step (scripts/load-client-content.mjs, TEAM_INPUTS.md §4a): SRCA's
-// own text published as new CMS versions through the owner's services, the founders on
-// the board list without photos, and SRCA's photos in the media library as usable
-// website images. Run against this file's throwaway database with a small content
+// own text published as new CMS versions through the owner's services (About's mission
+// and history edited for one voice, DECISIONS §48), no one added to the board list (the
+// founders have their own section on About), and SRCA's photos in the media library as
+// usable website images. Run against this file's throwaway database with a small content
 // folder made here: two tiny JPEGs with no metadata (and their thumbnails) plus a
 // photos.json that also lists an internal photo and the founders' portrait, which must
 // be skipped without their files ever being read.
@@ -14,6 +15,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { parse } from 'node-html-parser';
 import { createTestApp } from '../helpers/app.js';
 import { createUser } from '../helpers/auth.js';
 import { makeJpeg } from '../fixtures/make-fixtures.mjs';
@@ -142,7 +144,7 @@ describe('client content loader', () => {
     assert.ok(!keys.includes('accountability.money.body'));
     assert.ok(!keys.includes('our_work.jobs.goals.body'));
     // The team chose the deck's staff count (110) for About.
-    assert.equal(blockOf('about.team.size').value, 'About 110 people work with SRCA');
+    assert.equal(blockOf('about.team.size').value, 'About 110 people work with SRCA.');
     // No page introduction is set: the team wants every page's introduction empty
     // (e40c5a9), so the pillar pages keep their empty default.
     assert.ok(!keys.some((k) => k.endsWith('.hero.intro')), 'no hero introduction is published');
@@ -187,13 +189,9 @@ describe('client content loader', () => {
       r.blocks.map((b) => [b.key, b.action]),
       content.BLOCKS.map((b) => [b.key, 'publish']),
     );
-    assert.deepEqual(
-      r.board.map((m) => [m.name, m.role, m.action]),
-      [
-        ['Corey Lindley', 'Co-founder', 'add'],
-        ['Janis Lindley', 'Co-founder', 'add'],
-      ],
-    );
+    // The founders have their own section on About, so the list gets no one, and the
+    // plan says so rather than printing an empty heading.
+    assert.deepEqual(r.board, []);
     assert.deepEqual(
       r.photos.map((p) => [p.file, p.action]),
       [
@@ -205,6 +203,8 @@ describe('client content loader', () => {
     );
     const out = lines.join('\n');
     assert.match(out, /DRY RUN/);
+    assert.ok(out.includes('Board and leadership members (about.board.members): none, the founders are on About › Our founders'), 'the plan says the board list gets no one');
+    assert.match(r.photos.find((p) => p.file === '42-founders-portrait.jpg').reason, /About uses the founders’ own photos/);
     for (const b of content.BLOCKS) assert.ok(out.includes(b.key), `the plan names ${b.key}`);
     assert.match(out, /\[needs-content placeholder\]/);
     for (const h of content.HELD_BACK) assert.ok(out.includes(h.what), 'the plan lists what is held back');
@@ -244,28 +244,17 @@ describe('client content loader', () => {
     assert.ok(stillNeeded.includes('our_work.jobs.goals.body'), 'job-creation goals still need SRCA content');
   });
 
-  test('SRCA’s words are published verbatim', async () => {
+  test('SRCA’s words are published (About’s mission and history as edited for one voice)', async () => {
     const text = async (key) => plain((await liveOf(key)).live.text_value);
-    const mission = await text('about.mission.body');
-    for (const sentence of [
-      'To uplift families in the Solomon Islands by bridging the gap between need and opportunity, empowering lives of dignity, faith, and self-reliance.',
-      'Solomon Rise and Care exists to serve vulnerable families and communities through:',
-      'Clean water initiatives, providing tanks, sinks, and sanitation facilities for healthier living.',
-      'Our mission is guided by gospel principles, humility, and a commitment to sustainable change, one family at a time.',
-      'Faith in Action: Every effort is rooted in gospel-centred service.',
-      'Family-Centred Support: Strong families are the foundation of strong communities.',
-      'Together, we rise with dignity, care with compassion, and strengthen communities through faith, service, and self-reliance.',
-    ]) {
-      assert.ok(mission.includes(sentence), `mission: ${sentence}`);
-    }
-    // Our history: the spec's founding-year sentence (CLIENT_CONTENT §3), then the bio.
-    const history = await text('about.history.body');
-    assert.ok(
-      history.startsWith(`${FOUNDED} Corey and Janis Lindley have spent decades helping families around the world build lives of dignity and self-reliance.`),
-      history.slice(0, 200),
+    // About is edited for one consistent voice (user request, 2026-12-01): the vision
+    // leads Our mission, and Our history tells the founding story without repeating it.
+    assert.equal(
+      await text('about.mission.body'),
+      'Solomon Rise & Care Association (SRCA) uplifts families in the Solomon Islands by bridging the gap between need and opportunity, so they can live with dignity, faith, and self-reliance.',
     );
-    assert.ok(SEED.mission.startsWith(FOUNDED), 'the founding sentence is the spec’s own');
-    assert.ok(history.includes('the proven principles of The 7 Habits® to create life-changing experiences for girls and women.'));
+    const history = await text('about.history.body');
+    assert.ok(history.startsWith('Corey and Janis Lindley founded SRCA in 2025, with the support of local Solomon Islanders.'), history.slice(0, 200));
+    assert.ok(SEED.mission.includes('established in 2025.'), 'the founding year is the spec’s own');
     assert.ok(history.endsWith('and they enjoy running, horse riding, golf, and spending time with their family.'));
     assert.equal(await text('about.legal.body'), 'Registered under the Charitable Trust Act (CT 134 of 2026).');
     const governance = await text('accountability.governance.body');
@@ -289,27 +278,11 @@ describe('client content loader', () => {
     }
   });
 
-  test('the board and leadership list has the two founders, published, without photos', async () => {
+  test('the board and leadership list gets no one: the founders have their own section on About', async () => {
     const list = await website.getList('about.board.members');
-    assert.deepEqual(
-      list.items.map((it) => [it.status, it.fields.name.live.textValue, it.fields.role.live.textValue, it.fields.photo.live.mediaId]),
-      [
-        ['published', 'Corey Lindley', 'Co-founder', null],
-        ['published', 'Janis Lindley', 'Co-founder', null],
-      ],
-    );
+    assert.deepEqual(list.items, []);
     for (const action of ['content.list_item_add', 'content.list_item_publish']) {
-      const rows = await db('audit_log').where({ action }).select('actor_label', 'actor_user_id');
-      assert.deepEqual(rows, [
-        { actor_label: LABEL, actor_user_id: null },
-        { actor_label: LABEL, actor_user_id: null },
-      ]);
-    }
-    // Their versions say where they came from, rather than "Starting text".
-    for (const it of list.items) {
-      const { versions } = await website.blockVersions(it.fields.name.key);
-      assert.equal(versions[0].changeNote, content.CHANGE_NOTE);
-      assert.equal(versions[0].savedBy, 'The system');
+      assert.equal(Number((await db('audit_log').where({ action }).count({ n: '*' }).first()).n), 0);
     }
   });
 
@@ -351,7 +324,15 @@ describe('client content loader', () => {
   test('the public pages show the new text', async () => {
     const about = (await request.get('/about').expect(200)).text;
     assert.ok(about.includes('Registered under the Charitable Trust Act (CT 134 of 2026).'));
-    assert.ok(about.includes('established in 2025'), 'About still gives the founding year');
+    // The founding year must be in what visitors read, not only in the meta description
+    // (which also says "established in 2025"): Our history opens with it.
+    const page = parse(about).querySelector('main');
+    const year = SEED.mission.match(/established in (\d{4})\./)[1];
+    const history = page.querySelector('[data-cms-key="about.history.body"]');
+    assert.ok(history, 'Our history is on the page');
+    assert.equal(history.hasAttribute('data-cms-placeholder'), false, 'no longer a placeholder');
+    assert.ok(history.text.includes(`Corey and Janis Lindley founded SRCA in ${year},`), 'About still gives the founding year, in Our history');
+    assert.ok(page.querySelector('[data-cms-key="about.mission.body"]').text.includes('uplifts families in the Solomon Islands'), 'Our mission leads with SRCA’s vision');
     assert.ok(about.includes('Corey Lindley'));
     assert.ok(about.includes('Janis Lindley'));
     assert.ok(about.includes('Together, we rise with dignity'));
@@ -400,7 +381,7 @@ describe('client content loader', () => {
     assert.equal(money.live.text_value, cms.sanitizeRich(REGISTRY_BY_KEY.get('accountability.money.body').default));
     const jobs = await liveOf('our_work.jobs.goals.body');
     assert.equal(jobs.row.is_placeholder, true);
-    assert.equal((await liveOf('about.team.size')).live.text_value, 'About 110 people work with SRCA', 'the team chose the deck’s staff count');
+    assert.equal((await liveOf('about.team.size')).live.text_value, 'About 110 people work with SRCA.', 'the team chose the deck’s staff count');
     const partners = await db('crm_records').where({ show_as_partner: true }).count({ n: '*' }).first();
     assert.equal(Number(partners.n), partnersBefore, 'no partner was added');
   });

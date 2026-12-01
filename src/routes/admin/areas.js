@@ -3,7 +3,7 @@
 // built from, so an area's name, address and who may open it are written down exactly
 // once.
 //
-// Two levels (DECISIONS §48, the navigation redesign):
+// Two levels (DECISIONS §49, the navigation redesign):
 //   - An AREA is a screen family with its own address, permission and "?" tip: CRM,
 //     Field entries, Photos & files, Team… Every area keeps the address and the guard
 //     it always had; moving it in the menus changes neither.
@@ -257,7 +257,7 @@ export function canOpenArea(user, area) {
  */
 
 /**
- * The everyday sidebar, in order (DECISIONS §48). Each menu lists the area's own
+ * The everyday sidebar, in order (DECISIONS §49). Each menu lists the area's own
  * address and the less common screens inside it, so nothing that used to be in the
  * sidebar, or a link row on an overview page, is more than one click away. The Map
  * editor is listed under Projects (where it belongs) and under Website (for editing

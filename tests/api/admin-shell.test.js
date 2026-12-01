@@ -37,7 +37,7 @@ const ALLOWED = {
   settings: ['admin'],
   account: ['admin', 'editor', 'viewer'],
 };
-// The seven everyday sidebar sections (DECISIONS §48) and who sees each: a section
+// The seven everyday sidebar sections (DECISIONS §49) and who sees each: a section
 // appears when the person may open at least one screen in it.
 const SECTIONS = {
   home: ['admin', 'editor', 'viewer'],
@@ -336,11 +336,11 @@ describe('Home (§9.2)', () => {
   });
 });
 
-// The navigation redesign (DECISIONS §48) moved screens into seven sections. Nothing
+// The navigation redesign (DECISIONS §49) moved screens into seven sections. Nothing
 // may become unreachable: every area a person may open must be one click from the
 // sidebar (the sidebar link, or the section menu of the screen it opens), and nothing
 // those menus offer may answer 403.
-describe('every screen stays reachable (DECISIONS §48)', () => {
+describe('every screen stays reachable (DECISIONS §49)', () => {
   const menuHrefs = (html) => {
     const nav = /<nav class="section-menu"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '';
     return [...nav.matchAll(/class="section-menu__link" href="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, '&'));

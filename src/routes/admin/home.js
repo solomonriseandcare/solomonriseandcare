@@ -1,6 +1,6 @@
 // Admin Home (§9.2): what needs attention today, as counts that link to their lists.
 //
-// Navigation redesign (DECISIONS §48): the cards are in two tiers. "Do these first"
+// Navigation redesign (DECISIONS §49): the cards are in two tiers. "Do these first"
 // holds the three kinds of work that go stale: inquiry replies past the limit, field
 // entries waiting for review and overdue check-ins. "Also waiting" holds the rest. A
 // line above both counts what waits in Needs review for this person, from the same

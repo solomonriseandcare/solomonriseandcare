@@ -1,6 +1,6 @@
 # Admin navigation: route and feature map
 
-The staff admin was reorganised on 2026-12-01 (DECISIONS §48). Fourteen sidebar
+The staff admin was reorganised on 2026-12-01 (DECISIONS §49). Fourteen sidebar
 entries became seven sections. **No screen, address, permission or action was
 removed.** Every screen keeps its address and guard; the sidebar now groups them, and
 each section shows a **section menu** (a row of links at the top of its screens) so

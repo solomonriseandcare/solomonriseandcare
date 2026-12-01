@@ -1,4 +1,4 @@
-// Needs review → "Inquiries waiting for a reply" (DECISIONS §48), order 5: the one
+// Needs review → "Inquiries waiting for a reply" (DECISIONS §49), order 5: the one
 // "reply needed" section. Everything else in Needs review waits on a decision.
 //
 // The rows are the CRM list's own "Not answered yet" filter (services/crm.js

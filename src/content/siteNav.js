@@ -6,7 +6,7 @@
 // One module, read by the public partials (partials/public/topbar.ejs and footer.ejs,
 // through app.locals.siteNav) and by the website editor (services/approvals-website.js),
 // so the editor's list of pages and the menus visitors use can be checked against each
-// other (DECISIONS §48) instead of being two lists that drift apart.
+// other (DECISIONS §49) instead of being two lists that drift apart.
 
 /**
  * Top bar. There is no separate "Home" item: the logo and name link to Home (team

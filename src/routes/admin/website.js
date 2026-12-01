@@ -1,4 +1,4 @@
-// Admin → Website (§8.3, §8.5, DECISIONS §48): the overview of every live page, page
+// Admin → Website (§8.3, §8.5, DECISIONS §49): the overview of every live page, page
 // made from records and piece of shared content, the visual editor ("Edit pages"), the keyboard-friendly
 // list of every text and image ("All text & images"), and an admin's review of changes
 // an editor sent for approval (Live vs Draft side by side, Approve, Send back with a
@@ -57,7 +57,7 @@ router.get('/website', requireCan('website.view'), async (req, res) => {
   if (page) return res.redirect(303, `/admin/website/text?page=${encodeURIComponent(page)}`);
   const [pages, perms, check, retired] = await Promise.all([editorPages(), permissions(req.user), siteCheck(), retiredCount()]);
   const totals = pages.reduce((t, p) => ({ drafts: t.drafts + p.drafts, placeholders: t.placeholders + p.placeholders, waiting: t.waiting + p.waiting }), { drafts: 0, placeholders: 0, waiting: 0 });
-  // Grouped by kind (DECISIONS §48): live pages, pages made from records, shared
+  // Grouped by kind (DECISIONS §49): live pages, pages made from records, shared
   // content, then anything the registry declares that no kind names yet.
   const groups = Object.values(CONTENT_KINDS)
     .map((k) => ({
@@ -76,7 +76,7 @@ router.get('/website', requireCan('website.view'), async (req, res) => {
   return res.renderPage('admin/website/index', { title: 'Website', groups, totals, problems: check.problems, retired, plural, ...perms }, { layout: 'admin' });
 });
 
-// Retired content (DECISIONS §48): website text no page uses any more, kept with its
+// Retired content (DECISIONS §49): website text no page uses any more, kept with its
 // history. Read-only; nothing here is on the public site.
 router.get('/website/retired', requireCan('website.view'), async (req, res) => {
   const retired = await retiredContent();

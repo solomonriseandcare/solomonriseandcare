@@ -1,4 +1,4 @@
-// Admin → Needs review (DECISIONS §48; was Approvals, §9.3): one queue of everything
+// Admin → Needs review (DECISIONS §49; was Approvals, §9.3): one queue of everything
 // waiting for a reply or a decision, grouped by the action it needs. The sections come
 // from the source registry in services/approvals.js, the one source of truth for "what
 // waits on whom", so a later phase adds a kind of waiting item there without touching

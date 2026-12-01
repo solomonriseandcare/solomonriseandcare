@@ -255,7 +255,7 @@ test.describe('the owner signs in for the first time (§9.11, §15)', () => {
     expect(ring.style).toBe('solid');
     expect(ring.color).toBe(ring.lagoon);
 
-    // The seven sidebar sections (DECISIONS §48) each open inside the shell, and so does
+    // The seven sidebar sections (DECISIONS §49) each open inside the shell, and so does
     // every screen their section menus offer (the map editor is a full-window page).
     const areas = await page.locator('[data-admin-area]').evaluateAll((links) => links.map((a) => a.getAttribute('href')));
     expect(areas.length).toBe(7);

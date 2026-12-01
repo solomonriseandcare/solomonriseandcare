@@ -52,7 +52,7 @@ const ACCENT_KEY = 'global.brand.accent';
 // with `record` have an address that names a record (a pillar, the first published
 // project or business), resolved from the database in editorPages().
 //
-// Each entry also says what KIND of content it is (DECISIONS §48), so the Website
+// Each entry also says what KIND of content it is (DECISIONS §49), so the Website
 // screens can list real pages apart from everything else:
 //   page      a live public page with its own address (the site's menus link to it,
 //             or other pages do)
@@ -79,7 +79,7 @@ const PAGE_ORDER = [
     manage: { href: '/admin/website/navigation', label: 'Navigation & footer', capability: 'website.view' },
   },
   { name: 'About', path: '/about', kind: 'page', about: 'Current partners come from CRM records shown with permission.', source: { href: '/admin/crm', label: 'CRM', capability: 'crm.view' } },
-  { name: 'Our impact', path: '/about/impact', kind: 'page', about: 'The results table counts reviewed field entries; which numbers appear is set in Numbers we count.', source: { href: '/admin/projects/numbers', label: 'Numbers we count', capability: 'metrics.view' } },
+  { name: 'Our impact', path: '/about/impact', kind: 'page', about: 'The three headline figures are counted from reviewed field entries; their labels are edited here. What each number counts is defined in Numbers we count.', source: { href: '/admin/projects/numbers', label: 'Numbers we count', capability: 'metrics.view' } },
   {
     name: 'Figures from field data (used on many pages)',
     path: '/about/impact',
@@ -278,7 +278,7 @@ export async function destinationPages() {
 }
 
 // ---------------------------------------------------------------------------------
-// Does the editor's page list match the site? (DECISIONS §48)
+// Does the editor's page list match the site? (DECISIONS §49)
 
 /**
  * Checks the editor's live pages against the public routes and the site's menus, so a
@@ -309,7 +309,7 @@ export async function siteCheck() {
 }
 
 // ---------------------------------------------------------------------------------
-// Retired content (DECISIONS §48)
+// Retired content (DECISIONS §49)
 
 /**
  * Website text no page uses any more: rows of content_blocks whose key the registry no

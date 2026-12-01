@@ -1,4 +1,4 @@
-// The Website editor's structure (DECISIONS §48): its list of live pages must match the
+// The Website editor's structure (DECISIONS §49): its list of live pages must match the
 // pages the site serves and the links in the site's menus; shared content and pages
 // made from records are listed apart from pages; text from removed pages is kept, with
 // its history, as retired content instead of being offered as a live page.

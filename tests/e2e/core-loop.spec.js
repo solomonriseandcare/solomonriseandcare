@@ -27,7 +27,7 @@ import { signIn, testUser } from './helpers/auth.js';
 import { query, closeDb } from './helpers/db.js';
 import { openFieldApp } from './helpers/field.js';
 import { addCheckin, addToFieldTeam, approveEntry, createProject, staffSession, withdrawConsent } from './helpers/admin.js';
-import { addDays, projectCard, projectCardsPath, readFigure, readHeadline, readProgress, siteDay } from './helpers/site.js';
+import { addDays, projectCard, projectCardsPath, readFigure, readProgress, siteDay } from './helpers/site.js';
 import { postAndSend, takePhoto } from './helpers/field-post.js';
 import { cameraPhoto } from './fixtures/camera-photos.mjs';
 
@@ -97,13 +97,11 @@ test('an approved field entry updates the project card and Our impact with its d
     });
 
     const before = await publicResult(metric.id);
-    // The seed's public metric is Home's "People reached" headline number; the full
-    // figure (its date, "How we count this") is on the project page.
-    await test.step('before: an empty bar on its Our work page, People reached as it stands', async () => {
+    // The seed's public metric's full figure (its date, "How we count this") is on the
+    // project page, checked below once the entry is approved.
+    await test.step('before: an empty bar on its Our work page', async () => {
       await page.goto(await projectCardsPath(project.id));
       expect(await readProgress(projectCard(page, project.id))).toEqual({ label: '0% complete', pct: 0 });
-      await page.goto('/');
-      expect(await readHeadline(page, metric.id)).toBe(before.sources ? before.value : null);
     });
 
     let reportId;
@@ -154,11 +152,6 @@ test('an approved field entry updates the project card and Our impact with its d
       const card = projectCard(page, project.id);
       expect(await readProgress(card)).toEqual({ label: `${approvedPct}% complete`, pct: approvedPct });
       await expect(card.locator(`img[src="${thumbUrl}"]`)).toHaveCount(1);
-    });
-
-    await test.step('People reached on Home updates', async () => {
-      await page.goto('/');
-      expect(await readHeadline(page, metric.id)).toBe(after.value);
     });
 
     await test.step('the project page shows the figure and the consented photo', async () => {

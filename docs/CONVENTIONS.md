@@ -324,7 +324,7 @@ screen behind the area's real capability; adding the file replaces it with no ot
 edit. Labels, capabilities (any one opens the area; `requireArea`), aliases and "?"
 tips are written once in `ADMIN_AREAS`; each area names its sidebar `section`.
 `ADMIN_SECTIONS` is the seven-entry sidebar and each section's menu (the row of links
-`partials/admin/section-menu.ejs` draws on its screens; DECISIONS §48). A new screen in
+`partials/admin/section-menu.ejs` draws on its screens; DECISIONS §49). A new screen in
 a section gets a menu entry there, or it is only reachable from links;
 `admin-shell.test.js` fails if an area can't be reached from the sidebar and menus.
 Views may pass `tip` and `guideAnchor` (a heading id in `docs/ADMIN_GUIDE.md`) to
@@ -492,7 +492,7 @@ entry calls `stories.createStoryFromEntry` in the same transaction. "Keep intern
 only" sets `media.review_status = 'rejected'`; `media.keep_internal` stays the field
 worker's own choice.
 
-### Needs review (was Approvals) — `src/services/approvals.js` (§9.3, DECISIONS §48)
+### Needs review (was Approvals) — `src/services/approvals.js` (§9.3, DECISIONS §49)
 `registerApprovalSource(source)`, `loadApprovalSources()`, `sourcesFor(user)`,
 `approvalsFor(user, {limit})`, `approvalCounts(user)`, `approvalsWaitingCount(user)`,
 `NEEDS`, `STATES`. A source is `{key, label, capability, order, need?: 'reply'|'decide',

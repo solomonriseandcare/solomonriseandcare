@@ -9,14 +9,16 @@
 //   npm run content:client -- --apply --photos-only         # photos only, no text
 //   node scripts/load-client-content.mjs --list-files       # the files a run reads (no database)
 //
-// Text: scripts/client-content/content.js holds SRCA's words (committed, reviewable),
-// plus two sentences of the spec's starting text it imports from the page code (the
-// founding year, and the job-creation sentence that moves to Job creation's
-// introduction). Each block gets a NEW CMS VERSION through the app's own services
-// (approvals-website saveBlock → publishChanges, the owner's "Publish changes"), so it
-// shows in "See earlier versions", "Restore" brings the earlier text back, and Activity
-// records it under 'command line (client content)'. The board and leadership list gets
-// its two founders without a photo. Seed files are never touched.
+// Text: scripts/client-content/content.js holds SRCA's words (committed, reviewable;
+// About's mission and history edited for one voice, DECISIONS §48), plus the founding
+// year from the spec's starting text, which it reads from the page code. Each block gets
+// a NEW CMS VERSION through the app's own services (approvals-website saveBlock →
+// publishChanges, the owner's "Publish changes"), so it shows in "See earlier
+// versions", "Restore" brings the earlier text back, and Activity records it under
+// 'command line (client content)'. The board and leadership list
+// (about.board.members) gets no one: the founders have their own section on About (Our
+// founders, with their photos in public/img/about), so BOARD.items is empty and the list
+// is only read, never written. Seed files are never touched.
 //
 // Photos: read at run time from <content-dir>/photos (photos.json, the JPEGs and their
 // 400 px thumbs/), so they never enter git. Each goes through media.js
@@ -32,11 +34,11 @@
 // - The loader only publishes over text nobody has edited: the code's starting text or
 //   its own earlier text (no author, and its change note). Text a person published
 //   since, including a Restore, is left alone and reported ('edited', exit status 1);
-//   --overwrite-edits replaces it deliberately. Job creation's introduction is kept
-//   quietly if someone wrote one ('kept').
+//   --overwrite-edits replaces it deliberately. (A block marked keepOwnerText would keep
+//   text someone wrote quietly, as 'kept'; no block is marked at present.)
 // - A block with unpublished changes in the editor is never touched ('conflict').
-// - A founder already listed is not added twice; one removed in the editor is not
-//   added again.
+// - A board member in BOARD.items (none at present) is not added twice if already
+//   listed, and one removed in the editor is not added again.
 // - A photo is matched on its SHA-256: one already in the library is not added again,
 //   and one staff removed from the library is never brought back.
 // Everything is checked before anything is written. The text and the list are written
@@ -72,7 +74,7 @@ Usage: npm run content:client -- [--dry-run | --apply] [--content-dir DIR]
   --photos-only      Leave the text and the board list out.
   --overwrite-edits  Also replace text someone published in the editor since (normally
                      left alone and reported as "edited"). Never touches unpublished
-                     changes, or an introduction someone wrote for Job creation.
+                     changes.
   --list-files       Print the files a run reads, relative to the content folder (one
                      per line, for zip -@), and stop. Needs no database.
   --verbose          Also print each block's full new text.`;
@@ -154,7 +156,7 @@ function photosDirOf(contentDir) {
 
 /** Why a photos.json entry is not loaded, or null to load it. */
 function skipReason(entry) {
-  if (PHOTOS_NEVER_LOADED.includes(entry.file)) return 'founders’ portrait: the team is asking SRCA for proper portraits';
+  if (PHOTOS_NEVER_LOADED.includes(entry.file)) return 'founders’ portrait: About uses the founders’ own photos (public/img/about)';
   const note = String(entry.note ?? '');
   if (entry.pillar === 'internal' || /internal/i.test(note)) return 'internal: not for the website';
   if (/duplicate/i.test(note)) return `duplicate (${note})`;
@@ -454,8 +456,12 @@ export async function main(argv = process.argv.slice(2), { log = console.log, on
       if (opts.verbose) log(`            full: ${b.value}`);
     }
     log('');
-    log(`Board and leadership members (${BOARD.listKey}), without photos`);
-    for (const m of board) log(`  ${pad(m.action, 9)} ${m.name}, ${m.role}${m.note ? ` (${m.note})` : ''}`);
+    if (board.length) {
+      log(`Board and leadership members (${BOARD.listKey}), without photos`);
+      for (const m of board) log(`  ${pad(m.action, 9)} ${m.name}, ${m.role}${m.note ? ` (${m.note})` : ''}`);
+    } else {
+      log(`Board and leadership members (${BOARD.listKey}): none, the founders are on About › Our founders`);
+    }
   } else {
     log('Website text and board list: left out (--photos-only)');
   }
@@ -526,7 +532,7 @@ export async function main(argv = process.argv.slice(2), { log = console.log, on
         if (!same) throw changedWhileRunning(b.key);
       }
       if (board.some((m) => m.action === 'add' || m.action === 'publish')) {
-        // The list row is the lock "Add an item" takes, so nobody adds a founder meanwhile.
+        // The list row is the lock "Add an item" takes, so nobody adds the same member meanwhile.
         await trx('content_lists').where({ key: BOARD.listKey }).forUpdate().first('id');
         const listNow = await website.getList(BOARD.listKey, { trx });
         for (const m of board) {

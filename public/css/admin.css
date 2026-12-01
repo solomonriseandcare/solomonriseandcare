@@ -341,7 +341,7 @@ a:hover {
   padding: 0 0.875rem;
 }
 
-/* The section menu (DECISIONS §48): the screens of the current sidebar section, at
+/* The section menu (DECISIONS §49): the screens of the current sidebar section, at
  * the top of each of them. One row that wraps on desktop; on phones it scrolls
  * sideways instead of pushing the page down by a dozen rows. */
 .section-menu {
@@ -933,7 +933,7 @@ a:hover {
 }
 
 /* ---------------------------------------------------------------------------------
- * Needs review, Administration and Activity history (DECISIONS §48)
+ * Needs review, Administration and Activity history (DECISIONS §49)
  */
 
 .home-review {

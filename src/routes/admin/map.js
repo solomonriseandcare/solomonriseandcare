@@ -60,7 +60,7 @@ router.get('/map', requireCan('website.view'), async (req, res) => {
     bounds: EDITOR_LIMITS.bounds,
     api: '/api/admin/map-pins',
     mediaApi: '/api/admin/media',
-    // The one map editor is opened from Projects and from Website (DECISIONS §48);
+    // The one map editor is opened from Projects and from Website (DECISIONS §49);
     // ?from= sends "Back to admin" to the section it was opened from.
     backHref: typeof req.query.from === 'string' && Object.hasOwn(BACK_TO, req.query.from) ? BACK_TO[req.query.from] : '/admin',
     // §9.5 "Preview tour": the public Home page with drafts, for signed-in staff.

@@ -1,4 +1,4 @@
-// Activity history (§9.12, DECISIONS §48): the audit log, read-only, filtered by
+// Activity history (§9.12, DECISIONS §49): the audit log, read-only, filtered by
 // person, action, item and date, for admins only. It must show only what the log
 // holds and say what the log leaves out.
 
