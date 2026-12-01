@@ -26,7 +26,6 @@ function esc(text) {
   return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 const p = (text) => `<p>${esc(text)}</p>`;
-const label = (text) => `<p><strong>${esc(text)}</strong></p>`;
 const ul = (items) => `<ul>${items.map((i) => `<li>${i}</li>`).join('')}</ul>`;
 /** A list item that starts with a bold label: "<strong>Label:</strong> text". */
 const labelled = (name, text) => `<strong>${esc(name)}:</strong> ${esc(text)}`;
@@ -43,7 +42,9 @@ export const CHANGE_NOTE = `SRCA’s own words from its content pack of 2026-12-
 /** The staff count from SRCA's deck, chosen by the team in place of the spec's 115. */
 export const TEAM_SIZE_NOTE = `SRCA’s staff count from its November 2026 deck (110, in place of the spec’s 115; team decision), ${LOADER_NOTE_END}`;
 /** Our history: the spec's founding-year sentence, then SRCA's own words. */
-export const HISTORY_NOTE = `The founding year from the spec’s starting text, then SRCA’s own words from its content pack of 2026-12-01, ${LOADER_NOTE_END}`;
+export const HISTORY_NOTE = `The founding year from the spec’s starting text, then SRCA’s own words from its content pack of 2026-12-01, edited for one consistent voice, ${LOADER_NOTE_END}`;
+/** SRCA's words edited for one consistent voice across About (user request, 2026-12-01). */
+export const ABOUT_NOTE = `SRCA’s own words from its content pack of 2026-12-01, edited for one consistent voice, ${LOADER_NOTE_END}`;
 
 /** Did the loader write a version with this change note? */
 export const isLoaderNote = (note) => typeof note === 'string' && note.endsWith(LOADER_NOTE_END);
@@ -54,47 +55,26 @@ export const ACTOR_LABEL = 'command line (client content)';
 /** Credit for every photo, as photos.json gives it. */
 export const PHOTO_CREDIT = 'Solomon Rise & Care Association';
 
-// CLIENT_CONTENT.md §2: vision, mission (four areas and its closing sentence), the five
-// core values, and §1's closing line.
-const MISSION = [
-  label('Vision'),
-  p('To uplift families in the Solomon Islands by bridging the gap between need and opportunity, empowering lives of dignity, faith, and self-reliance.'),
-  label('Mission'),
-  p('Solomon Rise and Care exists to serve vulnerable families and communities through:'),
-  ul([
-    esc('Educational support from nursery to Form 7, ensuring every child has the chance to learn and grow.'),
-    esc('Housing repair and improvement, transforming shelters into safe and dignified homes.'),
-    esc('Clean water initiatives, providing tanks, sinks, and sanitation facilities for healthier living.'),
-    esc('Humanitarian aid, extending assistance in partnership with The Church of Jesus Christ of Latter-day Saints and charitable donors.'),
-  ]),
-  p('Our mission is guided by gospel principles, humility, and a commitment to sustainable change, one family at a time.'),
-  label('Core values'),
-  ul([
-    labelled('Faith in Action', 'Every effort is rooted in gospel-centred service.'),
-    labelled('Compassion', 'We listen with empathy and act with respect.'),
-    labelled('Integrity', 'Honesty and accountability guide all decisions.'),
-    labelled('Self-Reliance', 'We build capacity for families to sustain their own progress.'),
-    labelled('Family-Centred Support', 'Strong families are the foundation of strong communities.'),
-  ]),
-  p('Together, we rise with dignity, care with compassion, and strengthen communities through faith, service, and self-reliance.'),
-].join('');
+// About → Our mission, Our history (CLIENT_CONTENT §2–3), edited for one consistent
+// voice at the user's request (2026-12-01): US spelling, the full name once and then
+// "SRCA", parallel sentences, no repeated founding line. The vision is the mission's lead
+// sentence; what SRCA does and its values are their own sections (about.mission.work_body
+// and about.mission.values_body in src/content/pages/about.js), and each founder has a
+// card with a photo and a short bio (about.founders.*), so the history tells the story.
+const MISSION = p(
+  'Solomon Rise & Care Association (SRCA) uplifts families in the Solomon Islands by bridging the gap between need and opportunity, so they can live with dignity, faith, and self-reliance.',
+);
 
-// The spec's own sentence with the founding year (§1.1, §6.3 seed copy): the first
-// sentence of SEED.mission, which About → Our mission no longer shows once SRCA's
-// mission replaces it.
-const FOUNDED = SEED.mission.match(/^[^.]*established in \d{4}\./)?.[0];
-if (!FOUNDED) throw new Error('src/content/pages/_page.js SEED.mission no longer starts with the founding-year sentence; update scripts/client-content/content.js');
+// The founding year comes from the spec's own sentence (§1.1, §6.3 seed copy), as
+// CLIENT_CONTENT §3 asks; SRCA wrote the founders' bio for the website, which is the
+// owner approval spec §1.1 asks for.
+const FOUNDED_YEAR = SEED.mission.match(/established in (\d{4})\./)?.[1];
+if (!FOUNDED_YEAR) throw new Error('src/content/pages/_page.js SEED.mission no longer gives the founding year; update scripts/client-content/content.js');
 
-// §3: the founding year from the spec (as CLIENT_CONTENT §3 asks), the founding
-// paragraph, then the rest of the Founders Bio under "Our founders". SRCA wrote the bio
-// for the website, which is the owner approval spec §1.1 asks for.
 const HISTORY = [
-  p(FOUNDED),
-  p('Corey and Janis Lindley have spent decades helping families around the world build lives of dignity and self-reliance. Together, and with support of local Solomon Islander citizens, they founded and continue to fund Solomon Rise & Care Association (SRCA) to solve the complex set of humanitarian issues they observed while living in the Solomon Islands on an 18-month mission for the Church of Jesus Christ of Latter-day Saints.'),
-  label('Our founders'),
-  p('Corey built his career scaling multiple billion-dollar businesses in the wellness industry, including Nu Skin Enterprises (NYSE: NUS) where he was CFO and doTERRA International where he served as both CFO and CEO. Janis previously founded and supports several charities including Bridle Up Hope Mapleton, an equine therapy non-profit focused entity that blends the healing power of connecting with horses with the proven principles of The 7 Habits® to create life-changing experiences for girls and women.'),
-  p('They love the people in the Solomon Islands and know that God loves them too. They feel a deep sense of stewardship over the resources that God has blessed them with and are committed to using a portion of those resources to help uplift communities in the Solomon Islands.'),
-  p('Corey and Janis have 8 children and 31 grandchildren, and they enjoy running, horse riding, golf, and spending time with their family.'),
+  p(`Corey and Janis Lindley founded SRCA in ${FOUNDED_YEAR}, with the support of local Solomon Islanders. While living in the Solomon Islands for 18 months on a mission for The Church of Jesus Christ of Latter-day Saints, they saw the complex humanitarian needs that families face every day, and they set out to help solve them.`),
+  p('Corey and Janis love the people of the Solomon Islands and feel a deep sense of stewardship over the resources God has blessed them with. They continue to fund SRCA and are committed to using those resources to help uplift communities across the islands.'),
+  p('They have 8 children and 31 grandchildren, and they enjoy running, horse riding, golf, and spending time with their family.'),
 ].join('');
 
 // §1.
@@ -144,7 +124,7 @@ const BASIC_NEEDS_GOALS = p('Increasing water and sanitation projects in rural a
  * @type {ReadonlyArray<{key: string, type: 'text'|'rich_text', value: string, from: string, note: string, keepOwnerText?: boolean}>}
  */
 export const BLOCKS = Object.freeze([
-  { key: 'about.mission.body', type: 'rich_text', value: MISSION, from: 'CLIENT_CONTENT §1–2', note: CHANGE_NOTE },
+  { key: 'about.mission.body', type: 'rich_text', value: MISSION, from: 'CLIENT_CONTENT §2 (vision)', note: ABOUT_NOTE },
   { key: 'about.history.body', type: 'rich_text', value: HISTORY, from: 'spec §1.1 (founding year), CLIENT_CONTENT §3', note: HISTORY_NOTE },
   { key: 'about.legal.body', type: 'rich_text', value: LEGAL, from: 'CLIENT_CONTENT §1', note: CHANGE_NOTE },
   { key: 'accountability.governance.body', type: 'rich_text', value: GOVERNANCE, from: 'CLIENT_CONTENT §5', note: CHANGE_NOTE },
@@ -154,19 +134,18 @@ export const BLOCKS = Object.freeze([
   // The team's decision (2026-12-01): the About page uses the deck's staff count, 110,
   // in place of the spec's "about 115", so it agrees with the 110 local employees the
   // projects loader shows on Local building crews.
-  { key: 'about.team.size', type: 'text', value: 'About 110 people work with SRCA', from: 'SRCA’s deck (November 2026), team decision 2026-12-01', note: TEAM_SIZE_NOTE },
+  { key: 'about.team.size', type: 'text', value: 'About 110 people work with SRCA.', from: 'SRCA’s deck (November 2026), team decision 2026-12-01', note: TEAM_SIZE_NOTE },
 ].map((b) => Object.freeze(b)));
 
 /**
- * §4: the leadership list shows names and roles without a photo until SRCA sends proper
- * portraits and the founders' consent is recorded.
+ * §4: the founders are not added to the leadership list: About → Our founders shows
+ * each of them with a photo and a short bio (about.founders.* in
+ * src/content/pages/about.js, user request 2026-12-01). The list stays for other board
+ * and leadership members SRCA names later; its section is hidden while it is empty.
  */
 export const BOARD = Object.freeze({
   listKey: 'about.board.members',
-  items: Object.freeze([
-    Object.freeze({ name: 'Corey Lindley', role: 'Co-founder' }),
-    Object.freeze({ name: 'Janis Lindley', role: 'Co-founder' }),
-  ]),
+  items: Object.freeze([]),
 });
 
 /**
@@ -183,5 +162,5 @@ export const HELD_BACK = Object.freeze([
   { what: 'Any programme figures (none are in the profile; public numbers come from approved field data)', marker: null },
 ].map((h) => Object.freeze(h)));
 
-/** photos.json entries never loaded, whatever they say: the team is asking SRCA for proper portraits. */
+/** photos.json entries never loaded, whatever they say: About uses the founders' own portraits (public/img/about). */
 export const PHOTOS_NEVER_LOADED = Object.freeze(['42-founders-portrait.jpg']);

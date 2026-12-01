@@ -1,26 +1,66 @@
-<%# About (§6.3): mission, Our history, Board and leadership, Legal status (placeholders
-    until SRCA supplies them, §8.8), Current partners from the CRM (records with
-    show_as_partner: public name, logo and link only) and the team size. Data:
-    aboutData() in src/routes/public.js. -%>
+<%# About (§6.3), one consistent page (user request, 2026-12-01): Our mission with What
+    we do and Our values under it, Our history beside a photo of the founders, a card for
+    each founder (photo, name, role, short bio), Board and leadership (once SRCA names
+    members beyond the founders), At a glance (legal status, team size, where SRCA is
+    based) and Current partners from the CRM (records with show_as_partner: public name,
+    logo and link only) once there are any. A section with nothing in it is left out for
+    visitors and shown in the site editor, so its words stay editable. Data: aboutData()
+    in src/routes/public.js. -%>
 <%
   const board = cms.list('about.board.members');
+  const editing = cms.mode === 'edit';
+  const FOUNDERS = ['corey', 'janis'];
 -%>
 <%- include("../partials/public/page-hero", { hero }) %>
 
 <section class="section" aria-labelledby="about-mission-heading">
-  <div class="wrap">
+  <div class="wrap about-mission">
     <%- cms.text('about.mission.heading', { tag: 'h2', attrs: { id: 'about-mission-heading' } }) %>
     <%- cms.rich('about.mission.body', { attrs: { class: 'prose lede' } }) %>
+    <div class="about-columns">
+      <div>
+        <%- cms.text('about.mission.work_heading', { tag: 'h3', attrs: { class: 'about-subheading' } }) %>
+        <%- cms.rich('about.mission.work_body', { attrs: { class: 'prose about-list' } }) %>
+      </div>
+      <div>
+        <%- cms.text('about.mission.values_heading', { tag: 'h3', attrs: { class: 'about-subheading' } }) %>
+        <%- cms.rich('about.mission.values_body', { attrs: { class: 'prose about-list' } }) %>
+      </div>
+    </div>
   </div>
 </section>
 
 <section class="section section--sand" aria-labelledby="about-history-heading">
-  <div class="wrap">
-    <%- cms.text('about.history.heading', { tag: 'h2', attrs: { id: 'about-history-heading' } }) %>
-    <%- cms.rich('about.history.body', { attrs: { class: 'prose' } }) %>
+  <div class="wrap about-story">
+    <div class="about-story__text">
+      <%- cms.text('about.history.heading', { tag: 'h2', attrs: { id: 'about-history-heading' } }) %>
+      <%- cms.rich('about.history.body', { attrs: { class: 'prose' } }) %>
+    </div>
+    <figure class="about-story__photo">
+      <%- cms.img('about.history.photo', { attrs: { class: 'about-story__img' } }) %>
+    </figure>
   </div>
 </section>
 
+<section class="section" aria-labelledby="about-founders-heading">
+  <div class="wrap">
+    <%- cms.text('about.founders.heading', { tag: 'h2', attrs: { id: 'about-founders-heading' } }) %>
+    <ul class="founders">
+<% for (const id of FOUNDERS) { -%>
+      <li class="founder">
+        <%- cms.img(`about.founders.${id}.photo`, { attrs: { class: 'founder__photo' } }) %>
+        <div class="founder__body">
+          <%- cms.text(`about.founders.${id}.name`, { tag: 'h3', attrs: { class: 'founder__name' } }) %>
+          <%- cms.text(`about.founders.${id}.role`, { tag: 'p', attrs: { class: 'founder__role' } }) %>
+          <%- cms.rich(`about.founders.${id}.bio`, { attrs: { class: 'prose founder__bio' } }) %>
+        </div>
+      </li>
+<% } -%>
+    </ul>
+  </div>
+</section>
+
+<% if (board.length || editing) { -%>
 <section class="section" aria-labelledby="about-board-heading">
   <div class="wrap">
     <%- cms.text('about.board.heading', { tag: 'h2', attrs: { id: 'about-board-heading' } }) %>
@@ -35,14 +75,29 @@
 <% } -%>
   </div>
 </section>
+<% } -%>
 
-<section class="section section--sand" aria-labelledby="about-legal-heading">
+<section class="section section--sand" aria-labelledby="about-facts-heading">
   <div class="wrap">
-    <%- cms.text('about.legal.heading', { tag: 'h2', attrs: { id: 'about-legal-heading' } }) %>
-    <%- cms.rich('about.legal.body', { attrs: { class: 'prose' } }) %>
+    <%- cms.text('about.facts.heading', { tag: 'h2', attrs: { id: 'about-facts-heading' } }) %>
+    <dl class="about-facts">
+      <div class="about-facts__item">
+        <%- cms.text('about.legal.heading', { tag: 'dt' }) %>
+        <dd><%- cms.rich('about.legal.body', { attrs: { class: 'prose' } }) %></dd>
+      </div>
+      <div class="about-facts__item">
+        <%- cms.text('about.team.heading', { tag: 'dt' }) %>
+        <dd><%- cms.text('about.team.size', { tag: 'p' }) %></dd>
+      </div>
+      <div class="about-facts__item">
+        <%- cms.text('about.facts.location_label', { tag: 'dt' }) %>
+        <dd><%- cms.text('about.facts.location', { tag: 'p' }) %></dd>
+      </div>
+    </dl>
   </div>
 </section>
 
+<% if (partners.length || editing) { -%>
 <section class="section" aria-labelledby="about-partners-heading">
   <div class="wrap">
     <%- cms.text('about.partners.heading', { tag: 'h2', attrs: { id: 'about-partners-heading' } }) %>
@@ -69,10 +124,4 @@
 <% } -%>
   </div>
 </section>
-
-<section class="section section--sand" aria-labelledby="about-team-heading">
-  <div class="wrap">
-    <%- cms.text('about.team.heading', { tag: 'h2', attrs: { id: 'about-team-heading' } }) %>
-    <%- cms.text('about.team.size', { tag: 'p', attrs: { class: 'lede' } }) %>
-  </div>
-</section>
+<% } -%>
