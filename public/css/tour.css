@@ -125,10 +125,13 @@ html.lenis,html.lenis body{height:auto}.lenis.lenis-smooth{scroll-behavior:auto!
 .more{margin:0;font-size:15px;font-weight:600;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px}
 .more a{display:inline-flex;align-items:center;min-height:44px;color:var(--ink)}
 /* "Help with this project" (user request, 2026-12-01): the project page's coral button,
-   on each featured card beside "See project". */
-.more a.help{padding:0 18px;border-radius:99px;background:var(--accent);color:var(--on-accent);text-decoration:none}
-.more a.help:hover{filter:brightness(1.06)}
-.more a.help:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+   on each featured card beside "See project", drawn a little smaller (a 32 px pill, 14 px
+   text) inside the same 44 px target as every other control in the tour (§7.11). */
+.more a.help{position:relative;isolation:isolate;padding:0 15px;font-size:14px;color:var(--on-accent);text-decoration:none}
+.more a.help::before{content:"";position:absolute;inset:6px 0;z-index:-1;border-radius:99px;background:var(--accent)}
+.more a.help:hover::before{filter:brightness(1.06)}
+.more a.help:focus-visible{outline:none}
+.more a.help:focus-visible::before{outline:3px solid var(--ink);outline-offset:2px}
 /* §2.3: sample records carry the "Example" badge; on the picture it leaves the card's
    layout as the prototype drew it. */
 :is(.card,.item) figure{position:relative}
