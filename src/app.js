@@ -221,15 +221,19 @@ function renderPageMiddleware(req, res, next) {
       }
       // The admin layout's badges (and the tab counts the page header shows inside the
       // view) are counted before the view renders; prepareAdminLayout never rejects.
+      // A throw while rendering goes to the error handler like a render error, rather
+      // than becoming an unhandled rejection (which ends the Node process).
       const ready = layout === 'admin' ? prepareAdminLayout(req, res) : Promise.resolve();
-      ready.then(() => {
-        const all = { flash, ...locals };
-        res.render(view, all, (err, body) => {
-          if (err) return fail(err);
-          if (!layout) return send(body);
-          res.render(`layouts/${layout}`, { ...all, body }, (err2, html) => (err2 ? fail(err2) : send(html)));
-        });
-      });
+      ready
+        .then(() => {
+          const all = { flash, ...locals };
+          res.render(view, all, (err, body) => {
+            if (err) return fail(err);
+            if (!layout) return send(body);
+            res.render(`layouts/${layout}`, { ...all, body }, (err2, html) => (err2 ? fail(err2) : send(html)));
+          });
+        })
+        .catch(fail);
     });
   res.locals.currentPath = req.path;
   res.locals.requestId = req.id;
