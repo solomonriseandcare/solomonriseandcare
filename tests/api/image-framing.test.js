@@ -276,6 +276,10 @@ describe('framing per place in the new Website editor: draft, Preview, Publish, 
     const row = await db('content_blocks').where({ key: HISTORY }).first('id');
     const change = await db('audit_log').where({ action: 'content.publish', entity_type: 'content_block', entity_id: String(row.id) }).orderBy('id', 'desc').first('id', 'before', 'after');
     assert.deepEqual([change.before.focalX, change.before.focalY, change.after.focalX, change.after.focalY], [70, 20, 25, 75], 'the publish records the framing before and after');
+    // Its Activity entry says the framing on each side: the picture itself is the same.
+    const entry = (await send(people.editor, 'get', `/admin/activity/${change.id}`).expect(200)).text;
+    const said = entry.slice(entry.indexOf('data-detail="website"'));
+    assert.match(said, /Before[\s\S]*Framing: towards the right, towards the top: 70% across, 20% down[\s\S]*After[\s\S]*Framing: towards the left, towards the bottom: 25% across, 75% down/);
 
     // The Activity screen's Undo button (POST /admin/activity/:id/undo).
     const res = await request.post(`/admin/activity/${change.id}/undo`).set('Cookie', people.editor.cookie).type('form').send({ _csrf: people.editor.csrf }).expect(303);
