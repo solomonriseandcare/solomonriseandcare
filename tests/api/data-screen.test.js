@@ -977,13 +977,14 @@ describe('what the Data screen leaves to the main screens (review findings)', ()
     const row = await db('audit_log').where({ action: 'data.update', entity_type: 'projects', entity_id: String(proj) }).orderBy('id', 'desc').first('before', 'after');
     for (const col of ['address', 'exact_lat', 'exact_lon']) assert.ok(row.after.changed.includes(col), `${col} is named`);
     const stored = JSON.stringify(row);
-    assert.doesNotMatch(stored, /blue church|9\.435|159\.955/, 'no address or exact spot in audit_log');
+    // The minus sign keeps a timestamp such as …:29.435Z from passing for the latitude.
+    assert.doesNotMatch(stored, /blue church|-9\.435|159\.955/, 'no address or exact spot in audit_log');
 
     const phone = '+677 7123 456';
     await api(admin, 'patch', `/api/admin/data/users/${fx.field2}`).send({ phone }).expect(200);
     const u = await db('audit_log').where({ action: 'data.update', entity_type: 'users', entity_id: String(fx.field2) }).orderBy('id', 'desc').first('before', 'after');
     assert.ok(u.after.changed.includes('phone'));
-    assert.doesNotMatch(JSON.stringify(u), /7123/);
+    assert.doesNotMatch(JSON.stringify(u), /7123 456/);
 
     const [m] = await db('field_help_messages')
       .insert({ id: randomUUID(), user_id: fx.field1, message: 'Secret trouble at home', phone: '+677 999', device_created_at: new Date(), client_app_version: 'test' })
@@ -991,7 +992,11 @@ describe('what the Data screen leaves to the main screens (review findings)', ()
     await api(admin, 'delete', `/api/admin/data/field_help_messages/${m.id}`).send({}).expect(200);
     const d = await db('audit_log').where({ action: 'data.delete', entity_type: 'field_help_messages', entity_id: m.id }).first('before');
     assert.ok(d, 'the delete is in the activity history');
-    assert.doesNotMatch(JSON.stringify(d), /Secret trouble|999/);
+    // The whole number with its space: a bare 999 also turns up in the row's random id
+    // ("…fc499901…") or a timestamp, which made this check fail now and then.
+    assert.doesNotMatch(JSON.stringify(d), /Secret trouble|677 999/);
+    assert.equal(d.before.message, undefined);
+    assert.equal(d.before.phone, undefined);
   });
 
   test('a person’s notification choices stay “the role’s default” when an admin changes something else on the form', async () => {
