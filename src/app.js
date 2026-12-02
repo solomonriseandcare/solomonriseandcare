@@ -544,8 +544,9 @@ export async function createApp() {
 
   // 10. Who is signed in → CSRF (needs the session) → CMS helpers (edit mode needs the user).
   app.use(loadUser);
-  // A ceiling for everything without a limit of its own (middleware/rateLimits.js
-  // backstop, harden note SB-4): counted per user once loadUser knows who it is.
+  // A ceiling for visitors on everything without a limit of its own
+  // (middleware/rateLimits.js backstop, harden note SB-4); after loadUser, which tells
+  // signed-in people (not counted) from visitors.
   app.use(backstop);
   app.use(csrf);
   app.use(cmsLocals);

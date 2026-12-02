@@ -9,8 +9,8 @@
 //   media       1200 per minute per IP, and 512 MB of file bytes per minute per IP
 //               (chargeMediaBytes, counted by routes/media.js once it knows the size)
 //   portalPost  progress reports: 20 per hour per IP, 10 per hour per portal link
-//   backstop    600 per minute per signed-in user or IP, for everything without a
-//               limit of its own (pages, /api/public, 404s); mounted in src/app.js
+//   backstop    600 per minute per IP for visitors who are not signed in, for
+//               everything without a limit of its own (pages, /api/public, 404s)
 //
 // Store: express-rate-limit's default in-memory store, one per app instance. With the
 // one or two instances SRCA runs (§17), a client spread across both could get at most
@@ -225,21 +225,23 @@ const portalPostPerLink = limiter({
 export const portalPost = chain(portalPostPerIp, portalPostPerLink);
 
 /**
- * The backstop (harden note SB-4): 600 requests a minute per signed-in user, else per
- * IP, for everything without a limit of its own: public pages, /api/public/*, the
- * session API, 404s. Ten a second is far beyond a person browsing (static files are
- * served before this and never counted) and far below what a scraper or a flood needs.
- * Signed-in staff are counted per person, so an office on one address is fine. The
- * field sync and media have their own limits, and the cheap health probe is answered
- * before this runs. No RateLimit headers on every page; a 429 still has Retry-After.
+ * The backstop (harden note SB-4): 600 requests a minute per IP from visitors who are
+ * not signed in, for everything without a limit of its own: public pages,
+ * /api/public/*, the session API, 404s. Ten a second is far beyond a person browsing
+ * (static files are served before this and never counted) and far below what a scraper
+ * or a flood needs. Signed-in people are not counted: reaching a session takes a
+ * password (and a code, for staff), and staff screens such as the Data screen or the
+ * visual editor's source lookups can fire bursts no visitor would. The field sync and
+ * media have their own limits, and the cheap health probe is answered before this
+ * runs. No RateLimit headers on every page; a 429 still has Retry-After.
  */
 export const backstop = limiter({
   windowMs: MINUTE,
   limit: 600,
   standardHeaders: false,
   handler: quietHandler,
-  keyGenerator: (req) => (req.user ? `user:${req.user.id}` : `ip:${ipKey(req)}`),
-  skip: (req) => req.path.startsWith('/api/field/') || req.path.startsWith('/media/') || req.path.startsWith('/api/health'),
+  keyGenerator: (req) => `ip:${ipKey(req)}`,
+  skip: (req) => Boolean(req.user) || req.path.startsWith('/api/field/') || req.path.startsWith('/media/') || req.path.startsWith('/api/health'),
 });
 
 /** Forget every count (tests only: each test file shares one process and one store). */

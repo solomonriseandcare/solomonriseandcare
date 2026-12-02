@@ -234,13 +234,15 @@ describe('backstop rate limit (SB-4)', () => {
     assert.equal((await request.get('/api/health').set('X-Forwarded-For', '203.0.113.77, 10.42.0.9')).status, 200);
   });
 
-  test('signed-in staff are counted per person, not per office address', async () => {
+  test('signed-in people are not counted: an office address a visitor flooded still works for staff', async () => {
     const staff = await signedInCookie(['viewer']);
     const anon = from('203.0.113.90');
     for (let i = 0; i < 600; i += 30) await Promise.all(Array.from({ length: 30 }, () => anon('/api/public/results')));
     assert.equal((await anon('/api/public/results')).status, 429);
-    const res = await request.get('/api/public/results').set('X-Forwarded-For', '203.0.113.90, 10.42.0.9').set('Cookie', staff.cookie);
-    assert.equal(res.status, 200, 'the office address is spent, the person is not');
+    for (let i = 0; i < 700; i += 50) {
+      const batch = await Promise.all(Array.from({ length: 50 }, () => request.get('/api/public/results').set('X-Forwarded-For', '203.0.113.90, 10.42.0.9').set('Cookie', staff.cookie)));
+      assert.ok(batch.every((r) => r.status === 200), `staff request ${i}`);
+    }
   });
 });
 
