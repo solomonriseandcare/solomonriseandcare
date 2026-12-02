@@ -260,6 +260,13 @@ function initProgress(form) {
 // Basics: kind of project → its usual focus area
 
 function initTypeFocus(form) {
+  // The check-in line starts on or after the project's start: moving the start later
+  // carries an earlier "starting" day along (the server refuses one before it).
+  const start = form.querySelector('#proj-start');
+  const askFrom = form.querySelector('#proj-schedule-start');
+  start?.addEventListener('change', () => {
+    if (askFrom && start.value && (!askFrom.value || askFrom.value < start.value)) askFrom.value = start.value;
+  });
   const type = form.querySelector('[data-project-type]');
   const focus = form.querySelector('[data-project-focus]');
   if (!type || !focus) return;
