@@ -5,14 +5,14 @@
 import { S, tx, get, meta } from './idb.js';
 import { runSync, registerBackgroundSync, canTellWifi } from './sync.js';
 import { t, isDraft, LANGUAGES } from './strings.js';
-import { h, fill, $, toast, ask, openSheet, blobUrl, releaseBlob, requiredMark, formatDay, formatTime, todayISO } from './ui.js';
+import { h, fill, $, toast, ask, openSheet, blobUrl, releaseBlob, requiredMark, formatTime, todayISO } from './ui.js';
 import { icon } from './icons.js';
 import { state, hooks, projectById, me, load } from './state.js';
 import { mineEntries, mineCounts, MINE_FILTERS } from './entries.js';
-import { needsYou } from './todo.js';
+import { needsYou, checkinHref } from './todo.js';
 import { prefs, setPref, TEXT_SIZES } from './prefs.js';
 import { helpProblems, HELP_MAX } from './form-rules.js';
-import { entryCard, projectPicture } from './screens-projects.js';
+import { entryCard, projectPicture, FORM_ICON, whatWords, whenWords, kindWords } from './screens-projects.js';
 import { setPhotoTarget } from './screens-forms.js';
 import { APP_VERSION } from './version.js';
 
@@ -75,6 +75,12 @@ export function openMenu() {
 // ---------------------------------------------------------------------------------
 // To do
 
+/**
+ * To do (brief §1.5): entries sent back to fix, then one row per check-in, late first,
+ * then those due in the next 14 days. A check-in's row shows the project, the check-in's
+ * name with its type's icon (Entry, Photos, Story) and when; tapping it opens that
+ * form for the project, linked to the check-in.
+ */
 export function renderTodo(el) {
   const rows = state.todo;
   const today = todayISO();
@@ -86,18 +92,20 @@ export function renderTodo(el) {
           { class: 'todolist', role: 'list', data: { testid: 'todo-list' } },
           rows.map((r) => {
             const p = projectById(r.projectId);
-            const href = r.kind === 'fix' ? `#e/${r.entryId}/fix` : `#p/${r.projectId}/entry/c/${r.checkinId}`;
-            const what = r.kind === 'fix' ? r.reason || t('todo.sentBack') : r.what?.key ? t(r.what.key) : r.what?.text ?? t('todo.update');
-            const when = r.kind === 'fix' ? t('todo.fix') : r.kind === 'late' ? t('todo.late', { date: formatDay(r.date) }) : r.date === today ? t('todo.today') : formatDay(r.date);
+            const fix = r.kind === 'fix';
+            const href = fix ? `#e/${r.entryId}/fix` : checkinHref(r);
+            const what = fix
+              ? h('span', { class: 'todo__what todo__what--clamp', text: r.reason || t('todo.sentBack') })
+              : h('span', { class: 'todo__what' }, icon(FORM_ICON[r.form], 'todo__kind'), kindWords(r.form), h('span', { text: whatWords(r.what) }));
             return h(
               'li',
               {},
               h(
                 'a',
-                { class: 'todo', href, data: { testid: 'todo-row', kind: r.kind, projectId: r.projectId } },
+                { class: 'todo', href, data: { testid: 'todo-row', kind: r.kind, projectId: r.projectId, checkinId: fix ? null : r.checkinId, form: fix ? null : r.form } },
                 projectPicture(p, 'todo__img'),
-                h('span', { class: 'todo__body' }, h('b', { text: p?.name ?? '' }), h('span', { class: ['todo__what', r.kind === 'fix' ? 'todo__what--clamp' : null], text: what })),
-                h('span', { class: ['when', `when--${r.kind}`], data: { testid: 'todo-when' }, text: when }),
+                h('span', { class: 'todo__body' }, h('b', { text: p?.name ?? '' }), what),
+                h('span', { class: ['when', `when--${r.kind}`], data: { testid: 'todo-when' }, text: fix ? t('todo.fix') : whenWords(r, today) }),
               ),
             );
           }),

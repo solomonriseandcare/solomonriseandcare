@@ -31,6 +31,7 @@ import { addPhoto, fillRequired } from './helpers/field-post.js';
 import { hasExif, jpegSize } from './helpers/jpeg.js';
 import { cameraPhoto, CAMERA_SIZE, EXIF_GPS } from './fixtures/camera-photos.mjs';
 import { APP_VERSION } from '../../public/field/version.js';
+import { formOf } from '../../public/field/todo.js';
 
 const POSTS = 10;
 // Where the test phone says it is (Geolocation API). The camera files' EXIF says
@@ -54,16 +55,17 @@ function within(ms, promise, what) {
 }
 
 /**
- * Ten due or overdue check-ins, taken in turn from each project so the posts are spread
- * over the projects rather than all landing on one, oldest first within a project: the
- * order in which To do offers them (one row per project, its oldest open one).
+ * Ten due or overdue Entry check-ins, taken in turn from each project so the posts are
+ * spread over the projects rather than all landing on one, oldest first within a
+ * project: To do offers each check-in's oldest open date, so the next date of one
+ * shows once the earlier one is covered.
  */
 function pickCheckins(projects) {
   const queues = [...projects]
     .sort((a, b) => a.id - b.id)
     .map((p) =>
       (p.checkins ?? [])
-        .filter((c) => c.state === 'due' || c.state === 'overdue')
+        .filter((c) => (c.state === 'due' || c.state === 'overdue') && formOf(c) === 'entry')
         .sort((a, b) => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : a.id - b.id))
         .map((c) => ({ ...c, projectId: p.id, projectName: p.name })),
     );
@@ -129,10 +131,10 @@ test('ten posts made in airplane mode arrive exactly once over a slow connection
   let photoSeq = 0;
   await test.step('make 10 entries with photos offline, each opened from To do for a due check-in', async () => {
     for (const [i, c] of checkins.entries()) {
-      // To do lists one row per project, its oldest open update; an entry still on the
+      // To do lists one row per check-in, its oldest open date; an entry still on the
       // phone already covers the earlier ones (todo.js localCoverage).
       await openMenuItem(page, 'todo');
-      const row = page.locator(`#screen-todo [data-testid="todo-row"][data-project-id="${c.projectId}"]`);
+      const row = page.locator(`#screen-todo [data-testid="todo-row"][data-checkin-id="${c.id}"]`);
       await expect(row).toHaveAttribute('href', `#p/${c.projectId}/entry/c/${c.id}`);
       await row.click();
 
@@ -141,8 +143,10 @@ test('ten posts made in airplane mode arrive exactly once over a slow connection
       await expect(screen.getByTestId('form-for')).toContainText(c.projectName);
       await fillRequired(page, 10 + i);
 
-      // One photo per entry, two on the first.
-      for (let k = 0; k < (i === 0 ? 2 : 1); k += 1) {
+      // One photo per entry, two on the first, or as many as the check-in needs (the
+      // phone asks for them before it saves, offline).
+      await expect(screen.getByTestId('form-checkin')).toHaveAttribute('data-checkin-id', String(c.id));
+      for (let k = 0; k < Math.max(i === 0 ? 2 : 1, Number(c.photosRequired) || 0); k += 1) {
         photoSeq += 1;
         await addPhoto(page, cameraPhoto(photoSeq));
       }

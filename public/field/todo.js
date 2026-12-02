@@ -1,8 +1,14 @@
-// The To do list and the projects' "Due" / "Late" tags (brief §1.2, §1.5), from the
-// admin's check-in plans as the bootstrap sends them; workers never see the plans
-// themselves. One short list: entries sent back to fix, then at most one row per
-// project, its oldest late update, else its next one due in the next 14 days (design
-// D7). Pure: no DOM, no IndexedDB, no strings, so `node --test` imports it.
+// The To do list, the Add entry sheet's "Due now" rows, the project's "Next:" line and
+// the projects' "Due" / "Late" tags (brief §1.2, §1.5), from the admin's check-ins as
+// the bootstrap sends them. A project may have several check-ins (Julian, 2026-12-02:
+// "different types of check-ins that happen at different intervals or maybe a one-time
+// check-in"), each with a name ("Monthly update", "Quarterly photos"), a type (Entry,
+// Photos or Story) and how often it comes. To do shows one row per check-in: its
+// oldest late date, else its next one due in the next 14 days (so a weekly check-in
+// left for months is still one row). Pure: no DOM, no IndexedDB, no strings, so
+// `node --test` imports it.
+
+import { FORMS, formOfEntryType } from './form-rules.js';
 
 /** Days ahead an upcoming update shows (brief §1.5). */
 export const UPCOMING_DAYS = 14;
@@ -12,12 +18,32 @@ const fromISO = (s) => {
   return Date.UTC(y, m - 1, d);
 };
 const addDays = (iso, n) => new Date(fromISO(iso) + n * 86_400_000).toISOString().slice(0, 10);
+const byDue = (a, b) => a.dueDate.localeCompare(b.dueDate) || a.id - b.id;
+
+/**
+ * The form a check-in asks for: 'entry' | 'photos' | 'story'. The bootstrap's `form`
+ * when the server sends it, else from its entry type (an older rule's "people served"
+ * or "business numbers" is an Entry).
+ */
+export function formOf(c) {
+  return FORMS.includes(c?.form) ? c.form : formOfEntryType(c?.entryType);
+}
+
+/** The form a post on this phone was made with (an old app's post has only its type). */
+const formOfPost = (payload) => (FORMS.includes(payload?.form) ? payload.form : formOfEntryType(payload?.entryType));
+
+/** The check-in's name as the admin wrote it (`ruleName`; `name` from servers before 2026-12-02). */
+export const nameOf = (c) => String(c?.ruleName ?? c?.name ?? '').trim();
+
+/** The hash that opens a check-in's form, linked to it. */
+export const checkinHref = (row) => `#p/${row.projectId}/${row.form}/c/${row.checkinId}`;
 
 /**
  * Check-ins this phone already covers but the server does not know yet: those a post
- * still in the outbox (or sent since the last download) ticks, and the one a new
- * Entry without a tick will take on the server (the earliest due or late check-in at
- * or before its date, DECISIONS overnight "auto-link").
+ * still in the outbox (or sent since the last download) is linked to, and the one a new
+ * post without a link will take on the server: the earliest due or late check-in of
+ * the same type (Entry, Photos or Story) at or before its date (DECISIONS overnight
+ * "auto-link", extended to every type on 2026-12-02).
  * @param {{projects: object[], reports: object[], history?: object[], lastSyncAt?: string|null, today: string}} input
  * @returns {Set<string>} check-in ids
  */
@@ -28,42 +54,69 @@ export function localCoverage({ projects = [], reports = [], history = [], lastS
     ...history.filter((h) => !lastSyncAt || (h.sentAt ?? h.createdAt) > lastSyncAt).map((h) => ({ projectId: h.projectId, payload: h.payload ?? {}, at: h.createdAt })),
   ];
   for (const x of pending) for (const id of x.payload.checkinIds ?? []) covered.add(String(id));
-  const autos = pending.filter((x) => (x.payload.form === 'entry' || (!x.payload.form && x.payload.entryType !== 'story')) && !(x.payload.checkinIds ?? []).length && !x.payload.revisionOf);
+  const autos = pending.filter((x) => !(x.payload.checkinIds ?? []).length && !x.payload.revisionOf);
   autos.sort((a, b) => (a.at < b.at ? -1 : 1));
   for (const x of autos) {
     const p = projects.find((q) => String(q.id) === String(x.projectId));
+    const form = formOfPost(x.payload);
     const until = (x.payload.visitDate ?? today) < today ? x.payload.visitDate : today;
-    const next = [...(p?.checkins ?? [])]
-      .filter((c) => !covered.has(String(c.id)) && c.dueDate <= until)
-      .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.id - b.id)[0];
+    const next = (p?.checkins ?? []).filter((c) => !covered.has(String(c.id)) && c.dueDate && c.dueDate <= until && formOf(c) === form).sort(byDue)[0];
     if (next) covered.add(String(next.id));
   }
   return covered;
 }
 
-/** What a check-in asks for, in two or three words: a strings key, or the plan's own name. */
+/** What a check-in asks for, in two or three words: its name, else a strings key from how often it comes. */
 export function whatOf(c) {
+  const name = nameOf(c);
+  if (name) return { text: name };
   const every = Number(c.every ?? 1);
   if (c.schedule === 'weekly') return { key: every === 2 ? 'todo.twoWeekly' : 'todo.weekly' };
   if (c.schedule === 'monthly') return { key: every === 3 ? 'todo.quarterly' : every === 12 ? 'todo.yearly' : 'todo.monthly' };
   if (c.schedule === 'quarterly') return { key: 'todo.quarterly' };
   if (c.schedule === 'yearly') return { key: 'todo.yearly' };
-  if (c.name) return { text: c.name };
   return { key: c.schedule === 'once' ? 'todo.once' : 'todo.update' };
 }
 
+/** Several dates of one check-in (a weekly one, an edited one) share its name and type. */
+const sameCheckin = (c) => `${formOf(c)}|${nameOf(c) || `${c.schedule ?? ''}:${c.every ?? ''}`}`;
+
+const isLate = (c, today) => c.state === 'overdue' || c.dueDate < today;
+
 /**
- * The one check-in a project's tag and To do row are about: its oldest late one, else
- * its next one due within the window; null when nothing is due.
+ * A project's open check-ins as To do shows them, one row per check-in: its oldest late
+ * date, else its next one due within the window. Late first, then by date.
+ * @returns {Array<{kind:'late'|'soon', projectId, checkinId, date:string, form:string, what:object, photosRequired:number}>}
+ */
+export function projectRows(project, { today, covered = new Set(), upcomingDays = UPCOMING_DAYS }) {
+  const until = addDays(today, upcomingDays);
+  const first = new Map();
+  const open = (project?.checkins ?? []).filter((c) => c.dueDate && !covered.has(String(c.id))).sort(byDue);
+  for (const c of open) {
+    if (!isLate(c, today) && c.dueDate > until) continue;
+    const key = sameCheckin(c);
+    if (!first.has(key)) first.set(key, c);
+  }
+  const rows = [...first.values()].map((c) => ({
+    kind: isLate(c, today) ? 'late' : 'soon',
+    projectId: project.id,
+    checkinId: c.id,
+    date: c.dueDate,
+    form: formOf(c),
+    what: whatOf(c),
+    photosRequired: Math.max(0, Number(c.photosRequired) || 0),
+  }));
+  return rows.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'late' ? -1 : 1) || a.date.localeCompare(b.date) || a.checkinId - b.checkinId);
+}
+
+/**
+ * The one check-in a project's tag is about: its oldest late one, else its next one due
+ * within the window; null when nothing is due.
  */
 export function projectDue(project, { today, covered = new Set(), upcomingDays = UPCOMING_DAYS }) {
-  const open = (project?.checkins ?? []).filter((c) => !covered.has(String(c.id)) && c.dueDate);
-  const byDate = (a, b) => a.dueDate.localeCompare(b.dueDate) || a.id - b.id;
-  const late = open.filter((c) => c.state === 'overdue' || c.dueDate < today).sort(byDate)[0];
-  if (late) return { kind: 'late', checkin: late };
-  const until = addDays(today, upcomingDays);
-  const soon = open.filter((c) => c.dueDate >= today && c.dueDate <= until).sort(byDate)[0];
-  return soon ? { kind: 'soon', checkin: soon } : null;
+  const row = projectRows(project, { today, covered, upcomingDays })[0];
+  if (!row) return null;
+  return { kind: row.kind, checkin: (project.checkins ?? []).find((c) => c.id === row.checkinId) };
 }
 
 /** The tag on a project row: {kind:'late'} | {kind:'due', date, today:boolean} | null. */
@@ -75,10 +128,10 @@ export function projectTag(project, opts) {
 }
 
 /**
- * The To do list (brief §1.5), in its order: fix, late, upcoming.
+ * The To do list (brief §1.5), in its order: fix, late, then due in the next 14 days.
  * @param {{projects: object[], entries: object[], today: string, covered?: Set<string>, upcomingDays?: number}} input
  *   entries: merged display entries (entries.js); only own sent-back ones become rows
- * @returns {Array<{kind:'fix'|'late'|'soon', projectId, entryId?, checkinId?, date?, reason?, what?}>}
+ * @returns {Array<{kind:'fix'|'late'|'soon', projectId, entryId?, checkinId?, date?, reason?, what?, form?, photosRequired?}>}
  */
 export function todoItems({ projects = [], entries = [], today, covered = new Set(), upcomingDays = UPCOMING_DAYS }) {
   const assigned = new Set(projects.map((p) => String(p.id)));
@@ -86,16 +139,9 @@ export function todoItems({ projects = [], entries = [], today, covered = new Se
     .filter((e) => e.mine && e.status === 'sentBack' && assigned.has(String(e.projectId)))
     .sort((a, b) => (a.visitDate < b.visitDate ? 1 : a.visitDate > b.visitDate ? -1 : 0))
     .map((e) => ({ kind: 'fix', projectId: e.projectId, entryId: e.id, date: e.visitDate, reason: e.reviewComment ?? null }));
-  const late = [];
-  const soon = [];
-  for (const p of projects) {
-    const due = projectDue(p, { today, covered, upcomingDays });
-    if (!due) continue;
-    const row = { kind: due.kind, projectId: p.id, checkinId: due.checkin.id, date: due.checkin.dueDate, what: whatOf(due.checkin) };
-    (due.kind === 'late' ? late : soon).push(row);
-  }
-  const byDate = (a, b) => a.date.localeCompare(b.date);
-  return [...fix, ...late.sort(byDate), ...soon.sort(byDate)];
+  const rows = projects.flatMap((p) => projectRows(p, { today, covered, upcomingDays }));
+  const byDate = (a, b) => a.date.localeCompare(b.date) || Number(a.projectId) - Number(b.projectId) || a.checkinId - b.checkinId;
+  return [...fix, ...rows.filter((r) => r.kind === 'late').sort(byDate), ...rows.filter((r) => r.kind === 'soon').sort(byDate)];
 }
 
 /** The Menu's dot (brief §1.1): a fix, a late update, or one due today. */

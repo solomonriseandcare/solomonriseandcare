@@ -14,6 +14,8 @@ import { h, fill, $, toast, openSheet, ask, blobUrl, releaseBlob, requiredMark, 
 import { icon } from './icons.js';
 import { state, hooks, projectById, entryById, indicatorsFor, metricDef, load } from './state.js';
 import { unitSuffix } from './entries.js';
+import { checkinHref, formOf, whatOf } from './todo.js';
+import { FORM_ICON, checkinRows, whatWords, whenWords, kindWords } from './screens-projects.js';
 import {
   MAX_PHOTOS,
   NOTE_MAX,
@@ -40,28 +42,48 @@ let open = null;
 // ---------------------------------------------------------------------------------
 // The Add entry sheet
 
+/**
+ * Add entry. The project's late and due check-ins come first, as big rows under "Due
+ * now" (or "Coming up" when none is due yet), each opening its form linked to it; the
+ * three choices Photos, Entry and Story stay below.
+ */
 export function openAddSheet(projectId) {
   const d = $('#add-sheet');
+  const goTo = (hash) => {
+    d.close();
+    hooks.go(hash);
+  };
   const choice = (form, iconName, testid) =>
-    h(
-      'button',
-      {
-        type: 'button',
-        class: 'choice',
-        data: { testid },
-        on: {
-          click: () => {
-            d.close();
-            hooks.go(`#p/${projectId}/${form}`);
-          },
-        },
-      },
-      icon(iconName),
-      h('span', { text: t(`add.${form}`) }),
-    );
+    h('button', { type: 'button', class: 'choice', data: { testid }, on: { click: () => goTo(`#p/${projectId}/${form}`) } }, icon(iconName), h('span', { text: t(`add.${form}`) }));
+  const day = todayISO();
+  const due = checkinRows(projectById(projectId));
+  const now = due.some((r) => r.kind === 'late' || r.date <= day);
   fill(
     d,
     h('h2', { id: 'add-title', class: 'sr-only', text: t('add.title') }),
+    due.length
+      ? [
+          h('h3', { class: 'sheet__h', id: 'add-due-title', data: { testid: 'add-due-title' }, text: t(now ? 'add.dueNow' : 'add.comingUp') }),
+          h(
+            'ul',
+            { class: 'duelist', role: 'list', 'aria-labelledby': 'add-due-title', data: { testid: 'add-due' } },
+            due.map((r) =>
+              h(
+                'li',
+                {},
+                h(
+                  'button',
+                  { type: 'button', class: 'due', data: { testid: 'add-due-row', checkinId: r.checkinId, form: r.form, kind: r.kind }, on: { click: () => goTo(checkinHref(r)) } },
+                  icon(FORM_ICON[r.form], 'due__icon'),
+                  h('span', { class: 'due__body' }, kindWords(r.form), h('b', { class: 'due__name', text: whatWords(r.what) })),
+                  h('span', { class: ['when', `when--${r.kind}`], text: whenWords(r, day) }),
+                ),
+              ),
+            ),
+          ),
+          h('h3', { class: 'sheet__h', text: t('add.other') }),
+        ]
+      : null,
     // Photos, Entry, Story, in that order (brief §1.4).
     h('div', { class: 'choices' }, choice('photos', 'camera', 'choose-photos'), choice('entry', 'entry', 'choose-entry'), choice('story', 'heart', 'choose-story')),
     h('button', { type: 'button', class: 'sheet__close', data: { testid: 'add-close' }, on: { click: () => d.close() } }, t('nav.close')),
@@ -467,16 +489,18 @@ export async function renderForm(el, route) {
     const onServer = entry.photoIds ?? [];
     draft.existing = [...new Set([...(draft.existing ?? onServer).filter((id) => onServer.includes(id)), ...locked])];
   }
-  // A To do row passes its check-in: the entry covers it (DECISIONS overnight).
+  // A To do row, a "Due now" row or a project's "Next" passes its check-in: the post
+  // covers it (DECISIONS overnight), when it is one this form answers.
   if (route.checkinId && !entry) {
     const c = (project.checkins ?? []).find((x) => String(x.id) === String(route.checkinId));
-    if (c && !draft.checkinIds.some((x) => String(x) === String(c.id))) draft.checkinIds = [c.id];
+    if (c && formOf(c) === form && !draft.checkinIds.some((x) => String(x) === String(c.id))) draft.checkinIds = [c.id];
   }
   // The project's indicators (the admin's choice, brief §1.4), plus any number the
   // check-in this entry is for asks for that is not one of them (a plan made before the
   // project had indicators), so the worker can always give what To do asked for.
   const indicators = indicatorsFor(project);
-  const checkin = (project.checkins ?? []).find((c) => draft.checkinIds.some((x) => String(x) === String(c.id)));
+  const checkin = entry ? null : linkedCheckin(project, draft, form);
+  const photosNeeded = photosNeededFor(checkin, form);
   for (const id of checkin?.metricIds ?? []) {
     if (indicators.some((i) => String(i.metricId) === String(id))) continue;
     const def = metricDef(id);
@@ -511,6 +535,7 @@ export async function renderForm(el, route) {
     );
   }
   parts.push(h('p', { class: 'form__for', data: { testid: 'form-for' }, text: t('form.for', { project: project.name }) }));
+  if (checkin) parts.push(checkinLine(checkin, draft, project, form, photosNeeded));
   parts.push(h('div', { id: 'form-problems', class: 'problems', role: 'alert', tabindex: '-1', data: { testid: 'form-problems' } }));
   if (form === 'photos') parts.push(h('p', { class: 'lead', text: t('form.pickPhotos') }));
   parts.push(dateField(draft));
@@ -532,7 +557,7 @@ export async function renderForm(el, route) {
           },
         },
       }),
-      label('add-photo', t('form.photos')),
+      label('add-photo', t('form.photos'), photosNeeded ? photosMark() : null),
       grid,
       photoError(),
     );
@@ -575,7 +600,7 @@ export async function renderForm(el, route) {
         },
       }),
       h('p', { class: 'field__error', id: 'story-err', hidden: true }),
-      label('add-photo', t('form.photo')),
+      label('add-photo', t('form.photo'), photosNeeded ? photosMark() : null),
       grid,
       photoError(),
     );
@@ -587,6 +612,74 @@ export async function renderForm(el, route) {
   fill(el, parts);
   if (!entry) locate();
 }
+
+/**
+ * The check-in a new post is for: the one its draft is linked to, while the phone still
+ * lists it as open and it is of this form's type; null when none.
+ */
+function linkedCheckin(project, draft, form) {
+  return (project.checkins ?? []).find((c) => formOf(c) === form && (draft.checkinIds ?? []).some((x) => String(x) === String(c.id))) ?? null;
+}
+
+/** What the linked check-in asks for in photos ({count, name}), or null (a Story holds one). */
+function photosNeededFor(checkin, form) {
+  const count = Math.min(Math.max(0, Number(checkin?.photosRequired) || 0), form === 'story' ? 1 : MAX_PHOTOS);
+  return count ? { count, name: whatWords(whatOf(checkin)) } : null;
+}
+
+/**
+ * The quiet line under "For {project}": the check-in this post is for ("Monthly update
+ * · Due 5 Dec"), what it asks for in photos, and a small × that posts it without the
+ * link (the server then links it to the earliest due check-in of the same type, as for
+ * a post made from the three choices).
+ */
+function checkinLine(checkin, draft, project, form, photosNeeded) {
+  const day = todayISO();
+  const row = { kind: checkin.state === 'overdue' || checkin.dueDate < day ? 'late' : 'soon', date: checkin.dueDate };
+  const name = whatWords(whatOf(checkin));
+  const line = h(
+    'div',
+    { class: 'form__checkin', data: { testid: 'form-checkin', checkinId: checkin.id } },
+    icon(FORM_ICON[form], 'form__checkin-icon'),
+    h(
+      'p',
+      { class: 'form__checkin-text' },
+      h('span', { data: { testid: 'form-checkin-text' }, text: t('form.checkin', { name, when: whenWords(row, day) }) }),
+      photosNeeded && !(form === 'photos' && photosNeeded.count === 1) ? h('span', { class: 'form__checkin-need', data: { testid: 'form-checkin-photos' }, text: t('form.photosNeeded', { count: photosNeeded.count }) }) : null,
+    ),
+    h(
+      'button',
+      {
+        type: 'button',
+        class: 'form__unlink',
+        'aria-label': t('form.unlink', { name }),
+        data: { testid: 'form-unlink' },
+        on: {
+          click: () => {
+            draft.checkinIds = [];
+            saveDraft({ now: true, draft });
+            // The address stops naming the check-in, so Back to this form or a reload
+            // keeps the post unlinked; tapping the row again links it again.
+            if (state.route.checkinId) {
+              const hash = `#p/${project.id}/${form}`;
+              history.replaceState(history.state, '', hash);
+              state.route = { ...state.route, checkinId: null, hash };
+            }
+            line.remove();
+            for (const mark of document.querySelectorAll('#main .photos-mark')) mark.remove();
+            toast(t('form.unlinked', { name }));
+            $('#title').focus();
+          },
+        },
+      },
+      icon('close'),
+    ),
+  );
+  return line;
+}
+
+/** "Required" on the photos' label while the linked check-in asks for photos. */
+const photosMark = () => h('span', { class: 'photos-mark' }, requiredMark());
 
 /** The photo slots' error line (F17), outside the grid so a redraw keeps it. */
 const photoError = () => h('p', { class: 'field__error', id: 'add-photo-err', hidden: true });
@@ -664,11 +757,17 @@ async function savePost() {
   const today = todayISO();
   const kept = entry ? (d.existing ?? entry.photoIds ?? []) : [];
   const existing = kept.length;
+  // The check-in this post is for, while the phone still lists it as open: one that
+  // left the list (another entry covered it) is dropped, and the server then links the
+  // post to the earliest due one of the same type instead.
+  const checkin = entry ? null : linkedCheckin(p, d, form);
+  const photosNeeded = photosNeededFor(checkin, form);
+  const photoCount = d.photos.length + existing;
   let problems;
   let metrics = {};
-  if (form === 'entry') ({ metrics, problems } = entryProblems({ visitDate: d.visitDate, today, indicators, values: d.metrics, note: d.note, photoCount: d.photos.length + existing }));
-  else if (form === 'photos') problems = photosProblems({ visitDate: d.visitDate, today, photoCount: d.photos.length + existing });
-  else problems = storyProblems({ visitDate: d.visitDate, today, text: d.note });
+  if (form === 'entry') ({ metrics, problems } = entryProblems({ visitDate: d.visitDate, today, indicators, values: d.metrics, note: d.note, photoCount, photosNeeded }));
+  else if (form === 'photos') problems = photosProblems({ visitDate: d.visitDate, today, photoCount, photosNeeded });
+  else problems = storyProblems({ visitDate: d.visitDate, today, text: d.note, photoCount, photosNeeded });
   showProblems(problems);
   if (problems.length) return;
 
@@ -692,7 +791,7 @@ async function savePost() {
     visitDate: d.visitDate,
     note: form === 'photos' ? '' : String(d.note ?? '').trim(),
     aboutName: form === 'story' ? String(d.aboutName ?? '').trim() || null : null,
-    checkinIds: entry ? [] : d.checkinIds ?? [],
+    checkinIds: checkin ? [checkin.id] : [],
     metrics: form === 'entry' ? metrics : {},
     gps: entry ? null : gpsPayload(),
     consentIds: consents.map((c) => c.id),

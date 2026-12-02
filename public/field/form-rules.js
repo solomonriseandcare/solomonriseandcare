@@ -65,13 +65,23 @@ export function dateProblem(visitDate, today) {
 }
 
 /**
+ * The photos a check-in the post is for asks for (`need`: {count, name}, the check-in's
+ * "photos needed"), or null. A Story holds one photo, so it never asks for more.
+ */
+function photosNeededProblem(photoCount, need, max = MAX_PHOTOS) {
+  const count = Math.min(Math.max(0, Number(need?.count) || 0), max);
+  if (!count || photoCount >= count) return null;
+  return { key: 'form.needPhotosFor', vars: { count, name: need.name ?? '' }, field: 'photos' };
+}
+
+/**
  * Entry form problems (brief §1.4): date; every required indicator filled; each filled
- * value valid; something present (a number, a note or a photo). `photoCount` includes
- * a fixed entry's existing photos.
- * @param {{visitDate:string, today:string, indicators:Array<{metricId:number,label:string,unit?:string,valueType?:string,required?:boolean}>, values:Record<string,string>, note:string, photoCount:number}} input
+ * value valid; something present (a number, a note or a photo); the photos the linked
+ * check-in asks for. `photoCount` includes a fixed entry's existing photos.
+ * @param {{visitDate:string, today:string, indicators:Array<{metricId:number,label:string,unit?:string,valueType?:string,required?:boolean}>, values:Record<string,string>, note:string, photoCount:number, photosNeeded?:{count:number,name:string}|null}} input
  * @returns {{metrics: Record<string, number>, problems: Array<{key:string, vars?:object, field:string}>}}
  */
-export function entryProblems({ visitDate, today, indicators = [], values = {}, note = '', photoCount = 0 }) {
+export function entryProblems({ visitDate, today, indicators = [], values = {}, note = '', photoCount = 0, photosNeeded = null }) {
   const problems = [];
   const metrics = {};
   const dp = dateProblem(visitDate, today);
@@ -85,27 +95,33 @@ export function entryProblems({ visitDate, today, indicators = [], values = {}, 
     } else if (Number.isNaN(v)) problems.push({ key: badValueKey(raw, ind), vars: { label: ind.label }, field });
     else metrics[String(ind.metricId)] = v;
   }
+  const needed = photosNeededProblem(photoCount, photosNeeded);
+  if (needed) problems.push(needed);
   if (photoCount > MAX_PHOTOS) problems.push({ key: 'form.tooManyPhotos', field: 'photos' });
   if (!problems.length && !Object.keys(metrics).length && !String(note).trim() && !photoCount) problems.push({ key: 'form.empty', field: 'notes' });
   return { metrics, problems };
 }
 
-/** Photos form: a date and at least one photo, nothing else (brief §1.4). */
-export function photosProblems({ visitDate, today, photoCount = 0 }) {
+/** Photos form: a date and at least one photo (or as many as its check-in asks for), nothing else (brief §1.4). */
+export function photosProblems({ visitDate, today, photoCount = 0, photosNeeded = null }) {
   const problems = [];
   const dp = dateProblem(visitDate, today);
   if (dp) problems.push(dp);
-  if (!photoCount) problems.push({ key: 'form.needPhotos', field: 'photos' });
+  const needed = photosNeededProblem(photoCount, photosNeeded);
+  if (!photoCount && !needed) problems.push({ key: 'form.needPhotos', field: 'photos' });
+  if (needed) problems.push(needed);
   if (photoCount > MAX_PHOTOS) problems.push({ key: 'form.tooManyPhotos', field: 'photos' });
   return problems;
 }
 
-/** Story form: date and text; "Who is it about?" and the one photo are optional. */
-export function storyProblems({ visitDate, today, text = '' }) {
+/** Story form: date and text; "Who is it about?" and the one photo are optional, unless its check-in asks for a photo. */
+export function storyProblems({ visitDate, today, text = '', photoCount = 0, photosNeeded = null }) {
   const problems = [];
   const dp = dateProblem(visitDate, today);
   if (dp) problems.push(dp);
   if (!String(text).trim()) problems.push({ key: 'form.needStory', field: 'story' });
+  const needed = photosNeededProblem(photoCount, photosNeeded, 1);
+  if (needed) problems.push(needed);
   return problems;
 }
 
