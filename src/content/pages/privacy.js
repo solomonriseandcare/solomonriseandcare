@@ -15,6 +15,14 @@
 // in or a sent form has to be shown again), and deleted data lingers in the RDS daily
 // backups for their 7-day retention (§15 Backups). On the live site both cookie names
 // carry the browser's __Host- prefix (middleware/auth.js SESSION_COOKIE).
+//
+// The cookie list is every cookie the app sets (srca.csrf, srca.sid, srca_motion);
+// tests/api/public-pages.test.js checks it against the cookies responses and browser
+// scripts set. The staff list filters' srca_admin_prefs cookie went with the admin
+// redesign (DECISIONS §80). The satellite map's host (Esri, MAP_TILES_URL) is allowed
+// only on staff and field app pages (middleware/csp.js), so "No tracking" speaks of the
+// public pages. A live privacy.body nobody has edited follows this default at the next
+// boot (refreshUntouched in services/cms.js); one edited by staff needs the same edit.
 
 import { pageBasics, heroImage } from './_page.js';
 
@@ -26,14 +34,13 @@ const POLICY = [
   '<p><strong>Why we collect it.</strong> We use it to reply to you, to pass your message to the right person on our team, and to keep a record of our conversation with you. We ask only for what we need to do that.</p>',
   '<p><strong>Your consent.</strong> Every form has a “You may contact me about this” box, which you must tick before sending. We send you news only if you also tick the box asking for it, and you can ask us to stop at any time.</p>',
   '<p><strong>Internet addresses.</strong> When you send a form, we keep your internet (IP) address only in a scrambled form (a salted hash) that cannot be turned back into the address. We use it to protect our forms from spam and abuse.</p>',
-  '<p><strong>Cookies.</strong> This website uses no advertising or analytics cookies, so it does not ask for cookie consent. It uses up to four cookies (on the live site the first two are named with a __Host- prefix, which tells your browser to send them only to this website):</p>',
+  '<p><strong>Cookies.</strong> This website uses no advertising or analytics cookies, so it does not ask for cookie consent. It uses up to three cookies (on the live site the first two are named with a __Host- prefix, which tells your browser to send them only to this website):</p>',
   '<ul>' +
     '<li><strong>srca.csrf</strong> (essential) is set when you open a page with a form. Together with a code in the form, it protects the form from being sent by another website. It ends 24 hours after you last opened a form.</li>' +
     '<li><strong>srca.sid</strong> (essential) keeps your session. It is set when staff sign in, and when a form you sent has to be shown to you again. It ends 12 hours after your last visit (24 hours for a form), or after 30 days for field staff using their phones, and staff sign in again at least once a week (field staff every 90 days).</li>' +
-    '<li><strong>srca_admin_prefs</strong> (functional, staff only) remembers list filters in the staff area for 180 days.</li>' +
     '<li><strong>srca_motion</strong> (functional) remembers for one year whether you chose to reduce motion on the home page map.</li>' +
     '</ul>',
-  '<p><strong>No tracking.</strong> This website does not load fonts, scripts or images from other companies, and it does not use analytics or advertising trackers.</p>',
+  '<p><strong>No tracking.</strong> The public pages of this website do not load fonts, scripts or images from other companies, and the website does not use analytics or advertising trackers. Only the pages for SRCA staff and field staff load satellite map images from Esri, which sees the viewer’s internet address and the map area shown.</p>',
   '<p><strong>Who can see your information.</strong> Only SRCA staff with a staff account can see the messages you send. Staff accounts are protected by a password and a second sign-in step. This website does not pass your information to anyone else.</p>',
   '<p><strong>Services we use.</strong> This website and its database are hosted by Amazon Web Services (AWS) in Sydney, Australia. Emails we send, such as the automatic reply to your message, go through Amazon’s email service.</p>',
   '<p><strong>How long we keep it.</strong> We keep your messages and contact details for as long as we need them to work with you, and you can ask us to delete them at any time. When we delete your information, copies stay in our automatic daily backups for up to 7 days before they are gone. Messages that our spam checks flag are set aside for staff to check rather than deleted, so a real message is never lost. Records of the emails we send are deleted after 180 days.</p>',

@@ -7,7 +7,8 @@
 //     review, sent back or withdrawn never count.
 //   * Without a goal the line follows the status: "Ongoing since {year}" (active or
 //     paused) with the latest approved update's date, "Completed", or "Progress not
-//     measured yet" (planned). No bar.
+//     measured yet" (planned), these two with no date on Our impact or the project
+//     page (DECISIONS §71, §49). No bar.
 //   * Every word is a CMS block; the bar is named by its words.
 // Also here: retired tags leave the website, and the field updates carousel shows a
 // photos-only entry only with a photo the website may use.
@@ -294,19 +295,38 @@ describe('a project without a goal', () => {
   });
 
   test('paused reads ongoing; completed says "Completed"; planned says progress is not measured yet', async () => {
+    // Each has an approved entry: only "Ongoing" (active or paused) shows its date on
+    // Our impact and the project page (DECISIONS §71; §49 for the others).
     const paused = await makeProject({ status: 'paused' });
-    assert.equal(text((await places(paused)).card.querySelector('.progress__label')), 'Ongoing since 2026');
+    await entry({ projectId: paused.id, status: 'approved', visitDate: '2026-03-10' });
+    const still = await places(paused);
+    assert.equal(text(still.card.querySelector('.progress__label')), 'Ongoing since 2026');
+    for (const [where, scope] of Object.entries({ impact: still.impact, page: still.page })) {
+      assert.equal(text(scope.querySelector('.progress__label')), 'Ongoing since 2026', where);
+      assert.equal(text(scope.querySelector('.progress__meta')), 'Last approved update Mar 10, 2026', `${where}: paused keeps its last update`);
+    }
 
     const completed = await makeProject({ status: 'completed' });
+    await entry({ projectId: completed.id, status: 'approved', visitDate: '2026-03-10' });
     const done = await places(completed);
     assert.equal(done.card.querySelector('.progress'), null, 'the Our work card’s status badge already says so');
     assert.equal(text(done.card.querySelector('[data-cms-key="project_card.status.completed"]')), 'Completed');
-    for (const scope of [done.impact, done.page]) assert.equal(text(scope.querySelector('.progress__label')), 'Completed');
+    for (const [where, scope] of Object.entries({ impact: done.impact, page: done.page })) {
+      assert.equal(text(scope.querySelector('.progress__label')), 'Completed', where);
+      assert.equal(scope.querySelector('.progress__meta'), null, `${where}: no last-update line under "Completed"`);
+      assert.equal(scope.querySelector('[data-cms-key="project_card.last_update"]'), null, `${where}: no last-update block`);
+    }
 
     const planned = await makeProject({ status: 'planned' });
-    for (const scope of Object.values(await places(planned))) {
+    await entry({ projectId: planned.id, status: 'approved', visitDate: '2026-03-10' });
+    const later = await places(planned);
+    for (const scope of Object.values(later)) {
       assert.equal(text(scope.querySelector('.progress__label')), 'Progress not measured yet');
       assert.equal(scope.querySelector('progress'), null);
+    }
+    for (const [where, scope] of Object.entries({ impact: later.impact, page: later.page })) {
+      assert.equal(scope.querySelector('.progress__meta'), null, `${where}: no last-update line under "Progress not measured yet"`);
+      assert.equal(scope.querySelector('[data-cms-key="project_card.last_update"]'), null, `${where}: no last-update block`);
     }
   });
 

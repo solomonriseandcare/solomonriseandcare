@@ -34,8 +34,10 @@ apart. The "Draft for SRCA review" line at the top of the page is its own block
    loaded from Esri (the map provider sees the viewer's internet address and the map
    area, never a name; DECISIONS §68), and field workers' phones hold the exact
    locations and addresses of their own projects (DECISIONS §69). The public pages
-   load nothing from another company, so "No tracking" holds as written. Decide whether
-   SRCA wants a separate note for staff and field workers.
+   load nothing from another company; "No tracking" says so and names Esri for the
+   staff and field pages. The redesign also dropped the staff-only `srca_admin_prefs`
+   cookie (staff list filters are no longer remembered), so the policy lists three
+   cookies. Decide whether SRCA wants a separate note for staff and field workers.
 
 ## Policy text
 
@@ -63,7 +65,7 @@ a scrambled form (a salted hash) that cannot be turned back into the address. We
 to protect our forms from spam and abuse.
 
 **Cookies.** This website uses no advertising or analytics cookies, so it does not ask
-for cookie consent. It uses up to four cookies (on the live site the first two are named
+for cookie consent. It uses up to three cookies (on the live site the first two are named
 with a __Host- prefix, which tells your browser to send them only to this website):
 
 - **srca.csrf** (essential) is set when you open a page with a form. Together with a
@@ -73,13 +75,13 @@ with a __Host- prefix, which tells your browser to send them only to this websit
   form you sent has to be shown to you again. It ends 12 hours after your last visit
   (24 hours for a form), or after 30 days for field staff using their phones, and staff
   sign in again at least once a week (field staff every 90 days).
-- **srca_admin_prefs** (functional, staff only) remembers list filters in the staff
-  area for 180 days.
 - **srca_motion** (functional) remembers for one year whether you chose to reduce
   motion on the home page map.
 
-**No tracking.** This website does not load fonts, scripts or images from other
-companies, and it does not use analytics or advertising trackers.
+**No tracking.** The public pages of this website do not load fonts, scripts or images
+from other companies, and the website does not use analytics or advertising trackers.
+Only the pages for SRCA staff and field staff load satellite map images from Esri,
+which sees the viewer's internet address and the map area shown.
 
 **Who can see your information.** Only SRCA staff with a staff account can see the
 messages you send. Staff accounts are protected by a password and a second sign-in
@@ -115,7 +117,7 @@ or delete it, or ask us to stop sending you news. Please use the form on our
 | Consent box required on every form | Inquiry form validation and the `inquiries.consent_to_contact` check constraint (§2.6) |
 | Newsletter only when ticked | `newsletter_opt_in` defaults to false and is set only from the form's box |
 | IP addresses only as salted hashes | `hashIp()` in `src/services/audit.js` (SHA-256 with `IP_HASH_SALT`, §15) |
-| Four cookies, no trackers | Session settings in `src/app.js` and the visitor form token in `src/middleware/csrf.js` (DECISIONS §92); no third-party hosts in the public pages' content security policy (§14, §15); the satellite map's host is allowed only on staff and field app pages (`src/middleware/csp.js`, DECISIONS §68; `tests/api/public-privacy-guard.test.js`) |
+| Three cookies, no trackers | Session settings in `src/app.js`, the visitor form token in `src/middleware/csrf.js` (DECISIONS §92) and the map tour's Reduce motion choice in `public/js/map/tour.js`; `tests/api/public-pages.test.js` checks the policy's list against every cookie the responses and browser scripts set; no third-party hosts in the public pages' content security policy (§14, §15); the satellite map's host is allowed only on staff and field app pages (`src/middleware/csp.js`, DECISIONS §68; `tests/api/public-privacy-guard.test.js`) |
 | Page views counted with no personal data | `page_view_counts (path, day, views)` and the row's `created_at` only: no cookie, IP address, user agent or session (`src/middleware/pageViews.js`, DECISIONS §88; `tests/api/page-views.test.js`) |
 | Staff-only access, second sign-in step | Roles and MFA (§4, §15) |
 | Email log deleted after 180 days | Weekly job `email_log.prune` |

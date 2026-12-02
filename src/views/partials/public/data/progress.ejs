@@ -2,20 +2,21 @@
   A project's progress (brief 2.3.5; DECISIONS "Project progress: a goal or ongoing"):
   a goal as "105 of 150 wash stations built" with a bar (and "by December 2027" when it
   has a target month), or, without a goal, a line by status ("Ongoing since 2025",
-  "Completed", "Progress not measured yet") and, where the caller passes it, the latest
-  approved update's date. Numbers come from v_project_goal_progress through
+  "Completed", "Progress not measured yet") and, under "Ongoing" only (active or paused,
+  DECISIONS §71; a completed or planned project shows none, §49), the latest approved
+  update's date where the caller passes it. Numbers come from v_project_goal_progress through
   publicProgress() in src/routes/public.js (approved entries only); every word is a CMS
   block (src/content/pages/projectCards.js). The bar is <progress> (no inline style),
   named by the words beside it.
     progress        { kind, labelKey, vars, byKey, byVars, value, max }
     id              unique on the page; ties the bar to its words (aria-labelledby)
-    lastUpdateText  optional; shown under a line without a bar
+    lastUpdateText  optional; shown only under "Ongoing since {year}" (kind 'ongoing')
 -%>
 <div class="progress">
   <span class="progress__label" id="<%= id %>-label"><%- cms.text(progress.labelKey, { vars: progress.vars ?? undefined }) %><% if (progress.byKey) { %> <%- cms.text(progress.byKey, { vars: progress.byVars }) %><% } %></span>
 <% if (progress.kind === 'goal') { -%>
   <progress max="<%= progress.max %>" value="<%= progress.value %>" aria-labelledby="<%= id %>-label"></progress>
-<% } else if (locals.lastUpdateText) { -%>
+<% } else if (progress.kind === 'ongoing' && locals.lastUpdateText) { -%>
   <%- cms.text('project_card.last_update', { tag: 'p', attrs: { class: 'progress__meta' }, vars: { date: lastUpdateText } }) %>
 <% } -%>
 </div>
