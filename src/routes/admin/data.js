@@ -144,7 +144,7 @@ async function downloadEnv(kind, query) {
 
 const LEFT_OUT = {
   inquiries: 'Suspected spam is left out.',
-  contacts: 'Every contact is in it, whatever the period on the Data page.',
+  contacts: 'Every contact is in it, whatever the period on the Data page, except those only suspected spam made.',
   entries: 'Only approved entries are in it. Story entries, GPS positions and who a story is about are left out.',
   projects: 'Every project is in it. Exact locations and addresses are left out: the file has the public place name only.',
 };

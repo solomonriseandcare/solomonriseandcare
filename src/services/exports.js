@@ -166,7 +166,16 @@ const SPECS = Object.freeze({
     usesRange: false,
     action: 'crm.export_csv',
     entityType: 'crm_export',
-    base: (conn) => conn('crm_records as r'),
+    // Every contact except one that exists only because of suspected spam (made by its
+    // own first message, and no message on it is genuine): the CRM's own list leaves
+    // those out the same way, and the file promises no suspected spam. A contact staff
+    // added by hand stays, even if a later message to it was caught as spam.
+    base: (conn) =>
+      conn('crm_records as r').where((w) =>
+        w
+          .whereExists(conn('inquiries as gi').whereRaw('gi.record_id = r.id').andWhere('gi.is_spam', false).select(conn.raw('1')))
+          .orWhereRaw('not coalesce(r.created_at = (select min(fi.submitted_at) from inquiries fi where fi.record_id = r.id), false)'),
+      ),
     // The email and phone lists (crm_contact_emails / crm_contact_phones) when this
     // database has them, else the people on the contact (crm_contacts).
     prepare: async (conn) => ({ lists: (await tableExists(conn, 'crm_contact_emails')) && (await tableExists(conn, 'crm_contact_phones')) }),

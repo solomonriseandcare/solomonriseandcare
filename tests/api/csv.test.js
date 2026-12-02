@@ -372,9 +372,14 @@ describe('inquiries', () => {
 
 describe('contacts', () => {
   test('one row per contact, the main email first; audited as crm.export_csv', async () => {
+    // A contact staff added by hand, with no message yet: it is a real contact.
+    const [byHand] = await db('crm_records').insert({ display_name: 'Added By Hand', record_kind: 'organization', relationship_type: 'donor', country_code: 'US', created_at: db.raw("now() - interval '1 day'") }).returning('id');
     const { header, rows } = await file('contacts');
     const records = await db('crm_records').count({ n: '*' }).first();
-    assert.equal(rows.length, Number(records.n));
+    assert.equal(rows.length, Number(records.n) - 1, 'every contact but the one only spam made');
+    assert.ok(!rows.some((r) => Number(r['Contact number']) === spam.recordId), 'a contact only suspected spam made is left out');
+    assert.ok(!rows.some((r) => /Spam Bot|spam-/.test(`${r.Name} ${r['Main email']}`)));
+    assert.ok(rows.some((r) => Number(r['Contact number']) === byHand.id), 'a contact added by hand stays');
     assert.ok(header.includes('Main email') && header.includes('Other emails'));
     const funder = rows.find((r) => Number(r['Contact number']) === contacted.recordId);
     assert.match(funder['Main email'], /@example\.org$/);
