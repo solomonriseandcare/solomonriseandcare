@@ -6,6 +6,7 @@
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
 import { createTestApp } from '../helpers/app.js';
 
 const { request, db } = await createTestApp({ files: ['seed-demo.sql'] });
@@ -160,5 +161,46 @@ describe('the exact spot and address never reach the public', () => {
       for (const secret of ['123457', '654321', '7f3a']) assert.ok(!text.includes(secret), `${url} leaks ${secret}`);
     }
     assert.ok(checked >= 4, `only ${checked} public pages answered`);
+  });
+});
+
+const ejs = (await import('ejs')).default;
+describe('the admin Location partial (partials/admin/location-picker.ejs)', () => {
+  const file = fileURLToPath(new URL('../../src/views/partials/admin/location-picker.ejs', import.meta.url));
+  const render = (locals) => ejs.renderFile(file, locals);
+  const hostile = '"><script>alert(1)</script><img src=x onerror=alert(2)>';
+
+  test('escapes the address and errors, never prints markup from the data', async () => {
+    const html = await render({
+      location: { exactLat: -9.431234, exactLon: 159.955678, address: hostile, publicLat: -9.43, publicLon: 159.96 },
+      mapTiles: null,
+      canEdit: true,
+      errors: { address: hostile },
+    });
+    assert.ok(!html.includes('<script>alert'), 'no script from the data');
+    assert.ok(!/<img src=x/.test(html), 'no element from the data');
+    assert.ok(html.includes('&lt;script&gt;'), 'the address is shown as text');
+    assert.match(html, /id="exactLat"[^>]*value="-9\.431234"/);
+    assert.match(html, /id="address"[^>]*aria-invalid="true"/);
+    assert.match(html, /aria-describedby="address-hint address-error"/);
+  });
+
+  test('no inline style or script; a viewer gets read-only boxes and no keyboard help', async () => {
+    const html = await render({ location: { exactLat: null, exactLon: null, address: null, publicLat: null, publicLon: null }, mapTiles: null, canEdit: false });
+    assert.ok(!/\sstyle=/.test(html), 'no style attribute');
+    assert.ok(!/<script(?![^>]*\ssrc=)/.test(html), 'scripts only by src');
+    assert.ok(!/\son[a-z]+=/.test(html), 'no inline handlers');
+    for (const id of ['exactLat', 'exactLon', 'address']) assert.match(html, new RegExp(`id="${id}"[^>]*readonly`));
+    assert.match(html, /data-readonly="true"/);
+    assert.ok(!html.includes('id="loc-keys"'));
+    assert.match(html, /Not on the website map until a spot is set\./);
+  });
+
+  test('the tile template goes only where it is passed (staff pages), and the public point is described', async () => {
+    const tiles = { url: 'https://tiles.example.org/{z}/{y}/{x}?token=abc', attribution: 'Example imagery' };
+    const html = await render({ location: { exactLat: -9.431234, exactLon: 159.955678, address: 'Kukum', publicLat: -9.43, publicLon: 159.96 }, mapTiles: tiles, canEdit: true });
+    assert.match(html, /data-satmap-tiles="https:\/\/tiles\.example\.org\/\{z\}\/\{y\}\/\{x\}\?token=abc"/);
+    assert.match(html, /The website shows only a rough point: -9\.43, 159\.96\./);
+    assert.match(html, /id="loc-keys"/);
   });
 });
