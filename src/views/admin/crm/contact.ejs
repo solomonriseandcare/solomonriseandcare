@@ -6,7 +6,7 @@
   <p><a href="/admin/crm/<%= contact.recordId %>#contacts">Back to the record</a></p>
 </header>
 
-<%- include('_errors', { errors }) %>
+<%- include('../../partials/admin/form-errors', { errors }) %>
 
 <form method="post" action="/admin/crm/<%= contact.recordId %>/contacts/<%= contact.id %>" class="panel" novalidate>
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">

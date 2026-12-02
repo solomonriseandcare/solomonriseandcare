@@ -6,12 +6,15 @@
 //   import { registerJob } from '../jobs.js';
 //   registerJob('checkins.generate', { every: 'day', at: '02:00', tz: 'staff' }, async () => { … });
 // All of §12: checkins.generate, holidays.refresh, digest.send, invites.expire,
-// email_log.prune and milestones.report_due (src/jobs/board.js, the university board).
+// email_log.prune and milestones.report_due (src/jobs/board.js, the university board);
+// since the 2026-12 redesign also notify.entries (src/jobs/email.js) and costs.fetch
+// (src/jobs/costs.js).
 //
 // Schedules:
 //   { every: 'day',  at: 'HH:MM', tz: 'staff' | 'UTC' | <IANA zone> }
 //   { every: 'hour', minute: 0-59 }                       (default minute 0)
 //   { every: 'week', day: 'mon'…'sun', at: 'HH:MM', tz }
+//   { every: 'minutes', step: 5 | 10 | 15 | 20 | 30 }     (on the UTC clock: :00, :15, …)
 // 'staff' means the Staff time zone setting (§9.13), falling back to STAFF_TZ.
 // An optional fourth argument { atBoot: async () => boolean } also runs the job once
 // shortly after startJobs() when the check says so (e.g. "the holidays table is
@@ -53,6 +56,8 @@ const MIN_LOCK_HOLD_MS = 2 * 60 * 1000;
 const MAX_SLEEP_MS = 60 * 60 * 1000;
 
 const DAYS = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
+// Steps that divide the hour, so every slot lands on the same minutes each hour.
+const MINUTE_STEPS = Object.freeze([5, 10, 15, 20, 30]);
 
 /** 64-bit advisory lock key for a job (stable across instances and deploys). */
 export function jobLockKey(name) {
@@ -73,7 +78,9 @@ function validateSchedule(s) {
   } else if (s?.every === 'hour') {
     const m = s.minute ?? 0;
     if (!Number.isInteger(m) || m < 0 || m > 59) throw new Error('Hourly schedule minute must be 0-59');
-  } else throw new Error('Schedule "every" must be day, hour or week');
+  } else if (s?.every === 'minutes') {
+    if (!MINUTE_STEPS.includes(s.step)) throw new Error(`Minutes schedule step must be one of ${MINUTE_STEPS.join(', ')}`);
+  } else throw new Error('Schedule "every" must be day, hour, week or minutes');
 }
 
 // Wall-clock parts of an instant in a time zone.
@@ -140,6 +147,11 @@ async function resolveTz(tz) {
  * @param {number} now
  */
 export async function nextRunAt(schedule, now = Date.now()) {
+  if (schedule.every === 'minutes') {
+    // The next UTC multiple of `step` minutes strictly after now.
+    const stepMs = schedule.step * 60 * 1000;
+    return (Math.floor(now / stepMs) + 1) * stepMs;
+  }
   if (schedule.every === 'hour') {
     const minute = schedule.minute ?? 0;
     const d = new Date(now);
