@@ -392,8 +392,8 @@ export async function isBoardFile(conn, mediaId) {
 }
 
 // =================================================================================
-// The admin media library: Photos & files (§8.4, §9.8, §11.3) and the Accountability
-// page's documents (§8.6, public_documents).
+// The admin media library (§8.4, §9.8, §11.3): the pictures the picture picker offers
+// where a picture is used, and the Accountability page's documents (§8.6, public_documents).
 //
 // What the library holds: website images, field photos once a reviewer approved them
 // (pending and "keep internal only" ones belong to Field entries, §9.7), and PDFs.
@@ -1159,7 +1159,7 @@ export const documentSchema = z.object({
   title: z.string({ message: 'Write a title, for example “2026 annual report”.' }).trim().min(1, 'Write a title, for example “2026 annual report”.').max(200, 'Use at most 200 characters.'),
   category: z.enum(DOCUMENT_CATEGORIES, { message: 'Choose what kind of document this is.' }),
   periodLabel: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? null : v), z.string().trim().max(60, 'Use at most 60 characters.').nullable().optional()),
-  // A PDF already in Photos & files; an uploaded file wins when both are given.
+  // A PDF already uploaded; an uploaded file wins when both are given.
   mediaId: z.preprocess(blank, z.guid('Choose a PDF from the list.').optional()),
 });
 
@@ -1238,7 +1238,7 @@ async function documentFile(trx, actor, req, { file, mediaId }) {
 
 /**
  * Add an Accountability document (unpublished). The PDF is uploaded with the form or
- * chosen from Photos & files.
+ * chosen from the PDFs already uploaded.
  * @param {object} input documentSchema fields
  * @param {{ file?: Buffer|null, user?: object, req?: import('express').Request }} opts
  */
@@ -1345,8 +1345,8 @@ async function setPublished(did, publish, actor, req) {
 }
 
 /**
- * Remove a document from the list (§15 "deletions" are audited). Its PDF stays in
- * Photos & files, where it can then be deleted, since nothing uses it any more.
+ * Remove a document from the list (§15 "deletions" are audited). Its PDF stays in the
+ * media library, unused, and can be chosen again.
  */
 export async function deleteDocument(id, { user = null, req = null } = {}) {
   const did = parseDocumentId(id);

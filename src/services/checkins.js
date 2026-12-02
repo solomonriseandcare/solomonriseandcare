@@ -1375,9 +1375,9 @@ const TO_DO = ['overdue', 'due', 'upcoming'];
  * @param {string[]} [opts.states] default: overdue, due and upcoming
  * @param {number} [opts.withinDays] upcoming ones only up to this many days ahead
  * @param {boolean} [opts.activeOnly=true] active projects only, where a check-in can
- *   still be acted on (admin Home counts the same way). Either way only tracked
- *   check-ins (v_checkins.is_tracked): the plan's, the past ones an earlier version or a
- *   removed rule keeps, and any an entry covers.
+ *   still be acted on. Either way only tracked check-ins (v_checkins.is_tracked): the
+ *   plan's, the past ones an earlier version or a removed rule keeps, and any an entry
+ *   covers.
  * @param {'due'|'recent'} [opts.order] 'due': overdue first, then soonest; 'recent': newest due date first
  * @param {number} [opts.limit=200]
  */

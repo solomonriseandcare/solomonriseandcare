@@ -1479,8 +1479,3 @@ export async function describeSource(type, id, opts = {}) {
   }
   return { type, id: String(id), area: found?.area ?? null, name: found?.name ?? null, href: found?.href ?? null, from: found?.from ?? 'projects' };
 }
-
-// ---------------------------------------------------------------------------------
-// Sections that still need SRCA's own words (§8.8). Moved here from src/admin/attention.js
-// (removed with Needs review; same signature). Links go through the area link builders
-// (src/admin/nav.js), so they follow the Website and Inquiries areas to their new screens.

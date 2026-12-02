@@ -1521,8 +1521,8 @@ html.hc .table-wrap {
   margin: 0;
 }
 
-/* Photos & files: a picture's framing (DECISIONS §62; the picture, marker and crops
-   share editor.css's .editor-framing__ rules). */
+/* A picture's framing (DECISIONS §62), on the project page's cover picture; the
+   picture, marker and crops share editor.css's .editor-framing__ rules. */
 .media-framing__fields {
   display: flex;
   flex-wrap: wrap;

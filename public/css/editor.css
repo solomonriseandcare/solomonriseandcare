@@ -373,41 +373,19 @@ label.button:has(+ input[type='file']:focus-visible) {
 /* ---------------------------------------------------------------------------------
  * Overlay: inside the page being edited (html.cms-editing, set by editor-overlay.js).
  * The public site's own .cms-badge rules (site.css) still draw the badges; these add
- * the dashed outline and label on hover and focus (§8.3) and the selected state.
+ * the pointer and the dashed outline on keyboard focus (§8.3). The boxes drawn around
+ * each part (.cms-part-*) are styled further down.
  */
 
 html.cms-editing [data-cms-key],
 html.cms-editing [data-cms-source] {
   cursor: pointer;
 }
-html.cms-editing .cms-hover,
 html.cms-editing [data-cms-key]:focus-visible,
 html.cms-editing [data-cms-source]:focus-visible {
   outline: 2px dashed #0a6b8a;
   outline-offset: 3px;
   box-shadow: 0 0 0 5px rgb(255 255 255 / 0.85);
-}
-html.cms-editing .cms-selected {
-  outline: 3px solid #ff6b57;
-  outline-offset: 3px;
-  box-shadow: 0 0 0 6px rgb(255 255 255 / 0.85);
-}
-html.cms-editing .cms-overlay-label {
-  position: absolute;
-  z-index: 2147483000;
-  max-width: 22rem;
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: #0b2f38;
-  color: #fbfcfa;
-  font: 600 16px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif;
-  pointer-events: none;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-html.cms-editing .cms-overlay-label[hidden] {
-  display: none;
 }
 /* An image chosen for a slot that had none yet ("No image yet", cms.img in edit mode)
    is previewed inside that slot, which keeps its markers, focus and Draft badge until
