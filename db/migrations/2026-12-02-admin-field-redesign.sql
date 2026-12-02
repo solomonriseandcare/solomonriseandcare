@@ -24,7 +24,9 @@
 --   users
 --     1. users.phone text, users_phone_check (3-40 of 0-9 + ( ) . / space -)  [team]
 --     2. users.last_seen_at timestamptz, users.last_seen_app text,
---        users_last_seen_app_check ('admin' | 'field')                         [team]
+--        users_last_seen_app_check ('admin' | 'field'); users_set_updated_at is
+--        recreated so a write of only those two columns leaves updated_at alone (the
+--        Data screen's optimistic lock and "Last changed")                     [team]
 --     3. srca_readonly may read the three new users columns (its grant on users
 --        is column by column, so new columns are not covered automatically)    [team]
 --   per-user preferences
@@ -221,6 +223,15 @@ alter table users
   add column if not exists last_seen_at timestamptz,
   add column if not exists last_seen_app text
     constraint users_last_seen_app_check check (last_seen_app in ('admin', 'field'));
+
+-- "Last active" is written every few minutes while someone works; it is not a change to
+-- the account, so it must not move updated_at (the Data screen's optimistic lock would
+-- refuse an admin's edit of anyone active). The old app never writes these columns, so
+-- for it the trigger behaves as before. Same text as db/schema.sql.
+drop trigger if exists users_set_updated_at on users;
+create trigger users_set_updated_at before update on users for each row
+  when ((to_jsonb(old) - 'last_seen_at' - 'last_seen_app') is distinct from (to_jsonb(new) - 'last_seen_at' - 'last_seen_app'))
+  execute function set_updated_at();
 
 
 -- -----------------------------------------------------------------------------
@@ -1044,6 +1055,10 @@ begin
    where not exists (select 1 from pg_trigger g where g.tgrelid = ('public.' || w.tbl)::regclass and g.tgname = w.want);
   if missing is not null then
     raise exception 'Migration check failed: triggers missing: %', missing;
+  end if;
+  if not exists (select 1 from pg_trigger where tgrelid = 'public.users'::regclass and tgname = 'users_set_updated_at'
+                  and pg_get_triggerdef(oid) like '%last_seen_at%') then
+    raise exception 'Migration check failed: users_set_updated_at would still move updated_at on a last-active write';
   end if;
 
   -- Staff-only and personal data never feeds a view (exact spot, address, GPS, the story

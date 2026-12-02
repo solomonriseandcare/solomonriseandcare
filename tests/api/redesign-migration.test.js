@@ -61,6 +61,9 @@ async function preMigrationState() {
     alter table media add constraint media_kind_check check (kind in ('field_photo', 'site_image', 'document'));
     alter table crm_contacts add constraint crm_contacts_needs_email_or_phone check (email is not null or phone is not null);
     drop trigger projects_public_point on projects;
+    drop trigger users_set_updated_at on users;
+    create trigger users_set_updated_at before update on users for each row
+      when (old.* is distinct from new.*) execute function set_updated_at();
     update settings set value = '"America/Denver"' where key = 'staff_time_zone';
     update settings set value = 'true' where key in ('show_example_data', 'require_publish_approval');
     update settings set value = '[1, 2, 3]' where key = 'business_days';
@@ -240,6 +243,16 @@ describe('the redesign migration on a database from before it', () => {
     const [forced] = await q(`update projects set public_lat = -5.00 where id = $1 returning public_lat`, [p.id]);
     assert.equal(Number(forced.public_lat), -9.44, 'a direct write cannot move the public point away from the exact spot');
     await q(`update projects set exact_lat = null, exact_lon = null, public_lat = $2, public_lon = $3 where id = $1`, [p.id, p.public_lat, p.public_lon]);
+  });
+
+  test('a last-active write leaves users.updated_at alone; a real change still moves it', async () => {
+    const [u] = await q(`insert into users (email, display_name, status) values ('last.seen@example.org', 'Last Seen', 'invited') returning id, updated_at`);
+    const [seen] = await q(`update users set last_seen_at = now(), last_seen_app = 'field' where id = $1 returning updated_at, last_seen_app`, [u.id]);
+    assert.equal(seen.last_seen_app, 'field');
+    assert.equal(seen.updated_at.getTime(), u.updated_at.getTime(), 'last active is not an edit of the account');
+    const [named] = await q(`update users set display_name = display_name || ' ' where id = $1 returning updated_at`, [u.id]);
+    assert.ok(named.updated_at.getTime() > u.updated_at.getTime(), 'a real change moves updated_at');
+    await q(`delete from users where id = $1`, [u.id]);
   });
 
   test('v_project_goal_progress has one row per project, and reads no staff-only column', async () => {
