@@ -78,6 +78,8 @@ test('the Website editor: change a picture, choose what stays in view, Preview, 
     const framing = field.locator('fieldset.editor-framing');
     await expect(framing.locator('legend')).toHaveText('What stays in view');
     await expect(framing.locator('.editor-framing__crop--round figcaption')).toHaveText('On the page');
+    // Opening the part puts focus on the picture itself, so the arrow keys frame it at once.
+    await expect(framing.locator('.editor-framing__pad')).toBeFocused();
 
     // Choose one already uploaded: the new picture's framing is drawn and takes focus.
     await field.locator('.editor-recent__pick').first().click();

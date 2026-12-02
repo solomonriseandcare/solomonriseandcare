@@ -202,6 +202,12 @@ function withChips(text, tokens) {
 // WebsiteEditor once the page has loaded (editor-overlay.js usualFocal).
 let usualInFrame = () => null;
 
+// The control a part's panel puts focus on when it opens: the first one in the field's
+// order that takes it. A picture's comes first: the picture itself, to frame it with the
+// arrow keys (Julian 2026-12-02). Disabled ones are skipped: a viewer's read-only sliders
+// can't take focus, and focus would stay behind in the page.
+const FIRST_CONTROL = 'textarea, input:not([type="hidden"]):not(.visually-hidden):not(:disabled), [contenteditable="true"], .editor-framing__pad[tabindex], .editor-image__upload';
+
 /** What the iframe should show for a value while it is edited. */
 function previewValue(block, v) {
   if (!v) return null;
@@ -1497,8 +1503,7 @@ class SectionEditor {
     if (docsHost) new DocumentsPanel(docsHost, { canEdit: DATA.canEdit, canPublish: DATA.canPublish, onChange: () => this.opts.onDocumentsChanged?.() });
     const clicked = this.opts.clickedKey ? this.host.querySelector(`[data-field="${CSS.escape(this.opts.clickedKey)}"]`) : null;
     const target = clicked?.closest('.section-field__fold') ?? clicked;
-    // A picture: the picture itself, to frame it (its arrow keys), which comes first.
-    const control = clicked?.querySelector('textarea, input:not([type="hidden"]):not(.visually-hidden), [contenteditable="true"], .editor-framing__pad[tabindex], .editor-image__upload');
+    const control = clicked?.querySelector(FIRST_CONTROL);
     (control ?? this.title).focus({ preventScroll: true });
     // Scroll the panel (not the page) so the clicked field is in view, keeping the part's
     // name at the top when it fits.
@@ -1567,7 +1572,7 @@ class SectionEditor {
       this.editors.push(new BlockEditor(holder, block, { compact: true, titleId, onPreview: this.opts.onPreview, onSaved: this.opts.onSaved }));
     }
     if (docsHost) new DocumentsPanel(docsHost, { canEdit: DATA.canEdit, canPublish: DATA.canPublish, onChange: () => this.opts.onDocumentsChanged?.() });
-    const control = holder?.querySelector('textarea, input:not([type="hidden"]):not(.visually-hidden), [contenteditable="true"], .editor-image__upload');
+    const control = holder?.querySelector(FIRST_CONTROL);
     (control ?? this.title).focus({ preventScroll: true });
     const panel = this.host.closest('.web-panel');
     if (panel) panel.scrollTop = 0;
