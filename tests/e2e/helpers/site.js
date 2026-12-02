@@ -54,13 +54,14 @@ export async function readProgress(scope) {
  * @returns {Promise<{value: number, number: string, asOf: string, sourceLine: string}|null>}
  */
 export async function readFigure(page, metricId) {
-  const card = page.locator(`article.figure[data-cms-source="metric:${metricId}"]`).first();
+  // A figure card (Our impact, Our work) or a project dashboard's figure (an <li>).
+  const card = page.locator(`.figure[data-cms-source="metric:${metricId}"]`).first();
   if (!(await card.count())) return null;
   const number = (await card.locator('.figure__number').innerText()).trim();
   return {
     number,
     value: Number(number.replace(/[,%\s]/g, '')),
-    asOf: (await card.locator('.content-card__body > p.as-of').innerText()).trim(),
+    asOf: (await card.locator(':scope > p.as-of, .content-card__body > p.as-of').first().innerText()).trim(),
     sourceLine: ((await card.locator('details.figure__how p.as-of').textContent()) ?? '').trim(),
   };
 }

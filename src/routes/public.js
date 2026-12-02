@@ -188,6 +188,10 @@ function photoView(m) {
     alt: m.alt ?? null, // null → the CMS's "Photo from {project}" wording in the template
     caption: m.caption ?? null,
     isExample: Boolean(m.isExample),
+    // The full-size file, for a srcset where a photo is shown large (the project
+    // page's photo slider); lists keep the thumbnail (§16).
+    fullSrc: `/media/${m.id}?size=full`,
+    fullWidth: m.width ?? null,
   };
 }
 
@@ -1049,13 +1053,12 @@ router.get('/projects/:slug', async (req, res) => {
   const slug = parseSlug(req.params.slug);
   const [project] = await loadProjects({ slug });
   if (!project) throw new HttpError(404, 'not_found');
-  const [plan, checkins, results, photos, stories, businesses] = await Promise.all([
-    loadPlan(project.id),
-    loadRecentCheckins(project.id),
+  // The page is a dashboard (user request, 2026-12-01): photos, results, progress and
+  // the map. The check-in plan, recent check-ins, stories and the business section are
+  // no longer shown, so they are not loaded.
+  const [results, photos] = await Promise.all([
     projectResults(project.id),
     loadPhotos(project.id, { coverId: project.photo?.id ?? null }),
-    loadStories({ projectId: project.id }),
-    project.businessSlug ? loadBusinesses({ projectId: project.id }) : [],
   ]);
   const meta = recordMeta(res, {
     titleKey: 'project.meta.title',
@@ -1066,12 +1069,8 @@ router.get('/projects/:slug', async (req, res) => {
     ...meta,
     ...recordBanner(project.photo, `our_work.${project.pillar.key}`),
     project,
-    plan,
-    checkins,
     results,
     photos,
-    stories,
-    business: businesses[0] ?? null,
   });
 });
 
