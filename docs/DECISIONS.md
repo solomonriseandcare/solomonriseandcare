@@ -4473,9 +4473,10 @@ while Julian was unavailable (2026-12-01 night), to be confirmed*.
 
 ## 71. Project progress: working toward a goal, or ongoing
 
-*Claude's proposal, accepted by Julian with the prototype (2026-12-01)*; the counting rule
-for indicators that don't add up follows the orchestrator's amendment of the same night
-and is *to be confirmed*.
+*Julian, 2026-12-01* (Claude's proposal, which Julian accepted with the prototype); the
+counting rule for indicators that don't add up and showing a goal whatever the
+indicator's own On website switch are *Claude's default while Julian was unavailable
+(2026-12-01 night), to be confirmed*.
 
 Julian: "Not every project can be tracked the same way; some are ongoing for good." Each
 project's **Progress** section chooses one of two:
