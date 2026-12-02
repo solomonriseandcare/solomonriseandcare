@@ -15,16 +15,8 @@
   // The menus' structure and addresses live in src/content/siteNav.js (DECISIONS §59),
   // which the website editor also reads, so its page list and these menus agree.
   const NAV_END = siteNav.top;
-
-  // The same three roles as ADMIN_SITE_ROLES in src/middleware/roles.js: only they can
-  // open /admin (§4). A field-only account would get a 403 there, so it is sent to the
-  // field app instead.
-  const roles = Array.isArray(locals.user?.roles) ? locals.user.roles : [];
-  const account = roles.some((r) => r === 'admin' || r === 'editor' || r === 'viewer')
-    ? { key: 'admin', href: '/admin' }
-    : roles.includes('field')
-      ? { key: 'field_app', href: '/field/' }
-      : { key: 'login', href: '/login' };
+  // Staff sign-in lives in the footer now (final polish R37, Julian: "Remove the sign
+  // in/admin from the top of the webpage and put it in the footer").
 -%>
 <header class="site-top surface-dark" data-site-top>
   <div class="site-top__bar">
@@ -49,7 +41,6 @@
 <% for (const node of NAV_END) { -%>
         <%- include('nav-item', { node }) %>
 <% } -%>
-        <%- include('nav-item', { node: account }) %>
       </ul>
     </nav>
   </div>

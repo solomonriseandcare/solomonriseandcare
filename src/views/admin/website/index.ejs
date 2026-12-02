@@ -34,7 +34,9 @@
 <% } -%>
       </ul>
 <% } -%>
+<% if (locals.canOpenEmails) { -%>
       <p class="web-pages__more"><a href="/admin/inquiries/emails">Automatic emails</a></p>
+<% } -%>
     </nav>
   </details>
 
@@ -68,7 +70,8 @@
 <% if (current.kind === 'page' || current.kind === 'chrome') { -%>
       <iframe class="web-frame" data-editor-frame title="<%= current.label %>, with your unpublished changes" src="<%= editorData.frameSrc %>"></iframe>
 <% } else if (current.kind === 'projects') { -%>
-      <%- include('_projects', { projects, errors, values, canPublish, cardTextMax }) %>
+      <%- include('_projects', { projects, errors, values, canPublish, cardTextMax, canOpenProjects: locals.canOpenProjects }) %>
+      <%- include('_example-projects', { showExampleProjects: locals.showExampleProjects, canManageSettings: locals.canManageSettings }) %>
 <% } else { -%>
       <div class="web-words" data-words-canvas>
         <p>Loading…</p>

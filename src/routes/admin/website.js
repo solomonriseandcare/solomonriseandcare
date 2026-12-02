@@ -21,6 +21,7 @@ import { TOKENS, declarationFor, isDeclared } from '../../services/cms.js';
 import { destinationPages } from '../../services/approvals-website.js';
 import { VIEW_GROUPS, viewForName, viewForRegistryPage, websiteViews } from '../../services/website-editor.js';
 import { CARD_TEXT_MAX, WAITING_FOR_ENTRY_TEXT, listWebsiteProjects, saveProjectWebsite, setTourOrder } from '../../services/project-website.js';
+import { getSetting, setSetting } from '../../services/settings.js';
 
 const router = Router();
 const canView = requireCan('website.view');
@@ -28,7 +29,17 @@ const canView = requireCan('website.view');
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 function permissions(user) {
-  return { canEdit: can(user, 'website.edit'), canPublish: can(user, 'website.publish') };
+  return {
+    canEdit: can(user, 'website.edit'),
+    canPublish: can(user, 'website.publish'),
+    // Links out of the Website editor are drawn only for people who can follow them
+    // (final polish D4): a Website editor has neither Inquiries nor Projects.
+    canOpenEmails: can(user, 'crm.view'),
+    canOpenProjects: can(user, 'projects.view'),
+    // Site-wide settings on this screen (the example-projects switch, R56; the three
+    // impact figures, R32) are admins' (settings.manage); others see them read-only.
+    canManageSettings: can(user, 'settings.manage'),
+  };
 }
 
 const firstOf = (v) => (Array.isArray(v) ? v[0] : v);
@@ -36,6 +47,7 @@ const viewUrl = (id) => `/admin/website?page=${encodeURIComponent(id)}`;
 
 async function render(req, res, current, views, { projects = null, errors = {}, values = {}, status = 200 } = {}) {
   const perms = permissions(req.user);
+  const showExampleProjects = current.kind === 'projects' ? Boolean(await getSetting('show_example_projects')) : false;
   const groups = VIEW_GROUPS.map((g) => ({ ...g, views: views.filter((v) => v.group === g.id) })).filter((g) => g.views.length);
   const editorData = {
     views: views.map((v) => ({ id: v.id, label: v.label, kind: v.kind, path: v.path, registryPages: v.registryPages })),
@@ -61,6 +73,7 @@ async function render(req, res, current, views, { projects = null, errors = {}, 
       values,
       cardTextMax: CARD_TEXT_MAX,
       waitingForEntryText: WAITING_FOR_ENTRY_TEXT,
+      showExampleProjects,
       plural,
       ...perms,
     },
@@ -179,6 +192,23 @@ router.post('/website/projects', requireCan('website.publish'), async (req, res)
   req.session.flash = {
     type: 'success',
     message: form.moved && !changes.length ? 'Map order saved. The website shows it now.' : 'Saved. The website shows it now.',
+  };
+  return res.redirect(303, viewUrl('projects'));
+});
+
+// ---------------------------------------------------------------------------------
+// Show example projects on the website (final polish R56, D7): admins only
+// (settings.manage), audited settings.update by the settings service. A Website editor
+// sees the switch read-only and this route answers them 403.
+
+router.post('/website/example-projects', requireCan('settings.manage'), async (req, res) => {
+  const on = firstOf(req.body?.show) === '1';
+  await setSetting('show_example_projects', on, req.user, { req });
+  // Public pages read the switch in SQL on every request; the content cache holds no
+  // projects, so nothing else needs clearing.
+  req.session.flash = {
+    type: 'success',
+    message: on ? 'Example projects now show on the website, each with its Example label.' : 'Example projects no longer show on the website.',
   };
   return res.redirect(303, viewUrl('projects'));
 });

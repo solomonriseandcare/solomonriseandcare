@@ -18,10 +18,27 @@ import config, { ROOT_DIR } from '../config.js';
 import db from '../db.js';
 import logger from '../logger.js';
 import { audit } from './audit.js';
-import { can } from '../middleware/roles.js';
+import { ADMIN_SITE_ROLES, can, hasRole } from '../middleware/roles.js';
 import { REGISTRY, LISTS, REGISTRY_BY_KEY, LISTS_BY_KEY } from '../content/registry.js';
 import { HERO_WIDTHS, heroVariantPath } from '../content/pages/_page.js';
 import { checkAccent, DEFAULT_ACCENT } from '../../public/js/admin/accent.js';
+
+// ---------------------------------------------------------------------------------
+// The staff link at the end of the public footer (final polish R37)
+
+/**
+ * The one account link the public footer shows: "Staff sign in" for visitors, "Admin"
+ * for anyone who may open /admin (ADMIN_SITE_ROLES, the list app.js guards /admin with),
+ * and "Field app" for a field-only account, which /admin would refuse. Labels are the
+ * CMS keys global.nav.<key> (section Footer).
+ * @param {{roles?: string[]}|null|undefined} user
+ * @returns {{key: 'login'|'admin'|'field_app', href: string}}
+ */
+export function accountLink(user) {
+  if (user && hasRole(user, ...ADMIN_SITE_ROLES)) return { key: 'admin', href: '/admin' };
+  if (user && hasRole(user, 'field')) return { key: 'field_app', href: '/field/' };
+  return { key: 'login', href: '/login' };
+}
 
 // ---------------------------------------------------------------------------------
 // Escaping and sanitizing
@@ -923,6 +940,11 @@ export function helpersFor(req) {
      */
     draftsShown() {
       return draftsShown;
+    },
+
+    /** The footer's staff link for the signed-in person, if any (R37, accountLink). */
+    accountLink() {
+      return accountLink(req?.user ?? null);
     },
 
     /**

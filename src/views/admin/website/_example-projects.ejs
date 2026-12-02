@@ -1,0 +1,29 @@
+<%#
+  "Show example projects on the website" (final polish R56, D7, Julian's call 20). Admins
+  (settings.manage) switch it here, audited settings.update; anyone else who can open the
+  Website sees it read-only. When on, example projects show on the public site with
+  their Example badge: Our impact, Our work, their pages and the map tour. They never
+  count in the totals, the three figures, Donate, project updates or the field app.
+  Locals: showExampleProjects (boolean), canManageSettings, csrfToken.
+-%>
+<section class="web-examples" aria-labelledby="web-examples-title">
+  <h2 id="web-examples-title" class="web-projects__title">Example projects</h2>
+<% if (canManageSettings) { -%>
+  <form method="post" action="/admin/website/example-projects" class="web-examples__form">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <ul class="item-list set-switches">
+      <li class="item-list__item switch-row">
+        <div class="item-list__main">
+          <label class="item-list__title" for="show-example-projects">Show example projects on the website</label>
+          <span class="item-list__meta muted" id="show-example-projects-help">Each keeps its Example label. They never count in SRCA’s totals, the three impact figures, Donate or project updates.</span>
+        </div>
+        <input class="switch" type="checkbox" role="switch" id="show-example-projects" name="show" value="1" aria-describedby="show-example-projects-help"<% if (showExampleProjects) { %> checked<% } %>>
+      </li>
+    </ul>
+    <p class="button-row"><button type="submit" class="button button--small">Save</button></p>
+  </form>
+<% } else { -%>
+  <p>Show example projects on the website: <strong><%= showExampleProjects ? 'On' : 'Off' %></strong>.</p>
+  <p class="field__help">An admin chooses this.</p>
+<% } -%>
+</section>

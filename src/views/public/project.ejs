@@ -35,7 +35,9 @@
 <% } -%>
     </ul>
 <% } -%>
+<% if (p.helpHref) { -%>
     <p class="page-hero__pills button-row"><%- cms.text('project.help.label', { tag: 'a', attrs: { href: p.helpHref, class: 'button button--primary' } }) %></p>
+<% } -%>
   </div>
 </section>
 
