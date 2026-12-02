@@ -132,7 +132,7 @@ describe('anonymous forms', () => {
     const visitor = agent();
     assert.equal(hoursLeft(await visitor.get('/contact').expect(200)), 24);
     assert.equal(hoursLeft(await visitor.get('/contact').expect(200)), 24, 'rolling: renewed on the next visit');
-    assert.equal(hoursLeft(await adminAgent.get('/admin/review').expect(200)), 12);
+    assert.equal(hoursLeft(await adminAgent.get('/admin').expect(200)), 12);
   });
 
   test('a visitor gets a session only when a page shows a form', async () => {

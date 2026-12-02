@@ -12,6 +12,18 @@ import assert from 'node:assert/strict';
 import { createTestApp } from '../helpers/app.js';
 
 const { request, db } = await createTestApp();
+
+// Overdue check-ins that can still be acted on, as the overdue digest and the old Needs
+// review line counted them: tracked check-ins of active projects, example projects
+// left out once example data is hidden.
+const overdueCount = async () =>
+  Number(
+    (
+      await db('v_checkins')
+        .where({ state: 'overdue', is_tracked: true, project_status: 'active' })
+        .first(db.raw('(count(*) filter (where srca_show_example_data() or not project_is_example))::int as n'))
+    ).n,
+  );
 const checkins = await import('../../src/services/checkins.js');
 const { progressFor } = await import('../../src/services/progress.js');
 const { createProject } = await import('../../src/services/projects.js');
@@ -627,10 +639,9 @@ describe('a phone that already holds a check-in', () => {
       assert.equal(c.photosRequired, 0, 'with what it asked for then');
     }
 
-    // DECISIONS §62: Home's "Check-ins overdue" card is Needs review's "Also needs
-    // attention" link now, counted by the same rule.
-    const home = await request.get('/admin/review').set('Cookie', admin.cookie).expect(200);
-    const tile = Number(/data-also="checkins-overdue">(\d+) check-ins? overdue/.exec(home.text)?.[1]);
+    // The overdue count (Needs review's old "Also needs attention" rule, removed with it
+    // in the admin redesign) counts tracked check-ins of active projects.
+    const tile = await overdueCount();
     const overdue = (where) => db('v_checkins').where({ state: 'overdue', project_status: 'active', ...where }).count({ n: '*' }).first().then((r) => Number(r.n));
     assert.equal(tile, await overdue({ is_tracked: true }));
     assert.ok(tile >= (await overdue({ rule_is_active: true })) + missed.length, 'the kept ones are counted');
@@ -655,11 +666,7 @@ describe('a phone that already holds a check-in', () => {
     );
     assert.ok(exampleOverdue >= 3, '20, 13 and 6 days ago');
 
-    const card = async () => {
-      const home = await request.get('/admin/review').set('Cookie', admin.cookie).expect(200);
-      const html = /data-also="checkins-overdue">([^<]*)</.exec(home.text)?.[1] ?? '';
-      return { count: Number(/^(\d+) check-ins? overdue/.exec(html)?.[1]), html };
-    };
+    const card = async () => ({ count: await overdueCount() });
     const shown = await card();
     const onShown = await overallOnSchedule();
     const setExamples = async (on) => {
@@ -670,7 +677,6 @@ describe('a phone that already holds a check-in', () => {
     try {
       const hidden = await card();
       assert.equal(shown.count - hidden.count, exampleOverdue, 'the card leaves the example project out');
-      assert.match(hidden.html, new RegExp(`the list also shows ${exampleOverdue} from example projects`));
       const onHidden = await overallOnSchedule();
       assert.equal(onShown.overdue - onHidden.overdue, exampleOverdue, 'and so does the on-schedule figure');
       const digest = await buildOverdueDigest();

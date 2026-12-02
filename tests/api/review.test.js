@@ -261,7 +261,7 @@ describe('approve (§9.7)', () => {
     assert.match(await flashOf(editor), /changed since you opened it/);
   });
 
-  test('a photo that arrives after approval waits in Approvals, the queue and Home until someone decides', async () => {
+  test('a photo that arrives after approval waits in the queue and the badge count until someone decides', async () => {
     const { countWaiting } = await import('../../src/services/reports.js');
     const project = await makeProject({ members: [worker] });
     const photoId = randomUUID();
@@ -269,15 +269,12 @@ describe('approve (§9.7)', () => {
     await form(editor, `/admin/entries/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
     assert.equal((await reportRow(entry.id)).status, 'approved');
     const waitingBefore = await countWaiting();
-    assert.doesNotMatch((await page(admin, '/admin/approvals').expect(200)).text, new RegExp(entry.id));
+    assert.doesNotMatch((await page(admin, `/admin/entries?projectId=${project.id}`).expect(200)).text, new RegExp(`/admin/entries/${entry.id}`));
 
     // §10.7: the photo follows its report, here after the decision.
     await field(worker).putPhoto(photoId, { reportId: entry.id, sha256: sha(CLEAN), peopleInPhoto: 'none', keepInternal: false, consentIds: [] }).expect(201);
     assert.equal((await db('media').where({ id: photoId }).first('review_status')).review_status, 'pending');
     assert.equal(await countWaiting(), waitingBefore + 1, 'admin Home counts it');
-    const inbox = (await page(admin, '/admin/approvals').expect(200)).text;
-    assert.match(inbox, new RegExp(`/admin/entries/${entry.id}#photos`));
-    assert.match(inbox, /New photos to review/);
     const queue = await page(editor, `/admin/entries?projectId=${project.id}`).expect(200);
     assert.match(queue.text, new RegExp(`/admin/entries/${entry.id}`), 'in the default "Waiting for review" list');
     assert.match(queue.text, /New photos to review/);
@@ -289,7 +286,7 @@ describe('approve (§9.7)', () => {
     await form(editor, `/admin/entries/${entry.id}/photos/${photoId}`, { decision: 'approve' }).expect(303);
     assert.ok(await db('v_media_public_usable').where({ media_id: photoId }).first(), 'the photo may now be public');
     assert.equal(await countWaiting(), waitingBefore);
-    assert.doesNotMatch((await page(admin, '/admin/approvals').expect(200)).text, new RegExp(entry.id));
+    assert.doesNotMatch((await page(admin, `/admin/entries?projectId=${project.id}`).expect(200)).text, new RegExp(`/admin/entries/${entry.id}`));
     assert.equal((await auditRows('media.review', photoId)).length, 1);
   });
 
@@ -512,7 +509,7 @@ describe('two versions of one entry (§9.7 conflicts)', () => {
     const [a] = await auditRows('report.reject', entry.id);
     assert.deepEqual(a.after.phoneVersionsNotUsed, [conflict.id]);
     assert.match(await flashOf(editor), /marked not used; it stays in the entry’s history/);
-    assert.doesNotMatch((await page(editor, '/admin/approvals').expect(200)).text, new RegExp(entry.id), 'it leaves the inbox');
+    assert.doesNotMatch((await page(editor, '/admin/entries?show=conflicts').expect(200)).text, new RegExp(`/admin/entries/${entry.id}`), 'it leaves the conflicts list');
 
     await form(editor, `/admin/entries/${entry.id}/conflicts/${conflict.id}`, { keep: 'phone' }).expect(303);
     assert.equal((await reportRow(entry.id)).status, 'rejected', 'keeping the phone version can no longer reopen it');
@@ -523,11 +520,11 @@ describe('two versions of one entry (§9.7 conflicts)', () => {
     await form(editor, `/admin/entries/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
     await form(admin, `/admin/entries/${entry.id}/edit`, { expectedVersion: 1, visitDate: today, note: 'Corrected by staff' }).expect(303);
     await field(worker).post(`/api/field/reports/${entry.id}/revisions`, { ...entry, revisionId: randomUUID(), baseVersion: 1, note: 'Phone version' }).expect(201);
-    assert.match((await page(editor, '/admin/approvals').expect(200)).text, new RegExp(entry.id), 'the choice waits in the inbox');
+    assert.match((await page(editor, '/admin/entries?show=conflicts').expect(200)).text, new RegExp(`/admin/entries/${entry.id}`), 'the choice waits in the conflicts list');
     await form(editor, `/admin/entries/${entry.id}/withdraw`, { reason: 'Wrong month', expectedVersion: 2 }).expect(303);
     assert.equal((await reportRow(entry.id)).status, 'withdrawn');
     assert.equal((await db('field_report_revisions').where({ report_id: entry.id, is_conflict: true }).first()).resolution, 'discarded');
-    assert.doesNotMatch((await page(editor, '/admin/approvals').expect(200)).text, new RegExp(entry.id));
+    assert.doesNotMatch((await page(editor, '/admin/entries?show=conflicts').expect(200)).text, new RegExp(`/admin/entries/${entry.id}`));
   });
 
   test("the phone's stale fix is kept beside the staff edit; approving waits; keeping the phone's version applies it", async () => {

@@ -64,7 +64,21 @@ export const CAPABILITIES = Object.freeze({
   'data.manage': [ADMIN],
   'audit.view': [ADMIN],
   'settings.manage': [ADMIN],
+  // Admin redesign (Julian, 2026-12-01; overnight defaults "Roles (no permission
+  // changes)"): Data insights for everyone who could see the underlying data before;
+  // Spending & traffic for admins and viewers; the Activity history's website changes
+  // (and Undo) for the people who can publish them.
+  'insights.view': [ADMIN, EDITOR, VIEWER],
+  'spending.view': [ADMIN, VIEWER],
+  'spending.refresh': [ADMIN],
+  'activity.website': [ADMIN, EDITOR],
 });
+
+/** Role names as the admin shows them (the sidebar's person block, Team). */
+export const ROLE_LABELS = Object.freeze({ admin: 'Admin', editor: 'Website editor', viewer: 'View only', field: 'Field staff' });
+
+/** Most powerful first: a person with several roles is labelled by the first. */
+export const ROLE_ORDER = Object.freeze(['admin', 'editor', 'viewer', 'field']);
 
 /**
  * Does the user hold at least one of the roles?

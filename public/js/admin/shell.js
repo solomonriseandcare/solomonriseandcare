@@ -241,92 +241,98 @@ function wireConfirmForms() {
   );
 }
 
-function wireMenu() {
-  const toggle = document.querySelector('[data-nav-toggle]');
-  const nav = document.querySelector('[data-admin-nav]');
-  if (!toggle || !nav) return;
-  toggle.setAttribute('role', 'button');
-  toggle.setAttribute('aria-expanded', 'false');
-  const set = (open) => {
-    nav.classList.toggle('is-open', open);
-    toggle.setAttribute('aria-expanded', String(open));
-  };
-  toggle.addEventListener('click', (event) => {
-    event.preventDefault();
-    const open = !nav.classList.contains('is-open');
-    set(open);
-    if (open) nav.querySelector('a')?.focus();
-  });
-  // A link role="button" must also answer Space, as a real button does.
-  toggle.addEventListener('keydown', (event) => {
-    if (event.key === ' ') {
-      event.preventDefault();
-      toggle.click();
-    }
-  });
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && nav.classList.contains('is-open')) {
-      set(false);
-      toggle.focus();
-    }
-  });
+/** True when the person asked for less motion (Settings → Display, or the system). */
+export function prefersReducedMotion() {
+  return (
+    document.documentElement.classList.contains('reduce-motion') ||
+    (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)
+  );
 }
 
-// The contextual menu (DECISIONS §60). Desktop: "Hide menu" folds the column to a
-// strip and "Show … menu" brings it back; the choice is remembered on this computer,
-// for people who prefer the room for wide tables. Tablets and phones: one button
-// above the page opens and closes the list. Which button shows is admin.css's job
-// (by width); this only wires them, so resizing the window never leaves a stale state.
-const CONTEXT_COLLAPSED_KEY = 'srca-admin-context-collapsed';
+// The sidebar as a drawer on tablets and phones (admin.css below 64rem; brief §2
+// "sidebar becomes a menu button"). Menu opens it: focus moves to Close, the page
+// behind is inert (so Tab stays in the drawer), Escape, Close or a tap on the scrim
+// shuts it and focus returns to Menu. Without JavaScript, Menu is a link to
+// #admin-sidebar and CSS :target shows it.
+const WIDE = '(min-width: 64rem)';
 
-function wireContextNav() {
-  const nav = document.querySelector('[data-context-nav]');
-  const frame = document.querySelector('[data-admin-frame]');
-  if (!nav || !frame) return;
-  const collapse = nav.querySelector('[data-context-collapse]');
-  const expand = nav.querySelector('[data-context-expand]');
-  const toggle = nav.querySelector('[data-context-toggle]');
-  if (!collapse || !expand || !toggle) return;
-  for (const btn of [collapse, expand, toggle]) btn.hidden = false;
-
-  const setCollapsed = (on, { focus = false, remember = true } = {}) => {
-    frame.classList.toggle('is-collapsed', on);
-    collapse.setAttribute('aria-expanded', String(!on));
-    expand.setAttribute('aria-expanded', String(!on));
-    if (remember) {
-      try {
-        if (on) localStorage.setItem(CONTEXT_COLLAPSED_KEY, '1');
-        else localStorage.removeItem(CONTEXT_COLLAPSED_KEY);
-      } catch {
-        // Storage refused (private mode): the choice lasts for this page only.
-      }
-    }
-    if (focus) (on ? expand : collapse).focus();
+function wireSidebar() {
+  const open = document.querySelector('[data-sidebar-open]');
+  const side = document.querySelector('[data-admin-sidebar]');
+  const close = document.querySelector('[data-sidebar-close]');
+  const scrim = document.querySelector('[data-sidebar-scrim]');
+  const shell = document.querySelector('[data-admin-shell]');
+  const main = document.getElementById('main');
+  const bar = document.querySelector('.admin-bar');
+  if (!open || !side || !close) return;
+  const isOpen = () => side.hasAttribute('data-open');
+  const setInert = (on) => {
+    for (const el of [main, bar]) if (el) el.inert = on;
   };
-  let stored = false;
-  try {
-    stored = localStorage.getItem(CONTEXT_COLLAPSED_KEY) === '1';
-  } catch {
-    stored = false;
-  }
-  setCollapsed(stored, { remember: false });
-  collapse.addEventListener('click', () => setCollapsed(true, { focus: true }));
-  expand.addEventListener('click', () => setCollapsed(false, { focus: true }));
-
-  const setOpen = (open) => {
-    nav.classList.toggle('is-open', open);
-    toggle.setAttribute('aria-expanded', String(open));
+  const show = () => {
+    side.setAttribute('data-open', '');
+    shell?.setAttribute('data-sidebar-state', 'open');
+    open.setAttribute('aria-expanded', 'true');
+    if (scrim) scrim.hidden = false;
+    side.setAttribute('role', 'dialog');
+    side.setAttribute('aria-modal', 'true');
+    side.setAttribute('aria-label', 'Admin menu');
+    setInert(true);
+    close.focus();
   };
-  toggle.addEventListener('click', () => {
-    const open = !nav.classList.contains('is-open');
-    setOpen(open);
-    if (open) nav.querySelector('.context-nav__body a')?.focus();
+  const hide = ({ returnFocus = true } = {}) => {
+    if (!isOpen()) return;
+    side.removeAttribute('data-open');
+    shell?.removeAttribute('data-sidebar-state');
+    open.setAttribute('aria-expanded', 'false');
+    if (scrim) scrim.hidden = true;
+    side.removeAttribute('role');
+    side.removeAttribute('aria-modal');
+    side.removeAttribute('aria-label');
+    setInert(false);
+    if (location.hash === '#admin-sidebar') history.replaceState(null, '', location.pathname + location.search);
+    if (returnFocus) open.focus();
+  };
+  open.addEventListener('click', (event) => {
+    event.preventDefault();
+    if (isOpen()) hide();
+    else show();
   });
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && nav.classList.contains('is-open')) {
-      setOpen(false);
-      toggle.focus();
+  // A link with role="button" must also answer Space, as a real button does.
+  open.addEventListener('keydown', (event) => {
+    if (event.key === ' ') {
+      event.preventDefault();
+      open.click();
     }
+  });
+  close.addEventListener('click', (event) => {
+    event.preventDefault();
+    hide();
+  });
+  scrim?.addEventListener('click', () => hide());
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && isOpen()) {
+      event.preventDefault();
+      hide();
+    }
+  });
+  if (typeof matchMedia === 'function') {
+    const mq = matchMedia(WIDE);
+    mq.addEventListener?.('change', (e) => {
+      if (e.matches) hide({ returnFocus: false });
+    });
+    // Opened by the no-JavaScript habit (#admin-sidebar in the address): open it properly.
+    if (location.hash === '#admin-sidebar' && !mq.matches) show();
+    else if (location.hash === '#admin-sidebar') history.replaceState(null, '', location.pathname + location.search);
+  }
+}
+
+// A control with data-autosubmit (a switch, a select) submits its form when changed;
+// the form keeps a .js-hidden Save button for people without JavaScript.
+function wireAutosubmit() {
+  document.addEventListener('change', (event) => {
+    const el = event.target instanceof Element ? event.target.closest('[data-autosubmit]') : null;
+    if (el?.form) el.form.requestSubmit();
   });
 }
 
@@ -385,20 +391,6 @@ function wireToolbars() {
   });
 }
 
-function wireUserMenu() {
-  const menu = document.querySelector('[data-user-menu]');
-  if (!menu) return;
-  document.addEventListener('click', (event) => {
-    if (menu.open && !menu.contains(event.target)) menu.open = false;
-  });
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && menu.open) {
-      menu.open = false;
-      menu.querySelector('summary')?.focus();
-    }
-  });
-}
-
 function wireToasts() {
   document.addEventListener('click', (event) => {
     const close = event.target instanceof Element ? event.target.closest('[data-toast-close]') : null;
@@ -428,12 +420,18 @@ function init() {
   const root = document.documentElement;
   if (root.dataset.adminShell === 'ready') return;
   root.dataset.adminShell = 'ready';
+  root.classList.add('js');
+  // The old contextual menu's remembered "collapsed" choice (removed with that menu).
+  try {
+    localStorage.removeItem('srca-admin-context-collapsed');
+  } catch {
+    // Storage refused: nothing to clean up.
+  }
   wireConfirmForms();
-  wireMenu();
-  wireContextNav();
+  wireSidebar();
+  wireAutosubmit();
   wireScrollableTables();
   wireToolbars();
-  wireUserMenu();
   wireToasts();
 }
 

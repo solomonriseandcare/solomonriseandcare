@@ -28,9 +28,9 @@ import {
   retiredCount,
   siteCheck,
   sendBackChanges,
+  sectionsNeedingContent,
   waitingChanges,
 } from '../../services/approvals-website.js';
-import { sectionsNeedingContent } from '../../admin/attention.js';
 
 const router = Router();
 

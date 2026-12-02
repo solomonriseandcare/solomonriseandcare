@@ -39,7 +39,7 @@ import publicApiRouter from './routes/api/public.js';
 import fieldApiRouter from './routes/api/field.js';
 import adminApiRouter from './routes/api/admin.js';
 import publicRouter from './routes/public.js';
-import { adminShellLocals } from './routes/admin/areas.js';
+import { adminShellLocals, prepareAdminLayout } from './admin/shell.js';
 
 const SRC_DIR = path.join(ROOT_DIR, 'src');
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
@@ -216,11 +216,16 @@ function renderPageMiddleware(req, res, next) {
         flash = req.session.flash;
         delete req.session.flash;
       }
-      const all = { flash, ...locals };
-      res.render(view, all, (err, body) => {
-        if (err) return fail(err);
-        if (!layout) return send(body);
-        res.render(`layouts/${layout}`, { ...all, body }, (err2, html) => (err2 ? fail(err2) : send(html)));
+      // The admin layout's badges (and the tab counts the page header shows inside the
+      // view) are counted before the view renders; prepareAdminLayout never rejects.
+      const ready = layout === 'admin' ? prepareAdminLayout(req, res) : Promise.resolve();
+      ready.then(() => {
+        const all = { flash, ...locals };
+        res.render(view, all, (err, body) => {
+          if (err) return fail(err);
+          if (!layout) return send(body);
+          res.render(`layouts/${layout}`, { ...all, body }, (err2, html) => (err2 ? fail(err2) : send(html)));
+        });
       });
     });
   res.locals.currentPath = req.path;
@@ -438,10 +443,10 @@ export async function createApp() {
   app.use('/api/field', fieldApiRouter);
   app.use('/api/admin', adminApiRouter);
 
-  // The admin shell (sidebar, tips) is built before the role guard rather than inside
-  // areas.js: area files load alphabetically, so account.js and later activity.js /
-  // approvals.js would otherwise render without a sidebar, and the guard's own 403 for
-  // a field-only account could not point them to the field app.
+  // The admin shell (sidebar, src/admin/shell.js) is built before the role guard rather
+  // than inside an area router: area files load alphabetically, so the first ones would
+  // otherwise render without a sidebar, and the guard's own 403 for a field-only account
+  // could not point them to the field app.
   app.use('/admin', adminShellLocals);
   // Deny by default under /admin (§4): field-only accounts and visitors never reach an
   // area router; each area then checks its own capability.

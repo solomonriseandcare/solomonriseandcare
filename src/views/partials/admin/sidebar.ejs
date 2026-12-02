@@ -1,0 +1,48 @@
+<%#
+  The admin sidebar (brief §2.1; admin-shell.md §6.2; admin-prototype.html aside.side):
+  the brand, the six everyday areas, a divider, the five others, and the signed-in
+  person with Sign out at the bottom. Items come from src/admin/nav.js, already
+  filtered by role; badges from src/services/badges.js (numbers are aria-hidden, the
+  words follow for screen readers). On tablets and phones this is the drawer that
+  "Menu" opens (shell.js: focus moves in, Escape and Close shut it).
+%><%
+  const items = shell?.items ?? [];
+  const groups = [items.filter((i) => i.group === 'main'), items.filter((i) => i.group === 'more')];
+  const me = shell?.me ?? null;
+%>
+<div class="admin-sidebar" id="admin-sidebar" data-admin-sidebar>
+  <div class="side-head">
+    <a class="side-brand" href="/admin"><img class="side-brand__logo" src="/brand/v1/logo-icon-white.svg" alt="" width="36" height="36"><span class="side-brand__name">SRCA <span class="side-brand__sub">Admin</span></span></a>
+    <a class="side-close" href="#main" data-sidebar-close><svg class="side-close__icon" aria-hidden="true" focusable="false"><use href="#i-close"></use></svg>Close<span class="visually-hidden"> the menu</span></a>
+  </div>
+  <% if (items.length) { %>
+  <nav class="side-nav" aria-label="Admin">
+    <% groups.forEach((list, gi) => { if (!list.length) return; %>
+    <ul class="side-list side-list--<%= gi === 0 ? 'main' : 'more' %>">
+      <% for (const item of list) { %>
+      <li><a class="side-link" href="<%= item.href %>" data-admin-area="<%= item.key %>"<% if (item.current) { %> aria-current="page"<% } %>><svg class="side-link__icon" aria-hidden="true" focusable="false"><use href="#<%= item.icon %>"></use></svg><span class="side-link__label"><%= item.label %></span><% if (item.badge) { %><span class="side-badge" aria-hidden="true"><%= item.badge.display %></span><span class="visually-hidden">, <%= item.badge.text %></span><% } %></a></li>
+      <% } %>
+    </ul>
+    <% }) %>
+  </nav>
+  <% } else if (shell?.canUseFieldApp) { %>
+  <p class="side-note">This account is for the field app. <a href="/field/">Open the field app</a></p>
+  <% } %>
+  <% if (user) { %>
+  <div class="side-me">
+    <% if (me?.accountHref) { %>
+    <a class="side-me__who" href="<%= me.accountHref %>"><span class="avatar" aria-hidden="true"><%= me.initials %></span><span class="side-me__text"><span class="side-me__name"><%= me.name %></span><span class="side-me__role"><%= me.roleLabel %></span></span><span class="visually-hidden">: your account</span></a>
+    <% } else if (me) { %>
+    <p class="side-me__who"><span class="avatar" aria-hidden="true"><%= me.initials %></span><span class="side-me__text"><span class="side-me__name"><%= me.name %></span><span class="side-me__role"><%= me.roleLabel %></span></span></p>
+    <% } %>
+    <ul class="side-me__links">
+      <li><a class="side-me__link" href="/">View the website</a></li>
+      <% if (shell?.canUseFieldApp) { %><li><a class="side-me__link" href="/field/">Open the field app</a></li><% } %>
+    </ul>
+    <form class="side-me__signout" method="post" action="/logout">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <button type="submit" class="side-me__button">Sign out</button>
+    </form>
+  </div>
+  <% } %>
+</div>
