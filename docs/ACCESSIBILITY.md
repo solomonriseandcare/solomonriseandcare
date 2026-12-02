@@ -6,7 +6,7 @@ This file has two parts:
    `/accessibility` shows. It is seeded into the website editor from the
    "Statement text" section below (block `accessibility.body` in
    `src/content/pages/accessibility.js`), and the owner can change it under
-   Website → All text & images → Accessibility. A test
+   Website → Accessibility (the Website editor's page list). A test
    (`tests/api/public-pages.test.js`) fails if the seeded text and this section drift
    apart. Clear the "Draft for SRCA review" line on the page (block
    `accessibility.draft_notice`) once SRCA has approved the statement.

@@ -351,9 +351,11 @@ the full ARN; `~/srca-vars.sh` reads it as `DB_APP_SECRET_ARN` and `APP_SECRET_A
 - managed policy `arn:aws:iam::aws:policy/AWSElasticBeanstalkWebTier`;
 - inline policy `infra/iam/srca-eb-ec2-role-policy.json`: `secretsmanager:GetSecretValue`
   on `srca/prod/db-app-??????` and `srca/prod/app-??????` only, `ses:SendEmail` /
-  `ses:SendRawEmail` for From addresses at the domain, and an explicit Deny on the
-  Marketplace and Bedrock actions that the managed policy grants and the app never
-  uses. The file already contains the account and Region; `??????` matches exactly the
+  `ses:SendRawEmail` for From addresses at the domain, `ce:GetCostAndUsage` and
+  `ce:GetCostForecast` on `*` (statement `ReadMonthlyCostsForTheAdmin`: read-only AWS
+  costs for the admin's Spending & traffic page, added December 2026; Cost Explorer has
+  no resource-level permissions), and an explicit Deny on the Marketplace and Bedrock
+  actions that the managed policy grants and the app never uses. The file already contains the account and Region; `??????` matches exactly the
   6-character suffix, so the file needs no editing. The block proves it with the IAM
   policy simulator.
 - an instance profile with the same name.
@@ -440,6 +442,11 @@ aws iam simulate-principal-policy \
   --action-names bedrock:InvokeModel \
   --resource-arns "arn:aws:bedrock:${AWS_REGION}::foundation-model/anthropic.claude-3-haiku-20240307-v1:0" \
   --query 'EvaluationResults[].[EvalActionName,EvalResourceName,EvalDecision]' --output table
+# --- Cost Explorer read for Spending & traffic: expect allowed, allowed ---
+aws iam simulate-principal-policy \
+  --policy-source-arn "arn:aws:iam::${ACCOUNT_ID}:role/${EC2_ROLE}" \
+  --action-names ce:GetCostAndUsage ce:GetCostForecast \
+  --query 'EvaluationResults[].[EvalActionName,EvalDecision]' --output table
 aws iam list-attached-role-policies --role-name "$EC2_ROLE" --output table
 aws iam list-role-policies --role-name "$EC2_ROLE" --output table
 )
@@ -451,6 +458,31 @@ managed policy's Marketplace and Bedrock actions show `explicitDeny`. The Bedroc
 resource is a model ARN that the managed policy's Allow matches, so `explicitDeny`
 there shows the Deny statement at work rather than a simple absence of permission.
 Step (g2) simulates the SES statement.
+
+### (d2) Let the app read AWS costs (added December 2026)
+
+The admin's **Spending & traffic** page (DECISIONS §87) shows this month's hosting cost
+from the AWS Cost Explorer API, copied once a day (job `costs.fetch`, 06:00 UTC; one
+`GetCostAndUsage` call, US$0.01, about US$0.30 a month; an admin's **Check now** adds at
+most one an hour). Until the permission exists the page says "Not connected yet" and
+nothing else is affected. On an environment built before December 2026, **Julian**
+applies it (his AWS sign-in), from `~/srca` in CloudShell after unpacking the release:
+
+1. **Billing and Cost Management → Cost Explorer**: turn Cost Explorer on if it is not
+   on yet (one time; figures appear within about a day).
+2. Put the updated inline policy on the instance role and check it:
+   `aws iam put-role-policy --role-name "$EC2_ROLE" --policy-name srca-eb-ec2-role-policy
+   --policy-document file://infra/iam/srca-eb-ec2-role-policy.json`, then the Cost
+   Explorer simulator lines of the (d) block (expect `allowed` for both actions). The
+   full block, with why each action is there, is in
+   [`iam/README.md`](iam/README.md) ("ReadMonthlyCostsForTheAdmin").
+3. In the admin, open **Spending & traffic** and choose **Check now**. "Costs copied from
+   AWS" confirms it.
+4. Optional: set the AWS Budgets alert to US$70 a month, the figure the page shows (it
+   was set at US$25 when the environment was built, `docs/infrastructure.md`).
+
+No restart and no environment change are needed: `COST_EXPLORER` is unset (`auto`, on in
+production).
 
 ---
 
@@ -570,7 +602,7 @@ the secret ARNs and the certificate). Everything that is the same in every envir
 | `aws:elbv2:listener:443` | `ListenerEnabled=true`, `Protocol=HTTPS`, `SSLCertificateArns`=the ACM certificate |
 | `aws:elasticbeanstalk:cloudwatch:logs` | `StreamLogs=true`, `RetentionInDays=14`, `DeleteOnTerminate=false` (the app writes JSON lines to stdout) |
 | `aws:elasticbeanstalk:application:environmentsecrets` | `DB_USERNAME`, `DB_PASSWORD` → `srca/prod/db-app` keys `username`, `password`; `SESSION_SECRET`, `MFA_ENC_KEY`, `IP_HASH_SALT` → the keys of `srca/prod/app` |
-| `aws:elasticbeanstalk:application:environment` | `NODE_ENV=production`, `DB_HOST`, `DB_PORT=5432`, `DB_NAME=srca`, `DB_SSL=true`, `AWS_REGION=ap-southeast-2`, `EMAIL_MODE=ses`, `MAIL_FROM=hello@solomonriseandcare.org`, `PUBLIC_BASE_URL=https://solomonriseandcare.org`, `STAFF_TZ=America/Denver`, `TWA_PACKAGE_NAME=org.solomonriseandcare.field`, `TWA_SHA256_FINGERPRINTS=` (empty) |
+| `aws:elasticbeanstalk:application:environment` | `NODE_ENV=production`, `DB_HOST`, `DB_PORT=5432`, `DB_NAME=srca`, `DB_SSL=true`, `AWS_REGION=ap-southeast-2`, `EMAIL_MODE=ses`, `MAIL_FROM=contact@solomonriseandcare.org`, `MAIL_REPLY_TO=contact@solomonriseandcare.org`, `PUBLIC_BASE_URL=https://solomonriseandcare.org`, `STAFF_TZ=Pacific/Guadalcanal`, `TWA_PACKAGE_NAME=org.solomonriseandcare.field`, `TWA_SHA256_FINGERPRINTS=` (empty) |
 
 Notes:
 
@@ -599,25 +631,32 @@ Notes:
 - **TWA_SHA256_FINGERPRINTS** may be empty: `src/config.js` defaults it to an empty
   list (empty values count as unset). Set it after the Play app exists
   ([`../twa/README.md`](../twa/README.md)).
-- **MAIL_FROM** is the bare address `hello@solomonriseandcare.org`, which
-  `src/config.js` accepts. The Elastic Beanstalk guide ("Environment property limits")
+- **MAIL_FROM** is the bare address `contact@solomonriseandcare.org` (the team mailbox
+  in Google Workspace, where replies land; it was `hello@` until the admin redesign,
+  DECISIONS §81), which `src/config.js` accepts. **MAIL_REPLY_TO** sends the same
+  address as the Reply-To of every email. The Elastic Beanstalk guide ("Environment property limits")
   allows only letters, digits, white space and `_ . : / = + \ - @ ' "` in property
   values, so a sender name in the usual form
-  `Solomon Rise & Care Association <hello@solomonriseandcare.org>` is outside it (`&`,
+  `Solomon Rise & Care Association <contact@solomonriseandcare.org>` is outside it (`&`,
   `<` and `>`). Recipients see the address without a name. Optional, untested: change
   the `MAIL_FROM=` line below to that full form and paste f.3 and f.4 (or apply it with
   `update-environment`, end of (k)); if Beanstalk rejects it, go back to the bare
-  address. The lasting fix is a small code change, recorded in
-  [`../docs/DECISIONS.md`](../docs/DECISIONS.md) §42: a `MAIL_FROM_NAME` property
-  without `&` (for example `Solomon Rise and Care Association`) that the app combines
-  with the address.
+  address. The lasting fix asked for in
+  [`../docs/DECISIONS.md`](../docs/DECISIONS.md) §42 now exists: an optional
+  `MAIL_FROM_NAME` property without `&` (for example `Solomon Rise and Care
+  Association`) that the app combines with the bare address (DECISIONS §81).
+- **STAFF_TZ** is `Pacific/Guadalcanal` (Solomon Islands time) since the admin redesign
+  (DECISIONS §85); the database's `staff_time_zone` setting wins once it is readable.
+- **MAP_TILES_URL** (the satellite map's tile address with its key) is not set here: it
+  is an environment secret added later, in (k) "The admin and field app redesign
+  release", because property values cannot hold `{`, `}` or `?`.
 
 ```bash
 (
 set -euo pipefail
 source ~/srca-vars.sh
 srca_need VPC_ID PUBLIC_SUBNETS APP_SG ALB_SG CERT_ARN DB_HOST DB_APP_SECRET_ARN APP_SECRET_ARN
-MAIL_FROM='hello@solomonriseandcare.org'
+MAIL_FROM='contact@solomonriseandcare.org'
 jq -n \
   --arg vpc "$VPC_ID" --arg subnets "$PUBLIC_SUBNETS" \
   --arg app_sg "$APP_SG" --arg alb_sg "$ALB_SG" \
@@ -664,8 +703,9 @@ jq -n \
     prop("AWS_REGION"; "ap-southeast-2"),
     prop("EMAIL_MODE"; "ses"),
     prop("MAIL_FROM"; $mail_from),
+    prop("MAIL_REPLY_TO"; $mail_from),
     prop("PUBLIC_BASE_URL"; "https://solomonriseandcare.org"),
-    prop("STAFF_TZ"; "America/Denver"),
+    prop("STAFF_TZ"; "Pacific/Guadalcanal"),
     prop("TWA_PACKAGE_NAME"; "org.solomonriseandcare.field"),
     prop("TWA_SHA256_FINGERPRINTS"; "")
   ]' > ~/srca-eb-options.json
@@ -1458,7 +1498,10 @@ nothing was changed, so run it again.
    two leftover view grants). The admin decluttering release (DECISIONS §62, PR #8)
    adds a fourth, `2026-12-01-website-image-framing.sql` (four nullable columns for
    image framing), which production still needs: apply it before deploying that
-   release or any later one. It is the only file `--check` should not list yet.
+   release or any later one. The admin and field app redesign adds two more:
+   `2026-12-02-admin-field-redesign.sql` (apply it after the image framing file and
+   before deploying the redesign) and `2026-12-02-team-inbox.sql` (apply it only once
+   the contact@solomonriseandcare.org mailbox exists; see the redesign release below).
 1. On the developer machine: `npm run zip` on the commit being released.
 2. In CloudShell: **Actions → Upload file** → `dist/srca-web.zip` (it replaces
    `~/srca-web.zip`), then refresh the unpacked copy and register a new version:
@@ -1518,6 +1561,71 @@ migration that cannot follow the rule says so in its header, and rolling back pa
 needs the snapshot taken before it. Undoing a migration itself means restoring
 the snapshot taken before it (`DB_INIT.md`, "Applying a migration", and step (n)), which
 also loses everything written since.
+
+**The admin and field app redesign release** (DECISIONS §64 to §91). In this order:
+
+1. Snapshot the database, then apply `2026-12-02-admin-field-redesign.sql` with
+   `db-init --migrate` (step 0 above; [`DB_INIT.md`](DB_INIT.md)). The release that is
+   live keeps working on the migrated database.
+2. Change three environment properties (the sender, its Reply-To and the staff time
+   zone; Beanstalk restarts the app servers):
+
+   ```bash
+   (
+   set -euo pipefail
+   source ~/srca-vars.sh
+   jq -n '[
+     {Namespace: "aws:elasticbeanstalk:application:environment", OptionName: "MAIL_FROM", Value: "contact@solomonriseandcare.org"},
+     {Namespace: "aws:elasticbeanstalk:application:environment", OptionName: "MAIL_REPLY_TO", Value: "contact@solomonriseandcare.org"},
+     {Namespace: "aws:elasticbeanstalk:application:environment", OptionName: "STAFF_TZ", Value: "Pacific/Guadalcanal"}
+   ]' > ~/srca-redesign-options.json
+   aws elasticbeanstalk update-environment --environment-name "$EB_ENV" \
+     --option-settings "file://$HOME/srca-redesign-options.json" --query Status --output text
+   for i in 1 2 3; do aws elasticbeanstalk wait environment-updated --environment-names "$EB_ENV" && break; done
+   rm -f ~/srca-redesign-options.json
+   )
+   ```
+
+   Hold the `MAIL_FROM` and `MAIL_REPLY_TO` lines until Julian confirms the contact@
+   mailbox exists in Google Workspace; the SES domain identity and the instance role's
+   `ses:FromAddress` condition already cover the address.
+3. Deploy the release (steps 1 to 3 above). The new app refuses to start if step 1 was
+   missed. After its first boot, run the partners check query in the migration's
+   header (About's partners and Donate's Give online link are copied into the website
+   at that boot).
+4. Julian applies (d2) (Cost Explorer), whenever convenient.
+5. **The satellite map**, once Julian has created the key (ArcGIS Location Platform, his
+   sign-in; the imagery basemap privilege only, referrers the production and test
+   addresses, a usage alert, no payment method). The value is a URL template with the
+   key, such as
+   `https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?token=…`.
+   It is never printed:
+
+   ```bash
+   (
+   set -euo pipefail
+   source ~/srca-vars.sh
+   srca_need APP_SECRET_ARN
+   read -rsp "Satellite tile URL with its key (not shown): " TILES; echo
+   umask 077; tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
+   aws secretsmanager get-secret-value --secret-id srca/prod/app --query SecretString --output text \
+     | TILES="$TILES" jq '.map_tiles_url = env.TILES' > "$tmp"
+   aws secretsmanager put-secret-value --secret-id srca/prod/app --secret-string "file://$tmp" \
+     --query VersionId --output text
+   aws elasticbeanstalk update-environment --environment-name "$EB_ENV" \
+     --option-settings "Namespace=aws:elasticbeanstalk:application:environmentsecrets,OptionName=MAP_TILES_URL,Value=${APP_SECRET_ARN}:map_tiles_url" \
+     --query Status --output text
+   for i in 1 2 3; do aws elasticbeanstalk wait environment-updated --environment-names "$EB_ENV" && break; done
+   )
+   ```
+
+   The key must be in the secret before the option points at it. Field phones get the
+   map with the next field app version (`APP_VERSION`), because their cached app keeps
+   its content security policy. Until then, and without the key, the field app and the
+   admin show the simple island map.
+6. Once Julian confirms the contact@ mailbox receives mail: apply
+   `2026-12-02-team-inbox.sql` with `db-init --migrate` (it sets the team inbox only if
+   none is set).
 
 **Changing an option.** An option set in f.3 overrides `.ebextensions` for good;
 editing `.ebextensions` will not change it. Change it on the environment instead, for

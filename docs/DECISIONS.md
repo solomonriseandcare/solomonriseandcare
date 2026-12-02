@@ -4095,3 +4095,1144 @@ is on one version again. Everything from both sides is kept; where they met:
     were brought up to date; the README, `docs/REQUIREMENTS_STATUS.md` and the runbook's
     launch checklist now say in every place that production has the three earlier
     migrations, so the image framing file is the one left to apply.
+
+## 64. The admin and field app redesign (Julian, 2026-12-01)
+
+*Julian, 2026-12-01.* Julian walked through every admin screen and the field app on
+2026-12-01 and approved two clickable prototypes (`admin-prototype.html`,
+`field-app-prototype.html`, outside the repository). In his words, the admin "has way too
+much going on", and the field app must be "easy to use for someone who doesn't really
+understand English all that well". The redesign brief (`ADMIN_FIELD_REDESIGN_PROMPT.md`)
+and his notes (`ADMIN_FIELD_REDESIGN_NOTES.md`, both outside the repository) are the
+source for §64 to §91. Where they disagree, this order wins: the brief, then the
+prototypes (the look and the interactions, built with sample data), then the notes, then
+the build specification, this file and the code.
+
+Two kinds of citation open each section below:
+
+- **"Julian, 2026-12-01"**: his walkthrough, his answers and his approval of the
+  prototypes.
+- **"Claude's default while Julian was unavailable (2026-12-01 night), to be
+  confirmed"**: a choice the brief left open, taken while he slept so the work could go
+  on. Every one is reversible and is listed in §65 for his check.
+
+The public website is unchanged except for the effects listed in §71 (project progress),
+§79 (About's partners and Donate's Give online), §74 (field stories reach the site only
+once staff confirm consent and switch them on) and §88 (page views are counted,
+invisibly).
+
+**What this changes in the build specification.** Each row points at the section that
+records the new decision and at its row in `docs/REQUIREMENTS_STATUS.md`.
+
+| Specification | Now | Section |
+|---|---|---|
+| §9.1 top bar of areas, admin Home (§9.2) with cards and the key metric, Needs review (§9.3) | A sidebar of eleven areas, a Dashboard, count badges on the areas; no Home or Needs review page | §75 |
+| §4 roles admin, editor, viewer, field | Invited as Field staff, Admin or View only; editor kept for existing accounts as "Website editor"; no permission changed | §76 |
+| §8.5 publishing with an optional approval step (§9.13 "Require approval before publishing") | Publish straight away; Activity history keeps every change and can undo it | §77 |
+| §8.3 visual editor plus the All text & images keyboard alternative; §8.4 Photos & files; §8.6 Navigation & footer, Brand, Emails, Documents | One Website screen: a page list, the page itself with section-level parts, a panel; staged drafts with Preview and Publish; an image picker; Header & footer; Accountability documents on their page; emails in Inquiries | §78 |
+| §6.3 About's partners from CRM records marked as partners; §9.13 online giving link setting | A partners list on About and a Give online block on Donate, both website content | §79 |
+| §9.4 Lite CRM: owners, pillar filter, the "add as another contact" suggestion, owner notification, the 08:00 digest, CSV exports on the CRM list | Inquiries: Messages, Contacts with several emails and phones and a manual merge, Automatic emails; team inbox and per-person notifications; a weekly summary; CSV downloads in Data | §80, §81, §86 |
+| §9.14 and §21.1 #12 CRUD on every table on the Data screen | Kept, as Data → Tables (admins); Data is now the insights area | §86 |
+| §9.9 People & consent; consent recorded per person on the phone (§10.4) | Staff record consent while reviewing an entry and in Stories; the consent page and its withdrawal stay | §74 |
+| §10 field app "three screens" (Appendix A), four update types, photos with consent questions | One projects screen, a project screen, Add entry with Photos, Entry or Story; To do, Your entries, Settings, Contact us; no questions about photos | §66 |
+| §9.6 / §21.2 admin-defined check-in plans (rule editor, templates, generator) | One line per project ("Ask for an entry every … starting …") that drives the field To do list; numbers move to the project's indicators | §70, §72 |
+| §9.6 numbers we count (metric definitions) | Tags & indicators; indicators chosen per project; Remove retires an indicator still in use | §70 |
+| §5.3 / §9.2 public progress bar from check-ins kept on schedule | A goal ("105 of 150 wash stations") or "Ongoing since 2025" | §71 |
+| §9.5 pin editor at `/admin/map` and "a published pin appears within 30 s" | Featured, card text and the cover in each project's Website section; the tour order in Website → Projects on the website | §73, §78 |
+| §8.8 Home's "needs content" count | The editor's "Needs SRCA content" marks on each page | §78 |
+| §9.13 Settings screen (example data, approval, giving link, time zone, business days, field app values, field sign-in codes) | Four tabs: Your account, Notifications, Display, Organization; the rest are fixed values | §85 |
+| §10.12 "no map tiles, no third-party code" | Esri satellite imagery on staff and field app pages only, online only | §68 |
+| (new) | Spending & traffic, page views without personal data, Field app help, exact location and address | §82, §87, §88, §69 |
+
+The sections that follow: §65 the overnight defaults; §66 to §69 the field app, its words,
+the satellite map and the exact location; §70 to §74 Projects; §75 to §77 the admin's
+layout, roles and publishing; §78 and §79 the Website editor; §80 to §82 Inquiries, email
+and Team; §83 to §85 University board, Activity history and Settings; §86 to §88 Data,
+Spending & traffic and page views; §89 the removed pages; §90 the migrations; §91 the
+documents and tests.
+
+## 65. Defaults chosen while Julian was unavailable (2026-12-01 night)
+
+*Claude's default while Julian was unavailable (2026-12-01 night), to be confirmed.*
+Julian went to sleep before the build and was told these defaults would be used. Each
+can be changed; the last column says where it is recorded and how hard it is to change.
+
+| Default | Recorded in | To change it |
+|---|---|---|
+| Satellite imagery from **Esri World Imagery, online only** (no tile caching: Esri's terms forbid it outside Esri software); offline the simple island map with the exact point, the address and the coordinates | §68 | Another provider means a new `MAP_TILES_URL`; offline imagery needs a paid provider (Stadia Maps Standard, about US$80 a month) and new code |
+| Tile address and credit from `MAP_TILES_URL` and `MAP_TILES_ATTRIBUTION`; unset = no satellite | §68 | Environment only |
+| **No exact point backfilled** from today's public points (they were the team's best guesses, §47); a project without one says "Location not set yet" | §69 | An admin sets each point on the project page |
+| Roles: **Field staff = `field`, Admin = `admin`, View only = `viewer`**; `editor` kept and shown as "Website editor", not offered on invites; no capability changed | §76 | Code (`src/middleware/roles.js`) |
+| Who sees the new areas: Data insights and Dashboard for admins, editors and viewers; **Spending & traffic for admins and viewers**; consent names stay hidden from viewers | §75, §76 | Code |
+| **Editors may Undo** the website changes they could publish | §77, §84 | Code |
+| Pijin in **one JSON file**, `public/field/strings.json`, with both languages, `"draft": true` and an explanatory comment key; correcting it means editing that file and redeploying | §67 | Moving the words to CMS blocks is a larger change |
+| Words that come from the database (indicator names and units, focus areas, project names) **stay in English** | §67 | Translating them needs a second name column per table |
+| A field entry may carry **60 photos** (was 30) | §66 | Code constant |
+| The field bootstrap stays a **superset** of the old one, so phones still on the old app keep working until they update | §66 | Code |
+| **Field phones receive the exact point and address** of every project their worker is assigned to, shelter projects included | §69 | Code; see `docs/THREAT_MODEL.md` §8 |
+| **Sign-in codes stay off** for field accounts (`require_mfa_for_field` kept in the database, gone from the screen) | §85 | Data → Tables → Settings |
+| **Field stories wait for consent in Projects → Stories**, not in To review; the Projects badge counts entries to review plus field stories waiting for consent | §73, §74, §75 | Code |
+| A new entry **links itself to the check-in it answers** (the earliest due or overdue one at or before its date that nothing covers yet), so To do clears without the worker choosing | §66, §72 | Code |
+| The **generic table editor stays**, as Data → Tables (admins): privacy deletions and reference lists (§21.1 #12); **Delete** added to Contacts | §80, §86 | Code |
+| **To review** has a status filter (Waiting, Sent back, Approved; Waiting first) and a project filter; a project's Entries section links to it | §74 | Code |
+| The project page's **one Save is one request and one database transaction** across its sections, with the existing check that nobody else saved in between | §73 | Code |
+| **Tags & indicators → Rename** opens an indicator's own page (name, unit, what it means, how entries add up); its On website switch needs a definition first | §70 | Code |
+| **No self-service email change**: the email is the sign-in identity; an admin changes it in Team; Settings shows it read-only | §82, §85 | Code |
+| **"Entries to review" emails are batched**: at most one every 15 minutes | §81 | Job schedule |
+| The **team inbox** becomes `contact@solomonriseandcare.org` only where none is set, and only once that mailbox exists (a separate migration) | §81, §90 | Settings → Organization |
+| **Activity history keeps a label for every action** in past audit rows, even when the code that wrote it is gone | §84 | Code |
+| **PR #8's lasting pieces kept** (image framing on every picture, the editor's Draft / Live comparison, the status line); its navigation (top bar, Needs review first) replaced by the sidebar | §75, §78 | Code |
+| The migration is named **`2026-12-02-admin-field-redesign.sql`** so it sorts after every 2026-12-01 file | §90 | (fixed once applied) |
+| Pijin's language code is **`pis`** (ISO 639-3 Solomon Islands Pijin). The overnight note said `pij`, which is the code of Pijao, a language of Colombia; screen readers read `<html lang>`, so the correct code matters (WCAG 3.1.1) | §67 | Code and one CHECK |
+| The admin **budget line shows US$70** (the brief's figure) while the AWS Budgets alert is US$25 (`docs/infrastructure.md`) | §87 | Julian raises the AWS alert, or tells us the figure |
+| Holidays used for "working days" **stay US public holidays** (`holidays.js`), while the time zone is now the Solomon Islands' | §85 | Code constant; Julian to decide |
+
+## 66. Field app: one projects screen, Add entry, To do, Fix with a reason
+
+*Julian, 2026-12-01* (brief §1, his notes "Field app" and "Decisions and open
+questions"); the photo cap, the bootstrap superset, entry linking, the caps on what a
+phone keeps and the help messages' phone number are *Claude's default while Julian was
+unavailable (2026-12-01 night), to be confirmed*.
+
+The field app (`/field/`) is rebuilt around one list of the worker's projects. It stays
+offline-first: everything a worker does is saved on the phone first and sent by
+`public/field/sync.js` when there is a connection, and every screen works offline with
+the data last synced. Its version is `APP_VERSION 2.0.0` (`public/field/version.js`),
+above every `1.0.0-*` build, so phones replace their cached shell.
+
+**Screens.**
+
+- **Top bar:** the SRCA logo on the projects screen and **Back** everywhere else; the
+  screen's title; **Sync** (sending, all sent, or waiting for a connection; tap to sync
+  now); **Menu**, with a small dot when something needs the worker. No Sign out in the
+  top bar.
+- **Projects** (the home screen; replaces the Home and Projects tabs and the task cards
+  of §61): a search box that filters by name or place, then one list of the worker's
+  assigned projects with a photo (or the focus area's icon), name and place. A project
+  with something due shows "Due Dec 5" or "Late"; one with an entry sent back shows a
+  red **!**. Julian asked for nothing else here ("there's a lot going on there").
+- **A project:** its photos (the cover, then the newest photos of its approved entries),
+  its **location** (§68, §69: the satellite map with the exact spot, tap for full
+  screen, the address in words with **Copy** and **Directions**, which opens the phone's
+  own maps app), and its **entries**: every approved entry on the project plus this
+  worker's own waiting and sent-back ones, newest first, a sent-back one of theirs on
+  top. A card shows who, when, a status mark in words and colour, the numbers, the note
+  and photo thumbnails; tapping it opens the entry in full. **Add entry** is fixed at the
+  bottom.
+- **Add entry** offers three big choices:
+  - **Entry:** a date (today, changeable to an earlier day, never a future one), one
+    number box with − and + for each indicator the admin chose for the project (§70),
+    required ones marked and checked on the phone (offline) and again on the server
+    (422 `indicators_missing`), a notes box, any number of photos, **Send**.
+  - **Photos:** a date and photos only (new entry type `photos`). **No questions about
+    the photos** (no "people in it?", no consent on the phone, Julian: "Workers just add
+    photos"): staff decide at review (§74), and photos stay off the website until then.
+  - **Story:** a date, "Who is it about?" (an optional first name, at most 60
+    characters, stored as `field_reports.about_name`, staff only and never public), the
+    story (required) and one photo (optional, so a story is never lost because a
+    picture could not be taken). It arrives in Projects → Stories, waiting for staff to
+    confirm the person's consent (§74).
+- **Fix:** a sent-back entry opens the Entry form filled in, with **"Why it came back"**
+  (the staff reason, which is now always there: §74) at the top; sending replaces that
+  entry and puts it back to waiting.
+- **Menu** (from the right): the worker's initials, name and email; **Home**; **To do**
+  with a count; **Your entries** with the count to fix; **Settings**; **Contact us**;
+  **Sign out**, separated at the bottom.
+- **To do:** one short list in this order: entries sent back to fix (with the reason),
+  late updates, then the ones due in the next 14 days. To keep it short, a project shows
+  at most one check-in: its oldest late one, else its next one due. Each row has the
+  project's photo, its name, what is needed in two or three words ("Monthly update") and
+  when; tapping it opens the Entry form for that project (or Fix). The list comes from the
+  admin's check-in line (§72); workers never see plans.
+- **Your entries:** everything this worker sent, across projects, filtered by **Fix**,
+  **Waiting** or **Approved**.
+- **Settings:** name and email (read only); text size (90 %, 100 % or 120 %); high
+  contrast ("black and white": black text on white, thick outlines, no pale greys, for
+  bright sun); language, English or Pijin (§67); **Send photos on Wi-Fi only** (moved
+  from the home screen). Language and text size follow the account to a new phone
+  (`user_preferences`, `PUT /api/field/prefs`, last change wins); high contrast and
+  Wi-Fi only stay on the phone.
+- **Contact us:** name and email filled in and read only, phone (optional), message, one
+  picture (optional), **Send**, no topic buttons. It works offline and is sent with the
+  next sync, even while "Wi-Fi only" is on (a help request is urgent and small). It
+  arrives under Team → Field app help (§82) and emails the team inbox. A phone number
+  typed here fills the worker's `users.phone` only when it is empty (audited as their
+  own change); it never overwrites one.
+
+**How it works underneath.**
+
+- **New posts say which form they came from** (`form: 'entry' | 'photos' | 'story'`). A
+  post with a form is checked against the project's indicators (§70), never against the
+  old check-in rule requirements. A post without one (a phone still on the old app, or
+  an old item waiting in its outbox) keeps exactly the old path, so nothing a worker
+  saved before the update is refused.
+- **An Entry links itself to the check-in it answers:** the earliest due or overdue
+  check-in of that project, at or before the entry's date, that no other entry covers
+  yet (one at a time per project, under an advisory lock). A To do row may also pass its
+  check-in. So To do clears without the worker choosing a check-in.
+- **The bootstrap is a superset** of the old one: every old key keeps its name and
+  meaning (`myReports`, `entryTypeDefaults`, `checkins[].metricIds`, the photo settings),
+  so old phones keep working until they update; the new app reads `entries`, the
+  project indicators, `user.prefs` and `settings.mapTiles`.
+- **What a phone keeps:** the worker's own waiting and sent-back entries, never capped;
+  approved and finished entries (the project's and the worker's own) capped at the
+  newest 50, which keeps the bootstrap small on a slow connection. Other people's
+  entries carry no GPS, no "about" name and no staff reason.
+- **60 photos** per entry (was 30).
+- **GPS** is still captured silently when allowed, staff only (§1 table).
+- **Dates** are shown with the `en-SB` locale ("5 Dec"); month names stay English in
+  Pijin, as Pijin speakers write them.
+- **The field app's settings left the admin** (§85) and are constants: photos at most
+  1600 px at quality 0.7, "upcoming" 14 days ahead, Wi-Fi only off until the worker turns
+  it on. The bootstrap still sends them for old phones.
+- **Field workers never create projects**; projects and their field teams are set up only
+  in the admin (§73).
+
+This replaces §61's task cards and grouped task list, and the field app rows of the build
+specification's Appendix A ("three screens"); `docs/REQUIREMENTS_STATUS.md` has the new
+rows.
+
+## 67. Field app words and the Pijin draft (`public/field/strings.json`, language `pis`)
+
+*Julian, 2026-12-01* (brief §1.8: plain words, a Solomon Islands Pijin draft marked as a
+draft for SRCA's team); the file format and the English database words are *Claude's
+default while Julian was unavailable (2026-12-01 night), to be confirmed*; the language
+code `pis` corrects the overnight note's `pij`.
+
+- **Every word the field app shows was rewritten** to be short and plain, preferring an
+  icon with one or two words ("Add entry", "Why it came back", "To do").
+- **Both languages live in one file, `public/field/strings.json`**: `en` and `pis`, a
+  top-level `"draft": true`, and a `_comment` key that explains, in plain words, how to
+  change a word (keep every `{token}`, keep plural pairs as pairs, bump `APP_VERSION`,
+  deploy) and when to set `draft` to false. `public/field/strings.js` loads it, and the
+  service worker precaches it with the rest of the shell, so it works offline.
+- **Why a JSON file and not CMS blocks.** The brief asked for one place where SRCA can
+  correct the Pijin "without a developer" and let us choose a JSON file or CMS blocks.
+  The field app is an offline app whose words must be on the phone before it opens; CMS
+  blocks are server-side words for the public site and would need a new download, cache
+  and fallback path inside the field app. One JSON file holds every word side by side, is
+  easy to review with SRCA's team (a reviewer reads the English and the Pijin on
+  neighbouring lines), and is checked by tests (every key in both languages, the same
+  tokens and plural forms). The honest limit: a correction is an edit to that file plus a
+  redeploy (the build session's job), so it is "without code changes" rather than
+  "without a developer". Moving the words to CMS blocks later is possible if SRCA wants
+  to edit them in the admin.
+- **The Pijin set is a draft.** The JSON says `"draft": true`, the code comment says so,
+  and while it is true the app shows one line under the language switch: "Pijin words
+  are a first draft. SRCA will check them." SRCA's team checks every word, then sets
+  `draft` to false.
+- **Language code `pis`** (ISO 639-3 for Solomon Islands Pijin) in `strings.json`, in
+  `<html lang>` and in the database check on `user_preferences`. `pij` (the overnight
+  note) is Pijao.
+- **Words that come from the database stay in English**: project names, indicator names
+  and units, focus areas and the staff's "Why it came back" reasons are shown as staff
+  wrote them.
+
+## 68. Satellite map: Esri World Imagery, online only, with the island map as fallback
+
+*Claude's default while Julian was unavailable (2026-12-01 night), to be confirmed*
+(brief §1.9 asked to raise the provider and offline caching with Julian, who had already
+noted that Esri may not allow offline storage).
+
+The field app's project screen and the admin's project Location section show satellite
+imagery with the project's pin. The provider research (2026-12-01, fourteen providers)
+is summarised here.
+
+- **Provider: Esri World Imagery** through an ArcGIS Location Platform key. It has by far
+  the best imagery found over the Solomon Islands (0.34 m from 2026 over Honiara and
+  Auki, 0.5 m over rural Guadalcanal), it is the imagery both approved prototypes show,
+  and it works with our own small viewer.
+- **Cost:** Esri's pricing page gives 2 million basemap tiles a month free, then US$0.15
+  per 1,000 tiles. SRCA's expected use (about 30 field workers and 5 admins) is 20,000 to
+  100,000 tiles a month, so it is free. Keep the ArcGIS account without a payment method
+  and set a usage alert, so it can never bill.
+- **Online only, because the terms forbid offline storage.** Esri's offline page says:
+  "Systematically requesting ArcGIS tiles for offline use through other apps or services
+  is prohibited." Taking tiles offline is allowed only in Esri's own software (Field
+  Maps, Survey123 and the like), and the service itself reports `exportTilesAllowed:
+  false`. The brief says never to cache tiles against a provider's terms, so **the
+  service worker never stores a tile**. The browser's ordinary HTTP cache may keep tiles
+  as long as Esri's own cache headers allow; we add nothing to it.
+- **Offline fallback:** the existing island map (`public/field/minimap.js`) with the
+  project's **exact** point as the star, the address in words and the coordinates, with
+  Copy and Directions. A project with no exact point says "Location not set yet" (no pin,
+  no Directions). The viewer tries tiles first even offline (the HTTP cache may have
+  them) and switches to the fallback after the first failures. With Data Saver on, the
+  small map starts on the fallback and tiles load only on the full-screen map.
+- **Offline satellite, if SRCA ever needs it,** is billable and needs Julian's decision:
+  the only provider found whose current terms allow storing imagery on a device is
+  Stadia Maps on its Standard plan (US$80 a month), with weaker imagery (likely 1.5 m in
+  the Solomons). It is not built.
+- **Configuration:** `MAP_TILES_URL` holds the tile address template with `{z}`, `{y}`
+  and `{x}` and the key, for example
+  `https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?token=…`;
+  `MAP_TILES_ATTRIBUTION` the credit (built in for an Esri host). Unset means no satellite
+  anywhere: the fallback shows. A malformed value stops the app at boot without printing
+  it (`src/config.js`). In production `MAP_TILES_URL` is a Beanstalk **environment
+  secret** (key `map_tiles_url` in `srca/prod/app`), because Beanstalk property values
+  cannot hold `{`, `}` or `?` and the key should stay out of saved configurations.
+- **The key is a browser key** and reaches only signed-in staff: through the field
+  bootstrap and the admin's Location section, never through `app.locals`, a public page
+  or the public API (tests check both). Restrict it in the ArcGIS account to the
+  production and test origins and to the imagery privilege; rotate it there if it leaks.
+- **Content security policy:** `img-src` gains the tile host **only on `/field/` and
+  `/admin` responses** (`src/middleware/csp.js`); `connect-src` is unchanged (nothing
+  fetches tiles from script) and **the public pages' policy is byte for byte the §15
+  one**. Because the field app's shell is cached on the phone with its policy, setting
+  or changing `MAP_TILES_URL` after a field release reaches phones only with the next
+  `APP_VERSION`.
+- **Referrer:** each tile image asks for `referrerPolicy = 'strict-origin'`, so Esri sees
+  only `https://solomonriseandcare.org/` (the site's own policy, `same-origin`, would send
+  nothing, and a referrer-restricted key would fail). No `crossOrigin`: the app never
+  reads tile pixels.
+- **The viewer** (`public/field/satmap.js`, maths in `public/field/tilemath.js`) is ours,
+  about 5 KB, with no map library: `<img>` tiles placed by CSSOM transforms (no inline
+  styles), an SVG pin, a solid credit bar of at least 12 px with AA contrast ("Powered by
+  Esri · Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community"; the
+  prototype's 9 px white text on imagery failed). MapLibre would have broken the field
+  app's 250 KB budget. The admin imports the same module from `/field/`.
+- **The admin's location picker** (§69): a click or tap places the pin; zoom − and +
+  re-centre on it; arrow keys move it (Shift for larger steps); typed latitude and
+  longitude (six decimals) move it, and pasting "−9.431234, 159.955678" into either box
+  fills both. No drag is ever needed (WCAG 2.5.7).
+- **What Esri learns:** which map squares (about 150 to 600 m) staff and field workers
+  look at, with the site's origin and the viewer's IP address; never a name or a
+  household. Recorded in `docs/THREAT_MODEL.md`.
+- The admin's entry page keeps the island mini map for an entry's GPS fix (no tiles
+  there), as §10.12 and the phase 9 accessibility work described it.
+
+## 69. Exact location and address: staff and field only, with the public point derived
+
+*Julian, 2026-12-01* (brief §2.3.2 and §4: the admin sets the exact spot and the address,
+the public site keeps the rounded point); no backfill and the exact address on every
+assigned worker's phone are *Claude's default while Julian was unavailable (2026-12-01
+night), to be confirmed*.
+
+- **New columns on `projects`:** `exact_lat` and `exact_lon` (`numeric(9,6)`, both or
+  neither, inside the Solomon Islands box) and `address` (text, 1 to 300 characters).
+  Only staff and the project's field team see them.
+- **The public point is derived in the database.** A trigger on `projects` sets
+  `public_lat` and `public_lon` to the exact point rounded to 2 decimals (about 1 km,
+  §2.7) whenever an exact point is set, whoever writes the row (the project page, Data →
+  Tables, the loader script). Without an exact point the public point is left as it is.
+  Clearing the exact point keeps the last public point, so emptying two boxes never takes
+  a featured project off the home map by surprise. The project page never writes the
+  public point itself.
+- **No backfill.** Today's public points were the team's best guesses (§47), so no exact
+  point is made from them; every project starts with "Location not set yet" in the field
+  app until an admin sets it.
+- **Never public.** No view, public page, public API or CSV download reads `exact_lat`,
+  `exact_lon` or `address` (nor an entry's GPS or a story's `about_name`).
+  `tests/api/public-privacy-guard.test.js` plants sentinel values and checks every public
+  page (as a visitor and as staff previewing), both public APIs and the view catalog.
+  The project page's activity entry says only that the exact point was set, moved or
+  cleared and that the address changed, never the values, because the activity history
+  is kept for good and an address can be a safe home's.
+- **Field phones hold the exact point and address** of every project their worker is
+  assigned to (brief §1.3), shelter projects included, in the phone's browser storage.
+  They are cleared at sign-out and when another person signs in. `docs/THREAT_MODEL.md`
+  §8 records the risk and why it is accepted.
+
+## 70. Indicators are chosen per project (they replace the check-in rule metrics)
+
+*Julian, 2026-12-01* ("Indicators must be dynamic": the admin picks what workers report
+on each project and can add a new indicator there; tags set on the project; a place to
+rename or remove tags and indicators); the indicator's own edit page is *Claude's default
+while Julian was unavailable (2026-12-01 night), to be confirmed*.
+
+- **What workers report** (a section of each project's page) lists every indicator SRCA
+  tracks, each with a box (used on this project) and a **Required** switch. The field
+  app's Entry form asks for exactly these (§66), required ones checked on the phone and
+  on the server. Every entry also has notes and photos. Stored in the new table
+  `project_indicators` (project, metric, required, sort order).
+- **Migrated from the check-in rules.** Required numbers used to hang off check-in rules
+  (`project_checkin_rule_metrics`). The migration fills `project_indicators` once, while
+  the table is empty: each project's indicators are the union of its active rules'
+  numbers plus the numbers each rule's kind of update implied (people served for
+  visits; employees, hours worked, monthly revenue and progress toward self-sustaining
+  for business numbers). A number that adds up (aggregation `sum`) starts optional and
+  any other starts required, because a total asked on every entry would be counted
+  twice; staff should look over each project's Required switches after the deploy. The
+  rule tables and their data stay; new posts are no longer checked against them.
+- **+ Add a new indicator** (name and unit, on the project page; **+ New indicator** on
+  Tags & indicators) saves it for every project from then on. It starts as a whole
+  number (a decimal for percentages and hours) that adds up over all time, with no
+  definition and off the website. Admins only (`metrics.edit`, unchanged); editors tick
+  existing ones. A name equal to an existing indicator ticks that one instead of making
+  a duplicate.
+- **Tags** are chips on the project's Basics section, with **+ New tag** right there.
+- **Tags & indicators** (a Projects tab) lists both with how many projects use each,
+  **Rename**, **+ New** and **Remove**. An item still in use can't be deleted: Remove
+  **retires** it (`retired_at` on `project_tags` and `metric_definitions`): it is no
+  longer offered on projects or asked for in the field app, it leaves the public website
+  (tags) or the public results (`v_public_metrics` leaves out retired indicators), and
+  past entries keep their numbers. Unused items are deleted. Retired items are listed
+  under "Removed" with **Bring back**.
+- **An indicator's own page** (Rename): name, what it is counted in, what it means (in
+  SRCA's words) and how entries add up. Changing what it is counted in or how it adds up
+  takes it off the website until it is switched on again, as approval worked before.
+- **On website** (admins, `metrics.approve`): on = approved for the public results (it
+  needs SRCA's own published definition first) and public; off = not public, approval
+  kept. This replaces Numbers we count's approve button.
+
+## 71. Project progress: working toward a goal, or ongoing
+
+*Julian, 2026-12-01* (Claude's proposal, which Julian accepted with the prototype); the
+counting rule for indicators that don't add up and showing a goal whatever the
+indicator's own On website switch are *Claude's default while Julian was unavailable
+(2026-12-01 night), to be confirmed*.
+
+Julian: "Not every project can be tracked the same way; some are ongoing for good." Each
+project's **Progress** section chooses one of two:
+
+- **Working toward a goal:** one of the project's indicators, a target (more than 0, for
+  example 150 wash stations) and an optional date. Progress is the **approved total** of
+  that indicator for a number that adds up, and its latest approved value otherwise; only
+  approved entries count (waiting, sent back, rejected and withdrawn ones never do), and
+  example entries only while example data is shown. It reads "105 of 150 wash stations"
+  (and "by December 2027" with a date) with a bar, in the admin's project list and page
+  and on the public site. The label keeps the true total when it passes the target; the
+  bar stops at full.
+- **Ongoing:** no bar. The admin and the public site show "Ongoing since {year the
+  project started}" and the date of the latest approved update.
+
+**Data.** `projects.progress_mode` (`goal` or `ongoing`; named so it never collides with
+`v_project_progress.progress_kind`), `goal_metric_id`, `goal_target`, `goal_date`. Every
+existing project becomes `ongoing`. A switch back to ongoing keeps the goal fields, so
+switching again restores them. One new view, **`v_project_goal_progress`**, gives a staff
+reading and a public one, so the admin, Data and the website can never disagree; it reads
+no exact point, address, GPS or story name.
+
+**The public site** (brief §3):
+
+- The project page's **Progress** card, the project cards on **Our work** and the
+  project cards on **Our impact** (which had no progress before) show the goal line and
+  bar, or "Ongoing since …" with the latest update's date. The goal shows whenever the
+  project has a goal and is shown on the website: setting a goal is the public statement.
+  Every word is a CMS block (`project_card.progress_goal`, `project_card.progress_goal_by`,
+  `project_card.progress_ongoing` in `src/content/pages/projectCards.js`).
+- The bar is a `<progress>` element (no inline style), announced as a percentage.
+- The latest update's date under an ongoing project partly reverses §49 ("no last update
+  date" on the project dashboard), for ongoing projects only.
+- This **replaces the check-in-based bar** (`v_project_progress.public_progress_pct`, "on
+  schedule"), which visitors found hard to read. `v_project_progress` is kept: it still
+  gives the latest approved update's date, the map gate and the field To do list.
+- **What production shows after the deploy:** every project reads "Ongoing since
+  {year}" (start years are the best guesses of §47) until an admin sets goals. That is in
+  the launch checklist (`docs/RUNBOOK.md`).
+
+The goal picker offers the indicators ticked in What workers report; a brand-new
+indicator becomes choosable after a Save. No public JSON API changed (neither
+`/api/public/results` nor `/api/public/map-pins` carried progress).
+
+## 72. One check-in line per project (it drives the field To do list)
+
+*Julian, 2026-12-01* (brief §2.3 item 6: one simple line, mapped onto the existing rule
+tables, one rule per project; drop the check-in plan pages, plan templates and the
+multi-rule editor).
+
+- A project's **Check-ins** section is one line: "Ask for an entry every [week / 2 weeks /
+  month / 3 months / once] starting [date]". It drives the field app's **To do** list
+  only (§66); workers never see plans, and numbers are no longer asked per rule (§70).
+- **One rule per project, converged on Save.** The line shows and edits the project's
+  earliest active check-in rule. Saving writes that rule (through the existing,
+  history-safe rule service: past check-ins keep their earlier version) and takes every
+  other active rule of the project out of the plan; their past check-ins stay. The
+  section warns before saving when other rules exist. No data migration of rules: a
+  project changes only when someone saves it.
+- A schedule that is none of the five choices (yearly, every 2 months) is offered as a
+  sixth choice "as now", kept on Save. "Starting" must be on or after the project's start
+  date. Rule names are what To do shows: "Weekly update", "Update every 2 weeks",
+  "Monthly update", "Update every 3 months", "One-time update". Entries are asked for once
+  the project is Active.
+- **New projects no longer copy their kind's template plan;** they get the line from the
+  new-project form (every month from the start date by default). The template tables and
+  their data stay.
+- **Removed from the admin:** Check-in plans (the overview), Check-ins due and overdue,
+  Check-in plan templates and the multi-rule editor (their addresses redirect, §89). The
+  nightly generator, skips and `v_checkins` are unchanged.
+- The specification's §21.2 "check-in plan" task ("School: every month, 1 photo +
+  attendance") now means: the monthly line plus the project's indicators with
+  attendance required.
+
+## 73. Projects: the area, one project page and one Save
+
+*Julian, 2026-12-01* (brief §2.3: "Project set-up is actually okay" and needs tuning, the
+field app's simplicity, the section list that follows the scroll); one transaction for
+the Save is *Claude's default while Julian was unavailable (2026-12-01 night), to be
+confirmed*.
+
+- **Tabs:** All projects, **To review** (with its count, §74), **Stories** (with its
+  count), **Tags & indicators** (§70), and **+ New project**.
+- **All projects:** photo, name and address, tags, field team (initials), progress (the
+  bar or "Ongoing since 2025"), on the website (Showing or Archived), ★ Featured, and
+  what waits for review. A row opens the project; the name is a real link for the
+  keyboard and without JavaScript.
+- **A project's page** has a section list on the left that jumps on click and follows the
+  scroll. Sections: **Basics** (name, summary for the website, tags with + New tag, status
+  Planned / Active / Finished, and the fields every project needs: kind of project, focus
+  area, start and end dates; a Paused chip appears only while the project is paused),
+  **Location** (§68, §69; with the province and the area's words the website shows),
+  **Field team** (the people on it, Remove, and **+ Add team member** listing field staff
+  not on it yet: the `project_assignments` that decide what each worker sees), **What
+  workers report** (§70), **Progress** (§71), **Check-ins** (§72), **Website**, **Entries**
+  (§74) and **Stories** (§74). The goals text (`project_versions.goals`) left the screen;
+  its value is kept on every save.
+- **Website section:** **Show on the website** (off = archived: hidden from the public
+  site, kept in the admin), **Featured on the home page map** (a numbered stop on the
+  tour; it shows once the project has an approved entry and a location), the **card text
+  on the map** (one short sentence, required while featured) and the **cover picture**,
+  chosen from this project's approved photos or uploaded, with PR #8's framing. Featured
+  creates or publishes the project's map pin at once (no approval) and turning it off puts
+  the pin back to draft, keeping its text and its place in the tour. Once a project has
+  an exact point, a pin can no longer move it.
+- **One Save** at the bottom: one request and **one database transaction** across all
+  sections, with the existing check that nobody saved the project in between (409, with
+  the person's input kept). If any part fails, nothing is saved and the page comes back
+  with every error. Project changes **publish straight away** (§77).
+- **Business profiles** stay, at `/admin/projects/:id/business`, linked from a job-creation
+  project's Website section (the public `/our-businesses/:slug` pages still exist).
+- Viewers see every section read only, with no Save.
+- **Removed:** Progress (as its own page), Map & featured projects, Numbers we count,
+  Project tags (now Tags & indicators), Field entries (now To review), the project's
+  separate Public text, Check-in plan, Field team and Progress pages. Their addresses
+  redirect (§89).
+
+## 74. Reviewing an entry: photos and consent on the card, and Send back needs a reason
+
+*Julian, 2026-12-01* (brief §2.3.6 and his notes: "Photo consent is handled while
+reviewing the entry", "the worker is always told why an entry was sent back"); the To
+review filters and field stories in the Stories tab are *Claude's default while Julian
+was unavailable (2026-12-01 night), to be confirmed*.
+
+- **To review** lists every waiting field entry, newest first, as a card; filters
+  **Waiting** (the default), **Sent back** and **Approved**, and a project. Each project's
+  Entries section shows its own waiting cards and links to its approved ones. The entry's
+  own page stays at `/admin/entries/:id` (public "Where does this number come from?"
+  links and the activity history point there), with the card in place of its old approve
+  form plus Reject, Withdraw, Correct and the conflict chooser it had before.
+- **A card:** project, who, date, the numbers, notes, and each photo with **Website: OK /
+  No** and **People shown: No / Yes**; Yes needs the consent record that covers them
+  (pick one, or **+ Record new consent** right there). A photo is public only when Website
+  is OK and either nobody is shown or a consent that allows photos (and is not withdrawn)
+  is linked: the existing `v_media_public_usable` rules, now fed by this review. A photo
+  starts on **No** unless the old app's answers already made it usable (it fails closed);
+  a photo the worker asked to keep internal can't be made public. Then **Approve**, or
+  **Send back**.
+- **Send back needs a reason.** It opens "Why are you sending it back?" and is refused
+  without one, in the form and **in the database** (CHECK
+  `field_reports_needs_changes_has_comment`: `review_comment` is required when the status
+  becomes `needs_changes`). The worker sees the reason under "Why it came back" on the
+  entry, in Your entries and in To do (§66). The migration gives any older sent-back
+  entry without a reason a placeholder one first ("Sent back before a reason was
+  required. Ask the office what to change."); none is expected.
+- **Nobody approves their own entry** (unchanged, §21.1 #4).
+- **People & consent goes.** Consent records are created and chosen on the review card,
+  on a story's Confirm consent page and when staff write a story. A consent made from a
+  card or a story is tied to that entry. The **consent record's page** and **Record a
+  withdrawal** stay, at `/admin/consent/:id` and `/admin/consent/:id/withdraw` (the
+  safeguarding duty of §21.1 #8), reached from every consent shown on cards, stories and
+  entry pages; the withdrawal cascade (spec §9.9) is unchanged. Viewers still see how many
+  people gave consent, never their names.
+- **Stories tab:** every story, its project, where it came from (field app or admin),
+  consent (**On file** or **To confirm**) and an **On website** switch, possible only once
+  consent is on file. A story sent from the field app does not become a story until staff
+  **Confirm consent**: they pick or record the consent of the person it is about (it must
+  allow stories), decide the photo, check the title and text, and may put it on the
+  website at once; or send it back with a reason. Field stories never appear in To
+  review. **+ Add a story** lets staff write one, with its consent recorded. Names reach
+  the website only when the consent allows them; a story's `about_name` never does.
+- The Projects badge counts entries to review plus field stories waiting for consent
+  (§75).
+
+## 75. Admin layout: a sidebar, a Dashboard and count badges
+
+*Julian, 2026-12-01* (brief §2.1, §2.2; "No combined Home or 'Needs review' page", "a
+simple dashboard for the homepage that kind of shows the key things from each of the
+admin areas"); the Projects badge counting field stories is *Claude's default while
+Julian was unavailable (2026-12-01 night), to be confirmed*.
+
+- **A left sidebar**, in this order: Dashboard, Inquiries, Projects, Website, University
+  board, Team, then below a line Activity history, Data, Spending & traffic, Settings,
+  Admin guide; at the bottom the signed-in person (their name opens Settings → Your
+  account), **View the website**, **Open the field app** (for those who use it) and
+  **Sign out**. A person sees only the areas their role opens (§76). Below 64rem (tablets
+  and phones) the sidebar is behind a **Menu** button and opens as a drawer (focus moves
+  in, the page behind is inert, Escape, Close or the backdrop closes it); without
+  JavaScript the Menu link still opens it. The sidebar never covers the content.
+- **The top bar and the contextual menus are gone** (§59, §60), and so are Home, Needs
+  review (§62's landing screen) and Administration → Overview. One navigation model,
+  `src/admin/nav.js`, lists the eleven items with their capability, badge, guide topic
+  and tabs; tabs appear under each page's title.
+- **`/admin` is the Dashboard** (200, no redirect) and the first page after sign-in for
+  every admin-site role. Its cards link to their areas: the newest inquiries, field
+  entries to review, new university applications, this month's hosting cost with the
+  month-end estimate (for those who may see spending), website page views over the last
+  7 days with a small chart, unanswered field app help, and the latest website changes.
+- **Count badges** on the sidebar replace Needs review: Inquiries (new or overdue
+  inquiries), Projects (entries to review plus field stories waiting for consent),
+  University board (new applications, plus progress reports waiting for admins) and Team
+  (unanswered field app help). A badge is shown only to people who can act on it
+  (Inquiries `crm.edit`, entries `entries.review`, stories `consent.manage`, board
+  `board.score`, Team `team.manage`): **viewers see no badges**; the Dashboard's cards
+  still show them the numbers. Every badge, the matching tab count, list filter and
+  Dashboard card use the same SQL (`src/services/badges.js`), computed once per page and
+  never on a POST, a JSON answer or an error page.
+- **"Help with this screen"** stays in every page header and opens the screen's topic in
+  the Admin guide (§62's wording).
+- **Kept from PR #8 (§62):** image framing on every picture, the editor's Draft / Live
+  comparison, the quiet status line instead of floating messages.
+- **Deleted:** the approval registry (`src/services/approvals.js` and its per-kind files),
+  whose only readers were Needs review and the old Home; PR #8's `src/admin/attention.js`.
+- The §9.1 rule "no text below 16 px" is kept: the prototype's 12 to 13 px labels are
+  drawn at 1rem, and its status colours were darkened to pass AA. Every status has words
+  as well as a colour.
+- Every old address answers 301 to its new place (§89; the list is in
+  `docs/ADMIN_NAVIGATION.md`).
+
+## 76. Roles: Field staff, Admin and View only (editor kept as "Website editor")
+
+*Julian, 2026-12-01* (brief §2.6: invite as Field staff, Admin or View only, keep the role
+model underneath); the mapping and who sees each new area are *Claude's default while
+Julian was unavailable (2026-12-01 night), to be confirmed*.
+
+- **Invite someone** offers three roles: **Field staff** (`field`), **Admin** (`admin`) and
+  **View only** (`viewer`). The `editor` role stays for the accounts that have it, shown
+  everywhere as **"Website editor"** (`ROLE_LABELS` in `src/middleware/roles.js`), and is
+  offered in Change role only to someone who already holds it. A person can still hold
+  more than one role.
+- **No existing permission changed.** Four capabilities were added for the new areas:
+  `insights.view` (admin, editor, viewer: Data's charts), `spending.view` (admin, viewer:
+  Spending & traffic and the Dashboard's cost card), `spending.refresh` (admin: "Check
+  now") and `activity.website` (admin, editor: the website part of Activity history,
+  §84).
+- **Who opens what:** Dashboard, Inquiries, Projects, Website, Data, Settings and the
+  Admin guide: admins, Website editors and viewers (viewers read only); University board
+  and Activity history: admins and Website editors (editors see only website changes in
+  Activity); Team: admins; Spending & traffic: admins and viewers; Data → Tables: admins.
+  Field-only accounts still can't open the admin.
+- §21.1 #4 ("an editor can't see the audit log") is narrowed to "an editor sees only the
+  website's changes in Activity history" (§84).
+
+## 77. Publish straight away: no approval queue, and Undo in Activity history
+
+*Julian, 2026-12-01* ("Website changes publish straight away. No approval queue";
+"Activity history records every change, and Restore undoes one"); editors' Undo is
+*Claude's default while Julian was unavailable (2026-12-01 night), to be confirmed*.
+
+- **Nothing waits for approval any more.** Anyone allowed to publish publishes: website
+  text and pictures (through the editor's Publish, §78), project text, cover, featured
+  and card text (on Save), stories, business profiles and map pins. The "Require approval
+  before publishing" setting is gone from the screen and no code reads it; the migration
+  sets it to false. Send for approval, Approve, Send back (for website content) and
+  Changes to approve are removed. The `approval_*` columns and old `in_review` rows stay,
+  unread (additive rule).
+- **What still protects the website** (`docs/THREAT_MODEL.md` §6): edits are drafts until
+  Publish; Preview shows the page exactly as it will look at laptop and phone widths;
+  Publish shows a summary first and refuses known problems (a picture with no
+  description); every publish is in Activity history with before and after; and **Undo**.
+  The remaining risk, accepted by Julian: no second person sees a change before it is
+  public.
+- **Undo** (Activity history, on a website change): puts back what the website showed
+  before that change and publishes it, in one transaction, writing the usual activity
+  rows. It is refused, with the reason, when there is nothing earlier, when the part was
+  changed again since, when it has unpublished edits, or when the earlier picture can no
+  longer be shown publicly. The service is `src/services/website-undo.js`; the button and
+  route are Activity history's (`POST /admin/activity/:id/undo`). Admins and Website
+  editors may Undo what they could publish (`website.publish`).
+- Field entries still wait for staff review before anything reaches the website; that is
+  review, not approval, and is unchanged (§74).
+
+## 78. Website editor: one screen, section-level parts, staging with Preview and Publish
+
+*Julian, 2026-12-01* (brief §2.4; his notes "Website, much less tedious", "Editable at
+section level, not a million different things to click on", "Bring back a staging
+step"); the choices below that the brief left open are *Claude's default while Julian was
+unavailable (2026-12-01 night), to be confirmed*.
+
+- **One Website screen in three columns.** Left: the page list: **Projects on the
+  website**, then every public page (Home, About, Our impact, the three Our work pages,
+  Accountability, Get involved, Donate, Contact, University board, Privacy,
+  Accessibility), then **Header & footer** ("on every page"), then **Other words** (a
+  project's page, a business's page, error messages, staff sign-in), which would
+  otherwise have become uneditable when All text & images, Shared content and
+  Data-driven content went. Middle: **the page as it looks**, with every editable part
+  outlined on hover and focus. Right: the part being changed.
+- **A part is one section of the page or one list** (a heading with its paragraph and
+  picture, a list of cards), the registry's own sections, never word by word. Clicking or
+  pressing Enter on any element of a part opens the whole part in the panel, its fields
+  stacked and the clicked one focused. Tab moves through the parts, so the keyboard path
+  is the editor itself (All text & images, the old keyboard alternative of §8.3, is gone).
+- **The panel:** for text, a box (with bold, italic, list and link for formatted text)
+  that updates the page as you type; for a picture, **Upload a picture** or **choose one
+  already uploaded** (any approved website or project photo), its description for screen
+  readers, and PR #8's framing. This picker replaces Photos & files.
+- **Parts worked out from data** (impact numbers, the map tour, project cards) are marked
+  **"From projects"** and are edited with the project, not here.
+- **Staging.** Edits are drafts, lists included: removing a live item or changing a live
+  order now waits for Publish too (two new nullable columns on `content_list_items`).
+  The bar above the page shows "N unpublished changes", **Preview** (the page exactly as
+  it will look, at laptop and phone widths, drafts shown, no draft ribbon, links inert)
+  and **Publish** (a summary first). Publish is only in that bar and in Preview: the
+  per-part "Publish this change" went.
+- **No approval queue** (§77).
+- **Header & footer** opens a short page where only the header and footer can be chosen;
+  the logo, site names and accent colour (Brand) and the menu and footer words
+  (Navigation & footer) are edited there.
+- **Projects on the website:** every project with its **Show on website** and **On the
+  map** switches and its map card text, and the order of the map tour (drag, or Move up
+  and Move down). The same switches as each project's Website section (§73); saved at
+  once with **Save**, not through Publish (projects have no drafts).
+- **Accountability's documents** are managed on the Accountability page (add a PDF with a
+  title, category and period; put it on the website or take it off), live at once.
+- **Emails** moved to Inquiries → Automatic emails (§81).
+- **Removed:** Live pages, Shared content, Data-driven content, Retired pages, All text &
+  images, Changes to approve, Navigation & footer, Emails, Brand, Documents, Photos &
+  files, Home page map; their addresses redirect (§89). The public pages render exactly
+  as before. Built on the existing CMS (`content_blocks`, versions, lists, `cms.js`); the
+  service file keeps its historical name `src/services/approvals-website.js` because
+  scripts and other services import it.
+- **"Needs SRCA content"** marks stay on the parts that still need SRCA's words (§8.8),
+  replacing the count that was on admin Home and then Live pages.
+
+## 79. About's partners as a website list, and Donate's Give online link as a block
+
+*Julian, 2026-12-01* ("when someone gets to the stage where they are a legit partner we
+will go out of our way to add them on About"; the giving link moves to the Donate page);
+how the existing data moves is *Claude's default while Julian was unavailable
+(2026-12-01 night), to be confirmed*.
+
+- **About's partners** are an ordinary website list on the About page
+  (`about.partners.items`): name, logo and website link (an `https` address, checked on
+  save and at publish). Staff add a partner there, in the Website editor; the CRM's "show
+  as a partner" switch is gone (§80). The section stays hidden from visitors while the
+  list is empty (§48).
+- **Donate's "Give online"** link is a block on the Donate page
+  (`donate.give_online.link`), edited there: an `https` address, and an empty one means
+  no button (as §1's table and the online giving setting did).
+- **How the existing data moved:** on the new app's first boot, when the registry sync
+  first creates the partners list it copies the CRM records marked as partners (real ones
+  with a public name), and when it first creates the Give online block it takes the
+  `online_giving_link` setting's value. It runs once per database, inside the sync's
+  transaction and lock, audited as the system. It is done at boot and not in the SQL
+  migration because those CMS rows exist only once the new code declares them, and
+  copying at boot also catches a partner edited between the migration and the deploy.
+  The CRM columns and the setting stay, unread. The migration's header has the check
+  query for the build session.
+
+## 80. Inquiries: a small CRM with contacts that have several emails, and a manual merge
+
+*Julian, 2026-12-01* (brief §2.5, "nothing too crazy"; every form creates or adds to a
+contact; several editable emails and phones with one main; merge by hand, nothing
+detects duplicates; no partner switch); Delete on Contacts is *Claude's default while
+Julian was unavailable (2026-12-01 night), to be confirmed*.
+
+- **Tabs:** **Messages** (with its count), **Contacts**, **Automatic emails** (§81).
+- **Messages:** every inquiry, newest first, with filters All, New, Replied (and Spam,
+  shown only when there is any), and by kind. **New** means not answered yet (no email
+  reply, call or meeting); **Late** means new for longer than the reply limit in working
+  days. Opening a message changes nothing. A message shows its contact (a link), kind,
+  project and the page it came from, the conversation, a **Reply** box (emailed from
+  SRCA, signed with the sender's name, kept with the message), the contact's status and
+  "Answered another way?" (a call or meeting counts as the answer, §9.4). The reply
+  starting texts stay, as "Start from:" links. Spam is kept, never deleted (§15); "Not
+  spam" and "Mark as spam" stay.
+- **Statuses** are a free choice of New, Contacted, In conversation, Partner / donor,
+  Closed (no longer one step at a time); sending a reply moves a New contact to
+  Contacted.
+- **Contacts:** everyone SRCA has heard from. **Every website form creates a contact or
+  adds to the existing one**, matched by any of its emails (case-insensitive). A contact
+  has a name, kind, status, notes and **several emails and phone numbers**, each editable
+  and removable, one email and one phone marked **Main** ("Make main"), and its history
+  (messages, replies, notes, calls, status changes, applications).
+- **Merge:** tick two contacts, **Merge 2 contacts**, choose whose name stays (its kind
+  and status stay too) and which email is main; everything from both (emails, phones,
+  inquiries, replies, notes, applications) ends up on one contact. **Nothing detects
+  duplicates automatically:** the old same-organization suggestion is retired (its
+  columns stay).
+- **Data:** a contact in the screens is a `crm_records` row; its addresses are the new
+  child tables `crm_contact_emails` and `crm_contact_phones` (each with `is_primary`; an
+  email is unique across contacts so intake matching is never ambiguous). `crm_contacts`
+  stays as the "person who wrote" row that inquiries and applications point at, kept in
+  step with the lists. The merge is one SQL function, `srca_crm_merge(keep, other,
+  main_email)`, which moves every child row and refuses if anything still points at the
+  merged contact before it deletes it; the app calls it in one transaction with the
+  timeline note and the `crm.merge` activity entry (ids and counts only).
+- **Owners are retired** from routing and the screens (`owner_id` and the default owners
+  stay, unused). Staff emails go to the team inbox and to each person who switched them
+  on (§81).
+- **Delete for privacy** (admins only, with a fresh sign-in code): deletes the contact,
+  its people, emails, phones, inquiries, notes and the email records about it, in one
+  transaction; refused while the contact has university applications. The activity entry
+  keeps counts and the optional reason only (§54).
+- **+ Add a contact** by hand stays, for a donor who phoned.
+- **CSV downloads** of inquiries and contacts moved to Data (§86).
+- **Data → Tables** shows the four CRM tables read only (changes go through Contacts, so
+  the email lists and merge rules hold); deleting a contact there runs the same Delete.
+- **Removed:** the CRM records list and record page, owners, the pillar and owner filters,
+  the "add as another contact" suggestion, the partner listing, the Replies panel of §62
+  (its figures are on Data, §86). The old addresses redirect (§89).
+
+## 81. Email: one signature with {name}, sent from contact@ with a Reply-To, and who gets which alert
+
+*Julian, 2026-12-01* (brief §2.5 "Sender" and "the email signature", §2.11
+Notifications); the 15-minute batching and the team inbox migration are *Claude's
+default while Julian was unavailable (2026-12-01 night), to be confirmed*.
+
+- **Automatic emails** (Inquiries tab): the automatic reply on or off, "reply to every
+  inquiry within N working days" (working days are always Monday to Friday), and the
+  wording of every automatic email: the four the brief names first (thank-you reply,
+  new inquiry for staff, team invite, weekly summary), then the others (reply from staff
+  and its starting texts, field app help reply and alert, entries to review, new
+  university application, the six University board emails, the footer line). Saving
+  wording publishes at once (admins and Website editors, as before); the reply switch,
+  the limit and the signature are admins' (`settings.manage`). Viewers read everything.
+- **The signature** is added to **every** email, text and HTML, after the message: editable
+  plain text (at most 600 characters and 10 lines; web and email addresses become links in
+  the HTML copy), an optional SRCA logo, and a live preview. `{name}` becomes **the name of
+  the signed-in admin who sends a reply** (an inquiry reply or a field app help reply) and
+  "The SRCA team" on automatic emails. No personal signatures. Stored as two settings,
+  `email_signature` and `email_signature_logo`. The logo is attached inline
+  (`cid:srca-logo`), so nothing loads from anywhere; if SES refused an email with it, the
+  email is sent once more without it and the email record says so.
+- **Sender: `contact@solomonriseandcare.org`** (the mailbox SRCA creates in Google
+  Workspace; replies land there). `MAIL_FROM` now defaults to `SRCA
+  <contact@solomonriseandcare.org>` (it was `hello@`); on Beanstalk it is the bare
+  address, because property values can't hold `<` or `>`, and the optional
+  `MAIL_FROM_NAME` adds a sender name (letters, digits, spaces and `. , ' -`; the lasting
+  fix §42 asked for). The new optional **`MAIL_REPLY_TO`** is sent as the Reply-To on
+  every email. The SES domain identity and the instance role's `ses:FromAddress`
+  condition (`*@solomonriseandcare.org`) already cover the address.
+- **Who gets which staff email** (Settings → Notifications, per person): new inquiries,
+  field entries to review, field app help messages, university applications and the
+  weekly summary, each switch shown only to people whose role can act on it. Until a
+  person chooses, admins get all but university applications, and everyone else gets
+  none. Team alerts (new inquiries, field app help, university applications) also go to
+  the **team inbox** (`notification_email`, Settings → Organization); if nobody at all
+  would get one, every active admin does, so nothing is lost.
+- **The weekly summary replaces the daily 08:00 digest:** Mondays at 08:00 staff time, one
+  email per person listing what their role can act on: inquiries waiting (the late ones
+  named), entries to review, unanswered field app help, university applications waiting
+  and overdue check-ins. Nothing waiting, no email. The job keeps its name `digest.send`
+  and the template its key `overdue_digest`, so production's saved wording and the job
+  lock carry over.
+- **Entries to review** emails are batched: the job `notify.entries` runs every 15
+  minutes and emails each opted-in reviewer once if entries arrived in the previous
+  slot. A slot missed by a restart sends nothing (the badge and the weekly summary still
+  show them).
+- **New templates:** `field_help_notification`, `field_help_reply`, `entries_to_review`,
+  `application_notification`. Staff alerts never copy what someone wrote; they link to
+  the admin.
+- **The team inbox** becomes `contact@solomonriseandcare.org` through a separate
+  migration, `2026-12-02-team-inbox.sql`, applied only once that mailbox exists and
+  receives mail, and only where no inbox is set (§90).
+
+## 82. Team, Field app help and phone numbers
+
+*Julian, 2026-12-01* (brief §2.6; "click a person to see more"; Contact us messages land
+under Team; a password reset is a new invite); last-active times and email changes by
+admins only are *Claude's default while Julian was unavailable (2026-12-01 night), to be
+confirmed*.
+
+- **People:** a list (name, role, projects, last active). Choosing a person shows their
+  email, phone, role, projects, last activity, sign-in set-up and entries sent, with
+  **Change role**, **Send new invite** (also how a password is reset) and
+  **Deactivate**; signing out all devices and resetting sign-in codes stay (§21.1, the
+  lost phone). **Invite someone:** email and role (§76), then Send invite. An admin
+  changes someone's email here; nobody changes their own (it is how they sign in).
+- **Last active** is `users.last_seen_at` with `last_seen_app` (admin or field), written
+  at most once every 5 minutes per session; field sessions last 30 days, so the last
+  sign-in alone would go stale.
+- **`users.phone`** (optional, at most 40 characters of digits, spaces and `+ ( ) - . /`):
+  set in Settings → Your account, by an admin, or from a Contact us message when it is
+  empty (§66). The reporting role may read it, like the email.
+- **Field app help:** the field app's Contact us messages (§66): who, message, phone,
+  picture, when and status (**New** or **Answered**), with **Reply** (by email, signed
+  with the sender's name) and **Send new invite**, which also marks the message answered.
+  New tables `field_help_messages` (the id is made on the phone, so a message sent twice
+  is stored once) and `field_help_replies` (a message can have several replies; Activity
+  shows the reply that was sent). The picture is a `media` row of a new kind,
+  `help_picture`, which a CHECK keeps private (internal, rejected for the website, a
+  JPEG, not part of an entry), so it can never be public. Arriving messages are not
+  audited (like arriving entries); replies and status changes are. The Team badge counts
+  New messages.
+
+## 83. University board: copied over into the new layout
+
+*Julian, 2026-12-01* (brief §2.7: "copy it over").
+
+Everything the board did is kept: open problems and their scoring guides, applications
+and submissions, scoring with the conflict-of-interest box, decisions, milestones,
+progress reports, releasing funds, the public listing of funded teams and each team's
+private page. Only the layout changed:
+
+- **Applications** with chips **New**, **Scoring**, **Funded**, **Declined**, **Finished
+  work** (submissions for problems without funding), and a panel beside the list with the
+  proposal, contact, team, request, your scores, a note and **Fund** / **Decline**. "Open
+  the full page" keeps milestones, reports, the project link and the public listing. The
+  old filters (problem, status, waiting for you) are under More filters.
+- **Open problems:** the list with area, funding, close date, status and applications;
+  **+ New problem**; Publish, Close and Back to draft buttons (the same audited change as
+  before).
+- The badge counts new (`submitted`) applications, plus, for admins, progress reports
+  waiting for review, which Needs review used to show.
+
+## 84. Activity history: filters, what happened, Undo, and labels kept for removed actions
+
+*Julian, 2026-12-01* (brief §2.8: "click an item to see what happened"; it must show every
+change made to the website); editors' access and keeping old labels are *Claude's default
+while Julian was unavailable (2026-12-01 night), to be confirmed*.
+
+- **Filters:** Everything, Website, Projects, Inquiries, Team (fixed groups of action
+  families; University board, Data and Settings appear under Everything). Everything
+  leaves out routine sign-ins and sign-outs, which were nine rows in ten; **More filters**
+  (the who, what, item and dates form of §51) still finds them.
+- **Choosing an item** shows what happened beside the list: a website change as before and
+  after (with **Undo**, §77), the reply that was sent, the entry that was approved, the
+  invite that was sent. The entry's own page stays at `/admin/activity/:id`.
+- **Website editors** see Activity history limited to website changes (no other filter, no
+  More filters; any other entry answers 404) and may Undo (`activity.website`). Admins see
+  everything (`audit.view`). Viewers don't see it.
+- **Labels are kept for every action** that exists in past audit rows, even when no code
+  writes it any more (`HISTORIC_ACTIONS`; a frozen list of the 148 action keys before the
+  redesign, `tests/api/audit-actions-before-redesign.json`, makes sure no label is
+  dropped). New actions: tag and indicator retire and restore, indicator delete and its
+  On website switch, `content.undo`, `crm.merge`, `crm.record_delete`, `data.export_csv`,
+  `data.cost_refresh`, `field_help.reply`, `field_help.status`.
+- The activity history stays append-only and personal values stay out of it (§54): Data →
+  Tables never writes an address, exact point, story name, phone number, help message text
+  or contact email or phone value into it.
+
+## 85. Settings: four tabs, and the settings that left the screen
+
+*Julian, 2026-12-01* (brief §2.11, his notes: "only settings SRCA actually cares about",
+remove working days and time zone); the team inbox handling and keeping US holidays are
+*Claude's default while Julian was unavailable (2026-12-01 night), to be confirmed*.
+
+**Tabs:**
+
+- **Your account** (everyone): name and phone (saved here), email (read only, §82),
+  **Change password** (the current one first; it counts toward the lockout and signs out
+  the person's other devices), the **sign-in code app** (Move to a new phone), recovery
+  codes and Sign out everywhere (moved from `/admin/account`).
+- **Notifications** (everyone): which staff emails you get (§81).
+- **Display** (everyone): text size (small, normal, large), high contrast and reduce
+  motion, for the admin, per person (`user_preferences`; not audited: personal UI
+  choices).
+- **Organization** (admins): the team inbox (`notification_email`, audited), with notes
+  that the signature is in Inquiries → Automatic emails and the Give online link on the
+  Donate page.
+
+**Removed from the screen, with the value they now have** (their settings rows stay;
+the only way to change one is Data → Tables → Settings, admins, audited):
+
+| Setting | Now |
+|---|---|
+| Show example data on the website | Always off in production (the migration sets it to false; seeds keep it on for local demos) |
+| Require approval before publishing | Gone (§77); set to false |
+| Working days | Monday to Friday; set by the migration |
+| Staff time zone | **Solomon Islands, `Pacific/Guadalcanal`** (was America/Denver): the default of `STAFF_TZ`, the migration's new value (only while it held the seed's America/Denver) and `srca_today()`'s fallback |
+| Field photo size and quality | 1600 px, quality 0.7 (code constants, §66) |
+| Field "upcoming" window | 14 days (it drives To do) |
+| Field Wi-Fi-only default | Off; each worker sets it in the app |
+| Field sign-in codes (`require_mfa_for_field`) | Stay off (§44); the emergency switch is Data → Tables → Settings |
+| Auto-reply and reply-within | Moved to Inquiries → Automatic emails |
+| Online giving link | Moved to the Donate page (§79) |
+
+**What the time zone change shifts.** Days in the admin and the jobs are Solomon Islands
+days (UTC+11, no daylight saving): when an inquiry becomes Late, the weekly summary's
+Monday 08:00, check-in due dates, "today" for field dates and Activity's date filters.
+The holidays that don't count as working days are still US public holidays
+(`HOLIDAY_COUNTRY` in `src/services/holidays.js`); whether SRCA wants Solomon Islands
+holidays instead is for Julian to decide.
+
+## 86. Data: insights, spreadsheet downloads, and Tables kept
+
+*Julian, 2026-12-01* (brief §2.9: "the intense spot", a manageable dashboard of insights
+plus the downloads); keeping the table editor as Tables is *Claude's default while Julian
+was unavailable (2026-12-01 night), to be confirmed*.
+
+- **Data** (`/admin/data`, admins, Website editors and viewers) is a page of charts with a
+  period (last 30 days, last 3 months (the default), this year, all time): inquiries by
+  week and by kind, where they came from (which page's form), how fast the team replies
+  (average first reply in working days, share within the limit), field entries per
+  month (approved and sent back), each field worker's entries with their share on time
+  and sent back, each project's progress, website page views by month and the
+  most-viewed projects. Each figure has a one-line definition under it (for example "On
+  time: of the entries that answered a To do item, the share made on the phone on or
+  before its last day").
+- **Charts** are drawn on the server as SVG with no inline style (colours are classes),
+  each with a one-line summary and a "Show the numbers" table, so they work without
+  JavaScript, with a screen reader and in high contrast. No chart library was added.
+- **Download a spreadsheet** (at the bottom; `/admin/data/download/:kind`): inquiries,
+  contacts, field entries and projects as CSV, admins only (inquiries and contacts need
+  `crm.export`, the other two `data.manage`), all four after a fresh sign-in code, with
+  the confirmation page and formula neutralising of §55. They **leave out** exact GPS,
+  the projects' exact points and addresses, stories and their names, hashed IP addresses
+  and suspected spam; the confirmation page says so. Inquiry and contact downloads still
+  write `crm.export_csv`, the other two the new `data.export_csv`. The CRM's export
+  addresses redirect here.
+- **Tables** (`/admin/data/tables`, admins) is the generic table editor of §9.14, kept for
+  privacy deletions and reference lists (§21.1 #12 still holds). Every per-table address
+  stays as it was. It is also the only place to change a setting that left the Settings
+  screen (§85).
+
+## 87. Spending & traffic, with AWS costs read once a day
+
+*Julian, 2026-12-01* (brief §2.10: "a simple page showing website traffic and what hosting
+costs, by category"); the linear estimate, "File storage" and the budget figure are
+*Claude's default while Julian was unavailable (2026-12-01 night), to be confirmed*.
+
+- **Spending & traffic** (`/admin/spending`, admins and viewers): **Hosting cost this month
+  (AWS)** (spent so far, the month-end estimate, the budget alert line, and the cost by
+  category in plain names: Web servers, Database, Load balancer, File storage, Email,
+  Monitoring, Other), **Cost by month** (the last six months), a one-line note that
+  Cloudflare's plan for the domain is free (US$0), **Website page views, last 30 days**
+  (a chart) and **Most-viewed pages, last 30 days** (§88).
+- **Costs come from the AWS Cost Explorer API**, read **once a day** by the job
+  `costs.fetch` (06:00 UTC) with one `GetCostAndUsage` call (monthly, grouped by service,
+  unblended, credits and refunds left out, six months), and copied into `aws_cost_cache`;
+  each attempt is recorded in `aws_cost_fetches`. Opening the page never calls AWS. Each
+  call costs US$0.01, about US$0.30 a month. Admins also get **Check now** while the page
+  is not connected or the copy is over 20 hours old, at most once an hour.
+- **The month-end estimate is linear** (spent so far ÷ days covered × days in the month),
+  not AWS's forecast: SRCA's costs are almost all hourly (EC2, RDS, the load balancer), so
+  it is accurate and easy to explain, and it needs no second API call.
+- **"File storage"**, not the brief's "photo storage": photos live in the database
+  (`media_blobs`, §1 table); S3 holds only deploy bundles and logs.
+- **Budget:** the page shows the brief's **US$70** a month (`HOSTING_BUDGET_USD` in
+  `src/services/costs.js`), while the AWS Budgets alert is still **US$25**
+  (`docs/infrastructure.md`). Julian raises the AWS alert, or tells us the figure.
+- **"Not connected yet"** whenever no copy has worked: no permission yet, no credentials,
+  Cost Explorer not turned on in the account, or `COST_EXPLORER=off`. The page never
+  fails.
+- **The permission** is a new statement, `ReadMonthlyCostsForTheAdmin`, in the instance
+  role's inline policy (`infra/iam/srca-eb-ec2-role-policy.json`): `ce:GetCostAndUsage`
+  and `ce:GetCostForecast` on `*` (Cost Explorer has no resource-level permissions). The
+  app makes no forecast calls today; the second action is there so a later version can
+  ask AWS for the month-end figure without another IAM change. Julian applies it from
+  CloudShell and turns Cost Explorer on in the billing console (`infra/iam/README.md`,
+  `infra/README.md` step (d)); no restart or environment change is needed.
+- **`COST_EXPLORER`** (`auto`, `on` or `off`; default `auto` = on only in production), so
+  development and the tests never call AWS.
+- **New dependency:** `@aws-sdk/client-cost-explorer@3.1181.0`, the same version as the
+  SES client.
+
+## 88. Page views are counted by the site itself, with no personal data
+
+*Julian, 2026-12-01* ("Website traffic: simple built-in counts. The site counts page views
+per page per day itself, with no cookies, tracking script or personal data").
+
+- A middleware (`src/middleware/pageViews.js`) adds one to a **(path, day)** counter for a
+  GET of a known public page address that answers 200 or 304, from a browser that is not
+  an obvious bot (by its user agent, which is read and never stored), with nobody signed
+  in. Staff pages, the field app, assets, media, the API and errors are not counted.
+- **Stored:** `page_view_counts (path, day, views)` only. No cookie, no IP address, no user
+  agent, no session, no tracking script, nothing from another company. The day is the
+  Solomon Islands day.
+- Counts are kept in memory and written every 30 seconds (and at shutdown) with one
+  statement, so a flood of requests costs at most one write each half minute; the
+  address allowlist bounds how many rows can exist.
+- **No privacy policy change:** no personal data is kept and no cookie is set, so "does not
+  use analytics or advertising trackers" stays true; a per-address daily tally tracks
+  nobody. The reviewer table in `docs/PRIVACY_POLICY.md` records the control.
+- The counts feed the Dashboard card, Spending & traffic and Data. Search engines and
+  signed-in staff aren't counted, so the figures are approximate, and the pages say so.
+
+## 89. Removed admin pages, and their old addresses answer 301
+
+*Julian, 2026-12-01* (brief §2.13).
+
+Removed: Home (replaced by the Dashboard), Needs review and the approval queue, People &
+consent (folded into review and Stories), Check-in plans, Check-ins due and overdue,
+Check-in plan templates, Progress (as its own page), Map & featured projects (folded into
+Projects and Website), Numbers we count and Project tags (now Tags & indicators), Field
+entries (now To review), every Website sub-page of §78, Brand, Photos & files (now the
+image picker), Administration → Overview, the CRM records screens (now Inquiries) and
+`/admin/account` (now Settings).
+
+- **Every old address answers 301** to its new place, so bookmarks and the links in old
+  emails work. The rows live in one table, one file per area (`src/admin/redirects/
+  <area>.js`, collected by `src/admin/redirects.js`), served for GET only and **behind**
+  the admin's role guard, so a visitor still gets the sign-in page and a field account
+  403. A row lands in the same change that removes its route. The full list is in
+  `docs/ADMIN_NAVIGATION.md` ("Where everything went"), which a test reads.
+- Code and tests that only served removed pages were deleted. **The database tables and
+  their data stay** (pins, approval columns, check-in templates, owners, partner
+  columns, settings rows), unless a section above says otherwise.
+
+## 90. The data model and the two migrations of 2026-12-02
+
+*Julian, 2026-12-01* (brief §4: one production migration, additive, the old app keeps
+working); splitting the team inbox into its own file is *Claude's default while Julian
+was unavailable (2026-12-01 night), to be confirmed*.
+
+- **`db/migrations/2026-12-02-admin-field-redesign.sql`** brings a database migrated up to
+  the four 2026-12-01 files to the new `db/schema.sql`, in one transaction as `srca_owner`.
+  Its header lists all 31 changes: users' phone and last-seen columns; `user_preferences`;
+  the projects' exact point, address, progress mode and goal, with the public-point
+  trigger; `retired_at` on tags and indicators; `project_indicators` (filled once from
+  the check-in rules); the `photos` entry type, `about_name` and the sent-back reason
+  rule (with the placeholder backfill); the `help_picture` media kind and its privacy
+  CHECK; `field_help_messages` and `field_help_replies`; the editor's staged list columns;
+  the CRM notes, email and phone lists (filled from `crm_contacts`) and `srca_crm_merge`;
+  the relaxed `crm_contacts_needs_email_or_phone`; `page_view_counts`, `aws_cost_cache`,
+  `aws_cost_fetches`; `v_public_metrics` without retired indicators and the new
+  `v_project_goal_progress`; `srca_today()`'s new fallback; the settings of §85 and the
+  signature rows; triggers and grants (every view read-only for `srca_app`, §53).
+- **The old app keeps running on the migrated database:** every change adds a nullable
+  column, a column with a default, a table, a view or a CHECK the old code already
+  satisfies, or relaxes a rule. That is what lets production apply it before the deploy
+  and roll back the app without restoring the database (`infra/DB_INIT.md`). The settings
+  it fixes (Solomon Islands day, no approval step, example data off) apply to the old app
+  too during the roll-out, which is intended.
+- **Apply it** after `2026-12-01-website-image-framing.sql` and before deploying the
+  redesign, with the runner (`infra/DB_INIT.md`, "Applying a migration"), after a
+  snapshot. The new app refuses to start when a column it reads is missing
+  (`missingColumns()` in `server.js`). Locally, `npm run db:migrate` applies it.
+- **After the first boot** of the new app, run the partners check query in the
+  migration's header (§79).
+- **`db/migrations/2026-12-02-team-inbox.sql`** is separate: it sets the team inbox to
+  `contact@solomonriseandcare.org` only where none is set. **Apply it only once Julian has
+  confirmed that mailbox exists and receives mail**: from that moment the app deployed at
+  that time (old or new) sends staff alerts there, and mail to a missing mailbox bounces
+  through SES, where bounces count against the account. Keeping it apart means the schema
+  change never waits on that question.
+- `db/schema.sql` (the fresh-install source) has the same text; `db-migrate.test.js`
+  checks that a fresh build and a migrated one have the same columns, constraints,
+  indexes, triggers, functions, view definitions and grants, and
+  `redesign-migration.test.js` runs the file on a pre-migration copy twice (the second run
+  changes nothing). Seeds: the demo seed gives two example projects goals; the real seed
+  keeps `show_example_data` on for local demos.
+
+## 91. Documents and tests for the redesign
+
+*Julian, 2026-12-01* (brief §5.3, §5.5).
+
+- **`docs/ADMIN_GUIDE.md`** is rewritten for the new admin and field app: one short
+  section per sidebar area in plain words, each topic saying where to find it. Every
+  heading id that the screens link to (the area modules' `guide`, the pages' "Help with
+  this screen") and the eight §20 topics keep their ids, including "Setting up a check-in
+  plan", "Exporting the CRM" and "Stories and business profiles", whose words now describe
+  the one-line check-ins, Data's downloads and the Stories tab.
+- **`docs/ADMIN_NAVIGATION.md`** is replaced: the sidebar, each area's tabs and screens,
+  and every old address with where it goes now.
+- **Environment:** `README.md` and `.env.example` list `MAIL_FROM` (new default),
+  `MAIL_FROM_NAME`, `MAIL_REPLY_TO`, `COST_EXPLORER`, `MAP_TILES_URL`,
+  `MAP_TILES_ATTRIBUTION` and `STAFF_TZ` (new default), the names in `src/config.js`.
+- **Security and operations:** `docs/THREAT_MODEL.md` (exact addresses on field phones, the
+  tile requests, no approval step, Cost Explorer's read permission, page views),
+  `docs/PRIVACY_POLICY.md` (the reviewer notes; the policy text itself is unchanged and
+  still true), `docs/RUNBOOK.md` (the new screens' names and the redesign's launch steps),
+  `infra/README.md` and `infra/iam/README.md` (the Cost Explorer permission),
+  `infra/DB_INIT.md` (both migrations).
+- **`docs/REQUIREMENTS_STATUS.md`** has a row for each requirement the redesign changed and
+  for the new features.
+- **Tests:** the admin and field tests that covered removed pages were rewritten or
+  deleted with them; new ones cover the Entry form's required indicators (offline and on
+  the server), Send back without a reason refused (in the app and the database), photo
+  publicity from the review, contact merge and multi-email matching, goal progress
+  (`public-progress.test.js`), page-view counting with no personal data, the Pijin switch,
+  the cost page when Cost Explorer isn't connected, staff-only data never public
+  (`public-privacy-guard.test.js`), and axe and contrast checks on every new screen at
+  phone and desktop sizes.
