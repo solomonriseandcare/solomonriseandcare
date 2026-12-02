@@ -668,7 +668,7 @@ export async function mediaUses(conn, mediaId) {
   }
   const partners = await conn('crm_records').where({ public_logo_media_id: mediaId }).orderBy('id').select('id', 'display_name', 'show_as_partner');
   for (const p of partners) {
-    out.push({ kind: 'partner_logo', kindLabel: USE_KIND_LABELS.partner_logo, id: p.id, label: `Partner logo: ${p.display_name}`, href: `/admin/crm/${p.id}#partner`, live: p.show_as_partner, draft: !p.show_as_partner });
+    out.push({ kind: 'partner_logo', kindLabel: USE_KIND_LABELS.partner_logo, id: p.id, label: `Partner logo: ${p.display_name}`, href: `/admin/inquiries/contacts/${p.id}`, live: p.show_as_partner, draft: !p.show_as_partner });
   }
   const apps = await conn('application_files as af').join('applications as a', 'a.id', 'af.application_id').where('af.media_id', mediaId).select('a.id', 'a.team_name');
   for (const a of apps) {

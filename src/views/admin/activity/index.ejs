@@ -119,7 +119,7 @@
         <input class="control" id="filter-entityId" name="entityId" type="text" maxlength="120" autocomplete="off" value="<%= values.entityId %>" aria-describedby="<%= describedBy('entityId', 'filter-entityId-help') %>"<% if (errorFor('entityId')) { %> aria-invalid="true"<% } %>>
         <% if (errorFor('entityId')) { %><p class="field__error" id="filter-entityId-error"><%= errorFor('entityId') %></p><% } %>
       </div>
-      <p class="toolbar__help" id="filter-entityId-help">The number in the item’s address, for example 12 in /admin/crm/12. Leave it empty for every item of that kind.</p>
+      <p class="toolbar__help" id="filter-entityId-help">The number in the item’s address, for example 12 in /admin/inquiries/contacts/12. Leave it empty for every item of that kind.</p>
     </div>
   </details>
   <%- include('../../partials/admin/filter-chips', { chips, clearHref, idPrefix: 'activity' }) %>
