@@ -74,6 +74,14 @@ test('every screen of the field app at desktop size, in English, Pijin, high con
 
   await openProject(page, projectId);
   await check('a project: photos, location, entries');
+  const photo = page.locator('#screen-project .gallery__btn').first();
+  if (await photo.count()) {
+    await photo.click();
+    await expect(page.getByTestId('photo-viewer')).toBeVisible();
+    await check('the photo viewer');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('photo-viewer')).toBeHidden();
+  }
   const mapLink = page.locator('#screen-project [data-testid="project-map"] a');
   if (await mapLink.count()) {
     await mapLink.click();
