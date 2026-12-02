@@ -113,7 +113,7 @@ Known issues.
 | Area | Status | Notes and evidence |
 |---|---|---|
 | Repository, config, scripts | Built, tested | `src/config.js` validates every variable at boot; `npm run db:reset`, `seed:demo`, `create-admin`, `vendor`, `zip`, `smoke`. `tests/api/health.test.js` |
-| Database: roles, schema, seed | Built, tested | `db/roles.sql`, `db/schema.sql` (63 tables, 11 views, every §5.2 table), `db/seed.sql` (roles, pillars, provinces, countries, project types, metric definitions, check-in templates, settings), `db/seed-demo.sql` (six example projects with plans and check-ins, plus approved example entries, placeholder pictures, consents, stories and business figures; all `is_example`). `db:reset` rebuilds from empty and can run twice in a row. `db/migrations/2026-12-01-after-4af5c83.sql` brings the production database built on 2026-12-01 (commit `4af5c83`) up to the current schema in place, applied once with `db-init --migrate`; checked against a copy of that build (`infra/DB_INIT.md`, "How this was tested") |
+| Database: roles, schema, seed | Built, tested | `db/roles.sql`, `db/schema.sql` (63 tables, 11 views, every §5.2 table), `db/seed.sql` (roles, pillars, provinces, countries, project types, metric definitions, check-in templates, settings), `db/seed-demo.sql` (six example projects with plans and check-ins, plus approved example entries, placeholder pictures, consents, stories and business figures; all `is_example`). `db:reset` rebuilds from empty and can run twice in a row. `db/migrations/2026-12-01-after-4af5c83.sql` brings the production database built on 2026-12-01 (commit `4af5c83`) up to the current schema in place, applied once with `db-init --migrate`, followed by `2026-12-01-individual-donor-label.sql` and phase 9's `2026-12-01-p9-view-grants.sql` (every view read-only for `srca_app`); checked against a copy of that build (`infra/DB_INIT.md`, "How this was tested") |
 | ERD and normalization | Built | `db/erd.md` (Mermaid, full and by area), `db/normalization.md` (UNF to 3NF per table), generated from the live catalog |
 | Sign-in, MFA, recovery codes | Built, tested | Two-step sign-in, TOTP (single-use codes), 10 hashed recovery codes, 5-try lockout, re-check before sensitive actions. `tests/api/auth.test.js` |
 | Invites and team management | Built, tested | Admin → Team: invite, roles, resend, withdraw, new sign-up link, sign out all devices, reset MFA, disable/enable. `tests/api/team.test.js`, E2E owner flow |
@@ -537,7 +537,9 @@ checklist"):
   address only.
 - **Two leftover grants on the production database.** It was built before the phase 9
   fix to `db/schema.sql`, so `srca_app` still holds INSERT, UPDATE and DELETE on two
-  views that can't be written through (DECISIONS §53). The launch checklist revokes them.
+  views that can't be written through (DECISIONS §53).
+  `db/migrations/2026-12-01-p9-view-grants.sql` revokes them; it has not been applied
+  there yet (`infra/README.md` step (k)0).
 - **No email sent by the app through SES has been recorded yet.** SES production
   access was granted on 2026-12-01, so mail is no longer limited to verified addresses.
   The invite, the CRM reply, the auto-reply, the notifications and the 08:00 digest all

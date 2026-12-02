@@ -75,12 +75,9 @@ missed `v_pillar_metric_entries` and `v_pillar_results` when they were added, so
 `srca_app` held `INSERT, UPDATE, DELETE` on those two. Neither view is updatable, so
 PostgreSQL refused every write to them anyway; the grant contradicted the rule without
 opening a path. `db/schema.sql` now revokes over every view in the catalog. A database
-built before the fix keeps the two grants until someone runs, as the master user:
-
-```sql
-set role srca_owner;
-revoke insert, update, delete on v_pillar_metric_entries, v_pillar_results from srca_app;
-```
+built before the fix (the production database) keeps the two grants until the
+migration `db/migrations/2026-12-01-p9-view-grants.sql` is applied with `db-init
+--migrate` (`infra/DB_INIT.md`, "Applying a migration"); it runs the same loop.
 
 ## `srca_readonly`: reporting
 

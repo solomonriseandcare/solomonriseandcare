@@ -425,6 +425,7 @@ to `db/schema.sql` (or to the reference rows of `db/seed.sql`) ships as a file i
 |---|---|---|
 | `2026-12-01-after-4af5c83.sql` | commit `4af5c83`, the production build of 2026-12-01 | Adds `metric_definitions.public_order` (0 for existing rows), `inquiries.ways_to_give`, `applications.kind` (`'application'` for existing rows) and `applications.work_link`, each with its CHECK; makes the four funding columns of `applications` optional and adds the two CHECKs that tie them to `kind`; grants `srca_readonly` the two new `applications` columns. It does not touch settings (the seed's new `require_mfa_for_field` default is already set in production), content or example data, so `db/seed-demo.sql`'s new example rows (2 example open problems with 5 rubric criteria, 1 contact, 2 example applications, 2 milestones, 1 progress report) are not added. Example data is still on when it runs (`show_example_data` is seeded true, and `require_mfa_for_field` is the only setting the team changed); `scripts/load-srca-projects.mjs` turns it off right after the deploy. If those example rows are wanted before that, `node scripts/db-init.mjs --seed-demo-only` from the new bundle adds only them (safe to run twice). The header of the file lists every difference and how it was found. |
 | `2026-12-01-individual-donor-label.sql` | any database seeded before it (production) | Renames the "Donor" inquiry type to "Individual donor" (key `donor` unchanged), only while it still holds the seed's "Donor". One reference row, no structure. Apply after `2026-12-01-after-4af5c83.sql`. |
+| `2026-12-01-p9-view-grants.sql` | any database built before phase 9 (production) | Phase 9's only database change: takes `INSERT, UPDATE, DELETE` on every view away from `srca_app`, with the same loop over the catalog as `db/schema.sql` (DECISIONS §53). On production that removes the two grants the old list of view names missed, on `v_pillar_metric_entries` and `v_pillar_results`, which neither view could be written through anyway; `SELECT` on the views and every grant on a table stay as they are. Privileges only: no structure, no rows. It replaces the revoke by hand in `docs/RUNBOOK.md`'s launch checklist (if that was run, this changes nothing and is still recorded). The app works the same before and after, so it can run before or after the deploy; apply it after `2026-12-01-individual-donor-label.sql`. |
 
 Each migration says in its header which commit it starts from. Apply them in date
 order, each once.
@@ -479,14 +480,17 @@ aws rds wait db-snapshot-available --region ap-southeast-2 --db-snapshot-identif
 node scripts/db-init.mjs --migrate db/migrations/2026-12-01-after-4af5c83.sql
 ```
 
-   and then the next one. On production, which has the first since 2026-12-01, only:
+   and then the next ones. On production, which has the first two since 2026-12-01,
+   only:
 
 ```bash
-node scripts/db-init.mjs --migrate db/migrations/2026-12-01-individual-donor-label.sql
+node scripts/db-init.mjs --migrate db/migrations/2026-12-01-p9-view-grants.sql
 ```
 
-   The example output below is for the first file; the second prints the same shape
-   with `Applied before: 2026-12-01-after-4af5c83.sql`.
+   The example output below is for the first file; each later one prints the same
+   shape with the files before it on the `Applied before:` line (for
+   `2026-12-01-p9-view-grants.sql`: `Applied before: 2026-12-01-after-4af5c83.sql,
+   2026-12-01-individual-donor-label.sql`).
 
    Success looks like this:
 
@@ -707,6 +711,35 @@ with the same kind of non-superuser master:
   `db/schema.sql`, changes nothing. A row that breaks a new CHECK stops it with a
   message naming the row, and a failing migration leaves no trace (no column, no
   table, no `schema_migrations` row).
+
+`2026-12-01-p9-view-grants.sql` (2026-12-01), on the same PostgreSQL 17 with the same
+kind of non-superuser master:
+
+- A stand-in for production: `db-init --seed-demo` from commit `4af5c83`'s own files,
+  then `2026-12-01-after-4af5c83.sql` and `2026-12-01-individual-donor-label.sql` with
+  `--migrate` from the phase 9 files. Before this migration `srca_app` held `INSERT,
+  UPDATE, DELETE` on `v_pillar_metric_entries` and `v_pillar_results` and only `SELECT`
+  on the other nine views (a write to either view was still refused: "Views containing
+  WITH are not automatically updatable").
+- `--migrate` applied it in 0.0 s. Afterwards `srca_app` had none of the three on any
+  of the 11 views and still had `SELECT` on all of them, as did `srca_readonly`.
+  Comparing every table's, view's, sequence's and column's ACL, the default
+  privileges and the database ACL before and after, the only change was those two
+  views' `srca_app` entry (`arwd` to `r`). Every table's rows were unchanged (`pg_dump
+  --data-only` identical). The second `--migrate` refused with exit code 2; the file
+  run again by hand (psql) changed nothing.
+- `pg_dump --schema-only` of the result equals that of a database built from phase 9's
+  `db/schema.sql` except for `schema_migrations` and the four columns the first
+  migration adds last; with each entry's lines sorted, the dumps are identical. On that
+  fresh build the migration changed no ACL.
+- Its final check fails, and nothing is kept, if `srca_app` can still write to a view
+  by another route (tried with `INSERT` on a view granted to `PUBLIC`); a column-level
+  `INSERT` or `UPDATE` grant on a view is removed by the revoke. On a database without
+  the SRCA tables it refuses before changing anything.
+- Locks: while another transaction held a change to `v_pillar_results`' definition, it
+  gave up after 5 seconds with `canceling statement due to lock timeout`, recording
+  nothing. While its own transaction was held open after the revokes, `srca_app` read
+  the views at once (a few milliseconds).
 
 Not tested locally: the real AWS endpoints, the CloudShell VPC environment itself, and
 TLS against an actual RDS certificate. All three were then used for real on 2026-12-01,

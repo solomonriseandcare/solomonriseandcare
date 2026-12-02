@@ -289,10 +289,10 @@ together, at a quiet hour.
       the phase 9 fix to `db/schema.sql`, so `srca_app` still holds `INSERT, UPDATE,
       DELETE` on the views `v_pillar_metric_entries` and `v_pillar_results` (harmless,
       because neither view can be written through, but against the rule in
-      `docs/DB_ROLES.md`). From a CloudShell VPC environment, as the master user:
-      `set role srca_owner; revoke insert, update, delete on v_pillar_metric_entries, v_pillar_results from srca_app;`
-      Then run the three queries in `docs/DB_ROLES.md`, "Checking a live database": the
-      first two return no rows.
+      `docs/DB_ROLES.md`). The migration `db/migrations/2026-12-01-p9-view-grants.sql`
+      revokes them: apply it with `db-init --migrate` (`infra/README.md` step (k)0)
+      before or with the release build. Then run the three queries in
+      `docs/DB_ROLES.md`, "Checking a live database": the first two return no rows.
 - [ ] **Run the acceptance checks** above on the release build and record them.
 - [ ] **Field phones have sent everything.** On every phone that uses the field app or
       the demo Android app, the app shows nothing waiting to send. A phone keeps

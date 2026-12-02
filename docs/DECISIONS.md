@@ -3386,8 +3386,11 @@ The results are in `docs/ACCESSIBILITY.md`; the checks are in
   and `v_pillar_results` when they were added, so `srca_app` held INSERT, UPDATE and
   DELETE on them. Neither view can be written through, so this opened nothing, but it
   broke the rule that views are outputs. A database built before the fix (the
-  production database) still has the two grants; `docs/RUNBOOK.md`'s launch checklist
-  revokes them.
+  production database) still has the two grants. They are revoked by a migration,
+  `db/migrations/2026-12-01-p9-view-grants.sql` (the same loop, applied once with
+  `db-init --migrate`), rather than by hand, so the change is recorded in
+  `schema_migrations` like the other two 2026-12-01 migrations; `docs/RUNBOOK.md`'s
+  launch checklist points to it.
 - **`srca_app` keeps its sequence grant** although identity columns take their next
   value without it (tested); it is documented in `docs/DB_ROLES.md` rather than
   removed (it lets the app call `nextval()`, which can only skip ids). The three
