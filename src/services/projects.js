@@ -762,7 +762,9 @@ export const projectPageSchema = z
     isPublished: flag.default(false),
     featured: flag.default(false),
     cardText: z.preprocess((v) => (v == null ? '' : String(v).trim()), z.string().max(280, 'Use at most 280 characters for the map card.')),
-    coverMediaId: z.preprocess((v) => (v === '' || v == null || v === 'none' ? null : v), z.guid('Choose a picture from the list.').nullable()),
+    // The cover radio group: '' (or 'none') is the explicit "No cover"; a group that
+    // posts nothing (no radio checked, an older page) leaves the cover as it is.
+    coverMediaId: z.preprocess((v) => (v === undefined ? undefined : v === '' || v == null || v === 'none' ? null : v), z.guid('Choose a picture from the list.').nullable().optional()),
     coverFocalX: focalNumber.optional(),
     coverFocalY: focalNumber.optional(),
     coverFramingSent: flag.default(false),
@@ -1051,11 +1053,32 @@ export async function unassignFieldStaffIn(trx, projectId, userId, opts = {}) {
  * Pictures the cover can be: this project's photos the public may see (field photos
  * of its approved entries, v_media_public_usable), and the current cover whatever it
  * is, newest first. Uploads are added by the page (media picker) and become the cover
- * on Save.
+ * on Save; after a refused Save the page asks for the one chosen again (`extraId`),
+ * offered last (where the page had added it) when the public may see it.
+ * @param {number|null} projectId null: a new project (no photos yet)
+ * @param {{currentId?: string|null, extraId?: string|null, trx?: import('knex').Knex.Transaction}} [opts]
  * @returns {Promise<Array<{id: string, thumbUrl: string, alt: string, current: boolean, focalX: number|null, focalY: number|null}>>}
  */
-export async function projectCoverChoices(projectId, { currentId = null, trx } = {}) {
+export async function projectCoverChoices(projectId, { currentId = null, extraId = null, trx } = {}) {
   const conn = trx ?? db;
+  const out = projectId == null ? [] : await projectPhotoChoices(conn, projectId, currentId);
+  if (currentId && !out.some((c) => c.id === currentId)) {
+    const cur = await conn('media').where({ id: currentId }).whereNull('deleted_at').first('id', 'alt_text', 'focal_x', 'focal_y');
+    if (cur) out.unshift({ id: cur.id, thumbUrl: `/media/${cur.id}?size=thumb`, fullUrl: `/media/${cur.id}?size=full`, alt: cur.alt_text || 'The current cover picture', current: true, focalX: cur.focal_x ?? null, focalY: cur.focal_y ?? null });
+  }
+  if (extraId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(extraId) && !out.some((c) => c.id === extraId)) {
+    const extra = await conn('media as m')
+      .join('v_media_public_usable as u', 'u.media_id', 'm.id')
+      .where('m.id', extraId)
+      .whereNull('m.deleted_at')
+      .whereIn('m.kind', ['site_image', 'field_photo'])
+      .first('m.id', 'm.alt_text', 'm.focal_x', 'm.focal_y');
+    if (extra) out.push({ id: extra.id, thumbUrl: `/media/${extra.id}?size=thumb`, fullUrl: `/media/${extra.id}?size=full`, alt: extra.alt_text || 'The new cover picture', current: false, focalX: extra.focal_x ?? null, focalY: extra.focal_y ?? null });
+  }
+  return out;
+}
+
+async function projectPhotoChoices(conn, projectId, currentId) {
   const rows = await conn('media as m')
     .join('v_media_public_usable as u', 'u.media_id', 'm.id')
     .join('field_reports as r', 'r.id', 'm.report_id')
@@ -1066,12 +1089,7 @@ export async function projectCoverChoices(projectId, { currentId = null, trx } =
     .orderByRaw('coalesce(m.taken_at, m.created_at) desc, m.id desc')
     .limit(24)
     .select('m.id', 'm.alt_text', 'm.focal_x', 'm.focal_y');
-  const out = rows.map((r) => ({ id: r.id, thumbUrl: `/media/${r.id}?size=thumb`, fullUrl: `/media/${r.id}?size=full`, alt: r.alt_text || 'Photo from a field entry', current: r.id === currentId, focalX: r.focal_x ?? null, focalY: r.focal_y ?? null }));
-  if (currentId && !out.some((c) => c.id === currentId)) {
-    const cur = await conn('media').where({ id: currentId }).whereNull('deleted_at').first('id', 'alt_text', 'focal_x', 'focal_y');
-    if (cur) out.unshift({ id: cur.id, thumbUrl: `/media/${cur.id}?size=thumb`, fullUrl: `/media/${cur.id}?size=full`, alt: cur.alt_text || 'The current cover picture', current: true, focalX: cur.focal_x ?? null, focalY: cur.focal_y ?? null });
-  }
-  return out;
+  return rows.map((r) => ({ id: r.id, thumbUrl: `/media/${r.id}?size=thumb`, fullUrl: `/media/${r.id}?size=full`, alt: r.alt_text || 'Photo from a field entry', current: r.id === currentId, focalX: r.focal_x ?? null, focalY: r.focal_y ?? null }));
 }
 
 // ---------------------------------------------------------------------------------
@@ -1561,7 +1579,9 @@ export async function saveProjectPage(projectId, input, opts = {}) {
     const working = isNew ? null : (await getDraft('project', id, { trx })) ?? (await getLive('project', id, { trx }));
     const summaryBefore = working?.summary ?? null;
     const coverBefore = working?.coverMediaId ?? null;
-    const coverAfter = data.websiteSent ? data.coverMediaId : coverBefore;
+    // A cover radio group that posts nothing (no radio checked) changes nothing; only
+    // the explicit "No cover" (an empty value) clears the cover.
+    const coverAfter = data.websiteSent && data.coverMediaId !== undefined ? data.coverMediaId : coverBefore;
     if ((data.summary ?? null) !== summaryBefore || coverAfter !== coverBefore || (isNew && (data.summary || coverAfter))) {
       await saveDraft('project', id, { summary: data.summary ?? null, coverMediaId: coverAfter }, { trx, user, req: opts.req, changeNote: 'Saved on the project page' });
       if (can(user, 'website.publish')) {

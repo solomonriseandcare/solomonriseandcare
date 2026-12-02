@@ -27,6 +27,7 @@ import {
   listProjectsTable,
   newProjectDefaults,
   parseProjectPageForm,
+  projectCoverChoices,
   saveProjectPage,
 } from '../../services/projects.js';
 import { CHECKIN_DEFAULT_NAMES, CHECKIN_TYPE_LABELS, CHECKIN_TYPES, SCHEDULE_CHOICES, defaultCheckinName } from '../../services/checkins.js';
@@ -166,7 +167,9 @@ function valuesFrom(page, body) {
     isPublished: f.isPublished === '1',
     featured: f.featured === '1',
     cardText: f.cardText ?? '',
-    coverMediaId: f.coverMediaId ?? '',
+    // No radio posted (none was checked): the Save kept the saved cover, so the page
+    // shows it again; "No cover" ('' or 'none') stays chosen.
+    coverMediaId: f.coverMediaId === undefined ? (page.website.coverId ?? '') : f.coverMediaId === 'none' ? '' : (f.coverMediaId ?? ''),
     coverFocalX: f.coverFocalX ?? '',
     coverFocalY: f.coverFocalY ?? '',
   };
@@ -177,6 +180,13 @@ async function renderPage(req, res, { projectId = null, body = null, errors = {}
   if (status) res.status(status);
   else if (Object.keys(errors).length) res.status(422);
   const values = valuesFrom(page, body);
+  // A refused Save keeps a cover chosen through "upload one" (a library picture, not
+  // one of the project's photos) on offer and chosen; one that can't be shown on the
+  // website is not offered, and the saved cover is chosen again (what a Save keeps).
+  if (body && values.coverMediaId && !page.website.coverChoices.some((c) => c.id === values.coverMediaId)) {
+    page.website.coverChoices = await projectCoverChoices(page.project.id ?? null, { currentId: page.website.coverId, extraId: values.coverMediaId });
+    if (!page.website.coverChoices.some((c) => c.id === values.coverMediaId)) values.coverMediaId = page.website.coverId ?? '';
+  }
   // A refused Save keeps the people the person moved onto or off the team.
   if (body) {
     const everyone = new Map([...page.team, ...page.candidates].map((p) => [p.id, p]));

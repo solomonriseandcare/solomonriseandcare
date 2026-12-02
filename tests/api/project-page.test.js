@@ -501,4 +501,45 @@ describe('the Website section after the release check', () => {
     assert.deepEqual(await focal(cover), [null, null]);
   });
 
+  test('after a refused Save, a cover chosen through "upload one" is still offered and chosen, with its framing', async () => {
+    const res = await save({ coverMediaId: upload, coverFramingSent: '1', coverFramingFor: upload, coverFocalX: '150', coverFocalY: '20', coverFocalXWas: '', coverFocalYWas: '' });
+    assert.equal(res.status, 422);
+    assert.match(res.text, new RegExp(`<input type="radio" name="coverMediaId" value="${upload}" checked data-cover-radio`), 'the uploaded picture is offered, checked');
+    assert.match(res.text, /<input type="radio" name="coverMediaId" value="" data-cover-radio>/, '“No cover” is there, not checked');
+    assert.match(res.text, new RegExp(`data-cover-framing="${upload}"`), 'the framing is the uploaded picture’s');
+    assert.match(res.text, new RegExp(`name="coverFramingFor" value="${upload}"`));
+    assert.equal(await liveCover(), cover, 'nothing saved');
+    // Fixed and saved again: the uploaded picture is the cover, framed.
+    const ok = await save({ coverMediaId: upload, coverFramingSent: '1', coverFramingFor: upload, coverFocalX: '60', coverFocalY: '20', coverFocalXWas: '', coverFocalYWas: '' });
+    assert.equal(ok.status, 303);
+    assert.equal(await liveCover(), upload);
+    assert.deepEqual(await focal(upload), [60, 20]);
+    // Back to the project's photo for the tests after this one.
+    assert.equal((await save({ coverMediaId: cover })).status, 303);
+  });
+
+  test('a refused Save with a picture the website can’t show offers the saved cover again', async () => {
+    const res = await save({ coverMediaId: ids.unusable });
+    assert.equal(res.status, 422);
+    assert.match(res.text, /can’t be shown on the website/);
+    assert.doesNotMatch(res.text, new RegExp(`value="${ids.unusable}"`));
+    assert.match(res.text, new RegExp(`<input type="radio" name="coverMediaId" value="${cover}" checked data-cover-radio`), 'the saved cover is chosen: what the next Save keeps');
+  });
+
+  test('a cover radio group that posts nothing keeps the cover; only “No cover” clears it', async () => {
+    // Every other field as the page posts it, but no radio checked.
+    const kept = await save({ summary: 'A Save with no cover radio checked.' });
+    assert.equal(kept.status, 303);
+    assert.equal(await liveCover(), cover, 'the cover stays');
+    // The same after a refused Save: the page shows the saved cover chosen.
+    const refused = await save({ name: '' });
+    assert.equal(refused.status, 422);
+    assert.match(refused.text, new RegExp(`<input type="radio" name="coverMediaId" value="${cover}" checked data-cover-radio`));
+    // "No cover" posts an empty value: the cover is cleared.
+    const cleared = await save({ coverMediaId: '' });
+    assert.equal(cleared.status, 303);
+    assert.equal(await liveCover(), null);
+    const html = (await page(people.admin, `/admin/projects/${project.id}`).expect(200)).text;
+    assert.match(html, /<input type="radio" name="coverMediaId" value="" checked data-cover-radio>/);
+  });
 });

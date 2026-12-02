@@ -12,6 +12,9 @@
 //      and Save put it on the project's banner. The project's Website section: choose a
 //      different cover, frame it at once, Save, and the banner shows the new cover with
 //      that framing.
+//   3. A project's Website section after a refused Save: a cover chosen through
+//      "upload one" is still there and chosen; "No cover" clears the cover; a Save
+//      with no cover radio checked keeps it.
 //
 // Centre, pressed from the keyboard, leaves focus on the picture (both places). On a
 // phone, a swipe over the picture scrolls: tests/e2e/website-framing.spec.js.
@@ -19,7 +22,7 @@
 // The public side is read by a visitor in a context of its own.
 
 import { test, expect } from '@playwright/test';
-import { staffSession } from './helpers/admin.js';
+import { createProject, staffSession } from './helpers/admin.js';
 import { closeDb, query } from './helpers/db.js';
 
 test.use({ viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false });
@@ -263,6 +266,80 @@ test('project pictures: Framing in Projects on the website, and a new cover fram
     const cover = await visitorSees(browser, baseURL, `/projects/${pick.slug}`, banner);
     expect(cover.src).toContain(coverId);
     expect(cover.position).toBe('70% 50%');
+    expect(errors).toEqual([]);
+  } finally {
+    await admin.close();
+  }
+});
+
+test('a project’s cover after a refused Save: an uploaded cover stays chosen; no radio keeps the cover; “No cover” clears it', async ({ browser, baseURL }) => {
+  test.setTimeout(120_000);
+  const admin = await staffSession(browser, 'admin', { baseURL });
+  const { page } = admin;
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const liveCover = async (id) =>
+    (await query('select pv.cover_media_id from projects p join project_versions pv on pv.id = p.published_version_id where p.id = $1', [id]))[0]?.cover_media_id ?? null;
+  const save = async () => {
+    await Promise.all([page.waitForEvent('framenavigated', { predicate: (f) => f === page.mainFrame() }), page.locator('[data-savebar] button[type="submit"]').click()]);
+    await page.waitForLoadState();
+  };
+  try {
+    const today = new Date().toISOString().slice(0, 10);
+    const { id } = await createProject(page, { name: `Cover refusal e2e ${Date.now()}`, typeName: 'School / education', provinceName: 'Guadalcanal', areaLabel: 'Honiara', startDate: today });
+    await page.goto(`/admin/projects/${id}#website`);
+
+    // "upload one" (the media picker): choose a website image already uploaded.
+    await page.locator('[data-cover-upload]').click();
+    const picker = page.locator('dialog[open]');
+    await picker.getByLabel('Show').selectOption('site_image');
+    const first = picker.locator('fieldset label').first();
+    await expect(first).toBeVisible();
+    await first.click();
+    await picker.getByRole('button', { name: 'Use this picture' }).click();
+    await expect(picker).toHaveCount(0);
+    const chosen = page.locator('#proj-cover input[data-cover-radio]:checked');
+    const pictureId = await chosen.getAttribute('value');
+    expect(pictureId).toMatch(/^[0-9a-f-]{36}$/);
+    await expect(page.locator('#proj-framing')).toHaveAttribute('data-cover-framing', pictureId);
+
+    // A framing number out of range: refused, in the app's own words; the uploaded
+    // picture is still offered and chosen, with its framing.
+    await page.locator('#proj-focal-x').fill('150');
+    await save();
+    await expect(page.locator('#form-errors')).toContainText('Use a whole number from 0 to 100.');
+    await expect(page.locator('#proj-framing-error')).toHaveText('Use a whole number from 0 to 100.');
+    await expect(page.locator(`#proj-cover input[value="${pictureId}"]`)).toBeChecked();
+    await expect(page.locator('#proj-framing')).toBeVisible();
+    await expect(page.locator('#proj-framing')).toHaveAttribute('data-cover-framing', pictureId);
+    expect(await liveCover(id)).toBeNull();
+
+    // Fixed: the uploaded picture is the cover, framed.
+    await page.locator('#proj-focal-x').fill('30');
+    await save();
+    await expect(page.locator('.toast--error:visible, .notice--error:visible')).toHaveCount(0);
+    expect(await liveCover(id)).toBe(pictureId);
+    const [framed] = await query('select focal_x, focal_y from media where id = $1', [pictureId]);
+    expect([framed.focal_x, framed.focal_y]).toEqual([30, 50]);
+
+    // A Save in which no cover radio is checked keeps the cover.
+    await page.evaluate(() => {
+      for (const r of document.querySelectorAll('[data-cover-radio]')) r.checked = false;
+    });
+    await save();
+    await expect(page.locator('.toast--error:visible, .notice--error:visible')).toHaveCount(0);
+    expect(await liveCover(id)).toBe(pictureId);
+
+    // "No cover" posts its empty value: the cover is cleared, and nothing about
+    // framing is sent.
+    await page.locator('#proj-cover input[data-cover-radio][value=""]').check({ force: true });
+    await expect(page.locator('#proj-framing')).toBeHidden();
+    await save();
+    await expect(page.locator('.toast--error:visible, .notice--error:visible')).toHaveCount(0);
+    expect(await liveCover(id)).toBeNull();
+    await expect(page.locator('#proj-cover input[data-cover-radio][value=""]')).toBeChecked();
+    const [kept] = await query('select focal_x, focal_y from media where id = $1', [pictureId]);
+    expect([kept.focal_x, kept.focal_y]).toEqual([30, 50]);
     expect(errors).toEqual([]);
   } finally {
     await admin.close();

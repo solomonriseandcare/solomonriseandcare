@@ -10,6 +10,8 @@
   chosen, a new one included, and is saved with it (coverFramingFor names the picture
   it belongs to). Without JavaScript the cover is chosen from the list and the
   framing, two numbers, is the selected picture's.
+  A cover radio group that posts nothing keeps the cover; "No cover" posts an empty
+  value, which clears it.
   Locals: page, values, errors, ro.
 %><%
   const e = (k) => errors[k];
