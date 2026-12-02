@@ -41,11 +41,14 @@ export const checkinHref = (row) => `#p/${row.projectId}/${row.form}/c/${row.che
 /**
  * The check-in a new post's form is for: the first one its draft ticks that the phone
  * still lists as open and that this form answers (a link to a check-in of another type
- * is ignored). null when none.
+ * is ignored). A draft the 1.0 app left (`oldTicks`, form-rules.js fromOldDraft) may tick
+ * check-ins of any type, as that app allowed: when none is this form's, its first one
+ * listed is shown. null when none.
  */
 export function linkedCheckin(project, draft, form) {
   const ticked = new Set((draft?.checkinIds ?? []).map(String));
-  return (project?.checkins ?? []).find((c) => ticked.has(String(c.id)) && formOf(c) === form) ?? null;
+  const listed = (project?.checkins ?? []).filter((c) => ticked.has(String(c.id)));
+  return listed.find((c) => formOf(c) === form) ?? (draft?.oldTicks ? listed[0] : null) ?? null;
 }
 
 /**
@@ -54,10 +57,15 @@ export function linkedCheckin(project, draft, form) {
  *   - after the form's × (`draft.noAutoLink`): none, and noAutoLink, so neither the
  *     server nor localCoverage links it to another (field app 2.1.1: the × says "Not
  *     for Monthly update", and the earliest due one is usually that very check-in);
+ *   - a draft the 1.0 app left that ticked check-ins (`draft.oldTicks`): every one it
+ *     ticked, as that app sent them (the server keeps those that still exist, of any
+ *     type), and noAutoLink, so it never counts for one the worker did not tick;
  *   - otherwise none: the server links it to the earliest due one of its form.
  * @returns {{checkinIds: Array<number|string>, noAutoLink: boolean}}
  */
 export function postLinks(project, draft, form) {
+  const ticked = draft?.checkinIds ?? [];
+  if (draft?.oldTicks && ticked.length) return { checkinIds: [...new Set(ticked)], noAutoLink: true };
   const c = linkedCheckin(project, draft, form);
   if (c) return { checkinIds: [c.id], noAutoLink: false };
   return { checkinIds: [], noAutoLink: draft?.noAutoLink === true };

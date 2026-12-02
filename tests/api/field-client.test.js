@@ -270,7 +270,7 @@ describe('todo.js: To do, the project tags and the Menu dot (brief §1.2, §1.5)
   });
 });
 
-describe('field app 2.1.1: the form\'s × and refused posts', () => {
+describe('field app 2.1.1: the form\'s ×, refused posts and drafts from the 1.0 app', () => {
   // A project with an Entry check-in that asks for a number which is not one of the
   // project's indicators (8), a Photos check-in and a Story one.
   const project = {
@@ -328,6 +328,61 @@ describe('field app 2.1.1: the form\'s × and refused posts', () => {
     assert.equal(localCoverage({ projects: [project], today: TODAY, reports: [{ projectId: 9, createdAt: 'a', ...refused, payload: { form: 'photos', entryType: 'photos', checkinIds: [], visitDate: TODAY } }] }).size, 0);
     // Waiting, sending and sent (photos still going) ones still cover theirs.
     for (const state of ['saved', 'sending', 'sent']) assert.deepEqual([...localCoverage({ projects: [project], today: TODAY, reports: [entryPost({ checkinIds: [91] }, { state })] })], ['91'], state);
+  });
+
+  test('a 1.0 draft that ticked only Photos check-ins becomes a Photos draft linked to them, and is never linked to another', () => {
+    const old = { key: '5:9', userId: 5, projectId: 9, entryType: 'visit', note: '', metrics: { 8: '' }, photos: [{ id: 'a' }, { id: 'b' }], checkinIds: [92], consents: {} };
+    const d = formRules.fromOldDraft(old, TODAY, project.checkins);
+    assert.equal(d.form, 'photos');
+    assert.equal(d.key, '5:9:photos');
+    assert.deepEqual(d.checkinIds, [92]);
+    assert.equal(d.oldTicks, true);
+    assert.equal(d.photos.length, 2);
+    // The Photos form shows it, and the post goes linked to it alone.
+    assert.equal(todo.linkedCheckin(project, d, 'photos').id, 92);
+    assert.deepEqual(todo.postLinks(project, d, 'photos'), { checkinIds: [92], noAutoLink: true });
+  });
+
+  test('a 1.0 draft with a note or numbers, or several kinds ticked, stays an Entry and keeps every tick', () => {
+    const withNote = formRules.fromOldDraft({ key: '5:9', userId: 5, projectId: 9, entryType: 'visit', note: 'Two photos of the roof', photos: [{ id: 'a' }], checkinIds: [92] }, TODAY, project.checkins);
+    assert.equal(withNote.form, 'entry');
+    assert.equal(withNote.note, 'Two photos of the roof');
+    // The Entry form names the Photos check-in it ticked (the old app allowed it) and sends it.
+    assert.equal(todo.linkedCheckin(project, withNote, 'entry').id, 92);
+    assert.deepEqual(todo.postLinks(project, withNote, 'entry'), { checkinIds: [92], noAutoLink: true });
+    const mixed = formRules.fromOldDraft({ key: '5:9', userId: 5, projectId: 9, entryType: 'visit', note: '', metrics: { 8: '3' }, photos: [], checkinIds: [92, 91] }, TODAY, project.checkins);
+    assert.equal(mixed.form, 'entry');
+    assert.equal(todo.linkedCheckin(project, mixed, 'entry').id, 91, 'its own type first');
+    assert.deepEqual(todo.postLinks(project, mixed, 'entry'), { checkinIds: [92, 91], noAutoLink: true });
+    // The × on it takes every tick off, like any other.
+    assert.deepEqual(todo.postLinks(project, { ...mixed, checkinIds: [], noAutoLink: true, oldTicks: undefined }, 'entry'), { checkinIds: [], noAutoLink: true });
+  });
+
+  test('a 1.0 draft whose ticked check-ins are no longer on the phone keeps them and is never linked to another', () => {
+    const gone = formRules.fromOldDraft({ key: '5:9', userId: 5, projectId: 9, entryType: 'visit', photos: [{ id: 'a' }], checkinIds: [404] }, TODAY, project.checkins);
+    assert.equal(gone.form, 'entry', 'its kind is unknown: the Entry form holds anything');
+    assert.equal(todo.linkedCheckin(project, gone, 'entry'), null);
+    assert.deepEqual(todo.postLinks(project, gone, 'entry'), { checkinIds: [404], noAutoLink: true }, 'the server drops one that is gone');
+    const covered = localCoverage({ projects: [project], today: TODAY, reports: [entryPost(todo.postLinks(project, gone, 'entry'))] });
+    assert.deepEqual(todoItems({ projects: [project], today: TODAY, covered }).map((r) => r.checkinId), [91, 92, 93], 'it takes none of the open ones');
+    // No saved check-ins at all (a phone that never downloaded): the same.
+    assert.equal(formRules.fromOldDraft({ key: '5:9', userId: 5, projectId: 9, entryType: 'visit', photos: [{ id: 'a' }], checkinIds: [92] }, TODAY).form, 'entry');
+    // A draft without ticks links as any new one.
+    const plain = formRules.fromOldDraft({ key: '5:9', userId: 5, projectId: 9, entryType: 'visit', photos: [{ id: 'a' }], checkinIds: [] }, TODAY, project.checkins);
+    assert.equal(plain.oldTicks, undefined);
+    assert.deepEqual(todo.postLinks(project, plain, 'entry'), { checkinIds: [], noAutoLink: false });
+  });
+
+  test('a check-in the 1.0 app saved has no form: it is read as the server types it', () => {
+    const saved = (c) => formRules.savedCheckinForm(c);
+    assert.equal(saved({ entryType: 'visit', photosRequired: 2, reportRequired: false, metricIds: [] }), 'photos');
+    assert.equal(saved({ entryType: 'visit', photosRequired: 1, reportRequired: true, metricIds: [] }), 'entry', 'asks for a note too');
+    assert.equal(saved({ entryType: 'visit', photosRequired: 1, metricIds: [4] }), 'entry', 'asks for a number too');
+    assert.equal(saved({ entryType: 'people_served', photosRequired: 1, metricIds: [] }), 'entry');
+    assert.equal(saved({ entryType: 'story', photosRequired: 1 }), 'story');
+    assert.equal(saved({ form: 'entry', entryType: 'visit', photosRequired: 1, metricIds: [] }), 'entry', 'the server\'s form wins');
+    const oldSaved = project.checkins.map(({ form: _form, ...c }) => c);
+    assert.equal(formRules.fromOldDraft({ key: '5:9', userId: 5, projectId: 9, entryType: 'visit', photos: [{ id: 'a' }], checkinIds: [92] }, TODAY, oldSaved).form, 'photos');
   });
 });
 

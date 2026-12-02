@@ -11,7 +11,9 @@
 //   - an Entry for a check-in that asks for a photo is refused on the phone without
 //     one; the × posts a form without its check-in, and without the number boxes only
 //     that check-in asked for, and the post then counts for no check-in (field app
-//     2.1.1: noAutoLink).
+//     2.1.1: noAutoLink);
+//   - a draft the 1.0 app left for a Photos check-in becomes a Photos draft, opens from
+//     that check-in's To do row and is sent linked to it, never to another one.
 //
 // The check-ins are written into the database (helpers/field-checkins.js, stored as the
 // project page stores each type) on a demo project, for an account of this spec's own
@@ -22,7 +24,7 @@ import { cameraPhoto } from './fixtures/camera-photos.mjs';
 import { addAccount } from './helpers/accounts.js';
 import { signIn, testUser } from './helpers/auth.js';
 import { query, closeDb } from './helpers/db.js';
-import { currentScreen, openFieldApp, openMenuItem, openProject, outboxCounts, readStore, waitForSyncIdle } from './helpers/field.js';
+import { currentScreen, openFieldApp, openForm, openMenuItem, openProject, outboxCounts, readStore, waitForSyncIdle } from './helpers/field.js';
 import { addCheckin, removeCheckins } from './helpers/field-checkins.js';
 import { addPhoto, fillIndicator, fillRequired, postAndSend } from './helpers/field-post.js';
 
@@ -169,6 +171,104 @@ test('two check-ins of different types: two To do rows, "Due now", and the Photo
     await expect(page.locator(`#add-sheet [data-testid="add-due-row"][data-checkin-id="${photosId}"]`)).toHaveCount(0);
     await expect(page.locator(`#add-sheet [data-testid="add-due-row"][data-checkin-id="${entryId}"]`)).toBeVisible();
     await page.getByTestId('add-close').click();
+  });
+
+  expect(pageErrors).toEqual([]);
+});
+
+test('a draft the 1.0 app left for a Photos check-in becomes its Photos draft and is sent linked to it', async ({ page }) => {
+  test.setTimeout(3 * 60_000);
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !/Failed to load resource: net::ERR_/.test(m.text())) pageErrors.push(m.text());
+  });
+
+  const worker = addAccount('ckolddraft', { roles: ['field'], displayName: 'Test Old Draft' });
+  const projectId = testUser('field').projectIds[1] ?? testUser('field').projectIds[0];
+  await query('insert into project_assignments (project_id, user_id) values ($1, $2) on conflict do nothing', [projectId, worker.id]);
+  const [{ late, older }] = await query("select (srca_today() - 2)::text as late, (srca_today() - 5)::text as older");
+  // "Before photos", a late Photos check-in, and an older Entry one: in 2.1.0 the draft
+  // became an Entry draft, was sent without a link and took that Entry check-in instead.
+  const before = await addCheckin(projectId, { name: 'Before photos (old app test)', form: 'photos', schedule: 'once', dueDates: [late] });
+  const monthly = await addCheckin(projectId, { name: 'Monthly (old app test)', form: 'entry', schedule: 'once', dueDates: [older] });
+  ruleIds.push(before.ruleId, monthly.ruleId);
+  const beforeId = before.checkinIds[0];
+
+  await signIn(page, 'ckolddraft', { next: '/field/' });
+  await openFieldApp(page, { projects: 1 });
+
+  await test.step('the 1.0 app left a draft: "Before photos" ticked and a photo, nothing else', async () => {
+    // A photo prepared by the app itself (resized, no EXIF, its SHA-256), then moved into
+    // a draft shaped as the 1.0 app (5bd0a58) saved it, and the one-time migration undone.
+    await openForm(page, projectId, 'photos');
+    await addPhoto(page, cameraPhoto(601));
+    await page.getByTestId('back').click();
+    await page.evaluate(
+      ({ projectId: pid, checkinId }) =>
+        new Promise((resolve, reject) => {
+          const open = indexedDB.open('srca-field');
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const db = open.result;
+            const t = db.transaction(['meta', 'drafts'], 'readwrite');
+            t.oncomplete = () => {
+              db.close();
+              resolve();
+            };
+            t.onerror = () => reject(t.error);
+            t.objectStore('meta').get('user').onsuccess = (e) => {
+              const uid = e.target.result.id;
+              const drafts = t.objectStore('drafts');
+              drafts.get(`${uid}:${pid}:photos`).onsuccess = (g) => {
+                const made = g.target.result;
+                drafts.delete(made.key);
+                drafts.put({
+                  key: `${uid}:${pid}`,
+                  userId: uid,
+                  projectId: Number(pid),
+                  entryType: 'visit',
+                  typeChosen: false,
+                  note: '',
+                  metrics: {},
+                  checkinIds: [checkinId],
+                  visitDate: null,
+                  photos: made.photos,
+                  consents: {},
+                  storyConsentIds: null,
+                  revision: null,
+                });
+                t.objectStore('meta').delete('draftsV2');
+              };
+            };
+          };
+        }),
+      { projectId, checkinId: beforeId },
+    );
+  });
+
+  await test.step('the new app opens: it is a Photos draft for "Before photos", opened from its To do row', async () => {
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-field-ready', '1', { timeout: 30_000 });
+    const drafts = (await readStore(page, 'drafts')).filter((d) => String(d.projectId) === String(projectId));
+    expect(drafts.map((d) => [d.form, d.checkinIds, d.oldTicks])).toEqual([['photos', [beforeId], true]]);
+    await openMenuItem(page, 'todo');
+    await page.locator(`#screen-todo [data-testid="todo-row"][data-checkin-id="${beforeId}"]`).click();
+    await expect(page.getByTestId('screen-photos')).toBeVisible();
+    const form = currentScreen(page);
+    await expect(form.getByTestId('form-checkin')).toHaveAttribute('data-checkin-id', String(beforeId));
+    await expect(form.getByTestId('draft-photo')).toHaveCount(1);
+  });
+
+  await test.step('sent, it is linked to "Before photos" and to no other check-in', async () => {
+    const sent = await postAndSend(page, projectId);
+    expect(sent.payload.form).toBe('photos');
+    expect(sent.payload.checkinIds).toEqual([beforeId]);
+    expect(sent.payload.noAutoLink).toBe(true);
+    expect(await query('select checkin_id from field_report_checkins where report_id = $1', [sent.id])).toEqual([{ checkin_id: beforeId }]);
+    await openMenuItem(page, 'todo');
+    await expect(page.locator(`#screen-todo [data-testid="todo-row"][data-checkin-id="${beforeId}"]`)).toHaveCount(0);
+    await expect(page.locator(`#screen-todo [data-testid="todo-row"][data-checkin-id="${monthly.checkinIds[0]}"]`)).toBeVisible();
   });
 
   expect(pageErrors).toEqual([]);

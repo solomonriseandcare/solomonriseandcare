@@ -218,16 +218,42 @@ export function withoutCheckinNumbers(indicators = [], metrics = {}) {
 }
 
 /**
+ * The form a check-in saved on the phone asks for, as the server types it
+ * (services/checkins.js checkinFormOf): the bootstrap's `form`, else, for one the 1.0
+ * app saved before servers sent it, a Story for a story, Photos for a visit asking for
+ * at least one photo and nothing else, otherwise an Entry.
+ */
+export function savedCheckinForm(c) {
+  if (FORMS.includes(c?.form)) return c.form;
+  if (c?.entryType === 'story') return 'story';
+  const photosOnly = c?.entryType === 'visit' && Number(c.photosRequired) >= 1 && !c.reportRequired && !(c.metricIds ?? []).length;
+  return photosOnly ? 'photos' : 'entry';
+}
+
+/**
  * A version-1 draft (the old app's "u:p" / "u:p:checkin:c" records) as a version-2
  * draft, or null when it holds nothing. Its people's consents travel with it, so a
  * post started on the old app keeps them when it is sent from the new one.
+ *
+ * The old app let a worker tick several check-ins of any kind on one post. `checkins`
+ * are the post's project's check-ins as this phone last saved them (the projects store:
+ * what the old app showed). A draft that holds only photos and whose ticks are all
+ * Photos check-ins becomes a Photos draft, so their To do row opens it. Any draft that
+ * ticked check-ins keeps them all (`oldTicks`, todo.js postLinks): it is sent linked to
+ * those, as the old app would have sent it, and never to a check-in the worker did not
+ * tick, even when the ticked ones are gone from the phone or the server.
+ * @param {object} old the version-1 draft
+ * @param {string} today
+ * @param {object[]} [checkins] its project's saved check-ins
  */
-export function fromOldDraft(old, today) {
+export function fromOldDraft(old, today, checkins = []) {
   if (!old || typeof old !== 'object' || old.form || !old.userId) return null;
   const photos = Array.isArray(old.photos) ? old.photos : [];
   const note = String(old.note ?? '');
   const metrics = Object.fromEntries(Object.entries(old.metrics ?? {}).map(([k, v]) => [String(k), v == null ? '' : String(v)]));
-  if (!photos.length && !note.trim() && !Object.values(metrics).some((v) => v !== '') && !old.revision) return null;
+  const hasNumbers = Object.values(metrics).some((v) => v.trim() !== '');
+  if (!photos.length && !note.trim() && !hasNumbers && !old.revision) return null;
+  const checkinIds = Array.isArray(old.checkinIds) ? old.checkinIds : [];
   const base = {
     userId: old.userId,
     projectId: old.projectId,
@@ -236,7 +262,7 @@ export function fromOldDraft(old, today) {
     note,
     aboutName: '',
     photos,
-    checkinIds: Array.isArray(old.checkinIds) ? old.checkinIds : [],
+    checkinIds,
     consents: old.consents ?? {},
     storyConsentIds: old.storyConsentIds ?? null,
     updatedAt: Date.now(),
@@ -244,6 +270,22 @@ export function fromOldDraft(old, today) {
   if (old.revision?.reportId) {
     return { ...base, key: fixDraftKey(old.userId, old.revision.reportId), form: formOfEntryType(old.revision.entryType ?? old.entryType), mode: 'fix', reportId: old.revision.reportId };
   }
-  const form = old.entryType === 'story' ? 'story' : 'entry';
-  return { ...base, key: draftKey(old.userId, old.projectId, form), form, mode: 'new', reportId: null };
+  const saved = new Map((Array.isArray(checkins) ? checkins : []).map((c) => [String(c?.id), c]));
+  const photosOnly =
+    old.entryType !== 'story' &&
+    photos.length > 0 &&
+    !note.trim() &&
+    !hasNumbers &&
+    checkinIds.length > 0 &&
+    checkinIds.every((id) => saved.has(String(id)) && savedCheckinForm(saved.get(String(id))) === 'photos');
+  const form = old.entryType === 'story' ? 'story' : photosOnly ? 'photos' : 'entry';
+  return {
+    ...base,
+    ...(photosOnly ? { metrics: {}, note: '' } : {}),
+    ...(checkinIds.length ? { oldTicks: true } : {}),
+    key: draftKey(old.userId, old.projectId, form),
+    form,
+    mode: 'new',
+    reportId: null,
+  };
 }

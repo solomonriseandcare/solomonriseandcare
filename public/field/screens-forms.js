@@ -171,17 +171,21 @@ export function flushDraft() {
 
 /**
  * Drafts the old app left (one per project or check-in) become drafts of the new forms,
- * once (meta draftsV2). A converted draft never overwrites one the new app made.
+ * once (meta draftsV2). A converted draft never overwrites one the new app made. Each
+ * is read against its project's check-ins as this phone saved them (the old app's last
+ * download, before the new app's first), so one that ticked only Photos check-ins
+ * becomes a Photos draft and every draft keeps the check-ins it ticked (fromOldDraft).
  */
 export async function migrateOldDrafts() {
   if (await meta.get('draftsV2')) return;
   const all = await getAll(S.drafts);
   const today = todayISO();
+  const saved = new Map((await getAll(S.projects)).map((p) => [String(p.id), p.checkins ?? []]));
   const keys = new Set(all.filter((d) => d.form).map((d) => d.key));
   await tx(S.drafts, 'readwrite', (s) => {
     for (const old of all) {
       if (old.form) continue;
-      const next = fromOldDraft(old, today);
+      const next = fromOldDraft(old, today, saved.get(String(old.projectId)) ?? []);
       if (next && !keys.has(next.key)) {
         s[S.drafts].put(next);
         keys.add(next.key);
@@ -492,12 +496,13 @@ export async function renderForm(el, route) {
   }
   // A To do row, a "Due now" row or a project's "Next" passes its check-in: the post
   // covers it (DECISIONS overnight), when it is one this form answers.
-  // Linking it again undoes an earlier × (noAutoLink).
+  // Linking it again undoes an earlier × (noAutoLink) and the old app's ticks.
   if (route.checkinId && !entry) {
     const c = (project.checkins ?? []).find((x) => String(x.id) === String(route.checkinId));
     if (c && formOf(c) === form && !draft.checkinIds.some((x) => String(x) === String(c.id))) {
       draft.checkinIds = [c.id];
       delete draft.noAutoLink;
+      delete draft.oldTicks;
     }
   }
   // The project's indicators (the admin's choice, brief §1.4), plus any number the
@@ -658,6 +663,7 @@ function checkinLine(checkin, draft, project, form, photosNeeded) {
           click: () => {
             draft.checkinIds = [];
             draft.noAutoLink = true;
+            delete draft.oldTicks;
             // Its own number boxes go too: the post must not carry a number only this
             // check-in asked for (the server refuses it for good).
             const left = open?.draft === draft ? withoutCheckinNumbers(open.indicators, draft.metrics) : null;
