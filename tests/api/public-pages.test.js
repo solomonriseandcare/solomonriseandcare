@@ -13,7 +13,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'node-html-parser';
 import { createTestApp } from '../helpers/app.js';
@@ -288,9 +288,30 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     }
   });
 
-  test('the privacy policy lists the four cookies (§14)', async () => {
-    const text = byKey(main(await page('/privacy')), 'privacy.body').text;
-    for (const cookie of ['srca.csrf', 'srca.sid', 'srca_admin_prefs', 'srca_motion']) assert.ok(text.includes(cookie), cookie);
+  test('the privacy policy lists exactly the cookies the website sets (§14)', async () => {
+    const body = byKey(main(await page('/privacy')), 'privacy.body');
+    const listed = body.querySelectorAll('ul > li > strong:first-child').map((el) => el.text.trim());
+    assert.deepEqual(listed, ['srca.csrf', 'srca.sid', 'srca_motion'], 'the cookie list, in order');
+    assert.match(body.text, /up to three cookies/);
+
+    // Every cookie a response sets (visitors, a form page, the sign-in page, staff and
+    // field staff signed in), by its name without the live site's __Host- prefix …
+    const set = new Set();
+    const collect = (res) => {
+      for (const c of res.headers['set-cookie'] ?? []) set.add(c.split('=')[0].replace(/^__Host-/, ''));
+    };
+    for (const path of [...PAGES, '/login']) collect(await request.get(path).ok(() => true));
+    const staff = (await signedInCookie(['admin'])).cookie;
+    for (const path of ['/admin', '/about']) collect(await request.get(path).set('Cookie', staff).ok(() => true));
+    const field = (await signedInCookie(['field'])).cookie;
+    collect(await request.get('/field/').set('Cookie', field).ok(() => true));
+    // … and every cookie a browser script writes (document.cookie = "name=…").
+    const scripts = readdirSync(join(ROOT_DIR, 'public'), { recursive: true }).filter((f) => String(f).endsWith('.js'));
+    for (const file of scripts) {
+      const src = readFileSync(join(ROOT_DIR, 'public', String(file)), 'utf8');
+      for (const m of src.matchAll(/document\.cookie\s*=\s*[`'"]([\w.-]+)=/g)) set.add(m[1]);
+    }
+    assert.deepEqual([...set].sort(), [...listed].sort(), 'the cookies set are the cookies listed');
   });
 
   test('in the editor, placeholders carry the "Needs SRCA content" badge', async () => {

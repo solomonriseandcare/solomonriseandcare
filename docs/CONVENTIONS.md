@@ -828,9 +828,9 @@ contact_delete, contact_move, suggestion_dismiss, inquiry_spam, inquiry_not_spam
   clock, {user})` on `crm_records as r`, `applyInquiryFilter(qb, f, clock, alias)` (a
   record matches when one inquiry meets every inquiry condition), `listRecords(f,
   {page, user})` (50 a page, `CRM_PAGE_SIZE`), `listSpam`, `countSpam`,
-  `ownerFilterChoices`. The list remembers its filter in the `srca_admin_prefs` cookie
-  (JSON `{crm: '<query string>'}`, Path=/admin, HttpOnly, SameSite=Lax, 180 days);
-  the Spam view and page number are never remembered.
+  `ownerFilterChoices`. No filter is remembered between visits: the old screen's
+  `srca_admin_prefs` cookie was removed with the redesign (DECISIONS §80), and the
+  privacy policy lists only the cookies the app sets (`tests/api/public-pages.test.js`).
 - Record: `getRecord(id)`, `createRecord`, `updateRecordDetails`, `assignOwner` /
   `assignableOwners()` (active admins and editors), `updatePartnerListing` (About →
   Current partners), `addNote`, `editNote` (notes and call notes only),
