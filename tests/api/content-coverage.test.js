@@ -500,14 +500,14 @@ test('with example data hidden: the empty states are CMS text', async () => {
 
 test('with the owner’s own entries filled in (contact person, board, footer email, partner, report): still CMS text or marked data', async () => {
   const { id } = await signedInCookie(['admin']);
-  const { partnerId, documentId } = await fillOwnerContent({ db, cms, versions, userId: id });
+  const { partnerItemId, documentId } = await fillOwnerContent({ db, cms, versions, userId: id });
   // The new words are CMS text and records now, so the rules are built again.
   rules = { ...(await cmsRules()), isRecordText: await recordRule() };
   const start = results.length;
   for (const path of ['/', '/about', '/about/accountability', '/contact', '/get-involved/donate']) await check('owner content', path);
   const rows = results.slice(start);
   const about = await get('/about');
-  assert.match(about.text, new RegExp(`data-cms-source="partner:${partnerId}"`), 'the partner really rendered');
+  assert.match(about.text, new RegExp(`data-cms-key="about\\.partners\\.items\\.${partnerItemId}\\.name"`), 'the partner really rendered');
   assert.match((await get('/about/accountability')).text, new RegExp(`data-cms-source="document:${documentId}"`), 'the report really rendered');
   assert.match((await get('/contact')).text, /Test Contact Person/, 'the contact person really rendered');
   assert.match(about.text, /href="mailto:test-contact@example.org"/, 'the footer email became a link');

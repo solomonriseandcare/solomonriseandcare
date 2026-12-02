@@ -1,8 +1,8 @@
 // The website editor's API (§11.3 /api/admin/content and /api/admin/content-lists) and
 // the Website screens: saving drafts, publishing a page or single items behind the
 // §8.7 guardrails, earlier versions and Restore, lists (add, edit, reorder, remove),
-// who may do what (§4: viewers look, editors and admins change and publish), and the
-// approval flow while "Require approval before publishing" is on (§4 note 1, §8.5).
+// who may do what (§4: viewers look, editors and admins change and publish), and no
+// approval queue any more (brief §2.4, DECISIONS "Website editor").
 //
 // Blocks are picked from the registry by their shape rather than by key, so a page
 // module rewording or renaming its keys does not break these tests.
@@ -16,7 +16,8 @@ import { signedInCookie } from '../helpers/auth.js';
 const { request, db } = await createTestApp();
 const cms = await import('../../src/services/cms.js');
 const { setSetting } = await import('../../src/services/settings.js');
-const approvals = await import('../../src/services/approvals.js');
+const { websiteViews, registryCoverage } = await import('../../src/services/website-editor.js');
+const pathOfPage = async (name) => (await websiteViews()).find((v) => v.registryPages.includes(name) && v.path)?.path ?? null;
 const { REGISTRY, LISTS } = await import('../../src/content/registry.js');
 
 async function session(roles) {
@@ -87,26 +88,23 @@ describe('who may use the editor (§4)', () => {
     assert.equal(res.body.error.code, 'csrf_failed');
   });
 
-  test('only admins approve or send back', async () => {
-    await send(people.editor, 'post', '/api/admin/content/approve', { keys: [textBlock.key] }).expect(403);
-    await send(people.editor, 'post', '/api/admin/content/send-back', { keys: [textBlock.key], note: 'x' }).expect(403);
+  test('there is no approval queue: approve and send-back are gone', async () => {
+    await send(people.admin, 'post', '/api/admin/content/approve', { keys: [textBlock.key] }).expect(404);
+    await send(people.admin, 'post', '/api/admin/content/send-back', { keys: [textBlock.key], note: 'x' }).expect(404);
   });
 
-  test('the page list names every registry page; the Website screens render for viewers', async () => {
+  test('the page list covers every registry page; the Website screen renders for viewers', async () => {
     const res = await send(people.viewer, 'get', '/api/admin/content').expect(200);
-    const names = new Set(res.body.pages.map((p) => p.name));
-    for (const b of REGISTRY) assert.ok(names.has(b.page), `${b.page} is offered`);
     assert.equal(res.body.canEdit, false);
-    assert.equal(res.body.pages.find((p) => p.name === 'Home').path, '/');
+    assert.equal(res.body.views.find((v) => v.id === 'home').path, '/');
+    assert.deepEqual(registryCoverage(), [], 'every registry page is in some view (Emails are in Inquiries)');
 
-    for (const url of ['/admin/website', '/admin/website/edit?page=Home', `/admin/website/text?q=${encodeURIComponent(textBlock.label)}`]) {
+    for (const url of ['/admin/website', '/admin/website?page=about', '/admin/website?page=projects']) {
       const page = await send(people.viewer, 'get', url).expect(200);
       assert.doesNotMatch(page.text, /\b(slug|JSON|block key|CRUD)\b/, `${url} uses plain language (§2.9)`);
     }
-    await send(people.editor, 'get', '/admin/website/review').expect(403);
-    await send(people.admin, 'get', '/admin/website/review').expect(200);
-    const hub = await send(people.viewer, 'get', `/admin/website?page=${encodeURIComponent(textBlock.page)}`).expect(303);
-    assert.equal(hub.headers.location, `/admin/website/text?page=${encodeURIComponent(textBlock.page)}`);
+    const old = await send(people.viewer, 'get', `/admin/website/text?page=${encodeURIComponent('About')}`).expect(301);
+    assert.equal(old.headers.location, '/admin/website?page=about');
   });
 
   test('?edit=1 is the editor only for editors and admins (§8.3)', async () => {
@@ -127,8 +125,7 @@ describe('drafts, publishing and versions (§8.3, §8.5)', () => {
     assert.equal(saved.body.block.current.textValue, draft);
     assert.notEqual(saved.body.block.live.textValue, draft);
 
-    const pages = (await send(people.viewer, 'get', '/api/admin/content').expect(200)).body.pages;
-    const path = pages.find((p) => p.name === textBlock.page)?.path;
+    const path = await pathOfPage(textBlock.page);
     if (path) {
       cms.clearCache();
       const visitor = await request.get(path).expect(200);
@@ -329,8 +326,7 @@ describe('lists (§8.3)', () => {
     const statuses = await db('content_list_items').whereIn('id', ids).pluck('status');
     assert.deepEqual(statuses, ['published', 'published']);
     cms.clearCache();
-    const pages = (await send(people.viewer, 'get', '/api/admin/content').expect(200)).body.pages;
-    const path = pages.find((p) => p.name === list.page)?.path;
+    const path = await pathOfPage(list.page);
     if (path) assert.ok((await request.get(path).expect(200)).text.includes('Second item, edited'), 'the new item is on the website');
   });
 
@@ -358,108 +354,52 @@ describe('lists (§8.3)', () => {
   });
 });
 
-describe('approval before publishing (§4 note 1, §8.5)', () => {
+describe('no approval queue (brief §2.4)', () => {
   before(() => setSetting('require_publish_approval', true, { id: people.admin.id }));
   after(() => setSetting('require_publish_approval', false, { id: people.admin.id }));
 
-  test('an editor’s Publish becomes Send for approval; an admin approves it in Approvals', async () => {
-    const words = `Waiting words ${process.pid}`;
+  test('an editor publishes straight away, even with the old setting on', async () => {
+    const words = `Editor words ${process.pid}`;
     await send(people.editor, 'put', block(textBlock.key), { textValue: words }).expect(200);
     const summary = await send(people.editor, 'post', '/api/admin/content/publish', { keys: [textBlock.key], dryRun: true }).expect(200);
-    assert.equal(summary.body.sendForApproval, true);
-    const sent = await send(people.editor, 'post', '/api/admin/content/publish', { keys: [textBlock.key] }).expect(200);
-    assert.equal(sent.body.sentForApproval, 1);
-    assert.equal(sent.body.published, 0);
-
-    const got = (await send(people.editor, 'get', block(textBlock.key)).expect(200)).body.block;
-    assert.notEqual(got.live.textValue, words, 'the website keeps the live text');
-    assert.ok(got.approval.requestedAt);
-
-    const inbox = await approvals.approvalsFor({ id: people.admin.id, roles: ['admin'] });
-    const section = inbox.find((s) => s.key === 'website_pages');
-    assert.equal(section.count, 1);
-    assert.equal(section.items[0].title, `1 change on ${textBlock.page}`);
-    assert.equal(section.items[0].href, `/admin/website/review?page=${encodeURIComponent(textBlock.page)}`);
-    const editorInbox = await approvals.approvalsFor({ id: people.editor.id, roles: ['editor'] });
-    assert.ok(!editorInbox.some((s) => s.key === 'website_pages'), 'only admins approve website changes');
-
-    const review = await send(people.admin, 'get', `/admin/website/review?page=${encodeURIComponent(textBlock.page)}`).expect(200);
-    assert.ok(review.text.includes(words), 'the review shows the draft');
-    assert.match(review.text, /\?preview=1/, 'with the live and draft pages side by side');
-
-    // Approve through the review screen's own form, as an admin would.
-    const approved = await request
-      .post('/admin/website/review/approve')
-      .set('Cookie', people.admin.cookie)
-      .type('form')
-      .send({ _csrf: people.admin.csrf, page: textBlock.page, keys: textBlock.key })
-      .expect(303);
-    assert.equal(approved.headers.location, '/admin/review');
+    assert.equal(summary.body.count, 1);
+    const out = await send(people.editor, 'post', '/api/admin/content/publish', { keys: [textBlock.key] }).expect(200);
+    assert.equal(out.body.published, 1);
     const row = await db('content_blocks').where({ key: textBlock.key }).first();
+    assert.equal(row.published_by, people.editor.id);
     assert.equal(row.approval_requested_at, null);
-    assert.equal(row.published_by, people.admin.id);
-    assert.ok(await db('audit_log').where({ action: 'content.approve', entity_id: String(row.id) }).first());
-    assert.ok(await db('audit_log').where({ action: 'content.request_approval', entity_id: String(row.id) }).first());
+    assert.equal(await db('audit_log').where({ action: 'content.request_approval', entity_id: String(row.id) }).first(), undefined);
   });
 
-  test('Send back with a note keeps the draft and shows the note to the editor', async () => {
-    await send(people.editor, 'put', block(textBlock.key), { textValue: 'Please check this' }).expect(200);
-    await send(people.editor, 'post', '/api/admin/content/publish', { keys: [textBlock.key] }).expect(200);
-    const empty = await send(people.admin, 'post', '/api/admin/content/send-back', { keys: [textBlock.key], note: '  ' }).expect(400);
-    assert.equal(empty.body.error.code, 'invalid_input');
-    await send(people.admin, 'post', '/api/admin/content/send-back', { keys: [textBlock.key], note: 'Shorter, please.' }).expect(200);
-    const got = (await send(people.editor, 'get', block(textBlock.key)).expect(200)).body.block;
-    assert.equal(got.approval, null);
-    assert.equal(got.sentBackNote, 'Shorter, please.');
-    assert.equal(got.hasDraft, true);
-    await send(people.admin, 'post', '/api/admin/content/approve', { keys: [textBlock.key] }).expect(409);
-    await send(people.editor, 'post', `${block(textBlock.key)}/discard`, {}).expect(200);
+  test('a view is published as one: its pages, the keys its page shows and its lists', async () => {
+    await send(people.editor, 'put', block(textBlock.key), { textValue: `Page words ${process.pid}` }).expect(200);
+    await send(people.editor, 'put', block(otherText.key), { textValue: `Other words ${process.pid}` }).expect(200);
+    const target = { pages: [textBlock.page], keys: [otherText.key], lists: [list.key] };
+    const summary = await send(people.editor, 'post', '/api/admin/content/publish', { ...target, dryRun: true }).expect(200);
+    assert.ok(summary.body.count >= 2);
+    const out = await send(people.editor, 'post', '/api/admin/content/publish', target).expect(200);
+    assert.equal(out.body.published, summary.body.count);
+    await send(people.editor, 'post', '/api/admin/content/publish', {}).expect(400);
   });
 
-  // A new order applies at once, so moving live items is a publish (removeItem's rule).
-  test('an editor can’t change the order visitors see; new items still move; admins may', async () => {
+  test('an editor may change the order visitors see and take a live item down', async () => {
     const listUrl = `/api/admin/content-lists/${list.key}`;
     const values = { [listText.name]: 'Order test' };
     for (const f of list.fields) if (f.required && f.type === 'text' && f.name !== listText.name) values[f.name] = 'Required words';
     for (const f of list.fields) if (f.required && f.type === 'rich_text') values[f.name] = '<p>Required words</p>';
     const items = async () => (await send(people.viewer, 'get', listUrl).expect(200)).body.list.items;
     while ((await items()).filter((i) => i.status === 'published').length < 2) {
-      const added = await send(people.admin, 'post', `${listUrl}/items`, { values }).expect(201);
-      await send(people.admin, 'post', '/api/admin/content/publish', { keys: [`${list.key}.${added.body.item.id}.${listText.name}`] }).expect(200);
+      const added = await send(people.editor, 'post', `${listUrl}/items`, { values }).expect(201);
+      await send(people.editor, 'post', '/api/admin/content/publish', { keys: [`${list.key}.${added.body.item.id}.${listText.name}`] }).expect(200);
     }
-    const fresh = (await send(people.editor, 'post', `${listUrl}/items`, { values }).expect(201)).body.item.id;
     const current = (await items()).map((i) => i.id);
     const [a, b] = (await items()).filter((i) => i.status === 'published').map((i) => i.id);
     const swapped = current.map((id) => (id === a ? b : id === b ? a : id));
-
-    const refused = await send(people.editor, 'post', `${listUrl}/items/reorder`, { itemIds: swapped }).expect(403);
-    assert.equal(refused.body.error.code, 'approval_required');
-    assert.deepEqual((await items()).map((i) => i.id), current, 'nothing moved');
-
-    const freshFirst = [fresh, ...current.filter((id) => id !== fresh)];
-    await send(people.editor, 'post', `${listUrl}/items/reorder`, { itemIds: freshFirst }).expect(200);
+    await send(people.editor, 'post', `${listUrl}/items/reorder`, { itemIds: swapped }).expect(200);
     const moved = await db('audit_log').where({ action: 'content.list_reorder' }).orderBy('id', 'desc').first();
-    assert.equal(moved.after.websiteChanged, false, 'moving a new item leaves the website as it is');
-
-    const adminOrder = freshFirst.map((id) => (id === a ? b : id === b ? a : id));
-    await send(people.admin, 'post', `${listUrl}/items/reorder`, { itemIds: adminOrder }).expect(200);
-    assert.deepEqual((await items()).map((i) => i.id), adminOrder);
-    const byAdmin = await db('audit_log').where({ action: 'content.list_reorder' }).orderBy('id', 'desc').first();
-    assert.equal(byAdmin.after.websiteChanged, true);
-    assert.deepEqual(byAdmin.before.order, freshFirst, 'the audit keeps the order to go back to');
-
-    await send(people.editor, 'delete', `${listUrl}/items/${fresh}`).expect(200);
-  });
-
-  test('admins still publish directly; an editor can’t take a live list item down', async () => {
-    const [published] = await db('content_list_items as i').join('content_lists as l', 'l.id', 'i.list_id').where({ 'l.key': list.key, 'i.status': 'published' }).pluck('i.id');
-    const refused = await send(people.editor, 'delete', `/api/admin/content-lists/${list.key}/items/${published}`).expect(403);
-    assert.equal(refused.body.error.code, 'approval_required');
-    await send(people.admin, 'delete', `/api/admin/content-lists/${list.key}/items/${published}`).expect(200);
-
-    await send(people.admin, 'put', block(otherText.key), { textValue: 'Admin words' }).expect(200);
-    const out = await send(people.admin, 'post', '/api/admin/content/publish', { keys: [otherText.key] }).expect(200);
-    assert.equal(out.body.published, 1);
+    assert.equal(moved.after.websiteChanged, true);
+    assert.deepEqual(moved.before.order, current, 'the audit keeps the order to go back to');
+    await send(people.editor, 'delete', `${listUrl}/items/${a}`).expect(200);
   });
 });
 
@@ -467,7 +407,7 @@ describe('dynamic content (§8.1 data-cms-source)', () => {
   test('a record says where it is edited', async () => {
     const pillar = await db('pillars').orderBy('id').first('id', 'name');
     const res = await send(people.viewer, 'get', `/api/admin/content/sources/pillar/${pillar.id}`).expect(200);
-    assert.deepEqual(res.body.source, { type: 'pillar', id: String(pillar.id), area: 'Data → Pillars', name: pillar.name, href: '/admin/data/pillars' });
+    assert.deepEqual(res.body.source, { type: 'pillar', id: String(pillar.id), area: 'Data → Pillars', name: pillar.name, href: '/admin/data/pillars', from: 'data' });
     const unknown = await send(people.viewer, 'get', '/api/admin/content/sources/no_such_kind/12').expect(200);
     assert.equal(unknown.body.source.href, null);
     const missing = await send(people.viewer, 'get', '/api/admin/content/sources/partner/999999').expect(200);
@@ -483,15 +423,16 @@ describe('dynamic content (§8.1 data-cms-source)', () => {
     const [docFile] = await db('media').insert({ kind: 'document', mime_type: 'application/pdf', byte_size: 10, sha256: randomBytes(32).toString('hex'), review_status: 'approved' }).returning('id');
     const [doc] = await db('public_documents').insert({ title: 'Example annual report', category: 'annual_report', media_id: docFile.id }).returning('id');
 
-    assert.deepEqual(await source('document', doc.id), { type: 'document', id: String(doc.id), area: 'Website → Documents', name: 'Example annual report', href: `/admin/website/documents/${doc.id}` });
-    assert.equal((await source('media', media)).href, `/admin/media/${media}`, 'a photo opens its own detail page, not the whole library');
+    assert.deepEqual(await source('document', doc.id), { type: 'document', id: String(doc.id), area: 'Website → Accountability', name: 'Example annual report', href: '/admin/website?page=accountability', from: 'website' });
+    assert.equal((await source('media', media)).href, null, 'a website photo has no screen of its own (Photos & files is gone)');
+    assert.equal((await source('map_tour', 'all')).href, '/admin/website?page=projects');
     for (const [type, table, area] of [
       ['giving_range', 'giving_ranges', 'Data → Giving ranges'],
       ['support_type', 'support_types', 'Data → Support types'],
       ['inquiry_type', 'inquiry_types', 'Data → Inquiry types'],
     ]) {
       const row = await db(table).orderBy('id').first('id', 'label');
-      assert.deepEqual(await source(type, row.id), { type, id: String(row.id), area, name: row.label, href: `/admin/data/${table}` });
+      assert.deepEqual(await source(type, row.id), { type, id: String(row.id), area, name: row.label, href: `/admin/data/${table}`, from: 'data' });
     }
   });
 });

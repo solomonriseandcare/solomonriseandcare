@@ -1563,6 +1563,10 @@ const sourceIdSchema = z.union([z.guid(), z.coerce.number().int().positive().max
  * @returns {Promise<{type: string, id: string, area: string|null, name: string|null, href: string|null}>}
  */
 export async function describeSource(type, id) {
+  // The Home page's map tour (stops and cards, drawn by tour.js): Projects on the website.
+  if (type === 'map_tour') {
+    return { type, id: String(id), area: 'Website', name: 'Projects on the website', href: '/admin/website?page=projects', from: 'projects' };
+  }
   const fn = Object.hasOwn(SOURCE_TYPES, type) ? SOURCE_TYPES[type] : null;
   const parsed = sourceIdSchema.safeParse(id);
   let found = null;

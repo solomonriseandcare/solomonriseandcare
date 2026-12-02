@@ -22,7 +22,7 @@
     <canvas id="ov" role="img" aria-label="<%= cms.value('home.tour.map_label') %>" data-cms-key="home.tour.map_label"></canvas>
     <div class="veil" id="veil"></div>
     <div class="dots" id="dots" aria-hidden="true"></div>
-    <div class="pins" id="pins"></div>
+    <div class="pins" id="pins"<% if (tour.isStatic) { %><%- cms.source('map_tour', 'all') %><% } %>></div>
     <div class="hero" id="hero">
       <%- cms.img('home.hero.image', { attrs: { class: 'hero-img hi', loading: 'eager' } }) %>
       <p class="kick hi"><%- cms.text('home.hero.kicker') %><% if (tour.examples) { %> <%- cms.text('home.hero.example_chip', { attrs: { class: 'chip' } }) %><% } %></p>
@@ -31,7 +31,7 @@
       <%- cms.text(ledeKey, { tag: 'p', attrs: { class: 'lede hi', id: 'lede' }, vars: { how_many: tour.howMany.toLowerCase() } }) %>
     </div>
     <div class="cue" id="cue" aria-hidden="true"><%- cms.text('home.tour.cue') %><i></i></div>
-    <div id="cards"></div>
+    <div id="cards"<% if (tour.isStatic) { %><%- cms.source('map_tour', 'all') %><% } %>></div>
     <nav class="rail" id="rail" aria-label="<%= cms.value('home.tour.rail_label') %>"></nav>
     <div class="hud" id="hud" aria-hidden="true"><div class="bar"><span id="km"></span><i id="kmbar"></i></div><div id="pos"></div></div>
     <div class="tour-ctl">

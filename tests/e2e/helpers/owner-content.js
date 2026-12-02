@@ -22,7 +22,7 @@ import { createHash } from 'node:crypto';
  *   versions: {saveDraft: Function, publish: Function},
  *   userId: number,
  * }} deps
- * @returns {Promise<{partnerId: number, documentId: number}>}
+ * @returns {Promise<{partnerId: number, partnerItemId: number, documentId: number}>}
  */
 export async function fillOwnerContent({ db, cms, versions, userId }) {
   const user = { id: userId };
@@ -34,18 +34,8 @@ export async function fillOwnerContent({ db, cms, versions, userId }) {
   await versions.saveDraft('content_block', block.id, { textValue: 'test-contact@example.org' }, { user });
   await versions.publish('content_block', block.id, { user });
 
-  const [partner] = await db('crm_records')
-    .insert({
-      record_kind: 'organization',
-      relationship_type: 'nonprofit',
-      country_code: 'US',
-      display_name: 'Test partner (private name)',
-      show_as_partner: true,
-      public_name: 'Test Partner Organisation',
-      public_website: 'https://partner.example.org',
-      is_example: true,
-    })
-    .returning('id');
+  // About's partners are its own CMS list (brief §2.4, §3), no longer CRM records.
+  const partner = await cms.addListItem('about.partners.items', { status: 'published', user, values: { name: 'Test Partner Organisation', website: 'https://partner.example.org' } });
 
   const [media] = await db('media')
     .insert({
@@ -61,5 +51,6 @@ export async function fillOwnerContent({ db, cms, versions, userId }) {
     .insert({ title: 'Test annual report', category: 'annual_report', media_id: media.id, period_label: '2026', is_published: true, published_at: new Date() })
     .returning('id');
 
-  return { partnerId: partner.id, documentId: doc.id };
+  // partnerId kept for older callers: it is now the About list item's id.
+  return { partnerId: partner.id, partnerItemId: partner.id, documentId: doc.id };
 }
