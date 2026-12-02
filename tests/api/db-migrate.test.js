@@ -115,6 +115,34 @@ describe('db-init --migrate', () => {
     assert.equal(rows[0].n, 1);
   });
 
+  // npm run db:migrate (scripts/db-migrate.mjs): the local way to bring a database up
+  // to date. Every file must be safe on a database that already has its changes, so on
+  // this current build each pending file is applied, changes nothing, and is recorded.
+  test('db:migrate applies every pending file in order, changing nothing on a current build, then says it is up to date', async (t) => {
+    if (!loopback) return t.skip('DB_ADMIN_URL is not on this machine');
+    const before = await catalog();
+    const local = (...args) =>
+      spawnSync(process.execPath, ['scripts/db-migrate.mjs', ...args], {
+        cwd: ROOT_DIR,
+        env: { PATH: process.env.PATH, NODE_ENV: 'test', DB_ADMIN_URL: adminUrl, DB_NAME: name },
+        encoding: 'utf8',
+        timeout: 120_000,
+      });
+    const check = local('--check');
+    assert.equal(check.status, 0, check.stderr || check.stdout);
+    for (const f of MIGRATIONS.filter((m) => m !== NEWEST)) assert.match(check.stdout, new RegExp(`pending +${f.replace(/\./g, '\\.')}`));
+    assert.match(check.stdout, new RegExp(`applied +${NEWEST.replace(/\./g, '\\.')}`));
+    const out = local();
+    assert.equal(out.status, 0, out.stderr || out.stdout);
+    assert.deepEqual(await catalog(), before, 'every migration is already in db/schema.sql');
+    const { rows } = await client.query('select name from schema_migrations order by name');
+    assert.deepEqual(rows.map((r) => r.name), MIGRATIONS);
+    assert.match(local().stdout, /Up to date: nothing to apply\./);
+    const prod = spawnSync(process.execPath, ['scripts/db-migrate.mjs'], { cwd: ROOT_DIR, env: { PATH: process.env.PATH, NODE_ENV: 'production', DB_ADMIN_URL: adminUrl, DB_NAME: name }, encoding: 'utf8' });
+    assert.equal(prod.status, 1);
+    assert.match(prod.stderr, /Refusing to run with NODE_ENV=production/);
+  });
+
   test('accepts only files in db/migrations/', () => {
     const outside = run('--migrate', 'db/schema.sql');
     assert.equal(outside.status, 1);
