@@ -9,7 +9,7 @@
   const base = `rev-${card.id}-${pid}`;
   const decidedText = ph.reviewStatus === 'approved' ? (ph.usable ? 'On the website' : 'Approved, not shown (see why)') : 'Not for the website';
 %>
-<figure class="rev-photo" data-photo-id="<%= pid %>">
+<figure class="rev-photo" data-photo-id="<%= pid %>" data-linked-consents="<%= ph.consents.filter((c) => c.allowsPhoto && !c.withdrawn).length %>" data-photo-n="<%= ph.n %>">
   <a class="rev-photo__link" href="<%= ph.fullUrl %>"><img class="rev-photo__img" src="<%= ph.thumbUrl %>" alt="Photo <%= ph.n %> from this entry<%= ph.altText ? ': ' + ph.altText : '' %>" width="170" height="110" loading="lazy" decoding="async"></a>
   <figcaption class="rev-photo__opts">
     <% if (!editable || (ph.decided && card.photosOnly)) { %>

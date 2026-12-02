@@ -154,3 +154,16 @@ html.reduce-motion .rev-switch__track::after { transition: none; }
   .rev-card__actions { width: 100%; }
   .rev-photos { grid-template-columns: 1fr; }
 }
+
+/* "Put it on the website now" (a checkbox switch, input.switch of the shared vocabulary),
+   drawn here too so it is a 44 px switch before the new shell's styles land. */
+.rev-switch-row input.switch {
+  appearance: none; -webkit-appearance: none; position: relative; flex: none; margin: 0;
+  width: 2.75rem; height: 1.625rem; border-radius: 999px; background: #7c8f94; cursor: pointer;
+}
+.rev-switch-row input.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 1.25rem; height: 1.25rem; border-radius: 50%; background: #fff; transition: left 0.15s; }
+.rev-switch-row input.switch:checked { background: var(--ok, #176c47); }
+.rev-switch-row input.switch:checked::after { left: calc(100% - 1.25rem - 3px); }
+.rev-switch-row input.switch:focus-visible { outline: 3px solid var(--deep, #041e26); outline-offset: 2px; }
+.rev-switch-row label { display: inline-flex; align-items: center; min-height: max(44px, 2.75rem); font-weight: 700; cursor: pointer; }
+html.reduce-motion .rev-switch-row input.switch::after { transition: none; }
