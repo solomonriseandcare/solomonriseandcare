@@ -371,7 +371,14 @@ function onLeave(e) { if (stopOf(e.relatedTarget) < 0) setHL(-1); }
 // WCAG 1.4.13: Escape dismisses a label that hovering or focusing a pin brought up
 // (tour.css .tips-off), without moving the pointer or focus. The active pin's label is
 // part of the stop, not hover content, and stays.
-function onKey(e) { if (e.key === "Escape" && hl >= 0) pinsEl.classList.add("tips-off"); }
+// The project dots' names are hover content too: Escape hides the one showing, and it
+// comes back when the pointer next enters a dot.
+function onKey(e) {
+ if (e.key !== "Escape") return;
+ if (hl >= 0) pinsEl.classList.add("tips-off");
+ if (dotsEl && dotsEl.querySelector(".dot:hover")) dotsEl.classList.add("tips-off");
+}
+dotEls.forEach(d => d.addEventListener("mouseenter", () => dotsEl.classList.remove("tips-off")));
 
 // Port (WCAG 2.4.3): the tour's own controls that move the visitor elsewhere would leave
 // keyboard focus on a control that turns inert or hidden (a card's arrows, the outro's
@@ -380,7 +387,19 @@ function onKey(e) { if (e.key === "Escape" && hl >= 0) pinsEl.classList.add("tip
 // focus this way is made focusable with tabindex -1 (never tabbed to).
 const focusable = el => { if (el && !el.hasAttribute("tabindex")) el.tabIndex = -1; return el; };
 function focusOnLanding(dur, pick) {
- setTimeout(() => { const el = pick(); if (el && !el.closest("[inert]")) el.focus({preventScroll: true}); }, (reduce ? 0 : dur * 1000) + 120);
+ setTimeout(() => {
+  const el = pick(); if (!el || el.closest("[inert]")) return;
+  el.focus({preventScroll: true});
+  // preventScroll keeps the page still, but it also leaves a card body that scrolls
+  // (short screens, phones) at the top, so the focused arrow could sit out of sight
+  // (WCAG 2.4.7, 2.4.11). Scroll only that card body until the target and its ring show.
+  const cb = el.closest(".cb");
+  if (cb) {
+   const r = el.getBoundingClientRect(), c = cb.getBoundingClientRect(), m = 6;
+   if (r.bottom + m > c.bottom) cb.scrollTop += r.bottom + m - c.bottom;
+   else if (r.top - m < c.top) cb.scrollTop -= c.top - r.top + m;
+  }
+ }, (reduce ? 0 : dur * 1000) + 120);
 }
 // From a card's previous or next arrow to the same arrow on the card it led to, or to
 // that card's title when the arrow is disabled there (the first card has no previous);
