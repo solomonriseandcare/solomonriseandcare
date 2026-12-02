@@ -15,7 +15,7 @@ import { listAllStories, setStoryOnWebsite } from '../../services/stories.js';
 import { confirmFieldStory } from '../../services/reports.js';
 import { fieldStoryToConfirm, parseReviewForm } from '../../services/review.js';
 import { staffToday } from '../../services/checkins.js';
-import { flash, formErrors, hasPageHeader, isUserFacing, projectTabsFor, safeBack } from '../../admin/review-helpers.js';
+import { flash, formErrors, isUserFacing, projectTabsFor, safeBack } from '../../admin/review-helpers.js';
 
 const router = Router();
 const canView = requireCan('projects.view');
@@ -27,7 +27,7 @@ const canPublish = requireCan('website.publish');
 const STORIES_HREF = '/admin/projects/stories';
 
 function render(res, view, locals) {
-  return res.renderPage(`admin/projects/${view}`, { hasPageHeader, ...locals }, { layout: 'admin' });
+  return res.renderPage(`admin/projects/${view}`, locals, { layout: 'admin' });
 }
 
 const projectIdOf = (v) => (/^\d{1,15}$/.test(String(v ?? '')) ? Number(v) : null);

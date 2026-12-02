@@ -8,8 +8,7 @@
   includes this view with page.isNew: sections 1-7, "Add project").
   Viewers see every control disabled and no Save.
   Locals: page (getProjectPage / newProjectDefaults), values, errors, stale,
-  scheduleChoices, expectedUpdatedAt, readOnly, hasPageHeader, hasLocationPicker,
-  hasSecEntries, hasSecStories, (res.locals) projectEntries, projectStories.
+  scheduleChoices, expectedUpdatedAt, readOnly, (res.locals) projectEntries, projectStories.
 %><%
   const p = page.project;
   const isNew = page.isNew;
@@ -81,20 +80,8 @@
     </form>
 
     <% if (!isNew) { %>
-      <% if (locals.hasSecEntries) { %><%- include('_sec-entries') %><% } else { %>
-      <section class="card proj-sec" id="entries" aria-labelledby="entries-h">
-        <h2 class="proj-sec__title" id="entries-h" tabindex="-1">Entries</h2>
-        <% if (page.waiting.entries) { %><p><a href="/admin/projects/review?project=<%= p.id %>"><%= page.waiting.entries %> waiting in To review</a></p><% } else { %><p class="muted">Nothing waiting.</p><% } %>
-        <p><a href="/admin/projects/review?status=approved&amp;project=<%= p.id %>">Approved entries (<%= page.waiting.approved %>)</a></p>
-      </section>
-      <% } %>
-      <% if (locals.hasSecStories) { %><%- include('_sec-stories') %><% } else { %>
-      <section class="card proj-sec" id="stories" aria-labelledby="stories-h">
-        <h2 class="proj-sec__title" id="stories-h" tabindex="-1">Stories</h2>
-        <p><a href="/admin/projects/stories?project=<%= p.id %>">This project’s stories</a></p>
-        <% if (page.can.edit && page.can.consent) { %><p><a class="button" href="/admin/projects/<%= p.id %>/stories/new">+ Add a story</a></p><% } %>
-      </section>
-      <% } %>
+      <%- include('_sec-entries') %>
+      <%- include('_sec-stories') %>
     <% } %>
 
     <% if (!ro) { %>

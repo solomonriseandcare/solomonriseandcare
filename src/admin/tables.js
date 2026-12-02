@@ -855,7 +855,7 @@ T.push({
     choice('gps_status', 'Location', [['captured', 'Recorded'], ['unavailable', 'Not available'], ['denied', 'Not allowed on the phone'], ['skipped', 'Not taken']], { required: true, fixed: true }),
     choice('status', 'Review', [['pending_review', 'Waiting for review'], ['needs_changes', 'Sent back for changes'], ['approved', 'Approved'], ['rejected', 'Rejected'], ['withdrawn', 'Withdrawn']], {
       readOnly: true,
-      help: 'Decided on the Field entries screen.',
+      help: 'Decided in Projects → To review.',
     }),
     int('version', 'Version', 1, 2147483647, { readOnly: true }),
     ref('reviewed_by', 'Reviewed by', 'users', { readOnly: true }),
@@ -882,7 +882,7 @@ T.push({
   // entries cover the same check-in (§9.7), so Delete stays, with a reason.
   actions: {
     create:
-      'Check-ins are ticked on the phone, which checks that each one belongs to the entry’s project and has its photos, note and numbers. When two entries cover the same check-in, the reviewer chooses which one completes it on Field entries.',
+      'Check-ins are ticked on the phone, which checks that each one belongs to the entry’s project and has its photos, note and numbers. When two entries cover the same check-in, the reviewer chooses which one completes it on the entry’s page.',
     update:
       'Check-ins are ticked on the phone, which checks that each one belongs to the entry’s project and has its photos, note and numbers. To stop an entry covering a check-in, delete this row.',
     delete: true,
@@ -1311,8 +1311,8 @@ T.push({
   columns: [
     idKey(),
     ref('project_id', 'Project', 'projects', { required: true, fixed: true }),
-    choice('status', 'Status', PUBLISH_STATUSES, { readOnly: true, help: 'Publish pins on the Map & featured projects screen.' }),
-    int('tour_order', 'Position in the tour', 0, 2147483647, { readOnly: true, help: 'Move pins up and down on the Map & featured projects screen.' }),
+    choice('status', 'Status', PUBLISH_STATUSES, { readOnly: true, help: 'Set by Featured in the project’s Website section.' }),
+    int('tour_order', 'Position in the tour', 0, 2147483647, { readOnly: true, help: 'Change the order in Website → Projects on the website.' }),
     example(),
     ref('published_by', 'Published by', 'users', { readOnly: true }),
     when('published_at', 'Published', { readOnly: true }),

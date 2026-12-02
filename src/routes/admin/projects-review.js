@@ -19,7 +19,7 @@ import { sendBack } from '../../services/reports.js';
 import { consentChoiceLabel, createConsent } from '../../services/consent.js';
 import { listAllStories } from '../../services/stories.js';
 import { staffToday } from '../../services/checkins.js';
-import { fallbackSentences, firstMessage, flash, formErrors, hasPageHeader, isUserFacing, projectTabsFor, safeBack } from '../../admin/review-helpers.js';
+import { fallbackSentences, firstMessage, flash, formErrors, isUserFacing, projectTabsFor, safeBack } from '../../admin/review-helpers.js';
 
 const router = Router();
 const canView = requireCan('entries.view');
@@ -29,7 +29,7 @@ const canConsent = requireCan('consent.manage');
 const REVIEW_HREF = '/admin/projects/review';
 
 function render(res, view, locals) {
-  return res.renderPage(`admin/projects/${view}`, { hasPageHeader, ...locals }, { layout: 'admin' });
+  return res.renderPage(`admin/projects/${view}`, locals, { layout: 'admin' });
 }
 
 // ---------------------------------------------------------------------------------

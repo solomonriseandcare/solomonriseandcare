@@ -2,21 +2,10 @@
 // (src/routes/admin/projects-review.js, projects-stories.js, projects-tags.js). Not a
 // router: src/routes/admin only holds routers (app.js loadRouterDir).
 
-import { existsSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { ZodError } from 'zod';
 import { HttpError } from '../middleware/errors.js';
 import { can } from '../middleware/roles.js';
 import { projectsAttention } from '../services/review.js';
-
-const VIEWS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'views');
-
-/**
- * Whether the admin shell's page-header partial (MASTER_PLAN §3.3) is in this tree.
- * The views use it when it is, and draw the same markup themselves when it is not.
- */
-export const hasPageHeader = existsSync(path.join(VIEWS, 'partials', 'admin', 'page-header.ejs'));
 
 export function flash(req, type, message) {
   req.session.flash = { type, message };

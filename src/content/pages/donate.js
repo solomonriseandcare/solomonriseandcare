@@ -137,7 +137,7 @@ export const blocks = [
     default: 'No projects are featured yet, so your gift will go where it is needed most.',
     maxLength: 200,
     required: true,
-    help: 'The projects in step 1 are the ones featured on the home page map (Map & featured projects).',
+    help: 'The projects in step 1 are the ones featured on the home page map (Featured, in each project’s Website section).',
   },
   step('step_ways', 'Step 2 heading: ways to give', 'Ways to give'),
   {

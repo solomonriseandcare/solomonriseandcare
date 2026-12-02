@@ -657,7 +657,7 @@ router.post('/board/applications/:id/new-project', canCreateProject, async (req,
   if (!isId(req.params.id)) return next();
   try {
     await createProjectForApplication(req.params.id, req.body, { req });
-    flash(req, 'success', 'Project added and linked to this team. Set up its check-in plan and field team from Projects.');
+    flash(req, 'success', 'Project added and linked to this team. Set up its check-ins and field team on its page in Projects.');
     return res.redirect(303, `/admin/board/applications/${req.params.id}#project`);
   } catch (err) {
     const errors = formErrors(err);
