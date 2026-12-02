@@ -438,12 +438,18 @@ async function assertNumbersOnProject(conn, projectId, p, catalog, { ticked, rep
  *   - A ticked check-in whose rule changed since (checkinsOfProject changedSinceShown):
  *     what its rule asked for then.
  *   - A ticked check-in that has vanished: its rule can no longer be told, so what any
- *     of the project's check-ins asked for then.
+ *     check-in in the project's plan then asked for.
  * "What a rule asked for then" is its entry type's numbers and its own, read from the
  * rule as it was before its first change since (services/checkins.js audits each
  * `checkin_rule.update` and `.delete` with the rule before it), else from the rule as
- * it is now, for a rule that existed then and has no audited change since. Empty when
- * nothing ticked changed, so the check stays as strict as before for every other post.
+ * it is now, for a rule in the plan then with no audited change since. Only rules in
+ * the plan then count: one added after it (its `checkin_rule.create` is audited, and
+ * one still there says so itself) never does, and nor does one already out of the plan
+ * by then (inactive, with no change since: an earlier version or a removed check-in).
+ * A check-in only vanishes while its rule is in the plan (deleteProjectRule and
+ * removeUnscheduledFuture take those nobody sent of an active rule), so a vanished one's
+ * rule is one of these. Empty when nothing ticked changed, so the check stays as strict
+ * as before for every other post.
  * @returns {Promise<Set<number>>}
  */
 async function numbersAskedWhenShown(conn, projectId, shownMs, catalog, ticked) {
@@ -451,27 +457,36 @@ async function numbersAskedWhenShown(conn, projectId, shownMs, catalog, ticked) 
   if (!Number.isFinite(shownMs)) return asked;
   const changedRuleIds = ticked.ids.map((id) => ticked.byId.get(id)).filter((r) => ticked.changedSinceShown(r)).map((r) => String(r.rule_id));
   if (!changedRuleIds.length && !ticked.vanished.length) return asked;
+  const shown = new Date(shownMs);
   const asksOf = (entryType, metricIds) => requiredMetricIds({ entryType, metricIds: (metricIds ?? []).map(Number) }, catalog).map(Number);
-  const byRule = new Map();
   const audited = await conn('audit_log')
     .where({ entity_type: 'checkin_rule' })
-    .whereIn('action', ['checkin_rule.update', 'checkin_rule.delete', 'checkin_rule.delete_with_history'])
-    .where('at', '>', new Date(shownMs))
-    .whereRaw("before->>'projectId' = ?", [String(projectId)])
+    .whereIn('action', ['checkin_rule.create', 'checkin_rule.update', 'checkin_rule.delete', 'checkin_rule.delete_with_history'])
+    .where('at', '>', shown)
+    .whereRaw("coalesce(before, after)->>'projectId' = ?", [String(projectId)])
     .orderBy([{ column: 'at' }, { column: 'id' }])
     .limit(500)
-    .select('entity_id', 'before');
-  // The first change since is the rule as the phone saw it.
-  for (const a of audited) if (a.before && !byRule.has(String(a.entity_id))) byRule.set(String(a.entity_id), asksOf(a.before.entryType, a.before.metricIds));
-  if (ticked.vanished.length) {
-    const rules = await conn('project_checkin_rules as r')
-      .where('r.project_id', projectId)
-      .where('r.created_at', '<=', new Date(shownMs))
-      .select('r.id', 'r.entry_type', conn.raw('array(select m.metric_definition_id from project_checkin_rule_metrics m where m.rule_id = r.id) as own_metric_ids'));
-    for (const r of rules) if (!byRule.has(String(r.id))) byRule.set(String(r.id), asksOf(r.entry_type, r.own_metric_ids));
+    .select('action', 'entity_id', 'before');
+  const rules = await conn('project_checkin_rules as r')
+    .where('r.project_id', projectId)
+    .select('r.id', 'r.entry_type', 'r.is_active', 'r.created_at', conn.raw('array(select m.metric_definition_id from project_checkin_rule_metrics m where m.rule_id = r.id) as own_metric_ids'));
+  // Rules the plan then did not have: added since.
+  const added = new Set([
+    ...audited.filter((a) => a.action === 'checkin_rule.create').map((a) => String(a.entity_id)),
+    ...rules.filter((r) => r.created_at > shown).map((r) => String(r.id)),
+  ]);
+  const byRule = new Map();
+  // The first change since is the rule as the plan then had it (only an active rule
+  // can be changed or removed, so it was in the plan).
+  for (const a of audited) {
+    const id = String(a.entity_id);
+    if (a.action !== 'checkin_rule.create' && a.before && !added.has(id) && !byRule.has(id)) byRule.set(id, asksOf(a.before.entryType, a.before.metricIds));
   }
-  const rules = ticked.vanished.length ? [...byRule.keys()] : changedRuleIds;
-  for (const ruleId of rules) for (const m of byRule.get(ruleId) ?? []) asked.add(m);
+  if (ticked.vanished.length) {
+    // In the plan then and still, unchanged since (rules never become active again).
+    for (const r of rules) if (r.is_active && !added.has(String(r.id)) && !byRule.has(String(r.id))) byRule.set(String(r.id), asksOf(r.entry_type, r.own_metric_ids));
+  }
+  for (const ruleId of ticked.vanished.length ? [...byRule.keys()] : changedRuleIds) for (const m of byRule.get(ruleId) ?? []) asked.add(m);
   return asked;
 }
 

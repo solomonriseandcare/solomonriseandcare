@@ -557,24 +557,56 @@ describe('numbers of a check-in that changed while the phone was offline', () =>
 
   test('still refused: a number none of the project\'s check-ins asked for then, or one the phone showed a newer plan for', async () => {
     const stray = (await db('metric_definitions').whereNull('retired_at').whereNot('id', attendance).orderBy('id').first('id')).id;
-    // Asked for only after the phone's plan, then the check-in removed.
+    // Asked for only after the phone's plan, then the check-in removed. The edit kept its
+    // past check-ins on an earlier, inactive copy of the rule (out of the plan, still
+    // asking for Attendance), and the removal then deleted the rule itself.
     const { p, rule, body } = await offlinePost(async ({ trx, p: q, rule: r }) => {
       await checkinsSvc.updateProjectRule(r.id, { metricIds: [attendance, stray] }, { trx, user: { id: null } });
       await saveRow(trx, q, { id: r.id, remove: true });
     });
+    assert.equal(await db('project_checkin_rules').where({ id: rule.id }).first('id'), undefined);
+    const earlier = await db('project_checkin_rules').where({ project_id: p.id, is_active: false }).first('id');
+    assert.deepEqual((await db('project_checkin_rule_metrics').where({ rule_id: earlier.id }).pluck('metric_definition_id')).map(Number), [attendance]);
     let res = await field(worker.cookie).post('/api/field/reports', { ...body, metrics: { [attendance]: 25, [stray]: 3 } }).expect(422);
     assert.equal(res.body.error.code, 'indicator_not_on_project');
     assert.deepEqual(res.body.error.details.metricIds, [stray]);
-    // A phone that showed the plan after the change is not forgiven a number the check-in
-    // never asked for on it.
+    // A phone that showed a plan from after the removal (a sync while the form stayed
+    // open, and the post sent with that newer plan) is not forgiven the removed
+    // check-in's own number: the check-in was out of that plan. The phone sends the plan
+    // the form was drawn with (screens-forms.js savePost), which is.
+    res = await field(worker.cookie).post('/api/field/reports', { ...body, id: randomUUID(), metrics: { [attendance]: 25 }, planAsOf: new Date().toISOString() }).expect(422);
+    assert.deepEqual(res.body.error.details.metricIds, [attendance]);
+    await field(worker.cookie).post('/api/field/reports', { ...body, id: randomUUID(), metrics: { [attendance]: 25 } }).expect(201);
+    // Nor, with any planAsOf, a number the check-in never asked for.
     const other = (await db('metric_definitions').whereNull('retired_at').whereNotIn('id', [attendance, stray]).orderBy('id').first('id')).id;
-    res = await field(worker.cookie).post('/api/field/reports', { ...body, id: randomUUID(), metrics: { [other]: 1 }, planAsOf: new Date().toISOString() }).expect(422);
+    res = await field(worker.cookie).post('/api/field/reports', { ...body, id: randomUUID(), metrics: { [other]: 1 } }).expect(422);
     assert.deepEqual(res.body.error.details.metricIds, [other]);
     // And a ticked check-in that changed elsewhere does not open the catalogue either.
     const q2 = await makeProject({ members: [worker], due: [-2] });
     res = await field(worker.cookie).post('/api/field/reports', post(q2.id, { checkinIds: [2_000_000_001], metrics: { [stray]: 1 }, planAsOf: new Date(Date.now() - 3_600_000).toISOString() })).expect(422);
     assert.deepEqual(res.body.error.details.metricIds, [stray]);
-    assert.ok(p && rule);
+    assert.ok(p);
+  });
+
+  test('still refused, with a made-up check-in id: the numbers of a check-in added after the phone\'s plan', async () => {
+    const sys = { user: { id: null } };
+    const [later, gone] = (await db('metric_definitions').whereNull('retired_at').whereNot('id', attendance).orderBy('id').limit(2).pluck('id')).map(Number);
+    const p = await makeProject({ members: [worker] });
+    const boot = await field(worker.cookie).get('/api/field/bootstrap').expect(200);
+    await new Promise((r) => setTimeout(r, 20));
+    // Added after the plan, then renamed (a change since, audited with the rule before it).
+    const { rule: renamed } = await checkinsSvc.createProjectRule(p.id, { name: 'New check', entryType: 'visit', schedule: 'monthly', firstDueOffsetDays: 90, metricIds: [later] }, sys);
+    await checkinsSvc.updateProjectRule(renamed.id, { name: 'New check renamed' }, sys);
+    // Added after the plan and removed again before anyone sent it: deleted outright.
+    const { rule: removed } = await checkinsSvc.createProjectRule(p.id, { name: 'Later', entryType: 'visit', schedule: 'once', firstDueOffsetDays: 120, metricIds: [gone] }, sys);
+    await checkinsSvc.deleteProjectRule(removed.id, sys);
+    assert.equal(await db('project_checkin_rules').where({ id: removed.id }).first('id'), undefined, 'the rule is gone');
+    for (const m of [later, gone]) {
+      const res = await field(worker.cookie)
+        .post('/api/field/reports', post(p.id, { checkinIds: [2_000_000_002], metrics: { [m]: 1 }, planAsOf: boot.body.serverTime, appVersion: '2.1.1' }))
+        .expect(422);
+      assert.deepEqual(res.body.error.details.metricIds, [m]);
+    }
   });
 });
 
