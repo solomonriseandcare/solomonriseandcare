@@ -4,11 +4,12 @@
 //
 // Phase 1 rendered a stub of each page: the shared chrome plus the page's heading and
 // intro. Phase 3 filled in the pages fed by approved field data (Our impact, Our work,
-// Our businesses, the Project board, project pages; "Data for the pages" below).
-// Phase 4 fills in the rest (Home's non-tour sections, About, Accountability, Contact,
-// Get involved, Donate, Universities, Nonprofits, Privacy, Accessibility; "Phase 4
-// pages" below); phase 5 wraps Home's hero in the map tour. Login, invites and MFA
-// live in routes/auth.js.
+// Our businesses, project pages; "Data for the pages" below). Phase 4 fills in the
+// rest (Home's non-tour sections, About, Accountability, Contact, Get involved, Donate,
+// the University project board, Privacy, Accessibility; "Phase 4 pages" below); phase
+// 5 wraps Home's hero in the map tour. The three Donate paths, Nonprofits and the
+// public Project board were removed at the team's request (2026-12-01). Login, invites
+// and MFA live in routes/auth.js.
 
 import { Router } from 'express';
 import { z } from 'zod';
@@ -22,7 +23,6 @@ import { cmsMode, safeHref } from '../services/cms.js';
 import { formatDay, requiredMetricIds } from '../services/checkins.js';
 import { formatFigure } from '../services/metrics.js';
 import { listPublicPins, strongEtag, toFeatureCollection } from '../services/pins.js';
-import { PROJECT_STATUSES } from '../services/projects.js';
 import { getSetting } from '../services/settings.js';
 import { listPublicStories } from '../services/stories.js';
 
@@ -72,56 +72,20 @@ const PAGES = [
     fallback: 'global.nav.accountability',
     load: () => accountabilityData(),
   },
-  { path: '/our-businesses', view: 'public/businesses', page: 'businesses', fallback: 'global.footer.businesses', load: () => businessesData() },
-  // §6.3: no preset here, so the visitor chooses the type, starting from "Other". The
-  // form itself (src/routes/site/inquiries.js) reads ?type= and ?project=, which Get
-  // involved's "Volunteer or mentor" and a project's "Help with this project" send.
-  { path: '/contact', view: 'public/contact', page: 'contact', fallback: 'global.nav.contact' },
-  { path: '/get-involved', view: 'public/get-involved', page: 'get_involved', fallback: 'global.nav.get_involved' },
-  { path: '/get-involved/donate', view: 'public/donate', page: 'donate', fallback: 'global.nav.donate', load: () => donateData() },
-  // The three donor paths share one template, told its key prefix; each presets the
-  // inquiry type (§6.3): nonprofits that fund work are institutional funders.
-  {
-    path: '/get-involved/donate/individuals',
-    view: 'public/donate-path',
-    page: 'donate.individuals',
-    fallback: 'global.nav.donate_individuals',
-    extra: { prefix: 'donate.individuals', inquiryType: 'donor' },
-  },
-  {
-    path: '/get-involved/donate/businesses',
-    view: 'public/donate-path',
-    page: 'donate.businesses',
-    fallback: 'global.nav.donate_businesses',
-    extra: { prefix: 'donate.businesses', inquiryType: 'business' },
-  },
-  {
-    path: '/get-involved/donate/nonprofits',
-    view: 'public/donate-path',
-    page: 'donate.nonprofits',
-    fallback: 'global.nav.donate_nonprofits',
-    extra: { prefix: 'donate.nonprofits', inquiryType: 'funder' },
-  },
+  // Contact is a plain message form: no kind of inquiry and nothing about money (user
+  // request, 2026-12-01). "Help with this project" goes to Get involved instead.
+  { path: '/contact', view: 'public/contact', page: 'contact', fallback: 'global.nav.contact', extra: { formMode: 'contact' } },
+  // Get involved is the shared form with every kind of inquiry laid out and none
+  // chosen, so the visitor picks the one that describes them (team request, 2026-12-01).
+  { path: '/get-involved', view: 'public/get-involved', page: 'get_involved', fallback: 'global.nav.get_involved', extra: { formMode: 'open' } },
+  // Donate is one form in steps: a featured project (or where it's needed most), the
+  // ways to give, then the donor's details (team request, 2026-12-01).
+  { path: '/get-involved/donate', view: 'public/donate', page: 'donate', fallback: 'global.nav.donate', load: () => donateData(), extra: { formMode: 'donate', inquiryType: 'donor' } },
   {
     path: '/get-involved/universities',
     view: 'public/universities',
     page: 'universities',
     fallback: 'global.nav.universities',
-    extra: { inquiryType: 'university' },
-  },
-  {
-    path: '/get-involved/nonprofits',
-    view: 'public/nonprofits',
-    page: 'nonprofits',
-    fallback: 'global.nav.nonprofits',
-    extra: { inquiryType: 'nonprofit' },
-  },
-  {
-    path: '/get-involved/project-board',
-    view: 'public/project-board',
-    page: 'project_board',
-    fallback: 'global.nav.project_board',
-    load: (req) => boardData(req.query),
   },
   { path: '/privacy', view: 'public/privacy', page: 'privacy', fallback: 'global.footer.privacy' },
   { path: '/accessibility', view: 'public/accessibility', page: 'accessibility', fallback: 'global.footer.accessibility' },
@@ -192,8 +156,8 @@ function pageLocals(res, keys) {
 }
 
 // ---------------------------------------------------------------------------------
-// Data for the pages (phase 3: §6.3 rows Our impact, Our work, Our businesses,
-// Project board and Project).
+// Data for the pages (phase 3: §6.3 rows Our impact, Our work, Our businesses and
+// Project).
 //
 // Rules every loader below follows:
 //   * Every number is read from a §5.3 view (v_public_results, v_project_results,
@@ -266,13 +230,15 @@ function toResult(r) {
  */
 export async function publicResults({ pillarId } = {}) {
   const rows = await db('v_public_results as r')
+    .join('metric_definitions as md', 'md.id', 'r.metric_definition_id')
     .leftJoin('pillars as pl', 'pl.id', 'r.pillar_id')
     .whereNotNull('r.value')
     .andWhere('r.source_report_count', '>', 0)
     .modify((q) => {
       if (pillarId) q.where('r.pillar_id', pillarId);
     })
-    .orderByRaw('pl.sort_order nulls last, r.metric_definition_id')
+    // Staff order the figures in Projects → Numbers ("Position on Our impact").
+    .orderByRaw('md.public_order, pl.sort_order nulls last, r.metric_definition_id')
     .select(
       'r.metric_definition_id',
       'r.key',
@@ -351,7 +317,7 @@ async function pillarResults(pillarId) {
   ];
 }
 
-// --- Projects (cards on the board and Our work pages; the project page) --------------
+// --- Projects (cards on the Our work pages; the project page) ------------------------
 
 /**
  * Published projects with everything a card or a project page shows. Order: projects
@@ -434,7 +400,10 @@ async function loadProjects({ pillarId, slug } = {}) {
       db.raw('case when (srca_show_example_data() or not bp.is_example) then bp.slug end as business_slug'),
     )
     .orderByRaw('featured desc, mp.tour_order nulls last, p.name, p.id');
-  return rows.map(toProject);
+  // Each project's tags (Admin → Projects → Tags), so every card and project page labels
+  // it the same way as Our impact's filter does.
+  const tags = await tagsByProject(rows.map((r) => r.id));
+  return rows.map((r) => ({ ...toProject(r), tags: tags.get(r.id) ?? [] }));
 }
 
 // A summary may run to 4,000 characters (project_versions); a card shows the start of
@@ -476,10 +445,10 @@ function toProject(r) {
       // §6.3 "labelled to match": the words name the kind of measure the bar shows.
       labelKey:
         pct == null
-          ? 'project_board.card.progress_none'
+          ? 'project_card.progress_none'
           : r.progress_kind === 'completion'
-            ? 'project_board.card.progress_completion'
-            : 'project_board.card.progress_on_schedule',
+            ? 'project_card.progress_completion'
+            : 'project_card.progress_on_schedule',
     },
     nextDueText: fmtMonth(r.next_due_date),
     lastUpdateText: fmtDate(r.last_approved_visit_date),
@@ -489,7 +458,7 @@ function toProject(r) {
     photo: photoView(cover),
     featured: Boolean(r.featured),
     businessSlug: r.business_slug ?? null,
-    helpHref: `/contact?project=${encodeURIComponent(r.slug)}`,
+    helpHref: `/get-involved?project=${encodeURIComponent(r.slug)}`,
   };
 }
 
@@ -709,7 +678,7 @@ async function loadBusinesses({ slug, projectId } = {}) {
       isExample: r.is_example,
       project: { id: r.project_id, slug: r.project_slug, name: r.project_name },
       photo: photoView(photo),
-      helpHref: `/contact?project=${encodeURIComponent(r.project_slug)}`,
+      helpHref: `/get-involved?project=${encodeURIComponent(r.project_slug)}`,
       employees:
         r.employees == null
           ? null
@@ -739,11 +708,18 @@ async function loadBusinesses({ slug, projectId } = {}) {
 
 // --- Our impact ----------------------------------------------------------------------
 
-// "People reached" is the approved people-served figure (v_public_results, so it shows
-// only once SRCA approves the metric for the website and an entry behind it). The
-// example metric stands in for it while only example data exists (§2.3).
-const PEOPLE_METRICS = ['people_served', 'example_people_reached'];
-const COUNT_FMT = new Intl.NumberFormat('en-US');
+// The three headline figures, one per area of work (user decision, 2026-12-01). Each is
+// an approved public result, so it shows only once SRCA approves the number for the
+// website and an entry behind it (§2.2); until then it reads 0.
+//   education  people served by education projects (v_pillar_results' share of
+//              people_served: the children in school through SRCA school fees)
+//   water      Wash stations built (wash_stations_built)
+//   jobs       local employees (employees)
+const KEY_FIGURES = Object.freeze([
+  { id: 'education', key: 'impact.figures.education', metric: 'people_served', pillar: 'education' },
+  { id: 'water', key: 'impact.figures.water', metric: 'wash_stations_built' },
+  { id: 'jobs', key: 'impact.figures.jobs', metric: 'employees' },
+]);
 
 const impactQuerySchema = z.object({
   tag: z
@@ -768,31 +744,37 @@ async function tagsByProject(projectIds) {
 }
 
 /**
- * Our impact: three headline figures, every published project with its tags (the
- * filter chips are plain links, ?tag=…, so they work without JavaScript, and
- * public/js/site/impact.js then filters in place), and the newest stories.
+ * Our impact: the "Results so far" table (every public result, in the order staff set
+ * in Projects → Numbers), every published project with its tags (the filter chips are
+ * plain links, ?tag=…, so they work without JavaScript, and public/js/site/impact.js
+ * then filters in place), and the newest stories.
  * @param {import('express').Request} req
  */
 /**
- * The three headline figures Our impact and Home show: people reached (the approved
- * people-served figure), published projects, and the provinces they are in.
- * @param {{results?: Awaited<ReturnType<typeof publicResults>>, projects?: Awaited<ReturnType<typeof loadProjects>>}} [have]
- *   data the caller already loaded, so it isn't read twice
+ * The three headline figures Our impact and Home show (KEY_FIGURES above).
+ * @param {{results?: Awaited<ReturnType<typeof publicResults>>}} [have] public results
+ *   the caller already loaded, so they aren't read twice
  */
-async function keyFigures({ results, projects } = {}) {
-  [results, projects] = await Promise.all([results ?? publicResults(), projects ?? loadProjects()]);
-  const people = PEOPLE_METRICS.map((key) => results.find((r) => r.key === key)).find(Boolean) ?? null;
-  return [
-    { key: 'impact.figures.people', value: people ? people.display.number : '0', source: people ? { type: 'metric', id: people.metricId } : { type: 'figure', id: 'people' }, isExample: Boolean(people?.isExample) },
-    // Counted from the published projects (Our impact lists them), so they agree.
-    { key: 'impact.figures.projects', value: COUNT_FMT.format(projects.length), source: { type: 'figure', id: 'projects' }, isExample: projects.some((p) => p.isExample) },
-    { key: 'impact.figures.provinces', value: COUNT_FMT.format(new Set(projects.map((p) => p.province.id)).size), source: { type: 'figure', id: 'provinces' }, isExample: projects.some((p) => p.isExample) },
-  ];
+async function keyFigures({ results } = {}) {
+  results ??= await publicResults();
+  const pillars = new Map((await db('pillars').select('id', 'key')).map((p) => [p.key, p.id]));
+  return Promise.all(
+    KEY_FIGURES.map(async (f) => {
+      const pool = f.pillar ? (pillars.has(f.pillar) ? await pillarResults(pillars.get(f.pillar)) : []) : results;
+      const r = pool.find((x) => x.key === f.metric) ?? null;
+      return {
+        key: f.key,
+        value: r ? r.display.number : '0',
+        source: r ? { type: 'metric', id: r.metricId } : { type: 'figure', id: f.id },
+        isExample: Boolean(r?.isExample),
+      };
+    }),
+  );
 }
 
 async function impactData(req) {
-  const [projects, stories] = await Promise.all([loadProjects(), loadStories({ limit: 3 })]);
-  const [figures, tags] = await Promise.all([keyFigures({ projects }), tagsByProject(projects.map((p) => p.id))]);
+  const [results, projects, stories] = await Promise.all([publicResults(), loadProjects(), loadStories({ limit: 3 })]);
+  const [tags, figures] = await Promise.all([tagsByProject(projects.map((p) => p.id)), keyFigures({ results })]);
 
   // Only tags that some shown project carries are offered, so no chip filters to nothing.
   const offered = new Map();
@@ -827,99 +809,6 @@ async function impactData(req) {
   };
 }
 
-async function businessesData() {
-  return { businesses: await loadBusinesses() };
-}
-
-// Board filters arrive in the query string so the chips work as plain links without
-// JavaScript (§6.3). A value that doesn't parse is ignored, never an error: an old or
-// hand-typed address should still show the board.
-const boardQuerySchema = z.object({
-  pillar: z
-    .string()
-    .max(80)
-    .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/)
-    .optional()
-    .catch(undefined),
-  status: z.enum(PROJECT_STATUSES).optional().catch(undefined),
-  province: z.coerce.number().int().positive().max(32767).optional().catch(undefined),
-});
-
-/** The board's address for a filter state; empty values are left out. */
-function boardHref(f) {
-  const qs = new URLSearchParams();
-  if (f.pillar) qs.set('pillar', f.pillar);
-  if (f.status) qs.set('status', f.status);
-  if (f.province) qs.set('province', String(f.province));
-  const s = qs.toString();
-  return s ? `/get-involved/project-board?${s}` : '/get-involved/project-board';
-}
-
-async function boardData(query) {
-  const raw = boardQuerySchema.parse(query ?? {});
-  const [projects, pillars, provinces] = await Promise.all([
-    loadProjects(),
-    db('pillars').orderBy(['sort_order', 'id']).select('id', 'key', 'name', 'page_slug'),
-    db('provinces').orderBy('name').select('id', 'name'),
-  ]);
-  // A filter naming no pillar or province that exists is dropped, so the chips always
-  // show what is really applied.
-  const filters = {
-    pillar: pillars.some((p) => p.page_slug === raw.pillar) ? raw.pillar : undefined,
-    status: raw.status,
-    province: provinces.some((p) => p.id === raw.province) ? raw.province : undefined,
-  };
-  const matches = (p) =>
-    (!filters.pillar || p.pillar.slug === filters.pillar) &&
-    (!filters.status || p.status === filters.status) &&
-    (!filters.province || p.province.id === filters.province);
-  // Every card is rendered and the ones outside the filters are hidden, so board.js
-  // can refilter in place; without JavaScript the hidden attribute does the same job.
-  const cards = projects.map((p) => ({ ...p, hidden: !matches(p) }));
-  const shown = cards.filter((c) => !c.hidden).length;
-
-  const chip = (group, value, label) => ({
-    group,
-    value: value == null ? '' : String(value),
-    label, // data (a pillar or province name); null → CMS words (labelKey, else "All")
-    current: (filters[group] ?? '') === (value ?? ''),
-    href: boardHref({ ...filters, [group]: value ?? undefined }),
-  });
-  // Provinces with no published project would only ever filter to nothing, so they
-  // are offered only once a project there is published.
-  const withProjects = new Set(projects.map((p) => p.province.id));
-  const groups = [
-    {
-      name: 'pillar',
-      labelKey: 'project_board.filters.pillar',
-      chips: [chip('pillar', null, null), ...pillars.map((p) => ({ ...chip('pillar', p.page_slug, p.name), source: { type: 'pillar', id: p.id } }))],
-    },
-    {
-      name: 'status',
-      labelKey: 'project_board.filters.status',
-      chips: [chip('status', null, null), ...PROJECT_STATUSES.map((s) => ({ ...chip('status', s, null), labelKey: `project_board.status.${s}` }))],
-    },
-    {
-      name: 'province',
-      labelKey: 'project_board.filters.province',
-      chips: [
-        chip('province', null, null),
-        ...provinces
-          .filter((p) => withProjects.has(p.id) || p.id === filters.province)
-          .map((p) => ({ ...chip('province', p.id, p.name), source: { type: 'province', id: p.id } })),
-      ],
-    },
-  ];
-  return {
-    cards,
-    shown,
-    total: cards.length,
-    groups,
-    clearHref: boardHref({}),
-    scripts: ['/js/site/board.js'],
-  };
-}
-
 // ---------------------------------------------------------------------------------
 // Phase 4 pages (§6.3): Home's non-tour sections, About, Accountability and Donate.
 // The same rules as above: dynamic records (pins, partners, documents) carry
@@ -937,11 +826,19 @@ async function boardData(query) {
  */
 async function homeData(req) {
   const previewPins = cmsMode(req) !== 'public';
-  const [figures, pins] = await Promise.all([keyFigures(), listPublicPins({ preview: previewPins })]);
+  const [figures, pins, projects] = await Promise.all([keyFigures(), listPublicPins({ preview: previewPins }), loadProjects()]);
   const pinsData = toFeatureCollection(pins);
+  // A small red dot on the map for every project Our impact lists that is not a stop on
+  // the tour: only featured projects are numbered and flown to (user request,
+  // 2026-12-01). A project with no public location yet has no dot.
+  const pinned = new Set(pins.map((p) => p.project?.id));
+  const projectDots = projects
+    .filter((p) => !p.featured && !pinned.has(p.id) && Number.isFinite(p.publicLat) && Number.isFinite(p.publicLon))
+    .map((p) => ({ id: p.id, name: p.name, lat: p.publicLat, lon: p.publicLon }));
   return {
     figures,
     pinsData,
+    projectDots,
     // The API's ETag for this same body (it hashes the same JSON.stringify), so the
     // tour's first poll asks If-None-Match and an unchanged map costs a 304 (§7.10).
     pinsEtag: strongEtag(JSON.stringify(pinsData)),
@@ -1038,8 +935,16 @@ async function givingLink() {
   }
 }
 
+/**
+ * Donate: the giving link, and the projects a donor can sponsor in the form's first
+ * step: the ones featured on the home map (the "featured" flag loadProjects() sets, so
+ * the list and the map can't disagree), in tour order.
+ */
 async function donateData() {
-  return { givingLink: await givingLink() };
+  const [link, projects] = await Promise.all([givingLink(), loadProjects()]);
+  // In alphabetical order, like the project list on the other forms (user request, 2026-12-01).
+  const donateProjects = projects.filter((p) => p.featured).sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }) || a.id - b.id);
+  return { givingLink: link, donateProjects };
 }
 
 for (const def of RESOLVED) {
@@ -1127,6 +1032,13 @@ function recordBanner(photo, fallbackPage) {
 }
 
 // One profile per SRCA business (§6.3): the published profile of a published project.
+// The Our businesses list page was retired at the user's request (2026-12-01): its
+// address sends visitors to Our impact's project list, so an old link still lands
+// somewhere useful. Each business's own page below is unchanged.
+// 302, not 301: browsers keep a 301 for good, and the list may come back when SRCA's
+// businesses open (DECISIONS §49).
+router.get('/our-businesses', (req, res) => res.redirect(302, '/about/impact#our-work'));
+
 router.get('/our-businesses/:slug', async (req, res) => {
   const slug = parseSlug(req.params.slug);
   const [business] = await loadBusinesses({ slug });

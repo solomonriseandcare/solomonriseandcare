@@ -1,8 +1,9 @@
-// CMS registry declarations: the one shared inquiry form used on Contact, the three
-// Donate paths, Universities and Nonprofits (§6.3 "One shared inquiry form"). Every
-// word the form shows is here (§8.1): labels, help, the drop-down prompts, validation
+// CMS registry declarations: the one shared inquiry form used on Contact, Get involved,
+// Donate and the University project board (§6.3 "One shared inquiry form"). Every word
+// the form shows is here (§8.1): labels, help, the drop-down prompts, validation
 // messages and the thank-you message. The pages own their own section heading above
-// the form (e.g. 'contact.form.heading'), so the form itself has none.
+// the form (e.g. 'contact.form.heading'), so the form itself has none; Donate's step
+// headings and its "Where it's needed most" choice are Donate's (donate.js).
 //
 // Values from the database are not here: the kinds of inquiry, the three areas of
 // work, the support types and the giving ranges are rows (§5.2) edited on the Data
@@ -79,20 +80,9 @@ export const blocks = [
     default: 'Which best describes you?',
     maxLength: 80,
     required: true,
-    help: 'Shown when a visitor opens "Change". The choices themselves come from the list of inquiry types.',
+    help: 'Shown when a visitor opens "Change", and above the choices on Get involved, where they are all shown at once. The choices themselves come from the list of inquiry types.',
   },
   { key: 'forms.inquiry.required_hint', page: PAGE, section: FORM, label: 'Marker after a required field', type: 'text', default: '(required)', maxLength: 30, required: true },
-  {
-    key: 'forms.inquiry.project_label',
-    page: PAGE,
-    section: FORM,
-    label: 'Words before the project name',
-    type: 'text',
-    default: 'About the project:',
-    maxLength: 60,
-    required: true,
-    help: 'Shown when a visitor comes from "Help with this project". The project name follows.',
-  },
 
   label('name', 'Name'),
   label('email', 'Email'),
@@ -106,6 +96,9 @@ export const blocks = [
   label('pillars', 'Areas you are interested in'),
   label('support', 'Type of support'),
   label('giving_range', 'Giving range'),
+  // The project list (team request, 2026-12-01): a visitor can say which project they
+  // are writing about; "Help with this project" on a project page picks it for them.
+  label('project', 'Which project is this about?'),
   label('message', 'Message'),
   label('newsletter', 'Send me occasional news from SRCA'),
   label('consent', 'You may contact me about this', 'Every form has this box, and visitors must tick it before sending.'),
@@ -138,12 +131,15 @@ export const blocks = [
   helpText('state', 'State', 'Only for the United States.'),
   helpText('pillars', 'Areas you are interested in', 'Choose one or more.'),
   helpText('support', 'Type of support', 'Choose one or more.'),
-  helpText('giving_range', 'Giving range', 'Only for donors and funders. "Prefer not to say" is fine.'),
+  helpText('giving_range', 'Giving range', 'Only for donors and funders. “Prefer not to say” is fine.'),
+  helpText('project', 'Which project is this about?', 'Optional.'),
   helpText('message', 'Message', 'Up to 4,000 characters.'),
 
+  { key: 'forms.inquiry.choose_type', page: PAGE, section: CHOICES, label: 'First line of the "getting in touch as" list (Get involved)', type: 'text', default: 'Choose one', maxLength: 40, required: true },
   { key: 'forms.inquiry.choose_country', page: PAGE, section: CHOICES, label: 'First line of the country list', type: 'text', default: 'Choose a country', maxLength: 40, required: true },
   { key: 'forms.inquiry.choose_state', page: PAGE, section: CHOICES, label: 'First line of the state list', type: 'text', default: 'Choose a state', maxLength: 40, required: true },
   { key: 'forms.inquiry.choose_giving_range', page: PAGE, section: CHOICES, label: 'First line of the giving range list', type: 'text', default: 'Choose a range', maxLength: 40, required: true },
+  { key: 'forms.inquiry.project_none', page: PAGE, section: CHOICES, label: 'First line of the project list (no particular project)', type: 'text', default: 'Not about a particular project', maxLength: 60, required: true },
 
   { key: 'forms.inquiry.submit', page: PAGE, section: FORM, label: 'Send button', type: 'text', default: 'Send message', maxLength: 40, required: true },
   {
@@ -168,6 +164,9 @@ export const blocks = [
     required: true,
     help: 'Appears at the top of the form when it is sent with something missing, followed by a link to each field.',
   },
+  // Donate's two steps (project, then ways to give) come first on that page.
+  error('project', 'Sponsor a project', 'Choose a project, or "Where it\'s needed most".'),
+  error('ways', 'Ways to give', 'Choose at least one way to give.'),
   error('type', 'I\'m getting in touch as', 'Choose what best describes you.'),
   error('name', 'Name', 'Enter your name.'),
   error('email', 'Email', 'Enter your email address, like name@example.org.'),
@@ -180,7 +179,7 @@ export const blocks = [
   error('state', 'State', 'Choose your state.'),
   error('pillars', 'Areas you are interested in', 'Choose at least one area.'),
   error('support', 'Type of support', 'Choose at least one type of support.'),
-  error('giving_range', 'Giving range', 'Choose a giving range, or "Prefer not to say".'),
+  error('giving_range', 'Giving range', 'Choose a giving range, or “Prefer not to say.”'),
   error('message', 'Message', 'Write a message.'),
   error('message_long', 'Message (too long)', 'Your message is too long. Please keep it under 4,000 characters.'),
   error('consent', 'You may contact me about this', 'Tick this box so we can reply to you.'),

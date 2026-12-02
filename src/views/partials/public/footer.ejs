@@ -8,18 +8,15 @@
   const FOOTER_LINKS = [
     ['about', '/about'],
     ['impact', '/about/impact'],
-    // There is no Our work index page (§6.3 has one page per pillar); Our impact is
-    // the hub whose "Our work" cards link to all three.
-    ['our_work', '/about/impact#our-work'],
-    ['businesses', '/our-businesses'],
+    // "Our work", "Our businesses" and "University project board" left the footer at the
+    // user's request (2026-12-01); the board is still in the Get involved menu.
     ['accountability', '/about/accountability'],
-    ['project_board', '/get-involved/project-board'],
     ['privacy', '/privacy'],
     ['accessibility', '/accessibility'],
   ];
-  // The email block starts as an honest placeholder sentence (§8.8). It only becomes a
-  // mailto: link once the owner has replaced it with something shaped like an address,
-  // so the placeholder is never offered as something to click.
+  // The email block becomes a mailto: link only while it holds something shaped like an
+  // address (and is not a "needs content" placeholder), so a sentence typed there is
+  // never offered as something to click.
   const email = String(cms.value('global.footer.email') ?? '').trim();
   const isEmail = !cms.isPlaceholder('global.footer.email') && /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(email);
 -%>
@@ -43,12 +40,19 @@
 <% } -%>
         </ul>
       </nav>
-      <div class="site-footer__meta">
+      <%# SRCA's contact details: the Contact page's own block (office, mailing address,
+          phones), so they are edited in one place, then the email, set once here. -%>
+      <div class="site-footer__contact">
+        <%- cms.rich('contact.details.body', { attrs: { class: 'label-list site-footer__details' } }) %>
+        <ul class="label-list site-footer__details site-footer__details--email">
 <% if (isEmail) { -%>
-        <p class="site-footer__email"><%- cms.text('global.footer.email_label') %> <%- cms.text('global.footer.email', { tag: 'a', attrs: { href: `mailto:${email}` } }) %></p>
+          <li><strong><%- cms.text('contact.details.email_label') %></strong> <%- cms.text('global.footer.email', { tag: 'a', attrs: { href: `mailto:${email}` } }) %></li>
 <% } else { -%>
-        <%- cms.text('global.footer.email', { tag: 'p', attrs: { class: 'site-footer__email' } }) %>
+          <li><strong><%- cms.text('contact.details.email_label') %></strong> <%- cms.text('global.footer.email') %></li>
 <% } -%>
+        </ul>
+      </div>
+      <div class="site-footer__meta">
         <%- cms.text('global.footer.copyright', { tag: 'p', vars: { year: new Date().getFullYear() } }) %>
         <%- cms.text('global.footer.map_credit', { tag: 'p' }) %>
       </div>

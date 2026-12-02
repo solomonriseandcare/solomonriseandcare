@@ -86,7 +86,7 @@ function answers(over = {}) {
     message: `We would like to talk about funding (${seq}).`,
     newsletter: '1',
     consent: '1',
-    source_page: '/get-involved/donate/nonprofits',
+    source_page: '/get-involved/universities',
     form_ts: signRenderTime(Date.now() - 5000),
     website: '',
     ...over,
@@ -148,10 +148,11 @@ describe('the form on the page (§6.3)', () => {
     assert.equal(form.getAttribute('action'), '/inquiries');
 
     const radios = form.querySelectorAll('input[type=radio][name=type]');
-    assert.deepEqual(radios.map((r) => r.getAttribute('value')), ['donor', 'funder', 'business', 'university', 'nonprofit', 'volunteer_mentor', 'other']);
+    // No "Other" (team request, 2026-12-01): everyone picks the kind that describes them.
+    assert.deepEqual(radios.map((r) => r.getAttribute('value')), ['donor', 'funder', 'business', 'university', 'nonprofit', 'volunteer_mentor']);
     assert.ok(form.querySelector('#inq-type-donor').hasAttribute('checked'), 'the page preset is chosen');
     const summary = form.querySelector('.inquiry-type__summary').text.replace(/\s+/g, ' ').trim();
-    assert.match(summary, /^I'm getting in touch as: Donor · Change$/);
+    assert.match(summary, /^I'm getting in touch as: Individual donor · Change$/);
 
     for (const name of ['name', 'email', 'phone', 'organization', 'role', 'university', 'program', 'message']) {
       assert.ok(form.querySelector(`[name=${name}]`), `${name} field`);
@@ -172,9 +173,12 @@ describe('the form on the page (§6.3)', () => {
     const honeypot = form.querySelector('input[name=website]');
     assert.equal(honeypot.getAttribute('tabindex'), '-1');
     assert.equal(honeypot.closest('[aria-hidden=true]')?.classList.contains('sr-only'), true, 'hidden from sight and screen readers');
-    assert.equal(form.querySelector('input[name=project]').getAttribute('value'), project.published.slug);
-    assert.match(form.querySelector('.inquiry-form__project').text, /Forms test tank/);
-    assert.equal(form.querySelector('.inquiry-form__project .badge--example'), null, 'a real project has no "Example" badge');
+    // "Help with this project" (?project=) picks the project in the form's project list.
+    const chosen = form.querySelector('#inq-project option[selected]');
+    assert.equal(chosen.getAttribute('value'), project.published.slug);
+    assert.equal(chosen.text, 'Forms test tank', 'a real project has no "Example" mark');
+    assert.equal(chosen.getAttribute('data-cms-source'), `project:${project.published.id}`);
+    assert.equal(form.querySelector('#inq-project option').getAttribute('data-cms-key'), 'forms.inquiry.project_none', 'the first choice is "no particular project"');
 
     // Without JavaScript nothing is hidden (§6.3); only the "(required)" markers follow the preset.
     for (const el of form.querySelectorAll('[data-show-for], [data-show-when-country]')) {
@@ -213,8 +217,10 @@ describe('the form on the page (§6.3)', () => {
     const viaQuery = await renderForm({ query: { type: 'volunteer_mentor' } });
     assert.ok(viaQuery.querySelector('#inq-type-volunteer_mentor').hasAttribute('checked'));
     const unknown = await renderForm({ query: { type: 'hacker', project: project.draft.slug } });
-    assert.ok(unknown.querySelector('#inq-type-other').hasAttribute('checked'), 'default "Other" (§6.3)');
-    assert.equal(unknown.querySelector('input[name=project]'), null, 'an unpublished project is never named');
+    assert.ok(unknown.querySelector('#inq-type-donor').hasAttribute('checked'), 'the default is Donor');
+    assert.equal(unknown.querySelector('#inq-type-other'), null, 'no "Other"');
+    assert.equal(unknown.querySelector('#inq-project option[selected]'), null, 'an unpublished project is never chosen');
+    assert.equal(unknown.querySelector(`#inq-project option[value="${project.draft.slug}"]`), null, 'nor offered');
   });
 
   test('answers sent back keep their values, and each message is tied to its field', async () => {
@@ -246,38 +252,39 @@ describe('the form on the page (§6.3)', () => {
     assert.equal(doc.querySelector('#inq-name').hasAttribute('aria-invalid'), false);
 
     // Another page's leftovers stay put for that page.
-    const elsewhere = { inquiryForm: { ...session, path: '/get-involved/nonprofits', values: {}, errors: { name: 'name' }, at: Date.now() } };
+    const elsewhere = { inquiryForm: { ...session, path: '/get-involved/donate', values: {}, errors: { name: 'name' }, at: Date.now() } };
     const other = await renderForm({ session: elsewhere });
     assert.ok(other.querySelector('#inquiry-errors').hasAttribute('hidden'));
     assert.ok(elsewhere.inquiryForm, 'not consumed by another page');
   });
 
-  test('"Help with this project" on a sample project shows its "Example" badge (§2.3)', async () => {
+  test('a sample project is marked "Example" in the project list (§2.3)', async () => {
     const doc = await renderForm({ query: { project: project.example.slug } });
-    const line = doc.querySelector('.inquiry-form__project');
-    assert.match(line.text, /Sample canoe library/);
-    const badge = line.querySelector('.badge--example');
-    assert.ok(badge, 'the badge is next to the project name');
-    assert.equal(badge.getAttribute('data-cms-key'), 'global.example_badge', 'the one editable "Example" wording');
-    assert.equal(badge.text, 'Example');
+    const option = doc.querySelector('#inq-project option[selected]');
+    assert.equal(option.getAttribute('value'), project.example.slug);
+    assert.equal(option.text, 'Sample canoe library');
+    assert.equal(option.parentNode.rawTagName, 'optgroup', 'sample projects are grouped');
+    assert.equal(option.parentNode.getAttribute('label'), 'Example', 'under the one editable "Example" wording');
 
-    // With example data hidden the sample project is not named at all.
+    // With example data hidden the sample project is not offered at all.
     await setSettings({ show_example_data: false }, settingsAdmin);
     try {
       const hidden = await renderForm({ query: { project: project.example.slug } });
-      assert.equal(hidden.querySelector('.inquiry-form__project'), null);
+      assert.equal(hidden.querySelector(`#inq-project option[value="${project.example.slug}"]`), null);
+      assert.equal(hidden.querySelector('#inq-project option[selected]'), null);
     } finally {
       await setSettings({ show_example_data: true }, settingsAdmin);
     }
   });
 
-  test('only the seven §5.2 kinds are offered, even after another is added on the Data screen', async () => {
+  test('only the six §5.2 kinds other than "Other" are offered, even after another is added on the Data screen', async () => {
     const [press] = await db('inquiry_types').insert({ key: 'press', label: 'Journalist or media', sort_order: 99 }).returning('id');
     clearInquiryLookups();
     try {
       const doc = await renderForm({});
       assert.equal(doc.querySelector('#inq-type-press'), null, 'a kind the server would refuse is never offered');
-      assert.equal(doc.querySelectorAll('input[name=type]').length, 7);
+      assert.equal(doc.querySelectorAll('input[name=type]').length, 6);
+      assert.equal(doc.querySelector('#inq-type-other'), null, '"Other" stays a CRM relationship type only');
       const config = JSON.parse(doc.querySelector('#inquiry-form-config').text);
       assert.equal(config.types.press, undefined);
     } finally {
@@ -291,7 +298,7 @@ describe('sending the form (§6.3, §9.4)', () => {
   test('a valid inquiry is stored with its answers, then redirects back with the editable thank-you', async () => {
     const { res, visitor: v, sent } = await send({ email: '  Ana.Valid@Example.org ', project: project.published.slug });
     assert.equal(res.status, 303);
-    assert.equal(res.headers.location, '/get-involved/donate/nonprofits');
+    assert.equal(res.headers.location, '/get-involved/universities');
 
     const [inquiry] = await inquiriesFor('ana.valid@example.org');
     assert.ok(inquiry, 'stored under the normalized email');
@@ -301,7 +308,7 @@ describe('sending the form (§6.3, §9.4)', () => {
     assert.equal(inquiry.giving_range_id, rangeId);
     assert.equal(inquiry.consent_to_contact, true);
     assert.equal(inquiry.newsletter_opt_in, true);
-    assert.equal(inquiry.source_page, '/get-involved/donate/nonprofits');
+    assert.equal(inquiry.source_page, '/get-involved/universities');
     assert.equal(inquiry.project_id, project.published.id);
     assert.equal(inquiry.is_spam, false);
     assert.match(inquiry.ip_hash, /^[0-9a-f]{64}$/, 'a salted hash, never the address (§15)');
@@ -322,8 +329,36 @@ describe('sending the form (§6.3, §9.4)', () => {
     assert.equal(contact.newsletter_opt_in, true);
 
     // The flash shows once on the next page (§6.3 "friendly, editable success message").
-    const next = await v.a.get('/get-involved/donate/nonprofits').expect(200);
+    const next = await v.a.get('/get-involved/universities').expect(200);
     assert.match(next.text, /Thank you\. Your message has been sent/);
+  });
+
+  test('Contact sends a plain message: filed as "Other", and nothing about money, areas or organization is kept', async () => {
+    const email = uniqueEmail('contact');
+    // Everything the other modes ask is posted too, as a crafted post could; Contact keeps none of it.
+    const { res } = await send({ form_mode: 'contact', type: 'funder', email, source_page: '/contact', project: project.published.slug });
+    assert.equal(res.status, 303);
+    assert.equal(res.headers.location, '/contact');
+    const [inquiry] = await inquiriesFor(email);
+    assert.ok(inquiry, 'stored');
+    const type = await db('inquiry_types').where({ id: inquiry.inquiry_type_id }).first('key');
+    assert.equal(type.key, 'other');
+    assert.equal(inquiry.giving_range_id, null);
+    assert.equal(inquiry.organization_and_role, null);
+    assert.equal(inquiry.newsletter_opt_in, false);
+    assert.equal(inquiry.project_id, null);
+    assert.equal(inquiry.country_code, 'US');
+    assert.equal(await db('inquiry_pillars').where({ inquiry_id: inquiry.id }).count('* as n').first().then((r) => Number(r.n)), 0);
+    assert.equal(await db('inquiry_support_types').where({ inquiry_id: inquiry.id }).count('* as n').first().then((r) => Number(r.n)), 0);
+    const record = await db('crm_records').where({ id: inquiry.record_id }).first();
+    assert.equal(record.relationship_type, 'other');
+    assert.equal(record.record_kind, 'individual');
+
+    // Only name, email, country, message and consent are needed.
+    const minimal = uniqueEmail('contact-min');
+    const ok = await send({ form_mode: 'contact', type: '', email: minimal, phone: '', organization: '', role: '', state: '', country: 'SB', pillars: [], support: [], giving_range: '', newsletter: '', source_page: '/contact' });
+    assert.equal(ok.res.headers.location, '/contact');
+    assert.equal((await inquiriesFor(minimal)).length, 1);
   });
 
   test('the auto-reply goes to the visitor and the notification to staff, with minimal data (§13, §15)', async () => {
@@ -404,7 +439,7 @@ describe('required fields (§6.3, §21.1 #11)', () => {
     const email = over.email ?? uniqueEmail('invalid');
     const { res, visitor: v } = await send({ ...over, email });
     assert.equal(res.status, 303);
-    assert.equal(res.headers.location, `${over.source_page ?? '/get-involved/donate/nonprofits'}#inquiry-errors`);
+    assert.equal(res.headers.location, `${over.source_page ?? '/get-involved/universities'}#inquiry-errors`);
     const kept = await keptForm(v.sid);
     assert.deepEqual(Object.keys(kept.errors), expectedErrors);
     assert.equal((await inquiriesFor(email)).length, 0, 'nothing stored');
@@ -427,13 +462,15 @@ describe('required fields (§6.3, §21.1 #11)', () => {
   });
 
   test('organization and role: required unless donor or volunteer/mentor', async () => {
-    for (const type of ['funder', 'business', 'nonprofit', 'other']) {
+    for (const type of ['funder', 'business', 'nonprofit']) {
       await expectSentBack({ type, organization: '', role: '' }, ['organization', 'role']);
     }
+    // "Other" is no longer a choice, so it is refused like any unknown kind.
+    await expectSentBack({ type: 'other' }, ['type']);
     for (const type of ['donor', 'volunteer_mentor']) {
       const email = uniqueEmail(type);
       const { res } = await send({ type, email, organization: '', role: '' });
-      assert.equal(res.headers.location, '/get-involved/donate/nonprofits');
+      assert.equal(res.headers.location, '/get-involved/universities');
       const [inquiry] = await inquiriesFor(email);
       assert.equal(inquiry.organization_and_role, null);
       const record = await db('crm_records').where({ id: inquiry.record_id }).first();
@@ -508,7 +545,7 @@ describe('spam controls (§15)', () => {
     const email = uniqueEmail('spam');
     const { res, visitor: v } = await send({ ...over, email });
     assert.equal(res.status, 303, 'a script sees the same answer as a person');
-    assert.equal(res.headers.location, '/get-involved/donate/nonprofits');
+    assert.equal(res.headers.location, '/get-involved/universities');
     const [inquiry] = await inquiriesFor(email);
     assert.ok(inquiry, 'suspected spam is stored, never dropped');
     assert.equal(inquiry.is_spam, true);
@@ -721,7 +758,7 @@ describe('CRM intake (§9.4, §21.1 #9)', () => {
     await db('inquiry_types').where({ key: 'donor' }).update({ default_owner_id: owner.id });
     try {
       const address = uniqueEmail('borrowed');
-      await send({ email: address, type: 'other', name: 'BUY CHEAP PILLS', organization: 'Spam Inc', role: 'Bot', phone: '000', website: 'https://pills.example', giving_range: undefined });
+      await send({ email: address, type: 'business', name: 'BUY CHEAP PILLS', organization: 'Spam Inc', role: 'Bot', phone: '000', website: 'https://pills.example', giving_range: undefined });
       const [spam] = await inquiriesFor(address);
       assert.equal(spam.is_spam, true);
 
@@ -775,5 +812,81 @@ describe('CRM intake (§9.4, §21.1 #9)', () => {
     const ok = await receiveInquiry({ ...base, consent: true });
     assert.equal(ok.status, 'created');
     assert.equal(ok.newRecord, true);
+  });
+});
+
+// ---------------------------------------------------------------------------------
+// The form's modes (team request, 2026-12-01)
+
+describe('Donate and Get involved: the form in steps, and with every kind laid out', () => {
+  let ways;
+  before(async () => {
+    const { syncRegistry } = await import('../../src/services/cms.js');
+    await syncRegistry();
+    ways = await db('content_list_items as i')
+      .join('content_lists as l', 'l.id', 'i.list_id')
+      .where({ 'l.key': 'donate.ways.items', 'i.status': 'published' })
+      .orderBy(['i.sort_order', 'i.id'])
+      .pluck('i.id');
+    assert.equal(ways.length, 4, 'the four starting ways to give');
+  });
+
+  /** Send the form and expect it back with exactly these fields to fix, nothing stored. */
+  async function expectSentBack(over, expectedErrors) {
+    const email = over.email ?? uniqueEmail('invalid');
+    const { res, visitor: v } = await send({ ...over, email });
+    assert.equal(res.status, 303);
+    assert.equal(res.headers.location, `${over.source_page ?? '/get-involved/universities'}#inquiry-errors`);
+    const kept = await keptForm(v.sid);
+    assert.deepEqual(Object.keys(kept.errors), expectedErrors);
+    assert.equal((await inquiriesFor(email)).length, 0, 'nothing stored');
+    return kept;
+  }
+
+  /** A donor on the Donate page: no areas or support boxes, a project and ways to give. */
+  const donation = (over = {}) => ({
+    form_mode: 'donate',
+    type: 'donor',
+    organization: '',
+    role: '',
+    pillars: undefined,
+    support: undefined,
+    project: project.published.slug,
+    ways: [String(ways[0]), String(ways[3])],
+    source_page: '/get-involved/donate',
+    ...over,
+  });
+
+  test('a donation names the project, keeps the ways to give and takes the area from the project', async () => {
+    const email = uniqueEmail('donate');
+    const { res } = await send(donation({ email }));
+    assert.equal(res.status, 303);
+    assert.equal(res.headers.location, '/get-involved/donate');
+    const [inquiry] = await inquiriesFor(email);
+    assert.equal(inquiry.project_id, project.published.id);
+    assert.equal(inquiry.ways_to_give, 'One-time gift; In-kind or skills');
+    const pillars = await db('inquiry_pillars as ip').join('pillars as p', 'p.id', 'ip.pillar_id').where('ip.inquiry_id', inquiry.id).pluck('p.key');
+    assert.deepEqual(pillars, ['basic_needs'], 'the water project’s area');
+    assert.equal((await db('inquiry_support_types').where({ inquiry_id: inquiry.id })).length, 0);
+  });
+
+  test('"Where it\'s needed most" is a gift to SRCA with no project', async () => {
+    const email = uniqueEmail('general');
+    const { res } = await send(donation({ email, project: '_general' }));
+    assert.equal(res.headers.location, '/get-involved/donate');
+    const [inquiry] = await inquiriesFor(email);
+    assert.equal(inquiry.project_id, null);
+    assert.equal(inquiry.ways_to_give, 'One-time gift; In-kind or skills');
+  });
+
+  test('Donate needs a project (or needed most) and at least one way to give', async () => {
+    await expectSentBack(donation({ project: '', ways: undefined }), ['project', 'ways']);
+    await expectSentBack(donation({ ways: ['999999999'] }), ['ways']);
+    await expectSentBack(donation({ project: project.draft.slug }), ['project']);
+  });
+
+  test('the standard form still needs areas and support; Get involved needs a kind chosen', async () => {
+    await expectSentBack({ pillars: undefined, support: undefined }, ['pillars', 'support']);
+    await expectSentBack({ form_mode: 'open', type: undefined }, ['type']);
   });
 });

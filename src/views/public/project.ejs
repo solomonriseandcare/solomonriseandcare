@@ -17,9 +17,9 @@
 <% if (p.isExample) { -%>
       <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
 <% } -%>
-      <%- cms.text(`project_board.status.${p.status}`, { attrs: { class: `badge badge--${p.status}` } }) %>
+      <%- cms.text(`project_card.status.${p.status}`, { attrs: { class: `badge badge--${p.status}` } }) %>
 <% if (p.featured) { -%>
-      <span class="badge project-card__featured"><%- cms.text('project_board.card.featured') %></span>
+      <span class="badge project-card__featured"><%- cms.text('project_card.featured') %></span>
 <% } -%>
     </p>
     <h1 class="page-hero__title"<%- cms.source('project', p.id) %>><%= p.name %></h1>
@@ -27,7 +27,9 @@
     <p class="page-hero__intro"<%- cms.source('project', p.id) %>><%= p.summary %></p>
 <% } -%>
     <ul class="pill-row page-hero__pills">
-      <li><span class="pill"<%- cms.source('focus_area', p.focus.id) %>><%= p.focus.name %></span></li>
+<% for (const t of p.tags ?? []) { -%>
+      <li><span class="pill"<%- cms.source('project_tag', t.id) %>><%= t.name %></span></li>
+<% } -%>
       <li><span class="pill"<%- cms.source('project', p.id) %>><%= p.area %></span></li>
     </ul>
     <p class="page-hero__pills button-row"><%- cms.text('project.help.label', { tag: 'a', attrs: { href: p.helpHref, class: 'button button--primary' } }) %></p>
@@ -44,10 +46,10 @@
 <% } -%>
     <%- include('../partials/public/data/progress', { progress: p.progress, id: `progress-${p.id}` }) %>
 <% if (p.nextDueText) { -%>
-    <%- cms.text('project_board.card.next_due', { tag: 'p', attrs: { class: 'as-of' }, vars: { month: p.nextDueText } }) %>
+    <%- cms.text('project_card.next_due', { tag: 'p', attrs: { class: 'as-of' }, vars: { month: p.nextDueText } }) %>
 <% } -%>
 <% if (p.lastUpdateText) { -%>
-    <%- cms.text('project_board.card.last_update', { tag: 'p', attrs: { class: 'as-of' }, vars: { date: p.lastUpdateText } }) %>
+    <%- cms.text('project_card.last_update', { tag: 'p', attrs: { class: 'as-of' }, vars: { date: p.lastUpdateText } }) %>
 <% } -%>
   </div>
 </section>
@@ -103,6 +105,9 @@
   </div>
 </section>
 
+<%# Results show once the project has approved figures; until then the section is left
+    out (the site editor still shows it, so its empty-state text can be edited). -%>
+<% if (results.length || cms.mode === 'edit') { -%>
 <section class="section section--sand" aria-labelledby="project-results-heading">
   <div class="wrap">
     <%- cms.text('project.results.heading', { tag: 'h2', attrs: { id: 'project-results-heading' } }) %>
@@ -117,6 +122,7 @@
 <% } -%>
   </div>
 </section>
+<% } -%>
 
 <% if (photos.length) { -%>
 <section class="section" aria-labelledby="project-photos-heading">

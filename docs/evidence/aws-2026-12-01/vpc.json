@@ -1,0 +1,8 @@
+{
+    "VpcId": "vpc-02100044d1ae66a2b",
+    "IsDefault": false,
+    "PrimaryIPv4": "10.42.0.0/16",
+    "AssociatedIPv4CIDRs": [
+        "10.42.0.0/16"
+    ]
+}

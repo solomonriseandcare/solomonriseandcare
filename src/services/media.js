@@ -441,8 +441,12 @@ const clearableText = (max) =>
 
 function actorOf(user, req) {
   const actor = user ?? req?.user ?? null;
-  if (!actor?.id) throw new Error('media library changes need the staff member making them');
-  return actor;
+  if (actor?.id) return actor;
+  // A command-line script (audit.js scriptRequest) is no staff member: what it adds has
+  // no uploader, and its audit rows carry the script's label. It holds no role, so
+  // anything that asks can() is refused.
+  if (req?.actorLabel) return { id: null, roles: [] };
+  throw new Error('media library changes need the staff member making them');
 }
 
 /**
@@ -809,7 +813,8 @@ export function checkLibraryUpload(data, thumb = null) {
   return { kind: 'site_image', info, thumbInfo };
 }
 
-const uploadFieldsSchema = z.object({
+/** A library upload's text fields (also checked by scripts/load-client-content.mjs before it writes anything). */
+export const uploadFieldsSchema = z.object({
   altText: clearableText(500),
   caption: clearableText(500),
   credit: clearableText(200),

@@ -1,12 +1,12 @@
 // The public top bar's menus (§6.1, §21.2 "the dropdown menus work with hover, click
-// and keyboard, including the Donate flyout"), checked against the spec's own words:
+// and keyboard"), checked against the spec's own words. Donate has had no flyout since
+// the team's request of 2026-12-01: it is a plain item in Get involved's menu.
 //   - parent labels are real links; a separate chevron button with aria-expanded and
 //     aria-controls opens each menu for keyboard and touch users;
 //   - on pointer devices hover opens after 120 ms and closes 300 ms after the pointer
 //     leaves, and a menu stays open while it is hovered (WCAG 1.4.13: dismissible,
 //     hoverable, persistent);
 //   - Escape closes a menu and returns focus to its trigger;
-//   - on desktop the Donate flyout opens to the side;
 //   - at 760 px and below, "Menu" opens a full-height panel with the same structure as
 //     expandable groups, and focus is trapped while it is open (Pixel 7).
 // Timings are measured inside the page from the pointer events and class changes
@@ -20,15 +20,14 @@ const MENUS = {
   getInvolved: {
     id: 'site-menu-get-involved',
     href: '/get-involved',
-    children: ['/get-involved/donate', '/get-involved/universities', '/get-involved/nonprofits', '/get-involved/project-board'],
+    children: ['/get-involved', '/get-involved/universities'],
   },
-  donate: { id: 'site-menu-donate', href: '/get-involved/donate', children: ['/get-involved/donate/individuals', '/get-involved/donate/businesses', '/get-involved/donate/nonprofits'] },
 };
 
 const menu = (page, m) => page.locator(`#${m.id}`);
 const toggle = (page, m) => page.locator(`button[aria-controls="${m.id}"]`);
 const parentLink = (page, m) => page.locator(`li:has(> #${m.id}) > .site-nav__row > a`);
-/** The menu's own links, not those of a submenu inside it. */
+/** The menu's own links. */
 const ownLinks = (page, m) => page.locator(`#${m.id} > li > a, #${m.id} > li > .site-nav__row > a`);
 
 /** Record pointer events and open/close changes on a menu's item, timed in the page. */
@@ -62,6 +61,8 @@ test.describe('desktop menus (§6.1)', () => {
       await expect(toggle(page, m)).toHaveAttribute('aria-expanded', 'false');
       expect(await ownLinks(page, m).evaluateAll((as) => as.map((a) => a.getAttribute('href')))).toEqual(m.children);
     }
+    // Donate has no menu of its own.
+    await expect(page.locator('#site-menu-donate')).toHaveCount(0);
     // No Home item in the menu: the logo is the way home.
     await expect(page.locator('.site-nav__list--start')).toHaveCount(0);
     await expect(page.locator('.site-top__logo')).toHaveAttribute('href', '/');
@@ -183,70 +184,6 @@ test.describe('desktop menus (§6.1)', () => {
     await expect(menu(page, MENUS.about)).toBeHidden();
     await expect(menu(page, MENUS.getInvolved)).toBeVisible();
   });
-
-  test('the Donate flyout: keyboard opens it to the side, Escape closes the innermost menu first', async ({ page }) => {
-    const gi = toggle(page, MENUS.getInvolved);
-    const donate = toggle(page, MENUS.donate);
-    await gi.focus();
-    await page.keyboard.press('Enter');
-    await expect(menu(page, MENUS.getInvolved)).toBeVisible();
-    await donate.focus();
-    await page.keyboard.press('Enter');
-    await expect(menu(page, MENUS.donate)).toBeVisible();
-    await expect(donate).toHaveAttribute('aria-expanded', 'true');
-    expect(await ownLinks(page, MENUS.donate).evaluateAll((as) => as.map((a) => a.getAttribute('href')))).toEqual(MENUS.donate.children);
-
-    // §6.1: "On desktop the Donate flyout opens to the side", level with its row.
-    const card = await menu(page, MENUS.getInvolved).boundingBox();
-    const flyout = await menu(page, MENUS.donate).boundingBox();
-    const row = await page.locator(`li:has(> #${MENUS.donate.id}) > .site-nav__row`).boundingBox();
-    const beside = flyout.x + flyout.width <= card.x + 2 || flyout.x >= card.x + card.width - 2;
-    expect(beside, `flyout ${JSON.stringify(flyout)} sits beside the menu ${JSON.stringify(card)}`).toBe(true);
-    expect(Math.abs(flyout.y - row.y), 'level with the Donate row').toBeLessThan(row.height);
-    for (const href of MENUS.donate.children) await expect(page.locator(`#${MENUS.donate.id} a[href="${href}"]`)).toBeInViewport();
-
-    // Into the flyout and back out with Escape, one level at a time.
-    await page.keyboard.press('Tab');
-    await expect(page.locator(`#${MENUS.donate.id} a[href="${MENUS.donate.children[0]}"]`)).toBeFocused();
-    await page.keyboard.press('Escape');
-    await expect(menu(page, MENUS.donate)).toBeHidden();
-    await expect(donate).toBeFocused();
-    await expect(menu(page, MENUS.getInvolved)).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(menu(page, MENUS.getInvolved)).toBeHidden();
-    await expect(gi).toBeFocused();
-  });
-
-  test('the Donate flyout opens by hover and by its chevron, and stays open while the pointer is in it', async ({ page }) => {
-    await parentLink(page, MENUS.getInvolved).hover();
-    await expect(menu(page, MENUS.getInvolved)).toBeVisible();
-    await parentLink(page, MENUS.donate).hover();
-    await expect(menu(page, MENUS.donate)).toBeVisible();
-    await page.locator(`#${MENUS.donate.id} a[href="/get-involved/donate/nonprofits"]`).hover();
-    await page.waitForTimeout(600);
-    await expect(menu(page, MENUS.donate)).toBeVisible();
-    await expect(menu(page, MENUS.getInvolved)).toBeVisible();
-    // Leaving everything closes both.
-    await page.mouse.move(700, 800);
-    await expect(menu(page, MENUS.getInvolved)).toBeHidden();
-    await expect(menu(page, MENUS.donate)).toBeHidden();
-
-    // The chevron, by mouse: open, then close the flyout, the outer menu staying.
-    await toggle(page, MENUS.getInvolved).click();
-    await toggle(page, MENUS.donate).click();
-    await expect(menu(page, MENUS.donate)).toBeVisible();
-    await expect(toggle(page, MENUS.donate)).toHaveAttribute('aria-expanded', 'true');
-    await page.mouse.move(700, 800);
-    await page.waitForTimeout(500);
-    await expect(menu(page, MENUS.donate)).toBeVisible();
-    await toggle(page, MENUS.donate).click();
-    await expect(menu(page, MENUS.donate)).toBeHidden();
-    await expect(menu(page, MENUS.getInvolved)).toBeVisible();
-    // Following a flyout link goes there.
-    await toggle(page, MENUS.donate).click();
-    await page.locator(`#${MENUS.donate.id} a[href="/get-involved/donate/businesses"]`).click();
-    await expect(page).toHaveURL(/\/get-involved\/donate\/businesses$/);
-  });
 });
 
 test.describe('the phone Menu panel (§6.1, Pixel 7)', () => {
@@ -282,12 +219,11 @@ test.describe('the phone Menu panel (§6.1, Pixel 7)', () => {
     await expect(menu(page, MENUS.about)).toBeVisible();
     await expect(toggle(page, MENUS.about)).toHaveAttribute('aria-expanded', 'true');
     await toggle(page, MENUS.getInvolved).tap();
-    await toggle(page, MENUS.donate).tap();
-    for (const href of MENUS.donate.children) await expect(page.locator(`#${MENUS.donate.id} a[href="${href}"]`)).toBeVisible();
+    for (const href of MENUS.getInvolved.children) await expect(page.locator(`#${MENUS.getInvolved.id} a[href="${href}"]`)).toBeVisible();
 
     // Following a link inside the panel goes there.
-    await page.locator(`#${MENUS.donate.id} a[href="/get-involved/donate/individuals"]`).tap();
-    await expect(page).toHaveURL(/\/get-involved\/donate\/individuals$/);
+    await page.locator(`#${MENUS.getInvolved.id} a[href="/get-involved/universities"]`).tap();
+    await expect(page).toHaveURL(/\/get-involved\/universities$/);
     await expect(page.locator('#site-nav')).toBeHidden();
   });
 

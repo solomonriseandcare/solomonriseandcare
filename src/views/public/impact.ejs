@@ -1,5 +1,5 @@
-<%# Our impact: the heading over a darkened photo, three headline figures, every
-    published project with its tags and a filter by tag (section id "our-work": the
+<%# Our impact: the heading over a darkened photo that fades into the three headline
+    figures (one per area of work), every published project with its tags and a filter by tag (section id "our-work": the
     footer's Our work link lands there), then recent stories. Data comes from
     impactData() in src/routes/public.js.
     The tag chips are plain links (?tag=…) answered by the server, so they work without
@@ -72,6 +72,9 @@
   </div>
 </section>
 
+<%# Stories show once there are some; until then the section is left out (the site
+    editor still shows it, so its empty-state text can be edited). -%>
+<% if (stories.length || cms.mode === 'edit') { -%>
 <section class="section section--sand" aria-labelledby="impact-stories-heading">
   <div class="wrap">
     <%- cms.text('impact.stories.heading', { tag: 'h2', attrs: { id: 'impact-stories-heading' } }) %>
@@ -86,4 +89,5 @@
 <% } -%>
   </div>
 </section>
+<% } -%>
 <script type="application/json" id="impact-data"><%- jsonForScript({ countTemplate: cms.value('impact.projects.count') }) %></script>

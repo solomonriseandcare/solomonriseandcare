@@ -1,41 +1,16 @@
-<%# Donate (§6.3): "Why give", Ways to give (no amounts), the three path cards and the
-    note that this site takes no payments (§2.4). The "Give online" button appears only
-    when Settings → "Online giving link" holds an https address (givingLink, checked
-    by donateData() in src/routes/public.js); it leaves the site, so it carries
-    rel="noopener", an external-link icon and a hidden "opens another website" hint.
-    It stays in the same tab, so the Back button still returns here. -%>
-<%
-  const ways = cms.list('donate.ways.items');
-  const paths = cms.list('donate.paths.items');
--%>
+<%# Donate (§6.3): the note that this site takes no payments (§2.4), then one form in
+    three steps (team request, 2026-12-01): sponsor a project featured on the home map
+    or give where it's needed most, choose one or more ways to give, then the donor's
+    details. The steps are the shared inquiry form in its 'donate' mode (the route sets
+    formMode; donateData() in src/routes/public.js passes the featured projects).
+    The "Give online" button appears only when Settings → "Online giving link" holds an
+    https address (givingLink, checked by donateData()); it leaves the site, so it
+    carries rel="noopener", an external-link icon and a hidden "opens another website"
+    hint. It stays in the same tab, so the Back button still returns here. -%>
 <%- include("../partials/public/page-hero", { hero }) %>
 
-<section class="section" aria-labelledby="donate-why-heading">
-  <div class="wrap">
-    <%- cms.text('donate.why.heading', { tag: 'h2', attrs: { id: 'donate-why-heading' } }) %>
-    <%- cms.rich('donate.why.body', { attrs: { class: 'prose lede' } }) %>
-  </div>
-</section>
-
-<section class="section section--sand" aria-labelledby="donate-ways-heading">
-  <div class="wrap">
-    <%- cms.text('donate.ways.heading', { tag: 'h2', attrs: { id: 'donate-ways-heading' } }) %>
-    <ul class="ways">
-<% for (const item of ways) { -%>
-      <li class="ways__item">
-        <%- cms.text(`${item.key}.title`, { tag: 'p', attrs: { class: 'ways__title' } }) %>
-<% if (item.fields.text || editMode) { -%>
-        <%- cms.text(`${item.key}.text`, { tag: 'p', attrs: { class: 'ways__text' } }) %>
-<% } -%>
-      </li>
-<% } -%>
-    </ul>
-  </div>
-</section>
-
-<section class="section" aria-labelledby="donate-paths-heading">
-  <div class="wrap stack">
-    <%- cms.text('donate.paths.heading', { tag: 'h2', attrs: { id: 'donate-paths-heading' } }) %>
+<section class="section" id="message-form" aria-label="<%= cms.value('donate.form.label') %>">
+  <div class="wrap form-section stack">
     <div class="notice giving-note">
       <%- cms.text('donate.note.body', { tag: 'p', attrs: { class: 'giving-note__main' } }) %>
 <% if (cms.value('donate.note.questions') || editMode) { -%>
@@ -47,20 +22,6 @@
       </p>
 <% } -%>
     </div>
-    <ul class="card-grid card-list">
-<% for (const item of paths) { -%>
-      <li class="content-card">
-        <div class="content-card__body">
-          <%- cms.text(`${item.key}.title`, { tag: 'h3', attrs: { class: 'content-card__title', id: `donate-path-${item.id}` } }) %>
-<% if (item.fields.text || editMode) { -%>
-          <%- cms.text(`${item.key}.text`, { tag: 'p' }) %>
-<% } -%>
-          <div class="content-card__footer">
-            <%- cms.link(`${item.key}.link`, { attrs: { class: 'button button--primary', 'aria-describedby': `donate-path-${item.id}` } }) %>
-          </div>
-        </div>
-      </li>
-<% } -%>
-    </ul>
+    <%- include('../partials/public/inquiry-form') %>
   </div>
 </section>

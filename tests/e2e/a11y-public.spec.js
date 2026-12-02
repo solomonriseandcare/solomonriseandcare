@@ -1,7 +1,7 @@
 // axe on every public page (§16 "zero serious or critical violations", §21.2, §22),
 // on a phone (Pixel 7) and on a desktop, plus the states that only appear after an
-// interaction: the open menus and Donate flyout, the phone Menu panel, the inquiry
-// form showing its errors, and the 404 page.
+// interaction: the open menus, the phone Menu panel, the inquiry form showing its
+// errors, and the 404 page.
 //
 // "Every public page" is found the way a visitor finds them: by following the site's
 // own links from Home and the sign-in page (helpers/site-pages.js), so each project and
@@ -34,16 +34,10 @@ const SECTION_6_3 = [
   '/our-work/education',
   '/our-work/basic-needs',
   '/our-work/job-creation',
-  '/our-businesses',
   '/contact',
   '/get-involved',
   '/get-involved/donate',
-  '/get-involved/donate/individuals',
-  '/get-involved/donate/businesses',
-  '/get-involved/donate/nonprofits',
   '/get-involved/universities',
-  '/get-involved/nonprofits',
-  '/get-involved/project-board',
   '/privacy',
   '/accessibility',
   '/login',
@@ -56,8 +50,8 @@ let found = null;
 async function publicPages(request) {
   if (found) return found;
   const { pages } = await discoverPages({
-    // Nothing links to the Our work pages any more, so the crawl starts there too.
-    start: ['/', '/login', '/invite', '/our-work/education', '/our-work/basic-needs', '/our-work/job-creation'],
+    // Nothing links to the Our work pages or Donate any more, so the crawl starts there too.
+    start: ['/', '/login', '/invite', '/our-work/education', '/our-work/basic-needs', '/our-work/job-creation', '/get-involved/donate'],
     get: async (path) => {
       const res = await request.get(path);
       const html = (res.headers()['content-type'] ?? '').includes('text/html') && res.ok() ? await res.text() : null;
@@ -109,22 +103,21 @@ test.describe('every public page on a phone (Pixel 7)', () => {
     expect(await scanAll(page, request)).toEqual([]);
   });
 
-  test('the open Menu panel, with its groups and the Donate group expanded', async ({ page }) => {
+  test('the open Menu panel, with its groups expanded', async ({ page }) => {
     const log = scanLog(test.info());
     await page.goto('/about');
     await page.locator('button[data-nav-open]').tap();
     await page.locator('button[aria-controls="site-menu-about"]').tap();
     await page.locator('button[aria-controls="site-menu-get-involved"]').tap();
-    await page.locator('button[aria-controls="site-menu-donate"]').tap();
-    await expect(page.locator('#site-menu-donate')).toBeVisible();
+    await expect(page.locator('#site-menu-get-involved')).toBeVisible();
     expect(await log.scan(page, 'the Menu panel open')).toEqual([]);
     expect(await smallTargets(page), 'targets in the open panel').toEqual([]);
     await log.report();
   });
 
-  test('the inquiry form showing its errors', async ({ page }) => {
+  test('the inquiry form showing its errors, on Donate with its steps', async ({ page }) => {
     const log = scanLog(test.info());
-    await page.goto('/get-involved/donate/individuals');
+    await page.goto('/get-involved/donate');
     await page.locator('#inquiry-form button[type="submit"]').click();
     await expect(page.locator('#inquiry-errors')).toBeVisible();
     expect(await log.scan(page, 'the inquiry form with its errors')).toEqual([]);
@@ -139,7 +132,7 @@ test.describe('every public page on a desktop', () => {
     expect(await scanAll(page, request)).toEqual([]);
   });
 
-  test('the open About and Get involved menus and the Donate flyout', async ({ page }) => {
+  test('the open About and Get involved menus', async ({ page }) => {
     const log = scanLog(test.info());
     await page.goto('/contact');
     await expect(page.locator('html.js')).toHaveCount(1);
@@ -147,9 +140,8 @@ test.describe('every public page on a desktop', () => {
     await expect(page.locator('#site-menu-about')).toBeVisible();
     expect(await log.scan(page, 'About open')).toEqual([]);
     await page.locator('button[aria-controls="site-menu-get-involved"]').click();
-    await page.locator('button[aria-controls="site-menu-donate"]').click();
-    await expect(page.locator('#site-menu-donate')).toBeVisible();
-    expect(await log.scan(page, 'Get involved and the Donate flyout open')).toEqual([]);
+    await expect(page.locator('#site-menu-get-involved')).toBeVisible();
+    expect(await log.scan(page, 'Get involved open')).toEqual([]);
     expect(await smallTargets(page), 'targets in the open menus').toEqual([]);
     await log.report();
   });

@@ -7,7 +7,9 @@
 import { pageBasics, heading, heroImage } from './_page.js';
 
 const PAGE = 'Our businesses';
-const PROFILE = 'Business pages (also the cards on Our businesses)';
+// Must match the 'Business pages' entry in PAGE_ORDER (src/services/approvals-website.js),
+// or the business pages drop out of Website → Edit pages.
+const PROFILE = 'Business pages';
 
 const stage = (key, text) => ({
   key: `businesses.stage.${key}`,
@@ -29,7 +31,7 @@ export const blocks = [
     heading: 'Our businesses',
     image: heroImage('businesses'),
   }),
-  { key: 'businesses.empty', page: PAGE, section: 'List of businesses', label: 'Message when no businesses are published yet', type: 'text', default: 'No published businesses yet.', maxLength: 160, required: true },
+  { key: 'businesses.empty', page: PAGE, section: 'List of businesses', label: 'Message when no businesses are published yet', type: 'text', default: 'SRCA’s first businesses, a café and shave ice shop and a farm, are being planned now. Each will be listed here when it opens.', maxLength: 160, required: true },
 
   {
     key: 'businesses.profile.meta_title',

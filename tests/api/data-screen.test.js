@@ -857,7 +857,7 @@ describe('what the Data screen leaves to the main screens (review findings)', ()
     assert.deepEqual(Object.keys(mailEntry.before).sort(), ['created_at', 'id', 'related_id', 'related_type', 'status', 'template_key']);
     assert.equal(mailEntry.before.status, 'failed', 'the non-personal values are kept');
     const appEntry = await db('audit_log').where({ action: 'data.delete', entity_type: 'applications', entity_id: String(doomed.id) }).first('before', 'after');
-    assert.deepEqual(Object.keys(appEntry.before).sort(), ['contact_id', 'id', 'problem_id', 'project_id', 'record_id', 'status']);
+    assert.deepEqual(Object.keys(appEntry.before).sort(), ['contact_id', 'id', 'kind', 'problem_id', 'project_id', 'record_id', 'status']);
     for (const e of [mailEntry, appEntry]) assert.doesNotMatch(JSON.stringify([e.before, e.after]), PRIVATE);
     // Nor does the entry's page.
     const page = await get(admin, `/admin/activity?entityType=email_log&entityId=${mail.id}`).expect(200);

@@ -55,13 +55,30 @@ async function firstLink(api, path, pattern) {
   return null;
 }
 
+/**
+ * Every link on `path` whose address matches `pattern`, in page order ([] if none).
+ * @param {import('@playwright/test').APIRequestContext} api
+ */
+async function allLinks(api, path, pattern) {
+  const res = await api.get(BASE + path);
+  if (!res.ok()) return [];
+  const html = await res.text();
+  return [...new Set([...html.matchAll(/href="([^"#?]+)"/g)].map((m) => m[1]).filter((h) => pattern.test(h)))];
+}
+
 /** @param {import('@playwright/test').Browser} browser */
 async function pageList(browser) {
   const pages = PUBLIC_PAGE_PATHS.map((path) => ({ path, kind: 'public' }));
   for (const slug of PILLAR_SLUGS) pages.push({ path: `/our-work/${slug}`, kind: 'public' });
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true });
   const project = await firstLink(ctx.request, '/our-work/education', /^\/projects\/[a-z0-9-]+$/);
-  const business = await firstLink(ctx.request, '/our-businesses', /^\/our-businesses\/[a-z0-9-]+$/);
+  // The Our businesses list redirects to Our impact (DECISIONS §49); a business page is
+  // linked from its project, so look through the job creation projects for one.
+  let business = null;
+  for (const slug of await allLinks(ctx.request, '/our-work/job-creation', /^\/projects\/[a-z0-9-]+$/)) {
+    business = await firstLink(ctx.request, slug, /^\/our-businesses\/[a-z0-9-]+$/);
+    if (business) break;
+  }
   const apply = await firstLink(ctx.request, '/get-involved/universities', /^\/get-involved\/universities\/apply\/[a-z0-9-]+$/);
   await ctx.close();
   for (const [found, what] of [

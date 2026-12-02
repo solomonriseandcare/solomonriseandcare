@@ -137,6 +137,7 @@ router.get(UNIVERSITIES_PATH, async (req, res, next) => {
  */
 export const APPLY_FIELDS = Object.freeze([
   'closed',
+  'changed',
   'name',
   'email',
   'team_name',
@@ -150,7 +151,9 @@ export const APPLY_FIELDS = Object.freeze([
   'requested_amount',
   'proposed_start',
   'proposed_end',
+  'work_link',
   'proposal',
+  'work',
   'consent',
 ]);
 
@@ -166,7 +169,16 @@ const isRealDay = (s) => DAY.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z
 // comes back under its date box with the answers kept, not as the error page.
 const isProposedDay = (s) => isRealDay(s) && inDateRange(s);
 
-const applySchema = z
+// A link to a team's work: a plain web address.
+const WORK_LINK = /^https?:\/\/[^\s<>"]+\.[^\s<>"]+$/i;
+
+/**
+ * The form's check for a problem of this kind (services/portal.js problemKind): an
+ * application asks for the team size, the amount and the dates; a submission of
+ * finished work asks for none of them and may carry a link instead.
+ * @param {'application'|'submission'} kind
+ */
+const applySchema = (kind) => z
   .object({
     name: text(APPLICATION_LIMITS.name),
     email: text(APPLICATION_LIMITS.email),
@@ -182,19 +194,23 @@ const applySchema = z
     requested_amount: text(24).transform((v) => v.replace(/[\s,]/g, '').replace(/^(US)?\$/i, '')),
     proposed_start: text(10),
     proposed_end: text(10),
+    work_link: text(APPLICATION_LIMITS.workLink),
     consent: ticked,
   })
   .superRefine((v, ctx) => {
+    const apply = kind === 'application';
     const issue = (field) => ctx.addIssue({ code: 'custom', path: [field], message: field });
     for (const field of ['name', 'team_name', 'university', 'program', 'proposal_summary']) if (!v[field]) issue(field);
     if (!z.email().safeParse(v.email).success) issue('email');
     const size = Number(v.team_size);
-    if (!/^\d{1,3}$/.test(v.team_size) || size < 1 || size > APPLICATION_LIMITS.teamSize) issue('team_size');
+    if (apply && (!/^\d{1,3}$/.test(v.team_size) || size < 1 || size > APPLICATION_LIMITS.teamSize)) issue('team_size');
     if (!isCountryCode(v.country)) issue('country');
     else if (v.country === US_COUNTRY_CODE && !isUsStateCode(v.state)) issue('state');
-    if (!AMOUNT.test(v.requested_amount) || Number(v.requested_amount) > APPLICATION_LIMITS.amount) issue('requested_amount');
-    if (!isProposedDay(v.proposed_start)) issue('proposed_start');
-    if (!isProposedDay(v.proposed_end) || (isProposedDay(v.proposed_start) && v.proposed_end < v.proposed_start)) issue('proposed_end');
+    if (apply) {
+      if (!AMOUNT.test(v.requested_amount) || Number(v.requested_amount) > APPLICATION_LIMITS.amount) issue('requested_amount');
+      if (!isProposedDay(v.proposed_start)) issue('proposed_start');
+      if (!isProposedDay(v.proposed_end) || (isProposedDay(v.proposed_start) && v.proposed_end < v.proposed_start)) issue('proposed_end');
+    } else if (v.work_link && !WORK_LINK.test(v.work_link)) issue('work_link');
     if (!v.consent) issue('consent');
   });
 
@@ -229,6 +245,7 @@ function applyValues(body) {
     requested_amount: one(body.requested_amount, 24),
     proposed_start: one(body.proposed_start, 10),
     proposed_end: one(body.proposed_end, 10),
+    work_link: one(body.work_link, APPLICATION_LIMITS.workLink),
     consent: body.consent === '1',
   };
 }
@@ -280,14 +297,20 @@ router.post(`${APPLY_PATH}/:slug`, acceptingProblem, formsPerIp, applyUpload, fo
   const { problem } = res.locals;
   const body = req.body ?? {};
   const here = `${APPLY_PATH}/${problem.slug}`;
-  const parsed = applySchema.safeParse(body);
+  const submission = problem.kind === 'submission';
+  const parsed = applySchema(problem.kind).safeParse(body);
   const errors = parsed.success ? {} : applyErrorsFrom(parsed.error);
 
+  // An application's PDF is required; a submission's is optional, but its work must be
+  // shown somehow (a link, a PDF or both).
   const file = req.file;
   let fileOk = false;
   if (req.uploadError === 'LIMIT_FILE_SIZE') errors.proposal = 'proposal_size';
-  else if (req.uploadError || !file?.size) errors.proposal = 'proposal';
-  else if (file.size > APPLICATION_LIMITS.proposalBytes) errors.proposal = 'proposal_size';
+  else if (req.uploadError) errors.proposal = 'proposal';
+  else if (!file?.size) {
+    if (!submission) errors.proposal = 'proposal';
+    else if (!String(body.work_link ?? '').trim()) errors.work = 'work';
+  } else if (file.size > APPLICATION_LIMITS.proposalBytes) errors.proposal = 'proposal_size';
   else if (detectType(file.buffer) !== 'application/pdf') errors.proposal = 'proposal_type';
   else fileOk = true;
   // multer stops reading at a refused file, so the boxes after it (the consent tick)
@@ -307,7 +330,7 @@ router.post(`${APPLY_PATH}/:slug`, acceptingProblem, formsPerIp, applyUpload, fo
 
   if (Object.keys(errors).length > 0) {
     // A browser can't be handed a file back: say so when it was the one answer that was fine.
-    if (fileOk) errors.proposal = 'proposal_again';
+    if (fileOk) errors.proposal = submission ? 'work_again' : 'proposal_again';
     return sendBack(errors);
   }
 
@@ -325,30 +348,35 @@ router.post(`${APPLY_PATH}/:slug`, acceptingProblem, formsPerIp, applyUpload, fo
         problemId: problem.id,
         name: v.name,
         email: v.email,
+        kind: problem.kind,
         teamName: v.team_name,
         university: v.university,
         program: v.program,
         facultyAdvisor: v.faculty_advisor || null,
-        teamSize: Number(v.team_size),
+        // A submission asks for none of the funding answers; a stray one is not stored.
+        teamSize: submission ? null : Number(v.team_size),
         proposalSummary: v.proposal_summary,
-        requestedAmountUsd: Number(v.requested_amount),
-        proposedStart: v.proposed_start,
-        proposedEnd: v.proposed_end,
+        workLink: submission ? v.work_link || null : null,
+        requestedAmountUsd: submission ? null : Number(v.requested_amount),
+        proposedStart: submission ? null : v.proposed_start,
+        proposedEnd: submission ? null : v.proposed_end,
         countryCode: v.country,
         // The state is asked for US universities only; a stray answer is not stored.
         region: v.country === US_COUNTRY_CODE ? v.state : null,
         consent: true,
         sourcePage: here,
       },
-      { proposal: file.buffer, proposalName: file.originalname, ipHash: hashIp(req.ip), spamReason, req },
+      { proposal: fileOk ? file.buffer : null, proposalName: fileOk ? file.originalname : null, ipHash: hashIp(req.ip), spamReason, req },
     );
   } catch (err) {
     if (err instanceof HttpError && err.code === 'problem_closed') return sendBack({ closed: 'closed' });
+    if (err instanceof HttpError && err.code === 'problem_changed') return sendBack({ changed: 'changed' });
     throw err;
   }
 
   // Spam and a repeated send get the same thank-you (§15): a script learns nothing.
-  req.session.flash = { type: 'success', key: 'universities.apply.success', message: res.locals.cms.value('universities.apply.success') };
+  const successKey = submission ? 'universities.apply.submission_success' : 'universities.apply.success';
+  req.session.flash = { type: 'success', key: successKey, message: res.locals.cms.value(successKey) };
   return res.redirect(303, UNIVERSITIES_PATH);
 });
 

@@ -3,7 +3,9 @@
 This builds the production database once: `db/roles.sql`, then `db/schema.sql` and
 `db/seed.sql`, and `db/seed-demo.sql` for the demo (build spec §17.4). You run it from a
 CloudShell VPC environment, because the RDS instance is in private subnets and accepts
-connections only from `app-sg` and `cloudshell-sg`.
+connections only from `app-sg` and `cloudshell-sg`. The same bundle later changes the
+built database in place, one migration file at a time: see
+[Applying a migration](#applying-a-migration).
 
 Do this after the RDS instance `srca-prod-db` is available and **before the first app
 deploy**. The app writes to its tables when it starts, so it cannot run on an empty
@@ -24,6 +26,7 @@ It takes about 30 minutes. Most of that is waiting for CloudFormation.
 - [Step 7. Clean up](#step-7-clean-up)
 - [Running it again safely](#running-it-again-safely)
 - [Later: demo data and password rotation](#later-demo-data-and-password-rotation)
+- [Applying a migration](#applying-a-migration)
 - [Fallback: no Secrets Manager endpoint](#fallback-no-secrets-manager-endpoint)
 - [Troubleshooting](#troubleshooting)
 - [How this was tested](#how-this-was-tested)
@@ -49,7 +52,7 @@ that service. Without a NAT gateway, that path is a VPC endpoint.
 ### The design
 
 1. **One zip carries everything.** `npm run bundle:db` writes `dist/srca-db-init.zip`:
-   `scripts/db-init.mjs`, the SQL files, the RDS certificate bundle
+   `scripts/db-init.mjs`, the SQL files (with `db/migrations/`), the RDS certificate bundle
    (`certs/rds-global-bundle.pem`), this file, the endpoints template, and a copy of
    `pg` with its runtime dependencies. It runs with plain `node` and needs no network
    except to the database and Secrets Manager. `psql` is also preinstalled, but the Node
@@ -108,6 +111,10 @@ few cents. The S3 gateway endpoint and the CloudShell VPC environment have no ch
   `db-init` checks afterwards that `srca_owner` owns every table, view and sequence.
 - After the commit it signs in as `srca_app` with the password from the secret, to
   prove the app will be able to log in.
+- `--migrate <file>` applies one file from `db/migrations/` to a database that is
+  already built, in one transaction under `SET ROLE srca_owner`, and records it in
+  `schema_migrations`. It refuses a file that is already recorded there, so a migration
+  can never run twice ([Applying a migration](#applying-a-migration)).
 
 ## Before you start
 
@@ -389,6 +396,203 @@ command, then step 7.
 The RDS-managed master secret rotates on its own schedule. `db-init` reads its current
 value every time, so rotation needs no action here.
 
+## Applying a migration
+
+Once the database holds real accounts and content it is never rebuilt. A later change
+to `db/schema.sql` (or to the reference rows of `db/seed.sql`) ships as a file in
+`db/migrations/`, and `db-init --migrate` applies it to the live database once.
+
+### What `--migrate` does
+
+- It connects exactly as the other modes do: TLS verified against the RDS CAs, the
+  master user's password read from its secret, nothing printed.
+- It refuses (exit code 2, nothing changed) a database that is not initialised, and a
+  file whose name is already in `schema_migrations`. It accepts only files in the
+  bundle's `db/migrations/` named like `2026-12-01-what-it-does.sql`.
+- In **one transaction**, under `SET ROLE srca_owner` (so every object keeps its
+  owner): it creates `schema_migrations` if it is missing, runs the file (its own
+  `BEGIN`/`COMMIT` blanked out, as for the other files), records the file's name,
+  SHA-256, time and the master user, and checks that `srca_owner` still owns every
+  table, view and sequence. If anything fails, Postgres rolls all of it back and the
+  message ends "Nothing was changed in the database".
+- `schema_migrations` belongs to `srca_owner`. `srca_app` has no rights on it (the app
+  never reads it); `srca_readonly` may read it. `--check` lists what it holds.
+- It never reads `srca/prod/db-app` and never changes a password.
+
+### The migrations
+
+| File | Changes a database built from | What it does |
+|---|---|---|
+| `2026-12-01-after-4af5c83.sql` | commit `4af5c83`, the production build of 2026-12-01 | Adds `metric_definitions.public_order` (0 for existing rows), `inquiries.ways_to_give`, `applications.kind` (`'application'` for existing rows) and `applications.work_link`, each with its CHECK; makes the four funding columns of `applications` optional and adds the two CHECKs that tie them to `kind`; grants `srca_readonly` the two new `applications` columns. It does not touch settings (the seed's new `require_mfa_for_field` default is already set in production), content or example data, so `db/seed-demo.sql`'s new example rows (2 example open problems with 5 rubric criteria, 1 contact, 2 example applications, 2 milestones, 1 progress report) are not added. Example data is still on when it runs (`show_example_data` is seeded true, and `require_mfa_for_field` is the only setting the team changed); `scripts/load-srca-projects.mjs` turns it off right after the deploy. If those example rows are wanted before that, `node scripts/db-init.mjs --seed-demo-only` from the new bundle adds only them (safe to run twice). The header of the file lists every difference and how it was found. |
+| `2026-12-01-individual-donor-label.sql` | any database seeded before it (production) | Renames the "Donor" inquiry type to "Individual donor" (key `donor` unchanged), only while it still holds the seed's "Donor". One reference row, no structure. Apply after `2026-12-01-after-4af5c83.sql`. |
+
+Each migration says in its header which commit it starts from. Apply them in date
+order, each once.
+
+### When
+
+Apply a migration **before** deploying the app version that needs it
+([`README.md`](README.md) step (k)): the new code writes the new columns. The old app
+keeps working on the migrated database, because the 2026-12-01 migration only adds
+columns that have a default or may be empty and relaxes NOT NULL (the
+backward-compatibility rule in [Writing the next migration](#writing-the-next-migration)).
+
+It locks `applications`, `inquiries` and `metric_definitions`, in that order, before it
+changes anything, and holds them until it commits; the whole run took 0.1 s on a copy
+of the production build. While it waits for a table (at most 5 seconds per table,
+`lock_timeout`), requests that touch that table, or one it already holds, wait too:
+pages that show figures, the contact, Donate and application forms, and the CRM and
+board screens. If a lock is not granted in time it gives up with `canceling statement
+due to lock timeout` and changes nothing: run the same command again. A quiet time of
+day keeps any wait short.
+
+### Steps
+
+1. **On the developer machine**, on the commit being released: `npm ci`, then
+   `npm run bundle:db`. Keep the `sha256` line, and check that the `Migrations:` line
+   names the file.
+2. **Snapshot first** (regular CloudShell). A manual snapshot is the way back if the
+   change itself turns out wrong after it is committed:
+
+```bash
+SNAP="srca-prod-before-migration-$(date -u +%Y%m%d-%H%M)"
+aws rds create-db-snapshot --region ap-southeast-2 --db-instance-identifier srca-prod-db \
+  --db-snapshot-identifier "$SNAP" --query 'DBSnapshot.Status' --output text
+aws rds wait db-snapshot-available --region ap-southeast-2 --db-snapshot-identifier "$SNAP" \
+  && echo "snapshot $SNAP available"
+```
+
+   Manual snapshots are kept (and billed for storage) until you delete them: keep this
+   one until the new version has run well for a few days (step 8).
+3. Do [steps 1 to 5](#step-1-regular-cloudshell-upload-the-bundle-and-check-the-app-secret)
+   above with the new bundle: upload it, look up the IDs, create the endpoints stack,
+   create the VPC environment, download and unpack. `--check` in step 5 now reports the
+   database as initialised (`Initialised: 118 tables, views and sequences in public`)
+   and prints the line `Migrations applied: none (no schema_migrations table yet)`,
+   followed by the `srca_app` sign-in check (`ok: signed in as srca_app ...`) and
+   `Done in …`.
+4. **VPC environment:** apply each file in the migrations table above that `--check`
+   does not list yet, one command per file, in name order. On a database built from
+   4af5c83 that is first:
+
+```bash
+node scripts/db-init.mjs --migrate db/migrations/2026-12-01-after-4af5c83.sql
+```
+
+   and then the next one. On production, which has the first since 2026-12-01, only:
+
+```bash
+node scripts/db-init.mjs --migrate db/migrations/2026-12-01-individual-donor-label.sql
+```
+
+   The example output below is for the first file; the second prints the same shape
+   with `Applied before: 2026-12-01-after-4af5c83.sql`.
+
+   Success looks like this:
+
+```
+SRCA database initialiser
+  Target: database srca on srca-prod-db.xxxxxxxxxxxx.ap-southeast-2.rds.amazonaws.com:5432, TLS verified with certs/rds-global-bundle.pem
+  Mode:   apply the migration 2026-12-01-after-4af5c83.sql once
+  Reading the master user's secret from Secrets Manager (arn:aws:secretsmanager:ap-southeast-2:366622680836:secret:rds!db-…)
+    through https://vpce-0abc…-xyz.secretsmanager.ap-southeast-2.vpce.amazonaws.com
+  Connected as srca_master to PostgreSQL 17.x over TLSv1.3
+  File:   db/migrations/2026-12-01-after-4af5c83.sql, sha256 <64 hex digits>
+  No migrations applied before this one
+  Running db/migrations/2026-12-01-after-4af5c83.sql as srca_owner
+  Recorded 2026-12-01-after-4af5c83.sql in schema_migrations
+  Checked: 119 tables, views and sequences, all owned by srca_owner
+  Committing
+Done in 0.4 s. 2026-12-01-after-4af5c83.sql is applied and recorded; a second run will refuse.
+```
+
+   The count is one more than before (`schema_migrations`). The exit code is 0.
+5. **Check:** `node scripts/db-init.mjs --check` now prints the line
+   `Migrations applied: 2026-12-01-after-4af5c83.sql (<UTC day it was applied>)`,
+   followed by the `srca_app` sign-in check and `Done in …`:
+
+```
+SRCA database initialiser
+  Target: database srca on srca-prod-db.xxxxxxxxxxxx.ap-southeast-2.rds.amazonaws.com:5432, TLS verified with certs/rds-global-bundle.pem
+  Mode:   check only (changes nothing)
+  Reading the master user's secret from Secrets Manager (arn:aws:secretsmanager:ap-southeast-2:366622680836:secret:rds!db-…)
+    through https://vpce-0abc…-xyz.secretsmanager.ap-southeast-2.vpce.amazonaws.com
+  Connected as srca_master to PostgreSQL 17.x over TLSv1.3
+  Roles: srca_owner exists, srca_app exists, srca_readonly exists
+  srca_master can SET ROLE srca_owner
+  Initialised: 119 tables, views and sequences in public
+  Migrations applied: 2026-12-01-after-4af5c83.sql (2026-12-01)
+  Reading srca_app's secret from Secrets Manager (srca/prod/db-app)
+  Checking that srca_app can sign in with the password from its secret
+    ok: signed in as srca_app over TLSv1.3, read 4 rows from roles, no CREATE right
+Done in 1.4 s.
+```
+
+   Running the same `--migrate` command again prints `Refused:
+   2026-12-01-after-4af5c83.sql was already applied ...` with exit code 2 and changes
+   nothing.
+6. [Step 7](#step-7-clean-up): clean up the endpoints, the bucket and the VPC environment.
+7. Deploy the app version that needs it ([`README.md`](README.md) step (k)), and run
+   the smoke test there. Then load SRCA's own content: `load-client-content.mjs`
+   ([`README.md`](README.md) step (j2)), then `load-srca-projects.mjs --apply`, which
+   also turns example data off (the root `README.md` lists both).
+
+   Every boot of the new version logs one warning, `CMS blocks in the database that no
+   page declares any more`, with a count of about 132. Those are website blocks the
+   4af5c83 app created when it started and the new version no longer uses: the text of
+   the pages this release removed (the three Donate paths, Nonprofits, the Project
+   board), their menu and footer links and their cards on Donate and Get involved, and a
+   few Home and Our impact blocks. This is expected and harmless: no page shows them,
+   and they are kept on purpose so their version history survives. A database built
+   fresh from the new version never has them.
+8. **A few days later**, once the new version has run well: delete the snapshot from
+   step 2, in regular CloudShell. `$SNAP` is gone by then, so the first command lists
+   the manual snapshots; set `SNAP` to the name step 2 printed.
+
+```bash
+aws rds describe-db-snapshots --region ap-southeast-2 --db-instance-identifier srca-prod-db \
+  --snapshot-type manual --query 'DBSnapshots[].[DBSnapshotIdentifier,SnapshotCreateTime]' --output text
+SNAP=srca-prod-before-migration-YYYYMMDD-HHMM   # the name step 2 printed
+aws rds delete-db-snapshot --region ap-southeast-2 --db-snapshot-identifier "$SNAP" \
+  --query 'DBSnapshot.Status' --output text
+```
+
+**If it fails:** a line starting `db-init failed:` that ends "Nothing was changed in the
+database" means exactly that. `canceling statement due to lock timeout` means a request
+held one of the three tables for more than the 5 seconds the migration waits for each:
+nothing was changed, so run the same command again (at a quieter time if it repeats).
+A message naming applications that break a new rule (for example "applications 12 are
+applications without team size, amount or dates") means a row has to be corrected
+first; the migration changes nothing until it is.
+
+### Writing the next migration
+
+- Name it `YYYY-MM-DD-what-it-does.sql` in `db/migrations/`, wrap it in `begin;` /
+  `set local role srca_owner;` ... `commit;` like `db/schema.sql`, and make every step
+  check first (`add column if not exists`, constraints added in a `do` block only when
+  missing), so it also survives being run by hand twice.
+- Change `db/schema.sql` (and `db/seed.sql`) the same way, so a fresh build and a
+  migrated database end up identical. Prove it as the 2026-12-01 one was: build a
+  database from the previous commit's files, apply the migration with `--migrate`,
+  and compare `pg_dump --schema-only` with a database built from the new files.
+- Never edit a migration that has been applied anywhere: `--migrate` refuses its name
+  either way, and says when the contents differ. Write a new one.
+- A new NOT NULL column needs a default (or a backfill before the constraint), and a
+  new CHECK must hold for every existing row: test it first and raise a plain message.
+  Settings and content belong to the admins once seeded; a migration adds missing
+  reference rows (`on conflict do nothing`) and changes a seeded one only while it
+  still holds the seed's value (as `2026-12-01-individual-donor-label.sql` does), so an
+  admin's own edit is never overwritten.
+- Keep it backward compatible with the version currently deployed. Only add tables,
+  columns (nullable or with a default), indexes and constraints the current code
+  already satisfies, or relax constraints. Drop, rename or tighten only in a later
+  release, once no deployed version uses the old shape. If a migration cannot follow
+  this, its header must say so, and a rollback in [`README.md`](README.md) step (k)
+  then needs the pre-migration snapshot.
+- Lock the tables it changes at the start (`lock table ... in access exclusive mode`,
+  the least-read first) under a short `set local lock_timeout`, as the 2026-12-01 one
+  does, so a busy table makes it give up quickly instead of holding the others.
+
 ## Fallback: no Secrets Manager endpoint
 
 Use this only if the interface endpoint cannot be created (for example, a permissions
@@ -457,6 +661,52 @@ ran. Checked:
   IP address that is not in the certificate, a certificate not signed by the RDS CAs,
   and a server without TLS.
 - No password appears in any output, including error messages for malformed secrets.
+
+`--migrate` and `2026-12-01-after-4af5c83.sql` (2026-12-01), on the same PostgreSQL 17
+with the same kind of non-superuser master:
+
+- A stand-in for production: an empty database owned by the master, `db-init
+  --seed-demo` from commit `4af5c83`'s own files, that commit's app started once (CMS
+  registry sync, jobs, its smoke test), then through that commit's services an admin
+  from create-admin's invite with MFA, a field user invited by the admin, the one
+  setting the team changed (`require_mfa_for_field` off; `show_example_data` left on,
+  as in production), a contact-form inquiry, an open problem and an application, then
+  more staff-entered rows (applications in every status, milestones, a progress
+  report, reviews and scores, real metrics, inquiries of every type).
+- `--check` before and after, with the passwords read through a stand-in `aws` CLI,
+  printed the `Migrations applied:` line, then the `srca_app` sign-in check and `Done
+  in`. `--migrate` applied it in 0.1 s; its rows were unchanged (every table compared
+  row by row with a copy taken just before, timestamps included); the existing
+  applications got `kind = 'application'`, the metrics `public_order = 0`. The second
+  `--migrate` refused with exit code 2. The same from the unpacked bundle, on another
+  copy.
+- Locks, on another copy: a transaction holding a read lock on one of the three
+  tables for 20 seconds made `--migrate` give up after 5 seconds with `canceling
+  statement due to lock timeout`, leaving no column and no `schema_migrations`.
+  Meanwhile reads of the tables it had not reached yet answered at once, and reads of
+  the table it waited for and of those it held waited about 4 seconds. Run again after
+  the transaction ended, it succeeded.
+- The `4af5c83` app on a migrated copy (a rollback): its smoke test passed, its pages
+  answered 200 with no errors in the log, and its services still wrote an inquiry and
+  an application (which got `kind = 'application'`).
+- `--seed-demo-only` from the new bundle on a migrated copy added exactly the new
+  example rows (2 open problems, 5 rubric criteria, 1 contact, 2 applications, 2
+  milestones, 1 progress report); run again, it added nothing.
+- The current app then started on it (registry sync added the new blocks; the only
+  warning was the expected one about 132 undeclared blocks, step 7 above), wrote each
+  new column through its own services (a Donate inquiry with "Ways to give", an
+  unfunded problem and a submission with a link), both content loaders ran with
+  `--apply` (`show_example_data` went from true to false), and `npm run smoke` passed
+  all 11 checks. No rendered page links to a removed route.
+- `pg_dump --schema-only` of the result equals that of a database built from the new
+  `db/schema.sql` (built with `db-init --seed-demo` by the same master), except for
+  two things: `schema_migrations` itself, and the order of the four new columns, which
+  `ALTER TABLE` puts last (so `pg_dump` also lists their two column grants later).
+  With each table's lines sorted, the dumps are identical.
+- The file run a second time by hand (psql), and run on a database built from the new
+  `db/schema.sql`, changes nothing. A row that breaks a new CHECK stops it with a
+  message naming the row, and a failing migration leaves no trace (no column, no
+  table, no `schema_migrations` row).
 
 Not tested locally: the real AWS endpoints, the CloudShell VPC environment itself, and
 TLS against an actual RDS certificate. All three were then used for real on 2026-12-01,

@@ -27,16 +27,10 @@ const STATIC_ROUTES = [
   '/our-work/education',
   '/our-work/basic-needs',
   '/our-work/job-creation',
-  '/our-businesses',
   '/contact',
   '/get-involved',
   '/get-involved/donate',
-  '/get-involved/donate/individuals',
-  '/get-involved/donate/businesses',
-  '/get-involved/donate/nonprofits',
   '/get-involved/universities',
-  '/get-involved/nonprofits',
-  '/get-involved/project-board',
   '/privacy',
   '/accessibility',
 ];
@@ -229,9 +223,10 @@ describe('nothing the content security policy would block (§15)', () => {
     const cssRes = await request.get(css).expect(200);
     assert.equal(cssRes.headers['cache-control'], 'public, max-age=31536000, immutable');
     await request.get(js).expect(200).expect('Content-Type', /javascript/);
-    // Every font the stylesheet names exists (self-hosted only, §3).
+    // Every file the stylesheet names (the fonts, the sign-in logo) exists and is
+    // self-hosted (§3).
     for (const [, url] of cssRes.text.matchAll(/url\('([^']+)'\)/g)) {
-      assert.match(url, /^\/fonts\//, `${url} is self-hosted`);
+      assert.match(url, /^\/(fonts|brand)\//, `${url} is self-hosted`);
       await request.get(url).expect(200);
     }
   });
@@ -251,14 +246,10 @@ describe('top bar (§6.1)', () => {
         '/about/impact',
         '/about/accountability',
         '/contact',
+        // Get involved's menu starts with Get involved itself; Donate left the menu.
         '/get-involved',
-        '/get-involved/donate',
-        '/get-involved/donate/individuals',
-        '/get-involved/donate/businesses',
-        '/get-involved/donate/nonprofits',
+        '/get-involved',
         '/get-involved/universities',
-        '/get-involved/nonprofits',
-        '/get-involved/project-board',
         '/login',
       ],
     );
@@ -266,15 +257,16 @@ describe('top bar (§6.1)', () => {
     const toggles = nav.querySelectorAll('button[data-nav-toggle]');
     assert.deepEqual(
       toggles.map((b) => b.getAttribute('aria-controls')),
-      ['site-menu-about', 'site-menu-get-involved', 'site-menu-donate'],
+      ['site-menu-about', 'site-menu-get-involved'],
     );
     for (const b of toggles) {
       assert.equal(b.getAttribute('aria-expanded'), 'false');
       assert.ok(doc.querySelector(`#${b.getAttribute('aria-controls')}`), 'controlled menu exists');
       assert.ok(b.querySelector('[data-cms-key="global.nav.submenu_toggle"]').text.trim(), 'button has a name');
     }
-    // The Donate flyout sits inside the Get involved menu.
-    assert.ok(doc.querySelector('#site-menu-get-involved #site-menu-donate'));
+    // Donate left the menu as redundant with Get involved (user request, 2026-12-01).
+    assert.equal(doc.querySelector('#site-menu-donate'), null);
+    assert.equal(doc.querySelector('#site-nav a[href="/get-involved/donate"]'), null);
     // The current page is marked for screen readers.
     assert.equal(nav.querySelector('a[aria-current="page"]').getAttribute('href'), '/about/impact');
     // Phone "Menu": a no-JavaScript link plus the button nav.js reveals.
@@ -328,10 +320,7 @@ describe('footer (§6.2)', () => {
       [
         '/about',
         '/about/impact',
-        '/about/impact#our-work',
-        '/our-businesses',
         '/about/accountability',
-        '/get-involved/project-board',
         '/privacy',
         '/accessibility',
       ],
@@ -344,11 +333,12 @@ describe('footer (§6.2)', () => {
     assert.deepEqual(unmarkedText(footer), []);
   });
 
-  test('the placeholder contact email is a sentence, never a mailto link (§8.8)', async () => {
+  test('the footer offers SRCA\'s contact email as a mailto link', async () => {
     const doc = html(await request.get('/').expect(200));
     const email = doc.querySelector('footer [data-cms-key="global.footer.email"]');
-    assert.equal(email.rawTagName, 'p');
-    assert.equal(doc.querySelector('footer a[href^="mailto:"]'), null);
+    assert.equal(email.rawTagName, 'a');
+    assert.equal(email.getAttribute('href'), 'mailto:contact@solomonriseandcare.org');
+    assert.equal(email.text, 'contact@solomonriseandcare.org');
   });
 });
 

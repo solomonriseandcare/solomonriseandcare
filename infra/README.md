@@ -48,6 +48,7 @@ which links back to the steps here.
 10. (i) Save the configuration and capture the IS 404 outputs.
 11. (j) First admin (`create-admin`). Option 1 is easiest during step (e), while the
     VPC environment exists.
+12. (j2) SRCA's own text and photos (`npm run content:client`), once the app is green.
 
 Later: (k) redeploys and rollback, (l) rotating secrets, (m) teardown, (n) the restore
 test (spec 15; run it at least once before hand-over).
@@ -1286,8 +1287,173 @@ preinstalled (both are in the standard AL2023 AMI).
 
 ---
 
+## (j2) SRCA's own text and photos (`npm run content:client`)
+
+`scripts/load-client-content.mjs` publishes the text SRCA sent on 2026-12-01 (kept in
+`scripts/client-content/content.js`; About's mission and history are edited for one
+voice) as new versions of the website's blocks, and loads SRCA's photos into Photos &
+files as approved website images. It adds no one to Board and leadership: the founders
+have their own section on About, whose cards and photos come with the site
+(`public/img/about`), not from this script. Everything goes through the app's own
+services, so each change appears in "See earlier versions" and in Activity as
+`command line (client content)`. What it changes and what it leaves out is in
+`docs/ADMIN_GUIDE.md` ("SRCA's text and photos from its content pack") and
+`docs/DECISIONS.md` §46 and §48.
+
+- It prints a dry run by default and changes nothing; `--apply` makes the changes.
+  Running it again changes nothing that is already in place, never brings back a photo
+  staff deleted from the library, and never replaces text someone published in the
+  editor since the last run (a Restore included): it reports that block as "edited"
+  and leaves it. `--overwrite-edits` replaces such text when that is really wanted.
+  `--photos-only` loads photos without looking at the text.
+- **Run it after (g):** the blocks exist once the app has started against the
+  database. It refuses to run, and changes nothing, if they are missing.
+- **The photos never enter git.** They come from `--content-dir`: the folder that holds
+  `photos/photos.json`, the JPEGs and `photos/thumbs/` (the team's
+  `team-inputs/client-materials`). `--text-only` publishes the text without them.
+- **Same needs as create-admin (j):** a network path to RDS, the app code with
+  production dependencies, the `DB_*` variables, `NODE_ENV` unset. It needs
+  `package.json`, `package-lock.json`, `src/`, `public/js/admin/settings.js` (the
+  colour check publishing imports), `scripts/load-client-content.mjs`,
+  `scripts/client-content/` and `certs/rds-global-bundle.pem`; this list was checked
+  by running the script from a folder holding only these files. `PUBLIC_BASE_URL` is
+  not used.
+
+**Locally** (against `DB_NAME` from `.env`; start the app once first so the blocks exist):
+
+```bash
+npm run content:client                    # dry run: read what it would change
+npm run content:client -- --apply
+npm run content:client -- --apply --content-dir /path/to/client-materials
+```
+
+**Production, from the CloudShell VPC environment** (as in (j) Option 1: the
+environment `srca-dbinit`, the bucket and the Secrets Manager endpoint from
+`DB_INIT.md` steps 2 to 4; repeat those steps first if `DB_INIT.md` step 7 already
+removed them).
+
+1. On the developer machine, zip only the files the loader reads: `photos.json` and the
+   28 photos marked for the website with their thumbnails. The others (children's play
+   photos, the founders' group photos, internal snapshots, the duplicate and the cropped
+   founders' portrait, which About does not use: its founder photos come with the site)
+   never leave the machine. The photos show identifiable people,
+   children among them, so the zip stays off shared drives and chat:
+
+   ```bash
+   (
+   set -euo pipefail
+   REPO="<path to>/srca-web"                          # this repository, on the release
+   CONTENT="<path to>/team-inputs/client-materials"
+   node "$REPO/scripts/load-client-content.mjs" --list-files --content-dir "$CONTENT" > ~/srca-client-files.txt
+   rm -f ~/srca-client-photos.zip
+   cd "$CONTENT" && zip -q ~/srca-client-photos.zip -@ < ~/srca-client-files.txt
+   unzip -l ~/srca-client-photos.zip | tail -1          # 57 files
+   rm ~/srca-client-files.txt
+   )
+   ```
+
+   `--list-files` needs no database and stops with an error if a photo it would load is
+   missing from the folder.
+
+2. In the **regular** CloudShell tab, **Actions → Upload file** → `srca-client-photos.zip`,
+   then build the bundle and copy it to the bucket. It is the app zip from step 0
+   (`~/srca-web.zip`, built from the release being deployed, which must include
+   `scripts/load-client-content.mjs`) plus the photos:
+
+   ```bash
+   (
+   set -euo pipefail
+   source ~/srca-vars.sh
+   BUCKET="srca-prod-dbinit-${ACCOUNT_ID}"
+   rm -rf ~/srca-content && mkdir -p ~/srca-content/client-materials && cd ~/srca-content
+   unzip -q ~/srca-web.zip package.json package-lock.json 'src/*' public/js/admin/settings.js \
+     scripts/load-client-content.mjs 'scripts/client-content/*' \
+     scripts/load-srca-projects.mjs 'scripts/srca-projects/*' certs/rds-global-bundle.pem
+   unzip -q ~/srca-client-photos.zip -d client-materials
+   test -f client-materials/photos/photos.json
+   npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+   rm -f ~/srca-content.zip && zip -qr ~/srca-content.zip . && ls -lh ~/srca-content.zip
+   aws s3 cp ~/srca-content.zip "s3://${BUCKET}/srca-content.zip" --only-show-errors
+   rm -rf ~/srca-content ~/srca-client-photos.zip
+   )
+   ```
+
+3. In the **VPC environment's** tab, the dry run first. Read it. On a first run it lists
+   eight blocks as `publish` (each with its text now and its new text), then the line
+   `Board and leadership members (about.board.members): none, the founders are on About › Our founders`,
+   28 photos as `add` and 14 as `skip` (the founders' portrait among them), and ends
+   with the line "Would publish 8 block(s), add 0 and publish 0 list item(s), and load
+   28 photo(s). 0 already done, 0 block(s) left alone, 14 photo(s) skipped." Anything
+   marked `edited`, `conflict` or `error` is explained after step 5:
+
+   ```bash
+   (
+   set -euo pipefail
+   cd ~
+   aws s3 cp --region ap-southeast-2 s3://srca-prod-dbinit-366622680836/srca-content.zip . --only-show-errors
+   aws s3 cp --region ap-southeast-2 s3://srca-prod-dbinit-366622680836/db-init.env . --only-show-errors
+   rm -rf srca-content && mkdir srca-content && cd srca-content && unzip -q ../srca-content.zip
+   )
+   cd ~/srca-content
+   set -a; . ../db-init.env; set +a
+   DB_PASSWORD="$(aws secretsmanager get-secret-value --secret-id srca/prod/db-app \
+     --query SecretString --output text | jq -r .password)"
+   export DB_PASSWORD DB_USERNAME=srca_app DB_SSL=true
+   node scripts/load-client-content.mjs --content-dir client-materials
+   ```
+
+   config.js warns about temporary values for `SESSION_SECRET`, `MFA_ENC_KEY` and
+   `IP_HASH_SALT`; as with create-admin, that is expected (the script uses none of them).
+
+4. If the plan is right, in the same tab:
+
+   ```bash
+   node scripts/load-client-content.mjs --content-dir client-materials --apply
+   ```
+
+   Then SRCA's programmes and figures (`scripts/load-srca-projects.mjs`, DECISIONS §47),
+   from the same bundle and tab: the dry run, read it, then `--apply`. `--as` names the
+   admin recorded as making the changes; it can be left out when exactly one admin
+   account is active. It also turns "Show example data" off.
+
+   ```bash
+   node scripts/load-srca-projects.mjs --content-dir client-materials --as admin@solomonriseandcare.org
+   node scripts/load-srca-projects.mjs --content-dir client-materials --as admin@solomonriseandcare.org --apply
+   unset DB_PASSWORD; cd ~ && rm -rf ~/srca-content ~/srca-content.zip
+   ```
+
+   Visitors see the new text within 30 seconds (each instance's content cache).
+5. In the regular tab, remove the bundle from the bucket:
+   `aws s3 rm s3://srca-prod-dbinit-366622680836/srca-content.zip` (or let
+   `DB_INIT.md` step 7 delete the whole bucket).
+
+Exit status 1 means something was left for a person, and the output names each one:
+
+- **conflict:** a block with unpublished changes in the editor. Publish or discard them,
+  then run it again. Never overwritten, even with `--overwrite-edits`.
+- **edited:** someone published other text in that block since (an edit or a Restore).
+  It is left as it is. Only if SRCA's text should replace it, run again with
+  `--overwrite-edits`.
+- **error** on a photo: it fails the library's checks (file type, metadata, size,
+  thumbnail, or a `photos.json` field such as a caption over 500 characters). Nothing
+  was changed; fix the content folder and run it again.
+
+If the run stops with "changed in the editor while
+this was running", someone saved a planned block between the plan and the writes;
+nothing was changed, so run it again.
+
+---
+
 ## (k) Redeploys and rollback
 
+0. **If the release adds a file to `db/migrations/`, apply it first**, before the new
+   version is deployed: [`DB_INIT.md`](DB_INIT.md), "Applying a migration"
+   (`node scripts/db-init.mjs --migrate db/migrations/<file>.sql` from the db-init
+   bundle of the same commit). Apply every file in `db/migrations/` that `node scripts/db-init.mjs --check`
+   does not list yet, in name order. The 2026-12-01 releases added two:
+   `2026-12-01-after-4af5c83.sql` (the release that merged PRs #3 and #4) and
+   `2026-12-01-individual-donor-label.sql` (the Contact and Get involved release). Both
+   were applied to production on 2026-12-01.
 1. On the developer machine: `npm run zip` on the commit being released.
 2. In CloudShell: **Actions → Upload file** → `dist/srca-web.zip` (it replaces
    `~/srca-web.zip`), then refresh the unpacked copy and register a new version:
@@ -1339,8 +1505,14 @@ for i in 1 2 3; do aws elasticbeanstalk wait environment-updated --environment-n
 )
 ```
 
-Version 1.0 has no database migrations, so an application rollback does not need a
-database change.
+An application rollback does not need a database change, because migrations follow
+the backward-compatibility rule in [`DB_INIT.md`](DB_INIT.md) ("Writing the next
+migration"): they only add what the newer code uses (columns with a default or that
+may be empty, relaxed NOT NULL), so the older version runs on the migrated database. A
+migration that cannot follow the rule says so in its header, and rolling back past it
+needs the snapshot taken before it. Undoing a migration itself means restoring
+the snapshot taken before it (`DB_INIT.md`, "Applying a migration", and step (n)), which
+also loses everything written since.
 
 **Changing an option.** An option set in f.3 overrides `.ebextensions` for good;
 editing `.ebextensions` will not change it. Change it on the environment instead, for

@@ -90,7 +90,8 @@ export function hashIp(ip) {
 export async function audit(req, event, trx) {
   const e = eventSchema.parse(event);
   const actorUserId = e.actorUserId ?? req?.user?.id ?? null;
-  const actorLabel = e.actorLabel ?? (actorUserId ? null : req ? 'anonymous' : 'system');
+  // req.actorLabel exists only on scriptRequest()'s stand-in (Express never sets it).
+  const actorLabel = e.actorLabel ?? req?.actorLabel ?? (actorUserId ? null : req ? 'anonymous' : 'system');
   await (trx ?? db)('audit_log').insert({
     actor_user_id: actorUserId,
     actor_label: clip(actorLabel, 120),
@@ -103,6 +104,20 @@ export async function audit(req, event, trx) {
     ip_hash: req ? hashIp(req.ip) : null,
     request_id: clip(req?.id, 100),
   });
+}
+
+/**
+ * The request a command-line script hands to services that take `{ req }`, e.g.
+ * scripts/load-client-content.mjs publishing SRCA's text and photos. There is no
+ * signed-in user and no IP address; every audit row a service writes with it carries
+ * `label` instead of 'system' (like create-admin's 'command line (create-admin)'), so
+ * Activity shows what the change came from. Services that need a staff member for
+ * anything else (an uploader, a version's author) record none.
+ * @param {string} label e.g. 'command line (client content)'
+ */
+export function scriptRequest(label) {
+  if (typeof label !== 'string' || !label.trim()) throw new Error('scriptRequest needs a label for the audit log');
+  return { user: null, actorLabel: label, id: null, ip: null, headers: {}, get: () => undefined };
 }
 
 export default audit;

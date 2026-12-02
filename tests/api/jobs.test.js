@@ -302,7 +302,7 @@ describe('digest.send', () => {
     assert.doesNotMatch(ownerText, /check-in/i);
 
     const sharedText = byTo[SHARED].data.summary;
-    assert.ok(sharedText.includes(`Inquiry #${ids.unowned} (Donor)`));
+    assert.ok(sharedText.includes(`Inquiry #${ids.unowned} (Individual donor)`));
     assert.match(sharedText, new RegExp(`Overdue check-ins: 2, in 1 project\\n- Digest test project ${tag}: 2 overdue, the oldest due `));
     for (const left of ['answered', 'spam', 'recent', 'example']) {
       assert.ok(!sharedText.includes(`Inquiry #${ids[left]} `) && !ownerText.includes(`Inquiry #${ids[left]} `), `${left} inquiry left out`);

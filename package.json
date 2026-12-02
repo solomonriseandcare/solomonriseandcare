@@ -19,6 +19,7 @@
     "db:reset": "node scripts/db-reset.mjs",
     "seed:demo": "node scripts/db-reset.mjs --seed-demo",
     "create-admin": "node scripts/create-admin.mjs",
+    "content:client": "node scripts/load-client-content.mjs",
     "vendor": "node scripts/vendor.mjs",
     "brand:export": "node scripts/brand-export.mjs",
     "test": "node --test --test-concurrency=4 \"tests/api/**/*.test.js\"",

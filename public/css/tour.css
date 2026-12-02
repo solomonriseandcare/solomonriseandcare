@@ -58,7 +58,7 @@ html.lenis,html.lenis body{height:auto}.lenis.lenis-smooth{scroll-behavior:auto!
 /* Port: the pills became links to the Our work pages (§7.1), so they take pointer
    events back from the hero (which lets the map's pins be clicked through it), and,
    like every control in the tour, are at least 44 px tall (§7.11). */
-.cue{position:absolute;left:50%;bottom:26px;transform:translateX(-50%);display:grid;justify-items:center;gap:8px;font-size:13px;color:var(--text2);pointer-events:none}
+.cue{position:absolute;left:50%;bottom:26px;transform:translateX(-50%);display:grid;justify-items:center;gap:8px;font-size:13px;color:var(--text2);pointer-events:none;text-shadow:0 1px 3px #041e26,0 0 8px #041e26}
 .cue i{width:1px;height:42px;background:linear-gradient(var(--lagoon),transparent);transform-origin:top;animation:cue 1.9s ease-in-out infinite}
 @keyframes cue{0%{transform:scaleY(0);opacity:1}55%{transform:scaleY(1);opacity:1}100%{transform:scaleY(1);opacity:0}}
 
@@ -66,6 +66,16 @@ html.lenis,html.lenis body{height:auto}.lenis.lenis-smooth{scroll-behavior:auto!
    number, and the ping ring is centred on it. The pin editor's .apin rules moved to
    its own stylesheet with the rest of the prototype's admin block. */
 .pins{position:absolute;inset:0;pointer-events:none}
+/* The other projects (user request, 2026-12-01): a small red dot each, under the
+   numbered pins, with the project's name on hover. */
+.dots{position:absolute;inset:0;pointer-events:none}
+.dot{position:absolute;left:0;top:0;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#e5383b;box-shadow:0 0 0 2px #fff,0 2px 6px rgba(0,0,0,.45);pointer-events:auto;visibility:hidden}
+/* The label starts at the dot's edge and takes the pointer while shown, so moving onto
+   it keeps it up (WCAG 1.4.13 "hoverable"); Escape hides it (tour.js onKey). */
+.dot .tip{left:12px}
+.dot:hover .tip{opacity:1;pointer-events:auto}
+.tips-off .dot .tip{opacity:0;pointer-events:none}
+@media (hover:none){.dot{pointer-events:none}}
 .pin{position:absolute;left:0;top:0;width:44px;height:44px;margin:-22px 0 0 -22px;padding:0;border:0;background:none;cursor:pointer;display:grid;place-items:center;pointer-events:auto;visibility:hidden;transition:opacity .3s}
 .pin::before{content:attr(data-n);display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--accent);color:var(--on-accent);font:700 12px/1 Figtree,system-ui,sans-serif;box-shadow:0 0 0 3px #08323c,0 3px 10px rgba(0,0,0,.45);transition:transform .35s cubic-bezier(.3,1.6,.5,1)}
 .pin::after{content:"";position:absolute;left:11px;top:11px;width:22px;height:22px;border-radius:50%;border:2px solid var(--accent);opacity:0}
@@ -115,8 +125,16 @@ html.lenis,html.lenis body{height:auto}.lenis.lenis-smooth{scroll-behavior:auto!
 .metric{margin:10px 0 0;font-size:14px;font-weight:600}
 /* "See project" is a 44 px target like every other control in the tour (§7.11); the
    paragraph loses its top margin, which the taller link now gives. */
-.more{margin:0;font-size:15px;font-weight:600}
+.more{margin:0;font-size:15px;font-weight:600;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px}
 .more a{display:inline-flex;align-items:center;min-height:44px;color:var(--ink)}
+/* "Help with this project" (user request, 2026-12-01): the project page's coral button,
+   on each featured card beside "See project", drawn a little smaller (a 32 px pill, 14 px
+   text) inside the same 44 px target as every other control in the tour (§7.11). */
+.more a.help{position:relative;isolation:isolate;padding:0 15px;font-size:14px;color:var(--on-accent);text-decoration:none}
+.more a.help::before{content:"";position:absolute;inset:6px 0;z-index:-1;border-radius:99px;background:var(--accent)}
+.more a.help:hover::before{filter:brightness(1.06)}
+.more a.help:focus-visible{outline:none}
+.more a.help:focus-visible::before{outline:3px solid var(--ink);outline-offset:2px}
 /* §2.3: sample records carry the "Example" badge; on the picture it leaves the card's
    layout as the prototype drew it. */
 :is(.card,.item) figure{position:relative}

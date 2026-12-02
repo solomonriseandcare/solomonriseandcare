@@ -107,7 +107,8 @@ function enhanceApply(form, config) {
     const el = form.elements.namedItem(name);
     return el && typeof el.value === 'string' ? el.value.trim() : '';
   };
-  const idOf = (name) => `app-${name}`;
+  // "Neither a link nor a PDF" (submissions) sends the visitor to the link box.
+  const idOf = (name) => (name === 'work' ? 'app-work_link' : `app-${name}`);
   // The browser's own bubbles would show its wording, not the owner's (§8.1).
   form.noValidate = true;
 
@@ -130,23 +131,30 @@ function enhanceApply(form, config) {
     const out = {};
     for (const name of ['name', 'team_name', 'university', 'program', 'proposal_summary']) if (!value(name)) out[name] = name;
     if (!EMAIL.test(value('email'))) out.email = 'email';
-    const size = Number(value('team_size'));
-    if (!/^\d{1,3}$/.test(value('team_size')) || size < 1 || size > config.maxTeam) out.team_size = 'team_size';
     if (!value('country')) out.country = 'country';
     else if (value('country') === config.usCode && !value('state')) out.state = 'state';
     if (value('proposal_summary').length > config.maxSummary) out.proposal_summary = 'proposal_summary_long';
-    const amount = value('requested_amount').replace(/[\s,]/g, '').replace(/^(US)?\$/i, '');
-    if (!AMOUNT.test(amount)) out.requested_amount = 'requested_amount';
-    const start = value('proposed_start');
-    const end = value('proposed_end');
-    // The server's range too (portal.DATE_RANGE): a typed "0202" is a typo, not a plan.
-    const plausible = (day) => DAY.test(day) && day >= config.dateMin && day <= config.dateMax;
-    if (!plausible(start)) out.proposed_start = 'proposed_start';
-    if (!plausible(end) || (plausible(start) && end < start)) out.proposed_end = 'proposed_end';
     const file = form.elements.namedItem('proposal')?.files?.[0];
-    if (!file) out.proposal = 'proposal';
-    else if (!(file.type === 'application/pdf' || /\.pdf$/i.test(file.name))) out.proposal = 'proposal_type';
-    else if (file.size > config.maxBytes) out.proposal = 'proposal_size';
+    if (config.submission) {
+      // A problem with no funding: finished work, shown by a link, a PDF or both.
+      const link = value('work_link');
+      if (link && !/^https?:\/\/[^\s<>"]+\.[^\s<>"]+$/i.test(link)) out.work_link = 'work_link';
+      if (!link && !file) out.work = 'work';
+    } else {
+      const size = Number(value('team_size'));
+      if (!/^\d{1,3}$/.test(value('team_size')) || size < 1 || size > config.maxTeam) out.team_size = 'team_size';
+      const amount = value('requested_amount').replace(/[\s,]/g, '').replace(/^(US)?\$/i, '');
+      if (!AMOUNT.test(amount)) out.requested_amount = 'requested_amount';
+      const start = value('proposed_start');
+      const end = value('proposed_end');
+      // The server's range too (portal.DATE_RANGE): a typed "0202" is a typo, not a plan.
+      const plausible = (day) => DAY.test(day) && day >= config.dateMin && day <= config.dateMax;
+      if (!plausible(start)) out.proposed_start = 'proposed_start';
+      if (!plausible(end) || (plausible(start) && end < start)) out.proposed_end = 'proposed_end';
+      if (!file) out.proposal = 'proposal';
+    }
+    if (file && !(file.type === 'application/pdf' || /\.pdf$/i.test(file.name))) out.proposal = 'proposal_type';
+    else if (file && file.size > config.maxBytes) out.proposal = 'proposal_size';
     if (!form.elements.namedItem('consent')?.checked) out.consent = 'consent';
     // In the page's own order, so the list reads top to bottom.
     const order = [...form.querySelectorAll('[data-error-for]')].map((el) => el.dataset.errorFor);

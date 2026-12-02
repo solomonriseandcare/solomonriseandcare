@@ -134,6 +134,7 @@
       <dt>Pillars of interest</dt><dd><%= i.pillars.join(', ') || '—' %></dd>
       <dt>Type of support</dt><dd><%= i.supportTypes.join(', ') || '—' %></dd>
       <% if (i.givingRange) { %><dt>Giving range</dt><dd><%= i.givingRange %></dd><% } %>
+      <% if (i.waysToGive) { %><dt>Ways to give</dt><dd><%= i.waysToGive %></dd><% } %>
       <% if (i.project) { %><dt>Project</dt><dd><a href="/projects/<%= i.project.slug %>"><%= i.project.name %></a></dd><% } %>
       <dt>Sent from</dt><dd><%= i.sourcePage %></dd>
       <dt>Newsletter</dt><dd><%= i.newsletter ? 'Yes, they asked for it' : 'No' %></dd>

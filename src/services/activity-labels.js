@@ -26,7 +26,9 @@ export const ACTIVITY_AREAS = Object.freeze(
       label: 'Projects and check-ins',
       prefixes: ['project', 'project_tag', 'checkin', 'checkin_rule', 'checkin_template', 'checkin_plan', 'business', 'story', 'metric'],
     },
-    { key: 'entries', label: 'Field entries', prefixes: ['report'] },
+    // "entry.baseline": a program's starting figures, entered as an approved field entry
+    // by scripts/load-srca-projects.mjs (DECISIONS §47).
+    { key: 'entries', label: 'Field entries', prefixes: ['report', 'entry'] },
     { key: 'media', label: 'Photos and files', prefixes: ['media'] },
     { key: 'consent', label: 'People and consent', prefixes: ['consent'] },
     { key: 'crm', label: 'CRM', prefixes: ['crm'] },
@@ -141,6 +143,7 @@ export const ACTION_LABELS = Object.freeze({
   'report.withdraw': 'Withdrew an approved field entry',
   'report.staff_edit': 'Corrected a field entry',
   'report.resolve_conflict': 'Chose between two versions of a field entry',
+  'entry.baseline': 'Recorded a program’s starting figures from SRCA’s records',
 
   // Photos and files
   'media.upload': 'Uploaded a photo or file',

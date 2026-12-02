@@ -95,17 +95,39 @@ People who already have the home page open see the change within about a minute;
 
 Where to find it: **Home** in the menu, the card **Sections that need content**.
 
-Some parts of the website need facts only SRCA can give: our history, board and leadership, legal status, where the money goes, the people to contact and the contact email, the goals on each Our work page, and examples of what support makes possible. Until you fill them in, visitors see a neutral sentence such as "Details will be published here soon." Nothing is made up.
+Some parts of the website need facts only SRCA can give: our history, legal status, governance, where the money goes, the people to contact, and the goals on each Our work page. Until you fill them in, visitors see a neutral sentence such as "Details will be published here soon." Nothing is made up. (Board and leadership works differently: visitors don't see it until it lists someone; see below.)
 
-1. On **Home**, the card says how many sections still need your content ("14 sections still need your content") and lists each one.
+1. On **Home**, the card says how many sections still need your content ("8 sections still need your content" on a new website) and lists each one.
 2. Choose one. It opens the place where those words are changed, usually **Website → All text & images** with that item found for you.
 3. Write SRCA's own words and publish them. The section then drops off the list. In **Edit pages**, sections still waiting show a yellow **Needs SRCA content** badge.
 
 Also check these before the website goes public:
 
-- **Team size.** The About page says "About 115 people work with SRCA". Change it if the number is different.
-- **Current partners** (About) and **Documents** (Accountability) start empty and show a short "nothing here yet" sentence. Documents come from **Website → Documents**; partners come from CRM records with **Show on the website as a partner** ticked (see **Answering an inquiry**).
+- **Team size.** The About page says "About 110 people work with SRCA." once SRCA's content is loaded (the spec's starting text says 115). Change it if the number changes.
+- **Board and leadership** and **Current partners** (About) start empty, and visitors don't see either section until it has someone in it. In **Edit pages** both stay visible, with the sentence that goes with each, so you can still change their words. To add a board member, open **Edit pages → About**, choose the sentence under Board and leadership, then **Add items to the list**. Partners come from CRM records with **Show on the website as a partner** ticked (see **Answering an inquiry**).
+- **Documents** (Accountability) start empty and, until you add one, show a sentence about SRCA's monthly reports to donors. Documents come from **Website → Documents**.
 - **Privacy** and **Accessibility** pages are drafts marked "Draft for SRCA review". Read them, change what SRCA wants changed, and remove the draft mark when they are approved.
+
+### SRCA's text and photos from its content pack
+
+SRCA sent its Company Profile, the Founders Bio and its photos on 1 December 2026. The team publishes them with a command (`npm run content:client`, see `infra/README.md` step (j2)), exactly as if you had typed them in and pressed **Publish changes**. In **Activity** these changes show as "command line (client content)".
+
+What it fills in:
+
+- **About:** Our mission (SRCA's vision as one sentence, in place of the starting sentences) and Our history (the year SRCA was founded and how Corey and Janis Lindley started it). The mission and history are SRCA's words, edited so the whole page reads in one voice. The rest of About comes with the website, not from the command: **What we do** and **Our values** under Our mission, the photo of Corey and Janis beside Our history, **Our founders** (a card for each founder with a photo, name, role and short bio) and **Organization details** (the team size, which is the command's, and the contact details, which come from Contact's details and the footer's email, so you change them once on Contact). The command adds no one to Board and leadership, so that section stays hidden until you add a member.
+- **Accountability:** Legal status (the first section on Accountability; you change it in **Edit pages → Accountability**) and Governance.
+- **Contact:** the office and postal addresses above the two phone numbers. The email (contact@solomonriseandcare.org) is left as the team set it.
+- **Our work – Education** and **Our work – Basic human needs:** the goal, from SRCA's "Future Planning". The introduction under each page's heading stays empty, as the team chose for every page; you can add one in the editor.
+- **Photos & files:** SRCA's photos marked for the website, with their descriptions, captions and the credit "Solomon Rise & Care Association". They are ready to choose for any page.
+
+It also sets the team size on About to "About 110 people work with SRCA." (SRCA's deck; the team's choice). What it leaves for you, until SRCA confirms them: "Where the money goes", the people to contact, the Job creation goals, the current partners, and the statements the team is checking with SRCA (who SRCA serves, the acknowledgements, and Church funding and partnership details).
+
+To undo or change any of it:
+
+- **Text:** edit it as usual, or open the item, choose **See earlier versions**, then **Restore** next to the earlier version, and publish. Running the command again leaves text you have published alone; it only tells the team it found your version.
+- **A photo you no longer want to use:** if it is used on a page, choose another picture there first; then delete it in **Photos & files**. Running the command again never brings a deleted photo back.
+- **If someone shown in a photo (or SRCA for them) asks for it to come down:** do it through **People & consent**, which takes it off every page at once. Choose **Add a consent record** for that person: **How they agreed** is **Another way** (they agreed through SRCA), dated 1 December 2026, and for a child **Their parent or guardian** agreed. Open the record, choose **Link photos** and pick the photo, then choose **Record a withdrawal** with today's date and a reason that says who asked (see **Recording a consent withdrawal**). Pages, map pins and images showing it switch to another picture straight away. A visitor's browser may still show a copy it already loaded for up to 5 minutes. Deleting the photo from **Photos & files** afterwards is optional.
+- **The founders' portraits and the photo beside Our history:** these come with the website, so they are not in **Photos & files**, and **People & consent** can't take them down. To change one, open **Website → Edit pages → About**, choose the photo, then **Replace image** (or **Upload new**), check its description and publish. **Use the original illustration** puts the original photo back. Each of these spaces always shows a picture: you can swap a photo but not remove it, so to take one away altogether, ask the team. The founders' names, roles and short bios are text you can edit like any other, but adding or removing a founder's card also needs the team.
 
 ## Settings
 
@@ -129,7 +151,7 @@ Field staff send updates from their phones. Each one waits for review before any
 1. Open **Field entries**. The oldest entry waiting is at the top. **Which entries** switches between those waiting for review, approved ones and the rest; open **More filters** to pick a project, a kind of update, a person or visit dates.
 2. Open an entry. You see the check-ins it covers with each requirement ticked off (✓ or ✗), its numbers and note, its photos with who agreed to be shown, and where it was sent from (staff only; never shown on the website).
 3. For each photo choose **Approve photo** (it may appear on the website) or **Keep internal only**. Photos that nobody agreed to show are already set to internal.
-4. Choose **Approve entry**. Its check-ins become done, its numbers start counting on Our impact and the Project board with their "As of" date, and a story entry with the person's agreement becomes a draft story in the project's **Stories** tab.
+4. Choose **Approve entry**. Its check-ins become done, its numbers start counting on Our impact and the project cards with their "As of" date, and a story entry with the person's agreement becomes a draft story in the project's **Stories** tab.
 5. Not ready? Choose **Send back for changes**, write what needs to change, and choose **Send back for changes** again: the field worker sees your comment on their phone after their next sync. Or choose **Reject**, write why, and choose **Reject entry**: its check-ins go back to due or overdue.
 
 Photos can reach SRCA after their entry, when the phone had a weak signal. If that happens after you approved the entry, the entry shows **New photos to review**, both in **Approvals** and in the **Waiting for review** list of **Field entries**. Open it and, under each new photo, choose **Approve photo** or **Keep photo … internal only** (the buttons carry the photo's number); until then they stay off the website.
@@ -172,6 +194,7 @@ A check-in plan says how often field staff should send an update for a project, 
 
 - **Pillar** says which of SRCA's three pillars a number is about, so it appears on that pillar's page under Our work. With **Any pillar**, each pillar's page shows the number counted over that pillar's projects only, and Our impact shows the total.
 - A number appears on the website only when **Show on the website** is on and an admin has chosen **Approve for the public site**. Before approving, write **What this number means** in SRCA's own words and publish it. **How we avoid counting twice** may stay empty, but not the setup text that starts "Needs SRCA definition". Once a number is approved, its text can only be published with those words written.
+- Approved numbers are the rows of the **Results so far** table on **Our impact** (and the figures on Home and the Our work pages). **Position on Our impact** sets their order: lower numbers come first. Changing it does not undo the approval.
 - The figures themselves always come from approved field entries; you can change the words around a number, never the number.
 
 ## Choosing the field team
@@ -218,10 +241,10 @@ Before handing a phone to someone else, sign out from Home. Posts that have not 
 
 Where to find it: **CRM** in the menu.
 
-Every form sent from the website arrives here as an inquiry. When someone sends the form on a Get involved, Donate or Contact page, the website saves it, sends them an automatic reply (its words are in **Website → Emails**), and emails the person who looks after that kind of inquiry, or the **Notification email** in Settings, or every admin. For privacy, that email does not copy the message; it links to the record in the staff site. Someone who writes again with the same email address is added to the same record.
+Every form sent from the website arrives here as an inquiry. When someone sends the form on a Get involved, Donate or Contact page, the website saves it, sends them an automatic reply (its words are in **Website → Emails**), and emails the person who looks after that kind of inquiry, or the **Notification email** in Settings, or every admin. For privacy, that email does not copy the message; it links to the record in the staff site. Someone who writes again with the same email address is added to the same record. Messages from the Contact page's short form (name, email, phone, country and message only) arrive as **Other**.
 
 1. Open **CRM**. Each row is a **record**: a person or organization, with its status, owner and the areas of work they asked about. A red **Awaiting response** badge means an inquiry has had no reply for more than 5 business days (weekends and US public holidays don't count). **Filter the list** narrows it by type, status, area of work, owner, waiting, dates or words; the admin remembers your filter on this computer.
-2. Open a record and read the inquiry under **Inquiries**: every answer from the form, the page it was sent from and the date a reply is due.
+2. Open a record and read the inquiry under **Inquiries**: every answer from the form, the page it was sent from and the date a reply is due. An inquiry from the **Donate** page shows the project the donor chose (none means "Where it's needed most") and their **Ways to give**.
 3. Answer it in one of two ways. Either counts as the response and clears the red badge:
    - **Reply by email**: choose a **Starting text**, change the words (replace anything in [square brackets]), choose who it goes to and which inquiry it answers, then **Send email**. The email is added to the **Timeline**. The starting texts are SRCA's own words: change them once in **Website → Emails → Reply from the CRM**, for example to write SRCA's ways to give into **Ways to give**.
    - **Log a call or meeting**, if you spoke to them, with a short note of what was said.
@@ -257,6 +280,8 @@ University student teams apply on the website (Get involved → Universities) to
 **Posting an open problem (admins)**
 
 1. Open **University board**, then **Add an open problem**. Write the title, a short summary, the details, the area of work, the skills wanted and, if you wish, the funding available. Choose the days applications open and close. It is saved as a draft, which the website doesn't show.
+   - **With funding**, teams **apply** before they start: their team size, the amount they ask for, their dates and a PDF proposal.
+   - **Without funding** (left empty, or 0), teams **submit their finished work** instead: what they made, and a link, a PDF or both. Submissions are scored and decided like applications, and are marked **Submission** in the list.
 2. Under **How applications are scored**, add the criteria reviewers score: a name, what to look for, a **Weight** (1 is normal, 2 counts twice as much) and a **Highest score** (5 is usual). **Move up** and **Move down** change their order.
 3. Change the status to **Open for applications** and save. The problem appears on the website from its opening day until the end of its closing day. A problem needs at least one criterion before it can open.
 

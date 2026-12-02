@@ -1,10 +1,10 @@
 // CMS registry declarations: Our impact, plus the wording every figure from field data
 // carries wherever it appears (Our work, project and business pages, Home).
 //
-// Our impact itself is three headline figures (people reached, projects, and a third
-// the team will choose later), every published project with its tags and a filter by
-// tag, then recent stories. The figures are counted from data (v_public_results and
-// the published projects), never typed; editors change only the words around them.
+// Our impact itself is three headline figures in the header, one per area of work
+// (user decision, 2026-12-01: the "Results so far" table was removed), every published
+// project with its tags and a filter by tag, then recent stories. The figures are
+// counted from data (v_public_results), never typed; staff change only their words.
 //
 // The shared figure wording is declared once here rather than per page so the owner
 // changes "As of {date}" in one place and no page can drift into a different phrasing
@@ -15,7 +15,6 @@ import { pageBasics, heading, heroImage } from './_page.js';
 
 const PAGE = 'Our impact';
 const TOP = 'Top of page';
-const KEY_FIGURES = 'Key figures';
 const PROJECTS = 'Our projects';
 const FIGURES = 'Figures from field data (used on many pages)';
 
@@ -28,43 +27,10 @@ export const blocks = [
     heading: 'Our impact',
     image: heroImage('impact'),
   }),
-  // --- Key figures -------------------------------------------------------------------
-  { key: 'impact.figures.label', page: PAGE, section: KEY_FIGURES, label: 'Name of the figures for screen readers', type: 'text', default: 'Our impact in numbers', maxLength: 60, required: true },
-  {
-    key: 'impact.figures.people',
-    page: PAGE,
-    section: KEY_FIGURES,
-    label: 'Words under the number of people reached',
-    type: 'text',
-    default: 'People reached',
-    maxLength: 40,
-    required: true,
-    help: 'The number is the approved “people served” figure from field entries.',
-  },
-  {
-    key: 'impact.figures.projects',
-    page: PAGE,
-    section: KEY_FIGURES,
-    label: 'Words under the number of projects',
-    type: 'text',
-    default: 'Projects',
-    maxLength: 40,
-    required: true,
-    help: 'The number counts the projects shown on the website.',
-  },
-  {
-    key: 'impact.figures.provinces',
-    page: PAGE,
-    section: KEY_FIGURES,
-    label: 'Words under the third number',
-    type: 'text',
-    default: 'Provinces reached',
-    maxLength: 40,
-    required: true,
-    help: 'For now the number counts the provinces that have a project on the website.',
-  },
+  // The three headline figures in the header (their words are declared with Home's,
+  // in home.js, as one wording serves both pages).
+  { key: 'impact.figures.label', page: PAGE, section: TOP, label: 'Name of the headline figures for screen readers', type: 'text', default: 'Our impact in numbers', maxLength: 60, required: true },
 
-  // --- Our projects (the footer's "Our work" link lands here) ------------------------
   heading({ key: 'impact.projects.heading', page: PAGE, section: PROJECTS, text: 'Our projects' }),
   { key: 'impact.projects.filter_label', page: PAGE, section: PROJECTS, label: 'Name of the tag filter for screen readers', type: 'text', default: 'Filter projects by tag', maxLength: 60, required: true },
   { key: 'impact.projects.all', page: PAGE, section: PROJECTS, label: 'Filter button that shows every project', type: 'text', default: 'All projects', maxLength: 30, required: true },
@@ -99,7 +65,7 @@ export const blocks = [
     maxLength: 200,
     required: true,
   },
-  { key: 'impact.projects.open', page: PAGE, section: PROJECTS, label: 'Link on each project card', type: 'text', default: 'See the project', maxLength: 30, required: true },
+  { key: 'impact.projects.open', page: PAGE, section: PROJECTS, label: 'Link on each project card', type: 'text', default: 'See project', maxLength: 30, required: true },
 
   // --- Wording around every figure (shared) ------------------------------------------
   {

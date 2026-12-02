@@ -68,6 +68,13 @@ export const blocks = [
     help: '{date} is replaced by the closing date set on the problem.',
   }),
   text('universities.problems.apply', PROBLEMS, 'Apply button on each open problem', 'Apply', { maxLength: 30 }),
+  // A problem with no funding takes submissions of finished work (team request, 2026-12-01).
+  text('universities.problems.submit', PROBLEMS, 'Button on a problem with no funding', 'Submit a project', { maxLength: 30 }),
+  text('universities.problems.no_funding', PROBLEMS, 'Line on a problem with no funding', 'No funding: teams submit their finished work', { maxLength: 80 }),
+  text('universities.problems.submissions_close', PROBLEMS, 'Closing date of a problem with no funding', 'Submissions close {date}', {
+    maxLength: 80,
+    help: '{date} is replaced by the closing date set on the problem.',
+  }),
 
   // --- How it works ---------------------------------------------------------------------
   heading({ key: 'universities.how.heading', page: PAGE, section: 'How it works', text: 'How it works' }),
@@ -97,7 +104,7 @@ export const blocks = [
   text('universities.funded.milestone_done', FUNDED, 'Label on a completed milestone', 'Complete', { maxLength: 30 }),
   text('universities.funded.milestone_open', FUNDED, 'Label on a milestone still in progress', 'In progress', { maxLength: 30 }),
   text('universities.funded.due', FUNDED, 'When a milestone is due', 'Due {month}', { maxLength: 40, help: '{month} is replaced by the month the milestone is due.' }),
-  text('universities.funded.see_project', FUNDED, 'Link from a funded team to its project page', 'See the project', { maxLength: 40 }),
+  text('universities.funded.see_project', FUNDED, 'Link from a funded team to its project page', 'See project', { maxLength: 40 }),
 
   // --- University partnership form (the shared inquiry form, type university) -----------
   heading({ key: 'universities.form.heading', page: PAGE, section: 'Partnership form', text: 'Partner with SRCA as a university' }),
@@ -158,6 +165,31 @@ export const blocks = [
   text('universities.apply.proposal_help', APPLY, 'Help under the proposal file', 'A PDF file of up to 10 MB.', { maxLength: 200 }),
   text('universities.apply.consent', APPLY, 'Label: permission to contact', 'You may contact me about this', { maxLength: 160 }),
   text('universities.apply.submit', APPLY, 'Send button', 'Send application', { maxLength: 40 }),
+
+  // A problem with no funding: the same page, asking for the finished work instead.
+  text('universities.apply.submission_form_heading', APPLY, 'Heading above the submission form (problems with no funding)', 'Submit your team’s project', { maxLength: 90 }),
+  text(
+    'universities.apply.submission_form_intro',
+    APPLY,
+    'Sentence above the submission form',
+    'Send us what your team made: a short description, and a link, a PDF or both. We will email the lead contact a private link where your team can follow it.',
+    { maxLength: 300, required: false },
+  ),
+  text('universities.apply.work_legend', APPLY, 'Heading of the questions about the finished work', 'Your work', { maxLength: 60 }),
+  text('universities.apply.work_summary', APPLY, 'Label: what the team made', 'What you made, and how it answers the problem'),
+  text('universities.apply.work_summary_help', APPLY, 'Help under what the team made', 'Up to 3,000 characters.', { maxLength: 200 }),
+  text('universities.apply.work_link', APPLY, 'Label: link to the work', 'Link to your work'),
+  text('universities.apply.work_link_help', APPLY, 'Help under the link', 'For example a shared folder, a repository or a video. It starts with https://.', { maxLength: 200 }),
+  text('universities.apply.work_file', APPLY, 'Label: the work as a PDF', 'Your work as a PDF'),
+  text('universities.apply.work_file_help', APPLY, 'Help under the PDF', 'A PDF file of up to 10 MB. Add a link, a PDF or both.', { maxLength: 200 }),
+  text('universities.apply.submit_submission', APPLY, 'Send button on the submission form', 'Submit project', { maxLength: 40 }),
+  text(
+    'universities.apply.submission_success',
+    APPLY,
+    'Message after a submission is sent',
+    'Thank you. We have received your team’s work and emailed a private link to the lead contact.',
+    { maxLength: 300 },
+  ),
   text(
     'universities.apply.success',
     APPLY,
@@ -168,6 +200,12 @@ export const blocks = [
 
   text('universities.apply.errors.summary', APPLY_ERRORS, 'Heading of the list of answers to fix', 'Please check the form. Some answers need fixing:', { maxLength: 200 }),
   text('universities.apply.errors.closed', APPLY_ERRORS, 'The problem stopped taking applications', 'This problem is no longer taking applications.', { maxLength: 200 }),
+  text('universities.apply.errors.changed', APPLY_ERRORS, 'The problem changed while the form was open', 'This problem changed while you were filling in the form. Please read it again and send your answers.', {
+    maxLength: 200,
+  }),
+  text('universities.apply.errors.work_link', APPLY_ERRORS, 'Link not a web address', 'Enter a web address that starts with https://, or leave it empty.', { maxLength: 200 }),
+  text('universities.apply.errors.work', APPLY_ERRORS, 'Neither a link nor a PDF', 'Add a link to your work, attach a PDF, or both.', { maxLength: 200 }),
+  text('universities.apply.errors.work_again', APPLY_ERRORS, 'PDF must be chosen again after a send-back', 'Please choose your PDF again.', { maxLength: 200 }),
   text('universities.apply.errors.name', APPLY_ERRORS, 'Name missing', 'Enter your name.', { maxLength: 200 }),
   text('universities.apply.errors.email', APPLY_ERRORS, 'Email missing or not an email address', 'Enter your email address, for example name@example.org.', { maxLength: 200 }),
   text('universities.apply.errors.team_name', APPLY_ERRORS, 'Team name missing', 'Enter your team’s name.', { maxLength: 200 }),
@@ -228,7 +266,7 @@ export const blocks = [
   text('universities.portal.milestone_status.report_submitted', PORTAL_STATUS, 'Milestone status: report sent', 'Report sent', { maxLength: 40 }),
   text('universities.portal.milestone_status.approved', PORTAL_STATUS, 'Milestone status: report accepted', 'Report accepted', { maxLength: 40 }),
   text('universities.portal.milestone_status.funds_released', PORTAL_STATUS, 'Milestone status: funds released', 'Funds released', { maxLength: 40 }),
-  text('universities.portal.milestone_status.cancelled', PORTAL_STATUS, 'Milestone status: cancelled', 'Cancelled', { maxLength: 40 }),
+  text('universities.portal.milestone_status.cancelled', PORTAL_STATUS, 'Milestone status: cancelled', 'Canceled', { maxLength: 40 }),
 
   text('universities.portal.report.heading', PORTAL_REPORT, 'Heading of a milestone’s progress report', 'Progress report', { maxLength: 60 }),
   text('universities.portal.report.sent', PORTAL_REPORT, 'When a progress report was sent', 'Sent on {date}', { maxLength: 60, help: '{date} is replaced by the day it was sent.' }),

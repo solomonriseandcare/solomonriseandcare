@@ -41,7 +41,7 @@ const readJSON = id => { const el = $(id); if (!el) return null; try { return JS
 const S = readJSON("tour-strings") || {};
 const t = (key, vars) => fill(S[key] ?? "", vars);
 const setText = (el, key, vars) => { if (!el) return; el.textContent = t(key, vars); el.dataset.cmsKey = key; };
-const CARD_WORDS = {seeProject: S["home.featured.see_project"], metricLine: S["home.tour.metric_line"]};
+const CARD_WORDS = {seeProject: S["home.featured.see_project"], metricLine: S["home.tour.metric_line"], help: S["project.help.label"]};
 
 // §7.11: reduced motion follows the visitor's system setting unless they chose
 // otherwise with the toggle, which the srca_motion cookie remembers for a year (§14).
@@ -50,7 +50,15 @@ setReduce(motionChoice ? motionChoice === "reduce" : matchMedia("(prefers-reduce
 document.documentElement.classList.toggle("tour-reduced", reduce);
 
 /* ---------- State ---------- */
-const story = $("story"), stage = $("stage"), ov = $("ov"), octx = ov.getContext("2d"), pinsEl = $("pins");
+const story = $("story"), stage = $("stage"), ov = $("ov"), octx = ov.getContext("2d"), pinsEl = $("pins"), dotsEl = $("dots");
+// Every other published project as a small red dot, unnumbered and never flown to (user
+// request, 2026-12-01): name and point only, from home.ejs's #project-dots. Hovering one
+// shows its name; they are decoration for screen readers, who have Our impact's list.
+const DOTS = (readJSON("project-dots") || [])
+ .map(d => ({name: typeof d.name === "string" ? d.name.slice(0, 120) : "", lat: Number(d.lat), lon: Number(d.lon)}))
+ .filter(d => d.name && Number.isFinite(d.lat) && Number.isFinite(d.lon));
+if (dotsEl) dotsEl.innerHTML = DOTS.map(d => `<span class="dot"><span class="tip">${esc(d.name)}</span></span>`).join("");
+const dotEls = dotsEl ? [...dotsEl.children] : [];
 // §7.1 "Edit mode": in the visual editor the tour is laid out statically (tour.css
 // .story--static), so the script draws the map once and never drives anything by scroll.
 const staticMode = story.classList.contains("story--static");
@@ -123,6 +131,13 @@ function drawOverlay(st) {
   // hidden from sight, so it leaves the tab order below.
   const boxes = cards.map((c, i) => (st.card[i] || 0) > .001 ? cardBox(c.el, st.card[i], {mobile, reduce}) : null);
   const focused = document.activeElement, top = staticMode ? 0 : clearTop;
+  // The other projects' dots arrive with the pins and sit under them.
+  const dk = reduce ? (inA > .4 ? 1 : 0) : eo(clamp((inA - .3) / .4));
+  dotEls.forEach((el, i) => {
+   const [x, y] = project(DOTS[i].lon, DOTS[i].lat);
+   el.style.visibility = dk > .01 ? "visible" : "hidden";
+   el.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0) scale(${dk.toFixed(3)})`;
+  });
   pinEls.forEach((el, i) => {
    const k = reduce ? (inA > .4 ? 1 : 0) : back(clamp((inA - .3 - i * lag) / .25)), [x, y] = project(pins[i].lon, pins[i].lat);
    el.style.visibility = k > .01 ? "visible" : "hidden";
@@ -200,7 +215,17 @@ function apply(st) {
   // Port: once faded out, the hero's lines leave the tab order and the reading order too.
   his.forEach(h => { const o = 1 - clamp(it * 2.4); h.style.opacity = o; h.style.visibility = o > 0 ? "" : "hidden"; });
  }
- cue.style.opacity = 1 - clamp(it * 5);
+ // The scroll hint stays through the whole tour (user request, 2026-12-01) and fades
+ // only as the closing card appears. On phones each project card is a bottom sheet, so
+ // the hint sits just above whichever card is showing rather than behind it.
+ cue.style.opacity = 1 - clamp(st.outro || 0);
+ let cueBottom = "";
+ if (W <= 760) {
+  let top = Infinity;
+  for (const c of cards) if (c.vis) top = Math.min(top, c.el.getBoundingClientRect().top);
+  if (top < Infinity) cueBottom = `${Math.max(26, Math.round(stage.getBoundingClientRect().bottom - top + 10))}px`;
+ }
+ if (cue.style.bottom !== cueBottom) cue.style.bottom = cueBottom;
  veil.style.opacity = st.seg.type === "intro" ? 1 - eo(it) : st.outro * .5;
  outro.style.visibility = st.outro > .01 ? "visible" : "hidden"; outro.style.opacity = st.outro;
  outro.style.transform = `translate(-50%,${((1 - st.outro) * 18).toFixed(1)}px)`;
@@ -224,8 +249,9 @@ function rebuild() {
  setPins((all || []).filter(isPublic).sort(byOrder).map(r => { const [x, y] = proj(r.lon, r.lat); return Object.assign({}, r, {x, y}); }));
  const badge = p => exampleBadge(p, S["global.example_badge"]);
  // Port (porting map "Card body", §7.8): stop numbers on the card, the pin and the
- // footer; CMS words for the buttons and labels; data-i ties a card to its pin for
- // the two-way highlight.
+ // footer; CMS words for the buttons and labels; data-i ties a card to its pin for the
+ // two-way highlight. The previous/next arrows are back (user request, 2026-12-01,
+ // after a team request had removed them); the last card's right arrow finishes the tour.
  $("cards").innerHTML = pins.map((p, i) => `<article class="card surface-light" data-i="${i}" aria-labelledby="h2-${esc(p.id)}" inert aria-hidden="true">
   <figure>${artHTML(p, "full", true)}${badge(p)}</figure><div class="cb">${cardBody(p, "h2", "h2", i + 1, CARD_WORDS)}
   <div class="cf st"><span data-cms-key="home.tour.stop_count">${esc(t("home.tour.stop_count", {n: i + 1, total: N}))}</span><span class="nav">
@@ -293,6 +319,12 @@ function jumpToStop(i) {
  if (lenis) lenis.scrollTo(y, {immediate: true, force: true}); else window.scrollTo(0, y);
  target = prog = p; dirty = true;
 }
+// The outro's "Back to the start": straight to the top of the page, the headline in
+// place, instead of flying back through every stop (team request, 2026-12-01).
+function jumpToTop() {
+ if (lenis) lenis.scrollTo(0, {immediate: true, force: true}); else window.scrollTo({top: 0, behavior: "instant"});
+ target = prog = 0; dirty = true;
+}
 function go(i) {
  const [a, b] = range(), p = i < 0 ? 0 : i >= N ? OUTRO_P : HOLD[i], y = a + p * (b - a);
  const dur = clamp(Math.abs(y - scrollY) / 1500, .9, 2.6);
@@ -339,16 +371,35 @@ function onLeave(e) { if (stopOf(e.relatedTarget) < 0) setHL(-1); }
 // WCAG 1.4.13: Escape dismisses a label that hovering or focusing a pin brought up
 // (tour.css .tips-off), without moving the pointer or focus. The active pin's label is
 // part of the stop, not hover content, and stays.
-function onKey(e) { if (e.key === "Escape" && hl >= 0) pinsEl.classList.add("tips-off"); }
+// The project dots' names are hover content too: Escape hides the one showing, and it
+// comes back when the pointer next enters a dot.
+function onKey(e) {
+ if (e.key !== "Escape") return;
+ if (hl >= 0) pinsEl.classList.add("tips-off");
+ if (dotsEl && dotsEl.querySelector(".dot:hover")) dotsEl.classList.add("tips-off");
+}
+dotEls.forEach(d => d.addEventListener("mouseenter", () => dotsEl.classList.remove("tips-off")));
 
-// Port (WCAG 2.4.3): the tour's own buttons that move the visitor elsewhere would leave
+// Port (WCAG 2.4.3): the tour's own controls that move the visitor elsewhere would leave
 // keyboard focus on a control that turns inert or hidden (a card's arrows, the outro's
-// "Back to the start"), and the browser would drop it to the top of the page. Once the
-// flight has landed, focus moves to the matching place at the destination. A heading
-// that takes focus this way is made focusable with tabindex -1 (never tabbed to).
+// "Back to the start"), and the browser would drop it to the top of the page. Once the flight has
+// landed, focus moves to the matching place at the destination. A heading that takes
+// focus this way is made focusable with tabindex -1 (never tabbed to).
 const focusable = el => { if (el && !el.hasAttribute("tabindex")) el.tabIndex = -1; return el; };
 function focusOnLanding(dur, pick) {
- setTimeout(() => { const el = pick(); if (el && !el.closest("[inert]")) el.focus({preventScroll: true}); }, (reduce ? 0 : dur * 1000) + 120);
+ setTimeout(() => {
+  const el = pick(); if (!el || el.closest("[inert]")) return;
+  el.focus({preventScroll: true});
+  // preventScroll keeps the page still, but it also leaves a card body that scrolls
+  // (short screens, phones) at the top, so the focused arrow could sit out of sight
+  // (WCAG 2.4.7, 2.4.11). Scroll only that card body until the target and its ring show.
+  const cb = el.closest(".cb");
+  if (cb) {
+   const r = el.getBoundingClientRect(), c = cb.getBoundingClientRect(), m = 6;
+   if (r.bottom + m > c.bottom) cb.scrollTop += r.bottom + m - c.bottom;
+   else if (r.top - m < c.top) cb.scrollTop -= c.top - r.top + m;
+  }
+ }, (reduce ? 0 : dur * 1000) + 120);
 }
 // From a card's previous or next arrow to the same arrow on the card it led to, or to
 // that card's title when the arrow is disabled there (the first card has no previous);
@@ -498,15 +549,20 @@ if (staticMode) {
   target = readProg(); clearTimeout(endTimer); endTimer = setTimeout(onScrollEnd, 160);
  }, {passive: true});
  document.addEventListener("click", e => {
+  // "Back to the start" jumps at once and hands focus to the headline it lands on.
+  if (e.target.closest("[data-tour-top]")) {
+   e.preventDefault(); jumpToTop();
+   focusOnLanding(0, () => focusable(heroEl.querySelector("h1")));
+   return;
+  }
   const g = e.target.closest("[data-go]");
+  // The pins and the stop list fly to their stop, and focus stays on the control, which
+  // stays in view. A card's arrow turns inert with its card, so focus follows to the
+  // same arrow on the card it led to once the flight lands.
   if (g && !g.disabled) {
    e.preventDefault();
    const i = +g.dataset.go, dur = go(i), card = g.closest(".card");
-   // Port: "Show on map" in the list sends keyboard users to that stop's pin once the
-   // flight lands, rather than leaving focus far below the map.
-   if (!stage.contains(g)) { if (i >= 0 && i < N) focusOnLanding(dur, () => pinEls[i]); }
-   else if (card) focusOnLanding(dur, () => cardTarget(i, i > +card.dataset.i));
-   else if (i < 0 && g.closest(".outro")) focusOnLanding(dur, () => focusable(heroEl.querySelector("h1")));
+   if (card) focusOnLanding(dur, () => cardTarget(i, i > +card.dataset.i));
    return;
   }
   // Port: only the tour's own anchors (#results, #story); the layout's skip link to

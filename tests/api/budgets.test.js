@@ -73,12 +73,30 @@ function get(url) {
   });
 }
 
+/** Every link on `page` whose address matches `pattern`, in page order. */
+async function links(page, pattern) {
+  const doc = parse((await get(page)).body.toString());
+  return [...new Set(doc.querySelectorAll('a[href]').map((a) => a.getAttribute('href')).filter((h) => pattern.test(h)))];
+}
+
 /** The first link on `page` whose address matches `pattern`. */
 async function firstLink(page, pattern) {
-  const doc = parse((await get(page)).body.toString());
-  const href = doc.querySelectorAll('a[href]').map((a) => a.getAttribute('href')).find((h) => pattern.test(h));
+  const [href] = await links(page, pattern);
   assert.ok(href, `a link matching ${pattern} on ${page}`);
   return href;
+}
+
+/**
+ * A business page. The Our businesses list is gone (it redirects to Our impact,
+ * DECISIONS §49); each business page is linked from its project, so the first job
+ * creation project that links to one gives it.
+ */
+async function businessPage() {
+  for (const project of await links('/our-work/job-creation', /^\/projects\/[a-z0-9-]+$/)) {
+    const [href] = await links(project, /^\/our-businesses\/[a-z0-9-]+$/);
+    if (href) return href;
+  }
+  assert.fail('a business page linked from a job creation project');
 }
 
 const PAGES = [
@@ -89,7 +107,7 @@ const PAGES = [
   // An Our work page lists its area's projects (the project board is not on every
   // version of the site).
   await firstLink('/our-work/education', /^\/projects\/[a-z0-9-]+$/),
-  await firstLink('/our-businesses', /^\/our-businesses\/[a-z0-9-]+$/),
+  await businessPage(),
   await firstLink('/get-involved/universities', /^\/get-involved\/universities\/apply\/[a-z0-9-]+$/),
   '/login',
   '/this-page-does-not-exist',

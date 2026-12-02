@@ -15,16 +15,16 @@ const STATEMENT = [
   '<p><strong>Our aim.</strong> We aim for this website to meet the Web Content Accessibility Guidelines (WCAG) 2.2 at level AA.</p>',
   '<p><strong>What we have done.</strong></p>',
   '<ul>' +
-    '<li>Every page works with a keyboard alone, starts with a "Skip to main content" link and shows a clear outline around whatever has focus.</li>' +
+    '<li>Every page works with a keyboard alone, starts with a “Skip to main content” link and shows a clear outline around whatever has focus.</li>' +
     '<li>Pages use headings, landmarks and labels that screen readers announce.</li>' +
-    '<li>Text and buttons have strong colour contrast, and links and buttons are large enough to tap.</li>' +
+    '<li>Text and buttons have strong color contrast, and links and buttons are large enough to tap.</li>' +
     '<li>Images that carry meaning have a text description.</li>' +
     '<li>Forms work without JavaScript, and each error message is tied to its field.</li>' +
     '<li>Menus open with a click, a tap or the keyboard as well as on hover, and close with the Escape key.</li>' +
-    '<li>The map on the home page follows your device’s reduced-motion setting and has its own switch to reduce motion. The projects it shows are also listed as text below the map and on the Project board.</li>' +
+    '<li>The map on the home page follows your device’s reduced-motion setting and has its own switch to reduce motion. The projects it shows are also listed as text below the map and on the Our impact page.</li>' +
     '<li>Pages are kept small so they load on slow and costly connections.</li>' +
     '</ul>',
-  '<p><strong>Known limitations.</strong> The map tour on the home page is visual: everything it shows is also available as text in the list of featured projects and on the <a href="/get-involved/project-board">Project board</a>. Some documents on our Accountability page are PDF files that may not be fully accessible. If you need one in another format, please ask us.</p>',
+  '<p><strong>Known limitations.</strong> The map tour on the home page is visual: everything it shows is also available as text on each project’s page and on the <a href="/about/impact#our-work">Our impact</a> page. Some documents on our Accountability page are PDF files that may not be fully accessible. If you need one in another format, please ask us.</p>',
   '<p><strong>Tell us about a problem.</strong> If something on this website is hard to use, or you need information in another format, please tell us using the form on our <a href="/contact">Contact page</a>. Let us know which page it was and what went wrong.</p>',
   '<p><strong>How we check.</strong> We test pages with automated accessibility checks and by using them with a keyboard only.</p>',
 ].join('');

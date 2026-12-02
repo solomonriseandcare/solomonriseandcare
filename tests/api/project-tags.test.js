@@ -129,7 +129,7 @@ describe('tags on the project form', () => {
 });
 
 describe('Our impact', () => {
-  test('three key figures, every published project with its tags, and a filter that works without JavaScript', async () => {
+  test('three headline figures, every published project with its tags, and a filter that works without JavaScript', async () => {
     const school = await create(people.admin, { isPublished: 'on' });
     const water = await create(people.admin, { isPublished: 'on', tagsSent: '1', tagIds: [await tagId('basic-needs')] });
     await create(people.admin); // not published: neither listed nor counted
@@ -138,11 +138,12 @@ describe('Our impact', () => {
     assert.equal(doc.querySelector('.page-hero__intro'), null, 'no sentence under the heading');
     assert.match(doc.querySelector('.page-hero__bg-img').getAttribute('src'), /^\/img\/heroes\/impact\.jpg\?v=[0-9a-f]{10}$/);
 
-    const figures = doc.querySelectorAll('.impact-figure');
-    assert.deepEqual(figures.map((f) => text(f.querySelector('.impact-figure__label'))), ['People reached', 'Projects', 'Provinces reached']);
-    const published = await db('projects').where({ is_published: true }).count('* as n').first();
-    assert.equal(text(figures[1].querySelector('.impact-figure__number')), String(published.n));
-    assert.equal(doc.querySelectorAll('.impact-figures a, .impact-figures details').length, 0, 'the figures link nowhere');
+    // The three headline figures sit in the header (user request); there is no results table.
+    const figures = doc.querySelectorAll('.impact-figures .impact-figure');
+    assert.deepEqual(figures.map((f) => text(f.querySelector('.impact-figure__label'))), ['Children kept in school', 'Wash stations built for families', 'Local jobs created']);
+    assert.equal(doc.querySelector('.results-table'), null, 'no results table');
+    const hero = doc.querySelector('.page-hero.page-hero--joined');
+    assert.ok(hero?.nextElementSibling?.classList.contains('impact-figures'), 'the figures follow the banner');
 
     const card = (id) => doc.querySelector(`[data-impact-card][data-cms-source="project:${id}"]`);
     assert.deepEqual(card(school.id).querySelectorAll('.pill').map(text), ['Education']);

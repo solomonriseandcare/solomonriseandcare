@@ -137,6 +137,8 @@ export function snapTarget(p, dir) {
 export const PHOTO_ID = /^[A-Za-z0-9_.:-]{1,200}$/;
 // Only this site's own project and business pages: a card link never leaves the site.
 const SITE_PATH = /^\/(projects|our-businesses)\/[a-z0-9][a-z0-9-]{0,99}$/;
+// A project's address, for the card's "Help with this project" (/get-involved?project=).
+const SLUG = /^[a-z0-9][a-z0-9-]{0,99}$/;
 export function clean(id, d) {
  d = d || {};
  const s = (v, n) => (typeof v === "string" ? v : "").trim().slice(0, n);
@@ -154,7 +156,8 @@ export function clean(id, d) {
   order: isFinite(num(d.order)) ? num(d.order) : 999, updatedAt: s(d.updatedAt, 40),
   focusName: s(d.focusName, 60), photoAlt: s(d.photoAlt, 500),
   metric: m && isFinite(num(m.value)) ? {label: s(m.label, 80), value: num(m.value), unit: s(m.unit, 40), asOf: s(m.asOf, 40), valueText: s(m.valueText, 40), unitText: s(m.unitText, 40), asOfText: s(m.asOfText, 40)} : null,
-  url: typeof d.url === "string" && SITE_PATH.test(d.url) ? d.url : "", isExample: d.isExample === true
+  url: typeof d.url === "string" && SITE_PATH.test(d.url) ? d.url : "", isExample: d.isExample === true,
+  slug: typeof d.slug === "string" && SLUG.test(d.slug) ? d.slug : ""
  };
 }
 export const placed = r => isFinite(r.lat) && isFinite(r.lon);
@@ -173,7 +176,7 @@ export function fromFeature(f) {
  return clean(p.id, {
   title: p.title, area: p.area, desc: p.desc, pillar: p.focus, focusName: p.focusName, art: p.art, span: p.span,
   lon: c[0], lat: c[1], photo, consent: Boolean(photo), photoAlt: p.photoAlt, photoW: p.photoWidth, photoH: p.photoHeight, metric: p.metric,
-  url: p.projectUrl, order: p.order, updatedAt: p.updatedAt, isExample: p.isExample, status: "published"
+  url: p.projectUrl, slug: p.projectSlug, order: p.order, updatedAt: p.updatedAt, isExample: p.isExample, status: "published"
  });
 }
 /** Features with an id, cleaned: what onData() receives. */

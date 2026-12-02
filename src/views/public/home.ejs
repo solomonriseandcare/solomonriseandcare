@@ -11,7 +11,7 @@
                    (§11.1), embedded as #pins-data so the tour draws at once (§7.10)
       pinsEtag     optional: that body's ETag (services/pins.js strongEtag)
       previewPins  staff preview: the tour polls the preview answer (drafts included)
-      figures      the three headline figures (keyFigures, as on Our impact)
+      figures      the three headline figures (keyFigures)
     and, for the layout, bodyClass 'site--map' (the top bar over the map, §7.1),
     styles ['/css/tour.css'] and scripts ['/js/map/boot.js'], which loads tour.js and
     its imports once the CSS has arrived (§16; public/js/map/boot.js). -%>
@@ -42,7 +42,7 @@
 <%- include('../partials/public/tour-svg-defs') %>
 <%- include('../partials/public/tour-stage', { tour }) %>
 
-<%# Our impact's three headline figures. The section takes focus from "Skip the map
+<%# The three headline figures. The section takes focus from "Skip the map
     tour". -%>
 <section class="section impact-figures impact-figures--light" id="results" tabindex="-1" aria-labelledby="results-h">
   <div class="wrap">
@@ -54,6 +54,8 @@
 
 <%# data-etag: the API's ETag for this same body (pinsEtag, when homeData passes it), so
     the tour's first poll can ask If-None-Match and get a 304 (§7.10, §11.1). -%>
+<%# The other projects, as small unnumbered dots on the map (homeData projectDots). -%>
+<script type="application/json" id="project-dots"><%- jsonForScript(locals.projectDots ?? []) %></script>
 <% if (known) { -%>
 <script type="application/json" id="pins-data"<% if (locals.pinsEtag) { %> data-etag="<%= locals.pinsEtag %>"<% } %>><%- jsonForScript(locals.pinsData) %></script>
 <% } -%>
@@ -66,5 +68,5 @@
   'home.tour.previous', 'home.tour.next', 'home.tour.finish', 'home.tour.pin_label', 'home.tour.rail_item',
   'home.tour.stop_count', 'home.tour.live_stop', 'home.tour.metric_line',
   'home.outro.heading', 'home.outro.heading_one', 'home.outro.heading_none', 'home.outro.text', 'home.outro.text_example',
-  'global.example_badge', 'project.photos.alt',
+  'global.example_badge', 'project.photos.alt', 'project.help.label',
 ].map((key) => [key, cms.value(key)]))) %></script>

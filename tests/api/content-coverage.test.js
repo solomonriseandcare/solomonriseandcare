@@ -381,6 +381,21 @@ before(async () => {
   // As server.js does at boot (§8.1): every declared key gets its published version 1,
   // so pages render from the database exactly as in production.
   await syncRegistry();
+  // A problem with no funding, so the crawl also reaches the submission form (the demo
+  // seed's problems all have funding and show the application form).
+  const pillar = await db('pillars').orderBy('sort_order').first('id');
+  await db('open_problems').insert({
+    slug: 'coverage-no-funding',
+    title: 'Coverage problem with no funding',
+    summary: 'A summary.',
+    details: 'Some details.',
+    pillar_id: pillar.id,
+    funding_available_usd: null,
+    applications_open_at: db.raw("now() - interval '1 day'"),
+    applications_close_at: db.raw("now() + interval '30 days'"),
+    status: 'open',
+    is_example: true,
+  });
   rules = { ...(await cmsRules()), isRecordText: await recordRule() };
   routes = await publicRoutes(ROOT_DIR);
   // Records the site never links to: an invite link and an applicant's portal link
@@ -415,16 +430,10 @@ test('the routers list every §6.3 page, and each dynamic route has real records
     '/about',
     '/about/impact',
     '/about/accountability',
-    '/our-businesses',
     '/contact',
     '/get-involved',
     '/get-involved/donate',
-    '/get-involved/donate/individuals',
-    '/get-involved/donate/businesses',
-    '/get-involved/donate/nonprofits',
     '/get-involved/universities',
-    '/get-involved/nonprofits',
-    '/get-involved/project-board',
     '/privacy',
     '/accessibility',
     '/login',
@@ -434,6 +443,7 @@ test('the routers list every §6.3 page, and each dynamic route has real records
     assert.ok(routes.includes(pattern), `${pattern} is a public route`);
     assert.ok(pages.some((p) => p.pattern === pattern && p.status === 200), `${pattern} has at least one published record to render`);
   }
+  assert.ok(pages.some((p) => p.path.endsWith('/apply/coverage-no-funding') && p.status === 200), 'the submission form is crawled');
   assert.equal(pages.filter((p) => p.pattern === '/our-work/:pillar' && p.status === 200).length, 3, 'all three pillar pages');
 });
 
@@ -491,7 +501,7 @@ test('with the owner’s own entries filled in (contact person, board, footer em
   // The new words are CMS text and records now, so the rules are built again.
   rules = { ...(await cmsRules()), isRecordText: await recordRule() };
   const start = results.length;
-  for (const path of ['/', '/about', '/about/accountability', '/contact', '/get-involved/donate/individuals']) await check('owner content', path);
+  for (const path of ['/', '/about', '/about/accountability', '/contact', '/get-involved/donate']) await check('owner content', path);
   const rows = results.slice(start);
   const about = await get('/about');
   assert.match(about.text, new RegExp(`data-cms-source="partner:${partnerId}"`), 'the partner really rendered');
@@ -504,8 +514,8 @@ test('with the owner’s own entries filled in (contact person, board, footer em
 test('the inquiry form sent back with errors, and its thank-you message, are CMS text', async () => {
   await resetRateLimits();
   const visitor = agent();
-  const formPages = pages.filter((p) => p.status === 200 && /^\/(contact|get-involved\/(donate\/\w+|universities|nonprofits))$/.test(p.path)).map((p) => p.path);
-  assert.ok(formPages.length >= 6, 'the form is on Contact, the three Donate paths, Universities and Nonprofits');
+  const formPages = pages.filter((p) => p.status === 200 && /^\/(contact|get-involved(\/donate)?)$/.test(p.path)).map((p) => p.path);
+  assert.equal(formPages.length, 3, 'the form is on Contact, Get involved and Donate');
   for (const path of formPages) {
     const page = await visitor.get(path).expect(200);
     const doc = parsePage(page.text);
@@ -517,7 +527,9 @@ test('the inquiry form sent back with errors, and its thank-you message, are CMS
     // The form limit is five posts an hour per address (§15); this test is one visitor
     // posting many times on purpose.
     await resetRateLimits();
-    const sentBack = await visitor.post('/inquiries').type('form').send({ _csrf: csrf, source_page: path }).expect(303);
+    // Sent in the page's own mode (Donate's steps, Get involved's open choice).
+    const mode = form.querySelector('input[name="form_mode"]')?.getAttribute('value');
+    const sentBack = await visitor.post('/inquiries').type('form').send({ _csrf: csrf, source_page: path, form_mode: mode }).expect(303);
     assert.match(sentBack.headers.location, new RegExp(`^${path}#inquiry-errors$`));
     const withErrors = await check('form sent back', path, { res: await visitor.get(path) });
     assert.match(withErrors.text, /data-cms-key="forms\.inquiry\.errors\.summary"/, 'the error summary really rendered');
@@ -536,12 +548,11 @@ test('the inquiry form sent back with errors, and its thank-you message, are CMS
       _csrf: csrfFrom(page.text),
       source_page: path,
       form_ts: firstValue('form_ts'),
-      type: 'volunteer_mentor',
+      // Contact's plain message form: no kind of inquiry, areas or support.
+      form_mode: firstValue('form_mode'),
       name: 'Coverage Test',
       email: 'coverage-test@example.org',
       country: 'AU',
-      pillars: firstValue('pillars'),
-      support: firstValue('support'),
       message: 'A message sent by the content-coverage test.',
       consent: '1',
     })

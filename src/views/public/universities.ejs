@@ -1,6 +1,7 @@
-<%# University project board (§6.3, §9.10): the open problems, how it works, the funded
-    teams the board chose to show, and the university partnership inquiry form (type
-    university). Problems and teams are records (Admin → University board), so they
+<%# University project board (§6.3, §9.10): the open problems, how it works and the
+    funded teams the board chose to show. The partnership inquiry form left this page at
+    the user's request (2026-12-01); universities reach SRCA through Get involved, where
+    "University" is one of the kinds of inquiry, or Contact. Problems and teams are records (Admin → University board), so they
     carry data-cms-source; every word around them is a block in
     src/content/pages/universities.js (§8.1). `universityBoard` comes from
     src/routes/site/universities.js; null (a database hiccup) shows the empty state. -%>
@@ -30,12 +31,15 @@
 <% if (p.skillsWanted) { -%>
           <p class="content-card__meta"><%- cms.text('universities.problems.skills') %> <%= p.skillsWanted %></p>
 <% } -%>
-<% if (p.fundingText) { -%>
+<%# With funding, teams apply first; without, they submit finished work (p.kind). -%>
+<% if (p.kind === 'application') { -%>
           <%- cms.text('universities.problems.funding', { tag: 'p', attrs: { class: 'content-card__meta' }, vars: { count: p.fundingText } }) %>
+<% } else { -%>
+          <%- cms.text('universities.problems.no_funding', { tag: 'p', attrs: { class: 'content-card__meta' } }) %>
 <% } -%>
-          <%- cms.text('universities.problems.closes', { tag: 'p', attrs: { class: 'content-card__meta' }, vars: { date: p.closesText } }) %>
+          <%- cms.text(p.kind === 'application' ? 'universities.problems.closes' : 'universities.problems.submissions_close', { tag: 'p', attrs: { class: 'content-card__meta' }, vars: { date: p.closesText } }) %>
           <div class="content-card__footer">
-            <%- cms.text('universities.problems.apply', { tag: 'a', attrs: { href: p.applyHref, class: 'button button--primary', 'aria-describedby': titleId } }) %>
+            <%- cms.text(p.kind === 'application' ? 'universities.problems.apply' : 'universities.problems.submit', { tag: 'a', attrs: { href: p.applyHref, class: 'button button--primary', 'aria-describedby': titleId } }) %>
           </div>
         </div>
       </article>
@@ -101,14 +105,3 @@
   </div>
 </section>
 <% } -%>
-
-<%# Forms sit on the plain background: muted help text on sand misses 4.5:1 (§16). -%>
-<section class="section" id="message-form" aria-labelledby="universities-form-heading">
-  <div class="wrap form-section">
-    <%- cms.text('universities.form.heading', { tag: 'h2', attrs: { id: 'universities-form-heading' } }) %>
-<% if (cms.value('universities.form.intro') || editMode) { -%>
-    <%- cms.text('universities.form.intro', { tag: 'p', attrs: { class: 'lede' } }) %>
-<% } -%>
-    <%- include('../partials/public/inquiry-form') %>
-  </div>
-</section>

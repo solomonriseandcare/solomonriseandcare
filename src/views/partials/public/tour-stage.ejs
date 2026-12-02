@@ -21,6 +21,7 @@
     <div id="map" aria-hidden="true"></div>
     <canvas id="ov" role="img" aria-label="<%= cms.value('home.tour.map_label') %>" data-cms-key="home.tour.map_label"></canvas>
     <div class="veil" id="veil"></div>
+    <div class="dots" id="dots" aria-hidden="true"></div>
     <div class="pins" id="pins"></div>
     <div class="hero" id="hero">
       <%- cms.img('home.hero.image', { attrs: { class: 'hero-img hi', loading: 'eager' } }) %>
@@ -43,7 +44,7 @@
       <div class="btns">
         <%- cms.text('home.outro.get_involved', { tag: 'a', attrs: { class: 'btn pri', href: '/get-involved' } }) %>
         <%- cms.text('home.outro.see_projects', { tag: 'a', attrs: { class: 'btn', href: '/about/impact#our-work' } }) %>
-        <%- cms.text('home.outro.back', { tag: 'button', attrs: { class: 'btn', type: 'button', 'data-go': '-1' } }) %>
+        <%- cms.text('home.outro.back', { tag: 'a', attrs: { class: 'btn', href: '#story', 'data-tour-top': true } }) %>
       </div>
     </div>
     <p class="sr" id="live" aria-live="polite"></p>

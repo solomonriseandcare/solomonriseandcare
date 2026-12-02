@@ -1,0 +1,484 @@
+ConfigurationSettings:
+- ApplicationName: srca-web
+  DateCreated: '2026-12-01T17:34:26+00:00'
+  DateUpdated: '2026-12-01T19:32:22+00:00'
+  DeploymentStatus: deployed
+  EnvironmentName: srca-prod
+  OptionSettings:
+  - Namespace: aws:autoscaling:asg
+    OptionName: Availability Zones
+    ResourceName: AWSEBAutoScalingGroup
+    Value: Any
+  - Namespace: aws:autoscaling:asg
+    OptionName: Cooldown
+    ResourceName: AWSEBAutoScalingGroup
+    Value: '360'
+  - Namespace: aws:autoscaling:asg
+    OptionName: Custom Availability Zones
+    ResourceName: AWSEBAutoScalingGroup
+    Value: ''
+  - Namespace: aws:autoscaling:asg
+    OptionName: EnableCapacityRebalancing
+    ResourceName: AWSEBAutoScalingGroup
+    Value: 'false'
+  - Namespace: aws:autoscaling:asg
+    OptionName: MaxSize
+    ResourceName: AWSEBAutoScalingGroup
+    Value: '2'
+  - Namespace: aws:autoscaling:asg
+    OptionName: MinSize
+    ResourceName: AWSEBAutoScalingGroup
+    Value: '1'
+  - Namespace: aws:autoscaling:launchconfiguration
+    OptionName: BlockDeviceMappings
+    ResourceName: AWSEBEC2LaunchTemplate
+  - Namespace: aws:autoscaling:launchconfiguration
+    OptionName: DisableDefaultEC2SecurityGroup
+    Value: 'true'
+  - Namespace: aws:autoscaling:launchconfiguration
+    OptionName: DisableIMDSv1
+    Value: 'true'
+  - Namespace: aws:autoscaling:launchconfiguration
+    OptionName: EC2KeyName
+    ResourceName: AWSEBEC2LaunchTemplate
+  - Namespace: aws:autoscaling:launchconfiguration
+    OptionName: IamInstanceProfile
+    ResourceName: AWSEBEC2LaunchTemplate
+    Value: srca-eb-ec2-role
+  - Namespace: aws:autoscaling:launchconfiguration
+    OptionName: ImageId
+    ResourceName: AWSEBEC2LaunchTemplate
+    Value: ami-09ee22229f1b31fc5
+  - Namespace: aws:autoscaling:launchconfiguration
+    OptionName: InstanceType
+    Value: t4g.small
+  - Namespace: aws:autoscaling:launchconfiguration
+    OptionName: LaunchTemplateTagPropagationEnabled
+  - Namespace: aws:autoscaling:launchconfiguration
+    OptionName: MonitoringInterval
+    ResourceName: AWSEBEC2LaunchTemplate
+    Value: 5 minute
+  - Namespace: aws:autoscaling:launchconfiguration
+    OptionName: RootVolumeIOPS
+    ResourceName: AWSEBEC2LaunchTemplate
+  - Namespace: aws:autoscaling:launchconfiguration
+    OptionName: RootVolumeSize
+    ResourceName: AWSEBEC2LaunchTemplate
+  - Namespace: aws:autoscaling:launchconfiguration
+    OptionName: RootVolumeThroughput
+    ResourceName: AWSEBEC2LaunchTemplate
+  - Namespace: aws:autoscaling:launchconfiguration
+    OptionName: RootVolumeType
+    ResourceName: AWSEBEC2LaunchTemplate
+  - Namespace: aws:autoscaling:launchconfiguration
+    OptionName: SSHSourceRestriction
+    Value: tcp,22,22,0.0.0.0/0
+  - Namespace: aws:autoscaling:launchconfiguration
+    OptionName: SecurityGroups
+    ResourceName: AWSEBEC2LaunchTemplate
+    Value: sg-04702a24154675a6c
+  - Namespace: aws:autoscaling:trigger
+    OptionName: BreachDuration
+    ResourceName: AWSEBCloudwatchAlarmLow
+    Value: '5'
+  - Namespace: aws:autoscaling:trigger
+    OptionName: EvaluationPeriods
+    ResourceName: AWSEBCloudwatchAlarmLow
+    Value: '1'
+  - Namespace: aws:autoscaling:trigger
+    OptionName: LowerBreachScaleIncrement
+    ResourceName: AWSEBAutoScalingScaleDownPolicy
+    Value: '-1'
+  - Namespace: aws:autoscaling:trigger
+    OptionName: LowerThreshold
+    ResourceName: AWSEBCloudwatchAlarmLow
+    Value: '2000000'
+  - Namespace: aws:autoscaling:trigger
+    OptionName: MeasureName
+    ResourceName: AWSEBCloudwatchAlarmLow
+    Value: NetworkOut
+  - Namespace: aws:autoscaling:trigger
+    OptionName: Period
+    ResourceName: AWSEBCloudwatchAlarmLow
+    Value: '5'
+  - Namespace: aws:autoscaling:trigger
+    OptionName: Statistic
+    ResourceName: AWSEBCloudwatchAlarmLow
+    Value: Average
+  - Namespace: aws:autoscaling:trigger
+    OptionName: Unit
+    ResourceName: AWSEBCloudwatchAlarmLow
+    Value: Bytes
+  - Namespace: aws:autoscaling:trigger
+    OptionName: UpperBreachScaleIncrement
+    ResourceName: AWSEBAutoScalingScaleUpPolicy
+    Value: '1'
+  - Namespace: aws:autoscaling:trigger
+    OptionName: UpperThreshold
+    ResourceName: AWSEBCloudwatchAlarmHigh
+    Value: '6000000'
+  - Namespace: aws:autoscaling:updatepolicy:rollingupdate
+    OptionName: MaxBatchSize
+    ResourceName: AWSEBAutoScalingGroup
+    Value: '1'
+  - Namespace: aws:autoscaling:updatepolicy:rollingupdate
+    OptionName: MinInstancesInService
+    ResourceName: AWSEBAutoScalingGroup
+    Value: '1'
+  - Namespace: aws:autoscaling:updatepolicy:rollingupdate
+    OptionName: PauseTime
+    ResourceName: AWSEBAutoScalingGroup
+  - Namespace: aws:autoscaling:updatepolicy:rollingupdate
+    OptionName: RollingUpdateEnabled
+    ResourceName: AWSEBAutoScalingGroup
+    Value: 'true'
+  - Namespace: aws:autoscaling:updatepolicy:rollingupdate
+    OptionName: RollingUpdateType
+    ResourceName: AWSEBAutoScalingGroup
+    Value: Health
+  - Namespace: aws:autoscaling:updatepolicy:rollingupdate
+    OptionName: Timeout
+    ResourceName: AWSEBAutoScalingGroup
+    Value: PT30M
+  - Namespace: aws:cloudformation:template:parameter
+    OptionName: AppSource
+    Value: https://elasticbeanstalk-platform-assets-ap-southeast-2.s3.ap-southeast-2.amazonaws.com/stalks/eb_nodejs24_amazon_linux_2023_1.0.3955.0_20261119180831/sampleapp/EBSampleApp-Nodejs.zip
+  - Namespace: aws:cloudformation:template:parameter
+    OptionName: EnvironmentVariables
+    Value: AWS_REGION=ap-southeast-2,PORT=8080,DB_PORT=5432,EMAIL_MODE=ses,MAIL_FROM=hello@solomonriseandcare.org,DB_NAME=srca,DB_HOST=srca-prod-db.c90aeu4e0rd3.ap-southeast-2.rds.amazonaws.com,TWA_SHA256_FINGERPRINTS=2A:34:F3:44:35:41:CD:A5:9A:A7:E3:76:51:9F:00:8B:21:84:C8:FE:14:8E:F8:FC:43:DA:78:DC:1A:DC:15:39,DB_SSL=true,STAFF_TZ=America/Denver,TWA_PACKAGE_NAME=org.solomonriseandcare.field,NODE_ENV=production,PUBLIC_BASE_URL=https://preview-rl9vjv.solomonriseandcare.org
+  - Namespace: aws:cloudformation:template:parameter
+    OptionName: HooksPkgUrl
+    Value: https://elasticbeanstalk-platform-assets-ap-southeast-2.s3.ap-southeast-2.amazonaws.com/stalks/eb_nodejs24_amazon_linux_2023_1.0.3955.0_20261119180831/lib/hooks.tar.gz
+  - Namespace: aws:cloudformation:template:parameter
+    OptionName: InstancePort
+    Value: '80'
+  - Namespace: aws:cloudformation:template:parameter
+    OptionName: InstanceTypeFamily
+    Value: t4g
+  - Namespace: aws:cloudformation:template:parameter
+    OptionName: StaticFiles
+  - Namespace: aws:ec2:instances
+    OptionName: EnableSpot
+    Value: 'false'
+  - Namespace: aws:ec2:instances
+    OptionName: InstanceTypes
+    Value: t4g.small
+  - Namespace: aws:ec2:instances
+    OptionName: SpotAllocationStrategy
+    Value: capacity-optimized
+  - Namespace: aws:ec2:instances
+    OptionName: SpotFleetOnDemandAboveBasePercentage
+    Value: '70'
+  - Namespace: aws:ec2:instances
+    OptionName: SpotFleetOnDemandBase
+    Value: '0'
+  - Namespace: aws:ec2:instances
+    OptionName: SpotMaxPrice
+  - Namespace: aws:ec2:instances
+    OptionName: SupportedArchitectures
+    Value: arm64
+  - Namespace: aws:ec2:vpc
+    OptionName: AssociatePublicIpAddress
+    ResourceName: AWSEBEC2LaunchTemplate
+    Value: 'true'
+  - Namespace: aws:ec2:vpc
+    OptionName: ELBScheme
+    Value: public
+  - Namespace: aws:ec2:vpc
+    OptionName: ELBSubnets
+    Value: subnet-0cd88766b4147865d,subnet-0a706a70769a0a36f
+  - Namespace: aws:ec2:vpc
+    OptionName: Subnets
+    ResourceName: AWSEBAutoScalingGroup
+    Value: subnet-0a706a70769a0a36f,subnet-0cd88766b4147865d
+  - Namespace: aws:ec2:vpc
+    OptionName: VPCId
+    ResourceName: AWSEBLoadBalancerSecurityGroup
+    Value: vpc-02100044d1ae66a2b
+  - Namespace: aws:elasticbeanstalk:application
+    OptionName: Application Healthcheck URL
+    Value: /api/health
+  - Namespace: aws:elasticbeanstalk:application:environment
+    OptionName: AWS_REGION
+    Value: ap-southeast-2
+  - Namespace: aws:elasticbeanstalk:application:environment
+    OptionName: DB_HOST
+    Value: srca-prod-db.c90aeu4e0rd3.ap-southeast-2.rds.amazonaws.com
+  - Namespace: aws:elasticbeanstalk:application:environment
+    OptionName: DB_NAME
+    Value: srca
+  - Namespace: aws:elasticbeanstalk:application:environment
+    OptionName: DB_PORT
+    Value: '5432'
+  - Namespace: aws:elasticbeanstalk:application:environment
+    OptionName: DB_SSL
+    Value: 'true'
+  - Namespace: aws:elasticbeanstalk:application:environment
+    OptionName: EMAIL_MODE
+    Value: ses
+  - Namespace: aws:elasticbeanstalk:application:environment
+    OptionName: MAIL_FROM
+    Value: hello@solomonriseandcare.org
+  - Namespace: aws:elasticbeanstalk:application:environment
+    OptionName: NODE_ENV
+    Value: production
+  - Namespace: aws:elasticbeanstalk:application:environment
+    OptionName: PORT
+    Value: '8080'
+  - Namespace: aws:elasticbeanstalk:application:environment
+    OptionName: PUBLIC_BASE_URL
+    Value: https://preview-rl9vjv.solomonriseandcare.org
+  - Namespace: aws:elasticbeanstalk:application:environment
+    OptionName: STAFF_TZ
+    Value: America/Denver
+  - Namespace: aws:elasticbeanstalk:application:environment
+    OptionName: TWA_PACKAGE_NAME
+    Value: org.solomonriseandcare.field
+  - Namespace: aws:elasticbeanstalk:application:environment
+    OptionName: TWA_SHA256_FINGERPRINTS
+    Value: 2A:34:F3:44:35:41:CD:A5:9A:A7:E3:76:51:9F:00:8B:21:84:C8:FE:14:8E:F8:FC:43:DA:78:DC:1A:DC:15:39
+  - Namespace: aws:elasticbeanstalk:application:environmentsecrets
+    OptionName: DB_PASSWORD
+    Value: arn:aws:secretsmanager:ap-southeast-2:366622680836:secret:srca/prod/db-app-zHwv8h:password
+  - Namespace: aws:elasticbeanstalk:application:environmentsecrets
+    OptionName: DB_USERNAME
+    Value: arn:aws:secretsmanager:ap-southeast-2:366622680836:secret:srca/prod/db-app-zHwv8h:username
+  - Namespace: aws:elasticbeanstalk:application:environmentsecrets
+    OptionName: IP_HASH_SALT
+    Value: arn:aws:secretsmanager:ap-southeast-2:366622680836:secret:srca/prod/app-Brxfll:IP_HASH_SALT
+  - Namespace: aws:elasticbeanstalk:application:environmentsecrets
+    OptionName: MFA_ENC_KEY
+    Value: arn:aws:secretsmanager:ap-southeast-2:366622680836:secret:srca/prod/app-Brxfll:MFA_ENC_KEY
+  - Namespace: aws:elasticbeanstalk:application:environmentsecrets
+    OptionName: SESSION_SECRET
+    Value: arn:aws:secretsmanager:ap-southeast-2:366622680836:secret:srca/prod/app-Brxfll:SESSION_SECRET
+  - Namespace: aws:elasticbeanstalk:cloudwatch:logs
+    OptionName: DeleteOnTerminate
+    Value: 'false'
+  - Namespace: aws:elasticbeanstalk:cloudwatch:logs
+    OptionName: RetentionInDays
+    Value: '14'
+  - Namespace: aws:elasticbeanstalk:cloudwatch:logs
+    OptionName: StreamLogs
+    Value: 'true'
+  - Namespace: aws:elasticbeanstalk:cloudwatch:logs:health
+    OptionName: DeleteOnTerminate
+    Value: 'false'
+  - Namespace: aws:elasticbeanstalk:cloudwatch:logs:health
+    OptionName: HealthStreamingEnabled
+    Value: 'false'
+  - Namespace: aws:elasticbeanstalk:cloudwatch:logs:health
+    OptionName: RetentionInDays
+    Value: '7'
+  - Namespace: aws:elasticbeanstalk:command
+    OptionName: BatchSize
+    Value: '1'
+  - Namespace: aws:elasticbeanstalk:command
+    OptionName: BatchSizeType
+    Value: Fixed
+  - Namespace: aws:elasticbeanstalk:command
+    OptionName: DeploymentPolicy
+    Value: RollingWithAdditionalBatch
+  - Namespace: aws:elasticbeanstalk:command
+    OptionName: IgnoreHealthCheck
+    Value: 'false'
+  - Namespace: aws:elasticbeanstalk:command
+    OptionName: Timeout
+    Value: '600'
+  - Namespace: aws:elasticbeanstalk:control
+    OptionName: DefaultSSHPort
+    Value: '22'
+  - Namespace: aws:elasticbeanstalk:control
+    OptionName: LaunchTimeout
+    Value: '0'
+  - Namespace: aws:elasticbeanstalk:control
+    OptionName: LaunchType
+    Value: Migration
+  - Namespace: aws:elasticbeanstalk:control
+    OptionName: RollbackLaunchOnFailure
+    Value: 'false'
+  - Namespace: aws:elasticbeanstalk:environment
+    OptionName: EnvironmentType
+    Value: LoadBalanced
+  - Namespace: aws:elasticbeanstalk:environment
+    OptionName: ExternalExtensionsS3Bucket
+  - Namespace: aws:elasticbeanstalk:environment
+    OptionName: ExternalExtensionsS3Key
+  - Namespace: aws:elasticbeanstalk:environment
+    OptionName: LoadBalancerIsShared
+    Value: 'false'
+  - Namespace: aws:elasticbeanstalk:environment
+    OptionName: LoadBalancerType
+    Value: application
+  - Namespace: aws:elasticbeanstalk:environment
+    OptionName: ServiceRole
+    Value: aws-elasticbeanstalk-service-role
+  - Namespace: aws:elasticbeanstalk:environment:process:default
+    OptionName: DeregistrationDelay
+    ResourceName: AWSEBV2LoadBalancerTargetGroup
+    Value: '20'
+  - Namespace: aws:elasticbeanstalk:environment:process:default
+    OptionName: HealthCheckInterval
+    ResourceName: AWSEBV2LoadBalancerTargetGroup
+    Value: '15'
+  - Namespace: aws:elasticbeanstalk:environment:process:default
+    OptionName: HealthCheckPath
+    ResourceName: AWSEBV2LoadBalancerTargetGroup
+    Value: /api/health
+  - Namespace: aws:elasticbeanstalk:environment:process:default
+    OptionName: HealthCheckTimeout
+    ResourceName: AWSEBV2LoadBalancerTargetGroup
+    Value: '5'
+  - Namespace: aws:elasticbeanstalk:environment:process:default
+    OptionName: HealthyThresholdCount
+    ResourceName: AWSEBV2LoadBalancerTargetGroup
+    Value: '3'
+  - Namespace: aws:elasticbeanstalk:environment:process:default
+    OptionName: MatcherHTTPCode
+    ResourceName: AWSEBV2LoadBalancerTargetGroup
+    Value: '200'
+  - Namespace: aws:elasticbeanstalk:environment:process:default
+    OptionName: Port
+    ResourceName: AWSEBV2LoadBalancerTargetGroup
+    Value: '80'
+  - Namespace: aws:elasticbeanstalk:environment:process:default
+    OptionName: Protocol
+    ResourceName: AWSEBV2LoadBalancerTargetGroup
+    Value: HTTP
+  - Namespace: aws:elasticbeanstalk:environment:process:default
+    OptionName: StickinessEnabled
+    ResourceName: AWSEBV2LoadBalancerTargetGroup
+    Value: 'false'
+  - Namespace: aws:elasticbeanstalk:environment:process:default
+    OptionName: StickinessLBCookieDuration
+    ResourceName: AWSEBV2LoadBalancerTargetGroup
+    Value: '86400'
+  - Namespace: aws:elasticbeanstalk:environment:process:default
+    OptionName: StickinessType
+    ResourceName: AWSEBV2LoadBalancerTargetGroup
+    Value: lb_cookie
+  - Namespace: aws:elasticbeanstalk:environment:process:default
+    OptionName: UnhealthyThresholdCount
+    ResourceName: AWSEBV2LoadBalancerTargetGroup
+    Value: '5'
+  - Namespace: aws:elasticbeanstalk:environment:proxy
+    OptionName: ProxyServer
+    Value: nginx
+  - Namespace: aws:elasticbeanstalk:healthreporting:system
+    OptionName: ConfigDocument
+    Value: '{"Version":1,"CloudWatchMetrics":{"Instance":{"CPUIrq":null,"LoadAverage5min":null,"ApplicationRequests5xx":null,"ApplicationRequests4xx":null,"CPUUser":null,"LoadAverage1min":null,"ApplicationLatencyP50":null,"CPUIdle":null,"InstanceHealth":null,"ApplicationLatencyP95":null,"ApplicationLatencyP85":null,"RootFilesystemUtil":null,"ApplicationLatencyP90":null,"CPUSystem":null,"ApplicationLatencyP75":null,"CPUSoftirq":null,"ApplicationLatencyP10":null,"ApplicationLatencyP99":null,"ApplicationRequestsTotal":null,"ApplicationLatencyP99.9":null,"ApplicationRequests3xx":null,"ApplicationRequests2xx":null,"CPUIowait":null,"CPUNice":null},"Environment":{"InstancesSevere":null,"InstancesDegraded":null,"ApplicationRequests5xx":null,"ApplicationRequests4xx":null,"ApplicationLatencyP50":null,"ApplicationLatencyP95":null,"ApplicationLatencyP85":null,"InstancesUnknown":null,"ApplicationLatencyP90":null,"InstancesInfo":null,"InstancesPending":null,"ApplicationLatencyP75":null,"ApplicationLatencyP10":null,"ApplicationLatencyP99":null,"ApplicationRequestsTotal":null,"InstancesNoData":null,"ApplicationLatencyP99.9":null,"ApplicationRequests3xx":null,"ApplicationRequests2xx":null,"InstancesOk":null,"InstancesWarning":null}}}'
+  - Namespace: aws:elasticbeanstalk:healthreporting:system
+    OptionName: EnhancedHealthAuthEnabled
+    Value: 'true'
+  - Namespace: aws:elasticbeanstalk:healthreporting:system
+    OptionName: HealthCheckSuccessThreshold
+    Value: Ok
+  - Namespace: aws:elasticbeanstalk:healthreporting:system
+    OptionName: SystemType
+    Value: enhanced
+  - Namespace: aws:elasticbeanstalk:hostmanager
+    OptionName: LogPublicationControl
+    Value: 'false'
+  - Namespace: aws:elasticbeanstalk:managedactions
+    OptionName: ManagedActionsEnabled
+    Value: 'false'
+  - Namespace: aws:elasticbeanstalk:managedactions
+    OptionName: PreferredStartTime
+  - Namespace: aws:elasticbeanstalk:managedactions
+    OptionName: ServiceRoleForManagedUpdates
+    Value: aws-elasticbeanstalk-service-role
+  - Namespace: aws:elasticbeanstalk:managedactions:platformupdate
+    OptionName: InstanceRefreshEnabled
+    Value: 'false'
+  - Namespace: aws:elasticbeanstalk:managedactions:platformupdate
+    OptionName: UpdateLevel
+  - Namespace: aws:elasticbeanstalk:monitoring
+    OptionName: Automatically Terminate Unhealthy Instances
+    Value: 'true'
+  - Namespace: aws:elasticbeanstalk:sns:topics
+    OptionName: Notification Endpoint
+  - Namespace: aws:elasticbeanstalk:sns:topics
+    OptionName: Notification Protocol
+    Value: email
+  - Namespace: aws:elasticbeanstalk:sns:topics
+    OptionName: Notification Topic ARN
+  - Namespace: aws:elasticbeanstalk:sns:topics
+    OptionName: Notification Topic Name
+  - Namespace: aws:elasticbeanstalk:trafficsplitting
+    OptionName: EvaluationTime
+  - Namespace: aws:elasticbeanstalk:trafficsplitting
+    OptionName: NewVersionPercent
+  - Namespace: aws:elasticbeanstalk:xray
+    OptionName: XRayEnabled
+    Value: 'false'
+  - Namespace: aws:elbv2:listener:443
+    OptionName: DefaultProcess
+    ResourceName: AWSEBV2LoadBalancerListener443
+    Value: default
+  - Namespace: aws:elbv2:listener:443
+    OptionName: ListenerEnabled
+    ResourceName: AWSEBV2LoadBalancerListener443
+    Value: 'true'
+  - Namespace: aws:elbv2:listener:443
+    OptionName: Protocol
+    ResourceName: AWSEBV2LoadBalancerListener443
+    Value: HTTPS
+  - Namespace: aws:elbv2:listener:443
+    OptionName: Rules
+    ResourceName: AWSEBV2LoadBalancerListener443
+  - Namespace: aws:elbv2:listener:443
+    OptionName: SSLCertificateArns
+    ResourceName: AWSEBV2LoadBalancerListener443
+    Value: arn:aws:acm:ap-southeast-2:366622680836:certificate/5dc4e16d-667c-4387-8c50-080ea7aa2cc4
+  - Namespace: aws:elbv2:listener:443
+    OptionName: SSLPolicy
+    ResourceName: AWSEBV2LoadBalancerListener443
+    Value: ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09
+  - Namespace: aws:elbv2:listener:default
+    OptionName: DefaultProcess
+    ResourceName: AWSEBV2LoadBalancerListener
+    Value: default
+  - Namespace: aws:elbv2:listener:default
+    OptionName: ListenerEnabled
+    ResourceName: AWSEBV2LoadBalancerListener
+    Value: 'true'
+  - Namespace: aws:elbv2:listener:default
+    OptionName: Protocol
+    ResourceName: AWSEBV2LoadBalancerListener
+    Value: HTTP
+  - Namespace: aws:elbv2:listener:default
+    OptionName: Rules
+    ResourceName: AWSEBV2LoadBalancerListener
+  - Namespace: aws:elbv2:listener:default
+    OptionName: SSLCertificateArns
+    ResourceName: AWSEBV2LoadBalancerListener
+  - Namespace: aws:elbv2:listener:default
+    OptionName: SSLPolicy
+    ResourceName: AWSEBV2LoadBalancerListener
+  - Namespace: aws:elbv2:loadbalancer
+    OptionName: AccessLogsS3Bucket
+    ResourceName: AWSEBV2LoadBalancer
+  - Namespace: aws:elbv2:loadbalancer
+    OptionName: AccessLogsS3Enabled
+    ResourceName: AWSEBV2LoadBalancer
+    Value: 'false'
+  - Namespace: aws:elbv2:loadbalancer
+    OptionName: AccessLogsS3Prefix
+    ResourceName: AWSEBV2LoadBalancer
+  - Namespace: aws:elbv2:loadbalancer
+    OptionName: IdleTimeout
+    ResourceName: AWSEBV2LoadBalancer
+  - Namespace: aws:elbv2:loadbalancer
+    OptionName: IpAddressType
+    ResourceName: AWSEBV2LoadBalancer
+    Value: ipv4
+  - Namespace: aws:elbv2:loadbalancer
+    OptionName: SecurityGroups
+    ResourceName: AWSEBV2LoadBalancer
+    Value: sg-0c2741997cef19727,sg-0795138d17441478e
+  - Namespace: aws:rds:dbinstance
+    OptionName: HasCoupledDatabase
+    Value: 'false'
+  PlatformArn: arn:aws:elasticbeanstalk:ap-southeast-2::platform/Node.js 24 running
+    on 64bit Amazon Linux 2023/6.12.4
+  SolutionStackName: 64bit Amazon Linux 2023 v6.12.4 running Node.js 24

@@ -1,0 +1,446 @@
+{
+    "SecurityGroups": [
+        {
+            "GroupId": "sg-0c2741997cef19727",
+            "IpPermissionsEgress": [
+                {
+                    "IpProtocol": "-1",
+                    "UserIdGroupPairs": [],
+                    "IpRanges": [
+                        {
+                            "CidrIp": "0.0.0.0/0"
+                        }
+                    ],
+                    "Ipv6Ranges": [],
+                    "PrefixListIds": []
+                }
+            ],
+            "Tags": [
+                {
+                    "Key": "Project",
+                    "Value": "srca"
+                },
+                {
+                    "Key": "aws:cloudformation:stack-id",
+                    "Value": "arn:aws:cloudformation:ap-southeast-2:366622680836:stack/srca-prod-network/66d34510-eda3-11f1-bf5d-06ffc3a27019"
+                },
+                {
+                    "Key": "aws:cloudformation:stack-name",
+                    "Value": "srca-prod-network"
+                },
+                {
+                    "Key": "Name",
+                    "Value": "srca-prod-alb-sg"
+                },
+                {
+                    "Key": "aws:cloudformation:logical-id",
+                    "Value": "AlbSecurityGroup"
+                },
+                {
+                    "Key": "Environment",
+                    "Value": "prod"
+                }
+            ],
+            "VpcId": "vpc-02100044d1ae66a2b",
+            "SecurityGroupArn": "arn:aws:ec2:ap-southeast-2:366622680836:security-group/sg-0c2741997cef19727",
+            "OwnerId": "366622680836",
+            "GroupName": "srca-prod-alb-sg",
+            "Description": "alb-sg - HTTP and HTTPS from anywhere to the load balancer",
+            "IpPermissions": [
+                {
+                    "IpProtocol": "tcp",
+                    "FromPort": 80,
+                    "ToPort": 80,
+                    "UserIdGroupPairs": [],
+                    "IpRanges": [
+                        {
+                            "Description": "HTTP from anywhere (redirected to HTTPS)",
+                            "CidrIp": "0.0.0.0/0"
+                        }
+                    ],
+                    "Ipv6Ranges": [],
+                    "PrefixListIds": []
+                },
+                {
+                    "IpProtocol": "tcp",
+                    "FromPort": 443,
+                    "ToPort": 443,
+                    "UserIdGroupPairs": [],
+                    "IpRanges": [
+                        {
+                            "Description": "HTTPS from anywhere",
+                            "CidrIp": "0.0.0.0/0"
+                        }
+                    ],
+                    "Ipv6Ranges": [],
+                    "PrefixListIds": []
+                }
+            ]
+        },
+        {
+            "GroupId": "sg-02b687a978806fdac",
+            "IpPermissionsEgress": [
+                {
+                    "IpProtocol": "-1",
+                    "UserIdGroupPairs": [],
+                    "IpRanges": [
+                        {
+                            "CidrIp": "0.0.0.0/0"
+                        }
+                    ],
+                    "Ipv6Ranges": [],
+                    "PrefixListIds": []
+                }
+            ],
+            "VpcId": "vpc-02100044d1ae66a2b",
+            "SecurityGroupArn": "arn:aws:ec2:ap-southeast-2:366622680836:security-group/sg-02b687a978806fdac",
+            "OwnerId": "366622680836",
+            "GroupName": "default",
+            "Description": "default VPC security group",
+            "IpPermissions": [
+                {
+                    "IpProtocol": "-1",
+                    "UserIdGroupPairs": [
+                        {
+                            "UserId": "366622680836",
+                            "GroupId": "sg-02b687a978806fdac"
+                        }
+                    ],
+                    "IpRanges": [],
+                    "Ipv6Ranges": [],
+                    "PrefixListIds": []
+                }
+            ]
+        },
+        {
+            "GroupId": "sg-07c0eafdf91b0dbf6",
+            "IpPermissionsEgress": [
+                {
+                    "IpProtocol": "-1",
+                    "UserIdGroupPairs": [],
+                    "IpRanges": [
+                        {
+                            "CidrIp": "0.0.0.0/0"
+                        }
+                    ],
+                    "Ipv6Ranges": [],
+                    "PrefixListIds": []
+                }
+            ],
+            "Tags": [
+                {
+                    "Key": "Environment",
+                    "Value": "prod"
+                },
+                {
+                    "Key": "aws:cloudformation:stack-id",
+                    "Value": "arn:aws:cloudformation:ap-southeast-2:366622680836:stack/srca-prod-network/66d34510-eda3-11f1-bf5d-06ffc3a27019"
+                },
+                {
+                    "Key": "Project",
+                    "Value": "srca"
+                },
+                {
+                    "Key": "aws:cloudformation:stack-name",
+                    "Value": "srca-prod-network"
+                },
+                {
+                    "Key": "Name",
+                    "Value": "srca-prod-db-sg"
+                },
+                {
+                    "Key": "aws:cloudformation:logical-id",
+                    "Value": "DbSecurityGroup"
+                }
+            ],
+            "VpcId": "vpc-02100044d1ae66a2b",
+            "SecurityGroupArn": "arn:aws:ec2:ap-southeast-2:366622680836:security-group/sg-07c0eafdf91b0dbf6",
+            "OwnerId": "366622680836",
+            "GroupName": "srca-prod-db-sg",
+            "Description": "db-sg - PostgreSQL from app-sg and cloudshell-sg only",
+            "IpPermissions": [
+                {
+                    "IpProtocol": "tcp",
+                    "FromPort": 5432,
+                    "ToPort": 5432,
+                    "UserIdGroupPairs": [
+                        {
+                            "Description": "PostgreSQL from app-sg",
+                            "UserId": "366622680836",
+                            "GroupId": "sg-04702a24154675a6c"
+                        },
+                        {
+                            "Description": "PostgreSQL from cloudshell-sg",
+                            "UserId": "366622680836",
+                            "GroupId": "sg-0dc7e3e305db3556a"
+                        }
+                    ],
+                    "IpRanges": [],
+                    "Ipv6Ranges": [],
+                    "PrefixListIds": []
+                }
+            ]
+        },
+        {
+            "GroupId": "sg-0795138d17441478e",
+            "IpPermissionsEgress": [
+                {
+                    "IpProtocol": "tcp",
+                    "FromPort": 80,
+                    "ToPort": 80,
+                    "UserIdGroupPairs": [],
+                    "IpRanges": [
+                        {
+                            "CidrIp": "0.0.0.0/0"
+                        }
+                    ],
+                    "Ipv6Ranges": [],
+                    "PrefixListIds": []
+                }
+            ],
+            "Tags": [
+                {
+                    "Key": "aws:cloudformation:stack-id",
+                    "Value": "arn:aws:cloudformation:ap-southeast-2:366622680836:stack/awseb-e-vbuhpcsnsj-stack/7c760330-edad-11f1-91dc-02ffd372d45b"
+                },
+                {
+                    "Key": "aws:cloudformation:stack-name",
+                    "Value": "awseb-e-vbuhpcsnsj-stack"
+                },
+                {
+                    "Key": "Name",
+                    "Value": "srca-prod"
+                },
+                {
+                    "Key": "Environment",
+                    "Value": "prod"
+                },
+                {
+                    "Key": "Project",
+                    "Value": "srca"
+                },
+                {
+                    "Key": "elasticbeanstalk:environment-id",
+                    "Value": "e-vbuhpcsnsj"
+                },
+                {
+                    "Key": "aws:cloudformation:logical-id",
+                    "Value": "AWSEBLoadBalancerSecurityGroup"
+                },
+                {
+                    "Key": "elasticbeanstalk:environment-name",
+                    "Value": "srca-prod"
+                }
+            ],
+            "VpcId": "vpc-02100044d1ae66a2b",
+            "SecurityGroupArn": "arn:aws:ec2:ap-southeast-2:366622680836:security-group/sg-0795138d17441478e",
+            "OwnerId": "366622680836",
+            "GroupName": "awseb-e-vbuhpcsnsj-stack-AWSEBLoadBalancerSecurityGroup-4RIxOnDrqDzC",
+            "Description": "Load Balancer Security Group",
+            "IpPermissions": [
+                {
+                    "IpProtocol": "tcp",
+                    "FromPort": 80,
+                    "ToPort": 80,
+                    "UserIdGroupPairs": [],
+                    "IpRanges": [
+                        {
+                            "CidrIp": "0.0.0.0/0"
+                        }
+                    ],
+                    "Ipv6Ranges": [],
+                    "PrefixListIds": []
+                },
+                {
+                    "IpProtocol": "tcp",
+                    "FromPort": 443,
+                    "ToPort": 443,
+                    "UserIdGroupPairs": [],
+                    "IpRanges": [
+                        {
+                            "CidrIp": "0.0.0.0/0"
+                        }
+                    ],
+                    "Ipv6Ranges": [],
+                    "PrefixListIds": []
+                }
+            ]
+        },
+        {
+            "GroupId": "sg-0cccedb668e9498ab",
+            "IpPermissionsEgress": [
+                {
+                    "IpProtocol": "-1",
+                    "UserIdGroupPairs": [],
+                    "IpRanges": [
+                        {
+                            "CidrIp": "0.0.0.0/0"
+                        }
+                    ],
+                    "Ipv6Ranges": [],
+                    "PrefixListIds": []
+                }
+            ],
+            "Tags": [
+                {
+                    "Key": "aws:cloudformation:logical-id",
+                    "Value": "EndpointSecurityGroup"
+                },
+                {
+                    "Key": "Purpose",
+                    "Value": "db-init-temporary"
+                },
+                {
+                    "Key": "aws:cloudformation:stack-id",
+                    "Value": "arn:aws:cloudformation:ap-southeast-2:366622680836:stack/srca-prod-dbinit-endpoints/40a5edd0-edac-11f1-8111-02ffee3829d7"
+                },
+                {
+                    "Key": "aws:cloudformation:stack-name",
+                    "Value": "srca-prod-dbinit-endpoints"
+                },
+                {
+                    "Key": "Name",
+                    "Value": "srca-prod-dbinit-endpoint-sg"
+                },
+                {
+                    "Key": "Project",
+                    "Value": "srca"
+                }
+            ],
+            "VpcId": "vpc-02100044d1ae66a2b",
+            "SecurityGroupArn": "arn:aws:ec2:ap-southeast-2:366622680836:security-group/sg-0cccedb668e9498ab",
+            "OwnerId": "366622680836",
+            "GroupName": "srca-prod-dbinit-endpoint-sg",
+            "Description": "HTTPS from cloudshell-sg to the temporary Secrets Manager endpoint",
+            "IpPermissions": [
+                {
+                    "IpProtocol": "tcp",
+                    "FromPort": 443,
+                    "ToPort": 443,
+                    "UserIdGroupPairs": [
+                        {
+                            "Description": "HTTPS from cloudshell-sg",
+                            "UserId": "366622680836",
+                            "GroupId": "sg-0dc7e3e305db3556a"
+                        }
+                    ],
+                    "IpRanges": [],
+                    "Ipv6Ranges": [],
+                    "PrefixListIds": []
+                }
+            ]
+        },
+        {
+            "GroupId": "sg-04702a24154675a6c",
+            "IpPermissionsEgress": [
+                {
+                    "IpProtocol": "-1",
+                    "UserIdGroupPairs": [],
+                    "IpRanges": [
+                        {
+                            "CidrIp": "0.0.0.0/0"
+                        }
+                    ],
+                    "Ipv6Ranges": [],
+                    "PrefixListIds": []
+                }
+            ],
+            "Tags": [
+                {
+                    "Key": "Project",
+                    "Value": "srca"
+                },
+                {
+                    "Key": "aws:cloudformation:logical-id",
+                    "Value": "AppSecurityGroup"
+                },
+                {
+                    "Key": "Environment",
+                    "Value": "prod"
+                },
+                {
+                    "Key": "Name",
+                    "Value": "srca-prod-app-sg"
+                },
+                {
+                    "Key": "aws:cloudformation:stack-name",
+                    "Value": "srca-prod-network"
+                },
+                {
+                    "Key": "aws:cloudformation:stack-id",
+                    "Value": "arn:aws:cloudformation:ap-southeast-2:366622680836:stack/srca-prod-network/66d34510-eda3-11f1-bf5d-06ffc3a27019"
+                }
+            ],
+            "VpcId": "vpc-02100044d1ae66a2b",
+            "SecurityGroupArn": "arn:aws:ec2:ap-southeast-2:366622680836:security-group/sg-04702a24154675a6c",
+            "OwnerId": "366622680836",
+            "GroupName": "srca-prod-app-sg",
+            "Description": "app-sg - port 80 from the load balancer only",
+            "IpPermissions": [
+                {
+                    "IpProtocol": "tcp",
+                    "FromPort": 80,
+                    "ToPort": 80,
+                    "UserIdGroupPairs": [
+                        {
+                            "Description": "HTTP from alb-sg only",
+                            "UserId": "366622680836",
+                            "GroupId": "sg-0c2741997cef19727"
+                        }
+                    ],
+                    "IpRanges": [],
+                    "Ipv6Ranges": [],
+                    "PrefixListIds": []
+                }
+            ]
+        },
+        {
+            "GroupId": "sg-0dc7e3e305db3556a",
+            "IpPermissionsEgress": [
+                {
+                    "IpProtocol": "-1",
+                    "UserIdGroupPairs": [],
+                    "IpRanges": [
+                        {
+                            "CidrIp": "0.0.0.0/0"
+                        }
+                    ],
+                    "Ipv6Ranges": [],
+                    "PrefixListIds": []
+                }
+            ],
+            "Tags": [
+                {
+                    "Key": "Environment",
+                    "Value": "prod"
+                },
+                {
+                    "Key": "aws:cloudformation:stack-name",
+                    "Value": "srca-prod-network"
+                },
+                {
+                    "Key": "Project",
+                    "Value": "srca"
+                },
+                {
+                    "Key": "Name",
+                    "Value": "srca-prod-cloudshell-sg"
+                },
+                {
+                    "Key": "aws:cloudformation:stack-id",
+                    "Value": "arn:aws:cloudformation:ap-southeast-2:366622680836:stack/srca-prod-network/66d34510-eda3-11f1-bf5d-06ffc3a27019"
+                },
+                {
+                    "Key": "aws:cloudformation:logical-id",
+                    "Value": "CloudShellSecurityGroup"
+                }
+            ],
+            "VpcId": "vpc-02100044d1ae66a2b",
+            "SecurityGroupArn": "arn:aws:ec2:ap-southeast-2:366622680836:security-group/sg-0dc7e3e305db3556a",
+            "OwnerId": "366622680836",
+            "GroupName": "srca-prod-cloudshell-sg",
+            "Description": "cloudshell-sg - no inbound traffic; source group for CloudShell VPC environments",
+            "IpPermissions": []
+        }
+    ]
+}

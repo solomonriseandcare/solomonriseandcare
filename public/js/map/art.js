@@ -181,5 +181,5 @@ export const exampleBadge = (p, label) => p.isExample && label ? `<span class="b
  */
 export const cardBody = (p, tag, idp, n = 0, words = {}) => `<p class="pill st">${n ? `<span class="num" aria-hidden="true">${n}</span>` : ""}${PILLARS[p.pillar].icon}${esc(p.focusName || PILLARS[p.pillar].name)}</p>
   <${tag} class="st" id="${idp}-${esc(p.id)}">${esc(p.title || "Untitled pin")}</${tag}><p class="where st">${PINI}${esc(p.area || "Area not set")}</p><p class="desc st">${esc(p.desc)}</p>${p.metric && words.metricLine ? `
-  <p class="metric st" data-cms-key="home.tour.metric_line">${esc(metricText(p.metric, words.metricLine))}</p>` : ""}${p.url && words.seeProject ? `
-  <p class="more st"><a href="${esc(p.url)}" aria-describedby="${idp}-${esc(p.id)}" data-cms-key="home.featured.see_project">${esc(words.seeProject)}</a></p>` : ""}`;
+  <p class="metric st" data-cms-key="home.tour.metric_line">${esc(metricText(p.metric, words.metricLine))}</p>` : ""}${(p.url && words.seeProject) || (p.slug && words.help) ? `
+  <p class="more st">${p.url && words.seeProject ? `<a href="${esc(p.url)}" aria-describedby="${idp}-${esc(p.id)}" data-cms-key="home.featured.see_project">${esc(words.seeProject)}</a>` : ""}${p.slug && words.help ? `<a class="help" href="/get-involved?project=${esc(p.slug)}" aria-describedby="${idp}-${esc(p.id)}" data-cms-key="project.help.label">${esc(words.help)}</a>` : ""}</p>` : ""}`;

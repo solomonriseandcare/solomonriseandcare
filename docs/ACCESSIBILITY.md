@@ -24,10 +24,10 @@ The target throughout is **WCAG 2.2 level AA** (§2.8, §16).
 
 **What we have done.**
 
-- Every page works with a keyboard alone, starts with a "Skip to main content" link and
+- Every page works with a keyboard alone, starts with a “Skip to main content” link and
   shows a clear outline around whatever has focus.
 - Pages use headings, landmarks and labels that screen readers announce.
-- Text and buttons have strong colour contrast, and links and buttons are large enough
+- Text and buttons have strong color contrast, and links and buttons are large enough
   to tap.
 - Images that carry meaning have a text description.
 - Forms work without JavaScript, and each error message is tied to its field.
@@ -35,12 +35,12 @@ The target throughout is **WCAG 2.2 level AA** (§2.8, §16).
   Escape key.
 - The map on the home page follows your device's reduced-motion setting and has its own
   switch to reduce motion. The projects it shows are also listed as text below the map
-  and on the Project board.
+  and on the Our impact page.
 - Pages are kept small so they load on slow and costly connections.
 
 **Known limitations.** The map tour on the home page is visual: everything it shows is
-also available as text in the list of featured projects and on the
-[Project board](/get-involved/project-board). Some documents on our Accountability page
+also available as text on each project’s page and on the
+[Our impact](/about/impact#our-work) page. Some documents on our Accountability page
 are PDF files that may not be fully accessible. If you need one in another format,
 please ask us.
 
@@ -159,13 +159,17 @@ is 52 px, rows 56 to 64 px).
 
 Run on 2026-12-01 with `tests/e2e/a11y-public.spec.js`, on a Pixel 7 and at 1440×900,
 against the demo seed. The test finds the pages the way a visitor does, by following
-links from Home and the sign-in page, and fails if any page listed in §6.3 is missing
-from what it found. In phase 9 it found 33 pages: every §6.3 page (including Our impact,
-the three Our work pages, Our businesses, the Project board and sign-in), the invite
-page, every project and business page the demo data publishes, the university
-application form, and the contact form opened as "Volunteer or mentor" and as "Help
-with this project". Home is scanned with its map tour (the demo data features six
-pins).
+links from Home and the sign-in page (and from the three Our work pages and Donate,
+which nothing links to any more), and fails if any page listed in §6.3 is missing from
+what it found. A redirect (such as `/our-businesses`, which now answers 302 to Our
+impact) is not counted as a page. After the site changes of 2026-12-01 (DECISIONS §45
+to §49) it found __COUNT__ pages: every §6.3 page (including Our impact, the three Our
+work pages, Donate and sign-in), the invite page, every project and business page the
+demo data publishes, the university application form, and the Get involved form opened
+for a project ("Help with this project") and as "Volunteer or mentor". Home is scanned
+with its map tour (the demo data features six pins). Before those changes, in phase 9,
+the same scan found 33 pages, including the three Donate paths, Nonprofits, the Project
+board and the Our businesses list, which have since been removed.
 
 - Phase 4: one serious finding, `color-contrast` on Nonprofits. The inquiry form sat on
   the sand background, where its muted help text and "(required)" markers are 4.25:1.

@@ -87,6 +87,7 @@ deployment steps.
 |---|---|
 | The site is down right after a deploy | Roll back (below), then read both logs. |
 | Environment not green; `Missing required secrets` or `Invalid configuration` in `web.stdout.log` | The symptom table in `infra/README.md` step (g). |
+| A warning `CMS blocks in the database that no page declares any more` (count about 132) at every start | Expected since the 2026-12-01 release: website blocks of the pages it removed, kept for their version history. Nothing to do (`infra/DB_INIT.md`, "Applying a migration", step 7). |
 | Pages return 500 but `/api/health` is fine | The database: `/api/health/deep`, then the step (g) table ("Green, but pages return 500"). |
 | Staff or applicants say an email never arrived | `aws logs tail … web.stdout.log --since 1d --filter-pattern '"SES send failed"'`; each attempt is also in the database's `email_log`. Then the SES account status (step (g2), block 1, below) and the recipient's spam folder. |
 | Everyone signed out at once | Expected after `SESSION_SECRET` changes (rotating secrets, below). |
@@ -97,6 +98,8 @@ deployment steps.
 
 Step (k) of `infra/README.md`:
 
+0. If the release adds a file to `db/migrations/`, apply it first with the db-init
+   bundle of the same commit (`infra/DB_INIT.md`, "Applying a migration").
 1. On a developer machine, on the commit being released: `npm run zip`.
 2. In CloudShell, **Actions → Upload file** → `dist/srca-web.zip`, unpack it, and paste
    block f.1 to register a new application version.
@@ -104,8 +107,11 @@ Step (k) of `infra/README.md`:
 
 Deployments are rolling with an additional batch: a new instance starts first, so the
 site stays up. **Roll back** with the rollback block in step (k): it lists the last
-10 versions and deploys the one you choose. Version 1.0 has no database migrations, so
-a rollback never needs a database change.
+10 versions and deploys the one you choose. Because migrations follow the
+backward-compatibility rule in `infra/DB_INIT.md` ("Writing the next migration"), they
+only add what newer code uses, so the older version runs on the migrated database and
+a rollback never needs a database change. A migration that breaks the rule says so in
+its header, and rolling back past it needs the snapshot taken before it.
 
 ## Rotating secrets (then restart the app servers)
 

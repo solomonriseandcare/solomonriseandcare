@@ -7,14 +7,23 @@
     has no visible punctuation outside the CMS. -%>
 <%- include("../partials/public/page-hero", { hero }) %>
 
-<section class="section" aria-labelledby="accountability-money-heading">
+<%# Legal status: SRCA's registration (the block keeps its about.* key; it moved here
+    from About at the user's request, 2026-12-01). -%>
+<section class="section" aria-labelledby="accountability-legal-heading">
+  <div class="wrap">
+    <%- cms.text('about.legal.heading', { tag: 'h2', attrs: { id: 'accountability-legal-heading' } }) %>
+    <%- cms.rich('about.legal.body', { attrs: { class: 'prose' } }) %>
+  </div>
+</section>
+
+<section class="section section--sand" aria-labelledby="accountability-money-heading">
   <div class="wrap">
     <%- cms.text('accountability.money.heading', { tag: 'h2', attrs: { id: 'accountability-money-heading' } }) %>
     <%- cms.rich('accountability.money.body', { attrs: { class: 'prose' } }) %>
   </div>
 </section>
 
-<section class="section section--sand" aria-labelledby="accountability-documents-heading">
+<section class="section" aria-labelledby="accountability-documents-heading">
   <div class="wrap">
     <%- cms.text('accountability.documents.heading', { tag: 'h2', attrs: { id: 'accountability-documents-heading' } }) %>
 <% if (documentGroups.length) { -%>
@@ -35,19 +44,19 @@
     </div>
 <% } -%>
 <% } else { -%>
-    <%- cms.text('accountability.documents.empty', { tag: 'p' }) %>
+    <p><%- cms.text('accountability.documents.empty') %> <%- cms.link('accountability.documents.contact_link') %></p>
 <% } -%>
   </div>
 </section>
 
-<section class="section" aria-labelledby="accountability-governance-heading">
+<section class="section section--sand" aria-labelledby="accountability-governance-heading">
   <div class="wrap">
     <%- cms.text('accountability.governance.heading', { tag: 'h2', attrs: { id: 'accountability-governance-heading' } }) %>
-    <%- cms.rich('accountability.governance.body', { attrs: { class: 'prose' } }) %>
+    <%- cms.rich('accountability.governance.body', { attrs: { class: 'prose label-list' } }) %>
   </div>
 </section>
 
-<section class="section section--sand" aria-labelledby="accountability-data-heading">
+<section class="section" aria-labelledby="accountability-data-heading">
   <div class="wrap stack">
     <%- cms.text('accountability.data.heading', { tag: 'h2', attrs: { id: 'accountability-data-heading' } }) %>
     <%- cms.rich('accountability.data.body', { attrs: { class: 'prose' } }) %>
