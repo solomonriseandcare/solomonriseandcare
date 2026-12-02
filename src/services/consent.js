@@ -802,8 +802,9 @@ const USE_LABELS = {
       .join('projects as p', 'p.id', 'mp.project_id')
       .leftJoin('map_pin_versions as v', 'v.id', db.raw('coalesce(mp.draft_version_id, mp.published_version_id)'))
       .whereIn('mp.id', ids)
-      .select('mp.id', db.raw('coalesce(v.card_title, p.name) as name'));
-    return new Map(rows.map((r) => [r.id, { label: `Map pin: ${r.name}`, href: '/admin/map' }]));
+      .select('mp.id', 'mp.project_id', db.raw('coalesce(v.card_title, p.name) as name'));
+    // The map card is the project page's Website section now (brief 2.3.7).
+    return new Map(rows.map((r) => [r.id, { label: `Map pin: ${r.name}`, href: `/admin/projects/${r.project_id}#website` }]));
   },
   async content_block(conn, ids) {
     const rows = await conn('content_blocks').whereIn('id', ids).select('id', 'page', 'section', 'label');
@@ -811,7 +812,7 @@ const USE_LABELS = {
   },
   async project(conn, ids) {
     const rows = await conn('projects').whereIn('id', ids).select('id', 'name');
-    return new Map(rows.map((r) => [r.id, { label: `Project page: ${r.name}`, href: `/admin/projects/${r.id}/text` }]));
+    return new Map(rows.map((r) => [r.id, { label: `Project page: ${r.name}`, href: `/admin/projects/${r.id}#website` }]));
   },
   async business_profile(conn, ids) {
     const rows = await conn('business_profiles as bp')
