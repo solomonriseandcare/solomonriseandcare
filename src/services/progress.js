@@ -117,6 +117,7 @@ export async function overallOnSchedule({ trx } = {}) {
 // off, as on every staff list. The public site reads v_project_goal_progress.
 
 const MONTH_YEAR = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+const DAY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 const WHOLE = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 const DECIMAL = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 
@@ -252,6 +253,8 @@ export async function goalProgressFor(projectIds, { trx } = {}) {
     g.valueText = formatGoalNumber(value);
     g.targetText = hasGoal ? formatGoalNumber(target) : '';
     g.dateText = hasGoal ? goalDateText(g.date) : '';
+    // "Ongoing" shows the latest update's date beside "Ongoing since" (brief 2.3.5).
+    g.lastUpdateText = g.lastApprovedVisitDate ? `Latest update ${DAY.format(new Date(`${g.lastApprovedVisitDate}T00:00:00Z`))}` : '';
     out.set(g.projectId, g);
   }
   return out;

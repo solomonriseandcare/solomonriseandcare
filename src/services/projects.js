@@ -1,6 +1,6 @@
 // Projects and businesses (§5.2, §9.6): the records behind the field app's to-do list,
 // the Project board and the map. Every write that can move check-ins goes through
-// services/checkins.js (lockProject, copyTemplateToProject, rescheduleProject), so
+// services/checkins.js (lockProject, setProjectSchedule, rescheduleProject), so
 // the plan rules in that file's header hold whichever screen changed the project.
 //
 // What this file decides:

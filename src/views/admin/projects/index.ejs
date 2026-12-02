@@ -61,7 +61,7 @@
           <progress class="progress" max="<%= p.progress.target %>" value="<%= Math.min(p.progress.value, p.progress.target) %>" aria-label="<%= p.progress.text %>"></progress>
           <span class="proj-progress__nums muted"><%= p.progress.valueText %> / <%= p.progress.targetText %></span>
         </span>
-        <% } else { %><span class="progress__ongoing"><%= p.progress.text %></span><% } %>
+        <% } else { %><span class="progress__ongoing"><%= p.progress.text %></span><% if (p.progress.lastUpdateText) { %><span class="proj-table__where muted"><%= p.progress.lastUpdateText %></span><% } %><% } %>
       </td>
       <td data-label="On the website"><% if (p.isPublished) { %><span class="badge badge--ok">Showing</span><% } else { %><span class="badge badge--off">Archived</span><% } %></td>
       <td data-label="Featured"><% if (p.featured) { %><span class="badge badge--dark"><span aria-hidden="true">★ </span>Featured</span><% } %></td>
