@@ -72,12 +72,15 @@ export async function openProject(page, projectId) {
 }
 
 /**
- * Project → Add entry → one of the three forms, and wait for its Send button.
+ * Project → Add entry → one of the two forms, and wait for its Send button. Field app
+ * 2.2.0 has no Photos form: 'photos' (from a spec written before it) opens the Entry
+ * form, where photos alone are enough.
  * @param {import('@playwright/test').Page} page
  * @param {number|string} projectId
- * @param {'entry'|'photos'|'story'} form
+ * @param {'entry'|'story'|'photos'} choice
  */
-export async function openForm(page, projectId, form = 'entry') {
+export async function openForm(page, projectId, choice = 'entry') {
+  const form = choice === 'story' ? 'story' : 'entry';
   await openProject(page, projectId);
   await page.getByTestId('add-entry').click();
   const sheet = page.getByTestId('add-sheet');

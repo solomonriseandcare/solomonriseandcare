@@ -9,11 +9,11 @@
 // service worker, and sign-out. The screens live in screens-*.js.
 
 import { meta } from './idb.js';
-import { CHANNEL_NAME, runSync, adoptUser, clearCachedData, forgetEndedSession, canUseField, canTellWifi, onWifi, syncRunning, registerBackgroundSync, wipeStalePlaces } from './sync.js';
+import { CHANNEL_NAME, runSync, adoptUser, clearCachedData, forgetEndedSession, canUseField, canTellWifi, onWifi, syncRunning, registerBackgroundSync } from './sync.js';
 import { t } from './strings.js';
 import { h, fill, $, toast, ask, formatSize, waitText } from './ui.js';
 import { APP_VERSION } from './version.js';
-import { state, hooks, load, projectById, entryById } from './state.js';
+import { state, hooks, load, projectById, entryById, wipeStalePlaces } from './state.js';
 import { earlyPrefs, loadPrefs, prefs } from './prefs.js';
 import { renderProjects, renderProject, renderMap, renderDetail, destroyMaps } from './screens-projects.js';
 import { renderForm, openAddSheet, flushDraft, formOpen, closeForm, migrateOldDrafts, convertPhotosDraftsOnce, onPhotoFiles, checkStorage } from './screens-forms.js';

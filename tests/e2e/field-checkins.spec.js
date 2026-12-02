@@ -70,13 +70,14 @@ test('two check-ins of different types: two To do rows, "Due now", and the Photo
     await expect(todoRow(entryId)).toHaveAttribute('data-form', 'entry');
     await expect(todoRow(entryId)).toContainText('Monthly update (test)');
     await expect(todoRow(entryId).getByTestId('todo-when')).toHaveText('Due today');
-    await expect(todoRow(photosId)).toHaveAttribute('data-form', 'photos');
+    // Field app 2.2.0: a Photos check-in is an Entry one that asks for photos.
+    await expect(todoRow(photosId)).toHaveAttribute('data-form', 'entry');
     await expect(todoRow(photosId)).toContainText('Quarterly photos (test)');
-    await expect(todoRow(photosId)).toHaveAttribute('href', `#p/${projectId}/photos/c/${photosId}`);
+    await expect(todoRow(photosId)).toHaveAttribute('href', `#p/${projectId}/entry/c/${photosId}`);
     await expect(todoRow(photosId).getByTestId('todo-when')).toHaveText(/^Due \d{1,2} [A-Z][a-z]{2}/);
   });
 
-  await test.step('the project: "Next:" lists them; Add entry shows them under "Due now", the three choices below', async () => {
+  await test.step('the project: "Next:" lists them; Add entry shows them under "Due now", the two choices below', async () => {
     await openProject(page, projectId);
     const next = page.getByTestId('project-next');
     await expect(next.locator(`[data-testid="project-next-row"][data-checkin-id="${entryId}"]`)).toContainText('Monthly update (test)');
@@ -86,8 +87,8 @@ test('two check-ins of different types: two To do rows, "Due now", and the Photo
     await expect(sheet).toBeVisible();
     await expect(sheet.getByTestId('add-due-title')).toHaveText('Due now');
     await expect(sheet.locator(`[data-testid="add-due-row"][data-checkin-id="${entryId}"]`)).toHaveAttribute('data-form', 'entry');
-    await expect(sheet.locator(`[data-testid="add-due-row"][data-checkin-id="${photosId}"]`)).toHaveAttribute('data-form', 'photos');
-    await expect(sheet.locator('.choice')).toHaveText(['Photos', 'Entry', 'Story']);
+    await expect(sheet.locator(`[data-testid="add-due-row"][data-checkin-id="${photosId}"]`)).toHaveAttribute('data-form', 'entry');
+    await expect(sheet.locator('.choice')).toHaveText(['Entry', 'Story']);
     // A "Due now" row opens its own form, linked.
     await sheet.locator(`[data-testid="add-due-row"][data-checkin-id="${entryId}"]`).click();
     await expect(page.getByTestId('screen-entry')).toBeVisible();
@@ -133,19 +134,21 @@ test('two check-ins of different types: two To do rows, "Due now", and the Photo
   });
 
   let sent;
-  await test.step('the Photos row opens the Photos form for that check-in, and Send links it', async () => {
+  await test.step('the photos check-in\'s row opens the Entry form with "Needs a photo", and Send links it', async () => {
     await openMenuItem(page, 'todo');
     await todoRow(photosId).click();
-    await expect(page.getByTestId('screen-photos')).toBeVisible();
+    await expect(page.getByTestId('screen-entry')).toBeVisible();
     const form = currentScreen(page);
     await expect(form.getByTestId('form-checkin')).toHaveAttribute('data-checkin-id', String(photosId));
     await expect(form.getByTestId('form-checkin-text')).toContainText('Quarterly photos (test) · Due ');
+    await expect(form.getByTestId('form-checkin-photos')).toHaveText('Needs a photo');
+    await fillRequired(page, 2);
     await form.getByTestId('send').click();
-    await expect(form.getByTestId('form-problems')).not.toBeEmpty();
+    await expect(form.getByTestId('form-problems')).toContainText('Quarterly photos (test) needs a photo.');
     await addPhoto(page, cameraPhoto(501));
     sent = await postAndSend(page, projectId);
     expect(sent.payload.checkinIds).toEqual([photosId]);
-    expect(sent.payload.form).toBe('photos');
+    expect(sent.payload.form).toBe('entry');
     // Back on To do, the row went as soon as the post was saved (todo.js localCoverage).
     await expect(page.getByTestId('screen-todo')).toBeVisible();
     await expect(todoRow(photosId)).toHaveCount(0);
@@ -176,7 +179,7 @@ test('two check-ins of different types: two To do rows, "Due now", and the Photo
   expect(pageErrors).toEqual([]);
 });
 
-test('a draft the 1.0 app left for a Photos check-in becomes its Photos draft and is sent linked to it', async ({ page }) => {
+test('a draft the 1.0 app left for a Photos check-in becomes an Entry draft that keeps its link, and is sent linked to it', async ({ page }) => {
   test.setTimeout(3 * 60_000);
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -201,7 +204,7 @@ test('a draft the 1.0 app left for a Photos check-in becomes its Photos draft an
   await test.step('the 1.0 app left a draft: "Before photos" ticked and a photo, nothing else', async () => {
     // A photo prepared by the app itself (resized, no EXIF, its SHA-256), then moved into
     // a draft shaped as the 1.0 app (5bd0a58) saved it, and the one-time migration undone.
-    await openForm(page, projectId, 'photos');
+    await openForm(page, projectId, 'entry');
     await addPhoto(page, cameraPhoto(601));
     await page.getByTestId('back').click();
     await page.evaluate(
@@ -220,7 +223,7 @@ test('a draft the 1.0 app left for a Photos check-in becomes its Photos draft an
             t.objectStore('meta').get('user').onsuccess = (e) => {
               const uid = e.target.result.id;
               const drafts = t.objectStore('drafts');
-              drafts.get(`${uid}:${pid}:photos`).onsuccess = (g) => {
+              drafts.get(`${uid}:${pid}:entry`).onsuccess = (g) => {
                 const made = g.target.result;
                 drafts.delete(made.key);
                 drafts.put({
@@ -247,22 +250,25 @@ test('a draft the 1.0 app left for a Photos check-in becomes its Photos draft an
     );
   });
 
-  await test.step('the new app opens: it is a Photos draft for "Before photos", opened from its To do row', async () => {
+  await test.step('the new app opens: it is an Entry draft for "Before photos" with "Needs a photo", opened from its To do row', async () => {
+    // 2.1.1 made it a Photos draft (build-session finding 6); 2.2.0 has no Photos form,
+    // so it is an Entry draft that keeps its link.
     await page.reload();
     await expect(page.locator('html')).toHaveAttribute('data-field-ready', '1', { timeout: 30_000 });
     const drafts = (await readStore(page, 'drafts')).filter((d) => String(d.projectId) === String(projectId));
-    expect(drafts.map((d) => [d.form, d.checkinIds, d.oldTicks])).toEqual([['photos', [beforeId], true]]);
+    expect(drafts.map((d) => [d.form, d.checkinIds, d.oldTicks])).toEqual([['entry', [beforeId], true]]);
     await openMenuItem(page, 'todo');
     await page.locator(`#screen-todo [data-testid="todo-row"][data-checkin-id="${beforeId}"]`).click();
-    await expect(page.getByTestId('screen-photos')).toBeVisible();
+    await expect(page.getByTestId('screen-entry')).toBeVisible();
     const form = currentScreen(page);
     await expect(form.getByTestId('form-checkin')).toHaveAttribute('data-checkin-id', String(beforeId));
+    await expect(form.getByTestId('form-checkin-photos')).toHaveText('Needs a photo');
     await expect(form.getByTestId('draft-photo')).toHaveCount(1);
   });
 
   await test.step('sent, it is linked to "Before photos" and to no other check-in', async () => {
     const sent = await postAndSend(page, projectId);
-    expect(sent.payload.form).toBe('photos');
+    expect(sent.payload.form).toBe('entry');
     expect(sent.payload.checkinIds).toEqual([beforeId]);
     expect(sent.payload.noAutoLink).toBe(true);
     expect(await query('select checkin_id from field_report_checkins where report_id = $1', [sent.id])).toEqual([{ checkin_id: beforeId }]);

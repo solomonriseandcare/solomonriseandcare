@@ -17,7 +17,6 @@
 
 import { S, tx, getAllBy, meta, update } from './idb.js';
 import { APP_VERSION } from './version.js';
-import { placesExpired, hasPlace, withoutPlace, withoutMapKey } from './places.js';
 
 export const CHANNEL_NAME = 'srca-field';
 export const SYNC_TAG = 'srca-outbox';
@@ -184,36 +183,6 @@ export async function clearCachedData() {
     for (const k of ['user', 'bootstrap', 'bootstrapEtag', 'lastSyncAt', 'lastSyncedAt', 'syncFailures', 'nextRetryAt', 'projectVisits', 'prefsPending', 'lastHelpPhone', 'photoHoldUntil', 'helpHoldUntil', 'placesWiped']) s[S.meta].delete(k);
   });
   await globalThis.caches?.delete(THUMB_CACHE).catch(() => {});
-}
-
-/**
- * A phone that has not synced for 30 days (places.js): the projects' exact points and
- * addresses and the satellite map key leave IndexedDB on the next open; the outboxes,
- * drafts and everything else stay, and meta placesWiped makes the Projects home say so
- * in one line until the next download brings them back (applyBootstrap).
- * @param {number} [now] ms
- * @returns {Promise<boolean>} true when something was wiped
- */
-export async function wipeStalePlaces(now = Date.now()) {
-  const m = await meta.getMany(['lastSyncedAt', 'lastSyncAt', 'bootstrap']);
-  if (!placesExpired(m, now)) return false;
-  let wiped = false;
-  await tx([S.projects, S.meta], 'readwrite', (s) => {
-    const all = s[S.projects].getAll();
-    all.onsuccess = () => {
-      for (const p of all.result) {
-        if (!hasPlace(p)) continue;
-        s[S.projects].put(withoutPlace(p));
-        wiped = true;
-      }
-    };
-    if (m.bootstrap?.settings?.mapTiles) {
-      s[S.meta].put(withoutMapKey(m.bootstrap), 'bootstrap');
-      wiped = true;
-    }
-  });
-  if (wiped) await meta.set('placesWiped', now);
-  return wiped;
 }
 
 /**
@@ -709,7 +678,7 @@ async function applyBootstrap(body) {
       },
       'bootstrap',
     );
-    // The places a 30-day wipe took (wipeStalePlaces) are back.
+    // The places a 30-day wipe took (state.js wipeStalePlaces) are back.
     s[S.meta].delete('placesWiped');
     if (entries) {
       s[S.entries].clear();

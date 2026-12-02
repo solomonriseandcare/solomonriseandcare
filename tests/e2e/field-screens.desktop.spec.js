@@ -107,8 +107,11 @@ test('every screen of the field app at desktop size, in English, Pijin, high con
   await currentScreen(page).getByTestId('send').click();
   await expect(currentScreen(page).getByTestId('form-problems')).not.toBeEmpty();
   await check('the Entry form, refused with what is missing');
-  await openForm(page, projectId, 'photos');
-  await check('the Photos form');
+  // Field app 2.2.0: no Photos form; an old Photos address opens the Entry form.
+  await page.evaluate((id) => (location.hash = `#p/${id}/photos`), projectId);
+  await expect(page.getByTestId('screen-entry')).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`#p/${projectId}/entry$`));
+  await check('an old Photos address, opening the Entry form');
   await openForm(page, projectId, 'story');
   await check('the Story form');
 

@@ -44,7 +44,7 @@ test.afterAll(async () => {
   await closeDb();
 });
 
-test('the field app: projects, Fix, required numbers offline, Photos, Story, Pijin and Contact us', async ({ page, context }) => {
+test('the field app: projects, Fix, required numbers offline, a photo-only Entry, Story, Your entries, Pijin and Contact us', async ({ page, context }) => {
   test.setTimeout(5 * 60_000);
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -77,6 +77,7 @@ test('the field app: projects, Fix, required numbers offline, Photos, Story, Pij
 
   await signIn(page, 'fieldapp', { next: '/field/' });
   await openFieldApp(page, { projects: 1 });
+  let plainId = null;
   const row = page.locator(`#screen-projects [data-testid="project-row"][data-project-id="${projectId}"]`);
 
   await test.step('Projects: search by name and by place; the "!" for an entry sent back', async () => {
@@ -167,12 +168,13 @@ test('the field app: projects, Fix, required numbers offline, Photos, Story, Pij
     await expect.poll(() => outboxCounts(page), { timeout: 60_000 }).toEqual({ reports: 0, photos: 0, consents: 0, help: 0 });
   });
 
-  await test.step('Add entry offers Photos, Entry and Story, in that order (brief §1.4)', async () => {
+  await test.step('Add entry offers Entry and Story (field app 2.2.0: the Photos choice is gone)', async () => {
     await openProject(page, projectId);
     await page.getByTestId('add-entry').click();
     const sheet = page.getByTestId('add-sheet');
     await expect(sheet).toBeVisible();
-    await expect(sheet.locator('.choice')).toHaveText(['Photos', 'Entry', 'Story']);
+    await expect(sheet.locator('.choice')).toHaveText(['Entry', 'Story']);
+    await expect(sheet.getByTestId('choose-photos')).toHaveCount(0);
     await sheet.getByTestId('add-close').click();
     await expect(sheet).toBeHidden();
   });
@@ -200,14 +202,53 @@ test('the field app: projects, Fix, required numbers offline, Photos, Story, Pij
     expect(sent).toEqual({ entry_type: expect.stringMatching(/^(visit|business_metrics)$/), client_app_version: APP_VERSION });
   });
 
-  await test.step('Photos: a date and photos only; Story: who, the text and one photo', async () => {
-    await openForm(page, projectId, 'photos');
-    await expect(currentScreen(page).getByTestId('indicator')).toHaveCount(0);
-    await expect(currentScreen(page).getByTestId('notes')).toHaveCount(0);
-    await addPhoto(page, cameraPhoto(401));
-    const photos = await postAndSend(page, projectId);
-    expect(await query('select entry_type, note from field_reports where id = $1', [photos.id])).toEqual([{ entry_type: 'photos', note: null }]);
-    expect(await query('select people_in_photo from media where report_id = $1', [photos.id])).toEqual([{ people_in_photo: 'unknown' }]);
+  await test.step('a photo-only Entry with no note and no number (R43), one photo taken and one chosen (R44)', async () => {
+    // A project of the demo account's with no required number, so photos alone are enough.
+    const [plain] = await query(
+      `select p.id from projects p where p.id = any($1::bigint[])
+          and not exists (select 1 from project_indicators pi where pi.project_id = p.id and pi.required)
+        order by p.id limit 1`,
+      [testUser('field').projectIds],
+    );
+    plainId = plain.id;
+    await query('insert into project_assignments (project_id, user_id) values ($1, $2) on conflict do nothing', [plain.id, worker.id]);
+    await page.getByTestId('sync-now').click();
+    await waitForSyncIdle(page);
+    await openMenuItem(page, 'home');
+    await expect(page.locator(`#screen-projects [data-testid="project-row"][data-project-id="${plain.id}"]`)).toBeVisible({ timeout: 30_000 });
+    await openForm(page, plain.id, 'entry');
+    const form = currentScreen(page);
+    // Two tiles with their words: Take photo opens the camera, Choose photos the library.
+    await expect(form.getByTestId('add-photo-camera')).toHaveText('Take photo');
+    await expect(form.getByTestId('add-photo')).toHaveText('Choose photos');
+    await expect(page.locator('#photo-camera')).toHaveAttribute('capture', 'environment');
+    await expect(page.locator('#photo-camera')).toHaveAttribute('accept', 'image/*');
+    const pick = async (testid, photo, multiple) => {
+      const before = await form.getByTestId('draft-photo').count();
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), form.getByTestId(testid).click()]);
+      expect(chooser.isMultiple(), `${testid}: several at once`).toBe(multiple);
+      await chooser.setFiles(photo);
+      await expect(form.getByTestId('draft-photo')).toHaveCount(before + 1, { timeout: 15_000 });
+    };
+    await pick('add-photo-camera', cameraPhoto(401), false);
+    await pick('add-photo', cameraPhoto(406), true);
+    await expect(form.getByTestId('notes')).toHaveValue('');
+    const photoOnly = await postAndSend(page, plain.id);
+    expect(photoOnly.payload.form).toBe('entry');
+    expect(await query('select entry_type, note from field_reports where id = $1', [photoOnly.id])).toEqual([{ entry_type: 'visit', note: null }]);
+    expect(await query('select count(*)::int as n from field_metric_values where report_id = $1', [photoOnly.id])).toEqual([{ n: 0 }]);
+    expect(await query('select people_in_photo from media where report_id = $1', [photoOnly.id])).toEqual([{ people_in_photo: 'unknown' }, { people_in_photo: 'unknown' }]);
+    // An empty Entry is refused on the phone with the rule's words.
+    await openForm(page, plain.id, 'entry');
+    await currentScreen(page).getByTestId('send').click();
+    await expect(currentScreen(page).getByTestId('form-problems')).toContainText('Add a number, a note or a photo.');
+    // An old Photos address (a link from 2.1) opens the Entry form.
+    await page.evaluate((id) => (location.hash = `#p/${id}/photos`), plain.id);
+    await expect(page.getByTestId('screen-entry')).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`#p/${plain.id}/entry$`));
+  });
+
+  await test.step('Story: who, the text and one photo; its screen is titled "Story"', async () => {
 
     await openForm(page, projectId, 'story');
     await currentScreen(page).getByTestId('send').click();
@@ -216,6 +257,94 @@ test('the field app: projects, Fix, required numbers offline, Photos, Story, Pij
     await currentScreen(page).getByTestId('story-text').fill('Example story told on the phone (test).');
     const story = await postAndSend(page, projectId);
     expect(await query('select entry_type, about_name, note from field_reports where id = $1', [story.id])).toEqual([{ entry_type: 'story', about_name: 'Mere', note: 'Example story told on the phone (test).' }]);
+    await page.evaluate((id) => (location.hash = `#e/${id}`), story.id);
+    await expect(page.getByTestId('screen-detail')).toBeVisible();
+    await expect(page.getByTestId('title')).toHaveText('Story');
+  });
+
+  await test.step('Your entries: three groups, a rejected entry in Fix\'s "Not used", collapse kept on reload, Send again and Delete (R45)', async () => {
+    // A rejected entry on the server, and two posts SRCA refused ("Couldn't send") on the
+    // phone: one it can take now, one for a project the worker left.
+    const rejectedId = randomUUID();
+    await query(
+      `insert into field_reports (id, project_id, entry_type, submitted_by, device_created_at, visit_date, note, gps_status, status, client_app_version)
+       values ($1, $2, 'visit', $3, now(), srca_today() - 8, 'Example entry not used (test).', 'skipped', 'rejected', 'test')`,
+      [rejectedId, projectId, worker.id],
+    );
+    await page.getByTestId('sync-now').click();
+    await waitForSyncIdle(page);
+    const refused = await page.evaluate(
+      ({ pid, uid }) =>
+        new Promise((resolve, reject) => {
+          const open = indexedDB.open('srca-field');
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const db = open.result;
+            const t = db.transaction('outbox_reports', 'readwrite');
+            const day = new Date().toISOString().slice(0, 10);
+            const row = (id, note, lastError) => ({
+              id, userId: uid, projectId: pid, createdAt: new Date().toISOString(), checkins: [], state: 'error', attempts: 1, lastError, sentAt: null,
+              payload: { form: 'entry', entryType: 'visit', visitDate: day, note, checkinIds: [], metrics: {}, gps: { lat: null, lon: null, accuracy: null, status: 'skipped' }, consentIds: [], photoIds: [], planAsOf: null, noAutoLink: true },
+            });
+            const a = crypto.randomUUID();
+            const b = crypto.randomUUID();
+            t.objectStore('outbox_reports').put(row(a, 'Example refused entry sent again (test).', 'http_422'));
+            t.objectStore('outbox_reports').put(row(b, 'Example refused entry deleted (test).', 'not_assigned'));
+            t.oncomplete = () => {
+              db.close();
+              resolve({ again: a, gone: b });
+            };
+          };
+        }),
+      { pid: Number(plainId), uid: worker.id },
+    );
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-field-ready', '1', { timeout: 30_000 });
+    await openMenuItem(page, 'mine');
+    const groups = page.getByTestId('mine-group');
+    await expect(groups).toHaveCount(3);
+    await expect(groups.nth(0)).toHaveAttribute('data-group', 'fix');
+    await expect(groups.nth(1)).toHaveAttribute('data-group', 'waiting');
+    await expect(groups.nth(2)).toHaveAttribute('data-group', 'approved');
+    const fix = page.locator('[data-testid="mine-group"][data-group="fix"]');
+    await expect(fix).toHaveAttribute('data-count', '2', { timeout: 15_000 });
+    await expect(fix.locator(`[data-testid="entry-card"][data-entry-id="${rejectedId}"]`)).toHaveAttribute('data-status', 'notUsed');
+    await expect(fix.getByTestId('mine-not-used')).toHaveText('Not used');
+    await expect(fix.locator(`[data-entry-id="${refused.gone}"] [data-testid="entry-refused"]`)).toHaveText('This project was removed, or you are no longer on its team.');
+    // The Menu's badge counts what needs the worker: the two refused, not the rejected one.
+    await page.getByTestId('menu-open').click();
+    await expect(page.getByTestId('menu-mine-count')).toHaveText('2');
+    await page.keyboard.press('Escape');
+    // An empty group is only its bar: no button.
+    const approved = page.locator('[data-testid="mine-group"][data-group="approved"]');
+    await expect(approved).toHaveAttribute('data-count', '0');
+    await expect(approved.getByTestId('mine-group-toggle')).toHaveCount(0);
+    await expect(approved).toContainText('None');
+    // Collapse in place: the focus stays on the bar; a reload keeps it closed.
+    const waitingBar = page.locator('[data-testid="mine-group-toggle"][data-group="waiting"]');
+    await expect(waitingBar).toHaveAttribute('aria-expanded', 'true');
+    await waitingBar.click();
+    await expect(waitingBar).toHaveAttribute('aria-expanded', 'false');
+    await expect(waitingBar).toBeFocused();
+    await expect(page.locator('#mine-list-waiting')).toBeHidden();
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-field-ready', '1', { timeout: 30_000 });
+    await expect(page.getByTestId('screen-mine')).toBeVisible();
+    await expect(page.locator('[data-testid="mine-group-toggle"][data-group="waiting"]')).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('#mine-list-waiting')).toBeHidden();
+    await page.locator('[data-testid="mine-group-toggle"][data-group="waiting"]').click();
+    // Send again: a fresh copy with a new id goes, and arrives.
+    await fix.locator(`[data-entry-id="${refused.again}"] [data-testid="entry-retry"]`).click();
+    await expect
+      .poll(async () => (await query("select count(*)::int as n from field_reports where submitted_by = $1 and note = 'Example refused entry sent again (test).'", [worker.id]))[0].n, { timeout: 60_000, message: 'the copy arrives' })
+      .toBe(1);
+    // Delete asks first, then the refused post leaves the phone.
+    await fix.locator(`[data-entry-id="${refused.gone}"] [data-testid="entry-delete"]`).click();
+    await page.getByTestId('confirm-yes').click();
+    await expect.poll(async () => (await readStore(page, 'outbox_reports')).filter((r) => r.state === 'error').length).toBe(0);
+    await expect(fix).toHaveAttribute('data-count', '0');
+    await expect(fix.locator(`[data-entry-id="${rejectedId}"]`), 'the Not used card stays, so no entry disappears').toBeVisible();
+    await openMenuItem(page, 'home');
   });
 
   await test.step('Settings: Pijin, kept on the phone and with the account; text size; high contrast', async () => {
@@ -334,7 +463,8 @@ test('over the day\'s photo allowance the photo waits on the phone while the ent
   await waitForSyncIdle(page);
   const syncedBefore = await metaValue(page, 'lastSyncedAt');
 
-  await openForm(page, projectId, 'photos');
+  await openForm(page, projectId, 'entry');
+  await fillRequired(page, 3);
   await addPhoto(page, cameraPhoto(405));
   await currentScreen(page).getByTestId('send').click();
   await expect
