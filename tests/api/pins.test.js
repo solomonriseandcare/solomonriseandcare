@@ -694,3 +694,15 @@ describe('Featured on the home page map (the project page, brief 2.3.7)', () => 
     await assert.rejects(featureFrom(project, true, 'Words.', people.viewer), (err) => err.status === 403);
   });
 });
+
+describe('a project with its exact spot (brief 2.3.2)', () => {
+  test('a pin cannot move it: the public point follows the exact one', async () => {
+    const project = await makeProject();
+    await entry(project.id);
+    await db('projects').where({ id: project.id }).update({ exact_lat: -8.771234, exact_lon: 160.704912 });
+    const res = await send(people.editor, 'post', '/api/admin/map-pins', { projectId: project.id, cardText: 'Elsewhere.', lat: -9.43, lon: 159.95 }).expect(422);
+    assert.equal(res.body.error.code, 'location_from_project');
+    const p = await db('projects').where({ id: project.id }).first('public_lat', 'public_lon');
+    assert.deepEqual([p.public_lat, p.public_lon], ['-8.77', '160.70']);
+  });
+});

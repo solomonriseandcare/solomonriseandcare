@@ -516,6 +516,11 @@ async function moveProject(trx, project, point, opts) {
   requireCapability(actorOf(opts), 'projects.edit', 'You don’t have permission to move projects.');
   const before = { public_lat: project.public_lat == null ? null : Number(project.public_lat), public_lon: project.public_lon == null ? null : Number(project.public_lon) };
   if (before.public_lat === point.lat && before.public_lon === point.lon) return false;
+  // Once a project has its exact spot (project page → Location), the public point is
+  // derived from it by the database (trigger projects_public_point): a pin can't move it.
+  if (project.exact_lat != null) {
+    throw new HttpError(422, 'location_from_project', 'This project’s spot is set on its page (Location); the map follows it.', { field: 'location' });
+  }
   await trx('projects').where({ id: project.id }).update({ public_lat: point.lat, public_lon: point.lon });
   await audit(
     auditRequest(opts.req, actorOf(opts)),
