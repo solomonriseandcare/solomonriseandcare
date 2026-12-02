@@ -1011,6 +1011,12 @@ html.hc .table-wrap {
   .table--cards {
     background: none;
   }
+  /* Each row is its own framed card here, so the box around them has no frame (F-18). */
+  .table-wrap:has(> .table--cards) {
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
   .table--cards thead {
     position: absolute;
     width: 1px;

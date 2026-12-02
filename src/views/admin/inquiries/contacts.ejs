@@ -16,7 +16,7 @@
     <button class="button" type="submit">Search</button>
     <% if (list.q) { %><a class="button button--link" href="/admin/inquiries/contacts">Clear</a><% } %>
   </form>
-  <% if (perms.canEdit) { %><a class="button" href="/admin/inquiries/contacts/new">+ Add a contact</a><% } %>
+  <% if (perms.canEdit) { %><a class="button" href="/admin/inquiries/contacts/new"><svg class="button__icon" aria-hidden="true" focusable="false"><use href="#i-plus"></use></svg>Add a contact</a><% } %>
 </div>
 
 <div class="inq-contacts<%= contact || merge ? ' inq-contacts--open' : '' %>">
