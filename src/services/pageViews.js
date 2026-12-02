@@ -285,11 +285,14 @@ export async function lastDaysSummary({ days = 7, now = new Date() } = {}) {
   return { days: list.map((d) => ({ ...d, label: dayLabel(d.day) })), total, previousTotal, changePct };
 }
 
-/** The admin-shell design's name for the same figures (Dashboard). */
+/**
+ * The Dashboard's views card, in the shape src/services/dashboard.js (admin shell) gives
+ * its card: { available, total, previous, days: [{ day, label: 'Mon', views }] }.
+ */
 export async function dashboardViews({ days = 7, now = new Date() } = {}) {
   const s = await lastDaysSummary({ days, now });
   const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  return { total: s.total, previous: s.previousTotal, days: s.days.map((d) => ({ day: d.day, label: WEEKDAY[new Date(`${d.day}T00:00:00Z`).getUTCDay()], views: d.views })) };
+  return { available: true, total: s.total, previous: s.previousTotal, days: s.days.map((d) => ({ day: d.day, label: WEEKDAY[new Date(`${d.day}T00:00:00Z`).getUTCDay()], views: d.views })) };
 }
 
 // ---------------------------------------------------------------------------------

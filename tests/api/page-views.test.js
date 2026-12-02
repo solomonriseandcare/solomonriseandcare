@@ -214,4 +214,22 @@ describe('reading the counts', () => {
     assert.deepEqual(months, [{ bucket: '2026-10-01', views: 0 }, { bucket: '2026-11-01', views: 17 }]);
     assert.equal(await pv.viewsTotal({ from: '2026-11-02', to: '2026-11-03' }), 12);
   });
+
+  test("the Dashboard's last 7 days, in the admin shell's card shape", async () => {
+    // 2026-11-04 10:00 in Honiara (UTC+11).
+    const now = new Date('2026-11-03T23:00:00Z');
+    await db('page_view_counts').insert([
+      { path: '/', day: '2026-11-04', views: 4 },
+      { path: '/', day: '2026-10-29', views: 3 },
+      { path: '/', day: '2026-10-28', views: 10 },
+    ]);
+    const d = await pv.dashboardViews({ now });
+    assert.deepEqual(Object.keys(d).sort(), ['available', 'days', 'previous', 'total']);
+    assert.equal(d.available, true);
+    assert.equal(d.days.length, 7);
+    assert.deepEqual(d.days.at(-1), { day: '2026-11-04', label: 'Wed', views: 4 });
+    assert.deepEqual(d.days[0], { day: '2026-10-29', label: 'Thu', views: 3 });
+    assert.equal(d.total, 7);
+    assert.equal(d.previous, 10);
+  });
 });

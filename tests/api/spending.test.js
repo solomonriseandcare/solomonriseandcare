@@ -199,6 +199,13 @@ describe('connected', () => {
     assert.equal(s.monthToDate, 41.6);
     assert.ok(s.fetchedAt instanceof Date);
     assert.equal(typeof s.overBudget, 'boolean');
+    // The admin shell's Dashboard card shape, with the same figures as this page.
+    const d = await costs.dashboardCost({ now: NOW });
+    assert.deepEqual(Object.keys(d).sort(), ['asOf', 'budget', 'connected', 'currency', 'estimate', 'monthStart', 'monthToDate']);
+    assert.equal(d.connected, true);
+    assert.equal(d.monthToDate, s.monthToDate);
+    assert.equal(d.estimate, s.estimate ?? s.monthToDate);
+    assert.equal(d.monthStart, monthStart(0));
   });
 });
 

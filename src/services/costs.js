@@ -361,16 +361,24 @@ export async function costSummary({ now = new Date() } = {}) {
   };
 }
 
-/** The admin-shell design's name and shape for the same card. */
+/**
+ * The Dashboard's cost card, in the shape src/services/dashboard.js (admin shell) gives
+ * its card: { connected, monthToDate, estimate, budget, currency, monthStart
+ * 'YYYY-MM-01', asOf }. The same figures as Spending & traffic: AWS's month is the UTC
+ * month, and the estimate divides by the days AWS has reported (up to yesterday, UTC),
+ * not by today's date, so the two screens never disagree.
+ */
 export async function dashboardCost({ now = new Date() } = {}) {
   const s = await costSummary({ now });
+  const connected = s.state === 'connected';
   return {
-    connected: s.state === 'connected',
+    connected,
     monthToDate: s.monthToDate,
-    estimate: s.estimate,
+    // Before AWS has reported a whole day of this month, the best estimate is nothing yet.
+    estimate: connected ? (s.estimate ?? s.monthToDate) : null,
     budget: s.budget,
     currency: 'USD',
-    monthStart: new Date(`${firstOfMonthUtc(now)}T00:00:00Z`),
+    monthStart: firstOfMonthUtc(now),
     asOf: s.fetchedAt,
   };
 }
