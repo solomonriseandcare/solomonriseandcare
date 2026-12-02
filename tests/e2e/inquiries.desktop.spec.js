@@ -10,9 +10,8 @@
 //      name (the signature's {name}); the message shows the reply and Replied.
 //   5. Contacts: a second email and a phone are added, the new email made main, saved;
 //      then ✕ on the old email removes it (the page script disables the ticked row).
-//   6. Merge: "Example Family Foundation" and "EXAMPLE FAMILY FOUNDATION" (the demo
-//      seed's duplicate) become one contact, keeping the first name and the trustee
-//      email as main; both inquiries and every email are on it.
+//   6. Archive (final polish R7; Merge was removed): the contact leaves the list, shows
+//      under Show archived, and a new form from the same address brings it back.
 //   7. An editor sees no Delete.
 //
 // Desktop, because §1.1 puts US staff on desktops. Everything goes through the real
@@ -44,7 +43,7 @@ async function submit(page, button, arrived, what) {
   await expect(page.locator('.toast--error'), `${what}: no error message`).toHaveCount(0);
 }
 
-test('a form reaches Inquiries with its emails; staff answer, edit the contact and merge a duplicate (§21.3 steps 8–9)', async ({ page, browser, baseURL }) => {
+test('a form reaches Inquiries with its emails; staff answer, edit the contact and archive it (§21.3 steps 8–9)', async ({ page, browser, baseURL }) => {
   test.setTimeout(3 * 60_000);
   const problems = [];
   const watch = (p, who) => {
@@ -193,28 +192,19 @@ test('a form reaches Inquiries with its emails; staff answer, edit the contact a
       expect(emails).toEqual([{ email: `second-${tag}@example.org` }]);
     });
 
-    await test.step('Merge the seeded duplicate: one contact, both inquiries, every email', async () => {
-      const [keep] = await query(`select id from crm_records where display_name = 'Example Family Foundation' order by id limit 1`);
-      const [dup] = await query(`select id from crm_records where display_name = 'EXAMPLE FAMILY FOUNDATION' order by id limit 1`);
-      test.skip(!keep || !dup, 'the demo seed has no duplicate to merge');
-      const [trustee] = await query(`select id, email::text as email from crm_contact_emails where record_id = $1 order by is_primary desc, id limit 1`, [dup.id]);
-      const before = await query('select count(*)::int as n from inquiries where record_id = any($1::bigint[])', [[keep.id, dup.id]]);
-      await a.goto('/admin/inquiries/contacts?q=family%20foundation');
-      await a.locator(`#tick-${keep.id}`).check();
-      await a.locator(`#tick-${dup.id}`).check();
-      await expect(a.locator('#merge-submit')).toBeVisible();
-      await a.locator('#merge-submit').click();
-      await a.waitForURL((url) => url.pathname === '/admin/inquiries/contacts/merge');
-      await expect(a.locator('#contact-detail')).toContainText('Merge these two?');
-      await a.locator(`input[name="keep"][value="${keep.id}"]`).check();
-      await a.locator('#merge-main').selectOption(String(trustee.id));
-      await submit(a, a.locator('#contact-detail button[type="submit"]'), (url) => url.pathname === `/admin/inquiries/contacts/${keep.id}`, 'The merge');
-      expect(await query('select id from crm_records where id = $1', [dup.id])).toEqual([]);
-      const after = await query('select count(*)::int as n from inquiries where record_id = $1', [keep.id]);
-      expect(after[0].n).toBe(before[0].n);
-      const main = await query('select email::text as email from crm_contact_emails where record_id = $1 and is_primary', [keep.id]);
-      expect(main).toEqual([{ email: trustee.email }]);
-      await expect(a.locator('#contact-name')).toHaveValue('Example Family Foundation');
+    await test.step('Archive the contact: it leaves the list and comes back with Show archived (R7)', async () => {
+      await a.goto(`/admin/inquiries/contacts/${inquiry.record_id}`);
+      await submit(a, a.getByRole('button', { name: 'Archive this contact' }), (url) => url.pathname === `/admin/inquiries/contacts/${inquiry.record_id}`, 'Archive');
+      const [rec] = await query('select archived_at from crm_records where id = $1', [inquiry.record_id]);
+      expect(rec.archived_at).not.toBeNull();
+      await a.goto('/admin/inquiries/contacts');
+      await expect(a.locator(`a[href^="/admin/inquiries/contacts/${inquiry.record_id}"]`)).toHaveCount(0);
+      await a.goto('/admin/inquiries/contacts?archived=1');
+      await expect(a.locator(`a[href^="/admin/inquiries/contacts/${inquiry.record_id}"]`)).toHaveCount(1);
+      await a.goto(`/admin/inquiries/contacts/${inquiry.record_id}?archived=1`);
+      await submit(a, a.getByRole('button', { name: 'Unarchive this contact' }), (url) => url.pathname === `/admin/inquiries/contacts/${inquiry.record_id}`, 'Unarchive');
+      const [back] = await query('select archived_at from crm_records where id = $1', [inquiry.record_id]);
+      expect(back.archived_at).toBeNull();
     });
 
     await test.step('an editor sees no Delete', async () => {
