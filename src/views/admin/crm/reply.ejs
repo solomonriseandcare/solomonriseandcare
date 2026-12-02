@@ -27,7 +27,7 @@
       emptyAction: { href: `/admin/crm/${record.id}#contacts`, label: 'Go to Contacts' } }) %>
 <% } else { %>
 
-<%- include('_errors', { errors }) %>
+<%- include('../../partials/admin/form-errors', { errors }) %>
 
 <form method="get" action="/admin/crm/<%= record.id %>/reply" class="panel" aria-labelledby="reply-start-title">
   <h2 id="reply-start-title">Start from</h2>
@@ -62,7 +62,7 @@
     </select>
     <% if (errors.answers) { %><p class="field__error" id="reply-answers-error"><%= errors.answers %></p><% } %>
   </div>
-  <%- include('_field', { id: 'reply-body', name: 'body', label: 'Your message', help: 'SRCA’s greeting (“Hello” and their name), your name and the usual footer are added around it.', value: values.body, error: errors.body, rows: 10, maxlength: 4000, required: true }) %>
+  <%- include('../../partials/admin/form-field', { id: 'reply-body', name: 'body', label: 'Your message', help: 'SRCA’s greeting (“Hello” and their name), your name and the usual footer are added around it.', value: values.body, error: errors.body, rows: 10, maxlength: 4000, required: true }) %>
   <p class="button-row">
     <button type="submit" class="button button--primary">Send email</button>
     <a class="button" href="/admin/crm/<%= record.id %>">Cancel</a>

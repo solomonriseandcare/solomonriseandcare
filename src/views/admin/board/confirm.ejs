@@ -14,7 +14,7 @@
   <form method="post" action="<%= action %>">
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <% if (locals.reasonField) { %>
-    <%- include('../crm/_field', { id: 'confirm-reason', name: 'reason', label: 'Why (optional)', help: 'Kept in the activity history with the change.', rows: 3, maxlength: 1000 }) %>
+    <%- include('../../partials/admin/form-field', { id: 'confirm-reason', name: 'reason', label: 'Why (optional)', help: 'Kept in the activity history with the change.', rows: 3, maxlength: 1000 }) %>
     <% } %>
     <p class="button-row">
       <button type="submit" class="button button--danger"><%= button %></button>
