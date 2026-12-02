@@ -94,10 +94,11 @@
     <form id="status" class="inq-status" method="post" action="/admin/inquiries/messages/<%= m.id %>/status<%= qs %>">
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
       <input type="hidden" name="from" value="<%= m.contact.status %>">
-      <% if (err('status').status || err('status')._form) { %><p class="field__error" role="alert"><%= err('status').status || err('status')._form %></p><% } %>
+      <% const statusBad = err('status').status || err('status')._form; %>
+      <% if (statusBad) { %><p class="field__error" id="contact-status-error" role="alert"><%= statusBad %></p><% } %>
       <label class="field__label" for="contact-status">Contact status</label>
       <div class="inq-inline">
-        <select class="control field__input" id="contact-status" name="status">
+        <select class="control field__input" id="contact-status" name="status"<% if (statusBad) { %> aria-invalid="true" aria-describedby="contact-status-error"<% } %>>
           <% for (const s of statuses) { %><option value="<%= s.key %>"<% if (s.key === m.contact.status) { %> selected<% } %>><%= s.label %></option><% } %>
         </select>
         <button class="button" type="submit">Save status</button>
@@ -111,9 +112,10 @@
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <div class="field">
           <label class="field__label" for="answered-body">What was said (a call, a meeting, in person)</label>
-          <textarea class="control field__input" id="answered-body" name="body" rows="3" maxlength="4000"<% if (err('answered').body || err('answered')._form) { %> aria-invalid="true"<% } %>><%= form === 'answered' ? (values.body ?? '') : '' %></textarea>
-          <% if (err('answered').body || err('answered')._form) { %><p class="field__error"><%= err('answered').body || err('answered')._form %></p><% } %>
-          <p class="field__help">This counts as the answer: the message stops being New.</p>
+          <% const answeredBad = err('answered').body || err('answered')._form || err('answered').answers; %>
+          <textarea class="control field__input" id="answered-body" name="body" rows="3" maxlength="4000" aria-describedby="answered-help<%= answeredBad ? ' answered-error' : '' %>"<% if (answeredBad) { %> aria-invalid="true"<% } %>><%= form === 'answered' ? (values.body ?? '') : '' %></textarea>
+          <% if (answeredBad) { %><p class="field__error" id="answered-error"><%= answeredBad %></p><% } %>
+          <p class="field__help" id="answered-help">This counts as the answer: the message stops being New.</p>
         </div>
         <button class="button" type="submit">Save as answered</button>
       </form>

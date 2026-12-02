@@ -14,16 +14,16 @@
   <%- include('_errors', { errors, fieldIds: Object.fromEntries([...ed.fields, ...(ed.extras?.fields ?? [])].map((f) => [f.key, f.anchor])) }) %>
   <form method="post" action="/admin/inquiries/emails/<%= tpl.key %>" novalidate data-email-form>
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-    <% const fieldHtml = (f) => { %>
+    <% const fieldHtml = (f) => { const bad = Boolean(errors[f.key]); %>
       <div class="field">
         <label class="field__label" for="<%= f.anchor %>"><%= f.label %></label>
         <% if (f.multiline) { %>
-        <textarea class="control field__input inq-textarea" id="<%= f.anchor %>" name="<%= f.key %>" rows="<%= f.key.endsWith('.body') ? 8 : 3 %>"<% if (f.maxLength) { %> maxlength="<%= f.maxLength %>"<% } %><% if (!canSave) { %> readonly<% } %> data-token-field="<%= f.key.endsWith('.subject') ? 'subject' : f.key.endsWith('.body') ? 'body' : '' %>"><%= f.value %></textarea>
+        <textarea class="control field__input inq-textarea" id="<%= f.anchor %>" name="<%= f.key %>" rows="<%= f.key.endsWith('.body') ? 8 : 3 %>"<% if (f.maxLength) { %> maxlength="<%= f.maxLength %>"<% } %><% if (!canSave) { %> readonly<% } %><% if (bad) { %> aria-invalid="true" aria-describedby="<%= f.anchor %>-error"<% } %> data-token-field="<%= f.key.endsWith('.subject') ? 'subject' : f.key.endsWith('.body') ? 'body' : '' %>"><%= f.value %></textarea>
         <% } else { %>
-        <input class="control field__input" id="<%= f.anchor %>" name="<%= f.key %>" value="<%= f.value %>"<% if (f.maxLength) { %> maxlength="<%= f.maxLength %>"<% } %><% if (!canSave) { %> readonly<% } %> data-token-field="<%= f.key.endsWith('.subject') ? 'subject' : '' %>">
+        <input class="control field__input" id="<%= f.anchor %>" name="<%= f.key %>" value="<%= f.value %>"<% if (f.maxLength) { %> maxlength="<%= f.maxLength %>"<% } %><% if (!canSave) { %> readonly<% } %><% if (bad) { %> aria-invalid="true" aria-describedby="<%= f.anchor %>-error"<% } %> data-token-field="<%= f.key.endsWith('.subject') ? 'subject' : '' %>">
         <% } %>
         <input type="hidden" name="seen.<%= f.key %>" value="<%= f.seen %>">
-        <% if (errors[f.key]) { %><p class="field__error"><%= errors[f.key] %></p><% } %>
+        <% if (bad) { %><p class="field__error" id="<%= f.anchor %>-error"><%= errors[f.key] %></p><% } %>
       </div>
     <% } %>
     <% for (const f of ed.fields) fieldHtml(f) %>
