@@ -103,6 +103,50 @@ async function preMigrationState() {
   await person(fx.recFallback, 'Main', 'main.nophone@example.org', null, true);
   await person(fx.recFallback, 'Second', 'second.phone@example.org', '+677 222 3333', false);
   await person(fx.recFallback, 'Third', 'third.phone@example.org', '+677 444 5555', false);
+
+  // A project as scripts/load-srca-projects.mjs made it on production: no check-in rule
+  // asks for its numbers, but one approved real baseline entry (reviewed_by null) holds
+  // them. A pending entry and an approved example entry hold two more numbers.
+  const metric = async (key, aggregation) =>
+    Number((await q(`insert into metric_definitions (key, unit, value_type, aggregation, period) values ($1, 'things', 'integer', $2, 'all_time') returning id`, [key, aggregation]))[0].id);
+  fx.mServed = await metric('zz_loader_served', 'sum');
+  fx.mStations = await metric('zz_loader_stations', 'latest');
+  fx.mPending = await metric('zz_loader_pending_only', 'latest');
+  fx.mExample = await metric('zz_loader_example_only', 'latest');
+  fx.mExtra = await metric('zz_rule_project_extra', 'max');
+  const [{ id: loaderProject }] = await q(
+    `insert into projects (slug, name, project_type_id, focus_area_id, province_id, area_label, start_date, status)
+     select 'zz-loader-made', 'Loader made', project_type_id, focus_area_id, province_id, area_label, start_date, 'active'
+       from projects order by id limit 1 returning id`,
+  );
+  fx.loaderProject = Number(loaderProject);
+  const entry = async (projectId, status, isExample, values) => {
+    const [{ id }] = await q(
+      `insert into field_reports (project_id, entry_type, submitted_by, device_created_at, visit_date, gps_status, status, client_app_version, is_example)
+       values ($1, 'people_served', $2, now(), current_date, 'skipped', $3, 'test', $4) returning id`,
+      [projectId, report.submitted_by, status, isExample],
+    );
+    for (const [metricId, value] of values) await q(`insert into field_metric_values (report_id, metric_definition_id, value) values ($1, $2, $3)`, [id, metricId, value]);
+  };
+  await entry(fx.loaderProject, 'approved', false, [[fx.mStations, 105], [fx.mServed, 977]]);
+  await entry(fx.loaderProject, 'pending_review', false, [[fx.mPending, 1]]);
+  await entry(fx.loaderProject, 'approved', true, [[fx.mExample, 1]]);
+
+  // A project with check-in rules: an approved real entry repeats a number a rule asks for
+  // (preferably one that does not add up, so it is Required) and adds one no rule asks for.
+  const [ruled] = await q(
+    `select r.project_id, m.metric_definition_id, md.aggregation
+       from project_checkin_rules r
+       join project_checkin_rule_metrics m on m.rule_id = r.id
+       join metric_definitions md on md.id = m.metric_definition_id
+      where r.is_active
+      order by (md.aggregation <> 'sum') desc, r.project_id, m.metric_definition_id
+      limit 1`,
+  );
+  fx.ruleProject = Number(ruled.project_id);
+  fx.ruleMetric = Number(ruled.metric_definition_id);
+  fx.ruleMetricRequired = ruled.aggregation !== 'sum';
+  await entry(fx.ruleProject, 'approved', false, [[fx.ruleMetric, 7], [fx.mExtra, 3]]);
 }
 
 /** The indicators item 10 must give each project, worked out here without SQL tricks. */
@@ -123,11 +167,27 @@ async function expectedIndicators() {
     for (const rm of ruleMetrics.filter((x) => Number(x.rule_id) === Number(r.id))) add(Number(r.project_id), Number(rm.metric_definition_id), r.sort_order);
     for (const key of DEFAULTS[r.entry_type] ?? []) if (byKey.has(key)) add(Number(r.project_id), Number(byKey.get(key).id), r.sort_order);
   }
+  // Then every number in an approved, non-example entry that no rule asked for: after the
+  // rule numbers (by metric id), never Required.
+  const reported = await q(
+    `select distinct fr.project_id, fmv.metric_definition_id
+       from field_metric_values fmv join field_reports fr on fr.id = fmv.report_id
+      where fr.status = 'approved' and not fr.is_example`,
+  );
+  const fromEntries = new Map();
+  for (const v of reported) {
+    const [projectId, metricId] = [Number(v.project_id), Number(v.metric_definition_id)];
+    if (perProject.get(projectId)?.has(metricId)) continue;
+    if (!fromEntries.has(projectId)) fromEntries.set(projectId, []);
+    fromEntries.get(projectId).push(metricId);
+  }
   const out = [];
-  for (const [projectId, m] of perProject) {
-    const ordered = [...m.entries()].sort((a, b) => a[1] - b[1] || a[0] - b[0]);
-    ordered.forEach(([metricId], i) => {
-      out.push({ project_id: projectId, metric_definition_id: metricId, required: byId.get(metricId).aggregation !== 'sum', sort_order: Math.min(999, 10 * (i + 1)) });
+  for (const projectId of new Set([...perProject.keys(), ...fromEntries.keys()])) {
+    const ruled = [...(perProject.get(projectId) ?? new Map()).entries()].sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+    const extra = (fromEntries.get(projectId) ?? []).sort((a, b) => a - b);
+    const ordered = [...ruled.map(([metricId]) => [metricId, byId.get(metricId).aggregation !== 'sum']), ...extra.map((metricId) => [metricId, false])];
+    ordered.forEach(([metricId, required], i) => {
+      out.push({ project_id: projectId, metric_definition_id: metricId, required, sort_order: Math.min(999, 10 * (i + 1)) });
     });
   }
   return out.sort((a, b) => a.project_id - b.project_id || a.sort_order - b.sort_order);
@@ -160,7 +220,7 @@ before(async () => {
 // ---------------------------------------------------------------------------------
 
 describe('the redesign migration on a database from before it', () => {
-  test('each project gets the indicators its active check-in rules asked for; sums start optional', async () => {
+  test('each project gets the indicators its active check-in rules asked for, then its approved entries’ numbers; sums start optional', async () => {
     assert.ok(expected.length > 5, `the example build has indicators to expect (${expected.length})`);
     const got = (await q(`select project_id, metric_definition_id, required, sort_order from project_indicators order by project_id, sort_order`)).map((r) => ({
       project_id: Number(r.project_id),
@@ -171,6 +231,29 @@ describe('the redesign migration on a database from before it', () => {
     assert.deepEqual(got, expected);
     const sums = await q(`select count(*)::int as n from project_indicators pi join metric_definitions md on md.id = pi.metric_definition_id where md.aggregation = 'sum' and pi.required`);
     assert.equal(sums[0].n, 0, 'no adding-up number is required (it would be counted twice)');
+  });
+
+  test('a loader-made project gets the numbers of its approved real entries, optional; a rule number keeps its place and Required', async () => {
+    const of = async (projectId) =>
+      (await q(`select metric_definition_id, required, sort_order from project_indicators where project_id = $1 order by sort_order`, [projectId])).map((r) => ({
+        metric: Number(r.metric_definition_id),
+        required: r.required,
+        sort_order: r.sort_order,
+      }));
+    // No check-in rule: its baseline figures, by metric id, neither one Required (even the
+    // one that does not add up). A pending entry's and an example entry's numbers are not added.
+    assert.deepEqual(await of(fx.loaderProject), [
+      { metric: fx.mServed, required: false, sort_order: 10 },
+      { metric: fx.mStations, required: false, sort_order: 20 },
+    ]);
+    // With rules: the rule's number keeps the place and Required it has without entries;
+    // the number only an entry holds comes last and is optional.
+    const ruled = await of(fx.ruleProject);
+    const rule = ruled.find((r) => r.metric === fx.ruleMetric);
+    assert.equal(rule.required, fx.ruleMetricRequired);
+    assert.ok(fx.ruleMetricRequired, 'the example build has a rule number that does not add up (so this case means something)');
+    assert.deepEqual(ruled.at(-1), { metric: fx.mExtra, required: false, sort_order: 10 * ruled.length });
+    assert.equal(ruled.filter((r) => r.metric === fx.mExtra).length, 1);
   });
 
   test('a sent-back entry without a reason gets the placeholder; one with a reason keeps it', async () => {
