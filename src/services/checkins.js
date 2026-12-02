@@ -1877,13 +1877,21 @@ function pastDayError(row, today) {
   return rowError(`ckStart-${row.n}`, `Choose today (${formatDay(today)}) or a later day. Workers are asked for a new one-time check-in from its day on.`);
 }
 
+/** What makes two check-ins the same to field staff: name (any case), type, how often and day. */
+function sameCheckinKey(name, rule, day) {
+  const when = rule.schedule === 'once' ? 'once' : `${rule.schedule}/${Number(rule.intervalCount ?? 1)}`;
+  return [String(name).trim().replace(/\s+/g, ' ').toLowerCase(), checkinFormOf(rule), when, day].join('\n');
+}
+
 /**
  * Save the page's check-ins inside the caller's transaction (see this part's header).
  * Rows are { n (the row's number on the page), id (null for a new one), name, type,
  * every, startOn, remove, done (a sent one-time check-in: its name only) }. A saved rule the rows do not mention stays as it is; Remove
  * takes it out of the plan (its past check-ins stay); a row without an id adds one.
  * Refusals name the row's field (ckName-2, ckStart-2 …): 422, or 409 `stale_update`
- * when a row's check-in is no longer in the plan. `backfill`: the caller writes the
+ * when a row's check-in is no longer in the plan. A new or changed row the same as
+ * another check-in the project keeps (name in any case, type, how often and day) is
+ * refused: field staff would be asked for it twice. `backfill`: the caller writes the
  * plan's past days after this (a new project, a planned one switched to active), so a
  * new one-time check-in may be on a day already past (checkPastDay). `daysBefore`: each
  * saved rule's day as the page showed it, when the caller moved the project's start
@@ -1917,11 +1925,26 @@ export async function saveProjectCheckins(trx, projectId, rows, { req, user, bac
     const rule = row.id != null ? byId.get(Number(row.id)) : null;
     if (rule && row.done && rule.schedule === 'once' && (await hasReportedCheckin(trx, rule.id))) {
       const name = String(row.name ?? '').trim() || rule.name;
-      items.push({ row, rule, sentName: name });
+      items.push({ row, rule, sentName: name, key: sameCheckinKey(name, rule, dayBefore(rule)) });
     } else {
       const fields = rowFields(row, rule, project);
-      items.push({ row, rule, fields });
+      items.push({ row, rule, fields, key: sameCheckinKey(fields.name, fields, row.startOn) });
     }
+  }
+  // Two check-ins the same (see above). The saved ones the page does not mention, and
+  // rows it left as they were, may already be (an old plan): only a new or changed row
+  // is refused, the later of two new ones.
+  const mentioned = new Set(rows.filter((r) => r.id != null).map((r) => Number(r.id)));
+  const taken = new Set([...byId.values()].filter((r) => !mentioned.has(Number(r.id))).map((r) => sameCheckinKey(r.name, r, ruleDay(r))));
+  const asBefore = (item) => item.rule && item.key === sameCheckinKey(item.rule.name, item.rule, dayBefore(item.rule));
+  for (const item of items) if (asBefore(item)) taken.add(item.key);
+  for (const item of items) {
+    if (asBefore(item)) continue;
+    if (taken.has(item.key)) {
+      const name = item.sentName ?? item.fields.name;
+      throw rowError(`ckName-${item.row.n}`, `Another check-in is already called “${name}”, with the same type, how often and day. Change this one’s name or day, or remove it.`);
+    }
+    taken.add(item.key);
   }
 
   const out = { created: [], updated: [], removed: [] };

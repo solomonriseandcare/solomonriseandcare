@@ -372,3 +372,68 @@ describe('a sent one-time check-in when the project\'s start moves', () => {
     assert.equal(after.first_due_offset_days, 5);
   });
 });
+
+describe('two identical check-ins', () => {
+  test('a new row the same as a saved one (name in any case, type, how often and day): refused on its row', async () => {
+    const start = daysFrom(today, -70);
+    const id = await addViaPage(people.editor, [{ name: 'Monthly update', type: 'entry', every: 'month', startOn: start }]);
+    const rows = await savedRows(id);
+    const res = await saveViaPage(people.editor, id, [...rows, { name: '  monthly UPDATE ', type: 'entry', every: 'month', startOn: start }]);
+    assert.equal(res.status, 422);
+    assert.match(res.text, /href="#ckName-2">Another check-in is already called “monthly UPDATE”, with the same type, how often and day\./);
+    assert.equal((await activeRules(id)).length, 1, 'nothing was added');
+    // The friendly name a new row starts with counts too.
+    const blank = await saveViaPage(people.editor, id, [...rows, { name: '', type: 'entry', every: 'month', startOn: start }]);
+    assert.equal(blank.status, 422);
+    assert.match(blank.text, /href="#ckName-2">Another check-in is already called “Monthly update”/);
+  });
+
+  test('two new rows the same: the second is refused', async () => {
+    const id = await addViaPage(people.editor, []);
+    const row = { name: 'Quarterly photos', type: 'photos', every: 'three_months', startOn: today };
+    const res = await saveViaPage(people.editor, id, [row, { ...row }]);
+    assert.equal(res.status, 422);
+    assert.match(res.text, /href="#ckName-2">Another check-in is already called “Quarterly photos”/);
+    assert.equal((await activeRules(id)).length, 0);
+  });
+
+  test('a saved row edited into another: refused; a different day, type or how often is fine', async () => {
+    const start = daysFrom(today, -70);
+    const id = await addViaPage(people.editor, [
+      { name: 'Monthly update', type: 'entry', every: 'month', startOn: start },
+      { name: 'Monthly visit', type: 'entry', every: 'month', startOn: start },
+    ]);
+    const rows = await savedRows(id);
+    const res = await saveViaPage(people.editor, id, [rows[0], { ...rows[1], name: 'Monthly Update' }]);
+    assert.equal(res.status, 422);
+    assert.match(res.text, /href="#ckName-2">Another check-in is already called “Monthly Update”/);
+    assert.equal((await ruleNamed(id, 'Monthly visit')).name, 'Monthly visit');
+    for (const change of [{ startOn: daysFrom(start, 1) }, { type: 'photos' }, { every: 'week' }]) {
+      const ok = await saveViaPage(people.editor, id, [rows[0], { ...rows[1], name: 'Monthly update', ...change }]);
+      assert.equal(ok.status, 303, `${JSON.stringify(change)}: ${errorBox(ok)}`);
+      const back = await saveViaPage(people.editor, id, rows);
+      assert.equal(back.status, 303, errorBox(back));
+    }
+  });
+
+  test('identical check-ins saved before (an old plan) do not block the page', async () => {
+    const start = daysFrom(today, -70);
+    const id = await addViaPage(people.editor, [{ name: 'Monthly update', type: 'entry', every: 'month', startOn: start }]);
+    await createProjectRule(id, { name: 'Monthly update', entryType: 'visit', schedule: 'monthly' }, { user: people.adminUser });
+    const rows = await savedRows(id);
+    const res = await saveViaPage(people.editor, id, rows, { name: 'Renamed project' });
+    assert.equal(res.status, 303, errorBox(res));
+    // Moving the project's start moves both the same way: still fine.
+    const moved = await saveViaPage(people.editor, id, rows, { startDate: daysFrom(today, -75) });
+    assert.equal(moved.status, 303, errorBox(moved));
+  });
+
+  test('removing one of two, or a removed one the same as a new one, is fine', async () => {
+    const start = daysFrom(today, -70);
+    const id = await addViaPage(people.editor, [{ name: 'Monthly update', type: 'entry', every: 'month', startOn: start }]);
+    const rows = await savedRows(id);
+    const res = await saveViaPage(people.editor, id, [{ ...rows[0], remove: true }, { name: 'Monthly update', type: 'entry', every: 'month', startOn: start }]);
+    assert.equal(res.status, 303, errorBox(res));
+    assert.equal((await activeRules(id)).length, 1);
+  });
+});
