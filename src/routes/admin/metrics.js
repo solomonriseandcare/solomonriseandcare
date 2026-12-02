@@ -3,8 +3,8 @@
 // from?" (§9.7 provenance): the approved entries behind a public figure.
 //
 // Addressed under /admin/projects/numbers because §9.6 puts metric definitions inside
-// Projects & check-ins, beside the check-in plans that ask for them, so the sidebar and
-// the "?" tip stay on that area. Admin routers load in name order (app.js), so this
+// Projects & check-ins, beside the check-in plans that ask for them, so the contextual
+// menu and the help link stay on that area. Admin routers load in name order (app.js), so this
 // file's paths are matched before projects.js's /projects/:id; "numbers" is never a
 // project id there either way.
 
@@ -39,10 +39,9 @@ const canEdit = requireCan('metrics.edit');
 const canApprove = requireCan('metrics.approve');
 
 const BASE = '/admin/projects/numbers';
-const TIP = 'What each number from the field means, and which ones the public website may show.';
 
 function render(res, view, locals) {
-  return res.renderPage(`admin/metrics/${view}`, { tip: TIP, guideAnchor: 'setting-up-a-check-in-plan', ...locals }, { layout: 'admin' });
+  return res.renderPage(`admin/metrics/${view}`, { guideAnchor: 'setting-up-a-check-in-plan', ...locals }, { layout: 'admin' });
 }
 
 function flash(req, type, message) {

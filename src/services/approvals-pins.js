@@ -2,9 +2,9 @@
 //
 // A pin waits on an admin once an editor chose "Send for approval", or pressed Publish
 // while "Require approval before publishing" is on (§4 note 1, services/pins.js). Both
-// leave approval_requested_at set, the column admin Home's "Website changes waiting"
-// card counts, so this section lists exactly the pins behind that number. Removed pins
-// never wait (removePin clears the request).
+// leave approval_requested_at set, the column this section counts (admin Home's
+// "Website changes waiting" card counted it too, until DECISIONS §62), so it lists
+// exactly the pins waiting. Removed pins never wait (removePin clears the request).
 //
 // Each row opens the pin in the editor (/admin/map?pin=<id>), where the admin sees the
 // live card beside the draft and publishes it (Approve) or sends it back with a note.
@@ -38,7 +38,7 @@ const mapPinsSource = {
   nextAction: 'Review pin',
   listHref: '/admin/map',
   listText: 'Open the map editor',
-  emptyText: 'No map pins are waiting. When an editor sends a pin for approval, it appears here.',
+  emptyText: 'None waiting. A pin appears here when an editor sends it for approval.',
   async count() {
     const { n } = await waitingPins().count({ n: '*' }).first();
     return Number(n);

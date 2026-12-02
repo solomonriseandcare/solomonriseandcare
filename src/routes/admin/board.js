@@ -34,6 +34,7 @@ import {
   addCriterion,
   addMilestone,
   boardTotals,
+  waitingCounts,
   cancelMilestone,
   completeApplication,
   createProblem,
@@ -143,7 +144,10 @@ function listHref(f, page = 1) {
 
 router.get('/board', canView, async (req, res) => {
   const filters = parseApplicationFilters(req.query);
-  const [list, problems, totals, fmt] = await Promise.all([listApplications(filters, { user: req.user }), problemChoices(), boardTotals(), formatter()]);
+  // DECISIONS §62: admin Home's "University applications to review" card lives here
+  // now (services/board.js waitingCounts: the same rule as the waiting list and Needs
+  // review, leaving example applications out while example data is hidden).
+  const [list, problems, totals, fmt, waiting] = await Promise.all([listApplications(filters, { user: req.user }), problemChoices(), boardTotals(), formatter(), waitingCounts(req.user)]);
   const summary = [];
   if (filters.waiting) summary.push(can(req.user, 'board.manage') ? 'waiting for a decision' : 'waiting for your review');
   if (filters.problem) summary.push(`for “${problems.find((p) => p.id === filters.problem)?.title ?? 'a removed problem'}”`);
@@ -162,6 +166,7 @@ router.get('/board', canView, async (req, res) => {
     prevHref: list.page > 1 ? listHref(filters, list.page - 1) : null,
     nextHref: list.page < list.pageCount ? listHref(filters, list.page + 1) : null,
     totals,
+    waiting,
     canManage: can(req.user, 'board.manage'),
   });
 });
@@ -173,7 +178,6 @@ router.get('/board/problems', canView, async (req, res) => {
   const [problems, fmt] = await Promise.all([listProblems(), formatter()]);
   return render(res, 'problems', {
     title: 'University board: open problems',
-    tip: 'Problems university teams can apply to solve. Each has a scoring guide for the reviewers.',
     problems: problems.map((p) => ({ ...p, closesText: fmt.day(p.closesOn) })),
     canManage: can(req.user, 'board.manage'),
   });
@@ -184,9 +188,6 @@ async function renderProblemForm(req, res, { problem = null, values, errors = {}
   res.status(status);
   return render(res, 'problem', {
     title: problem ? problem.title : 'Add an open problem',
-    tip: problem
-      ? 'Change what teams read about this problem, and how their applications are scored.'
-      : 'Describe a problem a university team could help solve. Save it as a draft, add the scoring guide, then open it.',
     problem: problem ? { ...problem, opensText: fmt.day(problem.opensOn), closesText: fmt.day(problem.closesOn) } : null,
     values,
     errors,
@@ -495,7 +496,6 @@ async function renderNewProject(req, res, app, values, errors = {}, status = 200
   res.status(status);
   return render(res, 'new-project', {
     title: `A project for ${app.teamName}`,
-    tip: 'The project gets its kind’s check-in plan, starts as Planned and stays off the website until you publish it from Projects.',
     app,
     values,
     errors,

@@ -1,6 +1,6 @@
 # Admin navigation: route and feature map
 
-The staff admin's navigation has been reorganised twice on 2026-12-01:
+The staff admin's navigation has been reorganised three times on 2026-12-01:
 
 - **DECISIONS §59**: fourteen sidebar entries became seven sections, each with a row of
   links (a "section menu") at the top of its screens.
@@ -9,8 +9,15 @@ The staff admin's navigation has been reorganised twice on 2026-12-01:
   left on desktops; a "*Area* menu" list above the page on tablets and phones). The
   Website editor was revamped into Live pages, Shared content, Data-driven content and
   Retired pages.
+- **DECISIONS §62** (decluttering): the admin opens on **Needs review**; **Home** left the
+  top bar and `/admin` redirects; everything Home showed moved to the screen where its
+  work is done (see "§62: where everything went" below); Home page map moved under
+  Website → Edit visually; the "?" tip banner became a **Help with this screen** link;
+  toasts became a quiet status line; Edit visually gained a Draft / Live switch, the
+  approval review a responsive comparison, and website pictures a framing control.
 
-**No screen, address, permission or action was removed by either change.** Every screen
+**No screen, permission or action was removed by these changes.** The one address that
+no longer draws a screen of its own, `/admin` (Home), redirects to the landing screen. Every screen
 keeps its address and its guard (`src/middleware/roles.js`); the menus only group them.
 This file maps every address to where it is reached now.
 
@@ -33,7 +40,7 @@ Roles: **A** admin, **E** editor, **V** viewer. Field-only accounts cannot open 
 
 | Top bar | Contextual menu entry | Address | Roles |
 |---|---|---|---|
-| **Home** | (no menu: one screen) | `/admin` | A E V |
+| (none: §62) | `/admin` redirects to Needs review (A E) or People → CRM records (V) | `/admin` | A E V |
 | **Needs review** | Everything; *Reply needed*: All replies, Inquiries waiting for a reply; *Decision needed*: All decisions, Field entries, Website changes (page text and images; projects and businesses), Map pins sent for approval, Stories ready to publish, University applications, University progress reports. Each with its count; a kind appears only to the roles that may act on it. | `/admin/review`, `?need=reply\|decide`, `?type=<kind>` | A E |
 | **People** | CRM records | `/admin/crm` | A E V |
 | | Photo and story consent | `/admin/consent` | A E |
@@ -51,6 +58,7 @@ Roles: **A** admin, **E** editor, **V** viewer. Field-only accounts cannot open 
 | | *Content*: Data-driven content (**new** screen) | `/admin/website/data-driven` | A E V |
 | | *Content*: Retired pages (was "Retired content") | `/admin/website/retired` | A E V |
 | | *Edit*: Edit visually (was "Edit pages") | `/admin/website/edit` | A E V |
+| | *Edit*: └ Home page map (§62: moved here from Site-wide; same editor as Projects') | `/admin/map?from=website` | A E V |
 | | *Edit*: All text & images | `/admin/website/text` | A E V |
 | | *Edit*: Changes to approve | `/admin/website/review` | A |
 | | *Site-wide*: Navigation & footer | `/admin/website/navigation` | A E V |
@@ -58,7 +66,6 @@ Roles: **A** admin, **E** editor, **V** viewer. Field-only accounts cannot open 
 | | *Site-wide*: Brand | `/admin/website/brand` | A E V |
 | | *Site-wide*: Documents | `/admin/website/documents` | A E V |
 | | *Site-wide*: Photos & files | `/admin/media` | A E V |
-| | *Site-wide*: Home page map (same editor as Projects') | `/admin/map?from=website` | A E V |
 | **University board** | Applications (was a link inside the board) | `/admin/board` | A E |
 | | Open problems (was a link inside the board) | `/admin/board/problems` | A E |
 | **Administration** | Overview | `/admin/administration` | A |
@@ -66,7 +73,7 @@ Roles: **A** admin, **E** editor, **V** viewer. Field-only accounts cannot open 
 | | Settings | `/admin/settings` | A |
 | | *Advanced tools*: Data | `/admin/data` | A |
 | | *Advanced tools*: Activity history | `/admin/activity` | A |
-| User menu (top right) | Your account and sign-in codes · Admin guide · View the website (also in the bar on wide screens) · Open the field app (people who may use it) · Sign out | `/admin/account`, `/admin/guide`, `/`, `/field/`, `POST /logout` | A E V |
+| User menu (top right) | Your account and sign-in codes · Help with this screen (§62: the screen's guide topic, was the "?" tip) · Admin guide · View the website (also in the bar on wide screens) · Open the field app (people who may use it) · Sign out | `/admin/account`, `/admin/guide`, `/`, `/field/`, `POST /logout` | A E V |
 
 A contextual menu appears when its area has more than one screen for the person; a
 viewer's People area (CRM only) has none, exactly as before. A screen deeper inside an
@@ -77,7 +84,7 @@ area marks the nearest entry: `/admin/projects/12/plan` is "All projects",
 
 | Before §59 (sidebar) | After §59 (section → menu) | Now, §60 (top bar → contextual menu) | Address (unchanged) |
 |---|---|---|---|
-| Home | Home | **Home** | `/admin` |
+| Home | Home | §62: no screen; **redirects** to Needs review (A E) or CRM records (V); its content moved (below) | `/admin` |
 | Approvals | Needs review | **Needs review** (the old address opens the same screen, same guard) | `/admin/approvals` → same screen as `/admin/review` |
 | CRM | People → CRM records | **People** → CRM records | `/admin/crm` |
 | People & consent | People → Photo and story consent | **People** → Photo and story consent | `/admin/consent` |
@@ -87,7 +94,7 @@ area marks the nearest entry: `/admin/projects/12/plan` is "All projects",
 | (link row) Numbers we count | Projects menu | **Projects** → Set-up → Numbers we count | `/admin/projects/numbers` |
 | (link row) Project tags | Projects menu | **Projects** → Set-up → Project tags | `/admin/projects/tags` |
 | Field entries | Projects → Field entries | **Projects** → Field entries; waiting entries also in **Needs review** | `/admin/entries` |
-| Map & featured projects | Projects and Website menus | **Projects** → Map & featured projects, and **Website** → Site-wide → Home page map (same screen; `?from=` sets where "Back to admin" goes) | `/admin/map` |
+| Map & featured projects | Projects and Website menus | **Projects** → Map & featured projects, and **Website** → Edit visually → Home page map (§62; was under Site-wide; same screen; `?from=` sets where "Back to admin" goes) | `/admin/map` |
 | Website | Website → Pages and content | **Website** → Live pages (shared and data-driven content moved to their own screens) | `/admin/website`; `?page=` still redirects to All text & images |
 | (Website overview card) Edit pages | Website → Edit visually | **Website** → Edit → Edit visually | `/admin/website/edit` |
 | (Website overview card) All text & images | Website → All text & images | **Website** → Edit → All text & images | `/admin/website/text` |
@@ -105,7 +112,7 @@ area marks the nearest entry: `/admin/projects/12/plan` is "All projects",
 | Activity history (placeholder) | Administration → Advanced tools → Activity history (built) | **Administration** → Advanced tools → Activity history | `/admin/activity` |
 | — | Administration overview (new in §59) | **Administration** → Overview | `/admin/administration` |
 | (user menu) Your account | user menu | user menu | `/admin/account` |
-| (sidebar foot) Admin guide | sidebar foot and user menu | user menu, and the "?" tip on every screen | `/admin/guide` |
+| (sidebar foot) Admin guide | sidebar foot and user menu | user menu; §62: the screen's topic as "Help with this screen" in the user menu and the contextual menu's foot | `/admin/guide` |
 
 New addresses in §60: `/admin/projects/plans`, `/admin/projects/progress`,
 `/admin/website/shared`, `/admin/website/data-driven` (all read-only, GET only, behind the
@@ -164,7 +171,8 @@ Unchanged by §60 apart from where the area's menu sits. Permissions are unchang
   only, MFA for sign-in tables), `/admin/activity` (read-only list) and
   `/admin/activity/:id` (one entry in plain words; it marks Activity history in the
   menu). The Activity history in the merged build is phase 9's, inside this
-  navigation, with this version's additions carried over (DECISIONS §61).
+  navigation, with this version's additions carried over (DECISIONS §61); since admin
+  Home was retired (§62) it is also where Home's "Recent activity" rows are (§63).
 
 ### APIs
 `/api/admin/*` (content, content-lists, media, map-pins, checkin-rules, data) are
@@ -200,3 +208,49 @@ Who may publish and whether approval is required are unchanged (`website.publish
 `mustSendForApproval`). Navigation & footer, Brand and Emails keep their **Publish
 changes** button even when up to date, because on those screens it also publishes what is
 typed in the form; their status line says **Up to date** when nothing is waiting.
+
+## §62: where everything went
+
+The inventory taken before the decluttering (DECISIONS §62), and where each item lives
+now. Every row was checked by an API test (named) or, for browser-only behaviour, by the
+E2E suite.
+
+### Landing and Home
+
+| Before (on Home, `/admin`) | Now | Who | Checked by |
+|---|---|---|---|
+| The screen the admin opened on | `/admin` → 302 → Needs review (A E) / People → CRM records (V); field-only accounts still get 403 | A E V | admin-shell "the landing screen…", e2e foundation |
+| Greeting ("Good morning, Ana") | dropped (no information) | | |
+| "N items need a reply or a decision", Reply/Decision counts, Open Needs review | Needs review's own heading line, quick views and contextual menu counts | A E | admin-shell, review |
+| Card: Inquiry replies overdue (count, rule, link, example note) | People → CRM records, **Replies** panel: "N replies overdue", same rule, links to `?filter=1&awaiting=1`, same example sentence | A E V | crm "the CRM Replies panel" |
+| Card: Inquiries waiting for a reply | **Replies** panel: "N not answered yet" → `?filter=1&waiting=1` | A E V | crm, admin-shell |
+| Card: Field entries to review | Projects → Field entries opens on that list with its count; Needs review → Field entries | A E V / A E | review "admin Home's figures…" |
+| Card: Check-ins overdue (+ example note) | Needs review → **Also needs attention**: "N check-ins overdue (the list also shows N from example projects)" → `/admin/projects/checkins?show=overdue` | A E | checkins |
+| Card: Website changes waiting (+ "approval is off" note, unpublished drafts) | Needs review's website sections (counts in the menu; empty sections say approval is off) and **Also needs attention**: "N website changes saved but not published" → Live pages | A (E for drafts) | approvals, settings-screen |
+| Card: University applications to review (+ example note, progress reports) | University board → Applications, top line: "N applications waiting for your review/decision", same note, admins' progress reports link | A E | board |
+| Card / section: Sections that need content (checklist with per-item links) | Website → Live pages, `#needs-content`; Needs review → Also needs attention links to it; the Website summary's "N texts still need SRCA's own words" links to it | A E V | admin-shell, settings-screen |
+| How we're doing: How fast we answer inquiries | **Replies** panel on CRM records | A E V | crm, admin-shell |
+| How we're doing: Check-ins on schedule | Projects → Progress, top line | A E V | review, admin-shell |
+| Project progress (5 most recently updated active projects) | Projects → Progress → **Recently updated** order (`?show=active&sort=recent` is Home's list) | A E V | review |
+| Recent activity (phase 9: the 8 newest activity history entries, admins only) | Administration → Advanced tools → **Activity history**: its list is the same rows, newest first, each time opening its entry page and the item linked (DECISIONS §63) | A | admin-shell "Home's Recent activity…", e2e activity |
+
+### Shell and copy
+
+| Before | Now |
+|---|---|
+| "?" tip banner on every screen, linking to its guide topic | removed; **Help with this screen** (same topic) in the user menu and the contextual menu's foot; tips with unique facts moved beside their controls (board new project, new open problem, Data's "not offered" screen) |
+| Floating toast cards (bottom corner) | the same regions as a quiet status line at the top of the content; errors stay until closed |
+| Map editor toast over the map | a status line in the editor's panel |
+| Website → Site-wide → Home page map | Website → Edit → Edit visually → **Home page map** (indented) |
+| Sidebar group headings in the links' style | small capitals, muted, with a rule above |
+
+### Website editor and framing
+
+| Task | Where |
+|---|---|
+| Compare a page's drafts with what is live, while editing | Edit visually → **Show: Draft / Live** (same frame, same width) |
+| Approver compares live and proposed | Changes to approve → page: Side by side / Live / Draft, Phone / Tablet / Desktop, outlines on changes, **Show on the page**; Approve / Send back unchanged |
+| Frame a picture on one page | the image panel in Edit visually or All text & images → **Framing** (drag or sliders, live in the page, three crop previews); saved on the version |
+| Frame a picture everywhere (project covers and photos, business photos, map pin photos, partner logos, and pages without their own) | Photos & files → the picture → **Framing**; saved on the file, audited; admins only for a picture on the website while approval is required |
+| Framing in history and review | See earlier versions, the publish summary and the review table say it in words |
+| Framing on the Data screen | Website text versions and Photos and files → "Framing: % across / % down" |

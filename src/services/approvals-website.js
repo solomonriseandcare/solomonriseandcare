@@ -453,6 +453,8 @@ function selectBlocks(conn) {
         `${v}.media_id as ${v}_media`,
         `${v}.alt_text as ${v}_alt`,
         `${v}.decorative as ${v}_decorative`,
+        `${v}.focal_x as ${v}_fx`,
+        `${v}.focal_y as ${v}_fy`,
         `${v}.href as ${v}_href`,
         `${v}.created_at as ${v}_at`,
       ]),
@@ -504,6 +506,8 @@ function versionOf(row, v, decl, media) {
     mediaId: row[`${v}_media`],
     altText: row[`${v}_alt`],
     decorative: Boolean(row[`${v}_decorative`]),
+    focalX: row[`${v}_fx`] ?? null,
+    focalY: row[`${v}_fy`] ?? null,
   };
   if (row.block_type === 'image') out.image = imageOf(out.mediaId, decl, media);
   return out;
@@ -682,6 +686,9 @@ export const blockInputSchema = z
     mediaId: z.preprocess((v) => (v === '' ? null : v), z.guid('Choose an image from the library.').nullable()).optional(),
     altText: nullableString(500).optional(),
     decorative: z.boolean().optional(),
+    // Image framing (DECISIONS §62): % from left and top kept in view; null = default.
+    focalX: z.number().int().min(0).max(100).nullable().optional(),
+    focalY: z.number().int().min(0).max(100).nullable().optional(),
     changeNote: z.string().trim().max(500).optional(),
     expectedUpdatedAt: z.string().max(40).optional(),
   })
@@ -691,7 +698,7 @@ const FIELDS_BY_TYPE = {
   text: ['textValue'],
   rich_text: ['textValue'],
   link: ['textValue', 'href'],
-  image: ['mediaId', 'altText', 'decorative'],
+  image: ['mediaId', 'altText', 'decorative', 'focalX', 'focalY'],
 };
 
 function pickFields(type, input) {
@@ -776,6 +783,8 @@ export async function blockVersions(key) {
       mediaId: v.mediaId,
       altText: v.altText,
       decorative: v.decorative,
+      focalX: v.focalX ?? null,
+      focalY: v.focalY ?? null,
       image: block.type === 'image' ? imageOf(v.mediaId, decl, media) : undefined,
     })),
   };
@@ -861,11 +870,28 @@ async function collectTargets(conn, { page, keys }, { requestedOnly = false } = 
   return { rows: blocks.sort((a, b) => a.id - b.id), items, media, usable };
 }
 
+/**
+ * Image framing in words (DECISIONS §62): "centred", "left of centre, near the top"…
+ * Exported for the review screen's value cell.
+ * @param {number} x % from the left
+ * @param {number} y % from the top
+ */
+export function framingWords(x, y) {
+  const across = x < 35 ? 'towards the left' : x > 65 ? 'towards the right' : null;
+  const down = y < 35 ? 'towards the top' : y > 65 ? 'towards the bottom' : null;
+  const words = [across, down].filter(Boolean).join(', ') || 'on the centre';
+  return `${words}: ${x}% across, ${y}% down`;
+}
+
 /** Text a person reads in a summary: tags removed, cut to a line. */
 function excerpt(type, v) {
   if (!v) return '';
   let text;
-  if (type === 'image') text = v.decorative ? 'Decorative image' : v.altText || (v.mediaId ? 'Image with no description' : 'The original illustration');
+  if (type === 'image') {
+    text = v.decorative ? 'Decorative image' : v.altText || (v.mediaId ? 'Image with no description' : 'The original illustration');
+    // A change of framing alone must read as a change (DECISIONS §62).
+    if (v.focalX != null) text = `${text} (framed ${framingWords(v.focalX, v.focalY)})`;
+  }
   else if (type === 'rich_text') text = sanitizeRich(v.textValue).replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
   else text = v.textValue ?? '';
   if (type === 'link' && v.href) text = `${text} → ${v.href}`;
@@ -1512,7 +1538,7 @@ const websitePagesSource = {
   nextAction: 'Review changes',
   listHref: '/admin/website/review',
   listText: 'Open Website → Changes to approve',
-  emptyText: 'No page changes are waiting. When “Require approval before publishing” is on, page changes editors send for approval appear here.',
+  emptyText: 'None waiting. Editors send page changes here only while “Require approval before publishing” is on.',
   async count() {
     const { n } = await db('content_blocks').whereNotNull('approval_requested_at').count({ n: '*' }).first();
     return Number(n);

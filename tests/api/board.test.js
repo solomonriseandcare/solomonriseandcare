@@ -576,7 +576,7 @@ describe('milestones (§9.10) and the daily job (§12)', () => {
 
 // ---------------------------------------------------------------------------------
 
-describe('Approvals and admin Home count the same applications (§9.2, §9.3)', () => {
+describe('Approvals and the board’s waiting count agree (§9.2, §9.3; Home’s card moved to the board, DECISIONS §62)', () => {
   test('an editor’s section empties as they review; progress reports wait on admins only', async () => {
     await db('applications').whereIn('status', ['submitted', 'under_review']).update({ status: 'withdrawn' });
     const p = await problemWithRubric();
@@ -585,7 +585,7 @@ describe('Approvals and admin Home count the same applications (§9.2, §9.3)', 
 
     assert.deepEqual((await section(editor, 'university_applications')).items.map((i) => i.id), [app.id]);
     assert.equal((await section(editor, 'university_progress_reports')), undefined, 'editors don’t see progress reports');
-    const home = async (who) => Number(/data-card="applications-to-review">\s*<a class="home-card__link" href="([^"]*)">\s*<span class="home-card__count">(\d+)</.exec((await page(who, '/admin').expect(200)).text)?.[2]);
+    const home = async (who) => Number(/data-card="applications-to-review">\s*<a href="\/admin\/board\?waiting=1"><strong data-waiting-count>(\d+)</.exec((await page(who, '/admin/board').expect(200)).text)?.[1]);
     assert.equal(await home(editor), 1);
 
     await board.saveReview(app.id, { [`score_${p.c1}`]: '3', [`score_${p.c2}`]: '3', recommendation: 'decline', submit: true }, { user: editor.user });
@@ -602,19 +602,19 @@ describe('Approvals and admin Home count the same applications (§9.2, §9.3)', 
     const rid = await sendReport(milestoneId);
     const reports = await section(admin, 'university_progress_reports');
     assert.ok(reports.items.some((i) => i.id === rid && i.href === `/admin/board/applications/${app.id}#milestone-${milestoneId}`));
-    assert.match((await page(admin, '/admin')).text, /progress reports? (is|are) waiting for your review/);
+    assert.match((await page(admin, '/admin/board')).text, /progress reports? (is|are) waiting for your review/);
   });
 
   test('example applications drop out of the count when example data is hidden, and the card says so', async () => {
     await db('applications').whereIn('status', ['submitted', 'under_review']).update({ status: 'withdrawn' });
     const p = await problemWithRubric();
     await application(p.id, { is_example: true });
-    const card = async () => /data-card="applications-to-review">([\s\S]*?)<\/li>/.exec((await page(admin, '/admin').expect(200)).text)[1];
-    assert.match(await card(), /home-card__count">1</);
+    const card = async () => /data-card="applications-to-review">([\s\S]*?)<\/p>/.exec((await page(admin, '/admin/board').expect(200)).text)[1];
+    assert.match(await card(), /data-waiting-count>1</);
     await setSetting('show_example_data', false, null);
     try {
       const html = await card();
-      assert.match(html, /home-card__count">0</);
+      assert.match(html, /data-waiting-count>0</);
       assert.match(html, /The list also shows 1 example application/);
     } finally {
       await setSetting('show_example_data', true, null);

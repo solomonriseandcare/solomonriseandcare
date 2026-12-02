@@ -103,7 +103,9 @@ describe('who can open Team', () => {
     assert.match(res.text, new RegExp(`/admin/team/${other.id}/sign-out`));
     // The signed-in admin's own row links to Your account, not to actions on itself.
     assert.doesNotMatch(res.text, new RegExp(`/admin/team/${admin.user.id}/(disable|sign-out|reset-mfa)`));
-    assert.match(res.text, /class="admin-tip"/, 'the one-line ? tip is shown');
+    // DECISIONS §62: no tip banner; the screen's guide topic is one click away.
+    assert.doesNotMatch(res.text, /class="admin-tip"/);
+    assert.match(res.text, /href="\/admin\/guide#adding-a-team-member">Help with this screen</);
     assert.equal(res.headers['cache-control'], 'private, no-store');
   });
 });
@@ -347,7 +349,7 @@ describe('Your account', () => {
     assert.match(res.text, /signed in only here/);
     assert.match(res.text, /action="\/logout"/);
     assert.match(res.text, /href="\/admin\/account\/sign-out-everywhere"/);
-    assert.match(res.text, /class="admin-tip"/);
+    assert.match(res.text, /href="\/admin\/guide#your-account">Help with this screen</);
   });
 
   test('Make new recovery codes: MFA re-check, 10 new codes shown once, old ones stop working', async () => {

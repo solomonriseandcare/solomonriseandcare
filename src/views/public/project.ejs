@@ -56,7 +56,7 @@
           <li class="slider__slide">
             <figure<%- cms.source('media', photo.id) %>>
               <div class="slider__frame">
-                <img src="<%= photo.src %>"<% if (photo.fullWidth && photo.width && photo.fullWidth > photo.width) { %> srcset="<%= photo.src %> <%= photo.width %>w, <%= photo.fullSrc %> <%= photo.fullWidth %>w" sizes="(max-width: 880px) 92vw, 60vw"<% } %> alt="<%= photo.alt ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="lazy" decoding="async">
+                <img<% if (cms.framed(photo.id)) { %> class="<%= cms.framed(photo.id) %>"<% } %> src="<%= photo.src %>"<% if (photo.fullWidth && photo.width && photo.fullWidth > photo.width) { %> srcset="<%= photo.src %> <%= photo.width %>w, <%= photo.fullSrc %> <%= photo.fullWidth %>w" sizes="(max-width: 880px) 92vw, 60vw"<% } %> alt="<%= photo.alt ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="lazy" decoding="async">
               </div>
 <% if (photo.caption || photo.isExample) { -%>
               <figcaption>
@@ -144,7 +144,7 @@
       <li class="update-card"<%- cms.source('field_report', u.id) %>>
 <% const photo = u.photos[0]; if (photo) { -%>
         <figure class="update-card__photo"<%- cms.source('media', photo.id) %>>
-          <img src="<%= photo.src %>" alt="<%= photo.alt ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="lazy" decoding="async">
+          <img<% if (cms.framed(photo.id)) { %> class="<%= cms.framed(photo.id) %>"<% } %> src="<%= photo.src %>" alt="<%= photo.alt ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="lazy" decoding="async">
         </figure>
 <% } -%>
         <div class="update-card__body">

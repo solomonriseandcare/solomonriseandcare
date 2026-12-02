@@ -3863,3 +3863,203 @@ cards). Everything from both sides is kept. Where both built the same thing:
   now named by its own words, with "posts waiting" for screen readers only
   (`sync.waiting` in `strings.js`). `APP_VERSION` stays `1.0.0-p9.3`, which no phone has
   yet.
+
+## 62. Admin decluttering: Needs review first, no Home, quiet copy, editor comparison and image framing (user request, 2026-12-01)
+
+The user asked for a simpler, less cluttered admin with **every** task, record, role and
+outcome kept, and supplied a copy review (`admin-decluttering-review.md`, outside the
+repository). The functionality inventory and where each item lives now are in
+`docs/ADMIN_NAVIGATION.md` ("§62: where everything went"); this section records the
+decisions.
+
+### Landing and navigation
+
+- **`/admin` redirects** (302) to `areas.js landingFor(user)`: Needs review for whoever
+  holds `entries.review` (admins and editors), otherwise the first top bar section the
+  person may open (a viewer's People → CRM records). Viewers were not given Needs review:
+  its guard is deliberately `entries.review` (§59, a list they could never empty), and
+  this work changes no permission. Sign-in, the logo, bookmarks and every old link to
+  `/admin` keep working through the redirect; `/admin/approvals` still opens Needs review.
+- **Home left the top bar**, which is now Needs review, People, Projects, Website,
+  University board, Administration. `views/admin/home.ejs` and `_home-cards.ejs` and
+  their CSS were removed only after each item had a working place (next list).
+- **Home's content, relocated** (shared rules in `src/admin/attention.js`, moved from
+  `routes/admin/home.js` unchanged, so every count still matches its list):
+  - inquiry replies overdue, inquiries not answered yet, the response-time key metric →
+    a **Replies** panel at the top of People → CRM records (`crm/_replies.ejs`), with the
+    "example records left out" sentence;
+  - overdue check-ins, website changes saved but not published, sections that still
+    need SRCA content → one quiet **Also needs attention** line under Needs review's
+    heading, shown only for items above zero and only to people who may open the list;
+  - field entries to review, website changes waiting, map pins, stories, university
+    applications and progress reports → Needs review's own sections (unchanged), and
+    each list screen;
+  - university applications waiting for you (with the example-data note and admins'
+    progress reports) → the top of University board → Applications, by the same
+    `waitingCounts` rule;
+  - "Check-ins on schedule" and "Project progress" → Projects → Progress (the figure on
+    top; the list as the new **Recently updated** order, `?sort=recent`);
+  - the "needs SRCA content" checklist → Website → Live pages (`#needs-content`);
+  - the greeting was dropped: it carried no information.
+- **Home page map** moved from Website → Site-wide to Website → Edit, as an indented
+  subsection under **Edit visually** (menu links may carry `sub: true`). The map editor's
+  "Back to admin" from there returns to Edit visually.
+- **Sidebar hierarchy**: group headings are small capitals in the muted colour with a
+  rule above and more space, so they no longer read as links; text stays 16 px (§9.1).
+
+### Copy
+
+- The one-line **"?" tip banner** (`partials/admin/tip.ejs`, every area's `tip`, the
+  routes' `tip:` overrides) is gone: on almost every screen it restated the title or the
+  introduction. Each screen's guide topic is kept as **Help with this screen** in the user
+  menu and at the foot of the contextual menu. A tip that said something the page did
+  not was moved beside the control it concerns (a new project from an application "starts
+  as Planned and stays off the website"; a new open problem's draft → scoring guide →
+  open order; the Data screen's "keeps its rules and history in one place").
+- Introductions, empty states and status lines were shortened per the review: one
+  sentence where the heading and body said the same thing (Needs review's sections,
+  Changes to approve, Documents, Field entries), the "Everything on this page is on the
+  website" sentence after **Up to date** removed, the Data-driven section blurb that
+  repeated the introduction removed, back links that duplicated the contextual menu
+  removed. Kept: search hints, approval and publishing rules, status calculations,
+  template effects, public-display rules, upload limits, accessible names, table
+  captions and keyboard instructions.
+- Record forms were scanned at source level for help text that only repeats its label;
+  one was found and removed (a business's "Started on"). Every other help line states a
+  limit, consequence or example.
+
+### Feedback
+
+- **Toasts became a status line.** The same regions (`partials/admin/status.ejs`, was
+  `toasts.ejs`) sit at the top of the page content instead of floating over it. Routine
+  results are one quiet line with a tick, one at a time, cleared after 15 s; errors are a
+  red notice that stays until closed. The `toast` class names stay as hooks (shell.js,
+  tests). The map editor's own toast is a line in its panel. No confirmation was added or
+  removed: the existing ones are all destructive or hard-to-reverse actions.
+
+### Website editor
+
+- **Draft / Live switch** in Edit visually: Draft is the page with saved drafts and the
+  editing overlay; Live is the plain public page in the same frame, at the same preview
+  width, with the badge above the page saying which is shown.
+- **Approval comparison** (`public/js/admin/review-compare.js`): Side by side / Live /
+  Draft (narrow screens start on Draft), Phone / Tablet / Desktop for both frames, every
+  changed item marked in both by a box drawn above it (styled through the CSSOM, which
+  the CSP allows; an element's own outline is hidden under a banner's shade), redrawn at
+  each width, and **Show on the page** per change. Without JavaScript the two frames stay side by side, as before.
+  Approve and Send back are unchanged: still the keys shown, still admins only.
+- The Live pages list is still reconciled against the site's routes and menus on every
+  load (§60); retired content keeps its own screen and every version.
+
+### Image framing
+
+- Saved on the **version** (`content_versions.focal_x`, `focal_y`, 0–100, both or
+  neither; migration `db/migrations/2026-12-01-website-image-framing.sql`), so framing is
+  a draft, follows the approval setting, is published with the change, is restored with
+  an earlier version, and shows in the publish summary and the review table in words.
+  Null keeps the placement's own default (the hero photos' hand-tuned positions), so
+  nothing looks different until someone frames a picture.
+- Rendered as classes (`cms-framed cms-fx-N cms-fy-N`, 202 rules in `site.css` with
+  `!important` over placement defaults) because the CSP forbids style attributes. The
+  editor previews with `style.setProperty(…, 'important')` through the CSSOM.
+- **Every picture** (user request, same day): a picture's own framing is saved on the
+  library file (`media.focal_x`, `focal_y`, same migration) and set in **Photos & files**
+  (two numbers without JavaScript; click or drag on the picture, with banner, card and
+  square previews, with it). It is used wherever the picture appears: project banners,
+  cards and photo grids, business pages, Our impact, Donate's project choices, partner
+  logos, the map tour's cards (the pins API sends `photoFocus`; the pin editor's preview
+  card shows it), and website image blocks that have no framing of their own. A
+  block's own framing still wins in that one place (CMS image blocks: page banners,
+  the Home hero, About's photos, founders, list items such as person cards, including
+  the registry's own illustrations).
+- The library file has no draft, so a new framing shows at once. As with **Replace**,
+  while "Require approval before publishing" is on only an admin may reframe a
+  picture the website shows (`liveChangesNeedAdmin`); an editor can frame it on one
+  page as a draft in the page editor instead. The change is audited (`media.update`)
+  and editable on the Data screen. The CMS snapshot carries the (few) framed
+  pictures, so templates read it synchronously with `cms.framed(mediaId, class)`.
+- Choosing a different picture in a block resets that block's framing to the usual one.
+
+### Known limits
+
+- A picture's own framing is one per file, not per record: a photo used as two
+  projects' covers is framed the same in both (a website page can still set its own).
+- The review's per-field copy audit was a source-level scan of the record forms, not a
+  screen-by-screen pass through every record type with live data.
+- Visual checks of the new layouts were made in Chromium through the E2E suite; the
+  status line and sidebar headings were not tested with a screen reader.
+
+## 63. One version again: the admin decluttering (PR #8) merged into the unified tree (user decision, 2026-12-01)
+
+GitHub main's PR #8 (§62) was merged into the unified tree of §61 (phase 9, PR #5, PR #6,
+the Impact session's dashboard, footer and Show password work, and PR #7), so the team
+is on one version again. Everything from both sides is kept; where they met:
+
+- **Admin Home is gone, as §62 decided** (the user's next redesign brief drops the
+  combined Home too). Phase 9 had two things on it:
+  - **Recent activity** (admins: the 8 newest activity history entries, each opening
+    its entry, the item linked) has no box of its own any more. Its rows are
+    Activity history's own list (Administration → Advanced tools → Activity history),
+    which is newest first and built by the same code (`listRows` in
+    `services/activity.js`), with each row's time opening its entry page and its item
+    linked as before; its introduction now says "newest first". What is lost is only
+    the glance on arrival: an admin now lands on Needs review. `recentActivity()`,
+    which only Home called, was removed. `admin-shell.test.js` checks the list in its
+    place, and that nobody else sees its rows where they land.
+  - **Home's "?" tip and its guide link** ("Getting around") went with the tip banner
+    everywhere (§62). Every screen's own topic is **Help with this screen** (user menu,
+    and the foot of the contextual menu); "Getting around" is in the Admin guide, which
+    the user menu always links.
+  - §9.2's Home (cards, the key metric, project progress, Recent activity) is now spread
+    over the screens where the work is done; `docs/REQUIREMENTS_STATUS.md` (§9.2 row)
+    and `docs/ADMIN_NAVIGATION.md` ("§62: where everything went") say where each part
+    lives: the median first response time is in People → CRM records → Replies.
+- **Renumbering.** PR #8's entry was §52 on main, which collides with phase 9's §52
+  (accessibility checks), deployed. As in §61, the deployed numbers stay: PR #8's entry
+  is §62, and inside it main's §50 and §51 read §59 and §60. Every reference that meant
+  PR #8's entry was changed (code comments, `docs/ADMIN_NAVIGATION.md`'s "§62: where
+  everything went", README, `infra/`, tests, and the header comment of
+  `db/migrations/2026-12-01-website-image-framing.sql`). "§52" means phase 9's
+  accessibility checks everywhere. Changing the migration's comment changed the file's
+  SHA-256; it has not been applied to production, so no recorded checksum is affected.
+- **The status line keeps phase 9's accessibility behaviour.** PR #8's design stays (a
+  quiet line inside the page, one routine message at a time, cleared after 15 s), with:
+  - **announced**: the two regions keep `role="status"` / `aria-live="polite"` and
+    `role="alert"`, and an empty region is no longer `display: none` (PR #8 hid empty
+    regions; a live region that is not in the accessibility tree when its message is
+    added may not be announced). An empty region has no content and takes no room;
+  - **errors stay until closed**: a new message replaces only the routine line. An error
+    goes only when its ✕ is chosen (PR #8 cleared every message, errors included, when
+    the next one came);
+  - **focus is not lost**: closing an error with the keyboard puts focus on the page
+    content (`main`, where the line was), not the top of the document;
+  - phase 9's `scroll-padding-bottom` while a toast showed (WCAG 2.4.11) is removed:
+    the line is in the page's flow and can't cover a focused control, and the code
+    looked for the old floating stack, which no longer exists;
+  - the ✕ keeps its 44 px target and its focus ring.
+- **Pictures:** the banner photo partial has PR #8's framing classes with phase 9's lazy
+  loading (§50); the map tour's cards carry both PR #8's `photoFocus` and the project
+  `slug` for "Help with this project" (dots, tips, focus scrolling and card arrows are
+  unchanged). A project page here is the Impact session's dashboard, whose photo
+  slider and update cards replaced the photo grid PR #8 framed, so they use the
+  picture's own framing too (`project.ejs`; `image-framing.test.js` checks it).
+- **Tests that opened `/admin` and expected Home** now follow the redirect to the
+  landing screen: phase 9's `activity.test.js` (an editor's and a viewer's landing
+  screen has no Activity history link), `production.test.js` (the session is renewed on
+  the redirect, which goes to Needs review) and `a11y-staff.desktop.spec.js` (the
+  pasted sign-in ends on Needs review).
+- **`admin.css`** is PR #8's, with phase 9's date-box focus ring and target sizes; the
+  tip and Home styles are gone with their markup. **`areas.js`** is PR #8's (no Home,
+  `landingFor`, the `sub` menu links) with phase 9's `placeholderRouter(areas)` export,
+  Activity history no longer a placeholder (its entry pages mark its menu entry), and
+  `requireArea` accepting a single `capability`. The CRM list has PR #8's Replies panel
+  above §60's toolbar.
+- **Migration.** `2026-12-01-website-image-framing.sql` was checked against production's
+  schema (phase 9's `db/schema.sql`, which has the three applied migrations folded in):
+  after it, `pg_dump --schema-only` equals a fresh build of the merged `db/schema.sql`
+  except for the order of the four new columns (`ALTER TABLE` adds them last) and
+  `schema_migrations`, and every column, constraint, grant, ACL and view definition is
+  the same. The merged schema changes no view (no view exposes `focal_x` or
+  `focal_y`), so no view needs recreating and phase 9's view grants stay as they are.
+  It is the next file to apply on production (`infra/DB_INIT.md`, `infra/README.md`
+  step (k)0).

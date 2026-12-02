@@ -1,9 +1,9 @@
 // Approvals → Website changes: projects and businesses (§9.3 "Website changes (when
 // approval is required)"; §8.5). While "Require approval before publishing" is on, an
 // editor's Publish becomes "Send for approval": the record keeps its live version and
-// gains approval_requested_at (§5.1). Admin Home's "Website changes waiting" card counts
-// those requests and links to Approvals, so every kind that can already be sent lists
-// here, or the card would promise items the inbox doesn't show.
+// gains approval_requested_at (§5.1). Every kind that can already be sent lists here, so
+// no request waits where Needs review doesn't show it (admin Home's "Website changes
+// waiting" card counted the same requests until DECISIONS §62).
 //
 // Phase 3 can send a project's public text and a business profile. The website's own
 // page text and images (phase 4) are their own section, website_pages (see
@@ -59,7 +59,7 @@ export default {
   order: 21,
   typeLabel: 'Project or business text',
   nextAction: 'Review changes',
-  emptyText: 'No project or business changes are waiting. When “Require approval before publishing” is on, project text and business profiles that editors send for approval appear here.',
+  emptyText: 'None waiting. Editors send project text and business profiles here only while “Require approval before publishing” is on.',
   async count() {
     const counts = await Promise.all(KINDS.map((k) => k.query().clearSelect().count({ n: '*' }).first()));
     return counts.reduce((a, c) => a + Number(c?.n ?? 0), 0);

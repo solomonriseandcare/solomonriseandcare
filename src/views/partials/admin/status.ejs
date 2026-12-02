@@ -1,0 +1,29 @@
+<%#
+  The status line (DECISIONS §62; was floating "toast" cards). The outcome of the last
+  action sits quietly at the top of the page, inside the content rather than over it:
+  routine results ("Saved", "Approved") are one line of text the next action replaces;
+  an error is a notice that stays until it is closed. The page itself (a new row, a
+  badge, "Up to date") is the main sign that something worked.
+
+  A flash message from the last form POST is rendered here so it shows even without
+  JavaScript; shell.js re-inserts it after load because screen readers only announce
+  changes to a live region, not what was there when the page loaded. Errors go in the
+  alert region so they are announced straight away. The toast class names stay as the
+  hooks shell.js, the tests and the E2E helpers use.
+%>
+<div class="admin-status">
+  <div class="admin-status__region" role="status" aria-live="polite" data-toast-region="polite">
+    <% if (flash && flash.type !== 'error') { %>
+    <div class="toast toast--<%= flash.type === 'success' ? 'success' : 'info' %>" data-toast data-flash>
+      <p class="toast__text"><%= flash.message %></p>
+    </div>
+    <% } %>
+  </div>
+  <div class="admin-status__region" role="alert" data-toast-region="assertive">
+    <% if (flash && flash.type === 'error') { %>
+    <div class="toast toast--error" data-toast data-flash>
+      <p class="toast__text"><%= flash.message %></p>
+    </div>
+    <% } %>
+  </div>
+</div>

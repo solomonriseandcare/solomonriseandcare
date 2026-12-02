@@ -562,8 +562,9 @@ describe('Website → Navigation & footer (§6.1, §6.2, §8.6)', () => {
       const asAdmin = await admin.a.get('/admin/website/navigation').expect(200);
       assert.match(asAdmin.text, /Sent for approval/);
       assert.match(asAdmin.text, /value="publish">Publish changes</);
-      const home = await admin.a.get('/admin').expect(200);
-      assert.match(home.text, /data-card="website-changes">[\s\S]*?home-card__count">[1-9]/);
+      // DECISIONS §62: Needs review (the admin's landing screen) counts it.
+      const home = await admin.a.get('/admin/review').expect(200);
+      assert.match(home.text, /href="\/admin\/review\?type=website_pages"><span class="context-nav__label">[^<]*<\/span><span class="context-nav__count"><span class="visually-hidden">: <\/span>[1-9]/);
 
       await postForm(admin.a, '/admin/website/navigation', { action: 'publish' }, { expect: 303 });
       assert.equal(await liveText('global.nav.impact'), 'Our results');
@@ -679,32 +680,33 @@ describe('Website → Emails (§8.6, §13)', () => {
 
 // ---------------------------------------------------------------------------------
 
-describe('admin Home cards (§9.2, §8.8)', () => {
-  test('"sections still need your content" links each placeholder to where it is filled in', async () => {
+describe('admin Home’s cards, where they live now (§9.2, §8.8, DECISIONS §62)', () => {
+  test('"sections still need SRCA’s own words" (Live pages) links each placeholder to where it is filled in', async () => {
     const needs = await cms.listNeedsContent();
     const sections = new Set(needs.map((r) => `${r.page}|${r.section}`)).size;
-    const res = await editor.a.get('/admin').expect(200);
-    assert.match(res.text, new RegExp(`<h2 id="needs-content-title">${sections} sections? still needs? your content</h2>`));
-    assert.match(res.text, /data-card="needs-content">\s*<a class="home-card__link" href="#needs-content">\s*<span class="home-card__count">(\d+)</);
+    const res = await editor.a.get('/admin/website').expect(200);
+    assert.match(res.text, new RegExp(`<h2 id="needs-content-title">${sections} sections? still needs? SRCA’s own words</h2>`));
+    const review = await editor.a.get('/admin/review').expect(200);
+    assert.match(review.text, new RegExp(`<a href="/admin/website#needs-content" data-also="needs-content">${sections} website sections? still needs? SRCA’s own words</a>`));
     for (const r of needs) assert.ok(res.text.includes(`data-needs-key="${r.key}"`), `link for ${r.key}`);
     const other = needs.find((r) => !r.key.startsWith('global.'));
     if (other) assert.ok(res.text.includes(`href="/admin/website/text?page=${encodeURIComponent(other.page)}&amp;q=`), 'other placeholders open All text & images');
   });
 
   test('publishing the owner’s own words takes a placeholder off the list', async () => {
-    assert.match((await admin.a.get('/admin').expect(200)).text, /data-needs-key="contact\.people\.empty"/);
+    assert.match((await admin.a.get('/admin/website').expect(200)).text, /data-needs-key="contact\.people\.empty"/);
     const block = await db('content_blocks').where({ key: 'contact.people.empty' }).first('id');
     await versions.saveDraft('content_block', block.id, { textValue: 'Please write to us with the form on this page.' }, { user: admin.user });
     await versions.publish('content_block', block.id, { user: admin.user });
-    const res = await admin.a.get('/admin').expect(200);
+    const res = await admin.a.get('/admin/website').expect(200);
     assert.doesNotMatch(res.text, /data-needs-key="contact\.people\.empty"/);
   });
 
-  test('"Website changes waiting" also points at saved drafts nobody has published', async () => {
+  test('saved drafts nobody has published are pointed at from Needs review; empty sections say approval is off', async () => {
     await postForm(admin.a, '/admin/website/navigation', { 'global.nav.impact': 'What we have done', action: 'save' }, { expect: 303 });
-    const res = await admin.a.get('/admin').expect(200);
-    assert.match(decode(res.text), /data-card="website-changes">[\s\S]*?Approval before publishing is off in Settings/);
-    assert.match(decode(res.text), /<a href="\/admin\/website">\d+ saved changes? (isn’t|aren’t) published yet<\/a>/);
+    const res = await admin.a.get('/admin/review').expect(200);
+    assert.match(decode(res.text), /data-approvals-section="website_pages"[\s\S]*?only while “Require approval before publishing” is on/);
+    assert.match(decode(res.text), /<a href="\/admin\/website" data-also="website-drafts">\d+ website changes? saved but not published<\/a>/);
     await postForm(admin.a, '/admin/website/navigation', { action: 'discard' }, { expect: 303 });
   });
 });

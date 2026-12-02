@@ -184,6 +184,7 @@ const ARTS = ["bakery", "tank", "house", "solar", "canoe", "coconut"];
 const FOCI = ["edu", "water", "shelter", "jobs"];
 let BOUNDS = {latMin: -12.9, latMax: -4.9, lonMin: 155, lonMax: 170.5};
 
+const focusIn = f => Array.isArray(f) && f.length === 2 && f.every(v => Number.isInteger(v) && v >= 0 && v <= 100) ? [f[0], f[1]] : null;
 const isoOf = v => v instanceof Date ? v.toISOString() : s(v, 40);
 
 /** A pin from services/pins.js (listPins / getPin) → the editor's record. */
@@ -201,6 +202,8 @@ export function clean(d) {
   lat: la, lon: lo, lat0: la, lon0: lo,
   span: isFinite(num(d.span)) ? clamp(num(d.span), 200, 700) : 330,
   photo: typeof d.photoMediaId === "string" ? d.photoMediaId : "", photoUrl: s(d.photo && d.photo.url, 300), photoAlt: s(d.photo && d.photo.alt, 500),
+  // The pictures' framing (DECISIONS §62, Photos & files): [% across, % down] or null.
+  photoFocus: focusIn(d.photo && d.photo.focus), latestPhotoFocus: focusIn(d.latestPhoto && d.latestPhoto.focus),
   consent: d.photoConsentConfirmed === true,
   latestPhotoUrl: s(d.latestPhoto && d.latestPhoto.url, 300), latestPhotoAlt: s(d.latestPhoto && d.latestPhoto.alt, 500),
   status: STATUSES.includes(d.status) ? d.status : "draft",
@@ -262,7 +265,7 @@ function start() {
  const canEdit = DATA.canEdit === true;
  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
  const toastEl = $("toast"); let toastT = 0;
- const toast = msg => { toastEl.textContent = msg; toastEl.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove("show"), 3200); };
+ const toast = msg => { toastEl.textContent = msg; toastEl.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove("show"), 15000); };
 
  /* ---------- Map state (prototype "State") ---------- */
  const stage = $("stage"), ov = $("ov"), octx = ov.getContext("2d");
@@ -490,7 +493,10 @@ function start() {
  function cardHTML(r, tag, idp, url) {
   const src = r.photo ? (r.photoUrl || `/media/${encodeURIComponent(r.photo)}?size=full`) : r.latestPhotoUrl;
   const alt = (r.photo ? r.photoAlt : r.latestPhotoAlt) || r.title || r.name;
-  const fig = src ? `<img src="${esc(src)}" alt="${esc(alt)}">` : (ART[r.art] || ART[ART_FOR_FOCUS[r.pillar]]).svg();
+  // The picture's framing, as on the public card (site.css classes).
+  const f = r.photo ? r.photoFocus : r.latestPhotoFocus;
+  const cls = f ? ` class="cms-framed cms-fx-${f[0]} cms-fy-${f[1]}"` : "";
+  const fig = src ? `<img${cls} src="${esc(src)}" alt="${esc(alt)}">` : (ART[r.art] || ART[ART_FOR_FOCUS[r.pillar]]).svg();
   return `<figure>${fig}</figure><div class="cb">${cardBody({...r, id: "preview", title: r.title || r.name, url}, tag, idp, stopOf(r), DATA.words || {})}</div>`;
  }
  // The live version (map_pin_versions behind published_version_id) as a record the
@@ -569,9 +575,10 @@ function start() {
   else form.photoSource = e.target.value;
   setSource(e.target.value); preview();
  });
- function photoChosen(id, url, alt, how) {
+ function photoChosen(id, url, alt, how, focus = null) {
   edited = true;
   form.photo = id; form.photoUrl = url; form.photoAlt = alt; form.photoSource = how; form.consent = false; F("consent").checked = false;
+  form.photoFocus = focusIn(focus);
   setSource("chosen"); preview();
   toast("Photo added. Tick the consent box before publishing.");
  }
@@ -580,7 +587,7 @@ function start() {
   // Loaded on first use: most visits never open the picker.
   const { openMediaPicker } = await import("./media-picker.js");
   const item = await openMediaPicker({title: "Choose a photo for this pin", selectedId: form.photo || null, requireDescription: true});
-  if (item && form) photoChosen(item.id, item.url || `/media/${encodeURIComponent(item.id)}`, item.altText || "", "library");
+  if (item && form) photoChosen(item.id, item.url || `/media/${encodeURIComponent(item.id)}`, item.altText || "", "library", item.focalX != null ? [item.focalX, item.focalY] : null);
  });
  // The prototype's upload, kept: 1200 px on the long edge, JPEG quality .82 (§9.5),
  // smaller than the library's 1600 px because a card figure is never wider. The file

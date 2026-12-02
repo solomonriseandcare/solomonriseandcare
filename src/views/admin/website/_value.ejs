@@ -2,13 +2,20 @@
   A block's value as plain reading (All text & images, the approval review). Never
   renders the stored HTML: formatted text is shown with its tags removed, so nothing an
   editor typed can run in the admin.
-  Locals: v (a version: {textValue, href, altText, decorative, image}), type,
-  emptyText (what to say when there is nothing).
+  Locals: v (a version: {textValue, href, altText, decorative, focalX, focalY, image}),
+  type, emptyText (what to say when there is nothing).
+  An image's framing (DECISIONS §62) is said in words, so a change of framing alone is
+  visible in the review's Live / Draft columns.
 %><%
   const strip = (html) => String(html ?? '').replace(/<\/(p|li)>/g, '$& ').replace(/<br\s*\/?>/g, ' ').replace(/<[^>]+>/g, '')
     .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
     .replace(/\s+/g, ' ').trim();
   const empty = locals.emptyText ?? 'Empty';
+  const framing = (x, y) => {
+    const across = x < 35 ? 'towards the left' : x > 65 ? 'towards the right' : null;
+    const down = y < 35 ? 'towards the top' : y > 65 ? 'towards the bottom' : null;
+    return `${[across, down].filter(Boolean).join(', ') || 'on the centre'}: ${x}% across, ${y}% down`;
+  };
 %>
 <% if (!v) { %>
 <p class="block-value block-value--empty"><%= empty %></p>
@@ -20,6 +27,7 @@
   <span class="block-value__no-image">No image yet</span>
   <% } %>
   <p><%= v.decorative ? 'Decorative: screen readers skip it.' : (v.altText || v.image?.libraryAlt) ? `Description: ${v.altText || v.image.libraryAlt}` : 'No description yet.' %></p>
+  <p class="field__help" data-framing><%= v.focalX != null ? `Framing: ${framing(v.focalX, v.focalY)}` : 'Framing: the usual (not adjusted)' %></p>
 </div>
 <% } else if (type === 'link') { %>
 <p class="block-value"><%= (v.textValue ?? '').trim() || empty %> <span class="block-value__dest">→ <%= v.href || 'no destination' %></span></p>

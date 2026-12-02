@@ -123,6 +123,19 @@
   font-weight: 600;
 }
 
+/* Which version is in the frame (DECISIONS §62): Draft or Live, said above the page. */
+.site-editor__showing {
+  margin: 0 0 0.5rem;
+  color: var(--muted);
+}
+.site-editor__showing .badge {
+  margin-right: 0.25rem;
+}
+.site-editor.is-live .site-editor__stage {
+  outline: 3px solid var(--lagoon, #5fd3c6);
+  outline-offset: -3px;
+}
+
 .site-editor__body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(20rem, 28rem);
@@ -699,6 +712,38 @@ label.button:has(+ input[type='file']:focus-visible) {
   border-radius: 12px;
   background: var(--white, #fff);
 }
+/* DECISIONS §62 (review-compare.js): each page is laid out at the chosen width and
+   scaled into its stage; Live or Draft alone takes the whole row. */
+.review-compare__tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+  margin: 0 0 1rem;
+}
+.review-compare__tools[hidden] {
+  display: none;
+}
+.review-compare__stage {
+  height: 60vh;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--white, #fff);
+}
+.review-compare__stage .review-compare__frame {
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  transform-origin: 0 0;
+}
+.review-compare[data-view='live'],
+.review-compare[data-view='draft'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.review-compare[data-view='live'] .review-compare__side--draft,
+.review-compare[data-view='draft'] .review-compare__side--live {
+  display: none;
+}
 .review-table td {
   min-width: 14rem;
 }
@@ -781,4 +826,90 @@ html.cms-editing .page-hero__intro:empty::before {
   padding: 0 8px;
   font-size: 15px;
   opacity: 0.75;
+}
+
+/* ---------------------------------------------------------------------------------
+ * Image framing (DECISIONS §62, editor.js framingControls): the picture with the point
+ * kept in view, two sliders, and three common crops drawn the way the site crops.
+ */
+
+.editor-framing {
+  margin: 1.25rem 0 0;
+  padding: 1rem 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.editor-framing__pad {
+  position: relative;
+  max-width: 20rem;
+  margin: 0.5rem 0;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.editor-framing__img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+  pointer-events: none;
+}
+.editor-framing__marker {
+  position: absolute;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--ink), 0 2px 8px rgb(4 30 38 / 0.45);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.editor-framing__sliders {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  max-width: 20rem;
+}
+.editor-framing__sliders input[type='range'] {
+  width: 100%;
+  min-height: 2.75rem;
+  accent-color: var(--ink);
+}
+.editor-framing__crops {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin: 0.75rem 0 0.25rem;
+}
+.editor-framing__crop {
+  margin: 0;
+}
+.editor-framing__crop img {
+  display: block;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+}
+.editor-framing__crop--wide img {
+  width: 9rem;
+  height: 3rem;
+}
+.editor-framing__crop--card img {
+  width: 6rem;
+  height: 4.5rem;
+}
+.editor-framing__crop--square img {
+  width: 4.5rem;
+  height: 4.5rem;
+}
+.editor-framing__crop figcaption {
+  color: var(--muted);
+}
+
+/* An earlier version's framing, in the version list (DECISIONS §62). */
+.editor-value__framing {
+  margin: 0;
+  color: var(--muted);
 }

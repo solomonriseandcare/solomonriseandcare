@@ -13,7 +13,7 @@
   <% } else { %>
   <%# DECISIONS §60: "Up to date" when nothing is waiting. The button stays, because on
       these screens it also publishes what is typed in the form above. %>
-  <p data-publish-up-to-date><span class="badge badge--ok">Up to date</span> Everything on this page is on the website.<% if (canEdit && canPublish) { %> To change it, edit the form above, then choose <%= needsApproval ? 'Send for approval' : 'Publish changes' %>.<% } %></p>
+  <p data-publish-up-to-date><span class="badge badge--ok">Up to date</span><% if (canEdit && canPublish) { %> To change it, edit the form above, then choose <%= needsApproval ? 'Send for approval' : 'Publish changes' %>.<% } %></p>
   <% } %>
   <% if (canEdit) { %>
   <p class="button-row">

@@ -131,9 +131,11 @@ export async function adminFetch(url, { method = 'GET', body, headers = {}, sign
 }
 
 // ---------------------------------------------------------------------------------
-// Toasts
+// The status line (DECISIONS §62; was floating toast cards)
 
-const TOAST_MS = 8000;
+// A routine result clears itself after a while so an old "Saved" never describes a
+// later action; an error stays until closed (WCAG 2.2.1).
+const STATUS_MS = 15000;
 
 function region(kind) {
   return document.querySelector(`[data-toast-region="${kind}"]`);
@@ -151,15 +153,20 @@ function addClose(el) {
 }
 
 /**
- * Show a short message in plain words (§9.1). Errors stay until closed, because a
- * message that vanishes before it is read is worse than none (WCAG 2.2.1); others
- * close themselves after a few seconds and can be closed sooner.
+ * Say how the last action went, in plain words (§9.1), on the quiet status line at the
+ * top of the page. One routine message at a time: a new message replaces the last
+ * routine one. Errors stay until closed (DECISIONS §63, as phase 9's toasts did),
+ * because a message that vanishes before it is read is worse than none (WCAG 2.2.1),
+ * and a later "Saved" for something else doesn't mean the error was dealt with; routine
+ * results clear themselves after a while. Use it only when the page itself doesn't
+ * already show the outcome.
  * @param {string} message
  * @param {{type?: 'success'|'info'|'error'}} [opts]
  */
 export function toast(message, { type = 'success' } = {}) {
   const host = region(type === 'error' ? 'assertive' : 'polite');
   if (!host) return null;
+  for (const old of document.querySelectorAll('[data-toast-region="polite"] [data-toast]')) old.remove();
   const el = document.createElement('div');
   el.className = `toast toast--${type}`;
   el.dataset.toast = '';
@@ -167,9 +174,9 @@ export function toast(message, { type = 'success' } = {}) {
   p.className = 'toast__text';
   p.textContent = message;
   el.append(p);
-  addClose(el);
+  if (type === 'error') addClose(el);
   host.append(el);
-  if (type !== 'error') setTimeout(() => el.remove(), TOAST_MS);
+  if (type !== 'error') setTimeout(() => el.remove(), STATUS_MS);
   return el;
 }
 
@@ -395,36 +402,26 @@ function wireUserMenu() {
 function wireToasts() {
   document.addEventListener('click', (event) => {
     const close = event.target instanceof Element ? event.target.closest('[data-toast-close]') : null;
-    if (close) close.closest('[data-toast]')?.remove();
+    if (!close) return;
+    // Closing the message removes the button that had focus; put focus at the start of
+    // the page content (main is tabindex="-1"), where the status line was, rather than
+    // letting it fall back to the top of the document (WCAG 2.4.3).
+    const hadFocus = close === document.activeElement;
+    close.closest('[data-toast]')?.remove();
+    if (hadFocus) document.getElementById('main')?.focus({ preventScroll: true });
   });
   // Re-insert the server-rendered flash so screen readers announce it (a live region
-  // only announces changes), and give it the same close and timing as other toasts.
+  // only announces changes), with the same close and timing as other status messages.
   for (const flash of document.querySelectorAll('[data-flash]')) {
     const host = flash.parentElement;
+    const isError = flash.classList.contains('toast--error');
     flash.remove();
-    addClose(flash);
+    if (isError) addClose(flash);
     requestAnimationFrame(() => {
       host.append(flash);
-      if (!flash.classList.contains('toast--error')) setTimeout(() => flash.remove(), TOAST_MS);
+      if (!isError) setTimeout(() => flash.remove(), STATUS_MS);
     });
   }
-}
-
-/**
- * Keep html's scroll-padding-bottom at the toasts' height while any is showing, so a
- * control reached with Tab is scrolled clear of them instead of underneath (WCAG
- * 2.4.11). A success message stays for 8 s and an error until closed, and the stack
- * sits over the bottom of the page.
- */
-function trackToasts() {
-  const stack = document.querySelector('.admin-toasts');
-  if (!stack || typeof ResizeObserver !== 'function') return;
-  const set = () => {
-    const h = stack.querySelector('[data-toast]') ? Math.ceil(stack.getBoundingClientRect().height) : 0;
-    document.documentElement.style.scrollPaddingBottom = h ? `${h + 24}px` : '';
-  };
-  new ResizeObserver(set).observe(stack);
-  set();
 }
 
 function init() {
@@ -438,7 +435,6 @@ function init() {
   wireToolbars();
   wireUserMenu();
   wireToasts();
-  trackToasts();
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });

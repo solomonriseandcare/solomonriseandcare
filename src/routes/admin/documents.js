@@ -46,10 +46,9 @@ const canEdit = requireCan('website.edit');
 const canPublish = requireCan('website.publish');
 
 const BASE = '/admin/website/documents';
-const TIP = 'Reports and policies for the Accountability page. Add a PDF, then publish it.';
 
 function render(res, view, locals) {
-  return res.renderPage(`admin/documents/${view}`, { tip: TIP, ...locals }, { layout: 'admin' });
+  return res.renderPage(`admin/documents/${view}`, locals, { layout: 'admin' });
 }
 
 function flash(req, type, message) {

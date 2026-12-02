@@ -1,14 +1,15 @@
 // The admin's areas (§9.1) and the sections the top bar groups them into: the one list
-// the top bar, the contextual menus, the "?" tips and the "arrives later" screens are
-// all built from, so an area's name, address and who may open it are written down
-// exactly once.
+// the top bar, the contextual menus, the per-screen "Help" link and the "arrives later"
+// screens are all built from, so an area's name, address and who may open it are
+// written down exactly once.
 //
 // Two levels (DECISIONS §59; the top bar and contextual menu, §60):
-//   - An AREA is a screen family with its own address, permission and "?" tip: CRM,
+//   - An AREA is a screen family with its own address, permission and guide topic: CRM,
 //     Field entries, Photos & files, Team… Every area keeps the address and the guard
 //     it always had; moving it in the menus changes neither.
-//   - A SECTION is one of the seven everyday top bar entries (Home, Needs review,
-//     People, Projects, Website, University board, Administration). Each area belongs
+//   - A SECTION is one of the six everyday top bar entries (Needs review, People,
+//     Projects, Website, University board, Administration; DECISIONS §62 retired Home,
+//     whose address now opens the landing screen, landingFor below). Each area belongs
 //     to one section, which the top bar marks as current while the area is open. A
 //     section with several screens shows a contextual menu beside each of them (on
 //     the left on desktops, a "<Section> menu" list on tablets and phones), so every
@@ -42,8 +43,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
  *   for screens reached from elsewhere (the user menu's "Your account")
  * @property {string[]} [aliases] older addresses that open the same screen (kept so
  *   bookmarks and links from before the redesign still work, and still mark the area)
- * @property {string} tip        the one-line "?" tip shown at the top of the screen
- * @property {string} guide      heading id in docs/ADMIN_GUIDE.md the tip links to
+ * @property {string} guide      heading id in docs/ADMIN_GUIDE.md the screen's "Help" link
+ *   opens (DECISIONS §62 removed the one-line "?" tip banner; the link stays)
  * @property {string} [soon]     placeholder only: what the screen will let people do
  */
 
@@ -63,15 +64,6 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const ADMIN_AREAS = Object.freeze(
   [
     {
-      key: 'home',
-      label: 'Home',
-      href: '/admin',
-      capability: 'admin.home',
-      section: 'home',
-      tip: 'This page shows what needs your attention. Start with “Do these first”.',
-      guide: 'getting-around',
-    },
-    {
       // Was "Approvals" (/admin/approvals), which still opens this screen.
       key: 'review',
       label: 'Needs review',
@@ -79,7 +71,6 @@ export const ADMIN_AREAS = Object.freeze(
       aliases: ['/admin/approvals'],
       capability: 'entries.review',
       section: 'review',
-      tip: 'Everything waiting for a reply or a decision, in one list. Each row opens the screen where you act on it.',
       guide: 'needs-review',
       soon: 'See every inquiry waiting for a reply and every field entry, website change, map pin, story and university application waiting for a decision.',
     },
@@ -89,7 +80,6 @@ export const ADMIN_AREAS = Object.freeze(
       href: '/admin/crm',
       capability: 'crm.view',
       section: 'people',
-      tip: 'Everyone who contacted SRCA, and partners added by hand. Open a record to reply, log a call or keep notes.',
       guide: 'answering-an-inquiry',
       soon: 'See everyone who contacted SRCA, reply to inquiries, keep notes, and spot inquiries that have waited too long for an answer.',
     },
@@ -99,7 +89,6 @@ export const ADMIN_AREAS = Object.freeze(
       href: '/admin/consent',
       capability: 'consent.manage',
       section: 'people',
-      tip: 'Who agreed to appear in photos and stories. Record a withdrawal here.',
       guide: 'recording-a-consent-withdrawal',
       soon: 'See who agreed to appear in photos and stories, add consent from a paper form, and record when someone withdraws it.',
     },
@@ -109,7 +98,6 @@ export const ADMIN_AREAS = Object.freeze(
       href: '/admin/projects',
       capability: 'projects.view',
       section: 'projects',
-      tip: 'Your projects and businesses, and how often field staff should send updates.',
       guide: 'setting-up-a-check-in-plan',
       soon: 'Add projects and businesses, choose which field staff work on each, and set how often they should send an update.',
     },
@@ -119,7 +107,6 @@ export const ADMIN_AREAS = Object.freeze(
       href: '/admin/entries',
       capability: 'entries.view',
       section: 'projects',
-      tip: 'Updates sent by field staff. They appear on the website only after approval.',
       guide: 'approving-a-field-entry',
       soon: 'Read the updates field staff send from their phones, check their photos and consent, and approve them, ask for changes or reject them.',
     },
@@ -131,7 +118,6 @@ export const ADMIN_AREAS = Object.freeze(
       href: '/admin/map',
       capability: 'website.view',
       section: 'projects',
-      tip: 'Choose which projects appear on the home page map, and in what order.',
       guide: 'featuring-projects-on-the-home-page-map',
       soon: 'Choose which projects appear on the home page map, place their pins, and set the order of the tour.',
     },
@@ -141,7 +127,6 @@ export const ADMIN_AREAS = Object.freeze(
       href: '/admin/website',
       capability: 'website.view',
       section: 'website',
-      tip: 'Change any text, image or button on the public website, then publish it.',
       guide: 'publishing-an-update',
       soon: 'Change the words, images and buttons on every page of the public website, preview your changes, publish them, and go back to an earlier version.',
     },
@@ -151,7 +136,6 @@ export const ADMIN_AREAS = Object.freeze(
       href: '/admin/media',
       capability: 'website.view',
       section: 'website',
-      tip: 'Every image and document. Only photos with recorded consent can be used publicly.',
       guide: 'publishing-an-update',
       soon: 'Upload images and documents, describe them for people who cannot see them, and see where each one is used.',
     },
@@ -161,7 +145,6 @@ export const ADMIN_AREAS = Object.freeze(
       href: '/admin/board',
       capability: 'board.view',
       section: 'board',
-      tip: 'Problems for university teams to solve, their applications and their progress.',
       guide: 'running-the-university-board',
       soon: 'Post problems for university teams, score their applications, and follow milestones and progress reports.',
     },
@@ -171,7 +154,6 @@ export const ADMIN_AREAS = Object.freeze(
       href: '/admin/administration',
       capabilities: ['team.manage', 'settings.manage', 'data.manage', 'audit.view'],
       section: 'administration',
-      tip: 'The team, system settings, and advanced tools for rare fixes.',
       guide: 'administration',
       soon: 'Manage the team and settings, and open the advanced tools.',
     },
@@ -181,7 +163,6 @@ export const ADMIN_AREAS = Object.freeze(
       href: '/admin/team',
       capability: 'team.manage',
       section: 'administration',
-      tip: 'Invite staff, choose what each person can do, and sign out a lost phone.',
       guide: 'adding-a-team-member',
       soon: 'Invite staff, choose what each person can do, turn accounts off, and sign out a lost phone.',
     },
@@ -191,7 +172,6 @@ export const ADMIN_AREAS = Object.freeze(
       href: '/admin/settings',
       capability: 'settings.manage',
       section: 'administration',
-      tip: 'Options for the whole system, such as working days and example data.',
       guide: 'settings',
       soon: 'Change options for the whole system, such as working days, the reply time limit and whether example data is shown.',
     },
@@ -201,7 +181,6 @@ export const ADMIN_AREAS = Object.freeze(
       href: '/admin/data',
       capability: 'data.manage',
       section: 'administration',
-      tip: 'Every table in the system, for fixes the other screens cannot make.',
       guide: 'using-the-data-screen',
       soon: 'Look up, add, change or remove any record in the system when the other screens cannot do it.',
     },
@@ -211,19 +190,17 @@ export const ADMIN_AREAS = Object.freeze(
       href: '/admin/activity',
       capability: 'audit.view',
       section: 'administration',
-      tip: 'A record of who changed what, and when. Nothing here can be edited.',
       guide: 'activity-history',
     },
     {
-      // The user menu's "Sign-in code settings" (§9.1). In no section. The tip
-      // describes what account.js really offers: there is no self-service name or
-      // password change (§15 has no reset flow; an admin sends a new sign-up link).
+      // The user menu's "Sign-in code settings" (§9.1). In no section. There is no
+      // self-service name or password change (§15 has no reset flow; an admin sends a
+      // new sign-up link).
       key: 'account',
       label: 'Your account',
       href: '/admin/account',
       capability: 'admin.home',
       section: null,
-      tip: 'Your sign-in code app, your recovery codes, and the places you are signed in.',
       guide: 'your-account',
       soon: 'See your sign-in code app and recovery codes, and sign out of other devices.',
     },
@@ -245,6 +222,8 @@ export function canOpenArea(user, area) {
  * @property {string} href
  * @property {string} capability  shown only to people who hold it
  * @property {string} [group]     a sub-heading inside the menu ("Advanced tools")
+ * @property {boolean} [sub]      drawn indented under the link before it, as one of its
+ *   subsections (Website → Edit visually → Home page map, DECISIONS §62)
  */
 
 /**
@@ -258,17 +237,17 @@ export function canOpenArea(user, area) {
  */
 
 /**
- * The top bar, in order (DECISIONS §59, §60). Each section's contextual menu (the
+ * The top bar, in order (DECISIONS §59, §60, §62). Each section's contextual menu (the
  * left-hand menu on desktop, a "<Section> menu" list on tablets and phones) lists the
  * area's own address and the less common screens inside it, so nothing that used to
  * be in the old sidebar, or a link row on an overview page, is more than one click
  * away. The Map editor is listed under Projects (where it belongs) and under Website
- * (for editing the Home page's tour); both open the same screen.
+ * → Edit visually (for editing the Home page's tour); both open the same screen.
+ * §62: Home is no longer a section; /admin opens landingFor(user).
  * @type {ReadonlyArray<Readonly<AdminSection>>}
  */
 export const ADMIN_SECTIONS = Object.freeze(
   [
-    { key: 'home', label: 'Home', menu: [{ label: 'Home', href: '/admin', capability: 'admin.home' }] },
     { key: 'review', label: 'Needs review', menu: [{ label: 'Needs review', href: '/admin/review', capability: 'entries.review' }] },
     {
       key: 'people',
@@ -305,6 +284,9 @@ export const ADMIN_SECTIONS = Object.freeze(
         { label: 'Data-driven content', href: '/admin/website/data-driven', capability: 'website.view', group: 'Content' },
         { label: 'Retired pages', href: '/admin/website/retired', capability: 'website.view', group: 'Content' },
         { label: 'Edit visually', href: '/admin/website/edit', capability: 'website.view', group: 'Edit' },
+        // DECISIONS §62: the Home page's map tour is edited visually too, so it sits
+        // under Edit visually rather than with the site-wide settings.
+        { label: 'Home page map', href: '/admin/map?from=website', capability: 'website.view', group: 'Edit', sub: true },
         { label: 'All text & images', href: '/admin/website/text', capability: 'website.view', group: 'Edit' },
         { label: 'Changes to approve', href: '/admin/website/review', capability: 'website.approve', group: 'Edit' },
         { label: 'Navigation & footer', href: '/admin/website/navigation', capability: 'website.view', group: 'Site-wide' },
@@ -312,7 +294,6 @@ export const ADMIN_SECTIONS = Object.freeze(
         { label: 'Brand', href: '/admin/website/brand', capability: 'website.view', group: 'Site-wide' },
         { label: 'Documents', href: '/admin/website/documents', capability: 'website.view', group: 'Site-wide' },
         { label: 'Photos & files', href: '/admin/media', capability: 'website.view', group: 'Site-wide' },
-        { label: 'Home page map', href: '/admin/map?from=website', capability: 'website.view', group: 'Site-wide' },
       ],
     },
     {
@@ -353,20 +334,36 @@ export function areaRouterFile(area) {
  * startup, which is when app.js loads the area routers too.
  */
 export const PLACEHOLDER_AREAS = Object.freeze(
-  ADMIN_AREAS.filter((a) => a.key !== 'home' && !existsSync(areaRouterFile(a))),
+  ADMIN_AREAS.filter((a) => !existsSync(areaRouterFile(a))),
 );
 
 const trimPath = (p) => (p.length > 1 ? p.replace(/\/+$/, '') : p);
 const under = (p, base) => p === base || p.startsWith(`${base}/`);
 
 /**
- * The area a path belongs to: /admin/crm/12 is CRM. Home is /admin itself only;
- * otherwise every admin address (the guide, a 404) would claim to be Home. An older
- * address (an alias) belongs to the area it now opens.
+ * The area a path belongs to: /admin/crm/12 is CRM. /admin itself belongs to none (it
+ * only redirects, landingFor). An older address (an alias) belongs to the area it now
+ * opens.
  */
 export function areaForPath(urlPath) {
   const p = trimPath(urlPath);
-  return ADMIN_AREAS.find((a) => p === a.href || (a.key !== 'home' && [a.href, ...a.aliases].some((h) => under(p, h)))) ?? null;
+  return ADMIN_AREAS.find((a) => [a.href, ...a.aliases].some((h) => under(p, h))) ?? null;
+}
+
+/**
+ * Where /admin (and so signing in) takes this person (DECISIONS §62): Needs review for
+ * the people who can reply to or decide what waits there (admins and editors), else the
+ * first top bar section they may open (a viewer's People → CRM records). Null when the
+ * person can open nothing in the admin (a field-only account; the role guard answers).
+ * @param {{roles?: string[]}|null} user
+ * @returns {string|null}
+ */
+export function landingFor(user) {
+  for (const s of ADMIN_SECTIONS) {
+    const links = menuFor(user, s);
+    if (links.length) return links[0].href;
+  }
+  return null;
 }
 
 /**
@@ -432,15 +429,15 @@ export function adminShellFor(user, urlPath) {
       const here = currentMenuHref(links, urlPath);
       contextMenu = buildContextMenu(
         section,
-        links.map((m) => ({ label: m.label, href: m.href, group: m.group ?? null, current: m.href === here })),
+        links.map((m) => ({ label: m.label, href: m.href, group: m.group ?? null, sub: Boolean(m.sub), current: m.href === here })),
       );
     }
   }
   return {
     nav,
     contextMenu,
-    // The tip belongs to the area only when the user may open it; a 403 page shows none.
-    area: mayOpenCurrent ? { key: current.key, label: current.label, tip: current.tip, guide: current.guide } : null,
+    // The help link belongs to the area only when the user may open it; a 403 page shows none.
+    area: mayOpenCurrent ? { key: current.key, label: current.label, guide: current.guide } : null,
     canUseAdmin: can(user, 'admin.home'),
     canUseFieldApp: can(user, 'field.use'),
   };
@@ -478,7 +475,7 @@ export function placeholderRouter(areas = PLACEHOLDER_AREAS) {
   const router = Router();
   for (const area of areas) {
     const base = area.href.slice('/admin'.length);
-    // Sub-addresses too, so a deep link (a Home card, a bookmark) lands on the
+    // Sub-addresses too, so a deep link (a bookmark) lands on the
     // explanation instead of a 404.
     router.get([base, `${base}/{*rest}`], requireArea(area), (req, res) =>
       res.renderPage(

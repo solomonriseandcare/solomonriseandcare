@@ -1453,10 +1453,12 @@ nothing was changed, so run it again.
    does not list yet, in name order. The 2026-12-01 releases added two:
    `2026-12-01-after-4af5c83.sql` (the release that merged PRs #3 and #4) and
    `2026-12-01-individual-donor-label.sql` (the Contact and Get involved release). Both
-   were applied to production on 2026-12-01. Phase 9 adds a third, which production
-   still needs: `2026-12-01-p9-view-grants.sql` (every view read-only for `srca_app`;
-   it removes the two leftover view grants). The app works the same with or without
-   it, but apply it first like the others.
+   were applied to production on 2026-12-01, and so was phase 9's
+   `2026-12-01-p9-view-grants.sql` (every view read-only for `srca_app`; it removed the
+   two leftover view grants). The admin decluttering release (DECISIONS §62, PR #8)
+   adds a fourth, `2026-12-01-website-image-framing.sql` (four nullable columns for
+   image framing), which production still needs: apply it before deploying that
+   release or any later one. It is the only file `--check` should not list yet.
 1. On the developer machine: `npm run zip` on the commit being released.
 2. In CloudShell: **Actions → Upload file** → `dist/srca-web.zip` (it replaces
    `~/srca-web.zip`), then refresh the unpacked copy and register a new version:

@@ -196,8 +196,16 @@ export function attachOverlay(frame, { cssHref, labelFor, onSelect, onBlockedLin
             previewInEmptySlot(el, v, badges);
           } else if (el.tagName === 'IMG' && v.imageSrc) {
             el.removeAttribute('srcset');
-            el.src = v.imageSrc;
+            if (el.getAttribute('src') !== v.imageSrc && !el.src.endsWith(v.imageSrc)) el.src = v.imageSrc;
             el.alt = v.alt ?? '';
+            // Framing (DECISIONS §62), shown in the page's own frame as it is adjusted.
+            // The saved framing is a class with an !important rule (site.css), so the
+            // preview is set the same way through the CSSOM, which the CSP allows.
+            if (v.focal) el.style.setProperty('object-position', `${v.focal.x}% ${v.focal.y}%`, 'important');
+            else {
+              el.style.removeProperty('object-position');
+              for (const c of [...el.classList]) if (c === 'cms-framed' || /^cms-f[xy]-\d+$/.test(c)) el.classList.remove(c);
+            }
           }
         } else if (v.type === 'rich_text' && v.fragmentFrom) {
           el.replaceChildren(v.fragmentFrom(doc), ...badges);

@@ -642,7 +642,8 @@ export function waitingCondition(user) {
 }
 
 /**
- * Home's card (§9.2): applications waiting for this person. Example applications drop
+ * The waiting count at the top of University board → Applications (admin Home's card,
+ * §9.2, until DECISIONS §62): applications waiting for this person. Example applications drop
  * out of the count once example data is hidden (§2.3, the staff-side rule in
  * docs/CONVENTIONS.md); the list still shows them, and `examplesLeftOut` says how many.
  * Admins also get the progress reports waiting for their review.

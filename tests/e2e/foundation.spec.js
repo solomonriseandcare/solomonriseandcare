@@ -231,7 +231,8 @@ test.describe('the owner signs in for the first time (§9.11, §15)', () => {
     await expect(page.locator('#recovery-codes li')).toHaveCount(10);
     await page.locator('[data-cms-key="auth.recovery_codes.continue"]').click();
 
-    await expect(page).toHaveURL(/\/admin$/);
+    // DECISIONS §62: /admin opens Needs review for an admin.
+    await expect(page).toHaveURL(/\/admin\/review$/);
     await expect(page.locator('header.admin-topbar')).toBeVisible();
     await expect(page.locator('main#main h1')).toBeVisible();
     expect(await seriousViolations(page)).toEqual([]);
@@ -254,10 +255,10 @@ test.describe('the owner signs in for the first time (§9.11, §15)', () => {
     expect(ring.style).toBe('solid');
     expect(ring.color).toBe(ring.lagoon);
 
-    // The seven top bar areas (DECISIONS §59, §60) each open inside the shell, and so
+    // The six top bar areas (DECISIONS §59, §60, §62) each open inside the shell, and so
     // does every screen their contextual menus offer (the map editor is a full-window page).
     const areas = await page.locator('[data-admin-area]').evaluateAll((links) => links.map((a) => a.getAttribute('href')));
-    expect(areas.length).toBe(7);
+    expect(areas.length).toBe(6);
     const menuLinks = new Set();
     for (const href of areas) {
       const res = await page.goto(href);

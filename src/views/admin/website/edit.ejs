@@ -5,6 +5,9 @@
   §60: the bar names the page, its kind and its live address, says which editing mode
   this is (with the switch to the text list for the same page), and the publish
   control says "Up to date" when there is nothing to publish.
+  DECISIONS §62: a Draft / Live switch shows the page with this person's saved drafts
+  (where they edit) or exactly as visitors see it now, labelled above the page, so the
+  two can be compared in place at any preview width.
   public/js/admin/editor.js draws everything interactive; without JavaScript the page
   points to All text & images instead.
   Locals: pages [{name, label, path, drafts, waiting}], pickerGroups [{label, pages}]
@@ -15,7 +18,7 @@
 <link rel="stylesheet" href="<%= asset('/css/editor.css') %>">
 <header class="page-header">
   <h1 class="page-header__title">Edit visually</h1>
-  <p class="page-header__lede"><%= canEdit ? 'Click any outlined text, picture or button on the page to change it. Changes save as drafts by themselves; visitors see them only once they are published.' : 'Click any outlined text, picture or button to see where it comes from. Only editors and admins can change the website.' %></p>
+  <p class="page-header__lede"><%= canEdit ? 'Click any outlined text, picture or button to change it. Changes save as drafts; visitors see them only once published.' : 'Click any outlined text, picture or button to see where it comes from. Only editors and admins can change the website.' %></p>
 </header>
 
 <noscript>
@@ -50,6 +53,11 @@
       <div><dt>Live address</dt><dd><a href="<%= current.path %>" target="_blank" rel="noopener" data-editor-live-link><code data-editor-path><%= current.path %></code><span class="visually-hidden"> (opens in a new tab)</span></a></dd></div>
       <div><dt>Editing mode</dt><dd><strong>Visual</strong> · <a href="/admin/website/text?page=<%= encodeURIComponent(current.name) %>" data-editor-text-link>Switch to the text list</a></dd></div>
     </dl>
+    <div class="site-editor__widths site-editor__views" role="group" aria-label="Show the page">
+      <span class="site-editor__widths-label" aria-hidden="true">Show</span>
+      <button type="button" class="button site-editor__width" data-editor-view="draft" aria-pressed="true">Draft</button>
+      <button type="button" class="button site-editor__width" data-editor-view="live" aria-pressed="false">Live</button>
+    </div>
     <div class="site-editor__widths" role="group" aria-label="Preview width">
       <span class="site-editor__widths-label" aria-hidden="true">Preview width</span>
       <button type="button" class="button site-editor__width" data-editor-width="phone" aria-pressed="false">Phone</button>
@@ -65,14 +73,14 @@
     </div>
   </div>
 
+  <p class="site-editor__showing" data-editor-showing aria-live="polite"><span class="badge badge--waiting">Draft</span> With your saved changes. Visitors don’t see these until they are published.</p>
   <div class="site-editor__body">
     <div class="site-editor__stage" data-editor-stage>
       <iframe class="site-editor__frame" data-editor-frame title="<%= current.label %> page, as visitors see it, with your drafts" src="<%= current.path %>?edit=1"></iframe>
     </div>
     <aside class="site-editor__panel" aria-labelledby="editor-panel-title" data-editor-panel tabindex="-1">
       <h2 id="editor-panel-title" class="site-editor__panel-title">Choose something to change</h2>
-      <p>Click any outlined text, picture or button on the page. You can also press Tab to move through them and Enter to choose one.</p>
-      <p>Text that isn’t on the page itself, such as the title in the browser tab, is under <strong>Everything on this page</strong>.</p>
+      <p>Or press Tab to move through them and Enter to choose one. Text that isn’t on the page itself, such as the browser-tab title, is under <strong>Everything on this page</strong>.</p>
     </aside>
   </div>
 </div>

@@ -3,7 +3,8 @@
     - changes saved as drafts, and this person publishes directly → "Publish changes"
     - changes saved as drafts, and approval is required for this person (§4 note 1,
       the "Require approval before publishing" setting) → "Send for approval"
-    - no drafts → "Up to date", and no button: there is nothing to publish
+    - no drafts → "Up to date", and no button: there is nothing to publish (DECISIONS
+      §62 dropped the sentence that repeated it)
   Who may publish and whether approval is needed are decided by the server (roles.js,
   services/approvals-website.js mustSendForApproval); this only shows the result.
   editor.js keeps it current as drafts are saved, discarded or published.
@@ -24,7 +25,6 @@
     <span><%= drafts %> <%= drafts === 1 ? 'change' : 'changes' %> on <%= scope %> <%= drafts === 1 ? 'is' : 'are' %> not on the website yet<% if (locals.waiting) { %> (<%= waiting %> sent for approval)<% } %>.</span>
     <% } else { %>
     <span class="badge badge--ok">Up to date</span>
-    <span>Everything on <%= scope %> is on the website.</span>
     <% } %>
   </p>
   <% if (canPublish) { %>

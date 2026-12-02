@@ -237,12 +237,13 @@ export function isDeclared(key) {
 const CACHE_TTL_MS = 30_000;
 
 /** @typedef {{ versionNo: number, text: string|null, href: string|null, html: string|null,
- *   image: { mediaId: string|null, width: number|null, height: number|null, alt: string|null, decorative: boolean, fellBack: boolean }|null }} Shown */
+ *   image: { mediaId: string|null, width: number|null, height: number|null, alt: string|null, decorative: boolean, fellBack: boolean,
+ *   focalX: number|null, focalY: number|null }|null }} Shown */
 /** @typedef {{ blocks: Map<string, { id: number, type: string, isPlaceholder: boolean, live: Shown|null, draft: Shown|null }>,
  *   lists: Map<string, Array<{ id: number, status: string, sortOrder: number }>> }} Snapshot */
 
 /** @type {Snapshot} */
-const EMPTY_SNAPSHOT = Object.freeze({ blocks: new Map(), lists: new Map() });
+const EMPTY_SNAPSHOT = Object.freeze({ blocks: new Map(), lists: new Map(), mediaFocal: new Map() });
 
 let cached = null; // { snapshot, expiresAt }
 let inflight = null;
@@ -251,6 +252,7 @@ let generation = 0;
 function versionColumns(v, m, u) {
   return `${v}.version_no as ${v}_no, ${v}.text_value as ${v}_text, ${v}.media_id as ${v}_media,
     ${v}.alt_text as ${v}_alt, ${v}.decorative as ${v}_decorative, ${v}.href as ${v}_href,
+    ${v}.focal_x as ${v}_fx, ${v}.focal_y as ${v}_fy,
     ${m}.width as ${v}_w, ${m}.height as ${v}_h, ${m}.alt_text as ${v}_media_alt,
     (${u}.media_id is not null) as ${v}_usable`;
 }
@@ -280,6 +282,8 @@ function rawVersion(row, p) {
     media: row[`${p}_media`],
     alt: row[`${p}_alt`],
     decorative: row[`${p}_decorative`],
+    fx: row[`${p}_fx`],
+    fy: row[`${p}_fy`],
     w: row[`${p}_w`],
     h: row[`${p}_h`],
     mediaAlt: row[`${p}_media_alt`],
@@ -287,9 +291,12 @@ function rawVersion(row, p) {
   };
 }
 
+// Framing (DECISIONS §62) belongs to the version that chose it, so it travels with the
+// picture: a fallback to an older version (§9.9) shows that version's framing.
 function imageOf(v, fellBack = false) {
-  if (!v.media) return { mediaId: null, width: null, height: null, alt: v.alt, decorative: v.decorative, fellBack };
-  return { mediaId: v.media, width: v.w, height: v.h, alt: v.alt ?? v.mediaAlt, decorative: v.decorative, fellBack };
+  const focal = v.fx != null && v.fy != null ? { focalX: v.fx, focalY: v.fy } : { focalX: null, focalY: null };
+  if (!v.media) return { mediaId: null, width: null, height: null, alt: v.alt, decorative: v.decorative, fellBack, ...focal };
+  return { mediaId: v.media, width: v.w, height: v.h, alt: v.alt ?? v.mediaAlt, decorative: v.decorative, fellBack, ...focal };
 }
 
 /**
@@ -300,7 +307,7 @@ function imageOf(v, fellBack = false) {
  */
 function fallbackImage(older) {
   const v = older.find((o) => !o.media || o.usable);
-  if (!v) return { mediaId: null, width: null, height: null, alt: null, decorative: false, fellBack: true };
+  if (!v) return { mediaId: null, width: null, height: null, alt: null, decorative: false, fellBack: true, focalX: null, focalY: null };
   return imageOf(v, true);
 }
 
@@ -324,6 +331,8 @@ async function readSnapshot() {
         'v.media_id as media',
         'v.alt_text as alt',
         'v.decorative',
+        'v.focal_x as fx',
+        'v.focal_y as fy',
         'm.width as w',
         'm.height as h',
         'm.alt_text as mediaAlt',
@@ -368,7 +377,13 @@ async function readSnapshot() {
     if (!lists.has(it.listKey)) lists.set(it.listKey, []);
     lists.get(it.listKey).push({ id: it.id, status: it.status, sortOrder: it.sortOrder });
   }
-  return { blocks, lists };
+
+  // Pictures with their own framing (DECISIONS §62, Photos & files): only the framed
+  // ones, so the map stays small. Every placement showing a library picture reads it
+  // through framed() below; a website image block's own framing overrides it there.
+  const framed = await db('media').whereNotNull('focal_x').whereNull('deleted_at').select('id', 'focal_x', 'focal_y');
+  const mediaFocal = new Map(framed.map((m) => [m.id, { focalX: m.focal_x, focalY: m.focal_y }]));
+  return { blocks, lists, mediaFocal };
 }
 
 /**
@@ -500,6 +515,21 @@ export function cmsMode(req) {
 
 const THUMB_PX = 400; // §8.4: thumbnails are 400 px on the long edge
 
+/**
+ * The class list of a CMS image, with its framing (DECISIONS §62) when an editor set
+ * one: "cms-framed cms-fx-30 cms-fy-70" moves the point kept in view (object-position,
+ * site.css). The strict style-src CSP rules out a style attribute, so the point is one
+ * of 101 × 101 classes; an image never framed keeps its placement's own default.
+ * @param {string|undefined} base the caller's own classes
+ * @param {{focalX: number|null, focalY: number|null}} v
+ * @returns {string|undefined}
+ */
+export function framingClass(base, v) {
+  const ok = (n) => Number.isInteger(n) && n >= 0 && n <= 100;
+  const framed = ok(v?.focalX) && ok(v?.focalY) ? `cms-framed cms-fx-${v.focalX} cms-fy-${v.focalY}` : '';
+  return [base, framed].filter(Boolean).join(' ') || undefined;
+}
+
 function scaled(width, height, size) {
   if (!width || !height || size !== 'thumb') return [width ?? undefined, height ?? undefined];
   const k = Math.min(1, THUMB_PX / Math.max(width, height));
@@ -594,6 +624,11 @@ export function helpersFor(req) {
   function imageOfResolved({ decl, shown }, size = 'full') {
     const dflt = decl.default;
     const img = shown?.image;
+    // This place's own framing, else the picture's own (Photos & files), else none.
+    const focal =
+      img?.focalX != null && img?.focalY != null
+        ? { focalX: img.focalX, focalY: img.focalY }
+        : (img?.mediaId && snap.mediaFocal?.get(img.mediaId)) || { focalX: null, focalY: null };
     if (img?.mediaId) {
       const [width, height] = scaled(img.width, img.height, size);
       return {
@@ -603,6 +638,7 @@ export function helpersFor(req) {
         width,
         height,
         decorative: Boolean(img.decorative),
+        ...focal,
       };
     }
     // No photo chosen (or the chosen one fell back): the registry's illustration, with
@@ -615,6 +651,7 @@ export function helpersFor(req) {
       width: dflt.width,
       height: dflt.height,
       decorative: keepOwnText ? Boolean(img.decorative) : Boolean(dflt.decorative),
+      ...focal,
     };
   }
 
@@ -716,6 +753,7 @@ export function helpersFor(req) {
         decoding: 'async',
         ...markers(key, r),
         ...attrs,
+        class: framingClass(attrs.class, v),
       })}>`;
       const copies = v.mediaId || editing || size === 'thumb' ? [] : staticVariants(v.src);
       if (!copies.length) return tag;
@@ -773,6 +811,19 @@ export function helpersFor(req) {
      * @param {{vars?: Record<string, string|number>}} [opts]
      */
     value,
+
+    /**
+     * The class list for a library picture shown outside a CMS image block (a project
+     * card, a business banner, a partner logo): the caller's classes plus the
+     * picture's own framing from Photos & files (DECISIONS §62), or the caller's
+     * classes alone when it has none. Output with <%= %>.
+     * @param {string|null|undefined} mediaId
+     * @param {string} [base]
+     * @returns {string}
+     */
+    framed(mediaId, base = '') {
+      return framingClass(base || undefined, (mediaId && snap.mediaFocal?.get(mediaId)) || {}) ?? '';
+    },
 
     /** True while the block still holds its "needs SRCA content" placeholder (§8.8). */
     isPlaceholder(key) {

@@ -17,9 +17,8 @@ import { RECOVERY_CODE_COUNT, regenerateRecoveryCodes, remainingRecoveryCodes } 
 const router = Router();
 const recentMfa = requireRecentMfa(15);
 
-// The tip in areas.js also mentions name and password, which this screen does not
-// change (renaming and passwords go through an admin's "new sign-up link" for now).
-const TIP = 'Your sign-in code app, your recovery codes, and the places you are signed in.';
+// No name or password change here: renaming and passwords go through an admin's "new
+// sign-up link" for now.
 
 /** "Low" from this many unused codes, so people make new ones before they run out. */
 const LOW_CODES = 3;
@@ -47,7 +46,6 @@ router.get('/account', requireAuth, async (req, res) => {
     'admin/account/index',
     {
       title: 'Your account',
-      tip: TIP,
       me: {
         name: req.user.displayName ?? req.user.email,
         email: req.user.email,
@@ -68,7 +66,6 @@ router.get('/account/sign-out-everywhere', requireAuth, (req, res) =>
     'admin/team/confirm',
     {
       title: 'Sign out everywhere',
-      tip: TIP,
       heading: 'Sign out on every device?',
       lines: [
         'Use this if you signed in on a computer or phone you no longer have, or think someone else may be using your account.',
@@ -90,7 +87,6 @@ router.get('/account/recovery-codes', requireAuth, recentMfa, (req, res) =>
     'admin/team/confirm',
     {
       title: 'Make new recovery codes',
-      tip: TIP,
       heading: 'Make new recovery codes?',
       lines: [
         `You get ${RECOVERY_CODE_COUNT} new codes. Each one lets you sign in once without your phone.`,
@@ -117,7 +113,7 @@ router.post('/account/recovery-codes', requireAuth, recentMfa, async (req, res) 
   }
   // Rendered straight from the POST, never stored or redirected to: the plain codes
   // exist only in this response, which renderPage marks private and no-store.
-  return res.renderPage('admin/account/recovery-codes', { title: 'Your new recovery codes', tip: TIP, codes }, { layout: 'admin' });
+  return res.renderPage('admin/account/recovery-codes', { title: 'Your new recovery codes', codes }, { layout: 'admin' });
 });
 
 export default router;

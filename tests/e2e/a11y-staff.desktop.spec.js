@@ -69,15 +69,19 @@ async function checkScreen(page, log, label, { focus = true } = {}) {
  * viewer's screens are the admin's templates with fewer controls, and the admin's walk
  * has already tabbed through every one of them.
  */
-async function walkAs(page, role, testInfo, { focusAll = true } = {}) {
+async function walkAs(page, role, testInfo, { focusAll = true, first = [] } = {}) {
   const log = scanLog(testInfo);
   const problems = [];
   await page.goto('/admin');
   const areas = await page.locator('[data-admin-area]').evaluateAll((links) => links.map((a) => a.getAttribute('href')));
-  const visited = await walkAdmin(page, async (path, status) => {
-    if (status !== 200) problems.push(`${path}: answered ${status}`);
-    problems.push(...(await checkScreen(page, log, path, { focus: focusAll || areas.includes(path) })));
-  });
+  const visited = await walkAdmin(
+    page,
+    async (path, status) => {
+      if (status !== 200) problems.push(`${path}: answered ${status}`);
+      problems.push(...(await checkScreen(page, log, path, { focus: focusAll || areas.includes(path) })));
+    },
+    { first },
+  );
   expect(areas.length, `${role} sees some areas`).toBeGreaterThan(0);
   expect(areas.filter((href) => !visited.includes(href)), `${role}: every top bar area was checked`).toEqual([]);
   testInfo.annotations.push({ type: `${role} screens`, description: `${visited.length}: ${visited.join(' ')}` });
@@ -89,7 +93,12 @@ test.describe('every admin screen, as each kind of staff account (§4)', () => {
   test('an admin', async ({ page }, testInfo) => {
     test.setTimeout(5 * 60_000);
     await signIn(page, 'admin');
-    const { problems, visited } = await walkAs(page, 'admin', testInfo);
+    // /admin opens Needs review now (DECISIONS §62), whose links reach a photo, and
+    // from it a consent record, before the consent list. When an earlier spec has
+    // withdrawn that consent (core-loop does), its page has no "Record a withdrawal".
+    // The active consents are opened first, so the record the walk opens can be
+    // withdrawn and the withdrawal screen is checked.
+    const { problems, visited } = await walkAs(page, 'admin', testInfo, { first: ['/admin/consent?status=active'] });
     // The walk reaches the screens §16 calls the main ones, not just the top bar.
     for (const kind of ['/admin/crm/:id', '/admin/projects/:id/plan', '/admin/projects/:id/plan/rules/new', '/admin/consent/:id/withdraw', '/admin/board/applications/:id', '/admin/team/invite', '/admin/settings', '/admin/account', '/admin/account/recovery-codes']) {
       const re = new RegExp(`^${kind.replace(/:id/g, '[^/]+')}$`);
@@ -355,7 +364,8 @@ test.describe('the sign-in pages', () => {
     await page.waitForURL((url) => url.pathname === '/mfa');
     await paste('#mfa-code', await freshCode(user));
     await page.locator('form[action="/mfa"] button[type="submit"]').click();
-    await page.waitForURL((url) => url.pathname === '/admin');
+    // /admin opens an editor's landing screen, Needs review (DECISIONS §62).
+    await page.waitForURL((url) => url.pathname === '/admin/review');
   });
 
   test('/invite, an invite link, MFA set-up and the recovery codes', async ({ page, baseURL }, testInfo) => {

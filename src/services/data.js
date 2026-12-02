@@ -1512,7 +1512,7 @@ const HOOKS = {
 
   media: {
     update: {
-      columns: ['alt_text', 'caption', 'credit', 'people_in_photo'],
+      columns: ['alt_text', 'caption', 'credit', 'focal_x', 'focal_y', 'people_in_photo'],
       async run(changes, ctx) {
         const input = {};
         for (const [k, v] of Object.entries(changes)) input[camel(k)] = v;

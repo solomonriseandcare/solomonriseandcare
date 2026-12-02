@@ -426,6 +426,7 @@ to `db/schema.sql` (or to the reference rows of `db/seed.sql`) ships as a file i
 | `2026-12-01-after-4af5c83.sql` | commit `4af5c83`, the production build of 2026-12-01 | Adds `metric_definitions.public_order` (0 for existing rows), `inquiries.ways_to_give`, `applications.kind` (`'application'` for existing rows) and `applications.work_link`, each with its CHECK; makes the four funding columns of `applications` optional and adds the two CHECKs that tie them to `kind`; grants `srca_readonly` the two new `applications` columns. It does not touch settings (the seed's new `require_mfa_for_field` default is already set in production), content or example data, so `db/seed-demo.sql`'s new example rows (2 example open problems with 5 rubric criteria, 1 contact, 2 example applications, 2 milestones, 1 progress report) are not added. Example data is still on when it runs (`show_example_data` is seeded true, and `require_mfa_for_field` is the only setting the team changed); `scripts/load-srca-projects.mjs` turns it off right after the deploy. If those example rows are wanted before that, `node scripts/db-init.mjs --seed-demo-only` from the new bundle adds only them (safe to run twice). The header of the file lists every difference and how it was found. |
 | `2026-12-01-individual-donor-label.sql` | any database seeded before it (production) | Renames the "Donor" inquiry type to "Individual donor" (key `donor` unchanged), only while it still holds the seed's "Donor". One reference row, no structure. Apply after `2026-12-01-after-4af5c83.sql`. |
 | `2026-12-01-p9-view-grants.sql` | any database built before phase 9 (production) | Phase 9's only database change: takes `INSERT, UPDATE, DELETE` on every view away from `srca_app`, with the same loop over the catalog as `db/schema.sql` (DECISIONS §53). On production that removes the two grants the old list of view names missed, on `v_pillar_metric_entries` and `v_pillar_results`, which neither view could be written through anyway; `SELECT` on the views and every grant on a table stay as they are. Privileges only: no structure, no rows. It replaces the revoke by hand in `docs/RUNBOOK.md`'s launch checklist (if that was run, this changes nothing and is still recorded). The app works the same before and after, so it can run before or after the deploy; apply it after `2026-12-01-individual-donor-label.sql`. |
+| `2026-12-01-website-image-framing.sql` | any database built before it (production) | Adds `focal_x` and `focal_y` (nullable smallints, 0–100, both or neither) to `content_versions` (a page's framing of a picture) and `media` (a picture's own framing) for image framing (DECISIONS §62). No row changes; null keeps every picture as it was. The old app keeps working. Apply after `2026-12-01-p9-view-grants.sql`, before deploying the app that reads the columns (the admin decluttering release, PR #8). The next one to apply on production. |
 
 Each migration says in its header which commit it starts from. Apply them in date
 order, each once.
@@ -480,17 +481,18 @@ aws rds wait db-snapshot-available --region ap-southeast-2 --db-snapshot-identif
 node scripts/db-init.mjs --migrate db/migrations/2026-12-01-after-4af5c83.sql
 ```
 
-   and then the next ones. On production, which has the first two since 2026-12-01,
-   only:
+   and then the next ones. On production, which has the first three since 2026-12-01
+   (`2026-12-01-after-4af5c83.sql`, `2026-12-01-individual-donor-label.sql` and
+   `2026-12-01-p9-view-grants.sql`), only:
 
 ```bash
-node scripts/db-init.mjs --migrate db/migrations/2026-12-01-p9-view-grants.sql
+node scripts/db-init.mjs --migrate db/migrations/2026-12-01-website-image-framing.sql
 ```
 
    The example output below is for the first file; each later one prints the same
    shape with the files before it on the `Applied before:` line (for
-   `2026-12-01-p9-view-grants.sql`: `Applied before: 2026-12-01-after-4af5c83.sql,
-   2026-12-01-individual-donor-label.sql`).
+   `2026-12-01-website-image-framing.sql`: `Applied before: 2026-12-01-after-4af5c83.sql,
+   2026-12-01-individual-donor-label.sql, 2026-12-01-p9-view-grants.sql`).
 
    Success looks like this:
 

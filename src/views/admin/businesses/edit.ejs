@@ -81,8 +81,7 @@
     </fieldset>
     <div class="field">
       <label class="field__label" for="business-started">Started on</label>
-      <span class="field__help" id="business-started-help">The day the business started.</span>
-      <input class="control" id="business-started" name="startedOn" type="date" required value="<%= details.startedOn ?? '' %>"<%- derr('startedOn') ? ' aria-invalid="true"' : '' %> aria-describedby="business-started-help<%= derr('startedOn') ? ' business-started-error' : '' %>">
+      <input class="control" id="business-started" name="startedOn" type="date" required value="<%= details.startedOn ?? '' %>"<%- derr('startedOn') ? ' aria-invalid="true" aria-describedby="business-started-error"' : '' %>>
       <% if (derr('startedOn')) { %><p class="field__error" id="business-started-error"><%= derr('startedOn') %></p><% } %>
     </div>
     <p class="button-row"><button type="submit" class="button button--primary">Save stage and start date</button></p>

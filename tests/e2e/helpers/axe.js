@@ -460,14 +460,17 @@ export function screenKind(pathname) {
  * confirmation page whose button posts.
  * @param {import('@playwright/test').Page} page signed in
  * @param {(path: string, status: number) => Promise<void>} visit
- * @param {{start?: string, max?: number}} [opts]
+ * `first` are addresses to open right after `start`, before the links found there, so
+ * the screen that stands for a kind can be chosen (the walk opens one of each kind).
+ * @param {{start?: string, first?: string[], max?: number}} [opts]
  * @returns {Promise<string[]>} the addresses visited, in order
  */
-export async function walkAdmin(page, visit, { start = '/admin', max = 400 } = {}) {
-  const seen = new Set([start]);
-  const kinds = new Set();
+export async function walkAdmin(page, visit, { start = '/admin', first = [], max = 400 } = {}) {
+  const pathOf = (href) => new URL(href, 'http://admin.invalid').pathname;
+  const seen = new Set([start, ...first].map(pathOf));
+  const kinds = new Set(first.map((href) => screenKind(pathOf(href)).kind));
   const rowTables = new Set();
-  const queue = [start];
+  const queue = [start, ...first];
   const visited = [];
   while (queue.length && visited.length < max) {
     const path = queue.shift();

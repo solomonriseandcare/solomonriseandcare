@@ -118,9 +118,9 @@ describe('db-init --migrate', () => {
 
   // Phase 9's migration on the grants production was built with (4af5c83): db/schema.sql
   // then gave srca_app writes on "all tables", views included, and took them back from a
-  // list of nine views that missed the two pillar views. Production has not applied the
-  // file, so the record test 1 made is removed first and the runner applies it as it
-  // will there. The check is the first query of docs/DB_ROLES.md, "Checking a live
+  // list of nine views that missed the two pillar views. Production applied the file on
+  // 2026-12-01; here the runner applies it to those grants as it did there. Test 1
+  // recorded only the newest file; its record is removed first in case that is this one. The check is the first query of docs/DB_ROLES.md, "Checking a live
   // database", read from the document itself.
   test('2026-12-01-p9-view-grants.sql takes back the writes the old named-list revoke left on two views', async (t) => {
     if (!loopback) return t.skip('DB_ADMIN_URL is not on this machine');

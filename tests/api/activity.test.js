@@ -260,7 +260,9 @@ describe('(b) only admins can see the activity history (§4, §21.1 #4)', () => 
         assert.doesNotMatch(res.text, /data-activity-id=/, `${who} ${url}`);
         assert.doesNotMatch(res.text, /Gone Person|Fixing a typo/, `${who} ${url}`);
       }
-      const home = await people[who].get('/admin').expect(200);
+      // Where /admin takes them (their landing screen, DECISIONS §62) has no link to it.
+      const to = (await people[who].get('/admin').expect(302)).headers.location;
+      const home = await people[who].get(to).expect(200);
       assert.doesNotMatch(home.text, /href="\/admin\/activity"/, `${who} has no menu link`);
     }
   });

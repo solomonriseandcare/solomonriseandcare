@@ -14,7 +14,7 @@
   and 1400 px WebP copies (cms.img, scripts/make-hero-variants.mjs) at full width.
 -%>
 <% if (locals.photo?.src) { -%>
-  <div class="page-hero__bg" aria-hidden="true"><img class="page-hero__bg-img" src="<%= photo.src %>" alt=""<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="lazy" decoding="async"<% if (photo.mediaId) { %><%- cms.source('media', photo.mediaId) %><% } %>></div>
+  <div class="page-hero__bg" aria-hidden="true"><img class="<%= cms.framed(photo.mediaId, 'page-hero__bg-img') %>" src="<%= photo.src %>" alt=""<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="lazy" decoding="async"<% if (photo.mediaId) { %><%- cms.source('media', photo.mediaId) %><% } %>></div>
 <% } else if (locals.imageKey) { -%>
   <div class="page-hero__bg" aria-hidden="true"><%- cms.img(imageKey, { sizes: '100vw', attrs: { class: 'page-hero__bg-img' } }) %></div>
 <% } -%>

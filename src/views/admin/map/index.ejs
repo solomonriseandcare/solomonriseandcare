@@ -9,7 +9,7 @@
   JavaScript (a map you click and drag), and says so without it.
 
   Locals: editorData (routes/admin/map.js: permissions, bounds, addresses, card words),
-  tip and guideHref (the area's one-line "?" tip, §9.1).
+  about (the editor's one-line description) and guideHref (its Admin guide topic).
 %><!doctype html>
 <html lang="en">
 <head>
@@ -52,9 +52,12 @@
     <h1 id="admin-h">Map pins</h1>
     <a class="x" href="<%= editorData.backHref %>">Back to admin</a>
    </div>
-   <p class="anote"><%= tip %> <a href="<%= guideHref %>">How this works</a></p>
+   <p class="anote"><%= about %> <a href="<%= guideHref %>">How this works</a></p>
    <noscript><p class="anote anote--warn">The pin editor needs JavaScript, because pins are placed by clicking and dragging on the map. Please turn it on in your browser settings.</p></noscript>
    <p class="anote" id="anote" hidden></p>
+   <%# DECISIONS §62: the outcome of the last action is a quiet line in the panel, not a
+       card floating over the map. %>
+   <p class="toast" id="toast" role="status" aria-live="polite"></p>
    <p class="abtns">
     <a class="btn" id="previewTour" href="<%= editorData.previewHref %>" target="_blank" rel="noopener">Preview tour<span class="sr"> (opens in a new tab)</span></a>
    </p>
@@ -134,7 +137,6 @@
   <p class="ahint" id="ahint">Select a pin to edit it, or feature a project.</p>
  </div>
 </main>
-<div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script type="application/json" id="pin-editor-data"><%- jsonForScript(editorData) %></script>
 </body>
 </html>

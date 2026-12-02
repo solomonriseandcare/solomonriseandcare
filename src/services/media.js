@@ -478,6 +478,8 @@ function librarySelect(conn) {
     'm.alt_text',
     'm.caption',
     'm.credit',
+    'm.focal_x',
+    'm.focal_y',
     'm.people_in_photo',
     'm.review_status',
     'm.keep_internal',
@@ -552,6 +554,8 @@ function toItem(r) {
     altText: r.alt_text,
     caption: r.caption,
     credit: r.credit,
+    focalX: r.focal_x ?? null,
+    focalY: r.focal_y ?? null,
     peopleInPhoto: r.people_in_photo,
     reviewStatus: r.review_status,
     keepInternal: r.keep_internal,
@@ -880,12 +884,23 @@ export const libraryUpdateSchema = z
     altText: clearableText(500),
     caption: clearableText(500),
     credit: clearableText(200),
+    // The picture's own framing (DECISIONS §62): % from the left and top kept in view
+    // wherever it is cropped; null (or empty) for each placement's default.
+    focalX: z.preprocess(focalInput, z.number().int('Use a whole number from 0 to 100.').min(0, 'Use a number from 0 to 100.').max(100, 'Use a number from 0 to 100.').nullable().optional()),
+    focalY: z.preprocess(focalInput, z.number().int('Use a whole number from 0 to 100.').min(0, 'Use a number from 0 to 100.').max(100, 'Use a number from 0 to 100.').nullable().optional()),
     peopleInPhoto: z.preprocess(blank, z.enum(['none', 'yes', 'unknown'], { message: 'Choose whether people are in the picture.' }).optional()),
     // The whole set of linked consent records after the change (consent.manage only).
     consentIds: z.array(z.guid('One of the consent records was not found.')).max(50).optional(),
     expectedUpdatedAt: z.preprocess(blank, z.string().max(40).optional()),
   })
   .strict();
+
+/** A framing value from a form or JSON: '' is "the usual framing" (null). */
+function focalInput(v) {
+  if (v === undefined) return undefined;
+  if (v === '' || v === null) return null;
+  return typeof v === 'string' ? Number(v) : v;
+}
 
 const usableNow = async (conn, id) => Boolean(await conn('v_media_public_usable').where({ media_id: id }).first('media_id'));
 
@@ -908,6 +923,12 @@ export async function updateLibraryItem(id, input, { user = null, req = null } =
   const mid = parseMediaId(id);
   const actor = actorOf(user, req);
   const patch = libraryUpdateSchema.parse(input ?? {});
+  // Framing is a point: both or neither. One given alone sits on the other's centre line.
+  if (patch.focalX !== undefined || patch.focalY !== undefined) {
+    if (patch.focalX === null || patch.focalY === null) Object.assign(patch, { focalX: null, focalY: null });
+    else Object.assign(patch, { focalX: patch.focalX ?? 50, focalY: patch.focalY ?? 50 });
+  }
+  const needsAdmin = patch.focalX !== undefined ? await liveChangesNeedAdmin(actor) : false;
   if (patch.consentIds && !can(actor, 'consent.manage')) {
     throw new HttpError(403, 'forbidden', 'Only admins and editors can link consent records.');
   }
@@ -946,6 +967,26 @@ export async function updateLibraryItem(id, input, { user = null, req = null } =
       if (patch[key] !== undefined && patch[key] !== row[column]) changes[column] = patch[key];
     }
     if (patch.peopleInPhoto && patch.peopleInPhoto !== row.people_in_photo) changes.people_in_photo = patch.peopleInPhoto;
+    if (patch.focalX !== undefined && (patch.focalX !== row.focal_x || patch.focalY !== row.focal_y)) {
+      if (row.kind === 'document') throw new HttpError(422, 'not_a_picture', 'A PDF document has no framing.', { field: 'focalX' });
+      // New framing shows on the website at once (media has no draft), so while
+      // approval is required only an admin reframes a picture the website shows, as
+      // with Replace (liveChangesNeedAdmin). A website image block can still be framed
+      // as a draft there, which goes through Send for approval.
+      if (needsAdmin) {
+        const live = (await mediaUses(trx, mid)).filter((u) => u.live);
+        if (live.length) {
+          throw new HttpError(
+            403,
+            'approval_required',
+            `This picture is on the website now, on: ${listing(live.map((u) => u.label))}. While “Require approval before publishing” is on, only an admin can change its framing. To frame it on one website page, use Framing in that page’s editor and send it for approval.`,
+            { field: 'focalX' },
+          );
+        }
+      }
+      changes.focal_x = patch.focalX;
+      changes.focal_y = patch.focalY;
+    }
 
     if (Object.keys(changes).length) {
       const before = await usableNow(trx, mid);

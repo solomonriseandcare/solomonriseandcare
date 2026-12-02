@@ -106,6 +106,26 @@
       </ul>
       <% if (err('peopleInPhoto')) { %><p class="field__error" id="m-people-error"><%= err('peopleInPhoto') %></p><% } %>
     </fieldset>
+    <%# DECISIONS §62: the picture's own framing, used wherever it is cropped (project
+        cards and pages, business pages, the map tour, banners). Two numbers without
+        JavaScript; media.js adds the picture to click or drag on and three crop previews. %>
+    <% const framingErr = err('focalX') || err('focalY'); %>
+    <fieldset class="fieldset media-framing" data-media-framing data-src="<%= i.url %>?size=full" aria-describedby="m-framing-help<%= framingErr ? ' m-framing-error' : '' %>">
+      <legend class="fieldset__legend">Framing</legend>
+      <span class="field__help" id="m-framing-help">Where a card, banner or the map tour crops this picture, the point kept in view. Used everywhere the picture appears, unless a website page sets its own. Leave both empty for the usual framing.<% if (replaceNeedsAdmin || framingNeedsAdmin) { %> While “Require approval before publishing” is on, only an admin can change it while the picture is on the website.<% } %></span>
+      <div class="media-framing__fields">
+        <div class="field">
+          <label class="field__label" for="m-focal-x">Across, % from the left</label>
+          <input class="control" id="m-focal-x" name="focalX" type="number" min="0" max="100" step="1" inputmode="numeric" value="<%= values.focalX %>" data-focal="x"<%- framingErr ? ' aria-invalid="true"' : '' %>>
+        </div>
+        <div class="field">
+          <label class="field__label" for="m-focal-y">Down, % from the top</label>
+          <input class="control" id="m-focal-y" name="focalY" type="number" min="0" max="100" step="1" inputmode="numeric" value="<%= values.focalY %>" data-focal="y"<%- framingErr ? ' aria-invalid="true"' : '' %>>
+        </div>
+      </div>
+      <div class="check"><input type="checkbox" id="m-framing-usual" name="framing" value="usual" data-focal-usual><label for="m-framing-usual">Use the usual framing</label></div>
+      <% if (framingErr) { %><p class="field__error" id="m-framing-error"><%= framingErr %></p><% } %>
+    </fieldset>
     <% } %>
     <p class="button-row"><button type="submit" class="button button--primary">Save</button></p>
   </form>
@@ -115,6 +135,7 @@
     <dt>Caption</dt><dd><%= i.caption || 'None' %></dd>
     <dt>Credit</dt><dd><%= i.credit || 'None' %></dd>
     <% if (picture) { %><dt>People in it</dt><dd><%= peopleLabels[i.peopleInPhoto] %></dd><% } %>
+    <% if (picture) { %><dt>Framing</dt><dd><%= i.focalX != null ? `${i.focalX}% across, ${i.focalY}% down` : 'The usual' %></dd><% } %>
   </dl>
   <% } %>
 </section>
@@ -212,4 +233,5 @@
   <% } %>
 </section>
 <% } %>
+<link rel="stylesheet" href="<%= asset('/css/editor.css') %>">
 <script type="module" src="<%= asset('/js/admin/media.js') %>"></script>

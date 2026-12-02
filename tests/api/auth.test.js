@@ -218,7 +218,8 @@ describe('field accounts', () => {
     await signIn(phone, field);
     assert.ok((await sessionSecondsLeft(field.id)) / 86400 > 29.9, '30 days while field-only');
     await users.setUserRoles(field.id, ['field', 'viewer'], null);
-    await phone.get('/admin').expect(200);
+    // /admin redirects to the landing screen (DECISIONS §62); the session is renewed either way.
+    await phone.get('/admin').expect(302);
     const hours = (await sessionSecondsLeft(field.id)) / 3600;
     assert.ok(hours > 11.9 && hours <= 12.01, `12 h once they are staff (got ${hours.toFixed(2)})`);
   });

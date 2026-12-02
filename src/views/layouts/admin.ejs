@@ -1,19 +1,20 @@
 <%#
-  The staff admin shell (§9.1, DECISIONS §60): the top bar (logo, the seven areas, the
-  website link and the user menu), the current area's contextual menu (left of the page
-  on desktops, a "<Area> menu" list above it on tablets and phones), a one-line "?" tip
-  linking to the Admin guide, then the page.
+  The staff admin shell (§9.1, DECISIONS §60, §62): the top bar (logo, the six areas,
+  the website link and the user menu), the current area's contextual menu (left of the
+  page on desktops, a "<Area> menu" list above it on tablets and phones), a quiet status
+  line for the last action's outcome, then the page. §62 retired the one-line "?" tip
+  banner: each screen's guide topic is now the "Help with this screen" link at the foot
+  of the contextual menu and in the user menu.
 
   Locals it reads (besides the standard ones every layout gets):
     adminShell  set by adminShellLocals (src/routes/admin/areas.js): the filtered top
                 bar areas, the current area's contextual menu (when it has more than
-                one screen for this person) and the current area's tip. Built in JS
+                one screen for this person) and the current area's guide topic. Built in JS
                 rather than here so the permission check is roles.js can(), not a copy
                 of the §4 table.
     contextMenu optional: a screen's own contextual menu in the same shape
                 (areas.js buildContextMenu), e.g. Needs review's kinds with counts.
-    tip         optional: overrides the area's "?" tip for this screen.
-    guideAnchor optional: heading id in docs/ADMIN_GUIDE.md for the tip's link.
+    guideAnchor optional: heading id in docs/ADMIN_GUIDE.md for the help link.
 
   app.js builds adminShell for every /admin request, before the role guard. If it is
   ever missing (an error raised before that middleware, such as a malformed body),
@@ -22,9 +23,9 @@
 %><%
   const shell = locals.adminShell ?? null;
   const context = shell ? (locals.contextMenu ?? shell.contextMenu ?? null) : null;
-  const tipText = locals.tip ?? shell?.area?.tip ?? null;
   const anchor = locals.guideAnchor ?? shell?.area?.guide ?? null;
-  const guideHref = '/admin/guide' + (anchor ? '#' + anchor : '');
+  // The screen's own guide topic, or nothing (the user menu always has the whole guide).
+  const guideHref = anchor ? `/admin/guide#${anchor}` : null;
   const pageTitle = locals.title ? `${locals.title} · SRCA admin` : 'SRCA admin';
 %><!doctype html>
 <html lang="en">
@@ -41,16 +42,15 @@
 </head>
 <body class="admin">
   <a class="skip-link" href="#main">Skip to main content</a>
-  <%- include('../partials/admin/topbar', { shell }) %>
+  <%- include('../partials/admin/topbar', { shell, guideHref }) %>
   <div class="admin-frame<%= context ? ' admin-frame--context' : '' %>" data-admin-frame>
-    <% if (context) { %><%- include('../partials/admin/context-nav', { menu: context }) %><% } %>
+    <% if (context) { %><%- include('../partials/admin/context-nav', { menu: context, guideHref }) %><% } %>
     <main id="main" class="admin-main" tabindex="-1">
       <noscript><p class="notice notice--warning">Some buttons in the admin need JavaScript. Please turn it on in your browser settings.</p></noscript>
-      <%- include('../partials/admin/tip', { tipText, guideHref }) %>
+      <%- include('../partials/admin/status') %>
       <%- body %>
     </main>
   </div>
-  <%- include('../partials/admin/toasts') %>
   <%- include('../partials/admin/confirm') %>
 </body>
 </html>

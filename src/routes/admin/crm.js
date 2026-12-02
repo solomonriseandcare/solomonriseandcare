@@ -43,6 +43,7 @@ import {
   getContact,
   getNote,
   getRecord,
+  inquiryCounts,
   inquiryLookups,
   keepSeparate,
   listRecords,
@@ -56,6 +57,7 @@ import {
   removeContact,
   replyByEmailAvailable,
   replyStarters,
+  responseTimes,
   sendReply,
   setInquirySpam,
   updateContact,
@@ -220,7 +222,6 @@ router.get('/crm', canView, async (req, res) => {
     const list = await listSpam(filters, { page, user: req.user });
     return render(res, 'spam', {
       title: 'CRM: possible spam',
-      tip: 'Messages that look like spam. They are kept, never deleted; mark one as not spam to move it back.',
       total: list.total,
       page: list.page,
       pageCount: list.pageCount,
@@ -232,7 +233,10 @@ router.get('/crm', canView, async (req, res) => {
     });
   }
 
-  const list = await listRecords(filters, { page, user: req.user });
+  // DECISIONS §62: Home's two inquiry cards and its "How fast we answer inquiries"
+  // figure, on the list they always opened. Same numbers (services/crm.js): counts of
+  // records, leaving example ones out while example data is hidden, and saying so.
+  const [list, counts, responseMetric] = await Promise.all([listRecords(filters, { page, user: req.user }), inquiryCounts(), responseTimes()]);
   const summary = describeFilters(filters, { types: lookups.types, pillars: lookups.pillars, owners, days: list.days });
   // DECISIONS §60: every filter that is on, as a chip that removes just that one; the
   // address carries filter=1, so removing one is remembered like any other choice.
@@ -272,6 +276,8 @@ router.get('/crm', canView, async (req, res) => {
     nextHref: list.page < list.pageCount ? listHref(filters, list.page + 1) : null,
     rows: list.rows.map((r) => ({ ...r, lastActivityText: fmt.date(r.lastActivityAt) })),
     spamCount,
+    replies: { ...counts, waitingHref: '/admin/crm?filter=1&waiting=1', overdueHref: '/admin/crm?filter=1&awaiting=1' },
+    responseMetric,
     canEdit: can(req.user, 'crm.edit'),
     exportLinks: exportLinks(req, filters),
   });

@@ -478,15 +478,6 @@ export async function listActivity(filters, { page = 1, timeZone, pageSize = ACT
   return { total, page: current, pageCount, rows };
 }
 
-/**
- * The newest entries, for Home's "Recent activity" (§9.2): the list's rows without its
- * count, so Home never counts the whole log.
- * @param {number} [limit]
- */
-export async function recentActivity(limit = 8) {
-  return listRows(db('audit_log as a'), limit, 0);
-}
-
 /** One page of list rows, newest first, in plain words (never before, after or ip_hash). */
 async function listRows(qb, limit, offset) {
   const rows = await qb

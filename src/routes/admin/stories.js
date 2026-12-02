@@ -47,7 +47,6 @@ const canConsent = requireCan('consent.manage');
 const canPublish = requireCan('website.publish');
 const canApprove = requireCan('website.approve');
 
-const TIP = 'Stories go on the website only while the person they are about has agreed to it.';
 const GUIDE = 'stories-and-business-profiles';
 
 function flash(req, type, message) {
@@ -55,7 +54,7 @@ function flash(req, type, message) {
 }
 
 function render(res, view, locals) {
-  return res.renderPage(`admin/stories/${view}`, { tip: TIP, guideAnchor: GUIDE, ...locals }, { layout: 'admin' });
+  return res.renderPage(`admin/stories/${view}`, { guideAnchor: GUIDE, ...locals }, { layout: 'admin' });
 }
 
 const storyParam = z.guid();
@@ -248,7 +247,6 @@ router.get('/projects/:id/stories/:storyId/unpublish', canPublish, async (req, r
   }
   const cancelOnly = story.status === 'in_review';
   return res.renderPage('admin/businesses/confirm', {
-    tip: TIP,
     guideAnchor: GUIDE,
     ...locals,
     title: `${locals.project.name}: ${cancelOnly ? 'cancel the approval request' : 'take a story off the website'}`,

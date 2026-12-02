@@ -201,8 +201,11 @@ describe('production: the session cookie (§15)', () => {
     const sid = decodeURIComponent(steps.start.value).replace(/^s:/, '').split('.')[0];
     assert.equal((await db('session').where({ sid })).length, 0, 'the pre-sign-in session is gone from the store');
 
+    // /admin opens the landing screen by redirecting (DECISIONS §62); signed in, the
+    // redirect goes to Needs review, and the session is renewed all the same.
     const admin = await hit('/admin', { headers: { Cookie: `srca.sid=${steps.afterMfa.value}` } });
-    assert.equal(admin.status, 200);
+    assert.equal(admin.status, 302);
+    assert.equal(new URL(admin.headers.get('location'), origin).pathname, '/admin/review');
     const renewed = sessionCookie(admin);
     assert.ok(renewed && hoursLeft(renewed) > 11.9, 'rolling: each request renews the 12 hours');
   });
