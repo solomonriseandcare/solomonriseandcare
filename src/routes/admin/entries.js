@@ -103,7 +103,7 @@ const DECISIONS = {
   },
   withdraw: {
     heading: 'Withdraw this approved entry',
-    explain: 'Its numbers leave the results straight away, and the check-ins it covered go back to due or overdue. Photos and any story made from it stay as they are; to take a person’s photo or story off the website, record a consent withdrawal in People & consent.',
+    explain: 'Its numbers leave the results straight away, and the check-ins it covered go back to due or overdue. Photos and any story made from it stay as they are; to take a person’s photo or story off the website, open their consent record (from the photo or the story) and record a withdrawal.',
     field: 'reason',
     label: 'Why is it withdrawn?',
     help: 'For example “The attendance number was for the wrong month.” Kept in the activity history. Up to 2000 characters.',

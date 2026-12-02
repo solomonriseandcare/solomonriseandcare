@@ -36,7 +36,7 @@ const METHOD_LABELS = {
 const HIDDEN_LABELS = {
   deleted: 'Deleted from the library',
   internal: 'Kept internal: never shown on the website',
-  waiting_review: 'Waiting for review in Field entries',
+  waiting_review: 'Waiting in Projects → To review',
   rejected: 'Rejected in review',
   people_unknown: 'Nobody has said yet whether people are in it',
   example_hidden: 'Example photo, hidden while example data is switched off',
