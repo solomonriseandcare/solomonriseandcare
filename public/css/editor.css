@@ -431,28 +431,45 @@ html.cms-editing .page-hero__intro:empty::before {
 }
 
 /* ---------------------------------------------------------------------------------
- * Image framing (DECISIONS §62, editor.js framingControls): the picture with the point
- * kept in view, two sliders, and three common crops drawn the way the site crops.
+ * Image framing (DECISIONS §62; framing.js, shared by the Website editor's picture
+ * panel, a project's Website section and Projects on the website): the picture with
+ * the point kept in view (click, drag or arrow keys), Across and Down, Centre, and
+ * previews in the shapes the place uses. editor.css is linked on every admin page.
  */
 
 .editor-framing {
-  margin: 1.25rem 0 0;
-  padding: 1rem 0 0;
+  margin: 0.5rem 0 1rem;
+  padding: 0;
   border: 0;
-  border-top: 1px solid var(--line);
+  min-width: 0;
 }
+.editor-framing > legend {
+  padding: 0;
+}
+.editor-image__now {
+  margin: 0;
+}
+/* The pad is exactly the picture's size (the point is a % of it), at most 18rem tall. */
 .editor-framing__pad {
   position: relative;
-  max-width: 20rem;
+  width: fit-content;
+  max-width: 100%;
   margin: 0.5rem 0;
+  border-radius: 8px;
   cursor: crosshair;
   touch-action: none;
   user-select: none;
 }
+.editor-framing__pad:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
 .editor-framing__img {
   display: block;
-  width: 100%;
+  width: auto;
+  max-width: 100%;
   height: auto;
+  max-height: 18rem;
   border-radius: 8px;
   pointer-events: none;
 }
@@ -466,11 +483,22 @@ html.cms-editing .page-hero__intro:empty::before {
   transform: translate(-50%, -50%);
   pointer-events: none;
 }
+/* With the usual framing the ring shows where the place puts it, dashed. */
+.editor-framing__pad.is-usual .editor-framing__marker {
+  border-style: dashed;
+}
+.editor-framing__words {
+  margin: 0 0 0.25rem;
+  font-weight: 600;
+}
+.editor-framing__buttons {
+  margin: 0.25rem 0 0.5rem;
+}
 .editor-framing__sliders {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: 0.25rem 0.75rem;
+  gap: 0 0.75rem;
   max-width: 20rem;
 }
 .editor-framing__sliders input[type='range'] {
@@ -478,36 +506,45 @@ html.cms-editing .page-hero__intro:empty::before {
   min-height: 2.75rem;
   accent-color: var(--ink);
 }
+.editor-framing__previews-title {
+  margin: 0.75rem 0 0.25rem;
+}
 .editor-framing__crops {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 0.75rem;
-  margin: 0.75rem 0 0.25rem;
+  margin: 0 0 0.25rem;
 }
 .editor-framing__crop {
+  max-width: 100%;
   margin: 0;
 }
-.editor-framing__crop img {
-  display: block;
-  object-fit: cover;
-  border-radius: 6px;
+/* The figure's width and the box's aspect-ratio come from framing.js (the shape the
+   site crops to). */
+.editor-framing__crop-box {
+  width: 100%;
+  overflow: hidden;
   border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--media-bg, #e9eef0);
 }
-.editor-framing__crop--wide img {
-  width: 9rem;
-  height: 3rem;
+.editor-framing__crop--round .editor-framing__crop-box {
+  border-radius: 50%;
 }
-.editor-framing__crop--card img {
-  width: 6rem;
-  height: 4.5rem;
-}
-.editor-framing__crop--square img {
-  width: 4.5rem;
-  height: 4.5rem;
+.editor-framing__crop-box img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .editor-framing__crop figcaption {
   color: var(--muted);
+  font-size: 0.875rem;
+}
+/* A project's cover framing while "No cover" is chosen, and the like. */
+.media-framing[hidden] {
+  display: none;
 }
 
 /* An earlier version's framing, in the version list (DECISIONS §62). */
@@ -798,9 +835,6 @@ html.cms-editing .page-hero__intro:empty::before {
   font-weight: 700;
   cursor: pointer;
 }
-.editor-framing-wrap {
-  margin-top: 0.5rem;
-}
 
 /* Pictures (prototype .imgs) */
 .editor-image__tools {
@@ -1019,6 +1053,26 @@ html.cms-editing .page-hero__intro:empty::before {
 }
 .web-projects__thumb--none {
   background: var(--sand);
+}
+.web-projects__pic {
+  width: 1%;
+}
+.web-projects__frame {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  margin-top: 0.25rem;
+  white-space: nowrap;
+}
+/* The framing dialog's sliders are not text boxes (.editor-dialog input above). */
+.editor-dialog input[type='range'] {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.web-frame-dialog .editor-framing__pad {
+  max-width: 100%;
 }
 .web-projects__card {
   width: 100%;

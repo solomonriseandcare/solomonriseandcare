@@ -364,14 +364,14 @@ async function mediaInfo(conn, rows) {
   const media = await conn('media as m')
     .leftJoin('v_media_public_usable as u', 'u.media_id', 'm.id')
     .whereIn('m.id', ids)
-    .select('m.id', 'm.kind', 'm.alt_text', 'm.width', 'm.height', 'm.deleted_at', db.raw('(u.media_id is not null) as usable'));
+    .select('m.id', 'm.kind', 'm.alt_text', 'm.width', 'm.height', 'm.focal_x', 'm.focal_y', 'm.deleted_at', db.raw('(u.media_id is not null) as usable'));
   return new Map(media.map((m) => [m.id, m]));
 }
 
 function imageOf(mediaId, decl, media) {
   if (!mediaId) {
     const src = decl?.default?.src ?? null;
-    return { src, thumbSrc: src, isIllustration: Boolean(src), usable: true, libraryAlt: null };
+    return { src, thumbSrc: src, isIllustration: Boolean(src), usable: true, libraryAlt: null, ownFocal: null };
   }
   const m = media.get(mediaId);
   return {
@@ -383,6 +383,8 @@ function imageOf(mediaId, decl, media) {
     width: m?.width ?? null,
     height: m?.height ?? null,
     kind: m?.kind ?? null,
+    // The picture's own framing (DECISIONS §62), used here while this place has none.
+    ownFocal: m?.focal_x != null && m?.focal_y != null ? { x: m.focal_x, y: m.focal_y } : null,
   };
 }
 

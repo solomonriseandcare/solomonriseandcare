@@ -8,12 +8,17 @@
 // pins.setProjectFeature, which publishes the pin at once; until the project has an
 // approved entry the public map keeps it hidden (listPublicPins' gate), and the list
 // says so. The tour order is map_pins.tour_order (pins.reorderPins).
+//
+// The picture each project's cards show (its cover, else its newest approved photo)
+// can be framed here too (Julian, 2026-12-02; DECISIONS §62): the picture's own
+// framing, as the project page's Website section sets it (projects.setPictureFraming).
 
 import db from '../db.js';
 import { can } from '../middleware/roles.js';
 import { HttpError } from '../middleware/errors.js';
 import { reorderPins, setProjectFeature } from './pins.js';
-import { setProjectShown } from './projects.js';
+import { setPictureFraming, setProjectShown } from './projects.js';
+import { clearCache as clearCmsCache } from './cms.js';
 
 export const CARD_TEXT_MAX = 280;
 
@@ -31,6 +36,7 @@ const exampleVisible = (column) => db.raw('(srca_show_example_data() or not ??)'
  * Every project, by name, with what Projects on the website shows.
  * @param {{trx?: import('knex').Knex.Transaction}} [opts]
  * @returns {Promise<Array<{id: number, name: string, updatedAt: Date, thumbMediaId: string|null,
+ *   thumbFocal: {x: number, y: number}|null, thumbIsCover: boolean,
  *   showOnWebsite: boolean, onMap: boolean, pinId: number|null, pinStatus: string|null,
  *   pinUpdatedAt: Date|null, cardText: string, tourOrder: number|null, mapBlockers: string[],
  *   waitingForEntry: boolean}>>}
@@ -41,6 +47,7 @@ export async function listWebsiteProjects({ trx } = {}) {
     .leftJoin('project_versions as pv', 'pv.id', db.raw('coalesce(p.draft_version_id, p.published_version_id)'))
     .leftJoin('v_media_public_usable as cu', 'cu.media_id', 'pv.cover_media_id')
     .leftJoin('v_project_latest_photo as lp', 'lp.project_id', 'p.id')
+    .leftJoin('media as tm', 'tm.id', db.raw('coalesce(cu.media_id, lp.media_id)'))
     .leftJoin('v_project_progress as pg', 'pg.project_id', 'p.id')
     .leftJoin('map_pins as mp', (j) => j.on('mp.project_id', 'p.id').andOnNull('mp.deleted_at'))
     .leftJoin('map_pin_versions as v', 'v.id', db.raw('coalesce(mp.draft_version_id, mp.published_version_id)'))
@@ -54,6 +61,8 @@ export async function listWebsiteProjects({ trx } = {}) {
       'p.public_lat',
       'cu.media_id as cover_id',
       'lp.media_id as latest_id',
+      'tm.focal_x as thumb_fx',
+      'tm.focal_y as thumb_fy',
       'pg.public_approved_report_count as approved',
       'mp.id as pin_id',
       'mp.status as pin_status',
@@ -70,6 +79,8 @@ export async function listWebsiteProjects({ trx } = {}) {
       name: r.name,
       updatedAt: r.updated_at,
       thumbMediaId: r.cover_id ?? r.latest_id ?? null,
+      thumbFocal: r.thumb_fx != null && r.thumb_fy != null ? { x: r.thumb_fx, y: r.thumb_fy } : null,
+      thumbIsCover: Boolean(r.cover_id),
       showOnWebsite: Boolean(r.is_published),
       onMap: r.pin_status === 'published',
       pinId: r.pin_id == null ? null : Number(r.pin_id),
@@ -90,9 +101,11 @@ function stale(name) {
 }
 
 /**
- * Save one project's website switches and card text; live at once.
+ * Save one project's website switches, card text and the framing of the picture its
+ * cards show; live at once.
  * @param {number} projectId
  * @param {{showOnWebsite?: boolean, onMap?: boolean, cardText?: string,
+ *   framing?: {mediaId: string, focalX: number|null, focalY: number|null},
  *   expectedUpdatedAt?: string|Date, expectedPinUpdatedAt?: string|Date|null}} input
  * @param {{req?: object, user?: object}} [opts]
  * @returns {Promise<{changed: boolean}>}
@@ -128,6 +141,13 @@ export async function saveProjectWebsite(projectId, input, { req, user } = {}) {
     // once, hidden publicly until an approved entry; off = back to draft, text kept.
     const out = await db.transaction((trx) => setProjectFeature(trx, row.id, { featured: onMap, cardText }, { req, user: actor }));
     changed = changed || out.changed;
+  }
+  // The framing, only onto the picture the screen showed (not one changed since).
+  if (input.framing && input.framing.mediaId === row.thumbMediaId) {
+    const { focalX, focalY } = input.framing;
+    const framed = await db.transaction((trx) => setPictureFraming(trx, row.thumbMediaId, focalX, focalY, { req, user: actor, reason: 'Framing set in Projects on the website' }));
+    if (framed) clearCmsCache();
+    changed = changed || framed;
   }
   return { changed };
 }

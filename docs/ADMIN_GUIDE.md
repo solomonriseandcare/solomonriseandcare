@@ -149,7 +149,7 @@ In **Website**:
 - **Show on the website**: off means archived: hidden from the website, kept here.
 - **Featured on the home page map**: the project becomes a numbered stop on the home page's map tour, with its own card. It appears once the project has a location and at least one approved entry.
 - **Card text on the map**: one short sentence for that card.
-- **Cover picture**: choose one of this project's approved photos, or upload one. **Framing of the cover** lets you choose the part of the picture that must stay in view when it is cropped.
+- **Cover picture**: choose one of this project's approved photos, or upload one. **What stays in view** lets you choose the part of the picture that must stay in view where the project's cards and its banner crop it (the map tour's card shows the newest approved photo instead), as in the Website editor: click or drag on the picture, or use the arrow keys. It follows the picture you choose, so a new cover can be framed before you save. The framing belongs to the picture, so it is the same wherever the picture appears.
 
 The order of the map tour is in **Website → Projects on the website**.
 
@@ -222,11 +222,11 @@ Parts marked **From projects** (impact numbers, the map, project cards) come fro
 
 In the panel, choose **Upload a picture**, or **choose one already uploaded** (any approved website or project photo). Describe the picture for people who can't see it, or mark it as decorative if it adds nothing to the words. Only photos whose people agreed to share them can go on the website.
 
-**Framing**: banners and cards crop a picture to fit, so faces can be cut off. Under **Framing**, click on the picture where it must stay in view, or use the **Across** and **Down** sliders. Small previews show it as a banner, a card and a square. **Use the usual framing** goes back to the original.
+**What stays in view** (framing): banners and cards crop a picture to fit, so faces can be cut off. The panel shows the picture with a ring on it, for the picture on the page now and straight after you upload or choose one. Click or drag on the picture where it must stay in view, or select the picture and use the arrow keys (Shift and an arrow moves further, Home puts it back in the middle). The **Across** and **Down** sliders do the same. Small previews show the picture cropped the way this place crops it: a wide banner on a computer and on a phone, a circle, a portrait. **Centre** puts the ring in the middle; **Use the usual framing** goes back to the picture's own framing or this place's usual one. The framing is part of your draft: it shows in **Preview**, goes on the website with **Publish**, and **Activity history** can undo it.
 
 ### Projects on the website
 
-**Website → Projects on the website** lists every project with its **Show on website** and **On the map** switches and its map card text: the same switches as each project's Website section. The order of the home page's map tour is beside it: drag the stops, or use **Move up** and **Move down**. Choose **Save**: these changes go on the website at once.
+**Website → Projects on the website** lists every project with its **Show on website** and **On the map** switches and its map card text: the same switches as each project's Website section. **Framing** under a project's picture (its cover, or its newest approved photo) opens it with previews of its card and banner (and its map card, when it is the newest approved photo): choose what stays in view and **Done**. The order of the home page's map tour is beside it: drag the stops, or use **Move up** and **Move down**. Choose **Save**: these changes go on the website at once.
 
 ### Partners, documents and Give online
 

@@ -4141,7 +4141,7 @@ records the new decision and at its row in `docs/REQUIREMENTS_STATUS.md`.
 | §9.14 and §21.1 #12 CRUD on every table on the Data screen | Kept, as Data → Tables (admins); Data is now the insights area | §86 |
 | §9.9 People & consent; consent recorded per person on the phone (§10.4) | Staff record consent while reviewing an entry and in Stories; the consent page and its withdrawal stay | §74 |
 | §10 field app "three screens" (Appendix A), four update types, photos with consent questions | One projects screen, a project screen, Add entry with Photos, Entry or Story; To do, Your entries, Settings, Contact us; no questions about photos | §66 |
-| §9.6 / §21.2 admin-defined check-in plans (rule editor, templates, generator) | One line per project ("Ask for an entry every … starting …") that drives the field To do list; numbers move to the project's indicators | §70, §72 |
+| §9.6 / §21.2 admin-defined check-in plans (rule editor, templates, generator) | One line per project ("Ask for an entry every … starting …") that drives the field To do list; numbers move to the project's indicators. Since 2026-12-02 several check-ins per project, each with a type (Entry, Photos or Story) and how often, or once | §70, §72, §100 |
 | §9.6 numbers we count (metric definitions) | Tags & indicators; indicators chosen per project; Remove retires an indicator still in use | §70 |
 | §5.3 / §9.2 public progress bar from check-ins kept on schedule | A goal ("105 of 150 wash stations") or "Ongoing since 2025" | §71 |
 | §9.5 pin editor at `/admin/map` and "a published pin appears within 30 s" | Featured, card text and the cover in each project's Website section; the tour order in Website → Projects on the website | §73, §78 |
@@ -4182,7 +4182,7 @@ can be changed; the last column says where it is recorded and how hard it is to 
 | **Field phones receive the exact point and address** of every project their worker is assigned to, shelter projects included | §69 | Code; see `docs/THREAT_MODEL.md` §8 |
 | **Sign-in codes stay off** for field accounts (`require_mfa_for_field` kept in the database, gone from the screen) | §85 | Data → Tables → Settings |
 | **Field stories wait for consent in Projects → Stories**, not in To review; the Projects badge counts entries to review plus field stories waiting for consent | §73, §74, §75 | Code |
-| A new entry **links itself to the check-in it answers** (the earliest due or overdue one at or before its date that nothing covers yet), so To do clears without the worker choosing | §66, §72 | Code |
+| A new entry **links itself to the check-in it answers** (the earliest due or overdue one at or before its date that nothing covers yet; since 2026-12-02 one of its own type, Photos and Stories included), so To do clears without the worker choosing | §66, §72, §100 | Code |
 | The **generic table editor stays**, as Data → Tables (admins): privacy deletions and reference lists (§21.1 #12); **Delete** added to Contacts | §80, §86 | Code |
 | **To review** has a status filter (Waiting, Sent back, Approved; Waiting first) and a project filter; a project's Entries section links to it | §74 | Code |
 | The project page's **one Save is one request and one database transaction** across its sections, with the existing check that nobody else saved in between | §73 | Code |
@@ -4255,7 +4255,9 @@ above every `1.0.0-*` build, so phones replace their cached shell.
   at most one check-in: its oldest late one, else its next one due. Each row has the
   project's photo, its name, what is needed in two or three words ("Monthly update") and
   when; tapping it opens the Entry form for that project (or Fix). The list comes from the
-  admin's check-in line (§72); workers never see plans.
+  admin's check-in line (§72); workers never see plans. *Since §100 (Julian, 2026-12-02):
+  one row per check-in, as a project may have several, with the check-in's name and
+  type; a row opens that check-in's own form (Entry, Photos or Story), linked to it.*
 - **Your entries:** everything this worker sent, across projects, shown as **All** (the
   default), **Fix**, **Waiting** or **Approved**.
 - **Settings:** name and email (read only); text size (90 %, 100 % or 120 %); high
@@ -4585,43 +4587,14 @@ multi-rule editor).
   attendance") now means: the monthly line plus the project's indicators with
   attendance required.
 
-**Reversed by Julian, 2026-12-02** ("We like on the current admin dashboard that when
-creating check-ins, they're a little more detailed so that the admin can set different
-types of check-ins that happen at different intervals or maybe a one-time check-in. And
-then that should be reflected in the way that the field app functions specifically when
-adding an entry and viewing the to-do list"). The one line and "Save takes the other
-rules out of the plan" are gone; the rest of this section stands. The details below are
-*Claude's defaults (lane feat/checkins), to be confirmed*:
-
-- **Check-ins** is a short list, one row per check-in (rule): **Name**, **Type** (Entry,
-  Photos or Story: the field app form it opens), **How often** (once on a date, every
-  week, 2 weeks, month or 3 months; another schedule is kept "as now") and **Starting**
-  (**On** for a one-time one), with Remove and **+ Add a check-in** (at most 20). All rows
-  save in the page's one Save through the history-safe rule services
-  (`saveProjectCheckins`): an edit keeps past check-ins on an earlier version, Remove
-  keeps them too, every other rule stays. A new row's name follows its type and how often
-  ("Monthly update", "Photos every 3 months", "One-time story") until someone types one.
-- **No schema change:** `entry_type` keeps its four values, so the type is read from the
-  rule (`checkinFormOf`, and `checkinFormSql` for the database): Story is `story`;
-  Photos is a visit asking for at least one photo and nothing else; Entry is everything
-  else. The page writes each type's plain form (an Entry asks for no photo of its own);
-  an old rule keeps its other asks while its type stays, and its row says so.
-- **A one-time check-in added to an active project is today or later.** The generator
-  writes upcoming days only, so an earlier day would be saved but never asked; a new
-  project, or a planned one starting in the same Save, writes its past days (backfill).
-- **The field app:** To do has one row per check-in (its oldest late date, else its next
-  within 14 days; a check-in's dates are grouped by name and type, so an edited one is
-  still one row), with its type's icon and name; a row opens that check-in's own form,
-  linked. Add entry lists the project's late and due check-ins under "Due now" above the
-  three choices; a project shows a "Next:" list. A linked form names its check-in, asks
-  for the photos it needs (offline too) and has a × to unlink it. The bootstrap sends
-  each check-in's `ruleId`, `ruleName` and `form`.
-- **Auto-link by type:** a post without a check-in covers the earliest open due or late
-  check-in of its own form (an Entry never takes a Photos or Story check-in), on the
-  phone (`localCoverage`) and on the server (`autoLinkCheckin`), field team only.
-- **Removing a check-in keeps its late ones asked** (as before: a missed one counts until
-  it is sent or skipped). The redesigned admin has no Skip, so a removed check-in's late
-  date stays on To do until someone sends it: *open, for Julian*.
+**Reversed by Julian, 2026-12-02** (§100: "the admin can set different types of
+check-ins that happen at different intervals or maybe a one-time check-in"). A project
+now has several check-ins, each with a name, a type (Entry, Photos or Story) and how
+often, or once; the one line and "Save takes the other rules out of the plan" are gone,
+and To do shows each check-in's own name. The rest of this section stands: numbers are
+asked per project (§70), not per check-in; new projects start with one Monthly update and
+copy no template plan; the removed plan pages stay removed; the generator, skips and
+`v_checkins` are unchanged. The details and the defaults to confirm are in §100.
 
 ## 73. Projects: the area, one project page and one Save
 
@@ -6141,3 +6114,229 @@ choices marked *Claude's default* are to be confirmed by Julian. No migration ch
   unpublished example projects through the project page when fewer are), and checks
   that the list is no taller than the window whatever the data. Docs:
   `docs/ACCESSIBILITY.md`.
+
+## 100. Several check-ins per project, and picture framing, in the new admin (Julian, 2026-12-02)
+
+*Julian, 2026-12-02 morning*: "Let's go ahead and use the new admin dashboard and field
+app layout with a few things to consider. We like on the current admin dashboard that
+when creating check-ins, they're a little more detailed so that the admin can set
+different types of check-ins that happen at different intervals or maybe a one-time
+check-in. And then that should be reflected in the way that the field app functions
+specifically when adding an entry and viewing the to-do list. The other thing that we
+like is when editing the website and changing photos that it has the framing function so
+that we can choose what part of the photo is shown on the website." He also said "as for
+the decisions that you need from me, let's push those off for now": every choice marked
+*Claude's default* below waits for him, and nothing here is blocked on an answer.
+
+"The current admin dashboard" is the deployed admin before the redesign (`be23010`, with
+David's PR #8): its check-in rule form (a name, how often, the kind of update, photos
+needed, numbers) and its framing of pictures (§62). The redesign's layout stays (§75);
+these two things come into it. They were built in two lanes (`feat/checkins`,
+`feat/framing`), each checked by an independent reviewer who fixed what they found, and
+merged into `admin-field-redesign`. **No schema change and no migration:**
+`project_checkin_rules`, `checkins` and `project_checkin_rule_metrics` already hold
+several rules per project, and the four columns of `2026-12-01-website-image-framing.sql`
+(§62) hold the framing.
+
+### Check-ins: several per project, each with a type and how often, or once
+
+This reverses §72's one line and its Save taking every other rule out of the plan (§72
+says so). It keeps the numbers per project: what an Entry asks for is still **What
+workers report**, the project's indicators (§70), not a list per check-in as in the old
+rule form. *Claude's defaults (lane `feat/checkins`), to be confirmed:*
+
+- **Check-ins** (project page) is a short list, one row per check-in (rule): **Name**,
+  **Type** (Entry, Photos or Story: the field app form it opens), **How often** (once on a
+  date, every week, 2 weeks, month or 3 months; another schedule, such as yearly, is kept
+  "as now") and **Starting** (**On** for a one-time one), with **Remove** and **+ Add a
+  check-in** (at most 20). All rows save in the page's one Save through the history-safe
+  rule services (`saveProjectCheckins` in `src/services/checkins.js`): an edit changes only
+  the check-ins still to come (past ones keep an earlier, inactive copy of the rule, with
+  its numbers), Remove keeps its past check-ins too, and every other rule stays. A new
+  row's name follows its type and how often ("Monthly update", "Photos every 3 months",
+  "One-time story") until someone types one. A one-time check-in field staff already sent
+  can only be renamed. New projects start with one Monthly update (§72).
+- **The type is read from the rule** (no schema change: `entry_type` keeps its four
+  values; `checkinFormOf`, and `checkinFormSql` for the database): Story is `story`;
+  Photos is a visit asking for at least one photo and nothing else; Entry is everything
+  else. The page writes each type's plain form (an Entry asks for no photo of its own);
+  an old rule keeps its other asks while its type stays, and its row says so.
+- **A one-time check-in added to an active project is today or later** ("Choose today
+  (…) or a later day"). The generator writes upcoming days only, so an earlier day would
+  be saved but never asked. A new project, or a planned one switched to active in the
+  same Save, still accepts a past day, because that Save writes its past days (backfill).
+  Moving an existing open one-time check-in to a past day works, as before.
+- **What workers are asked now**, under the list, shows each check-in's late, due or next
+  date as saved.
+- **Checks:** the Save needs `projects.edit` and the CSRF token (a viewer gets 403), and
+  takes only each row's name, type, how often, starting day and remove; a check-in id from
+  another project, or an earlier copy, is refused (409). Adding a check-in works without
+  JavaScript (a blank "Add a check-in" row, added when it has a name).
+
+### The field app follows them: To do and Add entry (field app 2.1.0)
+
+- **To do** has one row per check-in: its oldest late date, else its next one due in the
+  next 14 days, with its type's icon and its name as the admin wrote it ("Monthly
+  update", "Quarterly photos"; the schedule's words only when it has none), after the
+  entries sent back to fix. A check-in's dates are grouped by name and type, so an edited
+  one is still one row. A row opens that check-in's own form (Entry, Photos or Story),
+  linked to it.
+- **Add entry** lists the project's open check-ins first, as big rows under **Due now**
+  (or **Coming up** when none is due yet), each opening its form linked to it; the three
+  choices Photos, Entry and Story stay below ("Or add something new").
+- **A project** shows a small **Next:** list under its Entries heading, the same rows.
+- **A linked form** names its check-in under "For {project}" ("Monthly update · Due 5
+  Dec"), asks for the photos it needs (checked on the phone, offline too), and has a ×
+  ("Not for Monthly update") that sends the post without the link. A link to a check-in
+  of another type is ignored.
+- Everything is built on the phone from the last sync (the bootstrap sends each
+  check-in's `ruleId`, `ruleName` and `form`; older servers' `name` is still read), so it
+  works offline. Rows and the × are 48 px targets (`var(--tap)`). New words are in
+  `public/field/strings.json` in English and the Pijin draft ("Due now" / "Taem nao",
+  "Next:" / "Nekis:").
+
+### Auto-link by type
+
+A post sent without a check-in (from the three choices, or after the ×) covers the
+earliest open due or late check-in **of its own type** at or before its date: an Entry
+never takes a Photos or Story check-in, and Photos and Stories now link too (before, only
+Entries did). The phone (`localCoverage` in `public/field/todo.js`) and the server
+(`autoLinkCheckin` in `src/services/sync.js`) agree, and only for people on the project's
+field team (§98).
+
+### Picture framing in the Website editor and the project screens
+
+The deployed admin framed pictures in the old editor's picture panel and in Photos & files.
+The redesign kept the data and the public rendering (§62, §75, §78) but folded the
+control under a closed "Framing" at the foot of the panel, showed three generic crops,
+had no keyboard way on the picture, and a project's new cover could only be framed after
+saving it. Now (lane `feat/framing`):
+
+- **One control, three places** (`public/js/admin/framing.js` `framingControl`, its
+  `wireFraming` form version and `framingPad`): the Website editor's picture panel, a
+  project's Website section, and Projects on the website. It shows the picture with a
+  ring on the point kept in view (click or drag; once selected, the arrow keys move it by
+  1%, Shift by 10%, Home centres it; `role="application"` so screen readers pass the keys
+  through), **Centre**, **Use the usual framing**, the **Across** and **Down** sliders (the
+  plain keyboard and screen reader way; number boxes on the project page, which works
+  without JavaScript), where the point is in words (read out once a move settles), and
+  previews in the **shapes that place uses**, measured on the public site at 1440 and 390
+  px: page banners 16:3 on a computer and 3:2 on a phone; Home's picture a computer and a
+  phone screen; About's history photo a circle; the founders 4:5; people in lists a
+  circle; a project's cover its card (5:3) and its banner (16:3, 3:2), and a project's
+  newest approved photo (no cover) the map card on a phone (23:10) as well: the map
+  tour's card never shows the cover (`services/pins.js`: the pin's own photo, else the
+  newest approved one). Logos (the site's, partners') are shown whole, never cropped, so
+  they have no framing. Positions and shapes go through the CSSOM (the CSP allows no style
+  attributes).
+- **Website editor.** The picture on the page now is drawn as the control, open, under
+  "What stays in view", before **Change the picture** (Upload a picture, choose one
+  already uploaded, See all pictures) and the description for screen readers. After an
+  upload or a choice, the new picture is drawn at once and takes focus, so the arrow keys
+  frame it straight away; a new picture (or the original illustration again) starts from
+  the usual framing (§62). The page in the middle follows every move; the framing is part
+  of the draft (`content_versions.focal_*`), shows in Preview at both widths, goes live
+  with Publish (the summary says "framed …"), and **Undo** in Activity history restores
+  the version before, framing included.
+- **The usual framing is shown as it will be.** The block API now gives each picture's
+  own framing (`image.ownFocal`, from `media.focal_*`); without one, the editor measures
+  the place's default on the page itself (a hidden copy of the picture beside it,
+  `editor-overlay.js` `usualFocal`), so a banner's hand-tuned default (`site.css`) shows
+  as such. The ring is dashed while the usual framing applies. The page preview of "usual"
+  uses the picture's own framing too (before, it dropped it).
+- **A project's Website section.** The framing follows the picture chosen, a new cover or
+  an upload included (each choice carries its picture and own framing), and is saved onto
+  that picture in the same Save: the form names it (`coverFramingFor`), and the server
+  frames only that picture, never another (without JavaScript: the selected picture's,
+  as before). "No cover" hides it and sends nothing.
+- **Projects on the website.** Each project's picture (its cover, else its newest
+  approved photo: the one its cards show) has **Framing** under it: a dialog with the
+  control and its card and banner previews (and its map card, for a newest photo);
+  **Done** fills the row's hidden fields and the thumbnail follows; **Save** frames the
+  picture with the rest, live at once. Without JavaScript, Framing is a link to the
+  project's Website section.
+- **The picture's own framing** is set by one service, `projects.setPictureFraming`
+  (both project screens; audited as `media.update` with its reason, as Photos & files
+  was), and both screens clear the content cache after saving, so public pages show it
+  at once rather than within 30 s.
+- **No schema change and no migration**: the four columns of
+  `2026-12-01-website-image-framing.sql` (§62) hold everything.
+
+### Choices made while building, reviewing and merging (*Claude's defaults, to be confirmed*)
+
+- **A new one-time check-in on an active project must be today or later** (check-ins
+  reviewer). Refusing the row was chosen over making the generator write past one-time
+  days, because the generator's rule is that a change never creates a check-in that is
+  already late. A new project, or a planned one switched to active in the same Save,
+  still accepts a past day, since those Saves write their past days anyway; moving an
+  existing open one-time check-in to a past day still works, as before.
+- **The phone groups a check-in's dates by name and type** (check-ins reviewer). It keeps
+  an edited check-in, whose past dates sit on an earlier copy of the rule, as one To do
+  row. The cost: two check-ins with the same name and type on one project are shown one
+  date at a time.
+- **Where the reversal is written** (check-ins reviewer, then the merge). The lane wrote
+  it as an amendment at the end of §72 to avoid clashing over the next section number;
+  at the merge the details moved here and §72 points to this section.
+- **The old Photos & files framing screen is not brought back** (framing reviewer): the
+  redesign removed that screen, and the new admin frames pictures where they are chosen
+  (the Website editor, a project's Website section, Projects on the website).
+- **The map tour card shows the pin's own photo or the newest approved photo, never the
+  cover** (framing reviewer). The wording and previews were fixed to match that, not the
+  public behaviour: which picture the tour shows is outside this request.
+- **Activity history says a website picture's framing on each side** (framing reviewer),
+  in the editor's words ("Framing: the usual", or "Framing: towards the left: 30% across,
+  …"), and "The original illustration" or "No picture" instead of "Empty", so an undoable
+  framing-only change no longer looks like nothing changed. No schema change: the audit
+  snapshots already store `focalX` and `focalY`.
+- **Numbering** (framing reviewer, then the merge): the framing lane wrote its section as
+  §99, which the release verification fixes had taken meanwhile; it is part of this
+  section, and the references in `docs/ADMIN_NAVIGATION.md`, `docs/REDESIGN_HANDOVER.md`
+  and `tests/e2e/website-framing.desktop.spec.js` say §100.
+- **The merge kept both changes to `tests/e2e/a11y-staff.desktop.spec.js`:** the 14
+  listed projects of §99 and the framing screens (the picture panel's framing, and the
+  Framing dialog on Projects on the website), with a 6-minute limit for the longer walk.
+
+### Known limits and questions pushed off for Julian
+
+- **A removed check-in's late dates stay asked.** When a check-in is removed, or its type
+  changes, its late dates stay on the field team's To do and in "What workers are asked
+  now" until someone sends them (as before this request: a missed check-in counts until
+  it is sent or skipped). The redesigned admin has no Skip and no "remove past
+  check-ins", so an admin cannot clear them. *Open, for Julian.*
+- **Late on the phone, "Due now" in the admin.** The phone shows Late for any date before
+  today, while the admin's "What workers are asked now" and the server's To do say "Due
+  now" until the 7-day overdue window ends (older than this request).
+- **The server's own To do** (bootstrap `todo`) groups by rule id, the phone by name and
+  type. Field app 2.1.0 and the 2.0.x shells build To do on the phone, so the server's
+  list is not shown anywhere.
+- **An Entry check-in that also asks for photos can't be set in the editor**: it would
+  need a schema change. Old rules that ask for photos keep it, and their row says so.
+- `tests/api/contrast-field-screens.html` was not recaptured with the new rows; the axe
+  colour-contrast checks of the field accessibility walk (normal and high contrast) cover
+  To do, the "Due now" sheet, "Next:" and the linked form instead.
+- The previews are fixed shapes; a screen wider than 1440 px crops a banner wider still.
+- A picture's own framing (project screens) is a `media.update`: Activity history lists it
+  under Projects and has no Undo for it (Undo is for website changes, §84); set it back on
+  the same screen.
+- The arrow keys work once the picture is selected; in a screen reader's browse mode the
+  sliders (or number boxes) are the way.
+- Without JavaScript, the Framing link in Projects on the website frames only a cover (it
+  opens the project's Website section), not a newest approved photo.
+- On a phone, a swipe that starts on the large picture moves the ring instead of
+  scrolling the panel (`touch-action: none`, as before); it only changes the draft.
+
+### Tests
+
+- Check-ins: `tests/api/project-schedule.test.js` (several rules, types, Remove, a type
+  change, the refused past one-time day, the 409s), `project-page.test.js`,
+  `projects.test.js`, `field-bootstrap.test.js`, `field-forms.test.js` (auto-link by
+  type), `field-client.test.js` (To do, Due now, Next and both languages on the phone);
+  e2e `field-checkins.spec.js`, `offline.spec.js` (each Entry or Photos check-in posted
+  from its own form, offline), `a11y-staff.spec.js` (a linked form with its ×, To do and
+  the Due now rows in high contrast), `project-page.desktop.spec.js`,
+  `keyboard.desktop.spec.js`.
+- Framing: `tests/api/image-framing.test.js` (per place, Preview, Publish, Undo, the
+  picture's own framing in the block API, Projects on the website, the Activity entry),
+  `tests/api/project-page.test.js` (a new cover framed in the same Save),
+  `tests/e2e/website-framing.desktop.spec.js`, and the framing screens in
+  `tests/e2e/a11y-staff.desktop.spec.js`.

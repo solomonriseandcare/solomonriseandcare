@@ -10,6 +10,8 @@
 
 import db from '../db.js';
 import { ROLE_LABELS } from '../middleware/roles.js';
+import { REGISTRY_BY_KEY } from '../content/registry.js';
+import { framingWords } from './approvals-website.js';
 
 const TEXT_CLIP = 600;
 const NOTE_CLIP = 300;
@@ -26,29 +28,41 @@ function rolesText(roles) {
   return main !== 'field' && list.includes('field') ? `${text} + field app` : text;
 }
 
-/** One side of a website part's change: its text, or its picture and description. */
-function websiteSide(snap) {
+/**
+ * One side of a website part's change: its text, or its picture and description. For a
+ * picture also what it shows without one of its own (the original illustration, or
+ * nothing) and its framing in words (DECISIONS §62, the editor's version list wording):
+ * a change of framing alone shows the same picture on both sides.
+ * @param {object} snap
+ * @param {{none: string}|null} image null: not a picture part
+ */
+function websiteSide(snap, image = null) {
   if (!isObj(snap)) return null;
+  const framed = Number.isInteger(snap.focalX) && Number.isInteger(snap.focalY);
   return {
     text: snap.textValue != null ? clip(String(snap.textValue), TEXT_CLIP) : null,
     mediaId: snap.mediaId ?? null,
     altText: snap.altText ?? null,
     href: snap.href ?? null,
     versionNo: snap.versionNo ?? null,
+    noPicture: image && !snap.mediaId ? image.none : null,
+    framing: image ? (framed ? framingWords(snap.focalX, snap.focalY) : 'the usual') : null,
   };
 }
 
 async function websiteDetail(row) {
   const block = /^\d{1,15}$/.test(String(row.entity_id ?? ''))
-    ? await db('content_blocks').where({ id: Number(row.entity_id) }).first('page', 'label', 'block_type')
+    ? await db('content_blocks').where({ id: Number(row.entity_id) }).first('key', 'page', 'label', 'block_type')
     : null;
+  const isImage = block?.block_type === 'image';
+  const image = isImage ? { none: REGISTRY_BY_KEY.get(block.key)?.default?.src ? 'The original illustration' : 'No picture' } : null;
   return {
     kind: 'website',
     page: block?.page ?? null,
     part: block?.label ?? null,
-    isImage: block?.block_type === 'image',
-    before: websiteSide(row.before),
-    after: websiteSide(row.after),
+    isImage,
+    before: websiteSide(row.before, image),
+    after: websiteSide(row.after, image),
   };
 }
 

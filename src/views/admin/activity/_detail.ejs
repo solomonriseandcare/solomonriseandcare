@@ -22,8 +22,10 @@
     <% } else { %>
     <% if (side.text != null && side.text !== '') { %><p class="act-diff__text"><%= side.text %></p><% } %>
     <% if (side.mediaId) { %><p><img class="act-diff__img" src="/media/<%= side.mediaId %>?size=thumb" alt="<%= side.altText || 'The picture ' + label.toLowerCase() + ' this change' %>" width="160" height="120"></p><% } %>
+    <% if (side.noPicture) { %><p><%= side.noPicture %></p><% } %>
+    <% if (side.framing) { %><p class="muted">Framing: <%= side.framing %></p><% } %>
     <% if (side.href) { %><p class="muted">Link: <%= side.href %></p><% } %>
-    <% if ((side.text == null || side.text === '') && !side.mediaId && !side.href) { %><p class="muted">Empty</p><% } %>
+    <% if ((side.text == null || side.text === '') && !side.mediaId && !side.href && !side.noPicture) { %><p class="muted">Empty</p><% } %>
     <% } %>
   </div>
   <% } %>

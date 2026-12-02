@@ -124,8 +124,8 @@ test.describe('every admin screen, as each kind of staff account (§4)', () => {
 });
 
 test.describe('admin states a walk by links does not reach', () => {
-  test('the Website editor: a text part, a picture part, a list, Preview, documents, Projects on the website, and a project page with + Add team member open', async ({ page }, testInfo) => {
-    test.setTimeout(5 * 60_000);
+  test('the Website editor: a text part, a picture part and its framing, a list, Preview, documents, Projects on the website and a picture’s framing there, and a project page with + Add team member open', async ({ page }, testInfo) => {
+    test.setTimeout(6 * 60_000);
     const log = scanLog(testInfo);
     const problems = [];
     await signIn(page, 'admin');
@@ -149,6 +149,14 @@ test.describe('admin states a walk by links does not reach', () => {
     problems.push(...(await checkScreen(page, log, 'Website, Preview at phone width', { focus: false })));
     await preview.locator('[data-preview-close]').click();
     await expect(preview).toBeHidden();
+
+    // A picture's framing, open in the panel (Julian 2026-12-02; framing.js): the
+    // picture to click or move with the arrow keys, Centre, the sliders, the previews.
+    await page.goto('/admin/website?page=about');
+    await expect(frame.locator('html.cms-editing')).toHaveCount(1, { timeout: 15_000 });
+    await frame.locator('[data-cms-key="about.history.photo"]').click();
+    await expect(panel.locator('fieldset.editor-framing .editor-framing__pad')).toBeVisible();
+    problems.push(...(await checkScreen(page, log, 'Website, a picture part with its framing')));
 
     // A list: no drag needed, Move up and Move down do it (2.5.7).
     await page.goto('/admin/website?page=donate');
@@ -190,6 +198,10 @@ test.describe('admin states a walk by links does not reach', () => {
     const list = await page.locator('[data-web-pages]').evaluate((el) => ({ height: el.getBoundingClientRect().height, window: innerHeight }));
     expect(list.height, `the page list (${Math.round(list.height)} px) fits in the ${list.window} px window`).toBeLessThanOrEqual(list.window - 12);
     problems.push(...(await checkScreen(page, log, 'Website, Projects on the website')));
+    await page.locator('button.web-projects__frame').first().click();
+    await expect(page.locator('dialog.web-frame-dialog')).toBeVisible();
+    problems.push(...(await checkScreen(page, log, 'Website, Projects on the website, a picture’s framing')));
+    await page.locator('dialog.web-frame-dialog').getByRole('button', { name: 'Cancel' }).click();
 
     // Map & featured projects went (brief 2.13): a project's page has the satellite
     // picker and the "+ Add team member" list instead.

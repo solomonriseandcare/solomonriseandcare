@@ -654,10 +654,6 @@
   padding-top: 1rem !important;
   border-top: 1px solid var(--line) !important;
 }
-.proj-framing.is-off .editor-framing__pad,
-.proj-framing.is-off .editor-framing__crops {
-  opacity: 0.4;
-}
 .proj-framing .media-framing__fields {
   display: flex;
   flex-wrap: wrap;
@@ -666,63 +662,7 @@
 .proj-framing .media-framing__fields .field {
   max-width: 14rem;
 }
-/* the framing pad and crops (as editor.css draws them for the Website editor) */
-.proj-framing .editor-framing__pad {
-  position: relative;
-  max-width: 20rem;
-  margin: 0.5rem 0;
-  cursor: crosshair;
-  touch-action: none;
-  user-select: none;
-}
-.proj-framing .editor-framing__img {
-  display: block;
-  width: 100%;
-  height: auto;
-  border-radius: 8px;
-  pointer-events: none;
-}
-.proj-framing .editor-framing__marker {
-  position: absolute;
-  width: 1.75rem;
-  height: 1.75rem;
-  border: 3px solid #fff;
-  border-radius: 50%;
-  box-shadow: 0 0 0 2px var(--ink), 0 2px 8px rgb(4 30 38 / 0.45);
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-}
-.proj-framing .editor-framing__crops {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 0.75rem;
-  margin: 0.75rem 0 0.25rem;
-}
-.proj-framing .editor-framing__crop {
-  margin: 0;
-}
-.proj-framing .editor-framing__crop img {
-  display: block;
-  object-fit: cover;
-  border-radius: 6px;
-  border: 1px solid var(--line);
-}
-.proj-framing .editor-framing__crop--wide img {
-  width: 9rem;
-  height: 3rem;
-}
-.proj-framing .editor-framing__crop--card img {
-  width: 6rem;
-  height: 4.5rem;
-}
-.proj-framing .editor-framing__crop--square img {
-  width: 4.5rem;
-  height: 4.5rem;
-}
-.proj-framing .editor-framing__crop figcaption {
-  color: var(--muted);
-}
+/* the framing pad, Centre and the crops: editor.css (framing.js, shared) */
 
 /* Save at the bottom: always in reach. The page keeps room for it when the keyboard
    or a jump scrolls something into view, so the bar never covers what has focus
