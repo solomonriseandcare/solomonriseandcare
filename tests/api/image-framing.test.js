@@ -138,7 +138,7 @@ describe('approval: the admin sees framing in the comparison', () => {
       assert.match(review.text, /<script type="module" src="\/js\/admin\/review-compare\.js\?v=[0-9a-f]+"><\/script>/);
 
       const page = await request.post('/admin/website/review/approve').set('Cookie', people.admin.cookie).type('form').send({ _csrf: people.admin.csrf, page: 'About', keys: KEY }).expect(303);
-      assert.equal(page.headers.location, '/admin/review');
+      assert.equal(page.headers.location, '/admin/website/review');
       cms.clearCache();
       assert.equal(imgClass((await request.get(PAGE).expect(200)).text), 'page-hero__bg-img cms-framed cms-fx-80 cms-fy-20');
     } finally {

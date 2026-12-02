@@ -21,7 +21,7 @@
 <p class="board-waiting" data-card="applications-to-review">
   <a href="/admin/board?waiting=1"><strong data-waiting-count><%= waiting.applications %></strong> <%= waiting.applications === 1 ? 'application' : 'applications' %> waiting for your <%= canManage ? 'decision' : 'review' %></a><% if (waiting.examplesLeftOut) { %>
   <span class="field__help">The list also shows <%= waiting.examplesLeftOut %> example <%= waiting.examplesLeftOut === 1 ? 'application' : 'applications' %>, not counted here because example data is hidden.</span><% } %><% if (waiting.progressReports) { %>
-  · <a href="/admin/review?type=university_progress_reports"><%= waiting.progressReports %> progress <%= waiting.progressReports === 1 ? 'report is' : 'reports are' %> waiting for your review</a><% } %>
+  · <a href="/admin/board?status=approved"><%= waiting.progressReports %> progress <%= waiting.progressReports === 1 ? 'report is' : 'reports are' %> waiting for your review</a><% } %>
 </p>
 
 <section class="admin-section panel" aria-labelledby="board-money-title" data-board-totals>

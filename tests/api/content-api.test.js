@@ -390,7 +390,7 @@ describe('approval before publishing (§4 note 1, §8.5)', () => {
       .type('form')
       .send({ _csrf: people.admin.csrf, page: textBlock.page, keys: textBlock.key })
       .expect(303);
-    assert.equal(approved.headers.location, '/admin/review');
+    assert.equal(approved.headers.location, '/admin/website/review', 'back to the pages still waiting (Needs review was removed)');
     const row = await db('content_blocks').where({ key: textBlock.key }).first();
     assert.equal(row.approval_requested_at, null);
     assert.equal(row.published_by, people.admin.id);

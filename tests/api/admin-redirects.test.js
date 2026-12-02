@@ -9,7 +9,8 @@
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { createTestApp } from '../helpers/app.js';
 import { signedInCookie } from '../helpers/auth.js';
 import { inventory } from '../helpers/routes.js';
@@ -152,8 +153,40 @@ describe('in the app', () => {
   });
 
   test('only GET is redirected; a form posted to an old address is not found', async () => {
-    const res = await request.post('/admin/review').set('Cookie', admin.cookie).set('X-CSRF-Token', admin.csrf ?? '').type('form').send({});
-    assert.notEqual(res.status, 301);
+    const { body } = await request.get('/api/auth/session').set('Cookie', admin.cookie).expect(200);
+    const res = await request.post('/admin/review').set('Cookie', admin.cookie).set('X-CSRF-Token', body.csrfToken).type('form').send({});
+    assert.equal(res.status, 404, 'a POST is answered by the admin’s not-found page, never sent on');
+  });
+
+  test('no screen links or redirects to an address that now redirects', () => {
+    // A link to a removed screen works (301) but takes staff somewhere they did not
+    // choose: the board's "progress reports waiting" line and the website review's
+    // back link both landed on the Dashboard this way. Only rows that redirect today
+    // are checked; rows still waiting for their area's rebuild are the owner's to
+    // re-point when the old screen goes (MASTER_PLAN §3.2; the full scan is 3B's).
+    const active = activeRedirects(app);
+    const files = [];
+    const walk = (dir) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, e.name);
+        if (e.isDirectory()) walk(full);
+        else if (/\.(js|ejs)$/.test(e.name)) files.push(full);
+      }
+    };
+    walk(join(ROOT_DIR, 'src'));
+    walk(join(ROOT_DIR, 'public/js/admin'));
+    const skip = new Set([join(ROOT_DIR, 'src/admin/redirects.js')]);
+    const found = [];
+    for (const file of files) {
+      if (skip.has(file) || file.startsWith(join(ROOT_DIR, 'src/admin/redirects/'))) continue;
+      const text = readFileSync(file, 'utf8');
+      for (const m of text.matchAll(/["'`](\/admin\/[^"'`\s<>]*)/g)) {
+        const path = m[1].replace(/\$\{[^}]*\}/g, '1').replace(/<%[\s\S]*?%>/g, '1').split(/[?#]/)[0];
+        const row = matchLegacy(path);
+        if (row && active.has(row)) found.push(`${file.slice(ROOT_DIR.length + 1)}: ${m[1]} → ${row.from}`);
+      }
+    }
+    assert.deepEqual(found, []);
   });
 
   test('visitors are sent to sign in and field accounts refused, as for every admin page', async () => {
