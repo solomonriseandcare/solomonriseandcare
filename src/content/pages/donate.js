@@ -70,7 +70,21 @@ export const blocks = [
     default: 'Give online',
     maxLength: 40,
     required: true,
-    help: 'The button only appears when an online giving link is set in Settings.',
+    help: 'The button shows only while the address below is set.',
+  },
+  // The "Give online" address is a Donate page block (brief §2.4, §3), no longer a
+  // setting; the first boot of this code copies the old setting in once
+  // (src/content/first-values.js). Empty = no button.
+  {
+    key: 'donate.give_online.link',
+    page: PAGE,
+    section: 'How giving works',
+    label: 'Address the “Give online” button opens',
+    type: 'text',
+    default: '',
+    maxLength: 500,
+    format: 'https_url',
+    help: 'SRCA’s online giving page (for example a PayPal page), starting with https://. Leave it empty and the button is hidden.',
   },
   {
     key: 'donate.give_online.external_hint',
@@ -123,7 +137,7 @@ export const blocks = [
     default: 'No projects are featured yet, so your gift will go where it is needed most.',
     maxLength: 200,
     required: true,
-    help: 'The projects in step 1 are the ones featured on the home page map (Map & featured projects).',
+    help: 'The projects in step 1 are the ones featured on the home page map (Featured, in each project’s Website section).',
   },
   step('step_ways', 'Step 2 heading: ways to give', 'Ways to give'),
   {

@@ -15,6 +15,9 @@
 //     viewer gets the same 404 as anyone else for them. Which files those are is
 //     services/media.js BOARD_FILE_SQL, a mark that stays when the application or report
 //     is deleted or its files replaced, so this rule never fails open for them.
+//   * A field app help picture (kind help_picture, a Contact us attachment) is for the
+//     people who answer help messages: team.manage (admins), and the field worker who
+//     sent it. Other staff (editors, viewers) get the same 404 as anyone else.
 //   * A field-only account sees what the public sees plus pictures of its own work:
 //     its own uploads and the photos and covers of projects it is assigned to (§4
 //     "Field accounts see and post only to their assigned projects"). That is all the
@@ -24,12 +27,27 @@
 // Headers: a strong ETag (the stored SHA-256) with 304 for If-None-Match, the exact
 // stored Content-Type with nosniff, PDFs as attachments, and a CSP that sandboxes the
 // response: a seeded SVG or a PDF opened directly can never run script on this origin.
+//
+// Load (harden notes SB-3/F10). The request limit (1200 a minute per IP) treats a 10 MB
+// PDF like a thumbnail, so three more guards sit on the bytes:
+//   * a per-IP byte budget, 512 MB a minute (rateLimits.chargeMediaBytes), counted from
+//     the stored size before anything is read; 304s cost nothing;
+//   * at most 3 file reads at once (of the pool's 10 connections), so a burst of large
+//     downloads waits in line instead of starving sessions and pages of connections;
+//   * a small in-memory cache (64 MB) of public files' bytes, keyed by id and SHA-256,
+//     so the tour's photos and popular documents skip the database. The visibility check
+//     above still runs on every request, so a withdrawn photo stops being served the
+//     moment its change commits, exactly as before.
+// A public answer carries no cookie (the session is left untouched), so a shared cache
+// in front (a Cloudflare cache rule for /media/*, needs-julian.md) may keep it for the
+// same 5 minutes a browser may.
 
 import { Router } from 'express';
 import { z } from 'zod';
 import db from '../db.js';
 import { HttpError } from '../middleware/errors.js';
-import { media as mediaLimit } from '../middleware/rateLimits.js';
+import { createSemaphore } from '../middleware/concurrency.js';
+import { chargeMediaBytes, media as mediaLimit } from '../middleware/rateLimits.js';
 import { ADMIN_SITE_ROLES, can, hasRole } from '../middleware/roles.js';
 import { detectType, isBoardFile } from '../services/media.js';
 
@@ -45,16 +63,57 @@ const RESPONSE_CSP = "default-src 'none'; sandbox";
 
 const notFound = () => new HttpError(404, 'not_found', 'We could not find that file.');
 
+// At most this many reads of file bytes at once, per instance (see the top of the file).
+const blobReads = createSemaphore(3, { maxQueue: 200, timeoutMs: 15_000 });
+
+/**
+ * Public files' bytes, least recently used first out. Only public items go in, keyed by
+ * id, variant and SHA-256, so a replaced file is a different key and an item that
+ * stops being public is never looked up (the visibility check comes first).
+ */
+export const PUBLIC_BLOB_CACHE_BYTES = 64 * 1024 * 1024;
+const PUBLIC_BLOB_MAX_ITEM = 8 * 1024 * 1024;
+const publicBlobs = new Map(); // key → Buffer, in use order
+let publicBlobBytes = 0;
+
+function cachedBlob(key) {
+  const buf = publicBlobs.get(key);
+  if (buf) {
+    publicBlobs.delete(key);
+    publicBlobs.set(key, buf);
+  }
+  return buf ?? null;
+}
+
+function rememberBlob(key, buf) {
+  if (buf.length > PUBLIC_BLOB_MAX_ITEM || publicBlobs.has(key)) return;
+  publicBlobs.set(key, buf);
+  publicBlobBytes += buf.length;
+  for (const [k, b] of publicBlobs) {
+    if (publicBlobBytes <= PUBLIC_BLOB_CACHE_BYTES) break;
+    publicBlobs.delete(k);
+    publicBlobBytes -= b.length;
+  }
+}
+
+/** Empty the public-file cache (tests). */
+export function clearMediaCache() {
+  publicBlobs.clear();
+  publicBlobBytes = 0;
+}
+
 /**
  * Does a field-only account have a reason to see this item? Its own upload, a photo
  * from a post on a project it is assigned to, or the cover of such a project (the
- * field app's project thumbnails, services/sync.js getBootstrap).
+ * field app's project thumbnails, services/sync.js getBootstrap). Never one staff have
+ * deleted (final sweep BB-7): the field app never lists those, and staff keep theirs.
  */
 async function fieldUserMaySee(userId, mediaId) {
   const { rows } = await db.raw(
     `select exists (
        select 1 from media m
         where m.id = ?
+          and m.deleted_at is null
           and (m.uploaded_by = ?
                or exists (select 1 from field_reports r
                             join project_assignments pa on pa.project_id = r.project_id
@@ -98,15 +157,25 @@ router.get('/media/:id', mediaLimit, async (req, res) => {
       'm.id',
       'm.mime_type',
       'm.sha256',
+      'm.kind',
+      'm.uploaded_by',
+      'm.deleted_at',
       db.raw('(u.media_id is not null) as is_public'),
       db.raw('(b.media_id is not null) as has_data'),
       db.raw('(b.thumb is not null) as has_thumb'),
+      // Sizes from the values' headers, without reading them (TOAST keeps the length).
+      db.raw('octet_length(b.data) as data_bytes'),
+      db.raw('octet_length(b.thumb) as thumb_bytes'),
     );
   if (!meta?.has_data) throw notFound();
 
   let visibility = null;
   if (meta.is_public) visibility = 'public';
-  else if (req.user && hasRole(req.user, ...ADMIN_SITE_ROLES)) {
+  else if (meta.kind === 'help_picture') {
+    // Never public (media_help_pictures_private); Team → Field app help, or its sender
+    // while it is not deleted.
+    if (req.user && (can(req.user, 'team.manage') || (meta.uploaded_by != null && meta.uploaded_by === req.user.id && meta.deleted_at == null))) visibility = 'private';
+  } else if (req.user && hasRole(req.user, ...ADMIN_SITE_ROLES)) {
     if (can(req.user, 'board.view') || !(await isBoardFile(db, meta.id))) visibility = 'private';
   }
   else if (req.user && req.user.roles.length && (await fieldUserMaySee(req.user.id, meta.id))) visibility = 'private';
@@ -124,12 +193,40 @@ router.get('/media/:id', mediaLimit, async (req, res) => {
     'Content-Security-Policy': RESPONSE_CSP,
   });
 
-  if (matchesEtag(req.get('If-None-Match'), etag)) return res.status(304).end();
+  // A public answer is the same for everyone, so it goes out without a cookie (with no
+  // session to touch, express-session sets none) and a shared cache may keep it. Done
+  // only on the way out: an error page may still need the session.
+  const shareable = () => {
+    if (visibility === 'public') req.session = null;
+  };
 
-  const blob = await db('media_blobs')
-    .where({ media_id: meta.id })
-    .first(useThumb ? 'thumb as bytes' : 'data as bytes');
-  if (!blob?.bytes) throw notFound();
+  if (matchesEtag(req.get('If-None-Match'), etag)) {
+    shareable();
+    return res.status(304).end();
+  }
+
+  // The byte budget, before anything is read (see the top of the file).
+  const retryAfter = chargeMediaBytes(req, Number(useThumb ? meta.thumb_bytes : meta.data_bytes) || 0);
+  if (retryAfter !== null) {
+    const err = new HttpError(429, 'rate_limited', 'Too many attempts. Please wait a few minutes and try again.');
+    err.headers = { 'Retry-After': String(retryAfter) };
+    throw err;
+  }
+
+  const cacheKey = `${meta.id}:${useThumb ? 'thumb' : 'full'}:${meta.sha256}`;
+  let bytes = visibility === 'public' ? cachedBlob(cacheKey) : null;
+  if (!bytes) {
+    const blob = await blobReads.run(() =>
+      db('media_blobs')
+        .where({ media_id: meta.id })
+        .first(useThumb ? 'thumb as bytes' : 'data as bytes'),
+    );
+    bytes = blob?.bytes ?? null;
+    if (bytes && visibility === 'public') rememberBlob(cacheKey, bytes);
+  }
+  if (!bytes) throw notFound();
+  const blob = { bytes };
+  shareable();
 
   // The stored type, exactly (§11.4). A thumbnail has no type column of its own; the
   // browser re-encodes that make it (§8.4, §10.4) may pick JPEG or WebP, so its magic

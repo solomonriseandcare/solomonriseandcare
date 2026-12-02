@@ -5,7 +5,11 @@
 //   navigation          cache-first app shell: the app opens in airplane mode
 //   shell files         cache-first from srca-field-shell-v{version}
 //   /api/*              never touched: network only, because sync.js owns retries
-//   cover thumbnails    stale-while-revalidate, at most 60 entries
+//   photo thumbnails    stale-while-revalidate, at most 400 entries (project photos and
+//                       entry thumbnails, warmed by sync.js so project screens show
+//                       them offline)
+//   map tiles           never touched: another origin, and the provider's terms forbid
+//                       storing them (DECISIONS, the satellite map)
 //   anything else       the network, as if there were no worker
 //
 // Updates: a new worker installs its own shell cache and then WAITS. The page shows
@@ -17,26 +21,41 @@ import { APP_VERSION } from './version.js';
 import { runSync, SYNC_TAG, THUMB_CACHE } from './sync.js';
 
 const SHELL_CACHE = `srca-field-shell-v${APP_VERSION}`;
-const THUMB_MAX = 60;
+const THUMB_MAX = 400;
 const SHELL = [
   '/field/',
   '/field/app.js',
+  '/field/state.js',
+  '/field/screens-projects.js',
+  '/field/screens-forms.js',
+  '/field/screens-menu.js',
+  '/field/entries.js',
+  '/field/todo.js',
+  '/field/form-rules.js',
+  '/field/prefs.js',
+  '/field/icons.js',
   '/field/idb.js',
   '/field/sync.js',
   '/field/photo.js',
   '/field/photo-worker.js',
   '/field/minimap.js',
+  '/field/satmap.js',
+  '/field/tilemath.js',
+  '/field/location.js',
   '/field/ui.js',
-  '/field/tasks.js',
   '/field/strings.js',
+  '/field/strings.json',
   '/field/version.js',
   '/field/field.css',
+  '/field/satmap.css',
   '/field/manifest.webmanifest',
   '/field/icons/icon.svg',
   '/field/icons/icon-192.png',
   '/field/icons/icon-512.png',
   '/field/icons/icon-512-maskable.png',
   '/js/map/coastline.js',
+  // The top bar logo: the one-colour white mark of the admin dark bars (final sweep F23).
+  '/brand/v1/logo-icon-white.svg',
 ];
 const SHELL_PATHS = new Set(SHELL);
 

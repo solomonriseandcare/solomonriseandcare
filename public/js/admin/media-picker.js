@@ -7,29 +7,16 @@
 // refuse for lack of consent (§8.7). It can also upload a new image (resize.js), which
 // becomes a website image and is chosen at once.
 //
-// Two ways to use it:
-//
-// 1. No script of your own: a button names the field it fills.
-//      <input type="hidden" id="cover" name="coverMediaId" value="…">
-//      <img id="cover-preview" src="…" alt="" width="240" height="160" hidden>
-//      <button type="button" class="button" data-media-picker="#cover"
-//              data-media-picker-preview="#cover-preview"
-//              data-media-picker-title="Choose the cover photo">Choose from Photos &amp; files</button>
-//      <script type="module" src="<%= asset('/js/admin/media-picker.js') %>"></script>
-//    Choosing sets the field's value (a <select> gains the option if it lacks it),
-//    fires `input` and `change` on it, updates the preview <img>, and fires
-//    `media-picked` (detail: the item) on the button. data-media-picker-upload="false"
-//    hides the upload part (for viewers, who can't upload).
-//
-// 2. From a script:
+// Use it from a script (the website editor, a project's page):
 //      import { openMediaPicker } from '/js/admin/media-picker.js';
 //      const item = await openMediaPicker({ title: 'Choose an image', selectedId });
 //      // null when cancelled, else {id, label, altText, width, height, thumbUrl, url, kind, …}
+//    allowUpload: false hides the upload part (for viewers, who can't upload).
 //    requireDescription: true asks for the new image's description before its file,
-//    for screens whose picture has no description field of its own (the pin editor's
-//    card photo reads the library's): §8.7 refuses to publish an image without one, so
-//    asking here saves a trip to Photos & files. The website editor's image blocks
-//    carry their own description, so asking there too would be redundant entry (3.3.7).
+//    for screens whose picture has no description field of its own: §8.7 refuses to
+//    publish an image without one, so asking here saves a trip back. The website
+//    editor's image blocks carry their own description, so asking there too would be
+//    redundant entry (3.3.7).
 //
 // Accessibility: a modal <dialog> (focus stays inside, Escape cancels, focus returns
 // to the button that opened it); the pictures are one radio group, so arrow keys move
@@ -37,7 +24,7 @@
 // progress are announced in a live region. Styles are set through element.style so the
 // dialog needs nothing from the page's stylesheet beyond the shared admin classes.
 
-import { adminFetch, toast } from './shell.js';
+import { adminFetch } from './shell.js';
 import { kindOf, uploadToLibrary } from './resize.js';
 
 const SHOW_OPTIONS = [
@@ -313,7 +300,7 @@ export function openMediaPicker({ title = 'Choose an image', selectedId = null, 
       markChosen();
       uploadStatus.textContent = altText && !out.duplicate
         ? 'Uploaded and chosen.'
-        : `${out.duplicate ? 'It was already in Photos & files' : 'Uploaded'} and chosen. Describe it in Photos & files, or where you use it, so everyone can understand it.`;
+        : `${out.duplicate ? 'It was already uploaded' : 'Uploaded'} and chosen. Describe it where you use it, so everyone can understand it.`;
       grid.querySelector(`input[value="${CSS.escape(out.item.id)}"]`)?.focus();
     } catch (err) {
       uploadBar.hidden = true;
@@ -330,53 +317,13 @@ export function openMediaPicker({ title = 'Choose an image', selectedId = null, 
   return result;
 }
 
-// ---------------------------------------------------------------------------------
-// The no-script-of-your-own wiring: [data-media-picker] buttons
-
-function fillTarget(button, item) {
-  const target = document.querySelector(button.dataset.mediaPicker);
-  if (target) {
-    if (target instanceof HTMLSelectElement && ![...target.options].some((o) => o.value === item.id)) {
-      target.append(new Option(item.label ?? 'The picture you chose', item.id));
-    }
-    target.value = item.id;
-    target.dispatchEvent(new Event('input', { bubbles: true }));
-    target.dispatchEvent(new Event('change', { bubbles: true }));
-  }
-  const preview = button.dataset.mediaPickerPreview ? document.querySelector(button.dataset.mediaPickerPreview) : null;
-  if (preview instanceof HTMLImageElement) {
-    const w = Number(preview.getAttribute('width')) || 240;
-    preview.src = item.thumbUrl;
-    preview.alt = item.altText ?? '';
-    if (item.width && item.height) preview.setAttribute('height', String(Math.max(1, Math.round((w * item.height) / item.width))));
-    preview.hidden = false;
-  }
-  button.dispatchEvent(new CustomEvent('media-picked', { bubbles: true, detail: item }));
+/**
+ * The newest pictures the website may use (website images and approved, consented
+ * project photos), for the Website editor's "Or choose one already uploaded" row.
+ * @param {number} [limit]
+ * @returns {Promise<Array<{id: string, label: string, altText: string|null, thumbUrl: string, url: string}>>}
+ */
+export async function recentPictures(limit = 6) {
+  const data = await adminFetch('/api/admin/media?filter=picker&page=1');
+  return (data.items ?? []).slice(0, limit);
 }
-
-function wire() {
-  // The once-only flag must not be named data-media-picker: <html> would then match
-  // the button selector below, and every click on the page would open a picker.
-  const root = document.documentElement;
-  if (root.dataset.mediaPickerWired === 'ready') return;
-  root.dataset.mediaPickerWired = 'ready';
-  document.addEventListener('click', async (event) => {
-    const button = event.target instanceof Element ? event.target.closest('button[data-media-picker]') : null;
-    if (!button || button.disabled) return;
-    event.preventDefault();
-    const target = button.dataset.mediaPicker ? document.querySelector(button.dataset.mediaPicker) : null;
-    try {
-      const item = await openMediaPicker({
-        title: button.dataset.mediaPickerTitle || undefined,
-        selectedId: target?.value || null,
-        allowUpload: button.dataset.mediaPickerUpload !== 'false',
-      });
-      if (item) fillTarget(button, item);
-    } catch (err) {
-      toast(err.message || 'The picture list could not be opened.', { type: 'error' });
-    }
-  });
-}
-
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire, { once: true });
-else wire();

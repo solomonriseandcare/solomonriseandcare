@@ -4353,7 +4353,7 @@ from (values
    1500.00, 7, 30)
 ) as v (slug, title, summary, details, pillar_key, skills, funding, opened_days_ago, closes_in_days)
 join pillars pl on pl.key = v.pillar_key
-cross join (select coalesce((select s.value #>> '{}' from settings s where s.key = 'staff_time_zone' and jsonb_typeof(s.value) = 'string'), 'America/Denver') as zone) tz
+cross join (select coalesce((select s.value #>> '{}' from settings s where s.key = 'staff_time_zone' and jsonb_typeof(s.value) = 'string'), 'Pacific/Guadalcanal') as zone) tz
 on conflict (slug) do nothing;
 
 -- The scoring guides. Weights and maximums are the kind of guide an owner might write;
@@ -4428,4 +4428,226 @@ on conflict (milestone_id) do nothing;
 commit;
 -- =============================================================================
 -- END phase 7
+-- =============================================================================
+
+-- =============================================================================
+-- BEGIN phase 8: admin and field app redesign (2026-12-02)
+-- =============================================================================
+-- Example rows for the redesign: each example project's indicators (the rule of
+-- db/migrations/2026-12-02-admin-field-redesign.sql item 10: required unless the number
+-- adds up), goals on two example projects on the example public number, every example
+-- contact's emails and phones in the new lists (migration item 19), and two example
+-- field app help messages. Safe to run twice.
+begin;
+
+insert into project_indicators (project_id, metric_definition_id, required, sort_order)
+select s.project_id, s.metric_definition_id, md.aggregation <> 'sum',
+       least(999, 10 * row_number() over (partition by s.project_id order by s.first_sort, s.metric_definition_id))::smallint
+  from (select u.project_id, u.metric_definition_id, min(u.sort_order) as first_sort
+          from (select r.project_id, m.metric_definition_id, r.sort_order
+                  from project_checkin_rules r
+                  join project_checkin_rule_metrics m on m.rule_id = r.id
+                 where r.is_active
+                union all
+                select r.project_id, md.id, r.sort_order
+                  from project_checkin_rules r
+                  join metric_definitions md
+                    on (r.entry_type = 'people_served' and md.key = 'people_served')
+                    or (r.entry_type = 'business_metrics'
+                        and md.key in ('employees', 'hours_worked', 'monthly_revenue', 'self_sustaining_progress'))
+                 where r.is_active) u
+          join projects p on p.id = u.project_id and p.is_example
+         group by u.project_id, u.metric_definition_id) s
+  join metric_definitions md on md.id = s.metric_definition_id
+ where not exists (select 1 from project_indicators pi where pi.project_id = s.project_id)
+on conflict (project_id, metric_definition_id) do nothing;
+
+-- Goals (brief 2.3.5): two example projects work toward a goal on the public example number.
+insert into project_indicators (project_id, metric_definition_id, required, sort_order)
+select p.id, md.id, false, 990
+  from projects p join metric_definitions md on md.key = 'example_people_reached'
+ where p.slug in ('rainwater-tanks-for-village-schools', 'solar-classroom-and-teacher-training')
+on conflict (project_id, metric_definition_id) do nothing;
+update projects p
+   set progress_mode = 'goal', goal_metric_id = md.id, goal_target = v.target, goal_date = v.goal_date::date
+  from (values ('rainwater-tanks-for-village-schools', 300, '2027-06-01'),
+               ('solar-classroom-and-teacher-training', 100, null)) as v (slug, target, goal_date)
+ cross join metric_definitions md
+ where md.key = 'example_people_reached' and p.slug = v.slug and p.progress_mode = 'ongoing';
+
+-- CRM (Inquiries → Contacts): every example contact's email and phone in the new lists, the
+-- same four statements as migration item 19 (each guarded, so a second run adds nothing).
+insert into crm_contact_emails (record_id, email, is_primary, created_at)
+select c.record_id, c.email, false, c.created_at
+  from crm_contacts c
+ where c.email is not null and char_length(c.email) <= 254
+ order by c.id
+on conflict (email) do nothing;
+update crm_contact_emails e set is_primary = true
+  from (select distinct on (e2.record_id) e2.id
+          from crm_contact_emails e2
+          left join crm_contacts c on c.email = e2.email and c.record_id = e2.record_id
+         where not exists (select 1 from crm_contact_emails p where p.record_id = e2.record_id and p.is_primary)
+         order by e2.record_id, coalesce(c.is_primary, false) desc, e2.id) pick
+ where e.id = pick.id;
+insert into crm_contact_phones (record_id, phone, is_primary, created_at)
+select distinct on (c.record_id, regexp_replace(c.phone, '[^0-9]', '', 'g'))
+       c.record_id, btrim(c.phone), false, c.created_at
+  from crm_contacts c
+ where c.phone ~ '[0-9]' and char_length(btrim(c.phone)) between 1 and 40
+   and not exists (select 1 from crm_contact_phones p
+                    where p.record_id = c.record_id
+                      and regexp_replace(p.phone, '[^0-9]', '', 'g') = regexp_replace(c.phone, '[^0-9]', '', 'g'))
+ order by c.record_id, regexp_replace(c.phone, '[^0-9]', '', 'g'), c.is_primary desc, c.id;
+update crm_contact_phones f set is_primary = true
+  from (select distinct on (f2.record_id) f2.id
+          from crm_contact_phones f2
+          left join crm_contacts c on c.record_id = f2.record_id
+                                  and regexp_replace(c.phone, '[^0-9]', '', 'g') = regexp_replace(f2.phone, '[^0-9]', '', 'g')
+         where not exists (select 1 from crm_contact_phones p where p.record_id = f2.record_id and p.is_primary)
+         order by f2.record_id, coalesce(c.is_primary, false) desc, f2.id) pick
+ where f.id = pick.id;
+
+-- Field app help (Team → Field app help): two example messages from the example field account.
+insert into field_help_messages (id, user_id, message, status, answered_at, device_created_at,
+                                 received_at, client_app_version, is_example)
+select v.id::uuid, u.id, v.message, v.status,
+       case when v.status = 'answered' then now() - interval '2 days' end,
+       now() - v.age, now() - v.age, 'example', true
+  from (values
+    ('f4e10000-0000-4000-8000-000000000001', 'Example message: I forgot my password. Can you send a new link?', 'new', interval '2 hours'),
+    ('f4e10000-0000-4000-8000-000000000002', 'Example message: my photos have been waiting to send since yesterday.', 'answered', interval '3 days')
+  ) as v (id, message, status, age)
+  join users u on u.email = 'field.demo@example.org'
+on conflict (id) do nothing;
+
+commit;
+-- =============================================================================
+-- END phase 8
+-- =============================================================================
+
+-- =============================================================================
+-- BEGIN phase 9: Our impact's three headline figures (final sweep R-7, 2026-12-02)
+-- =============================================================================
+-- Home and Our impact lead with three numbers (src/routes/public.js KEY_FIGURES):
+-- people served by education projects, wash stations built and local employees. Each
+-- is an approved public result, so on the demo data, where SRCA's own numbers are
+-- drafts, all three used to read 0. Here the demo database puts those three numbers on
+-- the website, and adds the example entries behind the two that had none, so the
+-- headline shows how it works. This supersedes phase 3's "people served stays off the
+-- public site" for the demo only.
+--   * An approved number must say what it means in words that are not a "Needs SRCA
+--     definition" placeholder (services/metrics.js notPublicReady), so each gets a
+--     version of example text, which says it is example text. scripts/load-srca-projects.mjs
+--     treats that text like the placeholder: on the real site it writes SRCA's own words
+--     over it and turns example data off.
+--   * Every value behind the figures comes from an example entry (is_example), so the
+--     figures carry the "Example" badge and disappear with the rest of the example data.
+--   * Employees already has its values: the two example businesses' latest headcounts.
+--   * No entry here ticks a check-in (field_report_checkins), so the check-ins the
+--     offline end-to-end test needs stay due.
+-- Fixed uuids (e9…) make the section safe to run twice.
+begin;
+
+-- Wash stations built: SRCA's number (scripts/srca-projects/data.js), not in seed.sql.
+-- The same key, settings and label the loader would create, so it finds this one.
+insert into metric_definitions
+  (key, unit, value_type, aggregation, period, pillar_id, is_public, public_order, approved_at, is_example)
+select 'wash_stations_built', 'stations', 'integer', 'sum', 'all_time', pl.id, false, 2, null, false
+from pillars pl
+where pl.key = 'basic_needs'
+on conflict (key) do nothing;
+
+insert into metric_definition_versions
+  (metric_definition_id, version_no, label, definition_text, dedupe_rule_text, change_note)
+select md.id, 1, 'Wash stations built',
+       'Needs SRCA definition: what counts as a finished wash station.',
+       'Needs SRCA definition: how we avoid counting the same station twice.',
+       'First version, added at setup'
+from metric_definitions md
+where md.key = 'wash_stations_built'
+  and not exists (select 1 from metric_definition_versions x where x.metric_definition_id = md.id);
+
+-- Example text for the three numbers, published, while they still hold the setup
+-- placeholder (so a database where SRCA's words are in is left alone).
+insert into metric_definition_versions
+  (metric_definition_id, version_no, label, definition_text, dedupe_rule_text, change_note)
+select md.id, coalesce((select max(x.version_no) from metric_definition_versions x where x.metric_definition_id = md.id), 0) + 1,
+       live.label, v.definition_text, v.dedupe_rule_text, 'Example text for the demonstration (seed-demo.sql)'
+from (values
+  ('people_served',
+     'Example text for the demonstration, not SRCA''s own definition: the people a project serves, such as the children in school through an education project.',
+     'Example text for the demonstration: each approved entry is counted once.'),
+  ('wash_stations_built',
+     'Example text for the demonstration, not SRCA''s own definition: water, sanitation and hygiene stations finished at a family''s home or a school.',
+     'Example text for the demonstration: each station is counted once, when it is finished.'),
+  ('employees',
+     'Example text for the demonstration, not SRCA''s own definition: the people each business employs, from its latest business numbers.',
+     'Example text for the demonstration: each business''s latest headcount is counted once.')
+) as v (key, definition_text, dedupe_rule_text)
+join metric_definitions md on md.key = v.key
+join metric_definition_versions live on live.id = coalesce(md.published_version_id,
+       (select x.id from metric_definition_versions x where x.metric_definition_id = md.id and x.version_no = 1))
+where live.definition_text ~* '^\s*needs srca definition';
+
+update metric_definitions md
+set published_version_id = mv.id,
+    draft_version_id     = mv.id,
+    published_at         = now()
+from metric_definition_versions mv
+where mv.metric_definition_id = md.id
+  and mv.change_note = 'Example text for the demonstration (seed-demo.sql)'
+  and md.key in ('people_served', 'wash_stations_built', 'employees')
+  and md.published_version_id is distinct from mv.id;
+
+-- On the website, in the loader's order (people served, wash stations, employees).
+-- approved_by stays null: no person approved these (as for the seeded example metric).
+update metric_definitions md
+set is_public    = true,
+    public_order = case when md.public_order = 0 then v.public_order else md.public_order end,
+    approved_at  = coalesce(md.approved_at, now())
+from (values ('people_served', 1), ('wash_stations_built', 2), ('employees', 3)) as v (key, public_order)
+join metric_definitions x on x.key = v.key
+join metric_definition_versions mv on mv.id = x.published_version_id
+where md.id = x.id
+  and mv.definition_text !~* '^\s*needs srca definition';
+
+-- The example entries behind the education and water figures.
+insert into field_reports
+  (id, project_id, entry_type, submitted_by, device_created_at, received_at, visit_date, note,
+   gps_lat, gps_lon, gps_accuracy_m, gps_status, status, reviewed_by, reviewed_at,
+   client_app_version, is_example)
+select v.id::uuid, p.id, v.entry_type, fu.id,
+       (srca_today() - v.days_ago + time '16:00') at time zone 'Pacific/Guadalcanal',
+       (srca_today() - v.days_ago + 1 + time '09:00') at time zone 'Pacific/Guadalcanal',
+       srca_today() - v.days_ago,
+       v.note,
+       null, null, null, 'unavailable',
+       'approved', eu.id,
+       (srca_today() - v.days_ago + 3 + time '10:00') at time zone 'America/Denver',
+       'example-seed', true
+from (values
+  ('e9000000-0000-4000-8000-000000000001', 'books-by-canoe',                      'people_served', 20,
+     'Example entry: children taking part in the reading program this term.'),
+  ('e9000000-0000-4000-8000-000000000002', 'rainwater-tanks-for-village-schools', 'visit',         45,
+     'Example entry: hand-washing stations finished beside the school tanks.')
+) as v (id, slug, entry_type, days_ago, note)
+join projects p on p.slug = v.slug
+cross join (select id from users where email = 'field.demo@example.org') fu
+cross join (select id from users where email = 'editor.demo@example.org') eu
+on conflict (id) do nothing;
+
+insert into field_metric_values (report_id, metric_definition_id, value)
+select v.report_id::uuid, md.id, v.value
+from (values
+  ('e9000000-0000-4000-8000-000000000001', 'people_served',       48),
+  ('e9000000-0000-4000-8000-000000000002', 'wash_stations_built',  3)
+) as v (report_id, metric_key, value)
+join metric_definitions md on md.key = v.metric_key
+join field_reports r on r.id = v.report_id::uuid
+on conflict do nothing;
+
+commit;
+-- =============================================================================
+-- END phase 9
 -- =============================================================================

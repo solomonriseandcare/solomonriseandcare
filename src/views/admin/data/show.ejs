@@ -11,11 +11,12 @@
   const t = table;
   const base = `/admin/data/${t.name}/${encodeURIComponent(row.key)}`;
 %>
-<p><a href="/admin/data/<%= t.name %>">← <%= t.label %></a></p>
-<header class="page-header">
-  <h1 class="page-header__title"><%= row.title %></h1>
-  <p class="page-header__lede"><%= t.label %>: <%= t.about %></p>
-</header>
+<%- include('../../partials/admin/page-header', {
+  title: row.title,
+  tabs: false,
+  back: { href: `/admin/data/${t.name}`, label: t.label },
+  lede: `${t.label}: ${t.about}`,
+}) %>
 
 <ul class="action-list" aria-label="What you can do">
   <% if (canEdit) { %><li><a class="button button--primary" href="<%= base %>/edit">Change</a></li><% } %>

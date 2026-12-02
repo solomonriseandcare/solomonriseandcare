@@ -84,9 +84,20 @@ const PLACEHOLDER_PREFIX = /^\s*needs srca definition/i;
  * @param {{definition_text?: string|null, dedupe_rule_text?: string|null}|undefined} v a metric_definition_versions row
  */
 function notPublicReady(v) {
-  if (!v?.definition_text?.trim() || PLACEHOLDER_PREFIX.test(v.definition_text)) return { field: 'definitionText', what: 'what this number means' };
-  if (v.dedupe_rule_text && PLACEHOLDER_PREFIX.test(v.dedupe_rule_text)) return { field: 'dedupeRuleText', what: 'how you avoid counting twice (or leave it empty)' };
+  if (!v?.definition_text?.trim() || PLACEHOLDER_PREFIX.test(v.definition_text)) {
+    return { field: 'definitionText', what: 'what this number means', missing: 'what it means' };
+  }
+  if (v.dedupe_rule_text && PLACEHOLDER_PREFIX.test(v.dedupe_rule_text)) {
+    return { field: 'dedupeRuleText', what: 'how you avoid counting twice (or leave it empty)', missing: 'how it avoids counting twice' };
+  }
   return null;
+}
+
+/** What the indicator screens say when the On website switch is refused (FA-2: names the field). */
+function indicatorProblemMessage(problem) {
+  return problem.field === 'dedupeRuleText'
+    ? 'Replace the “How we avoid counting twice” placeholder first (Rename): write SRCA’s own rule, or leave it empty.'
+    : 'Write what this indicator means first (Rename), in SRCA’s own words.';
 }
 
 const idSchema = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
@@ -161,6 +172,7 @@ function rowToMetric(r) {
     needsDefinition: notPublicReady({ definition_text: r.live_definition_text, dedupe_rule_text: r.live_dedupe_rule_text }) != null,
     valueCount: r.value_count ?? 0,
     updatedAt: r.updated_at,
+    retiredAt: r.retired_at ?? null,
     // The one sentence the list shows: where this number stands on the way to the site.
     stateLabel: r.approved_at && r.is_public ? 'On the website' : r.approved_at ? 'Approved, not shown' : 'Not approved',
   };
@@ -399,6 +411,284 @@ export async function restoreMetricText(id, versionId, opts = {}) {
   const owned = vid.success ? await db('metric_definition_versions').where({ id: vid.data, metric_definition_id: metricId }).first('id') : null;
   if (!owned) throw new HttpError(404, 'not_found', 'That version no longer exists.');
   return restore('metric_definition', vid.data, { req: opts.req, user: actorOf(opts) });
+}
+
+// ---------------------------------------------------------------------------------
+// Tags & indicators (brief 2.3): the indicator catalog. An "indicator" is a metric
+// definition; this is the screen's vocabulary on top of the rules above.
+//
+// Remove = retire when in use (metric_definitions.retired_at: no longer offered on
+// projects or asked for in the field app, out of the public results through
+// v_public_metrics, past entries keep their numbers), delete when unused. "In use":
+// ticked on a project, a value in any entry, a check-in rule or plan template that
+// asks for it, or a project's goal.
+//
+// The On website switch is the existing pair is_public + approval: on approves (which
+// needs SRCA's own published "what it means", Rename writes it) and sets is_public;
+// off sets is_public false and keeps the approval (switching it back needs no new
+// approval unless the counting changed meanwhile).
+
+/** How entries add up, in the words of the indicator form. */
+export const AGGREGATION_WORDS = Object.freeze({ sum: 'Add up every entry', latest: 'Use the latest entry', max: 'Use the highest entry' });
+
+/**
+ * Where an indicator is used.
+ * @param {import('knex').Knex|import('knex').Knex.Transaction} conn
+ * @param {number} id
+ * @returns {Promise<{projects: number, values: number, ruleMetrics: number, templateMetrics: number, goals: number, inUse: boolean}>}
+ */
+export async function indicatorUsage(conn, id) {
+  const count = async (q) => Number((await q.count({ n: '*' }).first()).n);
+  const [projects, values, ruleMetrics, templateMetrics, goals] = await Promise.all([
+    count(conn('project_indicators').where({ metric_definition_id: id })),
+    count(conn('field_metric_values').where({ metric_definition_id: id })),
+    count(conn('project_checkin_rule_metrics').where({ metric_definition_id: id })),
+    count(conn('checkin_template_rule_metrics').where({ metric_definition_id: id })),
+    count(conn('projects').where({ goal_metric_id: id })),
+  ]);
+  return { projects, values, ruleMetrics, templateMetrics, goals, inUse: projects + values + ruleMetrics + templateMetrics + goals > 0 };
+}
+
+/**
+ * Every indicator for Tags & indicators, by label: how many projects use it, whether
+ * it is on the website and whether it may be (a published meaning in SRCA's words).
+ */
+export async function listIndicators() {
+  const rows = await baseQuery()
+    .select(
+      db.raw('(select count(*) from project_indicators pi where pi.metric_definition_id = md.id)::int as project_count'),
+      db.raw(
+        `(exists (select 1 from field_metric_values v where v.metric_definition_id = md.id)
+          or exists (select 1 from project_checkin_rule_metrics m where m.metric_definition_id = md.id)
+          or exists (select 1 from checkin_template_rule_metrics t where t.metric_definition_id = md.id)
+          or exists (select 1 from project_indicators pi where pi.metric_definition_id = md.id)
+          or exists (select 1 from projects gp where gp.goal_metric_id = md.id)) as in_use`,
+      ),
+    )
+    .orderByRaw('lower(coalesce(dv.label, lv.label, md.key)), md.id');
+  return rows.map((r) => {
+    const m = rowToMetric(r);
+    const problem = notPublicReady({ definition_text: r.live_definition_text, dedupe_rule_text: r.live_dedupe_rule_text });
+    return {
+      ...m,
+      projectCount: Number(r.project_count ?? 0),
+      inUse: Boolean(r.in_use),
+      onWebsite: m.isApproved && m.isPublic && !m.retiredAt,
+      canGoOnWebsite: !m.retiredAt && !problem,
+      // What keeps it off the website (the row's "Needs …: Rename" note), or null.
+      websiteNeeds: problem?.missing ?? null,
+    };
+  });
+}
+
+/** One indicator for its edit page, with where it is used. */
+export async function getIndicator(id) {
+  const metric = await getMetric(id);
+  const usage = await indicatorUsage(db, metric.id);
+  return { ...metric, usage, aggregationWords: AGGREGATION_WORDS[metric.aggregation] ?? metric.aggregationLabel };
+}
+
+const newIndicatorSchema = z.object({
+  label: z.string({ error: 'Give the indicator a name.' }).trim().min(1, 'Give the indicator a name.').max(80, 'Use at most 80 characters.'),
+  unit: z.string({ error: 'Say what it is counted in, for example “people”.' }).trim().min(1, 'Say what it is counted in, for example “people”.').max(40, 'Use at most 40 characters.'),
+});
+
+/**
+ * "+ New indicator" (Tags & indicators) and "+ Add a new indicator" (a project's What
+ * workers report): a name and what it is counted in. Every other setting takes a
+ * plain default (added up, all time, no pillar, not public); a percent or hours unit
+ * allows decimals. A name an indicator already has (any case) gives that one back,
+ * brought back if it was removed, instead of a duplicate. Admins only (metrics.edit).
+ * @param {{label: string, unit: string}} input
+ * @param {{trx?: import('knex').Knex.Transaction, user?: object, req?: object}} [opts]
+ * @returns {Promise<{id: number, key: string, reused: boolean, restored: boolean}>}
+ */
+export async function createIndicator(input, opts = {}) {
+  const user = actorOf(opts);
+  const { label, unit } = newIndicatorSchema.parse(input ?? {});
+  const run = async (trx) => {
+    const same = await trx('metric_definitions as md')
+      .leftJoin('metric_definition_versions as lv', 'lv.id', 'md.published_version_id')
+      .leftJoin('metric_definition_versions as dv', 'dv.id', 'md.draft_version_id')
+      .whereRaw('lower(coalesce(dv.label, lv.label, md.key)) = lower(?) or lower(lv.label) = lower(?)', [label, label])
+      .orderBy('md.id')
+      .first('md.id', 'md.key', 'md.retired_at');
+    if (same) {
+      if (same.retired_at) {
+        await trx('metric_definitions').where({ id: same.id }).update({ retired_at: null });
+        await audit(auditRequest(opts.req, user), { action: 'metric.unretire', entityType: 'metric_definition', entityId: same.id, after: { label } }, trx);
+      }
+      return { id: same.id, key: same.key, reused: true, restored: Boolean(same.retired_at) };
+    }
+    const decimal = /^\s*(percent|%)\s*$/i.test(unit) || /hour/i.test(unit);
+    const key = await keyFor(trx, label);
+    const [row] = await trx('metric_definitions')
+      .insert({ key, unit, value_type: decimal ? 'decimal' : 'integer', currency: null, aggregation: 'sum', period: 'all_time', pillar_id: null, is_public: false, public_order: 0 })
+      .returning('*');
+    await saveDraft('metric_definition', row.id, { label, definitionText: '', dedupeRuleText: null }, { trx, user, changeNote: 'First version' });
+    await publish('metric_definition', row.id, { trx, user });
+    await audit(
+      auditRequest(opts.req, user),
+      { action: 'metric.create', entityType: 'metric_definition', entityId: row.id, after: { key, label, unit, valueType: row.value_type, aggregation: 'sum', period: 'all_time' } },
+      trx,
+    );
+    return { id: row.id, key, reused: false, restored: false };
+  };
+  return opts.trx ? run(opts.trx) : db.transaction(run);
+}
+
+const indicatorEditSchema = z.object({
+  label: z.string({ error: 'Give the indicator a name.' }).trim().min(1, 'Give the indicator a name.').max(80, 'Use at most 80 characters.'),
+  unit: z.string({ error: 'Say what it is counted in, for example “people”.' }).trim().min(1, 'Say what it is counted in, for example “people”.').max(40, 'Use at most 40 characters.'),
+  definitionText: z.string().trim().max(2000, 'Use at most 2000 characters.').default(''),
+  // "How we avoid counting twice": optional, empty = none. Left out (undefined) keeps
+  // the saved text, so a caller that doesn't show the box can't erase it.
+  dedupeRuleText: z
+    .preprocess((v) => (typeof v === 'string' && !v.trim() ? null : v), z.string().trim().max(2000, 'Use at most 2000 characters.').nullable())
+    .optional(),
+  aggregation: z.enum(Object.keys(AGGREGATION_WORDS), { error: 'Choose how entries add up.' }),
+});
+
+/**
+ * Rename (the indicator's edit page): name, what it is counted in, what it means, how
+ * we avoid counting twice and how entries add up. The text is saved and published at
+ * once (the field app shows the name); an approved indicator's new text must still be
+ * SRCA's own (approval rule). The seed's six indicators start with a "Needs SRCA
+ * definition" counting rule, which this page is the only place to replace (FA-2). A counting change (unit, how entries add up) clears the approval, as
+ * updateMetricSettings does, so the number leaves the website until switched on again.
+ * @returns {Promise<{changed: string[], approvalCleared: boolean}>}
+ */
+export async function updateIndicator(id, input, opts = {}) {
+  const metricId = parseId(id);
+  const user = actorOf(opts);
+  const f = indicatorEditSchema.parse(input ?? {});
+  return db.transaction(async (trx) => {
+    const row = await trx('metric_definitions').where({ id: metricId }).forUpdate().first();
+    if (!row) throw new HttpError(404, 'not_found', 'That indicator was not found.');
+    if (opts.expectedUpdatedAt != null && opts.expectedUpdatedAt !== '' && new Date(opts.expectedUpdatedAt).getTime() !== row.updated_at.getTime()) {
+      throw new HttpError(409, 'stale_update', 'Someone else changed this indicator. Reload the page to see their version.');
+    }
+    const working = await trx('metric_definition_versions').where({ id: row.draft_version_id ?? row.published_version_id }).first();
+    const changed = [];
+    const dedupe = f.dedupeRuleText === undefined ? (working?.dedupe_rule_text ?? null) : f.dedupeRuleText;
+    const textChanged =
+      !working || working.label !== f.label || (working.definition_text ?? '') !== f.definitionText || (working.dedupe_rule_text ?? null) !== dedupe;
+    if (textChanged) {
+      if (row.approved_at) {
+        const problem = notPublicReady({ definition_text: f.definitionText, dedupe_rule_text: dedupe });
+        if (problem) {
+          throw new HttpError(422, 'needs_definition', `This indicator is on the website, so write ${problem.what} in SRCA’s own words.`, { field: problem.field });
+        }
+      }
+      await saveDraft('metric_definition', metricId, { label: f.label, definitionText: f.definitionText, dedupeRuleText: dedupe }, { trx, user, changeNote: 'Edited in Tags & indicators' });
+      await publish('metric_definition', metricId, { trx, user });
+      changed.push('text');
+    }
+    const next = { unit: f.unit, aggregation: f.aggregation };
+    const settings = Object.keys(next).filter((k) => row[k] !== next[k]);
+    let approvalCleared = false;
+    if (settings.length) {
+      approvalCleared = row.approved_at != null;
+      await trx('metric_definitions')
+        .where({ id: metricId })
+        .update({ ...next, ...(approvalCleared ? { approved_by: null, approved_at: null } : {}) });
+      const pick = (src) => Object.fromEntries([...settings, ...(approvalCleared ? ['approved_at'] : [])].map((k) => [k, src[k] ?? null]));
+      await audit(
+        auditRequest(opts.req, user),
+        { action: 'metric.update', entityType: 'metric_definition', entityId: metricId, before: pick(row), after: pick({ ...next, approved_at: null }) },
+        trx,
+      );
+      changed.push(...settings);
+    }
+    return { changed, approvalCleared };
+  });
+}
+
+/**
+ * Remove: retire an indicator in use, delete an unused one.
+ * @returns {Promise<{label: string, retired: boolean, deleted: boolean, usage: object}>}
+ */
+export async function removeIndicator(id, opts = {}) {
+  const metricId = parseId(id);
+  const user = actorOf(opts);
+  return db.transaction(async (trx) => {
+    const row = await trx('metric_definitions').where({ id: metricId }).forUpdate().first();
+    if (!row) throw new HttpError(404, 'not_found', 'That indicator was not found.');
+    const live = row.published_version_id ? await trx('metric_definition_versions').where({ id: row.published_version_id }).first('label') : null;
+    const label = live?.label ?? row.key;
+    const usage = await indicatorUsage(trx, metricId);
+    if (usage.inUse) {
+      if (row.retired_at) return { label, retired: true, deleted: false, usage };
+      await trx('metric_definitions').where({ id: metricId }).update({ retired_at: trx.fn.now() });
+      await audit(
+        auditRequest(opts.req, user),
+        { action: 'metric.retire', entityType: 'metric_definition', entityId: metricId, before: { retired: false }, after: { retired: true, label, ...usage } },
+        trx,
+      );
+      return { label, retired: true, deleted: false, usage };
+    }
+    // Unused: its versions go with it (they point at the row; the row's own pointers
+    // are cleared first so the delete is one statement per table).
+    await trx('metric_definitions').where({ id: metricId }).update({ draft_version_id: null, published_version_id: null });
+    await trx('metric_definition_versions').where({ metric_definition_id: metricId }).del();
+    await trx('metric_definitions').where({ id: metricId }).del();
+    await audit(
+      auditRequest(opts.req, user),
+      { action: 'metric.delete', entityType: 'metric_definition', entityId: metricId, before: { key: row.key, label, unit: row.unit } },
+      trx,
+    );
+    return { label, retired: false, deleted: true, usage };
+  });
+}
+
+/** "Bring back" a retired indicator. */
+export async function restoreIndicator(id, opts = {}) {
+  const metricId = parseId(id);
+  const user = actorOf(opts);
+  return db.transaction(async (trx) => {
+    const row = await trx('metric_definitions').where({ id: metricId }).forUpdate().first();
+    if (!row) throw new HttpError(404, 'not_found', 'That indicator was not found.');
+    if (!row.retired_at) return { changed: false };
+    await trx('metric_definitions').where({ id: metricId }).update({ retired_at: null });
+    await audit(auditRequest(opts.req, user), { action: 'metric.unretire', entityType: 'metric_definition', entityId: metricId, before: { retired: true }, after: { retired: false } }, trx);
+    return { changed: true };
+  });
+}
+
+/**
+ * The On website switch: on = approve when not approved yet (needs SRCA's own
+ * published meaning) and is_public; off = not public (the approval stays).
+ * @returns {Promise<{onWebsite: boolean, changed: boolean}>}
+ */
+export async function setIndicatorOnWebsite(id, on, opts = {}) {
+  const metricId = parseId(id);
+  const user = actorOf(opts);
+  return db.transaction(async (trx) => {
+    const row = await trx('metric_definitions').where({ id: metricId }).forUpdate().first();
+    if (!row) throw new HttpError(404, 'not_found', 'That indicator was not found.');
+    if (on) {
+      if (row.retired_at) throw new HttpError(409, 'retired', 'This indicator was removed. Bring it back first.');
+      if (row.approved_at && row.is_public) return { onWebsite: true, changed: false };
+      const live = row.published_version_id ? await trx('metric_definition_versions').where({ id: row.published_version_id }).first() : null;
+      if (!row.approved_at) {
+        const problem = live ? notPublicReady(live) : { field: 'definitionText', what: 'what this number means', missing: 'what it means' };
+        if (problem) throw new HttpError(422, 'needs_definition', indicatorProblemMessage(problem), { field: problem.field });
+      }
+      await trx('metric_definitions')
+        .where({ id: metricId })
+        .update({ is_public: true, ...(row.approved_at ? {} : { approved_by: user.id, approved_at: trx.fn.now() }) });
+      await audit(
+        auditRequest(opts.req, user),
+        { action: 'metric.show_on_website', entityType: 'metric_definition', entityId: metricId, before: { isPublic: row.is_public, approved: row.approved_at != null }, after: { isPublic: true, approved: true, label: live?.label } },
+        trx,
+      );
+      return { onWebsite: true, changed: true };
+    }
+    if (!row.is_public) return { onWebsite: false, changed: false };
+    await trx('metric_definitions').where({ id: metricId }).update({ is_public: false });
+    await audit(auditRequest(opts.req, user), { action: 'metric.hide_from_website', entityType: 'metric_definition', entityId: metricId, before: { isPublic: true }, after: { isPublic: false } }, trx);
+    return { onWebsite: false, changed: true };
+  });
 }
 
 // ---------------------------------------------------------------------------------

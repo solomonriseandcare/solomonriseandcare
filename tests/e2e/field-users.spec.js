@@ -3,13 +3,13 @@
 //
 //   1. Field worker A (an account made for this test) signs in on the phone, goes
 //      offline and saves 3 posts, which wait in the outbox.
-//   2. A signs out while still offline. The app warns first and names the count: "3
-//      posts haven’t been sent. If you sign out, they stay on this phone and send next
-//      time you sign in." A confirms; the cached projects and history are cleared, the
-//      outbox is kept, and the server session is ended when the app next opens with
-//      signal (pendingLogout, public/field/sync.js): here, when Sign in is tapped.
+//   2. A signs out (Menu → Sign out) while still offline. The app warns first and names
+//      the count: "3 items are not sent yet. They stay on this phone and send after you
+//      sign in again." A confirms; the cached projects and history are cleared, the
+//      outbox is kept, and the server session is ended as soon as there is signal
+//      (pendingLogout, public/field/sync.js; the app's `online` handler, final sweep FP-5).
 //   3. `field2` signs in on the same browser (same IndexedDB, same service worker) and
-//      syncs. They never see A's posts (badge, Home, the project's posts) and the phone
+//      syncs. They never see A's posts (badge, Projects, the project's entries) and the phone
 //      never sends them: no post reaches the server while field2 is signed in, and A's
 //      three stay in the outbox under A's id.
 //   4. field2 signs out (nothing waiting, so no warning), A signs back in, and A's three
@@ -24,7 +24,7 @@ import { signIn, testUser } from './helpers/auth.js';
 import { addAccount } from './helpers/accounts.js';
 import { addToFieldTeam, createProject, staffSession } from './helpers/admin.js';
 import { query, closeDb } from './helpers/db.js';
-import { openFieldApp, openNewUpdate, outboxCounts, readStore, waitForSyncIdle } from './helpers/field.js';
+import { openFieldApp, openForm, outboxCounts, readStore, waitForSyncIdle, currentScreen, signOutFromMenu, openProject } from './helpers/field.js';
 
 // Only geolocation is granted, so Chromium refuses Background Sync: the service worker
 // never sends anything by itself, and every send in this test is the page's own.
@@ -94,7 +94,7 @@ test('a second person signing in on the same phone never sees or sends the first
       await admin.close();
     }
   });
-  const projectRow = page.locator(`#screen-home [data-testid="home-project"][data-project-id="${project.id}"]`);
+  const projectRow = page.locator(`#screen-projects [data-testid="project-row"][data-project-id="${project.id}"]`);
   const reportsBy = async (userId) => (await query('select count(*)::int as n from field_reports where project_id = $1 and submitted_by = $2', [project.id, userId]))[0].n;
 
   await test.step('A signs in, goes offline and saves 3 posts on the phone', async () => {
@@ -104,48 +104,48 @@ test('a second person signing in on the same phone never sees or sends the first
     await waitForSyncIdle(page);
     await context.setOffline(true);
     await expect(page.getByTestId('sync-banner')).toHaveAttribute('data-state', 'offline');
-    await projectRow.click();
-    const screen = page.locator('#screen-project');
-    await expect(screen.getByTestId('project-title')).toHaveText(projectName);
-    await openNewUpdate(page);
     for (let i = 1; i <= POSTS; i += 1) {
-      await screen.getByTestId('write').click();
-      await page.getByTestId('write-text').fill(`Example post ${i} saved with no signal (${mark}).`);
-      await page.getByTestId('write-save').click();
-      await expect(page.locator('#write-sheet')).toBeHidden();
-      await screen.getByTestId('post').click();
+      await openForm(page, project.id, 'entry');
+      await currentScreen(page).getByTestId('notes').fill(`Example post ${i} saved with no signal (${mark}).`);
+      await currentScreen(page).getByTestId('send').click();
       await expect.poll(async () => (await outboxCounts(page)).reports, { message: `post ${i} saved on the phone` }).toBe(i);
+      await expect(page.getByTestId('screen-project')).toBeVisible();
     }
     await expect(page.getByTestId('sync-badge')).toHaveAttribute('data-count', String(POSTS));
-    await expect(screen.locator('[data-testid="post-item"][data-status="saved"]')).toHaveCount(POSTS);
+    await expect(page.locator('#screen-project [data-testid="entry-card"][data-status="onPhone"]')).toHaveCount(POSTS);
   });
   const queued = await readStore(page, 'outbox_reports');
   expect(queued.map((r) => String(r.userId))).toEqual(Array(POSTS).fill(String(workerA.id)));
   const queuedIds = queued.map((r) => r.id).sort();
 
   await test.step('A signs out while offline: the warning names the count, and the posts stay on the phone', async () => {
-    // Sign out sits on Home.
-    await page.getByTestId('tab-home').click();
-    await page.getByTestId('sign-out').click();
+    // Sign out sits at the bottom of the Menu.
+    await page.getByTestId('menu-open').click();
+    await page.getByTestId('menu').getByTestId('sign-out').click();
     const dialog = page.locator('#confirm');
     await expect(dialog).toBeVisible();
     await expect(dialog).toHaveAttribute('data-testid', 'signout-confirm');
-    await expect(page.locator('#confirm-message')).toHaveText(`${POSTS} posts haven’t been sent. If you sign out, they stay on this phone and send next time you sign in.`);
+    await expect(page.locator('#confirm-message')).toHaveText(`${POSTS} items are not sent yet. They stay on this phone and send after you sign in again.`);
+    await expect(page.getByTestId('confirm-yes'), 'a sign-out that leaves posts behind is a red button (final sweep F10)').toHaveClass(/\bbtn--danger\b/);
     await page.getByTestId('confirm-yes').click();
     await expect(page.getByTestId('screen-gate')).toBeVisible();
     await expect(page.getByTestId('gate-message')).toContainText('signed out');
     signedIn = null;
     expect(await readStore(page, 'projects'), 'the cached projects are cleared').toEqual([]);
     expect(await readStore(page, 'history'), 'and the history').toEqual([]);
+    expect(await readStore(page, 'entries'), 'and the entries').toEqual([]);
     expect((await readStore(page, 'outbox_reports')).map((r) => r.id).sort(), 'the outbox is kept').toEqual(queuedIds);
     expect(await metaValue(page, 'pendingLogout'), 'the server session is ended once there is signal').toBe(true);
   });
 
-  await test.step('back in signal, Sign in first ends A’s server session, without sending anything', async () => {
+  await test.step('back in signal, A’s server session ends at once, without sending anything', async () => {
     await context.setOffline(false);
-    // A's session cookie still works, so /login hands the phone straight back to the
-    // app, which ends that session first (pendingLogout, before anything is sent) and
-    // then shows the sign-in form.
+    // Signal alone ends it (final sweep FP-5): the `online` event runs the pending
+    // sign-out, so a handed-over phone's cookie stops working without anyone opening
+    // the app again or tapping Sign in.
+    await expect.poll(() => metaValue(page, 'pendingLogout'), { timeout: 20_000, message: 'the pending sign-out finishes on signal' }).toBeUndefined();
+    const ended = await page.request.get('/api/auth/session');
+    expect((await ended.json()).user, 'the server session ended before Sign in was tapped').toBeNull();
     await page.getByTestId('gate-sign-in').click();
     await expect(page.locator('#login-email')).toBeVisible({ timeout: 20_000 });
     expect(new URL(page.url()).pathname).toBe('/login');
@@ -166,11 +166,11 @@ test('a second person signing in on the same phone never sees or sends the first
     await expect(projectRow).toBeVisible();
     await expect(page.getByTestId('sync-badge')).toBeHidden();
     await expect(page.getByTestId('sync-badge')).toHaveAttribute('data-count', '0');
-    await expect(page.locator('#screen-home')).not.toContainText(mark);
-    await projectRow.click();
+    await expect(page.locator('#screen-projects')).not.toContainText(mark);
+    await openProject(page, project.id);
     const screen = page.locator('#screen-project');
-    await expect(screen.getByTestId('project-title')).toHaveText(projectName);
-    await expect(screen.getByTestId('post-item'), 'none of A’s posts on the project').toHaveCount(0);
+    await expect(page.getByTestId('title')).toHaveText(projectName);
+    await expect(screen.getByTestId('entry-card'), 'none of A’s posts on the project').toHaveCount(0);
     await expect(screen).not.toContainText(mark);
     // Sync now, as field2: still nothing of A's goes.
     await page.getByTestId('sync-now').click();
@@ -183,8 +183,7 @@ test('a second person signing in on the same phone never sees or sends the first
   });
 
   await test.step('field2 signs out with nothing waiting: no warning', async () => {
-    await page.getByTestId('tab-home').click();
-    await page.getByTestId('sign-out').click();
+    await signOutFromMenu(page);
     // Straight to the sign-in page: a warning would have stopped here and waited.
     await page.waitForURL((url) => url.pathname === '/login');
     signedIn = null;
@@ -194,7 +193,7 @@ test('a second person signing in on the same phone never sees or sends the first
     await signIn(page, 'fielda', { next: '/field/' });
     signedIn = 'A';
     await openFieldApp(page);
-    await expect.poll(async () => ({ ...(await outboxCounts(page)), server: await reportsBy(workerA.id) }), { message: 'A’s queue is sent', timeout: 60_000 }).toEqual({ reports: 0, photos: 0, consents: 0, server: POSTS });
+    await expect.poll(async () => ({ ...(await outboxCounts(page)), server: await reportsBy(workerA.id) }), { message: 'A’s queue is sent', timeout: 60_000 }).toEqual({ reports: 0, photos: 0, consents: 0, help: 0, server: POSTS });
     const stored = await query('select id::text, submitted_by, note from field_reports where project_id = $1 order by device_created_at', [project.id]);
     expect(stored.map((r) => r.id).sort()).toEqual(queuedIds);
     expect(stored.every((r) => r.submitted_by === workerA.id)).toBe(true);

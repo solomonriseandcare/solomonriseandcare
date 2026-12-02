@@ -41,6 +41,20 @@ describe('admin requests (§21.1 #10)', () => {
     await adminAgent.post('/api/admin/anything').set('X-CSRF-Token', csrfToken).set('Origin', 'null').send({}).expect(403);
   });
 
+  test('every refusal is the same answer: no reason for a client to learn from (BB-12)', async () => {
+    const answers = [
+      await adminAgent.post('/api/admin/anything').send({ a: 1 }),
+      await adminAgent.post('/api/admin/anything').set('X-CSRF-Token', `${csrfToken}x`).send({}),
+      await adminAgent.post('/api/admin/anything').set('X-CSRF-Token', csrfToken).set('Origin', 'https://evil.example').send({}),
+      await request.post('/api/admin/anything').set('X-CSRF-Token', 'x').send({}),
+    ];
+    for (const res of answers) {
+      assert.equal(res.status, 403);
+      assert.deepEqual(Object.keys(res.body.error).sort(), ['code', 'message'], JSON.stringify(res.body));
+      assert.equal(res.body.error.message, answers[0].body.error.message);
+    }
+  });
+
   test('a cross-origin Referer (with no Origin) is refused', async () => {
     await adminAgent
       .post('/api/admin/anything')
@@ -115,34 +129,42 @@ describe('anonymous forms', () => {
     assert.doesNotMatch(noReferer.text, /errors\.form_expired\.back/);
   });
 
-  test('the JSON answer for a refused token is unchanged', async () => {
+  test('the JSON answer for a refused token is the error shape, with no details (BB-12)', async () => {
     const res = await request.post('/api/admin/anything').send({}).expect(403);
-    assert.deepEqual(Object.keys(res.body.error).sort(), ['code', 'details', 'message']);
+    assert.deepEqual(Object.keys(res.body.error).sort(), ['code', 'message']);
     assert.equal(res.body.error.code, 'csrf_failed');
   });
 
   // The inquiry form's signed render time stays valid for 24 h (§15), so a visitor's
-  // session lasts as long; staff keep their 12 h idle limit.
-  test('a visitor session lasts 24 hours; a staff session 12', async () => {
-    // express-session sends Expires, not Max-Age; whole hours from now are enough.
-    const hoursLeft = (res) => {
-      const cookie = res.headers['set-cookie']?.find((c) => c.startsWith('srca.sid=')) ?? '';
+  // form token (and a visitor session, once a POST stores one) lasts as long; staff keep
+  // their 12 h idle limit.
+  test('a visitor’s form token and session last 24 hours; a staff session 12', async () => {
+    // Cookies carry Expires, not Max-Age; whole hours from now are enough.
+    const hoursLeft = (res, name) => {
+      const cookie = res.headers['set-cookie']?.find((c) => c.startsWith(`${name}=`)) ?? '';
       return Math.round((Date.parse(/Expires=([^;]+)/i.exec(cookie)?.[1]) - Date.now()) / 3_600_000);
     };
     const visitor = agent();
-    assert.equal(hoursLeft(await visitor.get('/contact').expect(200)), 24);
-    assert.equal(hoursLeft(await visitor.get('/contact').expect(200)), 24, 'rolling: renewed on the next visit');
-    assert.equal(hoursLeft(await adminAgent.get('/admin/review').expect(200)), 12);
+    const page = await visitor.get('/contact').expect(200);
+    assert.equal(hoursLeft(page, 'srca.csrf'), 24);
+    assert.equal(hoursLeft(await visitor.get('/contact').expect(200), 'srca.csrf'), 24, 'renewed each time a form is shown');
+    // A form sent back with its answers starts the visitor session: 24 hours, rolling.
+    const sentBack = await visitor.post('/inquiries').type('form').send({ _csrf: csrfFrom(page.text), form_mode: 'contact', source_page: '/contact' });
+    assert.equal(sentBack.status, 303);
+    assert.equal(hoursLeft(sentBack, 'srca.sid'), 24);
+    assert.equal(hoursLeft(await visitor.get('/contact').expect(200), 'srca.sid'), 24, 'rolling: renewed on the next visit');
+    assert.equal(hoursLeft(await adminAgent.get('/admin').expect(200), 'srca.sid'), 12);
   });
 
-  test('a visitor gets a session only when a page shows a form', async () => {
+  // Hardening sweep AUTH-4 / SB-2: this used to store a session row per cookieless GET.
+  test('a visitor’s form token is a signed cookie, not a session row', async () => {
+    const before = Number((await db('session').count({ n: '*' }).first()).n);
     const page = await request.get('/login').expect(200);
-    assert.ok(page.headers['set-cookie']?.some((c) => c.startsWith('srca.sid=')));
+    assert.equal(page.headers['set-cookie']?.some((c) => c.startsWith('srca.sid=')), false, 'no session cookie');
+    assert.ok(page.headers['set-cookie']?.some((c) => c.startsWith('srca.csrf=')), 'the visitor token cookie');
     const token = csrfFrom(page.text);
     assert.equal(token.length, 43);
-    const stored = await db('session').whereRaw("sess ->> 'csrfToken' = ?", [token]).first();
-    assert.ok(stored, 'token kept in the session (synchronizer pattern)');
-    assert.equal(stored.sess.userId, undefined);
+    assert.equal(Number((await db('session').count({ n: '*' }).first()).n), before, 'no session row');
   });
 });
 

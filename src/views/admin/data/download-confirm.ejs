@@ -1,0 +1,20 @@
+<%#
+  Data → Download a spreadsheet: the confirmation page (a copy of Team's confirm page,
+  so this area does not depend on Team's view). It works without scripts and is where
+  the MFA re-check returns to. A download leaves the person on this page, so the way
+  back is named for where it goes. Locals: heading, lines[], action, button,
+  cancelHref, cancelLabel, backLabel? (the header's back link, default "Data").
+%>
+<section class="confirm-page" aria-labelledby="confirm-heading">
+  <%- include('../../partials/admin/page-header', { title: heading, titleId: 'confirm-heading', tabs: false, back: { href: cancelHref, label: locals.backLabel ?? locals.adminShell?.area?.label ?? 'Back' } }) %>
+  <% for (const line of lines) { %>
+  <p><%= line %></p>
+  <% } %>
+  <form method="post" action="<%= action %>">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <p class="button-row">
+      <button type="submit" class="button button--primary"><%= button %></button>
+      <a class="button" href="<%= cancelHref %>"><%= cancelLabel %></a>
+    </p>
+  </form>
+</section>

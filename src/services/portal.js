@@ -27,8 +27,10 @@ import logger from '../logger.js';
 import { HttpError } from '../middleware/errors.js';
 import { audit } from './audit.js';
 import { helpersFor, loadContent } from './cms.js';
-import { greetingName, receiveInquiry } from './crm.js';
+import { alertStaff, greetingName, receiveInquiry } from './crm.js';
+import { findContactByEmail, personForIntake } from './crm-contacts.js';
 import { sendEmail } from './email.js';
+import { TEMPLATES_BY_KEY } from '../content/pages/emails.js';
 import { LIMITS, insertMedia, validateUpload } from './media.js';
 import { getSetting } from './settings.js';
 import { SPAM_RULES } from './spam.js';
@@ -395,75 +397,36 @@ function cleanFileName(name) {
 }
 
 /**
- * The CRM record and lead contact for an applicant (§9.10 "creates or matches a CRM
- * record and contact (type university)"), by the intake's rules (services/crm.js,
- * receiveInquiry): the email finds the contact and so the record; a new email makes a
- * record named after the university, owned by whoever looks after university
- * inquiries, with the applicant as its primary contact. A known contact keeps their
- * record and the details staff may have corrected; the application is simply added.
- *
- * Same-name organizations are not merged here either (a common name would merge the
- * wrong people); like the intake, a new email under a university name the CRM already
- * has raises §9.4's "Add {name} as another contact on {record}?" for staff. The record
- * screen's Yes / No reads an inquiry's pointer (inquiries.possible_duplicate_*), and an
- * application is not an inquiry, so the question goes on the new record's timeline,
- * naming the "Move to another record" action that answers Yes.
+ * The contact and person for an applicant (§9.10 "creates or matches a CRM record and
+ * contact (type university)"), by the intake's rules (services/crm.js receiveInquiry):
+ * the address finds the contact it belongs to by ANY of the contact's emails
+ * (crm-contacts.js findContactByEmail); a new address makes a contact named after the
+ * university with that address as its main email. Nothing detects duplicates: staff
+ * merge two contacts by hand (Inquiries → Contacts).
  * Call inside the transaction holding the email's intake lock.
  */
 async function matchApplicant(trx, { name, email, university, countryCode, region, isExample }) {
-  const contact = await trx('crm_contacts').where({ email }).forUpdate().first('id', 'record_id');
-  if (contact) {
-    await trx('crm_records').where({ id: contact.record_id }).update({ last_activity_at: trx.fn.now(), updated_at: trx.fn.now() });
-    return { recordId: contact.record_id, contactId: contact.id, newRecord: false, newContact: false, suggestion: null };
+  const match = await findContactByEmail(trx, email);
+  if (match) {
+    await trx('crm_records').where({ id: match.recordId }).update({ last_activity_at: trx.fn.now(), updated_at: trx.fn.now() });
+    const { contactId, newPerson } = await personForIntake(trx, match.recordId, { name, email });
+    return { recordId: match.recordId, contactId, newRecord: false, newContact: newPerson, suggestion: null };
   }
-  const type = await trx('inquiry_types').where({ key: 'university' }).first('default_owner_id', 'label');
-  const ownerId = type?.default_owner_id ?? null;
   const [record] = await trx('crm_records')
     .insert({
       display_name: university,
       record_kind: 'organization',
       relationship_type: 'university',
       status: 'new',
-      owner_id: ownerId,
+      owner_id: null,
       country_code: countryCode,
       region,
       is_example: isExample,
     })
     .returning(['id']);
-  const [created] = await trx('crm_contacts').insert({ record_id: record.id, name, email, is_primary: true }).returning(['id']);
-  if (ownerId) {
-    const owner = await trx('users').where({ id: ownerId }).first('display_name', 'email');
-    await trx('crm_notes').insert({
-      record_id: record.id,
-      kind: 'assignment',
-      body: `Assigned to ${owner?.display_name || owner?.email || 'the default owner'}, who looks after ${type.label} inquiries.`,
-    });
-  }
-  // The intake's comparison (services/crm.js): organizations only, ignoring case and
-  // surrounding spaces; the most recently active one when several share the name.
-  const sameName = await trx('crm_records')
-    .whereNot('id', record.id)
-    .andWhere('record_kind', 'organization')
-    .andWhereRaw('lower(btrim(display_name)) = lower(btrim(?))', [university])
-    .orderByRaw('last_activity_at desc nulls last, id desc')
-    .first('id', 'display_name');
-  if (sameName) {
-    await trx('crm_notes').insert({
-      record_id: record.id,
-      kind: 'system',
-      body:
-        `Add ${name} as another contact on “${sameName.display_name}” (record #${sameName.id})? ` +
-        `The same university name is already in the CRM under another email address. ` +
-        `If it is the same university, use “Move to another record” next to ${name} under Contacts.`,
-    });
-  }
-  return {
-    recordId: record.id,
-    contactId: created.id,
-    newRecord: true,
-    newContact: true,
-    suggestion: sameName ? { recordId: sameName.id, recordName: sameName.display_name } : null,
-  };
+  await trx('crm_contact_emails').insert({ record_id: record.id, email, is_primary: true });
+  const { contactId } = await personForIntake(trx, record.id, { name, email });
+  return { recordId: record.id, contactId, newRecord: true, newContact: true, suggestion: null };
 }
 
 /** What staff read in the CRM's Spam filter for an application that looked like spam. */
@@ -572,7 +535,7 @@ export async function submitApplication(input, { proposal = null, proposalName =
       .select('a.id', 'a.problem_id', 'c.email');
     // A double click or a reload that re-posts: the same person, problem and proposal.
     // Addresses compare as citext does: staff may have typed a contact's in any case.
-    const sameSender = (r) => normalizeEmail(r.email) === data.email;
+    const sameSender = (r) => r.email != null && normalizeEmail(r.email) === data.email;
     const own = repeats.find((r) => sameSender(r) && r.problem_id === problem.id);
     if (own) return { status: 'ignored', applicationId: own.id };
     if (!reason && repeats.some((r) => !sameSender(r))) reason = 'repeated_message';
@@ -679,6 +642,14 @@ export async function submitApplication(input, { proposal = null, proposalName =
     data: { problem: problemTitle, link: portalUrl(result.token) },
     applicationId: result.applicationId,
   });
+  // The team inbox and staff who get university board emails (no personal details).
+  if (TEMPLATES_BY_KEY.has('application_notification')) {
+    await alertStaff('applications', {
+      templateKey: 'application_notification',
+      data: { problem: problemTitle, kind_label: data.kind === 'submission' ? 'submission' : 'application', link: `${config.publicBaseUrl}/admin/board/applications/${result.applicationId}` },
+      related: { type: 'application', id: result.applicationId },
+    });
+  }
   return out;
 }
 
@@ -720,6 +691,24 @@ async function sendApplicantEmail({ to, name, templateKey, data, applicationId }
 export function canReport(applicationStatus, milestoneStatus, reportStatus) {
   if (applicationStatus !== 'approved' || milestoneStatus !== 'report_due') return false;
   return !reportStatus || reportStatus === 'changes_requested';
+}
+
+/**
+ * Whether a report may be sent for this milestone, read before the route reads the
+ * upload (harden note F2): files are only taken in when they could be stored. The
+ * same canReport rule is checked again inside submitProgressReport's transaction.
+ * @param {number} applicationId from a valid portal link
+ * @param {number} milestoneId
+ * @returns {Promise<{open: boolean}|null>} null when the milestone isn't this application's
+ */
+export async function reportState(applicationId, milestoneId) {
+  const row = await db('milestones as m')
+    .join('applications as a', 'a.id', 'm.application_id')
+    .leftJoin('progress_reports as r', 'r.milestone_id', 'm.id')
+    .where({ 'm.id': milestoneId, 'm.application_id': applicationId })
+    .first('a.status as application_status', 'm.status as milestone_status', 'r.status as report_status');
+  if (!row) return null;
+  return { open: canReport(row.application_status, row.milestone_status, row.report_status ?? null) };
 }
 
 /**

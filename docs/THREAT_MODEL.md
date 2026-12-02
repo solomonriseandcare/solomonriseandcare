@@ -1,6 +1,7 @@
 # Threat model
 
-**Status: complete for version 1.0 (phase 9).** One section for each of the ten threats
+**Status: complete for version 1.0 (phase 9), updated for the admin and field app
+redesign (DECISIONS §64 to §91).** One section for each of the ten threats
 §15 lists: what could go wrong, the controls in place (with the code that implements
 them and the tests that check them), and the risk that remains. After the ten: the AI
 threats, the controls every threat relies on, the risks the team accepted, and the
@@ -9,8 +10,12 @@ dependency audit.
 What the system protects:
 
 - **Personal data:** CRM contacts and their messages, consent records (names of
-  community members, children and their guardians), exact GPS on field entries, staff
-  accounts.
+  community members, children and their guardians), exact GPS on field entries, the
+  first name a field story is about, field app help messages and pictures, staff
+  accounts and their phone numbers.
+- **Project locations:** each project's exact spot and street address (some projects are
+  shelters or homes), seen only by staff and the project's field team; the public site
+  shows a point rounded to about 1 km (DECISIONS §69).
 - **The public website's integrity:** only approved, consented content is public, and
   every public number comes from approved entries (§2).
 - **Field data:** posts and photos made offline on phones, which must arrive once and
@@ -34,25 +39,46 @@ Controls:
   stored in `users.mfa_last_step` and claimed with a conditional UPDATE, so a code seen
   over someone's shoulder or phished together with the password can't be replayed, even
   from a second sign-in sent at the same moment (`tests/api/auth.test.js`).
-- **Lockout counts each try before checking it:** every password, code or recovery-code
-  try is claimed in the database first, so parallel guessing gets at most 5 tries per 15
-  minutes per account, across every app instance (`tests/api/auth.test.js`, "parallel
-  guesses cannot get past the lockout").
+- **Locks that a stranger can't turn against the owner** (DECISIONS §92, a deliberate
+  change from §15's account-wide lock): five wrong passwords lock the account **for the
+  address that sent them** (an IPv6 /56 counts as one), for 15 minutes, doubling with
+  each new lock from that address up to 24 hours; the owner from any other address is
+  never refused (`src/services/signInThrottle.js`, in memory per instance). Wrong
+  sign-in codes and recovery codes keep the **account-wide** lock in the database (5
+  tries, 15 minutes): reaching that step takes the right password. A signed-in person's
+  code re-check is counted per session (five wrong codes end that session). Every try is
+  claimed before it is checked, so parallel guessing gets no more than five per lock
+  (`tests/api/auth.test.js`, `tests/api/auth-hardening.test.js`).
+- **Password hashing off the main thread:** bcrypt runs on worker threads
+  (`src/services/passwordHash.js`), at most 32 checks waiting, so a flood of sign-ins
+  answers 503 "busy" instead of stalling every page (`tests/api/password-hashing.test.js`).
+- **Sign-in reveals nothing about which emails exist:** an unknown email, a wrong
+  password, a disabled account and a locked one get byte-identical answers
+  (`tests/api/auth-hardening.test.js`).
 - **Rate limits:** 10 failures per 15 minutes per IP and email (§15), plus 30 wrong
   credentials per 15 minutes per IP (`src/middleware/rateLimits.js`;
   `tests/api/auth.test.js`). The per-IP cap is deliberately loose: field staff in one
   office share a public IP, and phones on carrier networks share addresses through
-  carrier NAT. Per-account lockout is the real limit on guessing.
+  carrier NAT. The per-address password lock and the account-wide code lock are the real
+  limits on guessing.
 - Sensitive actions (invites, role changes, MFA reset, CSV export) ask for a fresh code
   when the last check is over 15 minutes old (`requireRecentMfa` in
   `src/middleware/auth.js`).
 - MFA secrets are encrypted (AES-256-GCM with `MFA_ENC_KEY`, bound to the user id);
   recovery codes are stored only as hashes; the read-only reporting role can read none
   of it (`docs/DB_ROLES.md`, `tests/api/db-roles.test.js`).
-- Session cookie `srca.sid`: HttpOnly, Secure, SameSite=Lax, never set over plain HTTP;
-  sessions stored in Postgres; idle limits 12 hours for staff and 30 days for field-only
-  accounts (`src/app.js`, `src/middleware/auth.js`; `tests/api/production.test.js`,
-  `tests/api/auth.test.js`).
+- Session cookie `__Host-srca.sid` in production (`srca.sid` in development and tests;
+  an old `srca.sid` cookie is carried over once until 2027-03-02, the prefix's deploy
+  day plus the 90-day longest session): HttpOnly, Secure,
+  SameSite=Lax, Path=/, no Domain, never set over plain HTTP; sessions stored in
+  Postgres; idle limits 12 hours for staff and 30 days for field-only accounts, and an
+  absolute limit from sign-in of 7 days for staff and 90 days for field-only accounts
+  however often the session is used (`src/app.js`, `src/middleware/auth.js`;
+  `tests/api/production.test.js`, `tests/api/auth.test.js`,
+  `tests/api/auth-hardening.test.js`).
+- Visitors who are not signed in get no session row: their forms carry a signed
+  double-submit token (cookie `__Host-srca.csrf` in production, 24 hours), and a session
+  is written only when a POST must keep something (DECISIONS §92).
 - Roles and status are read from the database on every request, so disabling a person
   or removing a role takes effect on their next click; **Sign out all devices**, **Reset
   sign-in codes** and **Disable account** are on Team (`tests/api/team.test.js`,
@@ -65,8 +91,23 @@ Residual risk:
 - A real-time phishing page that relays the password and a fresh code before the owner
   uses it still works; only phishing-resistant keys (passkeys) would stop that.
 - Field accounts sign in with a password only by default (accepted risk, below).
-- Rate-limit counts live in each instance's memory (accepted risk, below); the database
-  lockout is unaffected.
+- Rate-limit counts and the per-address password lock live in each instance's memory
+  (accepted risk, below); the database lock on wrong codes is unaffected.
+- **Guessing spread over many addresses** is capped account-wide: after 30 wrong
+  passwords for one account within 24 hours (counted from the audit log, so across
+  instances), a password from an address the account has never completed a sign-in
+  from is refused unchecked, admins get one email per account per day (again if the
+  account signs in and the guessing starts over; parallel tries and refused tries
+  cannot pass 30 unannounced, DECISIONS §99), and the count clears on the next
+  completed sign-in (`services/users.js` passwordCeiling). Below
+  the ceiling a password-only field account can still be guessed at about five tries
+  per address per lock, and a guesser behind the owner's own address (a shared mobile
+  carrier address) is held only by that address's lock. Turning on
+  `require_mfa_for_field` (Data → Tables → Settings) closes the rest; it is Julian's
+  decision (DECISIONS §38, §92, `docs/RUNBOOK.md`).
+- The per-IP sign-in limit (30 failures per 15 minutes) also covers the MFA re-check, so
+  someone on the same public address (a classroom or office NAT) can still stop a
+  signed-in admin there from confirming a code for up to 15 minutes.
 
 ## 2. Exposed secrets
 
@@ -112,18 +153,20 @@ file attacks the spreadsheet that opens it.
 
 Controls:
 
-- The CRM export is the only CSV download in the system (`src/routes/admin/crm-export.js`,
-  through `src/services/csv.js`). Both its steps, the confirmation page and the
-  download, are **admin only** (`crm.export` in `src/middleware/roles.js`): editors,
-  viewers, field accounts and visitors are refused (`tests/api/csv.test.js`,
-  `tests/api/route-guards.test.js`).
+- The only CSV downloads are Data's four (inquiries, contacts, field entries, projects;
+  `/admin/data/download/:kind`, through `src/services/csv.js`; DECISIONS §86). Both
+  steps, the confirmation page and the download, are **admin only** (`crm.export` for
+  inquiries and contacts, `data.manage` for entries and projects): editors, viewers,
+  field accounts and visitors are refused (`tests/api/csv.test.js`,
+  `tests/api/route-guards.test.js`). The files never hold exact GPS, a project's exact
+  point or address, a story's `about_name`, hashed IP addresses or suspected spam.
 - **MFA re-check:** both steps require a code check within the last 15 minutes
   (`requireRecentMfa(15)`), and a stale check goes through `/mfa` and back
   (`tests/api/csv.test.js`).
 - The download is a POST with the CSRF token, so another site cannot trigger it
   (`tests/api/csv.test.js`, "the download needs the CSRF token").
-- **Audited:** `crm.export_csv` with the filter and the row count is written before the
-  first byte is sent, so an interrupted download is still on record
+- **Audited:** `crm.export_csv` (inquiries, contacts) or `data.export_csv` (entries,
+  projects) with the period and the row count is written before the first byte is sent, so an interrupted download is still on record
   (`tests/api/csv.test.js`).
 - **Formula neutralizing:** a cell that starts with `=`, `+`, `-`, `@`, a tab or a
   carriage return gets a leading apostrophe, so a visitor's message cannot run as a
@@ -161,8 +204,23 @@ Controls (`src/services/spam.js`, `src/routes/site/inquiries.js`,
 - An identical message within 10 minutes is ignored from the same address and marked
   spam from another.
 - Rate limits: inquiry and application forms 5 per hour per IP and 3 per hour per
-  email; portal-link requests 3 per hour per IP and per email; the application form's
-  per-IP limit is checked before the upload is read.
+  email, each form with its own counts; only posts the form accepted count, so a form
+  sent back for fixing (which stores nothing) is handed back, and nobody can use up
+  someone else's email allowance with invalid posts. Every post, send-backs included,
+  counts toward a looser 30 an hour per IP per form, which bounds the session rows
+  send-backs keep. Portal-link requests 3 per hour per IP and per email; the
+  application form's per-IP limits are checked before the upload is read. The
+  per-email halves send no RateLimit headers, so the count can't show whether someone
+  else used an address.
+- **Email caps** (DECISIONS §92, counted from `email_log`, so they hold across instances
+  and restarts): the inquiry auto-reply 2 a day per address and 40 an hour in all;
+  applicant and submission confirmations 5 a day per address and 40 an hour; portal
+  link emails 6 a day per address and 40 an hour; staff alerts (new inquiry, field app
+  help, entries to review, new application) 30 an hour per person, shared across the
+  four. Over a cap the email is not sent and what it was about is stored as usual
+  (`src/services/emailCaps.js`; `tests/api/harden-uploads.test.js`). Staff replies from
+  Inquiries are capped at 20 a day to one address and 60 an hour in all; a capped reply
+  is refused (429) with nothing saved (DECISIONS §95).
 - **The Spam filter:** suspected spam is stored, flagged with a plain-language reason,
   shown under the CRM's Spam tab and never deleted. Nobody is emailed about it (no
   auto-reply, no staff notification), it subscribes nobody, and it never takes over a
@@ -186,8 +244,10 @@ A file that attacks the browser or the server, or a photo that gives away where 
 taken.
 
 Controls (`validateUpload` and `checkLibraryUpload` in `src/services/media.js`, called by
-every upload path: field photos in `src/services/sync.js`, Photos & files and documents
-in `src/services/media.js`, the university board in `src/services/portal.js`):
+every upload path: field photos in `src/services/sync.js`, field app help pictures in
+`src/services/field-help-intake.js`, the Website editor's picture upload and the
+Accountability documents in `src/services/media.js`, the university board in
+`src/services/portal.js`):
 
 - **Size limits:** field photo 3 MB, its thumbnail 200 KB; admin images 3 MB (and at most
   1600 px on the long edge); PDFs 10 MB. multer also caps the number of files, fields and
@@ -215,6 +275,10 @@ in `src/services/media.js`, the university board in `src/services/portal.js`):
 
 Residual risk:
 
+- Field app help pictures are JPEGs checked like field photos and stored as the media
+  kind `help_picture`, which a database CHECK keeps internal and rejected for the
+  website, so `v_media_public_usable` never matches one; staff open them in Team → Field
+  app help only.
 - PDFs are checked only by their first bytes and size. A PDF can carry script or an
   exploit aimed at a PDF reader; it reaches staff (board files) or visitors (published
   documents) as a download, and their PDF reader is what protects them.
@@ -230,27 +294,33 @@ Controls:
 - **Drafts:** website text, images and lists, map pins, stories, business profiles and
   project text are saved as drafts and are public only when published
   (`src/services/versions.js`). Publish shows a summary first.
-- **Approval setting:** with "Require approval before publishing" on (§4 ¹, off by
-  default, in Settings), an editor's Publish becomes "Send for approval" and an admin
-  approves or sends back with a note in Approvals.
+- **No approval step, by Julian's decision** (DECISIONS §77): anyone allowed to publish
+  publishes; the "Require approval before publishing" setting is gone and fixed off.
+  What protects the website instead: edits are drafts until **Publish**; **Preview**
+  shows the page exactly as it will look at laptop and phone widths; Publish shows a
+  summary first and refuses known problems (a picture with no description); every
+  publish is in Activity history with before and after; and **Undo** there puts the
+  earlier version back and publishes it (admins and Website editors).
 - **Versions and restore:** every published version is kept; Earlier versions lists who
   and when, and Restore copies one into a new draft.
-- **Audit:** publishing, sending for approval, approving and sending back are audited
-  for every kind of content (`content.publish`, `content.approve`, `content.send_back`,
-  `pin.publish`, `story.publish`, `business.publish` and the rest); website publishes
+- **Audit:** publishing and undoing are audited for every kind of content
+  (`content.publish`, `content.undo`, `pin.publish`, `story.publish`, `business.publish`
+  and the rest; the old approval actions stay labelled for past rows); website publishes
   keep the before and after values.
 - Field entries and photos are public only after staff review, and photos of people
-  only with consent (`v_media_public_usable`). Example data is labelled and can be hidden
-  at once with `show_example_data`.
+  only with consent (`v_media_public_usable`), decided per photo on the review card
+  (DECISIONS §74). A field story reaches the site only after staff confirm the person's
+  consent. Example data is labelled and fixed off in production (`show_example_data`,
+  DECISIONS §85).
 - Tests: `tests/api/content-api.test.js`, `tests/api/versions.test.js`,
-  `tests/api/approvals.test.js`, `tests/api/pins.test.js`, `tests/api/stories.test.js`,
+  `tests/api/website-undo.test.js`, `tests/api/review-photos.test.js`, `tests/api/pins.test.js`, `tests/api/stories.test.js`,
   `tests/api/businesses.test.js`, `tests/api/review.test.js`,
   `tests/api/public-results.test.js`.
 
 Residual risk:
 
-- Approval is off by default, so an editor publishes directly until an admin switches it
-  on.
+- No second person sees a change before it is public (accepted by Julian). A mistake is
+  public until someone notices it and uses Undo or publishes a fix.
 - Something published by mistake can be seen, copied or cached (pages for no longer
   than a revalidation, public media for up to 5 minutes) before it is unpublished.
 
@@ -298,23 +368,40 @@ Controls:
   server session at the next connection.
 - **Sign out all devices** (on Team; staff also have it on their own account page) ends
   every session of that person at once, including half-finished sign-ins. The phone's
-  next sync gets 401, which the app shows as "Sign in to send your saved posts"; nothing
-  more is accepted from it (`tests/api/auth.test.js`, "sign out everywhere ends every device; a
-  phone then gets 401").
-- **Reset sign-in codes** forgets the code app and recovery codes; **Disable account**
-  blocks sign-in and withdraws any open sign-up link. Switching
-  `require_mfa_for_field` back on ends every password-only field session on its next
-  request (`tests/api/auth.test.js`).
+  next sync gets 401 (or `user: null`); nothing more is accepted from it
+  (`tests/api/auth.test.js`, "sign out everywhere ends every device; a phone then gets
+  401"). On that answer from SRCA (also after Deactivate, a reset, the session limits,
+  or the field role removed) the phone drops the cached projects with their exact points
+  and addresses, the entries, the bootstrap with the map tile key and the thumbnail cache,
+  and shows the "You are signed out" gate; the outboxes stay and send after the next
+  sign-in. With no signal nothing is dropped (§10.10) (`forgetEndedSession` in
+  `public/field/sync.js`; `tests/e2e/field-session-ended.spec.js`).
+- **Reset sign-in codes** forgets the code app and recovery codes; **Deactivate** blocks
+  sign-in and withdraws any open sign-up link. Switching `require_mfa_for_field` back
+  on (Data → Tables → Settings since the redesign, DECISIONS §85) ends every
+  password-only field session on its next request (`tests/api/auth.test.js`).
+- **Sign-out and a new person clear the phone:** the cached projects (with their exact
+  points and addresses), entries and help messages are deleted when the person signs
+  out or another person signs in (`clearCachedData` in `public/field/sync.js`).
 - A field account sees and posts only to its assigned projects
-  (`tests/api/field-access.test.js`, §21.1 #3), the bootstrap answer is private and
+  (`tests/api/field-access.test.js`, §21.1 #3); an admin who opens the field app sees and
+  may post to every project (DECISIONS §98), so an admin's phone holds every project's
+  exact point and address; the bootstrap answer is private and
   revalidated on every request, and field-only sessions idle out after 30 days.
 
 Residual risk:
 
-- Unsent posts and photos, including consent details (names, children's names) and
-  exact GPS, stay in the phone's browser storage until sent. Anyone who can unlock the
-  phone and open the browser's storage can read them; the phone's own lock and
-  encryption are the protection.
+- **What a field phone holds** (since the redesign; Claude's default while Julian was
+  unavailable, to be confirmed, DECISIONS §65, §66, §69): the **exact point and street
+  address of every project its worker is assigned to**, shelter and safe-home projects
+  included; the project's approved entries by co-workers (numbers, notes and photo
+  thumbnails, the newest 50, without their GPS, story names or staff reasons); the
+  worker's own entries with the staff's reasons; unsent entries with their exact GPS
+  and an optional first name for a story; unsent help messages. Consent records are no
+  longer made on the phone. Anyone who can unlock the phone and open the browser's
+  storage can read all of it; the phone's own lock and encryption are the protection,
+  and an admin's Sign out all devices stops new downloads but cannot wipe what is
+  already there.
 - Signing out a lost phone remotely means its unsent posts never reach SRCA.
 - With codes off for field accounts, a stolen field password works from any device until
   an admin signs the person out and disables or resets the account.
@@ -426,7 +513,12 @@ service.
   (`tests/api/auth.test.js`), forms (`tests/api/forms.test.js`, `tests/api/portal.test.js`),
   portal links (`tests/api/portal.test.js`), the field API (600 per 15 minutes per user)
   and media (1200 per minute per IP), with their RateLimit headers
-  (`tests/api/rate-limits.test.js`).
+  (`tests/api/rate-limits.test.js`). Added by the hardening pass (DECISIONS §92): a
+  **backstop** of 600 requests a minute per IP for visitors who are not signed in, on
+  everything without a limit of its own; a **media byte budget** of 512 MB a minute per
+  IP, with at most 3 file reads at once per instance; **portal progress reports** 20 an
+  hour per IP and 10 per portal link, checked before the upload is read
+  (`tests/api/harden-surface.test.js`, `tests/api/harden-uploads.test.js`).
 
 Checked on the deployed preview on 2026-12-01: the CSP above, HSTS
 `max-age=31536000`, `nosniff`, no `X-Powered-By`, a 301 from `http://` to `https://`,
@@ -440,13 +532,15 @@ and a TLS 1.1 handshake refused.
   stolen field password: field accounts can only post entries to their assigned
   projects, every entry waits for staff review before anything is public, and an admin
   can sign the person out everywhere from Team. An admin can switch codes back on in
-  Settings at any time; every password-only field session then ends on its next request
+  Data → Tables → Settings at any time (the switch left the Settings screen in the
+  redesign); every password-only field session then ends on its next request
   (within the 10 s settings cache), as it does when the person is given an admin-site
   role. Accounts that already set up a code app are always asked for it.
 - **Rate limits are per instance.** express-rate-limit's memory store keeps counts in
   each instance, so with two instances a client spread across both gets up to twice each
-  limit (§15 allows this at SRCA's scale). The account lockout is in the database and
-  holds across instances.
+  limit (§15 allows this at SRCA's scale). The per-address password lock is kept the
+  same way; the account-wide lock on wrong sign-in codes is in the database and holds
+  across instances.
 - **TLS listener policy** `ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09` (DECISIONS §42):
   TLS 1.2 and 1.3 only, instead of the API default, which still accepts TLS 1.0. Its TLS
   1.2 ciphers work on Android 5 and later.
@@ -467,16 +561,43 @@ and a TLS 1.1 handshake refused.
   anything written there outlives a deletion. Deleting a CRM record, contact or inquiry
   records only which row went (`tests/api/data-screen.test.js`), and so does deleting
   an email record (`email_log`: no address, subject or error) or a university
-  application (no team, advisor or proposal) on the Data screen. The delete form's
-  reason box says the reason is kept for good and should not name the person. Phase 9 also stops
+  application (no team, advisor or proposal) on Data → Tables, and deleting a contact in
+  Inquiries → Contacts (`crm.record_delete` keeps counts and the optional reason). The
+  delete form's reason box says the reason is kept for good and should not name the person. Phase 9 also stops
   edits to those rows from keeping a person's details: the CRM screens and the Data
   screen record which columns changed and keep only the non-personal values
   (`auditableChange` in `src/services/crm.js`, DECISIONS §54; README, Known
   issues). Audit rows written before that change keep their values, and edits to other
   tables (for example a consent record's names on the Data screen) still keep before and
-  after values.
-- **The reporting role can read personal data** (CRM, consent records, exact GPS, the
-  audit log) by design; grant it only to people who could see the same as an admin
+  after values. Since the redesign, Data → Tables never writes an address, exact point,
+  story name, phone number, help message text or contact email or phone value into the
+  activity history, and the project page records only that the exact point or address
+  changed (DECISIONS §69, §84).
+- **Exact addresses on field phones (Claude's default while Julian was unavailable,
+  to be confirmed).** The brief shows the address and Directions in the field app, so
+  every assigned worker's phone holds the exact spot and address of each of their
+  projects (section 8). If SRCA wants shelter addresses kept off phones, the project
+  needs a "don't send the address to phones" switch (not built).
+- **Satellite tiles come from Esri** (DECISIONS §68) on staff and field app pages only.
+  To draw the map, a staff or field browser asks Esri for the map squares (about 150 to
+  600 m) around a project's exact spot; Esri sees the viewer's IP address, the site's
+  origin as the referrer (`strict-origin`, never a page address) and which squares were
+  asked for, never a name or a household. The key in `MAP_TILES_URL` is a browser key
+  (visible to staff browsers): it is limited in the ArcGIS account to the site's
+  referrers and to imagery, on the free tier with no payment method, and can be rotated
+  there. The public pages' content security policy names no third-party host
+  (`tests/api/public-privacy-guard.test.js`, `tests/api/map-tiles.test.js`).
+- **Cost Explorer read permission** (DECISIONS §87): the instance role may call
+  `ce:GetCostAndUsage` on `*`, and nothing else (Cost Explorer has no resource-level
+  permissions; no forecast action, since the app estimates the month-end figure itself). It reads billing figures only; the worst case with
+  stolen instance credentials is a run of US$0.01 calls, which the AWS Budgets alert
+  would catch.
+- **Page views** are counted per address and day with no cookie, IP address, user agent
+  or session (DECISIONS §88), so they hold no personal data; the in-memory buffer bounds
+  writes under a flood.
+- **No approval step before publishing** (section 6, Julian's decision).
+- **The reporting role can read personal data** (CRM, consent records, exact GPS,
+  projects' exact spots and addresses, the audit log) by design; grant it only to people who could see the same as an admin
   (`docs/DB_ROLES.md`).
 
 ## Dependency audit
@@ -489,7 +610,9 @@ or changed):
 | Production dependencies (`npm audit --omit=dev`, 227 packages) | 0 vulnerabilities | None needed. |
 | All dependencies (`npm audit`) | 1 critical: `maplibre-gl` below 5.24.1, GHSA-jrc7-96c5-q579 (CWE-79), fixed in 5.24.1 | `maplibre-gl` is a devDependency, but its built file is committed in `public/vendor/` and runs in visitors' browsers, so the advisory applies. Kept at 5.24.0 for version 1.0 because no code path reaches the affected sanitizer (see the MapLibre note above). Recommended follow-up: move to 5.24.1 (same minor version), re-run `npm run vendor`, and re-run the tour's E2E and comparison checks (`docs/TOUR_COMPARISON.md`). |
 
-Re-run `npm audit --omit=dev` and `npm audit` before each release.
+Re-run `npm audit --omit=dev` and `npm audit` before each release. The redesign adds one
+production dependency, `@aws-sdk/client-cost-explorer@3.1181.0` (the same version as the
+SES client), so the production audit above is to be run again on the release.
 
 ## Where the §21.1 tests are evidence
 

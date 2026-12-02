@@ -7,9 +7,10 @@
 // every request rather than cached in the session, so disabling someone or removing a
 // role takes effect on their very next click, not when their session happens to end.
 
+import config from '../config.js';
 import { can, hasRole } from './roles.js';
 import { HttpError } from './errors.js';
-import { getSessionUser, isFieldOnly, mfaRequired } from '../services/users.js';
+import { getSessionUser, isFieldOnly, mfaRequired, touchLastSeen } from '../services/users.js';
 import { SPAM_RULES } from '../services/spam.js';
 
 // Session idle limits (§4, §10.10, §15) live here, beside applySessionLifetime, and
@@ -29,6 +30,46 @@ export const FIELD_SESSION_MS = 30 * 24 * 60 * 60 * 1000;
  * refused form's answers.
  */
 export const VISITOR_SESSION_MS = SPAM_RULES.maxAgeMs;
+/**
+ * Absolute session lifetimes, counted from sign-in (session.signedInAt). The idle
+ * limits above renew with every request, so without these a session used every day
+ * would never end. Staff sign in again at least weekly; field-only accounts, whose
+ * idle limit is 30 days, at least every 90 days.
+ */
+export const STAFF_SESSION_ABSOLUTE_MS = 7 * 24 * 60 * 60 * 1000;
+export const FIELD_SESSION_ABSOLUTE_MS = 90 * 24 * 60 * 60 * 1000;
+
+/**
+ * The session cookie's name. In production it carries the __Host- prefix: the browser
+ * then only accepts it Secure, for Path=/ and without a Domain, so no other host under
+ * the domain (www, a preview name) can set or shadow it to plant a session. Local http
+ * development and the tests cannot set a Secure cookie, so they keep the plain name.
+ */
+export const SESSION_COOKIE = config.isProd ? '__Host-srca.sid' : 'srca.sid';
+/** The name used before the __Host- prefix; app.js carries a session over from it once. */
+export const LEGACY_SESSION_COOKIE = 'srca.sid';
+/**
+ * The first day the __Host- name can reach production: the admin and field redesign's
+ * deploy (main never had the prefix). Move it to the real day if that deploy slips past
+ * the end of January 2027 (see LEGACY_COOKIE_UNTIL).
+ */
+export const HOST_PREFIX_DEPLOYED_ON = '2026-12-02';
+/**
+ * Until when app.js carries an old-name cookie over: that day plus the longest a session
+ * can last (90 days, the field-only absolute lifetime). A cookie still under the old
+ * name was last renewed before the deploy, so it lapses within the 30-day field idle
+ * limit of it; 90 days covers that with room for a deploy up to two months late. After
+ * this the old name is only cleared, so a cookie planted under it (no __Host-
+ * protection) can never become someone's session.
+ */
+export const LEGACY_COOKIE_UNTIL = Date.parse(`${HOST_PREFIX_DEPLOYED_ON}T00:00:00Z`) + FIELD_SESSION_ABSOLUTE_MS;
+
+/** Clear the session cookie (and the pre-prefix one) in the browser, e.g. at sign-out. */
+export function clearSessionCookies(res) {
+  const opts = { path: '/', httpOnly: true, sameSite: 'lax', secure: config.isProd };
+  res.clearCookie(SESSION_COOKIE, opts);
+  if (LEGACY_SESSION_COOKIE !== SESSION_COOKIE) res.clearCookie(LEGACY_SESSION_COOKIE, opts);
+}
 
 /** True for requests to the JSON APIs, which get JSON errors instead of redirects. */
 function isApi(req) {
@@ -68,6 +109,19 @@ export function applySessionLifetime(req, user) {
   if (req.session.cookie.originalMaxAge !== ms) req.session.cookie.maxAge = ms;
 }
 
+/** True once a signed-in session has outlived its absolute lifetime (see above). */
+function pastAbsoluteLifetime(req, user) {
+  const started = Number(req.session.signedInAt);
+  if (!started) {
+    // Sessions from before this rule existed: their clock starts now, rather than
+    // signing everyone out at once on the day it is deployed.
+    req.session.signedInAt = Date.now();
+    return false;
+  }
+  const limit = isFieldOnly(user) ? FIELD_SESSION_ABSOLUTE_MS : STAFF_SESSION_ABSOLUTE_MS;
+  return Date.now() - started > limit;
+}
+
 /**
  * Loads the signed-in user from the session onto `req.user` and `res.locals.user`:
  * `null` or `{ id, email, displayName, roles: string[], mfaEnabled }`.
@@ -75,6 +129,7 @@ export function applySessionLifetime(req, user) {
  * A session is replaced with an empty one, so nothing from it (pending flash, CSRF
  * token) outlives it, when:
  * - the account was disabled or deleted;
+ * - it is older than its absolute lifetime (7 days staff, 90 days field-only);
  * - the session never passed MFA but the account now needs it. A field-only account
  *   may sign in with its password alone while require_mfa_for_field is off (§4); if an
  *   admin turns the setting back on (say, after a lost phone), gives the person an
@@ -103,9 +158,16 @@ export async function loadUser(req, res, next) {
     await regenerate(req);
     return next();
   }
+  if (pastAbsoluteLifetime(req, user)) {
+    req.log?.info({ userId }, 'session ended: absolute lifetime reached');
+    await regenerate(req);
+    return next();
+  }
   applySessionLifetime(req, user);
   req.user = user;
   res.locals.user = user;
+  // Team → People "Last active": at most one write per 5 minutes per session (never throws).
+  await touchLastSeen(req, user);
   next();
 }
 

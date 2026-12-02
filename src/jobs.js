@@ -6,12 +6,15 @@
 //   import { registerJob } from '../jobs.js';
 //   registerJob('checkins.generate', { every: 'day', at: '02:00', tz: 'staff' }, async () => { … });
 // All of §12: checkins.generate, holidays.refresh, digest.send, invites.expire,
-// email_log.prune and milestones.report_due (src/jobs/board.js, the university board).
+// email_log.prune and milestones.report_due (src/jobs/board.js, the university board);
+// since the 2026-12 redesign also notify.entries (src/jobs/email.js) and costs.fetch
+// (src/jobs/costs.js).
 //
 // Schedules:
 //   { every: 'day',  at: 'HH:MM', tz: 'staff' | 'UTC' | <IANA zone> }
 //   { every: 'hour', minute: 0-59 }                       (default minute 0)
 //   { every: 'week', day: 'mon'…'sun', at: 'HH:MM', tz }
+//   { every: 'minutes', step: 5 | 10 | 15 | 20 | 30 }     (on the UTC clock: :00, :15, …)
 // 'staff' means the Staff time zone setting (§9.13), falling back to STAFF_TZ.
 // An optional fourth argument { atBoot: async () => boolean } also runs the job once
 // shortly after startJobs() when the check says so (e.g. "the holidays table is
@@ -42,6 +45,13 @@ const log = logger.child({ component: 'jobs' });
 const jobs = new Map();
 const timers = new Map();
 let started = false;
+// Set by stopJobs(), cleared by startJobs(): a run that ends after shutdown began
+// releases its lock at once instead of holding it.
+let stopping = false;
+// Lock holds waiting out MIN_LOCK_HOLD_MS. stopJobs() ends them, so a SIGTERM within
+// two minutes of a run does not keep the pool's connection (and so closeDb, and the
+// process) waiting until server.js's 10-second force exit.
+const holds = new Set();
 
 // Both instances fire at (almost) the same instant. The winner keeps the lock for at
 // least this long, so the other instance's attempt, a few seconds late because of
@@ -53,6 +63,8 @@ const MIN_LOCK_HOLD_MS = 2 * 60 * 1000;
 const MAX_SLEEP_MS = 60 * 60 * 1000;
 
 const DAYS = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
+// Steps that divide the hour, so every slot lands on the same minutes each hour.
+const MINUTE_STEPS = Object.freeze([5, 10, 15, 20, 30]);
 
 /** 64-bit advisory lock key for a job (stable across instances and deploys). */
 export function jobLockKey(name) {
@@ -73,7 +85,9 @@ function validateSchedule(s) {
   } else if (s?.every === 'hour') {
     const m = s.minute ?? 0;
     if (!Number.isInteger(m) || m < 0 || m > 59) throw new Error('Hourly schedule minute must be 0-59');
-  } else throw new Error('Schedule "every" must be day, hour or week');
+  } else if (s?.every === 'minutes') {
+    if (!MINUTE_STEPS.includes(s.step)) throw new Error(`Minutes schedule step must be one of ${MINUTE_STEPS.join(', ')}`);
+  } else throw new Error('Schedule "every" must be day, hour, week or minutes');
 }
 
 // Wall-clock parts of an instant in a time zone.
@@ -140,6 +154,11 @@ async function resolveTz(tz) {
  * @param {number} now
  */
 export async function nextRunAt(schedule, now = Date.now()) {
+  if (schedule.every === 'minutes') {
+    // The next UTC multiple of `step` minutes strictly after now.
+    const stepMs = schedule.step * 60 * 1000;
+    return (Math.floor(now / stepMs) + 1) * stepMs;
+  }
   if (schedule.every === 'hour') {
     const minute = schedule.minute ?? 0;
     const d = new Date(now);
@@ -206,12 +225,37 @@ async function runLocked(job, { holdMs = 0 } = {}) {
       return { ran: true, error };
     } finally {
       const wait = holdMs - (Date.now() - startedAt);
-      if (wait > 0) await new Promise((r) => setTimeout(r, wait).unref());
+      if (wait > 0 && !stopping) await holdFor(wait);
       await conn.query('SELECT pg_advisory_unlock($1::bigint)', [key]).catch(() => {});
     }
   } finally {
     await db.client.releaseConnection(conn);
   }
+}
+
+/** Wait `ms`, unless stopJobs() ends the wait first. */
+function holdFor(ms) {
+  return new Promise((resolve) => {
+    const hold = { resolve, timer: null };
+    hold.timer = setTimeout(() => {
+      holds.delete(hold);
+      resolve();
+    }, ms);
+    hold.timer.unref?.();
+    holds.add(hold);
+  });
+}
+
+/**
+ * Tests only: run a job the way the scheduler does, holding its lock for `holdMs`
+ * after it ends (the scheduler never starts under NODE_ENV=test).
+ * @param {string} name
+ * @param {number} [holdMs]
+ */
+export function runHeldForTests(name, holdMs = MIN_LOCK_HOLD_MS) {
+  const job = jobs.get(name);
+  if (!job) throw new Error(`Unknown job "${name}"`);
+  return runLocked(job, { holdMs });
 }
 
 /**
@@ -271,6 +315,7 @@ export async function startJobs() {
   if (config.isTest || started) return;
   await loadJobs();
   started = true;
+  stopping = false;
   for (const job of jobs.values()) plan(job);
   for (const job of jobs.values()) if (job.atBoot) runAtBoot(job);
   log.info({ jobs: [...jobs.keys()] }, 'jobs scheduled');
@@ -290,11 +335,21 @@ function runAtBoot(job) {
     .catch((err) => log.error({ err, job: job.name }, 'start-up job check failed'));
 }
 
-/** Stop all timers (graceful shutdown). */
+/**
+ * Stop all timers and end every lock hold (graceful shutdown): a held lock is then
+ * released and its connection returned to the pool, so closeDb() can finish. A job
+ * still running keeps going until it ends (server.js's force exit bounds it).
+ */
 export function stopJobs() {
   started = false;
+  stopping = true;
   for (const t of timers.values()) clearTimeout(t);
   timers.clear();
+  for (const hold of holds) {
+    clearTimeout(hold.timer);
+    hold.resolve();
+  }
+  holds.clear();
 }
 
 /** Registered jobs with their schedules and last outcome (for an admin status view). */

@@ -1,14 +1,15 @@
 # Normalization to third normal form (3NF)
 
 IS 402 deliverable (build prompt §5.1, §18). It shows, one table at a time, how each of
-the 65 tables in `db/schema.sql` was reached from unnormalized data in four
+the 74 tables in `db/schema.sql` was reached from unnormalized data in four
 steps (UNF → 1NF → 2NF → 3NF), then lists every surrogate key and why it exists, the
 intentional `jsonb` exceptions, why computed states live in views, and the stored values
 that look derived. The diagram of the same tables is [`erd.md`](erd.md).
 
 Every final relation below (the last line of each "3NF" subsection) was generated from
 the live catalog of a database built by `npm run db:reset`, so it names exactly the
-631 columns that `db/schema.sql` creates.
+716 columns that `db/schema.sql` creates (regenerated for the admin and field app redesign of
+2026-12-02, which added nine tables and new columns on seven others).
 
 **Building the Excel workbook.** Every table has four subsections named
 `<table> · UNF`, `<table> · 1NF`, `<table> · 2NF` and `<table> · 3NF`. Paste every
@@ -85,7 +86,7 @@ groups become the other tables listed next to it.
 | D3 | `PILLAR_LIST`: pillars with their focus areas | §5.2 (seed tables) | `pillars`, `focus_areas` |
 | D4 | `PROVINCE_LIST`, `COUNTRY_LIST` | §5.2 | `provinces`, `countries` |
 | D5 | `PROJECT_TYPE`: a type with its default check-in plan | §5.2, §9.6 | `project_types`, `checkin_template_rules`, `checkin_template_rule_metrics` |
-| D6 | `PROJECT`: the project form and project page | §6.3, §9.6 | `projects`, `project_versions`, `project_assignments`, `project_tags`, `project_tag_links`, `project_checkin_rules`, `project_checkin_rule_metrics`, `checkins` |
+| D6 | `PROJECT`: the project form and project page | §6.3, §9.6; redesign brief §2.3 | `projects`, `project_versions`, `project_assignments`, `project_tags`, `project_tag_links`, `project_checkin_rules`, `project_checkin_rule_metrics`, `checkins`, `project_indicators` |
 | D7 | `BUSINESS_PROFILE` | §6.3, §9.6 | `business_profiles`, `business_profile_versions` |
 | D8 | `METRIC_DEFINITION`: what a public number means | §9.6 | `metric_definitions`, `metric_definition_versions` |
 | D9 | `FIELD_ENTRY`: a post from the field app, and its review | §9.7, §10, §11.2 | `field_reports`, `field_report_checkins`, `field_metric_values`, `field_report_revisions` |
@@ -96,13 +97,17 @@ groups become the other tables listed next to it.
 | D14 | `ACCOUNTABILITY_PAGE`: published documents | §6.3, §8.6 | `public_documents` |
 | D15 | `SETTINGS_SCREEN` | §9.13 | `settings` |
 | D16 | `MAP_PIN`: a featured project on the tour | §7.10, §9.5 | `map_pins`, `map_pin_versions` |
-| D17 | `CRM_RECORD`: a record with its contacts and timeline | §9.4 | `crm_records`, `crm_contacts`, `crm_notes` |
+| D17 | `CRM_RECORD`: a record with its contacts and timeline | §9.4; redesign brief §2.5 | `crm_records`, `crm_contacts`, `crm_notes`, `crm_contact_emails`, `crm_contact_phones` |
 | D18 | `INQUIRY_SUBMISSION`: the shared inquiry form plus staff tracking | §6.3, §9.4 | `inquiries`, `inquiry_pillars`, `inquiry_support_types`, `inquiry_types`, `support_types`, `giving_ranges` |
 | D19 | `HOLIDAY_LIST`: the public-holidays API response | §14 | `holidays` |
 | D20 | `OPEN_PROBLEM` with its rubric | §9.10 | `open_problems`, `rubric_criteria` |
 | D21 | `APPLICATION` with its reviews, milestones and reports | §9.10 | `applications`, `application_files`, `application_reviews`, `review_scores`, `milestones`, `progress_reports`, `progress_report_files` |
 | D22 | `ACTIVITY_ENTRY`: one line of Activity history | §9.12, §15 | `audit_log` |
 | D23 | `EMAIL_SENT` | §13 | `email_log` |
+| D24 | `PERSON_CHOICES`: Settings → Notifications and Display, and the field app's Settings | redesign brief §1.6, §2.11 | `user_preferences` |
+| D25 | `FIELD_HELP_MESSAGE`: a Contact us message from the field app and its replies | redesign brief §1.7, §2.6 | `field_help_messages`, `field_help_replies` |
+| D26 | `PAGE_VIEW_TALLY`: page views per page and day | redesign brief §2.10 | `page_view_counts` |
+| D27 | `AWS_COST_REPORT`: Cost Explorer's answer, and each attempt to get it | redesign brief §2.10 | `aws_cost_cache`, `aws_cost_fetches` |
 
 ---
 
@@ -145,9 +150,16 @@ possible. In 2NF.
   before MFA is switched on). `mfa_last_step` is a fact about this account's use of
   its own secret (the newest 30 s code step it has spent), so it depends on `id` alone;
   the secret doesn't determine it, because the same secret is used at different times.
+- Added by the 2026-12-02 redesign: `phone` (the person's own number, optional) and
+  `last_seen_at` with `last_seen_app` (when and in which app the person was last active,
+  written every few minutes). Each depends on the account alone. `last_seen_app` is not
+  determined by the roles: someone with both an admin-site role and field work uses
+  either app. The person's notification, display and field app choices are a separate
+  optional group, moved to `user_preferences` so accounts that never chose carry no
+  empty columns.
 - Every determinant is a candidate key: BCNF.
 
-**users** (id PK, email UK, display_name, password_hash, status, mfa_enabled, mfa_secret_enc, mfa_last_step, failed_logins, locked_until, last_login_at, created_at, updated_at)
+**users** (id PK, email UK, display_name, password_hash, status, mfa_enabled, mfa_secret_enc, mfa_last_step, failed_logins, locked_until, last_login_at, phone, last_seen_at, last_seen_app, created_at, updated_at)
 
 #### `roles`
 
@@ -310,6 +322,38 @@ library, which writes it with fixed SQL, so it is documented as an exception rat
 changed.
 
 **session** (sid PK, sess, expire)
+
+#### `user_preferences`
+
+One person's own choices: which staff emails they get, how the admin looks for them,
+and the field app's language and text size (2026-12-02 redesign).
+
+##### user_preferences · UNF
+
+From D24:
+`PERSON_CHOICES (person email, person name, new inquiries email on, entries to review email on, field app help email on, university applications email on, weekly summary on, admin text size, high contrast, reduce motion, field app language, field app text size, field app choices changed at)`
+
+##### user_preferences · 1NF
+
+- Atomic values, no repeating group. The person is identified by `user_id` (the account's
+  surrogate key, not the email, which can change).
+- Primary key: `user_id`, shared with `users` (a one-to-one extension, section 4.2).
+  `user_preferences (user_id, person_email, person_name, notify_inquiries, notify_entries, notify_field_help, notify_applications, notify_weekly_summary, admin_text_size, admin_high_contrast, admin_reduce_motion, field_language, field_text_size, field_prefs_updated_at)`
+
+##### user_preferences · 2NF
+
+Single-column key. In 2NF.
+
+##### user_preferences · 3NF
+
+- `person_email`, `person_name` depend on the account → `users`, removed.
+- Each `notify_*` column is the person's own choice; a null means "not chosen yet", and
+  the role default applies (code, `src/services/preferences.js`). The default is not
+  stored, so a role change is never contradicted by a stale copy.
+- `field_prefs_updated_at` is when the field app's two choices last changed (the phone's
+  last-write-wins check); it depends on the person, not on the values. BCNF.
+
+**user_preferences** (user_id PK FK→users, notify_inquiries, notify_entries, notify_field_help, notify_applications, notify_weekly_summary, admin_text_size, admin_high_contrast, admin_reduce_motion, field_language, field_text_size, field_prefs_updated_at, created_at, updated_at)
 
 ### 3.2 Reference lists
 
@@ -488,7 +532,22 @@ Checked and kept:
 - `published_version_id` and `draft_version_id` are references to rows of
   `project_versions` (state of the record), not copies of their content.
 
-**projects** (id PK, slug UK, name, project_type_id FK→project_types, focus_area_id FK→focus_areas, province_id FK→provinces, area_label, public_lat, public_lon, status, start_date, end_date, is_published, is_example, published_version_id FK→project_versions, draft_version_id FK→project_versions, published_by FK→users, published_at, approval_requested_by FK→users, approval_requested_at, approval_note, created_at, updated_at)
+Added by the 2026-12-02 redesign:
+
+- `exact_lat`, `exact_lon` and `address` (staff only) are the project's own exact spot
+  and street address. Once an exact spot is set, `public_lat` / `public_lon` **are**
+  determined by it (rounded to 2 decimals), which is a dependency between non-key
+  columns. It is kept on purpose and enforced by the trigger `projects_public_point`, so
+  the two can't disagree: public views, pages and the pins API must never read the
+  exact columns, so the rough point has to be a column of its own (section 7). Without
+  an exact spot the public point is still the team's own estimate.
+- `progress_mode`, `goal_metric_id`, `goal_target` and `goal_date` describe the
+  project's own goal; none determines another (a CHECK only requires the indicator and
+  the target when the mode is `goal`). The goal's progress is computed in
+  `v_project_goal_progress`, never stored (section 6). The indicators a project's field
+  workers report are a repeating group, in `project_indicators`.
+
+**projects** (id PK, slug UK, name, project_type_id FK→project_types, focus_area_id FK→focus_areas, province_id FK→provinces, area_label, public_lat, public_lon, exact_lat, exact_lon, address, status, start_date, end_date, progress_mode, goal_metric_id FK→metric_definitions, goal_target, goal_date, is_published, is_example, published_version_id, draft_version_id, published_by FK→users, published_at, approval_requested_by FK→users, approval_requested_at, approval_note, created_at, updated_at)
 
 #### `project_versions`
 
@@ -566,7 +625,10 @@ table with a surrogate key: `project_tags (id, name, slug, pillar_id, sort_order
 `pillar_id` is unique, so each pillar names at most one starting tag; nothing else is
 derived. `id`, `slug` and `lower(name)` are candidate keys: BCNF.
 
-**project_tags** (id PK, name UK, slug UK, pillar_id UK FK→pillars, sort_order, created_at, updated_at)
+`retired_at` (added 2026-12-02) records when the tag was removed while projects still
+used it; it depends on the tag alone.
+
+**project_tags** (id PK, name, slug UK, pillar_id UK FK→pillars, sort_order, retired_at, created_at, updated_at)
 
 **project_tag_links** (project_id PK FK→projects, tag_id PK FK→project_tags, created_at)
 
@@ -810,7 +872,11 @@ Single-column candidate keys (`id`, `key`). In 2NF.
   chosen per metric and isn't computed from `value_type` or `currency`.
 - BCNF.
 
-**metric_definitions** (id PK, key UK, unit, value_type, currency, aggregation, period, pillar_id FK→pillars, is_public, public_order, approved_by FK→users, approved_at, is_example, published_version_id FK→metric_definition_versions, draft_version_id FK→metric_definition_versions, published_by FK→users, published_at, approval_requested_by FK→users, approval_requested_at, approval_note, created_at, updated_at)
+`retired_at` (added 2026-12-02) records when the indicator was removed while entries or
+projects still used it; it depends on the definition alone, and `v_public_metrics`
+leaves retired ones out.
+
+**metric_definitions** (id PK, key UK, unit, value_type, currency, aggregation, period, pillar_id FK→pillars, is_public, public_order, approved_by FK→users, approved_at, is_example, published_version_id, draft_version_id, published_by FK→users, published_at, approval_requested_by FK→users, approval_requested_at, approval_note, retired_at, created_at, updated_at)
 
 #### `metric_definition_versions`
 
@@ -835,6 +901,39 @@ Every attribute describes one saved version. In 2NF.
 `created_by → created_by_name` → `users`. BCNF.
 
 **metric_definition_versions** (id PK, metric_definition_id FK→metric_definitions, version_no, label, definition_text, dedupe_rule_text, created_by FK→users, change_note, created_at); unique (metric_definition_id, version_no)
+
+#### `project_indicators`
+
+Which indicators a project's field workers fill in with each entry, which of them are
+required, and in what order (2026-12-02 redesign; it replaces the per-rule metrics as
+the place staff choose numbers).
+
+##### project_indicators · UNF
+
+From D6 (the project page's "What workers report" section):
+`PROJECT (…, {indicator: indicator name, unit, required, position})`
+
+##### project_indicators · 1NF
+
+- The repeating group moves out of `projects`, keyed by the project plus the indicator.
+- Primary key: (`project_id`, `metric_definition_id`): an indicator is chosen once per
+  project.
+  `project_indicators (project_id, metric_definition_id, indicator_name, unit, required, sort_order)`
+
+##### project_indicators · 2NF
+
+- `indicator_name` and `unit` depend on `metric_definition_id` alone (part of the key):
+  a partial dependency, removed to `metric_definitions` / `metric_definition_versions`.
+- `required` and `sort_order` depend on the whole pair (the same indicator can be
+  required on one project and optional on another).
+  `project_indicators (project_id, metric_definition_id, required, sort_order)`
+
+##### project_indicators · 3NF
+
+No non-key attribute determines another (`sort_order` is not unique within a project:
+the screen rewrites positions on Save). BCNF.
+
+**project_indicators** (project_id PK FK→projects, metric_definition_id PK FK→metric_definitions, required, sort_order, created_at, updated_at)
 
 ### 3.5 Field entries, consent and stories
 
@@ -871,8 +970,11 @@ Single-column key. In 2NF.
 - Kept: `gps_status` and the coordinates are coupled by a CHECK (coordinates exactly when
   "captured"), but neither computes the other; `version` is this entry's own concurrency
   counter (section 7). BCNF.
+- `about_name` (added 2026-12-02): for a story entry, the first name of the person it is
+  about, as the field worker typed it. It depends on the entry; it is not a reference to
+  a consent record, because the consent is chosen later by staff.
 
-**field_reports** (id PK, project_id FK→projects, entry_type, submitted_by FK→users, device_created_at, received_at, visit_date, note, gps_lat, gps_lon, gps_accuracy_m, gps_status, status, version, reviewed_by FK→users, reviewed_at, review_comment, client_app_version, is_example, created_at, updated_at)
+**field_reports** (id PK UK, project_id UK FK→projects, entry_type, submitted_by FK→users, device_created_at, received_at, visit_date, note, about_name, gps_lat, gps_lon, gps_accuracy_m, gps_status, status, version, reviewed_by FK→users, reviewed_at, review_comment, client_app_version, is_example, created_at, updated_at)
 
 #### `field_report_checkins`
 
@@ -1276,9 +1378,12 @@ Single-column key. In 2NF.
 ##### content_list_items · 3NF
 
 `created_by_name` → `users`. `sort_order` is the item's position within its list and is
-not unique (reordering rewrites positions row by row). BCNF.
+not unique (reordering rewrites positions row by row). `pending_remove` and
+`pending_sort_order` (added 2026-12-02) are the item's staged removal and staged
+position, waiting for Publish; each depends on the item, and neither is determined by
+`status` or `sort_order` (they describe the draft, those describe what is live). BCNF.
 
-**content_list_items** (id PK, list_id FK→content_lists, sort_order, status, created_by FK→users, created_at, updated_at)
+**content_list_items** (id PK, list_id FK→content_lists, sort_order, status, pending_remove, pending_sort_order, created_by FK→users, created_at, updated_at)
 
 #### `public_documents`
 
@@ -1428,9 +1533,13 @@ Single-column key. In 2NF.
   changes, but §5.2 lists it as a column and the 50-row CRM list sorts and filters on it;
   section 7 explains why it is kept.
 - `show_as_partner` and `public_name` are coupled by a CHECK (a public listing needs a
-  public name), not a dependency. BCNF.
+  public name), not a dependency. Since the 2026-12-02 redesign the new app no longer
+  reads them (About's partners are a website list); the columns stay (additive rule).
+- `notes` (added 2026-12-02) is the contact's free-text note from the Contacts screen;
+  it depends on the record. A contact's several emails and phones are repeating groups,
+  in `crm_contact_emails` and `crm_contact_phones`. BCNF.
 
-**crm_records** (id PK, display_name, record_kind, relationship_type, status, owner_id FK→users, country_code FK→countries, region, show_as_partner, public_name, public_logo_media_id FK→media, public_website, last_activity_at, is_example, created_at, updated_at)
+**crm_records** (id PK, display_name, record_kind, relationship_type, status, owner_id FK→users, country_code FK→countries, region, notes, show_as_partner, public_name, public_logo_media_id FK→media, public_website, last_activity_at, is_example, created_at, updated_at)
 
 #### `crm_contacts`
 
@@ -1679,6 +1788,69 @@ country). In 2NF.
 One non-key attribute. BCNF.
 
 **holidays** (date PK, country_code PK FK→countries, name, created_at, updated_at)
+
+#### `crm_contact_emails`
+
+Every email address of a contact, one of them the main one (2026-12-02 redesign:
+contacts with several emails, matched on any of them).
+
+##### crm_contact_emails · UNF
+
+From D17:
+`CRM_RECORD (…, {email address, main})`
+
+##### crm_contact_emails · 1NF
+
+- The repeating group of addresses moves out of the contact, keyed by the record and the
+  address.
+- Primary key: surrogate `id` (section 4: an address can be corrected); `email` stays
+  unique across all contacts, so intake matching is never ambiguous.
+  `crm_contact_emails (id, record_id, email, is_primary)`
+
+##### crm_contact_emails · 2NF
+
+Candidate keys `id` and `email` are single columns. In 2NF.
+
+##### crm_contact_emails · 3NF
+
+- `email → record_id, is_primary`; `id →` every column. Both are candidate keys.
+- "One main address per contact" is a partial unique index
+  (`ux_crm_contact_emails_one_primary` on `record_id` where `is_primary`), a rule over
+  rows, not a dependency. BCNF.
+- `crm_contacts.email` still holds the main address for code and the old app that read
+  it; section 7 explains why it stays.
+
+**crm_contact_emails** (id PK, record_id FK→crm_records, email UK, is_primary, created_at, updated_at)
+
+#### `crm_contact_phones`
+
+Every phone number of a contact, one of them the main one (2026-12-02 redesign).
+
+##### crm_contact_phones · UNF
+
+From D17:
+`CRM_RECORD (…, {phone number, main})`
+
+##### crm_contact_phones · 1NF
+
+- The repeating group of numbers moves out of the contact.
+- Primary key: surrogate `id` (section 4: a number can be corrected). The natural key is
+  the contact plus the number's digits (`ux_crm_contact_phones_record_digits`), so
+  "+677 123" and "677123" are the same number for one contact; two contacts may share a
+  number (a family or an office line).
+  `crm_contact_phones (id, record_id, phone, is_primary)`
+
+##### crm_contact_phones · 2NF
+
+The candidate keys are `id` and (`record_id`, digits of `phone`). `is_primary` depends on
+the whole pair (the number as one contact's), so there is no partial dependency. In 2NF.
+
+##### crm_contact_phones · 3NF
+
+"One main number per contact" is a partial unique index, a rule over rows. No non-key
+attribute determines another. BCNF.
+
+**crm_contact_phones** (id PK, record_id FK→crm_records, phone, is_primary, created_at, updated_at)
 
 ### 3.10 University project board
 
@@ -1990,6 +2162,156 @@ as `{name}`, so `template_key` doesn't determine it. `to_email` is an address, n
 
 **email_log** (id PK, to_email, template_key, subject, status, provider_message_id, error, related_type, related_id, created_at, updated_at)
 
+#### `page_view_counts`
+
+How many times each public page was shown on each day, counted by the site itself with
+no personal data (2026-12-02 redesign, DECISIONS §88).
+
+##### page_view_counts · UNF
+
+From D26:
+`PAGE_VIEW_TALLY (day, {page address, views})`
+
+##### page_view_counts · 1NF
+
+- The repeating group of pages becomes one row per page and day.
+- Primary key: (`path`, `day`), the natural key: the counter is the fact about that
+  pair, and the flush upserts on it.
+  `page_view_counts (path, day, views)`
+
+##### page_view_counts · 2NF
+
+`views` depends on the whole pair. In 2NF.
+
+##### page_view_counts · 3NF
+
+One non-key attribute. BCNF. There is no visitor, cookie, address or user agent to
+normalize: none is stored.
+
+**page_view_counts** (path PK, day PK, views, created_at)
+
+#### `aws_cost_cache`
+
+The copy of AWS's monthly costs by service, read from Cost Explorer once a day, so
+opening Spending & traffic never calls AWS (2026-12-02 redesign, DECISIONS §87).
+
+##### aws_cost_cache · UNF
+
+From D27:
+`AWS_COST_REPORT (fetched at, {month, estimated, {service name, amount, currency}})`
+
+##### aws_cost_cache · 1NF
+
+- Two nested groups (months, then services in a month) become one row per month and
+  service.
+- Primary key: (`month`, `service`), the natural key AWS reports by.
+  `aws_cost_cache (month, service, amount, currency, is_estimated, fetched_at)`
+
+##### aws_cost_cache · 2NF
+
+- `is_estimated` (AWS's flag that a month is not final) depends on `month` alone, a
+  partial dependency. It is kept on each service row on purpose: a fetch deletes and
+  re-inserts every row of the months it read in one transaction, so the copies of one
+  month can't disagree, and the page reads it per month (`bool_or`). Noted in section 7.
+- `amount`, `currency` and `fetched_at` depend on the pair. In 2NF apart from that note.
+
+##### aws_cost_cache · 3NF
+
+No non-key attribute determines another. The category shown on the page ("Web
+servers", "Database", …) is derived from the service name in code and never stored.
+
+**aws_cost_cache** (month PK, service PK, amount, currency, is_estimated, fetched_at, created_at)
+
+#### `aws_cost_fetches`
+
+Each attempt to read the costs from AWS, with its outcome, so the page can say "Not
+connected yet" and limit Check now to once an hour (2026-12-02 redesign).
+
+##### aws_cost_fetches · UNF
+
+From D27:
+`COST_FETCH (attempted at, kind, outcome, detail)`
+
+##### aws_cost_fetches · 1NF
+
+- Atomic values, no repeating group. Primary key: surrogate `id` (section 4: two
+  attempts can share a time).
+  `aws_cost_fetches (id, attempted_at, kind, outcome, detail)`
+
+##### aws_cost_fetches · 2NF
+
+Single-column key. In 2NF.
+
+##### aws_cost_fetches · 3NF
+
+No non-key attribute determines another (`detail` is the attempt's own message). BCNF.
+
+**aws_cost_fetches** (id PK, attempted_at, kind, outcome, detail, created_at)
+
+### 3.12 Field app help
+
+#### `field_help_messages`
+
+A message a field worker sent from the field app's Contact us, with its status (2026-12-02
+redesign, DECISIONS §82).
+
+##### field_help_messages · UNF
+
+From D25:
+`FIELD_HELP_MESSAGE (id made on the phone, sender email, sender name, message, phone, picture, status, answered by name, answered at, written on the phone at, received at, app version, example, {reply: author name, body, sent email, sent at})`
+
+##### field_help_messages · 1NF
+
+- The replies are a repeating group → `field_help_replies`.
+- The picture is a file → a `media` row of kind `help_picture`; the message keeps
+  `media_id`.
+- Primary key: `id`, a `uuid` made on the phone (section 4, reason D), so a message sent
+  twice from the offline queue is stored once.
+  `field_help_messages (id, user_id, sender_email, sender_name, message, phone, media_id, status, answered_by, answered_by_name, answered_at, device_created_at, received_at, client_app_version, is_example)`
+
+##### field_help_messages · 2NF
+
+Single-column key. In 2NF.
+
+##### field_help_messages · 3NF
+
+- `sender_email`, `sender_name`, `answered_by_name` → `users`, removed.
+- `phone` is the number the sender typed on this message; it is not determined by the
+  sender (the account's `users.phone` may differ, and is only filled from a message
+  when it is empty).
+- `status`, `answered_by` and `answered_at` are coupled by CHECKs (answered exactly when
+  `answered_at` is set; `answered_by` only when answered), not dependencies. BCNF.
+
+**field_help_messages** (id PK, user_id FK→users, message, phone, media_id FK→media, status, answered_by FK→users, answered_at, device_created_at, received_at, client_app_version, is_example, created_at, updated_at)
+
+#### `field_help_replies`
+
+A reply staff sent by email to a field app help message.
+
+##### field_help_replies · UNF
+
+From the reply group of D25:
+`HELP_REPLY (message id, author email, author name, body, email record, sent at)`
+
+##### field_help_replies · 1NF
+
+- Primary key: surrogate `id` (section 4: a message can have several replies, and
+  nothing in a reply is unique).
+  `field_help_replies (id, message_id, author_id, author_name, body, email_log_id)`
+
+##### field_help_replies · 2NF
+
+Single-column key. In 2NF.
+
+##### field_help_replies · 3NF
+
+- `author_name` → `users`, removed.
+- `email_log_id` points at the record of the email that carried the reply; it is not a
+  foreign key because email records are pruned after 180 days (`erd.md` section 5).
+  BCNF.
+
+**field_help_replies** (id PK, message_id FK→field_help_messages, author_id FK→users, body, email_log_id, created_at)
+
 ---
 
 ## 4. Surrogate keys
@@ -2026,7 +2348,7 @@ Reasons, referred to by letter:
 
 | Table | Key and type | Natural key it stands in for (still unique) | Reasons |
 |---|---|---|---|
-| `users` | `id` bigint identity | `email` | A: people change email, and 43 foreign keys in 32 tables reference users. |
+| `users` | `id` bigint identity | `email` | A: people change email, and 47 foreign keys in 35 tables reference users. |
 | `roles` | `id` smallint identity | `key` | G. |
 | `invites` | `id` bigint identity | `token_hash` | F: the token is a secret; B for the email, which repeats on re-invites. |
 | `mfa_recovery_codes` | `id` bigint identity | none declared (`user_id`, `code_hash`) | B, F: a hash of a secret is a poor key to reference or log. |
@@ -2034,7 +2356,7 @@ Reasons, referred to by letter:
 | `focus_areas` | `id` smallint identity | `key` | G. |
 | `provinces` | `id` smallint identity | `name` | G, A: a name is reworded more easily than re-keyed. |
 | `project_types` | `id` bigint identity | `name` | A: the owner can rename a type; projects and template rules reference it. |
-| `projects` | `id` bigint identity | `slug` | A: the address can be edited, and nine tables reference projects. |
+| `projects` | `id` bigint identity | `slug` | A: the address can be edited, and eleven tables reference projects. |
 | `project_versions` | `id` bigint identity | (`project_id`, `version_no`) | C: the target of the published and draft pointers. |
 | `business_profiles` | `id` bigint identity | `project_id`, `slug` | A (slug); `project_id` is a candidate key, but versions reference the profile itself. |
 | `business_profile_versions` | `id` bigint identity | (`business_profile_id`, `version_no`) | C. |
@@ -2071,6 +2393,11 @@ Reasons, referred to by letter:
 | `progress_reports` | `id` bigint identity | `milestone_id` | The candidate key is single-column, but files reference the report itself, and keeping report and milestone identities separate means "one report per milestone" is a rule (a unique key) rather than built into every reference. |
 | `audit_log` | `id` bigint identity | none | B. |
 | `email_log` | `id` bigint identity | none | B. |
+| `crm_contact_emails` | `id` bigint identity | `email` | A: an address can be corrected, and Make main and merges move rows between contacts. |
+| `crm_contact_phones` | `id` bigint identity | (`record_id`, the digits of `phone`) | A, C: a number can be corrected; the natural key is an expression. |
+| `aws_cost_fetches` | `id` bigint identity | none | B: two attempts can share a time. |
+| `field_help_messages` | `id` uuid, made on the phone | none | D: a message waiting in the offline queue is resent with the same id and stored once. |
+| `field_help_replies` | `id` bigint identity | none | B: a message can have several replies. |
 
 ### 4.2 Tables without a surrogate key
 
@@ -2094,6 +2421,10 @@ Reasons, referred to by letter:
 | `application_files` | (`application_id`, `media_id`) | Link table. |
 | `review_scores` | (`review_id`, `criterion_id`) | One score per criterion per review. |
 | `progress_report_files` | (`progress_report_id`, `media_id`) | Link table. |
+| `user_preferences` | `user_id` | Shared primary key of a one-to-one extension of `users` (at most one row per person). |
+| `project_indicators` | (`project_id`, `metric_definition_id`) | Link table carrying `required` and `sort_order`. |
+| `page_view_counts` | (`path`, `day`) | The natural key is the fact; the in-memory counter's flush upserts on it. |
+| `aws_cost_cache` | (`month`, `service`) | The key AWS reports by; each fetch replaces the rows of the months it read. |
 
 ---
 
@@ -2136,6 +2467,7 @@ it can't go stale.
 | People employed and progress toward self-sustaining, each with its date | `v_business_figures` | The latest approved metric values for the business (§5.2: "only from approved metric values"). |
 | Whether a photo or file may appear publicly | `v_media_public_usable` | Review status, people in the photo, and every linked consent. Withdrawing a consent must remove the photo from every public place immediately (§2.5, §9.9); because `/media/:id` checks the view, the next request already answers 404. A stored "usable" flag would need updating on every consent change. |
 | A project's newest usable photo | `v_project_latest_photo` | The usability view plus entry approval and photo dates. |
+| A project's progress toward its goal ("105 of 150 wash stations"), staff and public readings | `v_project_goal_progress` (2026-12-02 redesign) | The approved entries' values of the goal's indicator (the total for a number that adds up, else the latest approved value), respecting `show_example_data`. An approval, a withdrawal or a changed goal would each make a stored figure stale. |
 
 Two further values are derived on read rather than stored, without a view of their own:
 a project's **pillar** (through its focus area, §5.2) and a CRM record's **pillars of
@@ -2162,6 +2494,9 @@ table (each depends on its table's key), and each is kept for a stated reason.
 | `session.expire` | The cookie expiry inside `sess` | Library-owned (connect-pg-simple); a column so the session-pruning query can use an index. |
 | `inquiries.record_id`, `applications.record_id` | `contact_id` (a contact belongs to one record) | Controlled redundancy, kept because §5.2 lists both and every CRM screen filters by record. A composite foreign key onto `crm_contacts (record_id, id)` makes disagreement impossible. |
 | `stories.project_id` | `report_id` (an entry belongs to one project), when the story comes from an entry | Stories written in the admin have no entry, so the column is needed; a composite foreign key onto `field_reports (project_id, id)` makes disagreement impossible (section 8, finding 1). |
+| `projects.public_lat`, `public_lon` | `exact_lat`, `exact_lon` (rounded to 2 decimals), once an exact spot is set | Public views, pages and the pins API must never read the exact columns (DECISIONS §69), so the rough point needs its own columns. The trigger `projects_public_point` writes it from the exact spot on every insert and update, whoever writes the row, so the two can't disagree. Without an exact spot it is the team's own estimate. |
+| `crm_contacts.email`, `crm_contacts.phone` | The contact's main row in `crm_contact_emails` / `crm_contact_phones` | Controlled redundancy during the redesign's roll-out: code and the old app read `crm_contacts` directly. The CRM service writes both in one transaction, and the new app adopts rows the old app wrote at boot (DECISIONS §80). The lists are the source of truth. |
+| `aws_cost_cache.is_estimated` per service row | The month (AWS marks a month as estimated, not each service) | A partial dependency kept on purpose: the table is a copy of AWS's answer, and a fetch deletes and re-inserts a month's rows in one transaction, so the copies can't drift; the page reads it per month (`bool_or`). A separate months table would add a join for one flag. |
 | `crm_notes.record_id` | `inquiry_id` (an inquiry belongs to one record), when the note is about an inquiry | Most notes are about the record itself; a composite foreign key onto `inquiries (record_id, id)` keeps the two consistent and cascades when a contact moves (section 8, finding 2). |
 | `is_example` on `business_profiles`, `stories`, `map_pins`, `field_reports`, `media`, `consent_records`, `inquiries`, `metric_definitions` | The parent's `is_example` | It is a fact about the row's own content (was this sample data made up for the demo?), not about its parent: a real project can carry an example story during a demo. Where a public view joins a row to its project (`v_public_metric_entries`, `v_business_figures`), it hides the row when either one is an example and, while example data is shown, carries the combined flag into the figure (`is_example` on `v_public_metric_entries`, `v_public_results`, `v_project_results`; `employees_is_example` / `self_sustaining_progress_is_example` on `v_business_figures`; `is_example` on `v_project_latest_photo`). Rows that are wholly part of a parent (versions, check-ins, metric values, contacts, milestones) have no flag and inherit the parent's, so the flag is never repeated where it would be determined. |
 

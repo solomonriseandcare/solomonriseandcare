@@ -1,8 +1,0 @@
-<%#
-  The one form every "Restore version N" button on the page submits (see _versions.ejs).
-  Locals: back (the screen's name for the redirect: navigation, brand, emails/<key>).
-%>
-<form id="website-restore" method="post" action="/admin/website/restore" hidden>
-  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-  <input type="hidden" name="back" value="<%= back %>">
-</form>

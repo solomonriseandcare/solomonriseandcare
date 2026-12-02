@@ -30,11 +30,8 @@ import { z } from 'zod';
 import db from '../db.js';
 import { audit } from './audit.js';
 import { auditRequest, saveDraft, publish, discardDraft, restore, listVersions, getLive, getDraft, hasPendingDraft } from './versions.js';
-import { getSetting } from './settings.js';
 import { HttpError } from '../middleware/errors.js';
 import { can } from '../middleware/roles.js';
-
-export const STORY_STATUSES = Object.freeze(['draft', 'in_review', 'published', 'withdrawn']);
 
 /** Plain-language status names for the admin (§2.9). */
 export const STATUS_LABELS = Object.freeze({
@@ -81,12 +78,6 @@ export const createStorySchema = z.strictObject({
   title: titleSchema,
   body: bodySchema,
 });
-
-const sendBackSchema = z
-  .string({ error: 'Write a note saying what should change.' })
-  .trim()
-  .min(1, 'Write a note saying what should change.')
-  .max(1000, 'Use at most 1000 characters for the note.');
 
 function parseStoryId(value) {
   const r = storyIdSchema.safeParse(value);
@@ -319,16 +310,6 @@ function toStory(row) {
 }
 
 /**
- * A project's stories, newest first, for its Stories tab (§9.6).
- * @param {number} projectId
- */
-export async function listStories(projectId) {
-  const pid = parseProjectId(projectId);
-  const rows = await storyQuery(db).where('s.project_id', pid).orderBy([{ column: 's.created_at', order: 'desc' }, { column: 's.id' }]).select(STORY_COLUMNS);
-  return rows.map(toStory);
-}
-
-/**
  * One story with its consent, versions and source entry. With `projectId`, a story of
  * another project is a 404, so an address can't mix one project's page with another's
  * story.
@@ -359,39 +340,6 @@ export async function getStory(storyId, { projectId } = {}) {
     versions,
     entry: entry ? { id: entry.id, visitDate: entry.visit_date, note: entry.note, status: entry.status, sentBy: entry.display_name ?? entry.email } : null,
   };
-}
-
-/**
- * Approved story entries of a project that have no story yet (§9.6 "draft stories
- * created from approved story entries"), each with how many of its consents allow a
- * story, for "Make a story from this entry".
- * @param {number} projectId
- */
-export async function listStoryEntriesWithoutStory(projectId) {
-  const pid = parseProjectId(projectId);
-  const rows = await db('field_reports as r')
-    .leftJoin('users as u', 'u.id', 'r.submitted_by')
-    .where({ 'r.project_id': pid, 'r.entry_type': 'story', 'r.status': 'approved' })
-    .whereNotExists(db('stories as s').whereRaw('s.report_id = r.id'))
-    .orderBy('r.visit_date', 'desc')
-    .limit(100)
-    .select(
-      'r.id',
-      'r.visit_date',
-      'r.note',
-      'r.is_example',
-      'u.display_name',
-      'u.email',
-      db.raw('(select count(*)::int from consent_records c where c.report_id = r.id and c.allows_story and c.withdrawn_at is null) as story_consents'),
-    );
-  return rows.map((r) => ({
-    id: r.id,
-    visitDate: r.visit_date,
-    note: r.note ?? '',
-    isExample: r.is_example,
-    sentBy: r.display_name ?? r.email,
-    storyConsents: r.story_consents,
-  }));
 }
 
 /**
@@ -428,7 +376,7 @@ async function lockConsentForShare(trx, consentId) {
  * Write a new story row and its first version inside `trx`. The caller has checked the
  * project, entry and consent (and holds the consent's share lock).
  */
-async function insertStory(trx, { project, report, consent, title, body, changeNote }, opts) {
+export async function insertStoryIn(trx, { project, report, consent, title, body, changeNote }, opts = {}) {
   const [story] = await trx('stories')
     .insert({
       project_id: project.id,
@@ -488,7 +436,7 @@ export async function createStory(projectId, input, opts = {}) {
       }
     }
 
-    const story = await insertStory(
+    const story = await insertStoryIn(
       trx,
       { project, report, consent, title: data.title, body: data.body, changeNote: report ? 'Started from the field entry' : 'Written in the admin' },
       opts,
@@ -535,7 +483,7 @@ export async function createStoryFromEntry(reportId, opts = {}) {
     const project = await trx('projects').where({ id: report.project_id }).first('id', 'name', 'is_example');
     const { body, shortened } = shortenForStory(report.note);
     const title = `Story from ${project.name}`.slice(0, TITLE_MAX);
-    const story = await insertStory(
+    const story = await insertStoryIn(
       trx,
       {
         project,
@@ -606,64 +554,59 @@ export async function saveStoryText(storyId, input, opts = {}) {
 }
 
 /**
- * Put the story on the website (§8.5), or, for an editor while "Require approval before
- * publishing" is on, send it for approval (§4 note 1). Refused (422) unless the consent
- * allows the story and is in force, the title and text are filled in, and a name the
- * consent does not allow is absent. Publishing again after "Take off the website" puts
- * the same version back without a new one.
+ * Put the story on the website (§8.5). Publishing is straight away (brief 2.3 "publish
+ * straight away": no approval queue any more, so require_publish_approval is not read).
+ * Refused (422) unless the consent allows the story and is in force, the title and text
+ * are filled in, and a name the consent does not allow is absent. Publishing again
+ * after "Take off the website" puts the same version back without a new one.
  * @param {string} storyId
  * @param {{req?: object, user?: object, projectId?: number, expectedUpdatedAt?: string}} [opts]
  * @returns {Promise<{published: boolean, sentForApproval: boolean, changed: boolean}>}
  */
 export async function publishStory(storyId, opts = {}) {
-  const id = parseStoryId(storyId);
   const user = actor(opts);
   if (!can(user, 'website.publish')) throw new HttpError(403, 'forbidden', 'You do not have permission to publish stories.');
-  const needsApproval = Boolean(await getSetting('require_publish_approval')) && !can(user, 'website.approve');
-  return db.transaction(async (trx) => {
-    const { story, consent } = await lockStory(trx, id, { projectId: opts.projectId, withConsent: true });
-    checkExpected(story, opts.expectedUpdatedAt);
-    const working = await trx('story_versions').where({ id: story.draft_version_id ?? story.published_version_id }).first();
-    assertPublishable(story, consent, working);
+  return db.transaction((trx) => publishStoryIn(trx, storyId, opts));
+}
 
-    const nothingNew = story.status === 'published' && !hasPendingDraft(story);
-    if (nothingNew) return { published: false, sentForApproval: false, changed: false };
+/**
+ * publishStory inside the caller's transaction (the field story confirm page publishes
+ * in the same transaction that creates the story). The caller checks website.publish.
+ * @param {import('knex').Knex.Transaction} trx
+ * @param {string} storyId
+ * @param {{req?: object, user?: object, projectId?: number, expectedUpdatedAt?: string}} [opts]
+ */
+export async function publishStoryIn(trx, storyId, opts = {}) {
+  const id = parseStoryId(storyId);
+  const user = actor(opts);
+  const { story, consent } = await lockStory(trx, id, { projectId: opts.projectId, withConsent: true });
+  checkExpected(story, opts.expectedUpdatedAt);
+  const working = await trx('story_versions').where({ id: story.draft_version_id ?? story.published_version_id }).first();
+  assertPublishable(story, consent, working);
 
-    if (needsApproval) {
-      if (story.approval_requested_at) return { published: false, sentForApproval: true, changed: false };
-      // A live story keeps its status, so the public keeps the live version while the
-      // new draft waits; a story that isn't live yet shows "Waiting for approval".
-      const status = story.status === 'published' ? 'published' : 'in_review';
-      await trx('stories').where({ id }).update({ status, approval_requested_by: user.id, approval_requested_at: trx.fn.now(), approval_note: null });
-      await audit(
-        auditRequest(opts.req, user),
-        { action: 'story.request_approval', entityType: 'story', entityId: id, before: { status: story.status }, after: { status, draftVersionId: story.draft_version_id } },
-        trx,
-      );
-      return { published: false, sentForApproval: true, changed: true };
-    }
+  const nothingNew = story.status === 'published' && !hasPendingDraft(story);
+  if (nothingNew) return { published: false, sentForApproval: false, changed: false };
 
-    const out = await publish('story', id, { trx, req: opts.req, user });
-    // versions.publish moved the pointer (and audited story.publish) when there was a
-    // new draft; re-publishing the same version is only a status change, recorded here.
-    await trx('stories')
-      .where({ id })
-      .update({
-        status: 'published',
-        approval_requested_by: null,
-        approval_requested_at: null,
-        approval_note: null,
-        ...(out.changed ? {} : { published_by: user.id, published_at: trx.fn.now() }),
-      });
-    if (!out.changed) {
-      await audit(
-        auditRequest(opts.req, user),
-        { action: 'story.publish', entityType: 'story', entityId: id, before: { status: story.status }, after: { status: 'published', versionId: story.published_version_id } },
-        trx,
-      );
-    }
-    return { published: true, sentForApproval: false, changed: true };
-  });
+  const out = await publish('story', id, { trx, req: opts.req, user });
+  // versions.publish moved the pointer (and audited story.publish) when there was a
+  // new draft; re-publishing the same version is only a status change, recorded here.
+  await trx('stories')
+    .where({ id })
+    .update({
+      status: 'published',
+      approval_requested_by: null,
+      approval_requested_at: null,
+      approval_note: null,
+      ...(out.changed ? {} : { published_by: user.id, published_at: trx.fn.now() }),
+    });
+  if (!out.changed) {
+    await audit(
+      auditRequest(opts.req, user),
+      { action: 'story.publish', entityType: 'story', entityId: id, before: { status: story.status }, after: { status: 'published', versionId: story.published_version_id } },
+      trx,
+    );
+  }
+  return { published: true, sentForApproval: false, changed: true };
 }
 
 /**
@@ -677,47 +620,46 @@ export async function publishStory(storyId, opts = {}) {
  * @returns {Promise<{changed: boolean, wasLive: boolean}>}
  */
 export async function unpublishStory(storyId, opts = {}) {
-  const id = parseStoryId(storyId);
   const user = actor(opts);
   if (!can(user, 'website.publish')) throw new HttpError(403, 'forbidden', 'You do not have permission to change what is on the website.');
-  return db.transaction(async (trx) => {
-    const { story } = await lockStory(trx, id, { projectId: opts.projectId });
-    if (story.status !== 'published' && story.status !== 'in_review' && !story.approval_requested_at) return { changed: false, wasLive: false };
-    refuseWithdrawn(story);
-    const wasLive = story.status === 'published';
-    await trx('stories').where({ id }).update({ status: 'draft', approval_requested_by: null, approval_requested_at: null });
-    await audit(
-      auditRequest(opts.req, user),
-      { action: wasLive ? 'story.unpublish' : 'story.cancel_approval', entityType: 'story', entityId: id, before: { status: story.status }, after: { status: 'draft' } },
-      trx,
-    );
-    return { changed: true, wasLive };
-  });
+  return db.transaction((trx) => unpublishStoryIn(trx, storyId, opts));
+}
+
+/** unpublishStory inside the caller's transaction (the caller checks website.publish). */
+export async function unpublishStoryIn(trx, storyId, opts = {}) {
+  const id = parseStoryId(storyId);
+  const user = actor(opts);
+  const { story } = await lockStory(trx, id, { projectId: opts.projectId });
+  if (story.status !== 'published' && story.status !== 'in_review' && !story.approval_requested_at) return { changed: false, wasLive: false };
+  refuseWithdrawn(story);
+  const wasLive = story.status === 'published';
+  await trx('stories').where({ id }).update({ status: 'draft', approval_requested_by: null, approval_requested_at: null });
+  await audit(
+    auditRequest(opts.req, user),
+    { action: wasLive ? 'story.unpublish' : 'story.cancel_approval', entityType: 'story', entityId: id, before: { status: story.status }, after: { status: 'draft' } },
+    trx,
+  );
+  return { changed: true, wasLive };
 }
 
 /**
- * An admin's "Send back with a note" (§8.5) for a story waiting for approval: the
- * request is closed and the note is shown to the editors; a live story stays live.
+ * The Stories tab's "On website" switch (brief 2.3 Stories): on publishes (the consent
+ * gate applies: only possible once consent is on file), off takes it off the website.
  * @param {string} storyId
- * @param {string} note
- * @param {{req?: object, user?: object, projectId?: number}} [opts]
+ * @param {boolean} on
+ * @param {{req?: object, user?: object}} [opts]
+ * @returns {Promise<{onWebsite: boolean, changed: boolean}>}
  */
-export async function sendBackStory(storyId, note, opts = {}) {
-  const id = parseStoryId(storyId);
-  const text = sendBackSchema.parse(note);
+export async function setStoryOnWebsite(storyId, on, opts = {}) {
   const user = actor(opts);
-  if (!can(user, 'website.approve')) throw new HttpError(403, 'forbidden', 'Only an admin can send a story back.');
+  if (!can(user, 'website.publish')) throw new HttpError(403, 'forbidden', 'You do not have permission to change what is on the website.');
   return db.transaction(async (trx) => {
-    const { story } = await lockStory(trx, id, { projectId: opts.projectId });
-    if (!story.approval_requested_at) throw new HttpError(409, 'not_waiting', 'This story is not waiting for approval any more.');
-    const status = story.status === 'in_review' ? 'draft' : story.status;
-    await trx('stories').where({ id }).update({ status, approval_requested_by: null, approval_requested_at: null, approval_note: text });
-    await audit(
-      auditRequest(opts.req, user),
-      { action: 'story.send_back', entityType: 'story', entityId: id, before: { status: story.status }, after: { status }, reason: text },
-      trx,
-    );
-    return { changed: true };
+    if (on) {
+      const out = await publishStoryIn(trx, storyId, opts);
+      return { onWebsite: true, changed: out.changed };
+    }
+    const out = await unpublishStoryIn(trx, storyId, opts);
+    return { onWebsite: false, changed: out.changed };
   });
 }
 
@@ -788,31 +730,122 @@ export async function withdrawStoriesForConsent(trx, consentRecordId, opts = {})
 // ---------------------------------------------------------------------------------
 // For other screens
 
+/** The example-data rule on `field_reports as fr`, as the sidebar badges count (MASTER_PLAN §3.7). */
+export const REPORT_EXAMPLE_RULE_SQL = '(srca_show_example_data() or not fr.is_example)';
+
 /**
- * Stories waiting on a decision, for Approvals (§9.3 "Stories ready to publish"):
- * those sent for approval (an admin publishes or sends back), and drafts made from
- * approved entries that nobody has published yet (an editor polishes and publishes).
- * @returns {Promise<Array<{id: string, projectId: number, projectName: string, title: string,
- *   reason: 'approval'|'new_draft', since: Date, href: string, isExample: boolean}>>}
+ * A story sent from the field app that waits for staff to confirm consent (the
+ * Projects badge's "stories" half, MASTER_PLAN §3.7): a story entry waiting for review
+ * that has no story yet. Condition on `field_reports as fr`.
  */
-export async function listStoriesAwaitingDecision() {
-  const rows = await storyQuery(db)
-    .where((w) =>
-      w.whereNotNull('s.approval_requested_at').orWhere((d) => d.where('s.status', 'draft').whereNull('s.published_version_id').whereNotNull('s.report_id')),
-    )
-    .orderByRaw('coalesce(s.approval_requested_at, s.created_at)')
-    .limit(200)
-    .select(STORY_COLUMNS);
-  return rows.map((r) => ({
-    id: r.id,
-    projectId: r.project_id,
-    projectName: r.project_name,
-    title: r.title ?? '',
-    reason: r.approval_requested_at ? 'approval' : 'new_draft',
-    since: r.approval_requested_at ?? r.created_at,
-    href: `/admin/projects/${r.project_id}/stories/${r.id}`,
-    isExample: r.is_example || r.project_is_example,
-  }));
+export const STORIES_TO_CONFIRM_SQL = `fr.entry_type = 'story' and fr.status = 'pending_review' and not exists (select 1 from stories s where s.report_id = fr.id) and ${REPORT_EXAMPLE_RULE_SQL}`;
+
+/** A field story the reviewer sent back (shown as "Sent back" on the Stories tab). */
+const STORIES_SENT_BACK_SQL = `fr.entry_type = 'story' and fr.status = 'needs_changes' and not exists (select 1 from stories s where s.report_id = fr.id) and ${REPORT_EXAMPLE_RULE_SQL}`;
+
+const excerptOf = (text, max = 80) => {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim();
+  return t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`;
+};
+
+/**
+ * Every story for the Stories tab (brief 2.3 "every story, its project, where it came
+ * from, consent (On file / To confirm) and an On website switch"), and a project's
+ * Stories section with `projectId`. Field stories waiting for consent come first (the
+ * work to do), then those sent back, then the stories themselves, newest first.
+ * Who a story is about and who gave consent are names: only people with
+ * consent.manage get them (viewers see "To confirm" / "On file" without names).
+ * @param {{projectId?: number|string|null}} [filter]
+ * @param {{user?: object}} [opts]
+ */
+export async function listAllStories({ projectId = null } = {}, { user = null } = {}) {
+  const pid = projectId == null || projectId === '' ? null : projectIdSchema.safeParse(projectId).data ?? null;
+  const names = can(user, 'consent.manage');
+  const mayPublish = can(user, 'website.publish');
+  const [waiting, stories] = await Promise.all([
+    db('field_reports as fr')
+      .join('projects as p', 'p.id', 'fr.project_id')
+      .leftJoin('users as u', 'u.id', 'fr.submitted_by')
+      .whereRaw(`((${STORIES_TO_CONFIRM_SQL}) or (${STORIES_SENT_BACK_SQL}))`)
+      .modify((q) => {
+        if (pid) q.where('fr.project_id', pid);
+      })
+      .orderByRaw("(fr.status = 'pending_review') desc, fr.received_at desc, fr.id")
+      .limit(200)
+      .select(
+        'fr.*',
+        'p.name as project_name',
+        'p.is_example as project_is_example',
+        db.raw("coalesce(nullif(u.display_name, ''), u.email::text) as sent_by_name"),
+      ),
+    storyQuery(db)
+      .leftJoin('field_reports as fr', 'fr.id', 's.report_id')
+      .leftJoin('users as fu', 'fu.id', 'fr.submitted_by')
+      .modify((q) => {
+        if (pid) q.where('s.project_id', pid);
+      })
+      .orderBy([{ column: 's.created_at', order: 'desc' }, { column: 's.id' }])
+      .limit(300)
+      // One array: knex drops every argument after a first array argument (FA-3), which
+      // left both names unselected and every row "Unknown".
+      .select([
+        ...STORY_COLUMNS,
+        db.raw("coalesce(nullif(fu.display_name, ''), fu.email::text) as field_sender_name"),
+        db.raw(
+          "(select coalesce(nullif(cu.display_name, ''), cu.email::text) from story_versions fv join users cu on cu.id = fv.created_by where fv.story_id = s.id order by fv.version_no limit 1) as first_author_name",
+        ),
+      ]),
+  ]);
+  const rows = [];
+  for (const r of waiting) {
+    const toConfirm = r.status === 'pending_review';
+    // A field story's about_name (added by the redesign's migration) is a person's name.
+    const about = names ? (r.about_name ?? null) : null;
+    rows.push({
+      kind: toConfirm ? 'to_confirm' : 'sent_back',
+      id: r.id,
+      reportId: r.id,
+      href: toConfirm ? `/admin/projects/stories/confirm/${r.id}` : `/admin/entries/${r.id}`,
+      projectId: r.project_id,
+      projectName: r.project_name,
+      title: about ? `Story about ${about}` : 'Story from the field app',
+      excerpt: excerptOf(r.note),
+      from: { source: 'field', name: r.sent_by_name ?? 'Unknown' },
+      aboutName: about,
+      consent: 'to_confirm',
+      consentId: null,
+      onWebsite: false,
+      canSwitch: false,
+      statusLabel: toConfirm ? 'To confirm' : 'Sent back',
+      reviewComment: toConfirm ? null : r.review_comment,
+      isExample: Boolean(r.is_example || r.project_is_example),
+    });
+  }
+  for (const r of stories) {
+    const st = toStory(r);
+    const consentOk = !st.consentProblem;
+    rows.push({
+      kind: 'story',
+      id: st.id,
+      reportId: st.reportId,
+      href: `/admin/projects/${st.projectId}/stories/${st.id}`,
+      projectId: st.projectId,
+      projectName: st.projectName,
+      title: st.title || 'Untitled story',
+      excerpt: excerptOf(st.body),
+      from: st.reportId ? { source: 'field', name: r.field_sender_name ?? 'Unknown' } : { source: 'admin', name: r.first_author_name ?? 'Unknown' },
+      aboutName: null,
+      consent: st.status === 'withdrawn' || st.consent?.withdrawnAt ? 'withdrawn' : consentOk ? 'on_file' : 'problem',
+      consentId: names ? st.consentRecordId : null,
+      onWebsite: st.status === 'published',
+      // The switch is only possible once consent is on file (brief 2.3 Stories).
+      canSwitch: mayPublish && st.status !== 'withdrawn' && (st.status === 'published' || consentOk),
+      statusLabel: st.statusLabel,
+      reviewComment: null,
+      isExample: st.isExample,
+    });
+  }
+  return rows;
 }
 
 /**

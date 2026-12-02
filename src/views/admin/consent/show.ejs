@@ -1,24 +1,21 @@
 <%#
-  Admin → People & consent → one record (§9.9): who agreed, to what, how and when,
-  and everything it covers: linked photos (with whether each may be shown publicly
-  and why not), stories, and the website places that show those photos. Thumbnails
-  come from /media/:id?size=thumb, which serves staff any picture (§11.4).
+  Admin → one consent record (§9.9): who agreed, to what, how and when, and everything
+  it covers: linked photos (with whether each may be shown publicly and why not),
+  stories, and the website places that show those photos. Reached from every consent
+  shown on review cards, story rows and entries (brief 2.3.6: photos are linked to a
+  consent on the review card, so this page no longer links or unlinks them).
+  Thumbnails come from /media/:id?size=thumb, which serves staff any picture (§11.4).
   Locals: consent (see routes/admin/consent.js consentView).
 %><% const c = consent; %>
-<header class="page-header">
-  <h1 class="page-header__title">Consent from <%= c.consenterName %></h1>
-  <% if (!c.withdrawnAt) { %>
-  <p class="page-header__actions button-row">
-    <a class="button" href="/admin/consent/<%= c.id %>/photos">Link photos</a>
-    <a class="button button--danger" href="/admin/consent/<%= c.id %>/withdraw">Record a withdrawal</a>
-  </p>
-  <% } %>
-  <p class="page-header__lede">
-    <% if (c.withdrawnAt) { %><span class="badge badge--danger">Withdrawn</span><% } else { %><span class="badge badge--ok">In place</span><% } %>
-    <% if (c.isExample) { %><span class="badge badge--example">Example</span><% } %>
-    <a href="/admin/consent">Back to all records</a>
-  </p>
-</header>
+<%- include('../projects/_head', { head: {
+  title: `Consent from ${c.consenterName}`,
+  back: c.report ? { href: `/admin/entries/${c.report.id}`, label: 'The entry it was given for' } : { href: '/admin/projects/stories', label: 'Stories' },
+  actions: c.withdrawnAt ? [] : [{ label: 'Record a withdrawal', href: `/admin/consent/${c.id}/withdraw`, kind: 'danger' }],
+  badges: [
+    c.withdrawnAt ? { text: 'Withdrawn', kind: 'danger' } : { text: 'In place', kind: 'ok' },
+    c.isExample ? { text: 'Example', kind: 'example' } : null,
+  ].filter(Boolean),
+} }) %>
 
 <% if (c.withdrawnAt) { %>
 <div class="notice notice--warning">
@@ -57,7 +54,6 @@
           <th scope="col">Photo</th>
           <th scope="col">About it</th>
           <th scope="col">On the website</th>
-          <% if (!c.withdrawnAt) { %><th scope="col">Actions</th><% } %>
         </tr>
       </thead>
       <tbody>
@@ -73,9 +69,6 @@
             <% if (p.usable) { %><span class="badge badge--ok">Can be shown</span>
             <% } else { %><span class="badge badge--off">Hidden</span><br><span class="field__help"><%= p.hiddenLabel %></span><% } %>
           </td>
-          <% if (!c.withdrawnAt) { %>
-          <td><a href="/admin/consent/<%= c.id %>/photos/<%= p.id %>/unlink" class="action-list__danger" aria-label="Unlink this photo: <%= p.kindLabel %> from <%= p.when %>">Unlink</a></td>
-          <% } %>
         </tr>
         <% } %>
       </tbody>
@@ -84,10 +77,7 @@
   <% } else if (c.withdrawnAt) { %>
   <p>No photos were linked to this consent.</p>
   <% } else { %>
-  <%- include('../../partials/admin/empty', {
-        emptyTitle: 'No photos linked yet.',
-        emptyText: 'Link the photos this person appears in. A photo of people can be shown on the website only when everyone in it has agreed.',
-        emptyAction: { href: `/admin/consent/${c.id}/photos`, label: 'Link photos' } }) %>
+  <p>No photos linked yet. A photo is linked to this consent when a reviewer chooses it for the people shown (Projects → To review).</p>
   <% } %>
 </section>
 

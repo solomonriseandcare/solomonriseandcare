@@ -3,8 +3,10 @@
     or give where it's needed most, choose one or more ways to give, then the donor's
     details. The steps are the shared inquiry form in its 'donate' mode (the route sets
     formMode; donateData() in src/routes/public.js passes the featured projects).
-    The "Give online" button appears only when Settings → "Online giving link" holds an
-    https address (givingLink, checked by donateData()); it leaves the site, so it
+    The "Give online" button appears only when the Donate page block
+    donate.give_online.link holds an https address (givingLink, checked by donateData();
+    brief §2.4, §3); in the Website editor an empty address shows a stand-in so the
+    button's words stay editable. It leaves the site, so it
     carries rel="noopener", an external-link icon and a hidden "opens another website"
     hint. It stays in the same tab, so the Back button still returns here. -%>
 <%- include("../partials/public/page-hero", { hero }) %>
@@ -19,7 +21,12 @@
 <% if (givingLink) { -%>
       <p class="button-row">
         <a class="button button--primary" href="<%= givingLink %>" rel="noopener"><%- cms.text('donate.give_online.label') %><svg class="icon-external" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg><%- cms.text('donate.give_online.external_hint', { attrs: { class: 'sr-only' } }) %></a>
+<% if (editMode) { -%>
+        <span class="cms-badge cms-badge--hidden"<%- cms.marks('donate.give_online.link') %>>Opens <%= givingLink %></span>
+<% } -%>
       </p>
+<% } else if (editMode) { -%>
+      <p class="button-row"><span class="button button--primary"><%- cms.text('donate.give_online.label') %></span> <span class="cms-badge cms-badge--hidden"<%- cms.marks('donate.give_online.link') %>>Hidden: add the address to show it</span></p>
 <% } -%>
     </div>
     <%- include('../partials/public/inquiry-form') %>

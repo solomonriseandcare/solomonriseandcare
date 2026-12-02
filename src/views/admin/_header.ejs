@@ -1,0 +1,7 @@
+<%#
+  The page header of Team, University board, Activity history and Settings: the admin
+  shell's page-header partial (partials/admin/page-header.ejs). Tabs are this screen's
+  own list (an array), or none.
+  Locals: title, lede?, back? {href, label}, actions? [{label, href, kind, icon}], tabs?
+  (array, or false), help? (guide anchor).
+%><%- include('../partials/admin/page-header', { title, lede: locals.lede ?? null, back: locals.back ?? null, actions: locals.actions ?? [], tabs: Array.isArray(locals.tabs) && locals.tabs.length ? locals.tabs : false, help: locals.help ?? undefined }) %>

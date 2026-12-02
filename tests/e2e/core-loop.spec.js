@@ -4,10 +4,11 @@
 //      photos, and a number the public site reports.
 //   2. Nothing about it is public yet: not the number, not the photo (§2.2, §2.5).
 //   3. An editor approves it (§9.7).
-//   4. The approved, dated data updates the public site: the project card's progress
-//      bar, the Our impact figure and its "As of" date, the project page's figure and
+//   4. The approved, dated data updates the project's goal ("17 of 40 people reached",
+//      brief 2.3.5: approved entries only) and the public site: the Our impact figure
+//      and its "As of" date, the project card's photo, the project page's figure and
 //      its consented photo (§5.3, §6.3).
-//   5. The person withdraws their consent; once it is recorded in People & consent, the
+//   5. The person withdraws their consent; once it is recorded on the consent's page, the
 //      photo is gone from every public page and its address answers 404 (§9.9), while
 //      the number, which is not theirs to withdraw, keeps counting.
 //
@@ -16,19 +17,19 @@
 // The figure is read before and after and must grow by exactly the posted number, so
 // the test holds whatever else the run (or the seed) has already counted.
 //
-// As in checkin-plan.spec.js, the project is built through the admin and posted to by
-// `field2`, so the demo seed's due check-ins and the `field` account stay as the
-// offline spec needs them, and the check-in counts toward completion so the bar can
-// only move on approval. Everything is waited for by app state, never by sleeping.
+// The project is built through the admin's project page (its Monthly update, the public
+// number ticked in What workers report, a goal on it) and posted to by `field2`, so the
+// demo seed's due check-ins and the `field` account stay as the offline spec needs
+// them. Everything is waited for by app state, never by sleeping.
 
 import { randomBytes } from 'node:crypto';
 import { test, expect } from '@playwright/test';
 import { signIn, testUser } from './helpers/auth.js';
 import { query, closeDb } from './helpers/db.js';
-import { openFieldApp, revealTask } from './helpers/field.js';
-import { addCheckin, addToFieldTeam, approveEntry, createProject, staffSession, withdrawConsent } from './helpers/admin.js';
+import { openFieldApp, openMenuItem, currentScreen } from './helpers/field.js';
+import { addCheckin, addToFieldTeam, approveEntry, createProject, setGoal, staffSession, withdrawConsent } from './helpers/admin.js';
 import { addDays, projectCard, projectCardsPath, readFigure, readProgress, siteDay } from './helpers/site.js';
-import { postAndSend, takePhoto } from './helpers/field-post.js';
+import { addPhoto, fillIndicator, postAndSend } from './helpers/field-post.js';
 import { cameraPhoto } from './fixtures/camera-photos.mjs';
 
 test.use({ geolocation: { latitude: -9.43, longitude: 159.95, accuracy: 12 }, permissions: ['geolocation'] });
@@ -37,6 +38,8 @@ test.afterAll(closeDb);
 const PUBLIC_METRIC = 'example_people_reached';
 const RULE_NAME = 'Monthly photo and people reached';
 const REACHED = 17;
+// The project's goal on the public number (brief 2.3.5): "17 of 40 people reached".
+const GOAL = 40;
 
 /** What v_public_results says about one metric right now (§5.3). */
 async function publicResult(metricId) {
@@ -94,45 +97,68 @@ test('an approved field entry updates the project card and Our impact with its d
         countsTowardCompletion: true,
       });
       [{ id: checkinId }] = await query('select id from checkins where rule_id = $1 and due_date = $2', [ruleId, today]);
+      // The project works toward a goal on the public number (brief 2.3.5), as its
+      // Progress section saves it.
+      await setGoal(admin.page, project.id, { metricId: metric.id, target: GOAL });
     });
+
+    /** The goal as the admin's project page reads it (approved entries only). */
+    const goalReads = async (value) => {
+      await admin.page.goto(`/admin/projects/${project.id}`);
+      await expect(admin.page.locator('#proj-goal-bar-label')).toContainText(`${value} of ${GOAL}`);
+    };
 
     const before = await publicResult(metric.id);
     // The seed's public metric's full figure (its date, "How we count this") is on the
     // project page, checked below once the entry is approved.
-    await test.step('before: an empty bar on its Our work page', async () => {
+    // The goal's words name the number in sentence case ("people reached").
+    const what = /^.[A-Z]/.test(metric.label) ? metric.label : metric.label.charAt(0).toLowerCase() + metric.label.slice(1);
+    await test.step('before: the goal reads 0, and an empty bar on its Our work page', async () => {
+      await goalReads(0);
       await page.goto(await projectCardsPath(project.id));
-      expect(await readProgress(projectCard(page, project.id))).toEqual({ label: '0% complete', pct: 0 });
+      expect(await readProgress(projectCard(page, project.id))).toEqual({ label: `0 of ${GOAL} ${what}`, value: 0, max: GOAL });
     });
 
     let reportId;
-    await test.step('the field app posts a photo of a person who agreed, and the number', async () => {
+    await test.step('the field app sends an entry from To do: a photo and the number', async () => {
       await signIn(page, 'field2', { next: '/field/' });
       await openFieldApp(page);
-      const row = page.locator(`#screen-home [data-testid="next-update"][data-checkin-id="${checkinId}"]`);
-      await expect(row).toHaveAttribute('data-mark', 'todo');
-      await revealTask(page, row);
+      // To do (brief §1.5): the row opens the Entry form for that check-in.
+      await openMenuItem(page, 'todo');
+      const row = page.locator(`#screen-todo [data-testid="todo-row"][href$="/c/${checkinId}"]`);
       await row.click();
-      const screen = page.locator('#screen-project');
-      await expect(screen.getByTestId('project-title')).toHaveText(projectName);
-      await expect(screen.getByTestId(`tick-${checkinId}`)).toBeChecked();
-      await takePhoto(page, cameraPhoto(201), { person: consenter });
-      await screen.getByTestId(`metric-${metric.id}`).fill(String(REACHED));
+      await expect(currentScreen(page).getByTestId('form-for')).toContainText(projectName);
+      // No questions about the photo on the phone (brief §1.4): staff decide at review.
+      await addPhoto(page, cameraPhoto(201));
+      await fillIndicator(page, metric.id, REACHED);
       reportId = (await postAndSend(page, project.id)).id;
-      await expect(screen.locator(`[data-testid="post-item"][data-post-id="${reportId}"]`)).toHaveAttribute('data-status', 'pending_review');
+      await expect(page.locator(`#screen-todo [data-testid="todo-row"][href$="/c/${checkinId}"]`)).toHaveCount(0);
     });
 
     const [report] = await query('select status, visit_date from field_reports where id = $1', [reportId]);
     expect(report.status).toBe('pending_review');
     const [photo] = await query('select id, people_in_photo, review_status from media where report_id = $1', [reportId]);
-    expect(photo).toMatchObject({ people_in_photo: 'yes', review_status: 'pending' });
-    const [{ consent_record_id: consentId }] = await query('select consent_record_id from media_consents where media_id = $1', [photo.id]);
+    expect(photo).toMatchObject({ people_in_photo: 'unknown', review_status: 'pending' });
+    // The phone asks nothing about people in a photo any more (brief §1.4); the person's
+    // consent is recorded by staff at review (brief §2.3.6). Until the review screen of
+    // the redesign records it (projects lane, then 3B rewrites this step through it), the
+    // record the review would make is written here, so the rest of the loop still runs.
+    const [{ id: consentId }] = await query(
+      `insert into consent_records (consenter_name, relationship, subject_kind, allows_photo, method, obtained_by, obtained_at, report_id)
+       select $1, 'self', 'adult', true, 'verbal_recorded_by_staff', r.submitted_by, now(), r.id from field_reports r where r.id = $2
+       returning id`,
+      [consenter, reportId],
+    );
+    await query('insert into media_consents (media_id, consent_record_id) values ($1, $2)', [photo.id, consentId]);
+    await query("update media set people_in_photo = 'yes' where id = $1", [photo.id]);
     const thumbUrl = `/media/${photo.id}?size=thumb`;
 
     await test.step('while it waits for review, nothing of it is public', async () => {
       expect(await publicResult(metric.id)).toEqual(before);
       expect((await request.get(thumbUrl)).status(), 'a photo waiting for review is not served publicly').toBe(404);
+      await goalReads(0);
       await page.goto(await projectCardsPath(project.id));
-      expect((await readProgress(projectCard(page, project.id))).pct).toBe(0);
+      expect((await readProgress(projectCard(page, project.id))).value).toBe(0);
     });
 
     await test.step('an editor approves the entry and its photo', async () => {
@@ -145,13 +171,14 @@ test('an approved field entry updates the project card and Our impact with its d
     expect(after.value).toBe(before.value + REACHED);
     expect(after.sources).toBe(before.sources + 1);
     expect(after.asOf).toBe(report.visit_date);
-    const [{ progress_pct: approvedPct }] = await query('select progress_pct from v_project_progress where project_id = $1', [project.id]);
-    expect(approvedPct).toBe(50);
+    const [{ total }] = await query('select public_goal_total::float8 as total from v_project_goal_progress where project_id = $1', [project.id]);
+    expect(total).toBe(REACHED);
 
-    await test.step('the project card’s bar moves and shows the approved photo', async () => {
+    await test.step('the goal moves, and the project card’s bar moves and shows the approved photo', async () => {
+      await goalReads(REACHED);
       await page.goto(await projectCardsPath(project.id));
       const card = projectCard(page, project.id);
-      expect(await readProgress(card)).toEqual({ label: `${approvedPct}% complete`, pct: approvedPct });
+      expect(await readProgress(card)).toEqual({ label: `${REACHED} of ${GOAL} ${what}`, value: REACHED, max: GOAL });
       await expect(card.locator(`img[src="${thumbUrl}"]`)).toHaveCount(1);
     });
 
@@ -173,7 +200,7 @@ test('an approved field entry updates the project card and Our impact with its d
       expect(res.headers()['content-type']).toMatch(/^image\/jpeg/);
     });
 
-    await test.step('People & consent records the withdrawal', async () => {
+    await test.step('the consent’s page records the withdrawal', async () => {
       await withdrawConsent(admin.page, { consenterName: consenter, consentId, reason: 'Example: the person asked for their photo to be taken off the website.' });
     });
 

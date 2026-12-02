@@ -1,0 +1,96 @@
+<%#
+  One application in the Applications panel (brief §2.7, prototype #appDetail): the
+  problem, contact, team, request, proposal (first paragraph and its files), your scores,
+  a note for the team and Fund / Decline. Forms post to the same addresses as the full
+  page, with returnTo so they come back here; a refused form shows on the full page with
+  its messages, as before. Rendered inside the list page and alone by
+  GET /admin/board/applications/:id/panel (split-panel.js).
+  Locals: panel (routes/admin/board.js panelModel), returnTo, recommendations, canManage,
+  canScore, canSeeCrm, csrfToken.
+%><%
+  const p = panel;
+  const tone = { submitted: 'badge--new', under_review: 'badge--waiting', approved: 'badge--ok', completed: 'badge--ok', declined: 'badge--off', withdrawn: 'badge--off' };
+  const mine = p.mine;
+%>
+<h2 id="application-title" class="board-panel__title"><%= p.teamName %> <span class="badge <%= tone[p.status] ?? '' %>" data-application-status="<%= p.status %>"><%= p.statusLabel %></span></h2>
+<% if (p.isExample) { %><p><span class="badge badge--example">Example</span></p><% } %>
+<dl class="details-list board-panel__facts">
+  <dt>Problem</dt><dd><a href="/admin/board/problems/<%= p.problem.id %>"><%= p.problem.title %></a></dd>
+  <dt>Contact</dt><dd><%= p.contact.name %> · <a href="mailto:<%= p.contact.email %>"><%= p.contact.email %></a><% if (canSeeCrm) { %><br><a href="/admin/inquiries/contacts/<%= p.recordId %>" data-crm-record>Contact record</a><% } %></dd>
+  <dt>Team</dt><dd><% if (p.teamSize) { %><%= p.teamSize %> <%= p.teamSize === 1 ? 'student' : 'students' %>, <% } %><%= p.universityName %><% if (p.program) { %><br><span class="muted"><%= p.program %><% if (p.facultyAdvisor) { %> · advisor <%= p.facultyAdvisor %><% } %></span><% } %></dd>
+  <% if (p.isSubmission) { %>
+  <dt>Asking for</dt><dd>Finished work: no funding asked</dd>
+  <% if (p.workLink) { %><dt>Their work</dt><dd><a href="<%= p.workLink %>" rel="noopener noreferrer"><%= p.workLink %></a></dd><% } %>
+  <% } else { %>
+  <dt>Asking for</dt><dd><%= p.requestedText || 'Not stated' %><% if (p.proposedText) { %><br><span class="muted"><%= p.proposedText %></span><% } %></dd>
+  <% } %>
+  <dt>Sent</dt><dd><%= p.submittedText %></dd>
+  <dt><%= p.isSubmission ? 'What they made' : 'Proposal' %></dt>
+  <dd>
+    <% if (p.proposalExcerpt) { %><p class="board-panel__proposal"><%= p.proposalExcerpt %></p><% } %>
+    <% if (p.files.length) { %><ul class="board-panel__files"><% for (const f of p.files) { %><li><% if (f.removed) { %><%= f.label %> (removed)<% } else { %><a href="<%= f.href %>" download><%= f.label %></a><% } %></li><% } %></ul><% } %>
+  </dd>
+</dl>
+
+<h3 class="board-panel__heading">Score</h3>
+<% if (p.weighted) { %><p data-weighted-score>Weighted score <strong><%= p.weighted.pct %>%</strong> from <%= p.weighted.reviewCount %> <%= p.weighted.reviewCount === 1 ? 'review' : 'reviews' %>.</p><% } else { %><p class="muted" data-weighted-score>No review submitted yet.</p><% } %>
+<% if (!p.undecided) { %>
+<p>Decided: <%= p.statusLabel %><% if (p.decidedText) { %> on <%= p.decidedText %><% } %>.</p>
+<% } else if (mine?.conflict) { %>
+<p>You declared a conflict of interest, so you don’t score or decide this one.</p>
+<% } else if (canScore && !p.criteria.length) { %>
+<p class="muted">This problem has no scoring criteria yet.</p>
+<% } else if (p.canScoreHere) { %>
+<form method="post" action="/admin/board/applications/<%= p.id %>/review" class="board-score" data-review-form data-panel-form>
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <input type="hidden" name="returnTo" value="<%= returnTo %>">
+  <% for (const c of p.criteria) { %>
+  <div class="field board-score__row">
+    <label class="field__label" for="panel-score-<%= c.id %>"><%= c.name %> <span class="muted">(0 to <%= c.maxScore %>)</span></label>
+    <input class="control board-score__input" id="panel-score-<%= c.id %>" name="score_<%= c.id %>" type="number" min="0" max="<%= c.maxScore %>" step="1" inputmode="numeric" value="<%= p.scoreValues[c.id] %>">
+  </div>
+  <% } %>
+  <fieldset class="fieldset">
+    <legend class="fieldset__legend">Your recommendation</legend>
+    <ul class="check-list">
+      <% for (const r of recommendations) { %>
+      <li class="check"><input type="radio" id="panel-recommendation-<%= r.key %>" name="recommendation" value="<%= r.key %>"<% if (mine?.recommendation === r.key) { %> checked<% } %>><label for="panel-recommendation-<%= r.key %>"><%= r.label %></label></li>
+      <% } %>
+    </ul>
+  </fieldset>
+  <div class="field">
+    <label class="field__label" for="panel-overall-comment">Comment (optional)</label>
+    <textarea class="control" id="panel-overall-comment" name="overallComment" rows="3" maxlength="4000" aria-describedby="panel-overall-comment-help"><%= mine?.overallComment ?? '' %></textarea>
+    <p class="field__help" id="panel-overall-comment-help">Staff only: the team never sees reviews.<% if (mine) { %> <%= mine.submitted ? 'You submitted this review; saving a draft takes it out of the score until you submit again.' : 'You have a draft: it counts once you submit it.' %><% } %></p>
+  </div>
+  <p class="button-row">
+    <button type="submit" class="button button--primary" name="intent" value="submit">Submit review</button>
+    <button type="submit" class="button" name="intent" value="draft">Save draft</button>
+  </p>
+</form>
+<% } %>
+
+<% if (p.canDecideHere) { %>
+<form method="post" action="/admin/board/applications/<%= p.id %>/decision" class="board-decision" data-decision-form data-panel-form>
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <input type="hidden" name="returnTo" value="<%= returnTo %>">
+  <div class="field">
+    <label class="field__label" for="panel-decision-note">Note for the team</label>
+    <textarea class="control" id="panel-decision-note" name="note" rows="3" maxlength="4000" aria-describedby="panel-decision-note-help"></textarea>
+    <p class="field__help" id="panel-decision-note-help">Sent with your decision. Needed when you decline.</p>
+  </div>
+  <%# One click decides and emails the team, so each button asks first (the shell's
+      delegated [data-confirm] on the clicked button; without JavaScript the full page's
+      radios are one link away). %>
+  <p class="button-row">
+    <button type="submit" class="button button--primary" name="decision" value="approve" data-confirm="<%= p.isSubmission ? `Accept ${p.teamName}’s work? The team is emailed straight away.` : `Fund ${p.teamName}? The team is emailed straight away and gets its private page.` %>" data-confirm-title="<%= p.isSubmission ? 'Accept this work' : 'Fund this team' %>" data-confirm-label="<%= p.isSubmission ? 'Accept' : 'Fund' %>"><%= p.isSubmission ? 'Accept' : 'Fund' %></button>
+    <button type="submit" class="button" name="decision" value="decline" data-confirm="Decline <%= p.teamName %>? The team is emailed your note straight away." data-confirm-title="Decline this application" data-confirm-label="Decline">Decline</button>
+  </p>
+  <p class="field__help">The team is emailed either way, with a link to their private page.</p>
+</form>
+<% } else if (p.undecided && !canManage) { %>
+<p class="muted">An admin makes the decision once the reviews are in.</p>
+<% } %>
+
+<p class="field__help">Funded teams get a private page to post milestones and progress reports.</p>
+<p><a class="button button--secondary" href="/admin/board/applications/<%= p.id %>">Open the full page: milestones, reports, project and website</a></p>

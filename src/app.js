@@ -22,14 +22,20 @@ import connectPgSimple from 'connect-pg-simple';
 import { pinoHttp } from 'pino-http';
 
 import config, { ROOT_DIR } from './config.js';
-import logger, { scrubUrl } from './logger.js';
+import logger, { scrubUrl, errSerializer } from './logger.js';
 import { pgPoolAdapter } from './db.js';
 import { httpsRedirect } from './middleware/https.js';
-import { loadUser, requireRole, STAFF_SESSION_MS, FIELD_SESSION_MS } from './middleware/auth.js';
+import { loadUser, requireRole, STAFF_SESSION_MS, FIELD_SESSION_MS, SESSION_COOKIE, LEGACY_SESSION_COOKIE, LEGACY_COOKIE_UNTIL } from './middleware/auth.js';
 import { ADMIN_SITE_ROLES } from './middleware/roles.js';
 import { csrf } from './middleware/csrf.js';
 import { cmsLocals } from './middleware/cmsLocals.js';
-import { notFound, errorHandler } from './middleware/errors.js';
+import { imgSrcTail } from './middleware/csp.js';
+import { countPageViews } from './middleware/pageViews.js';
+import { adminDisplayLocals } from './services/preferences.js';
+import { notFound, errorHandler, refuseOtherMethods } from './middleware/errors.js';
+import { extraHeaders } from './middleware/headers.js';
+import { stripNul } from './middleware/input.js';
+import { backstop } from './middleware/rateLimits.js';
 
 import { healthRouter, deepHealthRouter } from './routes/health.js';
 import wellKnownRouter from './routes/wellKnown.js';
@@ -39,7 +45,7 @@ import publicApiRouter from './routes/api/public.js';
 import fieldApiRouter from './routes/api/field.js';
 import adminApiRouter from './routes/api/admin.js';
 import publicRouter from './routes/public.js';
-import { adminShellLocals } from './routes/admin/areas.js';
+import { adminShellLocals, prepareAdminLayout } from './admin/shell.js';
 
 const SRC_DIR = path.join(ROOT_DIR, 'src');
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
@@ -195,7 +201,9 @@ export function jsonForScript(value) {
  * rendered view) and all the same locals. layout: 'public' | 'admin' | 'bare' | null
  * (null sends the view unwrapped). Also passes `flash` (req.session.flash, cleared so
  * it shows once) and sets the HTML cache policy: no-cache for public pages (§16),
- * private no-store when someone is signed in (staff pages carry personal data).
+ * private no-store when someone is signed in (staff pages carry personal data) or the
+ * page printed a form's CSRF token (a per-visitor secret that no cache may keep or
+ * hand to someone else).
  * Returns a promise; render errors go to the error handler unless opts.onError is given.
  */
 function renderPageMiddleware(req, res, next) {
@@ -207,7 +215,7 @@ function renderPageMiddleware(req, res, next) {
         resolve();
       };
       const send = (html) => {
-        if (!res.get('Cache-Control')) res.set('Cache-Control', req.user ? 'private, no-store' : 'no-cache');
+        if (!res.get('Cache-Control')) res.set('Cache-Control', req.user || res.locals.csrfPrinted ? 'private, no-store' : 'no-cache');
         res.type('html').send(html);
         resolve();
       };
@@ -216,12 +224,21 @@ function renderPageMiddleware(req, res, next) {
         flash = req.session.flash;
         delete req.session.flash;
       }
-      const all = { flash, ...locals };
-      res.render(view, all, (err, body) => {
-        if (err) return fail(err);
-        if (!layout) return send(body);
-        res.render(`layouts/${layout}`, { ...all, body }, (err2, html) => (err2 ? fail(err2) : send(html)));
-      });
+      // The admin layout's badges (and the tab counts the page header shows inside the
+      // view) are counted before the view renders; prepareAdminLayout never rejects.
+      // A throw while rendering goes to the error handler like a render error, rather
+      // than becoming an unhandled rejection (which ends the Node process).
+      const ready = layout === 'admin' ? prepareAdminLayout(req, res) : Promise.resolve();
+      ready
+        .then(() => {
+          const all = { flash, ...locals };
+          res.render(view, all, (err, body) => {
+            if (err) return fail(err);
+            if (!layout) return send(body);
+            res.render(`layouts/${layout}`, { ...all, body }, (err2, html) => (err2 ? fail(err2) : send(html)));
+          });
+        })
+        .catch(fail);
     });
   res.locals.currentPath = req.path;
   res.locals.requestId = req.id;
@@ -230,6 +247,76 @@ function renderPageMiddleware(req, res, next) {
   res.locals.user = null;
   res.locals.editMode = false;
   res.locals.csrfToken = '';
+  next();
+}
+
+// ---------------------------------------------------------------------------------
+// Cache policy and the session cookie
+
+/** Cache-Control: private, no-store (staff areas). */
+function privateNoStore(req, res, next) {
+  res.set('Cache-Control', 'private, no-store');
+  next();
+}
+
+/**
+ * A response that sets a cookie (the rolling session cookie, a visitor's CSRF cookie)
+ * must never be kept by a shared cache, which could hand the cookie to someone else.
+ * Registered before express-session, so its writeHead wrapper runs after the session's
+ * own (on-headers calls the newest wrapper first) and sees the Set-Cookie it adds.
+ * A policy that is already private or no-store is left as it is (the field app's
+ * bootstrap revalidates with 'private, no-cache'); 'public' becomes 'private' with the
+ * same lifetimes (media and API answers for someone signed in); anything else, such as
+ * a page's no-cache, becomes 'private, no-store'.
+ */
+function privateWhenSettingCookies(req, res, next) {
+  const writeHead = res.writeHead;
+  res.writeHead = function writeHeadPrivate(...args) {
+    if (res.getHeader('Set-Cookie')) {
+      const cc = String(res.getHeader('Cache-Control') ?? '');
+      if (/\bpublic\b/i.test(cc)) res.setHeader('Cache-Control', cc.replace(/\bpublic\b/gi, 'private'));
+      else if (!/\b(private|no-store)\b/i.test(cc)) res.setHeader('Cache-Control', 'private, no-store');
+    }
+    return writeHead.apply(this, args);
+  };
+  next();
+}
+
+/**
+ * Until LEGACY_COOKIE_UNTIL (middleware/auth.js: the prefix's deploy day plus the
+ * 90-day field-only absolute session lifetime, 2027-03-02) a session cookie under the
+ * old name (srca.sid, before the __Host- prefix) is carried over once, so deploying the
+ * prefix signs nobody out: the request is read as if it had sent the new cookie, the
+ * response sets the new one (sessions are rolling) and clears the old. After it, the old
+ * name is only cleared.
+ */
+
+function adoptLegacySessionCookie(req, res, next) {
+  if (SESSION_COOKIE === LEGACY_SESSION_COOKIE || !req.headers.cookie) return next();
+  const header = req.headers.cookie;
+  const pairs = header.split(';').map((p) => p.trim());
+  const legacy = pairs.find((p) => p.startsWith(`${LEGACY_SESSION_COOKIE}=`));
+  if (!legacy) return next();
+  if (Date.now() < LEGACY_COOKIE_UNTIL && !pairs.some((p) => p.startsWith(`${SESSION_COOKIE}=`))) {
+    req.headers.cookie = `${header}; ${SESSION_COOKIE}=${legacy.slice(LEGACY_SESSION_COOKIE.length + 1)}`;
+  }
+  res.clearCookie(LEGACY_SESSION_COOKIE, { path: '/', httpOnly: true, sameSite: 'lax', secure: config.isProd });
+  next();
+}
+
+/**
+ * res.redirect([status], url) without Express's body (uniform answers, harden pass).
+ * The URL is encoded and set by res.location exactly as Express would; the status
+ * defaults to 302 as in Express. Later wrappers (the flash save below) wrap this one.
+ */
+function plainRedirects(req, res, next) {
+  res.redirect = function plainRedirect(statusOrUrl, maybeUrl) {
+    const [status, url] = typeof statusOrUrl === 'number' ? [statusOrUrl, maybeUrl] : [302, statusOrUrl];
+    this.location(url);
+    this.status(status);
+    this.set('Content-Length', '0');
+    this.end();
+  };
   next();
 }
 
@@ -288,6 +375,9 @@ export async function createApp() {
     next();
   });
   app.use(renderPageMiddleware);
+  // Redirects carry no body. Express's own ("See Other. Redirecting to /login", or its
+  // HTML twin) names the framework to anyone looking; browsers only read Location.
+  app.use(plainRedirects);
 
   // 2. Request logging. URLs are scrubbed of query strings and token-like segments
   //    (privacy, §15); the ALB health probe is not logged (one line per 10 s per target).
@@ -300,6 +390,9 @@ export async function createApp() {
       serializers: {
         req: (req) => ({ id: req.id, method: req.method, url: scrubUrl(req.raw?.originalUrl ?? req.url) }),
         res: (res) => ({ statusCode: res.statusCode }),
+        // pino-http would otherwise use its own error serializer, which keeps the
+        // database's `detail`/`where` echo of what was sent (harden note D1).
+        err: errSerializer,
       },
     }),
   );
@@ -332,7 +425,9 @@ export async function createApp() {
           defaultSrc: ["'self'"],
           scriptSrc: ["'self'"],
           styleSrc: ["'self'"],
-          imgSrc: ["'self'", 'data:', 'blob:'],
+          // The last source is 'blob:', plus the satellite tile host on /field and
+          // /admin responses when MAP_TILES_URL is set (middleware/csp.js).
+          imgSrc: ["'self'", 'data:', imgSrcTail(config.mapTiles)],
           fontSrc: ["'self'"],
           connectSrc: ["'self'"],
           // MapLibre starts its worker from a blob: URL.
@@ -354,6 +449,11 @@ export async function createApp() {
       referrerPolicy: { policy: 'same-origin' },
     }),
   );
+  // Permissions-Policy and X-Robots-Tag (middleware/headers.js), and the uniform 405 for
+  // OPTIONS, TRACE and other methods nothing here answers (harden notes SB-12, uniform
+  // errors).
+  app.use(extraHeaders);
+  app.use(refuseOtherMethods);
 
   // 6. gzip (§16). Before static so CSS/JS/fonts' text siblings are compressed too.
   app.use(compression());
@@ -361,10 +461,21 @@ export async function createApp() {
   // 7. Static files, before sessions so assets never touch the database. The site's
   //    CSS and JS go out precompressed (brotliStatic) when the browser takes br.
   app.use(brotliStatic);
+  // The field app's address without its slash. express.static's own folder redirect is
+  // off (below): it answered every folder (/css, /js) with a framework-made
+  // "Redirecting" page, which told a scanner which folders exist; those are 404s now.
+  app.get('/field', (req, res, next) => {
+    // Routing is not strict, so this route also matches "/field/", which must fall
+    // through to the app's index.html (redirecting it to itself looped for ever).
+    if (req.path !== '/field') return next();
+    const q = req.originalUrl.indexOf('?');
+    res.status(301).set('Location', `/field/${q === -1 ? '' : req.originalUrl.slice(q)}`).end();
+  });
   app.use(
     express.static(PUBLIC_DIR, {
       cacheControl: false, // set below per path
       dotfiles: 'ignore',
+      redirect: false,
       setHeaders(res, filePath) {
         const rel = path.relative(PUBLIC_DIR, filePath).split(path.sep).join('/');
         // Chrome's installability check wants this exact type for the field manifest.
@@ -379,11 +490,15 @@ export async function createApp() {
   //    extended:false: repeated fields still become arrays, but no nested-object syntax.
   app.use(express.urlencoded({ extended: false, limit: '64kb', parameterLimit: 300 }));
   app.use(express.json({ limit: '256kb' }));
+  // No NUL characters past this point (middleware/input.js, harden note D1).
+  app.use(stripNul);
 
   // 9. Sessions in Postgres so every instance behind the ALB shares them (§3). The
   //    table comes from db/schema.sql (createTableIfMissing would need DDL rights
-  //    srca_app does not have). Uninitialised sessions are not saved, so anonymous
-  //    visitors create no rows.
+  //    srca_app does not have). Uninitialised sessions are not saved, and a visitor's
+  //    form token lives in a cookie rather than the session (csrf.js), so anonymous
+  //    visitors create no rows until a POST has something to keep. The cookie is
+  //    __Host-srca.sid in production (middleware/auth.js SESSION_COOKIE).
   const PgStore = connectPgSimple(session);
   const sessionStore = new PgStore({
     pool: pgPoolAdapter,
@@ -399,9 +514,11 @@ export async function createApp() {
   app.use('/api/health', healthRouter);
   app.use(wellKnownRouter);
 
+  app.use(privateWhenSettingCookies);
+  app.use(adoptLegacySessionCookie);
   app.use(
     session({
-      name: 'srca.sid',
+      name: SESSION_COOKIE,
       secret: config.sessionSecret,
       store: sessionStore,
       resave: false,
@@ -411,6 +528,15 @@ export async function createApp() {
       cookie: { httpOnly: true, sameSite: 'lax', secure: config.isProd, maxAge: STAFF_SESSION_MS },
     }),
   );
+  // A session stored before this deployment's settings (or by a script) keeps its own
+  // cookie attributes; in production the cookie must be Secure whatever they say, or a
+  // browser refuses the __Host- name.
+  if (config.isProd) {
+    app.use((req, res, next) => {
+      if (req.session?.cookie && !req.session.cookie.secure) req.session.cookie.secure = true;
+      next();
+    });
+  }
   // A flash message is set just before a redirect, but express-session stores a changed
   // session from inside res.end, after the headers have gone, and browsers follow a 303
   // as soon as they see them: under load the next page could render before the flash
@@ -427,6 +553,10 @@ export async function createApp() {
 
   // 10. Who is signed in → CSRF (needs the session) → CMS helpers (edit mode needs the user).
   app.use(loadUser);
+  // A ceiling for visitors on everything without a limit of its own
+  // (middleware/rateLimits.js backstop, harden note SB-4); after loadUser, which tells
+  // signed-in people (not counted) from visitors.
+  app.use(backstop);
   app.use(csrf);
   app.use(cmsLocals);
 
@@ -436,18 +566,26 @@ export async function createApp() {
   app.use(mediaRouter);
   app.use('/api/public', publicApiRouter);
   app.use('/api/field', fieldApiRouter);
+  // Staff JSON and pages carry personal data: never stored by the browser or anything
+  // in between (renderPage already does this for /admin pages; this covers the APIs,
+  // redirects and downloads too). A route may still set its own policy.
+  app.use(['/api/admin', '/admin'], privateNoStore);
   app.use('/api/admin', adminApiRouter);
 
-  // The admin shell (sidebar, tips) is built before the role guard rather than inside
-  // areas.js: area files load alphabetically, so account.js and later activity.js /
-  // approvals.js would otherwise render without a sidebar, and the guard's own 403 for
-  // a field-only account could not point them to the field app.
+  // The admin shell (sidebar, src/admin/shell.js) is built before the role guard rather
+  // than inside an area router: area files load alphabetically, so the first ones would
+  // otherwise render without a sidebar, and the guard's own 403 for a field-only account
+  // could not point them to the field app.
   app.use('/admin', adminShellLocals);
   // Deny by default under /admin (§4): field-only accounts and visitors never reach an
   // area router; each area then checks its own capability.
   app.use('/admin', requireRole(...ADMIN_SITE_ROLES));
+  // Text size, high contrast and reduce motion for the admin layout (Settings → Display).
+  app.use('/admin', adminDisplayLocals);
   for (const { router } of adminRouters) app.use('/admin', router);
 
+  // Public page views for Spending & traffic (a path and a day, nothing personal).
+  app.use(countPageViews);
   for (const { router } of siteRouters) app.use(router);
   app.use(publicRouter);
 

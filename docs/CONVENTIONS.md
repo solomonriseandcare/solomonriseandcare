@@ -34,36 +34,33 @@ fixed** and the owning engineer replaces the body (then drops the mark here).
 
 | Area | Files |
 |---|---|
-| Foundation (scaffold) | `package.json`, lockfile, `server.js`, `Procfile`, `.env*`, `.gitignore`, `src/app.js`, `src/config.js`, `src/db.js`, `src/logger.js`, `src/jobs.js`, `src/middleware/{errors,https}.js`, `src/routes/health.js`, `src/routes/api/admin.js` (the auto-loader only), `scripts/{db-reset,vendor,zip,smoke,perf-3g}.mjs`, `scripts/lib/*`, `tests/helpers/{testDb,app}.js`, `tests/api/{health,static-assets}.test.js` (`static-assets` guards `src/app.js`'s caching and brotli rules), `public/vendor/**`, `public/fonts/**`, this file |
-| Database | `db/*.sql`, `db/erd.md`, `db/normalization.md` |
-| Auth & security | `src/middleware/{auth,csrf,rateLimits}.js`, `src/services/{audit,users}.js`, `src/routes/auth.js`, `src/views/public/auth/*`, `src/content/pages/auth.js`, `src/data/common-passwords.txt`, `src/jobs/auth.js`, `scripts/create-admin.mjs`, `tests/helpers/auth.js` |
+| Foundation (scaffold) | `package.json`, lockfile, `server.js`, `Procfile`, `.env*`, `.gitignore`, `src/app.js`, `src/config.js`, `src/db.js`, `src/logger.js`, `src/jobs.js`, `src/middleware/{errors,https,csp}.js` (`csp.js`: the per-path additions to the §15 policy, DECISIONS §68), `src/routes/health.js`, `src/routes/api/admin.js` (the auto-loader only), `scripts/{db-reset,db-migrate,vendor,zip,smoke,perf-3g,perf-all,h2-front}.mjs`, `scripts/lib/*`, `tests/helpers/{testDb,app}.js`, `tests/api/{health,static-assets}.test.js` (`static-assets` guards `src/app.js`'s caching and brotli rules), `public/vendor/**`, `public/fonts/**`, this file |
+| Database | `db/*.sql`, `db/migrations/*.sql`, `db/erd.md`, `db/normalization.md`, `scripts/make-demo-images.mjs` (the demo seed's pictures) |
+| Auth & security | `src/middleware/{auth,csrf,rateLimits,input,headers,concurrency}.js` (`input.js` strips NUL and invisible characters, `headers.js` sets Permissions-Policy and X-Robots-Tag, `concurrency.js` is the semaphore for media reads and public uploads; DECISIONS §92), `src/services/{audit,users,passwordHash,passwordHashWorker,signInThrottle}.js`, `src/routes/auth.js`, `src/views/public/auth/*`, `src/content/pages/auth.js`, `src/data/common-passwords.txt`, `src/jobs/auth.js`, `scripts/create-admin.mjs`, `tests/helpers/auth.js`, `tests/api/{auth,auth-hardening,password-hashing,csrf,rate-limits,route-guards,harden-surface,harden-uploads,upload-metadata}.test.js` |
 | Roles | `src/middleware/roles.js` (change only with §4) |
 | CMS | `src/services/{cms,versions}.js`, `src/middleware/cmsLocals.js`, `src/content/registry.js`, `src/content/pages/*.js` except `global.js`, `auth.js` and `emails.js` (so `_page.js`, `errors.js`, `forms.js` and the page modules) |
 | Settings | `src/services/settings.js` |
-| Public site | `src/routes/public.js`, `src/routes/site/*.js` except the inquiry form's, brand's and University board's rows, `src/routes/api/public.js` (the results API; the map-pins route is the Map pins row's), `src/views/layouts/{public,bare}.ejs`, `src/views/public/*.ejs` (including `error.ejs`; `home.ejs` with the Map tour row; `universities*.ejs` are the University board's), `src/views/partials/public/*` except the Map tour row's `tour-*.ejs` (including `data/*`, the P3 figure, card, progress, story, business-figure and photo partials), `public/css/site.css`, `public/js/site/*` except `static-map.js`, `src/content/pages/global.js`, `src/data/countries.js` (the inquiry-form country and state lists) |
-| Admin | `src/views/layouts/admin.ejs`, `src/routes/admin/*.js` except `team.js`, `account.js` and the review, consent, stories, P4, P5 and P6 rows, `src/routes/api/admin/*.js` except the P4, P5 and P6 rows', `src/views/admin/*` except those rows' folders, `src/views/partials/admin/*`, `public/css/admin.css`, `public/js/admin/*` except `team.js` and those rows', `docs/ADMIN_GUIDE.md` |
-| Review & approvals (P3) | `src/services/{reports,approvals,metrics}.js`, `src/services/approvals/*.js` (one file per inbox section), `src/routes/admin/{entries,review,metrics}.js`, `src/views/admin/{entries,review,metrics}/*`, `public/js/admin/entries.js`, the attention rules that were admin Home's phase 3 parts (`src/admin/attention.js`; DECISIONS §62) |
-| People & consent (P3) | `src/routes/admin/consent.js`, `src/views/admin/consent/*`, `public/js/admin/consent.js`, the admin and withdrawal half of `src/services/consent.js` (the field half stays with Field app) |
-| Stories & businesses (P3) | `src/services/{stories,businesses}.js`, `src/routes/admin/{stories,businesses}.js`, `src/views/admin/{stories,businesses}/*`, `public/js/admin/stories.js`, `scripts/make-demo-images.mjs`, the Phase 3 section of `db/seed-demo.sql` |
-| Team & email | `src/routes/admin/{team,account}.js`, `src/views/admin/{team,account}/*` (`team/confirm.ejs` is also the CRM export's confirmation page: keep its locals), `public/js/admin/team.js`, `src/services/email.js` (the digest half is the Business days row's), `src/jobs/email.js`, `src/views/email/*`, `src/content/pages/emails.js` |
-| Check-ins & projects | `src/services/{checkins,progress,projects}.js`, `src/jobs/checkins.js`, `src/routes/admin/projects.js`, `src/routes/api/admin/checkins.js`, `src/views/admin/projects/*`, `public/js/admin/{checkins,projects}.js` (the Admin area rows above exclude these) |
-| Field app | `src/routes/api/field.js`, `src/services/{sync,consent,media}.js` (`media.js` validation and insert-only storage; the media library row below extends it), `public/field/*` except `public/field/icons/**` (brand kit), `public/js/map/coastline.js` (the shared basemap; the P5 tour imports it) |
+| Public site | `src/routes/public.js`, `src/routes/site/*.js` except the inquiry form's, brand's and University board's rows, `src/routes/api/public.js` (the results API; the map-pins route is the Map pins row's), `src/views/layouts/{public,bare}.ejs`, `src/views/public/*.ejs` (including `error.ejs`; `home.ejs` with the Map tour row; `universities*.ejs` are the University board's), `src/views/partials/public/*` except the Map tour row's `tour-*.ejs` (including `data/*`, the P3 figure, card, progress, story, business-figure and photo partials), `public/css/site.css`, `public/js/site/*` except `static-map.js`, `src/content/pages/global.js`, `src/content/siteNav.js` (the top bar's and footer's structure; their labels are CMS blocks), `src/services/shortCache.js` (the few-second cache of the public results, map pins and the inquiry form's project list), `src/data/countries.js` (the inquiry-form country and state lists), `scripts/make-hero-variants.mjs` |
+| Admin shell (brief 2.1) | `src/views/layouts/admin.ejs`, `src/admin/{nav,shell,redirects,format,filters,charts}.js` (`src/admin/nav/<area>.js` and `src/admin/redirects/<area>.js` belong to their area's row), `src/routes/admin/{_redirects,dashboard,guide}.js`, `src/services/{badges,dashboard}.js`, `src/views/admin/{_header.ejs,guide.ejs,dashboard/*}`, `src/views/partials/admin/*`, `public/css/admin.css` (the shared vocabulary; area sheets add only their prefixed rules), `public/js/admin/{shell,split-panel,charts}.js`, `docs/ADMIN_GUIDE.md`, `docs/ADMIN_NAVIGATION.md`, `tests/api/{admin-shell,admin-redirects,dashboard,badges}.test.js` |
+| Inquiries (brief 2.5) | `src/routes/admin/inquiries{,-contacts,-emails}.js`, `src/admin/inquiries-screen.js`, the staff half of `src/services/crm.js` (the intake is the Inquiry form row's), `src/services/{crm-contacts,crm-model,email-wording}.js`, `src/views/admin/inquiries/*`, `public/css/admin-inquiries.css`, `public/js/admin/{inquiries,email-tokens}.js`, `tests/api/{crm,crm-merge,inquiries-emails}.test.js` |
+| Projects (brief 2.3) | `src/routes/admin/{projects,projects-review,projects-stories,projects-tags,entries,consent,stories,businesses,metrics}.js`, `src/admin/review-helpers.js`, `src/services/{projects,checkins,progress,reports,review,stories,businesses,metrics,indicators,projectTags,location}.js`, the admin and withdrawal half of `src/services/consent.js` (the field half is the Field app row's), `src/jobs/checkins.js`, `src/views/admin/{projects,entries,consent,stories,businesses,metrics}/*`, `public/css/{admin-projects,admin-review}.css`, `public/js/admin/{project-page,review,entries,stories,location-picker,framing}.js`, the Phase 3 section of `db/seed-demo.sql`, `scripts/load-srca-projects.mjs` and `scripts/srca-projects/*` (SRCA's real programmes, DECISIONS §47) |
+| Website (brief 2.4) | `src/routes/admin/website.js`, `src/routes/api/admin/{content,documents}.js`, `src/services/{website-editor,website-undo,project-website,approvals-website}.js`, `src/views/admin/website/*`, `public/css/editor.css`, `public/js/admin/{editor,editor-overlay,editor-preview,editor-projects,editor-documents,accent}.js` (`accent.js` is the §6.4 accent rule the server imports too), `src/content/first-values.js` (the first sync of About's partners and Donate's Give online link into website content), `src/routes/site/brand-css.js`, `scripts/load-client-content.mjs` and `scripts/client-content/*` (`npm run content:client`), `tests/api/{content-api,website-*,accent,client-content}.test.js` |
+| Photos and documents | the library half of `src/services/media.js` (from `LIBRARY_PX` down), `src/routes/api/admin/media.js`, `public/js/admin/{media-picker,resize}.js`, `tests/api/media-library.test.js` |
+| University board, staff (P7) | `src/services/board.js`, `src/jobs/board.js`, `src/routes/admin/board.js`, `src/views/admin/board/*`, `public/js/admin/board.js`, the Phase 7 section of `db/seed-demo.sql`, `tests/api/{board,board-panel}.test.js` |
+| Team (brief 2.6) | `src/routes/admin/team.js`, `src/services/{team,field-help,field-help-intake}.js`, `src/views/admin/team/*` (`team/confirm.ejs` is also Settings' confirmation page: keep its locals), `public/css/admin-team.css` (Team's, the board's, Activity's and Settings' prefixed rules), `public/js/admin/team.js`, `tests/api/{team,field-help,field-help-intake}.test.js` |
+| Activity history (brief 2.8) | `src/routes/admin/activity.js`, `src/services/{activity,activity-labels,activity-detail}.js`, `src/views/admin/activity/*`, `tests/api/activity*.test.js` |
+| Data, and Spending & traffic (brief 2.9, 2.10) | `src/admin/tables.js`, `src/admin/tables/*.js`, `src/services/{data,insights,exports,csv,costs,pageViews}.js`, `src/middleware/pageViews.js` (counts a public page view after it is sent), `src/routes/admin/{data,data-tables,spending}.js`, `src/routes/api/admin/data.js`, `src/jobs/costs.js`, `src/views/admin/{data,spending}/*`, `public/css/admin-data.css`, `public/js/admin/data.js`, `tests/api/{data-screen,csv,insights,spending,page-views}.test.js` |
+| Settings screen (brief 2.11) | `src/routes/admin/settings.js`, `src/services/preferences.js`, `src/views/admin/settings/*`, `public/js/admin/preferences.js`, `tests/api/settings-{account,preferences,organization}.test.js` |
+| Email and staff notifications | `src/services/{email,emailCaps,notify}.js` (the Monday summary is `notify.js` `buildWeeklySummary`/`sendWeeklySummary`), `src/jobs/email.js`, `src/views/email/*`, `src/content/pages/emails.js`, `tests/api/email.test.js` |
+| Business days | `src/services/holidays.js`, `src/jobs/holidays.js`, `registerJob`'s `atBoot` option in `src/jobs.js`, `tests/api/{holidays,jobs}.test.js` |
+| Map pins | `src/services/pins.js` (the pin editor was removed in the redesign: the project page's Featured switch and Website → Projects on the website call `setProjectFeature` and `reorderPins` through `project-website.js`; its other exports stay for Data → Tables and the tests), the `GET /map-pins` route in `src/routes/api/public.js`, the §7.14 section of `db/seed-demo.sql`, `tests/api/pins.test.js` |
+| Field app | `src/routes/api/field.js`, `src/services/{sync,consent,media,field-quota}.js` (`media.js` validation and insert-only storage; the media library row below extends it; `field-quota.js` the daily upload and Contact us caps, DECISIONS §96), `public/field/*` except `public/field/icons/**` (brand kit), `public/js/map/coastline.js` (the shared basemap; the P5 tour imports it) |
 | Inquiry form (P4) | `src/views/partials/public/inquiry-form.ejs`, `public/js/site/forms.js`, `src/routes/site/inquiries.js`, `src/services/{crm,spam}.js` (P6 extends `crm.js`), `src/content/pages/forms.js`, `tests/api/forms.test.js` |
-| Website editor (P4) | `src/services/approvals-website.js`, `src/services/approvals/website-pages.js`, `src/routes/admin/website.js`, `src/routes/api/admin/content.js`, `src/views/admin/website/*`, `public/js/admin/{editor,editor-overlay}.js`, `public/css/editor.css`, `tests/api/content-api.test.js` |
-| Media library (P4) | the library half of `src/services/media.js` (from `LIBRARY_PX` down), `src/routes/admin/{media,documents}.js`, `src/routes/api/admin/media.js`, `src/views/admin/{media,documents}/*`, `public/js/admin/{media,media-picker,resize}.js`, `tests/api/media-library.test.js` |
-| Settings & brand (P4) | `src/routes/admin/{settings,website-settings}.js`, `src/views/admin/{settings,website-settings}/*`, `public/js/admin/settings.js`, `src/routes/site/brand-css.js`, the needs-content checklist and unpublished-draft count that were admin Home's phase 4 cards (Website → Live pages and Needs review's "Also needs attention", `src/admin/attention.js`; DECISIONS §62), `tests/api/settings-screen.test.js` |
 | Brand kit (P4) | `brand/**`, `public/brand/**`, `public/field/icons/**`, `scripts/brand-export.mjs`, the generated `-- >>> brand kit logos` section of `db/seed.sql` (never hand-edit it: change `brand/*.svg` and run `npm run brand:export`), `tests/api/brand-files.test.js` |
-| Map tour (P5) | `public/js/map/{core,art,canvas,connector,tour}.js`, `public/css/tour.css`, `src/views/partials/public/tour-{stage,list,svg-defs,icon}.ejs`, Home's tour (`src/views/public/home.ejs`, `src/content/pages/home.js`), the project page's static map (`public/js/site/static-map.js`), `tests/fixtures/prototype/index.html` (Appendix C byte for byte; never edit), `docs/TOUR_COMPARISON.md`, `docs/img/tour/*`, `tests/e2e/{tour,pin-flow}.spec.js`, `tests/e2e/helpers/tour.js`, `scripts/art-export.mjs` and the generated `-- >>> map illustrations` section of `db/seed.sql` (§7.9's six scenes in the media library; never hand-edit it: change `art.js` and run `node scripts/art-export.mjs`), `tests/api/map-art.test.js` |
-| Map pins (P5) | `src/services/{pins,approvals-pins}.js`, `src/services/approvals/map-pins.js`, `src/routes/api/admin/map-pins.js`, the `GET /map-pins` route in `src/routes/api/public.js`, the §7.14 section of `db/seed-demo.sql`, `tests/api/pins.test.js` |
-| Pin editor (P5) | `src/routes/admin/map.js`, `src/views/admin/map/*`, `public/js/admin/pins.js`, `public/css/pin-editor.css`, `tests/api/admin-map.test.js` |
-| CRM screen (P6) | `src/routes/admin/crm.js`, `src/views/admin/crm/*`, `public/js/admin/crm.js`, the staff half of `src/services/crm.js` (from "Staff half (phase 6)" down; the intake above it is the Inquiry form row's), the CRM's Replies panel, admin Home's phase 6 parts until DECISIONS §62 (`src/views/admin/crm/_replies.ejs`), the Phase 6 section of `db/seed-demo.sql`, `tests/api/crm.test.js` |
-| Business days & digest (P6) | `src/services/holidays.js`, `src/jobs/holidays.js`, the digest half of `src/services/email.js` (`buildOverdueDigest`, `sendOverdueDigest`) and its `digest.send` registration in `src/jobs/email.js`, `registerJob`'s `atBoot` option in `src/jobs.js`, `tests/api/{holidays,jobs}.test.js` |
-| CRM exports (P6) | `src/services/csv.js`, `src/routes/admin/crm-export.js`, `tests/api/csv.test.js` |
-| Data screen (P6) | `src/admin/tables.js`, `src/services/data.js`, `src/routes/admin/data.js`, `src/routes/api/admin/data.js`, `src/views/admin/data/*`, `public/js/admin/data.js`, `tests/api/data-screen.test.js` |
-| University board, staff (P7) | `src/services/{board,approvals-board}.js`, `src/services/approvals/university.js`, `src/jobs/board.js`, `src/routes/admin/board.js`, `src/views/admin/board/*`, `public/js/admin/board.js`, the waiting count at the top of Applications, admin Home's phase 7 card until DECISIONS §62 (`src/views/admin/board/index.ejs`), the Phase 7 section of `db/seed-demo.sql`, `tests/api/board.test.js` |
+| Map tour (P5) | `public/js/map/{boot,core,art,canvas,connector,tour}.js`, `public/css/tour.css`, `src/views/partials/public/tour-{stage,svg-defs,icon}.ejs`, Home's tour (`src/views/public/home.ejs`, `src/content/pages/home.js`), the project page's static map (`public/js/site/static-map.js`), `tests/fixtures/prototype/index.html` (Appendix C byte for byte; never edit), `docs/TOUR_COMPARISON.md`, `docs/img/tour/*`, `tests/e2e/tour.spec.js`, `tests/e2e/helpers/tour.js`, `scripts/art-export.mjs` and the generated `-- >>> map illustrations` section of `db/seed.sql` (§7.9's six scenes in the media library; never hand-edit it: change `art.js` and run `node scripts/art-export.mjs`), `tests/api/map-art.test.js` |
 | University board, public (P7) | `src/services/portal.js`, `src/routes/site/universities.js`, `src/views/public/universities*.ejs`, `src/views/public/portal/*`, `src/content/pages/universities.js`, `public/js/site/apply.js`, `tests/api/portal.test.js`, `tests/e2e/university.spec.js` (with the shared `helpers/{email,accounts}.js` and `helpers/create-account.mjs`) |
 | Media serving | `src/routes/media.js` |
-| Deploy | `src/routes/wellKnown.js`, `.platform/`, `.ebextensions/`, `infra/`, `certs/`, `docs/PERFORMANCE.md` (started in P5 with Home's figures; P8/P9 re-measure on the deployed site and add every page) |
+| Deploy | `src/routes/wellKnown.js`, `.platform/`, `.ebextensions/`, `infra/`, `certs/`, `scripts/{db-init,cloudshell-bundle}.mjs`, `docs/PERFORMANCE.md` (started in P5 with Home's figures; P8/P9 re-measure on the deployed site and add every page) |
 | Tests | each area owns `tests/api/<area>.test.js` and `tests/e2e/<area>.spec.js`; the phase 4 acceptance tests (`tests/api/{content-coverage,contrast}.test.js`, `tests/e2e/{owner,nav,a11y-public}.spec.js`) guard every area; shared (change with care): `tests/helpers/*`, `tests/fixtures/*` (rebuilt by `make-fixtures.mjs`), and the e2e infrastructure `playwright.config.js`, `tests/e2e/global-{setup,teardown}.js`, `tests/e2e/helpers/*`, `tests/e2e/fixtures/*` |
 
 `README.md` and `docs/DECISIONS.md` are written by the phase gate only: return your
@@ -77,9 +74,9 @@ proxy (2 hops: the ALB, then Beanstalk's nginx; see the app.js comment) → HTTP
 fallback → helmet (the §15 CSP plus `frame-src 'self'` for the §8.3 editor iframe) →
 compression → `brotliStatic` (`public/css`, `public/js`) → static `public/` → body parsers (urlencoded 64 kB, `extended:false`; JSON 256 kB) →
 `GET /api/health` → `GET /.well-known/assetlinks.json` → session → `loadUser` → `csrf` → `cmsLocals` → routes → 404 → error handler.
-Under `/admin`, `adminShellLocals` (top bar and contextual menu data) runs before the role guard, so every
-admin page, including the guard's own 403 and area files that sort before `areas.js`,
-gets the full shell.
+Under `/admin`, `adminShellLocals` (`src/admin/shell.js`: the sidebar's items, the current
+area and its tabs) runs before the role guard, so every admin page, including the
+guard's own 403, gets the full shell.
 
 Mount points:
 
@@ -132,14 +129,21 @@ that may quote a recipient (SES, `email_log` inserts) through `services/email.js
 | `requireRole(...roles)` | as above; signed in without a role → 403 (page via error handler, or JSON `forbidden`) |
 | `requireCan(capability)` | same, using `can()` from roles.js. **Prefer this in routes.** |
 | `requireFieldClient` | needs header `X-SRCA-Client: field`, else JSON 400 `field_client_required` |
-| `requireRecentMfa(minutes=15)` | MFA re-check (CSV export, role change, MFA reset): pages → `303 /mfa?next=<url>` (for a POST, `next` is the same-origin Referer page); API → 403 `mfa_required` |
+| `requireRecentMfa(minutes=15)` | MFA re-check (CSV export, role change, MFA reset, every Data → Tables row screen and `/api/admin/data/:table…`): pages → `303 /mfa?next=<url>` (for a POST, `next` is the same-origin Referer page); API → 403 `mfa_required` |
 
-Session lifetime: cookie `srca.sid`, rolling. `applySessionLifetime(req, user)` (this
-file) sets 30 days (`FIELD_SESSION_MS`) for field-only accounts and 12 h
-(`STAFF_SESSION_MS`) otherwise, at sign-in and on every request, so a role change takes
-effect on the next click. A visitor's session (nobody signed in, no sign-in under way)
-gets 24 h (`VISITOR_SESSION_MS`, the inquiry form's `SPAM_RULES.maxAgeMs`), so a form
-left open overnight still sends. Sign-in stores `req.session.userId` and `mfaAt`;
+Session lifetime: cookie `SESSION_COOKIE` (`__Host-srca.sid` in production, `srca.sid`
+in development and tests; `src/app.js` carries an old `srca.sid` cookie over once until
+`LEGACY_COOKIE_UNTIL`, 2027-03-02: `HOST_PREFIX_DEPLOYED_ON` plus the 90-day field-only
+absolute lifetime), rolling. `applySessionLifetime(req, user)` (this file) sets 30 days
+(`FIELD_SESSION_MS`) for field-only accounts and 12 h (`STAFF_SESSION_MS`) otherwise, at
+sign-in and on every request, so a role change takes effect on the next click. On top of
+that, `loadUser` ends a session once it is `STAFF_SESSION_ABSOLUTE_MS` (7 days) or
+`FIELD_SESSION_ABSOLUTE_MS` (90 days, field-only) past `session.signedInAt`, however
+often it is used. A visitor's session (nobody signed in, no sign-in under way) gets 24 h
+(`VISITOR_SESSION_MS`, the inquiry form's `SPAM_RULES.maxAgeMs`), so a form left open
+overnight still sends; a visitor's GET stores no session row at all, because the form
+token is a signed double-submit cookie (`VISITOR_CSRF_COOKIE`, `src/middleware/csrf.js`,
+DECISIONS §92). Sign-in stores `req.session.userId` and `mfaAt`;
 `loadUser` ends a session without `mfaAt` whose account now needs MFA (field MFA
 switched back on, or an admin-site role given).
 
@@ -156,9 +160,13 @@ directly): `createInvite`, `withdrawInvite`, `acceptInvite`, `setUserRoles`,
 `setUserStatus`, `resetMfa`, `signOutEverywhere`, `regenerateRecoveryCodes`,
 `listUsers`, `getUser`, `getUserByEmail`, plus the password and MFA helpers. Each
 audits itself. Removing the admin role from, or disabling, the last active admin is
-refused (409 `last_admin`). Lockout: `startAttempt` / `refundAttempt` / `failAttempt` /
-`refusedAttempt` / `clearFailures` (a try is counted before it is checked, so parallel
-guesses can't overrun the 5-try limit). Sign-in codes are single-use (RFC 6238 §5.2):
+refused (409 `last_admin`). Account-wide lock on wrong sign-in and recovery codes:
+`startAttempt` / `refundAttempt` / `failAttempt` / `refusedAttempt` / `clearFailures` (a
+try is counted before it is checked, so parallel guesses can't overrun the 5-try limit).
+Wrong passwords (at sign-in and as Change password's current password) are counted per
+account and address in `src/services/signInThrottle.js` instead (DECISIONS §92), and
+every hash and compare goes through `checkPassword` / `hashPassword` in
+`src/services/passwordHash.js` (worker threads; err.code `busy` → 503). Sign-in codes are single-use (RFC 6238 §5.2):
 `verifyUserTotp` claims the code's 30 s step in `users.mfa_last_step` with a conditional
 UPDATE, and `enableMfa(…, { step })` spends the set-up code. `findInvite` answers `open`, `expired`, `used`,
 `disabled` (in date, but the account is disabled) or `unknown`; `createInvite` throws 409
@@ -185,15 +193,19 @@ also needs a same-site `Origin` or `Referer`. Field APIs: `/api/field/*` with he
 `X-SRCA-Client: field` and a JSON or multipart body skip the token (Origin is still checked).
 
 ### Rate limits — `src/middleware/rateLimits.js`
-`signIn, forms, portalLink, fieldApi, media` (middleware). Put them on the route:
+`signIn, inquiryForm, applicationBeforeUpload, applicationPerEmail, portalLink, portalPost,
+fieldApi, media` (middleware). Put them on the route:
 `router.post('/login', signIn, handler)`. `signIn` is two limits: 10 failures per 15 min
-per IP + email, plus 30 wrong credentials (401 answers) per 15 min per IP. `forms` is
-5 per hour per IP plus 3 per hour per email; `portalLink` is 3 per hour per IP plus 3
-per hour per email. The per-email halves need the email in `req.body`, so a multipart
-route uses `forms`' two halves, exported as `formsPerIp` and `formsPerEmail`: the
-per-IP one **before** multer (a client over its limit is refused before any upload is
-read) and the per-email one **after** it:
-`router.post(path, formsPerIp, upload, formsPerEmail, handler)`.
+per IP + email, plus 30 wrong credentials (401 answers) per 15 min per IP. The inquiry
+form and the University application each have their own counts (never shared): 5 per
+hour per IP plus 3 per hour per email, counting only posts the form accepted, plus 30
+posts an hour per IP over every post. A route's send-back for fixing sets
+`res.locals.formSentBack = true` before its 303, which hands the post back to the 5 and
+the 3. `portalLink` is 3 per hour per IP plus 3 per hour per email. The per-email limit
+needs the email in `req.body`, so the multipart application route runs the per-IP
+limits **before** multer (a client over its limit is refused before any upload is read)
+and the per-email one **after** it:
+`router.post(path, applicationBeforeUpload, upload, applicationPerEmail, handler)`.
 Tests call `await resetRateLimits()`. Per-instance memory stores (see the file for why).
 
 ### CMS — `res.locals.cms` in every view (`src/services/cms.js`)
@@ -285,17 +297,19 @@ Templates: §13's nine plus `crm_reply` (the CRM's reply wrapper: `{name}`, `{me
 `{sender}`; its starting texts are the blocks `emails.crm_reply.starter_<key>`,
 `REPLY_STARTER_TEXTS` / `replyStarterKey` in `src/content/pages/emails.js`). Blocks a
 template declares under `emails.<template>.` beyond `subject` and `body` are edited on
-that template's Website → Emails screen, below the message. The digest (§12): `buildOverdueDigest({now})` →
-`{date, days, recipients: [{to, name, inquiryCount, checkinCount, projectCount, data}]}`
-(no email sent) and `sendOverdueDigest({now})` → `{date, sent, skipped, failed}`. An
-overdue inquiry goes to `crm.notificationRecipients(record owner ?? type's default
-owner)`; overdue check-ins (projects have no owner) to the notification email or every
-admin. Minimal data (§15): inquiry number, kind and dates only. One digest per person
-per staff day, tracked in `email_log` (`related_type 'digest'`, `related_id` = the
-staff date): sent or logged ones are skipped on a re-run, failed ones retried. Every
-phrase of the digest's `{summary}` is a CMS text block, `emails.overdue_digest.*`
-(`DIGEST_LINES` in `src/content/pages/emails.js`, with `_one` variants for 1); the
-shared-inbox greeting is `emails.overdue_digest.shared_inbox_greeting`.
+that template's Inquiries → Automatic emails screen, below the message. The Monday summary
+(§12, brief 2.11): `notify.js` `buildWeeklySummary({now})` → `{date, days, recipients:
+[{to, name, counts, data}]}` (no email sent) and `sendWeeklySummary({now})` → `{date,
+sent, skipped, failed}`. Each person who chose it gets what their role can act on
+(inquiries waiting and the late ones, entries to review, field app help, applications,
+overdue check-ins); someone with nothing waiting gets no email. Minimal data (§15):
+inquiry number, kind and dates only. One summary per person per Monday, tracked in
+`email_log` (`related_type 'weekly_summary'`, `related_id` = the staff date): sent or
+logged ones are skipped on a re-run, failed ones retried. Every phrase of its `{summary}`
+is a CMS text block, `emails.overdue_digest.*` (`DIGEST_LINES` in
+`src/content/pages/emails.js`, with `_one` variants for 1; the building blocks are
+`email.js` `digestParts`); the shared-inbox greeting is
+`emails.overdue_digest.shared_inbox_greeting`.
 
 ### Errors — `src/middleware/errors.js`
 `throw new HttpError(status, code, message?, details?)` (or `httpError(...)`). API
@@ -304,7 +318,12 @@ responses are always **`{"error":{"code":"snake_case","message":"Plain sentence.
 with CMS text: kind `not_found`, `forbidden` (401/403), `too_many` or `generic`, except
 a refused CSRF token (`csrf_failed`), which renders `form_expired` ("This form has
 expired") with a button back to the same-site page the form was on. Uncaught errors →
-500 with a reference id; details only in the log.
+500 with a reference id; details only in the log. Only `HttpError` messages reach
+clients: a library error gets the generic text and a code from its type
+(`invalid_json` for a body that doesn't parse, `too_large`, `unsupported_type`); a
+Postgres refusal of a client value is 400 `invalid_input`; a statement timeout or a full
+pool is 503 `unavailable`; an unused method (OPTIONS, TRACE…) is 405
+`method_not_allowed` with an `Allow` header. Redirects carry no body (DECISIONS §92).
 
 ### Rendering — `res.renderPage(view, locals, { layout })`
 Renders `src/views/<view>.ejs`, then `src/views/layouts/<layout>.ejs` with `body` plus
@@ -314,26 +333,33 @@ the same locals. `layout`: `'public'` (default), `'admin'`, `'bare'` (no chrome)
 Locals in every view and layout: `cms`, `editMode`, `user`, `csrfToken`, `flash`,
 `title` (pass it), `currentPath`, `requestId`, `asset()`, `jsonForScript()`, `appVersion`.
 
-### Admin shell — `src/routes/admin/areas.js`, `src/views/layouts/admin.ejs`
-Area addresses and router file names are fixed: `/admin/<key>` served by
-`src/routes/admin/<key>.js` for `review` (Needs review; `/admin/approvals` is its alias),
-`crm, consent, projects, entries, map, website, media, board, administration, team,
-settings, data, activity`, plus `account` (user menu only). Until an area's file exists,
-`areas.js` answers its address (and sub-addresses) with an "arrives in a later phase"
-screen behind the area's real capability; adding the file replaces it with no other
-edit. Labels, capabilities (any one opens the area; `requireArea`), aliases and guide
-topics (`guide`, the "Help with this screen" link) are written once in `ADMIN_AREAS`;
-each area names its top bar `section`. `ADMIN_SECTIONS` is the six-entry top bar and
-each section's contextual menu (entries may carry a `group` sub-heading, and `sub: true`
-to sit indented under the entry before them; `partials/admin/context-nav.ejs` draws it
-beside the page; DECISIONS §59, §60, §62). `/admin` draws nothing: it redirects to
-`landingFor(user)`, the first entry this person may open (Needs review, or People →
-CRM records for a viewer). A new screen in a section gets a menu entry there, or it is
-only reachable from links; `admin-shell.test.js` fails if an area can't be reached from
-the top bar and menus. Views may pass `guideAnchor` (a heading id in
-`docs/ADMIN_GUIDE.md`) to point the help link elsewhere, and `contextMenu` (built with
-`buildContextMenu` from `areas.js`) to supply their own contextual menu, as Needs review
-does.
+### Admin shell — `src/admin/{nav,shell}.js`, `src/views/layouts/admin.ejs`
+The sidebar is eleven items in the brief's order (Dashboard, Inquiries, Projects,
+Website, University board, Team, then a divider, Activity history, Data, Spending &
+traffic, Settings, Admin guide). Each is one module, `src/admin/nav/<key>.js`, owned by
+its area: `item` (label, `href`, icon, `capabilities` (any one opens it), `aliases`,
+`badges`, `guide` topic and `tabs`, each tab with its own capabilities and badge) and
+`links` (the address builders every other area calls, `adminLinks.<area>.<builder>()`,
+so an address is written once). `src/admin/nav.js` only orders them and answers
+`canOpen`, `areaForPath`, `tabsFor` and `adminShellFor(user, path)`. `/admin` is the
+Dashboard for every admin-site role. Old addresses answer 301 from
+`src/admin/redirects/<key>.js` through `src/routes/admin/_redirects.js`
+(`docs/ADMIN_NAVIGATION.md` lists them; `admin-redirects.test.js` fails on a stale link).
+
+`src/admin/shell.js` `adminShellLocals` (mounted on `/admin` before the role guard) gives
+the layout `adminShell` and `adminDisplay` (Settings → Display: text size, High contrast
+`html.hc`, Reduce motion). `prepareAdminLayout` adds the sidebar and tab count badges
+(`src/services/badges.js`, one statement, only what this person can act on, words from
+`nav.js` `BADGE_TEXT`) just before an admin view renders; error pages have none.
+
+Every screen draws its title with `partials/admin/page-header` (`title`, `lede` (text or
+parts with links and badges), `back: {href, label}` (the chevron link), `actions` (icons
+from the sprite, never a typed `+`), `meta`, `tabs`, `help`, `titleId`); it writes
+`data-page-header`, so the layout adds no second "Help with this screen". Team, the
+board, Activity and Settings call it through `src/views/admin/_header.ejs`. No view writes
+`<header class="page-header">` by hand (`admin-shell.test.js` checks these areas). A list
+beside its detail uses `.split` (two columns from 80rem; below it the chosen item shows
+under the list and an empty "Choose …" panel is hidden) and `public/js/admin/split-panel.js`.
 
 List screens use the shared toolbar (`.toolbar`, `.toolbar__more`, chips from
 `src/admin/filters.js filterChips` drawn by `partials/admin/filter-chips.ejs`) and mark
@@ -348,13 +374,16 @@ the top of the page: one routine message at a time, cleared after 15 s; an error
 until closed; DECISIONS §62, §63) and
 `confirmAction({title, message, confirmLabel})`. Destructive forms or buttons carry
 `data-confirm="Question?"` (+ optional `data-confirm-title`, `data-confirm-label`); the
-shared dialog focuses Cancel first. Without JavaScript they submit without asking, so
+shared dialog is [Yes, continue][Cancel] and focuses Cancel first. Without JavaScript they submit without asking, so
 screens with destructive actions also offer a confirmation page (as Team does).
-`public/css/admin.css` classes: `page-header(__title)`, `admin-section`, `panel`,
-`button(--primary|--danger)`, `button-row`, `notice(--warning|--error)`, `table-wrap`,
-`table`, `field`, `field__label`, `field__help`, `fieldset`, `check-list`, `check`,
-`badge--ok|waiting|off`, `details-list`, `action-list`, `empty-state`, `visually-hidden`.
-No admin text below 16 px.
+`public/css/admin.css` classes: `page-header(__title|__back|__lede)`, `admin-section`,
+`card`, `panel`, `button(--primary|--danger|--dark|--link|--small)`, `button-row`,
+`notice(--warning|--error)`, `table-wrap`, `table`, `field`, `field__label`, `field__help`,
+`field__error`, `fieldset`, `check-list`, `check`, `chip`, `seg`, `tabs`, `switch` (on an
+`input`), `badge--new|bad|ok|off|needs|waiting|example|dark`, `details-list`, `action-list`,
+`empty-state`, `visually-hidden`. Tokens: `--control-line` (secondary button, chip and
+segment frames), `--off`/`--off-bg`, `--placeholder`, `--card-pad`, `--chart`. No admin
+text below 16 px (DESIGN_SPEC 2.2's recorded exceptions aside).
 
 ### Public layout — `src/views/layouts/public.ejs`, `public/css/site.css`
 Locals (all optional): `title` (tab title, already read from the CMS), `description`,
@@ -412,8 +441,8 @@ so far: `invites.expire` (hourly; records each sign-up link that ran out unused 
 `email_log.prune` (weekly; deletes rows older than 180 days), `checkins.generate`
 (daily 02:00 staff time; `generateAllCheckins()` in `services/checkins.js`),
 `holidays.refresh` (daily 03:00 UTC, and at start-up while `holidays` is empty;
-`refreshHolidays()`) and `digest.send` (daily 08:00 staff time;
-`sendOverdueDigest()` in `services/email.js`) and `milestones.report_due` (daily 07:00
+`refreshHolidays()`) and `digest.send` (Mondays 08:00 staff time;
+`sendWeeklySummary()` in `services/notify.js`) and `milestones.report_due` (daily 07:00
 staff time, `src/jobs/board.js`; `markReportsDue()` in `services/board.js`, which saving
 a milestone also calls with `{milestoneIds}`). Schedules:
 `{every:'day', at:'02:00', tz:'staff'|'UTC'|<zone>}`, `{every:'hour', minute:0}`,
@@ -441,9 +470,9 @@ is an earlier version of a rule (kept by an edit) or one taken out of the plan, 
 check-ins due on or before its end_date still count. An edit that changes what
 check-ins ask for keeps the past ones on an earlier version; one-time check-ins nobody
 sent follow edits. `plannedDueDates(rule, {projectStatus, projectEndDate})` gives the
-dates the plan will write; `deleteProjectRule` / `applyTemplate` take `{removePast}`
+dates the plan will write; `deleteProjectRule` takes `{removePast}`
 (data.manage only). `listCheckins({projectId, states, withinDays})`,
-`getCheckin`, `skipCheckin(id, reason, {req})` / `unskipCheckin` (audited
+`skipCheckin(id, reason, {req})` / `unskipCheckin` (audited
 `checkin.skip` / `checkin.unskip`), `generateForProject(projectId, {trx})`,
 `generateAllCheckins()` (the nightly job), `describeRule(rule, catalog)` (the
 plain-language sentences), `metricCatalog()`, `defaultMetricIds(entryType, catalog)`,
@@ -464,7 +493,7 @@ Public pages read the view's `public_*` columns instead (see Public results).
 `createProject` (copies the type's template plan, starts a business profile for
 job-creation types, writes check-ins), `updateProject`, `assignFieldStaff` /
 `unassignFieldStaff` (field users only see assigned projects, §4), the public text via
-versions (`saveProjectText`, `publishProjectText`, `restoreProjectText`),
+versions (`saveProjectText`, `publishProjectText`),
 `PUBLIC_BOUNDS` and `roundCoord` (§7.12, 2 decimals) for every public location.
 
 ### Field sync — `src/routes/api/field.js` (contract in its header), `src/services/{sync,consent,media}.js`
@@ -482,11 +511,10 @@ and nothing after the image's end; SHA-256; dimensions) and never selects
 `linkConsentsToReport`.
 
 ### Field entries review — `src/services/reports.js` (§9.7)
-`listEntries(filters)` (queue: waiting oldest first, 25 per page; never returns consent
-details), `getEntry(id, {consentDetails})` (pass `can(user, 'consent.manage')`: without
+`getEntry(id, {consentDetails})` (pass `can(user, 'consent.manage')`: without
 it `consents` and `photos[].consents` are `[]` and only `consentCount` is set, with
-`consentsHidden: true`), `countWaiting()` (= `WAITING_SQL`, so Needs review and the queue
-agree), `countOpenConflicts()`. `OPEN_CONFLICT_SQL`, `PHOTOS_TO_REVIEW_SQL` and
+`consentsHidden: true`); the To review list is `services/review.js listReviewCards`.
+`OPEN_CONFLICT_SQL`, `PHOTOS_TO_REVIEW_SQL` and
 `WAITING_SQL` are raw conditions on `field_reports as fr`, shared by the queue and
 Needs review ("waiting" includes approved entries whose photos arrived after the decision).
 `approveEntry(id, {expectedVersion, photoDecisions: {mediaId: 'approve'|'internal'},
@@ -505,7 +533,13 @@ entry calls `stories.createStoryFromEntry` in the same transaction. "Keep intern
 only" sets `media.review_status = 'rejected'`; `media.keep_internal` stays the field
 worker's own choice.
 
-### Needs review (was Approvals) — `src/services/approvals.js` (§9.3, DECISIONS §59)
+### Needs review (was Approvals) — removed in the 2026-12 redesign
+
+> **Removed** (brief 2.13): Needs review, `src/services/approvals.js` and
+> `src/services/approvals/*` are gone; their work is Projects → To review, the
+> Dashboard and the sidebar badges (`src/services/badges.js`). The contract below is
+> kept as the record of the phase 3 to 7 screens; don't build on it.
+
 `registerApprovalSource(source)`, `loadApprovalSources()`, `sourcesFor(user)`,
 `approvalsFor(user, {limit})`, `approvalsWaitingCount(user)`,
 `NEEDS`, `STATES`. A source is `{key, label, capability, order, need?: 'reply'|'decide',
@@ -562,8 +596,9 @@ view of check-ins would read (the project page no longer lists them, DECISIONS �
 (`src/services/metrics.js`) formats numbers. Partials: `figure` (label, number and "As of"; "How we count this" left the public pages, DECISIONS §49;
 and for signed-in staff the "Where does this number come from?" link, from
 `res.locals.showSources`), `project-card`, `progress`, `story`, `business-figures`,
-`photos`. Shared figure words are CMS keys `impact.results.{as_of, how_we_count,
-based_on, based_on_one, definition_label, counting_rule_label, source_link}`. Photos
+`photos`. Shared figure words are CMS keys `impact.results.{as_of, source_link}` (the
+"How we count this" words are no longer declared, LC-1; their database rows are kept,
+DECISIONS §96). Photos
 only through `v_media_public_usable` / `v_project_latest_photo`; stories only through
 `stories.listPublicStories()`. "Help with this project" links to
 `/contact?project=<project slug>` (P4's inquiry form preselects it).
@@ -584,7 +619,7 @@ stories (`stories.withdrawStoriesForConsent`), runs `fallBackFromMedia`, audits
 republishes every pin, website image, project cover and business photo that used a
 picture which can no longer be shown: call it from any change that makes a picture
 unusable. Also `mediaUsage(conn, mediaIds)`, `createConsent`, `linkMedia`,
-`unlinkMedia`, `listConsents`, `getConsent`, `findLinkableMedia`. Lock order
+`unlinkMedia`, `getConsent`. Lock order
 everywhere: consent row first, then stories.
 
 ### Stories and business profiles — `src/services/{stories,businesses}.js`
@@ -592,11 +627,11 @@ everywhere: consent row first, then stories.
 are public (name only when the consent allows it, never a guardian's); publishing a
 story refuses text that names its subject without `allows_name`, or names a parent or
 guardian at all (422 `name_not_allowed`); `unpublishStory` / `unpublishBusinessProfile`
-return `{changed, wasLive}` and audit `*.cancel_approval` when the record was only
-waiting;
+return `{changed, wasLive}` (a story audits `story.cancel_approval` when it was only
+waiting; a business profile has no approval step, LC-4);
 `createStoryFromEntry(reportId, {trx, user, req})` (idempotent);
 `withdrawStoriesForConsent(trx, consentId, {req, user, reason})` (call after the
-consent row is updated); `listStoriesAwaitingDecision()`. Business figures are
+consent row is updated). Business figures are
 read-only (`businessFigures`, from `v_business_figures`); stage and start date save
 directly; name, text and photo are versioned. Admin pages live under the project:
 `/admin/projects/:id/{business,stories}`; every project section page gets its header
@@ -631,7 +666,7 @@ stored with `is_spam` and a reason, gets the same thank-you, and emails nobody.
 The one meaning of "a change", "waiting" and "can't publish" for the visual editor,
 All text & images, Navigation & footer, Brand and Emails. `editorPages()` (plain page
 names → addresses), `pageContent({page, q})`, `getBlock`, `getList`, `saveBlock(key,
-input, {req})`, `discardBlock`, `blockVersions`, `restoreBlock`, `mustSendForApproval(user)`,
+input, {req})`, `discardBlock`, `blockVersions`, `restoreBlock`,
 `publishSummary(target)` / `publishChanges(target, {req})` (`target` is `{page}` or
 `{keys}` → `{published, sentForApproval, count, pages, changes, problems, warnings}`;
 any guardrail problem → 422 `cannot_publish` with `details.problems`), `approveChanges`,
@@ -661,9 +696,9 @@ script use `uploadToLibrary(file)` from `/js/admin/resize.js`.
 
 ### Brand — `GET /brand.css` (`src/routes/site/brand-css.js`, §6.4)
 Serves `:root{--accent;--on-accent}` from the CMS block `global.brand.accent` (60 s
-cache, ETag; `?preview=1` shows staff the draft). `public/js/admin/settings.js` exports
-`checkAccent` and `findTokenProblems`, imported by both the browser and the server so
-the live check and the refusal agree. The logo is the CMS image `global.brand.logo`;
+cache, ETag; `?preview=1` shows staff the draft). `public/js/admin/accent.js` exports
+`checkAccent` and `public/js/admin/email-tokens.js` exports `findTokenProblems`, each
+imported by both the browser and the server so the live check and the refusal agree. The logo is the CMS image `global.brand.logo`;
 the name `global.brand.full_name` / `short_name`.
 
 ### Map tour modules — `public/js/map/*.js` (§7, Appendix C)
@@ -718,18 +753,22 @@ Featured list and `pinsData` come from one `listPublicPins` call (`homeData` in
 printed as `#pins-data[data-etag]`) so the tour's first poll is a 304.
 Editor: `listPins` / `getPin` (every status, tour order, the form's fields, `live`,
 `problems`, `isPublic`, `metric`), `featurableProjects`, `editorPermissions(user)`
-(`canEdit`, `canPublish`, `canApprove`, `sendForApproval`), `EDITOR_LIMITS`;
+(`canEdit`, `canPublish`, `canApprove`, `sendForApproval`, always false);
 `createPin`, `updatePin` (needs `updatedAt`; 409 `stale_update`, also when a move's
 `fromLat`/`fromLon` no longer match the project's location; 404 "That pin was removed
 elsewhere."), `publishPin` (refuses a chosen photo with no description: 422
-`missing_alt`, §8.7), `sendBackPin`, `removePin` (soft), `reorderPins`
+`missing_alt`, §8.7), `removePin` (soft), `reorderPins`
 (`{id, move}` or `{ids}`), `pinVersions`, `restorePinVersion`. A pin's location **is**
 its project's public location: saving a point rounds it (`roundCoord`), refuses it
 outside `PUBLIC_BOUNDS` (422 `invalid_location`) and audits `project.update`. Messages
 are §9.5's (`MESSAGES`). The JSON API and its error codes are listed in the header of
 `src/routes/api/admin/map-pins.js`.
 
-### Pin editor — `/admin/map` (§9.5)
+### Pin editor — `/admin/map` (§9.5) — removed in the 2026-12 redesign
+
+> **Removed** (brief 2.13): `/admin/map` and `src/routes/api/admin/map-pins.js` are gone
+> (301 to Projects); a project's own location is set on its page. Kept as the record.
+
 Drawn without the admin shell (`layout: null`, `<main id="main">`); its data is one
 `#pin-editor-data` element (permissions including `canApprove`, bounds, API addresses,
 card words, pins, featurable projects). Stable hooks for tests: `#addPin`, `#f-project`,
@@ -790,9 +829,9 @@ contact_delete, contact_move, suggestion_dismiss, inquiry_spam, inquiry_not_spam
   clock, {user})` on `crm_records as r`, `applyInquiryFilter(qb, f, clock, alias)` (a
   record matches when one inquiry meets every inquiry condition), `listRecords(f,
   {page, user})` (50 a page, `CRM_PAGE_SIZE`), `listSpam`, `countSpam`,
-  `ownerFilterChoices`. The list remembers its filter in the `srca_admin_prefs` cookie
-  (JSON `{crm: '<query string>'}`, Path=/admin, HttpOnly, SameSite=Lax, 180 days);
-  the Spam view and page number are never remembered.
+  `ownerFilterChoices`. No filter is remembered between visits: the old screen's
+  `srca_admin_prefs` cookie was removed with the redesign (DECISIONS §80), and the
+  privacy policy lists only the cookies the app sets (`tests/api/public-pages.test.js`).
 - Record: `getRecord(id)`, `createRecord`, `updateRecordDetails`, `assignOwner` /
   `assignableOwners()` (active admins and editors), `updatePartnerListing` (About →
   Current partners), `addNote`, `editNote` (notes and call notes only),
@@ -820,7 +859,13 @@ contact_delete, contact_move, suggestion_dismiss, inquiry_spam, inquiry_not_spam
   `show_example_data` is on), `responseTimes({days: 30})` (median first response in
   business days and % answered within the limit, same example rule).
 
-### CRM exports — `src/routes/admin/crm-export.js`, `src/services/csv.js` (§9.4)
+### CRM exports — `src/services/csv.js` (§9.4)
+
+> **Moved** (brief 2.9): the downloads are Data → Download a spreadsheet
+> (`/admin/data/download/:kind`, `src/routes/admin/data.js`, `src/services/exports.js`);
+> `/admin/crm/export/*` answers 301. The rules below (MFA re-check, audit, CSV writer)
+> still hold for them.
+
 `GET /admin/crm/export/{records|contacts|inquiries}?<list filter>` is the confirmation
 page (row count, the filter in words; Team's `admin/team/confirm` view); `POST` on the
 same address streams the file. Both `requireCan('crm.export')` (admin) and
@@ -968,8 +1013,7 @@ audits `board.*`; the decision also writes a `system` note on the team's CRM rec
   (`openTour`, `tourModel`, `readTour`, `settle`, `wheelScale`, `aimAtMap`,
   `scrollGesture`, `expectStop`, `expectOutro`, `expectNumbersMatch`,
   `expectConnector`, `measureConnector`, `fill`, `countWord`, `railPlace`, `yAt`, `pIn`).
-  `tour.spec.js` takes about 4 minutes and `pin-flow.spec.js` about 40 s (it waits for
-  the real 30 s poll).
+  `tour.spec.js` takes about 4 minutes.
   Global setup also creates `field2` (`e2e-field2@example.org`, on no project) for
   specs that set up their own project; `field` must keep exactly the example
   projects (the offline spec counts them). Extra staff accounts:
@@ -984,8 +1028,9 @@ audits `board.*`; the decision also writes a `system` note on the team's CRM rec
 - **A table or column:** `db/schema.sql`, its descriptor in `src/admin/tables.js`, and,
   when a main screen writes it through a service, a `HOOKS` entry in
   `src/services/data.js` (the Data screen then uses that service too).
-- **A Needs review section** (§9.3): add `src/services/approvals/<name>.js` whose default
-  export is a source (shape under Contracts → Needs review). No other edit.
+- **A sidebar count:** a `BADGE_SOURCES` entry in `src/services/badges.js` (capability and
+  one SQL expression), its words in `nav.js` `BADGE_TEXT`, and `badges: [key]` on the
+  area's or tab's item in `src/admin/nav/<area>.js`.
 
 ## 6. Running things without stepping on each other
 
@@ -1012,86 +1057,93 @@ audits `board.*`; the decision also writes a `system` note on the team's CRM rec
 
 ## Field app test hooks
 
-The field app (`/field/`, §10) is vanilla ES modules over IndexedDB. Tests drive it
-through these `data-testid` hooks and attributes; they are stable, so change them only
-with this list. Every visible word comes from `public/field/strings.js`, so prefer
-test ids over text.
+The field app (`/field/`, §10; redesigned 2026-12 after `field-app-prototype.html`) is
+vanilla ES modules over IndexedDB. Tests drive it through these `data-testid` hooks and
+attributes; they are stable, so change them only with this list. Every visible word comes
+from `public/field/strings.json` (English and draft Pijin), so prefer test ids over text.
+`tests/e2e/helpers/field.js` (`openFieldApp`, `openMenuItem`, `goHome`, `openProject`,
+`openForm`, `currentScreen`, `readStore`, `outboxCounts`, `waitForSyncIdle`,
+`signOutFromMenu`, `slowNetwork`) and `tests/e2e/helpers/field-post.js` (`addPhoto`,
+`fillIndicator`, `fillRequired`, `fillNotes`, `postAndSend`) wrap the common steps.
 
-**Ready signals.** `html[data-field-ready="1"]` once the first screen is drawn;
-`html[data-sw-ready="1"]` once the service worker is active, which means the app shell
-is precached and a reload works offline. Wait for both before `context.setOffline(true)`.
+**Ready signals and preferences.** `html[data-field-ready="1"]` once the first screen is
+drawn; `html[data-sw-ready="1"]` once the service worker is active, which means the app
+shell is precached and a reload works offline. Wait for both before
+`context.setOffline(true)`. `<html>` also carries the person's settings: `data-lang`
+(`en` | `pis`) and the classes `hc` (high contrast), `fs-s` / `fs-l` (small / large text).
 
-**Routes** (hash): `#home`, `#projects`, `#project/{id}`, `#project/{id}/checkin/{checkinId}`
-(opens the project with that check-in ticked). Screens: `screen-home`, `screen-projects`,
-`screen-project`, `screen-gate` (not signed in on this phone; `gate-message`, `gate-sign-in`).
-Hidden screens keep their old DOM, so scope selectors: `#screen-project [data-testid=…]`.
+**Routes** (hash): `#projects` (the home), `#p/{id}` (a project), `#p/{id}/map` (full-screen
+map; `#project/{id}/map` still opens it), `#p/{id}/entry`, `#p/{id}/entry/c/{checkinId}`
+(an Entry for that check-in), `#p/{id}/photos`, `#p/{id}/story`, `#e/{entryId}` (one entry),
+`#e/{entryId}/fix` (fixing a sent-back entry), `#todo`, `#mine`, `#settings`, `#contact`.
+Each route has one `screen-{name}` section (`screen-projects`, `screen-project`,
+`screen-map`, `screen-entry`, `screen-photos`, `screen-story`, `screen-detail`,
+`screen-todo`, `screen-mine`, `screen-settings`, `screen-contact`), plus `screen-gate`
+(not signed in on this phone; `gate-message`, `gate-sign-in`). Hidden screens keep their
+old DOM, so scope selectors (`#screen-project [data-testid=…]`) or use `currentScreen(page)`.
 
-**Header and status.** `tab-home`, `tab-projects` (`aria-current="page"` when current),
-`sync-now` (the sync icon button), `sync-badge` (posts with anything unsent; text and
-`data-count`; hidden at 0), `sign-out` (Home only), `update-ready` (new version waiting),
-`toast` (class `is-shown` while a message shows; "Saved on this phone…" after Post).
-`sync-banner` has `data-state`: `none`, `offline`, `sending`, `wifi`, `retrying`,
-`signed-out`, `forbidden`, `error`, `waiting`, `done` (fades after 4 s); its parts are
-`sync-banner-text` and `sync-banner-action` (Send now / Sync now).
+**Top bar, menu and status.** `title`, `back` (hidden on the home), `sync-now` (the sync
+button), `sync-badge` (anything unsent; `data-count`, hidden at 0), `menu-open`,
+`menu-dot` (something needs you: a To do row that is sent back, late or due today, an
+item the server refused, or a signed-out phone). The menu is the `menu` dialog: `menu-name`, `menu-email`, `menu-close`,
+`menu-home`, `menu-todo`, `menu-mine`, `menu-settings`, `menu-contact` (the current one has
+`aria-current="page"`), `menu-todo-count`, `menu-mine-count`, `sign-out`. `update-ready`
+(a new version is waiting), `toast` (class `is-shown` while a message shows; after Send it
+reads "Saved. It sends when there is signal." even online). `sync-banner` has
+`data-state`: `none`, `offline`, `retrying`, `wifi`, `signed-out`, `forbidden`, `error`,
+`storage-low`, `storage-full`; its parts are `sync-banner-text` and `sync-banner-action`.
 
-**Home.** `welcome`, `your-projects` (a `<details>`), `home-project` (`data-project-id`),
-`next-updates` (list) with `next-update` rows (`data-checkin-id`, `data-mark` =
-`todo` | `waiting` | `done`: the §10.2 empty / half-filled / ticked box), `something-else`
-(opens `picker-sheet` with `picker-project` rows), `wifi-only` (checkbox, `role=switch`),
-`install`, `persist-notice`, `storage-notice`.
+**Projects (home).** `project-search`, `projects-found`, `projects-none`, `project-row`
+(`data-project-id`) with `project-tag` (`data-kind`) and `project-flag` (one of your
+entries there was sent back).
 
-**Projects.** `project-search`, `project-row` (`data-project-id`), `progress` (bar with
-`role=progressbar`, `aria-valuenow` = approved %; a project with nothing measured yet,
-server `pct: null`, has `data-pct="none"`, a label and no bar). The "Next:" line falls
-back to the bootstrap's `nextDue` when nothing is to do inside the window.
+**A project.** `project-location` with `project-map` (the small map), `gallery`
+(`gallery-photo`, or `gallery-empty`), `project-entries` (or `no-entries`) of `entry-card`
+rows (`data-entry-id`, `data-status` = `waiting` | `sentBack` | `approved` | `notUsed` |
+`onPhone` | `error`) with `entry-status`, `entry-number`, `entry-why` (the reviewer's
+reason), `fix` and `entry-open`. `add-entry` (the + button) opens the `add-sheet` dialog:
+`choose-photos`, `choose-entry`, `choose-story` (in that order), `add-close`. Full-screen map:
+`map-screen-map`, `map-address`, `map-coords`, `map-copy`, `map-directions`, or
+`map-not-set` when the project has no exact spot.
 
-**Project (its tasks).** A project opens on its list of tasks (`#project/{id}`):
-`project-title`, `project-tasks` holding `details.task-group` boxes (`data-task-group` =
-`now` | `upcoming` | `lateDays` | `lateWeek` | `lateMonth` | `waiting` | `done`; the late
-ones start closed) of `checkin` task cards with `task-progress` and `open-task`
-(`data-checkin-id`, opens `#project/{id}/checkin/{checkinId}`), and `new-update` ("Add
-another update", `#project/{id}/update`), which opens the report screen below not tied
-to one check-in. `tests/e2e/helpers/field.js` has `openNewUpdate` and `revealTask`.
+**Entry, Photos and Story forms.** `form-for` (the project it is for),
+`form-why` (while fixing: the reviewer's reason), `form-problems` (filled when Send is
+refused), `visit-date`, `indicator` rows (`data-metric-id`, `data-required` = `1` | `0`)
+with `indicator-input`, `indicator-less`, `indicator-more`; `notes`, `story-who`,
+`story-text`; photos: `add-photo`, `draft-photos` of `draft-photo` (and, while fixing,
+`existing-photo-item` with its `existing-photo` and, unless staff approved it,
+`remove-existing-photo`), `remove-photo`. `send`, and `delete-draft` (asks `delete-confirm`). Photos
+come in through the hidden file inputs `photo-input` (several) and `photo-input-one`:
+`addPhoto(page, file)` sets them.
 
-**Project (report).** `project-title`, `add-photo`, `write`, `distance` (mini-map caption),
-`next-up` with `checkin` rows (`data-checkin-id`, `data-mark`) whose box is `tick-{checkinId}`;
-ticked rows show requirement lines and number inputs `metric-{metricDefinitionId}` (also
-`input[data-metric]`; the entry type's own numbers are under `numbers`);
-`project-something-else`; `entry-types` with radios `type-visit`, `type-people_served`,
-`type-business_metrics`, `type-story`; `draft`, `draft-photos`, `draft-photo`
-(`data-photo-id`), `remove-photo`, `consent-chip`, `story-consent-chip`, `draft-note`,
-`location` (`data-status` = `idle` | `pending` | `captured` | `denied` | `unavailable`),
-`visit-date`, `post-problems` (filled when Post is refused; `untick` buttons, and
-`ask-story-consent` for a story whose subject's consent is unanswered), `post`,
-`revision-notice` (while fixing a post). `recent-posts` lists `post-item`
-(`data-post-id`, `data-status` = `saved` | `sending` | `pending_review` | `approved` |
-`needs_changes` | `rejected` | `withdrawn` | `error` | `conflict`) with `post-status`,
-`photo-state` (`data-state` = `waiting` | `uploading` | `held_wifi` | `sent` | `error`),
-`review-comment`, `fix-resend`, `retry`.
+**One entry (`#e/{id}`).** `detail-project`, `detail-status`, `detail-why`, `detail-fix`,
+`detail-number`, `detail-photo` (opens the `photo-viewer` dialog; `viewer-close`),
+`detail-note`.
 
-**Taking a photo.** The camera is a hidden file input: `page.setInputFiles('[data-testid=camera-input]', 'tests/fixtures/photo-exif-gps.jpg')`
-on the project screen (wait for `#screen-project [data-testid=project-title]` first: a photo
-lands in the draft of the project open when it finishes). The consent sheet
-`#consent-sheet` (`consent-sheet`) then opens: `consent-no-people`, `consent-yes`,
-`consent-remove-photo`; per person (`consent-person`): `consent-adult`, `consent-child`,
-`consent-name`, `consent-allowsPhoto`, `consent-allowsStory`, `consent-allowsName`,
-`consent-told`, `consent-paper`; then `consent-add-person`, `consent-save`,
-`consent-keep-internal`. Every permission box starts unticked and Save refuses a person
-with none ticked (`.field__error` under the boxes, which get `aria-invalid`), so tick
-`consent-allowsPhoto` (or another) before `consent-save`. The same sheet asks for a
-story's subject whenever a draft becomes a Story with text and no answer yet: after
-Write, after choosing `type-story`, after ticking a story check-in, and on Post. A closed
-`<dialog>` is hidden, so wait with `waitForSelector('#consent-sheet', { state: 'hidden' })`.
-Write sheet: `write-sheet`, `write-text`, `write-save`.
+**To do, Your entries, Settings, Contact us.** `todo-list` of `todo-row` links
+(`data-kind` = `fix` | `late` | `soon`, `data-project-id`) with `todo-when`, or
+`todo-empty`. `mine-filter` (`data-filter` = `all` | `fix` | `waiting` | `approved`),
+`mine-count`, `mine-list`, `mine-empty`. Settings: `settings-profile`, radios
+`text-size-small` / `text-size-normal` / `text-size-large`, `high-contrast`, `lang-en` /
+`lang-pis` (`pijin-draft-note` while the Pijin words are a draft), `wifi-only` (checkbox,
+`role=switch`; only where the browser reports `navigator.connection.type`, otherwise the
+note `wifi-unknown`, as in desktop Chromium and so in the e2e runs), `install`. Contact us: `contact-name`, `contact-email`, `contact-phone`,
+`contact-message`, `contact-add-picture`, `contact-picture`, `contact-remove-picture`,
+`contact-send`; messages the server refused are listed in `contact-failed` as
+`contact-failed-item` (`data-help-id`) with `contact-retry` (Send again: a new copy with a
+new id) and `contact-delete` (asks `contact-delete-confirm`).
 
 **Questions** use one dialog, `#confirm`, whose `data-testid` names the question:
-`signout-confirm` (unsent posts), `wifi-confirm` ("Send N photos (size) using mobile
-data?"), `fix-confirm`; answer with `confirm-yes` / `confirm-no`.
+`signout-confirm` (unsent entries), `wifi-confirm` ("Send N photos (size) using mobile
+data?"), `delete-confirm`, `contact-delete-confirm`; answer with `confirm-yes` /
+`confirm-no`. The destructive ones (`signout-confirm`, `delete-confirm`,
+`contact-delete-confirm`) give `confirm-yes` the class `btn--danger`.
 
-**IndexedDB** `srca-field` stores: `meta`, `projects`, `outbox_reports`, `outbox_photos`,
-`outbox_consents`, `history`, `drafts`. "The outbox is empty" means the first three
-outbox stores count 0 (a post moves to `history` once its report and every photo are
-confirmed). Read them with `page.evaluate` and `indexedDB.open('srca-field')`.
+**IndexedDB** `srca-field` stores: `meta`, `projects`, `entries` (the server's entries from
+the bootstrap), `outbox_reports`, `outbox_photos`, `outbox_consents`, `outbox_help`
+(Contact us messages), `history`, `drafts`. "The outbox is empty" means the four outbox
+stores count 0 (`outboxCounts(page)` reads them; an entry moves to `history` once its
+report and every photo are confirmed). Read others with `readStore(page, store)`.
 
 **Things that trip tests up.**
 - Don't edit a spec file while a run is using it: Playwright copies the spec's source

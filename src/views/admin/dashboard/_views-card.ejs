@@ -1,0 +1,13 @@
+<%# Website visits, last 7 days (brief §2.2): counted by the site itself (page_view_counts). %><%
+  const d = c.data ?? { total: 0, previous: 0, days: [] };
+  const change = fmt.change(d.total, d.previous);
+%>
+<section class="card dash-card" data-dashboard-card="<%= c.key %>" aria-labelledby="dash-<%= c.key %>-title">
+  <h2 class="card__title" id="dash-<%= c.key %>-title"><svg class="card__icon" aria-hidden="true" focusable="false"><use href="#<%= c.icon %>"></use></svg><span class="card__title-text"><%= c.title %></span></h2>
+  <% if (c.state === 'ok') { %>
+  <p class="stat"><%= fmt.number(d.total) %></p>
+  <p class="stat__note"><%= d.total ? `page views${change ? ` · ${change}` : ''}` : 'No page views counted yet.' %></p>
+  <%- include('../../partials/admin/sparkline', { values: d.days.map((x) => ({ label: x.label, value: x.views })), label: 'Page views per day', height: 48 }) %>
+  <% } %>
+  <%- include('./_card-foot', { c }) %>
+</section>

@@ -1,0 +1,49 @@
+<%#
+  Projects → To review (brief 2.3, 2.3.6; prototype #pt-review): every waiting field
+  entry as a card, newest first, with Waiting / Sent back / Approved (chips: links that
+  filter at once, FA-6) and a project filter (a select and Show). Sent back and Approved cards are read-only with "Open entry".
+  Locals: tabs, cards, total, page, pages, filters {status, project}, statuses,
+  projectChoices, prevHref, nextHref, back, canConsent, canAddProject, today.
+%><%
+  const empty = { waiting: 'Nothing waiting for review.', sent_back: 'No entries are sent back.', approved: 'No approved entries yet.' }[filters.status];
+%>
+<%- include('../_head', { head: { title: 'Projects', tabs, currentTab: 'review', actions: canAddProject ? [{ label: 'New project', href: '/admin/projects/new', kind: 'primary', icon: 'plus' }] : [] } }) %>
+
+<div class="rev-filters">
+  <nav class="chips" aria-label="Show entries">
+    <% for (const s of statuses) { %><a class="chip" href="<%= s.href %>"<% if (s.current) { %> aria-current="true"<% } %>><%= s.label %></a><% } %>
+  </nav>
+  <form method="get" action="/admin/projects/review" class="rev-filters__form" aria-label="Filter by project">
+    <% if (filters.status !== 'waiting') { %><input type="hidden" name="status" value="<%= filters.status %>"><% } %>
+    <div class="rev-filters__project">
+      <label class="rev-filters__label" for="rev-project">Project</label>
+      <select class="control" id="rev-project" name="project">
+        <option value="">All projects</option>
+        <% for (const p of projectChoices) { %><option value="<%= p.id %>"<%= filters.project === p.id ? ' selected' : '' %>><%= p.name %></option><% } %>
+      </select>
+    </div>
+    <button type="submit" class="button" data-filters-submit>Show</button>
+  </form>
+</div>
+
+<h2 class="visually-hidden" id="rev-list-h"><%= statuses.find((s) => s.key === filters.status)?.label %> entries</h2>
+<p class="rev-count" aria-live="polite"><%= total === 1 ? '1 entry' : `${total} entries` %></p>
+
+<% if (!cards.length) { %>
+<p class="empty-state rev-empty"><%= empty %></p>
+<% } else { %>
+<div class="rev-list" aria-labelledby="rev-list-h">
+  <% for (const card of cards) { %><%- include('_card', { card, back, level: 3 }) %><% } %>
+</div>
+<% } %>
+
+<% if (pages > 1) { %>
+<nav class="rev-pager" aria-label="Pages">
+  <% if (prevHref) { %><a class="button button--secondary" href="<%= prevHref %>" rel="prev">Newer</a><% } %>
+  <span>Page <%= page %> of <%= pages %></span>
+  <% if (nextHref) { %><a class="button button--secondary" href="<%= nextHref %>" rel="next">Older</a><% } %>
+</nav>
+<% } %>
+
+<% if (canConsent && cards.some((c) => c.canConsent)) { %><%- include('_consent-dialog', { back, today }) %><% } %>
+<script type="module" src="<%= asset('/js/admin/review.js') %>"></script>

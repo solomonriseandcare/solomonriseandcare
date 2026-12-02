@@ -108,6 +108,13 @@ async function makeMetric(key, { unit = 'people', isPublic = true, valueType = '
   return m.id;
 }
 
+/** A goal as the admin's Progress section saves it (brief 2.3.5): the project's progress line. */
+async function setGoal(projectId, metricKey, target) {
+  const metric = await db('metric_definitions').where({ key: metricKey }).first('id');
+  await db('project_indicators').insert({ project_id: projectId, metric_definition_id: metric.id, required: false, sort_order: 1 }).onConflict(['project_id', 'metric_definition_id']).ignore();
+  await db('projects').where({ id: projectId }).update({ progress_mode: 'goal', goal_metric_id: metric.id, goal_target: target });
+}
+
 async function entry({ projectId, visitDate, status = 'pending_review', values = {}, checkinIds = [], isExample = false }) {
   const id = randomUUID();
   await db('field_reports').insert({
@@ -248,6 +255,8 @@ before(async () => {
 
   ctx.bakery = await makeProject('pages-bakery', { summary: 'An example summary of the bakery.', goals: 'Goal one.\n\nGoal two.' });
   ctx.plan = await makePlan(ctx.bakery);
+  // The bakery works toward a goal on the public number (brief 2.3.5).
+  await setGoal(ctx.bakery, 'pages_people', 24);
   const [bp] = await db('business_profiles').insert({ project_id: ctx.bakery, slug: 'pages-bakery-co', started_on: '2026-01-05', stage: 'operating', is_published: true }).returning('id');
   const [bv] = await db('business_profile_versions').insert({ business_profile_id: bp.id, version_no: 1, name: 'Pages Bakery Co', what_it_does: 'Bakes bread.' }).returning('id');
   await db('business_profiles').where({ id: bp.id }).update({ published_version_id: bv.id, draft_version_id: bv.id });
@@ -266,6 +275,7 @@ describe('an approved entry updates the public pages, with as-of dates (§19 pha
     const card = await cardOf(ctx.bakery);
     assert.ok(card, 'the published project has its card on its Our work page');
     assert.equal(card.querySelector('progress').getAttribute('value'), '0', 'a waiting entry does not move the public bar');
+    assert.equal(text(card.querySelector('.progress__label')), '0 of 24 label of pages_people');
     assert.equal(card.querySelector('[data-cms-key="project_card.last_update"]'), null);
 
     const projectPage = await get('/projects/pages-bakery');
@@ -279,8 +289,9 @@ describe('an approved entry updates the public pages, with as-of dates (§19 pha
     await approve(ctx.entry);
 
     const card = await cardOf(ctx.bakery);
-    assert.equal(card.querySelector('progress').getAttribute('value'), '50', 'one of two completion check-ins is done');
-    assert.equal(text(card.querySelector('.progress__label')), '50% complete', 'the words name the kind of progress');
+    assert.equal(card.querySelector('progress').getAttribute('value'), '12', 'the approved total of the goal’s number');
+    assert.equal(card.querySelector('progress').getAttribute('max'), '24');
+    assert.equal(text(card.querySelector('.progress__label')), '12 of 24 label of pages_people', 'the words say what is counted');
     assert.equal(text(card.querySelector('[data-cms-key="project_card.last_update"]')), 'Last approved update Mar 10, 2026');
 
     // The project's dashboard shows the number and its label only: no "As of" date and
@@ -292,7 +303,7 @@ describe('an approved entry updates the public pages, with as-of dates (§19 pha
     assert.equal(text(figure.querySelector('.figure__number')), '12');
     assert.equal(figure.querySelector('[data-cms-key="impact.results.as_of"]'), null);
     assert.equal(figure.querySelector('details'), null);
-    assert.equal(projectPage.querySelector('main [data-cms-key="project_card.last_update"]'), null, 'no last update date');
+    assert.equal(projectPage.querySelector('main [data-cms-key="project_card.last_update"]'), null, 'no last update date under a goal’s bar');
     assert.equal(projectPage.querySelector('main [data-cms-key="project_card.next_due"]'), null, 'no next check-in date');
 
     // The project page is a dashboard now (DECISIONS §49): the business's figures are on
@@ -361,9 +372,11 @@ describe('an approved entry updates the public pages, with as-of dates (§19 pha
 });
 
 // §5.3's on-schedule share counts check-ins sent but not yet reviewed; staff and the
-// phone see that, but the public bar (public_progress_pct) moves only on approval.
-describe('on-schedule projects: only approved check-ins move the public bar (§2.2)', () => {
-  test('a waiting entry leaves the bar alone; approving it moves the bar', async () => {
+// phone see that, and v_project_progress's public reading moves only on approval. The
+// website no longer shows it: a project without a goal reads "Ongoing since {year}"
+// (brief 2.3.5; tests/api/public-progress.test.js covers the goal bar).
+describe('on-schedule projects: check-ins no longer move the public progress (§2.2, brief 2.3.5)', () => {
+  test('a waiting entry leaves the public reading alone; approving it moves it, and the website says "Ongoing since"', async () => {
     const projectId = await makeProject('pages-ongoing', { focusKey: 'jobs' });
     const [rule] = await db('project_checkin_rules')
       .insert({ project_id: projectId, name: 'Monthly visit', entry_type: 'visit', schedule: 'monthly', due_window_days: 7, start_date: '2026-01-05', weight: 1 })
@@ -381,14 +394,17 @@ describe('on-schedule projects: only approved check-ins move the public bar (§2
     assert.equal(staff.on_schedule_pct, 50, 'staff see the sent check-in as kept (§5.3)');
     assert.equal(staff.public_progress_pct, 0);
     let card = await cardOf(projectId);
-    assert.equal(card.querySelector('progress').getAttribute('value'), '0', 'a waiting check-in does not move the public bar');
+    assert.equal(card.querySelector('progress'), null, 'no check-in bar on the website');
+    assert.equal(text(card.querySelector('.progress__label')), 'Ongoing since 2026');
 
     await approve(waiting);
+    assert.equal((await db('v_project_progress').where({ project_id: projectId }).first()).public_progress_pct, 50);
     card = await cardOf(projectId);
-    assert.equal(card.querySelector('progress').getAttribute('value'), '50');
-    assert.equal(text(card.querySelector('.progress__label')), '50% of check-ins on schedule');
+    assert.equal(card.querySelector('progress'), null);
+    assert.equal(text(card.querySelector('.progress__label')), 'Ongoing since 2026');
     const doc = await get('/projects/pages-ongoing');
-    assert.equal(doc.querySelector('main progress').getAttribute('value'), '50', 'the project page agrees');
+    assert.equal(doc.querySelector('main progress'), null, 'the project page agrees');
+    assert.equal(text(doc.querySelector('[aria-labelledby="project-progress-heading"] .progress__meta')), 'Last approved update Jun 2, 2026');
   });
 
   // A check-in still inside its window counts nowhere until it is done; an entry
@@ -417,9 +433,9 @@ describe('on-schedule projects: only approved check-ins move the public bar (§2
     assert.equal(after.public_progress_pct, 50, 'the public share does not drop to 33%');
     assert.equal(String(after.public_next_due_date), String(before.public_next_due_date), 'nor does the next due month move');
     const card = await cardOf(projectId);
-    assert.equal(card.querySelector('progress').getAttribute('value'), '50');
+    assert.equal(card.querySelector('progress'), null, 'no check-in bar on the website');
     const page = await get('/projects/pages-on-time');
-    assert.equal(page.querySelector('main progress').getAttribute('value'), '50', 'the project page agrees');
+    assert.equal(page.querySelector('main progress'), null, 'the project page agrees');
     assert.ok(missed, 'a missed check-in counts against the project');
 
     await approve(waiting);
@@ -508,8 +524,10 @@ describe('Project cards on the Our work pages (§6.3)', () => {
     assert.ok(!text(card).includes('x'.repeat(300)), 'long summaries are shortened on cards');
     const help = card.querySelector('[data-cms-key="project_card.help"]');
     assert.equal(help.getAttribute('href'), '/get-involved?project=pages-school');
-    // Nothing measured yet: the words say so and there is no empty bar.
-    assert.equal(text(card.querySelector('.progress__label')), 'Progress not measured yet');
+    assert.equal(help.getAttribute('class'), 'button button--primary', 'the same primary button as the project page (DP-3)');
+    // An active project without a goal (brief 2.3.5): "Ongoing since" its start year,
+    // and no bar.
+    assert.equal(text(card.querySelector('.progress__label')), 'Ongoing since 2026');
     assert.equal(card.querySelector('progress'), null);
   });
 });
@@ -567,20 +585,18 @@ describe('example data, photos and stories (§2.3, §2.5)', () => {
   // while shown, progress made of sample entries carries the badge on a real project.
   test('a real project’s progress from sample entries is badged, and hidden with the setting', async () => {
     const projectId = await makeProject('pages-real-sampled', { focusKey: 'jobs' });
+    await makeMetric('pages_goal_sampled');
+    await setGoal(projectId, 'pages_goal_sampled', 10);
     const today = await staffToday();
-    const [rule] = await db('project_checkin_rules')
-      .insert({ project_id: projectId, name: 'Monthly visit', entry_type: 'visit', schedule: 'monthly', due_window_days: 7, start_date: '2026-01-05', weight: 1 })
-      .returning('id');
-    const [checkin] = await db('checkins').insert({ rule_id: rule.id, due_date: addDays(today, -40) }).returning('id');
-    await entry({ projectId, visitDate: addDays(today, -39), checkinIds: [checkin.id], status: 'approved', isExample: true });
+    await entry({ projectId, visitDate: addDays(today, -39), values: { pages_goal_sampled: 4 }, status: 'approved', isExample: true });
 
     await setShowExamples(true);
     let card = await cardOf(projectId);
-    assert.equal(card.querySelector('progress').getAttribute('value'), '100');
+    assert.equal(card.querySelector('progress').getAttribute('value'), '4');
     assert.ok(card.querySelector('[data-cms-key="global.example_badge"]'), 'the card says its progress is sample data');
     let page = await get('/projects/pages-real-sampled');
     assert.ok(page.querySelector('[aria-labelledby="project-progress-heading"] [data-cms-key="global.example_badge"]'));
-    assert.equal(page.querySelector('[aria-labelledby="project-progress-heading"] progress').getAttribute('value'), '100');
+    assert.equal(page.querySelector('[aria-labelledby="project-progress-heading"] progress').getAttribute('value'), '4');
 
     await setShowExamples(false);
     try {
@@ -630,6 +646,8 @@ describe('example data, photos and stories (§2.3, §2.5)', () => {
     assert.equal(withUpdates.querySelector(`[data-cms-source="field_report:${pending}"]`), null, 'not the waiting one');
     assert.equal(text(update.querySelector('[data-cms-key="project.updates.date"]')), 'Mar 1, 2026');
     assert.equal(text(update.querySelector('[data-cms-key="project.updates.type.business_metrics"]')), 'Business numbers');
+    // A record type, so the neutral badge, not the focus-area pill (DP-17).
+    assert.equal(update.querySelector('[data-cms-key="project.updates.type.business_metrics"]').getAttribute('class'), 'badge');
     assert.ok(shown.includes(update.querySelector('figure').getAttribute('data-cms-source').slice(6)), 'one of its usable photos');
     assert.ok(!withUpdates.text.includes('Private note'), 'no note');
     // The slider sits below the hero, so every photo loads lazily (§16 budgets,

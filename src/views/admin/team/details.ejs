@@ -1,0 +1,32 @@
+<%#
+  Admin → Team → Edit someone's name, email and phone (brief §2.6 "email, phone"). The
+  email is what they sign in with; a change is audited with before and after (the phone
+  number never is). Your own details are in Settings → Your account.
+  Locals: person {id, name}, values {displayName, email, phone}, errors.
+%><%
+  const err = (k) => errors[k] ?? null;
+%>
+<%- include('../_header', { title: `Edit ${person.name}’s details`, back: { href: `/admin/team?person=${person.id}#person`, label: person.name }, tabs: false }) %>
+<form method="post" action="/admin/team/<%= person.id %>/details" class="form card" novalidate>
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <div class="field">
+    <label class="field__label" for="details-name">Name</label>
+    <input class="control" id="details-name" name="displayName" type="text" autocomplete="off" maxlength="120" required value="<%= values.displayName %>"<% if (err('displayName')) { %> aria-invalid="true" aria-describedby="details-name-error"<% } %>>
+    <% if (err('displayName')) { %><p class="field__error" id="details-name-error"><%= err('displayName') %></p><% } %>
+  </div>
+  <div class="field">
+    <label class="field__label" for="details-email">Email</label>
+    <p class="field__help" id="details-email-help">They sign in with this address from now on.</p>
+    <input class="control" id="details-email" name="email" type="email" autocomplete="off" maxlength="254" required value="<%= values.email %>" aria-describedby="details-email-help<%= err('email') ? ' details-email-error' : '' %>"<% if (err('email')) { %> aria-invalid="true"<% } %>>
+    <% if (err('email')) { %><p class="field__error" id="details-email-error"><%= err('email') %></p><% } %>
+  </div>
+  <div class="field">
+    <label class="field__label" for="details-phone">Phone (optional)</label>
+    <input class="control" id="details-phone" name="phone" type="tel" autocomplete="off" maxlength="40" value="<%= values.phone %>"<% if (err('phone')) { %> aria-invalid="true" aria-describedby="details-phone-error"<% } %>>
+    <% if (err('phone')) { %><p class="field__error" id="details-phone-error"><%= err('phone') %></p><% } %>
+  </div>
+  <p class="button-row">
+    <button type="submit" class="button button--primary">Save</button>
+    <a class="button" href="/admin/team?person=<%= person.id %>#person">Cancel</a>
+  </p>
+</form>

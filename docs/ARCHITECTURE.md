@@ -165,8 +165,12 @@ comes from versioned CMS blocks that staff edit in the admin. Field staff record
 figures, photos and consents on their phones (IndexedDB and a service worker) and the
 app sends them through idempotent `/api/field/*` calls when there is signal; staff review
 each entry before anything reaches the public site. Background jobs (the nightly
-check-in dates, the holidays refresh, the 08:00 digest, report reminders) run inside the
-app process. The README's "Architecture" section has the longer description.
+check-in dates, the holidays refresh, the weekly summary email, the 15-minute
+entries-to-review email, report reminders, the daily AWS cost copy) run inside the
+app process. Since the admin and field app redesign (DECISIONS §64 to §91) the app also
+calls the AWS Cost Explorer API once a day (read-only, for the admin's Spending & traffic
+page), and staff and field app pages load satellite map tiles from Esri in the browser
+(never on the public pages). The README's "Architecture" section has the longer description.
 
 ## Not built
 

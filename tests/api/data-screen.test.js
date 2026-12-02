@@ -183,6 +183,17 @@ before(async () => {
   fx.invite = (await users.createInvite({ email: `invitee-${randomBytes(3).toString('hex')}@example.org`, roles: ['viewer'] }, null)).inviteId;
   fx.inviteRole = await db('invite_roles').first('invite_id', 'role_id');
   fx.audit = (await db('audit_log').orderBy('id').first('id')).id;
+  // The redesign's tables (2026-12-02): rows the system or the field app writes.
+  const helpRow = (n) => ({ id: randomUUID(), user_id: fx.field1, message: `Help message ${n}`, device_created_at: new Date(), client_app_version: 'test' });
+  const [help1] = await db('field_help_messages').insert(helpRow(1)).returning('id');
+  fx.helpMessage = help1.id;
+  const [help2] = await db('field_help_messages').insert(helpRow(2)).returning('id');
+  const [reply] = await db('field_help_replies').insert({ message_id: help2.id, author_id: admin.id, body: 'We sent a new link.' }).returning('id');
+  fx.helpReply = reply.id;
+  await db('page_view_counts').insert({ path: '/about', day: '2026-11-30', views: 3 });
+  await db('aws_cost_cache').insert({ month: '2026-11-01', service: 'Amazon RDS', amount: '12.3400', fetched_at: new Date() });
+  const [fetch] = await db('aws_cost_fetches').insert({ kind: 'scheduled', outcome: 'not_connected' }).returning('id');
+  fx.costFetch = fetch.id;
 });
 
 // ---------------------------------------------------------------------------------
@@ -192,6 +203,7 @@ before(async () => {
 
 const CASES = {
   users: () => ({ existing: String(fx.person), update: { display_name: 'Renamed person' }, soft: true }),
+  user_preferences: () => ({ create: { user_id: fx.person, field_language: 'pis' }, update: { admin_text_size: 'large' } }),
   roles: () => ({ existing: String(fx.roles.viewer), update: { label: 'Viewer (read only)' } }),
   user_roles: () => ({ create: { user_id: fx.person2, role_id: fx.roles.editor }, update: { role_id: fx.roles.field } }),
   // Only ending a link sooner is offered (a later time would reopen it).
@@ -234,6 +246,7 @@ const CASES = {
   checkin_template_rule_metrics: () => ({ create: { rule_id: fx.templateRule, metric_definition_id: fx.metrics.attendance }, update: { metric_definition_id: fx.metrics.hours_worked } }),
   project_checkin_rules: () => ({ create: { project_id: fx.projA, name: 'Data rule', entry_type: 'visit', schedule: 'once' }, update: { name: 'Data rule, renamed' } }),
   project_checkin_rule_metrics: () => ({ create: { rule_id: fx.rule2, metric_definition_id: fx.metrics.attendance }, update: { metric_definition_id: fx.metrics.hours_worked } }),
+  project_indicators: () => ({ create: { project_id: fx.projA, metric_definition_id: fx.metrics.attendance, required: true, sort_order: 10 }, update: { sort_order: 20 } }),
   checkins: () => ({ create: { rule_id: fx.rule, due_date: '2027-05-01' }, update: { skipped_reason: 'School holiday' } }),
   metric_definitions: () => ({
     create: { unit: 'trees', value_type: 'integer', aggregation: 'sum', period: 'all_time', version: { label: 'Trees planted', definition_text: 'Each tree planted.' } },
@@ -255,6 +268,12 @@ const CASES = {
     reason: 'The other entry covers it',
   }),
   field_metric_values: () => ({ create: { report_id: fx.report1, metric_definition_id: fx.metrics.attendance, value: '12' }, update: { value: '15' } }),
+  field_help_messages: () => ({
+    create: { user_id: fx.field1, message: 'Made up', device_created_at: '2026-11-02T01:00:00Z', client_app_version: 'test' },
+    existing: fx.helpMessage,
+    update: { status: 'answered', answered_at: new Date().toISOString() },
+  }),
+  field_help_replies: () => ({ existing: String(fx.helpReply), update: { body: 'Changed' } }),
   field_report_revisions: async () => ({ existing: String((await db('field_report_revisions').orderBy('id').first('id')).id) }),
   consent_records: () => ({
     create: { consenter_name: 'Mere Example', relationship: 'self', subject_kind: 'adult', allows_photo: true, method: 'signed_paper', obtained_at: '2026-11-01T10:00' },
@@ -275,8 +294,21 @@ const CASES = {
   settings: () => ({ existing: 'field_upcoming_days', update: { value: 21 } }),
   map_pins: () => ({ create: { project_id: fx.projA, version: { card_text: 'Lessons under the trees', art_key: 'solar' } }, update: { is_example: true, version: { card_text: 'Lessons every day' } }, soft: true }),
   map_pin_versions: () => ({ create: { map_pin_id: fx.pin, card_text: 'Card text', art_key: 'tank' } }),
-  crm_records: () => ({ create: { display_name: 'Data Org', record_kind: 'organization', relationship_type: 'funder', country_code: 'US' }, update: { status: 'contacted' } }),
-  crm_contacts: () => ({ create: { record_id: fx.record, name: 'Ann Example', email: 'ann.data@example.org' }, update: { phone: '+1 555 0100' } }),
+  // Contacts and their addresses are changed in Inquiries → Contacts only (view-only
+  // here); deleting a contact here is the same privacy delete.
+  crm_records: async () => {
+    const [r] = await db('crm_records').insert({ display_name: 'Data Disposable Org', record_kind: 'organization', relationship_type: 'funder', country_code: 'US' }).returning('id');
+    return { existing: String(r.id), create: { display_name: 'Data Org', record_kind: 'organization', relationship_type: 'funder', country_code: 'US' }, update: { status: 'contacted' } };
+  },
+  crm_contacts: () => ({ existing: String(fx.contact), create: { record_id: fx.record, name: 'Ann Example', email: 'ann.data@example.org' }, update: { phone: '+1 555 0100' } }),
+  crm_contact_emails: async () => {
+    const [e] = await db('crm_contact_emails').insert({ record_id: fx.record, email: `second-${process.pid}.data@example.org` }).returning('id');
+    return { existing: String(e.id), create: { record_id: fx.record, email: 'second.data@example.org' }, update: { is_primary: true } };
+  },
+  crm_contact_phones: async () => {
+    const [p] = await db('crm_contact_phones').insert({ record_id: fx.record, phone: '+677 555 0101' }).returning('id');
+    return { existing: String(p.id), create: { record_id: fx.record, phone: '+677 555 0101' }, update: { is_primary: true } };
+  },
   inquiries: () => ({
     create: { record_id: fx.record, contact_id: fx.contact, inquiry_type_id: fx.inquiryType, country_code: 'US', message: 'We would like to help.', consent_to_contact: true, source_page: '/contact' },
     update: { newsletter_opt_in: true },
@@ -295,6 +327,9 @@ const CASES = {
   progress_report_files: () => ({ create: { progress_report_id: fx.progressReport, media_id: fx.file1 }, update: { media_id: fx.file2 } }),
   audit_log: () => ({ existing: String(fx.audit) }),
   email_log: () => ({ existing: String(fx.email) }),
+  page_view_counts: () => ({ existing: '/about,2026-11-30' }),
+  aws_cost_cache: () => ({ existing: '2026-11-01,Amazon RDS' }),
+  aws_cost_fetches: () => ({ existing: String(fx.costFetch) }),
 };
 
 async function audited(action, table, key) {
@@ -335,6 +370,24 @@ describe('tables.js describes the whole database (§9.14)', () => {
     }
   });
 
+  test('every choice offers exactly the values its column’s CHECK allows (check-in rules have no “Photos only”)', async () => {
+    const rows = (await db.raw(`select conrelid::regclass::text as t, pg_get_constraintdef(oid) as def from pg_constraint where contype = 'c' and connamespace = 'public'::regnamespace`)).rows;
+    let compared = 0;
+    for (const t of TABLES) {
+      for (const c of t.columns.filter((x) => x.type === 'choice')) {
+        const re = new RegExp(`^CHECK \\(\\(${c.name} = ANY \\(ARRAY\\[(.*)\\]\\)\\)\\)$`);
+        const m = rows.filter((r) => r.t === t.name).map((r) => re.exec(r.def)).find(Boolean);
+        if (!m) continue; // no one-column list CHECK (a yes/no/empty choice on a boolean)
+        const allowed = [...m[1].matchAll(/'([^']*)'::/g)].map((x) => x[1]).sort();
+        assert.deepEqual(c.options.map(([v]) => v).sort(), allowed, `${t.name}.${c.name}`);
+        compared += 1;
+      }
+    }
+    assert.ok(compared > 30, `compared ${compared} choices`);
+    assert.ok(!TABLES_BY_NAME.get('project_checkin_rules').columnsByName.get('entry_type').options.some(([v]) => v === 'photos'));
+    assert.ok(TABLES_BY_NAME.get('field_reports').columnsByName.get('entry_type').options.some(([v]) => v === 'photos'));
+  });
+
   test('every action is offered or has a written reason', () => {
     for (const t of TABLES) {
       for (const [action, v] of Object.entries(t.actions)) {
@@ -373,7 +426,9 @@ describe('who may use it (§4)', () => {
       await api(who, 'post', '/api/admin/data/provinces').send({ name: 'Nope' }).expect(403);
       await api(who, 'patch', `/api/admin/data/pillars/${fx.pillars[0]}`).send({ name: 'Nope' }).expect(403);
       await api(who, 'delete', `/api/admin/data/provinces/${fx.province}`).send({}).expect(403);
-      await get(who, '/admin/data').expect(403);
+      await get(who, '/admin/data/tables').expect(403);
+      // Data insights (brief 2.9) are for every staff member; the table editor is not.
+      await get(who, '/admin/data').expect(who === field ? 403 : 200);
       await get(who, '/admin/data/pillars').expect(403);
       await form(who, '/admin/data/provinces', { _csrf: who.csrf, name: 'Nope' }).expect(403);
     }
@@ -385,12 +440,42 @@ describe('who may use it (§4)', () => {
     await request.get('/api/admin/data/pillars').expect(401);
     const res = await request.get('/admin/data').expect(303);
     assert.match(res.headers.location, /^\/login/);
+    const tables = await request.get('/admin/data/tables').expect(303);
+    assert.match(tables.headers.location, /^\/login/);
   });
 
   test('a change without the CSRF token is refused', async () => {
     await request.post('/api/admin/data/provinces').set('Cookie', admin.cookie).send({ name: 'No token' }).expect(403);
     await request.post('/api/admin/data/provinces').set('Cookie', admin.cookie).set('X-CSRF-Token', admin.csrf).set('Origin', 'https://evil.example').send({ name: 'Cross site' }).expect(403);
     assert.equal(await db('provinces').whereIn('name', ['No token', 'Cross site']).first('id'), undefined);
+  });
+
+  test('every table, reading included, wants a sign-in code from the last 15 minutes; the list of tables does not', async () => {
+    const stale = await session(['admin']);
+    await db('session')
+      .whereRaw("sess->>'userId' = ?", [String(stale.id)])
+      .update({ sess: db.raw("jsonb_set(sess::jsonb, '{mfaAt}', to_jsonb(?::bigint))::json", [Date.now() - 60 * 60 * 1000]) });
+    // Personal tables and plain reference tables alike, on the API and the screens.
+    for (const path of ['/api/admin/data/crm_records', '/api/admin/data/users', '/api/admin/data/audit_log', '/api/admin/data/provinces', `/api/admin/data/pillars/${fx.pillars[0]}`, '/api/admin/data/users?pick=1']) {
+      const res = await get(stale, path);
+      assert.equal(res.status, 403, path);
+      assert.equal(res.body.error.code, 'mfa_required', path);
+      assert.equal(JSON.stringify(res.body).includes('@'), false, `${path} shows no address`);
+    }
+    for (const path of ['/admin/data/crm_records', '/admin/data/users', `/admin/data/pillars/${fx.pillars[0]}`]) {
+      const page = await get(stale, path);
+      assert.equal(page.status, 303, path);
+      assert.equal(page.headers.location, `/mfa?next=${encodeURIComponent(path)}`);
+    }
+    const added = await api(stale, 'post', '/api/admin/data/provinces').send({ name: 'Stale and refused' });
+    assert.equal(added.status, 403);
+    assert.equal(await db('provinces').where({ name: 'Stale and refused' }).first('id'), undefined);
+    // The list of tables (names and counts only) still opens.
+    await get(stale, '/api/admin/data').expect(200);
+    await get(stale, '/admin/data/tables').expect(200);
+    // A fresh code opens them again.
+    await get(admin, '/api/admin/data/crm_records').expect(200);
+    await get(admin, '/admin/data/crm_records').expect(200);
   });
 
   test('sign-in tables want a sign-in code from the last 15 minutes (§15)', async () => {
@@ -404,9 +489,18 @@ describe('who may use it (§4)', () => {
     const page = await get(stale, '/admin/data/user_roles/new');
     assert.equal(page.status, 303);
     assert.match(page.headers.location, /^\/mfa\?next=/);
-    // Reading is not a change, and other tables don't ask.
-    await get(stale, '/api/admin/data/user_roles').expect(200);
-    await api(stale, 'post', '/api/admin/data/provinces').send({ name: 'Stale but fine' }).expect(201);
+    // Reading asks too, and so do other tables (see the test above).
+    assert.equal((await get(stale, '/api/admin/data/user_roles')).status, 403);
+    // BB-5: Settings hold require_mfa_for_field, so a stale session can't turn it off.
+    assert.equal(TABLES_BY_NAME.get('settings').sensitive, true);
+    const before = (await db('settings').where({ key: 'require_mfa_for_field' }).first('value'))?.value;
+    const off = await api(stale, 'patch', '/api/admin/data/settings/require_mfa_for_field').send({ value: false });
+    assert.equal(off.status, 403);
+    assert.equal(off.body.error.code, 'mfa_required');
+    const edit = await get(stale, '/admin/data/settings/require_mfa_for_field/edit');
+    assert.equal(edit.status, 303);
+    assert.match(edit.headers.location, /^\/mfa\?next=/);
+    assert.deepEqual((await db('settings').where({ key: 'require_mfa_for_field' }).first('value'))?.value, before, 'unchanged');
   });
 });
 
@@ -536,16 +630,15 @@ describe('writes go through the main screens’ services (§9.14)', () => {
       'settings.update',
       'pin.create',
       'pin.delete',
-      'crm.record_create',
-      'crm.status_change',
-      'crm.contact_create',
+      // Contacts are view-only here; deleting one is the Inquiries privacy delete.
+      'crm.record_delete',
     ];
     for (const a of expected) assert.ok(actions.has(a), `${a} was recorded by its service`);
   });
 
-  test('side effects: a new project got its type’s plan; a skipped check-in has its reason; a withdrawn consent hid its story', async () => {
+  test('side effects: a new project got its check-in line; a skipped check-in has its reason; a withdrawn consent hid its story', async () => {
     const created = await db('audit_log').where({ action: 'project.create', actor_user_id: admin.id }).orderBy('id').first('after');
-    assert.ok(created.after.copiedRules >= 1, 'createProject copied the starting plan');
+    assert.ok(created.after.scheduleRuleId, 'createProject wrote its one check-in rule (brief 2.3: no plan templates)');
     const skipped = await db('checkins').where({ rule_id: fx.rule, due_date: '2027-05-01' }).first('id');
     assert.equal(skipped, undefined, 'the test check-in was deleted afterwards');
     const skip = await db('audit_log').where({ action: 'checkin.skip', actor_user_id: admin.id }).first('reason');
@@ -603,19 +696,19 @@ describe('the write rules', () => {
     assert.equal(fk.status, 422);
     assert.match(fk.body.error.message, /The chosen pillar doesn’t exist/);
 
-    const check = await api(admin, 'post', '/api/admin/data/crm_records').send({ display_name: 'Partner', record_kind: 'organization', relationship_type: 'donor', country_code: 'US', show_as_partner: true });
-    assert.equal(check.status, 422);
-    assert.match(check.body.error.message, /name to show on the website/);
-    assert.equal(await db('crm_records').where({ display_name: 'Partner' }).first('id'), undefined, 'nothing half-made');
+    const check = await api(admin, 'post', '/api/admin/data/crm_records').send({ display_name: 'Partner', record_kind: 'organization', relationship_type: 'donor', country_code: 'US' });
+    assert.equal(check.status, 405);
+    assert.match(check.body.error.message, /Inquiries → Contacts/);
+    assert.equal(await db('crm_records').where({ display_name: 'Partner' }).first('id'), undefined, 'nothing made');
 
     // A column the database keeps NOT NULL but fills by default: empty means the default
     // when adding, and can't be emptied afterwards.
     const added = await api(admin, 'post', '/api/admin/data/giving_ranges').send({ label: 'Default order', sort_order: null });
     assert.equal(added.status, 201);
     assert.equal(added.body.values.sort_order, 0);
-    const emptied = await api(admin, 'patch', `/api/admin/data/crm_records/${fx.record}`).send({ status: '' });
+    const emptied = await api(admin, 'patch', `/api/admin/data/giving_ranges/${added.body.key}`).send({ sort_order: '' });
     assert.equal(emptied.status, 422);
-    assert.match(emptied.body.error.message, /Status can’t be empty/);
+    assert.match(emptied.body.error.message, /can’t be empty/);
 
     const unknown = await api(admin, 'patch', `/api/admin/data/provinces/${fx.province}`).send({ password_hash: 'x' });
     assert.equal(unknown.status, 422);
@@ -666,7 +759,7 @@ describe('the write rules', () => {
     refused(del, 'inquiry delete');
     assert.match(del.body.error.message, /suspected spam is never deleted/);
     const confirm = await get(admin, `/admin/data/inquiries/${fx.inquiry}/delete`).expect(200);
-    assert.match(decode(confirm.text), /mark it as spam on the CRM/);
+    assert.match(decode(confirm.text), /mark it as spam in Inquiries → Messages/);
     assert.doesNotMatch(confirm.text, /button--danger">Delete</);
     assert.ok(await db('inquiries').where({ id: fx.inquiry, is_spam: true }).first('id'), 'still there, still spam');
   });
@@ -796,46 +889,31 @@ describe('what the Data screen leaves to the main screens (review findings)', ()
     assert.equal(await until(), ended);
   });
 
-  test('deleting a contact who wrote in names their inquiries before anything is pressed', async () => {
-    const page = await get(admin, `/admin/data/crm_contacts/${fx.contact}/delete`).expect(200);
-    assert.match(decode(page.text), /It can’t be deleted yet/);
-    assert.match(page.text, new RegExp(`href="/admin/data/inquiries\\?record_id=${fx.record}&(amp;)?contact_id=${fx.contact}">\\d+ inquir`));
-    assert.doesNotMatch(page.text, /button--danger">Delete</);
+  test('a person who wrote in is changed in Inquiries → Contacts, not here', async () => {
     const res = await api(admin, 'delete', `/api/admin/data/crm_contacts/${fx.contact}`).send({});
-    assert.equal(res.status, 409);
-    assert.equal(res.body.error.code, 'in_use');
-    assert.ok(res.body.error.details.blockers.some((b) => b.table === 'inquiries'), 'the inquiries are named');
-    assert.match(res.body.error.message, /\d+ inquiries \(“/);
-    assert.match(res.body.error.message, /Move to another record/);
+    assert.equal(res.status, 405);
+    assert.match(res.body.error.message, /Inquiries → Contacts/);
     assert.ok(await db('crm_contacts').where({ id: fx.contact }).first('id'));
   });
 
-  test('deleting a CRM contact or record leaves no name, email or phone in the activity history (privacy policy)', async () => {
+  test('deleting a contact here is the privacy delete: everything they sent goes, and no name, email or phone stays in the activity history', async () => {
     const tag = randomBytes(4).toString('hex');
     const name = `Forget Me ${tag}`;
     const email = `forget-${tag}@example.org`;
-    const rec = await api(admin, 'post', '/api/admin/data/crm_records').send({ display_name: name, record_kind: 'individual', relationship_type: 'donor', country_code: 'US' });
-    assert.equal(rec.status, 201, JSON.stringify(rec.body));
-    const contact = await api(admin, 'post', '/api/admin/data/crm_contacts').send({ record_id: Number(rec.body.key), name, email, phone: '+1 801 555 0199' });
-    assert.equal(contact.status, 201, JSON.stringify(contact.body));
-    await api(admin, 'delete', `/api/admin/data/crm_contacts/${contact.body.key}`).send({}).expect(200);
-    await api(admin, 'delete', `/api/admin/data/crm_records/${rec.body.key}`).send({}).expect(200);
-
+    const [rec] = await db('crm_records').insert({ display_name: name, record_kind: 'individual', relationship_type: 'donor', country_code: 'US' }).returning('id');
+    const [person] = await db('crm_contacts').insert({ record_id: rec.id, name, email, phone: '+1 801 555 0199', is_primary: true }).returning('id');
+    await db('crm_contact_emails').insert({ record_id: rec.id, email, is_primary: true });
+    await db('crm_contact_phones').insert({ record_id: rec.id, phone: '+1 801 555 0199', is_primary: true });
+    const [inq] = await db('inquiries').insert({ record_id: rec.id, contact_id: person.id, inquiry_type_id: fx.inquiryType, country_code: 'US', message: `Private ${tag}`, consent_to_contact: true, source_page: '/contact' }).returning('id');
+    await db('crm_notes').insert({ record_id: rec.id, inquiry_id: inq.id, kind: 'note', body: `About ${tag}` });
+    await api(admin, 'delete', `/api/admin/data/crm_records/${rec.id}`).send({}).expect(200);
+    assert.equal(await db('inquiries').where({ id: inq.id }).first('id'), undefined, 'their messages went too');
+    assert.equal(await db('crm_contact_emails').where({ email }).first('id'), undefined);
     const rows = await db('audit_log')
-      .where((q) => q.where({ entity_type: 'crm_contacts', entity_id: String(contact.body.key) }).orWhere({ entity_type: 'crm_contact', entity_id: String(contact.body.key) }).orWhere({ entity_type: 'crm_records', entity_id: String(rec.body.key) }))
-      .whereIn('action', ['data.delete', 'crm.contact_delete'])
-      .select('action', 'entity_type', 'before', 'after');
-    assert.deepEqual(rows.map((r) => `${r.action} ${r.entity_type}`).sort(), ['crm.contact_delete crm_contact', 'data.delete crm_contacts', 'data.delete crm_records']);
-    for (const r of rows) {
-      const text = JSON.stringify([r.before, r.after]);
-      assert.doesNotMatch(text, new RegExp(`${tag}|555 0199`), `${r.action} keeps only which row went: ${text}`);
-    }
-    // Adding them kept none of it either: the whole history of both rows is clean.
-    const all = await db('audit_log')
-      .where((q) => q.whereIn('entity_type', ['crm_contacts', 'crm_contact']).where('entity_id', String(contact.body.key)).orWhere((w) => w.whereIn('entity_type', ['crm_records', 'crm_record']).where('entity_id', String(rec.body.key))))
+      .where((q) => q.whereIn('entity_type', ['crm_records', 'crm_record']).where('entity_id', String(rec.id)))
       .select('action', 'before', 'after');
-    assert.ok(all.some((r) => r.action === 'data.create'));
-    for (const r of all) assert.doesNotMatch(JSON.stringify([r.before, r.after]), new RegExp(`${tag}|555 0199`), `${r.action}`);
+    assert.deepEqual(rows.map((r) => r.action).sort(), ['crm.record_delete', 'data.delete']);
+    for (const r of rows) assert.doesNotMatch(JSON.stringify([r.before, r.after]), new RegExp(`${tag}|555 0199`), `${r.action} keeps only counts`);
   });
 
   test('deleting an email record or an application keeps no address, subject, error or names in the activity history (privacy policy)', async () => {
@@ -865,17 +943,15 @@ describe('what the Data screen leaves to the main screens (review findings)', ()
     assert.doesNotMatch((await get(admin, `/admin/activity/${id}`).expect(200)).text, PRIVATE);
   });
 
-  test('adding or changing a CRM record, contact or inquiry keeps which fields changed, not the person’s details (privacy policy)', async () => {
+  test('adding or changing an inquiry or a note keeps which fields changed, not the person’s details (privacy policy)', async () => {
     // The history is append-only, so values written there outlive the deletion the
-    // policy promises (services/crm.js AUDIT_VALUE_COLUMNS, services/data.js auditDiff).
+    // policy promises (services/crm-model.js AUDIT_VALUE_COLUMNS, services/data.js auditDiff).
     const tag = randomBytes(4).toString('hex');
     const PRIVATE = new RegExp(`${tag}|555 0142`);
-    const rec = await api(admin, 'post', '/api/admin/data/crm_records').send({ display_name: `Kept Private ${tag}`, record_kind: 'individual', relationship_type: 'donor', country_code: 'US', region: 'UT' });
-    assert.equal(rec.status, 201, JSON.stringify(rec.body));
-    const recordId = Number(rec.body.key);
-    const contact = await api(admin, 'post', '/api/admin/data/crm_contacts').send({ record_id: recordId, name: `Kept Private ${tag}`, email: `kept-${tag}@example.org`, role_title: `Role ${tag}` });
-    assert.equal(contact.status, 201, JSON.stringify(contact.body));
-    const contactId = Number(contact.body.key);
+    const [rec] = await db('crm_records').insert({ display_name: `Kept Private ${tag}`, record_kind: 'individual', relationship_type: 'donor', country_code: 'US', region: 'UT' }).returning('id');
+    const recordId = rec.id;
+    const [person] = await db('crm_contacts').insert({ record_id: recordId, name: `Kept Private ${tag}`, email: `kept-${tag}@example.org`, role_title: `Role ${tag}` }).returning('id');
+    const contactId = person.id;
     const inq = await api(admin, 'post', '/api/admin/data/inquiries').send({
       record_id: recordId,
       contact_id: contactId,
@@ -888,40 +964,16 @@ describe('what the Data screen leaves to the main screens (review findings)', ()
     });
     assert.equal(inq.status, 201, JSON.stringify(inq.body));
     const inquiryId = Number(inq.body.key);
-
-    // A change of personal details together with a change of something that isn't.
-    const r1 = await api(admin, 'patch', `/api/admin/data/crm_records/${recordId}`).send({ display_name: `Renamed ${tag}`, region: 'ID', status: 'contacted' });
-    assert.equal(r1.status, 200, JSON.stringify(r1.body));
-    const c1 = await api(admin, 'patch', `/api/admin/data/crm_contacts/${contactId}`).send({ phone: '+1 801 555 0142', email: `new-${tag}@example.org`, newsletter_opt_in: true });
-    assert.equal(c1.status, 200, JSON.stringify(c1.body));
     const i1 = await api(admin, 'patch', `/api/admin/data/inquiries/${inquiryId}`).send({ message: `Another private message ${tag}`, newsletter_opt_in: true });
     assert.equal(i1.status, 200, JSON.stringify(i1.body));
 
     const rows = await db('audit_log')
-      .where((q) =>
-        q
-          .where((w) => w.whereIn('entity_type', ['crm_records', 'crm_record']).where('entity_id', String(recordId)))
-          .orWhere((w) => w.whereIn('entity_type', ['crm_contacts', 'crm_contact']).where('entity_id', String(contactId)))
-          .orWhere((w) => w.whereIn('entity_type', ['inquiries', 'inquiry']).where('entity_id', String(inquiryId))),
-      )
+      .where((w) => w.whereIn('entity_type', ['inquiries', 'inquiry']).where('entity_id', String(inquiryId)))
       .orderBy('id')
       .select('action', 'entity_type', 'before', 'after');
     for (const r of rows) assert.doesNotMatch(JSON.stringify([r.before, r.after]), PRIVATE, `${r.action} ${r.entity_type}: ${JSON.stringify([r.before, r.after])}`);
-
     const update = (type) => rows.find((r) => r.action === 'data.update' && r.entity_type === type);
-    // The record: the name and state are named; the status keeps its values.
-    assert.equal(update('crm_records').before.status, 'new');
-    assert.equal(update('crm_records').after.status, 'contacted');
-    for (const c of ['display_name', 'region']) {
-      assert.equal(Object.hasOwn(update('crm_records').before, c), false, c);
-      assert.equal(Object.hasOwn(update('crm_records').after, c), false, c);
-    }
-    assert.ok(update('crm_records').after.changed.includes('display_name'));
-    assert.ok(update('crm_records').after.changed.includes('region'));
-    // The contact: the email and phone are named, the newsletter box keeps its value.
-    assert.equal(update('crm_contacts').after.newsletter_opt_in, true);
-    for (const c of ['email', 'phone', 'newsletter_opt_in']) assert.ok(update('crm_contacts').after.changed.includes(c), c);
-    assert.equal(update('crm_contacts').after.email, undefined);
+
     // The inquiry: the message is named only.
     assert.ok(update('inquiries').after.changed.includes('message'));
     assert.equal(update('inquiries').after.message, undefined);
@@ -949,6 +1001,121 @@ describe('what the Data screen leaves to the main screens (review findings)', ()
     const provUpdate = await db('audit_log').where({ action: 'data.update', entity_type: 'provinces', entity_id: String(prov.body.key) }).first('before', 'after');
     assert.deepEqual(provUpdate.after.name, `Audit province ${tag} renamed`);
     assert.equal(provUpdate.after.changed, undefined);
+  });
+
+  test('a project’s exact spot and address, a phone and a help message are named in the activity history, never stored there (redesign I-5)', async () => {
+    const proj = await insertProject('Safe house');
+    const address = 'Behind the blue church, Lot 17';
+    const res = await api(admin, 'patch', `/api/admin/data/projects/${proj}`).send({ address, exact_lat: '-9.435', exact_lon: '159.955' });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const p = await db('projects').where({ id: proj }).first('public_lat', 'public_lon', 'address');
+    assert.equal(p.address, address);
+    assert.deepEqual([Number(p.public_lat), Number(p.public_lon)], [-9.44, 159.96], 'the public point follows the exact spot, rounded');
+    const row = await db('audit_log').where({ action: 'data.update', entity_type: 'projects', entity_id: String(proj) }).orderBy('id', 'desc').first('before', 'after');
+    for (const col of ['address', 'exact_lat', 'exact_lon']) assert.ok(row.after.changed.includes(col), `${col} is named`);
+    const stored = JSON.stringify(row);
+    // The minus sign keeps a timestamp such as …:29.435Z from passing for the latitude.
+    assert.doesNotMatch(stored, /blue church|-9\.435|159\.955/, 'no address or exact spot in audit_log');
+
+    const phone = '+677 7123 456';
+    await api(admin, 'patch', `/api/admin/data/users/${fx.field2}`).send({ phone }).expect(200);
+    const u = await db('audit_log').where({ action: 'data.update', entity_type: 'users', entity_id: String(fx.field2) }).orderBy('id', 'desc').first('before', 'after');
+    assert.ok(u.after.changed.includes('phone'));
+    assert.doesNotMatch(JSON.stringify(u), /7123 456/);
+
+    const [m] = await db('field_help_messages')
+      .insert({ id: randomUUID(), user_id: fx.field1, message: 'Secret trouble at home', phone: '+677 999', device_created_at: new Date(), client_app_version: 'test' })
+      .returning('id');
+    await api(admin, 'delete', `/api/admin/data/field_help_messages/${m.id}`).send({}).expect(200);
+    const d = await db('audit_log').where({ action: 'data.delete', entity_type: 'field_help_messages', entity_id: m.id }).first('before');
+    assert.ok(d, 'the delete is in the activity history');
+    // The whole number with its space: a bare 999 also turns up in the row's random id
+    // ("…fc499901…") or a timestamp, which made this check fail now and then.
+    assert.doesNotMatch(JSON.stringify(d), /Secret trouble|677 999/);
+    assert.equal(d.before.message, undefined);
+    assert.equal(d.before.phone, undefined);
+  });
+
+  test('a person’s notification choices stay “the role’s default” when an admin changes something else on the form', async () => {
+    const [u] = await db('users').insert({ email: `prefs-${randomBytes(3).toString('hex')}@example.org`, status: 'invited' }).returning('id');
+    await db('user_preferences').insert({ user_id: u.id });
+    const href = `/admin/data/user_preferences/${u.id}`;
+    // A browser sends every select, the untouched ones empty.
+    const saved = await form(admin, href, {
+      _csrf: admin.csrf,
+      notify_inquiries: '',
+      notify_entries: 'false',
+      notify_field_help: '',
+      notify_applications: '',
+      notify_weekly_summary: 'true',
+      admin_text_size: 'large',
+      field_language: 'pis',
+      field_text_size: 'normal',
+    });
+    assert.equal(saved.status, 303, saved.text);
+    const row = await db('user_preferences').where({ user_id: u.id }).first();
+    assert.deepEqual(
+      [row.notify_inquiries, row.notify_entries, row.notify_field_help, row.notify_applications, row.notify_weekly_summary, row.admin_text_size, row.field_language],
+      [null, false, null, null, true, 'large', 'pis'],
+    );
+    const show = decode((await get(admin, href).expect(200)).text);
+    assert.match(show, /Email me entries to review[\s\S]*?No/);
+    const edit = (await get(admin, `${href}/edit`).expect(200)).text;
+    assert.match(edit, /<option value="false" selected/);
+    // JSON clients may send real booleans, and null for "the role's default".
+    await api(admin, 'patch', `/api/admin/data/user_preferences/${u.id}`).send({ notify_inquiries: true, notify_entries: null }).expect(200);
+    const again = await db('user_preferences').where({ user_id: u.id }).first('notify_inquiries', 'notify_entries');
+    assert.deepEqual([again.notify_inquiries, again.notify_entries], [true, null]);
+  });
+
+  test('a new project keeps its exact spot, address and goal (the project service does not save them), never in the activity history', async () => {
+    const base = {
+      project_type_id: fx.schoolType.id,
+      focus_area_id: fx.schoolType.default_focus_area_id,
+      province_id: fx.province,
+      area_label: 'Honiara area',
+      start_date: '2026-01-05',
+    };
+    const res = await api(admin, 'post', '/api/admin/data/projects').send({
+      ...base,
+      name: 'Data screen safe house',
+      address: 'Lot 42, behind the market',
+      exact_lat: '-9.431234',
+      exact_lon: '159.951234',
+      progress_mode: 'goal',
+      goal_metric_id: fx.metrics.attendance,
+      goal_target: '150',
+      goal_date: '2027-06-30',
+    });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    const p = await db('projects').where({ id: Number(res.body.key) }).first();
+    assert.equal(p.address, 'Lot 42, behind the market');
+    assert.deepEqual([Number(p.exact_lat), Number(p.exact_lon), Number(p.public_lat), Number(p.public_lon)], [-9.431234, 159.951234, -9.43, 159.95]);
+    assert.deepEqual([p.progress_mode, Number(p.goal_metric_id), Number(p.goal_target)], ['goal', Number(fx.metrics.attendance), 150]);
+    const rows = await db('audit_log').where({ entity_id: String(p.id) }).whereIn('entity_type', ['projects', 'project']).select('before', 'after');
+    assert.ok(rows.length >= 1);
+    assert.doesNotMatch(JSON.stringify(rows), /behind the market|9\.4312|159\.9512/, 'no address or exact spot in audit_log');
+
+    // Refused before the project exists: nothing is left behind half-made.
+    const count = async () => (await db('projects').count({ n: '*' }))[0].n;
+    const n0 = await count();
+    for (const [body, field] of [
+      [{ exact_lat: '-9.4' }, 'exact_lat'],
+      [{ exact_lat: '-20', exact_lon: '160' }, 'exact_lat'],
+      [{ progress_mode: 'goal', goal_metric_id: fx.metrics.attendance }, 'goal_metric_id'],
+      [{ goal_target: '0' }, 'goal_target'],
+      [{ goal_metric_id: 99999999 }, 'goal_metric_id'],
+    ]) {
+      const bad = await api(admin, 'post', '/api/admin/data/projects').send({ ...base, name: 'Refused project', ...body });
+      assert.equal(bad.status, 422, `${JSON.stringify(body)}: ${JSON.stringify(bad.body)}`);
+      assert.ok((bad.body.error.details?.fields ?? []).some((f) => f.path === field), `${JSON.stringify(body)} points at ${field}: ${JSON.stringify(bad.body.error)}`);
+    }
+    assert.equal(await count(), n0, 'no project was created by a refused form');
+
+    // An update the database refuses says why in plain words.
+    const upd = await api(admin, 'patch', `/api/admin/data/projects/${p.id}`).send({ exact_lat: null });
+    assert.equal(upd.status, 422, JSON.stringify(upd.body));
+    assert.match(JSON.stringify(upd.body.error), /both the exact latitude and longitude/);
   });
 
   test('public text is saved through its own editor’s rules (§9.14)', async () => {
@@ -990,22 +1157,11 @@ describe('what the Data screen leaves to the main screens (review findings)', ()
     assert.equal(profile.body.error.code, 'media_not_usable');
     assert.equal(await db('business_profiles').where({ slug: 'half-made' }).first('id'), undefined);
 
-    // A CRM status step and a refused partner listing: neither is saved.
+    // Contacts are view-only here (Inquiries → Contacts changes them): nothing is saved.
     const [rec] = await db('crm_records').insert({ display_name: 'Partial Org', record_kind: 'organization', relationship_type: 'funder', country_code: 'US', is_example: true }).returning('id');
-    const crm = await api(admin, 'patch', `/api/admin/data/crm_records/${rec.id}`).send({ status: 'contacted', show_as_partner: true });
-    assert.equal(crm.status, 422);
-    assert.match(crm.body.error.message, /name to show on the website/);
+    const crm = await api(admin, 'patch', `/api/admin/data/crm_records/${rec.id}`).send({ status: 'contacted' });
+    assert.equal(crm.status, 405);
     assert.equal((await db('crm_records').where({ id: rec.id }).first('status')).status, 'new');
-    assert.equal(await db('crm_notes').where({ record_id: rec.id, kind: 'status_change' }).first('id'), undefined);
-    const skip = await api(admin, 'patch', `/api/admin/data/crm_records/${rec.id}`).send({ display_name: 'Skipping Org', status: 'partner_donor' });
-    assert.equal(skip.status, 422);
-    assert.equal((await db('crm_records').where({ id: rec.id }).first('display_name')).display_name, 'Partial Org');
-
-    // A contact's phone and an untick of "Main contact" (refused): the phone isn't saved either.
-    const [c] = await db('crm_contacts').insert({ record_id: rec.id, name: 'Main Person', email: `main-${randomBytes(3).toString('hex')}@example.org`, is_primary: true }).returning('id');
-    const untick = await api(admin, 'patch', `/api/admin/data/crm_contacts/${c.id}`).send({ phone: '+1 555 0199', is_primary: false });
-    assert.equal(untick.status, 422);
-    assert.equal((await db('crm_contacts').where({ id: c.id }).first('phone')).phone, null);
   });
 
   test('a change refused part-way says what was saved, and the saved part is audited', async () => {
@@ -1042,7 +1198,7 @@ describe('what the Data screen leaves to the main screens (review findings)', ()
 
 describe('the screens, without JavaScript', () => {
   test('index lists every table with its row count', async () => {
-    const page = await get(admin, '/admin/data').expect(200);
+    const page = await get(admin, '/admin/data/tables').expect(200);
     const text = decode(page.text);
     for (const t of TABLES) assert.ok(text.includes(t.label), `index shows ${t.label}`);
     assert.match(text, /Sign-in sessions are hidden/);
@@ -1087,7 +1243,7 @@ describe('the screens, without JavaScript', () => {
   });
 
   test('big tables get a search box instead of a dropdown', async () => {
-    const page = await get(admin, '/admin/data/crm_records/new').expect(200);
+    const page = await get(admin, '/admin/data/inquiries/new').expect(200);
     assert.match(page.text, /<select class="control" id="f-country_code" name="country_code"/, 'countries (under 300) are a dropdown');
     for (let i = 0; i < 301; i += 1) await db('provinces').insert({ name: `Bulk province ${i}` });
     const big = await get(admin, '/admin/data/projects/new').expect(200);
@@ -1099,7 +1255,7 @@ describe('the screens, without JavaScript', () => {
     const page = await get(admin, `/admin/data/audit_log/${fx.audit}/edit`).expect(200);
     assert.match(decode(page.text), /can only be added to, never changed/);
     const blobs = await get(admin, '/admin/data/media_blobs').expect(200);
-    assert.match(decode(blobs.text), /managed in Photos &amp; files|managed in Photos & files/);
+    assert.match(decode(blobs.text), /added and replaced where they are used/);
   });
 
   test('every “usually changed on” link opens its screen, and an activity row opens its own entry', async () => {

@@ -94,9 +94,26 @@ describe('who may call the field API', () => {
     }
     const admin = await signedInCookie(['admin']);
     const res = await as(admin.cookie).get('/api/field/bootstrap').expect(200);
-    // Admins too see only projects they are assigned to (§4 "assigned projects only").
-    assert.deepEqual(res.body.projects, []);
-    await as(admin.cookie).post('/api/field/reports', report(shared)).expect(403);
+    // Admins see every project in the field app (Julian, 2026-12-02), example ones only
+    // while example data is shown, and may post to any of them …
+    const { show } = (await db.raw('select srca_show_example_data() as show')).rows[0];
+    const expected = (await db('projects').modify((q) => { if (!show) q.where({ is_example: false }); }).pluck('id')).map(Number);
+    assert.deepEqual(res.body.projects.map((p) => Number(p.id)).sort((a, b) => a - b), expected.sort((a, b) => a - b));
+    // … but To do, Due and Late stay their own: no check-ins for projects they are not on.
+    assert.ok(res.body.projects.every((p) => p.checkins.length === 0), 'no check-ins from other teams');
+    assert.deepEqual(res.body.todo ?? [], []);
+    await as(admin.cookie).post('/api/field/reports', report(shared)).expect(201);
+    // An unknown project is still refused, with the same answer as before.
+    await as(admin.cookie).post('/api/field/reports', report(999999)).expect(403);
+  });
+
+  test('an admin on a project field team gets its check-ins like anyone on the team', async () => {
+    const admin = await signedInCookie(['admin']);
+    const mine = await project([{ id: admin.id }]);
+    const res = await as(admin.cookie).get('/api/field/bootstrap').expect(200);
+    const p = res.body.projects.find((x) => Number(x.id) === Number(mine));
+    assert.ok(p, 'the project is listed');
+    assert.ok(p.checkins.length >= 1, 'its check-in is listed');
   });
 
   test('the X-SRCA-Client header is required (400)', async () => {

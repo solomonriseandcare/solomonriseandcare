@@ -3,11 +3,12 @@
     include('../partials/admin/empty', {
       emptyTitle: 'No inquiries yet.',
       emptyText: 'When someone fills in a form on the website, it appears here.',
-      emptyAction: { href: '/admin/crm/new', label: 'Add a record' } })
+      emptyAction: { href: '/admin/inquiries/contacts/new', label: 'Add a contact', icon: 'plus' } })
   Prefixed names so they never collide with the including page's own locals.
+  emptyAction.icon (optional): a sprite icon drawn before the label (never a typed +).
 %>
 <div class="empty-state">
   <p class="empty-state__title"><%= emptyTitle %></p>
   <% if (locals.emptyText) { %><p class="empty-state__text"><%= emptyText %></p><% } %>
-  <% if (locals.emptyAction) { %><p class="empty-state__action"><a class="button button--primary" href="<%= emptyAction.href %>"><%= emptyAction.label %></a></p><% } %>
+  <% if (locals.emptyAction) { %><p class="empty-state__action"><a class="button button--primary" href="<%= emptyAction.href %>"><% if (emptyAction.icon) { %><svg class="button__icon" aria-hidden="true" focusable="false"><use href="#i-<%= emptyAction.icon %>"></use></svg><% } %><%= emptyAction.label %></a></p><% } %>
 </div>

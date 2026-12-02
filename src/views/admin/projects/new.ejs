@@ -1,23 +1,5 @@
 <%#
-  Admin → Projects & check-ins → Add a project (§9.6). Rendered by
-  src/routes/admin/projects.js. Locals: values, errors, refs, canPublish.
-%>
-<p><a href="/admin/projects">← All projects</a></p>
-<header class="page-header">
-  <h1 class="page-header__title">Add a project</h1>
-  <p class="page-header__lede">The new project starts with the check-in plan of its kind. You can change the plan, add field staff and write its public text next.</p>
-</header>
-
-<%- include('_errors', { errors }) %>
-
-<form method="post" action="/admin/projects" class="form" data-project-form novalidate>
-  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-  <%- include('_fields', { values, errors, refs, canPublish, editing: false }) %>
-  <p class="notice" data-business-note hidden>A business profile is started for it automatically, because every business is a job-creation project.</p>
-  <p class="button-row">
-    <button type="submit" class="button button--primary">Add project</button>
-    <a class="button" href="/admin/projects">Cancel</a>
-  </p>
-</form>
-
-<script type="module" src="<%= asset('/js/admin/projects.js') %>"></script>
+  Admin → Projects → + New project (brief 2.3): the project page in new mode, sections
+  1-7 with their defaults (planned, starting today, asked every month, ongoing, not on
+  the website, nobody on the team) and "Add project". Same locals as show.ejs.
+%><%- include('show') %>

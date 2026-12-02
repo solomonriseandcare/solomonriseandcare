@@ -1,0 +1,692 @@
+/*
+ * Admin area styles: inquiries (MASTER_PLAN §3.5). Linked by the admin layout after admin.css.
+ * Shared classes (buttons, cards, tables, chips, switches, tabs, badges) are in admin.css;
+ * rules here are for this area only and use its prefix.
+ *
+ * Inquiries: Messages, Contacts, Automatic emails (brief 2.5, admin-prototype.html #a-inq).
+ * Every colour pair meets WCAG AA; every target is at least 44 px; statuses are words,
+ * never colour alone.
+ */
+
+.inq-chips {
+  margin-top: 1rem;
+}
+
+/* Filter chips */
+.inq-chips__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+.inq-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: max(44px, 2.75rem);
+  padding: 0 0.875rem;
+  border: 1px solid var(--control-line, #8fa7a3);
+  border-radius: 999px;
+  background: var(--white, #fff);
+  color: var(--ink, #0b2f38);
+  font-weight: 700;
+  text-decoration: none;
+}
+.inq-chip:hover {
+  border-color: var(--ink, #0b2f38);
+}
+.inq-chip[aria-current='true'] {
+  background: var(--deep, #041e26);
+  border-color: var(--deep, #041e26);
+  color: #ffffff;
+}
+.inq-chip__n {
+  font-weight: 400;
+}
+.inq-chips--kinds .inq-chips__list {
+  margin-bottom: 1rem;
+}
+
+/* Messages: list beside the chosen message */
+.inq-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+@media (min-width: 64rem) {
+  .inq-split {
+    grid-template-columns: minmax(18rem, 24rem) minmax(0, 1fr);
+  }
+  .inq-split .inq-back {
+    display: none;
+  }
+}
+@media (max-width: 63.99rem) {
+  .inq-split--detail .inq-list-col,
+  .inq-filters--detail {
+    display: none;
+  }
+  .inq-split:not(.inq-split--detail) .inq-detail {
+    display: none;
+  }
+}
+.inq-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line, #d3e0dd);
+  border-radius: 14px;
+  background: #ffffff;
+  overflow: hidden;
+}
+.inq-list__item + .inq-list__item {
+  border-top: 1px solid var(--line, #d3e0dd);
+}
+.inq-list__link {
+  display: grid;
+  gap: 0.125rem;
+  min-height: max(44px, 2.75rem);
+  padding: 0.75rem 1rem;
+  color: var(--ink, #0b2f38);
+  text-decoration: none;
+}
+.inq-list__link:hover .inq-list__name {
+  text-decoration: underline;
+}
+.inq-list__link:focus-visible {
+  outline: 3px solid var(--ink, #0b2f38);
+  outline-offset: -3px;
+}
+.inq-list__item.is-selected {
+  background: #f5f2ea;
+}
+.inq-list__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+.inq-list__meta {
+  color: #4a5f66;
+  font-size: 1rem;
+}
+.inq-list__preview {
+  color: #3d4f53;
+  font-size: 1rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.inq-dot {
+  display: inline-block;
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  background: #a8392a;
+}
+.inq-pages {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+.inq-empty {
+  padding: 1.5rem;
+  border: 1px dashed var(--line, #d3e0dd);
+  border-radius: 14px;
+  background: #ffffff;
+}
+
+/* The chosen message */
+.inq-detail,
+.inq-card,
+.inq-panel,
+.inq-form-card {
+  padding: var(--card-pad, 1.25rem);
+  border: 1px solid var(--line, #d3e0dd);
+  border-radius: 14px;
+  background: #ffffff;
+}
+.inq-detail__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.inq-detail__title {
+  margin: 0;
+}
+.inq-detail__meta,
+.inq-detail__due {
+  margin: 0.25rem 0 0.75rem;
+  color: #3d4f53;
+}
+.inq-note-box {
+  margin: 0 0 1rem;
+  padding: 0.875rem 1rem;
+  border-radius: 10px;
+  background: var(--note-bg, #eef6f4);
+  color: var(--ink, #0b2f38);
+}
+.inq-message {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.inq-h3 {
+  margin: 1.25rem 0 0.5rem;
+  font-size: 1.0625rem;
+}
+.inq-details {
+  margin: 0.75rem 0;
+}
+.inq-details > summary {
+  display: list-item;
+  padding: 0.625rem 0;
+  min-height: max(44px, 2.75rem);
+  cursor: pointer;
+  font-weight: 600;
+}
+/* Each dt/dd pair sits in its own div with its own two columns, so the list itself is
+   one column (it also carries .details-list for the dd wrapping, whose max-content/1fr
+   template would squeeze every second pair to 0 px, F-01). */
+.inq-kv {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.375rem;
+  margin: 0.5rem 0;
+}
+.inq-kv > div {
+  display: grid;
+  grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr);
+  gap: 0.75rem;
+}
+.inq-kv dt {
+  font-weight: 600;
+}
+.inq-kv dd {
+  margin: 0;
+}
+.inq-thread,
+.inq-history,
+.inq-versions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.inq-thread__item,
+.inq-history__item,
+.inq-versions > li {
+  padding: 0.625rem 0;
+  border-top: 1px solid var(--line, #d3e0dd);
+}
+.inq-thread__by,
+.inq-history__when {
+  margin: 0 0 0.25rem;
+  color: #4a5f66;
+  font-size: 1rem;
+}
+.inq-history__title {
+  margin: 0;
+  font-weight: 600;
+}
+.inq-reply,
+.inq-status,
+.inq-spam {
+  margin-top: 1rem;
+}
+.inq-textarea {
+  width: 100%;
+  min-height: 8rem;
+}
+.inq-starters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.5rem 0;
+}
+.inq-starter {
+  display: inline-flex;
+  align-items: center;
+  min-height: max(44px, 2.75rem);
+  padding: 0 0.5rem;
+  color: var(--ink, #0b2f38);
+}
+.inq-to {
+  margin: 0;
+  font-weight: 600;
+}
+.inq-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.inq-errors ul {
+  margin: 0.25rem 0 0;
+}
+
+/* Contacts */
+.inq-contacts-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+.inq-search {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex: 1 1 24rem;
+  max-width: 32rem;
+}
+.inq-search .control {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  min-height: max(44px, 2.75rem);
+}
+.inq-search .button {
+  flex: none;
+}
+.inq-merge-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: max(44px, 2.75rem);
+  margin-bottom: 0.5rem;
+}
+.inq-merge-bar p {
+  margin: 0;
+}
+.inq-merge-btn {
+  background: var(--deep, #041e26);
+  border-color: var(--deep, #041e26);
+  color: var(--white, #fff);
+}
+.inq-merge-btn:hover {
+  background: var(--deep2, #0b3540);
+}
+/* Contacts: the list beside the open contact from 80rem, where the five columns fit
+   beside the sidebar and the panel (F-08, R-3). Below it the open contact replaces the
+   list (with "All contacts" to go back), and with nothing open the "Choose a contact"
+   placeholder is hidden, so the list has the whole width. */
+.inq-contacts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+@media (min-width: 80rem) {
+  .inq-contacts {
+    grid-template-columns: minmax(0, 1fr) 22rem;
+  }
+  .inq-contacts .inq-back {
+    display: none;
+  }
+}
+@media (max-width: 79.99rem) {
+  .inq-contacts--open .inq-contacts__main,
+  .inq-contacts:not(.inq-contacts--open) .inq-panel {
+    display: none;
+  }
+}
+.inq-table {
+  width: 100%;
+  background: #ffffff;
+}
+.inq-table tr.is-selected {
+  background: #f5f2ea;
+}
+.inq-table__tick {
+  width: 3rem;
+}
+.inq-table__email {
+  overflow-wrap: anywhere;
+  min-width: 10rem;
+}
+/* Beside the admin sidebar and an open contact, the table shares the width with the
+   panel: headings may wrap (as the prototype's "Last heard from" does) and cells are a
+   little narrower, so at 1280 px all five columns fit without scrolling sideways. */
+@media (min-width: 64rem) {
+  .inq-table thead th {
+    white-space: normal;
+  }
+  .inq-table th,
+  .inq-table td {
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+  }
+}
+.inq-table__name {
+  display: inline-flex;
+  align-items: center;
+  min-height: max(44px, 2.75rem);
+  font-weight: 700;
+  color: var(--ink, #0b2f38);
+}
+/* The tick: a 44 px label around a visible box. */
+.inq-tick {
+  width: 1.375rem;
+  height: 1.375rem;
+  margin: 0;
+  vertical-align: middle;
+  accent-color: var(--deep, #041e26);
+}
+.inq-tick-label {
+  display: inline-block;
+  width: 1.25rem;
+  min-height: max(44px, 2.75rem);
+  vertical-align: middle;
+  cursor: pointer;
+}
+.inq-panel__title {
+  margin-top: 0;
+}
+.inq-name-input {
+  width: 100%;
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+.inq-kv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.75rem;
+}
+.inq-rows {
+  margin: 0.75rem 0;
+  padding: 0;
+  border: 0;
+}
+.inq-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.375rem;
+  margin-bottom: 0.375rem;
+}
+.inq-row__value {
+  width: 100%;
+  min-height: max(44px, 2.75rem);
+}
+.inq-row__error {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.inq-row.is-removed .inq-row__value {
+  text-decoration: line-through;
+  color: #4a5f66;
+}
+/* Main / Make main: the radio stays in the tab order (visually hidden), its label is the pill. */
+.inq-main,
+.inq-remove {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.inq-main-label,
+.inq-remove-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: max(44px, 2.75rem);
+  min-height: max(44px, 2.75rem);
+  padding: 0 0.75rem;
+  border: 1px solid var(--input-border, #c6d6d2);
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--ink, #0b2f38);
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.inq-main-label__on {
+  display: none;
+}
+.inq-main:checked + .inq-main-label {
+  background: #e3f4ee;
+  border-color: #2f7d63;
+  color: #1d5a46;
+}
+.inq-main:checked + .inq-main-label .inq-main-label__on {
+  display: inline;
+}
+.inq-main:checked + .inq-main-label .inq-main-label__off {
+  display: none;
+}
+.inq-remove:checked + .inq-remove-label {
+  background: #ffe8e2;
+  border-color: #a8392a;
+  color: #8a2a1e;
+}
+.inq-main:focus-visible + .inq-main-label,
+.inq-remove:focus-visible + .inq-remove-label {
+  outline: 3px solid var(--ink, #0b2f38);
+  outline-offset: 2px;
+}
+.inq-none {
+  margin: 0 0 0.375rem;
+}
+.js-only {
+  display: none;
+}
+html.js .js-only {
+  display: inline-flex;
+}
+.inq-actions {
+  margin-top: 1rem;
+}
+.inq-delete {
+  margin-top: 1.5rem;
+}
+.inq-danger-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: max(44px, 2.75rem);
+  color: #a8392a;
+  font-weight: 600;
+}
+.inq-merge-names {
+  margin: 0.75rem 0;
+  padding: 0;
+  border: 0;
+}
+.inq-radio {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: max(44px, 2.75rem);
+}
+.inq-radio input {
+  width: 1.25rem;
+  height: 1.25rem;
+  accent-color: var(--deep, #041e26);
+}
+.inq-merge-list {
+  margin: 0 0 0.75rem;
+}
+.inq-form-card {
+  max-width: 44rem;
+}
+
+/* Automatic emails */
+.inq-grid-2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  margin-bottom: 1.25rem;
+}
+@media (min-width: 60rem) {
+  .inq-grid-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.inq-card + .inq-card {
+  margin-top: 1.25rem;
+}
+.inq-grid-2 .inq-card + .inq-card {
+  margin-top: 0;
+}
+.inq-switch-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: max(44px, 2.75rem);
+  margin: 0.5rem 0 1rem;
+}
+.inq-inline .inq-days {
+  flex: none;
+  width: 5.5rem;
+}
+.inq-inline select.control {
+  flex: 1 1 12rem;
+  width: auto;
+}
+.inq-email-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.inq-email-list > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.625rem 0;
+  border-top: 1px solid var(--line, #d3e0dd);
+}
+.inq-email-list > li:first-child {
+  border-top: 0;
+}
+.inq-email-list__main {
+  display: grid;
+}
+.inq-sig-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+@media (min-width: 60rem) {
+  .inq-sig-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.inq-sig-text {
+  width: 100%;
+  min-height: 9rem;
+}
+.inq-sig-readonly {
+  padding: 0.75rem 1rem;
+  border-radius: 10px;
+  background: var(--note-bg, #eef6f4);
+}
+.inq-eyebrow {
+  margin: 0 0 0.375rem;
+  color: #4a5f66;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+/* "Preview the signature as": the shared .seg frame (admin.css), with buttons in place
+   of radios; the chosen one is filled deep with white words, like every other segmented
+   control (F-05, A-6). */
+.inq-seg {
+  flex-wrap: wrap;
+  margin-bottom: 0.5rem;
+}
+.inq-seg__btn {
+  min-height: max(44px, 2.75rem);
+  padding: 0 0.875rem;
+  border: 0;
+  border-radius: 0;
+  background: var(--white, #fff);
+  color: var(--ink, #0b2f38);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.inq-seg__btn[aria-pressed='true'] {
+  background: var(--deep, #041e26);
+  color: var(--white, #fff);
+}
+.inq-seg__btn:focus-visible {
+  outline: 2px solid var(--ink, #0b2f38);
+  outline-offset: -4px;
+}
+/* On the deep fill an ink ring would vanish (1.2:1): white inside, and the group's own
+   ring (.seg:focus-within) outside. */
+.inq-seg__btn[aria-pressed='true']:focus-visible {
+  outline-color: var(--white, #fff);
+}
+.inq-sig-preview {
+  padding: 1rem;
+  border: 1px solid var(--line, #d3e0dd);
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--ink, #0b2f38);
+}
+.inq-sig-preview__body {
+  margin: 0 0 0.75rem;
+}
+.inq-sig-preview__sig {
+  display: flex;
+  gap: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line, #d3e0dd);
+}
+.inq-sig-preview__logo {
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+}
+.inq-sig-preview__logo[hidden] {
+  display: none;
+}
+.inq-sig-preview__text {
+  margin: 0;
+  white-space: pre-line;
+  font-size: 1rem;
+}
+.inq-email-preview p {
+  white-space: pre-line;
+}
+.inq-email-preview__subject {
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--line, #d3e0dd);
+}
+.inq-tokens {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+.inq-token {
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  background: var(--note-bg, #eef6f4);
+  font-size: 1rem;
+}
+.inq-editor {
+  margin-top: 1.25rem;
+}
+.inq-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: max(44px, 2.75rem);
+}

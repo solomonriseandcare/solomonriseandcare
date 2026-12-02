@@ -9,7 +9,7 @@
 // the approval comparison).
 
 import { test, describe, before, after } from 'node:test';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { createTestApp } from '../helpers/app.js';
 import { signedInCookie } from '../helpers/auth.js';
@@ -115,46 +115,27 @@ describe('framing is saved with the image, as a draft, and published like any ch
   });
 });
 
-describe('approval: the admin sees framing in the comparison', () => {
-  test('an editor’s framing waits for approval; the review shows it and the page side by side', async () => {
-    await setSetting('require_publish_approval', true, null);
-    clearSettingsCache();
-    try {
-      await send(people.editor, 'put', block(KEY), { focalX: 80, focalY: 20 }).expect(200);
-      const sent = await send(people.editor, 'post', '/api/admin/content/publish', { keys: [KEY] }).expect(200);
-      assert.equal(sent.body.sentForApproval, 1);
-      cms.clearCache();
-      assert.equal(imgClass((await request.get(PAGE).expect(200)).text), 'page-hero__bg-img', 'nothing public before approval');
-
-      const review = await send(people.admin, 'get', '/admin/website/review?page=About').expect(200);
-      assert.match(review.text, /data-review-compare data-changed-keys="\[&#34;about\.hero\.image&#34;\]"|data-review-compare data-changed-keys="\[&quot;about\.hero\.image&quot;\]"/);
-      assert.match(review.text, /<span class="badge badge--ok">Live<\/span> What visitors see now/);
-      assert.match(review.text, /<span class="badge badge--waiting">Draft<\/span> After you approve/);
-      assert.match(review.text, /data-compare-view="both"[\s\S]*data-compare-view="live"[\s\S]*data-compare-view="draft"/);
-      assert.match(review.text, /data-compare-width="phone"/);
-      assert.match(review.text, /data-compare-show="about\.hero\.image" hidden>Show on the page/);
-      assert.match(review.text, /Framing: the usual \(not adjusted\)/, 'live');
-      assert.match(review.text, /Framing: towards the right, towards the top: 80% across, 20% down/, 'draft');
-      assert.match(review.text, /<script type="module" src="\/js\/admin\/review-compare\.js\?v=[0-9a-f]+"><\/script>/);
-
-      const page = await request.post('/admin/website/review/approve').set('Cookie', people.admin.cookie).type('form').send({ _csrf: people.admin.csrf, page: 'About', keys: KEY }).expect(303);
-      assert.equal(page.headers.location, '/admin/review');
-      cms.clearCache();
-      assert.equal(imgClass((await request.get(PAGE).expect(200)).text), 'page-hero__bg-img cms-framed cms-fx-80 cms-fy-20');
-    } finally {
-      await setSetting('require_publish_approval', false, null);
-      clearSettingsCache();
-    }
+describe('framing is staged like any change (no approval queue)', () => {
+  test('an editor’s framing is a draft until published, then live', async () => {
+    await send(people.editor, 'put', block(KEY), { focalX: 80, focalY: 20 }).expect(200);
+    cms.clearCache();
+    assert.equal(imgClass((await request.get(PAGE).expect(200)).text), 'page-hero__bg-img', 'nothing public before publishing');
+    const summary = await send(people.editor, 'post', '/api/admin/content/publish', { keys: [KEY], dryRun: true }).expect(200);
+    assert.match(summary.body.changes[0].after, /framed towards the right, towards the top: 80% across, 20% down/);
+    await send(people.editor, 'post', '/api/admin/content/publish', { keys: [KEY] }).expect(200);
+    cms.clearCache();
+    assert.equal(imgClass((await request.get(PAGE).expect(200)).text), 'page-hero__bg-img cms-framed cms-fx-80 cms-fy-20');
+    await send(people.editor, 'put', block(KEY), { focalX: null, focalY: null }).expect(200);
+    await send(people.editor, 'post', '/api/admin/content/publish', { keys: [KEY] }).expect(200);
   });
 });
 
-describe('Edit visually: which version is shown', () => {
-  test('a Draft / Live switch, with Draft on and said above the page', async () => {
-    const res = await send(people.editor, 'get', '/admin/website/edit?page=About').expect(200);
+describe('the Website editor: which version is shown', () => {
+  test('a Draft / Live switch, with Draft on', async () => {
+    const res = await send(people.editor, 'get', '/admin/website?page=about').expect(200);
     assert.match(res.text, /role="group" aria-label="Show the page">[\s\S]*?data-editor-view="draft" aria-pressed="true">Draft<\/button>\s*<button[^>]*data-editor-view="live" aria-pressed="false">Live<\/button>/);
-    assert.match(res.text, /data-editor-showing aria-live="polite"><span class="badge badge--waiting">Draft<\/span> With your saved changes\./);
     // The frame opens with drafts; the live page is the plain address.
-    assert.match(res.text, /<iframe class="site-editor__frame" data-editor-frame[^>]*src="\/about\?edit=1"/);
+    assert.match(res.text, /<iframe class="web-frame" data-editor-frame[^>]*src="\/about\?edit=1"/);
   });
 });
 
@@ -185,16 +166,14 @@ describe('every picture: its own framing from Photos & files', () => {
 
   const form = (who, url, body) => request.post(url).set('Cookie', who.cookie).type('form').send({ _csrf: who.csrf, ...body });
 
-  test('Photos & files saves a picture’s framing, and a project page uses it everywhere', async () => {
+  // Photos & files is gone (brief §2.13); a picture's own framing is set through the
+  // library API (the project's cover picker and the Website editor's picture panel).
+  test('a picture’s own framing is saved, audited, and a project page uses it everywhere', async () => {
     cms.clearCache();
     const before = await request.get(`/projects/${slug}`).expect(200);
     assert.doesNotMatch(before.text, /cms-framed/, 'nothing framed yet');
 
-    const detail = await send(people.editor, 'get', `/admin/media/${mediaId}`).expect(200);
-    assert.match(detail.text, /<legend class="fieldset__legend">Framing<\/legend>/);
-    assert.match(detail.text, /name="focalX" type="number" min="0" max="100"/);
-    const updatedAt = /name="expectedUpdatedAt" value="([^"]+)"/.exec(detail.text)[1];
-    await form(people.editor, `/admin/media/${mediaId}`, { expectedUpdatedAt: updatedAt, altText: 'Water tank at the school', focalX: '20', focalY: '30' }).expect(303);
+    await send(people.editor, 'patch', `/api/admin/media/${mediaId}`, { altText: 'Water tank at the school', focalX: 20, focalY: 30 }).expect(200);
     const row = await db('media').where({ id: mediaId }).first('focal_x', 'focal_y');
     assert.deepEqual([row.focal_x, row.focal_y], [20, 30]);
     assert.ok(await db('audit_log').where({ action: 'media.update', entity_id: String(mediaId) }).whereRaw("after->>'focal_x' = '20'").first(), 'recorded in Activity history');
@@ -229,20 +208,165 @@ describe('every picture: its own framing from Photos & files', () => {
     assert.match(html, /^<img class="cms-framed cms-fx-20 cms-fy-30" src="\/media\//);
   });
 
-  test('while approval is required, only an admin reframes a picture the website shows; empty means the usual framing', async () => {
-    await setSetting('require_publish_approval', true, null);
-    clearSettingsCache();
-    try {
-      const detail = await send(people.editor, 'get', `/admin/media/${mediaId}`).expect(200);
-      const updatedAt = /name="expectedUpdatedAt" value="([^"]+)"/.exec(detail.text)[1];
-      const refused = await form(people.editor, `/admin/media/${mediaId}`, { expectedUpdatedAt: updatedAt, focalX: '50', focalY: '50' }).expect(422);
-      assert.match(refused.text, /only an admin can change its framing/);
-      assert.deepEqual(Object.values(await db('media').where({ id: mediaId }).first('focal_x', 'focal_y')), [20, 30], 'unchanged');
-      await form(people.admin, `/admin/media/${mediaId}`, { expectedUpdatedAt: updatedAt, framing: 'usual', focalX: '', focalY: '' }).expect(303);
-      assert.deepEqual(Object.values(await db('media').where({ id: mediaId }).first('focal_x', 'focal_y')), [null, null]);
-    } finally {
-      await setSetting('require_publish_approval', false, null);
-      clearSettingsCache();
-    }
+  test('empty means the usual framing; viewers can’t reframe', async () => {
+    await send(people.viewer, 'patch', `/api/admin/media/${mediaId}`, { focalX: 50, focalY: 50 }).expect(403);
+    await send(people.admin, 'patch', `/api/admin/media/${mediaId}`, { focalX: '', focalY: '' }).expect(200);
+    assert.deepEqual(Object.values(await db('media').where({ id: mediaId }).first('focal_x', 'focal_y')), [null, null]);
+  });
+});
+
+// Julian (2026-12-02): "when editing the website and changing photos ... choose what part
+// of the photo is shown on the website", in the new Website editor and the project
+// screens. Each place keeps its own framing as a draft; Publish puts it live; Activity
+// history's Undo brings the earlier framing back; the project screens frame the
+// picture itself (media.focal_*), a newly chosen cover and Projects on the website
+// included.
+describe('framing per place in the new Website editor: draft, Preview, Publish, Undo', () => {
+  const HISTORY = 'about.history.photo'; // the round photo beside About's history
+  const classOf = (html, key) => new RegExp(`<img[^>]*data-cms-key="${key.replace(/\./g, '\\.')}"[^>]*>`).exec(html)?.[0].match(/class="([^"]*)"/)?.[1] ?? null;
+  let pictureId;
+
+  before(async () => {
+    const [m] = await db('media')
+      .insert({ kind: 'site_image', mime_type: 'image/jpeg', width: 1200, height: 800, byte_size: 10, sha256: randomBytes(32).toString('hex'), people_in_photo: 'none', review_status: 'approved', alt_text: 'Students by a water tank' })
+      .returning('id');
+    pictureId = m.id;
+  });
+
+  test('the same picture keeps a different framing in each place; each is a draft until published', async () => {
+    await send(people.editor, 'put', block(KEY), { mediaId: pictureId, altText: 'Students by a water tank', focalX: 10, focalY: 90 }).expect(200);
+    await send(people.editor, 'put', block(HISTORY), { mediaId: pictureId, altText: 'Students by a water tank', focalX: 70, focalY: 20 }).expect(200);
+    cms.clearCache();
+    let html = (await request.get(PAGE).expect(200)).text;
+    assert.doesNotMatch(classOf(html, KEY) ?? '', /cms-framed/, 'the banner is not live yet');
+    assert.doesNotMatch(classOf(html, HISTORY) ?? '', /cms-framed/, 'nor the history photo');
+
+    // Preview (the editor's Preview dialog loads ?preview=1) shows both drafts.
+    const preview = (await send(people.editor, 'get', `${PAGE}?preview=1&ribbon=0`).expect(200)).text;
+    assert.equal(classOf(preview, KEY), 'page-hero__bg-img cms-framed cms-fx-10 cms-fy-90');
+    assert.equal(classOf(preview, HISTORY), 'about-story__img cms-framed cms-fx-70 cms-fy-20');
+
+    await send(people.editor, 'post', '/api/admin/content/publish', { keys: [KEY, HISTORY] }).expect(200);
+    cms.clearCache();
+    html = (await request.get(PAGE).expect(200)).text;
+    assert.equal(classOf(html, KEY), 'page-hero__bg-img cms-framed cms-fx-10 cms-fy-90', 'the banner’s own framing');
+    assert.equal(classOf(html, HISTORY), 'about-story__img cms-framed cms-fx-70 cms-fy-20', 'the same picture, framed differently here');
+    // The picture's own framing is untouched: framing a place frames only that place.
+    const m = await db('media').where({ id: pictureId }).first('focal_x', 'focal_y');
+    assert.deepEqual([m.focal_x, m.focal_y], [null, null]);
+  });
+
+  test('the editor is told the picture’s own framing, for the usual framing and its previews', async () => {
+    await send(people.admin, 'patch', `/api/admin/media/${pictureId}`, { focalX: 40, focalY: 60 }).expect(200);
+    const { body } = await send(people.editor, 'get', block(HISTORY)).expect(200);
+    assert.deepEqual(body.block.current.image.ownFocal, { x: 40, y: 60 });
+    assert.deepEqual([body.block.current.focalX, body.block.current.focalY], [70, 20], 'this place’s own framing still wins');
+    const illustration = await send(people.editor, 'get', block('about.founders.corey.photo')).expect(200);
+    assert.equal(illustration.body.block.current.image.ownFocal, null, 'an illustration has none');
+    await send(people.admin, 'patch', `/api/admin/media/${pictureId}`, { focalX: '', focalY: '' }).expect(200);
+  });
+
+  test('Undo in Activity history brings the earlier framing back to the website', async () => {
+    // A second framing for the history photo, published.
+    await send(people.editor, 'put', block(HISTORY), { focalX: 25, focalY: 75 }).expect(200);
+    await send(people.editor, 'post', '/api/admin/content/publish', { keys: [HISTORY] }).expect(200);
+    cms.clearCache();
+    assert.equal(classOf((await request.get(PAGE).expect(200)).text, HISTORY), 'about-story__img cms-framed cms-fx-25 cms-fy-75');
+
+    const row = await db('content_blocks').where({ key: HISTORY }).first('id');
+    const change = await db('audit_log').where({ action: 'content.publish', entity_type: 'content_block', entity_id: String(row.id) }).orderBy('id', 'desc').first('id', 'before', 'after');
+    assert.deepEqual([change.before.focalX, change.before.focalY, change.after.focalX, change.after.focalY], [70, 20, 25, 75], 'the publish records the framing before and after');
+    // Its Activity entry says the framing on each side: the picture itself is the same.
+    const entry = (await send(people.editor, 'get', `/admin/activity/${change.id}`).expect(200)).text;
+    const said = entry.slice(entry.indexOf('data-detail="website"'));
+    assert.match(said, /Before[\s\S]*Framing: towards the right, towards the top: 70% across, 20% down[\s\S]*After[\s\S]*Framing: towards the left, towards the bottom: 25% across, 75% down/);
+
+    // The Activity screen's Undo button (POST /admin/activity/:id/undo).
+    const res = await request.post(`/admin/activity/${change.id}/undo`).set('Cookie', people.editor.cookie).type('form').send({ _csrf: people.editor.csrf }).expect(303);
+    assert.match(res.headers.location, new RegExp(`/admin/activity\\?entry=${change.id}#entry`));
+    assert.ok(await db('audit_log').where({ action: 'content.undo' }).whereRaw("after->>'undoneAuditId' = ?", [String(change.id)]).first('id'), 'the undo is recorded');
+    cms.clearCache();
+    assert.equal(classOf((await request.get(PAGE).expect(200)).text, HISTORY), 'about-story__img cms-framed cms-fx-70 cms-fy-20', 'the earlier framing is live again');
+    const now = await send(people.editor, 'get', block(HISTORY)).expect(200);
+    assert.deepEqual([now.body.block.current.focalX, now.body.block.current.focalY, now.body.block.hasDraft], [70, 20, false]);
+  });
+
+  test('back to the illustrations and the usual framing (for the tests after these)', async () => {
+    for (const key of [KEY, HISTORY]) await send(people.admin, 'put', block(key), { mediaId: null, focalX: null, focalY: null, altText: key === KEY ? '' : 'Corey and Janis Lindley, SRCA’s founders, in the Solomon Islands.' }).expect(200);
+    await send(people.admin, 'post', '/api/admin/content/publish', { keys: [KEY, HISTORY] }).expect(200);
+    cms.clearCache();
+    const html = (await request.get(PAGE).expect(200)).text;
+    assert.equal(classOf(html, KEY), 'page-hero__bg-img');
+    assert.equal(classOf(html, HISTORY), 'about-story__img');
+  });
+});
+
+describe('Projects on the website: the picture each project’s cards show', () => {
+  let project;
+  let picture;
+  const post = (who, body) => request.post('/admin/website/projects').set('Cookie', who.cookie).type('form').send({ _csrf: who.csrf, ...body });
+  const row = (p, extra = {}) => ({
+    [`rows[${p.id}][present]`]: '1',
+    [`rows[${p.id}][updatedAt]`]: new Date(p.updatedAt).toISOString(),
+    [`rows[${p.id}][cardText]`]: p.cardText,
+    ...(p.showOnWebsite ? { [`rows[${p.id}][show]`]: '1' } : {}),
+    ...(p.onMap ? { [`rows[${p.id}][map]`]: '1' } : {}),
+    ...Object.fromEntries(Object.entries(extra).map(([k, v]) => [`rows[${p.id}][${k}]`, v])),
+  });
+  const listed = async () => {
+    const { listWebsiteProjects } = await import('../../src/services/project-website.js');
+    return (await listWebsiteProjects()).find((x) => x.id === project.id);
+  };
+
+  before(async () => {
+    const [m] = await db('media')
+      .insert({ kind: 'site_image', mime_type: 'image/jpeg', width: 1600, height: 900, byte_size: 10, sha256: randomBytes(32).toString('hex'), people_in_photo: 'none', review_status: 'approved', alt_text: 'A new classroom' })
+      .returning('id');
+    picture = m.id;
+    const slug = `cards-${randomBytes(3).toString('hex')}`;
+    const [type] = await db('project_types').orderBy('id').limit(1).select('id');
+    const focus = await db('focus_areas').orderBy('id').first('id');
+    const province = await db('provinces').orderBy('id').first('id');
+    const [p] = await db('projects')
+      .insert({ slug, name: `Cards ${slug}`, project_type_id: type.id, focus_area_id: focus.id, province_id: province.id, area_label: 'Gizo area', status: 'active', start_date: '2026-01-05', is_published: true })
+      .returning(['id', 'slug']);
+    const [v] = await db('project_versions').insert({ project_id: p.id, version_no: 1, summary: 'A classroom.', cover_media_id: picture }).returning('id');
+    await db('projects').where({ id: p.id }).update({ published_version_id: v.id, draft_version_id: v.id });
+    project = { id: Number(p.id), slug: p.slug };
+  });
+
+  test('the screen carries the picture and its framing; Save frames it, audited, live at once', async () => {
+    let p = await listed();
+    assert.equal(p.thumbMediaId, picture);
+    assert.equal(p.thumbIsCover, true);
+    assert.equal(p.thumbFocal, null);
+    const screen = (await send(people.editor, 'get', '/admin/website?page=projects').expect(200)).text;
+    assert.match(screen, new RegExp(`name="rows\\[${p.id}\\]\\[framingFor\\]" value="${picture}"`));
+    assert.match(screen, new RegExp(`<a class="web-projects__frame" href="/admin/projects/${p.id}#website" data-frame-picture`), 'without JavaScript, the project’s Website section');
+
+    await post(people.editor, row(p, { framingFor: picture, focalX: '15', focalY: '85' })).expect(303);
+    const m = await db('media').where({ id: picture }).first('focal_x', 'focal_y');
+    assert.deepEqual([m.focal_x, m.focal_y], [15, 85]);
+    assert.ok(await db('audit_log').where({ action: 'media.update', entity_id: picture }).whereRaw("reason = 'Framing set in Projects on the website'").first('id'), 'recorded in Activity history');
+    p = await listed();
+    assert.deepEqual(p.thumbFocal, { x: 15, y: 85 });
+    // No wait for the content cache: the public pages show it at once.
+    const page = (await request.get(`/projects/${project.slug}`).expect(200)).text;
+    assert.match(page, /<img class="page-hero__bg-img cms-framed cms-fx-15 cms-fy-85" src="\/media\/[^"]+\?size=full"/, 'its banner');
+  });
+
+  test('empty is the usual framing; a picture changed since is left alone; bad numbers are refused', async () => {
+    let p = await listed();
+    // Another picture than the one the screen showed: ignored.
+    await post(people.editor, row(p, { framingFor: randomUUID(), focalX: '50', focalY: '50' })).expect(303);
+    assert.deepEqual(Object.values(await db('media').where({ id: picture }).first('focal_x', 'focal_y')), [15, 85]);
+    const bad = await post(people.editor, row(p, { framingFor: picture, focalX: '150', focalY: '20' })).expect(422);
+    assert.match(bad.text, /Use whole numbers from 0 to 100 for the framing/);
+    assert.deepEqual(Object.values(await db('media').where({ id: picture }).first('focal_x', 'focal_y')), [15, 85], 'nothing saved');
+    p = await listed();
+    await post(people.editor, row(p, { framingFor: picture, focalX: '', focalY: '' })).expect(303);
+    assert.deepEqual(Object.values(await db('media').where({ id: picture }).first('focal_x', 'focal_y')), [null, null]);
+    // Viewers can't (the whole form needs website.publish).
+    await post(people.viewer, row(p, { framingFor: picture, focalX: '20', focalY: '20' })).expect(403);
   });
 });

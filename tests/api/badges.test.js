@@ -1,0 +1,260 @@
+// Sidebar count badges (brief §2.1; MASTER_PLAN §3.7, admin-shell.md §15.2): who sees
+// which badge, that each counts what its area's list counts, that example rows drop out
+// when example data is hidden, that a page asks for them in one statement (and error
+// pages, JSON and viewers not at all), and that a failing count never breaks a page.
+
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { createTestApp } from '../helpers/app.js';
+import { signedInCookie } from '../helpers/auth.js';
+
+const { request, db } = await createTestApp({ files: ['seed-demo.sql'] });
+const { badgeCounts, BADGE_SOURCES } = await import('../../src/services/badges.js');
+const { WAITING_SQL } = await import('../../src/services/reports.js');
+const { setSetting, clearSettingsCache } = await import('../../src/services/settings.js');
+
+const people = {};
+const page = (who, url) => request.get(url).set('Cookie', people[who].cookie);
+
+before(async () => {
+  for (const [who, roles] of [['admin', ['admin']], ['editor', ['editor']], ['viewer', ['viewer']], ['field', ['field']]]) {
+    const { id, cookie } = await signedInCookie(roles, { displayName: `Badge ${who}` });
+    people[who] = { id, cookie, user: { id, roles } };
+  }
+});
+
+const showExamples = async (on) => {
+  await setSetting('show_example_data', on, null);
+  clearSettingsCache();
+};
+/** The counts each area's own list uses, written independently of badges.js. */
+async function listCounts() {
+  const ex = (alias) => `(srca_show_example_data() or not ${alias}.is_example)`;
+  const n = async (q) => Number((await q.count({ n: '*' }).first()).n);
+  const out = {
+    inquiries: await n(db('inquiries as i').where({ 'i.is_spam': false }).whereNull('i.first_staff_response_at').whereRaw(ex('i'))),
+    entries: await n(db('field_reports as fr').whereRaw(`${WAITING_SQL} and fr.entry_type <> 'story'`).whereRaw(ex('fr'))),
+    stories: await n(
+      db('field_reports as fr').where({ 'fr.entry_type': 'story', 'fr.status': 'pending_review' }).whereNotExists(db('stories as s').whereRaw('s.report_id = fr.id')).whereRaw(ex('fr')),
+    ),
+    applications: await n(db('applications as a').where({ 'a.status': 'submitted' }).whereRaw(ex('a'))),
+    help: await n(db('field_help_messages as h').where({ 'h.status': 'new' }).whereRaw(ex('h'))),
+  };
+  return out;
+}
+
+async function anInquiry({ spam = false, answered = false, example = false } = {}) {
+  const base = await db('inquiries').first('record_id', 'contact_id', 'inquiry_type_id', 'country_code');
+  const [row] = await db('inquiries')
+    .insert({
+      ...base,
+      message: 'Badge test',
+      consent_to_contact: true,
+      source_page: '/contact',
+      is_spam: spam,
+      spam_reason: spam ? 'test' : null,
+      first_staff_response_at: answered ? db.fn.now() : null,
+      is_example: example,
+    })
+    .returning('id');
+  return row.id;
+}
+
+async function anEntry({ status = 'pending_review', type = 'visit', example = false } = {}) {
+  const base = await db('field_reports').first('project_id', 'submitted_by');
+  const id = randomUUID();
+  await db('field_reports').insert({
+    id,
+    project_id: base.project_id,
+    submitted_by: base.submitted_by,
+    entry_type: type,
+    device_created_at: db.fn.now(),
+    visit_date: db.raw('current_date'),
+    note: type === 'story' ? 'A story' : null,
+    gps_status: 'skipped',
+    status,
+    review_comment: status === 'needs_changes' ? 'Please check the number' : null,
+    reviewed_by: status === 'pending_review' ? null : people.admin.id,
+    reviewed_at: status === 'pending_review' ? null : db.fn.now(),
+    client_app_version: 'test',
+    is_example: example,
+  });
+  return id;
+}
+
+async function aHelpMessage({ status = 'new', example = false } = {}) {
+  const id = randomUUID();
+  await db('field_help_messages').insert({
+    id,
+    user_id: people.field.id,
+    message: 'I forgot my password',
+    status,
+    answered_by: status === 'answered' ? people.admin.id : null,
+    answered_at: status === 'answered' ? db.fn.now() : null,
+    device_created_at: db.fn.now(),
+    client_app_version: 'test',
+    is_example: example,
+  });
+  return id;
+}
+
+describe('who sees which badge (only people who can act on it)', () => {
+  test('admins see all five; editors all but Team; viewers none', async () => {
+    const admin = await badgeCounts(people.admin.user);
+    const editor = await badgeCounts(people.editor.user);
+    const viewer = await badgeCounts(people.viewer.user);
+    for (const k of ['inquiries', 'entries', 'stories', 'applications', 'help']) assert.equal(typeof admin[k], 'number', k);
+    for (const k of ['inquiries', 'entries', 'stories', 'applications']) assert.equal(typeof editor[k], 'number', k);
+    assert.equal(editor.help, null);
+    assert.deepEqual(viewer, { inquiries: null, entries: null, stories: null, applications: null, help: null });
+  });
+
+  test('each badge counts what its area’s list counts', async () => {
+    await anInquiry();
+    await anEntry();
+    await anEntry({ type: 'story' });
+    await aHelpMessage();
+    assert.deepEqual(await badgeCounts(people.admin.user), await listCounts());
+    const editor = await listCounts();
+    assert.deepEqual(await badgeCounts(people.editor.user), { ...editor, help: null });
+  });
+});
+
+describe('what counts', () => {
+  before(() => showExamples(false));
+  after(() => showExamples(true));
+
+  test('with example data hidden, only real rows count; spam, answered, sent-back and decided rows never do', async () => {
+    const start = await badgeCounts(people.admin.user);
+    assert.deepEqual(start, await listCounts(), 'the same rule as the lists with examples hidden');
+
+    await anInquiry();
+    await anInquiry({ spam: true });
+    await anInquiry({ answered: true });
+    await anInquiry({ example: true });
+    await anEntry();
+    await anEntry({ status: 'needs_changes' });
+    await anEntry({ status: 'approved' });
+    await anEntry({ example: true });
+    await anEntry({ type: 'story' });
+    await aHelpMessage();
+    await aHelpMessage({ status: 'answered' });
+    await aHelpMessage({ example: true });
+
+    const now = await badgeCounts(people.admin.user);
+    assert.equal(now.inquiries - start.inquiries, 1, 'one waiting inquiry');
+    assert.equal(now.entries - start.entries, 1, 'one waiting entry (stories are counted apart)');
+    assert.equal(now.stories - start.stories, 1, 'one field story waiting for consent');
+    assert.equal(now.help - start.help, 1, 'one unanswered help message');
+  });
+});
+
+describe('All projects’ Waiting column (LC-2)', () => {
+  before(() => showExamples(false));
+  after(() => showExamples(true));
+
+  test('with example data hidden, a real entry on an example project counts there as in the badge', async () => {
+    const base = await db('field_reports').first('project_id');
+    assert.equal((await db('projects').where({ id: base.project_id }).first('is_example')).is_example, true, 'the demo project is an example');
+    await anEntry();
+    await anEntry({ type: 'story' });
+    const { waitingByProject } = await import('../../src/services/projects.js');
+    const byProject = await waitingByProject();
+    const sum = (k) => [...byProject.values()].reduce((a, w) => a + w[k], 0);
+    const badge = await badgeCounts(people.admin.user);
+    assert.ok(badge.entries > 0);
+    assert.equal(sum('entries'), badge.entries);
+    assert.equal(sum('stories'), badge.stories);
+  });
+});
+
+describe('in the sidebar', () => {
+  test('Projects shows entries + stories, with the words for screen readers; Team only for admins; viewers see none', async () => {
+    const c = await badgeCounts(people.admin.user);
+    const res = await page('admin', '/admin').expect(200);
+    const projects = /data-admin-area="projects"[^>]*>[\s\S]*?<\/a>/.exec(res.text)[0];
+    const total = c.entries + c.stories;
+    if (total > 0) {
+      assert.match(projects, new RegExp(`<span class="side-badge" aria-hidden="true">${total > 99 ? '99\\+' : total}</span>`));
+      const words = [c.entries && `${c.entries} to review`, c.stories && `${c.stories} ${c.stories === 1 ? 'story' : 'stories'} to confirm`].filter(Boolean).join(', ');
+      assert.match(projects, new RegExp(`<span class="visually-hidden">, ${words}</span>`));
+    }
+    const inquiries = /data-admin-area="inquiries"[^>]*>[\s\S]*?<\/a>/.exec(res.text)[0];
+    if (c.inquiries) assert.match(inquiries, new RegExp(`<span class="visually-hidden">, ${c.inquiries} new</span>`));
+    const team = /data-admin-area="team"[^>]*>[\s\S]*?<\/a>/.exec(res.text)[0];
+    if (c.help) assert.match(team, /class="side-badge"/);
+    assert.match(res.text, /<span class="admin-bar__dot" aria-hidden="true"><\/span>/, 'the phone Menu shows a dot');
+
+    const editor = await page('editor', '/admin').expect(200);
+    assert.doesNotMatch(editor.text, /data-admin-area="team"/);
+    const viewer = await page('viewer', '/admin').expect(200);
+    assert.doesNotMatch(viewer.text, /class="side-badge"/);
+    assert.doesNotMatch(viewer.text, /admin-bar__dot/);
+  });
+
+  test('the University board tab shows its count', async () => {
+    const c = await badgeCounts(people.admin.user);
+    // The board's own screens use the page header partial once the board is rebuilt;
+    // the partial's tab counts are checked in admin-shell.test.js. Here: the badge.
+    const res = await page('admin', '/admin/board').expect(200);
+    const board = /data-admin-area="board"[^>]*>[\s\S]*?<\/a>/.exec(res.text)[0];
+    if (c.applications) assert.match(board, new RegExp(`<span class="visually-hidden">, ${c.applications} new</span>`));
+    else assert.doesNotMatch(board, /side-badge/);
+  });
+});
+
+describe('cost', () => {
+  const counting = () => {
+    const seen = [];
+    const listener = (q) => {
+      if (/\/\* admin-badges \*\//.test(q.sql)) seen.push(q.sql);
+    };
+    db.on('query', listener);
+    return { seen, stop: () => db.off('query', listener) };
+  };
+
+  test('one statement per admin page; none on error pages, JSON or for viewers', async () => {
+    let c = counting();
+    await page('admin', '/admin').expect(200);
+    c.stop();
+    assert.equal(c.seen.length, 1, 'the sidebar, the Menu dot and the Dashboard share one statement');
+
+    c = counting();
+    await page('admin', '/admin/no-such-screen').expect(404);
+    c.stop();
+    assert.equal(c.seen.length, 0, 'not on a 404');
+
+    c = counting();
+    await page('viewer', '/admin').expect(200);
+    c.stop();
+    assert.equal(c.seen.length, 0, 'viewers see no badges, so nothing is counted');
+
+    c = counting();
+    await request.get('/api/auth/session').set('Cookie', people.admin.cookie).expect(200);
+    c.stop();
+    assert.equal(c.seen.length, 0, 'not on JSON');
+
+    // A form posted back with its errors is drawn in the admin layout too, but badges
+    // are for GET pages only (MASTER_PLAN §3.3).
+    const { csrfToken } = (await request.get('/api/auth/session').set('Cookie', people.admin.cookie).expect(200)).body;
+    c = counting();
+    const posted = await request.post('/admin/team/invite').set('Cookie', people.admin.cookie).type('form').send({ _csrf: csrfToken, email: 'not-an-email' });
+    c.stop();
+    assert.ok(posted.status < 500, `the invite form answered ${posted.status}`);
+    assert.match(posted.text, /data-admin-shell/, 'the form came back in the admin layout');
+    assert.equal(c.seen.length, 0, 'not on a POST');
+  });
+
+  test('a failing count leaves the page working, without badges', async () => {
+    const original = BADGE_SOURCES.inquiries.sql;
+    BADGE_SOURCES.inquiries.sql = () => '(select count(*) from no_such_table_for_badges)';
+    try {
+      const res = await page('admin', '/admin').expect(200);
+      assert.doesNotMatch(res.text, /class="side-badge"/);
+      assert.match(res.text, /<h1 class="page-header__title">Dashboard<\/h1>/);
+    } finally {
+      BADGE_SOURCES.inquiries.sql = original;
+    }
+  });
+});

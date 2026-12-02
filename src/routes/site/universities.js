@@ -2,9 +2,9 @@
 // application form, and the applicant's private page. Business rules live in
 // services/portal.js; this file turns form posts into service calls and answers.
 //
-//   GET  /get-involved/universities                     the page itself is rendered by
-//        routes/public.js (heading, partnership form); this router runs first and puts
-//        the open problems and funded teams in res.locals.universityBoard
+//   GET  /get-involved/universities                     the page itself, with the open
+//        problems and funded teams, is rendered by routes/public.js (LC-14: no
+//        res.locals hand-off between routers)
 //   GET  /get-involved/universities/apply/:slug         a problem and its application form
 //   POST /get-involved/universities/apply/:slug         multipart: CSRF (token in the
 //        action address, middleware/csrf.js) → problem still open → the forms rate
@@ -20,15 +20,18 @@
 // inquiries.js), except files, which a browser can't be given back.
 //
 // Uploads are only read once the address is known to accept one (an open problem, a
-// working portal link) and, for the application, once the client is under its per-IP
-// limit, so a stranger can't make the server buffer 30 MB for a request that was always
-// going to be refused.
+// working portal link and a milestone that takes a report right now) and once the
+// client is under its rate limits, so a stranger can't make the server buffer 30 MB
+// for a request that was always going to be refused (harden note F2). At most a few
+// public uploads are held in memory at once, per instance; the rest wait their turn.
 
 import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
 import { HttpError } from '../../middleware/errors.js';
-import { formsPerEmail, formsPerIp, portalLink } from '../../middleware/rateLimits.js';
+import { createSemaphore } from '../../middleware/concurrency.js';
+import { stripNulFrom } from '../../middleware/input.js';
+import { applicationBeforeUpload, applicationPerEmail, portalLink, portalPost } from '../../middleware/rateLimits.js';
 import { hashIp } from '../../services/audit.js';
 import { detectType, validateUpload } from '../../services/media.js';
 import {
@@ -44,7 +47,7 @@ import {
   inDateRange,
   loadPortal,
   portalPath,
-  publicBoard,
+  reportState,
   requestNewLink,
   submitApplication,
   submitProgressReport,
@@ -72,20 +75,31 @@ function takeSticky(req, name, matches) {
   return kept;
 }
 
+// Public multipart requests parsed (and held in memory) at once, per instance. Each is
+// at most 10 MB (application) or 30 MB (report), so this bounds the memory strangers
+// can claim at about 120 MB however many arrive together; a handful of real applicants
+// at the same moment just wait a moment.
+const publicUploads = createSemaphore(4, { maxQueue: 40, timeoutMs: 30_000 });
+
 /**
  * Wraps multer so a refused upload (too large, too many files) reaches the handler as
  * req.uploadError instead of an error page: the form goes back with the CMS message
- * under the file box, and the rate limit after it still counts the attempt.
+ * under the file box, and the rate limit after it still counts the attempt. NUL
+ * characters are stripped from the fields as from every other form (middleware/input.js).
  */
 function uploads(handler) {
-  return (req, res, next) =>
-    handler(req, res, (err) => {
-      if (err?.name === 'MulterError') {
-        req.uploadError = err.code;
-        return next();
-      }
-      return next(err);
-    });
+  return (req, res, next) => {
+    publicUploads
+      .run(() => new Promise((resolve) => handler(req, res, resolve)))
+      .then((err) => {
+        if (req.body && typeof req.body === 'object') stripNulFrom(req.body);
+        if (err?.name === 'MulterError') {
+          req.uploadError = err.code;
+          return next();
+        }
+        return next(err);
+      }, next);
+  };
 }
 
 // Memory storage (§3): files go to Postgres, never to disk. The field and part counts
@@ -102,26 +116,21 @@ const reportUpload = uploads(
     limits: { fileSize: REPORT_LIMITS.fileBytes, files: REPORT_LIMITS.files, fields: 5, fieldSize: 48 * 1024, parts: REPORT_LIMITS.files + 5 },
   }).array('files', REPORT_LIMITS.files),
 );
+// The same form for a milestone that takes no report right now: the text fields are
+// read (a double-clicked Send is still answered "received"), every file is skipped
+// unread instead of held in memory.
+const reportFieldsOnly = uploads(
+  multer({
+    storage: multer.memoryStorage(),
+    fileFilter: (req, file, cb) => cb(null, false),
+    limits: { fileSize: 1, files: REPORT_LIMITS.files, fields: 5, fieldSize: 48 * 1024, parts: REPORT_LIMITS.files + 5 },
+  }).array('files', REPORT_LIMITS.files),
+);
 
 /** Portal pages hold an application's details: never cached, never indexed. */
 function privatePage(res) {
   res.set({ 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, nofollow' });
 }
-
-// ---------------------------------------------------------------------------------
-// The board page's data
-
-router.get(UNIVERSITIES_PATH, async (req, res, next) => {
-  try {
-    res.locals.universityBoard = await publicBoard();
-  } catch (err) {
-    // The problems are one part of the page; a database hiccup here must not take the
-    // copy and the partnership form down with it. The view shows its empty state.
-    req.log?.warn({ err }, 'universities: could not load the board');
-    res.locals.universityBoard = null;
-  }
-  next();
-});
 
 // ---------------------------------------------------------------------------------
 // Application form
@@ -293,7 +302,7 @@ async function acceptingProblem(req, res, next) {
   return next();
 }
 
-router.post(`${APPLY_PATH}/:slug`, acceptingProblem, formsPerIp, applyUpload, formsPerEmail, async (req, res) => {
+router.post(`${APPLY_PATH}/:slug`, acceptingProblem, applicationBeforeUpload, applyUpload, applicationPerEmail, async (req, res) => {
   const { problem } = res.locals;
   const body = req.body ?? {};
   const here = `${APPLY_PATH}/${problem.slug}`;
@@ -325,6 +334,8 @@ router.post(`${APPLY_PATH}/:slug`, acceptingProblem, formsPerIp, applyUpload, fo
     const stamp = check === null || check === 'too_fast' ? submittedStamp : undefined;
     req.session.applyForm = { slug: problem.slug, values: applyValues(body), errors: inOrder(errs), stamp, at: Date.now() };
     await saveSession(req);
+    // Stored nothing: the 5-an-hour and 3-an-hour form limits hand this post back.
+    res.locals.formSentBack = true;
     return res.redirect(303, `${here}#apply-errors`);
   };
 
@@ -436,7 +447,21 @@ async function workingLink(req, res, next) {
 
 const milestoneParam = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 
-router.post(`${PORTAL_PATH}/:token/milestones/:milestoneId/report`, workingLink, reportUpload, async (req, res) => {
+/**
+ * Before the upload is read (harden note F2): a milestone of another application (or
+ * none) is a 404, and the files are only taken in when the milestone takes a report
+ * right now. Otherwise only the text is read and the handler answers as before (an
+ * unchanged resend is "received", anything else "can't be sent right now").
+ */
+async function reportUploadIfOpen(req, res, next) {
+  const milestoneId = milestoneParam.safeParse(req.params.milestoneId);
+  if (!milestoneId.success) throw new HttpError(404, 'not_found', 'That milestone is not part of this application.');
+  const state = await reportState(req.applicationId, milestoneId.data);
+  if (!state) throw new HttpError(404, 'not_found', 'That milestone is not part of this application.');
+  return (state.open ? reportUpload : reportFieldsOnly)(req, res, next);
+}
+
+router.post(`${PORTAL_PATH}/:token/milestones/:milestoneId/report`, portalPost, workingLink, reportUploadIfOpen, async (req, res) => {
   const milestoneId = milestoneParam.safeParse(req.params.milestoneId);
   if (!milestoneId.success) throw new HttpError(404, 'not_found', 'That milestone is not part of this application.');
   const page = portalPath(req.params.token);

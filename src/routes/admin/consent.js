@@ -1,7 +1,9 @@
-// Admin → People & consent (§9.9): who agreed to appear in photos and stories, adding a
-// consent from a paper form, linking it to the photos it covers, and recording a
-// withdrawal. Admins and editors only (§4, consent.manage): the records name community
-// members and children, so viewers don't get even a read-only view.
+// Admin → one consent record and "Record a withdrawal" (§9.9, safeguarding duty). The
+// People & consent list, its "Add a consent record" form and photo linking went
+// (brief 2.3.6: consents are recorded and picked on the review card and in Stories;
+// the old addresses answer 301); every consent shown on a card, a story row or an
+// entry links here. Admins and editors only (§4, consent.manage): the records name
+// community members and children, so viewers don't get even a read-only view.
 //
 // The rules (children need a guardian, a withdrawal's one-transaction cascade, what a
 // link does to a photo's public use) are in services/consent.js; this file is the
@@ -15,18 +17,13 @@ import { requireCan } from '../../middleware/auth.js';
 import { HttpError } from '../../middleware/errors.js';
 import { getSetting } from '../../services/settings.js';
 import { staffToday } from '../../services/checkins.js';
-import {
-  createConsent,
-  findLinkableMedia,
-  getConsent,
-  linkMedia,
-  listConsents,
-  unlinkMedia,
-  withdrawConsent,
-} from '../../services/consent.js';
+import { getConsent, withdrawConsent } from '../../services/consent.js';
 
 const router = Router();
 const canManage = requireCan('consent.manage');
+
+// The old People & consent addresses answer 301 from the central redirect router, which
+// loads before this router, so /consent/:id never takes "new" (brief 2.13).
 
 // Plain-language words for the stored values (§2.9).
 const RELATIONSHIP_LABELS = { self: 'The person shown', parent_or_guardian: 'Their parent or guardian' };
@@ -39,7 +36,7 @@ const METHOD_LABELS = {
 const HIDDEN_LABELS = {
   deleted: 'Deleted from the library',
   internal: 'Kept internal: never shown on the website',
-  waiting_review: 'Waiting for review in Field entries',
+  waiting_review: 'Waiting in Projects → To review',
   rejected: 'Rejected in review',
   people_unknown: 'Nobody has said yet whether people are in it',
   example_hidden: 'Example photo, hidden while example data is switched off',
@@ -173,178 +170,11 @@ function withdrawalMessage(out) {
 }
 
 // ---------------------------------------------------------------------------------
-// The list
-
-router.get('/consent', canManage, async (req, res) => {
-  const [list, fmt] = await Promise.all([listConsents(req.query), formatter()]);
-  const f = list.filters;
-  const anyFilter = Boolean(f.q || f.status || f.subject || f.photo || f.story);
-  const pageHref = (page) => {
-    const params = new URLSearchParams();
-    for (const key of ['q', 'status', 'subject', 'photo', 'story']) if (f[key]) params.set(key, f[key]);
-    if (page > 1) params.set('page', String(page));
-    const qs = params.toString();
-    return `/admin/consent${qs ? `?${qs}` : ''}`;
-  };
-  return render(res, 'index', {
-    title: 'People & consent',
-    filters: f,
-    anyFilter,
-    total: list.total,
-    page: list.page,
-    pageCount: list.pageCount,
-    prevHref: list.page > 1 ? pageHref(list.page - 1) : null,
-    nextHref: list.page < list.pageCount ? pageHref(list.page + 1) : null,
-    rows: list.rows.map((c) => ({
-      ...c,
-      relationshipLabel: RELATIONSHIP_LABELS[c.relationship],
-      subjectText: subjectText(c),
-      permissionsText: permissionsText(c),
-      methodLabel: METHOD_LABELS[c.method],
-      obtainedText: fmt.date(c.obtainedAt),
-      withdrawnText: fmt.date(c.withdrawnAt),
-      usedText:
-        c.photoCount || c.storyCount
-          ? listing([c.photoCount ? plural(c.photoCount, 'photo') : null, c.storyCount ? plural(c.storyCount, 'story', 'stories') : null].filter(Boolean))
-          : 'Not used yet',
-    })),
-  });
-});
-
-// ---------------------------------------------------------------------------------
-// Add a consent record (§9.9: "for example, from a paper form")
-
-async function renderNew(res, values, errors, status = 200) {
-  res.status(status);
-  return render(res, 'new', {
-    title: 'Add a consent record',
-    values,
-    errors,
-    today: await staffToday(),
-    relationshipLabels: RELATIONSHIP_LABELS,
-    methodLabels: METHOD_LABELS,
-  });
-}
-
-router.get('/consent/new', canManage, async (req, res) =>
-  renderNew(res, { relationship: 'self', subjectKind: 'adult', method: 'signed_paper', obtainedOn: await staffToday() }, {}),
-);
-
-router.post('/consent', canManage, async (req, res) => {
-  try {
-    const id = await createConsent(req.body, { req });
-    flash(req, 'success', 'Consent record added. Now link it to the photos it covers.');
-    return res.redirect(303, `/admin/consent/${id}`);
-  } catch (err) {
-    const errors = formErrors(err);
-    if (!errors) throw err;
-    return renderNew(res, req.body ?? {}, errors, 422);
-  }
-});
-
-// ---------------------------------------------------------------------------------
 // One record
 
 router.get('/consent/:id', canManage, async (req, res) => {
   const consent = await consentView(req.params.id);
   return render(res, 'show', { title: `Consent from ${consent.consenterName}`, consent });
-});
-
-// ---------------------------------------------------------------------------------
-// Link photos
-
-async function renderLink(req, res, consent, errors = {}, status = 200) {
-  const [found, fmt] = await Promise.all([findLinkableMedia(consent.id, req.query), formatter()]);
-  res.status(status);
-  return render(res, 'link', {
-    title: 'Link photos',
-    consent,
-    filters: found.filters,
-    projects: found.projects,
-    photos: found.photos.map((p) => photoView(p, fmt)),
-    limit: found.limit,
-    errors,
-  });
-}
-
-router.get('/consent/:id/photos', canManage, async (req, res) => {
-  const consent = await consentView(req.params.id);
-  if (consent.withdrawnAt) {
-    flash(req, 'error', 'This consent was withdrawn, so it can’t be linked to more photos.');
-    return res.redirect(303, `/admin/consent/${consent.id}`);
-  }
-  return renderLink(req, res, consent);
-});
-
-router.post('/consent/:id/photos', canManage, async (req, res) => {
-  try {
-    const out = await linkMedia(req.params.id, req.body, { req });
-    const parts = [`${plural(out.linked, 'photo')} linked`];
-    if (out.alreadyLinked) parts.push(`${out.alreadyLinked} ${out.alreadyLinked === 1 ? 'was' : 'were'} already linked`);
-    if (out.nowPublic) parts.push(`${plural(out.nowPublic, 'photo')} can now be used on the website`);
-    if (out.nowHidden) parts.push(`${plural(out.nowHidden, 'photo')} can no longer be shown on the website, because this person did not agree to photos`);
-    flash(req, 'success', `${listing(parts)}.`);
-    return res.redirect(303, `/admin/consent/${req.params.id}`);
-  } catch (err) {
-    const errors = formErrors(err);
-    if (!errors) throw err;
-    if (err instanceof HttpError && err.code === 'consent_withdrawn') {
-      flash(req, 'error', err.message);
-      return res.redirect(303, `/admin/consent/${req.params.id}`);
-    }
-    return renderLink(req, res, await consentView(req.params.id), errors, 422);
-  }
-});
-
-function findLinkedPhoto(consent, mediaId) {
-  const photo = consent.photos.find((p) => p.id === mediaId);
-  if (!photo) throw new HttpError(404, 'not_found', 'That photo is not linked to this consent.');
-  return photo;
-}
-
-router.get('/consent/:id/photos/:mediaId/unlink', canManage, async (req, res) => {
-  const consent = await consentView(req.params.id);
-  const photo = findLinkedPhoto(consent, req.params.mediaId);
-  if (consent.withdrawnAt) {
-    flash(req, 'error', 'A withdrawn consent stays linked to its photos, so they stay off the website.');
-    return res.redirect(303, `/admin/consent/${consent.id}`);
-  }
-  const lines = ['Use this only when the photo was linked to the wrong person by mistake. The consent record itself is kept.'];
-  // Hints mirror v_media_public_usable: a field photo of people needs at least one
-  // agreeing consent, while a website image only needs nobody linked who refused, so
-  // the same unlink can hide one kind and free the other.
-  if (consent.allowsPhoto && photo.usable && photo.consentCount <= 1 && photo.kind === 'field_photo') {
-    lines.push('This is the only consent linked to the photo, so it will be taken off the website, and any page or map pin using it will show another picture.');
-  } else if (!consent.allowsPhoto && photo.hiddenBecause === 'consent') {
-    if (photo.consentCount > 1) {
-      lines.push('This person did not agree to photos. If everyone else shown has agreed, the photo can then be used on the website.');
-    } else if (photo.kind === 'site_image') {
-      lines.push('This person did not agree to photos, which is what keeps this picture off the website. Once it is unlinked, it can be used on the website again.');
-    }
-  }
-  return render(res, 'confirm', {
-    title: 'Unlink photo',
-    heading: `Unlink this photo from ${consent.consenterName}’s consent?`,
-    lines,
-    photo,
-    action: `/admin/consent/${consent.id}/photos/${photo.id}/unlink`,
-    button: 'Unlink photo',
-    cancelHref: `/admin/consent/${consent.id}`,
-  });
-});
-
-router.post('/consent/:id/photos/:mediaId/unlink', canManage, async (req, res) => {
-  try {
-    const out = await unlinkMedia(req.params.id, req.params.mediaId, { req });
-    let message = 'Photo unlinked.';
-    if (out.nowHidden) message += ' It can no longer be shown on the website.';
-    if (out.nowPublic) message += ' It can now be used on the website.';
-    flash(req, 'success', message);
-  } catch (err) {
-    if (!(err instanceof HttpError) || err.status >= 500) throw err;
-    flash(req, 'error', err.message);
-  }
-  return res.redirect(303, `/admin/consent/${req.params.id}`);
 });
 
 // ---------------------------------------------------------------------------------

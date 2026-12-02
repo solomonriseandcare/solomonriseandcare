@@ -1,0 +1,58 @@
+<%#
+  The fields of "Record a consent" (services/consent.js adminConsentSchema), shared by
+  the dialog on review cards and story pages and by its no-JavaScript page.
+  Locals: prefix (id prefix), values, errors, today ('YYYY-MM-DD').
+%><%
+  const v = locals.values ?? {};
+  const e = locals.errors ?? {};
+  const id = (name) => `${prefix}-${name}`;
+  const err = (name) => e[name];
+  const described = (name, help) => [help ? id(name) + '-help' : null, err(name) ? id(name) + '-error' : null].filter(Boolean).join(' ');
+  const ticked = (x) => x === true || x === 'on' || x === '1' || x === 'true';
+%>
+<div class="field">
+  <label class="field__label" for="<%= id('consenterName') %>">Who agreed <abbr class="rev-required" title="required">*</abbr></label>
+  <span class="field__help" id="<%= id('consenterName') %>-help">The person, or for a child their parent or guardian.</span>
+  <input class="control" id="<%= id('consenterName') %>" name="consenterName" type="text" maxlength="120" required autocomplete="off" value="<%= v.consenterName ?? '' %>" aria-describedby="<%= described('consenterName', true) %>"<%- err('consenterName') ? ' aria-invalid="true"' : '' %> data-consent-field="consenterName">
+  <p class="field__error" id="<%= id('consenterName') %>-error"<%= err('consenterName') ? '' : ' hidden' %> data-error-for="consenterName"><%= err('consenterName') ?? '' %></p>
+</div>
+<fieldset class="fieldset rev-consent-form__set">
+  <legend class="fieldset__legend">The person shown is</legend>
+  <span class="rev-choice"><input type="radio" id="<%= id('subject-adult') %>" name="subjectKind" value="adult"<%= (v.subjectKind ?? 'adult') === 'adult' ? ' checked' : '' %> data-consent-field="subjectKind"><label for="<%= id('subject-adult') %>">An adult</label></span>
+  <span class="rev-choice"><input type="radio" id="<%= id('subject-child') %>" name="subjectKind" value="child"<%= v.subjectKind === 'child' ? ' checked' : '' %> data-consent-field="subjectKind"><label for="<%= id('subject-child') %>">A child</label></span>
+</fieldset>
+<fieldset class="fieldset rev-consent-form__set">
+  <legend class="fieldset__legend">Who agreed</legend>
+  <span class="rev-choice"><input type="radio" id="<%= id('rel-self') %>" name="relationship" value="self"<%= (v.relationship ?? 'self') === 'self' ? ' checked' : '' %> data-consent-field="relationship"><label for="<%= id('rel-self') %>">The person themselves</label></span>
+  <span class="rev-choice"><input type="radio" id="<%= id('rel-guardian') %>" name="relationship" value="parent_or_guardian"<%= v.relationship === 'parent_or_guardian' ? ' checked' : '' %> data-consent-field="relationship"><label for="<%= id('rel-guardian') %>">Their parent or guardian</label></span>
+  <p class="field__error" id="<%= id('relationship') %>-error"<%= err('relationship') ? '' : ' hidden' %> data-error-for="relationship"><%= err('relationship') ?? '' %></p>
+</fieldset>
+<div class="field">
+  <label class="field__label" for="<%= id('subjectName') %>">Name of the person shown (optional)</label>
+  <span class="field__help" id="<%= id('subjectName') %>-help">When it is not the person who agreed. Staff only.</span>
+  <input class="control" id="<%= id('subjectName') %>" name="subjectName" type="text" maxlength="120" autocomplete="off" value="<%= v.subjectName ?? '' %>" aria-describedby="<%= described('subjectName', true) %>" data-consent-field="subjectName">
+</div>
+<fieldset class="fieldset rev-consent-form__set">
+  <legend class="fieldset__legend">They agreed to</legend>
+  <span class="rev-choice"><input type="checkbox" id="<%= id('allowsPhoto') %>" name="allowsPhoto" value="on"<%= ticked(v.allowsPhoto) ? ' checked' : '' %> data-consent-field="allowsPhoto"><label for="<%= id('allowsPhoto') %>">Photos on the website</label></span>
+  <span class="rev-choice"><input type="checkbox" id="<%= id('allowsStory') %>" name="allowsStory" value="on"<%= ticked(v.allowsStory) ? ' checked' : '' %> data-consent-field="allowsStory"><label for="<%= id('allowsStory') %>">Their story on the website</label></span>
+  <span class="rev-choice"><input type="checkbox" id="<%= id('allowsName') %>" name="allowsName" value="on"<%= ticked(v.allowsName) ? ' checked' : '' %> data-consent-field="allowsName"><label for="<%= id('allowsName') %>">Their name on the website</label></span>
+  <p class="field__error" id="<%= id('allowsPhoto') %>-error"<%= err('allowsPhoto') ? '' : ' hidden' %> data-error-for="allowsPhoto"><%= err('allowsPhoto') ?? '' %></p>
+</fieldset>
+<div class="field">
+  <label class="field__label" for="<%= id('method') %>">How they agreed</label>
+  <select class="control" id="<%= id('method') %>" name="method" data-consent-field="method">
+    <option value="signed_paper"<%= (v.method ?? 'signed_paper') === 'signed_paper' ? ' selected' : '' %>>Signed a paper form</option>
+    <option value="verbal_recorded_by_staff"<%= v.method === 'verbal_recorded_by_staff' ? ' selected' : '' %>>Said yes out loud, recorded by staff</option>
+    <option value="other"<%= v.method === 'other' ? ' selected' : '' %>>Another way</option>
+  </select>
+</div>
+<div class="field">
+  <label class="field__label" for="<%= id('language') %>">Language (optional)</label>
+  <input class="control" id="<%= id('language') %>" name="language" type="text" maxlength="60" value="<%= v.language ?? '' %>" data-consent-field="language">
+</div>
+<div class="field">
+  <label class="field__label" for="<%= id('obtainedOn') %>">Date they agreed</label>
+  <input class="control" id="<%= id('obtainedOn') %>" name="obtainedOn" type="date" max="<%= today %>" required value="<%= v.obtainedOn ?? today %>"<% if (err('obtainedOn')) { %> aria-describedby="<%= id('obtainedOn') %>-error" aria-invalid="true"<% } %> data-consent-field="obtainedOn">
+  <p class="field__error" id="<%= id('obtainedOn') %>-error"<%= err('obtainedOn') ? '' : ' hidden' %> data-error-for="obtainedOn"><%= err('obtainedOn') ?? '' %></p>
+</div>

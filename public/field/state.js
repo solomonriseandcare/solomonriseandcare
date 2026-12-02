@@ -1,0 +1,124 @@
+// What the field app shows, read from the phone (IndexedDB) and nothing else: every
+// screen draws from `state`, and `load()` refreshes it after any change (a save, a sync
+// event). The screens never wait for the network (brief §1: offline-first).
+//
+// `hooks` is filled by app.js (navigation, redraw, sync), so the screen modules can
+// call back into the shell without importing it.
+
+import { S, getAll, meta } from './idb.js';
+import { outboxFor, queueSummary } from './sync.js';
+import { mergeEntries, initialsOf } from './entries.js';
+import { localCoverage, todoItems } from './todo.js';
+import { indicatorsOf } from './form-rules.js';
+import { todayISO } from './ui.js';
+
+export const DEFAULT_SETTINGS = Object.freeze({ photoMaxPx: 1600, photoQuality: 0.7, wifiOnlyDefault: false, upcomingDays: 14, mapTiles: null });
+
+/** What the screens read before the first download (and after a sign-out clears it). */
+const emptyBoot = () => ({ settings: { ...DEFAULT_SETTINGS }, metricDefinitions: [], entryTypeDefaults: {}, user: {}, hasEntries: false });
+
+export const state = {
+  user: null,
+  authState: 'ok',
+  boot: emptyBoot(),
+  projects: [],
+  serverEntries: [],
+  history: [],
+  drafts: [],
+  outbox: { reports: [], photos: [], help: [] },
+  summary: { posts: 0, photos: 0, help: 0, items: 0, held: 0, heldBytes: 0, errors: 0 },
+  entries: [],
+  todo: [],
+  covered: new Set(),
+  wifiOnly: false,
+  lastSyncAt: null,
+  lastSyncedAt: 0,
+  nextRetryAt: 0,
+  lastHelpPhone: null,
+  sync: { running: false, photo: 0, total: 0, doneAt: 0 },
+  route: { name: null },
+  swWaiting: null,
+  reloadOnControllerChange: false,
+  installPrompt: null,
+  storage: 'ok',
+  gps: { status: 'idle' },
+  search: '',
+  mineFilter: 'all',
+};
+
+/** Callbacks app.js provides: go(hash), back(), render(), reload(), syncNow(), signOut(). */
+export const hooks = {};
+
+export const projectById = (id) => state.projects.find((p) => String(p.id) === String(id)) ?? null;
+export const entryById = (id) => state.entries.find((e) => String(e.id) === String(id)) ?? null;
+export const metricDef = (id) => state.boot.metricDefinitions.find((m) => String(m.id) === String(id)) ?? null;
+export const settings = () => state.boot.settings;
+/** The day the screens count from: the phone's calendar (visit dates are local days). */
+export const today = () => todayISO();
+
+/** The signed-in person as the screens show them: name, email, initials. */
+export function me() {
+  const u = state.user ?? {};
+  const name = u.displayName || state.boot.user?.displayName || u.firstName || '';
+  return { id: u.id, name, email: u.email ?? state.boot.user?.email ?? '', phone: state.boot.user?.phone ?? null, initials: state.boot.user?.initials || initialsOf(name) };
+}
+
+/** A project's Entry questions (the admin's indicators for it). */
+export const indicatorsFor = (p) => indicatorsOf(p, state.boot.metricDefinitions, state.boot.entryTypeDefaults);
+
+function labelOf(id) {
+  const d = metricDef(id);
+  return { label: d?.label ?? d?.key ?? '', unit: d?.unit ?? null };
+}
+
+/** Recompute what is derived from the stored data (entries, To do). */
+export function derive() {
+  const mine = state.user?.id;
+  state.entries = mergeEntries({
+    server: state.boot.hasEntries ? state.serverEntries : [],
+    reports: state.outbox.reports,
+    photos: state.outbox.photos,
+    history: state.history,
+    user: { id: mine, displayName: me().name },
+    labelOf,
+  });
+  const day = today();
+  state.covered = localCoverage({ projects: state.projects, reports: state.outbox.reports, history: state.history, lastSyncAt: state.lastSyncAt, today: day });
+  state.todo = todoItems({ projects: state.projects, entries: state.entries, today: day, covered: state.covered, upcomingDays: 14 });
+}
+
+export async function load() {
+  const m = await meta.getMany(['user', 'authState', 'bootstrap', 'wifiOnly', 'lastSyncAt', 'lastSyncedAt', 'nextRetryAt', 'lastHelpPhone']);
+  state.user = m.user ?? null;
+  state.authState = m.authState ?? 'ok';
+  // No stored bootstrap (signed out, a session the server ended): forget the one in
+  // memory too, with its map tile address and key.
+  if (m.bootstrap) state.boot = { ...state.boot, ...m.bootstrap, settings: { ...DEFAULT_SETTINGS, ...m.bootstrap.settings }, user: m.bootstrap.user ?? {} };
+  else state.boot = emptyBoot();
+  state.wifiOnly = m.wifiOnly === true;
+  state.lastSyncAt = m.lastSyncAt ?? null;
+  state.lastSyncedAt = m.lastSyncedAt ?? 0;
+  state.nextRetryAt = m.nextRetryAt ?? 0;
+  state.lastHelpPhone = m.lastHelpPhone ?? null;
+  if (!state.user) {
+    Object.assign(state, { projects: [], serverEntries: [], history: [], drafts: [], outbox: { reports: [], photos: [], help: [] }, entries: [], todo: [] });
+    state.summary = await queueSummary(null);
+    return;
+  }
+  const [projects, serverEntries, history, drafts, outbox, summary] = await Promise.all([
+    getAll(S.projects),
+    getAll(S.entries),
+    getAll(S.history),
+    getAll(S.drafts),
+    outboxFor(state.user.id),
+    queueSummary(state.user.id),
+  ]);
+  // Server order: alphabetical (services/sync.js getBootstrap).
+  state.projects = projects.sort((a, b) => String(a.name).localeCompare(String(b.name)) || a.id - b.id);
+  state.serverEntries = serverEntries;
+  state.history = history.filter((x) => x.userId === state.user.id);
+  state.drafts = drafts.filter((d) => d.userId === state.user.id);
+  state.outbox = outbox;
+  state.summary = summary;
+  derive();
+}

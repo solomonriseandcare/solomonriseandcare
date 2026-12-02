@@ -1,5 +1,5 @@
 // Reading the public site's data-driven parts (§6.3) the way a visitor sees them: a
-// project's card on its Our work page, its progress bar, a results figure with its
+// project's card on its Our work page, its progress (a goal's bar or "Ongoing since"), a results figure with its
 // "As of" date. Locators go through data-cms-source (§8.1), the stable record marker
 // every data card carries, so they survive the owner rewording any text around them.
 //
@@ -32,26 +32,26 @@ export async function projectCardsPath(projectId) {
 
 /**
  * The progress block inside a card or on a project page (partials/public/data/
- * progress.ejs): its words, and the bar's value, or null when nothing is measured yet
- * (then no bar is drawn).
+ * progress.ejs, brief 2.3.5): its words ("105 of 150 wash stations built", "Ongoing
+ * since 2025"), and the goal bar's value and max, or nulls when there is no goal (then
+ * no bar is drawn).
  * @param {import('@playwright/test').Locator} scope
- * @returns {Promise<{label: string, pct: number|null}>}
+ * @returns {Promise<{label: string, value: number|null, max: number|null}>}
  */
 export async function readProgress(scope) {
   const block = scope.locator('.progress').first();
-  const label = (await block.locator('.progress__label').innerText()).trim();
+  const label = (await block.locator('.progress__label').innerText()).replace(/\s+/g, ' ').trim();
   const bar = block.locator('progress');
-  const pct = (await bar.count()) ? Number(await bar.getAttribute('value')) : null;
-  return { label, pct };
+  if (!(await bar.count())) return { label, value: null, max: null };
+  return { label, value: Number(await bar.getAttribute('value')), max: Number(await bar.getAttribute('max')) };
 }
 
 /**
  * One figure from approved field data (partials/public/data/figure.ejs), or null when
- * the page shows no figure for that metric. `sourceLine` is "Based on {n} reviewed
- * field entries", read from the closed "How we count this" (its text is in the page).
+ * the page shows no figure for that metric.
  * @param {import('@playwright/test').Page} page
  * @param {number} metricId
- * @returns {Promise<{value: number, number: string, asOf: string, sourceLine: string}|null>}
+ * @returns {Promise<{value: number, number: string, asOf: string}|null>}
  */
 export async function readFigure(page, metricId) {
   // A figure card (Our impact, Our work) or a project dashboard's figure (an <li>).
@@ -65,8 +65,6 @@ export async function readFigure(page, metricId) {
     asOf: (await card.locator(':scope > p.as-of, .content-card__body > p.as-of').count())
       ? (await card.locator(':scope > p.as-of, .content-card__body > p.as-of').first().innerText()).trim()
       : '',
-    // "How we count this" left the public figures (user request, 2026-12-01): '' then.
-    sourceLine: (await card.locator('details.figure__how p.as-of').count()) ? ((await card.locator('details.figure__how p.as-of').textContent()) ?? '').trim() : '',
   };
 }
 

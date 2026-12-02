@@ -1,13 +1,14 @@
-// Admin → Field entries (§9.7): the review queue, one entry with everything needed to
-// decide, and the decisions. The rules live in services/reports.js; this file turns
-// forms into service calls and outcomes into plain sentences.
+// Admin → one field entry (§9.7): everything needed to decide, opened from a card in
+// Projects → To review, the activity history or a public number's sources. The list
+// itself moved to To review (brief 2.13, its old address answers 301); Approve and
+// Send back are the review card's (services/review.js, routes/admin/projects-review.js),
+// drawn here in its "detail" mode. Reject, Withdraw, staff edits and the conflict
+// chooser stay here (overnight decision: they live on the entry detail).
 //
-// Every screen works without JavaScript. Approve is one form on the entry page (with
-// the per-photo and "which entry completes this check-in" choices inside it). Needs
-// changes, Reject and Withdraw each have their own page, because each needs a written
-// comment and is a deliberate second step; that page is also the confirmation §9.1
-// asks for before a destructive action. public/js/admin/entries.js only draws the
-// location mini-map.
+// Reject and Withdraw each have their own page, because each needs a written reason
+// and is a deliberate second step; that page is also the confirmation §9.1 asks for
+// before a destructive action. public/js/admin/entries.js only draws the location
+// mini-map.
 //
 // Viewers (entries.view) see every screen read-only; editors and admins
 // (entries.review) decide (§4 "Review field entries").
@@ -17,24 +18,16 @@ import { ZodError, z } from 'zod';
 import { requireCan } from '../../middleware/auth.js';
 import { can } from '../../middleware/roles.js';
 import { HttpError } from '../../middleware/errors.js';
-import {
-  STATUS_LABELS,
-  approveEntry,
-  filterChoices,
-  getEntry,
-  listEntries,
-  rejectEntry,
-  resolveConflict,
-  sendBack,
-  setPhotoDecision,
-  staffEdit,
-  withdrawEntry,
-} from '../../services/reports.js';
-import { defaultMetricIds, metricCatalog } from '../../services/checkins.js';
+import { STATUS_LABELS, getEntry, rejectEntry, resolveConflict, setPhotoDecision, staffEdit, withdrawEntry } from '../../services/reports.js';
+import { defaultMetricIds, metricCatalog, staffToday } from '../../services/checkins.js';
+import { cardForEntry } from '../../services/review.js';
+import { fallbackSentences } from '../../admin/review-helpers.js';
 
 const router = Router();
 const canView = requireCan('entries.view');
 const canReview = requireCan('entries.review');
+
+// The old Field entries addresses answer 301 from the central redirect table (brief 2.13).
 
 function render(res, view, locals) {
   return res.renderPage(`admin/entries/${view}`, locals, { layout: 'admin' });
@@ -56,36 +49,6 @@ function isUserFacing(err) {
 }
 
 // ---------------------------------------------------------------------------------
-// The queue
-
-router.get('/entries', canView, async (req, res) => {
-  const [list, choices] = await Promise.all([listEntries(req.query), filterChoices()]);
-  const { filters } = list;
-  const params = new URLSearchParams();
-  for (const k of ['show', 'projectId', 'entryType', 'submittedBy', 'from', 'to']) if (filters[k] != null) params.set(k, String(filters[k]));
-  const pageHref = (n) => {
-    const q = new URLSearchParams(params);
-    if (n > 1) q.set('page', String(n));
-    return `/admin/entries?${q}`;
-  };
-  return render(res, 'index', {
-    title: 'Field entries',
-    entries: list.rows,
-    total: list.total,
-    page: filters.page,
-    pages: list.pages,
-    prevHref: filters.page > 1 ? pageHref(filters.page - 1) : null,
-    nextHref: filters.page < list.pages ? pageHref(filters.page + 1) : null,
-    filters,
-    choices,
-    showLabel: choices.shows.find((s) => s.key === filters.show)?.label ?? '',
-    anyFilter: ['projectId', 'entryType', 'submittedBy', 'from', 'to'].some((k) => filters[k] != null),
-    canReview: can(req.user, 'entries.review'),
-    userId: req.user.id,
-  });
-});
-
-// ---------------------------------------------------------------------------------
 // One entry
 
 async function renderShow(req, res, id, { status = 200 } = {}) {
@@ -96,10 +59,14 @@ async function renderShow(req, res, id, { status = 200 } = {}) {
   const reviewer = can(req.user, 'entries.review');
   const isOwn = entry.submittedBy === req.user.id;
   const waiting = ['pending_review', 'needs_changes'].includes(entry.status);
+  const card = await cardForEntry(entry, { user: req.user });
   res.status(status);
   return render(res, 'show', {
     title: `${entry.entryTypeLabel}: ${entry.projectName}`,
     entry,
+    card,
+    cardBack: entryHref(entry.id),
+    today: await staffToday(),
     isOwn,
     consentDetails,
     canReview: reviewer,
@@ -117,83 +84,13 @@ async function renderShow(req, res, id, { status = 200 } = {}) {
 
 router.get('/entries/:id', canView, (req, res) => renderShow(req, res, req.params.id));
 
-// Form field names carry the item's id: photo-<uuid> = approve | internal and
-// checkin-<id> = this | other. The service validates each value.
-function decisionsFrom(body) {
-  const photoDecisions = {};
-  const checkinChoices = {};
-  for (const [k, v] of Object.entries(body ?? {})) {
-    const photo = /^photo-([0-9a-fA-F-]{36})$/.exec(k);
-    if (photo) photoDecisions[photo[1].toLowerCase()] = v;
-    const checkin = /^checkin-(\d{1,16})$/.exec(k);
-    if (checkin) checkinChoices[checkin[1]] = v;
-  }
-  return { expectedVersion: body?.expectedVersion, photoDecisions, checkinChoices };
-}
-
-function approvedMessage(out) {
-  const parts = ['Approved. The check-ins it covers are done, and its numbers now count toward the results.'];
-  if (out.released.length) parts.push(`${out.released.length === 1 ? 'One check-in was' : `${out.released.length} check-ins were`} left to the other entry that covers it.`);
-  if (out.story.created) {
-    parts.push('A draft story was made from it. Polish and publish it from the project’s Stories tab.');
-    if (out.story.truncated) parts.push('The story was longer than 1500 characters, so the draft was shortened at a word; check its ending. The full text stays on the entry.');
-  } else if (out.story.reason === 'no_story_consent') {
-    parts.push('No story was made: nobody in this entry agreed to share their story.');
-  }
-  if (out.unreviewedPhotos) parts.push(`${out.unreviewedPhotos === 1 ? 'One photo' : `${out.unreviewedPhotos} photos`} arrived after you opened the entry; review ${out.unreviewedPhotos === 1 ? 'it' : 'them'} on the entry page.`);
-  parts.push(...fallbackSentences(out));
-  return parts.join(' ');
-}
-
-/**
- * What keeping a photo internal did to the website places that showed it, in the
- * words People & consent uses for the same fallback.
- * @param {{recordsChanged?: number, needsAttention?: number}} out
- */
-function fallbackSentences(out) {
-  const parts = [];
-  if (out.recordsChanged) parts.push(`${out.recordsChanged === 1 ? 'One place' : `${out.recordsChanged} places`} on the website that showed it now ${out.recordsChanged === 1 ? 'shows' : 'show'} another picture.`);
-  if (out.needsAttention) {
-    parts.push(
-      `${out.needsAttention === 1 ? 'One place' : `${out.needsAttention} places`} that used it could not be changed automatically. The public no longer sees the photo there, but please choose another picture for ${out.needsAttention === 1 ? 'it' : 'them'}.`,
-    );
-  }
-  return parts;
-}
-
-router.post('/entries/:id/approve', canReview, async (req, res) => {
-  const id = req.params.id;
-  try {
-    const out = await approveEntry(id, decisionsFrom(req.body), { req });
-    flash(req, 'success', approvedMessage(out));
-    return res.redirect(303, out.unreviewedPhotos ? entryHref(id) : '/admin/entries');
-  } catch (err) {
-    if (err instanceof ZodError) {
-      flash(req, 'error', 'Some of the choices were not valid. Please choose again.');
-      return res.redirect(303, entryHref(id));
-    }
-    if (!isUserFacing(err)) throw err;
-    flash(req, 'error', err.message);
-    return res.redirect(303, entryHref(id));
-  }
-});
+// The old "needs changes" page (brief 2.13): Send back is on the entry's review card.
+router.get('/entries/:id/needs-changes', canView, (req, res) => res.redirect(301, entryHref(encodeURIComponent(req.params.id))));
 
 // ---------------------------------------------------------------------------------
-// Needs changes, Reject and Withdraw: a written comment on a page of its own
+// Reject and Withdraw: a written reason on a page of its own
 
 const DECISIONS = {
-  'needs-changes': {
-    heading: 'Send this entry back for changes',
-    explain: 'The field worker sees your comment on their phone after the next sync, with a “Fix and resend” button. The entry stays out of the results until it is fixed and approved.',
-    field: 'comment',
-    label: 'What needs to change?',
-    help: 'Written for the field worker, for example “Please retake the classroom photo in daylight.” Up to 2000 characters.',
-    button: 'Send back for changes',
-    allowed: (e) => ['pending_review', 'needs_changes'].includes(e.status),
-    run: sendBack,
-    done: 'Sent back. The field worker will see your comment after their phone next syncs.',
-    to: () => '/admin/entries',
-  },
   reject: {
     heading: 'Reject this entry',
     explain: 'It will not count toward any results, its photos stay internal, and the check-ins it covers go back to due or overdue. The entry is kept for the record.',
@@ -205,11 +102,11 @@ const DECISIONS = {
     allowed: (e) => ['pending_review', 'needs_changes'].includes(e.status),
     run: rejectEntry,
     done: 'Rejected. Its check-ins are due or overdue again.',
-    to: () => '/admin/entries',
+    to: () => '/admin/projects/review',
   },
   withdraw: {
     heading: 'Withdraw this approved entry',
-    explain: 'Its numbers leave the results straight away, and the check-ins it covered go back to due or overdue. Photos and any story made from it stay as they are; to take a person’s photo or story off the website, record a consent withdrawal in People & consent.',
+    explain: 'Its numbers leave the results straight away, and the check-ins it covered go back to due or overdue. Photos and any story made from it stay as they are; to take a person’s photo or story off the website, open their consent record (from the photo or the story) and record a withdrawal.',
     field: 'reason',
     label: 'Why is it withdrawn?',
     help: 'For example “The attendance number was for the wrong month.” Kept in the activity history. Up to 2000 characters.',
@@ -228,7 +125,7 @@ const PHONE_VERSION_NOT_USED = 'The version from the phone that was waiting for 
 
 async function renderDecide(req, res, action, entry, { value = '', error = null } = {}) {
   if (error) res.status(422);
-  const closesConflict = action !== 'needs-changes' && entry.conflicts.length > 0;
+  const closesConflict = entry.conflicts.length > 0;
   return render(res, 'decide', { title: DECISIONS[action].heading, action, d: DECISIONS[action], entry, value, error, closesConflict });
 }
 

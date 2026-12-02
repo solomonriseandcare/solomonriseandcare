@@ -4,7 +4,7 @@
 // mfa_recovery_codes, so every rule below holds no matter which screen made the change.
 //
 // Secrets kept by this module and how:
-//   password       bcrypt hash (cost 12)
+//   password       bcrypt hash (cost 12), computed on a worker thread (passwordHash.js)
 //   TOTP secret    AES-256-GCM ciphertext under MFA_ENC_KEY, bound to the user id
 //   recovery code  SHA-256 hash; each code carries ~78 bits of randomness, so a fast
 //                  hash is enough (bcrypt would cost ~0.3 s per stored code per try)
@@ -13,13 +13,18 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomInt } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import bcrypt from 'bcryptjs';
+import * as passwordPool from './passwordHash.js';
+import * as throttle from './signInThrottle.js';
 import { generateSecret, generateURI, verifySync } from 'otplib';
 import QRCode from 'qrcode';
 import { z } from 'zod';
 import config, { ROOT_DIR } from '../config.js';
 import db from '../db.js';
-import { audit } from './audit.js';
+import { ipKeyGenerator } from 'express-rate-limit';
+import logger from '../logger.js';
+import { audit, hashIp } from './audit.js';
+import { sendEmail } from './email.js';
+import { EMAIL_CAPS, emailCapReached } from './emailCaps.js';
 import { getSetting } from './settings.js';
 import { ROLES } from '../middleware/roles.js';
 import { HttpError } from '../middleware/errors.js';
@@ -103,8 +108,31 @@ export function passwordProblem(password, { email } = {}) {
   return null;
 }
 
+// Every hash and compare runs on a worker thread (services/passwordHash.js), so a burst
+// of sign-in attempts cannot stall the pages everyone else is loading. When the pool is
+// full the check is refused at once with 503 rather than queued without end.
+function busy(err) {
+  if (err?.code !== 'busy') return err;
+  const out = new HttpError(503, 'busy', 'Signing in is busy right now. Please try again in a moment.');
+  out.headers = { 'Retry-After': '5' };
+  return out;
+}
+
+async function runHash(fn) {
+  try {
+    return await fn();
+  } catch (err) {
+    throw busy(err);
+  }
+}
+
 export function hashPassword(password) {
-  return bcrypt.hash(String(password), BCRYPT_COST);
+  return runHash(() => passwordPool.hash(String(password), BCRYPT_COST));
+}
+
+/** Does this password match the stored bcrypt hash? (Worker thread; 503 when busy.) */
+export function checkPassword(password, hash) {
+  return runHash(() => passwordPool.compare(String(password ?? ''), hash));
 }
 
 // A real hash to compare against when the email is unknown or the account cannot sign
@@ -112,8 +140,11 @@ export function hashPassword(password) {
 // reveal which emails have accounts (§15 "generic error messages").
 let dummyHash;
 async function burnPasswordCheck(password) {
-  dummyHash ??= await bcrypt.hash('srca-dummy-password-for-timing', BCRYPT_COST);
-  await bcrypt.compare(String(password ?? ''), dummyHash);
+  dummyHash ??= hashPassword('srca-dummy-password-for-timing').catch((err) => {
+    dummyHash = undefined; // a busy pool must not leave a rejected promise behind
+    throw err;
+  });
+  await checkPassword(password, await dummyHash);
 }
 
 // ---------------------------------------------------------------------------------
@@ -156,15 +187,6 @@ export async function getUserByEmail(email, q = db) {
   return toUser(await userQuery(q).where('u.email', normalizeEmail(email)).first());
 }
 
-/**
- * Every account for the Team screen (§9.11): roles, status, last sign-in, MFA on/off.
- * @returns {Promise<Array<ReturnType<typeof toUser>>>}
- */
-export async function listUsers() {
-  const rows = await userQuery().orderByRaw("u.status = 'disabled', lower(coalesce(u.display_name, u.email::text))");
-  return rows.map(toUser);
-}
-
 /** The signed-in user for loadUser: active accounts only, in the req.user shape. */
 export async function getSessionUser(id) {
   const user = await getUser(id);
@@ -194,9 +216,13 @@ export async function mfaRequired(user) {
 // Signing in
 
 /**
- * Check an email and password, applying the account lockout (§15: 5 failures lock the
- * account for 15 minutes, on top of the per-IP rate limit). Every outcome is audited;
- * the caller shows the same generic message for all failures.
+ * Check an email and password, applying the lockout (§15: 5 failures lock for 15
+ * minutes, on top of the per-IP rate limit). The lock is per account AND client
+ * address (services/signInThrottle.js): five wrong passwords from one address lock
+ * the account for that address, doubling with each new lock, while the owner on any
+ * other connection still signs in. On top of it, an account-wide ceiling (below) refuses
+ * new addresses once an account has had about 30 wrong passwords in a day. Every
+ * outcome is audited; the caller shows the same generic message for all failures.
  * @returns {Promise<{ok: true, user: object} | {ok: false}>}
  */
 export async function authenticate(email, password, req) {
@@ -214,24 +240,230 @@ export async function authenticate(email, password, req) {
     await audit(req, { action: 'auth.login_failure', entityType: 'user', entityId: row.id, reason: `account ${row.status}`, actorLabel: 'sign-in attempt' });
     return { ok: false };
   }
-  const attempt = await startAttempt(row.id);
-  if (!attempt.allowed) {
-    // Locked accounts still pay the bcrypt cost, so timing does not reveal the lock.
+  // The account-wide ceiling (below): past it, only addresses this account has signed
+  // in from before may try a password at all.
+  const ceiling = await passwordCeiling(row.id, req);
+  if (ceiling.refused) {
     await burnPasswordCheck(password);
-    await refusedAttempt(row.id, req);
+    await refusedAttempt(row.id, req, CEILING_REFUSED_REASON);
+    // A refused try makes sure the admins heard: the alert may have failed, or been held
+    // by the email cap, when the ceiling was reached. Idempotent, and once announced it
+    // costs two small reads.
+    await alertPasswordCeiling(row.id, req);
     return { ok: false };
   }
-  if (!(await bcrypt.compare(String(password ?? ''), row.password_hash))) {
-    await failAttempt(row.id, req, 'wrong password', attempt);
+  const key = throttle.passwordKey(row.id, req);
+  const attempt = throttle.claim(key);
+  if (!attempt.allowed) {
+    // Locked tries still pay the bcrypt cost, so timing does not reveal the lock.
+    await burnPasswordCheck(password);
+    await refusedAttempt(row.id, req, 'locked for this address');
     return { ok: false };
   }
-  // The password was right, so this try is not a failure. Nothing more is cleared: a
-  // run of wrong codes before it still counts, or someone holding the password could
-  // alternate it with code guesses forever. A completed sign-in clears the run.
-  await refundAttempt(row.id);
+  let right;
+  try {
+    right = await checkPassword(password, row.password_hash);
+  } catch (err) {
+    throttle.refund(key, attempt); // never checked, so not a failure
+    throw err;
+  }
+  if (!right) {
+    await audit(req, { action: 'auth.login_failure', entityType: 'user', entityId: row.id, reason: WRONG_PASSWORD_REASON, actorLabel: 'sign-in attempt' });
+    // Decided from a count taken now that this failure is written, never from
+    // ceiling.failures: that was read before the password check, and parallel tries all
+    // read it before the others wrote. The last of them to write always sees the total.
+    await alertPasswordCeiling(row.id, req);
+    if (attempt.lastTry && throttle.lockedUntil(key)) {
+      await audit(req, {
+        action: 'auth.lockout',
+        entityType: 'user',
+        entityId: row.id,
+        after: { lockedMinutes: Math.round((throttle.lockedUntil(key) - Date.now()) / 60000), scope: 'address' },
+        reason: `${throttle.MAX_FAILURES} wrong passwords from one address`,
+        actorLabel: 'system',
+      });
+    }
+    return { ok: false };
+  }
+  // The password was right, so this try is not a failure. The account-wide count of
+  // wrong codes is left alone: a run of wrong codes before it still counts, or someone
+  // holding the password could alternate it with code guesses forever. A completed
+  // sign-in clears both.
+  throttle.refund(key, attempt);
   return { ok: true, user: await getUser(row.id) };
 }
 
+// ---------------------------------------------------------------------------------
+// The account-wide ceiling on wrong passwords (verification item 7)
+//
+// The per-address lock above lets each new address start at zero, and a field-only
+// account may sign in with its password alone (DECISIONS §38), so a bot with many
+// addresses could keep guessing one account's password. On top of the per-address lock:
+//
+//   count      wrong passwords for this account in the last 24 hours, from every address,
+//              since its last completed sign-in: the audit_log rows authenticate already
+//              writes (auth.login_failure, reason 'wrong password'), so the count lives
+//              in the database and holds across instances and restarts. No new column.
+//   ceiling    at ACCOUNT_PASSWORD_CEILING (30) or more, a password from an address this
+//              account has never completed a sign-in from is refused without being
+//              checked (audited as a refused try, which does not add to the count).
+//              Addresses with an auth.login_success row for this account keep working,
+//              under their own per-address lock; IPv6 is matched by its /56 network, as
+//              the per-address lock does (after.ipHash on the success row, hidden on
+//              Activity).
+//   clears     on a completed sign-in (a known address, or accepting a new invite from
+//              Team, which is also how a password is reset), or as the failures age
+//              past 24 hours.
+//   alert      when an account is at the ceiling, one auth.lockout row (scope
+//              'account') and one email to every active admin, at most once per account
+//              per 24 hours and per run (a sign-in starts a new run). Every wrong
+//              password counts again after writing its own failure, and every refused
+//              try checks too, so a burst of parallel tries cannot pass 30 unannounced;
+//              an advisory lock makes them agree on one alert. When every admin's email
+//              was over its hourly cap (emailCaps.js), the row says so (emailsHeld) and
+//              the alert is tried again on a try after that hour.
+//
+// It applies to every account; staff accounts also have their sign-in code, but their
+// password is still worth protecting from guessing.
+
+/** Wrong passwords for one account, across all addresses, in CEILING_HOURS (about 30; see above). */
+export const ACCOUNT_PASSWORD_CEILING = 30;
+export const CEILING_HOURS = 24;
+const WRONG_PASSWORD_REASON = 'wrong password';
+export const CEILING_REFUSED_REASON = 'too many wrong passwords for this account: refused from an address it has never signed in from';
+
+/** Salted hash of the client's network (IPv4 address, IPv6 /56), as the per-address lock groups them. */
+function networkHash(req) {
+  return req?.ip ? hashIp(ipKeyGenerator(req.ip)) : null;
+}
+
+/**
+ * Wrong passwords for this account in the last CEILING_HOURS since its last completed
+ * sign-in, and whether a password from this request's address is refused.
+ * @returns {Promise<{failures: number, refused: boolean}>}
+ */
+export async function passwordCeiling(userId, req) {
+  const failures = await wrongPasswords(userId);
+  if (failures < ACCOUNT_PASSWORD_CEILING) return { failures, refused: false };
+  return { failures, refused: !(await knownAddress(userId, req)) };
+}
+
+// The account's last completed sign-in (or none): a run of failures, and its alert,
+// start after it.
+const LAST_SIGN_IN = `coalesce((select max(s.at) from audit_log s
+                                where s.entity_type = 'user' and s.entity_id = ? and s.action = 'auth.login_success'), '-infinity')`;
+
+/** Wrong passwords for this account in the last CEILING_HOURS, since its last completed sign-in. */
+async function wrongPasswords(userId, conn = db) {
+  const id = String(userId);
+  const { rows } = await conn.raw(
+    `select count(*)::int as n
+       from audit_log f
+      where f.entity_type = 'user' and f.entity_id = ? and f.action = 'auth.login_failure' and f.reason = ?
+        and f.at > now() - make_interval(hours => ?)
+        and f.at > ${LAST_SIGN_IN}`,
+    [id, WRONG_PASSWORD_REASON, CEILING_HOURS, id],
+  );
+  return rows[0].n;
+}
+
+// A held alert (every admin's email over the sign_in_alert cap) is retried after the
+// cap's own window.
+const HELD_ALERT_HOURS = EMAIL_CAPS.sign_in_alert.perAddress.hours;
+
+/**
+ * Has this run of failures been announced: an auth.lockout row (scope 'account') since
+ * the account's last completed sign-in, within CEILING_HOURS? A row whose emails were
+ * all held back by the cap counts for HELD_ALERT_HOURS only.
+ */
+async function ceilingAnnounced(userId, conn = db) {
+  const id = String(userId);
+  const { rows } = await conn.raw(
+    `select exists (
+       select 1 from audit_log l
+        where l.entity_type = 'user' and l.entity_id = ? and l.action = 'auth.lockout' and l.after ->> 'scope' = 'account'
+          and l.at > now() - make_interval(hours => ?)
+          and l.at > ${LAST_SIGN_IN}
+          and (coalesce(l.after ->> 'emailsHeld', 'false') <> 'true' or l.at > now() - make_interval(hours => ?))
+     ) as announced`,
+    [id, CEILING_HOURS, id, HELD_ALERT_HOURS],
+  );
+  return rows[0].announced;
+}
+
+/** Has this account ever completed a sign-in from this request's address (or IPv6 network)? */
+async function knownAddress(userId, req) {
+  const exact = req?.ip ? hashIp(req.ip) : null;
+  const network = networkHash(req);
+  if (!exact && !network) return false;
+  const row = await db('audit_log')
+    .where({ entity_type: 'user', entity_id: String(userId) })
+    .where('action', 'auth.login_success')
+    .where((q) => q.where('ip_hash', exact).orWhereRaw("after ->> 'ipHash' = ?", [network]))
+    .first('id');
+  return Boolean(row);
+}
+
+/**
+ * If the account is at the ceiling and this run has not been announced (ceilingAnnounced),
+ * audit it and email every active admin. Safe to call on any try: it counts for itself,
+ * after the caller's failure is written, and an advisory lock makes parallel callers
+ * agree on one alert. Never throws (a sign-in answer must not depend on an email).
+ */
+export async function alertPasswordCeiling(userId, req) {
+  try {
+    if ((await wrongPasswords(userId)) < ACCOUNT_PASSWORD_CEILING) return;
+    if (await ceilingAnnounced(userId)) return; // the usual answer on a refused try, without the lock
+    const recipients = await db.transaction(async (trx) => {
+      await trx.raw('select pg_advisory_xact_lock(hashtext(?), ?)', ['srca-password-ceiling', Number(userId)]);
+      // Again under the lock: a parallel try may have announced it, or a sign-in cleared it.
+      if (await ceilingAnnounced(userId, trx)) return null;
+      if ((await wrongPasswords(userId, trx)) < ACCOUNT_PASSWORD_CEILING) return null;
+      const { rows: admins } = await trx.raw(
+        `select distinct u.email::text as email
+           from users u join user_roles ur on ur.user_id = u.id join roles r on r.id = ur.role_id
+          where u.status = 'active' and r.key = ?`,
+        [ROLES.ADMIN],
+      );
+      // An admin over the hourly cap would get nothing (sendEmail answers 'capped'). When
+      // that is every admin, the row says the emails were held, so a later try sends them.
+      const open = [];
+      for (const { email } of admins) if (!(await emailCapReached('sign_in_alert', email, trx))) open.push(email);
+      const held = admins.length > 0 && open.length === 0;
+      await audit(
+        req,
+        {
+          action: 'auth.lockout',
+          entityType: 'user',
+          entityId: userId,
+          after: { scope: 'account', ceiling: ACCOUNT_PASSWORD_CEILING, hours: CEILING_HOURS, adminsEmailed: open.length, ...(held ? { emailsHeld: true } : {}) },
+          reason: `${ACCOUNT_PASSWORD_CEILING} wrong passwords for this account within ${CEILING_HOURS} hours: addresses it has never signed in from are refused until it signs in`,
+          actorLabel: 'system',
+        },
+        trx,
+      );
+      return open;
+    });
+    if (!recipients?.length) return;
+    const user = await getUser(userId);
+    for (const email of recipients) {
+      await sendEmail({
+        to: email,
+        templateKey: 'sign_in_alert',
+        data: { name: user?.displayName ?? `account ${userId}`, count: ACCOUNT_PASSWORD_CEILING, hours: CEILING_HOURS, link: `${config.publicBaseUrl}/admin/team` },
+        related: { type: 'user', id: Number(userId) },
+      });
+    }
+  } catch (err) {
+    logger.error({ err: { name: err?.name, message: err?.message }, userId }, 'sign-in: could not send the password ceiling alert');
+  }
+}
+
+// The account-wide lock below (users.failed_logins / locked_until) counts wrong sign-in
+// codes and recovery codes. Reaching the code step takes the right password, so only
+// someone who has it can add to this count; wrong passwords are counted per address
+// instead (signInThrottle.js), so a stranger cannot lock the owner out.
+//
 // The lockout counts each try *before* the secret is checked (startAttempt), not after
 // it fails. Checking first and counting afterwards let every request already in flight
 // read "not locked": ten parallel guesses were all checked against a limit of five.
@@ -245,7 +477,7 @@ export async function authenticate(email, password, req) {
 // has run out, the next try starts a new run at 1.
 
 /**
- * Claim one password, code or recovery-code try for this account.
+ * Claim one sign-in code or recovery-code try for this account.
  * @returns {Promise<{allowed: boolean, lastTry: boolean}>} allowed false → locked (do
  *   not check the secret); lastTry → this try reached the limit and set the lock
  */
@@ -276,15 +508,14 @@ export async function refundAttempt(userId) {
   );
 }
 
-/** Audit a try refused because the account is locked (it was never checked). */
-export async function refusedAttempt(userId, req) {
-  await audit(req, { action: 'auth.login_failure', entityType: 'user', entityId: userId, reason: 'account locked', actorLabel: 'sign-in attempt' });
+/** Audit a try refused because of a lock (it was never checked). */
+export async function refusedAttempt(userId, req, reason = 'account locked') {
+  await audit(req, { action: 'auth.login_failure', entityType: 'user', entityId: userId, reason, actorLabel: 'sign-in attempt' });
 }
 
 /**
- * Record a wrong password or code (already counted by startAttempt). Wrong MFA codes
- * count too: by then the attacker has the password, and the lock is what keeps them
- * from walking the code space.
+ * Record a wrong code (already counted by startAttempt). By then the person has the
+ * password, and the lock is what keeps them from walking the code space.
  * @param {{lastTry: boolean}} attempt what startAttempt returned for this try
  * @returns {Promise<{locked: boolean}>}
  */
@@ -323,6 +554,40 @@ export async function clearFailures(userId) {
     .update({ failed_logins: 0, locked_until: null });
 }
 
+// MFA re-checks (requireRecentMfa) by someone already signed in are counted per
+// session, never against the account: the account-wide lock above must not stop a
+// signed-in admin from confirming their code, and nothing a stranger does can add to a
+// session's count. Five wrong codes end the session (routes/auth.js), so someone
+// holding a borrowed or stolen session cannot keep guessing.
+
+/** Claim one re-check try for this session; see signInThrottle.claim. */
+export function startRecheck(req) {
+  return throttle.claim(throttle.recheckKey(req));
+}
+
+/** Forget this session's re-check failures (a right code, or the session ended). */
+export function clearRecheck(req) {
+  throttle.clear(throttle.recheckKey(req));
+}
+
+/**
+ * Audit a wrong re-check code; on the try that reached the limit, the lockout too.
+ * @returns {Promise<{endSession: boolean}>}
+ */
+export async function failRecheck(userId, req, reason, attempt) {
+  await audit(req, { action: 'auth.login_failure', entityType: 'user', entityId: userId, reason, actorLabel: 'sign-in attempt' });
+  if (!attempt?.lastTry) return { endSession: false };
+  await audit(req, {
+    action: 'auth.lockout',
+    entityType: 'user',
+    entityId: userId,
+    after: { scope: 'session' },
+    reason: `${throttle.MAX_FAILURES} wrong codes while confirming a sign-in: that session was ended`,
+    actorLabel: 'system',
+  });
+  return { endSession: true };
+}
+
 /**
  * The database half of a completed sign-in: clear the failure counter, stamp
  * last_login_at, audit auth.login_success. The session half is in routes/auth.js.
@@ -331,8 +596,12 @@ export async function clearFailures(userId) {
  * @param {'password'|'password+code'|'password+recovery_code'|'invite'|'invite+code'} method
  */
 export async function recordLogin(userId, req, method) {
+  if (req) throttle.clear(throttle.passwordKey(userId, req));
   await db('users').where('id', userId).update({ failed_logins: 0, locked_until: null, last_login_at: db.fn.now() });
-  await audit(req, { action: 'auth.login_success', entityType: 'user', entityId: userId, actorUserId: userId, after: { method } });
+  // ipHash: the client's network (IPv6 /56), so the password ceiling knows this place
+  // again (Activity never shows it).
+  const ipHash = networkHash(req);
+  await audit(req, { action: 'auth.login_success', entityType: 'user', entityId: userId, actorUserId: userId, after: { method, ...(ipHash ? { ipHash } : {}) } });
 }
 
 // ---------------------------------------------------------------------------------
@@ -546,12 +815,11 @@ export async function resetMfa(userId, req) {
  * half-way through sign-in (sess.pending.userId). Their next request is signed out;
  * a phone's next sync gets 401 (§10.10).
  */
-async function deleteSessions(q, userId) {
+async function deleteSessions(q, userId, { exceptSid } = {}) {
   const id = String(userId);
-  const { rowCount } = await q.raw(
-    `delete from "session" where sess ->> 'userId' = ? or sess -> 'pending' ->> 'userId' = ?`,
-    [id, id],
-  );
+  const { rowCount } = exceptSid
+    ? await q.raw(`delete from "session" where (sess ->> 'userId' = ? or sess -> 'pending' ->> 'userId' = ?) and sid <> ?`, [id, id, String(exceptSid)])
+    : await q.raw(`delete from "session" where sess ->> 'userId' = ? or sess -> 'pending' ->> 'userId' = ?`, [id, id]);
   return rowCount ?? 0;
 }
 
@@ -910,4 +1178,186 @@ export async function acceptInvite(token, { displayName, password }, req) {
     }
     return after;
   });
+}
+
+// ---------------------------------------------------------------------------------
+// Settings → Your account and Team's Edit details (brief §2.6, §2.11)
+
+/** A phone number as people write it: digits, spaces and + ( ) - . / (db CHECK users_phone_check). */
+export const PHONE_PATTERN = /^[0-9+()./ -]{3,40}$/;
+export const phoneSchema = z.preprocess(
+  (v) => (typeof v === 'string' ? (v.trim() === '' ? null : v.trim()) : v),
+  z.string().regex(PHONE_PATTERN, 'Use digits, spaces and + ( ) - only, like +677 745 1123.').nullable(),
+);
+const displayNameSchema = z.string({ error: 'Enter a name.' }).trim().min(1, 'Enter a name.').max(120, 'A name is at most 120 characters.');
+
+/**
+ * The app a request is to, for "Last active": 'admin' for the staff site and its API,
+ * 'field' for the field app and its API, null for anything else.
+ * @param {string} path
+ * @returns {'admin'|'field'|null}
+ */
+export function lastSeenAppFor(path) {
+  const p = String(path ?? '');
+  if (/^\/(api\/)?admin(\/|$)/.test(p)) return 'admin';
+  if (/^\/(api\/)?field(\/|$)/.test(p)) return 'field';
+  return null;
+}
+
+const SEEN_EVERY_MS = 5 * 60_000;
+
+/** passwordProblem's codes in words (the same rules as choosing a password at sign-up). */
+const PASSWORD_PROBLEM_WORDS = Object.freeze({
+  too_short: `Your new password needs at least ${PASSWORD_MIN_LENGTH} characters.`,
+  too_long: 'Your new password is too long. Use a shorter passphrase.',
+  too_common: 'That password is too common or too easy to guess. Try a few unrelated words together.',
+});
+
+/**
+ * Note when someone was last active and where (Team → People "Last active"), at most
+ * once every 5 minutes per session and app, remembered in the session so there is no
+ * extra read. Never throws: a missed stamp is not worth a failed page.
+ * @param {import('express').Request} req
+ * @param {{id: number}} user
+ */
+export async function touchLastSeen(req, user) {
+  const app = lastSeenAppFor(req.originalUrl?.split('?')[0] ?? req.path);
+  if (!app || !req.session || !user?.id) return;
+  const seen = req.session.seen;
+  if (seen?.app === app && Date.now() - seen.at < SEEN_EVERY_MS) return;
+  req.session.seen = { app, at: Date.now() };
+  try {
+    await db('users').where({ id: user.id }).update({ last_seen_at: db.fn.now(), last_seen_app: app });
+  } catch (err) {
+    req.log?.warn?.({ err: { code: err?.code, message: err?.message } }, 'last active not recorded');
+  }
+}
+
+/**
+ * Change a name and phone (anyone, for themselves: Settings → Your account), or also an
+ * email (an admin, for someone else: Team → Edit details). Audits user.update with the
+ * changed column names, and the name and email before and after when they change; never
+ * the phone number itself (personal data the log doesn't need).
+ * @param {number} userId
+ * @param {{displayName?: string, email?: string, phone?: string|null}} patch
+ * @param {import('express').Request|null} req
+ * @param {{byAdmin?: boolean, reason?: string}} [opts]
+ * @returns {Promise<{changed: boolean}>}
+ */
+export async function updateUserDetails(userId, patch, req, { byAdmin = false, reason } = {}) {
+  const shape = { displayName: displayNameSchema.optional(), phone: phoneSchema.optional() };
+  if (byAdmin) shape.email = z.string({ error: 'Enter their email address.' }).trim().toLowerCase().min(1, 'Enter their email address.').max(254, 'That email address is too long.').pipe(z.email('Enter a full email address, like name@example.org.')).optional();
+  const data = z.object(shape).parse(patch ?? {});
+  return db.transaction(async (trx) => {
+    const before = await trx('users').where({ id: userId }).forUpdate().first('id', 'email', 'display_name', 'phone', 'status');
+    if (!before) throw new HttpError(404, 'not_found', 'That person was not found.');
+    const cols = {};
+    if (data.displayName !== undefined && data.displayName !== (before.display_name ?? '')) cols.display_name = data.displayName;
+    if (data.phone !== undefined && (data.phone ?? null) !== (before.phone ?? null)) cols.phone = data.phone;
+    if (data.email !== undefined && normalizeEmail(data.email) !== normalizeEmail(before.email)) {
+      if (before.status === 'invited') throw new HttpError(409, 'invited_email', 'They haven’t accepted the invite yet. Withdraw it and invite the right address instead.', { field: 'email' });
+      const taken = await trx('users').where('email', normalizeEmail(data.email)).whereNot('id', userId).first('id');
+      if (taken) throw new HttpError(409, 'email_taken', 'Someone else already signs in with that email address.', { field: 'email' });
+      cols.email = normalizeEmail(data.email);
+    }
+    if (!Object.keys(cols).length) return { changed: false };
+    await trx('users').where({ id: userId }).update(cols);
+    const b = {};
+    const a = {};
+    if (cols.display_name !== undefined) [b.displayName, a.displayName] = [before.display_name, cols.display_name];
+    if (cols.email !== undefined) [b.email, a.email] = [before.email, cols.email];
+    await audit(req, { action: 'user.update', entityType: 'user', entityId: userId, reason: reason ?? null, before: Object.keys(b).length ? b : null, after: { changed: Object.keys(cols), ...a } }, trx);
+    // Invites are found by address: a sign-up link still open for the old address would,
+    // once used, make a second account there with this person's roles (acceptInvite
+    // creates the account when no one signs in with that address any more). It stops
+    // working now, in the same transaction; send a new invite to the new address.
+    if (cols.email !== undefined) {
+      await endOpenInvites(trx, req, { id: userId, email: before.email }, { reason: 'Their email address was changed' });
+    }
+    return { changed: true };
+  });
+}
+
+/**
+ * Change your own password (Settings → Your account). The current password is checked
+ * like a sign-in: on the worker thread (503 when busy), and a wrong one is counted on
+ * the same per account and address counter as a wrong password at sign-in
+ * (signInThrottle.js), so five lock this account for this address (doubling, like
+ * sign-in) and never the account everywhere: the account-wide lock counts codes only.
+ * The new one must pass the same rules as at sign-up, and every other session of the
+ * person ends (this one stays).
+ * Errors: 423 locked, 400 password_wrong (field current), 422 password_* (field password).
+ * @param {number} userId
+ * @param {{current: string, next: string}} input
+ * @param {import('express').Request} req
+ * @returns {Promise<{sessionsEnded: number}>}
+ */
+export async function changePassword(userId, { current, next }, req) {
+  const row = await db('users').where({ id: userId, status: 'active' }).first('id', 'email', 'password_hash');
+  if (!row?.password_hash) throw new HttpError(404, 'not_found', 'That account was not found.');
+  const key = throttle.passwordKey(userId, req);
+  const lockedError = () => {
+    const minutes = Math.max(1, Math.ceil(((throttle.lockedUntil(key) ?? Date.now()) - Date.now()) / 60000));
+    return new HttpError(423, 'locked', `Too many wrong tries. Wait ${minutes} minutes, then try again.`, { field: 'current' });
+  };
+  const attempt = throttle.claim(key);
+  if (!attempt.allowed) {
+    await burnPasswordCheck(current);
+    await refusedAttempt(userId, req, 'locked for this address (change password)');
+    throw lockedError();
+  }
+  let right;
+  try {
+    right = await checkPassword(current, row.password_hash);
+  } catch (err) {
+    throttle.refund(key, attempt); // never checked, so not a failure
+    throw err;
+  }
+  if (!right) {
+    await audit(req, { action: 'auth.login_failure', entityType: 'user', entityId: userId, reason: 'wrong current password (change password)', actorLabel: 'sign-in attempt' });
+    if (attempt.lastTry && throttle.lockedUntil(key)) {
+      await audit(req, {
+        action: 'auth.lockout',
+        entityType: 'user',
+        entityId: userId,
+        after: { lockedMinutes: Math.round((throttle.lockedUntil(key) - Date.now()) / 60000), scope: 'address' },
+        reason: `${throttle.MAX_FAILURES} wrong passwords from one address`,
+        actorLabel: 'system',
+      });
+      throw lockedError();
+    }
+    throw new HttpError(400, 'password_wrong', 'That isn’t your current password.', { field: 'current' });
+  }
+  throttle.refund(key, attempt);
+  const problem = passwordProblem(next, { email: row.email });
+  if (problem) throw new HttpError(422, `password_${problem}`, PASSWORD_PROBLEM_WORDS[problem], { field: 'password' });
+  if (await checkPassword(next, row.password_hash)) {
+    throw new HttpError(422, 'password_same', 'Choose a password different from your current one.', { field: 'password' });
+  }
+  const hash = await hashPassword(next);
+  return db.transaction(async (trx) => {
+    await trx('users').where({ id: userId }).update({ password_hash: hash });
+    const sessionsEnded = await deleteSessions(trx, userId, { exceptSid: req?.sessionID });
+    await audit(req, { action: 'user.password_change', entityType: 'user', entityId: userId, actorUserId: userId, after: { sessionsEnded } }, trx);
+    return { sessionsEnded };
+  });
+}
+
+/**
+ * Move the sign-in code app to a new phone (Settings → Your account): the new secret
+ * replaces the old one once a code from the new phone proves it. Recovery codes stay.
+ * Put requireRecentMfa in front of the route.
+ * @returns {Promise<{ok: boolean}>}
+ */
+export async function moveMfaApp(userId, secretEnc, code, req) {
+  const secret = decryptSecret(secretEnc, userId);
+  const step = totpStep(secret, code);
+  if (step === null) return { ok: false };
+  await db.transaction(async (trx) => {
+    const row = await trx('users').where({ id: userId, mfa_enabled: true }).forUpdate().first('id');
+    if (!row) throw new HttpError(409, 'mfa_not_enabled', 'Set up your sign-in code app first: you will be asked the next time you sign in.');
+    await trx('users').where({ id: userId }).update({ mfa_secret_enc: secretEnc, mfa_last_step: step });
+    await audit(req, { action: 'mfa.change_app', entityType: 'user', entityId: userId, actorUserId: userId, after: { mfaEnabled: true } }, trx);
+  });
+  return { ok: true };
 }

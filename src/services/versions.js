@@ -596,15 +596,3 @@ export async function getDraft(kind, recordId, { trx } = {}) {
     .first('v.*');
   return toVersion(cfg, row);
 }
-
-/**
- * One version by id (Preview of an earlier version), or null.
- * @param {keyof typeof KIND_CONFIG} kind
- * @param {number|string} versionId
- */
-export async function getVersion(kind, versionId) {
-  const cfg = configFor(kind);
-  const vid = z.coerce.number().int().positive().safeParse(versionId);
-  if (!vid.success) return null;
-  return toVersion(cfg, await db(cfg.versionsTable).where({ id: vid.data }).first());
-}

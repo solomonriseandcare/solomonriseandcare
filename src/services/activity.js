@@ -29,9 +29,18 @@ import { z } from 'zod';
 import config from '../config.js';
 import db from '../db.js';
 import { TABLES_BY_NAME } from '../admin/tables.js';
+import { adminLinks } from '../admin/nav.js';
+import { can } from '../middleware/roles.js';
+import logger from '../logger.js';
 import { startOfDayIn } from './holidays.js';
 import { getSetting } from './settings.js';
+import { entryDetail } from './activity-detail.js';
+import * as websiteUndoService from './website-undo.js';
 import {
+  ACTIVITY_GROUPS,
+  ROUTINE_ACTIONS,
+  actionsInGroup,
+  groupOfAction,
   ACTIVITY_AREAS,
   ENTITY_KINDS,
   actionLabel,
@@ -49,6 +58,7 @@ import {
   tableForType,
   typesMatching,
 } from './activity-labels.js';
+import { dateTimeFormat } from '../admin/format.js';
 
 export const ACTIVITY_PAGE_SIZE = 50;
 
@@ -62,23 +72,27 @@ export const ACTIVITY_PAGE_SIZE = 50;
 export const COVERAGE = Object.freeze({
   recorded: Object.freeze([
     'Signing in, sign-in codes and recovery codes',
-    'Team changes: invites, roles, disabling accounts, signing out devices',
-    'Publishing, approving and sending back website text, images, lists, documents, photos and files',
-    'Map pins, stories, business profiles and the numbers we count',
-    'Projects, check-in plans, templates, skipped check-ins and project tags',
-    'Decisions on field entries (approve, send back, reject, withdraw, corrections)',
+    'Team changes: invites, roles, disabling accounts, signing out devices, names, emails and phones',
+    'Password changes and moving the sign-in code app',
+    'Field app help replies, and whether a message is answered',
+    'Publishing and undoing website text, images, lists and documents, and changes to automatic emails',
+    'Projects, project tags, indicators, stories and business profiles',
+    'Decisions on field entries and their photos (approve, send back, reject, withdraw, corrections)',
     'Consent records, linked photos and withdrawals',
-    'CRM records, contacts, status and owner changes, email replies sent and spreadsheet downloads',
+    'Contacts in Inquiries: changes, status, merges, email replies sent and spreadsheet downloads',
     'University board problems, scoring, decisions, milestones, progress reports and releases',
     'Settings changes',
-    'Every change made on the Data screen',
+    'Every change made in Data → Tables',
+    'From before the redesign: map pins, check-in plans and their templates',
   ]),
   notRecorded: Object.freeze([
     { what: 'Drafts saved before they are published', where: 'Each text’s “See earlier versions” in Website' },
-    { what: 'New CRM notes, and calls or meetings as they are logged (later edits to a note are recorded)', where: 'The record’s timeline in People → CRM records' },
-    { what: 'New inquiries sent from the website', where: 'People → CRM records' },
-    { what: 'Field entries as they arrive from phones (decisions on them are recorded)', where: 'Projects → Field entries' },
-    { what: 'Emails the system sends', where: 'Administration → Advanced tools → Data → Emails sent (kept 180 days)' },
+    { what: 'New notes on a contact, and calls or meetings as they are logged (later edits to a note are recorded)', where: 'The contact’s history in Inquiries → Contacts' },
+    { what: 'New inquiries sent from the website', where: 'Inquiries → Messages' },
+    { what: 'Field entries as they arrive from phones (decisions on them are recorded)', where: 'Projects → To review' },
+    { what: 'Emails the system sends', where: 'Data → Tables → Emails sent (kept 180 days)' },
+    { what: 'Field app help messages as they arrive (replies to them are recorded)', where: 'Team → Field app help' },
+    { what: 'Each person’s own notification and display choices', where: 'Settings' },
     { what: 'Someone opening or reading a page', where: 'Not recorded anywhere' },
   ]),
 });
@@ -127,7 +141,7 @@ export function timeFormatters(timeZone) {
     second: '2-digit',
     timeZoneName: 'short',
   });
-  const short = new Intl.DateTimeFormat('en-US', { timeZone, dateStyle: 'medium', timeStyle: 'short' });
+  const short = dateTimeFormat(timeZone);
   const day = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', dateStyle: 'medium' });
   return {
     timeZone,
@@ -159,6 +173,8 @@ const DAY_MESSAGE = 'Choose a day that exists, written year-month-day, for examp
 // One schema per field, so a field that parses is still applied (and named in the
 // summary) when another one is refused.
 const FIELD_SCHEMAS = {
+  // A chip: website, projects, inquiries or team (brief §2.8). None = Everything.
+  group: optional(z.enum(ACTIVITY_GROUPS.map((g) => g.key), 'Choose what to show from the list.')),
   // A staff account's number, or the stored label of someone who is not one.
   who: optional(z.string().max(120, WHO_MESSAGE)),
   // One action, a whole area as "area:<key>", or every action of one family as
@@ -183,7 +199,7 @@ const filterSchema = z.object(FIELD_SCHEMAS).superRefine((f, ctx) => {
 });
 
 /** Every key the list reads from its address, in the order links write them. */
-export const FILTER_KEYS = Object.freeze(['who', 'what', 'entityType', 'entityId', 'from', 'to']);
+export const FILTER_KEYS = Object.freeze(['group', 'who', 'what', 'entityType', 'entityId', 'from', 'to']);
 
 const pageSchema = z.coerce.number().int().min(1).max(1_000_000).catch(1);
 
@@ -272,6 +288,10 @@ function whoTarget(who) {
  * @param {string} timeZone
  */
 export function applyActivityFilter(qb, f, timeZone) {
+  if (f.group !== undefined) qb.whereIn('a.action', actionsInGroup(f.group));
+  // Everything leaves routine sign-ins and sign-outs out (they were most of the list);
+  // asking for them under What happened, or for one item, still finds them.
+  if (f.group === undefined && f.what === undefined && f.entityType === undefined) qb.whereNotIn('a.action', ROUTINE_ACTIONS);
   if (f.who !== undefined) {
     const w = whoTarget(f.who);
     if (w.userId !== undefined) qb.where('a.actor_user_id', w.userId);
@@ -438,7 +458,7 @@ async function distinctLogValues(column) {
 function namedItem(type, id) {
   const kind = kindForType(type);
   if (kind === 'setting') return fieldLabel(id);
-  if (kind === 'crm_export') return valueLabel('export', id) ?? fieldLabel(id);
+  if (kind === 'crm_export' || kind === 'data_export') return valueLabel('export', id) ?? fieldLabel(id);
   return null;
 }
 
@@ -467,9 +487,13 @@ function actorOf(r) {
  * @param {ReturnType<typeof parseActivityFilters>['filters']} filters
  * @param {{page?: number, timeZone?: string, pageSize?: number}} [opts]
  */
-export async function listActivity(filters, { page = 1, timeZone, pageSize = ACTIVITY_PAGE_SIZE } = {}) {
+export async function listActivity(filters, { page = 1, timeZone, pageSize = ACTIVITY_PAGE_SIZE, user } = {}) {
   const tz = timeZone ?? (await staffTimeZone());
-  const base = applyActivityFilter(db('audit_log as a'), filters, tz);
+  // Editors see website changes only (activity.website); everything else is admins'.
+  const scope = user === undefined ? 'all' : scopeFor(user);
+  if (!scope) return { total: 0, page: 1, pageCount: 1, rows: [] };
+  const f = scope === 'website' ? { group: 'website' } : filters;
+  const base = applyActivityFilter(db('audit_log as a'), f, tz);
   const { n } = await base.clone().count({ n: '*' }).first();
   const total = Number(n);
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
@@ -478,7 +502,51 @@ export async function listActivity(filters, { page = 1, timeZone, pageSize = ACT
   return { total, page: current, pageCount, rows };
 }
 
-/** One page of list rows, newest first, in plain words (never before, after or ip_hash). */
+/**
+ * How much of the Activity history someone sees: 'all' (audit.view, admins), 'website'
+ * (activity.website, editors: website changes only, with Undo) or null (nothing).
+ * @returns {'all'|'website'|null}
+ */
+export function scopeFor(user) {
+  if (can(user, 'audit.view')) return 'all';
+  if (can(user, 'activity.website')) return 'website';
+  return null;
+}
+
+/** "John Kiko" → "JK"; "System" → "S". */
+export function initialsOf(text) {
+  const words = String(text ?? '').replace(/[^\p{L}\p{N}\s@.]/gu, ' ').split(/[\s@.]+/).filter(Boolean);
+  if (!words.length) return '?';
+  return (words.length === 1 ? words[0].slice(0, 2) : `${words[0][0]}${words.at(-1)[0]}`).toUpperCase();
+}
+
+/**
+ * An automatic email's words are website text blocks published like any other
+ * (content.publish), but staff change them in Inquiries → Automatic emails, so Activity
+ * names them so (R-5). Only the words change: the action, its Website chip filter and
+ * Undo stay as they are.
+ */
+const EMAIL_WORDING_LABELS = Object.freeze({
+  'content.publish': 'Changed an automatic email’s wording',
+  'content.restore': 'Restored earlier wording of an automatic email',
+  'content.undo': 'Undid a change to an automatic email’s wording',
+});
+const EMAIL_WORDING_AREA = Object.freeze({ key: 'crm', label: 'Inquiries' });
+
+/** Which of these rows' website text blocks are an automatic email's words. */
+async function emailBlockIds(rows) {
+  const ids = [
+    ...new Set(rows.filter((r) => EMAIL_WORDING_LABELS[r.action] && kindForType(r.entity_type) === 'content_block' && /^\d{1,15}$/.test(String(r.entity_id ?? ''))).map((r) => Number(r.entity_id))),
+  ];
+  if (!ids.length) return new Set();
+  const found = await db('content_blocks').whereIn('id', ids).whereLike('key', 'emails.%').pluck('id');
+  return new Set(found.map(String));
+}
+
+/** The name a change recorded for its item (label, name or title, after then before). */
+const STORED_NAME_SQL = `nullif(btrim(coalesce(a.after->>'label', a.before->>'label', a.after->>'name', a.before->>'name', a.after->>'title', a.before->>'title')), '') as stored_name`;
+
+/** One page of list rows, newest first, in plain words (never before, after or ip_hash beyond the item's name). */
 async function listRows(qb, limit, offset) {
   const rows = await qb
     .leftJoin('users as u', 'u.id', 'a.actor_user_id')
@@ -500,22 +568,87 @@ async function listRows(qb, limit, offset) {
       'u.display_name as actor_name',
       'u.email as actor_email',
       'u.status as actor_status',
+      // Only the item's own name from the snapshot, never the rest of it (FA-8): "Changed
+      // a project tag: Clean water", not "… Project tag 5", even after it was deleted.
+      db.raw(STORED_NAME_SQL),
     );
+  const [titles, emailBlocks] = await Promise.all([itemTitles(rows), emailBlockIds(rows)]);
   return rows.map((r) => {
-    const what = actionLabel(r.action);
+    const emailWording = emailBlocks.has(String(r.entity_id)) ? EMAIL_WORDING_LABELS[r.action] : null;
+    const what = emailWording ? { label: emailWording, known: true, area: EMAIL_WORDING_AREA } : actionLabel(r.action);
+    const actor = actorOf(r);
+    const title = titles.get(`${kindForType(r.entity_type) ?? r.entity_type}\u0000${r.entity_id}`) ?? null;
+    const group = groupOfAction(r.action);
     return {
       id: r.id,
       at: r.at,
-      actor: actorOf(r),
+      actor,
+      initials: actor.userId ? initialsOf(actor.text) : actor.text.slice(0, 1).toUpperCase() || '?',
+      groupLabel: emailWording ? EMAIL_WORDING_AREA.label : (group?.label ?? what.area?.label ?? null),
       action: r.action,
       what: what.label,
       known: what.known,
       item: itemText(r.entity_type, r.entity_id),
+      // The item's own name where one query per kind can read it ("About · Our mission"),
+      // else the name the change itself recorded; the id only when there is neither.
+      title: title ?? (r.stored_name ? clip(r.stored_name, 80) : null),
       itemHref: directItemHref(r.entity_type, r.entity_id),
       historyHref: itemHistoryHref(r.entity_type, r.entity_id),
       reason: r.reason ? clip(r.reason, REASON_CLIP_AT) : null,
     };
   });
+}
+
+/**
+ * Names for the items of a page of rows, one query per kind (at most a handful): a
+ * website part is "page · part", a person their name, a CRM record its name, an
+ * application its team, a field entry its project, a problem or project its title.
+ * Kinds not listed keep their plain "Kind 12".
+ * @returns {Promise<Map<string, string>>} keyed "kind\u0000id"
+ */
+const TITLE_SOURCES = {
+  content_block: { table: 'content_blocks', key: 'id', numeric: true, cols: ['page', 'label'], text: (r) => `${r.page} · ${r.label}` },
+  user: { table: 'users', key: 'id', numeric: true, cols: ['display_name', 'email'], text: (r) => r.display_name?.trim() || r.email },
+  crm_record: { table: 'crm_records', key: 'id', numeric: true, cols: ['display_name'], text: (r) => r.display_name },
+  application: { table: 'applications', key: 'id', numeric: true, cols: ['team_name'], text: (r) => r.team_name },
+  project: { table: 'projects', key: 'id', numeric: true, cols: ['name'], text: (r) => r.name },
+  open_problem: { table: 'open_problems', key: 'id', numeric: true, cols: ['title'], text: (r) => r.title },
+  field_report: {
+    table: 'field_reports',
+    key: 'id',
+    numeric: false,
+    query: (ids) => db('field_reports as fr').join('projects as p', 'p.id', 'fr.project_id').whereIn('fr.id', ids).select('fr.id', 'p.name', db.raw("to_char(fr.visit_date, 'Mon FMDD') as day")),
+    text: (r) => `${r.name}, ${r.day}`,
+  },
+};
+
+export async function itemTitles(rows) {
+  const byKind = new Map();
+  for (const r of rows) {
+    const kind = kindForType(r.entity_type) ?? r.entity_type;
+    const src = TITLE_SOURCES[kind];
+    if (!src || r.entity_id == null) continue;
+    const id = String(r.entity_id);
+    if (src.numeric ? !/^\d{1,15}$/.test(id) : !UUID.test(id)) continue;
+    if (!byKind.has(kind)) byKind.set(kind, new Set());
+    byKind.get(kind).add(src.numeric ? Number(id) : id.toLowerCase());
+  }
+  const out = new Map();
+  await Promise.all(
+    [...byKind].map(async ([kind, ids]) => {
+      const src = TITLE_SOURCES[kind];
+      try {
+        const found = src.query ? await src.query([...ids]) : await db(src.table).whereIn(src.key, [...ids]).select(src.key, ...src.cols);
+        for (const r of found) {
+          const text = src.text(r);
+          if (text) out.set(`${kind}\u0000${r[src.key] ?? r.id}`, text);
+        }
+      } catch (err) {
+        logger.warn({ err: { code: err?.code, message: err?.message }, kind }, 'activity item names not read');
+      }
+    }),
+  );
+  return out;
 }
 
 /** How much of a reason a list row shows; the entry page shows all of it. */
@@ -532,7 +665,8 @@ export function directItemHref(type, id) {
   const kind = type ? kindForType(type) : null;
   const screen = kind ? SCREENS[kind] : null;
   if (!screen || screen.needs) return null;
-  if (screen.noRow || kind === 'user' || kind === 'project_tag') return screen.href();
+  if (kind === 'setting') return screen.href(id);
+  if (screen.noRow || kind === 'project_tag') return screen.href();
   if (id == null || !(/^\d{1,15}$/.test(String(id)) || UUID.test(String(id)))) return null;
   return screen.href(encodeURIComponent(String(id).toLowerCase()));
 }
@@ -587,36 +721,46 @@ const ENTRY_COLUMNS = ['id', 'at', 'actor_user_id', 'actor_label', 'action', 'en
  * only).
  */
 const SCREENS = {
-  user: { href: () => '/admin/team', label: 'Administration → Team' },
-  application: { href: (id) => `/admin/board/applications/${id}`, label: 'University board → Applications' },
-  project: { href: (id) => `/admin/projects/${id}`, label: 'Projects → All projects' },
-  media: { href: (id) => `/admin/media/${id}`, label: 'Website → Photos & files' },
-  map_pin: { href: (id) => `/admin/map?from=projects&pin=${encodeURIComponent(id)}`, label: 'Projects → Map & featured projects' },
-  field_report: { href: (id) => `/admin/entries/${id}`, label: 'Projects → Field entries' },
-  story: { needs: 'project_id', href: (id, row) => `/admin/projects/${row.project_id}/stories/${id}`, label: 'Projects → the project’s Stories' },
-  crm_record: { href: (id) => `/admin/crm/${id}`, label: 'People → CRM records' },
-  crm_contact: { needs: 'record_id', href: (id, row) => `/admin/crm/${row.record_id}`, label: 'People → CRM records' },
-  crm_note: { needs: 'record_id', href: (id, row) => `/admin/crm/${row.record_id}`, label: 'People → CRM records' },
-  inquiry: { needs: 'record_id', href: (id, row) => `/admin/crm/${row.record_id}`, label: 'People → CRM records' },
-  milestone: { needs: 'application_id', href: (id, row) => `/admin/board/applications/${row.application_id}`, label: 'University board → Applications' },
-  open_problem: { href: (id) => `/admin/board/problems/${id}`, label: 'University board → Open problems' },
-  business_profile: { needs: 'project_id', href: (id, row) => `/admin/projects/${row.project_id}/business`, label: 'Projects → the project’s Business profile' },
-  public_document: { href: (id) => `/admin/website/documents/${id}`, label: 'Website → Documents' },
-  metric_definition: { href: (id) => `/admin/projects/numbers/${id}`, label: 'Projects → Numbers we count' },
-  content_block: { needs: 'page', href: (id, row) => `/admin/website/text?page=${encodeURIComponent(row.page)}`, label: 'Website → All text & images' },
-  consent_record: { href: (id) => `/admin/consent/${id}`, label: 'People → Photo and story consent' },
-  project_tag: { href: () => '/admin/projects/tags', label: 'Projects → Project tags' },
-  checkin_rule: { needs: 'project_id', href: (id, row) => `/admin/projects/${row.project_id}/plan/rules/${id}`, label: 'Projects → the project’s Check-in plan' },
-  checkin_template_rule: { href: (id) => `/admin/projects/templates/rules/${id}`, label: 'Projects → Check-in plan templates' },
+  user: { href: (id) => (id ? adminLinks.team.person(id) : adminLinks.team.home()), label: 'Team → People' },
+  application: { href: (id) => adminLinks.board.applicationPanel(id), label: 'University board → Applications' },
+  field_help_message: { href: (id) => adminLinks.team.helpMessage(id), label: 'Team → Field app help' },
+  project: { href: (id) => adminLinks.projects.project(id), label: 'Projects → All projects' },
+  // Photos & files is gone (brief §2.13): pictures are chosen where they are used.
+  media: { href: () => adminLinks.website.home(), label: 'Website' },
+  // Map & featured projects is gone: Featured is the project page's Website section.
+  map_pin: { needs: 'project_id', href: (id, row) => adminLinks.projects.project(row.project_id, 'website'), label: 'Projects → the project’s Website section' },
+  field_report: { href: (id) => adminLinks.projects.entry(id), label: 'Projects → To review' },
+  story: { needs: 'project_id', href: (id, row) => adminLinks.projects.story(row.project_id, id), label: 'Projects → the project’s Stories' },
+  crm_record: { href: (id) => adminLinks.inquiries.contact(id), label: 'Inquiries → Contacts' },
+  crm_contact: { needs: 'record_id', href: (id, row) => adminLinks.inquiries.contact(row.record_id), label: 'Inquiries → Contacts' },
+  crm_note: { needs: 'record_id', href: (id, row) => adminLinks.inquiries.contact(row.record_id), label: 'Inquiries → Contacts' },
+  inquiry: { href: (id) => adminLinks.inquiries.message({ id }), label: 'Inquiries → Messages' },
+  milestone: { needs: 'application_id', href: (id, row) => adminLinks.board.application(row.application_id), label: 'University board → Applications' },
+  open_problem: { href: (id) => `${adminLinks.board.problems()}/${id}`, label: 'University board → Open problems' },
+  business_profile: { needs: 'project_id', href: (id, row) => `${adminLinks.projects.project(row.project_id)}/business`, label: 'Projects → the project’s Business profile' },
+  public_document: { href: () => adminLinks.website.accountability(), label: 'Website → Accountability' },
+  // Numbers we count is now Tags & indicators; each indicator has its own page.
+  metric_definition: { href: (id) => adminLinks.projects.indicator(id), label: 'Projects → Tags & indicators' },
+  // An email's words are edited in Inquiries → Automatic emails (brief 2.5); every other
+  // block opens the Website editor's page that shows it (?block=, routes/admin/website.js).
+  content_block: { needs: 'key', href: (id, row) => adminLinks.inquiries.emailForBlock(row.key) ?? adminLinks.website.block(row.key), label: 'Website' },
+  consent_record: { href: (id) => adminLinks.projects.consent(id), label: 'Projects → the consent record' },
+  project_tag: { href: () => adminLinks.projects.tags(), label: 'Projects → Tags & indicators' },
+  // A project's check-in plan is the Check-ins section of its page (its check-ins);
+  // plan templates are gone (brief §2.13).
+  checkin_rule: { needs: 'project_id', href: (id, row) => adminLinks.projects.project(row.project_id, 'checkins'), label: 'Projects → the project’s Check-ins' },
+  checkin_template_rule: { href: () => adminLinks.projects.home(), label: 'Projects → All projects' },
   // A check-in's row names only its plan rule, so `via` reads the rule's project (as
   // the first Activity history's describeSource('checkin', …) did, DECISIONS §61).
   checkin: {
     needs: 'project_id',
     via: (key) => db('checkins as c').join('project_checkin_rules as r', 'r.id', 'c.rule_id').where('c.id', key).first('r.project_id'),
-    href: (id, row) => `/admin/projects/${row.project_id}/plan`,
-    label: 'Projects → the project’s Check-in plan',
+    href: (id, row) => adminLinks.projects.project(row.project_id, 'checkins'),
+    label: 'Projects → the project’s Check-ins',
   },
-  setting: { href: () => '/admin/settings', label: 'Administration → Settings', noRow: true },
+  // Only the team inbox is on a screen (Settings → Organization); the other settings are
+  // fixed (brief §2.11) and changed only in Data → Tables → Settings.
+  setting: { href: (id) => (id === 'notification_email' ? adminLinks.settings.organization() : null), label: 'Settings → Organization', noRow: true },
 };
 
 /** The columns that name a row of this kind, where the Data screen's own choice reads badly. */
@@ -668,7 +812,10 @@ export async function describeItem(type, id) {
     historyHref: `/admin/activity?${activityFilterParams({ entityType: kind ?? type, ...(id != null ? { entityId: id } : {}) })}`,
   };
   if (id) out.title = namedItem(type, String(id));
-  if (screen?.noRow) out.href = screen.href(id);
+  if (screen?.noRow) {
+    out.href = screen.href(id);
+    if (!out.href) out.screenLabel = 'Data → Tables → Settings';
+  }
   if (id == null || !table) return out;
   if (table.actions.view === true) out.dataHref = `/admin/data/${table.name}/${encodeURIComponent(id)}`;
   // A setting is named from the list above, and Settings is one screen for them all.
@@ -833,34 +980,85 @@ async function peopleIn(entry) {
  * @param {number|string} id
  * @param {{timeZone?: string}} [opts]
  */
-export async function getActivityEntry(id, { timeZone } = {}) {
+export async function getActivityEntry(id, { timeZone, user } = {}) {
   if (!/^\d{1,15}$/.test(String(id))) return null;
+  const scope = user === undefined ? 'all' : scopeFor(user);
+  if (!scope) return null;
   const row = await db('audit_log as a')
     .leftJoin('users as u', 'u.id', 'a.actor_user_id')
     .where('a.id', Number(id))
     .first([...ENTRY_COLUMNS.map((c) => `a.${c}`), 'u.display_name as actor_name', 'u.email as actor_email', 'u.status as actor_status']);
   if (!row) return null;
+  // Editors: website changes only; anything else is "not found" to them.
+  if (scope === 'website' && groupOfAction(row.action)?.key !== 'website') return null;
   const tz = timeZone ?? (await staffTimeZone());
   const fmt = timeFormatters(tz);
-  const what = actionLabel(row.action);
+  const emailWording = (await emailBlockIds([row])).size ? EMAIL_WORDING_LABELS[row.action] : null;
+  const what = emailWording ? { label: emailWording, known: true, area: EMAIL_WORDING_AREA } : actionLabel(row.action);
   const actor = actorOf(row);
+  const [detail, undo] = await Promise.all([entryDetail(row).catch((err) => (logger.warn({ err, auditId: row.id }, 'activity detail not read'), null)), undoStateFor(row, user)]);
+  // The contact a reply went to opens where Inquiries keeps contacts (its own address).
+  if (detail?.kind === 'reply' && detail.recordId) detail.contactHref = directItemHref('crm_record', String(detail.recordId));
   return {
+    scope,
+    group: groupOfAction(row.action),
+    detail,
+    undo,
     id: row.id,
     at: row.at,
     whenText: fmt.instant(row.at),
     timeZone: tz,
     actor: {
       ...actor,
-      href: actor.userId ? '/admin/team' : null,
+      href: actor.userId && scope === 'all' ? adminLinks.team.person(actor.userId) : null,
       historyHref: `/admin/activity?${activityFilterParams({ who: actor.userId ? String(actor.userId) : row.actor_label })}`,
     },
     action: row.action,
     what: what.label,
     known: what.known,
     area: what.area,
-    item: await describeItem(row.entity_type, row.entity_id),
+    item: await describeItem(row.entity_type, row.entity_id).then((item) => (item && emailWording ? { ...item, screenLabel: 'Inquiries → Automatic emails' } : item)),
     reason: row.reason,
     requestId: row.request_id,
     changes: changeRows(row, fmt, await peopleIn(row)),
   };
+}
+
+// ---------------------------------------------------------------------------------
+// Undo (brief §2.8: a website change "with Undo")
+
+/**
+ * The website editor's undo service (src/services/website-undo.js, MASTER_PLAN §3.18),
+ * imported statically: a broken import fails at boot instead of quietly turning Undo off.
+ * Tests may stand in a fake with setWebsiteUndoForTests.
+ */
+let undoModule = websiteUndoService;
+export async function websiteUndo() {
+  return undoModule;
+}
+
+/** For tests: use a stand-in undo service (undefined puts the real one back). */
+export function setWebsiteUndoForTests(mod) {
+  undoModule = mod === undefined ? websiteUndoService : mod;
+}
+
+/**
+ * Whether this entry offers Undo to this person, and if not, why (in plain words). Only
+ * website changes are ever undoable, and only by people who may publish the website.
+ * @returns {Promise<{possible: boolean, reason: string|null}|null>} null: not a website change
+ */
+export async function undoStateFor(row, user) {
+  if (groupOfAction(row.action)?.key !== 'website') return null;
+  const mod = await websiteUndo();
+  if (!mod?.undoInfo) return { possible: false, reason: 'Undo is not available for this change right now. Change it back in Website.' };
+  let info;
+  try {
+    info = await mod.undoInfo(row);
+  } catch (err) {
+    logger.warn({ err, auditId: row.id }, 'undo state not read');
+    return { possible: false, reason: 'Undo is not available for this change right now. Change it back in Website.' };
+  }
+  if (!info?.undoable) return { possible: false, reason: info?.reason ?? 'This change can’t be undone here. Change it back in Website.' };
+  if (user !== undefined && !can(user, 'website.publish')) return { possible: false, reason: 'Only people who can publish the website can undo.' };
+  return { possible: true, reason: null };
 }

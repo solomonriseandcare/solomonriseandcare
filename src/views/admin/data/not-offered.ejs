@@ -1,17 +1,18 @@
 <%#
   Admin → Data: an action this table doesn't offer here (§9.14 "documented
-  exceptions", e.g. the activity history can't be changed, file contents are managed
-  in Photos & files). Says why and where to go instead.
+  exceptions", e.g. the activity history can't be changed, a file's contents are
+  managed where the file is used). Says why and where to go instead.
   Locals: table, action ('list'|'view'|'create'|'update'|'delete'), reason.
 %><%
   const t = table;
   const a = /^[aeiou]/i.test(t.one) ? 'an' : 'a';
   const verbs = { list: 'see these here', view: 'open this here', create: `add ${a} ${t.one} here`, update: `change ${a} ${t.one} here`, delete: `delete ${a} ${t.one} here` };
 %>
-<p><a href="<%= ['list', 'view'].includes(action) ? '/admin/data' : `/admin/data/${t.name}` %>">← <%= ['list', 'view'].includes(action) ? 'All tables' : t.label %></a></p>
-<header class="page-header">
-  <h1 class="page-header__title"><%= t.label %></h1>
-</header>
+<%- include('../../partials/admin/page-header', {
+  title: t.label,
+  tabs: false,
+  back: ['list', 'view'].includes(action) ? { href: '/admin/data/tables', label: 'All tables' } : { href: `/admin/data/${t.name}`, label: t.label },
+}) %>
 <div class="notice notice--warning" role="status">
   <p>You can’t <%= verbs[action] %>. <%= reason %></p>
 </div>

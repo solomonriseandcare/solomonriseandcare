@@ -1,0 +1,70 @@
+<%#
+  Project page section 6, Check-ins (Julian, 2026-12-02: "the admin can set different
+  types of check-ins that happen at different intervals or maybe a one-time check-in";
+  it replaces DECISIONS §72's one line). A short list, one row per check-in (_ck-row.ejs):
+  Name, Type (Entry, Photos or Story: the field app form it opens), How often (once on a
+  date, every week, 2 weeks, month or 3 months), Starting (On, for a one-time one) and
+  Remove; "+ Add a check-in" below. All rows are saved by the page's one Save
+  (services/checkins.js saveProjectCheckins): an edit keeps past check-ins as they were,
+  Remove keeps them too, and the project's other check-ins stay. Under the list, what
+  workers are asked now (late, due and next, one per check-in), as saved.
+  Without JavaScript "+ Add a check-in" opens one blank row, added when it has a name;
+  project-page.js adds rows from the template instead, fills the friendly default name
+  ("Monthly update", "Photos every 3 months", "One-time story") while it is untouched,
+  and says "On" rather than "Starting" for a one-time check-in.
+  Locals: page, values, errors, ro, isNew, checkinChoices.
+%><%
+  const e = (k) => errors[k];
+  const choices = checkinChoices;
+  const rows = values.checkins ?? [];
+  const nextN = rows.reduce((m, r) => Math.max(m, Number(r.n) || 0), 0) + 1;
+  const today = page.checkins?.today ?? '';
+  // A new check-in starts today, or on the project's start if that is later.
+  const start = [values.startDate, today].filter(Boolean).sort().at(-1) ?? '';
+  const asked = page.checkins?.asked ?? [];
+  const status = page.checkins?.projectStatus ?? values.status;
+  const KIND = { late: 'Late', due: 'Due now', next: 'Next' };
+  const rowLocals = (r, n, extra = {}) => ({ r, n, errors, choices, ro, blank: false, ...extra });
+%>
+<section class="card proj-sec" id="checkins" aria-labelledby="checkins-h" data-checkins data-names="<%= JSON.stringify(choices.names) %>" data-next-n="<%= nextN %>" data-today="<%= today %>">
+  <h2 class="proj-sec__title" id="checkins-h" tabindex="-1">Check-ins</h2>
+  <p class="field__help proj-sec__help" id="proj-checkins-help">Each check-in shows on the field team’s To do list when it is due. <strong>Entry</strong> asks for the numbers in What workers report, a note and photos; <strong>Photos</strong> asks for photos only; <strong>Story</strong> asks for a story.<% if (!ro) { %> Remove stops a check-in; its past check-ins are kept.<% } %></p>
+  <input type="hidden" name="checkinsSent" value="1">
+  <% if (e('checkins')) { %><p class="field__error" id="proj-checkins-error"><%= e('checkins') %></p><% } %>
+  <ol class="proj-cks" id="proj-checkins" data-ck-list aria-label="Check-ins of this project"<%- e('checkins') ? ' aria-describedby="proj-checkins-error"' : '' %>>
+    <% for (const r of rows) { %><%- include('_ck-row', rowLocals(r, r.n)) %><% } %>
+  </ol>
+  <p class="muted proj-cks__empty" data-ck-empty<%= rows.length ? ' hidden' : '' %>>No check-ins. Workers are not asked for entries on this project.</p>
+
+  <% if (!ro) { %>
+  <details class="proj-ck-add" data-ck-add-details>
+    <summary class="button">+ Add a check-in</summary>
+    <ol class="proj-cks proj-cks--blank" aria-label="New check-in">
+      <%- include('_ck-row', rowLocals({ n: nextN, id: null, isNew: true, name: '', type: 'entry', every: 'month', startOn: start, remove: false }, nextN, { blank: true })) %>
+    </ol>
+  </details>
+  <p class="proj-ck-add__js"><button type="button" class="button" data-ck-add hidden>+ Add a check-in</button></p>
+  <template data-ck-template>
+    <%- include('_ck-row', rowLocals({ id: null, isNew: true, name: choices.names.entry.month, type: 'entry', every: 'month', startOn: start, remove: false }, '__N__')) %>
+  </template>
+  <p class="visually-hidden" aria-live="polite" data-ck-live></p>
+  <% } %>
+
+  <% if (!isNew) { %>
+  <div class="proj-asked" aria-labelledby="proj-asked-h">
+    <h3 class="proj-sec__subtitle" id="proj-asked-h">What workers are asked now</h3>
+    <% if (status === 'planned') { %>
+    <p class="muted">Nothing yet: workers are asked once the project is Active.</p>
+    <% } else if (status !== 'active') { %>
+    <p class="muted">Nothing: workers are asked only while the project is Active.</p>
+    <% } else if (!asked.length) { %>
+    <p class="muted">Nothing is due.</p>
+    <% } else { %>
+    <ul class="proj-asked__list">
+      <% for (const a of asked) { %><li class="proj-asked__item proj-asked__item--<%= a.kind %>"><strong><%= KIND[a.kind] %>:</strong> <%= a.name %>, due <%= a.dueLabel %></li><% } %>
+    </ul>
+    <% } %>
+    <p class="field__help">As saved. Changes here show after you save.</p>
+  </div>
+  <% } %>
+</section>

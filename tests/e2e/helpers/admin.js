@@ -7,7 +7,8 @@
 //   const admin = await staffSession(browser, 'admin', { baseURL });
 //   const { id } = await createProject(admin.page, { name, typeName: 'School / education', … });
 //   await addToFieldTeam(admin.page, id, testUser('field2'));
-//   const rule = await addCheckin(admin.page, id, { name: 'Monthly check-in', … });
+//   const { ruleId } = await setSchedule(admin.page, id, { every: 'month' });
+//   const { ruleId: photos } = await addCheckinRow(admin.page, id, { name: 'Quarterly photos', type: 'photos', every: 'three_months' });
 //   await admin.close();
 //
 // Staff screens run in their own desktop context: §1.1 puts US staff on desktops, the
@@ -66,137 +67,171 @@ async function submitAndArrive(page, button, arrived, what) {
 }
 
 /**
- * Admin → Projects & check-ins → Add a project (§9.6). The project starts with its
- * type's template plan (services/projects.js createProject), which the caller may add to.
+ * Admin → Projects → + New project (brief 2.3): the project page in new mode, Basics
+ * and Location filled, saved with "Add project". The project has one check-in, a
+ * Monthly update from its start (the page's default row); setSchedule changes it and
+ * addCheckinRow adds others.
+ * Test projects are example data (§2.3), set in the database after saving because the
+ * page has no such switch.
  * @param {import('@playwright/test').Page} page
  * @param {{name: string, typeName: string, provinceName: string, areaLabel: string,
- *          startDate: string, endDate?: string, published?: boolean, example?: boolean}} p
+ *          startDate: string, endDate?: string, published?: boolean, example?: boolean,
+ *          exactLat?: string, exactLon?: string}} p
  * @returns {Promise<{id: number}>}
  */
 export async function createProject(page, p) {
   await page.goto('/admin/projects/new');
-  await page.getByLabel('Project name').fill(p.name);
-  await page.locator('#project-type').selectOption({ label: p.typeName });
-  await page.locator('#project-province').selectOption({ label: p.provinceName });
-  await page.locator('#project-area').fill(p.areaLabel);
-  await page.locator('#project-status').selectOption('active');
-  await page.locator('#project-start').fill(p.startDate);
-  if (p.endDate) await page.locator('#project-end').fill(p.endDate);
-  await page.locator('#project-published').setChecked(p.published ?? true);
-  // §2.3: anything a test makes is example data, so the site badges it and the
-  // show_example_data setting hides it with the rest.
-  await page.locator('#project-example').setChecked(p.example ?? true);
-  await submitAndArrive(page, page.getByRole('button', { name: 'Add project' }), (url) => /^\/admin\/projects\/\d+\/plan$/.test(url.pathname), `Adding the project "${p.name}"`);
-  const id = Number(/\/admin\/projects\/(\d+)\/plan$/.exec(new URL(page.url()).pathname)[1]);
+  await page.locator('#proj-name').fill(p.name);
+  await page.locator('#proj-type').selectOption({ label: p.typeName });
+  await page.locator('#proj-province').selectOption({ label: p.provinceName });
+  await page.locator('#proj-area').fill(p.areaLabel);
+  await page.locator('input[name="status"][value="active"]').check();
+  await page.locator('#proj-start').fill(p.startDate);
+  await page.locator('#ckStart-1').fill(p.startDate);
+  if (p.endDate) await page.locator('#proj-end').fill(p.endDate);
+  if (p.exactLat) await page.locator('#exactLat').fill(p.exactLat);
+  if (p.exactLon) await page.locator('#exactLon').fill(p.exactLon);
+  await page.locator('#proj-published').setChecked(p.published ?? true);
+  await submitAndArrive(page, page.locator('.proj-savebar button[type="submit"]'), (url) => /^\/admin\/projects\/\d+$/.test(url.pathname), `Adding the project "${p.name}"`);
+  const id = Number(/\/admin\/projects\/(\d+)$/.exec(new URL(page.url()).pathname)[1]);
+  if (p.example ?? true) {
+    const { query } = await import('./db.js');
+    await query('update projects set is_example = true where id = $1', [id]);
+    // The row's updated_at moved: load the page again so its next Save is not stale.
+    await page.reload();
+  }
   return { id };
 }
 
+/** Save the project page as it stands and wait for it to come back saved. */
+async function saveProjectPage(page, projectId, what) {
+  await submitAndArrive(page, page.locator('.proj-savebar button[type="submit"]'), (url) => url.pathname === `/admin/projects/${projectId}`, what);
+  // A refused Save comes back at the same address with the error summary.
+  const refused = page.locator('#form-errors');
+  if (await refused.count()) throw new Error(`${what} did not go through: "${(await refused.innerText()).trim()}"`);
+}
+
+/** Open a project's page afresh (a same-address #hash change would not reload it). */
+async function openProjectPage(page, projectId) {
+  await page.goto(`/admin/projects/${projectId}`);
+}
+
 /**
- * The project's Field team tab: add one person, so the project reaches their phone (§4:
- * field staff see only the projects they are on).
+ * The project page's Field team: "+ Add team member", pick the person, Save, so the
+ * project reaches their phone (§4: field staff see only the projects they are on).
  * @param {import('@playwright/test').Page} page
  * @param {number} projectId
  * @param {{id: number, displayName: string}} person
  */
 export async function addToFieldTeam(page, projectId, person) {
-  await page.goto(`/admin/projects/${projectId}/team`);
-  await page.locator('#team-user').selectOption(String(person.id));
-  await submitAndArrive(page, page.getByRole('button', { name: 'Add to field team' }), (url) => url.pathname === `/admin/projects/${projectId}/team`, `Adding ${person.displayName} to the field team`);
-  await expect(page.locator('#team-title ~ .table-wrap tbody')).toContainText(person.displayName);
+  await openProjectPage(page, projectId);
+  const team = page.locator('[data-team-list]');
+  if (!(await team.locator(`li[data-member="${person.id}"]`).count())) {
+    await page.locator('[data-team-picker] > summary').click();
+    await page.locator(`[data-team-candidates] li[data-member="${person.id}"] [data-team-move]`).click();
+    await expect(team.locator(`li[data-member="${person.id}"]`)).toHaveCount(1);
+    await saveProjectPage(page, projectId, `Adding ${person.displayName} to the field team`);
+  }
+  await expect(page.locator('[data-team-list]')).toContainText(person.displayName);
 }
 
+const SCHEDULE_EVERY = { weekly: 'week', monthly: 'month', quarterly: 'three_months', once: 'once' };
+
 /**
- * The project's Check-in plan → Add a check-in, through the sentence builder (§9.6).
- * Waits for the live preview to describe the check-in before saving, so a spec can
- * assert what the owner reads there. Fields left out keep the form's defaults.
+ * The project page's first check-in (Check-ins section, Julian 2026-12-02): how often
+ * (and its starting day, its type), then Save.
  * @param {import('@playwright/test').Page} page
  * @param {number} projectId
- * @param {{name: string, schedule?: string, every?: number, firstDueDays?: number,
- *          endDate?: string, entryType?: string, photos?: number, numbers?: string[],
- *          report?: boolean, overdueDays?: number, countsTowardCompletion?: boolean,
- *          weight?: number}} rule numbers are the boxes' labels, e.g. 'Attendance (people)'
- * @returns {Promise<{ruleId: number, preview: {sentence: string, fieldStaffText: string}}>}
+ * @param {{every: 'week'|'two_weeks'|'month'|'three_months'|'once', startOn?: string, type?: 'entry'|'photos'|'story'}} line
+ * @returns {Promise<{ruleId: number}>} the project's first active check-in rule
+ */
+export async function setSchedule(page, projectId, { every, startOn, type }) {
+  await openProjectPage(page, projectId);
+  if (type) await page.locator('#ckType-1').selectOption(type);
+  await page.locator('#ckEvery-1').selectOption(every);
+  if (startOn) await page.locator('#ckStart-1').fill(startOn);
+  await saveProjectPage(page, projectId, `Setting the first check-in to ${every}`);
+  const { query } = await import('./db.js');
+  const [rule] = await query('select id from project_checkin_rules where project_id = $1 and is_active order by sort_order, id limit 1', [projectId]);
+  return { ruleId: Number(rule.id) };
+}
+
+/**
+ * The project page's "+ Add a check-in": a new row with its name (the friendly one when
+ * left out), type, how often and starting day (today, or the project's start, when left
+ * out), then Save.
+ * @param {import('@playwright/test').Page} page
+ * @param {number} projectId
+ * @param {{name?: string, type: 'entry'|'photos'|'story', every: 'week'|'two_weeks'|'month'|'three_months'|'once', startOn?: string}} c
+ * @returns {Promise<{ruleId: number}>} the new check-in's rule
+ */
+export async function addCheckinRow(page, projectId, { name, type, every, startOn }) {
+  await openProjectPage(page, projectId);
+  await page.locator('[data-ck-add]').click();
+  const row = page.locator('[data-ck-row]').last();
+  await row.locator('[data-ck-type]').selectOption(type);
+  await row.locator('[data-ck-every]').selectOption(every);
+  if (name) await row.locator('[data-ck-name]').fill(name);
+  if (startOn) await row.locator('[data-ck-start]').fill(startOn);
+  await saveProjectPage(page, projectId, `Adding the check-in ${name ?? `${type} ${every}`}`);
+  const { query } = await import('./db.js');
+  const [rule] = await query('select id from project_checkin_rules where project_id = $1 and is_active order by id desc limit 1', [projectId]);
+  return { ruleId: Number(rule.id) };
+}
+
+/**
+ * Kept for specs written for the old plan editor: sets the project's first check-in
+ * from the old rule's schedule (weekly, monthly, quarterly or once) and returns that
+ * rule. Numbers are no longer asked per rule (what workers report is the project's
+ * indicators), so the old rule's numbers are ticked there.
+ * @returns {Promise<{ruleId: number, preview: null}>}
  */
 export async function addCheckin(page, projectId, rule) {
-  await page.goto(`/admin/projects/${projectId}/plan/rules/new`);
-  const form = page.locator('form[data-rule-form]');
-  await form.getByLabel('Name of this check-in').fill(rule.name);
-  if (rule.schedule) await page.locator('#rule-schedule').selectOption(rule.schedule);
-  if (rule.every != null) await page.locator('#rule-interval').fill(String(rule.every));
-  if (rule.firstDueDays != null) await page.locator('#rule-offset').fill(String(rule.firstDueDays));
-  if (rule.endDate) await page.locator('#rule-end').fill(rule.endDate);
-  // The kind of update first: choosing it re-ticks the number boxes that kind always
-  // asks for (public/js/admin/checkins.js), which would undo boxes ticked before it.
-  if (rule.entryType) await page.locator('#rule-entry-type').selectOption(rule.entryType);
-  if (rule.photos != null) await page.locator('#rule-photos').fill(String(rule.photos));
-  for (const label of rule.numbers ?? []) await form.getByRole('checkbox', { name: label, exact: true }).check();
-  if (rule.report != null) await page.locator('#rule-report').setChecked(rule.report);
-  if (rule.overdueDays != null) await page.locator('#rule-window').fill(String(rule.overdueDays));
-  if (rule.countsTowardCompletion != null) await page.locator('#rule-completion').setChecked(rule.countsTowardCompletion);
-  if (rule.weight != null) await page.locator('#rule-weight').fill(String(rule.weight));
-
-  // The preview is fetched (debounced) after each change; it names the check-in once
-  // it has caught up with the last box filled.
-  const fieldStaff = page.locator('[data-preview="fieldStaffText"]');
-  await expect(fieldStaff).toContainText(rule.name);
-  const preview = { sentence: (await page.locator('[data-preview="sentence"]').innerText()).trim(), fieldStaffText: (await fieldStaff.innerText()).trim() };
-
-  await submitAndArrive(page, form.getByRole('button', { name: 'Add check-in' }), (url) => url.pathname === `/admin/projects/${projectId}/plan`, `Adding the check-in "${rule.name}"`);
-  const change = page.getByRole('link', { name: `Change: ${rule.name}`, exact: true });
-  await expect(change).toHaveCount(1);
-  const ruleId = Number(/\/plan\/rules\/(\d+)$/.exec(await change.getAttribute('href'))[1]);
-  return { ruleId, preview };
+  const every = rule.schedule === 'weekly' && rule.every === 2 ? 'two_weeks' : SCHEDULE_EVERY[rule.schedule ?? 'monthly'] ?? 'month';
+  const { ruleId } = await setSchedule(page, projectId, { every });
+  // The old rule's numbers ("Label (unit)") are what workers report on the project now.
+  if (rule.numbers?.length) await setIndicators(page, projectId, { labels: rule.numbers });
+  return { ruleId, preview: null };
 }
 
 /**
- * The plan's card for one check-in (the plain-language sentence and its details).
+ * The project page's "What workers report" (brief 2.3 item 4): tick these indicators
+ * (by id, or by "Label (unit)" as the check-box reads), optionally Required, and Save.
+ * The field app's entry form asks for them.
  * @param {import('@playwright/test').Page} page
- * @param {number} ruleId
+ * @param {number} projectId
+ * @param {{ids?: number[], labels?: string[], required?: boolean}} which
  */
-export const planCard = (page, ruleId) => page.locator(`article[aria-labelledby="rule-${ruleId}-name"]`);
-
-/**
- * Field entries (§9.7): narrow the queue to one project, open the entry from it, approve
- * every photo and the entry. The reviewer must not be the person who sent it (§9.7,
- * "Nobody approves their own entry"); the page would say so and this would fail.
- * @param {import('@playwright/test').Page} page
- * @param {{projectId: number, reportId: string, photoIds?: string[]}} entry
- * @returns {Promise<{checkinsText: string}>} the "Check-ins it covers" line as the reviewer read it
- */
-export async function approveEntry(page, { projectId, reportId, photoIds = [] }) {
-  await page.goto('/admin/entries');
-  await page.getByText('More filters: project, type, who sent it, visit dates').click();
-  await page.locator('#entries-project').selectOption(String(projectId));
-  await page.getByRole('button', { name: 'Show entries' }).click();
-  await page.waitForURL((url) => url.pathname === '/admin/entries' && url.searchParams.get('projectId') === String(projectId));
-
-  const card = page.locator(`article[aria-labelledby="entry-${reportId}-title"]`);
-  await expect(card, 'the entry waits in the review queue').toBeVisible();
-  await card.getByRole('link', { name: /^Review / }).click();
-  await page.waitForURL((url) => url.pathname === `/admin/entries/${reportId}`);
-
-  const checkinsText = (await page.locator('section[aria-labelledby="entry-checkins-title"]').innerText()).trim();
-  for (const id of photoIds) await page.locator(`#photo-${id}-approve`).check();
-  await submitAndArrive(page, page.getByRole('button', { name: 'Approve entry' }), (url) => url.pathname === '/admin/entries', 'Approving the entry');
-  return { checkinsText };
+export async function setIndicators(page, projectId, { ids = [], labels = [], required = false }) {
+  await openProjectPage(page, projectId);
+  const boxes = page.locator('[data-ind-check]');
+  const all = await boxes.evaluateAll((els) => els.map((el) => ({ id: Number(el.value), text: `${el.dataset.label} (${el.dataset.unit})` })));
+  const wanted = all.filter((b) => ids.includes(b.id) || labels.includes(b.text));
+  expect(wanted.length, `indicators ${[...ids, ...labels].join(', ')} are on the page`).toBe(ids.length + labels.length);
+  for (const b of wanted) {
+    await page.locator(`#ind-${b.id}`).check();
+    if (required) await page.locator(`#req-${b.id}`).check();
+  }
+  await saveProjectPage(page, projectId, 'Ticking what workers report');
 }
 
 /**
- * People & consent (§9.9): find a person's consent by name, open it and record its
- * withdrawal (date today, the form's default, and a reason).
+ * The project page's Progress (brief 2.3 item 5): "Working toward a goal" on one of the
+ * project's indicators (ticked here if it is not yet), with a target, then Save.
  * @param {import('@playwright/test').Page} page
- * @param {{consenterName: string, consentId: string, reason: string}} c
+ * @param {number} projectId
+ * @param {{metricId: number, target: number, date?: string}} goal
  */
-export async function withdrawConsent(page, { consenterName, consentId, reason }) {
-  await page.goto('/admin/consent');
-  await page.getByLabel('Name contains').fill(consenterName);
-  await page.getByRole('button', { name: 'Show records' }).click();
-  await page.waitForURL((url) => url.pathname === '/admin/consent' && url.searchParams.get('q') === consenterName);
-  await page.locator(`a[href="/admin/consent/${consentId}"]`).click();
-  await page.waitForURL((url) => url.pathname === `/admin/consent/${consentId}`);
-  await page.getByRole('link', { name: 'Record a withdrawal' }).click();
-  await page.waitForURL((url) => url.pathname === `/admin/consent/${consentId}/withdraw`);
-  await page.getByLabel('Reason').fill(reason);
-  await submitAndArrive(page, page.getByRole('button', { name: 'Record withdrawal' }), (url) => url.pathname === `/admin/consent/${consentId}`, 'Recording the withdrawal');
-  await expect(page.locator('.page-header__lede .badge--danger')).toHaveText('Withdrawn');
+export async function setGoal(page, projectId, { metricId, target, date }) {
+  await openProjectPage(page, projectId);
+  await page.locator(`#ind-${metricId}`).check();
+  await page.locator('input[name="progressMode"][value="goal"]').check();
+  await page.locator('#proj-goal-metric').selectOption(String(metricId));
+  await page.locator('#proj-goal-target').fill(String(target));
+  if (date) await page.locator('#proj-goal-date').fill(date);
+  await saveProjectPage(page, projectId, `Setting the goal to ${target}`);
 }
+
+// To review and a consent's withdrawal (brief 2.3.6): helpers/review.js, re-exported so
+// specs that import them from here keep working.
+export { approveEntry, sendBack, withdrawConsent } from './review.js';

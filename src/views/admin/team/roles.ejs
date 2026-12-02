@@ -1,30 +1,26 @@
 <%#
-  Admin → Team → Change what someone can do (§9.11). Saving re-checks MFA when the
-  last check is older than 15 minutes (§15). Locals: person {id,name,email},
-  roles [{key,label,help}], selected [keys], errors {roles?}, isSelf.
+  Admin → Team → Change role (brief §2.6). Field staff, Admin, View only (Website editor
+  only for someone who already holds it); View only and Website editor may also work in
+  the field app. Someone invited but not signed up yet is sent the invite again with the
+  new role. Saving re-checks MFA when the last check is older than 15 minutes (§15).
+  Locals: person {id, name, email}, choices, selected {role, alsoField}, errors {role?},
+  isSelf, invited.
 %>
-<header class="page-header">
-  <h1 class="page-header__title">What can <%= person.name %> do?</h1>
-  <p class="page-header__lede"><%= person.email %></p>
-</header>
+<%- include('../_header', { title: `Change ${person.name}’s role`, lede: person.email, back: { href: `/admin/team?person=${person.id}#person`, label: person.name }, tabs: false, help: 'adding-a-team-member' }) %>
 
-<% if (errors.roles) { %>
-<div class="notice notice--error" role="alert" tabindex="-1" id="form-errors">
-  <p><%= errors.roles %></p>
-</div>
+<% if (errors.role) { %>
+<div class="notice notice--error" role="alert" tabindex="-1" id="form-errors"><p><%= errors.role %></p></div>
 <% } %>
 
-<form method="post" action="/admin/team/<%= person.id %>/roles" class="form" data-roles-form novalidate>
+<form method="post" action="/admin/team/<%= person.id %>/roles" class="form card team-roles-form" novalidate>
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-  <% if (isSelf) { %>
-  <p class="notice">This is your own account. You can add roles, but another admin has to remove your Admin role.</p>
-  <% } %>
-  <%- include('roles-fieldset', { roles, selected, error: errors.roles, legend: 'Roles' }) %>
+  <% if (isSelf) { %><p class="notice">This is your own account. Another admin has to remove your Admin role.</p><% } %>
+  <% if (invited) { %><p class="notice">They haven’t accepted their invite yet: saving sends them the invite again with the new role.</p><% } %>
+  <%- include('_role-choice', { idPrefix: 'change', choices, selected, error: errors.role, withAlsoField: true }) %>
   <p class="field__help">The change applies the next time they open a page, and is recorded in Activity history.</p>
   <p class="button-row">
     <button type="submit" class="button button--primary">Save</button>
-    <a class="button" href="/admin/team">Cancel</a>
+    <a class="button" href="/admin/team?person=<%= person.id %>#person">Cancel</a>
   </p>
 </form>
-
 <script type="module" src="<%= asset('/js/admin/team.js') %>"></script>

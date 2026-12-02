@@ -57,10 +57,11 @@ export const blocks = [
     default: { src: '/brand/v1/logo-icon-white.svg', alt: '', width: 40, height: 40, decorative: true },
     help: 'The top bar is dark, so use a light (white) version of the logo. The site name is written beside it.',
   },
-  // The accent colour from Website → Brand (§6.4, §8.6), served as /brand.css by
-  // src/routes/site/brand-css.js, which checks its contrast before using it and falls
-  // back to coral otherwise. A text block so it is versioned and published like any
-  // other website change; the Brand screen is where it is edited and checked.
+  // The accent colour (§6.4, §8.6), served as /brand.css, which checks its contrast
+  // before using it and falls back to coral otherwise (services/cms.js with
+  // public/js/admin/accent.js). A text block so it is versioned and published like any
+  // other website change; it is edited in Website → Header & footer, and Publish refuses
+  // a colour whose buttons would be hard to read (services/approvals-website.js).
   {
     key: 'global.brand.accent',
     page: PAGE,
@@ -70,7 +71,7 @@ export const blocks = [
     default: '#ff6b57',
     maxLength: 7,
     required: true,
-    help: 'Change it in Website → Brand, which checks that buttons stay readable.',
+    help: 'A colour code like #ff6b57. Publishing checks that buttons stay readable.',
   },
   {
     key: 'global.brand.short_name',

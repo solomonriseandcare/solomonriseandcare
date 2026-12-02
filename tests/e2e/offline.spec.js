@@ -1,8 +1,8 @@
 // The client's acceptance test (§21.2 "Offline airplane-mode test", 10 entries):
 //
 //   1. Sign in, then go offline (context.setOffline(true)).
-//   2. Make 10 posts with photos, each ticking a due check-in, from camera JPEGs that
-//      carry EXIF GPS.
+//   2. Make 10 entries with photos, each opened from To do for a due check-in (brief
+//      §1.5), from camera JPEGs that carry EXIF GPS; the required numbers filled.
 //   3. Reload while offline: the app opens, with the 10 posts "Saved on phone".
 //   4. Go online over CDP throttling: 2000 ms latency, 50,000 bytes/s each way.
 //   5. Cut the network once in the middle of a photo upload, then restore it: half of
@@ -10,7 +10,7 @@
 //      (helpers/cut-proxy.js; the browser itself can't break a request off halfway).
 //   6. Assert: exactly 10 posts and the right number of photos on the server, none lost
 //      or duplicated; no EXIF in the stored JPEGs; the outbox is empty; the check-ins
-//      show as Waiting.
+//      left To do and show as submitted on the server.
 //
 // The server side is read straight from the database: the admin review screen that
 // would show the same thing arrives in phase 3. The app is driven only the way a
@@ -26,9 +26,12 @@ import { test as base, expect } from '@playwright/test';
 import { signIn } from './helpers/auth.js';
 import { startCutProxy } from './helpers/cut-proxy.js';
 import { query, closeDb } from './helpers/db.js';
-import { openFieldApp, outboxCounts, readStore, revealTask, slowNetwork, waitForSyncIdle, SLOW_3G } from './helpers/field.js';
+import { openFieldApp, openMenuItem, outboxCounts, readStore, slowNetwork, waitForSyncIdle, currentScreen, openProject, SLOW_3G } from './helpers/field.js';
+import { addPhoto, fillRequired } from './helpers/field-post.js';
 import { hasExif, jpegSize } from './helpers/jpeg.js';
 import { cameraPhoto, CAMERA_SIZE, EXIF_GPS } from './fixtures/camera-photos.mjs';
+import { APP_VERSION } from '../../public/field/version.js';
+import { formOf } from '../../public/field/todo.js';
 
 const POSTS = 10;
 // Where the test phone says it is (Geolocation API). The camera files' EXIF says
@@ -52,18 +55,20 @@ function within(ms, promise, what) {
 }
 
 /**
- * Ten due or overdue check-ins, taken in turn from each project so the posts are spread
- * over the projects rather than all landing on one. Stories are left out: their Write
- * step asks for the story subject's consent, which is another test's subject.
+ * Ten due or overdue Entry and Photos check-ins (each opens its own form from To do;
+ * Julian, 2026-12-02), taken in turn from each project so the posts are spread over the
+ * projects rather than all landing on one, oldest first within a project: To do offers
+ * each check-in's oldest open date, so the next date of one shows once the earlier one
+ * is covered. Stories are left out: a Story holds one photo.
  */
 function pickCheckins(projects) {
   const queues = [...projects]
     .sort((a, b) => a.id - b.id)
     .map((p) =>
       (p.checkins ?? [])
-        .filter((c) => (c.state === 'due' || c.state === 'overdue') && c.entryType !== 'story')
+        .filter((c) => (c.state === 'due' || c.state === 'overdue') && formOf(c) !== 'story')
         .sort((a, b) => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : a.id - b.id))
-        .map((c) => ({ ...c, projectId: p.id, projectName: p.name })),
+        .map((c) => ({ ...c, form: formOf(c), projectId: p.id, projectName: p.name })),
     );
   const picked = [];
   while (picked.length < POSTS && queues.some((q) => q.length)) {
@@ -125,69 +130,51 @@ test('ten posts made in airplane mode arrive exactly once over a slow connection
   await expect(page.getByTestId('sync-banner')).toHaveAttribute('data-state', 'offline');
 
   let photoSeq = 0;
-  await test.step('make 10 posts with photos offline, each ticking a due check-in', async () => {
+  await test.step('make 10 entries with photos offline, each opened from To do for a due check-in', async () => {
     for (const [i, c] of checkins.entries()) {
-      await page.getByTestId('tab-home').click();
-      const row = page.locator(`#screen-home [data-testid="next-update"][data-checkin-id="${c.id}"]`);
-      await expect(row).toHaveAttribute('data-mark', 'todo');
-      await revealTask(page, row);
+      // To do lists one row per check-in, its oldest open date; an entry still on the
+      // phone already covers the earlier ones (todo.js localCoverage).
+      await openMenuItem(page, 'todo');
+      const row = page.locator(`#screen-todo [data-testid="todo-row"][data-checkin-id="${c.id}"]`);
+      await expect(row).toHaveAttribute('href', `#p/${c.projectId}/${c.form}/c/${c.id}`);
       await row.click();
 
-      const screen = page.locator('#screen-project');
-      await expect(screen.getByTestId('project-title')).toHaveText(c.projectName);
-      await expect(screen.getByTestId(`tick-${c.id}`)).toBeChecked();
-      await expect(screen.getByTestId(`type-${c.entryType}`)).toBeChecked();
+      // The check-in's own form: Entry (numbers, a note, photos) or Photos (photos only).
+      const screen = currentScreen(page);
+      await expect(page.getByTestId(`screen-${c.form}`)).toBeVisible();
+      await expect(screen.getByTestId('form-for')).toContainText(c.projectName);
+      if (c.form === 'entry') await fillRequired(page, 10 + i);
 
-      // At least one photo per post, and as many as the check-in asks for.
-      const photos = Math.max(1, c.photosRequired);
-      for (let k = 0; k < photos; k += 1) {
-        await page.getByTestId('camera-input').setInputFiles(cameraPhoto(++photoSeq));
-        const sheet = page.locator('#consent-sheet');
-        // It opens once the photo is shrunk and fingerprinted (photo-worker.js).
-        await expect(sheet).toBeVisible({ timeout: 15_000 });
-        if (i === 0 && k === 0) {
-          // One photo shows a person who agreed (§10.3 step 4), so a consent record
-          // travels through the outbox too.
-          await sheet.getByTestId('consent-yes').click();
-          await sheet.getByTestId('consent-name').fill('Example Person');
-          // Permissions start unticked (§2.5: a public use only by an explicit yes).
-          await expect(sheet.getByTestId('consent-allowsPhoto')).not.toBeChecked();
-          await sheet.getByTestId('consent-allowsPhoto').check();
-          await sheet.getByTestId('consent-told').check();
-          await sheet.getByTestId('consent-save').click();
-        } else {
-          await sheet.getByTestId('consent-no-people').click();
-        }
-        await expect(sheet).toBeHidden();
-        await expect(screen.getByTestId('draft-photo')).toHaveCount(k + 1);
+      // One photo per entry, two on the first, or as many as the check-in needs (the
+      // phone asks for them before it saves, offline).
+      await expect(screen.getByTestId('form-checkin')).toHaveAttribute('data-checkin-id', String(c.id));
+      for (let k = 0; k < Math.max(i === 0 ? 2 : 1, Number(c.photosRequired) || 0); k += 1) {
+        photoSeq += 1;
+        await addPhoto(page, cameraPhoto(photoSeq));
       }
+      if (c.form === 'entry') await screen.getByTestId('notes').fill(`Example entry ${i + 1} of the offline test, written with no signal.`);
 
-      for (const metricId of c.metricIds ?? []) await screen.getByTestId(`metric-${metricId}`).fill(String(10 + i));
-
-      await screen.getByTestId('write').click();
-      await page.getByTestId('write-text').fill(`Example post ${i + 1} of the offline test, written with no signal.`);
-      await page.getByTestId('write-save').click();
-      await expect(page.locator('#write-sheet')).toBeHidden();
-
-      await screen.getByTestId('post').click();
-      await expect.poll(async () => (await outboxCounts(page)).reports, { message: `post ${i + 1} saved on the phone` }).toBe(i + 1);
-      await expect(screen.getByTestId('draft-photo')).toHaveCount(0);
-      await expect(screen.locator(`[data-testid="checkin"][data-checkin-id="${c.id}"]`)).toHaveAttribute('data-mark', 'waiting');
-      await expect(screen.locator('[data-testid="post-item"][data-status="saved"]').first()).toBeVisible();
+      await screen.getByTestId('send').click();
+      await expect.poll(async () => (await outboxCounts(page)).reports, { message: `entry ${i + 1} saved on the phone` }).toBe(i + 1);
+      // Send goes back to where the form was opened from: To do.
+      await expect(page.getByTestId('screen-todo')).toBeVisible();
+      await expect(page.locator(`#screen-todo [data-testid="todo-row"][href$="/c/${c.id}"]`)).toHaveCount(0);
     }
   });
 
   // The phone's own record of what it must deliver: the yardstick for "nothing lost".
   const phoneReports = await readStore(page, 'outbox_reports');
   const phonePhotos = await readStore(page, 'outbox_photos');
-  const phoneConsents = await readStore(page, 'outbox_consents');
   expect(phoneReports).toHaveLength(POSTS);
   expect(phonePhotos).toHaveLength(photoSeq);
-  expect(phoneConsents).toHaveLength(1);
+  expect(await readStore(page, 'outbox_consents')).toHaveLength(0);
   const checkinOf = new Map(phoneReports.map((r) => [r.id, r.payload.checkinIds.map(Number)]));
+  // Each post came from its check-in's own form.
+  const formOfCheckin = new Map(checkins.map((c) => [Number(c.id), c.form]));
+  for (const r of phoneReports) expect(r.payload.form).toBe(formOfCheckin.get(r.payload.checkinIds.map(Number)[0]));
   for (const c of checkins) expect([...checkinOf.values()].filter((ids) => ids.includes(Number(c.id))), `check-in ${c.id} ticked by one post`).toHaveLength(1);
 
-  await test.step('reload while offline: the app opens with 10 posts saved on the phone', async () => {
+  await test.step('reload while offline: the app opens with 10 entries saved on the phone', async () => {
     await page.reload();
     await expect(page.locator('html')).toHaveAttribute('data-field-ready', '1');
     await expect(page.getByTestId('sync-badge')).toHaveAttribute('data-count', String(POSTS));
@@ -199,11 +186,8 @@ test('ten posts made in airplane mode arrive exactly once over a slow connection
     for (const c of checkins) perProject.set(c.projectId, (perProject.get(c.projectId) ?? 0) + 1);
     let shown = 0;
     for (const [projectId, count] of perProject) {
-      await page.getByTestId('tab-projects').click();
-      await page.locator(`#screen-projects [data-testid="project-row"][data-project-id="${projectId}"]`).click();
-      const posts = page.locator('#screen-project [data-testid="post-item"]');
-      await expect(posts).toHaveCount(count);
-      await expect(page.locator('#screen-project [data-testid="post-item"][data-status="saved"]')).toHaveCount(count);
+      await openProject(page, projectId);
+      await expect(page.locator('#screen-project [data-testid="entry-card"][data-status="onPhone"]')).toHaveCount(count);
       shown += count;
     }
     expect(shown).toBe(POSTS);
@@ -282,18 +266,20 @@ test('ten posts made in airplane mode arrive exactly once over a slow connection
   await test.step('everything arrives: the outbox empties', async () => {
     await expect
       .poll(() => outboxCounts(page), { timeout: 6 * 60_000, intervals: [2_000], message: 'the phone sends every post, photo and consent' })
-      .toEqual({ reports: 0, photos: 0, consents: 0 });
+      .toEqual({ reports: 0, photos: 0, consents: 0, help: 0 });
   });
 
-  await test.step('the phone: posts sent and waiting for review, check-ins show as Waiting', async () => {
+  await test.step('the phone: entries sent and waiting for review, their check-ins gone from To do', async () => {
     const history = await readStore(page, 'history');
     expect(history.map((h) => h.id).sort()).toEqual(phoneReports.map((r) => r.id).sort());
     expect(new Set(history.map((h) => h.serverStatus))).toEqual(new Set(['pending_review']));
     await expect(page.getByTestId('sync-badge')).toHaveAttribute('data-count', '0');
 
-    await page.getByTestId('tab-home').click();
+    await openMenuItem(page, 'todo');
+    for (const c of checkins) await expect(page.locator(`#screen-todo [data-testid="todo-row"][href$="/c/${c.id}"]`)).toHaveCount(0);
     for (const c of checkins) {
-      await expect(page.locator(`#screen-home [data-testid="next-update"][data-checkin-id="${c.id}"]`)).toHaveAttribute('data-mark', 'waiting');
+      await openProject(page, c.projectId);
+      await expect(page.locator('#screen-project [data-testid="entry-card"][data-status="waiting"]').first()).toBeVisible();
     }
   });
 
@@ -301,7 +287,9 @@ test('ten posts made in airplane mode arrive exactly once over a slow connection
     expect(calls.filter((c) => c.fromWorker), 'requests sent by the service worker').toEqual([]);
     // Everything went over the slow connection, the first request included.
     const finished = calls.filter((c) => typeof c.outcome === 'number');
-    expect(Math.min(...finished.map((c) => c.endedAt - c.startedAt)), 'fastest field API request (ms)').toBeGreaterThanOrEqual(SLOW_3G.latency - 100);
+    // (An unthrottled local request takes a few ms; the margin is for the timestamps,
+    // taken in the test process, on a busy machine.)
+    expect(Math.min(...finished.map((c) => c.endedAt - c.startedAt)), 'fastest field API request (ms)').toBeGreaterThanOrEqual(SLOW_3G.latency * 0.9);
 
     // §10.7 rule 5: every report went before the first photo, each exactly once.
     const firstPhoto = calls.findIndex((c) => c.kind === 'photo');
@@ -322,13 +310,14 @@ test('ten posts made in airplane mode arrive exactly once over a slow connection
   await net.detach();
 
   await test.step('the server: exactly 10 posts and their photos, nothing lost or duplicated, no EXIF', async () => {
-    const reports = await query('select id, project_id, status, version, gps_status, gps_lat, gps_lon from field_reports where submitted_by = $1 and received_at >= $2', [field.id, onlineAt]);
+    const reports = await query('select id, project_id, status, version, gps_status, gps_lat, gps_lon, client_app_version from field_reports where submitted_by = $1 and received_at >= $2', [field.id, onlineAt]);
     expect(reports.map((r) => r.id).sort()).toEqual(phoneReports.map((r) => r.id).sort());
     // Only meaningful while the camera files' EXIF names somewhere else.
     expect(Math.abs(EXIF_GPS.lat - PHONE_AT.latitude)).toBeGreaterThan(0.1);
     for (const r of reports) {
       expect(r.status).toBe('pending_review');
       expect(r.version).toBe(1);
+      expect(r.client_app_version).toBe(APP_VERSION);
       // The position comes from the Geolocation API, never from the photos' EXIF (§10.4).
       expect(r.gps_status).toBe('captured');
       expect(Number(r.gps_lat)).toBeCloseTo(PHONE_AT.latitude, 4);
@@ -356,6 +345,8 @@ test('ten posts made in airplane mode arrive exactly once over a slow connection
       expect(m.report_id).toBe(phone.reportId);
       expect(m.kind).toBe('field_photo');
       expect(m.review_status).toBe('pending');
+      // No questions about the photos on the phone (brief §1.4): staff decide at review.
+      expect(m.people_in_photo).toBe('unknown');
       expect(m.sha256).toBe(phone.sha256);
       expect(createHash('sha256').update(m.data).digest('hex')).toBe(m.sha256);
       expect(m.byte_size).toBe(m.data.length);
@@ -366,14 +357,6 @@ test('ten posts made in airplane mode arrive exactly once over a slow connection
       expect({ width: m.width, height: m.height }).toEqual(size);
       expect(Math.max(size.width, size.height), 'shrunk to the 1600 px long edge').toBe(Math.min(MAX_PX, Math.max(CAMERA_SIZE.width, CAMERA_SIZE.height)));
     }
-    // The consent recorded on the phone arrived once and is tied to its photo.
-    const consents = await query('select id from consent_records where obtained_by = $1 and created_at >= $2', [field.id, onlineAt]);
-    expect(consents.map((c) => c.id)).toEqual(phoneConsents.map((c) => c.id));
-    const peoplePhoto = phonePhotos.find((p) => p.peopleInPhoto === 'yes');
-    expect(await query('select media_id, consent_record_id from media_consents where consent_record_id = $1', [consents[0].id])).toEqual([
-      { media_id: peoplePhoto.id, consent_record_id: consents[0].id },
-    ]);
-
     // Waiting on the server too: posted, not yet reviewed (§5.3 "submitted").
     const states = await query('select id, state from v_checkins where id = any($1::bigint[])', [checkins.map((c) => c.id)]);
     expect(states.map((s) => s.state)).toEqual(Array(POSTS).fill('submitted'));

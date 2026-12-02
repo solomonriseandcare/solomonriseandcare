@@ -1,0 +1,43 @@
+<%#
+  Project page section 3, Field team (brief 2.3.3): who is on the project (initials,
+  name, role, Remove) and "+ Add team member", a list of field staff not on it yet.
+  These people see the project in the field app (project_assignments). Each person is
+  a checkbox named "team": ticked = on the team, so the page works without
+  JavaScript; project-page.js turns the boxes into Remove buttons and moves people
+  between the two lists, announcing each move. Nothing changes until Save.
+  Locals: page, values, errors, ro.
+%><% const e = (k) => errors[k]; %>
+<section class="card proj-sec" id="team" aria-labelledby="team-h">
+  <h2 class="proj-sec__title" id="team-h" tabindex="-1">Field team</h2>
+  <p class="field__help proj-sec__help" id="proj-team-help">These people see the project in the field app.</p>
+  <div id="proj-team" data-team<%- e('teamUserIds') ? ' aria-describedby="proj-team-error"' : '' %>>
+    <ul class="item-list proj-team" data-team-list aria-label="On the team">
+      <% for (const m of page.team) { %>
+      <li class="item-list__item proj-member" data-member="<%= m.id %>" data-name="<%= m.name %>">
+        <span class="avatar avatar--team" aria-hidden="true"><%= m.initials %></span>
+        <span class="item-list__main"><span class="item-list__title"><%= m.name %></span><span class="item-list__meta"><%= m.roleLabel %></span></span>
+        <label class="proj-member__keep"><input type="checkbox" name="team" value="<%= m.id %>" checked data-team-check> On the team<span class="visually-hidden">: <%= m.name %></span></label>
+      </li>
+      <% } %>
+    </ul>
+    <p class="muted proj-team__empty" data-team-empty<%= page.team.length ? ' hidden' : '' %>>Nobody on this project yet.</p>
+    <% if (!ro) { %>
+    <details class="proj-picker" data-team-picker>
+      <summary class="button">+ Add team member</summary>
+      <% if (page.candidates.length) { %>
+      <ul class="item-list proj-picker__list" data-team-candidates aria-label="Field staff not on this project">
+        <% for (const c of page.candidates) { %>
+        <li class="item-list__item proj-member" data-member="<%= c.id %>" data-name="<%= c.name %>">
+          <span class="avatar avatar--team" aria-hidden="true"><%= c.initials %></span>
+          <span class="item-list__main"><span class="item-list__title"><%= c.name %></span><span class="item-list__meta"><%= c.roleLabel %></span></span>
+          <label class="proj-member__keep"><input type="checkbox" name="team" value="<%= c.id %>" data-team-check> On the team<span class="visually-hidden">: <%= c.name %></span></label>
+        </li>
+        <% } %>
+      </ul>
+      <% } else { %><p class="muted">Everyone who uses the field app is already on it. Invite field staff in Team.</p><% } %>
+    </details>
+    <% } %>
+    <p class="visually-hidden" aria-live="polite" data-team-live></p>
+  </div>
+  <% if (e('teamUserIds')) { %><p class="field__error" id="proj-team-error"><%= e('teamUserIds') %></p><% } %>
+</section>

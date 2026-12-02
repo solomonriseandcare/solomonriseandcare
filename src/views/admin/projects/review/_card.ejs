@@ -1,0 +1,99 @@
+<%#
+  One field entry as a review card (brief 2.3.6, prototype reviewCard()): project, who,
+  date, the numbers, the note, each photo with its Website / People / consent controls,
+  Approve and Send back (which opens a required "Why are you sending it back?" box).
+  Modes: waiting (To review, a project's Entries section), readonly (Sent back and
+  Approved filters: no forms, "Open entry"), detail (the entry page).
+  Locals: card (services/review.js toCard), back (where the forms return), level
+  (heading level, default 2), csrfToken.
+%><%
+  const h = locals.level ?? 2;
+  const editable = card.canApprove || card.canSendBack;
+  const photoEditable = card.canApprove;
+  const formId = `approve-${card.id}`;
+  const paragraphs = (text) => String(text ?? '').split(/\n{2,}/).map((p) => p.split('\n'));
+%>
+<article class="rev-card<%= card.mode === 'readonly' ? ' rev-card--readonly' : '' %>" id="entry-<%= card.id %>" data-report-id="<%= card.id %>" aria-labelledby="entry-<%= card.id %>-h" tabindex="-1">
+  <header class="rev-card__head">
+    <span class="avatar avatar--team rev-card__avatar" aria-hidden="true"><%= card.initials %></span>
+    <div class="rev-card__who">
+      <h<%= h %> class="rev-card__title" id="entry-<%= card.id %>-h"><%= card.projectName %></h<%= h %>>
+      <p class="rev-card__meta"><%= card.who %> · <%= card.dateText %><% if (card.entryType !== 'visit') { %> · <%= card.kindLabel %><% } %><% if (card.isExample) { %> <span class="badge badge--example">Example</span><% } %></p>
+    </div>
+    <div class="rev-card__actions">
+      <% if (card.mode === 'readonly') { %>
+      <span class="badge <%= card.status === 'approved' ? 'badge--ok' : 'badge--waiting' %>"><%= card.statusLabel %></span>
+      <a class="button button--secondary button--small" href="<%= card.href %>">Open entry<span class="visually-hidden">: <%= card.projectName %>, <%= card.who %>, <%= card.dateText %></span></a>
+      <% } else { %>
+      <% if (card.canApprove) { %>
+      <button type="submit" form="<%= formId %>" class="button button--primary button--small" data-approve><span aria-hidden="true">✓ </span><%= card.photosOnly ? 'Save photo decisions' : 'Approve' %></button>
+      <% } %>
+      <% if (card.canSendBack) { %>
+      <button type="button" class="button button--secondary button--small" aria-expanded="false" aria-controls="sendback-<%= card.id %>" data-sendback-toggle hidden>Send back</button>
+      <% } %>
+      <% if (card.mode === 'waiting') { %><a class="button button--link button--small" href="<%= card.href %>">Open entry<span class="visually-hidden">: <%= card.projectName %>, <%= card.who %></span></a><% } %>
+      <% } %>
+    </div>
+  </header>
+
+  <% if (card.mode !== 'readonly' && card.reviewer) { %>
+  <% if (card.own && (card.canSendBack || card.photosOnly)) { %>
+  <p class="notice rev-card__notice">You sent this entry, so someone else approves it.</p>
+  <% } else if (card.hasConflict) { %>
+  <p class="notice notice--warning rev-card__notice">Two versions to choose from. <a href="<%= card.href %>">Open the entry</a> to choose one before approving.</p>
+  <% } else if (card.isStory && !card.photosOnly && ['pending_review', 'needs_changes'].includes(card.status)) { %>
+  <p class="notice rev-card__notice">A story is confirmed with the consent of the person it is about. <a href="/admin/projects/stories/confirm/<%= card.id %>">Confirm it in Stories</a>.</p>
+  <% } else if (card.photosOnly) { %>
+  <p class="notice notice--warning rev-card__notice">New photos to review: the entry is approved already, so decide each new photo.</p>
+  <% } %>
+  <% } %>
+
+  <% if (card.status === 'needs_changes' && card.reviewComment) { %>
+  <p class="rev-card__why"><strong>Why it came back:</strong> <%= card.reviewComment %><% if (card.reviewedByName) { %> <span class="muted">(<%= card.reviewedByName %>)</span><% } %></p>
+  <% } %>
+
+  <% if (card.numbers.length) { %>
+  <ul class="rev-nums" aria-label="Numbers">
+    <% for (const m of card.numbers) { %><li class="rev-num"><b><%= m.value %></b> <%= m.label %><%= m.unit && !m.label.toLowerCase().includes(String(m.unit).toLowerCase()) ? ` (${m.unit})` : '' %></li><% } %>
+  </ul>
+  <% } %>
+  <% if (card.note) { %>
+  <div class="rev-card__note"><% for (const lines of paragraphs(card.note)) { %><p><% lines.forEach((line, i) => { %><%= line %><% if (i < lines.length - 1) { %><br><% } %><% }) %></p><% } %></div>
+  <% } else if (!card.photos.length && !card.numbers.length) { %>
+  <p class="muted">No note, numbers or photos.</p>
+  <% } %>
+
+  <% if (photoEditable) { %>
+  <form id="<%= formId %>" method="post" action="/admin/projects/review/<%= card.id %>/approve" class="rev-card__form" data-review-form novalidate>
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="expectedVersion" value="<%= card.version %>">
+    <input type="hidden" name="back" value="<%= locals.back || '/admin/projects/review' %>">
+    <% if (card.photos.length) { %>
+    <div class="rev-photos">
+      <% for (const ph of card.photos) { %><%- include('_photo', { ph, card, editable: !card.photosOnly || !ph.decided, back: locals.back }) %><% } %>
+    </div>
+    <% } %>
+  </form>
+  <% } else if (card.photos.length) { %>
+  <div class="rev-photos">
+    <% for (const ph of card.photos) { %><%- include('_photo', { ph, card, editable: false, back: locals.back }) %><% } %>
+  </div>
+  <% } %>
+
+  <% if (card.canSendBack) { %>
+  <div class="rev-sendback" id="sendback-<%= card.id %>" data-sendback-panel>
+    <form method="post" action="/admin/projects/review/<%= card.id %>/send-back" data-sendback-form novalidate>
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <input type="hidden" name="expectedVersion" value="<%= card.version %>">
+      <input type="hidden" name="back" value="<%= locals.back || '/admin/projects/review' %>">
+      <div class="field">
+        <label class="field__label" for="sendback-<%= card.id %>-text">Why are you sending it back? <abbr class="rev-required" title="required">*</abbr></label>
+        <span class="field__help" id="sendback-<%= card.id %>-help">The worker sees this.</span>
+        <textarea class="control rev-sendback__text" id="sendback-<%= card.id %>-text" name="comment" rows="3" maxlength="2000" required aria-describedby="sendback-<%= card.id %>-help"></textarea>
+        <p class="field__error" id="sendback-<%= card.id %>-error" data-sendback-error hidden></p>
+      </div>
+      <p class="rev-sendback__actions"><button type="submit" class="button button--primary button--small">Send back</button></p>
+    </form>
+  </div>
+  <% } %>
+</article>

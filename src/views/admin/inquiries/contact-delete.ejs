@@ -1,0 +1,35 @@
+<%#
+  Delete a contact for good (privacy): what goes, "This can't be undone", an optional
+  reason, or the reason it can't be deleted. Locals: tabs, preview, errors, values.
+%><% const p = preview; const n = (count, one, many) => `${count} ${count === 1 ? one : many}`; %>
+<%- include('_header', { tabs }) %>
+<section class="card inq-form-card" aria-labelledby="delete-title">
+  <p class="inq-back"><a class="page-header__back" href="/admin/inquiries/contacts/<%= p.id %>"><svg class="page-header__back-icon" aria-hidden="true" focusable="false"><use href="#i-back"></use></svg>Back to the contact</a></p>
+  <h2 id="delete-title">Delete <%= p.name %>?</h2>
+  <% if (errors._form) { %><p class="notice notice--error" role="alert"><%= errors._form %></p><% } %>
+  <% if (p.blocker) { %>
+  <p><%= p.blocker %></p>
+  <p><a class="button" href="/admin/inquiries/contacts/<%= p.id %>">Back</a></p>
+  <% } else { %>
+  <p>This deletes the contact and everything they sent, for good:</p>
+  <ul>
+    <li><%= n(p.inquiries, 'message', 'messages') %> and the replies to them (<%= n(p.replies, 'reply', 'replies') %>)</li>
+    <li><%= n(p.notes, 'history entry', 'history entries') %></li>
+    <li><%= n(p.emails, 'email address', 'email addresses') %> and <%= n(p.phones, 'phone number', 'phone numbers') %></li>
+    <li><%= n(p.emailRecords, 'record', 'records') %> of emails sent to them</li>
+  </ul>
+  <p><strong>This can't be undone.</strong></p>
+  <form method="post" action="/admin/inquiries/contacts/<%= p.id %>/delete" novalidate>
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="field">
+      <label class="field__label" for="delete-reason">Why (optional)</label>
+      <textarea class="control field__input" id="delete-reason" name="reason" rows="2" maxlength="500" aria-describedby="delete-reason-help"><%= values.reason ?? '' %></textarea>
+      <p class="field__help" id="delete-reason-help">Don't name the person: this reason is kept for good in the activity history.</p>
+    </div>
+    <div class="button-row">
+      <button class="button button--danger" type="submit">Delete for good</button>
+      <a class="button" href="/admin/inquiries/contacts/<%= p.id %>">Cancel</a>
+    </div>
+  </form>
+  <% } %>
+</section>

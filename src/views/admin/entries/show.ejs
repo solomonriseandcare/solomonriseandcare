@@ -4,22 +4,31 @@
   consent, the exact location (staff only), the app version, the revision history,
   and, for reviewers, the decisions.
 
-  Approve is one form at the bottom (#approve-form); the per-photo and per-check-in
-  choices sit next to what they are about and join that form through their `form`
-  attribute, so nothing is nested and the page reads in a natural order.
+  Approve and Send back are the review card's (brief 2.3.6, the same card as Projects →
+  To review, in its "detail" mode: each photo's Website / People shown / consent),
+  under "Your decision"; the "which entry completes this check-in" choices join the
+  card's form through their `form` attribute. Reject, Withdraw, staff edits and the
+  conflict chooser stay on this page.
   Locals: entry (services/reports.js getEntry; without consentDetails its consent
-  lists are empty and only consentCount is set), isOwn, consentDetails, canReview,
-  canApprove, canDecide, canWithdraw, canEdit, canDecidePhotos, mapData.
+  lists are empty and only consentCount is set), card (services/review.js
+  cardForEntry), cardBack, isOwn, consentDetails, canReview, canApprove, canDecide,
+  canWithdraw, canEdit, canDecidePhotos, mapData.
 %><%
   const paragraphs = (text) => String(text ?? '').split(/\n{2,}/).map((p) => p.split('\n'));
   const contested = entry.checkins.filter((c) => c.others.length);
-  const photoChoice = (ph) => (ph.reviewStatus === 'approved' ? 'approve' : ph.reviewStatus === 'rejected' ? 'internal' : ph.suggested);
+  const approveForm = `approve-${entry.id}`;
 %>
-<p><a href="/admin/entries">← Field entries</a></p>
-<header class="page-header">
-  <h1 class="page-header__title"><%= entry.entryTypeLabel %>: <%= entry.projectName %></h1>
-  <p class="page-header__lede"><%- include('_status', { entry }) %> Sent by <%= entry.submittedByName %>, received <%= entry.receivedText %>.</p>
-</header>
+<%- include('../projects/_head', { head: {
+  title: `${entry.entryTypeLabel}: ${entry.projectName}`,
+  back: { href: '/admin/projects/review', label: 'To review' },
+  lede: `Sent by ${entry.submittedByName}, received ${entry.receivedText}.`,
+  badges: [
+    { text: entry.statusLabel, kind: { pending_review: 'waiting', needs_changes: 'needs', approved: 'ok', rejected: 'off', withdrawn: 'off' }[entry.status] ?? '' },
+    entry.isExample ? { text: 'Example', kind: 'example' } : null,
+    entry.hasOpenConflict ? { text: 'Two versions to choose from', kind: 'needs' } : null,
+    entry.photosToReview ? { text: 'New photos to review', kind: 'needs' } : null,
+  ].filter(Boolean),
+} }) %>
 
 <% if (isOwn && ['pending_review', 'needs_changes'].includes(entry.status)) { %>
 <p class="notice notice--warning">You sent this entry yourself, so someone else needs to approve it.</p>
@@ -114,11 +123,11 @@
       <legend class="fieldset__legend"><%= c.name %>, due <%= c.dueText %></legend>
       <ul class="check-list">
         <li class="check">
-          <input type="radio" id="checkin-<%= c.id %>-this" name="checkin-<%= c.id %>" value="this" form="approve-form"<%= choice === 'this' ? ' checked' : '' %>>
+          <input type="radio" id="checkin-<%= c.id %>-this" name="checkin-<%= c.id %>" value="this" form="<%= approveForm %>"<%= choice === 'this' ? ' checked' : '' %>>
           <label for="checkin-<%= c.id %>-this">This entry completes it</label>
         </li>
         <li class="check">
-          <input type="radio" id="checkin-<%= c.id %>-other" name="checkin-<%= c.id %>" value="other" form="approve-form"<%= choice === 'other' ? ' checked' : '' %>>
+          <input type="radio" id="checkin-<%= c.id %>-other" name="checkin-<%= c.id %>" value="other" form="<%= approveForm %>"<%= choice === 'other' ? ' checked' : '' %>>
           <label for="checkin-<%= c.id %>-other">Leave it to the other entry<%= c.otherApproved ? ' (already approved)' : '' %></label>
         </li>
       </ul>
@@ -154,7 +163,7 @@
   <% entry.photos.forEach((ph, i) => { %>
   <article class="panel" aria-labelledby="photo-<%= ph.id %>-title">
     <h3 id="photo-<%= ph.id %>-title">Photo <%= i + 1 %> of <%= entry.photos.length %></h3>
-    <p><a href="<%= ph.fullUrl %>"><img src="<%= ph.thumbUrl %>" alt="Photo <%= i + 1 %> from this entry<%= ph.altText ? ': ' + ph.altText : '' %>" width="320"<% if (ph.width && ph.height) { %> height="<%= Math.round(320 * ph.height / ph.width) %>"<% } %> loading="lazy" decoding="async"></a></p>
+    <p><a href="<%= ph.fullUrl %>"><img class="rev-entry-photo" src="<%= ph.thumbUrl %>" alt="Photo <%= i + 1 %> from this entry<%= ph.altText ? ': ' + ph.altText : '' %>" width="320"<% if (ph.width && ph.height) { %> height="<%= Math.round(320 * ph.height / ph.width) %>"<% } %> loading="lazy" decoding="async"></a></p>
     <dl class="details-list">
       <dt>People in it</dt><dd><%= ph.peopleLabel %></dd>
       <dt>Review</dt><dd><%= ph.reviewLabel %></dd>
@@ -169,38 +178,6 @@
     </ul>
     <% } else if (ph.consentsHidden && ph.consentCount) { %>
     <p><%= ph.consentCount === 1 ? 'Consent is recorded for 1 person in it.' : `Consent is recorded for ${ph.consentCount} people in it.` %> Only admins and editors see consent records.</p>
-    <% } %>
-    <% if (canApprove) { %>
-    <fieldset class="fieldset">
-      <legend class="fieldset__legend">Decision for photo <%= i + 1 %></legend>
-      <ul class="check-list">
-        <li class="check">
-          <input type="radio" id="photo-<%= ph.id %>-approve" name="photo-<%= ph.id %>" value="approve" form="approve-form"<%= photoChoice(ph) === 'approve' ? ' checked' : '' %>>
-          <label for="photo-<%= ph.id %>-approve">Approve photo</label>
-        </li>
-        <li class="check">
-          <input type="radio" id="photo-<%= ph.id %>-internal" name="photo-<%= ph.id %>" value="internal" form="approve-form"<%= photoChoice(ph) === 'internal' ? ' checked' : '' %>>
-          <label for="photo-<%= ph.id %>-internal">Keep internal only</label>
-        </li>
-      </ul>
-    </fieldset>
-    <% } else if (canDecidePhotos) { %>
-    <div class="button-row">
-      <% if (ph.reviewStatus !== 'approved' && !isOwn) { %>
-      <form method="post" action="/admin/entries/<%= entry.id %>/photos/<%= ph.id %>">
-        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-        <input type="hidden" name="decision" value="approve">
-        <button type="submit" class="button">Approve photo <%= i + 1 %></button>
-      </form>
-      <% } %>
-      <% if (ph.reviewStatus !== 'rejected') { %>
-      <form method="post" action="/admin/entries/<%= entry.id %>/photos/<%= ph.id %>">
-        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-        <input type="hidden" name="decision" value="internal">
-        <button type="submit" class="button">Keep photo <%= i + 1 %> internal only</button>
-      </form>
-      <% } %>
-    </div>
     <% } %>
   </article>
   <% }) %>
@@ -240,29 +217,21 @@
 </section>
 <% } %>
 
-<% if (canReview) { %>
-<section class="admin-section panel" aria-labelledby="entry-decide-title">
-  <h2 id="entry-decide-title">Your decision</h2>
-  <% if (canApprove) { %>
-  <form method="post" action="/admin/entries/<%= entry.id %>/approve" id="approve-form">
-    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-    <input type="hidden" name="expectedVersion" value="<%= entry.version %>">
-    <p>Approving marks the check-ins it covers as done, lets its numbers count toward the results<%= entry.photos.length ? ', and applies your choice for each photo above' : '' %><%= entry.entryType === 'story' ? '. A story with the subject’s consent becomes a draft story to polish and publish' : '' %>.</p>
-    <p class="button-row"><button type="submit" class="button button--primary">Approve entry</button></p>
-  </form>
-  <% } else if (isOwn && canDecide) { %>
-  <p>Someone else needs to approve this entry, because you sent it.</p>
-  <% } else if (entry.conflicts.length && canDecide) { %>
-  <p>Choose which version to keep (above) before approving.</p>
+<% if (canReview || card.photos.length) { %>
+<section class="admin-section panel" id="decide" aria-labelledby="entry-decide-title">
+  <h2 id="entry-decide-title"><%= canReview ? 'Your decision' : 'Review' %></h2>
+  <% if (card.canApprove || card.canSendBack || card.mode !== 'readonly') { %>
+  <%- include('../projects/review/_card', { card, back: cardBack, level: 3 }) %>
   <% } %>
   <ul class="action-list">
     <% if (canDecide) { %>
-    <li><a href="/admin/entries/<%= entry.id %>/needs-changes">Send back for changes</a></li>
     <li><a class="action-list__danger" href="/admin/entries/<%= entry.id %>/reject">Reject</a></li>
     <% } %>
     <% if (canEdit) { %><li><a href="/admin/entries/<%= entry.id %>/edit">Correct the date, note or numbers</a></li><% } %>
     <% if (canWithdraw) { %><li><a class="action-list__danger" href="/admin/entries/<%= entry.id %>/withdraw">Withdraw this approved entry</a></li><% } %>
   </ul>
+  <% if (card.canConsent) { %><%- include('../projects/review/_consent-dialog', { back: cardBack, today: locals.today }) %><% } %>
+  <script type="module" src="<%= asset('/js/admin/review.js') %>"></script>
 </section>
 <% } %>
 

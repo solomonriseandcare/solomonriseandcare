@@ -91,7 +91,9 @@ describe('client address behind the load balancer and nginx', async () => {
 
 describe('security headers', () => {
   test('every response carries exactly the §15 content security policy (plus frame-src)', async () => {
-    for (const path of ['/api/health', '/no-such-page', '/fonts/figtree-400.woff2']) {
+    // With no satellite tile host configured (MAP_TILES_URL unset), the field app and
+    // the admin get exactly the same policy (tests/api/map-tiles.test.js covers a host).
+    for (const path of ['/api/health', '/no-such-page', '/fonts/figtree-400.woff2', '/field/', '/field/sw.js', '/admin']) {
       const res = await request.get(path);
       assert.equal(res.headers['content-security-policy'], EXPECTED_CSP, path);
       assert.equal(res.headers['x-content-type-options'], 'nosniff', path);
@@ -146,7 +148,9 @@ describe('errors', () => {
       .set('Content-Type', 'application/json')
       .send('{"broken":')
       .expect(400);
-    assert.equal(res.body.error.code, 'bad_request');
+    // A stable code of its own and the generic words: the parser's message ("Unexpected
+    // end of JSON input") is not passed on (harden note SB-9).
+    assert.deepEqual(res.body, { error: { code: 'invalid_json', message: 'That request could not be understood.' } });
   });
 
   test('admin pages deny anonymous visitors by redirecting to sign-in', async () => {

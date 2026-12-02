@@ -1,17 +1,17 @@
-// Admin → Projects & check-ins → a project → Business profile (§9.6 "Business profile:
-// job-creation projects only"; §5.2; §8.5). One page per business: its figures from
-// approved entries (read-only), its stage and start date, and its public text with the
-// shared Save draft → Publish → See earlier versions controls.
+// Admin → Projects → a project → Business profile (§9.6 "Business profile: job-creation
+// projects only"; §5.2; §8.5). One page per business: its figures from approved entries
+// (read-only), its stage and start date, and its public text with the shared Save
+// draft → Publish → See earlier versions controls.
 //
-// The pages live under the project's own address (/admin/projects/:id/business), so
-// the sidebar marks Projects & check-ins and the project's section links lead here.
-// This file loads before projects.js (routers load alphabetically) but declares only
-// sub-paths projects.js does not use, so the order doesn't matter.
+// The page lives under the project's own address (/admin/projects/:id/business), so the
+// sidebar marks Projects; its header's back link returns to the project page's Website
+// section (F-09). This file loads before projects.js (routers load alphabetically) but
+// declares only sub-paths projects.js does not use, so the order doesn't matter.
 //
 // Who may do what (§4): viewers see everything read-only (projects.view); editors and
 // admins change the profile (projects.edit, "Projects, businesses…"); publishing needs
-// website.publish ("Publish … business profiles"), and an admin's approval while
-// "Require approval before publishing" is on.
+// website.publish ("Publish … business profiles"). There is no approval step: the
+// retired require_publish_approval setting is not read here (LC-4), as on the Website.
 //
 // Every screen works without JavaScript: forms post here and redirect (303) with a
 // flash, and a refused form is drawn again with its messages (422).
@@ -32,54 +32,34 @@ import {
   saveBusinessText,
   publishBusinessProfile,
   unpublishBusinessProfile,
-  sendBackBusinessProfile,
   discardBusinessDraft,
   restoreBusinessVersion,
 } from '../../services/businesses.js';
+import { dateTimeFormat } from '../../admin/format.js';
 
 const router = Router();
 const canView = requireCan('projects.view');
 const canEdit = requireCan('projects.edit');
 const canPublish = requireCan('website.publish');
-const canApprove = requireCan('website.approve');
 
 // ---------------------------------------------------------------------------------
-// Shared with stories.js and projects.js
-
-// A project's sections in §9.6's order, the one list every section page draws. The
-// first four and Progress are served by projects.js; Business profile here; Stories by
-// stories.js.
-const PROJECT_SECTIONS = [
-  { key: 'details', label: 'Details', path: '' },
-  { key: 'text', label: 'Public text', path: '/text' },
-  { key: 'plan', label: 'Check-in plan', path: '/plan' },
-  { key: 'team', label: 'Field team', path: '/team' },
-  { key: 'business', label: 'Business profile', path: '/business', businessOnly: true },
-  { key: 'stories', label: 'Stories', path: '/stories' },
-  { key: 'progress', label: 'Progress', path: '/progress' },
-];
+// Shared helpers
 
 /**
- * The project header and section links (views/admin/projects/_tabs.ejs) for a section
- * served outside projects.js. Business profile shows only for a business.
+ * The project a business page belongs to, for its page header (the back link names
+ * the project), and whether this person may change the profile.
  * @param {import('express').Request} req
  * @param {number|string} projectId
- * @param {string} activeTab
  */
-export async function projectSectionLocals(req, projectId, activeTab) {
+export async function projectSectionLocals(req, projectId) {
   const project = await getProject(projectId);
-  return {
-    project,
-    activeTab,
-    tabs: PROJECT_SECTIONS.filter((t) => !t.businessOnly || project.businessProfileId).map((t) => ({ ...t, href: `/admin/projects/${project.id}${t.path}` })),
-    canEdit: can(req.user, 'projects.edit'),
-  };
+  return { project, canEdit: can(req.user, 'projects.edit') };
 }
 
 /** A date-time in the staff time zone, as the version lists show it. */
 export async function staffDateFormatter() {
   const staffTz = await getSetting('staff_time_zone');
-  const fmt = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: staffTz });
+  const fmt = dateTimeFormat(staffTz);
   const day = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
   return {
     when: (d) => (d ? fmt.format(d) : ''),
@@ -121,11 +101,10 @@ const GUIDE = 'stories-and-business-profiles';
 
 async function renderBusiness(req, res, projectId, { values, details, errors = {}, detailErrors = {} } = {}) {
   if (Object.keys(errors).length || Object.keys(detailErrors).length) res.status(422);
-  const [locals, business, photos, approvalSetting, fmt] = await Promise.all([
-    projectSectionLocals(req, projectId, 'business'),
+  const [locals, business, photos, fmt] = await Promise.all([
+    projectSectionLocals(req, projectId),
     getBusinessForProject(projectId),
     coverImageOptions(),
-    getSetting('require_publish_approval'),
     staffDateFormatter(),
   ]);
   if (!business) {
@@ -160,8 +139,6 @@ async function renderBusiness(req, res, projectId, { values, details, errors = {
       })),
       day: fmt.day,
       canPublish: userCanPublish,
-      canApprove: can(req.user, 'website.approve'),
-      sendsForApproval: userCanPublish && Boolean(approvalSetting) && !can(req.user, 'website.approve'),
       expectedUpdatedAt: business.updatedAt.toISOString(),
       base: `/admin/projects/${locals.project.id}/business`,
     },
@@ -210,8 +187,7 @@ router.post('/projects/:id/business', canEdit, async (req, res) => {
     if (action === 'publish') {
       // The save above already checked the form was not stale; it moved updated_at.
       const out = await publishBusinessProfile(business.id, { req, projectId });
-      if (out.sentForApproval) flash(req, 'success', 'Sent for approval. An admin will publish it; until then the website keeps what it shows now.');
-      else if (out.published) flash(req, 'success', 'Published. The business page on the website now shows this.');
+      if (out.published) flash(req, 'success', 'Published. The business page on the website now shows this.');
       else flash(req, 'info', 'Nothing new to publish: the website already shows this.');
     } else {
       flash(req, saved.created ? 'success' : 'info', saved.created ? 'Draft saved. The website keeps showing the published version until you publish.' : 'No changes to save.');
@@ -224,31 +200,26 @@ router.post('/projects/:id/business', canEdit, async (req, res) => {
   }
 });
 
-// The question before "Take off the website" / "Cancel the approval request", as its
-// own page so it is asked without JavaScript too (views/admin/businesses/confirm.ejs).
-// A profile that is neither live nor waiting has nothing to take off: back to the page.
+// The question before "Take off the website", as its own page so it is asked without
+// JavaScript too (views/admin/businesses/confirm.ejs). A profile that is not live has
+// nothing to take off: back to the page.
 router.get('/projects/:id/business/unpublish', canPublish, async (req, res) => {
   const projectId = parseIdParam(req.params.id, 'That project was not found.');
-  const [locals, business] = await Promise.all([projectSectionLocals(req, projectId, 'business'), profileFor(projectId)]);
+  const [locals, business] = await Promise.all([projectSectionLocals(req, projectId), profileFor(projectId)]);
   const base = `/admin/projects/${projectId}/business`;
-  const waiting = Boolean(business.approvalRequestedAt);
-  if (!business.isPublished && !waiting) {
+  if (!business.isPublished) {
     flash(req, 'info', 'It was not on the website.');
     return res.redirect(303, base);
   }
-  const cancelOnly = !business.isPublished;
   return res.renderPage(
     'admin/businesses/confirm',
     {
       ...locals,
-      title: `${locals.project.name}: ${cancelOnly ? 'cancel the approval request' : 'take off the website'}`,
+      title: 'Take this business off the website?',
       guideAnchor: GUIDE,
-      heading: cancelOnly ? 'Cancel the approval request?' : 'Take this business off Our businesses?',
-      lines: cancelOnly
-        ? ['The business stays off Our businesses, and its draft is kept.']
-        : ['Its versions are kept and you can publish it again.', ...(waiting ? ['The approval request for its changes is cancelled too.'] : [])],
+      lines: ['Its page leaves the website. Its versions are kept and you can publish it again.'],
       action: `${base}/unpublish`,
-      button: cancelOnly ? 'Yes, cancel the request' : 'Take it off',
+      button: 'Take it off',
       cancelHref: base,
     },
     { layout: 'admin' },
@@ -261,8 +232,7 @@ router.post('/projects/:id/business/unpublish', canPublish, async (req, res) => 
   const out = await unpublishBusinessProfile(business.id, { req, projectId });
   // Worded from what the service found, not from the button pressed (see stories.js).
   if (!out.changed) flash(req, 'info', 'It was not on the website.');
-  else if (out.wasLive) flash(req, 'success', 'Taken off the website. Its versions are kept; publish it again at any time.');
-  else flash(req, 'success', 'Approval request cancelled. The business is still not on the website, and its draft is kept.');
+  else flash(req, 'success', 'Taken off the website. Its versions are kept; publish it again at any time.');
   return res.redirect(303, `/admin/projects/${projectId}/business`);
 });
 
@@ -284,20 +254,6 @@ router.post('/projects/:id/business/restore/:versionId', canEdit, async (req, re
   const business = await profileFor(projectId);
   const out = await restoreBusinessVersion(business.id, parseIdParam(req.params.versionId, 'That version no longer exists.'), { req, projectId });
   flash(req, 'success', `Version ${out.restoredFrom} was copied into a new draft. Publish it to show it on the website.`);
-  return res.redirect(303, `/admin/projects/${projectId}/business`);
-});
-
-router.post('/projects/:id/business/send-back', canApprove, async (req, res) => {
-  const projectId = parseIdParam(req.params.id, 'That project was not found.');
-  const business = await profileFor(projectId);
-  try {
-    await sendBackBusinessProfile(business.id, req.body.note ?? '', { req, projectId });
-    flash(req, 'success', 'Sent back. The editors will see your note on this page.');
-  } catch (err) {
-    const errors = formErrors(err);
-    if (!errors) throw err;
-    flash(req, 'error', Object.values(errors)[0]);
-  }
   return res.redirect(303, `/admin/projects/${projectId}/business`);
 });
 

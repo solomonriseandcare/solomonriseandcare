@@ -1,0 +1,188 @@
+// The entries the project screen, the entry screen and Your entries show (brief §1.3,
+// §1.5): the server's list (bootstrap `entries`: approved entries of the person's
+// projects and every entry of their own) merged with what is still on this phone (the
+// outbox and the sent history the next bootstrap has not caught up with). Pure: no
+// DOM, no IndexedDB, no strings, so `node --test` imports it.
+
+import { formOfEntryType } from './form-rules.js';
+
+/** Status words on screen (entry.status.*), from the server's review status. */
+const FROM_SERVER = { approved: 'approved', pending_review: 'waiting', needs_changes: 'sentBack', rejected: 'notUsed', withdrawn: 'notUsed' };
+export const statusOf = (serverStatus) => FROM_SERVER[serverStatus] ?? 'waiting';
+
+/** "MT" for "Mary Tega", "J" for "John". */
+export function initialsOf(name) {
+  const words = String(name ?? '').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return '?';
+  const first = words[0][0] ?? '';
+  const last = words.length > 1 ? words[words.length - 1][0] ?? '' : '';
+  return `${first}${last}`.toUpperCase();
+}
+
+/**
+ * How an indicator's unit is shown next to its label or number (final sweep F13), the
+ * way the website and the admin show it: '%' right after the number for a percentage
+ * ("31%"), nothing when the label already names the unit ("People served", unit
+ * "people"), otherwise " (unit)" after the label ("Water used (litres)").
+ * @param {string} label
+ * @param {string|null|undefined} unit
+ * @returns {'' | '%' | string}
+ */
+export function unitSuffix(label, unit) {
+  const u = String(unit ?? '').trim();
+  if (!u) return '';
+  if (['percent', '%'].includes(u.toLowerCase())) return '%';
+  const words = String(label ?? '').toLowerCase().split(/[^\p{L}\p{N}]+/u);
+  const unitWords = u.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  // "Hours worked" names "hours"; "Trainees" names "trainee" (a word that starts with it).
+  if (unitWords.length && unitWords.every((uw) => words.some((w) => w.startsWith(uw)))) return '';
+  return ` (${u})`;
+}
+
+function numbersFrom(metrics, labelOf) {
+  return Object.entries(metrics ?? {})
+    .filter(([, v]) => v !== null && v !== undefined && v !== '')
+    .map(([id, value]) => ({ metricId: Number(id), value: Number(value), ...labelOf(id) }));
+}
+
+/**
+ * Merge the server's entries with this phone's outbox and history.
+ * @param {object} input
+ * @param {object[]} input.server bootstrap entries (IndexedDB `entries`)
+ * @param {object[]} input.reports this person's outbox reports
+ * @param {object[]} input.photos this person's outbox photos (thumb blobs)
+ * @param {object[]} input.history this person's sent posts
+ * @param {{id:number, displayName?:string, firstName?:string}} input.user
+ * @param {(id:string|number) => {label:string, unit:string|null}} input.labelOf
+ * @returns {object[]} display entries (unsorted)
+ */
+export function mergeEntries({ server = [], reports = [], photos = [], history = [], user, labelOf = () => ({ label: '', unit: null }) }) {
+  const me = { name: user?.displayName ?? user?.firstName ?? '', initials: initialsOf(user?.displayName ?? user?.firstName) };
+  const byId = new Map();
+  for (const e of server) {
+    byId.set(String(e.id), {
+      id: e.id,
+      projectId: e.projectId,
+      entryType: e.entryType,
+      form: formOfEntryType(e.entryType),
+      visitDate: e.visitDate,
+      status: statusOf(e.status),
+      serverStatus: e.status,
+      mine: e.mine === true || (user && e.submittedBy === user.id),
+      by: e.by ?? { name: '', initials: '?' },
+      note: e.note ?? '',
+      aboutName: e.aboutName ?? null,
+      reviewComment: e.status === 'needs_changes' ? (e.reviewComment ?? null) : null,
+      numbers: (e.numbers ?? []).map((n) => ({ metricId: n.metricId, value: n.value, label: n.label ?? labelOf(n.metricId).label, unit: n.unit ?? labelOf(n.metricId).unit })),
+      photoIds: e.photoIds ?? [],
+      localPhotos: [],
+      version: e.version ?? 1,
+      receivedAt: e.receivedAt ?? null,
+      fixing: false,
+      local: false,
+    });
+  }
+
+  // Sent and confirmed, but the bootstrap that shows it may not have arrived yet.
+  for (const h of history) {
+    const key = String(h.id);
+    const known = byId.get(key);
+    const p = h.payload ?? {};
+    if (known && !((h.version ?? 0) > (known.version ?? 0))) continue;
+    byId.set(key, {
+      ...(known ?? {}),
+      id: h.id,
+      projectId: h.projectId,
+      entryType: p.entryType,
+      form: p.form ?? formOfEntryType(p.entryType),
+      visitDate: p.visitDate,
+      status: statusOf(h.serverStatus),
+      serverStatus: h.serverStatus,
+      mine: true,
+      by: me,
+      note: p.note ?? '',
+      aboutName: p.aboutName ?? null,
+      reviewComment: h.serverStatus === 'needs_changes' ? (h.reviewComment ?? null) : null,
+      numbers: numbersFrom(p.metrics, labelOf),
+      photoIds: known?.photoIds ?? p.photoIds ?? [],
+      localPhotos: [],
+      version: h.version ?? 1,
+      receivedAt: h.sentAt ?? h.createdAt,
+      fixing: false,
+      local: true,
+    });
+  }
+
+  const photosOf = (reportId) => photos.filter((ph) => ph.reportId === reportId && ph.thumb).map((ph) => ({ id: ph.id, thumb: ph.thumb }));
+  const outboxStatus = (r) => (r.state === 'error' ? 'error' : r.state === 'sent' ? 'waiting' : 'onPhone');
+  const ordered = [...reports].sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0));
+  for (const r of ordered) {
+    const p = r.payload ?? {};
+    const key = String(p.revisionOf ?? r.id);
+    const known = byId.get(key);
+    if (known && !p.revisionOf && r.state === 'sent') {
+      // The server has the report; only its photos are still on the way.
+      known.localPhotos = [...known.localPhotos, ...photosOf(r.id)];
+      continue;
+    }
+    byId.set(key, {
+      ...(known ?? {}),
+      id: p.revisionOf ?? r.id,
+      projectId: r.projectId,
+      entryType: p.entryType,
+      form: p.form ?? formOfEntryType(p.entryType),
+      visitDate: p.visitDate,
+      status: outboxStatus(r),
+      serverStatus: known?.serverStatus ?? null,
+      mine: true,
+      by: me,
+      note: p.note ?? '',
+      aboutName: p.aboutName ?? null,
+      reviewComment: null,
+      numbers: numbersFrom(p.metrics, labelOf),
+      photoIds: known ? (known.photoIds ?? []) : [],
+      localPhotos: [...(known?.localPhotos ?? []), ...photosOf(r.id)],
+      version: known?.version ?? 1,
+      receivedAt: r.createdAt,
+      fixing: Boolean(p.revisionOf),
+      local: true,
+      outboxId: r.id,
+      lastError: r.lastError ?? null,
+    });
+  }
+  return [...byId.values()];
+}
+
+const desc = (a, b) => (a < b ? 1 : a > b ? -1 : 0);
+/** Newest first: visit date, then when it arrived. */
+export const newestFirst = (a, b) => desc(a.visitDate ?? '', b.visitDate ?? '') || desc(String(a.receivedAt ?? ''), String(b.receivedAt ?? ''));
+/** Own sent-back entries first, then newest first (brief §1.3). */
+export const fixFirst = (a, b) => (b.mine && b.status === 'sentBack') - (a.mine && a.status === 'sentBack') || newestFirst(a, b);
+
+const OWN_SHOWN = new Set(['waiting', 'sentBack', 'onPhone', 'error', 'approved']);
+/**
+ * A project's entries (brief §1.3): every approved entry, plus this person's own
+ * waiting and sent-back ones (and those still on the phone); sent-back first.
+ */
+export function projectEntries(list, projectId) {
+  return list.filter((e) => String(e.projectId) === String(projectId) && (e.status === 'approved' || (e.mine && OWN_SHOWN.has(e.status)))).sort(fixFirst);
+}
+
+/** Your entries' filters (brief §1.5). "All" also holds Not used / On this phone / Couldn't send. */
+export const MINE_FILTERS = Object.freeze(['all', 'fix', 'waiting', 'approved']);
+const IN_FILTER = { all: () => true, fix: (e) => e.status === 'sentBack', waiting: (e) => e.status === 'waiting' || e.status === 'onPhone', approved: (e) => e.status === 'approved' };
+
+export function mineEntries(list, filter = 'all') {
+  const pick = IN_FILTER[filter] ?? IN_FILTER.all;
+  return list.filter((e) => e.mine && pick(e)).sort(fixFirst);
+}
+
+export function mineCounts(list) {
+  const mine = list.filter((e) => e.mine);
+  return Object.fromEntries(MINE_FILTERS.map((f) => [f, mine.filter(IN_FILTER[f]).length]));
+}
+
+/** Projects with an own sent-back entry not being fixed on this phone (the red "!"). */
+export function flaggedProjects(list) {
+  return new Set(list.filter((e) => e.mine && e.status === 'sentBack').map((e) => String(e.projectId)));
+}

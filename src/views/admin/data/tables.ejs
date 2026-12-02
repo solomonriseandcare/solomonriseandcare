@@ -1,0 +1,40 @@
+<%#
+  Admin → Data → Tables (advanced, admins only; §9.14 and the overnight decision to
+  keep the generic editor under Data): every table in the system, grouped the way the admin's
+  sidebar is, with how many rows each holds. The two hidden tables (sign-in sessions
+  and file contents) are listed with the reason instead of a link, so nothing looks
+  missing. Locals: groups [{ key, label, tables: [{ name, label, about, count,
+  hidden, reason, href, canAdd }] }].
+%>
+<%- include('../../partials/admin/page-header', {
+  title: 'Tables',
+  back: { href: '/admin/data', label: 'Data' },
+  lede: 'For fixes the usual screens can’t make; use those when you can. Changes here follow the same rules and are recorded in Activity history. Use it for privacy deletions and the reference lists (kinds of inquiry, provinces…).',
+  help: 'using-the-data-screen',
+}) %>
+
+<% for (const g of groups) { %>
+<section class="admin-section" aria-labelledby="data-group-<%= g.key %>">
+  <h2 id="data-group-<%= g.key %>"><%= g.label %></h2>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th scope="col">Table</th>
+          <th scope="col">What it holds</th>
+          <th scope="col">Rows</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% for (const t of g.tables) { %>
+        <tr>
+          <th scope="row"><% if (t.hidden) { %><%= t.label %><% } else { %><a href="<%= t.href %>"><%= t.label %></a><% } %></th>
+          <td><%= t.about %><% if (t.hidden) { %><br><span class="field__help"><%= t.reason %></span><% } %></td>
+          <td><%= t.hidden ? 'Hidden' : t.count %></td>
+        </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+</section>
+<% } %>

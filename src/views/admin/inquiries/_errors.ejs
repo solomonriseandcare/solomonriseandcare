@@ -1,0 +1,15 @@
+<%#
+  Error summary for one form (WCAG 3.3.1): the problems as a list of links to their
+  fields. Locals: errors (object: field → message), fieldIds (object: field → input id).
+%><% const list = Object.entries(errors || {}).filter(([k]) => k !== 'otherId'); %>
+<% if (list.length) { %>
+<div class="notice notice--error inq-errors" role="alert" tabindex="-1" data-form-errors>
+  <p><strong>Please check <%= list.length === 1 ? 'this' : 'these' %>:</strong></p>
+  <ul>
+    <% for (const [field, message] of list) { %>
+    <li><% if (locals.fieldIds && fieldIds[field]) { %><a href="#<%= fieldIds[field] %>"><%= message %></a><% } else { %><%= message %><% } %></li>
+    <% } %>
+  </ul>
+  <% if (errors.otherId) { %><p><a href="/admin/inquiries/contacts/<%= errors.otherId %>">Open the other contact</a></p><% } %>
+</div>
+<% } %>

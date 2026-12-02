@@ -26,7 +26,9 @@
 //   * --migrate applies one file from db/migrations/ to an initialised database, in one
 //     transaction under SET ROLE srca_owner, and records its name and SHA-256 in
 //     schema_migrations (created on first use). A file already recorded there is
-//     refused (exit code 2), so the same migration can never run twice.
+//     refused (exit code 2), so the same migration can never run twice. It waits at
+//     most 5 s for any lock (lock_timeout, unless the file sets its own), and prints the
+//     file's notices and warnings.
 //   * Secrets are never printed, logged or sent in plain text. They come from Secrets
 //     Manager through the AWS CLI (read into memory), or from environment variables,
 //     or from a prompt that does not echo. srca_app's password is sent to Postgres as a
@@ -581,6 +583,11 @@ async function runMigrate(client, s) {
   step(`File:   db/${label}, sha256 ${sha256}`);
 
   await withTransaction(client, async () => {
+    // A lock the migration waits for (an ALTER TABLE needs ACCESS EXCLUSIVE) queues every
+    // later read of that table behind it, so wait at most 5 s, then fail and change
+    // nothing. Stopping the runner would not end the wait on the server. A file's own
+    // SET LOCAL lock_timeout comes later in the same transaction, so it still wins.
+    await client.query("set local lock_timeout = '5s'");
     const existing = await existingRelations(client);
     if (!existing.includes('users')) {
       throw new Refused(`The database "${s.database}" is not initialised (no users table). A migration changes a built database; run db-init without --migrate first.`);
@@ -604,7 +611,21 @@ async function runMigrate(client, s) {
     }
     step(applied.length ? `Applied before: ${applied.map((m) => m.name).join(', ')}` : 'No migrations applied before this one');
 
-    await runPrepared(client, prepared, OWNER_ROLE);
+    // The file's own RAISE NOTICE / WARNING (rows a data step left out, for example) and
+    // Postgres's notices (an IF NOT EXISTS that skipped) are part of its report.
+    const showNotice = (n) => step(`  ${n.severity || 'NOTICE'}: ${n.message}${n.detail ? ` (${n.detail})` : ''}`);
+    client.on('notice', showNotice);
+    try {
+      await runPrepared(client, prepared, OWNER_ROLE);
+    } catch (err) {
+      if (err.cause?.code === '55P03') {
+        err.message +=
+          '\n  Another session holds a lock on a table this file changes (pg_stat_activity: look for "idle in transaction"). Run it again when that session has ended.';
+      }
+      throw err;
+    } finally {
+      client.off('notice', showNotice);
+    }
     await client.query(`set role ${client.escapeIdentifier(OWNER_ROLE)}`);
     await client.query('insert into schema_migrations (name, sha256, applied_by) values ($1, $2, $3)', [name, sha256, s.masterUser]);
     await client.query('reset role');

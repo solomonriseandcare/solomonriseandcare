@@ -17,7 +17,6 @@ import { can } from '../middleware/roles.js';
 import { audit } from './audit.js';
 import { clearCache } from './cms.js';
 import { fallBackFromMedia, linkMedia, mediaUsage, unlinkMedia } from './consent.js';
-import { getSetting } from './settings.js';
 import { auditRequest } from './versions.js';
 
 const KB = 1024;
@@ -35,6 +34,14 @@ export const LIMITS = Object.freeze({
   adminThumb: 400 * KB,
   pdf: 10 * MB,
 });
+
+/**
+ * The largest picture accepted, in pixels (width × height) and along either side
+ * (harden note F11): 40 megapixels covers a 7,700 × 5,200 camera original with room to
+ * spare, and every browser can decode it. Larger is refused as unreadable_image.
+ */
+export const MAX_IMAGE_PIXELS = 40_000_000;
+export const MAX_IMAGE_SIDE = 16_384;
 
 /**
  * Types a person may upload. SVG is deliberately absent: it can carry script, so only
@@ -284,6 +291,12 @@ export function validateUpload(buf, { allowed, maxBytes, rejectMetadata = true, 
   }
   const size = imageDimensions(buf, mimeType);
   if (!size) throw new HttpError(422, 'unreadable_image', `The ${label} could not be read as an image.`);
+  // A few kilobytes of PNG or JPEG can claim tens of thousands of pixels a side; the
+  // browser of every staff member who opens the library or a report would then try to
+  // decode gigabytes (harden note F11). No camera or scan SRCA uses comes near the cap.
+  if (size.width * size.height > MAX_IMAGE_PIXELS || Math.max(size.width, size.height) > MAX_IMAGE_SIDE) {
+    throw new HttpError(422, 'unreadable_image', `The ${label} is too large to show: please send a smaller picture.`, { maxPixels: MAX_IMAGE_PIXELS });
+  }
   if (rejectMetadata) {
     const meta = findMetadata(buf, mimeType);
     // XMP, IPTC and trailers are refused along with EXIF: each can hold the same GPS
@@ -379,8 +392,8 @@ export async function isBoardFile(conn, mediaId) {
 }
 
 // =================================================================================
-// The admin media library: Photos & files (§8.4, §9.8, §11.3) and the Accountability
-// page's documents (§8.6, public_documents).
+// The admin media library (§8.4, §9.8, §11.3): the pictures the picture picker offers
+// where a picture is used, and the Accountability page's documents (§8.6, public_documents).
 //
 // What the library holds: website images, field photos once a reviewer approved them
 // (pending and "keep internal only" ones belong to Field entries, §9.7), and PDFs.
@@ -401,7 +414,12 @@ const IMAGE_TYPES = Object.freeze(['image/jpeg', 'image/png', 'image/webp']);
 /** The grid's filters (§8.4). 'picker' is the picker dialog's: images the public may see. */
 export const LIBRARY_FILTERS = Object.freeze(['all', 'website', 'field', 'documents', 'picker']);
 
-export const KIND_LABELS = Object.freeze({ site_image: 'Website image', field_photo: 'Field photo', document: 'PDF document' });
+export const KIND_LABELS = Object.freeze({
+  site_image: 'Website image',
+  field_photo: 'Field photo',
+  document: 'PDF document',
+  help_picture: 'Picture sent with a field app help message',
+});
 
 /**
  * Why a picture can't be used publicly, worded for staff. `no_consent` is §8.4's own
@@ -460,12 +478,18 @@ function actorOf(user, req) {
  * @returns {Promise<boolean>} true when this person's changes to live files need an admin
  */
 export async function liveChangesNeedAdmin(user) {
-  if (!can(user, 'website.publish')) return true;
-  return Boolean(await getSetting('require_publish_approval')) && !can(user, 'website.approve');
+  // No approval queue any more (brief §2.4, DECISIONS "Website editor"): whoever may
+  // publish the website changes live files; require_publish_approval is not read.
+  return !can(user, 'website.publish');
 }
 
 // Board files are private records (BOARD_FILE_SQL); excluded wherever the library reads.
 const NOT_BOARD_FILE = `not ${BOARD_FILE_SQL}`;
+// A field app help message's picture belongs to Team → Field app help (team.manage;
+// /media/:id serves it to no one else). The library API never reads, renames, replaces
+// or deletes one, so an editor can't take a worker's picture away from that screen (SC-3).
+const NOT_HELP_PICTURE = "m.kind <> 'help_picture'";
+const LIBRARY_FILE = `${NOT_BOARD_FILE} and ${NOT_HELP_PICTURE}`;
 
 function librarySelect(conn) {
   return [
@@ -508,7 +532,7 @@ function libraryFrom(conn) {
     .leftJoin('field_reports as r', 'r.id', 'm.report_id')
     .leftJoin('projects as p', 'p.id', 'r.project_id')
     .whereNull('m.deleted_at')
-    .whereRaw(NOT_BOARD_FILE);
+    .whereRaw(LIBRARY_FILE);
 }
 
 /**
@@ -633,6 +657,7 @@ const USE_KIND_LABELS = Object.freeze({
   partner_logo: 'Partner logo',
   application_file: 'University application',
   progress_report_file: 'University progress report',
+  field_help_message: 'Field app help',
 });
 
 /**
@@ -656,14 +681,16 @@ export async function mediaUses(conn, mediaId) {
       kindLabel: USE_KIND_LABELS.public_document,
       id: d.id,
       label: `Accountability page document: ${d.title}${d.is_published ? '' : ' (not published)'}`,
-      href: `/admin/website/documents/${d.id}`,
+      href: '/admin/website?page=accountability',
       live: d.is_published,
       draft: !d.is_published,
     });
   }
   const partners = await conn('crm_records').where({ public_logo_media_id: mediaId }).orderBy('id').select('id', 'display_name', 'show_as_partner');
   for (const p of partners) {
-    out.push({ kind: 'partner_logo', kindLabel: USE_KIND_LABELS.partner_logo, id: p.id, label: `Partner logo: ${p.display_name}`, href: `/admin/crm/${p.id}#partner`, live: p.show_as_partner, draft: !p.show_as_partner });
+    // About's partners are its own list now (brief §2.4): a CRM record's logo is kept
+    // on the record but no longer shown on the website.
+    out.push({ kind: 'partner_logo', kindLabel: USE_KIND_LABELS.partner_logo, id: p.id, label: `Partner logo: ${p.display_name}`, href: `/admin/inquiries/contacts/${p.id}`, live: false, draft: false });
   }
   const apps = await conn('application_files as af').join('applications as a', 'a.id', 'af.application_id').where('af.media_id', mediaId).select('a.id', 'a.team_name');
   for (const a of apps) {
@@ -672,6 +699,10 @@ export async function mediaUses(conn, mediaId) {
   const reports = await conn('progress_report_files').where({ media_id: mediaId }).select('progress_report_id as id');
   for (const r of reports) {
     out.push({ kind: 'progress_report_file', kindLabel: USE_KIND_LABELS.progress_report_file, id: r.id, label: 'University progress report', href: '/admin/board', live: false, draft: false });
+  }
+  const help = await conn('field_help_messages').where({ media_id: mediaId }).orderBy('id').select('id');
+  for (const h of help) {
+    out.push({ kind: 'field_help_message', kindLabel: USE_KIND_LABELS.field_help_message, id: h.id, label: 'Field app help message', href: '/admin/team/help', live: false, draft: false });
   }
   return out;
 }
@@ -720,33 +751,6 @@ export async function getLibraryItem(id, { consentDetails = false } = {}) {
     // picture, so they (and any image with consents linked) are never replaced.
     canReplace: row.kind === 'document' || (row.kind === 'site_image' && row.consent_count === 0),
   };
-}
-
-/**
- * Consent records the detail panel can link: in force, agreeing or not (linking a
- * refusal is how a photo is taken down, §9.9), newest first. Only for consent.manage.
- */
-export async function linkableConsents(mediaId, { limit = 200 } = {}) {
-  const mid = parseMediaId(mediaId);
-  const rows = await db('consent_records as cr')
-    .leftJoin('field_reports as r', 'r.id', 'cr.report_id')
-    .leftJoin('projects as p', 'p.id', 'r.project_id')
-    .whereNull('cr.withdrawn_at')
-    .whereNotExists(db('media_consents as mc').whereRaw('mc.consent_record_id = cr.id').where('mc.media_id', mid))
-    .orderBy([{ column: 'cr.obtained_at', order: 'desc' }, { column: 'cr.id' }])
-    .limit(limit)
-    .select('cr.id', 'cr.consenter_name', 'cr.subject_kind', 'cr.subject_name', 'cr.relationship', 'cr.allows_photo', 'cr.obtained_at', 'cr.is_example', 'p.name as project_name');
-  return rows.map((c) => ({
-    id: c.id,
-    consenterName: c.consenter_name,
-    subjectKind: c.subject_kind,
-    subjectName: c.subject_name,
-    relationship: c.relationship,
-    allowsPhoto: c.allows_photo,
-    obtainedAt: c.obtained_at,
-    isExample: c.is_example,
-    projectName: c.project_name,
-  }));
 }
 
 // ---------------------------------------------------------------------------------
@@ -934,7 +938,7 @@ export async function updateLibraryItem(id, input, { user = null, req = null } =
   }
 
   const consentChange = await db.transaction(async (trx) => {
-    const row = await trx('media as m').where('m.id', mid).whereNull('m.deleted_at').whereRaw(NOT_BOARD_FILE).forUpdate().first('m.*');
+    const row = await trx('media as m').where('m.id', mid).whereNull('m.deleted_at').whereRaw(LIBRARY_FILE).forUpdate().first('m.*');
     if (!row) throw new HttpError(404, 'not_found', NOT_FOUND);
     if (patch.expectedUpdatedAt != null) {
       const expected = new Date(patch.expectedUpdatedAt).getTime();
@@ -979,7 +983,7 @@ export async function updateLibraryItem(id, input, { user = null, req = null } =
           throw new HttpError(
             403,
             'approval_required',
-            `This picture is on the website now, on: ${listing(live.map((u) => u.label))}. While “Require approval before publishing” is on, only an admin can change its framing. To frame it on one website page, use Framing in that page’s editor and send it for approval.`,
+            `This picture is on the website now, on: ${listing(live.map((u) => u.label))}. Only people who can publish the website can change its framing.`,
             { field: 'focalX' },
           );
         }
@@ -1038,7 +1042,7 @@ export async function replaceLibraryFile(id, { data, thumb = null }, { user = nu
   const { kind, info } = checkLibraryUpload(data, thumb);
   const needsAdmin = await liveChangesNeedAdmin(actor);
   const changed = await db.transaction(async (trx) => {
-    const row = await trx('media as m').where('m.id', mid).whereNull('m.deleted_at').whereRaw(NOT_BOARD_FILE).forUpdate().first('m.*');
+    const row = await trx('media as m').where('m.id', mid).whereNull('m.deleted_at').whereRaw(LIBRARY_FILE).forUpdate().first('m.*');
     if (!row) throw new HttpError(404, 'not_found', NOT_FOUND);
     if (row.kind === 'field_photo') {
       throw new HttpError(422, 'cannot_replace', 'Field photos can’t be replaced: each is the record of a visit, and its consent covers that exact picture. Upload a new image instead.');
@@ -1059,7 +1063,7 @@ export async function replaceLibraryFile(id, { data, thumb = null }, { user = nu
         throw new HttpError(
           403,
           'approval_required',
-          `This file is on the website now, on: ${listing(live.map((u) => u.label))}. While “Require approval before publishing” is on, only an admin can replace it. ${REPLACE_INSTEAD[row.kind]}`,
+          `This file is on the website now, on: ${listing(live.map((u) => u.label))}. Only people who can publish the website can replace it. ${REPLACE_INSTEAD[row.kind]}`,
           { usedOn: live.map(({ kind: useKind, id: useId, label, href }) => ({ kind: useKind, id: useId, label, href })) },
         );
       }
@@ -1106,7 +1110,7 @@ export async function deleteLibraryItem(id, { user = null, req = null } = {}) {
   const mid = parseMediaId(id);
   const actor = actorOf(user, req);
   await db.transaction(async (trx) => {
-    const row = await trx('media as m').where('m.id', mid).whereNull('m.deleted_at').whereRaw(NOT_BOARD_FILE).forUpdate().first('m.*');
+    const row = await trx('media as m').where('m.id', mid).whereNull('m.deleted_at').whereRaw(LIBRARY_FILE).forUpdate().first('m.*');
     if (!row) throw new HttpError(404, 'not_found', NOT_FOUND);
     const uses = await mediaUses(trx, mid);
     if (uses.length) {
@@ -1155,7 +1159,7 @@ export const documentSchema = z.object({
   title: z.string({ message: 'Write a title, for example “2026 annual report”.' }).trim().min(1, 'Write a title, for example “2026 annual report”.').max(200, 'Use at most 200 characters.'),
   category: z.enum(DOCUMENT_CATEGORIES, { message: 'Choose what kind of document this is.' }),
   periodLabel: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? null : v), z.string().trim().max(60, 'Use at most 60 characters.').nullable().optional()),
-  // A PDF already in Photos & files; an uploaded file wins when both are given.
+  // A PDF already uploaded; an uploaded file wins when both are given.
   mediaId: z.preprocess(blank, z.guid('Choose a PDF from the list.').optional()),
 });
 
@@ -1234,7 +1238,7 @@ async function documentFile(trx, actor, req, { file, mediaId }) {
 
 /**
  * Add an Accountability document (unpublished). The PDF is uploaded with the form or
- * chosen from Photos & files.
+ * chosen from the PDFs already uploaded.
  * @param {object} input documentSchema fields
  * @param {{ file?: Buffer|null, user?: object, req?: import('express').Request }} opts
  */
@@ -1243,7 +1247,7 @@ export async function createDocument(input, { file = null, user = null, req = nu
   const f = documentSchema.parse(input ?? {});
   const id = await db.transaction(async (trx) => {
     const mediaId = await documentFile(trx, actor, req, { file, mediaId: f.mediaId });
-    if (!mediaId) throw new HttpError(422, 'file_missing', 'Choose a PDF to upload, or pick one already in Photos & files.', { field: 'file' });
+    if (!mediaId) throw new HttpError(422, 'file_missing', 'Choose a PDF to upload, or pick one of the PDFs already uploaded.', { field: 'file' });
     const [row] = await trx('public_documents')
       .insert({ title: f.title, category: f.category, period_label: f.periodLabel ?? null, media_id: mediaId, is_published: false })
       .returning('id');
@@ -1254,7 +1258,7 @@ export async function createDocument(input, { file = null, user = null, req = nu
 }
 
 export const DOCUMENT_LIVE_MESSAGE =
-  'This document is on the Accountability page. While “Require approval before publishing” is on, only an admin can change a published document. Take it off the website first, then change it and ask an admin to publish it again, or ask an admin to make the change.';
+  'This document is on the Accountability page. Only people who can publish the website can change a published document.';
 
 /**
  * Change a document's title, kind, period or file. A published one stays published,
@@ -1341,8 +1345,8 @@ async function setPublished(did, publish, actor, req) {
 }
 
 /**
- * Remove a document from the list (§15 "deletions" are audited). Its PDF stays in
- * Photos & files, where it can then be deleted, since nothing uses it any more.
+ * Remove a document from the list (§15 "deletions" are audited). Its PDF stays in the
+ * media library, unused, and can be chosen again.
  */
 export async function deleteDocument(id, { user = null, req = null } = {}) {
   const did = parseDocumentId(id);

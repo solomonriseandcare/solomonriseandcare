@@ -344,8 +344,9 @@ describe('§16 caching: versioned static URLs, cached for a year; pages no-cache
   for (const page of PAGES) {
     test(page, async () => {
       const res = await get(page);
-      // no-cache: revalidated every time. The sign-in pages send no-store (never kept).
-      assert.match(res.headers['cache-control'], /^(no-cache|no-store)$/, `${page} is never served stale`);
+      // no-cache: revalidated every time. Pages with a form (they carry a per-visitor
+      // CSRF token, hardening sweep ACC-4) and the sign-in pages are never kept at all.
+      assert.match(res.headers['cache-control'], /^(no-cache|private, no-store)$/, `${page} is never served stale`);
       const doc = parse(res.body.toString());
       const urls = [
         ...doc.querySelectorAll('link[href]').filter((l) => /\b(stylesheet|preload|modulepreload|icon|apple-touch-icon|manifest)\b/.test(l.getAttribute('rel') ?? '')).map((l) => l.getAttribute('href')),

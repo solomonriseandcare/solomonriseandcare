@@ -30,6 +30,13 @@ const SECTION_13 = [
   'progress_report_reviewed',
   'portal_link',
   'crm_reply',
+  // Admin and field app redesign (2026-12): staff alerts and the field app help reply.
+  'field_help_notification',
+  'field_help_reply',
+  'entries_to_review',
+  'application_notification',
+  // Verification item 7: an account reached the wrong-password ceiling.
+  'sign_in_alert',
 ];
 
 /** Publish new words for a CMS key the way the CMS does: a version, the pointer, a cache clear. */
@@ -90,8 +97,30 @@ describe('templates', () => {
       assert.match(out.text, /Solomon Rise & Care Association/, `${t.key}: footer in text`);
       assert.match(out.html, /^<!doctype html>/i);
       assert.doesNotMatch(out.html, /\sstyle="/, 'no style attributes');
-      assert.doesNotMatch(out.html, /<img|<script|https?:\/\/(?!solomonriseandcare\.org)/i, 'nothing loads from elsewhere');
+      assert.doesNotMatch(out.html, /<img(?! src="cid:srca-logo")|<script|https?:\/\/(?!solomonriseandcare\.org)/i, 'nothing loads from elsewhere (the logo is an inline attachment)');
     }
+  });
+
+  test('the redesign templates: default words, and staff alerts never copy what someone wrote', async () => {
+    const link = 'https://solomonriseandcare.org/admin/x';
+    const help = await email.renderEmail('field_help_notification', { name: 'Mere Field', link });
+    assert.equal(help.subject, 'Field app help: a message from Mere Field');
+    assert.match(help.text, /^Hello,\n\nMere Field sent a message from Contact us in the field app\./);
+    assert.match(help.text, /For privacy, the message itself is not copied into this email\./);
+    assert.match(help.html, /<a href="https:\/\/solomonriseandcare\.org\/admin\/x">/);
+
+    const reply = await email.renderEmail('field_help_reply', { name: 'Mere', message: 'Thank you.\nWe fixed it.' });
+    assert.equal(reply.subject, 'Your message to SRCA');
+    assert.match(reply.text, /^Hello Mere,\n\nThank you\.\nWe fixed it\./);
+
+    const entries = await email.renderEmail('entries_to_review', { count: 3, link });
+    assert.equal(entries.subject, 'Field entries to review: 3');
+    assert.match(entries.text, /New field entries are waiting for review: 3\./);
+
+    const app = await email.renderEmail('application_notification', { problem: 'Clean water', kind_label: 'application', link });
+    assert.equal(app.subject, 'New university application: Clean water');
+    assert.match(app.text, /A university team sent a new application for “Clean water”\./);
+    assert.match(app.text, /the team's details are not copied/);
   });
 
   test('unknown template keys are a programming error', async () => {
@@ -181,7 +210,8 @@ describe('sendEmail', () => {
     const res = await email.sendEmail(invite);
     assert.deepEqual([res.status, res.providerMessageId, res.error], ['sent', 'ses-123', null]);
     const input = ses.calls[0];
-    assert.equal(input.FromEmailAddress, 'SRCA <hello@solomonriseandcare.org>');
+    // MAIL_FROM unset (tests/helpers/testDb.js): the default, from the team's own address.
+    assert.equal(input.FromEmailAddress, 'SRCA <contact@solomonriseandcare.org>');
     assert.deepEqual(input.Destination.ToAddresses, [invite.to]);
     assert.equal(input.Content.Simple.Subject.Data, "You're invited to the SRCA staff site");
     assert.match(input.Content.Simple.Body.Text.Data, /invite\/t1/);
@@ -219,5 +249,13 @@ describe('sendEmail', () => {
     email.setEmailTransportForTests({ mode: 'log' });
     await assert.rejects(email.sendEmail({ ...invite, to: 'not-an-email' }));
     await assert.rejects(email.sendEmail({ ...invite, surprise: true }));
+    await assert.rejects(email.sendEmail({ ...invite, signer: 'x'.repeat(121) }));
+  });
+
+  test('a signer (who signs a reply) is accepted; automatic emails pass none', async () => {
+    email.setEmailTransportForTests({ mode: 'log' });
+    const signed = await email.sendEmail({ ...invite, signer: '  Ana Staff  ' });
+    assert.equal(signed.status, 'logged');
+    assert.equal((await email.sendEmail({ ...invite, signer: null })).status, 'logged');
   });
 });

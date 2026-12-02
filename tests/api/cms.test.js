@@ -83,7 +83,7 @@ describe('syncRegistry (§8.1)', () => {
     });
     const before = await count();
     const again = await cms.syncRegistry();
-    assert.deepEqual(again, { inserted: 0, updated: 0, refreshed: 0, listsInserted: 0, itemsInserted: 0 });
+    assert.deepEqual(again, { inserted: 0, updated: 0, refreshed: 0, listsInserted: 0, itemsInserted: 0, imported: 0 });
     assert.deepEqual(await count(), before);
   });
 
@@ -231,8 +231,8 @@ describe('rendering helpers (§8.2)', () => {
   test('token values are escaped too', async () => {
     const c = await helpers();
     assert.equal(
-      c.text('impact.results.based_on', { vars: { n: '<b>12</b>' } }),
-      '<span data-cms-key="impact.results.based_on">Based on &lt;b&gt;12&lt;/b&gt; reviewed field entries</span>',
+      c.text('impact.results.as_of', { vars: { date: '<b>12</b>' } }),
+      '<span data-cms-key="impact.results.as_of">As of &lt;b&gt;12&lt;/b&gt;</span>',
     );
     assert.equal(c.value('impact.results.as_of', { vars: { date: '3 March 2026' } }), 'As of 3 March 2026');
     assert.equal(c.value('impact.results.as_of'), 'As of {date}', 'an unfilled token stays visible');
@@ -408,7 +408,7 @@ describe('images', () => {
   test('no image: nothing publicly, an empty slot to click in the editor', async () => {
     const item = await cms.addListItem('about.board.members', { values: { name: 'Example 3', role: 'Example role' }, status: 'published', user: editor });
     assert.equal((await helpers()).img(`${item.key}.photo`), '');
-    assert.match((await asEditor()).img(`${item.key}.photo`), /<span data-cms-key="[^"]+" data-cms-type="image" data-cms-label="Photo" class="cms-empty-image">/);
+    assert.match((await asEditor()).img(`${item.key}.photo`), /<span data-cms-key="[^"]+" data-cms-part="list:about\.board\.members" data-cms-part-label="[^"]+" data-cms-type="image" data-cms-label="Photo" class="cms-empty-image">/);
   });
 });
 
@@ -521,14 +521,14 @@ describe('drafts, modes and the cache', () => {
     assert.equal(ed.mode, 'edit');
     assert.equal(
       ed.text('accessibility.hero.intro'),
-      '<span data-cms-key="accessibility.hero.intro" data-cms-draft data-cms-type="text" data-cms-label="Introduction under the main heading">A draft intro<span class="cms-badge cms-badge--draft">Draft</span></span>',
+      '<span data-cms-key="accessibility.hero.intro" data-cms-draft data-cms-part="block:accessibility.hero.intro" data-cms-part-label="Introduction under the main heading" data-cms-part-section="Accessibility|Top of page" data-cms-type="text" data-cms-label="Introduction under the main heading">A draft intro<span class="cms-badge cms-badge--draft">Draft</span></span>',
     );
     assert.equal(ed.draftsShown(), 1);
 
     // A viewer may look at the editor but not edit: drafts, no editing markup.
     const pv = await helpers({ user: { id: viewer.id, roles: ['viewer'] }, query: { edit: '1' } });
     assert.equal(pv.mode, 'preview');
-    assert.equal(pv.text('accessibility.hero.intro'), '<span data-cms-key="accessibility.hero.intro" data-cms-draft>A draft intro</span>');
+    assert.equal(pv.text('accessibility.hero.intro'), '<span data-cms-key="accessibility.hero.intro" data-cms-draft data-cms-part="block:accessibility.hero.intro" data-cms-part-label="Introduction under the main heading" data-cms-part-section="Accessibility|Top of page">A draft intro</span>');
 
     // Visitors cannot switch modes with the query string.
     assert.equal((await helpers({ query: { edit: '1', preview: '1' } })).mode, 'public');
@@ -605,5 +605,53 @@ describe('drafts, modes and the cache', () => {
       db.client.acquireConnection = original;
     }
     await assert.doesNotReject(helpers());
+  });
+});
+
+describe('blocks no page shows (LC-1)', () => {
+  // These 35 keys left the public pages (DECISIONS §49) and their declarations were
+  // removed, so the Website editor no longer offers them. Their database rows are kept
+  // (the brief keeps existing data; §49 keeps retired words with their history); the app
+  // only logs them at boot as no longer declared.
+  const RETIRED = [
+    'project.goals.heading',
+    'project.goals.empty',
+    'project.plan.heading',
+    'project.plan.intro',
+    'project.plan.empty',
+    'project.plan.once_start',
+    'project.plan.once_after',
+    'project.plan.weekly',
+    'project.plan.weekly_n',
+    'project.plan.monthly',
+    'project.plan.monthly_n',
+    'project.plan.yearly',
+    'project.plan.yearly_n',
+    'project.plan.with',
+    'project.plan.and',
+    'project.plan.photo',
+    'project.plan.photos',
+    'project.plan.report',
+    'project.checkins.heading',
+    'project.checkins.due',
+    'project.checkins.done',
+    'project.checkins.overdue',
+    'project.checkins.empty',
+    'project.stories.heading',
+    'project.business.heading',
+    'project.business.link',
+    'impact.results.how_we_count',
+    'impact.results.definition_label',
+    'impact.results.counting_rule_label',
+    'impact.results.based_on',
+    'impact.results.based_on_one',
+    'universities.form.heading',
+    'universities.form.intro',
+    'about.facts.location_label',
+    'about.facts.location',
+  ];
+  test('the retired keys are no longer declared, so the editor never offers them', () => {
+    assert.equal(RETIRED.length, 35);
+    for (const k of RETIRED) assert.equal(cms.isDeclared(k), false, `${k} is still declared`);
   });
 });

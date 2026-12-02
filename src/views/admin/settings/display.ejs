@@ -1,0 +1,44 @@
+<%#
+  Settings → Display (brief §2.11, prototype #st-display): text size, high contrast and
+  reduce motion for the admin, per person. The layout applies them to every admin page
+  (res.locals.adminDisplay → <html data-text-size class="hc reduce-motion">);
+  public/js/admin/preferences.js previews them at once and saves as they change; the
+  Save button works without JavaScript.
+  Locals: tabs, display {textSize, highContrast, reduceMotion}, sizes [{key, label}], errors.
+%>
+<%- include('_header', { tabs }) %>
+
+<section class="card set-card" aria-labelledby="set-display-title">
+  <h2 id="set-display-title" class="card__title">How the admin looks for you</h2>
+  <% if (errors.textSize || errors._form) { %><p class="notice notice--error" role="alert"><%= errors.textSize ?? errors._form %></p><% } %>
+  <form method="post" action="/admin/settings/display" data-prefs-form="display">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <fieldset class="set-seg">
+      <legend class="fieldset__legend">Text size</legend>
+      <div class="seg">
+        <% for (const s of sizes) { %>
+        <input type="radio" id="text-size-<%= s.key %>" name="textSize" value="<%= s.key %>"<% if (display.textSize === s.key) { %> checked<% } %>>
+        <label for="text-size-<%= s.key %>"><%= s.label %></label>
+        <% } %>
+      </div>
+    </fieldset>
+    <ul class="item-list set-switches">
+      <li class="item-list__item switch-row">
+        <div class="item-list__main">
+          <label class="item-list__title" for="display-contrast">High contrast</label>
+          <span class="item-list__meta muted" id="display-contrast-help">Black text on white and darker lines, easier in bright light</span>
+        </div>
+        <input class="switch" type="checkbox" role="switch" id="display-contrast" name="highContrast" value="1" aria-describedby="display-contrast-help"<% if (display.highContrast) { %> checked<% } %>>
+      </li>
+      <li class="item-list__item switch-row">
+        <div class="item-list__main">
+          <label class="item-list__title" for="display-motion">Reduce motion</label>
+          <span class="item-list__meta muted" id="display-motion-help">Fewer animations</span>
+        </div>
+        <input class="switch" type="checkbox" role="switch" id="display-motion" name="reduceMotion" value="1" aria-describedby="display-motion-help"<% if (display.reduceMotion) { %> checked<% } %>>
+      </li>
+    </ul>
+    <p class="button-row js-hidden"><button type="submit" class="button button--primary">Save</button></p>
+  </form>
+</section>
+<script type="module" src="<%= asset('/js/admin/preferences.js') %>"></script>

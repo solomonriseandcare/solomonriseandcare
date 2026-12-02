@@ -1,0 +1,2 @@
+<% if (c.state === 'error') { %><p class="notice notice--warning">This card could not be loaded just now. Reload the page to try again.</p><% } %>
+<% if (c.more) { %><p class="card__more"><a href="<%= c.more.href %>"><%= c.more.label %></a></p><% } %>

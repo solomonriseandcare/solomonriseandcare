@@ -12,8 +12,10 @@
  *   (with dark text) or a line, never small text on a light background.
  * - Focus: a 2 px ink ring on light surfaces, a 2 px lagoon ring with 3 px offset on
  *   dark ones (§6.4). Nothing is sticky over the content, so focus is never hidden
- *   behind a bar (WCAG 2.4.11); the contextual menu stays in view on desktops, but in
- *   a column of its own beside the page, never on top of it.
+ *   behind a bar (WCAG 2.4.11); the sidebar stays in view on desktops, but in a column
+ *   of its own beside the page, never on top of it.
+ * - Shared classes (MASTER_PLAN §3.5) live here; each area's own rules go in
+ *   admin-{inquiries,projects,website,team,data}.css with the area's prefix.
  * - Width (DECISIONS §60): data screens use the width there is (tables, filter
  *   toolbars), while prose keeps a readable line length (--measure).
  * - Targets are at least 44 px tall: well above the 24 px minimum (§16), because the
@@ -45,6 +47,7 @@
 
 :root {
   --deep: #041e26;
+  --deep2: #0b3540;
   --lagoon: #5fd3c6;
   --coral: #ff6b57;
   --sand: #efe6d3;
@@ -54,7 +57,7 @@
   --text: #e8f2f0;
   --text2: #a7c3c1;
   --line: #d3e0dd;
-  --r: 18px;
+  --r: 14px;
   --accent: var(--coral);
 
   --error: #b3261e;
@@ -67,11 +70,49 @@
   --needs-text: #5c4400;
   --needs-line: #d9b100;
   --white: #ffffff;
+  /* Status colours (admin-shell.md §12.1): the prototype's hues, darkened to pass AA. */
+  --ok: #176c47;
+  --ok-bg: #e3f3ea;
+  --bad: #a8392a;
+  --bad-bg: #ffe8e2;
+  --off: #3d4f53;
+  --off-bg: #edf1f0;
+  --chart: #2a78d6; /* D13 slot 1, same as .chart__s1 (A-12) */
+  --control-line: #8fa7a3; /* secondary button, chip and segment frames; the words identify the control */
+  --placeholder: #557079; /* not --muted: High contrast turns --muted to ink */
+  --card-pad: 1.25rem;
 
-  --context-w: 15.5rem;
+  --side-w: 15rem;
   --measure: 75ch; /* readable line length for prose, whatever the page width */
   --gap: 1.5rem;
   --font: 'Figtree', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+/* Display preferences (Settings → Display; the layout puts them on <html>). admin.css
+ * sizes text in rem, so the root size scales every screen. */
+html[data-text-size='small'] {
+  font-size: 93.75%;
+}
+html[data-text-size='large'] {
+  font-size: 112.5%;
+}
+html.hc {
+  --muted: var(--ink);
+  --line: var(--ink);
+  --input-border: var(--ink);
+  --control-line: var(--ink);
+}
+html.hc .card,
+html.hc .table,
+html.hc .panel {
+  border-width: 2px;
+}
+html.reduce-motion *,
+html.reduce-motion *::before,
+html.reduce-motion *::after {
+  transition: none !important;
+  animation: none !important;
+  scroll-behavior: auto !important;
 }
 
 *,
@@ -152,475 +193,361 @@ a:hover {
 .skip-link:focus {
   top: 1rem;
 }
-/* The link is paper, but it appears over the dark top bar, so the ring sits on --deep:
- * an ink ring there is ~1.2:1 and invisible. Lagoon with a 3 px offset, as §6.4 asks
- * for dark backgrounds and as the public site's skip link does. */
+/* The skip link appears over the dark sidebar (or the phone bar), so its ring is lagoon
+ * with a 3 px offset, as §6.4 asks for dark backgrounds. */
 .skip-link:focus-visible {
   outline: 2px solid var(--lagoon);
   outline-offset: 3px;
 }
 
+.muted {
+  color: var(--muted);
+}
+.js .js-hidden {
+  display: none;
+}
+.icon-sprite {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
 /* ---------------------------------------------------------------------------------
- * Top bar (DECISIONS §60, §62): logo, the six areas, the website link and the user menu.
- *
- * Widths, chosen so the row never wraps where people work on it:
- *   90rem (1440 px) and up   everything on one row
- *   75–90rem (laptops)       the words beside the logo go (the link keeps its name for
- *                            screen readers) and "View the website" moves into the
- *                            user menu: still one row at 1200, 1280 and 1366 px
- *   48–75rem (tablets)       the areas get a row of their own, which scrolls sideways
- *                            rather than wrapping if a long name ever needs it
- *   below 48rem (phones)     the areas fold behind "Menu" (see the end of this file)
+ * Shell (brief §2.1; admin-shell.md §12.2): a dark sidebar beside the page from 64rem
+ * (1024 px) up; below that a slim bar whose Menu opens the sidebar as a drawer. The
+ * document scrolls (not a scroll box), and the sidebar is sticky BESIDE the content,
+ * never over it, so focus is never hidden behind it (WCAG 2.4.11).
  */
 
-.admin-topbar {
+.admin-shell {
+  display: grid;
+  grid-template-columns: var(--side-w) minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+.admin-sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
   display: flex;
-  align-items: center;
-  gap: 0.25rem 1rem;
-  min-height: 4rem;
-  padding: 0.5rem 1.25rem;
+  flex-direction: column;
+  gap: 0.125rem;
+  padding: 1rem 0.75rem;
   background: var(--deep);
   color: var(--text);
 }
-.admin-topbar a {
+.admin-sidebar a {
   color: var(--text);
 }
-.admin-topbar :focus-visible {
-  outline-color: var(--lagoon);
-  outline-offset: 3px;
+.admin-sidebar :focus-visible,
+.admin-bar :focus-visible {
+  outline: 2px solid var(--lagoon);
+  outline-offset: 2px;
 }
-.admin-topbar__brand {
+.side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.25rem 0.5rem 0.75rem;
+}
+.side-brand {
   display: inline-flex;
-  flex: none;
   align-items: center;
   gap: 0.625rem;
-  font-weight: 700;
+  min-height: 2.75rem;
+  font-weight: 800;
   font-size: 1.125rem;
+  line-height: 1.1;
   text-decoration: none;
-  white-space: nowrap;
 }
-.admin-topbar__logo {
-  display: block;
+.side-brand__logo {
+  width: 2.25rem;
+  height: 2.25rem;
   flex: none;
-  width: auto;
-  height: 2rem;
 }
-.admin-topbar__end {
+.side-brand__name {
   display: flex;
-  flex: none;
-  align-items: center;
-  gap: 1rem;
-  margin-left: auto;
+  flex-direction: column;
 }
-.admin-topbar__site {
-  color: var(--text2);
-  white-space: nowrap;
-}
-.admin-topbar__note {
-  margin: 0;
+.side-brand__sub {
+  font-weight: 600;
+  font-size: 1rem;
   color: var(--text2);
 }
-.admin-topbar__menu {
-  /* Shown only on phones (see the end of this file). */
+.side-close {
   display: none;
   align-items: center;
+  gap: 0.375rem;
   min-height: 2.75rem;
-  padding: 0 1rem;
-  border: 2px solid var(--text2);
-  border-radius: 999px;
-  font-weight: 600;
+  padding: 0 0.75rem;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 10px;
+  font-weight: 700;
   text-decoration: none;
 }
-
-.admin-nav {
-  flex: 1 1 auto;
-  min-width: 0;
+.side-close__icon {
+  width: 1.125rem;
+  height: 1.125rem;
 }
-.admin-nav__list {
+.side-list {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 0.125rem;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.admin-nav__link {
+.side-list--more {
+  margin-top: 0.625rem;
+  padding-top: 0.625rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+}
+.side-link {
   display: flex;
   align-items: center;
-  min-height: 2.75rem;
-  padding: 0 0.75rem;
-  border-radius: 10px;
-  color: var(--text);
-  text-decoration: none;
-  white-space: nowrap;
-}
-.admin-nav__link:hover {
-  background: rgb(95 211 198 / 0.12);
-  text-decoration: underline;
-}
-/* The current area: bold, a lagoon bar under it and a tint, so it never rests on colour
-   alone (and aria-current says it to screen readers). */
-.admin-nav__link[aria-current='page'] {
-  background: rgb(95 211 198 / 0.16);
-  box-shadow: inset 0 -3px 0 var(--lagoon);
-  font-weight: 700;
-}
-
-/* User menu: a <details> so it works without JavaScript; shell.js closes it on Escape
-   and outside clicks (WCAG 1.4.13: it stays open until dismissed, never on hover). */
-.user-menu {
-  position: relative;
-}
-.user-menu__toggle {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: 2.75rem;
-  padding: 0 1rem;
-  border: 2px solid var(--text2);
-  border-radius: 999px;
-  cursor: pointer;
-  list-style: none;
-  font-weight: 600;
-}
-.user-menu__toggle::-webkit-details-marker {
-  display: none;
-}
-.user-menu__toggle::after {
-  content: '';
-  flex: none;
-  width: 0.5rem;
-  height: 0.5rem;
-  border-right: 2px solid currentColor;
-  border-bottom: 2px solid currentColor;
-  transform: translateY(-0.15rem) rotate(45deg);
-}
-.user-menu[open] .user-menu__toggle::after {
-  transform: translateY(0.15rem) rotate(-135deg);
-}
-.user-menu__toggle:focus-visible {
-  outline: 2px solid var(--lagoon);
-  outline-offset: 3px;
-}
-/* A long name or email address never pushes the areas onto a second row. */
-.user-menu__name {
-  max-width: 12rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.user-menu__panel {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 0.5rem);
-  z-index: 50;
-  min-width: 17rem;
-  padding: 0.75rem;
-  background: var(--paper);
-  color: var(--ink);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  box-shadow: 0 12px 32px rgb(4 30 38 / 0.18);
-}
-.user-menu__panel a {
-  color: var(--ink);
-}
-.user-menu__panel :focus-visible {
-  outline-color: var(--ink);
-  outline-offset: 2px;
-}
-.user-menu__list {
-  list-style: none;
-  margin: 0 0 0.75rem;
-  padding: 0;
-}
-.user-menu__list a {
-  display: flex;
-  align-items: center;
-  min-height: 2.75rem;
-  padding: 0 0.5rem;
-  border-radius: 8px;
-  text-decoration: none;
-}
-.user-menu__list a:hover {
-  background: var(--note-bg);
-}
-.user-menu__signout {
-  margin: 0;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--line);
-}
-.user-menu__signout .button {
-  width: 100%;
-}
-
-/* Wide desktops: "View the website" sits in the bar, so the menu doesn't repeat it. */
-@media (min-width: 90rem) {
-  .user-menu__site {
-    display: none;
-  }
-}
-/* Laptops and smaller: the bar keeps room for the areas. */
-@media (max-width: 89.99rem) {
-  .admin-topbar__site {
-    display: none;
-  }
-}
-@media (min-width: 75rem) and (max-width: 89.99rem) {
-  .admin-topbar__name {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-}
-/* Tablets: the areas on a row of their own under the logo and the user menu. */
-@media (min-width: 48rem) and (max-width: 74.99rem) {
-  .admin-topbar {
-    flex-wrap: wrap;
-    padding-bottom: 0;
-  }
-  .admin-nav {
-    order: 3;
-    flex-basis: 100%;
-    overflow-x: auto;
-    margin: 0 -1.25rem;
-    padding: 0 1.25rem 0.375rem;
-    border-top: 1px solid rgb(232 242 240 / 0.12);
-  }
-  .admin-nav__list {
-    padding-top: 0.375rem;
-  }
-}
-
-/* ---------------------------------------------------------------------------------
- * Frame and contextual menu (DECISIONS §60)
- *
- * Desktop (75rem and up): the current area's screens in a column left of the page,
- * which stays in view while the page scrolls (it has a column of its own, so it never
- * covers content). "Hide menu" folds it to a strip; "Show … menu" brings it back.
- * Tablets and phones: the column becomes a "<Area> menu: <screen>" button above the
- * page, opening the same list. The buttons exist only once shell.js has run
- * ([data-admin-shell='ready']); without it the full list always shows.
- */
-
-.admin-frame {
-  min-height: calc(100vh - 4rem);
-}
-.context-nav {
-  background: var(--white);
-  border-bottom: 1px solid var(--line);
-  padding: 0.75rem 1rem;
-}
-.context-nav__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0 0.5rem;
-  margin: 0 0 0.25rem;
-  padding-left: 0.75rem;
-}
-.context-nav__title {
-  margin: 0;
-  font-size: 1.125rem;
-  font-weight: 700;
-}
-/* A group's heading reads as a label for the links under it, not as one of them
-   (DECISIONS §62): small capitals in the muted colour, a rule above, and room around
-   it. Text stays 16 px (§9.1); the difference is case, weight, colour and spacing. */
-.context-nav__group {
-  margin: 1.25rem 0.75rem 0.375rem;
-  padding-top: 0.875rem;
-  border-top: 1px solid var(--line);
-  color: var(--muted);
-  font-weight: 700;
-  font-variant-caps: all-small-caps;
-  letter-spacing: 0.08em;
-}
-.context-nav__body > .context-nav__group:first-child {
-  margin-top: 0.5rem;
-  padding-top: 0;
-  border-top: 0;
-}
-.context-nav__list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.context-nav__link {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
+  gap: 0.75rem;
   min-height: 2.75rem;
   padding: 0.375rem 0.75rem;
-  border-left: 4px solid transparent;
-  border-radius: 0 10px 10px 0;
-  color: var(--ink);
+  border-radius: 10px;
+  color: #dfeceb;
+  font-weight: 600;
+  line-height: 1.25;
   text-decoration: none;
 }
-.context-nav__link:hover {
-  background: var(--note-bg);
-  text-decoration: underline;
+.admin-sidebar .side-link {
+  color: #dfeceb;
 }
-.context-nav__link[aria-current='page'] {
-  background: var(--note-bg);
-  border-left-color: var(--ink);
+.side-link:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+/* The current area: a lagoon bar on its left edge and white bold words as well as the
+ * tint, so it never rests on colour alone. */
+.admin-sidebar .side-link[aria-current='page'] {
+  background: #133d45;
+  color: var(--white);
+  font-weight: 700;
+  box-shadow: inset 4px 0 0 var(--lagoon);
+}
+.side-link__icon {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+}
+.side-link__label {
+  flex: 1 1 auto;
+}
+.side-badge {
+  margin-left: auto;
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.75rem;
+  height: 1.75rem;
+  padding: 0 0.5rem;
+  border-radius: 999px;
+  background: var(--coral);
+  color: var(--on-accent);
+  font-weight: 800;
+  line-height: 1;
+}
+.side-note {
+  margin: 0.5rem;
+  color: var(--text);
+}
+.admin-sidebar .side-note a {
+  color: var(--white);
   font-weight: 700;
 }
-/* A subsection: indented under the link it belongs to, with a short guide line. Still
-   a 44 px target, like every other menu link (the targets rule at the top). */
-.context-nav__link--sub {
-  min-height: 2.75rem;
-  margin-left: 1.25rem;
-  padding-left: 0.75rem;
+.side-me {
+  margin-top: auto;
+  padding: 0.75rem 0.25rem 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
 }
-.context-nav__link--sub .context-nav__label::before {
-  content: '';
-  display: inline-block;
-  width: 0.625rem;
-  height: 0.625rem;
-  margin-right: 0.5rem;
-  border-left: 2px solid var(--line);
-  border-bottom: 2px solid var(--line);
-  transform: translateY(-0.2rem);
-}
-.context-nav__help {
-  margin: 1.5rem 0.75rem 0;
-  padding-top: 0.875rem;
-  border-top: 1px solid var(--line);
-}
-.context-nav__help a {
-  color: var(--ink);
-}
-.context-nav__count {
-  flex: none;
-  min-width: 2rem;
-  padding: 0 0.5rem;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--paper);
-  font-weight: 600;
-  text-align: center;
-}
-/* The three buttons are JavaScript's; without it the list simply shows. */
-.context-nav__collapse,
-.context-nav__expand,
-.context-nav__toggle {
-  display: none;
+.side-me__top {
+  display: flex;
   align-items: center;
+  gap: 0.5rem;
+}
+.side-me__who {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
   min-height: 2.75rem;
-  border: 0;
-  background: none;
-  color: var(--ink);
-  font: 600 1rem/1.2 var(--font);
-  cursor: pointer;
-}
-.context-nav__collapse {
-  margin-left: auto;
-  padding: 0 0.5rem;
-  color: var(--muted);
-  text-decoration: underline;
-}
-.context-nav__collapse::before {
-  content: '«';
-  margin-right: 0.375rem;
+  margin: 0;
+  padding: 0.25rem;
+  border-radius: 10px;
   text-decoration: none;
 }
+a.side-me__who:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.side-me__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+.side-me__name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.side-me__role {
+  color: var(--text2);
+}
+.side-me__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.875rem;
+  margin: 0;
+  padding: 0 0.25rem;
+  list-style: none;
+}
+.side-me__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+.side-me__signout {
+  flex: none;
+  margin: 0;
+}
+.side-me__button {
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: 700 1rem/1.2 var(--font);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+  cursor: pointer;
+}
 
-@media (min-width: 75rem) {
-  /* The column runs the page's full height (its divider with it), while the menu
-     inside it stays in view as the page scrolls. */
-  .admin-frame--context {
-    display: grid;
-    grid-template-columns: var(--context-w) minmax(0, 1fr);
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  background: var(--coral);
+  color: var(--on-accent);
+  font-weight: 800;
+  line-height: 1;
+}
+.avatar--team {
+  background: var(--deep2);
+  color: var(--white);
+}
+.avatar-stack {
+  display: inline-flex;
+}
+.avatar-stack .avatar {
+  margin-right: -0.375rem;
+  border: 2px solid var(--white);
+}
+
+.admin-bar {
+  display: none;
+}
+.admin-scrim[hidden] {
+  display: none;
+}
+
+/* Tablets and phones: the sidebar is a drawer. */
+@media (max-width: 63.99rem) {
+  .admin-shell {
+    display: block;
   }
-  .admin-frame--context.is-collapsed {
-    grid-template-columns: 3.5rem minmax(0, 1fr);
+  .admin-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.5rem 1rem;
+    background: var(--deep);
+    color: var(--text);
   }
-  .context-nav {
-    padding: 0;
-    border-bottom: 0;
-    border-right: 1px solid var(--line);
-    background: none;
+  .admin-bar a {
+    color: var(--text);
   }
-  .context-nav__inner {
-    position: sticky;
-    top: 0;
-    max-height: 100vh;
-    overflow-y: auto;
-    padding: 1.25rem 0.75rem 2rem 0;
+  .admin-bar__menu {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0 0.875rem;
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    border-radius: 10px;
+    font-weight: 700;
+    text-decoration: none;
   }
-  [data-admin-shell='ready'] .context-nav__collapse {
+  .admin-bar__icon {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+  .admin-bar__dot {
+    width: 0.625rem;
+    height: 0.625rem;
+    border-radius: 50%;
+    background: var(--coral);
+  }
+  .admin-bar__brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    font-weight: 800;
+    text-decoration: none;
+  }
+  .admin-bar__logo {
+    width: 2rem;
+    height: 2rem;
+  }
+  .admin-sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 50;
+    width: min(20rem, 88vw);
+    height: 100%;
+    transform: translateX(-100%);
+    visibility: hidden;
+    /* Hidden only once it has slid away; visible at once when opened, so focus can
+       move into it straight away. */
+    transition: transform 0.2s ease, visibility 0s linear 0.2s;
+  }
+  .admin-sidebar[data-open],
+  .admin-sidebar:target {
+    transform: none;
+    visibility: visible;
+    transition: transform 0.2s ease, visibility 0s;
+  }
+  .side-close {
     display: inline-flex;
   }
-  .is-collapsed .context-nav__inner {
-    padding: 1rem 0.375rem;
+  /* No area to open (a field-only account on the role guard's 403, or an error raised
+     before the shell was built): there is no Menu bar, so the sidebar's note, "Open the
+     field app" and Sign out sit above the page instead of in a drawer nobody can open. */
+  .admin-shell--bare .admin-sidebar {
+    position: static;
+    width: auto;
+    height: auto;
+    transform: none;
+    visibility: visible;
+    transition: none;
   }
-  .is-collapsed .context-nav__head,
-  .is-collapsed .context-nav__body {
+  .admin-shell--bare .side-close {
     display: none;
   }
-  [data-admin-shell='ready'] .is-collapsed .context-nav__expand {
-    display: flex;
-    justify-content: center;
-    width: 2.75rem;
-    min-height: 12rem;
-    padding: 0.75rem 0;
-    border: 2px solid var(--ink);
-    border-radius: 999px;
-    background: var(--paper);
-  }
-  .context-nav__expand-text {
-    writing-mode: vertical-rl;
-    transform: rotate(180deg);
-    white-space: nowrap;
-  }
-}
-@media (max-width: 74.99rem) {
-  [data-admin-shell='ready'] .context-nav__head {
-    display: none;
-  }
-  [data-admin-shell='ready'] .context-nav__toggle {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 0.5rem;
-    width: 100%;
-    padding: 0.25rem 0.75rem;
-    border: 2px solid var(--ink);
-    border-radius: 12px;
-    background: var(--paper);
-    text-align: left;
-  }
-  .context-nav__toggle::after {
-    content: '';
-    width: 0.5rem;
-    height: 0.5rem;
-    margin-left: auto;
-    align-self: center;
-    border-right: 2px solid currentColor;
-    border-bottom: 2px solid currentColor;
-    transform: translateY(-0.15rem) rotate(45deg);
-  }
-  .context-nav.is-open .context-nav__toggle::after {
-    transform: translateY(0.15rem) rotate(-135deg);
-  }
-  .context-nav__toggle-current {
-    font-weight: 400;
-  }
-  .context-nav__toggle-current::before {
-    content: '·';
-    margin-right: 0.5rem;
-  }
-  [data-admin-shell='ready'] .context-nav:not(.is-open) .context-nav__body {
-    display: none;
-  }
-  .context-nav__body {
-    padding-top: 0.5rem;
+  .admin-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    background: rgba(4, 30, 38, 0.55);
   }
 }
 
@@ -667,7 +594,61 @@ a:hover {
   color: var(--muted);
 }
 .page-header__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
   margin: 0;
+}
+/* The shared page header partial (partials/admin/page-header.ejs): back link, a row
+ * with the title and the actions, the introduction, then the area's tabs. */
+.page-header__back {
+  flex-basis: 100%;
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 0.375rem;
+  min-height: 2.75rem;
+  margin-bottom: -0.5rem;
+  color: var(--muted);
+  font-weight: 700;
+  text-decoration: none;
+}
+.page-header__back:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+.page-header__back-icon,
+.page-header__help-icon,
+.button__icon {
+  width: 1.125rem;
+  height: 1.125rem;
+  flex: none;
+}
+.page-header__row {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+}
+.page-header__form {
+  margin: 0;
+}
+.page-header__help {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.75rem;
+  padding: 0 0.25rem;
+  color: var(--ink);
+  font-weight: 600;
+}
+/* A screen not using the page header partial yet: its guide link above the title. */
+.admin-help {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 0.25rem;
 }
 
 .admin-section {
@@ -696,10 +677,9 @@ a:hover {
   background: var(--needs-bg);
   color: var(--needs-text);
 }
-
 .panel {
   margin: 0 0 var(--gap);
-  padding: 1.5rem;
+  padding: var(--card-pad);
   background: var(--white);
   border: 1px solid var(--line);
   border-radius: var(--r);
@@ -716,17 +696,23 @@ a:hover {
   justify-content: center;
   gap: 0.5rem;
   min-height: 2.75rem;
-  padding: 0.5rem 1.25rem;
-  border: 2px solid var(--ink);
-  border-radius: 999px;
-  background: var(--paper);
+  padding: 0.5rem 1.125rem;
+  border: 1px solid var(--control-line);
+  border-radius: 10px;
+  background: var(--white);
   color: var(--ink);
-  font: 600 1rem/1.2 var(--font);
+  font: 700 1rem/1.2 var(--font);
   text-decoration: none;
   cursor: pointer;
 }
 .button:hover {
   background: var(--note-bg);
+}
+/* The everyday look, named for screens that say so (MASTER_PLAN §3.5). */
+.button--secondary {
+  background: var(--white);
+  border-color: var(--control-line);
+  color: var(--ink);
 }
 /* `hidden` must win over the button's own display (the publish control hides its
    button when there is nothing to publish, DECISIONS §60). */
@@ -755,10 +741,19 @@ a:hover {
 .button--danger:hover {
   background: #8f1e18;
 }
+.button--dark {
+  background: var(--deep);
+  border-color: var(--deep);
+  color: var(--white);
+}
+.button--dark:hover {
+  background: var(--deep2);
+}
 .button--link {
   padding: 0;
   border: 0;
   background: none;
+  color: var(--deep2);
   text-decoration: underline;
 }
 .button--link:hover {
@@ -814,12 +809,14 @@ a:hover {
   font-weight: 600;
 }
 .control,
+.field__input,
 .admin-main input[type='text'],
 .admin-main input[type='email'],
 .admin-main input[type='search'],
 .admin-main input[type='url'],
 .admin-main input[type='number'],
 .admin-main input[type='date'],
+.admin-main input[type='datetime-local'],
 .admin-main input[type='password'],
 .admin-main select,
 .admin-main textarea {
@@ -838,6 +835,24 @@ a:hover {
 }
 .admin-main textarea {
   min-height: 8rem;
+}
+/* Read-only and disabled boxes keep their border and muted bottom edge (the edge is
+   what passes 3:1) and turn sand (DESIGN_SPEC 4.5). (0,3,1) beats the base rule and
+   matches no checkbox, so switches are untouched. */
+.control:is(:disabled, [readonly]),
+.admin-main :is(input[type='text'], input[type='email'], input[type='search'], input[type='url'], input[type='number'], input[type='date'], input[type='datetime-local'], input[type='password'], select, textarea):is(:disabled, [readonly]) {
+  background: var(--sand);
+  color: var(--ink);
+}
+.control:disabled,
+.admin-main :is(input, select, textarea):disabled {
+  cursor: not-allowed;
+}
+/* One placeholder colour (A-14): --placeholder, not --muted, which High contrast turns
+   to ink and would read as a typed value. */
+::placeholder {
+  color: var(--placeholder);
+  opacity: 1;
 }
 .fieldset {
   margin: 0 0 1.25rem;
@@ -875,7 +890,12 @@ a:hover {
   grid-column: 2;
   margin: 0;
 }
-.admin-main [aria-invalid='true'] {
+/* Invalid boxes (A-1): (0,2,1) like the typed base rule above, so it wins by coming
+   later; .control covers dialogs outside .admin-main (the media picker). */
+.control[aria-invalid='true'],
+.admin-main input[aria-invalid='true'],
+.admin-main select[aria-invalid='true'],
+.admin-main textarea[aria-invalid='true'] {
   border-color: var(--error);
   box-shadow: inset 0 -1px 0 var(--error);
 }
@@ -888,7 +908,9 @@ a:hover {
  * has focus Chromium drops the box's :focus and :focus-visible (only :focus-within still
  * matches), leaving only its own small blue ring. Keep the ink ring round the whole box
  * whatever part of it has focus (2.4.7). */
-.admin-main input[type='date']:focus-within {
+.admin-main input[type='date']:focus-within,
+.admin-main input[type='datetime-local']:focus-within,
+.admin-main input[type='time']:focus-within {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
   border-color: var(--ink);
@@ -904,6 +926,21 @@ a:hover {
 .table-wrap {
   position: relative;
   overflow-x: auto;
+  /* The prototype's framed table (F-18); overflow-x: auto clips to the radius. */
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--white);
+}
+/* A table already inside a card or panel takes the card's frame. */
+:is(.card, .panel, .split__detail, .inq-card, .inq-panel, .inq-form-card, .data-card, .proj-sec, .web-panel) .table-wrap {
+  border: 0;
+  border-radius: 0;
+}
+.table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+html.hc .table-wrap {
+  border-width: 2px;
 }
 /* shell.js marks a box that really scrolls: a line says so above the table. */
 .table-wrap.is-scrollable::before {
@@ -911,7 +948,7 @@ a:hover {
   position: sticky;
   left: 0;
   display: block;
-  padding: 0.25rem 0;
+  padding: 0.25rem 0.75rem;
   color: var(--muted);
 }
 .table {
@@ -972,6 +1009,12 @@ a:hover {
     width: 100%;
   }
   .table--cards {
+    background: none;
+  }
+  /* Each row is its own framed card here, so the box around them has no frame (F-18). */
+  .table-wrap:has(> .table--cards) {
+    border: 0;
+    border-radius: 0;
     background: none;
   }
   .table--cards thead {
@@ -1054,24 +1097,11 @@ a:hover {
 .toolbar select {
   max-width: none;
 }
-.toolbar__check {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: 2.75rem;
-}
-.toolbar__check input {
-  width: 1.5rem;
-  height: 1.5rem;
-  margin: 0;
-  accent-color: var(--ink);
-}
 .toolbar__more {
   margin-top: 0.75rem;
 }
 /* A <summary> laid out as flex loses its triangle; draw one, turned when open. */
-.toolbar__more > summary::before,
-.website-steps__title::before {
+.toolbar__more > summary::before {
   content: '';
   width: 0.5rem;
   height: 0.5rem;
@@ -1080,8 +1110,7 @@ a:hover {
   border-bottom: 2px solid currentColor;
   transform: rotate(-45deg);
 }
-.toolbar__more[open] > summary::before,
-details[open] > .website-steps__title::before {
+.toolbar__more[open] > summary::before {
   transform: translateY(-0.15rem) rotate(45deg);
 }
 .toolbar__more > summary {
@@ -1167,17 +1196,6 @@ details[open] > .website-steps__title::before {
     max-width: none;
   }
 }
-
-.toolbar__checks {
-  flex: 0 1 auto;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.toolbar__checks .toolbar__check {
-  min-height: 2rem;
-}
 /* A list's heading with its secondary actions (CSV downloads) beside it. */
 .list-head {
   display: flex;
@@ -1190,56 +1208,18 @@ details[open] > .website-steps__title::before {
 .list-head .list-count {
   margin: 0;
 }
-.list-head__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  margin: 0;
-}
+/* Less padding, still a 44 px target. Defined once (F-15). */
 .button--small {
   min-height: 2.75rem;
   padding: 0.25rem 0.875rem;
 }
+/* A quiet link-style button stays flush with the text around it (Mark as spam). */
+.button--link.button--small {
+  padding: 0;
+}
 /* A table's first column (a name with its badges) gets room before the short columns. */
 .table__name {
   min-width: 14rem;
-}
-
-/* A small row of mutually exclusive views of one list (Which projects, Needs review's
-   Everything / Reply needed / Decision needed). */
-.segmented {
-  margin: 0 0 1.25rem;
-}
-.segmented__list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.segmented__link {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  min-height: 2.75rem;
-  padding: 0 1rem;
-  border: 2px solid var(--line);
-  border-radius: 999px;
-  background: var(--white);
-  color: var(--ink);
-  text-decoration: none;
-}
-.segmented__link:hover {
-  border-color: var(--ink);
-  text-decoration: underline;
-}
-.segmented__link[aria-current='page'] {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: var(--paper);
-  font-weight: 700;
 }
 
 /* ---------------------------------------------------------------------------------
@@ -1253,7 +1233,11 @@ details[open] > .website-steps__title::before {
   padding: 0.0625rem 0.625rem;
   border-radius: 999px;
   border: 1px solid transparent;
+  /* Its own size, not the heading's it sits in (F-02). */
+  font-size: 1rem;
   font-weight: 600;
+  line-height: 1.5;
+  vertical-align: middle;
   white-space: nowrap;
 }
 /* §8.8: the yellow "Needs SRCA content" badge. */
@@ -1263,9 +1247,8 @@ details[open] > .website-steps__title::before {
   color: var(--needs-text);
 }
 .badge--ok {
-  background: #e3f4ee;
-  border-color: #2f7d63;
-  color: #1d5a46;
+  background: var(--ok-bg);
+  color: var(--ok);
 }
 .badge--waiting {
   background: var(--needs-bg);
@@ -1273,9 +1256,8 @@ details[open] > .website-steps__title::before {
   color: var(--needs-text);
 }
 .badge--off {
-  background: #edf1f0;
-  border-color: #8a9c9f;
-  color: #3d4f53;
+  background: var(--off-bg);
+  color: var(--off);
 }
 .badge--example {
   background: var(--pill-bg);
@@ -1395,237 +1377,12 @@ details[open] > .website-steps__title::before {
   max-width: 40rem;
 }
 
-/* ---------------------------------------------------------------------------------
- * Website → Live pages: the "needs SRCA content" checklist (was on admin Home, §9.2;
- * DECISIONS §62)
- */
-
-.needs-content {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.needs-content__item {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.25rem 0.75rem;
-  padding: 0.75rem 0;
-  border-top: 1px solid var(--line);
-}
-.needs-content__item a {
-  font-weight: 600;
-}
-.needs-content__what {
-  flex-basis: 100%;
-  color: var(--muted);
-}
-
-/* ---------------------------------------------------------------------------------
- * Team (§9.11)
- */
-
-.team-table__name {
-  display: block;
-}
-.team-table__email,
-.team-table__note {
-  display: block;
-  font-weight: 400;
-  color: var(--muted);
-}
-
-/* ---------------------------------------------------------------------------------
- * Needs review, Administration and Activity history (DECISIONS §59)
- */
-
-.review-filter a[aria-current='page'] {
-  font-weight: 700;
-  text-decoration: none;
-}
-.review-type {
-  margin-top: 0.75rem;
-}
-.review-type__row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: center;
-}
-.review-type__row .control {
-  flex: 1 1 14rem;
-  max-width: 28rem;
-}
-.review-section {
-  margin: 1.5rem 0 2rem;
-}
-.review-badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-  margin-top: 0.375rem;
-}
-.review-empty {
-  margin: 0;
-  padding: 0.75rem 1rem;
-  border: 1px dashed var(--line);
-  border-radius: 10px;
-}
-/* Projects → Progress (DECISIONS §62): the on-schedule figure and two choice rows. */
-.progress-schedule {
-  display: grid;
-  gap: 0.125rem;
-  margin: 0 0 1rem;
-}
-.progress-schedule__figure {
-  font-size: 1.375rem;
-}
-.segmented-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1.5rem;
-}
-
-/* People → CRM records: the "Replies" panel (DECISIONS §62, from admin Home). */
-.crm-replies {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1rem 2.5rem;
-  padding: 1rem 1.5rem;
-}
-.crm-replies__counts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem 2rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.crm-replies__counts li {
-  display: grid;
-  max-width: 22rem;
-}
-.crm-replies__counts a {
-  color: var(--ink);
-  font-weight: 600;
-}
-.crm-replies__n {
-  margin-right: 0.25rem;
-  font-size: 1.5rem;
-  font-weight: 700;
-}
-.crm-replies__warn .crm-replies__n {
-  color: var(--error);
-}
-.crm-replies__metric {
-  flex: 1 1 24rem;
-}
-.crm-replies__metric p {
-  margin: 0 0 0.25rem;
-}
-
 /* University board: what waits on this person (DECISIONS §62, from admin Home). */
 .board-waiting {
   margin: 0 0 1rem;
 }
 .board-waiting strong {
   font-size: 1.375rem;
-}
-
-/* Needs review's "Also needs attention" line (DECISIONS §62): links, not cards. */
-.review-also {
-  margin: -0.5rem 0 1.5rem;
-  color: var(--muted);
-}
-.review-also a {
-  color: var(--ink);
-  font-weight: 600;
-}
-.review-section h3 {
-  margin-bottom: 0.5rem;
-}
-.review-type-label {
-  font-size: 1rem;
-  font-weight: 400;
-  color: var(--muted);
-}
-
-/* Where a page's changes stand, with its one next action (DECISIONS §60,
-   partials/admin/publish-state.ejs): "Publish changes" or "Send for approval" while
-   there are drafts, "Up to date" (no button) when there are none. */
-.publish-state {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 1rem;
-}
-.publish-state__status {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem 0.5rem;
-  margin: 0;
-}
-.publish-state__status:focus {
-  outline: none;
-}
-.publish-state .field__help {
-  margin: 0;
-}
-
-/* Website list screens: the site-wide counts in one line. */
-.website-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1.5rem;
-  margin: 0 0 1.25rem;
-  padding: 0;
-  list-style: none;
-}
-.website-steps {
-  padding-block: 0.75rem;
-}
-.website-steps__title {
-  display: flex;
-  align-items: center;
-  min-height: 2.75rem;
-  font-weight: 700;
-  cursor: pointer;
-}
-.website-steps__list {
-  margin: 0.5rem 0 0;
-  padding-left: 1.5rem;
-  max-width: var(--measure);
-}
-.website-steps__list li + li {
-  margin-top: 0.25rem;
-}
-.website-table .field__help code,
-.website-table td > a code {
-  font-size: 1rem;
-}
-
-/* Overview cards (Administration): one per screen, with its one-line purpose. */
-.overview-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
-  gap: var(--gap);
-  margin: 0 0 2rem;
-  padding: 0;
-  list-style: none;
-}
-.overview-cards > li {
-  margin: 0;
-  padding: 1.25rem 1.5rem;
-  background: var(--white);
-  border: 1px solid var(--line);
-  border-radius: var(--r);
-}
-.overview-cards h3 {
-  margin: 0 0 0.5rem;
-}
-.overview-cards p {
-  margin: 0 0 0.5rem;
 }
 
 /* ---------------------------------------------------------------------------------
@@ -1661,45 +1418,10 @@ details[open] > .website-steps__title::before {
 }
 
 /* ---------------------------------------------------------------------------------
- * Phones (DECISIONS §60): the areas fold behind "Menu" as a list (§9.1). Without
- * JavaScript the Menu link targets the list, so :target shows it; shell.js uses
- * .is-open and aria-expanded instead. The current area's own screens are the
- * "<Area> menu" list above the page (the contextual menu rules above).
+ * Phones: less padding around the page, a smaller title.
  */
 
 @media (max-width: 47.99rem) {
-  .admin-topbar {
-    flex-wrap: wrap;
-    padding: 0.5rem 1rem;
-  }
-  .admin-topbar__menu {
-    display: inline-flex;
-  }
-  .admin-topbar__end {
-    gap: 0.5rem;
-  }
-  .user-menu__name {
-    max-width: 8rem;
-  }
-  .admin-nav {
-    order: 3;
-    flex-basis: 100%;
-  }
-  .admin-nav:not(:target):not(.is-open) {
-    display: none;
-  }
-  .admin-nav__list {
-    flex-direction: column;
-    align-items: stretch;
-    padding: 0.5rem 0;
-  }
-  .admin-nav__link {
-    min-height: 3rem;
-    border-radius: 0 10px 10px 0;
-  }
-  .admin-nav__link[aria-current='page'] {
-    box-shadow: inset 4px 0 0 var(--lagoon);
-  }
   .admin-main {
     padding: 1rem 1rem 4rem;
   }
@@ -1766,69 +1488,6 @@ details[open] > .website-steps__title::before {
   letter-spacing: 0.08em;
 }
 
-/* Photos & files (§8.4). Thumbnails fill their card at a fixed 4:3 so the grid stays
-   even whatever each picture's shape; media.js sets the same sizes, these rules make
-   the grid right without script. */
-/* The grid and its cards have rules of their own: they used admin Home's card styles,
-   which went with Home (DECISIONS §62, §63). */
-.media-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
-  gap: 1rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.media-card {
-  display: flex;
-  flex-direction: column;
-  padding: 1.25rem;
-  background: var(--white);
-  border: 1px solid var(--line);
-  border-left: 6px solid var(--lagoon);
-  border-radius: var(--r);
-}
-.media-card__img,
-.media-card__file {
-  display: block;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 4 / 3;
-  object-fit: cover;
-  border-radius: 12px;
-  background: var(--note-bg);
-}
-.media-card__label {
-  display: block;
-  margin-top: 0.5rem;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.media-card__meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 0.5rem;
-  margin: 0.5rem 0;
-}
-.media-card__lock {
-  display: flex;
-  gap: 0.375rem;
-  align-items: baseline;
-  color: var(--needs-text);
-  font-weight: 600;
-}
-.media-card--locked {
-  border-left-color: var(--needs-line);
-}
-.media-detail__img {
-  max-width: 100%;
-  height: auto;
-  border-radius: 12px;
-}
-.media-upload__list:empty {
-  display: none;
-}
-
 /* University board → an application: its weighted score, large (it used admin Home's
    card figure style, which went with Home, DECISIONS §62, §63). */
 .score-figure {
@@ -1862,22 +1521,8 @@ details[open] > .website-steps__title::before {
   margin: 0;
 }
 
-/* Small phones: the logo alone, so the bar stays on one line. The words stay for
-   screen readers (the same rule as .visually-hidden), so the link keeps its name. */
-@media (max-width: 30rem) {
-  .admin-topbar__name {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-}
-
-/* Photos & files: a picture's framing (DECISIONS §62; the picture, marker and crops
-   share editor.css's .editor-framing__ rules). */
+/* A picture's framing (DECISIONS §62), on the project page's cover picture; the
+   picture, marker and crops share editor.css's .editor-framing__ rules. */
 .media-framing__fields {
   display: flex;
   flex-wrap: wrap;
@@ -1885,4 +1530,509 @@ details[open] > .website-steps__title::before {
 }
 .media-framing__fields .field {
   max-width: 14rem;
+}
+
+/* ---------------------------------------------------------------------------------
+ * Shared components (MASTER_PLAN §3.5; admin-prototype.html). Every area uses these;
+ * an area's own rules go in its admin-<area>.css file with the area's prefix.
+ */
+
+/* Tabs: links to their own addresses (partials/admin/page-header.ejs). The current tab
+ * has a coral underline and darker words, not colour alone. */
+.tabs {
+  flex-basis: 100%;
+  margin: 0.25rem 0 0;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+}
+.tabs__list {
+  display: flex;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tabs__tab {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0 0.875rem;
+  border-bottom: 3px solid transparent;
+  color: var(--muted);
+  font-weight: 700;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.tabs__tab:hover {
+  color: var(--ink);
+  border-bottom-color: var(--line);
+}
+.tabs__tab[aria-current='page'] {
+  color: var(--ink);
+  border-bottom-color: var(--coral);
+}
+/* The strip scrolls (overflow-x: auto clips both axes), so the ring is drawn inside the
+   tab, where nothing cuts it off (F-07). */
+.tabs__tab:focus-visible {
+  outline-offset: -3px;
+}
+.tabs__count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.75rem;
+  padding: 0 0.4375rem;
+  border-radius: 999px;
+  background: var(--coral);
+  color: var(--on-accent);
+  font-weight: 800;
+}
+/* On a phone the tabs wrap onto a second line rather than hide past the edge (F-16). */
+@media (max-width: 47.99rem) {
+  .tabs {
+    overflow-x: visible;
+  }
+  .tabs__list {
+    flex-wrap: wrap;
+  }
+}
+
+/* Cards and the card grid (the Dashboard; any area's summary cards). */
+.card {
+  padding: var(--card-pad);
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+.card__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.625rem;
+  font-size: 1.125rem;
+}
+.card__icon {
+  width: 1.125rem;
+  height: 1.125rem;
+  flex: none;
+  color: var(--muted);
+}
+.card__empty {
+  margin: 0;
+  color: var(--muted);
+}
+.card__more {
+  margin: 0.5rem 0 0;
+}
+.card__more a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--deep2);
+  font-weight: 700;
+}
+/* One heading size inside a card or panel (F-20). */
+.card h2,
+.panel h2 {
+  font-size: 1.125rem;
+}
+.card h3:not([class]),
+.panel h3:not([class]) {
+  font-size: 1rem;
+}
+.card-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
+}
+@media (min-width: 48rem) {
+  .card-grid--3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 75rem) {
+  .card-grid--3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.stat {
+  margin: 0 0 0.375rem;
+  font-size: 2.125rem;
+  font-weight: 800;
+  line-height: 1.1;
+}
+.stat--words {
+  font-size: 1.5rem;
+}
+.stat__note {
+  margin: 0 0 0.75rem;
+  color: var(--muted);
+}
+.dot {
+  display: inline-block;
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--coral);
+}
+
+/* A short list with a picture or initials, a title and a line of detail. The title
+ * link covers its whole row, so the row is the target. */
+.item-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.item-list__item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--line);
+}
+.item-list__item:first-child {
+  border-top: 0;
+}
+.item-list__item:hover {
+  background: var(--paper);
+}
+.item-list__main {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.item-list__title {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+/* The row is the target (below), so the name reads as a heading, not inline link text;
+ * it is underlined on hover and focus. */
+a.item-list__title {
+  text-decoration: none;
+}
+a.item-list__title:hover,
+a.item-list__title:focus-visible {
+  text-decoration: underline;
+}
+a.item-list__title::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.item-list__meta {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.thumb {
+  display: block;
+  flex: none;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 10px;
+  background: var(--sand);
+  object-fit: cover;
+}
+.thumb--icon {
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+}
+.thumb--icon svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+/* Badges the prototype calls pills: always words, never colour alone. */
+.badge--new,
+.badge--bad {
+  background: var(--bad-bg);
+  color: var(--bad);
+  border-color: transparent;
+}
+.badge--dark {
+  background: var(--deep);
+  color: var(--white);
+}
+
+/* Tables (prototype): a header row on sand, sentence case; a row whose first link
+ * covers the row, so the whole row opens the item. */
+.table thead th {
+  background: #f5f2ea;
+  color: var(--muted);
+}
+.table__row-link {
+  position: relative;
+}
+.table__row-link a:first-of-type::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+/* An on/off switch: a real checkbox (input.switch), its label clickable. */
+.switch-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  min-height: 2.75rem;
+}
+input.switch {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 2.75rem;
+  height: 1.625rem;
+  margin: 0;
+  border: 2px solid var(--muted);
+  border-radius: 999px;
+  background: var(--white);
+  cursor: pointer;
+}
+input.switch::before {
+  content: '';
+  position: absolute;
+  top: 0.1875rem;
+  left: 0.1875rem;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform 0.15s ease;
+}
+input.switch:checked {
+  border-color: var(--ok);
+  background: var(--ok);
+}
+input.switch:checked::before {
+  background: var(--white);
+  transform: translateX(1.125rem);
+}
+input.switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Chips: links (aria-current marks the chosen one) or checkboxes (label.chip >
+ * input.chip__input), with a tick so the choice is not colour alone. */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.75rem;
+  padding: 0 0.875rem;
+  border: 1px solid var(--control-line);
+  border-radius: 999px;
+  background: var(--white);
+  color: var(--ink);
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+.chip[aria-current='true'],
+.chip[aria-current='page'],
+.chip:has(.chip__input:checked) {
+  background: var(--deep);
+  border-color: var(--deep);
+  color: var(--white);
+}
+.chip:hover {
+  border-color: var(--ink);
+}
+.chip:has(.chip__input:checked)::before {
+  content: '✓';
+}
+.chip__input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.chip:focus-within {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* A small radio group drawn as joined buttons (fieldset.seg). */
+.seg {
+  display: inline-flex;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--control-line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.seg input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.seg label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 0.875rem;
+  background: var(--white);
+  color: var(--ink);
+  font-weight: 700;
+  cursor: pointer;
+}
+.seg input:checked + label {
+  background: var(--deep);
+  color: var(--white);
+}
+.seg input:focus-visible + label {
+  outline: 2px solid var(--ink);
+  outline-offset: -4px;
+}
+/* The radios themselves are invisible, so the group carries the keyboard ring too
+   (WCAG 2.4.7; the arrow keys move the filled choice inside it). */
+.seg:focus-within {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* A list beside the selected item's detail (Inquiries, Team, the board). */
+.split {
+  display: grid;
+  gap: 1rem;
+}
+.split__list {
+  min-width: 0;
+}
+/* From 80rem: below it a 24rem column beside the sidebar squeezes the list (F-08). */
+@media (min-width: 80rem) {
+  .split {
+    grid-template-columns: minmax(0, 1fr) 24rem;
+    align-items: start;
+  }
+  .split__detail {
+    position: sticky;
+    top: 1rem;
+  }
+}
+.split__detail {
+  padding: var(--card-pad);
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+
+/* Progress toward a goal (Projects). */
+progress.progress {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  min-width: 6rem;
+  height: 0.625rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--sand);
+  color: var(--ok);
+  overflow: hidden;
+}
+progress.progress::-webkit-progress-bar {
+  background: var(--sand);
+  border-radius: 999px;
+}
+progress.progress::-webkit-progress-value {
+  background: var(--ok);
+  border-radius: 999px;
+}
+progress.progress::-moz-progress-bar {
+  background: var(--ok);
+  border-radius: 999px;
+}
+.progress__label {
+  color: var(--ink);
+}
+.progress__ongoing {
+  color: var(--muted);
+  font-weight: 700;
+}
+
+/* The Dashboard's sparkline (partials/admin/sparkline.ejs), in chart slot 1's blue. */
+.sparkline {
+  display: block;
+  width: 100%;
+  height: 3rem;
+}
+.sparkline rect {
+  fill: var(--chart);
+}
+
+/* Forced colours (Windows high contrast): keep badges, switches and the current item
+ * visible when the browser replaces the colours. */
+@media (forced-colors: active) {
+  .side-badge,
+  .tabs__count,
+  .badge {
+    border: 1px solid CanvasText;
+  }
+  input.switch {
+    border-color: CanvasText;
+  }
+  input.switch::before {
+    background: CanvasText;
+  }
+  .rev-switch__track {
+    border-color: CanvasText;
+  }
+  .rev-switch__track::after {
+    background: CanvasText;
+  }
+  .side-link[aria-current='page'],
+  .tabs__tab[aria-current='page'] {
+    outline: 2px solid Highlight;
+  }
+}
+
+/* ---------------------------------------------------------------------------------
+ * Dashboard (brief §2.2)
+ */
+
+.dash-card {
+  display: flex;
+  flex-direction: column;
+}
+.dash-card .card__more {
+  margin-top: auto;
+  padding-top: 0.5rem;
+}
+.dash-card--wide {
+  grid-column: 1 / -1;
+}
+
+/* ---------------------------------------------------------------------------------
+ * Print: the page only.
+ */
+
+@media print {
+  .admin-sidebar,
+  .admin-bar,
+  .admin-scrim,
+  .page-header__actions,
+  .tabs,
+  .skip-link {
+    display: none !important;
+  }
+  .admin-shell {
+    display: block;
+  }
 }

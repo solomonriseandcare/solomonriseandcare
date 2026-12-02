@@ -20,7 +20,8 @@ import { signedInCookie } from '../helpers/auth.js';
 
 const { request, db } = await createTestApp();
 const board = await import('../../src/services/board.js');
-const { approvalsFor } = await import('../../src/services/approvals.js');
+const { badgeCounts } = await import('../../src/services/badges.js');
+const { dashboardApplications } = await import('../../src/services/dashboard.js');
 const { loadJobs, runJobNow, listJobs } = await import('../../src/jobs.js');
 const { setSetting } = await import('../../src/services/settings.js');
 const { findByToken } = await import('../../src/services/portal.js');
@@ -351,10 +352,9 @@ describe('decisions (admin only)', () => {
     assert.equal(audit.actor_user_id, admin.id);
     assert.equal(audit.after.status, 'approved');
 
-    // The CRM record links back to the application, for the people who may open the board.
-    const crmPage = await page(admin, `/admin/crm/${app.recordId}`).expect(200);
+    // The contact's history links back to the application (Inquiries → Contacts).
+    const crmPage = await page(admin, `/admin/inquiries/contacts/${app.recordId}`).expect(200);
     assert.match(crmPage.text, new RegExp(`href="/admin/board/applications/${app.id}"`));
-    assert.doesNotMatch((await page(viewer, `/admin/crm/${app.recordId}`).expect(200)).text, /data-crm-applications/, 'viewers have no board');
 
     // Only once; and reviews close with the decision.
     await form(admin, `/admin/board/applications/${app.id}/decision`, { decision: 'decline', note: 'Changed my mind.' }).expect(409);
@@ -392,6 +392,27 @@ describe('decisions (admin only)', () => {
     await form(admin, `/admin/board/applications/${app.id}/decision`, { decision: 'decline', note: 'Not this round.' }).expect(303);
     assert.equal((await db('applications').where({ id: app.id }).first('status')).status, 'declined');
     assert.equal((await auditRows('board.application_decline', app.id)).length, 1);
+  });
+
+  // FA-5: a lead contact with no address made sendEmail's input check throw after the
+  // commit: the decision saved, then a 422 page with no message.
+  test('a lead contact with no email: the decision is saved and the flash says the email was not sent', async () => {
+    const p = await problemWithRubric();
+    const app = await application(p.id);
+    await db('crm_contacts').where({ record_id: app.recordId }).update({ email: null });
+    const res = await form(admin, `/admin/board/applications/${app.id}/decision`, { decision: 'approve' }).expect(303);
+    assert.equal(res.headers.location, `/admin/board/applications/${app.id}#decision`);
+    assert.equal((await db('applications').where({ id: app.id }).first('status')).status, 'approved');
+    const next = await page(admin, `/admin/board/applications/${app.id}`).expect(200);
+    assert.match(next.text, /Application approved\./);
+    assert.match(next.text, /The email to the team was not sent: their lead contact has no email address\./);
+    assert.equal((await db('email_log').where({ template_key: 'applicant_decision', related_id: String(app.id) })).length, 0);
+
+    // A milestone falling due (also the daily job's path) moves without throwing.
+    const t = await today();
+    const { milestoneId } = await board.addMilestone(app.id, { title: 'Due soon', dueOn: addDays(t, 3), amountUsd: '10' }, { user: admin.user });
+    assert.equal((await db('milestones').where({ id: milestoneId }).first('status')).status, 'report_due');
+    assert.deepEqual(await board.markReportsDue({ milestoneIds: [milestoneId] }), { moved: 0, emailed: 0 }, 'already moved, by the save');
   });
 
   test('show on the public site: only a funded team, and audited', async () => {
@@ -576,32 +597,36 @@ describe('milestones (§9.10) and the daily job (§12)', () => {
 
 // ---------------------------------------------------------------------------------
 
-describe('Approvals and the board’s waiting count agree (§9.2, §9.3; Home’s card moved to the board, DECISIONS §62)', () => {
-  test('an editor’s section empties as they review; progress reports wait on admins only', async () => {
+describe('the board’s waiting count, the sidebar badge and the Dashboard card (§9.2; brief §2.1, §2.2)', () => {
+  test('an editor’s waiting list empties as they review; the badge counts new (submitted) applications only, never progress reports', async () => {
     await db('applications').whereIn('status', ['submitted', 'under_review']).update({ status: 'withdrawn' });
     const p = await problemWithRubric();
     const app = await application(p.id);
-    const section = async (who, key) => (await approvalsFor(who.user)).find((s) => s.key === key);
-
-    assert.deepEqual((await section(editor, 'university_applications')).items.map((i) => i.id), [app.id]);
-    assert.equal((await section(editor, 'university_progress_reports')), undefined, 'editors don’t see progress reports');
     const home = async (who) => Number(/data-card="applications-to-review">\s*<a href="\/admin\/board\?waiting=1"><strong data-waiting-count>(\d+)</.exec((await page(who, '/admin/board').expect(200)).text)?.[1]);
     assert.equal(await home(editor), 1);
+    assert.equal((await badgeCounts(editor.user)).applications, 1);
+    assert.equal((await badgeCounts(admin.user)).applications, 1);
+    assert.equal((await dashboardApplications(editor.user)).count, 1);
+    assert.deepEqual((await dashboardApplications(editor.user)).items.map((i) => i.id), [app.id]);
+    assert.equal((await badgeCounts({ id: 0, roles: ['viewer'] })).applications, null, 'viewers see no badge');
 
     await board.saveReview(app.id, { [`score_${p.c1}`]: '3', [`score_${p.c2}`]: '3', recommendation: 'decline', submit: true }, { user: editor.user });
-    assert.equal((await section(editor, 'university_applications')).count, 0);
     assert.equal(await home(editor), 0);
-    assert.equal((await section(admin, 'university_applications')).count, 1, 'still waiting on the admin’s decision');
-    assert.equal(await home(admin), 1);
+    assert.equal(await home(admin), 1, 'still waiting on the admin’s decision');
     const list = await page(editor, '/admin/board?waiting=1').expect(200);
     assert.doesNotMatch(list.text, new RegExp(`data-application-id="${app.id}"`));
+    const status = (await db('applications').where({ id: app.id }).first('status')).status;
+    const expected = status === 'submitted' ? 1 : 0;
+    assert.equal((await badgeCounts(admin.user)).applications, expected, 'the badge counts submitted applications');
+    assert.equal((await dashboardApplications(admin.user)).count, expected, 'the Dashboard card agrees');
 
-    // A progress report waiting.
+    // A progress report waiting: on the board's own waiting line, not on the badge
+    // (brief §2.1 "new applications"; amendment I2).
     await board.decideApplication(app.id, { decision: 'approve' }, { user: admin.user });
     const { milestoneId } = await board.addMilestone(app.id, { title: 'Report me', dueOn: '2030-01-01', amountUsd: '5' }, { user: admin.user });
-    const rid = await sendReport(milestoneId);
-    const reports = await section(admin, 'university_progress_reports');
-    assert.ok(reports.items.some((i) => i.id === rid && i.href === `/admin/board/applications/${app.id}#milestone-${milestoneId}`));
+    await sendReport(milestoneId);
+    assert.equal((await badgeCounts(admin.user)).applications, 0);
+    assert.equal((await badgeCounts(editor.user)).applications, 0);
     assert.match((await page(admin, '/admin/board')).text, /progress reports? (is|are) waiting for your review/);
   });
 

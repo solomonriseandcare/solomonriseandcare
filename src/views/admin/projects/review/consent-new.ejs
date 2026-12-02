@@ -1,0 +1,14 @@
+<%#
+  "Record a consent" as a page: the review card's "+ Record new consent" without
+  JavaScript. Posts to /admin/projects/consents, then back to the card.
+  Locals: values, errors, reportId, back, today.
+%>
+<%- include('../_head', { head: { title: 'Record a consent', back: { href: back, label: 'Back' }, tabs: false } }) %>
+<% if (errors._form) { %><p class="notice notice--error" role="alert"><%= errors._form %></p><% } %>
+<form method="post" action="/admin/projects/consents" class="rev-consent-form rev-consent-page" novalidate>
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <input type="hidden" name="reportId" value="<%= reportId %>">
+  <input type="hidden" name="back" value="<%= back %>">
+  <%- include('_consent-fields', { prefix: 'cn', values, errors, today }) %>
+  <p><button type="submit" class="button button--primary">Save consent</button> <a class="button" href="<%= back %>">Cancel</a></p>
+</form>

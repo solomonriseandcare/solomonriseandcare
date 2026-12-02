@@ -1,0 +1,74 @@
+<%#
+  The page header every admin screen starts with (admin-shell.md §6.4; MASTER_PLAN
+  §3.3; admin-prototype.html .top + .tabs): an optional back link, the title (the one
+  h1), a status chip and the screen's actions on the right, "Help with this screen",
+  an optional one-line introduction, then the area's tabs.
+
+    include('../../partials/admin/page-header', { title, lede, back: {href, label},
+      actions: [{label, href | formAction + method: 'post' + fields, kind, icon, confirm, attrs}],
+      meta, tabs, currentTab, help, titleId })
+
+  tabs: undefined → the area's tabs (src/admin/nav.js, shown when two or more are
+  visible); false → none; an array {key, label, href, count?, countText?} → these.
+  Tabs are links to their own addresses (not ARIA tabs). Counts show only when above 0.
+  help: a heading id in docs/ADMIN_GUIDE.md; default the area's; false hides it.
+  titleId: an id for the h1, for a section's aria-labelledby (the confirm pages).
+  lede: text, or an array of parts for a line with a link or status badges, each
+  escaped: a string, {href, label} (a link) or {badge, tone, attrs} (a .badge, tone
+  like 'badge--ok').
+  attrs: only data-* and aria-* keys are written (escaped).
+%><%
+  const ph = {
+    title: locals.title ?? '',
+    lede: locals.lede ?? null,
+    back: locals.back?.href ? locals.back : null,
+    actions: (Array.isArray(locals.actions) ? locals.actions : []).filter((a) => a && typeof a === 'object' && a.label && (a.href || a.formAction)),
+    meta: locals.meta ?? null,
+    currentTab: locals.currentTab ?? null,
+  };
+  const shellArea = locals.adminShell?.area ?? null;
+  const helpId = locals.help === false ? null : (locals.help ?? locals.guideAnchor ?? shellArea?.guide ?? null);
+  let tabList = locals.tabs === false ? [] : Array.isArray(locals.tabs) ? locals.tabs.filter((t) => t && t.href && t.label) : (shellArea?.tabs ?? []);
+  if (ph.currentTab) tabList = tabList.map((t) => ({ ...t, current: t.key === ph.currentTab }));
+  else if (Array.isArray(locals.tabs)) {
+    const here = locals.currentPath ?? '';
+    tabList = tabList.map((t) => ({ ...t, current: t.current ?? (here === t.href.split(/[?#]/)[0]) }));
+  }
+  const attrsOf = (attrs) => Object.entries(attrs ?? {}).filter(([k]) => /^(data|aria)-[a-z0-9-]+$/.test(k));
+  const kindClass = (k) => (k === 'primary' ? ' button--primary' : k === 'danger' ? ' button--danger' : k === 'dark' ? ' button--dark' : '');
+%>
+<header class="page-header" data-page-header>
+  <% if (ph.back) { %><a class="page-header__back" href="<%= ph.back.href %>"><svg class="page-header__back-icon" aria-hidden="true" focusable="false"><use href="#i-back"></use></svg><%= ph.back.label %></a><% } %>
+  <div class="page-header__row">
+    <h1 class="page-header__title"<% if (locals.titleId) { %> id="<%= titleId %>"<% } %>><%= ph.title %></h1>
+    <% if (ph.meta || ph.actions.length || helpId) { %>
+    <div class="page-header__actions">
+      <% if (ph.meta) { %><span class="badge badge--waiting"><%= ph.meta %></span><% } %>
+      <% for (const a of ph.actions) { %>
+        <% if (a.formAction) { %>
+        <form class="page-header__form" method="post" action="<%= a.formAction %>"<% if (a.confirm) { %> data-confirm="<%= a.confirm.message %>"<% if (a.confirm.title) { %> data-confirm-title="<%= a.confirm.title %>"<% } %><% if (a.confirm.confirmLabel) { %> data-confirm-label="<%= a.confirm.confirmLabel %>"<% } %><% } %>>
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <% for (const [k, v] of Object.entries(a.fields ?? {})) { %><input type="hidden" name="<%= k %>" value="<%= v %>"><% } %>
+          <button type="submit" class="button<%= kindClass(a.kind) %>"<% for (const [k, v] of attrsOf(a.attrs)) { %> <%= k %>="<%= v %>"<% } %>><% if (a.icon) { %><svg class="button__icon" aria-hidden="true" focusable="false"><use href="#i-<%= a.icon %>"></use></svg><% } %><%= a.label %></button>
+        </form>
+        <% } else { %>
+        <a class="button<%= kindClass(a.kind) %>" href="<%= a.href %>"<% for (const [k, v] of attrsOf(a.attrs)) { %> <%= k %>="<%= v %>"<% } %>><% if (a.icon) { %><svg class="button__icon" aria-hidden="true" focusable="false"><use href="#i-<%= a.icon %>"></use></svg><% } %><%= a.label %></a>
+        <% } %>
+      <% } %>
+      <% if (helpId) { %><a class="page-header__help" href="/admin/guide#<%= helpId %>"><svg class="page-header__help-icon" aria-hidden="true" focusable="false"><use href="#i-help"></use></svg>Help with this screen</a><% } %>
+    </div>
+    <% } %>
+  </div>
+  <% if (Array.isArray(ph.lede) ? ph.lede.length : ph.lede) { %>
+  <p class="page-header__lede"><% if (Array.isArray(ph.lede)) { %><% for (const part of ph.lede) { %><% if (typeof part === 'string') { %><%= part %><% } else if (part?.href) { %><a href="<%= part.href %>"><%= part.label %></a><% } else if (part?.badge) { %><span class="badge<%= part.tone ? ` ${part.tone}` : '' %>"<% for (const [k, v] of attrsOf(part.attrs)) { %> <%= k %>="<%= v %>"<% } %>><%= part.badge %></span><% } %><% } %><% } else { %><%= ph.lede %><% } %></p>
+  <% } %>
+  <% if (tabList.length) { %>
+  <nav class="tabs" aria-label="<%= shellArea?.label ?? ph.title %>" data-admin-tabs>
+    <ul class="tabs__list">
+      <% for (const t of tabList) { %>
+      <li><a class="tabs__tab" href="<%= t.href %>"<% if (t.current) { %> aria-current="page"<% } %>><%= t.label %><% if (t.count > 0) { %><span class="tabs__count" aria-hidden="true"><%= t.count > 99 ? '99+' : t.count %></span><span class="visually-hidden">, <%= t.countText ?? t.count %></span><% } %></a></li>
+      <% } %>
+    </ul>
+  </nav>
+  <% } %>
+</header>

@@ -1,72 +1,138 @@
 <%#
-  Admin → Website → Live pages (§8.3, DECISIONS §59, §60): every page visitors can open
-  at its own address, checked against the routes the site serves and the links in its
-  menus on every load. Shared content, data-driven content and retired pages each have
-  their own screen (the contextual menu); both editors open every row.
-  Locals: rows [{name, label, path, kind, about, manage, source, menus, blocks, drafts,
-  placeholders, waiting}], kind (CONTENT_KINDS.page), totals {drafts, placeholders,
-  waiting}, problems [string], retired (count), needsContent [{page, section, href,
-  items [{key, label, href}]}] (admin Home's checklist, DECISIONS §62), canEdit,
-  canPublish, canApprove, sendForApproval, plural(n, word).
+  Website (brief §2.4; DECISIONS "Website editor"): one screen in three columns, as
+  admin-prototype.html's Website view draws it.
+    left    the page list: Projects on the website, every public page, Header & footer
+            ("on every page"), then words that are on no page of their own
+    middle  the page itself (an iframe at /{path}?edit=1): every editable part is
+            outlined on hover and focus; click or Enter opens it on the right
+    right   the part being changed (public/js/admin/editor.js)
+  The bar above the page counts unpublished changes, previews the page exactly as it
+  will look (laptop and phone widths) and publishes. No approval queue: anyone who may
+  publish publishes; Activity history keeps every change and can undo it.
+  Projects on the website is a form that works without JavaScript (_projects.ejs).
+  Locals: groups [{id, label, views}], current (view), editorData (for the script),
+  projects, errors, values (Projects on the website), canEdit, canPublish, plural.
 %>
-<header class="page-header">
-  <h1 class="page-header__title">Live pages</h1>
-  <p class="page-header__actions button-row">
-    <a class="button button--primary" href="/admin/website/edit"><%= canEdit ? 'Edit visually' : 'Look at pages' %></a>
-    <a class="button" href="/admin/website/text">Search all text</a>
-  </p>
-  <p class="page-header__lede">Pages visitors open at their own address. Words used on many pages are under Shared content; pages built from records are under Data-driven content.</p>
-</header>
+<%- include('../../partials/admin/page-header', { title: 'Website', tabs: false, help: 'publishing-an-update' }) %>
 
-<%- include('_summary') %>
-
-<details class="panel website-steps">
-  <summary class="website-steps__title">How a change goes live</summary>
-  <ol class="website-steps__list">
-    <li><strong>Edit.</strong> Every change saves as a draft. Visitors don’t see drafts.</li>
-    <li><strong>Preview.</strong> Edit visually shows your drafts in place; <strong>Preview</strong> opens the page with drafts, for signed-in staff only.</li>
-    <li><strong><%= sendForApproval ? 'Send for approval' : 'Publish' %>.</strong> <%= sendForApproval ? 'An admin publishes it, or sends it back with a note.' : 'Publishing makes it live. When approval is switched on in Settings, an editor’s Publish becomes Send for approval.' %></li>
-    <li><strong>Go back.</strong> Every text keeps its earlier versions; choose <strong>See earlier versions</strong> to restore one.</li>
-  </ol>
-</details>
-
-<section class="admin-section" aria-labelledby="website-<%= kind.key %>-title" data-content-kind="<%= kind.key %>">
-  <h2 id="website-<%= kind.key %>-title" class="list-count"><%= plural(rows.length, 'live page') %></h2>
-  <%- include('_content-table', { rows, kindKey: 'page', caption: 'Live pages, with their addresses, menus and unpublished changes' }) %>
-</section>
-
-<section class="admin-section panel" id="needs-content" aria-labelledby="needs-content-title" data-needs-content>
-  <% if (needsContent.length) { %>
-  <h2 id="needs-content-title"><%= needsContent.length %> <%= needsContent.length === 1 ? 'section still needs' : 'sections still need' %> SRCA’s own words</h2>
-  <p class="field__help">Until then, the website shows a neutral sentence such as “Details will be published here soon.”</p>
-  <ul class="needs-content">
-    <% for (const s of needsContent) { %>
-    <li class="needs-content__item">
-      <a href="<%= s.href %>"><%= s.page %>: <%= s.section %></a>
-      <span class="badge badge--needs">Needs SRCA content</span>
-      <ul class="needs-content__what">
-        <% for (const it of s.items) { %>
-        <li><a href="<%= it.href %>" data-needs-key="<%= it.key %>"><%= it.label %></a></li>
-        <% } %>
+<div class="web-editor" data-site-editor data-view="<%= current.id %>" data-view-kind="<%= current.kind %>">
+  <details class="web-pages" data-web-pages open>
+    <summary class="web-pages__summary">Page: <strong><%= current.label %></strong></summary>
+    <nav class="web-pages__nav" aria-label="Website pages">
+<% for (const g of groups) { -%>
+      <p class="web-pages__group" id="web-group-<%= g.id %>"><%= g.label %></p>
+      <ul class="web-pages__list" aria-labelledby="web-group-<%= g.id %>">
+<% for (const v of g.views) { -%>
+        <li>
+          <a class="web-pages__link" href="<%= v.href %>"<% if (v.id === current.id) { %> aria-current="page"<% } %>>
+            <span class="web-pages__label"><%= v.label %></span>
+<% if (v.changes) { -%>
+            <span class="web-pages__dot" aria-hidden="true"></span><span class="visually-hidden">, <%= plural(v.changes, 'unpublished change') %></span>
+<% } -%>
+          </a>
+        </li>
+<% } -%>
       </ul>
-    </li>
-    <% } %>
-  </ul>
-  <% } else { %>
-  <h2 id="needs-content-title">Every section has SRCA’s own words</h2>
-  <% } %>
-</section>
+<% } -%>
+      <p class="web-pages__more"><a href="/admin/inquiries/emails">Automatic emails</a></p>
+    </nav>
+  </details>
 
-<section class="admin-section" aria-labelledby="website-check-title" data-site-check>
-  <h2 id="website-check-title">Does this list match the website?</h2>
-  <% if (problems.length) { %>
-  <div class="notice notice--warning">
-    <p>Some pages here and on the website don’t match. Tell whoever maintains the website’s code; nothing has been changed or removed.</p>
-    <ul><% for (const pr of problems) { %><li><%= pr %></li><% } %></ul>
+  <section class="web-main" aria-labelledby="web-view-title">
+    <h2 id="web-view-title" class="visually-hidden"><%= current.label %></h2>
+    <div class="web-toolbar" data-editor-toolbar>
+<% if (current.kind === 'projects') { -%>
+      <p class="web-toolbar__hint">Changes here show on the website as soon as you save.</p>
+<% if (canPublish) { -%>
+      <p class="web-unpub" role="status" data-projects-unsaved hidden>Unsaved changes</p>
+      <button type="submit" form="projects-form" class="button button--primary">Save</button>
+<% } -%>
+<% } else { -%>
+      <p class="web-toolbar__hint"><%= !canEdit ? 'Click any part to see where it comes from. Only editors and admins can change the website.' : current.kind === 'words' ? 'Choose a group of words to change it. Nothing goes live until you publish.' : 'Click any text or picture to change it. Nothing goes live until you publish.' %></p>
+<% if (current.kind !== 'words') { -%>
+      <div class="web-seg" role="group" aria-label="Show the page">
+        <button type="button" class="web-seg__button" data-editor-view="draft" aria-pressed="true">Draft</button>
+        <button type="button" class="web-seg__button" data-editor-view="live" aria-pressed="false">Live</button>
+      </div>
+<% } -%>
+      <p class="web-unpub" role="status" data-editor-unpublished>Checking…</p>
+<% if (current.path) { -%>
+      <button type="button" class="button button--small" data-editor-preview>Preview</button>
+<% } -%>
+<% if (canPublish) { -%>
+      <button type="button" class="button button--small button--primary" data-editor-publish>Publish</button>
+<% } -%>
+<% } -%>
+    </div>
+    <div class="web-canvas web-canvas--<%= current.kind %>" data-editor-stage>
+<% if (current.kind === 'page' || current.kind === 'chrome') { -%>
+      <iframe class="web-frame" data-editor-frame title="<%= current.label %>, with your unpublished changes" src="<%= editorData.frameSrc %>"></iframe>
+<% } else if (current.kind === 'projects') { -%>
+      <%- include('_projects', { projects, errors, values, canPublish, cardTextMax }) %>
+<% } else { -%>
+      <div class="web-words" data-words-canvas>
+        <p>Loading…</p>
+      </div>
+<% } -%>
+    </div>
+  </section>
+
+<% if (current.kind === 'projects') { -%>
+  <aside class="web-panel" aria-labelledby="map-order-title">
+    <%- include('_map-order', { projects, canPublish }) %>
+  </aside>
+<% } else { -%>
+  <aside class="web-panel" aria-labelledby="editor-panel-title" data-editor-panel tabindex="-1">
+<% if (canEdit) { -%>
+    <h2 id="editor-panel-title" class="web-panel__title">Edit</h2>
+    <p><%= current.kind === 'words' ? 'Choose a group of words to change.' : 'Click a part of the page to change its words or picture.' %></p>
+<% } else { -%>
+    <%# A viewer changes nothing here: the panel shows where each part comes from (F-22). %>
+    <h2 id="editor-panel-title" class="web-panel__title">Where it comes from</h2>
+    <p><%= current.kind === 'words' ? 'Choose a group of words to see them.' : 'Click a part of the page to see its words or picture and where they come from.' %></p>
+<% } -%>
+    <p class="field__help">Or press Tab to move through the parts and Enter to open one.</p>
+    <p><button type="button" class="button button--link" data-editor-everything>Everything on this page</button></p>
+  </aside>
+<% } -%>
+</div>
+
+<noscript><p class="notice notice--warning">Editing pages needs JavaScript. Projects on the website works without it.</p></noscript>
+
+<dialog class="editor-dialog" data-publish-dialog aria-labelledby="publish-dialog-title">
+  <form method="dialog" class="editor-dialog__form">
+    <h2 id="publish-dialog-title" data-publish-title>Publish changes</h2>
+    <div data-publish-body></div>
+    <div class="button-row">
+      <button type="button" class="button button--primary" data-publish-confirm>Publish now</button>
+      <button type="submit" class="button" value="cancel">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<% if (current.path && current.kind !== 'projects') { -%>
+<dialog class="web-preview" data-preview-dialog aria-labelledby="preview-title">
+  <div class="web-preview__bar">
+    <h2 id="preview-title" class="web-preview__title">Preview: <%= current.label %></h2>
+    <span class="web-preview__how">How it will look:</span>
+    <div class="web-seg" role="group" aria-label="Width">
+      <button type="button" class="web-seg__button" data-preview-width="laptop" aria-pressed="true">Laptop</button>
+      <button type="button" class="web-seg__button" data-preview-width="phone" aria-pressed="false">Phone</button>
+    </div>
+    <button type="button" class="button button--small" data-preview-close>Keep editing</button>
+<% if (canPublish) { -%>
+    <button type="button" class="button button--small button--primary" data-preview-publish>Publish</button>
+<% } -%>
   </div>
-  <% } else { %>
-  <p><span class="badge badge--ok">Matches</span> Every page above is live on the website, every live page is listed, and every link in the site’s menus opens one of them.</p>
-  <% } %>
-</section>
+  <div class="web-preview__stage" data-preview-stage>
+    <iframe class="web-preview__frame" data-preview-frame title="<%= current.label %> at laptop width, as it will look once published"></iframe>
+  </div>
+</dialog>
+<% } -%>
 
-<p class="field__help"><%= retired ? `Retired pages: ${plural(retired, 'text')} from pages or sections that were removed ${retired === 1 ? 'is' : 'are'} kept with ${retired === 1 ? 'its' : 'their'} history. ${retired === 1 ? 'It is' : 'They are'} not on the website.` : 'Retired pages: none. Text from a page or section the team removes is kept there with its history.' %> <a href="/admin/website/retired">Open Retired pages</a></p>
+<script type="application/json" id="site-editor-data"><%- jsonForScript(editorData) %></script>
+<% if (current.kind === 'projects') { -%>
+<script type="module" src="<%= asset('/js/admin/editor-projects.js') %>"></script>
+<% } else { -%>
+<script type="module" src="<%= asset('/js/admin/editor.js') %>"></script>
+<% } -%>

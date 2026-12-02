@@ -32,6 +32,9 @@ const REPORT_MS = 20_000; // §10.7 rule 8
 const PHOTO_MS = 90_000; // §10.7 rule 8
 const BOOTSTRAP_MS = 30_000; // not in §10.7: bootstrap is a few KB of JSON, so a report-sized wait plus margin
 const THUMB_MS = 20_000;
+/** Thumbnails warmed into the service worker's cache after each download (offline project screens). */
+const WARM_MAX = 150;
+const WARM_DAYS = 30;
 const HISTORY_KEEP_MS = 60 * 24 * 60 * 60 * 1000; // §10.6: history pruned after 60 days
 
 const FIELD_HEADERS = { 'X-SRCA-Client': 'field' };
@@ -102,6 +105,29 @@ async function errorCode(res) {
   return body?.error?.code ?? `http_${res.status}`;
 }
 
+/**
+ * The server's daily caps per account (services/field-quota.js): 429 with one of these
+ * codes is not "can't reach SRCA" but "not today". The item stays queued, that kind
+ * waits until Retry-After, and the rest of the run (posts, the download) carries on.
+ * Any other 429 (the request limit) still stops the run, as before.
+ */
+const QUOTA_HOLDS = { upload_quota: 'photoHoldUntil', too_many_messages: 'helpHoldUntil' };
+const HOLD_MAX_S = 24 * 60 * 60;
+
+/** For a quota 429: the meta key to set and until when; otherwise null (the body is read only for a 429). */
+async function quotaHold(res) {
+  if (res.status !== 429) return null;
+  const key = QUOTA_HOLDS[await errorCode(res)];
+  if (!key) return null;
+  const s = Number(res.headers.get('Retry-After'));
+  return { key, until: Date.now() + (Number.isFinite(s) && s > 0 ? Math.min(s, HOLD_MAX_S) : 3600) * 1000 };
+}
+
+/** True while the server asked this phone to hold back a kind of item (quotaHold). */
+async function holding(key) {
+  return ((await meta.get(key)) || 0) > Date.now();
+}
+
 async function ping() {
   const res = await request('/api/health', { timeoutMs: PING_MS });
   const body = res.ok ? await readJson(res) : null;
@@ -127,9 +153,15 @@ export const canUseField = (roles) => Array.isArray(roles) && (roles.includes('f
  */
 export async function adoptUser(serverUser) {
   const current = await meta.get('user');
-  const user = { id: serverUser.id, firstName: firstNameOf(serverUser.displayName), roles: serverUser.roles ?? [] };
+  const user = {
+    id: serverUser.id,
+    firstName: firstNameOf(serverUser.displayName),
+    displayName: serverUser.displayName ?? current?.displayName ?? '',
+    email: serverUser.email ?? (current?.id === serverUser.id ? current?.email : null) ?? null,
+    roles: serverUser.roles ?? [],
+  };
   if (current && current.id !== user.id) await clearCachedData();
-  if (!current || current.id !== user.id || current.firstName !== user.firstName || String(current.roles) !== String(user.roles)) {
+  if (!current || current.id !== user.id || current.firstName !== user.firstName || current.displayName !== user.displayName || current.email !== user.email || String(current.roles) !== String(user.roles)) {
     await meta.set('user', user);
     if (!current || current.id !== user.id) emit('user-changed', { userId: user.id });
   }
@@ -137,14 +169,35 @@ export async function adoptUser(serverUser) {
   return user;
 }
 
-/** Sign-out and user switch (§10.10): drop cached projects and history; keep every outbox. */
+/**
+ * Sign-out, user switch and a session the server ended (§10.10): drop everything the
+ * account was shown (projects with their exact points and addresses, entries, history,
+ * the bootstrap with the map tile address and its key, the cover-thumbnail cache);
+ * keep every outbox and draft, so nothing the person made is lost.
+ */
 export async function clearCachedData() {
-  await tx([S.projects, S.history, S.meta], 'readwrite', (s) => {
+  await tx([S.projects, S.history, S.entries, S.meta], 'readwrite', (s) => {
     s[S.projects].clear();
     s[S.history].clear();
-    for (const k of ['user', 'bootstrap', 'bootstrapEtag', 'lastSyncAt', 'lastSyncedAt', 'syncFailures', 'nextRetryAt', 'projectVisits']) s[S.meta].delete(k);
+    s[S.entries].clear();
+    for (const k of ['user', 'bootstrap', 'bootstrapEtag', 'lastSyncAt', 'lastSyncedAt', 'syncFailures', 'nextRetryAt', 'projectVisits', 'prefsPending', 'lastHelpPhone', 'photoHoldUntil', 'helpHoldUntil']) s[S.meta].delete(k);
   });
   await globalThis.caches?.delete(THUMB_CACHE).catch(() => {});
+}
+
+/**
+ * The server ended this phone's session or took its field access away: deactivated,
+ * "Sign out all devices", a password reset, the field role removed, the idle or
+ * absolute session limit. What the account was shown goes (clearCachedData: exact
+ * points, addresses, the tile key); the outboxes stay and send after the next sign-in,
+ * which also brings the projects back. Only ever called on an answer from SRCA itself
+ * (a 401, `user: null`, a 403 or roles without field access), never because SRCA could
+ * not be reached, so work with no signal carries on as before (§10.10).
+ * @param {'signed_out'|'forbidden'} authState what the gate says
+ */
+export async function forgetEndedSession(authState) {
+  await clearCachedData();
+  await meta.set('authState', authState);
 }
 
 async function sessionUser() {
@@ -190,9 +243,10 @@ const byCreated = (a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.cr
 
 /** The signed-in person's outbox, oldest first. */
 export async function outboxFor(userId) {
-  const [reports, photos] = await Promise.all([getAllBy(S.reports, 'userId', userId), getAllBy(S.photos, 'userId', userId)]);
+  const [reports, photos, help] = await Promise.all([getAllBy(S.reports, 'userId', userId), getAllBy(S.photos, 'userId', userId), getAllBy(S.help, 'userId', userId)]);
   reports.sort(byCreated);
-  return { reports, photos };
+  help.sort(byCreated);
+  return { reports, photos, help };
 }
 
 /**
@@ -201,34 +255,19 @@ export async function outboxFor(userId) {
  * items: posts with anything still to send (the badge); held: photos waiting for Wi-Fi.
  */
 export async function queueSummary(userId) {
-  if (userId == null) return { posts: 0, photos: 0, items: 0, held: 0, heldBytes: 0, errors: 0 };
-  const { reports, photos } = await outboxFor(userId);
+  if (userId == null) return { posts: 0, photos: 0, help: 0, items: 0, held: 0, heldBytes: 0, errors: 0 };
+  const { reports, photos, help } = await outboxFor(userId);
   const held = photos.filter((p) => p.state === 'held_wifi');
   return {
     posts: reports.filter((r) => r.state !== 'sent').length,
     photos: photos.filter((p) => p.state !== 'sent').length,
-    items: reports.length,
+    help: help.length,
+    // The Sync badge: posts with anything still to send, and Contact us messages.
+    items: reports.length + help.length,
     held: held.length,
     heldBytes: held.reduce((n, p) => n + (p.bytes || 0), 0),
-    errors: reports.filter((r) => r.state === 'error').length + photos.filter((p) => p.state === 'error').length,
+    errors: reports.filter((r) => r.state === 'error').length + photos.filter((p) => p.state === 'error').length + help.filter((h) => h.state === 'error').length,
   };
-}
-
-/** "Try again" on a post that stopped with an error: everything in it goes back in the queue. */
-export async function retryPost(reportId) {
-  const photos = await getAllBy(S.photos, 'reportId', reportId);
-  const report = await update(S.reports, reportId, (r) => (r ? { ...r, state: r.state === 'error' ? 'saved' : r.state, lastError: null } : r));
-  if (!report) return;
-  await tx([S.photos, S.consents], 'readwrite', (s) => {
-    for (const p of photos) if (p.state === 'error') s[S.photos].put({ ...p, state: 'waiting', lastError: null });
-    for (const id of report.payload.consentIds ?? []) {
-      const r = s[S.consents].get(id);
-      r.onsuccess = () => {
-        if (r.result?.state === 'error') s[S.consents].put({ ...r.result, state: 'saved', lastError: null });
-      };
-    }
-  });
-  emit('outbox-changed');
 }
 
 // ---------------------------------------------------------------------------------
@@ -285,7 +324,6 @@ function reportBody(r) {
     note: p.note || null,
     checkinIds: p.checkinIds,
     metrics: p.metrics,
-    gps: p.gps,
     consentIds: p.consentIds,
     // §11.2 step 2: the photo requirement is checked against the photos the report
     // declares, because the photos themselves arrive after it.
@@ -293,6 +331,14 @@ function reportBody(r) {
     planAsOf: p.planAsOf ?? null,
     appVersion: APP_VERSION,
   };
+  // A Fix from the new app has no GPS of the original visit: leaving it out keeps the
+  // stored one (the server's revision rule). Old outbox rows always carry one.
+  if (p.gps) body.gps = p.gps;
+  // Posts from the new forms say which form they came from (Entry, Photos, Story); the
+  // server then checks project indicators instead of check-in rules. Old outbox rows
+  // have no form and take the old path unchanged.
+  if (p.form) body.form = p.form;
+  if (p.form === 'story') body.aboutName = p.aboutName || null;
   if (p.revisionOf) Object.assign(body, { revisionId: p.revisionId, baseVersion: p.baseVersion });
   return body;
 }
@@ -360,6 +406,21 @@ export function onWifi() {
   return globalThis.navigator?.connection?.type === 'wifi';
 }
 
+/**
+ * True when this phone can say whether it is on Wi-Fi (Chrome on Android). An iPhone
+ * (no navigator.connection) or a desktop browser (no connection.type) can't, and there
+ * "Wi-Fi only" would hold every photo for good, so it is hidden in Settings and
+ * ignored (final sweep FP-3).
+ */
+export function canTellWifi() {
+  return typeof globalThis.navigator?.connection?.type === 'string';
+}
+
+/** "Wi-Fi only" as it applies on this phone. */
+async function wifiOnlyHere() {
+  return (await meta.get('wifiOnly')) === true && canTellWifi();
+}
+
 async function sendPhotos(userId, { allowMobileData }) {
   const { reports, photos } = await outboxFor(userId);
   const order = new Map(reports.map((r, i) => [r.id, i]));
@@ -368,9 +429,10 @@ async function sendPhotos(userId, { allowMobileData }) {
     .filter((p) => ['waiting', 'uploading', 'held_wifi'].includes(p.state) && sentReports.has(p.reportId))
     .sort((a, b) => order.get(a.reportId) - order.get(b.reportId) || (a.takenAt < b.takenAt ? -1 : a.takenAt > b.takenAt ? 1 : 0));
   if (!queue.length) return;
+  // Over the account's daily allowance: the photos wait on the phone (quotaHold).
+  if (await holding('photoHoldUntil')) return;
 
-  const wifiOnly = (await meta.get('wifiOnly')) === true;
-  if (wifiOnly && !allowMobileData && !onWifi()) {
+  if ((await wifiOnlyHere()) && !allowMobileData && !onWifi()) {
     // Reports already went (they are tiny); photos wait for Wi-Fi or for "Send now".
     await tx(S.photos, 'readwrite', (s) => {
       for (const p of queue) if (p.state !== 'held_wifi') s[S.photos].put({ ...p, state: 'held_wifi' });
@@ -407,6 +469,13 @@ async function sendPhotos(userId, { allowMobileData }) {
     let result;
     try {
       res = await request(`/api/field/photos/${encodeURIComponent(p.id)}`, { method: 'PUT', form, headers: FIELD_HEADERS, timeoutMs: PHOTO_MS });
+      const hold = await quotaHold(res);
+      if (hold) {
+        await setFields(S.photos, p.id, { state: 'waiting', attempts: (p.attempts || 0) + 1, lastError: 'upload_quota' });
+        await meta.set(hold.key, hold.until);
+        emit('outbox-changed');
+        return;
+      }
       result = outcome(res);
     } catch (err) {
       // Only this photo starts over next time (§10.7 rule 5.3); the ones before it are done.
@@ -427,6 +496,83 @@ async function sendPhotos(userId, { allowMobileData }) {
       await setFields(S.photos, p.id, { state: 'error', attempts: (p.attempts || 0) + 1, lastError: code });
     }
     emit('outbox-changed');
+  }
+}
+
+/**
+ * Contact us messages (brief §1.7), oldest first, one request each with their picture.
+ * Sent even with "Wi-Fi only" on: a help message is urgent and small (design D9).
+ */
+async function sendHelp(userId) {
+  const items = (await getAllBy(S.help, 'userId', userId)).filter((h) => h.state === 'saved' || h.state === 'sending').sort(byCreated);
+  if (!items.length || (await holding('helpHoldUntil'))) return;
+  for (const h of items) {
+    await setFields(S.help, h.id, { state: 'sending' });
+    const form = new FormData();
+    form.append(
+      'meta',
+      JSON.stringify({
+        id: h.id,
+        message: h.payload.message,
+        ...(h.payload.phone ? { phone: h.payload.phone } : {}),
+        ...(h.picture && h.sha256 ? { sha256: h.sha256 } : {}),
+        deviceCreatedAt: h.createdAt,
+        appVersion: APP_VERSION,
+      }),
+    );
+    if (h.picture) form.append('picture', h.picture, `${h.id}.jpg`);
+    if (h.picture && h.thumb) form.append('thumb', h.thumb, `${h.id}-thumb.jpg`);
+    let res;
+    let result;
+    try {
+      res = await request('/api/field/help', { method: 'POST', form, headers: FIELD_HEADERS, timeoutMs: PHOTO_MS });
+      const hold = await quotaHold(res);
+      if (hold) {
+        await setFields(S.help, h.id, { state: 'saved', attempts: (h.attempts || 0) + 1, lastError: 'too_many_messages' });
+        await meta.set(hold.key, hold.until);
+        emit('outbox-changed');
+        return;
+      }
+      result = outcome(res);
+    } catch (err) {
+      await setFields(S.help, h.id, { state: 'saved', attempts: (h.attempts || 0) + 1, lastError: err.kind ?? 'unreachable' });
+      throw err;
+    }
+    if (result === 'ok') {
+      const body = await readJson(res);
+      if (body?.id !== h.id) {
+        await setFields(S.help, h.id, { state: 'saved', attempts: (h.attempts || 0) + 1, lastError: 'no_echo' });
+        throw new SyncStop('unreachable');
+      }
+      await tx(S.help, 'readwrite', (s) => s[S.help].delete(h.id));
+      // pictureSkipped: the account sent its day's photos; the words arrived without it.
+      emit('help-sent', { id: h.id, pictureSkipped: body.pictureSkipped === true });
+    } else {
+      const code = result === 'conflict' ? 'conflict' : await errorCode(res);
+      await setFields(S.help, h.id, { state: 'error', attempts: (h.attempts || 0) + 1, lastError: code });
+    }
+    emit('outbox-changed');
+  }
+}
+
+/**
+ * The language and text size the person chose on this phone, for their account
+ * (brief §1.6). A newer tap made while this was on its way stays pending.
+ */
+async function sendPrefs(userId) {
+  const pending = await meta.get('prefsPending');
+  if (!pending || pending.userId !== userId) return;
+  const res = await request('/api/field/prefs', {
+    method: 'PUT',
+    json: { language: pending.language, textSize: pending.textSize, changedAt: pending.changedAt },
+    headers: FIELD_HEADERS,
+    timeoutMs: REPORT_MS,
+  });
+  const result = outcome(res);
+  // An answer retrying can't change (a server without the route, a refused value) is
+  // dropped too: a preference must never block the queue.
+  if (result === 'ok' || result === 'rejected' || result === 'conflict') {
+    await update(S.meta, 'prefsPending', (cur) => (cur && cur.changedAt === pending.changedAt ? undefined : cur));
   }
 }
 
@@ -495,10 +641,16 @@ async function applyBootstrap(body) {
     else covers.set(p.id, await fetchThumb(p.coverThumbUrl));
   }
 
-  const wifiOnly = await meta.get('wifiOnly');
+  const m = await meta.getMany(['wifiOnly', 'prefsPending', 'user']);
+  const wifiOnly = m.wifiOnly;
   const statuses = new Map((body.myReports ?? []).map((r) => [r.id, r]));
+  const entries = Array.isArray(body.entries) ? body.entries : null;
+  const u = body.user ?? {};
+  // The account's language and text size, unless a change made on this phone is still
+  // waiting to be sent (that one wins, design D11).
+  const prefs = u.prefs && !(m.prefsPending && m.prefsPending.userId === u.id) ? u.prefs : null;
 
-  await tx([S.projects, S.meta, S.history], 'readwrite', (s) => {
+  await tx([S.projects, S.meta, S.history, S.entries], 'readwrite', (s) => {
     // The bootstrap is the full list of the person's assigned projects (§11.2), so a
     // project that is missing has been unassigned and leaves the phone.
     s[S.projects].clear();
@@ -510,13 +662,30 @@ async function applyBootstrap(body) {
           photoQuality: Number(settings.photoQuality) || 0.7,
           wifiOnlyDefault: settings.wifiOnlyDefault === true,
           upcomingDays: Number(settings.upcomingDays) || 14,
+          mapTiles: settings.mapTiles && typeof settings.mapTiles.url === 'string' ? { url: settings.mapTiles.url, attribution: String(settings.mapTiles.attribution ?? '') } : null,
         },
         metricDefinitions: body.metricDefinitions ?? [],
         entryTypeDefaults: body.entryTypeDefaults ?? {},
         serverTime: body.serverTime ?? null,
+        today: typeof body.today === 'string' ? body.today : null,
+        // Whether this server sends `entries` (an older one does not; the screens then
+        // fall back to the phone's own history).
+        hasEntries: entries !== null,
+        user: { email: u.email ?? null, phone: u.phone ?? null, initials: u.initials ?? null, displayName: u.displayName ?? null },
       },
       'bootstrap',
     );
+    if (entries) {
+      s[S.entries].clear();
+      for (const e of entries) s[S.entries].put(e);
+    }
+    if (m.user && m.user.id === u.id && (u.email || u.displayName)) {
+      s[S.meta].put({ ...m.user, email: u.email ?? m.user.email ?? null, displayName: u.displayName ?? m.user.displayName }, 'user');
+    }
+    if (prefs) {
+      if (['en', 'pis'].includes(prefs.language)) s[S.meta].put(prefs.language, 'language');
+      if (['small', 'normal', 'large'].includes(prefs.textSize)) s[S.meta].put(prefs.textSize, 'textSize');
+    }
     // "Wi-Fi only" is set per phone (§10.7 rule 6); the admin's default applies until
     // the person changes it.
     if (wifiOnly === undefined) s[S.meta].put(settings.wifiOnlyDefault === true, 'wifiOnly');
@@ -560,6 +729,40 @@ async function pullBootstrap() {
   emit('data-changed');
 }
 
+/**
+ * Put recent thumbnails in the service worker's cache while there is signal, so the
+ * project screens show photos offline (design §3.6). Best effort: a failure here never
+ * fails a run.
+ */
+let warming = false;
+async function warmThumbs() {
+  if (warming) return;
+  warming = true;
+  try {
+    if (!globalThis.caches || globalThis.navigator?.connection?.saveData) return;
+    if ((await wifiOnlyHere()) && !onWifi()) return;
+    const [projects, entries] = await Promise.all([tx(S.projects, 'readonly', (s) => s[S.projects].getAll()), tx(S.entries, 'readonly', (s) => s[S.entries].getAll())]);
+    const since = new Date(Date.now() - WARM_DAYS * 86_400_000).toISOString().slice(0, 10);
+    const ids = [];
+    for (const p of projects) ids.push(...(p.photoIds ?? []).slice(0, 6));
+    for (const e of entries) if ((e.visitDate ?? '') >= since) ids.push(...(e.photoIds ?? []));
+    const cache = await caches.open(THUMB_CACHE);
+    let n = 0;
+    for (const id of [...new Set(ids)]) {
+      if (n >= WARM_MAX) break;
+      n += 1;
+      const url = `/media/${encodeURIComponent(id)}?size=thumb`;
+      if (await cache.match(url)) continue;
+      const res = await request(url, { timeoutMs: THUMB_MS }).catch(() => null);
+      if (res?.ok && (res.headers.get('Content-Type') ?? '').startsWith('image/')) await cache.put(url, res);
+    }
+  } catch {
+    /* thumbnails are a nicety */
+  } finally {
+    warming = false;
+  }
+}
+
 // ---------------------------------------------------------------------------------
 // Running
 
@@ -600,7 +803,9 @@ async function syncOnce({ trigger = 'auto', allowMobileData = false, ignoreBacko
     const user = await sessionUser();
     await sendConsents(user.id);
     await sendReports(user.id);
+    await sendHelp(user.id);
     await sendPhotos(user.id, { allowMobileData });
+    await sendPrefs(user.id);
     await finishPosts(user.id);
     await pullBootstrap();
     await finishPosts(user.id);
@@ -615,9 +820,13 @@ async function syncOnce({ trigger = 'auto', allowMobileData = false, ignoreBacko
   } catch (err) {
     const kind = err instanceof SyncStop ? err.kind : 'unreachable';
     if (kind === 'signed_out' || kind === 'forbidden') {
-      // §10.7 rule 7: stop and keep everything. Not a connection problem, so no backoff:
-      // the next run after signing in goes straight through.
-      await meta.set('authState', kind);
+      // §10.7 rule 7: stop and keep every outbox. Not a connection problem, so no
+      // backoff: the next run after signing in goes straight through. Both kinds are
+      // SRCA's own answer (the ping above got through; a 401, `user: null`, a 403 or
+      // roles without field access), so the projects, their exact points and addresses
+      // and the tile key leave the phone now (forgetEndedSession); the page hears
+      // sync-end, finds nobody signed in and shows the gate.
+      await forgetEndedSession(kind);
       emit('sync-end', { ok: false, reason: kind });
       return { status: kind };
     }
@@ -635,18 +844,52 @@ async function syncOnce({ trigger = 'auto', allowMobileData = false, ignoreBacko
 let localRun = null;
 
 /**
+ * Triggers that bring new work (a post or Contact us message just saved, a language
+ * change, "Sync now"). When another run holds the lock, it may already be past the step
+ * that sends that work, so one more run is queued for when it ends; otherwise the work
+ * would wait for the 2-minute timer.
+ */
+const FOLLOW_UP_TRIGGERS = new Set(['post', 'prefs', 'sync-now']);
+let queued = null;
+/** @returns {Promise<{status: string}>} the queued run's result */
+function followUp(opts) {
+  if (queued) return queued;
+  queued = navigator.locks
+    .request(LOCK_NAME, () => syncOnce({ ...opts, trigger: `${opts.trigger}-follow-up` }))
+    .then((result) => {
+      if (result?.status === 'ok') warmThumbs();
+      return result;
+    })
+    .catch(() => ({ status: 'failed' }))
+    .finally(() => {
+      queued = null;
+    });
+  return queued;
+}
+
+/**
  * Run the outbox once (§10.7). Only one run at a time across the page and the service
  * worker; a second caller gets `{status:'busy'}` and the running one carries on.
- * @param {{trigger?: string, allowMobileData?: boolean, ignoreBackoff?: boolean}} [opts]
+ * @param {{trigger?: string, allowMobileData?: boolean, ignoreBackoff?: boolean, wait?: boolean}} [opts]
  *   allowMobileData: the person said yes to "Send N photos using mobile data?".
  *   ignoreBackoff: "Sync now", app open, `online` and Background Sync go now (§10.7 rule 4
  *   lets "Sync now" reset the wait); timers wait for it.
+ *   wait: when another run holds the lock, answer with the follow-up run's result
+ *   instead of 'busy' (Send uses it to say "Sent" or "Saved").
  * @returns {Promise<{status: 'ok'|'busy'|'backoff'|'failed'|'signed_out'|'forbidden', nextRetryAt?: number}>}
  */
 export async function runSync(opts = {}) {
   if (opts.trigger === 'sync-now') await meta.set('syncFailures', 0);
   if (globalThis.navigator?.locks?.request) {
-    return navigator.locks.request(LOCK_NAME, { ifAvailable: true }, (lock) => (lock ? syncOnce(opts) : { status: 'busy' }));
+    const result = await navigator.locks.request(LOCK_NAME, { ifAvailable: true }, (lock) => (lock ? syncOnce(opts) : { status: 'busy' }));
+    // Thumbnails for offline project screens, outside the lock so they never hold up
+    // the outbox, and only from the open app (the worker's runs are for the outbox).
+    if (result.status === 'ok' && !inWorker) warmThumbs();
+    if (result.status === 'busy' && !inWorker && FOLLOW_UP_TRIGGERS.has(opts.trigger)) {
+      const later = followUp(opts);
+      if (opts.wait) return later;
+    }
+    return result;
   }
   // No Web Locks (very old browsers): at least never overlap within this context.
   if (localRun) return { status: 'busy' };

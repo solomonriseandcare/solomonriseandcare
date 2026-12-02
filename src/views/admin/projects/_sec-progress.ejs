@@ -1,0 +1,67 @@
+<%#
+  Project page section 5, Progress (brief 2.3.5; amendment I3): "Working toward a goal"
+  (one of this project's indicators, a target and an optional date; progress = the
+  approved total of a summed indicator, else its latest approved value, shown as
+  "105 of 150 wash stations" with a bar here, in All projects and on the website) or
+  "Ongoing" (no bar; "Ongoing since {year}" and the latest update's date). The goal
+  list offers the indicators ticked in What workers report (project-page.js keeps it in
+  step as boxes are ticked; the server checks again). A goal whose indicator was removed
+  (retired) in Tags & indicators keeps showing, here and on the website, and its
+  approved entries still count: v_project_goal_progress and goalProgressFor don't look
+  at retired_at. The list no longer offers it, so the next Save needs another indicator
+  or Ongoing.
+  Locals: page, values, errors, ro.
+%><%
+  const e = (k) => errors[k];
+  const inv = (k, id) => (e(k) ? ` aria-invalid="true" aria-describedby="${id}-error"` : '');
+  const used = new Set(values.indicatorIds.map(String));
+  const choices = page.indicators.filter((i) => used.has(String(i.id)));
+  const g = page.progress;
+  const sinceYear = g?.sinceYear ?? String(values.startDate || '').slice(0, 4);
+  const isGoal = values.progressMode === 'goal';
+%>
+<section class="card proj-sec" id="progress" aria-labelledby="progress-h">
+  <h2 class="proj-sec__title" id="progress-h" tabindex="-1">Progress</h2>
+  <p class="field__help proj-sec__help">How progress shows here and on the website.</p>
+  <fieldset class="fieldset proj-chips" id="proj-progress-mode">
+    <legend class="visually-hidden">How progress shows</legend>
+    <div class="chips">
+      <label class="chip proj-chip"><input class="chip__input" type="radio" name="progressMode" value="goal"<%= isGoal ? ' checked' : '' %> data-progress-mode><span>Working toward a goal</span></label>
+      <label class="chip proj-chip"><input class="chip__input" type="radio" name="progressMode" value="ongoing"<%= isGoal ? '' : ' checked' %> data-progress-mode><span>Ongoing</span></label>
+    </div>
+  </fieldset>
+
+  <div class="proj-goal" data-goal-fields<%= isGoal ? '' : ' hidden' %>>
+    <div class="proj-grid proj-grid--goal">
+      <div class="field">
+        <label class="field__label" for="proj-goal-metric">Count</label>
+        <select class="control" id="proj-goal-metric" name="goalMetricId" data-goal-metric<%- inv('goalMetricId', 'proj-goal-metric') %>>
+          <option value="">Choose an indicator…</option>
+          <% for (const i of choices) { %><option value="<%= i.id %>"<%= String(values.goalMetricId) === String(i.id) ? ' selected' : '' %>><%= i.label %> (<%= i.unit %>)</option><% } %>
+        </select>
+        <% if (e('goalMetricId')) { %><p class="field__error" id="proj-goal-metric-error"><%= e('goalMetricId') %></p><% } %>
+      </div>
+      <div class="field">
+        <label class="field__label" for="proj-goal-target">Goal</label>
+        <input class="control" id="proj-goal-target" name="goalTarget" type="text" inputmode="decimal" autocomplete="off" placeholder="150" value="<%= values.goalTarget %>"<%- inv('goalTarget', 'proj-goal-target') %>>
+        <% if (e('goalTarget')) { %><p class="field__error" id="proj-goal-target-error"><%= e('goalTarget') %></p><% } %>
+      </div>
+      <div class="field">
+        <label class="field__label" for="proj-goal-date">By (optional)</label>
+        <input class="control" id="proj-goal-date" name="goalDate" type="date" value="<%= values.goalDate %>"<%- inv('goalDate', 'proj-goal-date') %>>
+        <% if (e('goalDate')) { %><p class="field__error" id="proj-goal-date-error"><%= e('goalDate') %></p><% } %>
+      </div>
+    </div>
+    <% if (!choices.length) { %><p class="field__help">Tick an indicator in What workers report first; the goal counts one of them.</p><% } %>
+    <% if (g?.hasGoal && !page.isNew) { %>
+    <div class="proj-goalbar">
+      <progress class="progress" id="proj-goal-bar" max="<%= g.target %>" value="<%= Math.min(g.value, g.target) %>" aria-labelledby="proj-goal-bar-label"></progress>
+      <span class="progress__label" id="proj-goal-bar-label"><%= g.text %><%= g.dateText ? ` ${g.dateText}` : '' %></span>
+    </div>
+    <% if (g.retired) { %><p class="notice notice--warning" data-goal-retired>This goal’s indicator was removed in Tags & indicators. The goal still shows here and on the website, counting the entries already approved, but the field app no longer asks for it. To save this page, choose another indicator or Ongoing, or bring the indicator back in Tags & indicators.</p><% } %>
+    <p class="field__help">Counts approved entries only.</p>
+    <% } %>
+  </div>
+
+  <p class="proj-note" data-ongoing-note<%= isGoal ? ' hidden' : '' %>>No bar. The website shows “Ongoing since <%= sinceYear || 'the start year' %>” and the date of the latest update<%= g?.lastUpdateText ? ` (${g.lastUpdateText.replace('Latest update ', '')})` : '' %>.</p>
+</section>

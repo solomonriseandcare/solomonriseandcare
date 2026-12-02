@@ -1,0 +1,53 @@
+<%#
+  One field app help message in Team → Field app help's panel (brief §2.6): who, the
+  message, phone, picture, when, status, with Send new invite, Mark as answered / new
+  and Reply by email (signed with your name). Earlier replies below. Rendered inside the
+  Help tab and alone by GET /admin/team/help/:id/panel (split-panel.js).
+  Locals: panel (routes/admin/team.js helpPanel), replyValue, replyError.
+%><%
+  const m = panel;
+%>
+<h2 id="message-title" class="team-help__title">Message from <%= m.name %> <span class="badge <%= m.status === 'new' ? 'badge--new' : 'badge--ok' %>"><%= m.status === 'new' ? 'New' : 'Answered' %></span></h2>
+<% if (m.isExample) { %><p><span class="badge badge--example">Example</span></p><% } %>
+<p class="team-help__text"><%= m.message %></p>
+<% if (m.picture) { %>
+<p><a href="/media/<%= m.picture.id %>"><img class="team-help__picture" src="/media/<%= m.picture.id %>?size=thumb" alt="Picture sent with the message"<% if (m.picture.width && m.picture.height) { %> width="<%= m.picture.width %>" height="<%= m.picture.height %>"<% } %>></a></p>
+<% } %>
+<dl class="details-list team-help__facts">
+  <dt>Email</dt><dd><a href="mailto:<%= m.email %>"><%= m.email %></a></dd>
+  <dt>Phone</dt><dd><% if (m.phone) { %><a href="tel:<%= m.phone.replace(/[^0-9+]/g, '') %>"><%= m.phone %></a><% } else { %><span class="muted">Not given</span><% } %></dd>
+  <dt>Sent</dt><dd><%= m.sentText %><% if (m.receivedText) { %><br><span class="muted">Arrived <%= m.receivedText %> (the phone was offline)</span><% } %></dd>
+  <dt>Status</dt><dd><%= m.statusText %></dd>
+</dl>
+<div class="button-row team-help__actions">
+  <% if (m.invite) { %><a class="button button--primary" href="<%= m.invite.href %>">Send new invite</a><% } %>
+  <form method="post" action="/admin/team/help/<%= m.id %>/status" class="team-help__status">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="status" value="<%= m.status === 'new' ? 'answered' : 'new' %>">
+    <button type="submit" class="button"><%= m.status === 'new' ? 'Mark as answered' : 'Mark as new' %></button>
+  </form>
+</div>
+<% if (m.deactivated) { %><p class="muted">Their account is deactivated. Reactivate it in People first to send a new invite.</p><% } %>
+
+<form method="post" action="/admin/team/help/<%= m.id %>/reply" class="team-help__reply" novalidate>
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <div class="field">
+    <label class="field__label" for="help-reply">Reply by email to <%= m.email %></label>
+    <textarea class="control" id="help-reply" name="body" rows="6" maxlength="5000" required aria-describedby="help-reply-help<%= replyError ? ' help-reply-error' : '' %>"<% if (replyError) { %> aria-invalid="true"<% } %>><%= replyValue %></textarea>
+    <p class="field__help" id="help-reply-help">Sent from the team’s address, signed with your name. They can answer by email.</p>
+    <% if (replyError) { %><p class="field__error" id="help-reply-error"><%= replyError %></p><% } %>
+  </div>
+  <p class="button-row"><button type="submit" class="button button--primary">Send reply</button></p>
+</form>
+
+<% if (m.replies.length) { %>
+<h3 class="team-help__replies-title">Replies sent</h3>
+<ol class="team-help__replies">
+  <% for (const r of m.replies) { %>
+  <li>
+    <p class="muted"><%= r.authorName %> · <%= r.whenText %><% if (r.emailStatus === 'logged') { %> · Not delivered: email is switched off here<% } %></p>
+    <p class="team-help__text"><%= r.body %></p>
+  </li>
+  <% } %>
+</ol>
+<% } %>

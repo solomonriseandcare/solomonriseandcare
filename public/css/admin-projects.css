@@ -1,0 +1,772 @@
+/* Admin → Projects (brief 2.3): All projects, a project's page with its section list,
+ * and + New project. Area classes start with proj-; shared class names (.card, .chip,
+ * .switch, .avatar, .badge variants, progress.progress) are only styled here inside
+ * this area's own containers, so the shell's admin.css (MASTER_PLAN §3.5) stays the
+ * owner of their global look. Colours are admin.css tokens, with fallbacks for the
+ * tokens the redesigned shell adds. No inline styles anywhere (CSP).
+ * Targets are at least 44 px (max(44px, 2.75rem)); no text below 1rem except the
+ * decorative avatar initials (aria-hidden); status is never colour alone (always words).
+ * Badges, chips and switches are admin.css's own (DESIGN_SPEC 4.9, 4.10, 4.12): this
+ * sheet doesn't redraw them (F-03, A-2, A-5, F-06). */
+
+/* ---------------------------------------------------------------- header badges */
+.proj-head-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin: 0 0 0.75rem;
+}
+
+/* Tags are .badge.proj-tag: ink on sand. */
+.proj-tag {
+  background: var(--sand);
+  color: var(--ink);
+}
+
+/* ---------------------------------------------------------------- All projects */
+.proj-search {
+  margin: 0 0 1rem;
+  max-width: 36rem;
+}
+.proj-search__row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+.proj-search__row .control {
+  flex: 1;
+}
+.proj-table {
+  width: 100%;
+}
+.proj-table td {
+  vertical-align: middle;
+}
+.proj-row {
+  cursor: pointer;
+}
+.proj-row:hover td {
+  background: #faf8f3;
+}
+.proj-table__photo {
+  width: 3.75rem;
+}
+.proj-thumb {
+  display: block;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 10px;
+  object-fit: cover;
+  background: var(--sand);
+}
+.proj-thumb--water {
+  background: #cde9ec;
+}
+.proj-thumb--edu {
+  background: #f3e2b8;
+}
+.proj-thumb--shelter {
+  background: #e6d8cf;
+}
+.proj-thumb--jobs {
+  background: #d8e8d2;
+}
+.proj-table__name {
+  display: inline-flex;
+  align-items: center;
+  min-height: max(44px, 2.75rem);
+  font-weight: 700;
+  color: var(--ink);
+}
+.proj-table__where {
+  display: block;
+}
+.proj-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.proj-table .avatar-stack,
+.proj-page .avatar-stack {
+  display: inline-flex;
+}
+.proj-table .avatar,
+.proj-page .avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  background: var(--deep);
+  color: var(--white, #fff);
+  font-weight: 800;
+  /* decorative initials (aria-hidden): exception to the 1rem floor */
+  font-size: 0.8125rem;
+  flex: none;
+  border: 2px solid var(--white, #fff);
+  /* admin.css gives every .avatar-stack .avatar a negative right margin; with the
+     negative left margin below the circles overlapped twice and hid the first
+     person's second initial. One overlap, from the left, is the prototype's. */
+  margin-right: 0;
+}
+.proj-table .avatar-stack .avatar + .avatar {
+  margin-left: -0.5rem;
+}
+.proj-table .avatar--more {
+  background: var(--sand);
+  color: var(--ink);
+}
+.proj-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  white-space: nowrap;
+}
+.proj-progress__nums {
+  font-size: 1rem;
+}
+.proj-waiting {
+  text-decoration: none;
+  min-height: 1.75rem;
+}
+
+/* progress bars of this area (track sand, fill green: 3:1 against the track) */
+.proj-progress progress,
+.proj-goalbar progress {
+  appearance: none;
+  width: 7rem;
+  height: 0.875rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--sand);
+  overflow: hidden;
+  color: var(--ok, #176c47);
+}
+.proj-goalbar progress {
+  width: 100%;
+  max-width: 28rem;
+}
+.proj-progress progress::-webkit-progress-bar,
+.proj-goalbar progress::-webkit-progress-bar {
+  background: var(--sand);
+  border-radius: 999px;
+}
+.proj-progress progress::-webkit-progress-value,
+.proj-goalbar progress::-webkit-progress-value {
+  background: var(--ok, #176c47);
+  border-radius: 999px;
+}
+.proj-progress progress::-moz-progress-bar,
+.proj-goalbar progress::-moz-progress-bar {
+  background: var(--ok, #176c47);
+  border-radius: 999px;
+}
+
+/* ---------------------------------------------------------------- the project page */
+.proj-page {
+  display: grid;
+  grid-template-columns: 14rem minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+.proj-toc {
+  position: sticky;
+  top: 0.75rem;
+}
+.proj-toc__list {
+  display: grid;
+  gap: 0.125rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.proj-toc__link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: max(44px, 2.75rem);
+  padding: 0 0.75rem;
+  border-radius: 8px;
+  color: var(--muted);
+  font-weight: 700;
+  text-decoration: none;
+}
+.proj-toc__link:hover {
+  color: var(--ink);
+  background: var(--white, #fff);
+}
+.proj-toc__link[aria-current='location'] {
+  color: var(--ink);
+  background: var(--white, #fff);
+  box-shadow: inset 0 0 0 1px var(--line), inset 4px 0 0 var(--coral);
+}
+.proj-sections {
+  min-width: 0;
+}
+.proj-form,
+.proj-form__all {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.proj-sec.card,
+.proj-sec {
+  display: block;
+  margin: 0 0 1.125rem;
+  padding: var(--card-pad, 1.25rem);
+  background: var(--white, #fff);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  scroll-margin-top: 1rem;
+}
+.proj-sec__title {
+  margin: 0 0 0.25rem;
+  font-size: 1.125rem;
+}
+.proj-sec__title:focus {
+  outline: none;
+}
+.proj-sec__title:focus-visible {
+  outline: 3px solid var(--deep);
+  outline-offset: 2px;
+}
+.proj-sec__help {
+  margin-top: 0;
+}
+.proj-sec__subtitle {
+  margin: 1.25rem 0 0.25rem;
+  font-size: 1.0625rem;
+}
+.proj-sec .field {
+  margin: 0.875rem 0 0;
+}
+.proj-sec .fieldset {
+  margin: 0.875rem 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.proj-sec .fieldset__legend {
+  padding: 0;
+  font-weight: 700;
+  margin-bottom: 0.375rem;
+}
+.proj-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0 1rem;
+}
+.proj-grid--2 {
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+}
+.proj-grid--goal {
+  grid-template-columns: 2fr 1fr 1fr;
+}
+.proj-errors ul {
+  margin: 0.5rem 0 0;
+}
+.proj-errors a {
+  color: inherit;
+  font-weight: 700;
+}
+.proj-note {
+  background: #f5f2ea;
+  border-radius: 10px;
+  padding: 0.625rem 0.75rem;
+  color: var(--ink);
+}
+
+/* chips: admin.css .chip (a checkbox or radio inside a 44 px pill; ticked = dark);
+   here only the invisible input covers the whole pill */
+.proj-sec .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+.proj-chip .chip__input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+.proj-chip:has(.chip__input:disabled) {
+  cursor: default;
+  opacity: 0.75;
+}
+.proj-newtag {
+  margin-top: 0.5rem;
+}
+.proj-newtag__toggle {
+  list-style: none;
+  border-style: dashed;
+  display: inline-flex;
+}
+.proj-newtag__toggle::-webkit-details-marker {
+  display: none;
+}
+.proj-newtag__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+.proj-newtag__row .field__label {
+  flex-basis: 100%;
+}
+.proj-newtag__row .control {
+  max-width: 18rem;
+}
+
+/* switches: admin.css input.switch; the label beside it widens the target */
+.proj-page .switch-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: max(44px, 2.75rem);
+}
+.proj-page .switch-row label {
+  cursor: pointer;
+  padding: 0.5rem 0;
+}
+.proj-switch {
+  display: grid !important;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 0.75rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--line);
+}
+.proj-switch:first-of-type {
+  border-top: 0;
+}
+.proj-switch label {
+  font-weight: 700;
+}
+.proj-switch .field__help,
+.proj-switch .field__error {
+  grid-column: 2;
+  margin: 0;
+}
+
+/* Field team */
+.proj-team,
+.proj-picker__list {
+  margin: 0.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+.proj-member {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: max(44px, 2.75rem);
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--line);
+}
+.proj-member:first-child {
+  border-top: 0;
+}
+.proj-member .item-list__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.proj-member .item-list__title {
+  font-weight: 700;
+}
+.proj-member .item-list__meta {
+  color: var(--muted);
+}
+.proj-member__keep {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: max(44px, 2.75rem);
+}
+.proj-member__keep input {
+  width: 1.25rem;
+  height: 1.25rem;
+  accent-color: var(--ink);
+}
+.proj-picker {
+  margin-top: 0.5rem;
+}
+.proj-picker > summary {
+  list-style: none;
+  display: inline-flex;
+}
+.proj-picker > summary::-webkit-details-marker {
+  display: none;
+}
+.proj-picker__list {
+  margin-top: 0.5rem;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fbfaf7;
+}
+
+/* What workers report */
+.proj-ind {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: max(44px, 2.75rem);
+  padding: 0.25rem 0;
+  border-top: 1px solid var(--line);
+}
+.proj-ind:first-child {
+  border-top: 0;
+}
+.proj-ind__check {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+  accent-color: var(--deep);
+}
+.proj-ind__label {
+  flex: 1;
+  min-width: 0;
+  padding: 0.625rem 0;
+  cursor: pointer;
+}
+.proj-ind__name {
+  font-weight: 700;
+}
+.proj-newind {
+  margin-top: 0.75rem;
+}
+.proj-newind > summary {
+  list-style: none;
+  display: inline-flex;
+}
+.proj-newind > summary::-webkit-details-marker {
+  display: none;
+}
+.proj-newind__rows {
+  margin-top: 0.5rem;
+  padding: 0.25rem 0.75rem 0.75rem;
+  border-radius: 10px;
+  background: #f5f2ea;
+}
+.proj-newind__row {
+  display: grid;
+  grid-template-columns: 2fr 1fr auto;
+  gap: 0 0.75rem;
+  align-items: end;
+}
+
+/* Progress */
+.proj-goalbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+.proj-goalbar .progress__label {
+  font-weight: 700;
+}
+
+/* Check-ins: a short list, one compact card per check-in (Name, Type, How often,
+   Starting, Remove on one row at desktop widths, wrapping on narrow ones). */
+.proj-cks {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.proj-ck {
+  padding: 0.25rem 0.875rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fbfaf7;
+}
+.proj-ck__set {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.proj-ck__grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+  align-items: flex-end;
+}
+.proj-sec .proj-ck .field {
+  margin-top: 0.5rem;
+  min-width: 0;
+}
+.proj-ck__name {
+  flex: 2 1 12rem;
+}
+.proj-ck__type {
+  flex: 1 1 7rem;
+}
+.proj-ck__every,
+.proj-ck__start {
+  flex: 1 1 9.5rem;
+}
+.proj-ck__done {
+  flex: 3 1 20rem;
+}
+.proj-ck__words {
+  display: flex;
+  align-items: center;
+  min-height: max(44px, 2.75rem);
+  margin: 0;
+}
+.proj-ck__remove {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: max(44px, 2.75rem);
+  margin-top: 0.5rem;
+}
+.proj-ck__remove-box {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+  margin: 0;
+  accent-color: var(--deep);
+}
+.proj-ck__remove-label {
+  display: inline-flex;
+  align-items: center;
+  min-height: max(44px, 2.75rem);
+  padding-inline: 0.125rem;
+  cursor: pointer;
+}
+.proj-ck__note,
+.proj-ck__removed-note {
+  margin: 0.375rem 0 0;
+}
+/* A check-in marked to go: struck through in words too ("Removed when you save"). */
+.proj-ck.is-removed {
+  background: var(--off-bg, #edf1f0);
+  border-style: dashed;
+}
+.proj-ck.is-removed .proj-ck__grid > :not(.proj-ck__remove) {
+  opacity: 0.6;
+}
+.proj-cks__empty {
+  margin: 0.75rem 0 0;
+}
+.proj-cks--blank {
+  margin-top: 0.5rem;
+}
+.proj-ck-add {
+  margin-top: 0.75rem;
+}
+.proj-ck-add > summary {
+  list-style: none;
+  display: inline-flex;
+}
+.proj-ck-add > summary::-webkit-details-marker {
+  display: none;
+}
+.proj-ck-add__js {
+  margin: 0.75rem 0 0;
+}
+.proj-ck-add__js:has(> [hidden]) {
+  margin: 0;
+}
+
+/* What workers are asked now: one short line per check-in. */
+.proj-asked {
+  margin-top: 1rem;
+  padding-top: 0.25rem;
+  border-top: 1px solid var(--line);
+}
+.proj-asked__list {
+  list-style: none;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.125rem;
+}
+.proj-asked__item--late strong {
+  color: var(--bad, #a8392a);
+}
+
+/* Website: cover */
+.proj-cover__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
+  gap: 0.625rem;
+  margin-top: 0.5rem;
+}
+.proj-cover__option {
+  position: relative;
+  display: block;
+  border-radius: 12px;
+  border: 2px solid var(--line);
+  overflow: hidden;
+  cursor: pointer;
+  background: var(--white, #fff);
+  aspect-ratio: 1;
+}
+.proj-cover__option input {
+  position: absolute;
+  top: 0.375rem;
+  left: 0.375rem;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  accent-color: var(--deep);
+  z-index: 1;
+}
+.proj-cover__img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.proj-cover__none {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 1.75rem 0.5rem 0.5rem;
+  color: var(--ink);
+  font-weight: 700;
+  text-align: center;
+}
+.proj-cover__option:has(input:checked) {
+  border-color: var(--deep);
+  box-shadow: 0 0 0 3px var(--coral);
+}
+.proj-cover__option:has(input:focus-visible) {
+  outline: 3px solid var(--deep);
+  outline-offset: 3px;
+}
+.proj-framing {
+  margin-top: 1rem !important;
+  padding-top: 1rem !important;
+  border-top: 1px solid var(--line) !important;
+}
+.proj-framing .media-framing__fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+}
+.proj-framing .media-framing__fields .field {
+  max-width: 14rem;
+}
+/* the framing pad, Centre and the crops: editor.css (framing.js, shared) */
+
+/* Save at the bottom: always in reach. The page keeps room for it when the keyboard
+   or a jump scrolls something into view, so the bar never covers what has focus
+   (WCAG 2.4.11); the document is the scroller in the admin layout. */
+html:has([data-savebar]) {
+  scroll-padding-bottom: 7.5rem;
+}
+@media (max-width: 40rem) {
+  html:has([data-savebar]) {
+    scroll-padding-bottom: 10rem;
+  }
+}
+.proj-savebar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-top: 0.5rem;
+  padding: 0.75rem 1rem;
+  background: var(--paper, #fbfcfa);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -6px 12px rgb(4 30 38 / 0.06);
+}
+.proj-savebar__note {
+  margin: 0;
+}
+
+/* ---------------------------------------------------------------- tablet and phone */
+@media (max-width: 56rem) {
+  .proj-page {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+  .proj-toc {
+    top: 0;
+    z-index: 3;
+    margin: 0 -0.25rem;
+    padding: 0.25rem;
+    background: var(--paper, #fbfcfa);
+    border-bottom: 1px solid var(--line);
+    overflow-x: auto;
+  }
+  .proj-toc__list {
+    display: flex;
+    gap: 0.25rem;
+    width: max-content;
+  }
+  .proj-toc__link[aria-current='location'] {
+    box-shadow: inset 0 0 0 1px var(--line), inset 0 -4px 0 var(--coral);
+  }
+  .proj-grid--goal,
+  .proj-newind__row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .proj-ck__name,
+  .proj-ck__done {
+    flex-basis: 100%;
+  }
+}
+/* As cards (admin.css .table--cards), an empty Featured or Waiting cell would show its
+   column name with nothing under it. */
+@media (max-width: 59.99rem) {
+  .proj-table td:empty {
+    display: none;
+  }
+}
+@media (max-width: 45rem) {
+  .proj-table .avatar-stack .avatar + .avatar {
+    margin-left: 0;
+  }
+  .proj-table__photo {
+    width: auto;
+  }
+}
+
+/* [hidden] wins over this area's display rules (the scripts hide and show these). */
+.proj-page [hidden],
+.proj-table [hidden],
+.proj-search [hidden] {
+  display: none !important;
+}
+.proj-table__name,
+.proj-table td[data-label='Project'] {
+  min-width: 10.5rem;
+}
+
+/* All eight columns fit beside the sidebar at laptop widths (about 1280 px and up), as
+   in the prototype: headers and tag names may wrap, cells are a little tighter, the
+   bar is shorter. Narrower screens scroll the table (the hint above it says so). */
+.proj-table th,
+.proj-table td {
+  padding-inline: 0.5rem;
+}
+.proj-table thead th {
+  white-space: normal;
+}
+/* A tag that wraps keeps a normal radius, not a tall capsule (F-17). */
+.proj-table .proj-tag {
+  white-space: normal;
+  border-radius: 0.75rem;
+}
+.proj-table .proj-progress progress {
+  width: 4.5rem;
+}

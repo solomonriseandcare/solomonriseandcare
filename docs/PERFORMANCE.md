@@ -183,6 +183,14 @@ phase 9; `tests/api/budgets.test.js`; the precache list is `SHELL` in `public/fi
 What the page itself fetches is 65.7 kB over HTTP/2 (after it has loaded, it sends a
 signed-out visitor to `/login`; the figures below stop there).
 
+The shell (`public/field/index.html`) is static on purpose: the service worker serves it
+from its cache, and the CSP allows no inline script or style, so `app.js` fills in every
+word from `strings.json` (`data-t*` attributes). The "Opening…" line ships in the HTML,
+and every module `app.js` needs is preloaded (`modulepreload`) in its `<head>`, so a slow
+link fetches them all at once rather than one import level at a time. (This note used
+to be an HTML comment at the top of the shell; it moved here so the page itself carries
+no developer notes, final sweep BB-12.)
+
 | Build | Where | First paint ("Opening…", `p#opening`) | Modules run (DOMContentLoaded) | Transferred by the page |
 |---|---|---:|---:|---:|
 | `1.0.0-p9.1` (commit `ab41d67`) | local, HTTP/1.1 | 4.61 s | 7.39 s | 76.1 kB |
@@ -245,7 +253,7 @@ out of that window.
    fallback. The 1400 px copies total 2,026 kB against 3,014 kB of JPEG (About's
    185 → 130 kB; on a 360 px phone the 640 or 960 px copy, 11–109 kB). Pages with a
    banner photo now transfer 107–307 kB (107–349 kB before). A photo the owner picks
-   from Photos & files keeps `/media/:id?size=full`.
+   from the media library keeps `/media/:id?size=full`.
 3. **No page preloads the body font** (`src/views/layouts/public.ejs`; Home already
    didn't). The 12 kB preload shared the window with the CSS; `font-display: swap`
    shows the text at once in the fallback face, and the font is fetched when the CSS
@@ -365,7 +373,7 @@ the modules `tour.js` imports. Totals it printed on 2026-12-01: 109.0 kB (`/logi
   `loading="eager"` (`src/views/partials/public/tour-stage.ejs`), so it would share the
   window with the CSS as the banner photos did. With the demo seed's 17.5 kB picture set
   as Home's hero picture, Home's title painted at 4.90–4.92 s instead of 4.68 s over
-  HTTP/2; a photo from Photos & files (up to 1600 px) is larger and would cost more.
+  HTTP/2; a photo from the media library (up to 1600 px) is larger and would cost more.
   Without `loading="eager"` (`cms.img` makes it lazy) it would load after the CSS, as
   the banner photos now do.
 - **The sign-in pages and the pin editor link the plain `/brand.css`** (`max-age=60`):

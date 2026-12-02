@@ -19,11 +19,11 @@
 //     every screen of the admin's walk; on the top bar areas of the editor's and the
 //     viewer's, whose other screens are the same templates with fewer controls.
 //
-// Then the states a walk can't reach by links: the visual editor's side panel on a
-// text block and an image block, a list in All text & images (with its Move up and
-// Move down buttons, 2.5.7), the map with a pin selected, a field entry with photos,
-// an entry with two versions to choose from (the phone's fix arrived after a staff
-// edit), Photos & files after an upload, forms the server sent back with errors, the
+// Then the states a walk can't reach by links: the Website editor's panel on a text
+// part and a picture part, a list open (with its Move up and Move down buttons, 2.5.7),
+// the Preview at phone width, Accountability's documents and Projects on the website
+// (brief §2.4), a field entry with photos, an entry with two versions to choose from
+// (the phone's fix arrived after a staff edit), forms the server sent back with errors, the
 // blocked-delete message on the Data screen, the 403 a field account gets at /admin,
 // and every sign-in page (/login with an error, /mfa, /mfa/recovery, /invite,
 // /invite/:token, MFA set-up and the recovery codes), with their autocomplete tokens
@@ -33,11 +33,11 @@ import { execFileSync } from 'node:child_process';
 import { test, expect, devices } from '@playwright/test';
 import { generateSync } from 'otplib';
 import { addAccount } from './helpers/accounts.js';
-import { addToFieldTeam, staffSession } from './helpers/admin.js';
+import { addToFieldTeam, createProject, staffSession } from './helpers/admin.js';
 import { scanLog, smallTargets, tabThrough, walkAdmin } from './helpers/axe.js';
 import { freshCode, signIn, testUser } from './helpers/auth.js';
-import { closeDb } from './helpers/db.js';
-import { openFieldApp, outboxCounts } from './helpers/field.js';
+import { closeDb, query } from './helpers/db.js';
+import { openFieldApp, openForm, outboxCounts, currentScreen } from './helpers/field.js';
 import { postAndSend } from './helpers/field-post.js';
 
 test.afterAll(closeDb);
@@ -93,14 +93,14 @@ test.describe('every admin screen, as each kind of staff account (§4)', () => {
   test('an admin', async ({ page }, testInfo) => {
     test.setTimeout(5 * 60_000);
     await signIn(page, 'admin');
-    // /admin opens Needs review now (DECISIONS §62), whose links reach a photo, and
-    // from it a consent record, before the consent list. When an earlier spec has
+    // The walk starts at the Dashboard (/admin), whose links reach entries and photos,
+    // and from them a consent record, before the consent list. When an earlier spec has
     // withdrawn that consent (core-loop does), its page has no "Record a withdrawal".
     // The active consents are opened first, so the record the walk opens can be
     // withdrawn and the withdrawal screen is checked.
-    const { problems, visited } = await walkAs(page, 'admin', testInfo, { first: ['/admin/consent?status=active'] });
+    const { problems, visited } = await walkAs(page, 'admin', testInfo, { first: ['/admin/projects/stories'] });
     // The walk reaches the screens §16 calls the main ones, not just the top bar.
-    for (const kind of ['/admin/crm/:id', '/admin/projects/:id/plan', '/admin/projects/:id/plan/rules/new', '/admin/consent/:id/withdraw', '/admin/board/applications/:id', '/admin/team/invite', '/admin/settings', '/admin/account', '/admin/account/recovery-codes']) {
+    for (const kind of ['/admin/inquiries/contacts/:id', '/admin/inquiries/messages/:id', '/admin/projects/:id', '/admin/projects/review', '/admin/projects/tags', '/admin/consent/:id/withdraw', '/admin/board/applications/:id', '/admin/board/problems', '/admin/team/help', '/admin/settings', '/admin/settings/notifications', '/admin/settings/display', '/admin/settings/organization', '/admin/settings/account/password', '/admin/settings/account/recovery-codes']) {
       const re = new RegExp(`^${kind.replace(/:id/g, '[^/]+')}$`);
       expect(visited.some((p) => re.test(p)), `the walk reached ${kind}`).toBe(true);
     }
@@ -124,38 +124,91 @@ test.describe('every admin screen, as each kind of staff account (§4)', () => {
 });
 
 test.describe('admin states a walk by links does not reach', () => {
-  test('the visual editor with its side panel on a text block and an image block, a list, and the map with a pin selected', async ({ page }, testInfo) => {
-    test.setTimeout(2 * 60_000);
+  test('the Website editor: a text part, a picture part and its framing, a list, Preview, documents, Projects on the website and a picture’s framing there, and a project page with + Add team member open', async ({ page }, testInfo) => {
+    test.setTimeout(6 * 60_000);
     const log = scanLog(testInfo);
     const problems = [];
     await signIn(page, 'admin');
 
-    await page.goto('/admin/website/edit?page=Home');
+    await page.goto('/admin/website?page=home');
     const frame = page.frameLocator('iframe[data-editor-frame]');
     await expect(frame.locator('html.cms-editing')).toHaveCount(1, { timeout: 15_000 });
     const panel = page.locator('[data-editor-panel]');
     await frame.locator('[data-cms-key="home.hero.title_word_1"]').first().click();
-    await expect(panel.getByLabel('Text', { exact: true })).toBeVisible();
-    problems.push(...(await checkScreen(page, log, 'Edit visually, text block')));
+    await expect(panel.locator('[data-field="home.hero.title_word_1"]').getByLabel('Text', { exact: true })).toBeVisible();
+    problems.push(...(await checkScreen(page, log, 'Website, a text part')));
     await frame.locator('#hero [data-cms-key][data-cms-type="image"], #hero img[data-cms-key]').first().click();
-    await expect(panel.getByLabel('This image is decorative')).toBeVisible();
-    problems.push(...(await checkScreen(page, log, 'Edit visually, image block')));
+    await expect(panel.getByLabel('This picture is decorative').first()).toBeVisible();
+    problems.push(...(await checkScreen(page, log, 'Website, a picture part')));
 
-    // A list in All text & images: no drag needed, Move up and Move down do it (2.5.7).
-    await page.goto('/admin/website/text');
-    const editList = page.locator('[data-edit-list="donate.ways.items"]');
-    await editList.click();
-    const listEditor = page.locator(`#${await editList.getAttribute('aria-controls')}`);
-    await expect(listEditor.locator('[data-item-up]').first()).toBeAttached();
-    await expect(listEditor.locator('[data-item-down]').first()).toBeAttached();
-    problems.push(...(await checkScreen(page, log, 'All text & images, a list open')));
+    await page.locator('[data-editor-preview]').click();
+    const preview = page.locator('[data-preview-dialog]');
+    await expect(preview).toBeVisible();
+    await preview.locator('[data-preview-width="phone"]').click();
+    await expect(preview.locator('[data-preview-width="phone"]')).toHaveAttribute('aria-pressed', 'true');
+    problems.push(...(await checkScreen(page, log, 'Website, Preview at phone width', { focus: false })));
+    await preview.locator('[data-preview-close]').click();
+    await expect(preview).toBeHidden();
 
-    await page.goto('/admin/map');
-    const first = page.locator('#alist [data-edit]').first();
-    await expect(first).toBeVisible();
-    await first.click();
-    await expect(page.locator('#aform')).toBeVisible();
-    problems.push(...(await checkScreen(page, log, 'Map with a pin selected')));
+    // A picture's framing, open in the panel (Julian 2026-12-02; framing.js): the
+    // picture to click or move with the arrow keys, Centre, the sliders, the previews.
+    await page.goto('/admin/website?page=about');
+    await expect(frame.locator('html.cms-editing')).toHaveCount(1, { timeout: 15_000 });
+    await frame.locator('[data-cms-key="about.history.photo"]').click();
+    await expect(panel.locator('fieldset.editor-framing .editor-framing__pad')).toBeVisible();
+    problems.push(...(await checkScreen(page, log, 'Website, a picture part with its framing')));
+
+    // A list: no drag needed, Move up and Move down do it (2.5.7).
+    await page.goto('/admin/website?page=donate');
+    await expect(page.locator('[data-editor-unpublished]')).not.toHaveText('Checking…');
+    await panel.locator('[data-editor-everything]').click();
+    await panel.getByRole('button', { name: /^Ways to give/ }).click();
+    await expect(panel.locator('[data-item-up]').first()).toBeAttached();
+    await expect(panel.locator('[data-item-down]').first()).toBeAttached();
+    problems.push(...(await checkScreen(page, log, 'Website, a list open')));
+
+    await page.goto('/admin/website?page=accountability');
+    await expect(page.locator('[data-editor-unpublished]')).not.toHaveText('Checking…');
+    await panel.locator('[data-editor-everything]').click();
+    await panel.getByRole('button', { name: 'Reports and documents', exact: true }).click();
+    await expect(panel.locator('[data-doc-add]')).toBeVisible();
+    await panel.locator('[data-doc-add]').click();
+    await expect(panel.locator('[data-doc-form]')).toBeVisible();
+    problems.push(...(await checkScreen(page, log, 'Website, Accountability documents')));
+
+    // Projects on the website with as many projects as production lists (6 examples and
+    // 8 programmes), whatever ran before: from about 10 rows the view is taller than the
+    // page list beside it, and the sticky list's last links were focused below the
+    // window (2.4.11). A fresh database has 6, so alone this spec passed and only full
+    // runs failed (release verification, 2026-12-02).
+    await page.goto('/admin/website?page=projects');
+    await expect(page.locator('[data-projects-form]')).toBeVisible();
+    const listed = await page.locator('[data-project-row]').count();
+    if (listed < 14) {
+      const [{ today }] = await query('select srca_today()::text as today');
+      for (let i = listed; i < 14; i += 1) {
+        await createProject(page, { name: `Zz a11y filler ${i + 1}`, typeName: 'School / education', provinceName: 'Guadalcanal', areaLabel: 'Example area (test data)', startDate: today, published: false });
+      }
+      await page.goto('/admin/website?page=projects');
+      await expect(page.locator('[data-projects-form]')).toBeVisible();
+    }
+    await expect(page.locator('[data-project-row]')).toHaveCount(Math.max(listed, 14));
+    // Whatever the data: the sticky page list fits in the window, so it scrolls itself
+    // to a focused link instead of leaving it below the fold.
+    const list = await page.locator('[data-web-pages]').evaluate((el) => ({ height: el.getBoundingClientRect().height, window: innerHeight }));
+    expect(list.height, `the page list (${Math.round(list.height)} px) fits in the ${list.window} px window`).toBeLessThanOrEqual(list.window - 12);
+    problems.push(...(await checkScreen(page, log, 'Website, Projects on the website')));
+    await page.locator('button.web-projects__frame').first().click();
+    await expect(page.locator('dialog.web-frame-dialog')).toBeVisible();
+    problems.push(...(await checkScreen(page, log, 'Website, Projects on the website, a picture’s framing')));
+    await page.locator('dialog.web-frame-dialog').getByRole('button', { name: 'Cancel' }).click();
+
+    // Map & featured projects went (brief 2.13): a project's page has the satellite
+    // picker and the "+ Add team member" list instead.
+    await page.goto(`/admin/projects/${testUser('field').projectIds[0]}`);
+    await page.locator('[data-team-picker] > summary').click();
+    await expect(page.locator('[data-team-picker]')).toHaveAttribute('open', '');
+    problems.push(...(await checkScreen(page, log, 'A project page, + Add team member open')));
 
     await log.report();
     expect(problems).toEqual([]);
@@ -168,9 +221,8 @@ test.describe('admin states a walk by links does not reach', () => {
     await signIn(page, 'admin');
 
     // Demo entries with photos: one waiting (photo approve boxes), one approved.
-    await page.goto('/admin/entries');
-    for (const status of ['pending_review', 'approved']) {
-      await page.goto(`/admin/entries?status=${status}`);
+    for (const status of ['waiting', 'approved']) {
+      await page.goto(`/admin/projects/review?status=${status}`);
       const reviewLinks = await page.locator('main a[href^="/admin/entries/"]').evaluateAll((as) => [...new Set(as.map((a) => a.getAttribute('href')).filter((h) => /^\/admin\/entries\/[0-9a-f-]{36}$/.test(h)))]);
       let found = false;
       for (const href of reviewLinks) {
@@ -196,36 +248,35 @@ test.describe('admin states a walk by links does not reach', () => {
       const fp = await phone.newPage();
       await signIn(fp, 'a11yposter', { next: '/field/' });
       await openFieldApp(fp);
-      // "Add another update" on the project (main's task list, DECISIONS §61).
-      await fp.goto(`/field/#project/${projectId}/update`);
-      await expect(fp.locator('#screen-project [data-testid="post"]')).toBeVisible();
-      await fp.locator('#screen-project [data-testid="type-visit"]').check();
-      await fp.getByTestId('write').click();
-      await fp.getByTestId('write-text').fill('The phone’s first note.');
-      await fp.getByTestId('write-save').click();
+      // Add entry → Entry (brief §1.4).
+      await openForm(fp, projectId, 'entry');
+      for (const box of await currentScreen(fp).locator('[data-testid="indicator"][data-required="1"] [data-testid="indicator-input"]').all()) await box.fill('3');
+      await currentScreen(fp).getByTestId('notes').fill('The phone’s first note.');
       const sent = await postAndSend(fp, projectId);
       reportId = sent.id;
 
-      await page.goto(`/admin/entries/${sent.id}/needs-changes`);
-      await page.locator('#decide-text').fill('Please add the attendance.');
-      await page.getByRole('button', { name: 'Send back for changes' }).click();
-      await page.waitForURL((url) => url.pathname === '/admin/entries');
+      // Send back from the card on To review (brief 2.3.6).
+      await page.goto(`/admin/projects/review?project=${projectId}`);
+      const card = page.locator(`#entry-${sent.id}`);
+      await card.locator('[data-sendback-toggle]').click();
+      await card.getByLabel(/Why are you sending it back/).fill('Please add the attendance.');
+      await card.locator('[data-sendback-form] button[type="submit"]').click();
+      await page.waitForURL((url) => url.pathname === '/admin/projects/review');
       // The phone learns it was sent back (still version 1)...
       await fp.getByTestId('sync-now').click();
-      const item = fp.locator(`#screen-project [data-testid="post-item"][data-post-id="${sent.id}"]`);
-      await expect(item).toHaveAttribute('data-status', 'needs_changes', { timeout: 30_000 });
+      const item = fp.locator(`#screen-project [data-testid="entry-card"][data-entry-id="${sent.id}"]`);
+      await expect(item).toHaveAttribute('data-status', 'sentBack', { timeout: 30_000 });
       // ...then staff change the entry (version 2) before the phone's fix arrives.
       await page.goto(`/admin/entries/${sent.id}/edit`);
       await page.locator('#edit-note').fill('The note as staff corrected it.');
       await page.getByRole('button', { name: 'Save as a new version' }).click();
       await page.waitForURL((url) => url.pathname === `/admin/entries/${sent.id}`);
-      await item.getByTestId('fix-resend').click();
-      await expect(fp.locator('#screen-project [data-testid="revision-notice"]')).toBeVisible();
-      await fp.getByTestId('write').click();
-      await fp.getByTestId('write-text').fill('The phone’s fixed note.');
-      await fp.getByTestId('write-save').click();
-      await fp.locator('#screen-project [data-testid="post"]').click();
-      await expect.poll(() => outboxCounts(fp), { timeout: 60_000, message: 'the phone sends its fix' }).toEqual({ reports: 0, photos: 0, consents: 0 });
+      // Fix: the Entry form filled in, the reason on top (brief §1.4).
+      await item.getByTestId('fix').click();
+      await expect(currentScreen(fp).getByTestId('form-why')).toContainText('Please add the attendance.');
+      await currentScreen(fp).getByTestId('notes').fill('The phone’s fixed note.');
+      await currentScreen(fp).getByTestId('send').click();
+      await expect.poll(() => outboxCounts(fp), { timeout: 60_000, message: 'the phone sends its fix' }).toEqual({ reports: 0, photos: 0, consents: 0, help: 0 });
     } finally {
       await phone.close();
     }
@@ -241,23 +292,11 @@ test.describe('admin states a walk by links does not reach', () => {
     expect(problems).toEqual([]);
   });
 
-  test('Photos & files after an upload, the blocked-delete message and the forms the server sends back with errors', async ({ page }, testInfo) => {
+  test('the blocked-delete message and the forms the server sends back with errors', async ({ page }, testInfo) => {
     test.setTimeout(2 * 60_000);
     const log = scanLog(testInfo);
     const problems = [];
     await signIn(page, 'admin');
-
-    // Upload: choosing a file sends it at once and reloads the list with a message;
-    // the same file again stays in the upload list as "already here", with a toast.
-    await page.goto('/admin/media');
-    await page.locator('#upload-files').setInputFiles('tests/fixtures/photo-clean.jpg');
-    await expect(page.locator('.toast').filter({ hasText: /^Added|already in Photos/ }).first()).toBeVisible({ timeout: 30_000 });
-    await page.waitForLoadState();
-    problems.push(...(await checkScreen(page, log, 'Photos & files, after an upload')));
-    await page.locator('#upload-files').setInputFiles('tests/fixtures/photo-clean.jpg');
-    await expect(page.locator('[data-media-upload-list] li').first()).toBeVisible();
-    await expect(page.locator('.toast').filter({ hasText: 'already in Photos & files' })).toBeVisible({ timeout: 30_000 });
-    problems.push(...(await checkScreen(page, log, 'Photos & files, the upload list')));
 
     // Data: a row other rows still point to can't be deleted, and the page says which.
     const projectId = testUser('field').projectIds[0];
@@ -268,14 +307,14 @@ test.describe('admin states a walk by links does not reach', () => {
     // Forms the server sends back (422) with a message under each field. The browser's
     // own checks are switched off first (novalidate), as for someone whose browser has
     // none, so the server answers.
-    // The invite form's script asks for a role before sending, so one is ticked.
+    // Team's Invite someone card (a role is chosen; the email is left wrong).
     const forms = [
-      ['/admin/crm/new', '/admin/crm'],
+      ['/admin/inquiries/contacts/new', '/admin/inquiries/contacts'],
       ['/admin/projects/new', '/admin/projects'],
-      ['/admin/consent/new', '/admin/consent'],
-      ['/admin/team/invite', '/admin/team/invite', (form) => form.locator('[data-roles] input[type="checkbox"]').first().check()],
+      ['/admin/projects/consents/new', '/admin/projects/consents'],
+      ['/admin/team', '/admin/team/invite', (form) => form.locator('input[name="role"][value="field"]').check()],
       ['/admin/board/problems/new', '/admin/board/problems'],
-      [`/admin/projects/${projectId}/plan/rules/new`, `/admin/projects/${projectId}/plan/rules`],
+      [`/admin/projects/${projectId}`, `/admin/projects/${projectId}`],
       ['/admin/data/project_tags/new', '/admin/data/project_tags'],
     ];
     for (const [path, action, prepare] of forms) {
@@ -288,7 +327,10 @@ test.describe('admin states a walk by links does not reach', () => {
         for (const el of f.querySelectorAll('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]), textarea')) el.value = el.type === 'email' ? 'not an address' : '';
       });
       const answered = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === action);
-      await form.locator('button[type="submit"]').first().click();
+      // The project page's Save sits in a bar outside its form (form="project-form").
+      const formId = await form.getAttribute('id');
+      const submit = formId ? page.locator(`button[type="submit"][form="${formId}"]`).or(form.locator('button[type="submit"]')) : form.locator('button[type="submit"]');
+      await submit.first().click();
       expect((await answered).status(), `${path} is sent back`).toBe(422);
       await page.waitForLoadState();
       await expect(page.locator('main [aria-invalid="true"]').first(), `${path} marks a field`).toBeVisible();
@@ -364,8 +406,8 @@ test.describe('the sign-in pages', () => {
     await page.waitForURL((url) => url.pathname === '/mfa');
     await paste('#mfa-code', await freshCode(user));
     await page.locator('form[action="/mfa"] button[type="submit"]').click();
-    // /admin opens an editor's landing screen, Needs review (DECISIONS §62).
-    await page.waitForURL((url) => url.pathname === '/admin/review');
+    // /admin opens the Dashboard (brief §2.2).
+    await page.waitForURL((url) => url.pathname === '/admin');
   });
 
   test('/invite, an invite link, MFA set-up and the recovery codes', async ({ page, baseURL }, testInfo) => {

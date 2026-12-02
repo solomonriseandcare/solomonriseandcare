@@ -1,27 +1,29 @@
 <%#
-  "Or create one" (§9.10): a new project for an approved team, so check-ins and the
-  Project board track its work. It goes through the projects service like any new
-  project (its kind's check-in plan is copied, §9.6), starts as Planned and off the
-  website, and is linked to the application in the same step. Only what a project needs
-  is asked here; the rest (location, field team, plan) is set from Projects.
+  "Or create one" (§9.10): a new project for an approved team, so the field app and
+  Projects track its work. It goes through the projects service like any new project,
+  starts as Planned and off the website, and is linked to the application in the same
+  step. Only what a project needs is asked here; the rest (location, field team,
+  indicators) is set from Projects.
   Locals: app, values, errors, types, provinces.
 %><%
   const sel = (a, b) => (String(a ?? '') === String(b) ? ' selected' : '');
 %>
-<header class="page-header">
-  <h1 class="page-header__title">A new project for <%= app.teamName %></h1>
-  <p class="page-header__lede">For their work on “<%= app.problem.title %>”. Start and end days come from the team’s proposed dates.</p>
-</header>
+<%- include('../../partials/admin/page-header', {
+  title: `A new project for ${app.teamName}`,
+  tabs: false,
+  back: { href: `/admin/board/applications/${app.id}#project`, label: app.teamName },
+  lede: `For their work on “${app.problem.title}”. Start and end days come from the team’s proposed dates.`,
+}) %>
 
 <section class="admin-section panel" aria-labelledby="new-project-title">
   <h2 id="new-project-title" class="visually-hidden">Project details</h2>
-  <%- include('../crm/_errors', { errors }) %>
+  <%- include('../../partials/admin/form-errors', { errors }) %>
   <form method="post" action="/admin/board/applications/<%= app.id %>/new-project" data-board-form>
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-    <%- include('../crm/_field', { id: 'project-name', name: 'name', label: 'Project name', value: values.name, error: errors.name, maxlength: 120, required: true }) %>
+    <%- include('../../partials/admin/form-field', { id: 'project-name', name: 'name', label: 'Project name', value: values.name, error: errors.name, maxlength: 120, required: true }) %>
     <div class="field">
       <label class="field__label" for="project-type">Kind of project</label>
-      <span class="field__help" id="project-type-help">Decides which check-in plan it starts with.</span>
+      <span class="field__help" id="project-type-help">A business kind also gets a business profile.</span>
       <select class="control" id="project-type" name="projectTypeId" required aria-describedby="project-type-help<%= errors.projectTypeId ? ' project-type-error' : '' %>"<% if (errors.projectTypeId) { %> aria-invalid="true"<% } %>>
         <option value="">Choose one</option>
         <% for (const t of types) { %><option value="<%= t.id %>"<%- sel(values.projectTypeId, t.id) %>><%= t.name %></option><% } %>
@@ -36,10 +38,10 @@
       </select>
       <% if (errors.provinceId) { %><p class="field__error" id="project-province-error"><%= errors.provinceId %></p><% } %>
     </div>
-    <%- include('../crm/_field', { id: 'project-area', name: 'areaLabel', label: 'Area', help: 'For example “Auki area, Malaita”. An area, never a household or exact village.', value: values.areaLabel, error: errors.areaLabel, maxlength: 120, required: true }) %>
-    <%- include('../crm/_field', { id: 'project-start', name: 'startDate', label: 'Starts', type: 'date', value: values.startDate, error: errors.startDate, required: true }) %>
-    <%- include('../crm/_field', { id: 'project-end', name: 'endDate', label: 'Ends (optional)', type: 'date', value: values.endDate, error: errors.endDate }) %>
-    <p class="field__help">The project gets its kind’s check-in plan, starts as Planned and stays off the website until you publish it from Projects.</p>
+    <%- include('../../partials/admin/form-field', { id: 'project-area', name: 'areaLabel', label: 'Area', help: 'For example “Auki area, Malaita”. An area, never a household or exact village.', value: values.areaLabel, error: errors.areaLabel, maxlength: 120, required: true }) %>
+    <%- include('../../partials/admin/form-field', { id: 'project-start', name: 'startDate', label: 'Starts', type: 'date', value: values.startDate, error: errors.startDate, required: true }) %>
+    <%- include('../../partials/admin/form-field', { id: 'project-end', name: 'endDate', label: 'Ends (optional)', type: 'date', value: values.endDate, error: errors.endDate }) %>
+    <p class="field__help">The project asks its field team for an entry every month from its start, starts as Planned and stays off the website until you publish it from Projects.</p>
     <p class="button-row">
       <button type="submit" class="button button--primary">Add the project and link it</button>
       <a class="button" href="/admin/board/applications/<%= app.id %>#project">Cancel</a>

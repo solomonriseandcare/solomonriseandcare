@@ -231,13 +231,13 @@ test.describe('the owner signs in for the first time (§9.11, §15)', () => {
     await expect(page.locator('#recovery-codes li')).toHaveCount(10);
     await page.locator('[data-cms-key="auth.recovery_codes.continue"]').click();
 
-    // DECISIONS §62: /admin opens Needs review for an admin.
-    await expect(page).toHaveURL(/\/admin\/review$/);
-    await expect(page.locator('header.admin-topbar')).toBeVisible();
-    await expect(page.locator('main#main h1')).toBeVisible();
+    // The admin redesign (brief §2.2): /admin is the Dashboard, beside the sidebar.
+    await expect(page).toHaveURL(/\/admin$/);
+    await expect(page.locator('.admin-sidebar, .admin-bar').first()).toBeVisible();
+    await expect(page.locator('main#main h1')).toHaveText('Dashboard');
     expect(await seriousViolations(page)).toEqual([]);
 
-    // The skip link is the first Tab stop and its ring shows on the dark top bar it
+    // The skip link is the first Tab stop and its ring shows on the dark sidebar it
     // appears over (§6.4: lagoon ring on dark backgrounds; an ink ring there is ~1.2:1).
     await page.keyboard.press('Tab');
     const skip = page.locator('a.skip-link');
@@ -255,16 +255,16 @@ test.describe('the owner signs in for the first time (§9.11, §15)', () => {
     expect(ring.style).toBe('solid');
     expect(ring.color).toBe(ring.lagoon);
 
-    // The six top bar areas (DECISIONS §59, §60, §62) each open inside the shell, and so
-    // does every screen their contextual menus offer (the map editor is a full-window page).
+    // The eleven sidebar areas (brief §2.1) each open inside the shell, and so does
+    // every tab their page headers offer (the map editor is a full-window page).
     const areas = await page.locator('[data-admin-area]').evaluateAll((links) => links.map((a) => a.getAttribute('href')));
-    expect(areas.length).toBe(6);
+    expect(areas.length).toBe(11);
     const menuLinks = new Set();
     for (const href of areas) {
       const res = await page.goto(href);
       expect(res.status(), href).toBe(200);
       await expect(page.locator('main#main h1')).toBeVisible();
-      for (const m of await page.locator('[data-context-nav] a').evaluateAll((links) => links.map((a) => a.getAttribute('href')))) menuLinks.add(m);
+      for (const m of await page.locator('[data-admin-tabs] a').evaluateAll((links) => links.map((a) => a.getAttribute('href')))) menuLinks.add(m);
     }
     for (const href of menuLinks) {
       const res = await page.goto(href);

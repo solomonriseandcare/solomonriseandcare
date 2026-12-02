@@ -1,5 +1,6 @@
 // CMS registry declarations: the subject and message of every email template (§13),
-// edited in Website → Emails (§8.6). Owned by the email engineer.
+// edited in Inquiries → Automatic emails (brief 2.5). Every email also ends with the
+// team signature (settings email_signature, services/email.js signatureFor).
 // Shape: see src/content/registry.js and docs/CONVENTIONS.md.
 //
 // Each template is declared once below and turned into two blocks:
@@ -44,8 +45,8 @@ const LINK = { label: 'the link', url: true };
 export const templates = [
   {
     key: 'inquiry_auto_reply',
-    label: 'Automatic reply to an inquiry',
-    sentTo: 'the person who sent an inquiry from the website',
+    label: 'Thank-you reply to a form',
+    sentTo: 'the person who sent a form on the website',
     tokens: { name: { label: 'their name' } },
     subject: 'Thank you for contacting SRCA',
     body: [
@@ -56,8 +57,8 @@ export const templates = [
   },
   {
     key: 'inquiry_notification',
-    label: 'New inquiry (to staff)',
-    sentTo: 'the staff member who looks after that kind of inquiry, or every admin',
+    label: 'New inquiry for staff',
+    sentTo: 'the team inbox and staff who get new-inquiry emails',
     tokens: { inquiry_type: { label: 'kind of inquiry' }, link: LINK },
     subject: 'New inquiry: {inquiry_type}',
     body: [
@@ -68,14 +69,13 @@ export const templates = [
     ].join('\n\n'),
   },
   {
-    // Sent by the 08:00 job (services/email.js sendOverdueDigest, §12). {summary} is
+    // Sent on Mondays at 08:00 (services/notify.js sendWeeklySummary, §12). {summary} is
     // assembled by the app because it repeats per item (inquiry numbers, project names,
     // dates), but its wording is the owner's: see DIGEST_LINES below. The counts are
     // separate tokens so the subject can mention them.
     key: 'overdue_digest',
-    label: 'Daily summary of overdue work (to staff)',
-    sentTo:
-      'the staff member who looks after each inquiry still waiting for a reply, and for overdue check-ins the notification email or every admin (each morning, only when something is overdue)',
+    label: 'Weekly summary (to staff)',
+    sentTo: 'staff who get the weekly summary, on Mondays, when something is waiting',
     tokens: {
       name: { label: 'their name' },
       summary: { label: 'the list of overdue items', multiline: true },
@@ -96,19 +96,20 @@ export const templates = [
     // them). No link token: a reply is a personal
     // message, and the person answers it from their own mail program.
     key: 'crm_reply',
-    label: 'Reply from the CRM',
-    sentTo: 'someone who contacted SRCA, when staff reply to them from the CRM',
+    label: 'Reply from staff',
+    sentTo: 'someone who contacted SRCA, when staff reply from Inquiries',
     tokens: {
       name: { label: 'their name' },
-      message: { label: 'the reply staff write in the CRM', multiline: true },
-      sender: { label: 'the staff member replying' },
+      message: { label: 'the reply staff write in Inquiries', multiline: true },
+      sender: { label: 'the staff member replying (the signature already names them)' },
     },
     subject: 'Your message to Solomon Rise & Care Association (SRCA)',
-    body: ['Hello {name},', '{message}', '{sender}\nSolomon Rise & Care Association (SRCA)'].join('\n\n'),
+    // The sign-off is the team signature now, signed with the sender's name.
+    body: ['Hello {name},', '{message}'].join('\n\n'),
   },
   {
     key: 'staff_invite',
-    label: 'Invitation to join the staff site',
+    label: 'Team invite',
     sentTo: 'a new team member',
     tokens: {
       inviter: { label: 'who sent the invite' },
@@ -216,6 +217,85 @@ export const templates = [
       "Keep this link private: anyone who has it can see your application. If you didn't ask for a new link, you can ignore this email.",
     ].join('\n\n'),
   },
+  // Admin and field app redesign (2026-12). Staff alerts point to the staff site and
+  // never copy what someone wrote (§15 minimal data); the field worker's name is staff
+  // information. Sent through services/notify.js (staffRecipients), except
+  // field_help_reply, which staff send from Team → Field app help with their name as
+  // the signature's signer.
+  {
+    key: 'field_help_notification',
+    label: 'Field app help message (to staff)',
+    sentTo: 'the team inbox and staff who get field app help emails',
+    tokens: { name: { label: 'the field worker' }, link: LINK },
+    subject: 'Field app help: a message from {name}',
+    body: [
+      'Hello,',
+      '{name} sent a message from Contact us in the field app.',
+      'Read it and reply in the staff site:\n{link}',
+      'For privacy, the message itself is not copied into this email.',
+    ].join('\n\n'),
+  },
+  {
+    key: 'field_help_reply',
+    label: 'Reply to a field app help message',
+    sentTo: 'a field worker who used Contact us in the field app, when staff reply',
+    tokens: {
+      name: { label: 'their name' },
+      message: { label: 'the reply staff write', multiline: true },
+    },
+    subject: 'Your message to SRCA',
+    body: ['Hello {name},', '{message}'].join('\n\n'),
+  },
+  {
+    key: 'entries_to_review',
+    label: 'Field entries to review (to staff)',
+    sentTo: 'staff who get entries-to-review emails, at most one every 15 minutes',
+    tokens: { count: { label: 'how many new entries are waiting' }, link: LINK },
+    subject: 'Field entries to review: {count}',
+    body: [
+      'Hello,',
+      'New field entries are waiting for review: {count}.',
+      'Open To review in the staff site:\n{link}',
+    ].join('\n\n'),
+  },
+  {
+    key: 'application_notification',
+    label: 'New university application (to staff)',
+    sentTo: 'the team inbox and staff who get university board emails',
+    tokens: {
+      problem: { label: 'the open problem' },
+      kind_label: { label: 'application or finished work' },
+      link: LINK,
+    },
+    subject: 'New university {kind_label}: {problem}',
+    body: [
+      'Hello,',
+      'A university team sent a new {kind_label} for “{problem}”.',
+      'Read and score it in the staff site:\n{link}',
+      "For privacy, the team's details are not copied into this email.",
+    ].join('\n\n'),
+  },
+  // Verification item 7: an account reached the account-wide ceiling on wrong passwords
+  // (services/users.js alertPasswordCeiling). Sent to every active admin, at most once
+  // per account per day, or again after the account signs in and is guessed at again.
+  {
+    key: 'sign_in_alert',
+    label: 'Many wrong passwords for one account (to admins)',
+    sentTo: 'every active admin, at most once a day for each account (again if it signs in and the guessing starts over)',
+    tokens: {
+      name: { label: 'the account’s name' },
+      count: { label: 'how many wrong passwords' },
+      hours: { label: 'over how many hours' },
+      link: LINK,
+    },
+    subject: 'Sign-in alert: many wrong passwords for {name}',
+    body: [
+      'Hello,',
+      'At least {count} wrong passwords were tried for {name}’s account in the last {hours} hours.',
+      'Until {name} signs in again, their password only works from places they have signed in from before. If they cannot sign in, send them a new invite from Team, which also sets a new password:\n{link}',
+      'Activity shows when the tries happened.',
+    ].join('\n\n'),
+  },
 ];
 
 /** key → template */
@@ -243,20 +323,20 @@ const DIGEST_LINE_DECLS = [
     label: 'Name in the greeting when the summary goes to a shared inbox',
     default: 'team',
     maxLength: 40,
-    help: 'The notification email in Settings may be a shared inbox with no person\'s name, so the message greets it with this word instead of {name} ("Hello team,").',
+    help: 'The team inbox may be a shared mailbox with no person\'s name, so the message greets it with this word instead of {name} ("Hello team,").',
   },
   {
     name: 'inquiriesHeading',
     key: 'inquiries_heading',
     label: 'Heading above the inquiries waiting for a reply',
-    default: 'Inquiries with no reply after {days} business days: {count}',
-    help: '{days} is the reply limit set in Settings; {count} is how many inquiries are listed.',
+    default: 'Inquiries with no reply after {days} working days: {count}',
+    help: '{days} is the reply limit set in Inquiries → Automatic emails; {count} is how many inquiries are listed.',
   },
   {
     name: 'inquiriesHeadingOne',
     key: 'inquiries_heading_one',
     label: 'Heading above the inquiries waiting for a reply, when the reply limit is one business day',
-    default: 'Inquiries with no reply after 1 business day: {count}',
+    default: 'Inquiries with no reply after 1 working day: {count}',
     help: '{count} is how many inquiries are listed.',
   },
   {
@@ -307,6 +387,34 @@ const DIGEST_LINE_DECLS = [
     label: 'Project name, when the project is sample data',
     default: '{project} (example)',
     help: 'Sample projects are listed while sample data is shown on the website, marked like this.',
+  },
+  {
+    name: 'inquiriesWaitingLine',
+    key: 'inquiries_waiting_line',
+    label: 'Line counting the inquiries waiting for a reply',
+    default: 'Inquiries waiting for a reply: {count}',
+    help: '{count} is how many inquiries nobody has answered yet (the late ones are listed below it).',
+  },
+  {
+    name: 'entriesLine',
+    key: 'entries_line',
+    label: 'Line counting the field entries waiting for review',
+    default: 'Field entries waiting for review: {count}',
+    help: '{count} is how many field entries are waiting in To review.',
+  },
+  {
+    name: 'fieldHelpLine',
+    key: 'field_help_line',
+    label: 'Line counting the field app help messages not answered yet',
+    default: 'Field app help messages not answered yet: {count}',
+    help: '{count} is how many field app help messages are still new.',
+  },
+  {
+    name: 'applicationsLine',
+    key: 'applications_line',
+    label: 'Line counting the university applications waiting for a decision',
+    default: 'University applications waiting for a decision: {count}',
+    help: '{count} is how many applications are new on the University board.',
   },
   {
     name: 'moreLine',

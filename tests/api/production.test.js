@@ -4,8 +4,11 @@
 // process with production settings, on this file's test database, and talks to it over
 // HTTP the way the load balancer does (X-Forwarded-Proto set by the proxy).
 //
-// Checked here: the srca.sid cookie is HttpOnly, Secure and SameSite=Lax, never sent
-// over plain HTTP, and its ID changes at each sign-in step; the idle limits (12 hours
+// Checked here: the session cookie is __Host-srca.sid (hardening sweep AUTH-H2: no other
+// host under the domain can set or shadow it), HttpOnly, Secure and SameSite=Lax, never
+// sent over plain HTTP, and its ID changes at each sign-in step; a cookie under the old
+// name srca.sid is carried over once; a visitor's form token is the __Host-srca.csrf
+// cookie, not a session (AUTH-4); the idle limits (12 hours
 // staff, 30 days field-only); HSTS only when config.hsts is set (production, https, not
 // the temporary *.elasticbeanstalk.com name); the §15 CSP plus frame-src 'self'; no
 // X-Powered-By; the HTTP → HTTPS redirect, which leaves health checks alone; /media
@@ -16,9 +19,10 @@ import assert from 'node:assert/strict';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createInterface } from 'node:readline';
+import pg from 'pg';
 import { createTestApp } from '../helpers/app.js';
 import { registerTeardown } from '../helpers/testDb.js';
-import { createUser, freshTotp, csrfFrom } from '../helpers/auth.js';
+import { createUser, freshTotp, csrfFrom, signedInCookie } from '../helpers/auth.js';
 
 const { db, dbName } = await createTestApp();
 const { default: config, ROOT_DIR } = await import('../../src/config.js');
@@ -92,16 +96,19 @@ async function startProduction(extra) {
 /** What the load balancer forwards for a visitor on https (or http). */
 const viaAlb = (proto = 'https') => ({ 'X-Forwarded-Proto': proto, 'X-Forwarded-For': '203.0.113.20, 10.42.0.17' });
 
-/** Every Set-Cookie for srca.sid, parsed: { value, attrs: { httponly: true, … } }. */
-function sessionCookie(res) {
-  const raw = res.headers.getSetCookie().find((c) => c.startsWith('srca.sid='));
+const SID = '__Host-srca.sid';
+const CSRF = '__Host-srca.csrf';
+
+/** The Set-Cookie for one cookie name (the session's by default), parsed: { value, attrs: { httponly: true, … } }. */
+function sessionCookie(res, name = SID) {
+  const raw = res.headers.getSetCookie().find((c) => c.startsWith(`${name}=`));
   if (!raw) return null;
   const [pair, ...rest] = raw.split(';').map((s) => s.trim());
   const attrs = Object.fromEntries(rest.map((a) => {
     const [k, ...v] = a.split('=');
     return [k.toLowerCase(), v.length ? v.join('=') : true];
   }));
-  return { value: pair.slice('srca.sid='.length), attrs, raw };
+  return { value: pair.slice(name.length + 1), attrs, raw };
 }
 
 const hoursLeft = (cookie) => (Date.parse(cookie.attrs.expires) - Date.now()) / 3_600_000;
@@ -114,20 +121,22 @@ const hit = (path, init = {}) => fetch(origin + path, { redirect: 'manual', ...i
 /** Sign in through the real pages; returns the cookies seen at each step. */
 async function signInSteps(user) {
   const page = await hit('/login');
-  const start = sessionCookie(page);
+  assert.equal(sessionCookie(page), null, 'the sign-in form starts no session');
+  const formCookie = sessionCookie(page, CSRF);
+  assert.ok(formCookie, 'its token rides on the visitor cookie');
   const login = await hit('/login', {
     method: 'POST',
-    headers: { Cookie: `srca.sid=${start.value}`, 'Content-Type': 'application/x-www-form-urlencoded', Origin: PUBLIC_URL },
+    headers: { Cookie: `${CSRF}=${formCookie.value}`, 'Content-Type': 'application/x-www-form-urlencoded', Origin: PUBLIC_URL },
     body: new URLSearchParams({ _csrf: csrfFrom(await page.text()), email: user.email, password: user.password }),
   });
   assert.equal(login.status, 303, 'password accepted');
   const afterPassword = sessionCookie(login);
-  const steps = { start, afterPassword, location: login.headers.get('location') };
+  const steps = { formCookie, afterPassword, location: login.headers.get('location') };
   if (steps.location !== '/mfa') return steps;
-  const mfaPage = await hit('/mfa', { headers: { Cookie: `srca.sid=${afterPassword.value}` } });
+  const mfaPage = await hit('/mfa', { headers: { Cookie: `${SID}=${afterPassword.value}` } });
   const mfa = await hit('/mfa', {
     method: 'POST',
-    headers: { Cookie: `srca.sid=${afterPassword.value}`, 'Content-Type': 'application/x-www-form-urlencoded', Origin: PUBLIC_URL },
+    headers: { Cookie: `${SID}=${afterPassword.value}`, 'Content-Type': 'application/x-www-form-urlencoded', Origin: PUBLIC_URL },
     body: new URLSearchParams({ _csrf: csrfFrom(await mfaPage.text()), code: await freshTotp(user.mfaSecret) }),
   });
   assert.equal(mfa.status, 303, 'code accepted');
@@ -169,27 +178,49 @@ describe('production: HTTPS fallback (§15, §17.6)', () => {
 });
 
 describe('production: the session cookie (§15)', () => {
-  test('srca.sid is HttpOnly, Secure and SameSite=Lax', async () => {
-    const res = await hit('/login');
-    const cookie = sessionCookie(res);
-    assert.ok(cookie, 'the sign-in form starts a session for its CSRF token');
+  // __Host-: the browser accepts the cookie only Secure, for Path=/ and with no Domain.
+  const assertHostCookie = (cookie) => {
+    assert.ok(cookie);
     assert.equal(cookie.attrs.httponly, true, cookie.raw);
     assert.equal(cookie.attrs.secure, true, cookie.raw);
     assert.equal(String(cookie.attrs.samesite).toLowerCase(), 'lax', cookie.raw);
-    assert.equal(cookie.attrs.path, '/');
+    assert.equal(cookie.attrs.path, '/', cookie.raw);
+    assert.equal(cookie.attrs.domain, undefined, cookie.raw);
+  };
+
+  test('__Host-srca.sid and the visitor’s __Host-srca.csrf are HttpOnly, Secure, SameSite=Lax, Path=/ and host-only', async () => {
+    const page = await hit('/login');
+    assert.equal(page.headers.get('cache-control'), 'private, no-store');
+    assertHostCookie(sessionCookie(page, CSRF));
+    const field = await createUser({ roles: ['field'], mfa: false });
+    const steps = await signInSteps(field);
+    assertHostCookie(steps.afterPassword);
   });
 
-  test('it is never sent over plain http', async () => {
+  test('they are never sent over plain http', async () => {
     const res = await fetch(`${origin}/login`, { redirect: 'manual' });
     assert.equal(res.status, 200);
     assert.equal(sessionCookie(res), null);
+    assert.equal(sessionCookie(res, CSRF), null);
+  });
+
+  test('a session under the old cookie name is carried over once to the new one', async () => {
+    const { id, cookie } = await signedInCookie(['editor']); // "srca.sid=…", as before the prefix
+    const res = await hit('/api/auth/session', { headers: { Cookie: cookie } });
+    assert.equal((await res.json()).user?.id, id, 'still signed in');
+    const moved = sessionCookie(res);
+    assertHostCookie(moved);
+    assert.equal(moved.value, cookie.slice('srca.sid='.length), 'same session, new name');
+    assert.match(sessionCookie(res, 'srca.sid')?.raw ?? '', /Expires=Thu, 01 Jan 1970/, 'the old cookie is cleared');
+    const next = await hit('/api/auth/session', { headers: { Cookie: `${SID}=${moved.value}` } });
+    assert.equal((await next.json()).user?.id, id);
   });
 
   test('staff: a new session ID after the password and again after the code; 12-hour idle limit', async () => {
     const editor = await createUser({ roles: ['editor'] });
     const steps = await signInSteps(editor);
     assert.equal(steps.location, '/admin');
-    assert.notEqual(steps.afterPassword.value, steps.start.value, 'regenerated after the password');
+    assert.ok(steps.afterPassword, 'the password starts a session');
     assert.notEqual(steps.afterMfa.value, steps.afterPassword.value, 'regenerated after the code');
     for (const c of [steps.afterPassword, steps.afterMfa]) {
       assert.equal(c.attrs.secure, true);
@@ -198,14 +229,13 @@ describe('production: the session cookie (§15)', () => {
     }
     const hours = hoursLeft(steps.afterMfa);
     assert.ok(hours > 11.9 && hours <= 12.01, `12 hours (got ${hours.toFixed(2)})`);
-    const sid = decodeURIComponent(steps.start.value).replace(/^s:/, '').split('.')[0];
-    assert.equal((await db('session').where({ sid })).length, 0, 'the pre-sign-in session is gone from the store');
+    const sid = decodeURIComponent(steps.afterPassword.value).replace(/^s:/, '').split('.')[0];
+    assert.equal((await db('session').where({ sid })).length, 0, 'the pending session is gone from the store');
 
-    // /admin opens the landing screen by redirecting (DECISIONS §62); signed in, the
-    // redirect goes to Needs review, and the session is renewed all the same.
-    const admin = await hit('/admin', { headers: { Cookie: `srca.sid=${steps.afterMfa.value}` } });
-    assert.equal(admin.status, 302);
-    assert.equal(new URL(admin.headers.get('location'), origin).pathname, '/admin/review');
+    // /admin is the Dashboard (the admin redesign); signed in, it opens, and the
+    // session is renewed.
+    const admin = await hit('/admin', { headers: { Cookie: `${SID}=${steps.afterMfa.value}` } });
+    assert.equal(admin.status, 200);
     const renewed = sessionCookie(admin);
     assert.ok(renewed && hoursLeft(renewed) > 11.9, 'rolling: each request renews the 12 hours');
   });
@@ -214,7 +244,7 @@ describe('production: the session cookie (§15)', () => {
     const field = await createUser({ roles: ['field'], mfa: false });
     const steps = await signInSteps(field);
     assert.equal(steps.location, '/field/');
-    assert.notEqual(steps.afterPassword.value, steps.start.value);
+    assert.ok(steps.afterPassword, 'signing in starts the session');
     assert.equal(steps.afterPassword.attrs.secure, true);
     const days = hoursLeft(steps.afterPassword) / 24;
     assert.ok(days > 29.9 && days <= 30.001, `30 days (got ${days.toFixed(2)})`);
@@ -231,6 +261,44 @@ describe('production: media (§11.4, §15)', () => {
     assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(res.headers.get('content-security-policy'), "default-src 'none'; sandbox");
     await res.arrayBuffer();
+  });
+});
+
+describe('production: the satellite tile host in the CSP (field app and admin only)', () => {
+  const TILES = 'https://tiles.example.test/tile/{z}/{y}/{x}?token=prod-test-key';
+  const STAFF_CSP = EXPECTED_CSP.replace("img-src 'self' data: blob:;", "img-src 'self' data: blob: https://tiles.example.test;");
+
+  test('public pages keep the §15 policy; /field and /admin may load tiles; the key is never sent', async () => {
+    const tiled = await startProduction({ PUBLIC_BASE_URL: PUBLIC_URL, MAP_TILES_URL: TILES, MAP_TILES_ATTRIBUTION: 'Test imagery' });
+    const get = (path) => fetch(tiled + path, { redirect: 'manual', headers: viaAlb() });
+    for (const path of ['/', '/about', '/login', '/api/health', '/fieldwork', '/fonts/figtree-400.woff2', '/administration']) {
+      const res = await get(path);
+      assert.equal(res.headers.get('content-security-policy'), EXPECTED_CSP, path);
+      await res.arrayBuffer();
+    }
+    // (/field without the slash is express.static's own redirect, with its own policy.)
+    for (const path of ['/field/', '/field/sw.js', '/field/app.js', '/admin', '/admin/projects']) {
+      const res = await get(path);
+      assert.equal(res.headers.get('content-security-policy'), STAFF_CSP, path);
+      for (const [name, value] of res.headers) assert.doesNotMatch(value, /prod-test-key/, `${path}: ${name}`);
+      await res.arrayBuffer();
+    }
+  });
+
+  test('a production instance refuses an http:// tile template, without printing it', async () => {
+    const run = promisify(execFile);
+    await assert.rejects(
+      run(process.execPath, ['--input-type=module', '-e', "await import('./src/config.js');"], {
+        cwd: ROOT_DIR,
+        env: productionEnv({ PUBLIC_BASE_URL: PUBLIC_URL, MAP_TILES_URL: 'http://tiles.example.test/{z}/{y}/{x}?token=prod-test-key', MAP_TILES_ATTRIBUTION: 'x' }),
+      }),
+      (err) => {
+        assert.equal(err.code, 1);
+        assert.match(err.stderr, /MAP_TILES_URL: must use https/);
+        assert.doesNotMatch(err.stderr, /prod-test-key/);
+        return true;
+      },
+    );
   });
 });
 
@@ -258,5 +326,52 @@ describe('HSTS only when config.hsts is set (§15 "once the custom domain works"
     assert.equal(res.status, 200);
     assert.equal(res.headers.get('strict-transport-security'), null);
     assert.equal(res.headers.get('content-security-policy'), EXPECTED_CSP);
+  });
+});
+
+// server.js checks the database before it serves anything: a migration this version
+// needs that changed a trigger and added no column (2026-12-03-users-last-seen-updated-at.sql)
+// is checked like the columns, so the app refuses to start without it.
+describe('production: server.js refuses a database a migration has not reached', () => {
+  test('the old users_set_updated_at (no 2026-12-03 file): exits 1 and names the file', async () => {
+    const target = new URL(process.env.DB_ADMIN_URL);
+    target.pathname = `/${dbName}`;
+    const su = new pg.Client({ connectionString: target.toString() });
+    await su.connect();
+    const triggerDef = async () =>
+      (await su.query(`select pg_get_triggerdef(oid) as def from pg_trigger where tgrelid = 'public.users'::regclass and tgname = 'users_set_updated_at'`)).rows[0].def;
+    const current = await triggerDef();
+    assert.match(current, /last_seen_at/, 'db/schema.sql has the 2026-12-03 trigger');
+    try {
+      await su.query(`
+        drop trigger users_set_updated_at on users;
+        create trigger users_set_updated_at before update on users for each row
+          when (old.* is distinct from new.*) execute function set_updated_at();`);
+      const run = promisify(execFile);
+      await assert.rejects(
+        run(process.execPath, ['server.js'], {
+          cwd: ROOT_DIR,
+          env: productionEnv({ PUBLIC_BASE_URL: PUBLIC_URL, PORT: String(40000 + Math.floor(Math.random() * 20000)), COST_EXPLORER: 'off' }),
+          timeout: 30_000,
+        }),
+        (err) => {
+          assert.equal(err.code, 1, `exited by itself: ${err.stdout}${err.stderr}`);
+          const fatal = err.stdout
+            .split('\n')
+            .filter((l) => l.startsWith('{'))
+            .map((l) => JSON.parse(l))
+            .find((l) => l.level === 60);
+          assert.ok(fatal, `stdout: ${err.stdout}\nstderr: ${err.stderr}`);
+          assert.deepEqual(fatal.missing, ['the trigger users.users_set_updated_at of 2026-12-03-users-last-seen-updated-at.sql'], 'only the trigger: every column is there');
+          assert.match(fatal.msg, /a migration in db\/migrations\/ has not been applied/);
+          assert.doesNotMatch(err.stdout, /SRCA web listening/);
+          return true;
+        },
+      );
+    } finally {
+      await su.query(`drop trigger users_set_updated_at on users; ${current}`);
+      assert.equal(await triggerDef(), current, 'put back');
+      await su.end();
+    }
   });
 });

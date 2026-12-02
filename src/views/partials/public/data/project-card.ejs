@@ -1,7 +1,8 @@
 <%#
   One project on an Our work page (§6.3): cover photo, name, focus pill, area, status
-  badge, progress bar, next check-in month, last approved update, summary and "Help
-  with this project". The card is the project record (data-cms-source, §8.1); fixed
+  badge, progress (a goal with its bar or "Ongoing since {year}", brief 2.3.5; none for
+  a completed project without a goal, whose status badge already says so), last
+  approved update, summary and "Help with this project". The card is the project record (data-cms-source, §8.1); fixed
   words are CMS blocks from src/content/pages/projectCards.js.
     project     a loadProjects() item (src/routes/public.js)
     headingTag  'h2' (cards right under the page heading) or 'h3'
@@ -36,7 +37,9 @@
 <% } -%>
     </ul>
     <p class="content-card__meta"><%= p.area %></p>
+<% if (p.progress.kind !== 'finished') { -%>
     <%- include('progress', { progress: p.progress, id: `progress-${p.id}` }) %>
+<% } -%>
 <%# No "Next check-in due" line: the next check-in date is not published (user
     request, 2026-12-01). -%>
 <% if (p.lastUpdateText) { -%>
@@ -46,7 +49,7 @@
     <p><%= p.excerpt %></p>
 <% } -%>
     <div class="content-card__footer">
-      <%- cms.text('project_card.help', { tag: 'a', attrs: { href: p.helpHref, class: 'button', 'aria-describedby': titleId } }) %>
+      <%- cms.text('project_card.help', { tag: 'a', attrs: { href: p.helpHref, class: 'button button--primary', 'aria-describedby': titleId } }) %>
     </div>
   </div>
 </article>

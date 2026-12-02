@@ -20,7 +20,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import * as users from '../services/users.js';
 import { audit } from '../services/audit.js';
-import { applySessionLifetime } from '../middleware/auth.js';
+import { applySessionLifetime, clearSessionCookies } from '../middleware/auth.js';
 import { signIn as signInLimit } from '../middleware/rateLimits.js';
 import { can } from '../middleware/roles.js';
 
@@ -34,7 +34,7 @@ const VIEWS = 'public/auth';
 // Every screen here can show a QR secret, recovery codes or a token; none may be cached
 // by the browser or anything in between (renderPage keeps a Cache-Control already set).
 router.use(['/login', '/logout', '/mfa', '/invite', '/api/auth'], (req, res, next) => {
-  res.set('Cache-Control', 'no-store');
+  res.set('Cache-Control', 'private, no-store');
   next();
 });
 
@@ -45,6 +45,11 @@ router.use(['/login', '/logout', '/mfa', '/invite', '/api/auth'], (req, res, nex
  * A same-site path from ?next=, or null. Absolute URLs, protocol-relative "//host"
  * and backslash tricks are refused (open-redirect protection), and so are the sign-in
  * pages themselves, which would loop.
+ *
+ * The check runs on what is returned, not only on what came in: the URL parser removes
+ * dot segments, so "/..//evil.example", "/.//evil.example", "/%2e%2e//evil.example"
+ * and "/admin/..//evil.example" all pass a check on the input and come out as
+ * "//evil.example", which a browser follows to another host.
  */
 export function safeNext(raw) {
   if (typeof raw !== 'string' || raw.length > 1000) return null;
@@ -56,17 +61,29 @@ export function safeNext(raw) {
     return null;
   }
   if (url.origin !== 'http://srca.invalid') return null;
-  if (/^\/(login|logout|mfa|invite)(\/|$)/.test(url.pathname)) return null;
-  return url.pathname + url.search;
+  const out = url.pathname + url.search;
+  if (!out.startsWith('/') || out.startsWith('//') || out.includes('\\') || /%5c/i.test(url.pathname)) return null;
+  if (/^\/(login|logout|mfa|invite)(\/|$)/i.test(url.pathname)) return null;
+  return out;
 }
 
-/** §6.3: field-only users go to /field/, everyone else to /admin, unless a safe next= says otherwise. */
-function destinationFor(user, next) {
+/**
+ * §6.3: field-only users go to /field/, everyone else to /admin, unless a safe next= says
+ * otherwise. An account without the field app that asked for it (an editor who opened
+ * /field/ signed out) still goes home, and with `req` the home page says why (final
+ * sweep R-1), rather than the person landing in the admin without a word.
+ */
+function destinationFor(user, next, req) {
   const fieldOnly = users.isFieldOnly(user);
   const home = fieldOnly ? '/field/' : '/admin';
   const path = safeNext(next);
   if (!path) return home;
-  if (path === '/field' || path.startsWith('/field/')) return can(user, 'field.use') ? path : home;
+  if (path === '/field' || path.startsWith('/field/')) {
+    if (can(user, 'field.use')) return path;
+    const cms = req?.res?.locals?.cms;
+    if (cms && req.session) req.session.flash = { type: 'info', key: 'auth.login.no_field_notice', message: cms.value('auth.login.no_field_notice') };
+    return home;
+  }
   // A field-only account can open nothing else that needs signing in.
   return fieldOnly ? home : path;
 }
@@ -109,11 +126,15 @@ async function beginPending(req, user, { next, via }) {
 async function completeSignIn(req, user, method, { mfa, next }) {
   await regenerate(req);
   req.session.userId = user.id;
+  // The start of the absolute lifetime loadUser enforces (sessions renew on every
+  // request, so without it a session used daily would never end).
+  req.session.signedInAt = Date.now();
   if (mfa) req.session.mfaAt = Date.now();
   applySessionLifetime(req, user);
   await users.recordLogin(user.id, req, method);
+  const destination = destinationFor(user, next, req);
   await save(req);
-  return destinationFor(user, next);
+  return destination;
 }
 
 function pendingOf(req) {
@@ -128,13 +149,21 @@ function pendingOf(req) {
 }
 
 /**
- * Who the MFA screens are for and why: 'signin' (pending sign-in) or 'recheck' (a
- * signed-in person sent here by requireRecentMfa). Null → nobody; go to /login.
+ * Who the MFA screens are for and why: 'signin' (pending sign-in), 'recheck' (a
+ * signed-in person sent here by requireRecentMfa) or 'reauth' (see below). Null →
+ * nobody; go to /login.
  */
 async function mfaContext(req) {
   if (req.user) {
+    // Signed in without a code app: only a password-only field account (with
+    // require_mfa_for_field off) can be. Setting one up from here would let whoever
+    // holds the session (a borrowed or lost phone) do it without the password and lock
+    // the owner out (middleware/auth.js loadUser). Nothing links here for them: a GET
+    // sends them home still signed in (reauthHome), a POST ends the session, so a code
+    // app can only follow a fresh password step.
+    if (!req.user.mfaEnabled) return { mode: 'reauth', user: req.user };
     const next = safeNext(req.body?.next ?? req.query.next);
-    return { mode: 'recheck', user: req.user, stage: req.user.mfaEnabled ? 'verify' : 'enrol', next };
+    return { mode: 'recheck', user: req.user, stage: 'verify', next };
   }
   const p = pendingOf(req);
   if (!p) return null;
@@ -147,6 +176,27 @@ async function mfaContext(req) {
 }
 
 const withNext = (path, next) => (next ? `${path}?next=${encodeURIComponent(next)}` : path);
+
+/**
+ * End this session and send the person to sign in again with their password. A
+ * re-check lock on the session is left to run out by itself: requests already in
+ * flight for the same session must still find it locked.
+ */
+async function endSessionToLogin(req, res) {
+  await destroy(req);
+  clearSessionCookies(res);
+  return res.redirect(303, '/login');
+}
+
+/**
+ * GET /mfa or /mfa/recovery for a password-only field session ('reauth'). A GET must not
+ * end a session: any site could link or redirect a signed-in phone here and sign it
+ * out. They go back to their home page still signed in; only a POST (with its CSRF
+ * check) ends the session.
+ */
+function reauthHome(req, res) {
+  return res.redirect(303, destinationFor(req.user, null));
+}
 
 // ---------------------------------------------------------------------------------
 // Rendering (every visible word comes from src/content/pages/auth.js)
@@ -189,7 +239,11 @@ const loginSchema = z.object({
 });
 
 router.get('/login', async (req, res) => {
-  if (req.user) return res.redirect(303, destinationFor(req.user, req.query.next));
+  if (req.user) {
+    const destination = destinationFor(req.user, req.query.next, req);
+    if (req.session?.flash) await save(req);
+    return res.redirect(303, destination);
+  }
   return renderLogin(res, { next: safeNext(req.query.next) ?? '', signedOut: req.query.signed_out === '1' });
 });
 
@@ -218,12 +272,14 @@ const codeSchema = z.object({ code: z.string().max(40).default(''), next: z.stri
 router.get('/mfa', async (req, res) => {
   const ctx = await mfaContext(req);
   if (!ctx) return res.redirect(303, '/login');
+  if (ctx.mode === 'reauth') return reauthHome(req, res);
   return ctx.stage === 'enrol' ? renderEnrol(req, res, ctx) : renderVerify(res, ctx);
 });
 
 router.post('/mfa', signInLimit, async (req, res) => {
   const ctx = await mfaContext(req);
   if (!ctx) return res.redirect(303, '/login');
+  if (ctx.mode === 'reauth') return endSessionToLogin(req, res);
   const { code } = codeSchema.safeParse(req.body ?? {}).data ?? { code: '' };
 
   if (ctx.stage === 'enrol') {
@@ -237,15 +293,28 @@ router.post('/mfa', signInLimit, async (req, res) => {
 
     const codes = await users.enableMfa(ctx.user.id, enrol.secretEnc, req, { step });
     delete req.session.mfaEnrol;
-    let destination;
-    if (ctx.mode === 'signin') {
-      destination = await completeSignIn(req, ctx.user, ctx.via === 'invite' ? 'invite+code' : 'password+code', { mfa: true, next: ctx.next });
-    } else {
-      req.session.mfaAt = Date.now();
-      destination = destinationFor(ctx.user, ctx.next);
-    }
+    // Set-up happens only in a pending sign-in, after the password (mfaContext).
+    const destination = await completeSignIn(req, ctx.user, ctx.via === 'invite' ? 'invite+code' : 'password+code', { mfa: true, next: ctx.next });
     // Shown in this response, never stored: the codes exist in plain text only here.
     return render(res, 'recovery-codes', 'auth.recovery_codes.title', { codes, destination });
+  }
+
+  // A signed-in person confirming their code again: counted per session, never against
+  // the account, so no one else's failures can block it (services/users.js).
+  if (ctx.mode === 'recheck') {
+    const attempt = users.startRecheck(req);
+    if (!attempt.allowed) return endSessionToLogin(req, res);
+    if (!(await users.verifyUserTotp(ctx.user.id, code))) {
+      const { endSession } = await users.failRecheck(ctx.user.id, req, 'wrong sign-in code (re-check)', attempt);
+      if (endSession) return endSessionToLogin(req, res);
+      return renderVerify(res, ctx, { error: 'auth.mfa.error', status: 401 });
+    }
+    users.clearRecheck(req);
+    await users.clearFailures(ctx.user.id);
+    req.session.mfaAt = Date.now();
+    const destination = destinationFor(ctx.user, ctx.next, req);
+    await save(req);
+    return res.redirect(303, destination);
   }
 
   // The try is counted before the code is checked (services/users.js startAttempt), so
@@ -256,21 +325,16 @@ router.post('/mfa', signInLimit, async (req, res) => {
     return renderVerify(res, ctx, { error: 'auth.login.error', status: 401 });
   }
   if (!(await users.verifyUserTotp(ctx.user.id, code))) {
-    await users.failAttempt(ctx.user.id, req, ctx.mode === 'recheck' ? 'wrong sign-in code (re-check)' : 'wrong sign-in code', attempt);
+    await users.failAttempt(ctx.user.id, req, 'wrong sign-in code', attempt);
     return renderVerify(res, ctx, { error: 'auth.mfa.error', status: 401 });
   }
-  if (ctx.mode === 'signin') {
-    return res.redirect(303, await completeSignIn(req, ctx.user, ctx.via === 'invite' ? 'invite+code' : 'password+code', { mfa: true, next: ctx.next }));
-  }
-  await users.clearFailures(ctx.user.id);
-  req.session.mfaAt = Date.now();
-  await save(req);
-  return res.redirect(303, destinationFor(ctx.user, ctx.next));
+  return res.redirect(303, await completeSignIn(req, ctx.user, ctx.via === 'invite' ? 'invite+code' : 'password+code', { mfa: true, next: ctx.next }));
 });
 
 router.get('/mfa/recovery', async (req, res) => {
   const ctx = await mfaContext(req);
   if (!ctx) return res.redirect(303, '/login');
+  if (ctx.mode === 'reauth') return reauthHome(req, res);
   if (ctx.stage === 'enrol') return res.redirect(303, withNext('/mfa', ctx.mode === 'recheck' ? ctx.next : null));
   return renderRecovery(res, ctx);
 });
@@ -278,23 +342,33 @@ router.get('/mfa/recovery', async (req, res) => {
 router.post('/mfa/recovery', signInLimit, async (req, res) => {
   const ctx = await mfaContext(req);
   if (!ctx) return res.redirect(303, '/login');
+  if (ctx.mode === 'reauth') return endSessionToLogin(req, res);
   if (ctx.stage === 'enrol') return res.redirect(303, '/mfa');
   const { code } = codeSchema.safeParse(req.body ?? {}).data ?? { code: '' };
 
-  const attempt = await users.startAttempt(ctx.user.id);
+  // Sign-in: the account-wide code lock. Re-check: this session's own count (see /mfa).
+  const recheck = ctx.mode === 'recheck';
+  const attempt = recheck ? users.startRecheck(req) : await users.startAttempt(ctx.user.id);
   if (!attempt.allowed) {
+    if (recheck) return endSessionToLogin(req, res);
     await users.refusedAttempt(ctx.user.id, req);
     return renderRecovery(res, ctx, { error: 'auth.login.error', status: 401 });
   }
   const result = await users.useRecoveryCode(ctx.user.id, code, req);
   if (!result.ok) {
-    await users.failAttempt(ctx.user.id, req, 'wrong recovery code', attempt);
+    if (recheck) {
+      const { endSession } = await users.failRecheck(ctx.user.id, req, 'wrong recovery code (re-check)', attempt);
+      if (endSession) return endSessionToLogin(req, res);
+    } else {
+      await users.failAttempt(ctx.user.id, req, 'wrong recovery code', attempt);
+    }
     return renderRecovery(res, ctx, { error: 'auth.mfa_recovery.error', status: 401 });
   }
   let destination;
   if (ctx.mode === 'signin') {
     destination = await completeSignIn(req, ctx.user, 'password+recovery_code', { mfa: true, next: ctx.next });
   } else {
+    users.clearRecheck(req);
     await users.clearFailures(ctx.user.id);
     req.session.mfaAt = Date.now();
     destination = destinationFor(ctx.user, ctx.next);
@@ -377,8 +451,9 @@ router.post('/logout', async (req, res) => {
     if (everywhere) await users.signOutEverywhere(req.user.id, req);
     else await audit(req, { action: 'auth.logout', entityType: 'user', entityId: req.user.id });
   }
+  users.clearRecheck(req);
   await destroy(req);
-  res.clearCookie('srca.sid', { path: '/' });
+  clearSessionCookies(res);
   // The field app signs out with fetch and handles the answer itself (§10.10).
   if (req.get('X-SRCA-Client') === 'field' || req.accepts(['html', 'json']) === 'json') return res.status(204).end();
   return res.redirect(303, '/login?signed_out=1');

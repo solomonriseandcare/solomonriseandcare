@@ -322,7 +322,7 @@ const STATE_RE = new RegExp(`:(${STATE_PSEUDOS.join('|')})(?![\\w-])`, 'g');
 // Keyboard focus puts all three focus states on at once (the element, and :focus-within
 // on its ancestors), so they form one state.
 const stateGroup = (s) => (s.startsWith('focus') ? 'focus' : s === 'user-invalid' ? 'invalid' : s);
-const PSEUDO_ELEMENT_RE = /::?(before|after|placeholder|marker|selection|backdrop|first-line|first-letter|-webkit-[a-z-]+|-moz-[a-z-]+)$/;
+const PSEUDO_ELEMENT_RE = /::?(before|after|placeholder|marker|selection|backdrop|first-line|first-letter|file-selector-button|-webkit-[a-z-]+|-moz-[a-z-]+)$/;
 const PSEUDO_KIND = { before: 'before', after: 'after', placeholder: 'placeholder', '-webkit-progress-bar': 'progress-bar', '-webkit-progress-value': 'progress-value', '-webkit-input-placeholder': 'placeholder' };
 
 /** a·10⁶ + b·10³ + c, so specificities compare as numbers. */
@@ -1160,7 +1160,7 @@ function refsFor(rules, origin, order) {
 // cascade can't see: the skip links sit at the top of the page, over the dark top bar
 // (site.css and admin.css say so where they give them a lagoon ring, §6.4), not over
 // the light <body> that is their parent.
-const POSITIONED_OVER = [{ selector: 'a.skip-link', over: 'header.site-top, header.admin-topbar' }];
+const POSITIONED_OVER = [{ selector: 'a.skip-link', over: 'header.site-top, .admin-sidebar' }];
 let lastCascade = null;
 let totalPairs = 0;
 
@@ -1240,6 +1240,8 @@ test('the stylesheets carry §6.4’s palette exactly', async () => {
     '--r': '18px',
     '--accent': 'var(--coral)',
   };
+  // The admin redesign's cards use the prototype's smaller corner (admin-shell.md §12.1).
+  const ADMIN_R = '14px';
   for (const file of ['public/css/site.css', 'public/css/admin.css', 'public/field/field.css']) {
     const rules = parseCss(readFileSync(path.join(ROOT_DIR, file), 'utf8'), file);
     const root = new Map(rules.filter((r) => r.selectorText === ':root' && !r.media.length).flatMap((r) => r.decls.map((d) => [d.prop, d.value.toLowerCase()])));
@@ -1248,7 +1250,7 @@ test('the stylesheets carry §6.4’s palette exactly', async () => {
       // the offline field app never loads; its stylesheet keeps its own copy of the
       // palette, and needs --accent only if it uses it.
       if (name === '--accent' && file.startsWith('public/field/') && !root.has(name) && !/var\(--accent\b/.test(readFileSync(path.join(ROOT_DIR, file), 'utf8'))) continue;
-      assert.equal(root.get(name), value, `${file} ${name}`);
+      assert.equal(root.get(name), name === '--r' && file === 'public/css/admin.css' ? ADMIN_R : value, `${file} ${name}`);
     }
   }
   // The §6.4 pairs the spec names, as numbers, so a palette change shows up here first.
@@ -1373,12 +1375,12 @@ test('every public page: every colour pair meets WCAG AA, and coral is never sma
   assert.equal(summarise(publicFailures), '', 'every pair on the public site meets its target');
 });
 
-test('every admin screen reachable from the top bar: every colour pair meets WCAG AA', async () => {
+test('every admin screen reachable from the sidebar: every colour pair meets WCAG AA', async () => {
   const { cookie } = await signedInCookie(['admin']);
   const get = (p) => request.get(p).set('Cookie', cookie);
-  // /admin redirects to the landing screen (DECISIONS §62); crawl from there.
-  const home = await get('/admin/review').expect(200);
-  const queue = ['/admin/review', ...parse(home.text).querySelectorAll('[data-admin-area]').map((a) => a.getAttribute('href'))];
+  // /admin is the Dashboard; crawl from there.
+  const home = await get('/admin').expect(200);
+  const queue = ['/admin', ...parse(home.text).querySelectorAll('[data-admin-area]').map((a) => a.getAttribute('href'))];
   const seen = new Set();
   const patternOf = (p) => p.replace(/\?.*$/, '').replace(/\/\d+(?=\/|$)/g, '/:id');
   let count = 0;
@@ -1403,12 +1405,11 @@ test('every admin screen reachable from the top bar: every colour pair meets WCA
 });
 
 test('the field app shell, with the words app.js puts in it: every colour pair meets WCAG AA', async () => {
-  // The field app (§10) is used outdoors on low-cost phones and has its own stylesheet
-  // and its own copy of the palette. Its screens are drawn in the browser by ui.js, so
-  // only the shell the server sends (top bar, tabs, sync banner, update bar, dialogs) can
-  // be cascaded here; the rules that carry both colours (cards, badges, buttons, the
-  // banner's states) are checked on their own in the next test, and the drawn screens
-  // are left to axe in a real browser.
+  // The field app (brief §1) is used outdoors on low-cost phones and has its own
+  // stylesheet and its own copy of the palette. Its screens are drawn in the browser by
+  // the screen modules, so only the shell the server sends (top bar, sync banner, update
+  // bar, dialogs) can be cascaded here, in its three looks (plain, high contrast, large
+  // text); the drawn screens are checked in the next test from a captured copy.
   const res = await request.get('/field/').expect(200);
   const { t: say } = await import('../../public/field/strings.js');
   const escape = (words) => words.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -1416,79 +1417,95 @@ test('the field app shell, with the words app.js puts in it: every colour pair m
   // signed-out one carries a link and the waiting ones a button.
   const BANNERS = [
     ['none', null],
-    ['offline', { text: say('banner.offlineEmpty') }],
-    ['sending', { text: say('banner.sending') }],
+    ['offline', { text: say('banner.offline') }],
     ['wifi', { text: say('banner.wifi', { count: 2 }), action: say('banner.sendNow') }],
-    ['retrying', { text: say('banner.retryingSoon'), action: say('banner.syncNow') }],
-    ['error', { text: say('banner.errors', { count: 1 }) }],
-    ['waiting', { text: say('banner.waiting', { saved: say('count.posts', { count: 3 }) }), action: say('banner.syncNow') }],
-    ['done', { text: say('banner.done', { time: '10:42' }) }],
-    ['signed-out', { text: say('banner.signedOut'), link: '/login' }],
+    ['retrying', { text: say('banner.retrying', { wait: say('wait.minutes', { count: 2 }) }), action: say('banner.syncNow') }],
+    ['error', { text: say('banner.errors', { count: 1 }), link: '#contact', linkText: say('banner.contact') }],
+    ['signed-out', { text: say('banner.signedOut'), link: '/login', linkText: say('banner.signIn') }],
     ['forbidden', { text: say('banner.forbidden') }],
+    ['storage-low', { text: say('banner.storageLow') }],
+    ['storage-full', { text: say('banner.storageFull') }],
   ];
   let shell;
-  for (const [state, banner] of BANNERS) {
+  const LOOKS = [[], ['hc'], ['fs-l']];
+  for (const [state, banner] of BANNERS) for (const look of LOOKS) {
+    if (look.length && state !== 'none' && state !== 'signed-out' && state !== 'wifi') continue;
     const doc = parse(res.text, { comment: false, blockTextElements: { script: true, style: true } });
+    for (const c of look) doc.querySelector('html').classList.add(c);
+    // As app.js does once someone is signed in: the top bar shows.
+    doc.querySelector('#topbar')?.removeAttribute('hidden');
+    doc.querySelector('#back')?.removeAttribute('hidden');
+    doc.querySelector('#title')?.set_content(escape(say('title.projects')));
     // As app.js does on start: every data-t element gets its words (strings.js, §10.12).
     for (const el of doc.querySelectorAll('[data-t]')) el.set_content(escape(say(el.getAttribute('data-t'))));
     for (const el of doc.querySelectorAll('[data-t-aria]')) el.setAttribute('aria-label', say(el.getAttribute('data-t-aria')));
     // The other slots app.js fills from its state, with typical words.
-    const fill = { 'confirm-title': say('app.name'), 'confirm-message': say('app.opening'), 'confirm-no': say('nav.home'), 'confirm-yes': say('sync.label'), badge: '3', toast: say('app.opening') };
+    const fill = { 'confirm-title': say('signout.title'), 'confirm-message': say('signout.waiting', { count: 3 }), 'confirm-no': say('signout.cancel'), 'confirm-yes': say('signout.confirm'), badge: '3', toast: say('form.saved') };
     for (const [id, words] of Object.entries(fill)) doc.querySelector(`#${id}`)?.set_content(escape(words));
     const el = doc.querySelector('#banner');
     el.setAttribute('data-state', state);
     if (banner) {
       el.classList.remove('is-empty');
-      doc.querySelector('#banner-text').set_content(banner.link ? `<a href="${banner.link}">${escape(banner.text)}</a>` : escape(banner.text));
+      doc.querySelector('#banner-text').set_content(banner.link ? `${escape(banner.text)} <a href="${banner.link}">${escape(banner.linkText)}</a>` : escape(banner.text));
       if (banner.action) doc.querySelector('#banner-action').set_content(escape(banner.action));
       else doc.querySelector('#banner-action').remove();
     }
-    const cascade = await checkHtml(`/field/ (banner: ${state})`, doc.toString(), { jsStates: [true] });
+    const cascade = await checkHtml(`/field/ (banner: ${state}${look.length ? `, ${look.join(' ')}` : ''})`, doc.toString(), { jsStates: [true] });
     shell ??= cascade;
   }
   assert.ok(shell.pairsChecked > 10, `${shell.pairsChecked} pairs checked in the field app shell`);
-  assert.equal(probe(shell, '.tab[data-tab="home"]').bg, '#041e26', 'the tabs sit on the dark top bar');
+  assert.equal(probe(shell, '#title').bg, '#041e26', 'the title sits on the dark top bar');
   const fieldFailures = failures.filter((f) => f.page.startsWith('/field'));
   assert.equal(summarise(fieldFailures), '', 'every pair in the field app shell meets its target');
 });
 
 test('the field app screens app.js draws: every colour pair, focus ring and field edge meets WCAG AA', async (t) => {
-  // The screens themselves (Home, Projects, a project with a check-in ticked and a
-  // photo, the consent sheet with its errors, the Write sheet) are drawn in the browser,
-  // so their HTML comes from a copy captured from the running app
-  // (contrast-field-screens.html), put into the shell the server sends. This is what
-  // checks the field app's buttons, chips, check-in boxes, progress bars, number and
-  // text boxes and their focus rings, which the shell alone doesn't have.
+  // The screens themselves (brief §1: Projects, a project, the map, the Entry form with
+  // its problems, Photos, Story, an entry in full, To do, Your entries, Settings,
+  // Contact us, the Menu and the Add entry sheet) are drawn in the browser, so their
+  // HTML comes from a copy captured from the running app (contrast-field-screens.html),
+  // put into the shell the server sends, plain and in high contrast. This is what checks
+  // the field app's cards, pills, status marks, buttons, chips, number and text boxes
+  // and their focus rings, which the shell alone doesn't have.
   const fixture = readFileSync(path.join(ROOT_DIR, 'tests', 'api', 'contrast-field-screens.html'), 'utf8').replace(/<!--[\s\S]*?-->/, '');
   // A stale copy: every class in it must still be drawn by the app or styled by field.css.
-  const source = ['public/field/app.js', 'public/field/ui.js', 'public/field/field.css'].map((f) => readFileSync(path.join(ROOT_DIR, f), 'utf8')).join('\n');
+  const source = ['app.js', 'ui.js', 'icons.js', 'screens-projects.js', 'screens-forms.js', 'screens-menu.js', 'location.js', 'satmap.js', 'field.css', 'satmap.css']
+    .map((f) => readFileSync(path.join(ROOT_DIR, 'public', 'field', f), 'utf8'))
+    .join('\n');
   const classes = new Set([...fixture.matchAll(/class="([^"]+)"/g)].flatMap((m) => m[1].split(/\s+/)));
   // Modifiers are often built from a value (`mark--${mark}`), so for those the block
   // and its "--" are enough.
   const known = (c) => source.includes(c) || (c.includes('--') && source.includes(`${c.split('--')[0]}--`));
-  assert.deepEqual([...classes].filter((c) => !known(c)), [], 'every class in the captured screens is still in app.js, ui.js or field.css');
+  assert.deepEqual([...classes].filter((c) => !known(c)), [], 'every class in the captured screens is still drawn by the field app or styled by field.css / satmap.css');
 
   const res = await request.get('/field/').expect(200);
   const { t: say } = await import('../../public/field/strings.js');
   const escape = (words) => words.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-  const doc = parse(res.text, { comment: false, blockTextElements: { script: true, style: true } });
-  for (const el of doc.querySelectorAll('[data-t]')) el.set_content(escape(say(el.getAttribute('data-t'))));
+  const IDS = ['screen-projects', 'screen-project', 'screen-map', 'screen-entry', 'screen-photos', 'screen-story', 'screen-detail', 'screen-todo', 'screen-mine', 'screen-settings', 'screen-contact', 'menu', 'add-sheet'];
   const screens = parse(fixture, { comment: false });
-  for (const id of ['screen-home', 'screen-projects', 'screen-project', 'consent-sheet', 'write-sheet']) {
-    const drawn = screens.querySelector(`#${id}`);
-    assert.ok(drawn, `the captured screens include #${id}`);
-    doc.querySelector(`#${id}`).replaceWith(drawn.toString());
-  }
+  let pairs = 0;
   const before = failures.length;
-  const cascade = await checkHtml('/field/ (drawn screens)', doc.toString(), { jsStates: [true] });
-  t.diagnostic(`${cascade.pairsChecked} pairs checked in the drawn field screens`);
-  assert.ok(cascade.pairsChecked > 100, `${cascade.pairsChecked} pairs checked in the drawn field screens`);
-  assert.ok(cascade.doc.querySelector('#screen-project .metric__input') && cascade.doc.querySelector('#consent-sheet .field__input'), 'the number and text boxes are there to check');
+  for (const look of [[], ['hc']]) {
+    const doc = parse(res.text, { comment: false, blockTextElements: { script: true, style: true } });
+    for (const c of look) doc.querySelector('html').classList.add(c);
+    for (const el of doc.querySelectorAll('[data-t]')) el.set_content(escape(say(el.getAttribute('data-t'))));
+    doc.querySelector('#topbar')?.removeAttribute('hidden');
+    for (const id of IDS) {
+      const drawn = screens.querySelector(`#${id}`);
+      assert.ok(drawn, `the captured screens include #${id}`);
+      doc.querySelector(`#${id}`).replaceWith(drawn.toString());
+    }
+    const cascade = await checkHtml(`/field/ (drawn screens${look.length ? ', high contrast' : ''})`, doc.toString(), { jsStates: [true] });
+    pairs += cascade.pairsChecked;
+    assert.ok(cascade.doc.querySelector('#screen-entry .stepper__input') && cascade.doc.querySelector('#screen-contact textarea'), 'the number and text boxes are there to check');
+  }
+  t.diagnostic(`${pairs} pairs checked in the drawn field screens`);
+  assert.ok(pairs > 150, `${pairs} pairs checked in the drawn field screens`);
   assert.equal(summarise(failures.slice(before)), '', 'every pair in the drawn field screens meets its target');
 });
 
 test('rules no rendered page uses are still checked when they carry both colours (or are field app text), and nothing went unread', async (t) => {
-  const stateless = [...allAuthorRefs].filter((r) => !usedRefs.has(r) && /^(public\/)?(css\/(site|admin|editor)|field\/field)\.css$/.test(r.rule.file));
+  const stateless = [...allAuthorRefs].filter((r) => !usedRefs.has(r) && /^(public\/)?(css\/(site|admin|admin-[a-z]+|editor)|field\/(field|satmap))\.css$/.test(r.rule.file));
   const own = [];
   const unplaced = new Set();
   // The field app's screens are drawn by ui.js, so its text-only rules never meet a

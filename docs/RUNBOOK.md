@@ -35,7 +35,7 @@ CloudShell (in the console, signed in with an administrator role), after
 | `GET /api/health/deep` | Signed-in admins only. The database answers, and the client address and protocol the app sees (the proxy setting is right when `client.ip` is your own public address and `client.protocol` is `https`). | Open it in the browser while signed in as an admin. Checked on the preview 2026-12-01: `client.ip` was the admin's own public address and `client.protocol` was `https`, so `TRUST_PROXY_HOPS` = 2 (load balancer, then nginx) is right. |
 | Beanstalk environment health | `Green` / `Ok` when every instance passes. | `infra/README.md` step (g), first block. |
 | Instances | Health, Availability Zone and causes per instance. | Step (g), second block, item 5. |
-| Whole site, read-only | 11 GETs: health, the main public pages, sign-in, the public APIs, the field app, and the admin redirect. | `BASE_URL=https://solomonriseandcare.org node ~/srca/scripts/smoke.mjs` → `All 11 checks passed.` |
+| Whole site, read-only | 11 GETs: health, the main public pages, sign-in, the public APIs, the field app, and the admin redirect. | `BASE_URL="$SITE_URL" node ~/srca/scripts/smoke.mjs` → `All 11 checks passed.` (`SITE_URL` is the environment's `PUBLIC_BASE_URL`, read by `~/srca-vars.sh`: the preview address until launch) |
 | Security groups and network drift | The load balancer and instances carry only `alb-sg` and `app-sg`; the network stack is `IN_SYNC`. | Step (g), block 3. |
 | Email | SES account status, the domain identity, and the sandbox. | Step (g2), block 1. |
 
@@ -46,11 +46,12 @@ Run the smoke test after every deploy (step (k) does) and after any change in AW
 After every deploy, every environment update and every DNS change, on the address the
 public uses (the preview address until launch):
 
-1. **Smoke test.** `BASE_URL=https://solomonriseandcare.org node scripts/smoke.mjs`
-   (from CloudShell: `node ~/srca/scripts/smoke.mjs`) must print
-   `All 11 checks passed.` The deploy block in step (k) runs it against
-   `https://solomonriseandcare.org`, which before launch is the placeholder, so before
-   launch run it again with `BASE_URL=https://preview-rl9vjv.solomonriseandcare.org`.
+1. **Smoke test.** In CloudShell, `source ~/srca-vars.sh && BASE_URL="$SITE_URL" node
+   ~/srca/scripts/smoke.mjs` must print `All 11 checks passed.` `SITE_URL` is the
+   environment's `PUBLIC_BASE_URL`: the preview address until launch, the real domain
+   after it. The deploy block in step (k) runs the same test on the same address, after
+   checking that the environment is `Ready`, `Green` and on the new version label.
+   Before launch never test `https://solomonriseandcare.org`: it is the placeholder.
 2. **Deep health check.** Sign in as an admin and open `/api/health/deep` on the same
    address. The answer looks like
    `{"ok":true,"time":"…","db":{"ok":true,"ms":4},"client":{"ip":"203.0.113.7","protocol":"https"}}`.
@@ -87,12 +88,20 @@ deployment steps.
 |---|---|
 | The site is down right after a deploy | Roll back (below), then read both logs. |
 | Environment not green; `Missing required secrets` or `Invalid configuration` in `web.stdout.log` | The symptom table in `infra/README.md` step (g). |
-| A warning `CMS blocks in the database that no page declares any more` (count about 132) at every start | Expected since the 2026-12-01 release: website blocks of the pages it removed, kept for their version history. Nothing to do (`infra/DB_INIT.md`, "Applying a migration", step 7). |
+| A warning `CMS blocks in the database that no page declares any more` (count about 172 since the admin and field app redesign; about 131 before it) at every start | Expected: website blocks of the pages and screens earlier releases removed or replaced, kept for their version history. Nothing to do (`infra/DB_INIT.md`, "Applying a migration", step 7). |
+| The deploy block in step (k) stops with `NOT Ready, Green and on …` | The new version did not take over. Read the events it printed and both logs: usually the new instance could not start (`Invalid configuration`, or `The database is missing …` when a migration was not applied) and the old version is still serving. Fix the cause and deploy again; roll back (below) only if the environment is left red or on a mix of versions. |
+| A `db-init --migrate` run waits and prints nothing | A session holds a lock it needs. Do not rely on Ctrl-C (the wait goes on in the database): find and cancel it from a second shell (`infra/DB_INIT.md`, "Before each file, and if one hangs"). Running the file again afterwards is safe. |
 | Pages return 500 but `/api/health` is fine | The database: `/api/health/deep`, then the step (g) table ("Green, but pages return 500"). |
 | Staff or applicants say an email never arrived | `aws logs tail … web.stdout.log --since 1d --filter-pattern '"SES send failed"'`; each attempt is also in the database's `email_log`. Then the SES account status (step (g2), block 1, below) and the recipient's spam folder. |
 | Everyone signed out at once | Expected after `SESSION_SECRET` changes (rotating secrets, below). |
 | The Play app shows an address bar | `twa/README.md`, "If the address bar still shows". |
 | Security group errors when creating or changing the environment | The security group rows of the step (g) table, and "Repairing `app-sg`". |
+| The new version will not start and the log says `The database is missing …` (columns, or `the trigger users.users_set_updated_at of 2026-12-03-users-last-seen-updated-at.sql`) | A migration was not applied before the deploy (`missingColumns()` and `missingTriggers()` in `server.js`; the line names the file for a trigger). The old version usually keeps serving (the deploy block says `NOT Ready, Green and on …`); if not, roll back. Apply the file (`infra/README.md` step (k)0) and deploy again. |
+| Someone can't sign in from a new place (another phone, network or Wi-Fi) though they are sure of the password, and admins got the email "Sign-in alert: many wrong passwords for …" | The account-wide password ceiling (DECISIONS §97): after 30 wrong passwords for one account within 24 hours, counted from the failed sign-ins in Activity history since its last completed sign-in, a password from an address the account has never signed in from is refused without being checked, with the usual sign-in error. Addresses it signed in from before still work. It clears by itself as the failures pass 24 hours, or at the next completed sign-in. An admin cannot reset the count (it is read from the audit log), but can send them a new invite (Team → People → the person → **Send new invite**, which also sets a new password): accepting it is a completed sign-in and clears it. Activity history shows the tries ("Sign-in refused") and one "Account locked after too many wrong tries" row with scope `account` and "Admins emailed" (a second one only if the account signed in and the guessing started again). If that row says "Admin emails held back", every admin had already had 10 of these alerts that hour: the email goes out on a try after the hour (DECISIONS §99). If the person did not make those tries, someone is guessing that password: consider turning on `require_mfa_for_field` (launch checklist). |
+| A field worker says the app shows "You are signed out" (or "This account can't use the field app") and their projects and map are gone | Expected since field app 2.0.3 (DECISIONS §97): when SRCA itself answers that the session has ended (Deactivate, Sign out all devices, a new invite accepted, a password change on another device, the 30-day idle or 90-day limit, or a rollback past the redesign) or that the account lost the field role, the phone clears the downloaded projects, exact points, addresses, history and map key. Posts and drafts waiting to send stay. They sign in again with a signal, and their projects download again and the waiting posts send. Never happens without a signal. For "can't use the field app", check their role in Team → People. |
+| Spending & traffic says "Not connected yet" | Expected until the instance role may call `ce:GetCostAndUsage` and Cost Explorer is on in the account (`infra/README.md` (d2)). Then an admin chooses **Check now**. Nothing else depends on it. |
+| The field app and the admin show only the simple island map, no satellite | `MAP_TILES_URL` is not set (an environment secret, `infra/README.md` (k), the redesign release, item 3), or Esri refuses the key (its allowed referrers must include the site's address; check the ArcGIS account's usage page). Field phones pick up a map set after their version's deploy only with the next field app version (`APP_VERSION`). |
+| Every instance stops at boot with `Invalid configuration: MAP_TILES_URL: …` | The tile URL in `srca/prod/app` is a template `src/config.js` refuses (for example Esri's `{level}/{row}/{col}` form). Remove the option (`aws elasticbeanstalk update-environment --environment-name srca-prod --options-to-remove Namespace=aws:elasticbeanstalk:application:environmentsecrets,OptionName=MAP_TILES_URL`), then set a checked URL with the block in `infra/README.md` (k), the redesign release, item 3. |
 
 ## Deploy and roll back
 
@@ -101,17 +110,54 @@ Step (k) of `infra/README.md`:
 0. If the release adds a file to `db/migrations/`, apply it first with the db-init
    bundle of the same commit (`infra/DB_INIT.md`, "Applying a migration").
 1. On a developer machine, on the commit being released: `npm run zip`.
-2. In CloudShell, **Actions → Upload file** → `dist/srca-web.zip`, unpack it, and paste
-   block f.1 to register a new application version.
-3. Paste the deploy block. It waits for the environment and runs the smoke test.
+2. In CloudShell, **Actions → Upload file** → `dist/srca-web.zip`, unpack it, paste
+   block 0.4 again (it rewrites `~/srca-vars.sh`), and paste block f.1 to register a new
+   application version.
+3. Paste the deploy block. It saves the version label that is live now in
+   `~/srca-rollback-version`, deploys, waits, stops unless the environment is `Ready`,
+   `Green` and on the new label (the wait alone also returns after a failed deploy,
+   with the old version still serving), and runs the smoke test on `$SITE_URL`, the
+   preview address until launch.
 
 Deployments are rolling with an additional batch: a new instance starts first, so the
-site stays up. **Roll back** with the rollback block in step (k): it lists the last
-10 versions and deploys the one you choose. Because migrations follow the
+site stays up. For a few minutes the old and the new instance then serve side by side,
+and one person's requests can reach either version (during the admin and field app
+redesign's deploy, a request that reaches the old instance after the new one has
+renamed the session cookie looks signed out, and a form can be refused). Deploy at a quiet hour,
+tell staff not to work during it, and have field staff sync their phones before it.
+
+**Roll back** with the rollback block in step (k): it lists the last 10 versions and
+deploys the one you choose (Enter takes the label the deploy block saved), then checks
+the environment and runs the smoke test. Because migrations follow the
 backward-compatibility rule in `infra/DB_INIT.md` ("Writing the next migration"), they
 only add what newer code uses, so the older version runs on the migrated database and
 a rollback never needs a database change. A migration that breaks the rule says so in
 its header, and rolling back past it needs the snapshot taken before it.
+
+Rolling back past the admin and field app redesign release (DECISIONS §64 to §91) has
+two costs to tell staff about:
+
+- **Everyone is signed out once.** That release renamed the session cookie to
+  `__Host-srca.sid` (and the form cookie to `__Host-srca.csrf`) and clears the old
+  `srca.sid`; older versions read only `srca.sid`. Staff sign in again; field phones
+  need the password again and keep unsent posts until then. A phone still on field app
+  2.0.3 also clears its downloaded projects, exact points and map key when it hears it
+  is signed out (troubleshooting row "A field worker says the app shows 'You are signed
+  out'"); signing in brings them back. Deploying the redesign again later signs nobody
+  out, until 2027-03-02 (the old cookie's carry-over; launch checklist, "Check the new
+  cookie names").
+- **Data only the newer version shows stays in the database, unused**: field help
+  messages and pictures, Photos entries, contacts' email and phone lists, page views,
+  project goals and indicators. Nothing is lost, only what staff see differs, and it
+  all comes back with the next deploy of the newer version. The settings the migration fixed stay
+  (approval off, `Pacific/Guadalcanal`).
+
+**Restoring the database from the snapshot** is the last resort, only if a migration
+damaged data: `infra/README.md` step (k), "Database restore". It restores the snapshot
+taken before the migration to a new instance and points the app at it, after rolling
+the app back. **Everything written after the snapshot is lost**: inquiries, consents,
+staff edits, and field posts the server had already acknowledged (the phones will not
+send them again). It takes 45 to 60 minutes.
 
 ## Rotating secrets (then restart the app servers)
 
@@ -214,7 +260,8 @@ record on 2026-12-01. It sends no mail, so it can be protected from spoofing wit
 
 ## A lost phone
 
-An admin signs the person out everywhere from **Team → Sign out all devices**, and, if
+An admin signs the person out everywhere from **Team → People → the person → Sign out
+all devices**, and, if
 the phone had their sign-in code app, chooses **Reset sign-in codes**
 ([`docs/ADMIN_GUIDE.md`](ADMIN_GUIDE.md), "Signing out a lost phone"). Posts saved on
 the phone but not yet sent stay on that phone. Nothing in AWS needs to change. If the
@@ -223,7 +270,9 @@ person was the only admin and cannot sign in, run `create-admin` for them
 
 ## A consent withdrawal
 
-Staff record it in **People & consent → Record a withdrawal**
+Staff open the person's consent record (choose their name where the consent is shown: a
+review card's **Covered by**, a story's consent, or an entry's page) and choose **Record
+a withdrawal**
 ([`docs/ADMIN_GUIDE.md`](ADMIN_GUIDE.md), "Recording a consent withdrawal"). One
 transaction hides the person's photos from the website at once, withdraws their
 stories, and moves map pins and website images to another picture; it is audited.
@@ -234,11 +283,11 @@ Nothing in AWS needs to change. Copies in RDS backups age out after 7 days.
 Two checks only people can do, recorded here (spec §22 and Appendix B). Add a row for
 each run, including runs that found problems.
 
-**Live demo on a real phone** (§21.3, steps 1 to 9): a school's monthly photo-and-
-attendance check-in plan, entries saved in airplane mode on a real Android phone, then
+**Live demo on a real phone** (§21.3, steps 1 to 9): a school's monthly check-in line
+with photos and attendance required, entries saved in airplane mode on a real Android phone, then
 sent over a slow connection and arriving exactly once, approved, and shown on the public
-site; an inquiry reaching the CRM with its auto-reply logged; a headline published and
-the CRM exported.
+site; an inquiry reaching Inquiries with its auto-reply logged; a headline published and
+the inquiries downloaded from Data.
 
 | Date | Site and build | Phone (model, Android version, app or browser) | Steps passed | Problems found | Done by |
 |---|---|---|---|---|---|
@@ -264,7 +313,8 @@ together, at a quiet hour.
 - [ ] **SRCA approves the drafts.** The privacy policy and the accessibility statement
       are drafts for SRCA's review (`docs/PRIVACY_POLICY.md` lists the reviewer's
       questions; `docs/ACCESSIBILITY.md`). Publish the approved wording on `/privacy`
-      and `/accessibility` in Website → Edit visually, and clear each page's "Draft for
+      and `/accessibility` in the Website editor (Privacy and Accessibility in its page
+      list), and clear each page's "Draft for
       SRCA review" notice.
 - [ ] **Confirm the headcount.** Once the client-content loader has run, About says
       "About 110 people work with SRCA." (SRCA's deck, team decision, DECISIONS §46;
@@ -274,17 +324,34 @@ together, at a quiet hour.
       `scripts/load-srca-projects.mjs` approved four numbers from SRCA's deck for the
       site: people served, wash stations, local employees and microloans (DECISIONS
       §47). SRCA confirms each one's "What this number means" and counting rule in
-      Numbers we count. The loader also wrote a meaning for SRCA's other numbers (hours
+      Projects → Tags & indicators. The loader also wrote a meaning for SRCA's other numbers (hours
       worked, monthly revenue, progress toward self-sustaining, attendance) but left
       them off the site: each stays off until SRCA confirms its meaning and an admin
       approves it (`docs/ADMIN_GUIDE.md`). Without the loader they are drafts marked
       "Needs SRCA definition".
-- [ ] **Decide `require_mfa_for_field`.** Settings → Security → **Require sign-in
-      codes for field accounts** is off by default (`docs/DECISIONS.md` §44). SRCA
-      decides whether to keep it off; record the decision there.
+- [ ] **Decide `require_mfa_for_field`.** Sign-in codes for field accounts are off by
+      default (`docs/DECISIONS.md` §44), and since the redesign the switch is no longer
+      on the Settings screen (DECISIONS §85). SRCA decides whether to keep it off;
+      record the decision there. To turn codes on, an admin sets
+      `require_mfa_for_field` to true on Data → Tables → Settings (Data → Tables asks
+      for a sign-in code from the last 15 minutes before it shows any rows, DECISIONS
+      §97). Wrong passwords lock per address (DECISIONS §92), and since §97 an
+      account-wide ceiling sits on top: after 30 wrong passwords for one account in 24
+      hours, only addresses it has signed in from before may try its password
+      (troubleshooting row "Someone can't sign in from a new place" above). Below 30, a
+      password-only field account can still be guessed at about 5 tries per address
+      per lock, so turning codes on before the graded run is still recommended.
+- [ ] **Check the new cookie names after the deploy** (DECISIONS §92). Signed in on the
+      live site, the browser's cookies show `__Host-srca.sid` (Secure, HttpOnly,
+      SameSite=Lax, Path=/, no Domain), and a page with a form shows `__Host-srca.csrf`.
+      Old `srca.sid` cookies are carried over until 2027-03-02, so nobody should be
+      signed out. That date is the deploy day plus 90 days, the longest a field session
+      lasts: `LEGACY_COOKIE_UNTIL` in `src/middleware/auth.js` adds 90 days to
+      `HOST_PREFIX_DEPLOYED_ON` (2026-12-02; DECISIONS §97). If the redesign's deploy
+      slips past 2027-01-31, change that constant to the real day before deploying.
 - [ ] **Saved email templates on the production database.** The four university
       applicant emails gained a paragraph in phase 7, but text an admin already saved
-      in Website → Emails is never overwritten by a code change (`docs/DECISIONS.md`
+      in Inquiries → Automatic emails is never overwritten by a code change (`docs/DECISIONS.md`
       §40). Open **University application received**, **Decision on a university
       application**, **Progress report due** and **Progress report reviewed**. If one
       lacks it, add this paragraph by hand after the link and save:
@@ -303,6 +370,50 @@ together, at a quiet hour.
       DECISIONS §62) reads four new nullable columns. Apply
       `db/migrations/2026-12-01-website-image-framing.sql` with `db-init --migrate`
       (`infra/README.md` step (k)0) before deploying it or any later build.
+- [ ] **The admin and field app redesign release** (DECISIONS §64 to §91 and §97;
+      `infra/README.md` step (k), "The admin and field app redesign release", which
+      gives the order): record the state and snapshot; apply the image framing file
+      (if not yet), `db/migrations/2026-12-02-admin-field-redesign.sql` and then
+      `db/migrations/2026-12-03-users-last-seen-updated-at.sql` with `db-init --migrate`,
+      all before deploying it (the new version refuses to start without any of them,
+      the last included); check each real project's indicators (`infra/DB_INIT.md`,
+      "Applying a migration", step 4); set `STAFF_TZ` to
+      `Pacific/Guadalcanal`, and the satellite map key if it exists, before the deploy;
+      deploy (keep the time between the migration and the deploy short, and ask staff
+      not to edit CRM contacts in it: the new version adopts only additions the old one
+      made, not deletions or changed emails; `infra/README.md` (k), rollback);
+      after the first boot run the partners check query in the migration's
+      header (About's partners and Donate's Give online link are copied into the
+      website then). `MAIL_FROM` and `MAIL_REPLY_TO` wait for the contact@ mailbox (next
+      item). Tell staff first: during the deploy someone may look signed out for a
+      moment, and a rollback past it signs everyone out ("Deploy and roll back" above).
+- [ ] **contact@ mailbox.** Julian confirms `contact@solomonriseandcare.org` exists in
+      Google Workspace and receives mail; only then set `MAIL_FROM` and `MAIL_REPLY_TO`
+      to it and apply `db/migrations/2026-12-02-team-inbox.sql` (it sets the team inbox
+      only where none is set): `infra/README.md` step (k), the redesign release, item 9.
+- [ ] **Satellite map key.** Julian creates the ArcGIS Location Platform key (free tier,
+      imagery only, referrers the production and test addresses, a usage alert) and the
+      build session stores it as the `MAP_TILES_URL` environment secret, with the block
+      in `infra/README.md` step (k), the redesign release, item 3: it checks the URL
+      with the app's own `src/config.js` first, because a URL the app refuses stops
+      every instance at boot. Best before the redesign's deploy: field phones keep the
+      field app's security policy from the version they cached, so a key added later
+      reaches them only with the next field app version (`APP_VERSION`). Until then
+      the field app and the admin show the simple island map.
+- [ ] **Cost Explorer.** Julian adds `ce:GetCostAndUsage` to the instance role
+      and turns Cost Explorer on (`infra/README.md` (d2); in the Organizations
+      management account if the console says it is managed there); an admin
+      then chooses **Check now** on Spending & traffic. Decide whether the AWS Budgets
+      alert moves from US$25 to the page's US$70.
+- [ ] **Project progress.** After the redesign every project reads "Ongoing since" its
+      start year (best guesses, DECISIONS §47) until an admin sets a goal. Set each
+      programme's goal or leave it ongoing, confirm the start years, and look over each
+      project's indicators and Required switches. The migration set them from the old
+      check-in rules and added, optional, the numbers already in approved real entries,
+      such as the loader's headline figures (DECISIONS §70, §71, §97).
+- [ ] **Pijin.** SRCA's team checks the field app's Pijin words
+      (`public/field/strings.json`); then set `"draft"` to false and release (DECISIONS
+      §67).
 - [ ] **Run the acceptance checks** above on the release build and record them.
 - [ ] **Field phones have sent everything.** On every phone that uses the field app or
       the demo Android app, the app shows nothing waiting to send. A phone keeps
@@ -311,9 +422,10 @@ together, at a quiet hour.
 
 **The switch**
 
-- [ ] **Check example data is off:** Settings → Website → **Show example data on the
-      website**. `scripts/load-srca-projects.mjs --apply` turned it off (DECISIONS
-      §47); if it is on, turn it off. Then disable the demo seed's accounts (addresses
+- [ ] **Check example data is off.** **Show example data on the website** is no longer
+      on the Settings screen: `scripts/load-srca-projects.mjs --apply` turned it off
+      (DECISIONS §47) and the redesign migration fixes it off (DECISIONS §85). Confirm
+      on Data → Tables → Settings that `show_example_data` is false. Then disable the demo seed's accounts (addresses
       at `example.org`) in **Team**.
 - [ ] **Point the apex at the environment** (`infra/README.md` step (h)). In
       Cloudflare, detach the placeholder Worker `srca-placeholder` from
@@ -322,7 +434,7 @@ together, at a quiet hour.
       (`srca-vo1wmmqf.ap-southeast-2.elasticbeanstalk.com`, `docs/infrastructure.md`),
       and `www` as step (h) describes.
 - [ ] **Change `PUBLIC_BASE_URL`** to `https://solomonriseandcare.org`. The app builds
-      every emailed link (invites, CRM links, the digest, applicants' portal links)
+      every emailed link (invites, inquiry links, the weekly summary, applicants' portal links)
       from it, and sends HSTS for it. In CloudShell:
 
       ```bash
@@ -340,9 +452,11 @@ together, at a quiet hour.
       )
       ```
 
-      It must print `https://solomonriseandcare.org`. (Block f.3 of `infra/README.md`
-      already holds this value, so pasting f.3 later keeps it; f.3 also empties
-      `TWA_SHA256_FINGERPRINTS`, see `twa/README.md`.)
+      It must print `https://solomonriseandcare.org`. From then on `SITE_URL` in
+      `~/srca-vars.sh` is the real domain too, so the smoke tests follow. (Block f.3 of
+      `infra/README.md` already holds this value. Applying the whole f.3 file is still
+      safe only once the contact@ mailbox is confirmed, and f.3 also empties
+      `TWA_SHA256_FINGERPRINTS`, see `twa/README.md`; set single options instead.)
 - [ ] **Check the real domain:** the "Verify" block of `infra/README.md` step (h)
       (HTTP to HTTPS redirect, health, HSTS, `www`), then the post-deploy check above on
       `https://solomonriseandcare.org`. `https://field.solomonriseandcare.org` now

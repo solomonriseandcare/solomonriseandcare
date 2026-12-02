@@ -1,7 +1,7 @@
 // Check-in plans (§21.1 #5, §11.3, §12): the generator is idempotent, v_checkins gives
 // the right state for every case around a fixed "today", progress follows §5.3
-// (completion vs on schedule), and editing a rule changes only future check-ins. Then
-// the /api/admin/checkin-rules API: preview, roles, CSRF, skip, templates.
+// (completion vs on schedule), and editing a rule changes only future check-ins. (The
+// /api/admin/checkin-rules API went with the plan screens, brief 2.13.)
 //
 // "Today" is fixed with the schema's own override (SET LOCAL srca.today, see
 // srca_today() in db/schema.sql) inside a transaction that is always rolled back, so
@@ -12,6 +12,18 @@ import assert from 'node:assert/strict';
 import { createTestApp } from '../helpers/app.js';
 
 const { request, db } = await createTestApp();
+
+// Overdue check-ins that can still be acted on, as the overdue digest and the old Needs
+// review line counted them: tracked check-ins of active projects, example projects
+// left out once example data is hidden.
+const overdueCount = async () =>
+  Number(
+    (
+      await db('v_checkins')
+        .where({ state: 'overdue', is_tracked: true, project_status: 'active' })
+        .first(db.raw('(count(*) filter (where srca_show_example_data() or not project_is_example))::int as n'))
+    ).n,
+  );
 const checkins = await import('../../src/services/checkins.js');
 const { progressFor } = await import('../../src/services/progress.js');
 const { createProject } = await import('../../src/services/projects.js');
@@ -87,6 +99,8 @@ async function addReport(q, project, status, checkinRows) {
       visit_date: '2026-01-01',
       gps_status: 'skipped',
       status,
+      // A sent-back entry always has a reason (field_reports_needs_changes_has_comment).
+      review_comment: status === 'needs_changes' ? 'Please add the date.' : null,
       client_app_version: 'test',
     })
     .returning('id');
@@ -627,18 +641,17 @@ describe('a phone that already holds a check-in', () => {
       assert.equal(c.photosRequired, 0, 'with what it asked for then');
     }
 
-    // DECISIONS §62: Home's "Check-ins overdue" card is Needs review's "Also needs
-    // attention" link now, counted by the same rule.
-    const home = await request.get('/admin/review').set('Cookie', admin.cookie).expect(200);
-    const tile = Number(/data-also="checkins-overdue">(\d+) check-ins? overdue/.exec(home.text)?.[1]);
+    // The overdue count (Needs review's old "Also needs attention" rule, removed with it
+    // in the admin redesign) counts tracked check-ins of active projects.
+    const tile = await overdueCount();
     const overdue = (where) => db('v_checkins').where({ state: 'overdue', project_status: 'active', ...where }).count({ n: '*' }).first().then((r) => Number(r.n));
     assert.equal(tile, await overdue({ is_tracked: true }));
     assert.ok(tile >= (await overdue({ rule_is_active: true })) + missed.length, 'the kept ones are counted');
   });
 
-  test('with example data hidden, example projects leave the overdue count and on-schedule figure, as they leave the digest (§2.3)', async () => {
+  test('with example data hidden, example projects leave the overdue count and on-schedule figure, as they leave the Monday summary (§2.3)', async () => {
     const { overallOnSchedule } = await import('../../src/services/progress.js');
-    const { buildOverdueDigest } = await import('../../src/services/email.js');
+    const { buildWeeklySummary } = await import('../../src/services/notify.js');
     const { clearSettingsCache } = await import('../../src/services/settings.js');
     const today = await checkins.staffToday();
     const daysAgo = (n) => new Date(Date.parse(`${today}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
@@ -655,11 +668,7 @@ describe('a phone that already holds a check-in', () => {
     );
     assert.ok(exampleOverdue >= 3, '20, 13 and 6 days ago');
 
-    const card = async () => {
-      const home = await request.get('/admin/review').set('Cookie', admin.cookie).expect(200);
-      const html = /data-also="checkins-overdue">([^<]*)</.exec(home.text)?.[1] ?? '';
-      return { count: Number(/^(\d+) check-ins? overdue/.exec(html)?.[1]), html };
-    };
+    const card = async () => ({ count: await overdueCount() });
     const shown = await card();
     const onShown = await overallOnSchedule();
     const setExamples = async (on) => {
@@ -670,12 +679,11 @@ describe('a phone that already holds a check-in', () => {
     try {
       const hidden = await card();
       assert.equal(shown.count - hidden.count, exampleOverdue, 'the card leaves the example project out');
-      assert.match(hidden.html, new RegExp(`the list also shows ${exampleOverdue} from example projects`));
       const onHidden = await overallOnSchedule();
       assert.equal(onShown.overdue - onHidden.overdue, exampleOverdue, 'and so does the on-schedule figure');
-      const digest = await buildOverdueDigest();
-      const listed = Math.max(0, ...digest.recipients.map((r) => r.checkinCount));
-      assert.equal(listed, hidden.count, 'the digest lists the check-ins the card counts');
+      const summary = await buildWeeklySummary();
+      const listed = Math.max(0, ...summary.recipients.map((r) => r.counts.checkins));
+      assert.equal(listed, hidden.count, 'the Monday summary lists the check-ins the card counts');
     } finally {
       await setExamples(true);
       await db('projects').where({ id: project.id }).update({ status: 'paused' });
@@ -898,208 +906,5 @@ describe('plain-language sentences', () => {
     const once = checkins.describeRule({ name: 'After photos', entryType: 'visit', schedule: 'once', firstDueOffsetDays: 60, photosRequired: 2, metricIds: [], countsTowardCompletion: true, weight: 2 }, catalog);
     assert.equal(once.sentence, 'Checks in once, 60 days after the project starts, with 2 photos.');
     assert.equal(once.completionText, 'Counts toward project completion (weight 2).');
-  });
-});
-
-// ---------------------------------------------------------------------------------
-// §11.3 /api/admin/checkin-rules
-
-describe('/api/admin/checkin-rules', () => {
-  const people = {};
-  let project;
-  let attendance;
-
-  async function session(roles) {
-    const { id, cookie } = await signedInCookie(roles);
-    const res = await request.get('/api/auth/session').set('Cookie', cookie).expect(200);
-    return { id, cookie, csrf: res.body.csrfToken };
-  }
-  const send = (who, method, url, body) => {
-    const r = request[method](url).set('Cookie', who.cookie);
-    if (method !== 'get') r.set('X-CSRF-Token', who.csrf);
-    return body === undefined ? r : r.send(body);
-  };
-
-  before(async () => {
-    people.admin = await session(['admin']);
-    people.editor = await session(['editor']);
-    people.viewer = await session(['viewer']);
-    people.field = await session(['field']);
-    const today = await checkins.staffToday();
-    const type = await db('project_types').where({ name: 'School / education' }).first();
-    const province = await db('provinces').first();
-    const start = new Date(Date.parse(today) - 45 * 86400e3).toISOString().slice(0, 10);
-    ({ project } = await createProject(
-      { name: `API test ${process.pid}`, projectTypeId: type.id, provinceId: province.id, areaLabel: 'Test area', status: 'active', startDate: start },
-      { user: { id: people.admin.id, roles: ['admin'] } },
-    ));
-    attendance = (await db('metric_definitions').where({ key: 'attendance' }).first()).id;
-  });
-
-  test('preview returns the sentence and the next 3 due dates', async () => {
-    const rule = { name: 'Monthly check-in', entryType: 'visit', schedule: 'monthly', photosRequired: 1, metricIds: [attendance] };
-    const res = await send(people.editor, 'post', '/api/admin/checkin-rules/preview', { rule }).expect(200);
-    assert.equal(res.body.sentence, 'Checks in monthly with a photo and attendance.');
-    assert.equal(res.body.fieldStaffText, 'Monthly check-in — needs 1 photo and attendance.');
-    assert.equal(res.body.nextDueDates.length, 3);
-    assert.equal(res.body.datesFor, 'example', 'a template has no project, so dates are for one starting today');
-    assert.equal(res.body.impact, null);
-
-    assert.equal(res.body.valid, true);
-    const onProject = await send(people.editor, 'post', '/api/admin/checkin-rules/preview', { rule, projectId: project.id }).expect(200);
-    assert.equal(onProject.body.valid, true);
-    assert.equal(onProject.body.datesFor, 'project');
-    assert.match(onProject.body.impact.summary, /^This adds \d+ (upcoming check-ins?|check-ins?, the first due today)\.$/);
-    // A preview writes nothing.
-    assert.equal(await db('project_checkin_rules').where({ project_id: project.id, name: 'Monthly check-in' }).count({ n: '*' }).first().then((r) => Number(r.n)), 1);
-  });
-
-  test('preview answers a half-filled rule with 200 and what it is missing, so the editor logs no error', async () => {
-    const preview = (body) => send(people.editor, 'post', '/api/admin/checkin-rules/preview', body);
-    // What public/js/admin/checkins.js sends on load for a new rule: the name is empty.
-    const fresh = { name: '', entryType: 'visit', schedule: 'monthly', reportRequired: false, countsTowardCompletion: false, metricIds: [] };
-    for (const context of [{}, { projectId: project.id }]) {
-      const res = await preview({ rule: fresh, ...context }).expect(200);
-      assert.equal(res.body.valid, false);
-      assert.equal(res.body.code, 'invalid_input');
-      assert.equal(res.body.message, 'Give this check-in a name.');
-      assert.deepEqual(res.body.fields, [{ path: 'name', message: 'Give this check-in a name.' }]);
-      assert.equal(res.body.sentence, undefined, 'no half-made sentence');
-    }
-    // Any box out of range while typing: the rule's own message for that box.
-    const weight = await preview({ rule: { ...fresh, name: 'Monthly visit', weight: 11 } }).expect(200);
-    assert.equal(weight.body.valid, false);
-    assert.equal(weight.body.fields[0].path, 'weight');
-    // A rule the service refuses as a whole (422) is a half-filled form too.
-    const noEnd = await preview({ rule: { ...fresh, name: 'Monthly milestone', countsTowardCompletion: true }, projectId: project.id }).expect(200);
-    assert.equal(noEnd.body.valid, false);
-    assert.equal(noEnd.body.code, 'completion_needs_end');
-    assert.deepEqual(noEnd.body.fields.map((f) => f.path), ['endDate']);
-    // What isn't about the rule is still an error.
-    const missing = await preview({ rule: { ...fresh, name: 'Monthly visit' }, projectId: 999_999_999 }).expect(404);
-    assert.equal(missing.body.error.code, 'not_found');
-    await preview({ rule: fresh, projectId: 'abc' }).expect(400);
-  });
-
-  test('roles: viewers read, only editors and admins change, field accounts get nothing', async () => {
-    await send(people.viewer, 'get', `/api/admin/checkin-rules?projectId=${project.id}`).expect(200);
-    await send(people.viewer, 'post', '/api/admin/checkin-rules/preview', { rule: {} }).expect(403);
-    const [ruleId] = await db('project_checkin_rules').where({ project_id: project.id }).pluck('id');
-    await send(people.viewer, 'patch', `/api/admin/checkin-rules/${ruleId}`, { name: 'Nope' }).expect(403);
-    await send(people.field, 'get', `/api/admin/checkin-rules?projectId=${project.id}`).expect(403);
-    await request.get(`/api/admin/checkin-rules?projectId=${project.id}`).expect(401);
-  });
-
-  test('changes need the CSRF header', async () => {
-    const [ruleId] = await db('project_checkin_rules').where({ project_id: project.id }).pluck('id');
-    const res = await request.patch(`/api/admin/checkin-rules/${ruleId}`).set('Cookie', people.editor.cookie).send({ name: 'No token' }).expect(403);
-    assert.equal(res.body.error.code, 'csrf_failed');
-  });
-
-  test('lists a project plan with sentences and next dates; PATCH changes only what it names', async () => {
-    const list = await send(people.viewer, 'get', `/api/admin/checkin-rules?projectId=${project.id}`).expect(200);
-    const monthly = list.body.rules.find((r) => r.name === 'Monthly check-in');
-    assert.equal(monthly.description.sentence, 'Checks in monthly with a photo and attendance.');
-    assert.equal(monthly.nextDueDates.length, 3);
-
-    const res = await send(people.editor, 'patch', `/api/admin/checkin-rules/${monthly.id}`, { name: 'Monthly visit' }).expect(200);
-    assert.equal(res.body.rule.name, 'Monthly visit');
-    assert.equal(res.body.rule.photosRequired, 1);
-    assert.deepEqual(res.body.rule.metricIds, [attendance]);
-    assert.equal(res.body.rule.schedule, 'monthly');
-
-    const bad = await send(people.editor, 'patch', `/api/admin/checkin-rules/${monthly.id}`, { weight: 11 }).expect(400);
-    assert.equal(bad.body.error.code, 'invalid_input');
-    await send(people.editor, 'patch', `/api/admin/checkin-rules/${monthly.id}`, { name: 'Old', expectedUpdatedAt: '2001-01-01T00:00:00.000Z' }).expect(409);
-  });
-
-  test('a change of numbers alone is a change of the rule: updated_at moves, so a stale form is refused', async () => {
-    // The numbers live in their own table, and the updated_at trigger fires only when
-    // the rule's row changes (services/checkins.js touchWhen). planAsOf and the review's
-    // "Sent under the earlier plan" compare with this time too.
-    const hours = (await db('metric_definitions').where({ key: 'hours_worked' }).first()).id;
-    const created = await send(people.editor, 'post', '/api/admin/checkin-rules', { projectId: project.id, name: 'Numbers only', entryType: 'visit', schedule: 'monthly' }).expect(201);
-    const first = created.body.rule.updatedAt;
-    const changed = await send(people.editor, 'patch', `/api/admin/checkin-rules/${created.body.rule.id}`, { metricIds: [hours], expectedUpdatedAt: first }).expect(200);
-    assert.deepEqual(changed.body.rule.metricIds, [hours]);
-    assert.ok(new Date(changed.body.rule.updatedAt) > new Date(first), 'updated_at moved');
-    const stale = await send(people.editor, 'patch', `/api/admin/checkin-rules/${created.body.rule.id}`, { metricIds: [], expectedUpdatedAt: first }).expect(409);
-    assert.equal(stale.body.error.code, 'stale_update');
-    // Saving the same numbers again changes nothing, and the time stays.
-    const same = await send(people.editor, 'patch', `/api/admin/checkin-rules/${created.body.rule.id}`, { metricIds: [hours], expectedUpdatedAt: changed.body.rule.updatedAt }).expect(200);
-    assert.equal(same.body.rule.updatedAt, changed.body.rule.updatedAt);
-
-    const type = await db('project_types').where({ name: 'Other' }).first();
-    const template = await send(people.admin, 'post', '/api/admin/checkin-rules/templates', { projectTypeId: type.id, name: 'Template numbers', entryType: 'visit', schedule: 'monthly' }).expect(201);
-    const t1 = template.body.rule.updatedAt;
-    const t2 = await send(people.admin, 'patch', `/api/admin/checkin-rules/templates/${template.body.rule.id}`, { metricIds: [hours], expectedUpdatedAt: t1 }).expect(200);
-    assert.ok(new Date(t2.body.rule.updatedAt) > new Date(t1));
-    await send(people.admin, 'patch', `/api/admin/checkin-rules/templates/${template.body.rule.id}`, { metricIds: [], expectedUpdatedAt: t1 }).expect(409);
-    await send(people.admin, 'delete', `/api/admin/checkin-rules/templates/${template.body.rule.id}`).expect(200);
-    await send(people.editor, 'delete', `/api/admin/checkin-rules/${created.body.rule.id}`).expect(200);
-  });
-
-  test('a repeating completion check-in needs a stop date', async () => {
-    const res = await send(people.editor, 'post', '/api/admin/checkin-rules', {
-      projectId: project.id,
-      name: 'Monthly milestone',
-      entryType: 'visit',
-      schedule: 'monthly',
-      countsTowardCompletion: true,
-    }).expect(422);
-    assert.equal(res.body.error.code, 'completion_needs_end');
-  });
-
-  test('skip needs a reason, is audited, and cannot skip what already has an update', async () => {
-    const row = await db('v_checkins').where({ project_id: project.id }).whereIn('state', ['overdue', 'due', 'upcoming']).orderBy('due_date').first();
-    const noReason = await send(people.editor, 'post', `/api/admin/checkin-rules/checkins/${row.id}/skip`, { reason: '  ' }).expect(400);
-    assert.equal(noReason.body.error.code, 'invalid_input');
-    const ok = await send(people.editor, 'post', `/api/admin/checkin-rules/checkins/${row.id}/skip`, { reason: 'School holiday' }).expect(200);
-    assert.equal(ok.body.state, 'skipped');
-    const audit = await db('audit_log').where({ action: 'checkin.skip', entity_id: String(row.id) }).first();
-    assert.equal(audit.reason, 'School holiday');
-    assert.equal(audit.actor_user_id, people.editor.id);
-    await send(people.editor, 'post', `/api/admin/checkin-rules/checkins/${row.id}/skip`, { reason: 'Again' }).expect(409);
-    const undone = await send(people.editor, 'post', `/api/admin/checkin-rules/checkins/${row.id}/unskip`, {}).expect(200);
-    assert.notEqual(undone.body.state, 'skipped');
-
-    const other = await db('v_checkins').where({ project_id: project.id }).whereIn('state', ['overdue', 'due', 'upcoming']).orderBy('due_date').first();
-    const [report] = await db('field_reports')
-      .insert({ project_id: project.id, entry_type: 'visit', submitted_by: reporter.id, device_created_at: new Date(), visit_date: other.due_date, gps_status: 'skipped', client_app_version: 'test' })
-      .returning('id');
-    await db('field_report_checkins').insert({ report_id: report.id, checkin_id: other.id });
-    const refused = await send(people.editor, 'post', `/api/admin/checkin-rules/checkins/${other.id}/skip`, { reason: 'Too late' }).expect(409);
-    assert.equal(refused.body.error.code, 'has_update');
-  });
-
-  test('templates: add, change and remove a template check-in', async () => {
-    const type = await db('project_types').where({ name: 'Other' }).first();
-    const created = await send(people.admin, 'post', '/api/admin/checkin-rules/templates', {
-      projectTypeId: type.id,
-      name: 'Quarterly photo',
-      entryType: 'visit',
-      schedule: 'quarterly',
-      photosRequired: 1,
-    }).expect(201);
-    assert.equal(created.body.rule.description.sentence, 'Checks in every 3 months with a photo.');
-    const changed = await send(people.admin, 'patch', `/api/admin/checkin-rules/templates/${created.body.rule.id}`, { photosRequired: 2 }).expect(200);
-    assert.equal(changed.body.rule.photosRequired, 2);
-    assert.equal(changed.body.rule.schedule, 'quarterly');
-    const list = await send(people.viewer, 'get', `/api/admin/checkin-rules/templates?projectTypeId=${type.id}`).expect(200);
-    assert.ok(list.body.projectTypes[0].rules.some((r) => r.id === created.body.rule.id));
-    await send(people.admin, 'delete', `/api/admin/checkin-rules/templates/${created.body.rule.id}`).expect(200);
-    assert.equal(await db('checkin_template_rules').where({ id: created.body.rule.id }).first(), undefined);
-  });
-
-  test('apply-template replaces the plan with a fresh copy of the type’s template', async () => {
-    const type = await db('project_types').where({ id: project.projectTypeId }).first();
-    const templateCount = Number((await db('checkin_template_rules').where({ project_type_id: type.id }).count({ n: '*' }).first()).n);
-    const res = await send(people.editor, 'post', `/api/admin/checkin-rules/projects/${project.id}/apply-template`, {}).expect(200);
-    assert.equal(res.body.copied, templateCount);
-    const active = await db('project_checkin_rules').where({ project_id: project.id, is_active: true }).pluck('name');
-    assert.equal(active.length, templateCount);
-    assert.ok(active.includes('Monthly check-in'), 'the renamed rule was replaced by the template’s');
-    const audit = await db('audit_log').where({ action: 'checkin_plan.apply_template', entity_id: String(project.id) }).first();
-    assert.ok(audit);
   });
 });

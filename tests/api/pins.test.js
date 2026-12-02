@@ -1,21 +1,25 @@
-// Map pins (§21.1 #7, §9.5, §11.1, §11.3): the public pins API and its gate, coordinate
-// rounding and bounds, ETag/304, and the pin editor's API (who may do what, conflicts,
-// the publish rules, approval, versions, order, removal) plus the Approvals section.
+// Map pins (§21.1 #7, §9.5, §11.1): the public pins API and its gate, coordinate
+// rounding and bounds, ETag/304, and the pin services (conflicts, the publish rules,
+// versions, order, removal), plus the project page's Featured switch (brief 2.3.7:
+// published at once, hidden publicly until the project has an approved entry).
 //
 // Every project and pin here is made by the test (no demo data), so each assertion is
-// about exactly the rows it set up. Pins are created through the admin API wherever
-// the API can make them, so the tests exercise the same path the editor uses.
+// about exactly the rows it set up. The pin editor's HTTP API (/api/admin/map-pins)
+// went with Map & featured projects (brief 2.13); `send` below calls the same
+// services with the same inputs and answers in the API's shape, so these tests keep
+// pinning the rules the services own. There is no approval queue any more.
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createTestApp } from '../helpers/app.js';
 import { signedInCookie } from '../helpers/auth.js';
+import { ZodError } from 'zod';
 
 const { request, db } = await createTestApp();
 const { setSetting } = await import('../../src/services/settings.js');
-const approvals = await import('../../src/services/approvals.js');
 const pinsService = await import('../../src/services/pins.js');
+const { HttpError } = await import('../../src/middleware/errors.js');
 
 const people = {};
 
@@ -25,7 +29,41 @@ async function session(roles) {
   return { id, cookie, csrf: res.body.csrfToken, roles, user: { id, roles } };
 }
 
+/** What the removed /api/admin/map-pins answered for a call, from the services. */
+async function pinApi(who, method, url, body = {}) {
+  const opts = { user: who.user };
+  const json = (status, value) => ({ status, body: JSON.parse(JSON.stringify(value)) });
+  let m;
+  if (url === '/api/admin/map-pins' && method === 'get') {
+    return json(200, { pins: await pinsService.listPins(), projects: await pinsService.featurableProjects(), permissions: await pinsService.editorPermissions(who.user) });
+  }
+  if (url === '/api/admin/map-pins' && method === 'post') return json(201, await pinsService.createPin(body, opts));
+  if (url === '/api/admin/map-pins/reorder') return json(200, await pinsService.reorderPins(body, opts));
+  if ((m = /^\/api\/admin\/map-pins\/(\d+)$/.exec(url))) {
+    if (method === 'get') return json(200, { pin: await pinsService.getPin(m[1]) });
+    if (method === 'patch') return json(200, await pinsService.updatePin(m[1], body, opts));
+    if (method === 'delete') return json(200, await pinsService.removePin(m[1], body, opts));
+  }
+  if ((m = /^\/api\/admin\/map-pins\/(\d+)\/publish$/.exec(url))) return json(200, await pinsService.publishPin(m[1], body, opts));
+  if ((m = /^\/api\/admin\/map-pins\/(\d+)\/versions$/.exec(url))) return json(200, { versions: await pinsService.pinVersions(m[1]) });
+  if ((m = /^\/api\/admin\/map-pins\/(\d+)\/restore\/(\d+)$/.exec(url))) return json(200, await pinsService.restorePinVersion(m[1], m[2], body, opts));
+  throw new Error(`No pin service for ${method} ${url}`);
+}
+
 const send = (who, method, url, body) => {
+  if (url.startsWith('/api/admin/map-pins')) {
+    const p = pinApi(who, method, url, body).catch((err) => {
+      if (err instanceof HttpError) return { status: err.status, body: { error: { code: err.code, message: err.message, ...(err.details ?? {}) } } };
+      if (err instanceof ZodError) return { status: 400, body: { error: { code: 'invalid_input', message: err.issues[0]?.message } } };
+      throw err;
+    });
+    p.expect = async (code) => {
+      const r = await p;
+      assert.equal(r.status, code, JSON.stringify(r.body));
+      return r;
+    };
+    return p;
+  }
   const r = request[method](url).set('Cookie', who.cookie);
   if (method !== 'get') r.set('X-CSRF-Token', who.csrf);
   return body === undefined ? r : r.send(body);
@@ -121,7 +159,6 @@ before(async () => {
 });
 
 after(async () => {
-  await setSetting('require_publish_approval', false, null).catch(() => {});
   await setSetting('show_example_data', true, null).catch(() => {});
 });
 
@@ -386,11 +423,11 @@ describe('a chosen photo needs a description to be published (§8.7)', () => {
     await entry(project.id);
     const photo = await siteImage();
     await db('media').where({ id: photo }).update({ alt_text: '  ' });
-    // A draft may hold it: the description can be added later in Photos & files.
+    // A draft may hold it: the description can be added later, where the photo is chosen.
     const { pin } = await feature(people.admin, project, { photoMediaId: photo, photoConsentConfirmed: true });
     for (const status of ['published', 'in_review']) {
       const refused = await patch(people.admin, pin, { status }).expect(422);
-      assert.deepEqual([refused.body.error.code, refused.body.error.message], ['missing_alt', 'Add a description to this photo in Photos & files before publishing it.']);
+      assert.deepEqual([refused.body.error.code, refused.body.error.message], ['missing_alt', 'Give this photo a description where you choose it before publishing it.']);
     }
     await send(people.admin, 'post', `/api/admin/map-pins/${pin.id}/publish`, { updatedAt: pin.updatedAt }).expect(422);
     assert.ok(!(await publicIds()).includes(pin.id));
@@ -398,43 +435,6 @@ describe('a chosen photo needs a description to be published (§8.7)', () => {
     await db('media').where({ id: photo }).update({ alt_text: 'Students fill cups at the new tank' });
     await patch(people.admin, pin, { status: 'published' }).expect(200);
     assert.ok((await publicIds()).includes(pin.id));
-  });
-});
-
-describe('/api/admin/map-pins: who may do what (§4, §11.3)', () => {
-  let pin;
-  before(async () => {
-    const project = await makeProject();
-    await entry(project.id);
-    pin = (await feature(people.editor, project)).pin;
-  });
-
-  test('visitors 401, field accounts 403, viewers read only', async () => {
-    await request.get('/api/admin/map-pins').expect(401);
-    await send(people.field, 'get', '/api/admin/map-pins').expect(403);
-    const list = await send(people.viewer, 'get', '/api/admin/map-pins').expect(200);
-    assert.ok(Array.isArray(list.body.pins) && Array.isArray(list.body.projects));
-    assert.deepEqual(list.body.permissions, { canEdit: false, canPublish: false, canApprove: false, sendForApproval: false });
-    await send(people.viewer, 'get', `/api/admin/map-pins/${pin.id}`).expect(200);
-    await send(people.viewer, 'get', `/api/admin/map-pins/${pin.id}/versions`).expect(200);
-
-    const project = await makeProject();
-    await send(people.viewer, 'post', '/api/admin/map-pins', { projectId: project.id, cardText: 'x' }).expect(403);
-    await patch(people.viewer, pin, { cardText: 'Viewer words' }).expect(403);
-    await send(people.viewer, 'post', `/api/admin/map-pins/${pin.id}/publish`, {}).expect(403);
-    await send(people.viewer, 'post', '/api/admin/map-pins/reorder', { id: pin.id, move: 1 }).expect(403);
-    await send(people.viewer, 'delete', `/api/admin/map-pins/${pin.id}`).expect(403);
-    await send(people.field, 'patch', `/api/admin/map-pins/${pin.id}`, { updatedAt: pin.updatedAt, cardText: 'x' }).expect(403);
-    assert.equal((await db('map_pins').where({ id: pin.id }).first('deleted_at')).deleted_at, null);
-  });
-
-  test('changes need the CSRF header', async () => {
-    const res = await request.patch(`/api/admin/map-pins/${pin.id}`).set('Cookie', people.editor.cookie).send({ updatedAt: pin.updatedAt, cardText: 'No token' }).expect(403);
-    assert.equal(res.body.error.code, 'csrf_failed');
-  });
-
-  test('only admins send back', async () => {
-    await send(people.editor, 'post', `/api/admin/map-pins/${pin.id}/send-back`, { note: 'No' }).expect(403);
   });
 });
 
@@ -622,84 +622,6 @@ describe('tour order (§9.5 ↑/↓)', () => {
   });
 });
 
-describe('approval before publishing (§4 note 1, §8.5, §9.3)', () => {
-  before(() => setSetting('require_publish_approval', true, null));
-  after(() => setSetting('require_publish_approval', false, null));
-
-  test('an editor’s Publish becomes Send for approval; the admin approves from the inbox', async () => {
-    const project = await makeProject();
-    await entry(project.id);
-    const list = await send(people.editor, 'get', '/api/admin/map-pins').expect(200);
-    assert.equal(list.body.permissions.sendForApproval, true);
-
-    const created = await feature(people.editor, project, { status: 'published' });
-    assert.equal(created.message, 'Sent for approval.');
-    assert.equal(created.pin.status, 'in_review');
-    assert.ok(created.pin.approvalRequestedAt);
-    assert.ok(!(await publicIds()).includes(created.pin.id), 'waiting pins stay off the map');
-
-    // Approvals lists it for admins only.
-    const inbox = await approvals.approvalsFor({ id: people.admin.id, roles: ['admin'] });
-    const section = inbox.find((s) => s.key === 'map_pins');
-    assert.equal(section.label, 'Map pins sent for approval');
-    const item = section.items.find((i) => i.id === created.pin.id);
-    assert.ok(item, 'the waiting pin is listed');
-    assert.equal(item.href, `/admin/map?pin=${created.pin.id}`);
-    assert.ok(!(await approvals.approvalsFor({ id: people.editor.id, roles: ['editor'] })).some((s) => s.key === 'map_pins'));
-
-    // The admin approves (publishes); the request closes.
-    const approved = await send(people.admin, 'post', `/api/admin/map-pins/${created.pin.id}/publish`, {}).expect(200);
-    assert.equal(approved.body.pin.status, 'published');
-    assert.equal(approved.body.pin.approvalRequestedAt, null);
-    assert.ok((await publicIds()).includes(created.pin.id));
-    const after = await approvals.approvalsFor({ id: people.admin.id, roles: ['admin'] });
-    assert.ok(!after.find((s) => s.key === 'map_pins').items.some((i) => i.id === created.pin.id));
-  });
-
-  test('changes to a live pin wait while the live card stays; send back keeps it live', async () => {
-    const project = await makeProject();
-    await entry(project.id);
-    await setSetting('require_publish_approval', false, null);
-    let { pin } = await feature(people.editor, project, { status: 'published' });
-    await setSetting('require_publish_approval', true, null);
-
-    const res = await patch(people.editor, pin, { cardText: 'Waiting words.', status: 'published' }).expect(200);
-    assert.equal(res.body.message, 'Sent for approval.');
-    assert.equal(res.body.pin.status, 'published', 'still live');
-    pin = res.body.pin;
-    const f = (await request.get('/api/public/map-pins')).body.features.find((x) => x.properties.id === pin.id);
-    assert.equal(f.properties.desc, 'Two short sentences about this place.', 'visitors keep the live card');
-
-    await send(people.admin, 'post', `/api/admin/map-pins/${pin.id}/send-back`, { note: '' }).expect(400);
-    const back = await send(people.admin, 'post', `/api/admin/map-pins/${pin.id}/send-back`, { note: 'Shorten it, please.' }).expect(200);
-    assert.equal(back.body.pin.approvalNote, 'Shorten it, please.');
-    assert.equal(back.body.pin.approvalRequestedAt, null);
-    assert.equal(back.body.pin.status, 'published');
-    await send(people.admin, 'post', `/api/admin/map-pins/${pin.id}/send-back`, { note: 'Again' }).expect(409);
-  });
-
-  test('while approval is required, editors can’t reorder the live tour, only drafts', async () => {
-    const all = (await send(people.admin, 'get', '/api/admin/map-pins')).body.pins;
-    const ids = all.map((p) => p.id);
-    const live = all.filter((p) => p.status === 'published').map((p) => p.id);
-    assert.ok(live.length >= 2);
-    // Swap the first two published pins: the order visitors see changes.
-    const swapped = ids.slice();
-    const [i, j] = [ids.indexOf(live[0]), ids.indexOf(live[1])];
-    [swapped[i], swapped[j]] = [swapped[j], swapped[i]];
-    const res = await send(people.editor, 'post', '/api/admin/map-pins/reorder', { ids: swapped });
-    assert.equal(res.status, 403);
-    assert.equal(res.body.error.code, 'approval_required');
-
-    // Moving a draft past others leaves the live order as it was: allowed.
-    const draft = all.find((p) => p.status !== 'published');
-    const moved = ids.filter((id) => id !== draft.id).concat(draft.id);
-    await send(people.editor, 'post', '/api/admin/map-pins/reorder', { ids: moved }).expect(200);
-
-    await send(people.admin, 'post', '/api/admin/map-pins/reorder', { ids: swapped.filter((id) => id !== draft.id).concat(draft.id) }).expect(200);
-  });
-});
-
 describe('Home (§7.10 "First paint")', () => {
   test('#pins-data holds the public pins in tour order', async () => {
     const res = await request.get('/').expect(200);
@@ -721,5 +643,66 @@ describe('Home (§7.10 "First paint")', () => {
     const api = (await request.get('/api/public/map-pins')).body;
     const fc = await pinsService.pinFeatureCollection();
     assert.deepEqual(JSON.parse(JSON.stringify(fc)), api);
+  });
+});
+
+describe('Featured on the home page map (the project page, brief 2.3.7)', () => {
+  const featureFrom = (project, featured, cardText, who = people.editor) =>
+    db.transaction((trx) => pinsService.setProjectFeature(trx, project.id, { featured, cardText }, { user: who.user }));
+
+  test('on: published at once, hidden publicly until the project has an approved entry, then shown', async () => {
+    const project = await makeProject();
+    const out = await featureFrom(project, true, 'A water tank at a family’s own home.');
+    assert.equal(out.live, true);
+    assert.equal(out.waitingForEntry, true);
+    const pin = await db('map_pins').where({ id: out.pinId }).first();
+    assert.equal(pin.status, 'published', 'no approval queue');
+    assert.ok((await pinsService.featuredProjectIds()).has(project.id));
+    assert.ok(!(await publicIds()).includes(out.pinId), 'not on the public map without an approved entry');
+    await entry(project.id);
+    assert.ok((await publicIds()).includes(out.pinId));
+  });
+
+  test('off: back to draft, keeping its card text and place in the tour', async () => {
+    const project = await makeProject();
+    await entry(project.id);
+    const on = await featureFrom(project, true, 'First words.');
+    const before = await db('map_pins').where({ id: on.pinId }).first();
+    const off = await featureFrom(project, false, 'First words.');
+    assert.equal(off.changed, true);
+    const after = await db('map_pins').where({ id: on.pinId }).first();
+    assert.equal(after.status, 'draft');
+    assert.equal(after.tour_order, before.tour_order);
+    assert.equal((await pinsService.projectPin(project.id)).cardText, 'First words.');
+    assert.ok(!(await pinsService.featuredProjectIds()).has(project.id));
+    const again = await featureFrom(project, true, 'Second words.');
+    assert.equal(again.pinId, on.pinId, 'the same pin comes back');
+    assert.equal((await pinsService.projectPin(project.id)).cardText, 'Second words.');
+  });
+
+  test('card text is required, and the project needs a point on the map', async () => {
+    const project = await makeProject();
+    await assert.rejects(featureFrom(project, true, '  '), (err) => err.status === 422 && err.details?.field === 'cardText');
+    const nowhere = await makeProject();
+    await db('projects').where({ id: nowhere.id }).update({ public_lat: null, public_lon: null });
+    await assert.rejects(featureFrom(nowhere, true, 'Somewhere.'), (err) => err.status === 422 && err.details?.field === 'featured');
+    assert.equal(await db('map_pins').where({ project_id: nowhere.id }).first(), undefined);
+  });
+
+  test('viewers cannot feature a project', async () => {
+    const project = await makeProject();
+    await assert.rejects(featureFrom(project, true, 'Words.', people.viewer), (err) => err.status === 403);
+  });
+});
+
+describe('a project with its exact spot (brief 2.3.2)', () => {
+  test('a pin cannot move it: the public point follows the exact one', async () => {
+    const project = await makeProject();
+    await entry(project.id);
+    await db('projects').where({ id: project.id }).update({ exact_lat: -8.771234, exact_lon: 160.704912 });
+    const res = await send(people.editor, 'post', '/api/admin/map-pins', { projectId: project.id, cardText: 'Elsewhere.', lat: -9.43, lon: 159.95 }).expect(422);
+    assert.equal(res.body.error.code, 'location_from_project');
+    const p = await db('projects').where({ id: project.id }).first('public_lat', 'public_lon');
+    assert.deepEqual([p.public_lat, p.public_lon], ['-8.77', '160.70']);
   });
 });

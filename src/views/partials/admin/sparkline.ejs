@@ -1,0 +1,14 @@
+<%#
+  A small bar chart (admin-shell.md §6.6): one bar per value, drawn as SVG (attributes,
+  not inline styles, so the CSP allows it). role="img" with every value in words.
+    include('../../partials/admin/sparkline', { values: [{label, value}], label, height })
+%><%
+  const sv = locals.values ?? [];
+  const h = locals.height ?? 48;
+  const step = 12;
+  const max = Math.max(1, ...sv.map((v) => Number(v.value) || 0));
+  const words = `${locals.label ?? 'Chart'}: ${sv.map((v) => `${v.label} ${new Intl.NumberFormat('en-US').format(Number(v.value) || 0)}`).join(', ')}`;
+%>
+<svg class="sparkline" viewBox="0 0 <%= sv.length * step %> <%= h %>" preserveAspectRatio="none" role="img" aria-label="<%= words %>" focusable="false">
+  <% sv.forEach((v, i) => { const bh = Math.max(2, Math.round(((Number(v.value) || 0) / max) * (h - 2))); %><rect x="<%= i * step + 2 %>" y="<%= h - bh %>" width="8" height="<%= bh %>" rx="2"></rect><% }) %>
+</svg>

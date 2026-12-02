@@ -91,8 +91,19 @@ a month, a fraction of a cent.
 with no SES activity since 1 June 2025, start on the Essentials plan from 21 July 2026:
 $0.16 per 1,000 emails and no monthly fee. The plan can be switched to à la carte
 pricing ($0.10 per 1,000). Volumes: low 200, typical 1,000, high 5,000 emails a month
-(invites, inquiry auto-replies, staff notifications, digests). No attachments ($0.12
-per GB if there were).
+(invites, inquiry auto-replies, staff notifications, the weekly summary). Since the
+admin redesign each email may carry the SRCA logo inline (about 10 KB), a few MB a month
+at most: a fraction of a cent at $0.12 per GB.
+
+**Since the admin and field app redesign (December 2026).** The app reads AWS costs
+from Cost Explorer once a day for the Spending & traffic page, at US$0.01 a call: about
+US$0.30 a month, plus at most one call an hour when an admin chooses Check now
+(DECISIONS §87). The satellite map uses Esri World Imagery on the ArcGIS Location
+Platform's free tier (2 million basemap tiles a month free, then US$0.15 per 1,000);
+SRCA's expected 20,000 to 100,000 tiles a month cost nothing, and the account is kept
+without a payment method (DECISIONS §68). Page views are counted in the app's own
+database at no extra cost. The admin's budget line shows US$70 a month (the brief's
+figure); the AWS Budgets alert is still US$25 until Julian changes it.
 
 **CloudWatch Logs.** The app logs one JSON line per request to stdout and Beanstalk
 streams it, with the nginx and deployment logs, to CloudWatch Logs (14-day retention,

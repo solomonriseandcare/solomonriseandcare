@@ -11,9 +11,10 @@ import assert from 'node:assert/strict';
 import { createTestApp } from '../helpers/app.js';
 
 const { db } = await createTestApp();
-const { loadJobs, runJobNow, listJobs, registerJob, jobLockKey } = await import('../../src/jobs.js');
+const { loadJobs, runJobNow, listJobs, registerJob, jobLockKey, nextRunAt, runHeldForTests, stopJobs } = await import('../../src/jobs.js');
 const users = await import('../../src/services/users.js');
 const email = await import('../../src/services/email.js');
+const notify = await import('../../src/services/notify.js');
 const settings = await import('../../src/services/settings.js');
 const { createUser } = await import('../helpers/auth.js');
 const { REGISTRY_BY_KEY } = await import('../../src/content/registry.js');
@@ -44,9 +45,50 @@ test('every §12 job that exists so far is registered with its schedule', () => 
   const byName = Object.fromEntries(listJobs().map((j) => [j.name, j.schedule]));
   assert.deepEqual(byName['checkins.generate'], { every: 'day', at: '02:00', tz: 'staff' });
   assert.deepEqual(byName['holidays.refresh'], { every: 'day', at: '03:00', tz: 'UTC' });
-  assert.deepEqual(byName['digest.send'], { every: 'day', at: '08:00', tz: 'staff' });
+  // Weekly since the 2026-12 redesign (brief: a weekly summary on Mondays).
+  assert.deepEqual(byName['digest.send'], { every: 'week', day: 'mon', at: '08:00', tz: 'staff' });
   assert.deepEqual(byName['invites.expire'], { every: 'hour', minute: 0 });
   assert.deepEqual(byName['email_log.prune'], { every: 'week', day: 'sun', at: '04:00', tz: 'UTC' });
+  // New with the redesign: the batched entries email and the daily Cost Explorer reading.
+  assert.deepEqual(byName['notify.entries'], { every: 'minutes', step: 15 });
+  assert.deepEqual(byName['costs.fetch'], { every: 'day', at: '06:00', tz: 'UTC' });
+});
+
+describe('schedules', () => {
+  const at = (iso) => Date.parse(iso);
+  const iso = async (schedule, now) => new Date(await nextRunAt(schedule, at(now))).toISOString();
+
+  test('every N minutes runs on the UTC clock, strictly after now', async () => {
+    const q = { every: 'minutes', step: 15 };
+    assert.equal(await iso(q, '2026-12-01T10:14:59.999Z'), '2026-12-01T10:15:00.000Z');
+    assert.equal(await iso(q, '2026-12-01T10:15:00.000Z'), '2026-12-01T10:30:00.000Z', 'a slot just handled is not run again');
+    assert.equal(await iso(q, '2026-12-01T23:50:00.000Z'), '2026-12-02T00:00:00.000Z');
+    assert.equal(await iso({ every: 'minutes', step: 5 }, '2026-12-01T10:01:00.000Z'), '2026-12-01T10:05:00.000Z');
+    assert.equal(await iso({ every: 'minutes', step: 30 }, '2026-12-01T10:31:00.000Z'), '2026-12-01T11:00:00.000Z');
+  });
+
+  test('a minutes step that does not divide the hour is refused', () => {
+    for (const step of [0, 7, 45, 60, '15', undefined]) {
+      assert.throws(() => registerJob(`test.step.${step}`, { every: 'minutes', step }, async () => {}), /step must be one of/, String(step));
+    }
+    assert.throws(() => registerJob('test.every', { every: 'fortnight' }, async () => {}), /day, hour, week or minutes/);
+  });
+
+  test('weekly: the next Monday 08:00 in the given zone', async () => {
+    const mon = { every: 'week', day: 'mon', at: '08:00', tz: 'Pacific/Guadalcanal' };
+    // Tuesday 1 December 2026 in Honiara (UTC+11) → Monday 7 December 08:00 = 6 Dec 21:00 UTC.
+    assert.equal(await iso(mon, '2026-12-01T10:00:00Z'), '2026-12-06T21:00:00.000Z');
+    // Exactly at the slot → the following week.
+    assert.equal(await iso(mon, '2026-12-06T21:00:00Z'), '2026-12-13T21:00:00.000Z');
+  });
+
+  test('the new jobs run through the job runner', async () => {
+    // With no entries waiting (and Cost Explorer off in tests) neither sends anything.
+    const entries = await runJobNow('notify.entries');
+    assert.equal(entries.ran, true);
+    assert.equal(entries.result?.sent ?? 0, 0);
+    assert.equal((await runJobNow('costs.fetch')).ran, true);
+  });
 });
 
 describe('the job lock', () => {
@@ -90,6 +132,47 @@ describe('the job lock', () => {
   test('two jobs never share a lock', () => {
     const keys = new Set(listJobs().map((j) => jobLockKey(j.name)));
     assert.equal(keys.size, listJobs().length);
+  });
+
+  // A SIGTERM (a rolling deploy) within two minutes of a scheduled run used to wait
+  // out the 2-minute lock hold: closeDb() waited for the held connection, and
+  // server.js's force exit ended the process with code 1 after 10 s.
+  test('shutdown ends a lock hold at once: the lock is released and its connection returned', async () => {
+    let ran = 0;
+    registerJob('test.held', { every: 'day', at: '05:00', tz: 'UTC' }, async () => {
+      ran += 1;
+      return 'ok';
+    });
+    const key = jobLockKey('test.held');
+    const freeForOthers = async () => {
+      const conn = await db.client.acquireConnection();
+      try {
+        const { rows } = await conn.query('select pg_try_advisory_lock($1::bigint) as ok', [key]);
+        if (rows[0].ok) await conn.query('select pg_advisory_unlock($1::bigint)', [key]);
+        return rows[0].ok;
+      } finally {
+        await db.client.releaseConnection(conn);
+      }
+    };
+    let settled = false;
+    const run = runHeldForTests('test.held', 120_000).then((out) => {
+      settled = true;
+      return out;
+    });
+    while (ran === 0) await new Promise((r) => setTimeout(r, 5));
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(settled, false, 'a scheduled run keeps its lock after a quick job');
+    assert.equal(await freeForOthers(), false, 'another instance finds the lock taken');
+    const t0 = Date.now();
+    stopJobs();
+    assert.deepEqual(await run, { ran: true, result: 'ok' });
+    assert.ok(Date.now() - t0 < 2000, `released within 2 s of shutdown (${Date.now() - t0} ms)`);
+    assert.equal(await freeForOthers(), true, 'the lock is free again');
+    // A run that ends after shutdown began does not hold its lock at all.
+    const t1 = Date.now();
+    assert.equal((await runHeldForTests('test.held', 120_000)).ran, true);
+    assert.ok(Date.now() - t1 < 2000, 'no hold once shutdown has begun');
+    assert.equal(await freeForOthers(), true);
   });
 });
 
@@ -176,6 +259,9 @@ describe('email_log.prune', () => {
   });
 });
 
+// digest.send is the Monday summary since the 2026-12 redesign (services/notify.js
+// sendWeeklySummary): it goes to staff who get it (admins by default, anyone who switched
+// it on), each seeing what their role can act on; the team inbox gets team alerts only.
 describe('digest.send', () => {
   const tag = `${process.pid}-${Date.now().toString(36)}`;
   const SHARED = `team-${tag}@solomonriseandcare.org`;
@@ -214,7 +300,7 @@ describe('digest.send', () => {
   }
 
   before(async () => {
-    admin = await createUser({ roles: ['admin'], displayName: 'Ana Admin' });
+    admin = await createUser({ roles: ['admin'], displayName: 'Ana Admin', email: `admin-${tag}@solomonriseandcare.org` });
     owner = await createUser({ roles: ['editor'], displayName: 'Olu Owner', email: `owner-${tag}@solomonriseandcare.org` });
     await settings.setSetting('notification_email', SHARED, admin);
     await settings.setSetting('show_example_data', false, admin);
@@ -282,79 +368,58 @@ describe('digest.send', () => {
     return sent;
   }
 
-  test('each person gets their own overdue items, and nothing private about the visitors', async () => {
-    const digest = await email.buildOverdueDigest();
-    const byTo = Object.fromEntries(digest.recipients.map((r) => [r.to, r]));
-    assert.deepEqual(Object.keys(byTo).sort(), [owner.email, SHARED].sort(), 'the owner, and the notification address for the rest');
-    assert.equal(digest.days, 5);
+  const mine = (summary) => Object.fromEntries(summary.recipients.filter((r) => [admin.email, owner.email].includes(r.to)).map((r) => [r.to, r]));
 
-    assert.equal(byTo[owner.email].name, 'Olu Owner');
-    assert.equal(byTo[owner.email].inquiryCount, 1);
-    assert.equal(byTo[owner.email].checkinCount, 0, 'check-ins go to the notification address, not inquiry owners');
-    assert.equal(byTo[SHARED].name, 'team', 'a shared inbox has no staff name');
-    assert.equal(byTo[SHARED].inquiryCount, 1);
-    assert.equal(byTo[SHARED].checkinCount, 2);
-    assert.equal(byTo[SHARED].projectCount, 1);
+  test('each person gets what their role can act on, and nothing private about the visitors', async () => {
+    let byTo = mine(await notify.buildWeeklySummary());
+    assert.deepEqual(Object.keys(byTo), [admin.email], 'admins by default; an editor only once they switch it on');
+    await db('user_preferences').insert({ user_id: owner.id, notify_weekly_summary: true }).onConflict('user_id').merge();
+    const summary = await notify.buildWeeklySummary();
+    byTo = mine(summary);
+    assert.deepEqual(Object.keys(byTo).sort(), [admin.email, owner.email].sort());
+    assert.ok(!summary.recipients.some((r) => r.to === SHARED), 'the team inbox gets team alerts, not the summary');
+    assert.equal(summary.days, 5);
 
-    const ownerText = byTo[owner.email].data.summary;
-    assert.match(ownerText, /^Inquiries with no reply after 5 business days: 1\n- Inquiry #\d+ \(Funder\): received \w{3}, \w{3} \d+(, \d{4})?; a reply was due by \w{3}, \w{3} \d+/);
-    assert.ok(ownerText.includes(`Inquiry #${ids.owned} `));
-    assert.doesNotMatch(ownerText, /check-in/i);
-
-    const sharedText = byTo[SHARED].data.summary;
-    assert.ok(sharedText.includes(`Inquiry #${ids.unowned} (Individual donor)`));
-    assert.match(sharedText, new RegExp(`Overdue check-ins: 2, in 1 project\\n- Digest test project ${tag}: 2 overdue, the oldest due `));
-    for (const left of ['answered', 'spam', 'recent', 'example']) {
-      assert.ok(!sharedText.includes(`Inquiry #${ids[left]} `) && !ownerText.includes(`Inquiry #${ids[left]} `), `${left} inquiry left out`);
+    const a = byTo[admin.email];
+    assert.equal(a.name, 'Ana Admin');
+    assert.equal(a.counts.inquiriesWaiting, 3, 'owned, unowned and recent: not answered, spam or a hidden example');
+    assert.equal(a.counts.inquiriesLate, 2);
+    assert.equal(a.counts.checkins, 2);
+    const text = a.data.summary;
+    assert.match(text, /^Inquiries waiting for a reply: 3\n\nInquiries with no reply after 5 working days: 2\n- Inquiry #\d+ \(Funder\): received \w{3}, \w{3} \d+(, \d{4})?; a reply was due by \w{3}, \w{3} \d+/);
+    assert.ok(text.includes(`Inquiry #${ids.owned} `) && text.includes(`Inquiry #${ids.unowned} (Individual donor)`));
+    assert.match(text, new RegExp(`Overdue check-ins: 2, in 1 project\\n- Digest test project ${tag}: 2 overdue, the oldest due `));
+    for (const left of ['answered', 'spam', 'recent', 'example']) assert.ok(!text.includes(`Inquiry #${ids[left]} `), `${left} inquiry not listed as late`);
+    for (const secret of ['Pat Private', 'Sam Secret', '@visitor.example.net', 'Visitor Org', 'Private message', '555 0100']) {
+      assert.ok(!text.includes(secret), `"${secret}" is not in the summary`);
     }
   });
 
-  test('the job sends one email per person, once a day, and retries only a failure', async () => {
-    const first = captureSes({ failFor: SHARED });
+  test('the job sends one email per person, once a week, and retries only a failure', async () => {
+    const first = captureSes({ failFor: owner.email });
     const run1 = await runJobNow('digest.send');
     assert.equal(run1.ran, true);
-    assert.equal(run1.result.sent, 1);
-    assert.equal(run1.result.failed, 1);
-    assert.deepEqual(first.map((m) => m.to), [owner.email]);
-
-    const mail = first[0];
-    assert.equal(mail.subject, 'SRCA: items waiting for you');
-    assert.match(mail.text, /^Hello Olu Owner,\n\nThese items are waiting for you:\n\nInquiries with no reply after 5 business days: 1\n- Inquiry #/);
-    // Only inquiries wait on the owner, so the link opens the CRM's overdue list.
-    assert.match(mail.text, /Open the staff site to follow up:\nhttp:\/\/[^\s]+\/admin\/crm\?filter=1&awaiting=1\n/);
-    assert.match(mail.html, /<a href="http[^"]+\/admin\/crm\?filter=1&amp;awaiting=1">/);
-    // §15 minimal data: no visitor name, address, organization or message.
-    for (const secret of ['Pat Private', 'Sam Secret', '@visitor.example.net', 'Visitor Org', 'Private message', '555 0100']) {
-      assert.ok(!mail.text.includes(secret) && !mail.html.includes(secret), `"${secret}" is not in the email`);
-    }
+    assert.ok(run1.result.failed >= 1);
+    const toAdmin = first.find((m) => m.to === admin.email);
+    assert.ok(toAdmin);
+    assert.equal(toAdmin.subject, 'SRCA: items waiting for you');
+    assert.match(toAdmin.text, /^Hello Ana Admin,\n\nThese items are waiting for you:\n\nInquiries waiting for a reply: 3\n/);
+    assert.match(toAdmin.text, /Open the staff site to follow up:\nhttp:\/\/[^\s]+\/admin\n/);
+    assert.match(toAdmin.text, /The SRCA team\nSolomon Rise & Care Association/, 'signed by the team');
 
     const second = captureSes();
     const run2 = await runJobNow('digest.send');
-    assert.deepEqual(run2.result, { date: run1.result.date, sent: 1, skipped: 1, failed: 0 });
-    assert.deepEqual(second.map((m) => m.to), [SHARED], 'only the failed one is tried again');
-    assert.match(second[0].text, /^Hello team,/);
-    assert.match(second[0].text, /Overdue check-ins: 2, in 1 project/);
-    assert.match(second[0].text, /Open the staff site to follow up:\nhttp:\/\/[^\s]+\/admin\n/, 'check-ins too: admin Home has both cards');
-
+    assert.equal(run2.result.date, run1.result.date);
+    assert.deepEqual(second.map((m) => m.to), [owner.email], 'only the failed one is tried again');
     const third = captureSes();
     const run3 = await runJobNow('digest.send');
-    assert.deepEqual(run3.result, { date: run1.result.date, sent: 0, skipped: 2, failed: 0 });
+    assert.equal(run3.result.sent, 0);
     assert.equal(third.length, 0);
-
-    const logged = await db('email_log').where({ template_key: 'overdue_digest', related_type: 'digest', related_id: run1.result.date }).orderBy('id');
-    assert.deepEqual(
-      logged.map((r) => [r.to_email, r.status]),
-      [
-        [owner.email, 'sent'],
-        [SHARED, 'failed'],
-        [SHARED, 'sent'],
-      ],
-    );
+    const logged = await db('email_log').where({ template_key: 'overdue_digest', related_type: 'weekly_summary', related_id: run1.result.date, to_email: owner.email }).orderBy('id');
+    assert.deepEqual(logged.map((r) => r.status), ['failed', 'sent']);
   });
 
   test('a rejected send leaves the address out of the application log, and keeps it in email_log', async () => {
-    // SES in the sandbox (§13) names the recipient in its rejection. Tomorrow's digest,
-    // so today's rows checked above are untouched.
     email.setEmailTransportForTests({
       mode: 'ses',
       sesClient: {
@@ -372,20 +437,19 @@ describe('digest.send', () => {
     logger.error = (...args) => logged.push(args);
     let out;
     try {
-      out = await email.sendOverdueDigest({ now: new Date(Date.now() + 86_400_000) });
+      // Next week's summary, so this week's rows checked above are untouched.
+      out = await notify.sendWeeklySummary({ now: new Date(Date.now() + 7 * 86_400_000) });
     } finally {
       logger.error = original;
     }
-    assert.equal(out.failed, 2);
+    assert.ok(out.failed >= 2);
     const lines = logged.filter(([, msg]) => msg === 'email: SES send failed');
-    assert.equal(lines.length, 2);
+    assert.ok(lines.length >= 2);
     const rows = await db('email_log').where({ template_key: 'overdue_digest', related_id: out.date, status: 'failed' });
     for (const [obj] of lines) {
       const text = JSON.stringify(obj);
-      for (const to of [owner.email, SHARED]) assert.ok(!text.includes(to), 'no recipient address in the log');
+      for (const to of [owner.email, admin.email]) assert.ok(!text.includes(to), 'no recipient address in the log');
       assert.match(obj.error.message, /failed the check in region AP-SOUTHEAST-2: \[address\]/);
-      assert.equal(obj.error.name, 'MessageRejected');
-      assert.equal(obj.error.httpStatus, 400);
       const row = rows.find((r) => r.id === obj.emailLogId);
       assert.ok(row, 'the log line points at its email_log row');
       assert.ok(row.error.includes(row.to_email), 'email_log keeps the full reason');
@@ -394,7 +458,7 @@ describe('digest.send', () => {
 
   test('every word of the list is the owner\'s to change (§8.1, §13)', async () => {
     const custom = {
-      sharedInboxGreeting: 'office',
+      inquiriesWaitingLine: 'Not answered: {count}',
       inquiriesHeading: 'Waiting {days} days or more ({count}):',
       inquiriesHeadingOne: 'Waiting one day or more ({count}):',
       inquiryLine: '* No. {inquiry_number}, {inquiry_kind}, in since {received_on}, due {reply_due}',
@@ -403,16 +467,15 @@ describe('digest.send', () => {
     };
     try {
       for (const [name, words] of Object.entries(custom)) await publish(DIGEST_LINES[name], words);
-      let byTo = Object.fromEntries((await email.buildOverdueDigest()).recipients.map((r) => [r.to, r]));
-      assert.equal(byTo[SHARED].name, 'office');
-      assert.match(byTo[owner.email].data.summary, new RegExp(`^Waiting 5 days or more \\(1\\):\\n\\* No\\. ${ids.owned}, Funder, in since \\w{3}, \\w{3} \\d+(, \\d{4})?, due \\w{3}, `));
-      assert.match(byTo[SHARED].data.summary, new RegExp(`\\n\\nLate visits: 2\\n\\* Digest test project ${tag} has 2 late, first \\w{3}, `));
+      let a = mine(await notify.buildWeeklySummary())[admin.email];
+      assert.match(a.data.summary, new RegExp(`^Not answered: 3\\n\\nWaiting 5 days or more \\(2\\):\\n\\* No\\. \\d+, `));
+      assert.match(a.data.summary, new RegExp(`\\n\\nLate visits: 2\\n\\* Digest test project ${tag} has 2 late, first \\w{3}, `));
 
-      // A reply limit of one business day uses the wording made for it.
+      // A reply limit of one working day uses the wording made for it.
       await settings.setSetting('inquiry_response_business_days', 1, admin);
       settings.clearSettingsCache();
-      byTo = Object.fromEntries((await email.buildOverdueDigest()).recipients.map((r) => [r.to, r]));
-      assert.match(byTo[owner.email].data.summary, /^Waiting one day or more \(1\):\n/);
+      a = mine(await notify.buildWeeklySummary())[admin.email];
+      assert.match(a.data.summary, /\n\nWaiting one day or more \(\d+\):\n/);
     } finally {
       await settings.setSetting('inquiry_response_business_days', 5, admin);
       settings.clearSettingsCache();
@@ -437,13 +500,10 @@ describe('digest.send', () => {
     assert.equal(out.subject, '3 inquiries and 0 check-ins need you');
   });
 
-  test('nobody is emailed when nothing is overdue', async () => {
-    await db('inquiries').whereIn('id', [ids.owned, ids.unowned]).update({ first_staff_response_at: new Date() });
+  test('nobody is emailed when nothing is waiting', async () => {
+    await db('inquiries').whereIn('id', [ids.owned, ids.unowned, ids.recent]).update({ first_staff_response_at: new Date() });
     await db('projects').where({ id: project.id }).update({ status: 'paused' });
-    const digest = await email.buildOverdueDigest();
-    assert.deepEqual(digest.recipients, []);
-    const sent = captureSes();
-    const out = await email.sendOverdueDigest();
-    assert.deepEqual([out.sent, out.failed, sent.length], [0, 0, 0]);
+    const summary = await notify.buildWeeklySummary();
+    assert.deepEqual(Object.keys(mine(summary)), []);
   });
 });

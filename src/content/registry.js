@@ -79,6 +79,9 @@ const blockSchema = z
     maxLength: z.number().int().positive().nullable().default(null),
     required: z.boolean().default(false),
     help: z.string().nullable().default(null),
+    // Website editor: a text that must be a web address ('url': http(s), 'https_url':
+    // https only), checked on save and at publish (cms.checkFormat).
+    format: z.enum(['url', 'https_url']).nullable().default(null),
     // true = the default is an honest "needs SRCA content" placeholder (§8.8): seeded
     // with is_placeholder, shown publicly as a neutral sentence, badged in the editor.
     placeholder: z.boolean().default(false),
@@ -93,6 +96,7 @@ const blockSchema = z
     if (NEEDS_MAX_LENGTH.has(b.type) && b.maxLength == null) {
       ctx.addIssue({ code: 'custom', path: ['maxLength'], message: `a ${b.type} block needs a maxLength` });
     }
+    if (b.format && b.type !== 'text') ctx.addIssue({ code: 'custom', path: ['format'], message: 'only a text block has a format' });
     const max = withLinkLimit(b).maxLength;
     const shown = b.type === 'link' ? visibleText(b.type, b.default) : typeof b.default === 'string' ? b.default : '';
     if (max && shown.length > max) {
@@ -112,12 +116,14 @@ const listFieldSchema = z
     maxLength: z.number().int().positive().nullable().default(null),
     required: z.boolean().default(false),
     help: z.string().nullable().default(null),
+    format: z.enum(['url', 'https_url']).nullable().default(null),
   })
   .strict()
   .superRefine((f, ctx) => {
     if (NEEDS_MAX_LENGTH.has(f.type) && f.maxLength == null) {
       ctx.addIssue({ code: 'custom', path: ['maxLength'], message: `a ${f.type} field needs a maxLength` });
     }
+    if (f.format && f.type !== 'text') ctx.addIssue({ code: 'custom', path: ['format'], message: 'only a text field has a format' });
   })
   .transform(withLinkLimit);
 

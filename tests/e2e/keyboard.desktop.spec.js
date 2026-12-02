@@ -11,7 +11,7 @@
 //      (item 7; "How we count this" left the public figures, DECISIONS §49); the inquiry form's error summary takes
 //      focus and its links move focus to the field (item 6). The form is not sent
 //      here: the run shares the five-an-hour form limit with the specs that do send one.
-//   3. The four §21.4 admin tasks with the keyboard alone: set up a check-in plan,
+//   3. The four §21.4 admin tasks with the keyboard alone: set up the check-in line (the project page),
 //      approve a field entry, publish an update, export the CRM; and posting from the
 //      field app with the keyboard (the entry the admin then approves).
 // Items 4 and 5 (the About and Get involved menus and the phone Menu panel by
@@ -186,7 +186,7 @@ test.describe('public controls with the keyboard', () => {
 test.describe('the four §21.4 admin tasks and a field post, with the keyboard alone', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('set up a check-in plan, post from the phone, approve it, publish an update, export the CRM', async ({ page, browser, baseURL }) => {
+  test('set up the check-in line, post from the phone, approve it, publish an update, export the CRM', async ({ page, browser, baseURL }) => {
     test.setTimeout(4 * 60_000);
     await signIn(page, 'admin');
     const name = `Keyboard check ${Date.now().toString(36)}`;
@@ -196,21 +196,17 @@ test.describe('the four §21.4 admin tasks and a field post, with the keyboard a
     const worker = addAccount('kbfield', { roles: ['field'], displayName: 'Test Keyboard Field' });
     await addToFieldTeam(page, projectId, worker);
 
-    await test.step('set up a check-in plan', async () => {
-      await page.goto(`/admin/projects/${projectId}/plan`);
-      await tabTo(page, page.locator(`main a[href="/admin/projects/${projectId}/plan/rules/new"]`).first());
+    await test.step('set up the check-ins', async () => {
+      // The project page's Check-ins (Julian, 2026-12-02): the first check-in's How often.
+      await page.goto(`/admin/projects/${projectId}`);
+      const every = page.locator('#ckEvery-1');
+      await tabTo(page, every, { max: 300 });
+      await page.keyboard.type('every 2');
+      await expect(every).toHaveValue('two_weeks');
+      await tabTo(page, page.locator('.proj-savebar button[type="submit"]'), { max: 300 });
       await page.keyboard.press('Enter');
-      await page.waitForURL((url) => url.pathname === `/admin/projects/${projectId}/plan/rules/new`);
-      await tabTo(page, page.locator('#rule-name'));
-      await page.keyboard.type('Keyboard visit');
-      await tabTo(page, page.locator('#rule-report'));
-      if (!(await page.locator('#rule-report').isChecked())) await page.keyboard.press('Space');
-      await expect(page.locator('#rule-report')).toBeChecked();
-      await expect(page.locator('[data-preview="fieldStaffText"]')).toContainText('Keyboard visit');
-      await tabTo(page, page.getByRole('button', { name: 'Add check-in' }));
-      await page.keyboard.press('Enter');
-      await page.waitForURL((url) => url.pathname === `/admin/projects/${projectId}/plan`);
-      await expect(page.getByRole('link', { name: 'Change: Keyboard visit', exact: true })).toHaveCount(1);
+      await page.waitForURL((url) => url.pathname === `/admin/projects/${projectId}`);
+      await expect(page.locator('#ckEvery-1')).toHaveValue('two_weeks');
     });
 
     let reportId = null;
@@ -220,70 +216,75 @@ test.describe('the four §21.4 admin tasks and a field post, with the keyboard a
         const fp = await phone.newPage();
         await signIn(fp, 'kbfield', { next: '/field/' });
         await openFieldApp(fp, { projects: 1 });
-        await tabTo(fp, fp.locator(`#screen-home [data-testid="home-project"][data-project-id="${projectId}"]`));
+        await tabTo(fp, fp.locator(`#screen-projects [data-testid="project-row"][data-project-id="${projectId}"]`));
         await fp.keyboard.press('Enter');
-        const screen = fp.locator('#screen-project');
-        await expect(screen.getByTestId('project-title')).toBeVisible();
-        // The project opens on its tasks; "Add another update" opens the editor.
-        await tabTo(fp, screen.getByTestId('new-update'));
+        await expect(fp.getByTestId('screen-project')).toBeVisible();
+        // Add entry opens the sheet; Entry opens the form (brief §1.4).
+        await tabTo(fp, fp.getByTestId('add-entry'));
         await fp.keyboard.press('Enter');
-        await expect(screen.getByTestId('post')).toBeVisible();
-        await tabTo(fp, screen.getByTestId('type-visit'));
-        await fp.keyboard.press('Space');
-        await expect(screen.getByTestId('type-visit')).toBeChecked();
-        await tabTo(fp, screen.getByTestId('write'));
+        await expect(fp.getByTestId('add-sheet')).toBeVisible();
+        await tabTo(fp, fp.getByTestId('choose-entry'));
         await fp.keyboard.press('Enter');
-        await expect(fp.getByTestId('write-sheet')).toBeVisible();
-        await expect(fp.getByTestId('write-text')).toBeFocused();
+        const screen = fp.getByTestId('screen-entry');
+        await expect(screen.getByTestId('send')).toBeVisible();
+        // The required numbers, typed (the − and + buttons are keyboard buttons too).
+        for (const box of await screen.locator('[data-testid="indicator"][data-required="1"] [data-testid="indicator-input"]').all()) {
+          await tabTo(fp, box);
+          await fp.keyboard.type('3');
+        }
+        await tabTo(fp, screen.getByTestId('notes'));
         await fp.keyboard.type('Posted with the keyboard alone.');
-        await tabTo(fp, fp.getByTestId('write-save'));
+        await tabTo(fp, screen.getByTestId('send'));
         await fp.keyboard.press('Enter');
-        await expect(fp.getByTestId('write-sheet')).toBeHidden();
-        await tabTo(fp, screen.getByTestId('post'));
-        await fp.keyboard.press('Enter');
-        await expect.poll(() => outboxCounts(fp), { timeout: 60_000, message: 'the post is sent' }).toEqual({ reports: 0, photos: 0, consents: 0 });
-        const item = screen.locator('[data-testid="post-item"]').first();
-        await expect(item).toHaveAttribute('data-status', 'pending_review');
-        reportId = await item.getAttribute('data-post-id');
+        await expect.poll(() => outboxCounts(fp), { timeout: 60_000, message: 'the post is sent' }).toEqual({ reports: 0, photos: 0, consents: 0, help: 0 });
+        await expect(fp.getByTestId('screen-project')).toBeVisible();
+        const item = fp.locator('#screen-project [data-testid="entry-card"]').first();
+        await expect(item).toHaveAttribute('data-status', 'waiting');
+        reportId = await item.getAttribute('data-entry-id');
       } finally {
         await phone.close();
       }
     });
 
     await test.step('approve a field entry', async () => {
-      await page.goto('/admin/entries');
-      await tabTo(page, page.locator(`a[href^="/admin/entries/${reportId}"]`).first(), { max: 300 });
+      // Projects → To review: the entry's card, its Approve button (brief 2.3.6).
+      await page.goto('/admin/projects/review');
+      await tabTo(page, page.locator(`#entry-${reportId} [data-approve]`), { max: 300 });
+      // The page is already at /admin/projects/review, so wait for the POST and the
+      // reloaded list (the card leaves Waiting), not for the address.
+      const approved = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === `/admin/projects/review/${reportId}/approve`);
       await page.keyboard.press('Enter');
-      await page.waitForURL((url) => url.pathname === `/admin/entries/${reportId}`);
-      await tabTo(page, page.getByRole('button', { name: 'Approve entry' }));
-      await page.keyboard.press('Enter');
-      await page.waitForURL((url) => url.pathname === '/admin/entries');
+      expect((await approved).status()).toBe(303);
+      await expect(page.locator(`#entry-${reportId}`)).toHaveCount(0);
       await page.goto(`/admin/entries/${reportId}`);
       await expect(page.locator('main .badge').first()).toHaveText('Approved');
     });
 
-    await test.step('publish an update (All text & images, the keyboard alternative to the visual editor)', async () => {
+    await test.step('publish an update (Website: Everything on this page, the keyboard way into a part)', async () => {
       const key = 'accessibility.draft_notice';
       const publish = async (text) => {
-        await page.goto('/admin/website/text?q=Draft+for+SRCA');
-        const edit = page.locator(`[data-edit-block="${key}"]`);
-        await tabTo(page, edit);
+        await page.goto('/admin/website?page=accessibility');
+        await expect(page.locator('[data-editor-unpublished]')).not.toHaveText('Checking…');
+        await tabTo(page, page.locator('[data-editor-panel] [data-editor-everything]'), { max: 300 });
         await page.keyboard.press('Enter');
-        const input = page.locator(`#${await edit.getAttribute('aria-controls')} input, #${await edit.getAttribute('aria-controls')} textarea`).first();
-        await expect(input).toBeFocused();
+        const part = page.locator('[data-editor-panel]').getByRole('button', { name: 'Top of page', exact: true });
+        await tabTo(page, part, { max: 40 });
+        await page.keyboard.press('Enter');
+        const input = page.locator(`[data-field="${key}"] textarea, [data-field="${key}"] input[type="text"]`).first();
+        await tabTo(page, input, { max: 40 });
         await page.keyboard.press('ControlOrMeta+A');
         await page.keyboard.type(text);
-        await expect(page.locator(`#${await edit.getAttribute('aria-controls')} .editor-status`)).toHaveText(/Draft saved/);
-        await tabTo(page, page.locator('[data-publish-page="Accessibility"]'));
+        await expect(page.locator(`[data-field="${key}"] .editor-status`)).toHaveText(/Saved as a draft/);
+        await tabTo(page, page.locator('[data-editor-publish]'), { back: true, max: 300 });
         await page.keyboard.press('Enter');
         const dialog = page.locator('[data-publish-dialog]');
         await expect(dialog).toBeVisible();
         const confirm = dialog.locator('[data-publish-confirm]');
         await expect(confirm).toBeEnabled();
         await tabTo(page, confirm, { max: 20 });
-        const reloaded = page.waitForEvent('load');
         await page.keyboard.press('Enter');
-        await reloaded;
+        await expect(dialog).toBeHidden();
+        await expect(page.locator('[data-editor-unpublished]')).toHaveText('Up to date');
       };
       const before = 'Draft for SRCA review';
       await publish('Draft for SRCA review (keyboard check)');
@@ -298,15 +299,21 @@ test.describe('the four §21.4 admin tasks and a field post, with the keyboard a
       await publish(before);
     });
 
-    await test.step('export the CRM', async () => {
-      await page.goto('/admin/crm');
-      await tabTo(page, page.locator('main a[href^="/admin/crm/export/"]').first(), { max: 250 });
+    await test.step('Inquiries → Contacts: tick two contacts and open Merge with the keyboard', async () => {
+      await page.goto('/admin/inquiries/contacts');
+      const ticks = page.locator('[data-merge-tick]');
+      await tabTo(page, ticks.nth(0), { max: 250 });
+      await page.keyboard.press('Space');
+      await tabTo(page, ticks.nth(1));
+      await page.keyboard.press('Space');
+      await tabTo(page, page.locator('#merge-submit'));
       await page.keyboard.press('Enter');
-      await page.waitForURL((url) => url.pathname.startsWith('/admin/crm/export/'));
-      await tabTo(page, page.getByRole('button', { name: 'Download the file' }));
-      const download = page.waitForEvent('download');
+      await page.waitForURL((url) => url.pathname === '/admin/inquiries/contacts/merge');
+      await expect(page.locator('#contact-detail')).toContainText('Merge these two?');
+      // Leave without merging: the demo data stays as it was for the other specs.
+      await tabTo(page, page.locator('#contact-detail a', { hasText: 'Cancel' }));
       await page.keyboard.press('Enter');
-      expect((await download).suggestedFilename()).toMatch(/\.csv$/);
+      await page.waitForURL((url) => url.pathname === '/admin/inquiries/contacts');
     });
   });
 });

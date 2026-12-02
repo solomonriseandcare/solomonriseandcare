@@ -17,24 +17,24 @@ import { TABLES_BY_NAME } from '../admin/tables.js';
  */
 export const ACTIVITY_AREAS = Object.freeze(
   [
-    { key: 'accounts', label: 'Sign-in and accounts', prefixes: ['auth', 'mfa', 'user'] },
+    // Named as the sidebar and the list's chips name them (LC-9). The keys stay as they
+    // were, so an address like ?what=area:crm still works.
+    // Team (brief §2.6): accounts, sign-in and the field app's Contact us messages.
+    { key: 'accounts', label: 'Team', prefixes: ['auth', 'mfa', 'user', 'field_help'] },
     { key: 'website', label: 'Website', prefixes: ['content', 'document'] },
-    { key: 'map', label: 'Map', prefixes: ['pin'] },
-    // Stories, business profiles and "Numbers we count" are tabs of Projects & check-ins.
+    // Projects (brief §2.3): its tabs (To review's entries, photos and consent, Stories,
+    // Tags & indicators, business profiles), and the map pins and check-in plans from
+    // before the redesign. "entry.baseline": a program's starting figures, entered as an
+    // approved field entry by scripts/load-srca-projects.mjs (DECISIONS §47).
     {
       key: 'projects',
-      label: 'Projects and check-ins',
-      prefixes: ['project', 'project_tag', 'checkin', 'checkin_rule', 'checkin_template', 'checkin_plan', 'business', 'story', 'metric'],
+      label: 'Projects',
+      prefixes: ['project', 'project_tag', 'metric', 'story', 'business', 'report', 'entry', 'media', 'consent', 'checkin', 'checkin_rule', 'checkin_template', 'checkin_plan', 'pin'],
     },
-    // "entry.baseline": a program's starting figures, entered as an approved field entry
-    // by scripts/load-srca-projects.mjs (DECISIONS §47).
-    { key: 'entries', label: 'Field entries', prefixes: ['report', 'entry'] },
-    { key: 'media', label: 'Photos and files', prefixes: ['media'] },
-    { key: 'consent', label: 'People and consent', prefixes: ['consent'] },
-    { key: 'crm', label: 'CRM', prefixes: ['crm'] },
+    { key: 'crm', label: 'Inquiries', prefixes: ['crm'] },
     // Applicants' own actions (sending an application or a progress report) are board events.
     { key: 'board', label: 'University board', prefixes: ['board', 'application', 'progress_report'] },
-    { key: 'data', label: 'Data screen', prefixes: ['data'] },
+    { key: 'data', label: 'Data', prefixes: ['data'] },
     { key: 'settings', label: 'Settings', prefixes: ['settings'] },
   ].map((a) => Object.freeze({ ...a, prefixes: Object.freeze(a.prefixes) })),
 );
@@ -61,6 +61,12 @@ export const ACTION_LABELS = Object.freeze({
   'user.disable': 'Disabled an account',
   'user.enable': 'Enabled an account',
   'user.sign_out_everywhere': 'Signed out all devices',
+  // Also written by the field app's Contact us when it fills an empty phone number.
+  'user.update': 'Changed someone’s name, email or phone',
+  'user.password_change': 'Changed their password',
+  'mfa.change_app': 'Moved their sign-in code app to a new phone',
+  'field_help.reply': 'Replied to a field app help message',
+  'field_help.status': 'Marked a field app help message as answered or new',
 
   // Website
   'content.publish': 'Published website text or an image',
@@ -73,6 +79,7 @@ export const ACTION_LABELS = Object.freeze({
   'content.list_item_remove': 'Removed an item from a website list',
   'content.list_item_restore': 'Put back an item in a website list',
   'content.list_reorder': 'Changed the order of a website list',
+  'content.undo': 'Undid a website change',
   'document.create': 'Added a document',
   'document.update': 'Changed a document',
   'document.delete': 'Deleted a document',
@@ -103,6 +110,8 @@ export const ACTION_LABELS = Object.freeze({
   'project_tag.create': 'Added a project tag',
   'project_tag.update': 'Changed a project tag',
   'project_tag.delete': 'Deleted a project tag',
+  'project_tag.retire': 'Removed a project tag (kept for past projects)',
+  'project_tag.restore': 'Brought back a project tag',
   'checkin_rule.create': 'Added a check-in to a project’s plan',
   'checkin_rule.update': 'Changed a check-in in a project’s plan',
   'checkin_rule.delete': 'Removed a check-in from a project’s plan',
@@ -129,12 +138,17 @@ export const ACTION_LABELS = Object.freeze({
   'story.cancel_approval': 'Cancelled the approval request for a story',
   'story.unpublish': 'Took a story off the website',
   'story.withdraw': 'Withdrew a story',
-  'metric.create': 'Added a number we count',
-  'metric.update': 'Changed a number we count',
-  'metric.publish': 'Published the words for a number we count',
-  'metric.restore': 'Restored earlier words for a number we count',
-  'metric.approve': 'Approved a number for the public site',
-  'metric.unapprove': 'Took back a number’s approval for the public site',
+  'metric.create': 'Added an indicator',
+  'metric.update': 'Changed an indicator',
+  'metric.publish': 'Published the words for an indicator',
+  'metric.restore': 'Restored earlier words for an indicator',
+  'metric.approve': 'Approved an indicator for the public site',
+  'metric.unapprove': 'Took back an indicator’s approval for the public site',
+  'metric.retire': 'Removed an indicator (kept for past entries)',
+  'metric.unretire': 'Brought back an indicator',
+  'metric.delete': 'Deleted an unused indicator',
+  'metric.show_on_website': 'Put an indicator on the website',
+  'metric.hide_from_website': 'Took an indicator off the website',
 
   // Field entries
   'report.approve': 'Approved a field entry',
@@ -145,7 +159,7 @@ export const ACTION_LABELS = Object.freeze({
   'report.resolve_conflict': 'Chose between two versions of a field entry',
   'entry.baseline': 'Recorded a program’s starting figures from SRCA’s records',
 
-  // Photos and files
+  // Photos and documents (the files themselves; Photos & files the screen is gone)
   'media.upload': 'Uploaded a photo or file',
   'media.update': 'Changed the details of a photo or file',
   'media.replace': 'Replaced a photo or file',
@@ -159,13 +173,15 @@ export const ACTION_LABELS = Object.freeze({
   'consent.withdraw': 'Recorded a consent withdrawal',
 
   // CRM
-  'crm.record_create': 'Added a CRM record',
-  'crm.record_update': 'Changed a CRM record’s details',
-  'crm.status_change': 'Changed a CRM record’s status',
+  'crm.record_create': 'Added a contact',
+  'crm.record_update': 'Changed a contact',
+  'crm.status_change': 'Changed a contact’s status',
+  'crm.merge': 'Merged two contacts',
+  'crm.record_delete': 'Deleted a contact and everything they sent',
   'crm.owner_change': 'Changed who looks after a CRM record',
   'crm.partner_update': 'Changed a website partner listing',
-  'crm.contact_create': 'Added a contact',
-  'crm.contact_update': 'Changed a contact',
+  'crm.contact_create': 'Added a person to a CRM record',
+  'crm.contact_update': 'Changed a person on a CRM record',
   'crm.contact_primary': 'Made someone the main contact',
   'crm.contact_delete': 'Removed a contact',
   'crm.contact_move': 'Moved a contact to another record',
@@ -209,6 +225,9 @@ export const ACTION_LABELS = Object.freeze({
   'data.create': 'Added a row on the Data screen',
   'data.update': 'Changed a row on the Data screen',
   'data.delete': 'Deleted a row on the Data screen',
+  // Data and Spending & traffic (brief 2.9, 2.10).
+  'data.export_csv': 'Downloaded field entries or projects as a spreadsheet',
+  'data.cost_refresh': 'Checked hosting costs with AWS',
 
   // Settings
   'settings.update': 'Changed a setting',
@@ -252,28 +271,30 @@ export function areaByKey(key) {
 export const FAMILY_LABELS = Object.freeze({
   auth: 'Signing in',
   mfa: 'Sign-in codes',
-  user: 'Team',
-  content: 'Website content',
-  document: 'Documents',
-  pin: 'Map pins',
+  user: 'Team members',
+  field_help: 'Field app help',
+  content: 'Website text and images',
+  document: 'Website documents',
   project: 'Projects',
   project_tag: 'Project tags',
-  checkin: 'Check-ins',
-  checkin_rule: 'Check-in plans',
-  checkin_template: 'Check-in plan templates',
-  checkin_plan: 'Applying check-in plan templates',
-  business: 'Business profiles',
+  metric: 'Indicators',
   story: 'Stories',
-  metric: 'Numbers we count',
-  report: 'Field entry review',
+  business: 'Business profiles',
+  report: 'Field entries (To review)',
   entry: 'Starting figures',
-  media: 'Photos & files',
+  media: 'Photos',
   consent: 'Consent',
-  crm: 'CRM',
+  checkin: 'Check-ins',
+  // Kept for entries written before the redesign (map pins and check-in plans went).
+  checkin_rule: 'Check-in plans (before the redesign)',
+  checkin_template: 'Check-in plan templates (before the redesign)',
+  checkin_plan: 'Applying check-in plan templates (before the redesign)',
+  pin: 'Map pins (before the redesign)',
+  crm: 'Contacts and messages',
   board: 'University board',
   application: 'University applications',
   progress_report: 'University progress reports',
-  data: 'Data screen',
+  data: 'Data → Tables and downloads',
   settings: 'Settings',
 });
 
@@ -303,10 +324,14 @@ export const ENTITY_KINDS = Object.freeze({
   map_pin: { label: 'Map pin', table: 'map_pins' },
   field_report: { label: 'Field entry', table: 'field_reports' },
   story: { label: 'Story', table: 'stories' },
-  crm_record: { label: 'CRM record', table: 'crm_records' },
-  crm_contact: { label: 'CRM contact', table: 'crm_contacts' },
+  crm_record: { label: 'Contact', table: 'crm_records' },
+  crm_contact: { label: 'Person who wrote in', table: 'crm_contacts' },
+  crm_contact_email: { label: 'Contact email', table: 'crm_contact_emails' },
+  crm_contact_phone: { label: 'Contact phone', table: 'crm_contact_phones' },
   crm_note: { label: 'CRM note', table: 'crm_notes' },
   crm_export: { label: 'CRM download', table: null },
+  data_export: { label: 'Data download', table: null },
+  aws_costs: { label: 'Hosting costs', table: null },
   inquiry: { label: 'Inquiry', table: 'inquiries' },
   milestone: { label: 'Milestone', table: 'milestones' },
   progress_report: { label: 'Progress report', table: 'progress_reports' },
@@ -314,7 +339,7 @@ export const ENTITY_KINDS = Object.freeze({
   rubric_criterion: { label: 'Scoring criterion', table: 'rubric_criteria' },
   business_profile: { label: 'Business profile', table: 'business_profiles' },
   public_document: { label: 'Document', table: 'public_documents' },
-  metric_definition: { label: 'Number we count', table: 'metric_definitions' },
+  metric_definition: { label: 'Indicator', table: 'metric_definitions' },
   content_block: { label: 'Website text or image', table: 'content_blocks' },
   content_list: { label: 'Website list', table: 'content_lists' },
   content_list_item: { label: 'Website list item', table: 'content_list_items' },
@@ -324,6 +349,8 @@ export const ENTITY_KINDS = Object.freeze({
   checkin_template_rule: { label: 'Check-in in a plan template', table: 'checkin_template_rules' },
   checkin: { label: 'Check-in', table: 'checkins' },
   setting: { label: 'Setting', table: 'settings' },
+  // Team → Field app help (brief §2.6).
+  field_help_message: { label: 'Field app help message', table: 'field_help_messages' },
 });
 
 const KIND_BY_TABLE = new Map(Object.entries(ENTITY_KINDS).filter(([, k]) => k.table).map(([kind, k]) => [k.table, kind]));
@@ -397,7 +424,7 @@ const SETTING_LABELS = Object.freeze({
   business_days: 'Business days',
   inquiry_response_business_days: 'Inquiry response limit, in business days',
   auto_reply_enabled: 'Send an automatic reply to each inquiry',
-  notification_email: 'Notification email',
+  notification_email: 'Team inbox',
   field_photo_max_px: 'Maximum photo size, in pixels',
   field_photo_quality: 'Photo quality',
   field_wifi_only_default: 'Send photos on Wi-Fi only',
@@ -416,6 +443,13 @@ const FIELD_LABELS = Object.freeze({
   recoveryCodes: 'Recovery codes',
   remaining: 'Recovery codes left',
   sessionsEnded: 'Places signed out',
+  // The account-wide password ceiling's auth.lockout row (services/users.js).
+  adminsEmailed: 'Admins emailed',
+  emailsHeld: 'Admin emails held back (over the hourly limit; sent on a later try)',
+  replyId: 'Reply',
+  emailLogId: 'Email record',
+  displayName: 'Name',
+  phone: 'Phone',
   existingAccount: 'Already had an account',
   expiresAt: 'Link works until',
   expiredAt: 'Link expired',
@@ -444,6 +478,9 @@ const FIELD_LABELS = Object.freeze({
   filter: 'Filter',
   rowCount: 'Rows',
   removedCheckins: 'Check-ins removed',
+  checkinsAdded: 'Check-ins added',
+  checkinsChanged: 'Check-ins changed',
+  checkinsRemoved: 'Check-ins taken out of the plan',
   keptCheckins: 'Check-ins kept',
   removedPast: 'Past check-ins removed',
   fileIds: 'Files',
@@ -492,14 +529,16 @@ export function fieldLabel(key, { table = null } = {}) {
  * Stored values of a few snapshot keys in plain words. Statuses share one list: the
  * same word means the same thing on every kind of item (db/schema.sql's CHECKs).
  */
-const ROLE_VALUES = Object.freeze({ admin: 'Admin', editor: 'Editor', viewer: 'Viewer', field: 'Field staff' });
+// The Team screen's names (brief §2.6): editors are "Website editor", viewers "View only".
+const ROLE_VALUES = Object.freeze({ admin: 'Admin', editor: 'Website editor', viewer: 'View only', field: 'Field staff' });
 
 const VALUE_LABELS = Object.freeze({
   // db/seed.sql's role labels, as the Team screen shows them.
   role: ROLE_VALUES,
   roles: ROLE_VALUES,
-  // The three CRM downloads (src/routes/admin/crm-export.js).
-  export: { records: 'Records', contacts: 'Contacts', inquiries: 'Inquiries' },
+  // The spreadsheet downloads (Data → Download a spreadsheet, src/routes/admin/data.js;
+  // records is the old CRM download's name, kept for its rows).
+  export: { records: 'Records', contacts: 'Contacts', inquiries: 'Inquiries', entries: 'Field entries', projects: 'Projects' },
   method: {
     password: 'Password',
     'password+code': 'Password and sign-in code',
@@ -563,4 +602,64 @@ export function choiceLabel(table, key, value) {
   const column = table ? TABLES_BY_NAME.get(table)?.columnsByName.get(key) : null;
   if (column?.type !== 'choice') return null;
   return column.options.find(([v]) => v === value)?.[1] ?? null;
+}
+
+// ---------------------------------------------------------------------------------
+// Activity history's chips (brief §2.8): Everything, Website, Projects, Inquiries, Team
+
+/**
+ * The four chips after Everything, each a fixed list of action families (the first
+ * dotted part). Every family belongs to one chip or to EVERYTHING_ONLY_FAMILIES, which
+ * show under Everything only (tests/api/activity.test.js keeps both lists complete).
+ * @type {ReadonlyArray<Readonly<{key: string, label: string, families: readonly string[]}>>}
+ */
+export const ACTIVITY_GROUPS = Object.freeze(
+  [
+    { key: 'website', label: 'Website', families: ['content', 'document'] },
+    {
+      key: 'projects',
+      label: 'Projects',
+      families: ['project', 'project_tag', 'checkin', 'checkin_rule', 'checkin_template', 'checkin_plan', 'business', 'story', 'metric', 'pin', 'report', 'entry', 'media', 'consent'],
+    },
+    { key: 'inquiries', label: 'Inquiries', families: ['crm'] },
+    { key: 'team', label: 'Team', families: ['user', 'mfa', 'field_help'] },
+  ].map((g) => Object.freeze({ ...g, families: Object.freeze(g.families) })),
+);
+
+/** Families shown under Everything only: sign-ins, the university board, Data and Settings. */
+export const EVERYTHING_ONLY_FAMILIES = Object.freeze(['auth', 'board', 'application', 'progress_report', 'data', 'settings']);
+
+/**
+ * Routine sign-ins and sign-outs: most of the log, so Everything leaves them out; More
+ * filters → What happened still finds them (DECISIONS "Activity history: chips").
+ */
+export const ROUTINE_ACTIONS = Object.freeze(['auth.login_success', 'auth.logout']);
+
+/**
+ * Actions the redesign stopped writing whose labels must stay so old rows still read in
+ * words (overnight decision: "keep labels for every action that exists in historic audit
+ * rows"). Every action labelled before the redesign is also kept, whether listed here
+ * or not: tests/api/audit-actions-before-redesign.json is that frozen list, and the
+ * label test fails if any of its names loses its label. List here the actions added
+ * during the redesign and later retired, so the test knows they are retired on purpose.
+ */
+export const HISTORIC_ACTIONS = Object.freeze(new Set([]));
+
+const GROUP_BY_FAMILY = new Map(ACTIVITY_GROUPS.flatMap((g) => g.families.map((f) => [f, g])));
+
+/** The chip an action belongs to, or null (Everything only). */
+export function groupOfAction(action) {
+  return GROUP_BY_FAMILY.get(String(action ?? '').split('.')[0]) ?? null;
+}
+
+/** A chip by key, or null. */
+export function groupByKey(key) {
+  return ACTIVITY_GROUPS.find((g) => g.key === key) ?? null;
+}
+
+/** The labelled actions of a chip (historic ones included), for an index-friendly whereIn. */
+export function actionsInGroup(key) {
+  const group = groupByKey(key);
+  if (!group) return [];
+  return Object.keys(ACTION_LABELS).filter((a) => group.families.includes(a.split('.')[0]));
 }

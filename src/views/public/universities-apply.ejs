@@ -155,12 +155,12 @@
       </div>
 
       <fieldset class="fieldset">
-        <legend class="fieldset__legend"><%- cms.text('universities.apply.lead_legend') %></legend>
+        <legend class="fieldset__legend fieldset__legend--group"><%- cms.text('universities.apply.lead_legend') %></legend>
         <%- include('universities-apply-fields', { fields: LEAD, help, errorEl, describedBy, invalid, required, optional, val }) %>
       </fieldset>
 
       <fieldset class="fieldset">
-        <legend class="fieldset__legend"><%- cms.text('universities.apply.team_legend') %></legend>
+        <legend class="fieldset__legend fieldset__legend--group"><%- cms.text('universities.apply.team_legend') %></legend>
         <%- include('universities-apply-fields', { fields: TEAM, help, errorEl, describedBy, invalid, required, optional, val }) %>
 
         <div class="field">
@@ -188,7 +188,7 @@
       </fieldset>
 
       <fieldset class="fieldset">
-        <legend class="fieldset__legend"><%- cms.text(submission ? 'universities.apply.work_legend' : 'universities.apply.proposal_legend') %></legend>
+        <legend class="fieldset__legend fieldset__legend--group"><%- cms.text(submission ? 'universities.apply.work_legend' : 'universities.apply.proposal_legend') %></legend>
         <div class="field">
           <label class="field__label" for="app-proposal_summary"><%- cms.text(submission ? 'universities.apply.work_summary' : 'universities.apply.proposal_summary') %> <%- required() %></label>
           <%- help('proposal_summary', submission ? 'universities.apply.work_summary_help' : 'universities.apply.proposal_summary_help') %>

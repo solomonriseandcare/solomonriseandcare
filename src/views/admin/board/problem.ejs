@@ -15,28 +15,31 @@
   const critValues = (name, c) => (cp.form === name ? cp.values : c ? { name: c.name, description: c.description ?? '', weight: c.weightText, maxScore: String(c.maxScore) } : { weight: '1', maxScore: '5' });
   const statusTone = { open: 'badge--ok', draft: 'badge--needs', closed: 'badge--off', archived: 'badge--off' };
 %>
-<header class="page-header">
-  <h1 class="page-header__title"><%= problem ? problem.title : 'Add an open problem' %></h1>
-  <% if (problem) { %>
-  <p class="page-header__lede">
-    <span class="badge <%= statusTone[problem.status] ?? '' %>"><%= problem.statusLabel %></span>
-    <% if (problem.isExample) { %><span class="badge badge--example">Example</span><% } %>
-    <% if (problem.applicationCount) { %><a href="/admin/board?problem=<%= problem.id %>"><%= problem.applicationCount %> <%= problem.applicationCount === 1 ? 'application' : 'applications' %></a><% } else { %>No applications yet.<% } %>
-  </p>
-  <% } else { %>
-  <p class="page-header__lede">Save it as a draft, add the scoring guide, then open it. Teams see it on Get involved → Universities only while it is open.</p>
-  <% } %>
-</header>
+<%- include('../../partials/admin/page-header', {
+  title: problem ? problem.title : 'Add an open problem',
+  tabs: false,
+  back: { href: '/admin/board/problems', label: 'Open problems' },
+  lede: problem
+    ? [
+        { badge: problem.statusLabel, tone: statusTone[problem.status] ?? '' },
+        ' ',
+        ...(problem.isExample ? [{ badge: 'Example', tone: 'badge--example' }, ' '] : []),
+        problem.applicationCount
+          ? { href: `/admin/board?problem=${problem.id}`, label: `${problem.applicationCount} ${problem.applicationCount === 1 ? 'application' : 'applications'}` }
+          : 'No applications yet.',
+      ]
+    : 'Save it as a draft, add the scoring guide, then open it. Teams see it on Get involved → Universities only while it is open.',
+}) %>
 
 <% if (canManage) { %>
 <section class="admin-section panel" aria-labelledby="problem-form-title" id="details">
   <h2 id="problem-form-title"><%= problem ? 'What teams read' : 'The problem' %></h2>
-  <%- include('../crm/_errors', { errors, id: 'problem-errors' }) %>
+  <%- include('../../partials/admin/form-errors', { errors, id: 'problem-errors' }) %>
   <form method="post" action="<%= action %>" data-board-form>
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-    <%- include('../crm/_field', { id: 'problem-title', name: 'title', label: 'Title', value: values.title, error: errors.title, maxlength: 160, required: true }) %>
-    <%- include('../crm/_field', { id: 'problem-summary', name: 'summary', label: 'Summary', help: 'One or two sentences. Shown on the list of open problems.', value: values.summary, error: errors.summary, maxlength: 1000, rows: 3, required: true }) %>
-    <%- include('../crm/_field', { id: 'problem-details', name: 'details', label: 'Details', help: 'What the problem is, who it affects and what a good result looks like. Leave a blank line between paragraphs.', value: values.details, error: errors.details, maxlength: 10000, rows: 10, required: true }) %>
+    <%- include('../../partials/admin/form-field', { id: 'problem-title', name: 'title', label: 'Title', value: values.title, error: errors.title, maxlength: 160, required: true }) %>
+    <%- include('../../partials/admin/form-field', { id: 'problem-summary', name: 'summary', label: 'Summary', help: 'One or two sentences. Shown on the list of open problems.', value: values.summary, error: errors.summary, maxlength: 1000, rows: 3, required: true }) %>
+    <%- include('../../partials/admin/form-field', { id: 'problem-details', name: 'details', label: 'Details', help: 'What the problem is, who it affects and what a good result looks like. Leave a blank line between paragraphs.', value: values.details, error: errors.details, maxlength: 10000, rows: 10, required: true }) %>
     <div class="field">
       <label class="field__label" for="problem-pillar">Area of work</label>
       <select class="control" id="problem-pillar" name="pillarId" required<% if (errors.pillarId) { %> aria-invalid="true" aria-describedby="problem-pillar-error"<% } %>>
@@ -45,13 +48,13 @@
       </select>
       <% if (errors.pillarId) { %><p class="field__error" id="problem-pillar-error"><%= errors.pillarId %></p><% } %>
     </div>
-    <%- include('../crm/_field', { id: 'problem-skills', name: 'skillsWanted', label: 'Skills wanted (optional)', help: 'For example: data analysis, engineering, business planning.', value: values.skillsWanted, error: errors.skillsWanted, maxlength: 1000, rows: 3 }) %>
-    <%- include('../crm/_field', { id: 'problem-funding', name: 'fundingAvailableUsd', label: 'Funding available, in US dollars (optional)', help: 'With an amount, teams apply for the funding before they start. Leave it empty (or 0) and teams submit their finished work instead: a description, and a link, a PDF or both.', value: values.fundingAvailableUsd, error: errors.fundingAvailableUsd, maxlength: 16, inputmode: 'decimal' }) %>
+    <%- include('../../partials/admin/form-field', { id: 'problem-skills', name: 'skillsWanted', label: 'Skills wanted (optional)', help: 'For example: data analysis, engineering, business planning.', value: values.skillsWanted, error: errors.skillsWanted, maxlength: 1000, rows: 3 }) %>
+    <%- include('../../partials/admin/form-field', { id: 'problem-funding', name: 'fundingAvailableUsd', label: 'Funding available, in US dollars (optional)', help: 'With an amount, teams apply for the funding before they start. Leave it empty (or 0) and teams submit their finished work instead: a description, and a link, a PDF or both.', value: values.fundingAvailableUsd, error: errors.fundingAvailableUsd, maxlength: 16, inputmode: 'decimal' }) %>
     <fieldset class="fieldset">
       <legend class="fieldset__legend">When teams can apply</legend>
       <p class="field__help" id="problem-dates-help">Days in the office’s time zone. Applications close at the end of the closing day. An open problem needs both.</p>
-      <%- include('../crm/_field', { id: 'problem-opens', name: 'opensOn', label: 'Applications open', type: 'date', value: values.opensOn, error: errors.opensOn }) %>
-      <%- include('../crm/_field', { id: 'problem-closes', name: 'closesOn', label: 'Applications close', type: 'date', value: values.closesOn, error: errors.closesOn }) %>
+      <%- include('../../partials/admin/form-field', { id: 'problem-opens', name: 'opensOn', label: 'Applications open', type: 'date', value: values.opensOn, error: errors.opensOn }) %>
+      <%- include('../../partials/admin/form-field', { id: 'problem-closes', name: 'closesOn', label: 'Applications close', type: 'date', value: values.closesOn, error: errors.closesOn }) %>
     </fieldset>
     <fieldset class="fieldset"<% if (errors.status) { %> aria-describedby="problem-status-error"<% } %>>
       <legend class="fieldset__legend">Status</legend>
@@ -88,7 +91,7 @@
 <section class="admin-section" aria-labelledby="rubric-title" id="rubric">
   <h2 id="rubric-title">How applications are scored (<%= problem.criteria.length %> <%= problem.criteria.length === 1 ? 'criterion' : 'criteria' %>)</h2>
   <p>Reviewers give each criterion a whole number from 0 to its maximum. An application’s weighted score is each criterion’s share of its maximum, weighted, averaged over the submitted reviews. A criterion with weight 2 counts twice as much as one with weight 1.</p>
-  <%- include('../crm/_errors', { errors: cp.form === '_order' ? cp.errors : {}, id: 'rubric-errors' }) %>
+  <%- include('../../partials/admin/form-errors', { errors: cp.form === '_order' ? cp.errors : {}, id: 'rubric-errors' }) %>
   <% if (problem.criteria.length) { %>
   <div class="table-wrap">
     <table class="table">
@@ -123,13 +126,13 @@
   <% for (const c of problem.criteria) { const name = `criterion-${c.id}`; const v = critValues(name, c); const e = critErrors(name); %>
   <details class="panel"<% if (cp.form === name) { %> open<% } %>>
     <summary>Change “<%= c.name %>”</summary>
-    <%- include('../crm/_errors', { errors: e, id: `${name}-errors` }) %>
+    <%- include('../../partials/admin/form-errors', { errors: e, id: `${name}-errors` }) %>
     <form method="post" action="/admin/board/problems/<%= problem.id %>/criteria/<%= c.id %>">
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-      <%- include('../crm/_field', { id: `${name}-name`, name: 'name', label: 'Name', value: v.name, error: e.name, maxlength: 120, required: true }) %>
-      <%- include('../crm/_field', { id: `${name}-description`, name: 'description', label: 'What reviewers should look for (optional)', value: v.description, error: e.description, maxlength: 1000, rows: 3 }) %>
-      <%- include('../crm/_field', { id: `${name}-weight`, name: 'weight', label: 'Weight', help: 'Changing it changes every application’s weighted score at once.', value: v.weight, error: e.weight, maxlength: 5, inputmode: 'decimal', required: true }) %>
-      <%- include('../crm/_field', { id: `${name}-max`, name: 'maxScore', label: 'Highest score', help: c.highestScore != null ? `Someone already gave ${c.highestScore}, so it can’t be lower than that.` : 'Scores go from 0 to this number.', value: v.maxScore, error: e.maxScore, maxlength: 3, inputmode: 'numeric', required: true }) %>
+      <%- include('../../partials/admin/form-field', { id: `${name}-name`, name: 'name', label: 'Name', value: v.name, error: e.name, maxlength: 120, required: true }) %>
+      <%- include('../../partials/admin/form-field', { id: `${name}-description`, name: 'description', label: 'What reviewers should look for (optional)', value: v.description, error: e.description, maxlength: 1000, rows: 3 }) %>
+      <%- include('../../partials/admin/form-field', { id: `${name}-weight`, name: 'weight', label: 'Weight', help: 'Changing it changes every application’s weighted score at once.', value: v.weight, error: e.weight, maxlength: 5, inputmode: 'decimal', required: true }) %>
+      <%- include('../../partials/admin/form-field', { id: `${name}-max`, name: 'maxScore', label: 'Highest score', help: c.highestScore != null ? `Someone already gave ${c.highestScore}, so it can’t be lower than that.` : 'Scores go from 0 to this number.', value: v.maxScore, error: e.maxScore, maxlength: 3, inputmode: 'numeric', required: true }) %>
       <p class="button-row"><button type="submit" class="button button--primary">Save the criterion</button></p>
     </form>
   </details>
@@ -144,13 +147,13 @@
   <% if (canManage) { const v = critValues('new', null); const e = critErrors('new'); %>
   <details class="panel" id="criterion-new"<% if (cp.form === 'new' || !problem.criteria.length) { %> open<% } %>>
     <summary>Add a criterion</summary>
-    <%- include('../crm/_errors', { errors: e, id: 'criterion-new-errors' }) %>
+    <%- include('../../partials/admin/form-errors', { errors: e, id: 'criterion-new-errors' }) %>
     <form method="post" action="/admin/board/problems/<%= problem.id %>/criteria">
       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-      <%- include('../crm/_field', { id: 'criterion-new-name', name: 'name', label: 'Name', help: 'For example: Fit with the problem, Feasibility, Benefit to the community.', value: v.name, error: e.name, maxlength: 120, required: true }) %>
-      <%- include('../crm/_field', { id: 'criterion-new-description', name: 'description', label: 'What reviewers should look for (optional)', value: v.description, error: e.description, maxlength: 1000, rows: 3 }) %>
-      <%- include('../crm/_field', { id: 'criterion-new-weight', name: 'weight', label: 'Weight', help: '1 is normal; 2 counts twice as much.', value: v.weight, error: e.weight, maxlength: 5, inputmode: 'decimal', required: true }) %>
-      <%- include('../crm/_field', { id: 'criterion-new-max', name: 'maxScore', label: 'Highest score', help: 'Scores go from 0 to this number. 5 is usual.', value: v.maxScore, error: e.maxScore, maxlength: 3, inputmode: 'numeric', required: true }) %>
+      <%- include('../../partials/admin/form-field', { id: 'criterion-new-name', name: 'name', label: 'Name', help: 'For example: Fit with the problem, Feasibility, Benefit to the community.', value: v.name, error: e.name, maxlength: 120, required: true }) %>
+      <%- include('../../partials/admin/form-field', { id: 'criterion-new-description', name: 'description', label: 'What reviewers should look for (optional)', value: v.description, error: e.description, maxlength: 1000, rows: 3 }) %>
+      <%- include('../../partials/admin/form-field', { id: 'criterion-new-weight', name: 'weight', label: 'Weight', help: '1 is normal; 2 counts twice as much.', value: v.weight, error: e.weight, maxlength: 5, inputmode: 'decimal', required: true }) %>
+      <%- include('../../partials/admin/form-field', { id: 'criterion-new-max', name: 'maxScore', label: 'Highest score', help: 'Scores go from 0 to this number. 5 is usual.', value: v.maxScore, error: e.maxScore, maxlength: 3, inputmode: 'numeric', required: true }) %>
       <p class="button-row"><button type="submit" class="button button--primary">Add the criterion</button></p>
     </form>
   </details>

@@ -14,21 +14,48 @@
 // (ten copies sent at once, §21.1 #1) inside the database (createReport says why the
 // posts insert names no conflict target).
 //
-// Data-level access (§4): field accounts, and admins testing the field app, see and
-// post only to projects they are assigned to; posts, revisions and photos must be
-// their own.
+// Data-level access (§4): field accounts see and post only to projects they are
+// assigned to; admins see and may post to every project (seesAllProjects). Posts,
+// revisions and photos must be their own.
 
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import db from '../db.js';
 import { HttpError } from '../middleware/errors.js';
-import { getSettings } from './settings.js';
 import { assertOwnConsents, linkConsentsToReport } from './consent.js';
 import { LIMITS, getMediaInfo, insertMedia, sha256Hex, validateUpload } from './media.js';
+import { assertUploadReserved, lockUploads } from './field-quota.js';
 // One definition of "the numbers a check-in asks for" (entry-type defaults plus its
 // own, §5.2) for the admin's requirement lines, the bootstrap and the check below.
-import { ENTRY_TYPES, defaultMetricIds, metricCatalog, requiredMetricIds } from './checkins.js';
+import { ENTRY_TYPES, checkinFormOf, checkinFormSql, defaultMetricIds, metricCatalog, requiredMetricIds } from './checkins.js';
 import { progressFor } from './progress.js';
+import { mapTilesForClient } from './location.js';
+import { hasRole } from '../middleware/roles.js';
+// The preferences service (MASTER_PLAN §3.8) owns user_preferences, the field app's
+// language and text size included (defaults en/normal, last write wins on changedAt).
+import { FIELD_LANGUAGES, TEXT_SIZES, getPreferences, setFieldPreferences } from './preferences.js';
+
+/**
+ * Brief §2.11: the field app's photo size, quality, Wi-Fi default and To do window are
+ * fixed in code (no longer on the Settings screen). The bootstrap still sends them,
+ * because shells installed before the redesign read them.
+ */
+export const FIELD_FIXED = Object.freeze({ photoMaxPx: 1600, photoQuality: 0.7, wifiOnlyDefault: false, upcomingDays: 14 });
+/** field_reports.entry_type; check-in rules keep ENTRY_TYPES (four values). */
+export const FIELD_ENTRY_TYPES = Object.freeze([...ENTRY_TYPES, 'photos']);
+/** The new app's three forms (brief §1.4). A post without `form` is an old shell's. */
+export const FORMS = Object.freeze(['entry', 'photos', 'story']);
+const FORM_TYPES = Object.freeze({ entry: ['visit', 'business_metrics', 'people_served'], photos: ['photos'], story: ['story'] });
+/** Photos in one entry (DECISIONS-OVERNIGHT: raised from 30). */
+export const MAX_PHOTOS = 60;
+/**
+ * Entries on the phone (orchestrator amendment I4): the worker's own waiting and
+ * sent-back entries are never capped; their other entries and each project's approved
+ * entries are, newest first, and the answer says when older ones were left out.
+ */
+export const ENTRIES_CAP = 50;
+/** The project's photo strip: the cover, then the newest field photos of approved entries. */
+const GALLERY_PER_PROJECT = 24;
 
 /** History on the phone is pruned after 60 days (§10.6), so a full pull goes back as far. */
 const REPORT_HISTORY_DAYS = 60;
@@ -80,7 +107,7 @@ const metricsSchema = z
   .default({});
 
 const reportFields = {
-  entryType: z.enum(ENTRY_TYPES),
+  entryType: z.enum(FIELD_ENTRY_TYPES),
   visitDate: z.iso
     .date()
     .refine((d) => d >= '2000-01-01' && d <= latestPossibleDate(), 'The visit date is not a real date for a visit.'),
@@ -93,12 +120,22 @@ const reportFields = {
   // Added to §11.2's payload: the ids of the photos that belong to this post. Photos
   // upload after their post (§10.7 step 5.3), so a check-in's photo requirement is
   // counted from what the post declares, not from what has arrived.
-  photoIds: z.array(z.uuid()).max(30).default([]),
+  photoIds: z.array(z.uuid()).max(MAX_PHOTOS).default([]),
   // Added to §11.2's payload: the serverTime of the bootstrap whose plan the phone
   // showed when the post was saved (see assertRequirementsMet). Optional, so posts
   // queued by an app version without it still go through.
   planAsOf: z.iso.datetime({ offset: true }).nullish(),
   appVersion: z.string().trim().min(1).max(40),
+  // The redesigned app (2.0.0) says which form it sent: Entry, Photos or Story (brief
+  // §1.4). Without it the post is an older shell's and takes the old path unchanged.
+  form: z.enum(FORMS).optional(),
+  // "Who is it about?" on a Story: a first name, staff only (never public, never audited).
+  aboutName: z
+    .string()
+    .trim()
+    .max(60)
+    .nullish()
+    .transform((s) => s || null),
 };
 
 /** POST /api/field/reports */
@@ -118,6 +155,9 @@ export const revisionSchema = z.object({
   projectId: dbId.optional(),
   deviceCreatedAt: z.iso.datetime({ offset: true }).optional(),
   ...reportFields,
+  // A Fix made in the new app has no GPS of the original visit: left out, the stored
+  // one stays.
+  gps: gpsSchema.optional(),
 });
 
 /** The `meta` part of PUT /api/field/photos/:id. */
@@ -145,11 +185,32 @@ export const bootstrapQuerySchema = z.object({ since: z.iso.datetime({ offset: t
 // ---------------------------------------------------------------------------
 
 /**
- * 403 `not_assigned` unless the user is on the project's field team (§4). An unknown
- * project gets the same answer, so ids can't be probed.
+ * Admins see every project in the field app and may post to any of them (Julian,
+ * 2026-12-02: "an admin should see all the projects when they open the field app").
+ * Field staff see only the projects whose field team they are on (§4).
  */
+export function seesAllProjects(user) {
+  return hasRole(user, 'admin');
+}
+
+/**
+ * 403 `not_assigned` unless the user is on the project's field team (§4), or is an admin
+ * and the project exists. An unknown project gets the same answer, so ids can't be
+ * probed.
+ */
+/**
+ * Is the user on the project's field team? An admin may post to any project
+ * (seesAllProjects), but a project's check-ins are its team's work (DECISIONS §98): an
+ * admin who is not on the team neither ticks nor automatically covers one of them.
+ */
+export async function onFieldTeam(conn, user, projectId) {
+  return Boolean(await conn('project_assignments').where({ user_id: user.id, project_id: projectId }).first('project_id'));
+}
+
 export async function assertAssigned(conn, user, projectId) {
-  const row = await conn('project_assignments').where({ user_id: user.id, project_id: projectId }).first('project_id');
+  const row = seesAllProjects(user)
+    ? await conn('projects').where({ id: projectId }).first('id')
+    : await conn('project_assignments').where({ user_id: user.id, project_id: projectId }).first('project_id');
   if (!row) throw new HttpError(403, 'not_assigned', 'You are not on the team for this project.');
 }
 
@@ -208,35 +269,11 @@ const hasText = (s) => typeof s === 'string' && s.trim().length > 0;
  * they were written.
  */
 async function assertRequirementsMet(conn, projectId, p, catalog) {
-  const metricsGiven = new Set(Object.entries(p.metrics).filter(([, v]) => v !== null).map(([k]) => Number(k)));
+  const metricsGiven = givenMetricIds(p);
   if (!p.checkinIds.length && !p.photoIds.length && !metricsGiven.size && !hasText(p.note)) {
     throw new HttpError(422, 'empty_post', 'Add a photo, a number or a note, or tick a check-in.');
   }
-  const ticked = [...new Set(p.checkinIds)];
-  if (!ticked.length) return [];
-  const rows = await conn('checkins as c')
-    .join('project_checkin_rules as r', 'r.id', 'c.rule_id')
-    .whereIn('c.id', ticked)
-    .select(
-      'c.id',
-      'r.project_id',
-      'r.name',
-      'r.entry_type',
-      'r.photos_required',
-      'r.report_required',
-      'c.created_at as checkin_created_at',
-      'r.updated_at as rule_updated_at',
-      conn.raw('array(select m.metric_definition_id from project_checkin_rule_metrics m where m.rule_id = r.id order by 1) as own_metric_ids'),
-    );
-  const shownMs = Date.parse(p.planAsOf ?? p.deviceCreatedAt ?? '');
-  const changedSinceShown = (r) =>
-    Number.isFinite(shownMs) && r.checkin_created_at.getTime() <= shownMs && r.rule_updated_at.getTime() > shownMs;
-  const byId = new Map(rows.map((r) => [r.id, r]));
-  const ids = ticked.filter((id) => byId.has(id));
-  const foreign = ids.filter((id) => byId.get(id).project_id !== projectId);
-  if (foreign.length) {
-    throw new HttpError(422, 'checkin_not_in_project', 'A ticked check-in is not part of this project.', { checkinIds: foreign });
-  }
+  const { ids, byId, changedSinceShown } = await checkinsOfProject(conn, projectId, p);
   const photoCount = new Set(p.photoIds).size;
   const unmet = [];
   for (const id of ids) {
@@ -255,53 +292,291 @@ async function assertRequirementsMet(conn, projectId, p, catalog) {
   return ids;
 }
 
-/** The columns a post's content sets (create and applied revision alike). */
+const givenMetricIds = (p) => new Set(Object.entries(p.metrics).filter(([, v]) => v !== null).map(([k]) => Number(k)));
+
+/**
+ * The half of assertRequirementsMet both paths share: drop ticked ids that vanished
+ * (kept post, see above), 422 `checkin_not_in_project` for one on another project.
+ * @returns {Promise<{ids: number[], byId: Map<number, object>, changedSinceShown: (r: object) => boolean}>}
+ */
+async function checkinsOfProject(conn, projectId, p) {
+  const ticked = [...new Set(p.checkinIds)];
+  const shownMs = Date.parse(p.planAsOf ?? p.deviceCreatedAt ?? '');
+  const changedSinceShown = (r) =>
+    Number.isFinite(shownMs) && r.checkin_created_at.getTime() <= shownMs && r.rule_updated_at.getTime() > shownMs;
+  if (!ticked.length) return { ids: [], byId: new Map(), changedSinceShown };
+  const rows = await conn('checkins as c')
+    .join('project_checkin_rules as r', 'r.id', 'c.rule_id')
+    .whereIn('c.id', ticked)
+    .select(
+      'c.id',
+      'r.project_id',
+      'r.name',
+      'r.entry_type',
+      'r.photos_required',
+      'r.report_required',
+      'c.created_at as checkin_created_at',
+      'r.updated_at as rule_updated_at',
+      conn.raw('array(select m.metric_definition_id from project_checkin_rule_metrics m where m.rule_id = r.id order by 1) as own_metric_ids'),
+    );
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const ids = ticked.filter((id) => byId.has(id));
+  const foreign = ids.filter((id) => byId.get(id).project_id !== projectId);
+  if (foreign.length) {
+    throw new HttpError(422, 'checkin_not_in_project', 'A ticked check-in is not part of this project.', { checkinIds: foreign });
+  }
+  return { ids, byId, changedSinceShown };
+}
+
+/**
+ * The new app's forms (brief §1.4), checked before anything else so a post that mixes
+ * them is refused whatever its project: 422 `form_mismatch` (a Photos post with numbers
+ * or a note, a Story with numbers or more than one photo, "Who is it about?" outside a
+ * Story, an entry type the form does not send, a `photos` entry without a form),
+ * `photos_needed` (a Photos post without photos), `story_text_needed`, `empty_post` (an
+ * Entry with no number, note or photo). The phone checks each of these offline first.
+ */
+function assertFormFits(p) {
+  const mismatch = (message) => new HttpError(422, 'form_mismatch', message);
+  if (p.entryType === 'photos' && !p.form) throw mismatch('Photos entries come from the Photos form.');
+  if (p.aboutName && p.entryType !== 'story') throw mismatch('"Who is it about?" is only for a story.');
+  if (!p.form) return;
+  if (!FORM_TYPES[p.form].includes(p.entryType)) throw mismatch('This kind of entry does not match its form.');
+  const numbers = givenMetricIds(p).size;
+  const photos = new Set(p.photoIds).size;
+  if (p.form === 'photos') {
+    if (numbers || hasText(p.note)) throw mismatch('A Photos entry has only a date and photos.');
+    if (!photos) throw new HttpError(422, 'photos_needed', 'Add at least one photo.');
+  } else if (p.form === 'story') {
+    if (numbers) throw mismatch('A story has no numbers.');
+    if (photos > 1) throw mismatch('A story has one photo at most.');
+    if (!hasText(p.note)) throw new HttpError(422, 'story_text_needed', 'Write the story.');
+  } else if (!numbers && !hasText(p.note) && !photos) {
+    throw new HttpError(422, 'empty_post', 'Add a number, a note or a photo.');
+  }
+}
+
+/**
+ * Brief §1.4: every required indicator of the project has a value (checked on the phone
+ * and again here). Like the check-in leniency above, an indicator added or made required
+ * after the plan the phone showed (planAsOf, else deviceCreatedAt) is forgiven, so an
+ * offline phone is never stuck with a permanent 422. Retired indicators never count.
+ * 422 `indicators_missing` { metrics: [{ metricId, label }] }.
+ */
+async function assertIndicatorsMet(conn, projectId, p, catalog) {
+  const rows = await conn('project_indicators as pi')
+    .join('metric_definitions as md', 'md.id', 'pi.metric_definition_id')
+    .where({ 'pi.project_id': projectId, 'pi.required': true })
+    .whereNull('md.retired_at')
+    .orderBy([{ column: 'pi.sort_order' }, { column: 'pi.metric_definition_id' }])
+    .select('pi.metric_definition_id as metric_id', 'pi.updated_at', 'pi.created_at');
+  const shownMs = Date.parse(p.planAsOf ?? p.deviceCreatedAt ?? '');
+  const given = givenMetricIds(p);
+  const missing = rows
+    .filter((r) => !given.has(Number(r.metric_id)))
+    .filter((r) => !(Number.isFinite(shownMs) && (r.updated_at ?? r.created_at).getTime() > shownMs))
+    .map((r) => ({ metricId: Number(r.metric_id), label: catalog.byId.get(Number(r.metric_id))?.label ?? null }));
+  if (missing.length) {
+    throw new HttpError(422, 'indicators_missing', 'Fill in every number marked as needed.', { metrics: missing });
+  }
+}
+
+/**
+ * Final sweep FP-6: the numbers of a new-app post must be ones its project counts, or
+ * the post could add a value to any indicator in the catalogue, and an approved one
+ * moves the public org-wide figures (v_public_metrics pools every project). Allowed:
+ * the project's indicators (retired ones included: an older phone may still show one);
+ * the numbers of the ticked check-ins (the Entry form adds those, screens-forms.js); on
+ * a Fix, the numbers the entry already holds (the form keeps them). Like the other
+ * checks, an indicator taken off the project after the plan the phone showed (planAsOf,
+ * else deviceCreatedAt) is forgiven, so an offline phone is never stuck with a 422.
+ * 422 `indicator_not_on_project` { metricIds }.
+ * @param {{ticked: {ids: number[], byId: Map<number, object>}, reportId?: string}} ctx
+ */
+async function assertNumbersOnProject(conn, projectId, p, catalog, { ticked, reportId = null }) {
+  const given = [...givenMetricIds(p)];
+  if (!given.length) return;
+  const allowed = new Set((await conn('project_indicators').where({ project_id: projectId }).pluck('metric_definition_id')).map(Number));
+  for (const id of ticked.ids) {
+    const r = ticked.byId.get(id);
+    for (const m of requiredMetricIds({ entryType: r.entry_type, metricIds: r.own_metric_ids.map(Number) }, catalog)) allowed.add(Number(m));
+  }
+  if (reportId) {
+    for (const m of await conn('field_metric_values').where({ report_id: reportId }).pluck('metric_definition_id')) allowed.add(Number(m));
+  }
+  let stray = given.filter((id) => !allowed.has(id));
+  if (stray.length) {
+    const removed = await indicatorsRemovedSince(conn, projectId, Date.parse(p.planAsOf ?? p.deviceCreatedAt ?? ''));
+    stray = stray.filter((id) => !removed.has(id));
+  }
+  if (stray.length) {
+    throw new HttpError(422, 'indicator_not_on_project', 'One of the numbers is not one this project counts.', { metricIds: stray });
+  }
+}
+
+/**
+ * The indicators taken off a project after a moment, from the project page's saves
+ * (services/projects.js audits the list before and after as `indicators`).
+ * @returns {Promise<Set<number>>}
+ */
+async function indicatorsRemovedSince(conn, projectId, sinceMs) {
+  if (!Number.isFinite(sinceMs)) return new Set();
+  const rows = await conn('audit_log')
+    .where({ entity_type: 'project', entity_id: String(projectId), action: 'project.update' })
+    .where('at', '>', new Date(sinceMs))
+    .orderBy('at', 'desc')
+    .limit(100)
+    .select('before', 'after');
+  const removed = new Set();
+  for (const r of rows) {
+    const after = new Set((r.after?.indicators ?? []).map((i) => Number(i.metricId)));
+    for (const i of r.before?.indicators ?? []) if (!after.has(Number(i.metricId))) removed.add(Number(i.metricId));
+  }
+  return removed;
+}
+
+/**
+ * Final sweep FP-4: a new-app Fix lists every photo the entry keeps (photoIds), so one
+ * the worker took off on the phone is taken off the entry here (soft-deleted, so staff
+ * still find it under Data). Only photos the worker uploaded that still wait for review
+ * and that the phone could know about (arrived before the plan it showed, planAsOf);
+ * never an approved or rejected one, which staff have decided on. Not for posts without
+ * a form: older shells send only their new photos.
+ */
+async function dropPhotosLeftOut(trx, reportId, user, p) {
+  const shownMs = Date.parse(p.planAsOf ?? '');
+  if (!p.form || !Number.isFinite(shownMs)) return;
+  const kept = [...new Set(p.photoIds)];
+  await trx('media')
+    .where({ report_id: reportId, kind: 'field_photo', uploaded_by: user.id, review_status: 'pending' })
+    .whereNull('deleted_at')
+    .where('created_at', '<=', new Date(shownMs))
+    .modify((qb) => {
+      if (kept.length) qb.whereNotIn('id', kept);
+    })
+    .update({ deleted_at: trx.fn.now() });
+}
+
+/**
+ * DECISIONS-OVERNIGHT "New Entry links itself to the due check-in", by form since a
+ * project has check-ins of several types (Julian, 2026-12-02): a post sent without a
+ * check-in id covers the project's earliest due or overdue check-in of its own form
+ * (an Entry covers Entry check-ins, which are visits, people served and business
+ * numbers; Photos covers Photos; a Story covers Story; services/checkins.js
+ * checkinFormOf) at or before its visit date that nothing covers yet, so To do clears.
+ * Runs inside the insert transaction; an advisory lock per project serialises
+ * concurrent posts so two entries never take the same check-in. (`r.is_active or
+ * c.due_date <= r.end_date` is v_checkins.is_tracked without its coverage clauses,
+ * which `not exists` replaces.)
+ * @param {'entry'|'photos'|'story'} form
+ * @returns {Promise<number|null>} the check-in linked
+ */
+async function autoLinkCheckin(trx, reportId, projectId, visitDate, form) {
+  await trx.raw('select pg_advisory_xact_lock(hashtext(?), ?)', ['srca-field-autolink', projectId]);
+  const row = (
+    await trx.raw(
+      `select c.id
+         from checkins c
+         join project_checkin_rules r on r.id = c.rule_id
+         join projects p on p.id = r.project_id
+        where r.project_id = ?
+          and p.status = 'active'
+          and c.skipped_at is null
+          and c.due_date <= least(?::date, srca_today())
+          and (r.is_active or c.due_date <= r.end_date)
+          and ${checkinFormSql('r')} = ?
+          and not exists (select 1 from field_report_checkins frc
+                            join field_reports fr on fr.id = frc.report_id
+                           where frc.checkin_id = c.id
+                             and fr.status in ('pending_review', 'needs_changes', 'approved'))
+        order by c.due_date, c.id
+        limit 1`,
+      [projectId, visitDate, form],
+    )
+  ).rows[0];
+  if (!row) return null;
+  await trx('field_report_checkins').insert({ report_id: reportId, checkin_id: row.id }).onConflict().ignore();
+  return row.id;
+}
+
+/** The GPS columns of a fix (or of its absence). */
+function gpsColumns(gps) {
+  const captured = gps.status === 'captured';
+  return {
+    gps_status: gps.status,
+    // Coordinates only with a fix (the field_reports_gps_matches_status check): a
+    // phone that sends a stale position with status "denied" must not store it.
+    gps_lat: captured ? gps.lat : null,
+    gps_lon: captured ? gps.lon : null,
+    gps_accuracy_m: captured ? (gps.accuracy ?? null) : null,
+  };
+}
+
+/**
+ * The columns a post's content sets (create and applied revision alike). A revision
+ * without gps keeps the stored columns (they are left out).
+ */
 function contentColumns(p) {
-  const captured = p.gps.status === 'captured';
   return {
     entry_type: p.entryType,
     visit_date: p.visitDate,
     note: hasText(p.note) ? p.note.trim() : null,
-    gps_status: p.gps.status,
-    // Coordinates only with a fix (the field_reports_gps_matches_status check): a
-    // phone that sends a stale position with status "denied" must not store it.
-    gps_lat: captured ? p.gps.lat : null,
-    gps_lon: captured ? p.gps.lon : null,
-    gps_accuracy_m: captured ? (p.gps.accuracy ?? null) : null,
+    about_name: p.entryType === 'story' ? (p.aboutName ?? null) : null,
+    ...(p.gps ? gpsColumns(p.gps) : {}),
     client_app_version: p.appVersion,
   };
 }
 
-/** Write a post's check-in links and numbers, replacing any that were there. */
-async function writeLinks(trx, reportId, p, { replace = false } = {}) {
+/**
+ * Write a post's check-in links and numbers, replacing any that were there.
+ * keepCheckins: a new-app Fix carries no check-in ids, so the links the entry already
+ * has (ticked by an older app, or made by autoLinkCheckin) stay.
+ */
+async function writeLinks(trx, reportId, p, { replace = false, keepCheckins = false } = {}) {
   if (replace) {
-    await trx('field_report_checkins').where({ report_id: reportId }).del();
+    if (!keepCheckins) await trx('field_report_checkins').where({ report_id: reportId }).del();
     await trx('field_metric_values').where({ report_id: reportId }).del();
+  }
+  if (keepCheckins) {
+    await writeMetrics(trx, reportId, p);
+    return;
   }
   const checkinIds = [...new Set(p.checkinIds)];
   if (checkinIds.length) {
     await trx('field_report_checkins').insert(checkinIds.map((checkinId) => ({ report_id: reportId, checkin_id: checkinId })));
   }
+  await writeMetrics(trx, reportId, p);
+}
+
+async function writeMetrics(trx, reportId, p) {
   const metrics = Object.entries(p.metrics).filter(([, v]) => v !== null);
   if (metrics.length) {
     await trx('field_metric_values').insert(metrics.map(([id, value]) => ({ report_id: reportId, metric_definition_id: Number(id), value })));
   }
 }
 
-/** The immutable copy a revision keeps (§5.2 field_report_revisions.snapshot). */
-function snapshotOf(p) {
+/**
+ * The immutable copy a revision keeps (§5.2 field_report_revisions.snapshot).
+ * @param {object} p parsed post or revision
+ * @param {{gps?: object, checkinIds?: number[]}} [stored] what the row keeps when the
+ *   revision leaves it out (a new-app Fix has no GPS and no check-in ids)
+ */
+function snapshotOf(p, stored = {}) {
   const metrics = Object.fromEntries(Object.entries(p.metrics).filter(([, v]) => v !== null));
   const c = contentColumns(p);
+  const gps = p.gps ? gpsColumns(p.gps) : null;
   return {
     entryType: p.entryType,
     visitDate: p.visitDate,
     note: c.note,
-    checkinIds: [...new Set(p.checkinIds)],
+    checkinIds: stored.checkinIds ?? [...new Set(p.checkinIds)],
     metrics,
-    gps: { status: c.gps_status, lat: c.gps_lat, lon: c.gps_lon, accuracy: c.gps_accuracy_m },
+    gps: gps ? { status: gps.gps_status, lat: gps.gps_lat, lon: gps.gps_lon, accuracy: gps.gps_accuracy_m } : (stored.gps ?? null),
     consentIds: [...new Set(p.consentIds)],
     photoIds: [...new Set(p.photoIds)],
     appVersion: p.appVersion,
+    ...(p.form ? { form: p.form } : {}),
+    ...(c.about_name ? { aboutName: c.about_name } : {}),
   };
 }
 
@@ -330,6 +605,7 @@ export async function currentSnapshot(conn, reportId) {
     consentIds,
     photoIds,
     appVersion: r.client_app_version,
+    ...(r.about_name ? { aboutName: r.about_name } : {}),
   };
 }
 
@@ -354,10 +630,24 @@ export async function createReport(user, input) {
   const existing = await db('field_reports').where({ id: p.id }).first('submitted_by', 'status');
   if (existing) return reportRepeat(existing, user, p.id);
 
+  assertFormFits(p);
   await assertAssigned(db, user, p.projectId);
+  // An admin posting to a project whose team they are not on links no check-in (§98).
+  const onTeam = await onFieldTeam(db, user, p.projectId);
+  if (!onTeam) p.checkinIds = [];
   const catalog = await metricCatalog();
   validateMetrics(p.metrics, catalog);
-  p.checkinIds = await assertRequirementsMet(db, p.projectId, p, catalog);
+  // The new app's forms are checked against the project's indicators (brief §1.4), not
+  // against check-in rules, which its Entry form no longer shows; old shells keep the
+  // check-in requirement path unchanged.
+  if (p.form) {
+    const ticked = await checkinsOfProject(db, p.projectId, p);
+    p.checkinIds = ticked.ids;
+    await assertNumbersOnProject(db, p.projectId, p, catalog, { ticked });
+    if (p.form === 'entry') await assertIndicatorsMet(db, p.projectId, p, catalog);
+  } else {
+    p.checkinIds = await assertRequirementsMet(db, p.projectId, p, catalog);
+  }
   await assertOwnConsents(db, user, p.consentIds);
 
   return db.transaction(async (trx) => {
@@ -383,6 +673,7 @@ export async function createReport(user, input) {
       return reportRepeat(await trx('field_reports').where({ id: p.id }).first('submitted_by', 'status'), user, p.id);
     }
     await writeLinks(trx, p.id, p);
+    if (p.form && !p.checkinIds.length && onTeam) await autoLinkCheckin(trx, p.id, p.projectId, p.visitDate, p.form);
     await linkConsentsToReport(trx, user, p.id, p.consentIds);
     return { status: 201, body: { id: p.id, status: 'pending_review' } };
   });
@@ -432,20 +723,41 @@ export async function createRevision(user, reportId, input) {
   if (p.projectId != null && p.projectId !== report.project_id) {
     throw new HttpError(422, 'report_mismatch', 'A post cannot move to another project.');
   }
+  assertFormFits(p);
   await assertAssigned(db, user, report.project_id);
+  // As in createReport: no check-in links from someone not on the team (§98).
+  const onTeam = await onFieldTeam(db, user, report.project_id);
+  if (!onTeam) p.checkinIds = [];
   const catalog = await metricCatalog();
   validateMetrics(p.metrics, catalog);
-  p.checkinIds = await assertRequirementsMet(db, report.project_id, p, catalog);
+  if (p.form) {
+    const ticked = await checkinsOfProject(db, report.project_id, p);
+    p.checkinIds = ticked.ids;
+    await assertNumbersOnProject(db, report.project_id, p, catalog, { ticked, reportId });
+    if (p.form === 'entry') await assertIndicatorsMet(db, report.project_id, p, catalog);
+  } else {
+    if (!p.gps) throw new HttpError(400, 'invalid_input', 'The location status is missing.');
+    p.checkinIds = await assertRequirementsMet(db, report.project_id, p, catalog);
+  }
   await assertOwnConsents(db, user, p.consentIds);
+  // A new-app Fix sends no check-in ids: the entry keeps the links it has.
+  const keepCheckins = Boolean(p.form) && !p.checkinIds.length;
 
   return db.transaction(async (trx) => {
     // The row lock serialises revisions of one post, so two copies of the same
     // revision can't both see "not stored yet" and the version check can't race.
-    const current = await trx('field_reports').where({ id: reportId }).forUpdate().first('id', 'version', 'status', 'submitted_by');
+    const current = await trx('field_reports')
+      .where({ id: reportId })
+      .forUpdate()
+      .first('id', 'version', 'status', 'submitted_by', 'gps_status', 'gps_lat', 'gps_lon', 'gps_accuracy_m');
     const again = await trx('field_report_revisions').where({ revision_client_id: p.revisionId }).first('report_id', 'created_by', 'is_conflict');
     if (again) return revisionRepeat(trx, again, user, reportId, p.revisionId);
 
-    const snapshot = snapshotOf(p);
+    const storedGps = { status: current.gps_status, lat: num(current.gps_lat), lon: num(current.gps_lon), accuracy: num(current.gps_accuracy_m) };
+    const storedCheckins = keepCheckins
+      ? await trx('field_report_checkins').where({ report_id: reportId }).orderBy('checkin_id').pluck('checkin_id')
+      : undefined;
+    const snapshot = snapshotOf(p, { gps: storedGps, checkinIds: storedCheckins });
     const base = { report_id: reportId, revision_client_id: p.revisionId, source: 'device', base_version: p.baseVersion, created_by: user.id };
 
     if (current.version !== p.baseVersion) {
@@ -486,8 +798,12 @@ export async function createRevision(user, reportId, input) {
     // Review fields stay: they describe the last review, which still happened. The
     // status alone says it is waiting again.
     await trx('field_reports').where({ id: reportId }).update({ ...contentColumns(p), version, status: 'pending_review' });
-    await writeLinks(trx, reportId, p, { replace: true });
+    await writeLinks(trx, reportId, p, { replace: true, keepCheckins });
+    if (p.form && onTeam && !(await trx('field_report_checkins').where({ report_id: reportId }).first('checkin_id'))) {
+      await autoLinkCheckin(trx, reportId, report.project_id, p.visitDate, p.form);
+    }
     await linkConsentsToReport(trx, user, reportId, p.consentIds);
+    await dropPhotosLeftOut(trx, reportId, user, p);
     return {
       status: 201,
       body: { id: reportId, revisionId: p.revisionId, applied: true, conflict: false, version, status: 'pending_review' },
@@ -555,6 +871,13 @@ export async function storeFieldPhoto(user, photoId, { meta: rawMeta, photo, thu
   await assertOwnConsents(db, user, meta.consentIds);
 
   return db.transaction(async (trx) => {
+    // The daily allowance, checked again under a per-account lock with this photo's
+    // bytes (services/field-quota.js reserveUpload): parallel uploads can't pass the
+    // cap together. A copy of this very photo that committed while this one waited is
+    // a repeat, not a new upload.
+    await lockUploads(trx, user.id);
+    if (await trx('media').where({ id: photoId }).first('id')) return photoRepeat(await getMediaInfo(trx, photoId), user, sha256, photoId);
+    await assertUploadReserved(trx, user.id, info.byteSize);
     const result = await insertMedia(
       trx,
       {
@@ -593,16 +916,88 @@ function progressOf(p) {
   return p ? { kind: p.kind, pct: p.pct, pctWithSubmitted: p.pctWithSubmitted } : { kind: 'on_schedule', pct: null, pctWithSubmitted: null };
 }
 
+/** "Mere Example Worker" → "MW"; one word → one letter. */
+export function initialsOf(name) {
+  const words = String(name ?? '').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return '';
+  const first = [...words[0]][0] ?? '';
+  const last = words.length > 1 ? ([...words.at(-1)][0] ?? '') : '';
+  return `${first}${last}`.toUpperCase();
+}
+
+/** The To do row's words (brief §1.5 "Monthly update"); the phone translates by labelKey. */
+const TODO_LABELS = Object.freeze({
+  weekly: ['todo.weekly', 'Weekly update'],
+  monthly: ['todo.monthly', 'Monthly update'],
+  quarterly: ['todo.quarterly', 'Quarterly update'],
+  yearly: ['todo.yearly', 'Yearly update'],
+  once: ['todo.once', 'Update'],
+});
+
 /**
- * Everything the phone caches (§10.6 `projects`, §11.2), for the user's assigned
- * projects only. Check-ins are those overdue, due, or upcoming within the
- * field_upcoming_days setting, overdue first, then by due date (§10.2). Read in one
- * REPEATABLE READ snapshot so progress, states and statuses agree with each other.
+ * Brief §1.5 To do, in order: the worker's sent-back entries (with the reason), then one
+ * row per check-in (a project may have several, Julian 2026-12-02): its oldest late
+ * occurrence, else its next one due within the window (a weekly check-in left for
+ * months is still one row). Late rows come first, then due and upcoming ones by date.
+ * Each row says the check-in's name (`label`), the form it opens and its kind: late,
+ * due (due today or in its window) or upcoming. Built on the server from the same
+ * snapshot as the rest, and rebuilt by the phone from its own outbox while offline.
+ * `labelKey` (the schedule's word, todo.weekly …) stays for phones that translate it.
+ */
+function todoRows(entries, checkinsByProject, projects, today, upcomingDays) {
+  const rows = [];
+  for (const e of entries) {
+    if (!e.mine || e.status !== 'needs_changes') continue;
+    rows.push({
+      kind: 'fix', labelKey: 'todo.fix', label: 'Fix entry', when: e.visitDate,
+      projectId: e.projectId, checkinId: null, reportId: e.id, reviewComment: e.reviewComment ?? null,
+    });
+  }
+  const limit = addDaysIso(today, upcomingDays);
+  const byDate = (a, b) => a.dueDate.localeCompare(b.dueDate) || a.id - b.id;
+  for (const p of projects) {
+    const byRule = new Map();
+    for (const c of checkinsByProject.get(p.id) ?? []) {
+      if (!byRule.has(c.ruleId)) byRule.set(c.ruleId, []);
+      byRule.get(c.ruleId).push(c);
+    }
+    for (const list of byRule.values()) {
+      const late = list.filter((c) => c.state === 'overdue').sort(byDate)[0];
+      const next = late ?? list.filter((c) => c.state !== 'overdue' && c.dueDate <= limit).sort(byDate)[0];
+      if (!next) continue;
+      const [labelKey] = TODO_LABELS[next.schedule] ?? TODO_LABELS.once;
+      rows.push({
+        kind: late ? 'late' : next.state === 'due' ? 'due' : 'upcoming', labelKey, label: next.name, ruleName: next.name, form: next.form,
+        when: next.dueDate, dueBy: next.dueBy, projectId: p.id, checkinId: next.id, ruleId: next.ruleId, reportId: null,
+      });
+    }
+  }
+  const order = { fix: 0, late: 1, due: 2, upcoming: 2 };
+  return rows.sort(
+    (a, b) => order[a.kind] - order[b.kind] || String(a.when).localeCompare(String(b.when)) || a.projectId - b.projectId || (a.checkinId ?? 0) - (b.checkinId ?? 0),
+  );
+}
+
+function addDaysIso(iso, n) {
+  return new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+}
+
+/**
+ * Everything the phone caches (§10.6 `projects`, §11.2), for the projects the user may
+ * see: their field team's, or every project for an admin (seesAllProjects; example ones
+ * only while example data is shown). Check-ins and To do are the team's only. Check-ins are those overdue, due, or upcoming within FIELD_FIXED's
+ * window, overdue first, then by due date (§10.2). Read in one REPEATABLE READ snapshot
+ * so progress, states, entries and statuses agree with each other.
  *
- * Beyond §11.2's shape, additive and documented in routes/api/field.js: `today`
- * (the staff-time-zone date states are computed against), per project `isExample`,
- * `focusName`, `pillarName` and `nextDue` as an object, per check-in `dueBy`, per
- * metric `key`.
+ * The answer is a SUPERSET of the one shells before the redesign read (DECISIONS-
+ * OVERNIGHT): every old key keeps its name and meaning (myReports, entryTypeDefaults,
+ * checkins[].metricIds, settings.photoMaxPx …), and the redesign adds user email, phone,
+ * initials and prefs; settings.mapTiles; per metric `retired`; per project the exact
+ * point and address (every listed project; staff-only data), indicators with their
+ * required flags, the photo strip and `olderEntries`; per check-in schedule and every;
+ * `entries` (the worker's own, any status, plus the approved entries of their projects,
+ * with others' carrying no GPS, aboutName or reviewComment), `olderOwnEntries` and
+ * `todo`. Documented in routes/api/field.js.
  *
  * @param {{id: number, displayName: string, roles: string[]}} user
  * @param {{ since?: string }} [query] ISO time; myReports then lists only posts changed since then
@@ -610,8 +1005,7 @@ function progressOf(p) {
  */
 export async function getBootstrap(user, query = {}) {
   const { since } = bootstrapQuerySchema.parse(query);
-  const settings = await getSettings();
-  const upcomingDays = settings.field_upcoming_days;
+  const upcomingDays = FIELD_FIXED.upcomingDays;
   const reportsFrom = since
     ? new Date(new Date(since).getTime() - SINCE_OVERLAP_MS)
     : new Date(Date.now() - REPORT_HISTORY_DAYS * 24 * 60 * 60 * 1000);
@@ -624,16 +1018,23 @@ export async function getBootstrap(user, query = {}) {
       const { today, show_examples: showExamples } = (
         await trx.raw('select srca_today()::text as today, srca_show_example_data() as show_examples')
       ).rows[0];
+      const profile = await trx('users').where({ id: user.id }).first('email', 'phone');
+      const prefs = await fieldPrefsOf(user, { trx });
+      const retired = new Set(await trx('metric_definitions').whereNotNull('retired_at').pluck('id'));
       // Names: a business shows its profile's name (§10.2 "project or business name"),
       // the working copy rather than the published one, since staff see current text.
       // Cover: the project's chosen cover image, else its newest usable photo.
+      // Field staff get the projects whose field team they are on; an admin gets every
+      // project (seesAllProjects), example ones only while example data is shown, plus any
+      // example project they were put on. Check-ins (To do, Due and Late) stay
+      // team-only below, so an admin's To do lists only the projects they work on.
       const projects = await trx.raw(
         `select p.id, coalesce(bpv.name, p.name) as name, (bp.id is not null) as is_business,
                 p.area_label, p.public_lat, p.public_lon, p.is_example,
+                p.exact_lat, p.exact_lon, p.address,
                 fa.key as focus_key, fa.name as focus_name, pl.key as pillar_key, pl.name as pillar_name,
-                coalesce(cover.id, lp.media_id) as cover_media_id
-           from project_assignments pa
-           join projects p on p.id = pa.project_id
+                coalesce(cover.id, lp.media_id) as cover_media_id, cover.id as chosen_cover_id
+           from projects p
            join focus_areas fa on fa.id = p.focus_area_id
            join pillars pl on pl.id = fa.pillar_id
            left join business_profiles bp on bp.project_id = p.id
@@ -641,10 +1042,17 @@ export async function getBootstrap(user, query = {}) {
            left join project_versions pv on pv.id = coalesce(p.draft_version_id, p.published_version_id)
            left join media cover on cover.id = pv.cover_media_id and cover.deleted_at is null
            left join v_project_latest_photo lp on lp.project_id = p.id
-          where pa.user_id = ?
+          where exists (select 1 from project_assignments pa where pa.project_id = p.id and pa.user_id = ?)
+             or (? and (? or not p.is_example))
           order by lower(coalesce(bpv.name, p.name)), p.id`,
-        [user.id],
+        [user.id, seesAllProjects(user), showExamples],
       );
+      // Every list below is limited to these projects (an array literal, so an empty
+      // list still binds as one value).
+      const projectIdsLiteral = `{${projects.rows.map((p) => Number(p.id)).join(',')}}`;
+      // Check-ins stay limited to the projects the person is on the field team of, also
+      // for an admin who sees every project: To do and the Due and Late tags are their
+      // own work, not every project's.
       // Every open check-in (the generator writes at most 60 days ahead, §12): the
       // window's ones are sent, and the earliest per project is its "Next". Only on
       // active projects: pausing or completing one keeps its past check-ins for the
@@ -654,8 +1062,9 @@ export async function getBootstrap(user, query = {}) {
       // counts as overdue in progress and in Projects → Check-ins), so the phone must
       // list it too.
       const checkins = await trx.raw(
-        `select c.id, c.project_id, c.rule_name, c.due_date, c.due_by, c.state, c.entry_type,
+        `select c.id, c.rule_id, c.project_id, c.rule_name, c.due_date, c.due_by, c.state, c.entry_type,
                 c.photos_required, c.report_required, c.metric_definition_ids, c.today,
+                c.schedule, c.interval_count,
                 (c.due_date <= c.today + ?::int) as in_window
            from v_checkins c
           where c.project_id in (select project_id from project_assignments where user_id = ?)
@@ -665,6 +1074,80 @@ export async function getBootstrap(user, query = {}) {
           order by c.due_date, c.id`,
         [upcomingDays, user.id],
       );
+      const indicators = await trx.raw(
+        `select pi.project_id, pi.metric_definition_id, pi.required
+           from project_indicators pi
+           join metric_definitions md on md.id = pi.metric_definition_id and md.retired_at is null
+          where pi.project_id = any(cast(? as bigint[]))
+          order by pi.project_id, pi.sort_order, pi.metric_definition_id`,
+        [projectIdsLiteral],
+      );
+      // The photo strip (brief §1.3): the newest field photos of the project's approved
+      // entries, whatever their review (field staff may open these, routes/media.js).
+      const gallery = await trx.raw(
+        `select project_id, id from (
+           select r.project_id, m.id,
+                  row_number() over (partition by r.project_id
+                                     order by coalesce(m.taken_at, m.created_at) desc, m.id) as n
+             from media m
+             join field_reports r on r.id = m.report_id
+            where m.kind = 'field_photo' and m.deleted_at is null and r.status = 'approved'
+              and r.project_id = any(cast(? as bigint[]))
+              and (? or not (m.is_example or r.is_example))
+         ) x
+         where n <= ?
+         order by project_id, n`,
+        [projectIdsLiteral, showExamples, GALLERY_PER_PROJECT],
+      );
+      // Entries (brief §1.3, §1.5): the worker's own waiting and sent-back ones, all of
+      // them; their other own entries and each project's approved ones, newest first,
+      // one more than the cap so the phone can say older ones were left out.
+      const entryRows = await trx.raw(
+        `with assigned as (select unnest(cast(:projectIds as bigint[])) as project_id),
+         mine_open as (
+           select id from field_reports
+            where submitted_by = :user and status in ('pending_review', 'needs_changes')),
+         mine_done as (
+           select id, n from (
+             select id, row_number() over (order by visit_date desc, received_at desc, id) as n
+               from field_reports
+              where submitted_by = :user and status not in ('pending_review', 'needs_changes')) d
+            where n <= :capPlus),
+         approved as (
+           select id, project_id, n from (
+             select r.id, r.project_id,
+                    row_number() over (partition by r.project_id
+                                       order by r.visit_date desc, r.reviewed_at desc nulls last, r.id) as n
+               from field_reports r
+              where r.status = 'approved' and r.project_id in (select project_id from assigned)
+                and (:showExamples or not r.is_example)) a
+            where n <= :capPlus)
+         select r.id, r.project_id, r.entry_type, r.visit_date, r.status, r.version, r.received_at,
+                r.note, r.about_name, r.review_comment, r.submitted_by, u.display_name,
+                (r.id in (select id from mine_open)) as is_open,
+                (select n from mine_done d where d.id = r.id) as mine_n,
+                (select n from approved a where a.id = r.id) as approved_n
+           from field_reports r
+           join users u on u.id = r.submitted_by
+          where r.id in (select id from mine_open union select id from mine_done union select id from approved)
+          order by r.visit_date desc, r.received_at desc, r.id`,
+        { user: user.id, capPlus: ENTRIES_CAP + 1, showExamples, projectIds: projectIdsLiteral },
+      );
+      const entryIds = entryRows.rows.map((r) => r.id);
+      const values = entryIds.length
+        ? await trx('field_metric_values').whereIn('report_id', entryIds).orderBy([{ column: 'report_id' }, { column: 'metric_definition_id' }]).select('report_id', 'metric_definition_id', 'value')
+        : [];
+      // A photo staff rejected is left out (final sweep FP-4): it is not shown, and it
+      // must not fill a Story's one photo when the worker fixes the entry.
+      const photos = entryIds.length
+        ? await trx('media')
+            .whereIn('report_id', entryIds)
+            .where({ kind: 'field_photo' })
+            .whereNull('deleted_at')
+            .whereNot('review_status', 'rejected')
+            .orderByRaw('coalesce(taken_at, created_at), id')
+            .select('id', 'report_id', 'review_status')
+        : [];
       const progress = await progressFor(projects.rows.map((p) => p.id), { trx });
       const myReports = await trx('field_reports')
         .where({ submitted_by: user.id })
@@ -672,7 +1155,10 @@ export async function getBootstrap(user, query = {}) {
         .orderBy([{ column: 'updated_at', order: 'desc' }, { column: 'id' }])
         .limit(MAX_REPORTS)
         .select('id', 'status', 'review_comment', 'version');
-      return { catalog, showExamples, today, projects: projects.rows, progress, checkins: checkins.rows, myReports };
+      return {
+        catalog, showExamples, today, profile, prefs, retired, projects: projects.rows, progress, checkins: checkins.rows,
+        indicators: indicators.rows, gallery: gallery.rows, entryRows: entryRows.rows, values, photos, myReports,
+      };
     },
     { isolationLevel: 'repeatable read', readOnly: true },
   );
@@ -680,12 +1166,19 @@ export async function getBootstrap(user, query = {}) {
   const nextDue = new Map();
   const checkinsByProject = new Map();
   for (const c of data.checkins) {
-    if (!nextDue.has(c.project_id)) nextDue.set(c.project_id, { id: c.id, name: c.rule_name, dueDate: c.due_date, state: c.state });
+    const form = checkinFormOf(c);
+    if (!nextDue.has(c.project_id)) nextDue.set(c.project_id, { id: c.id, name: c.rule_name, dueDate: c.due_date, state: c.state, form });
     if (c.state === 'upcoming' && !c.in_window) continue;
     if (!checkinsByProject.has(c.project_id)) checkinsByProject.set(c.project_id, []);
     checkinsByProject.get(c.project_id).push({
       id: c.id,
+      // The check-in (rule) it is an occurrence of, its name and the form it opens
+      // (Entry, Photos or Story; services/checkins.js checkinFormOf). entryType stays
+      // the rule's own (visit for a Photos check-in), as older shells read it.
+      ruleId: c.rule_id,
       name: c.rule_name,
+      ruleName: c.rule_name,
+      form,
       dueDate: c.due_date,
       dueBy: c.due_by,
       state: c.state,
@@ -693,31 +1186,89 @@ export async function getBootstrap(user, query = {}) {
       photosRequired: c.photos_required,
       reportRequired: c.report_required,
       metricIds: requiredMetricIds({ entryType: c.entry_type, metricIds: (c.metric_definition_ids ?? []).map(Number) }, data.catalog),
+      schedule: c.schedule,
+      every: c.interval_count,
     });
   }
   for (const list of checkinsByProject.values()) {
     list.sort((a, b) => (b.state === 'overdue') - (a.state === 'overdue') || a.dueDate.localeCompare(b.dueDate) || a.id - b.id);
   }
 
-  const firstName = (user.displayName ?? '').trim().split(/\s+/)[0] || '';
-  const body = {
-    serverTime: new Date().toISOString(),
-    today: data.today,
-    user: { id: user.id, displayName: user.displayName, firstName, roles: user.roles },
-    settings: {
-      photoMaxPx: settings.field_photo_max_px,
-      photoQuality: settings.field_photo_quality,
-      wifiOnlyDefault: settings.field_wifi_only_default,
-      upcomingDays,
-    },
-    metricDefinitions: data.catalog.list
-      .filter((m) => data.showExamples || !m.isExample)
-      .map((m) => ({ id: m.id, key: m.key, label: m.label, unit: m.unit, valueType: m.valueType })),
-    entryTypeDefaults: {
-      people_served: defaultMetricIds('people_served', data.catalog),
-      business_metrics: defaultMetricIds('business_metrics', data.catalog),
-    },
-    projects: data.projects.map((p) => ({
+  const metricOf = (id) => data.catalog.byId.get(Number(id));
+  const indicatorsByProject = new Map();
+  for (const i of data.indicators) {
+    const m = metricOf(i.metric_definition_id);
+    if (!m) continue;
+    if (!indicatorsByProject.has(i.project_id)) indicatorsByProject.set(i.project_id, []);
+    indicatorsByProject.get(i.project_id).push({ metricId: m.id, label: m.label, unit: m.unit, valueType: m.valueType, required: i.required });
+  }
+  const galleryByProject = new Map();
+  for (const g of data.gallery) {
+    if (!galleryByProject.has(g.project_id)) galleryByProject.set(g.project_id, []);
+    galleryByProject.get(g.project_id).push(g.id);
+  }
+
+  // Entries: keep every open one of the worker's, and the capped kinds up to the cap;
+  // a row past the cap only says that older entries were left out.
+  const olderProjects = new Set();
+  let olderOwn = false;
+  const kept = [];
+  for (const r of data.entryRows) {
+    const mineN = r.mine_n == null ? null : Number(r.mine_n);
+    const approvedN = r.approved_n == null ? null : Number(r.approved_n);
+    if (mineN != null && mineN > ENTRIES_CAP) olderOwn = true;
+    if (approvedN != null && approvedN > ENTRIES_CAP) olderProjects.add(r.project_id);
+    if (r.is_open || (mineN != null && mineN <= ENTRIES_CAP) || (approvedN != null && approvedN <= ENTRIES_CAP)) kept.push(r);
+  }
+  const valuesByReport = new Map();
+  for (const v of data.values) {
+    if (!valuesByReport.has(v.report_id)) valuesByReport.set(v.report_id, []);
+    valuesByReport.get(v.report_id).push(v);
+  }
+  const photosByReport = new Map();
+  const approvedByReport = new Map();
+  for (const ph of data.photos) {
+    if (!photosByReport.has(ph.report_id)) photosByReport.set(ph.report_id, []);
+    photosByReport.get(ph.report_id).push(ph.id);
+    if (ph.review_status === 'approved') {
+      if (!approvedByReport.has(ph.report_id)) approvedByReport.set(ph.report_id, []);
+      approvedByReport.get(ph.report_id).push(ph.id);
+    }
+  }
+  const entries = kept.map((r) => {
+    const mine = r.submitted_by === user.id;
+    const order = new Map((indicatorsByProject.get(r.project_id) ?? []).map((i, n) => [i.metricId, n]));
+    const numbers = (valuesByReport.get(r.id) ?? [])
+      .map((v) => {
+        const m = metricOf(v.metric_definition_id);
+        return { metricId: Number(v.metric_definition_id), label: m?.label ?? m?.key ?? '', unit: m?.unit ?? '', valueType: m?.valueType ?? 'decimal', value: Number(v.value) };
+      })
+      .sort((a, b) => (order.get(a.metricId) ?? 1e9) - (order.get(b.metricId) ?? 1e9) || a.metricId - b.metricId);
+    return {
+      id: r.id,
+      projectId: r.project_id,
+      entryType: r.entry_type,
+      visitDate: r.visit_date,
+      status: r.status,
+      version: r.version,
+      receivedAt: r.received_at instanceof Date ? r.received_at.toISOString() : r.received_at,
+      mine,
+      by: { name: r.display_name, initials: initialsOf(r.display_name) },
+      note: r.note,
+      // Staff-only words reach only their author: the story's subject, and the reason
+      // while the entry is sent back (a resend keeps the old comment in the row).
+      ...(mine ? { aboutName: r.about_name ?? null } : {}),
+      ...(mine && r.status === 'needs_changes' ? { reviewComment: r.review_comment } : {}),
+      numbers,
+      photoIds: photosByReport.get(r.id) ?? [],
+      // Own entries: the photos staff already approved, which a Fix keeps (FP-4).
+      ...(mine ? { approvedPhotoIds: approvedByReport.get(r.id) ?? [] } : {}),
+    };
+  });
+
+  const projectsOut = data.projects.map((p) => {
+    const strip = galleryByProject.get(p.id) ?? [];
+    return {
       id: p.id,
       name: p.name,
       kind: p.is_business ? 'business' : 'project',
@@ -733,12 +1284,83 @@ export async function getBootstrap(user, query = {}) {
       progress: progressOf(data.progress.get(p.id)),
       nextDue: nextDue.get(p.id) ?? null,
       checkins: checkinsByProject.get(p.id) ?? [],
-    })),
+      // Brief §1.3: the exact spot and address go to the project's field team.
+      exactLat: num(p.exact_lat),
+      exactLon: num(p.exact_lon),
+      address: p.address ?? null,
+      indicators: indicatorsByProject.get(p.id) ?? [],
+      photoIds: p.chosen_cover_id ? [p.chosen_cover_id, ...strip.filter((id) => id !== p.chosen_cover_id)] : strip,
+      olderEntries: olderProjects.has(p.id),
+    };
+  });
+
+  const firstName = (user.displayName ?? '').trim().split(/\s+/)[0] || '';
+  const body = {
+    serverTime: new Date().toISOString(),
+    today: data.today,
+    user: {
+      id: user.id,
+      displayName: user.displayName,
+      firstName,
+      roles: user.roles,
+      email: data.profile?.email ?? null,
+      phone: data.profile?.phone ?? null,
+      initials: initialsOf(user.displayName),
+      prefs: data.prefs,
+    },
+    settings: { ...FIELD_FIXED, mapTiles: mapTilesForClient() },
+    metricDefinitions: data.catalog.list
+      .filter((m) => data.showExamples || !m.isExample)
+      .map((m) => ({ id: m.id, key: m.key, label: m.label, unit: m.unit, valueType: m.valueType, retired: data.retired.has(m.id) })),
+    entryTypeDefaults: {
+      people_served: defaultMetricIds('people_served', data.catalog),
+      business_metrics: defaultMetricIds('business_metrics', data.catalog),
+    },
+    projects: projectsOut,
     myReports: data.myReports.map((r) => ({ id: r.id, status: r.status, reviewComment: r.review_comment, version: r.version })),
+    entries,
+    olderOwnEntries: olderOwn,
+    todo: todoRows(entries, checkinsByProject, projectsOut, data.today, upcomingDays),
   };
   const { serverTime, ...stable } = body;
   // Strong validator over the content (§11.2). serverTime is left out so an unchanged
   // answer gets the same tag and the phone's next pull is a bodiless 304.
   const etag = `"${createHash('sha256').update(JSON.stringify(stable)).digest('base64url')}"`;
   return { body, etag };
+}
+
+// ---------------------------------------------------------------------------
+// Field preferences: language and text size follow the account (brief §1.6)
+// ---------------------------------------------------------------------------
+
+/** PUT /api/field/prefs. changedAt: when the worker changed it on the phone (offline queue). */
+export const fieldPrefsSchema = z.object({
+  language: z.enum(FIELD_LANGUAGES),
+  textSize: z.enum(TEXT_SIZES),
+  changedAt: z.iso.datetime({ offset: true }).optional(),
+});
+
+const isoOrNull = (d) => (d == null ? null : new Date(d).toISOString());
+
+/**
+ * The account's field language and text size, with the defaults (English, normal).
+ * @param {{id: number, roles: string[]}} user
+ * @returns {Promise<{language: 'en'|'pis', textSize: 'small'|'normal'|'large', updatedAt: string|null}>}
+ */
+async function fieldPrefsOf(user, { trx } = {}) {
+  const { field } = await getPreferences(user, { trx });
+  return { language: field.language, textSize: field.textSize, updatedAt: isoOrNull(field.updatedAt) };
+}
+
+/**
+ * Store the phone's choice. Last write wins on changedAt: a change queued offline that
+ * is older than the stored one (made on another phone meanwhile) is not applied, and
+ * the answer carries the stored values so the phone adopts them. A changedAt in the
+ * future (a wrong clock) counts as now. Not audited (a personal UI choice).
+ * @returns {Promise<{language, textSize, updatedAt: string|null, applied: boolean}>}
+ */
+export async function setFieldPrefs(user, input) {
+  const p = fieldPrefsSchema.parse(input);
+  const r = await setFieldPreferences(user, { language: p.language, textSize: p.textSize, changedAt: p.changedAt ? new Date(p.changedAt) : undefined });
+  return { language: r.language, textSize: r.textSize, updatedAt: isoOrNull(r.updatedAt), applied: Boolean(r.applied) };
 }

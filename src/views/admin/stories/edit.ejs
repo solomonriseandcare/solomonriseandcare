@@ -1,23 +1,20 @@
 <%#
   One story (§9.6 "Edit, check the consent, publish or unpublish"): where it stands,
-  its consent, the entry it came from, its text with Save draft → Publish (or Send for
-  approval, §4 note 1), Take off the website, Discard draft, an admin's Send back,
-  and every earlier version (§8.5).
-  Locals: project, tabs, activeTab, story, consent, entry, values {title, body}, errors,
-  versions, canEdit, canPublish, canApprove, canSeeConsent, sendsForApproval,
-  expectedUpdatedAt, titleMax, bodyMax, base.
+  its consent, the entry it came from, its text with Save draft → Publish (straight
+  away, brief 2.3), Take off the website, Discard draft, and every earlier version (§8.5).
+  Locals: project, backHref, story, consent, entry, values {title, body}, errors,
+  versions, canEdit, canPublish, canSeeConsent, expectedUpdatedAt, titleMax, bodyMax, base.
 %><%
   const err = (name) => errors[name];
   const invalid = (name) => (err(name) ? ' aria-invalid="true"' : '');
   const statusBadge = { draft: 'badge--off', in_review: 'badge--waiting', published: 'badge--ok', withdrawn: 'badge--danger' };
   const waiting = Boolean(story.approvalRequestedAt);
 %>
-<%- include('../projects/_tabs', { project, tabs, activeTab }) %>
-<p><a href="/admin/projects/<%= project.id %>/stories">← All stories of this project</a></p>
+<%- include('../projects/_head', { head: { title: story.title || 'Untitled story', back: { href: backHref, label: project.name }, tabs: false } }) %>
 
 <section class="admin-section" aria-labelledby="story-heading">
   <h2 id="story-heading">
-    <%= story.title || 'Untitled story' %>
+    Where it stands
     <span class="badge <%= statusBadge[story.status] ?? '' %>"><%= story.statusLabel %></span>
     <% if (story.isExample) { %><span class="badge badge--example">Example</span><% } %>
   </h2>
@@ -77,7 +74,7 @@
     <p class="button-row">
       <button type="submit" class="button" name="action" value="save">Save draft</button>
       <% if (canPublish && !story.consentProblem) { %>
-      <button type="submit" class="button button--primary" name="action" value="publish"><%= sendsForApproval ? 'Send for approval' : (waiting ? 'Approve and publish' : 'Publish') %></button>
+      <button type="submit" class="button button--primary" name="action" value="publish">Publish</button>
       <% } %>
     </p>
     <% if (canPublish && story.consentProblem) { %><p class="field__help">Publishing is not possible: <%= story.consentProblem.message %></p><% } %>
@@ -90,15 +87,16 @@
   <% } %>
 </section>
 
-<% if (canPublish || (canEdit && story.hasLive && story.hasUnpublishedChanges) || (canApprove && waiting)) { %>
+<%# Drawn only when one of its buttons is (FA-12: a never-published draft has none). %>
+<% if ((canPublish && (story.status === 'published' || story.status === 'in_review')) || (canEdit && story.hasLive && story.hasUnpublishedChanges)) { %>
 <section class="admin-section" aria-labelledby="more-title">
   <h2 id="more-title">Other actions</h2>
   <div class="button-row">
     <% if (canPublish && (story.status === 'published' || story.status === 'in_review')) { %>
-    <%# A story waiting for approval was never on the website, so its button only cancels
-        the request and its question says so (§9.1). A link to a confirmation page, not a
-        form, so the question is asked without JavaScript too (as Team). %>
-    <a class="button button--danger" href="<%= base %>/unpublish"><%= story.status === 'in_review' ? 'Cancel the approval request' : 'Take off the website' %></a>
+    <form method="post" action="<%= base %>/unpublish" data-confirm="It becomes a draft again and keeps all its versions." data-confirm-title="Take this story off the website?" data-confirm-label="Take it off">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <button type="submit" class="button button--danger">Take off the website</button>
+    </form>
     <% } %>
     <% if (canEdit && story.hasLive && story.hasUnpublishedChanges) { %>
     <form method="post" action="<%= base %>/discard" data-confirm="Throw away the changes that are not published? They stay in the list of earlier versions." data-confirm-title="Discard draft" data-confirm-label="Discard">
@@ -107,17 +105,6 @@
     </form>
     <% } %>
   </div>
-  <% if (canApprove && waiting) { %>
-  <form method="post" action="<%= base %>/send-back" class="form">
-    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-    <div class="field">
-      <label class="field__label" for="send-back-note">Send back with a note</label>
-      <span class="field__help" id="send-back-note-help">Tell the editor what to change. The story stays as it is on the website.</span>
-      <textarea class="control" id="send-back-note" name="note" maxlength="1000" required aria-describedby="send-back-note-help"></textarea>
-    </div>
-    <p><button type="submit" class="button">Send back</button></p>
-  </form>
-  <% } %>
 </section>
 <% } %>
 

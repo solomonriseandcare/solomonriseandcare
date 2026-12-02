@@ -1,0 +1,12 @@
+<%#
+  The Dashboard (brief §2.2; admin-shell.md §7.3; admin-prototype.html #a-dash): one card
+  per area that has something to show this person, each linking to its area. Cards and
+  data: src/services/dashboard.js (loadDashboard); a card that could not be loaded
+  says so and keeps its link.
+%>
+<%- include('../../partials/admin/page-header', { title: 'Dashboard', tabs: false, help: 'dashboard', actions: [], lede: null, back: null, meta: null }) %>
+<div class="card-grid card-grid--3" data-dashboard>
+  <% for (const c of cards) { %>
+  <%- include(`./_${c.kind === 'list' ? 'list' : c.kind}-card`, { c }) %>
+  <% } %>
+</div>

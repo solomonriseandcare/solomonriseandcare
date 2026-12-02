@@ -1,0 +1,32 @@
+<%#
+  Settings → Your account → Move your sign-in code app to a new phone (brief §2.11):
+  scan the new QR code (or type the key) on the new phone, then prove it with a code.
+  The old phone's codes stop working; recovery codes are kept. Behind a fresh MFA check.
+  Locals: tabs, secretGrouped, qrDataUrl (data: URL, allowed by the CSP), error.
+%>
+<%- include('_header', { tabs, back: { href: '/admin/settings', label: 'Your account' } }) %>
+
+<section class="card set-card" aria-labelledby="set-code-title">
+  <h2 id="set-code-title" class="card__title">Move your sign-in code app to a new phone</h2>
+  <ol class="set-steps">
+    <li>On the new phone, open your code app (for example Google Authenticator or Microsoft Authenticator) and add an account.</li>
+    <li>Scan this code, or type the key below it.
+      <p><img class="set-qr" src="<%= qrDataUrl %>" alt="QR code for your sign-in code app. If you can’t scan it, type the key shown below instead." width="240" height="240"></p>
+      <p>Key: <code class="set-key"><%= secretGrouped %></code></p>
+    </li>
+    <li>Type the 6-digit code the new phone shows.</li>
+  </ol>
+  <% if (error) { %><p class="notice notice--error" role="alert" id="set-code-error"><%= error %></p><% } %>
+  <form method="post" action="/admin/settings/account/code-app" novalidate>
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="field">
+      <label class="field__label" for="set-code">Code from the new phone</label>
+      <input class="control set-code-input" id="set-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="8" required<% if (error) { %> aria-invalid="true" aria-describedby="set-code-error"<% } %>>
+    </div>
+    <p class="button-row">
+      <button type="submit" class="button button--primary">Use the new phone</button>
+      <a class="button" href="/admin/settings">Cancel</a>
+    </p>
+  </form>
+  <p class="field__help">Your recovery codes stay the same.</p>
+</section>

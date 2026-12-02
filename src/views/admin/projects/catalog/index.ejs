@@ -1,0 +1,147 @@
+<%#
+  Projects → Tags & indicators (brief 2.3; prototype #pt-ind): two lists with how many
+  projects use each, Rename, + New and Remove (retire when in use, delete when not),
+  and each indicator's On website switch. Removed items are listed under "Removed"
+  with Bring back.
+  Locals: tabs, tags, retiredTags, indicators, retiredIndicators, canEditTags,
+  canEditIndicators, canApprove.
+%><%
+  const projects = (n) => (n === 1 ? '1 project' : `${n} projects`);
+%>
+<%- include('../_head', { head: { title: 'Projects', tabs, currentTab: 'tags', actions: [] } }) %>
+
+<div class="rev-catalog">
+  <section class="rev-catalog__col" id="indicators" aria-labelledby="indicators-h" tabindex="-1">
+    <h2 id="indicators-h" class="rev-catalog__h">Indicators</h2>
+    <p class="muted">Everything SRCA counts. Picked per project; add new ones here or while setting up a project.</p>
+    <div class="table-wrap">
+      <table class="table table--cards rev-catalog__table">
+        <caption class="visually-hidden">Indicators</caption>
+        <thead><tr><th scope="col">Indicator</th><th scope="col">Used on</th><th scope="col">On website</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody>
+          <% for (const i of indicators) { %>
+          <tr>
+            <td data-label="Indicator"><a href="/admin/projects/indicators/<%= i.id %>"><b><%= i.label %></b></a><br><span class="muted"><%= i.unit %></span><% if (i.isExample) { %> <span class="badge badge--example">Example</span><% } %></td>
+            <td data-label="Used on"><%= projects(i.projectCount) %></td>
+            <td data-label="On website">
+              <% if (canApprove && (i.onWebsite || i.canGoOnWebsite)) { %>
+              <form method="post" action="/admin/projects/indicators/<%= i.id %>/website" class="rev-switch-form">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <input type="hidden" name="on" value="<%= i.onWebsite ? '0' : '1' %>">
+                <button type="submit" class="rev-switch" role="switch" aria-checked="<%= i.onWebsite ? 'true' : 'false' %>" aria-label="On website: <%= i.label %>"><span class="rev-switch__track" aria-hidden="true"></span><span class="rev-switch__text"><%= i.onWebsite ? 'On' : 'Off' %></span></button>
+              </form>
+              <% } else { %>
+              <span class="rev-switch rev-switch--disabled" aria-disabled="true"><span class="rev-switch__track" aria-hidden="true"></span><span class="rev-switch__text"><%= i.onWebsite ? 'On' : 'Off' %></span></span>
+              <% if (!i.canGoOnWebsite && !i.onWebsite) { %><br><span class="muted rev-small">Needs <%= i.websiteNeeds ?? 'what it means' %>: Rename</span><% } %>
+              <% } %>
+            </td>
+            <td data-label="Actions"><div class="rev-row-actions">
+              <a class="button button--secondary button--small" href="/admin/projects/indicators/<%= i.id %>"><%= canEditIndicators ? 'Rename' : 'View' %><span class="visually-hidden"> <%= i.label %></span></a>
+              <% if (canEditIndicators) { %>
+              <form method="post" action="/admin/projects/indicators/<%= i.id %>/remove" class="rev-inline-form" data-confirm="<%= i.inUse ? `“${i.label}” is in use, so it will be retired: no longer offered on projects or shown in the results. Past entries keep their numbers.` : `Delete “${i.label}”? Nothing uses it.` %>" data-confirm-title="Remove indicator" data-confirm-label="<%= i.inUse ? 'Remove' : 'Delete' %>">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <button type="submit" class="button button--secondary button--small">Remove<span class="visually-hidden"> <%= i.label %></span></button>
+              </form>
+              <% } %>
+            </div></td>
+          </tr>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+    <% if (canEditIndicators) { %>
+    <details class="rev-add">
+      <summary class="button button--secondary">+ New indicator</summary>
+      <form method="post" action="/admin/projects/indicators" class="rev-add__form">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <div class="field"><label class="field__label" for="ind-new-label">Name</label><input class="control" id="ind-new-label" name="label" type="text" maxlength="80" required></div>
+        <div class="field"><label class="field__label" for="ind-new-unit">Counted in</label><span class="field__help" id="ind-new-unit-help">For example people, wash stations, hours.</span><input class="control" id="ind-new-unit" name="unit" type="text" maxlength="40" required aria-describedby="ind-new-unit-help"></div>
+        <button type="submit" class="button button--primary">Add indicator</button>
+      </form>
+    </details>
+    <% } %>
+    <% if (retiredIndicators.length) { %>
+    <details class="rev-retired">
+      <summary>Removed (<%= retiredIndicators.length %>)</summary>
+      <ul class="item-list rev-retired__list">
+        <% for (const i of retiredIndicators) { %>
+        <li class="item-list__item rev-retired__item">
+          <span><b><%= i.label %></b> <span class="muted">(<%= i.unit %>)</span></span>
+          <% if (canEditIndicators) { %>
+          <form method="post" action="/admin/projects/indicators/<%= i.id %>/restore" class="rev-inline-form">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <button type="submit" class="button button--secondary button--small">Bring back<span class="visually-hidden"> <%= i.label %></span></button>
+          </form>
+          <% } %>
+        </li>
+        <% } %>
+      </ul>
+    </details>
+    <% } %>
+  </section>
+
+  <section class="rev-catalog__col" id="tags" aria-labelledby="tags-h" tabindex="-1">
+    <h2 id="tags-h" class="rev-catalog__h">Tags</h2>
+    <p class="muted">Shown on the website to group projects.</p>
+    <div class="table-wrap">
+      <table class="table table--cards rev-catalog__table">
+        <caption class="visually-hidden">Tags</caption>
+        <thead><tr><th scope="col">Tag</th><th scope="col">Used on</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody>
+          <% for (const t of tags) { %>
+          <tr>
+            <td data-label="Tag"><span class="badge rev-tag"><%= t.name %></span></td>
+            <td data-label="Used on"><%= projects(t.projectCount ?? 0) %></td>
+            <td data-label="Actions"><div class="rev-row-actions">
+              <% if (canEditTags) { %>
+              <details class="rev-rename">
+                <summary class="button button--secondary button--small">Rename<span class="visually-hidden"> <%= t.name %></span></summary>
+                <form method="post" action="/admin/projects/tags/<%= t.id %>" class="rev-rename__form">
+                  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                  <label class="field__label" for="tag-<%= t.id %>-name">New name</label>
+                  <input class="control" id="tag-<%= t.id %>-name" name="name" type="text" maxlength="40" required value="<%= t.name %>">
+                  <button type="submit" class="button button--primary button--small">Save</button>
+                </form>
+              </details>
+              <form method="post" action="/admin/projects/tags/<%= t.id %>/remove" class="rev-inline-form" data-confirm="<%= t.projectCount ? `“${t.name}” is on ${projects(t.projectCount)}, so it will be retired: kept for them, no longer offered or shown on the website.` : `Delete the tag “${t.name}”? No project uses it.` %>" data-confirm-title="Remove tag" data-confirm-label="<%= t.projectCount ? 'Remove' : 'Delete' %>">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <button type="submit" class="button button--secondary button--small">Remove<span class="visually-hidden"> <%= t.name %></span></button>
+              </form>
+              <% } %>
+            </div></td>
+          </tr>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+    <% if (canEditTags) { %>
+    <details class="rev-add">
+      <summary class="button button--secondary">+ New tag</summary>
+      <form method="post" action="/admin/projects/tags" class="rev-add__form">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <div class="field"><label class="field__label" for="tag-new-name">Name</label><input class="control" id="tag-new-name" name="name" type="text" maxlength="40" required></div>
+        <button type="submit" class="button button--primary">Add tag</button>
+      </form>
+    </details>
+    <% } %>
+    <% if (retiredTags.length) { %>
+    <details class="rev-retired">
+      <summary>Removed (<%= retiredTags.length %>)</summary>
+      <ul class="item-list rev-retired__list">
+        <% for (const t of retiredTags) { %>
+        <li class="item-list__item rev-retired__item">
+          <span><span class="badge rev-tag"><%= t.name %></span> <span class="muted">kept on <%= projects(t.projectCount ?? 0) %></span></span>
+          <% if (canEditTags) { %>
+          <form method="post" action="/admin/projects/tags/<%= t.id %>/restore" class="rev-inline-form">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <button type="submit" class="button button--secondary button--small">Bring back<span class="visually-hidden"> <%= t.name %></span></button>
+          </form>
+          <% } %>
+        </li>
+        <% } %>
+      </ul>
+    </details>
+    <% } %>
+    <p class="field__help rev-catalog__note">A tag or indicator still in use can’t be deleted: <b>Remove</b> retires it, so it’s no longer offered and leaves the website, and past entries keep their numbers.</p>
+  </section>
+</div>

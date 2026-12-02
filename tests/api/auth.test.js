@@ -17,9 +17,14 @@ const { setSetting, getSetting } = await import('../../src/services/settings.js'
 const { requireRecentMfa } = await import('../../src/middleware/auth.js');
 const { safeNext } = await import('../../src/routes/auth.js');
 
-// Each test starts with fresh limiter counts; the lockout lives in the database and is
-// per account, and every test makes its own accounts.
-beforeEach(() => resetRateLimits());
+const { resetSignInThrottle } = await import('../../src/services/signInThrottle.js');
+
+// Each test starts with fresh limiter and per-address lock counts; the code lockout
+// lives in the database and is per account, and every test makes its own accounts.
+beforeEach(() => {
+  resetSignInThrottle();
+  return resetRateLimits();
+});
 
 const sidOf = (res) => (res.headers['set-cookie'] ?? []).map((c) => /^srca\.sid=([^;]+)/.exec(c)?.[1]).find(Boolean);
 const auditRows = (action, entityId) =>
@@ -69,20 +74,26 @@ describe('sign-in', () => {
     assert.equal(me.body.user, null);
   });
 
+  // The sign-in form itself starts no session any more (its CSRF token is a visitor
+  // cookie, csrf.js), so the session that must not survive is one that already existed
+  // when the password was sent: here, an earlier sign-in left half-way.
   test('the session id changes at sign-in (and again when MFA completes)', async () => {
     const admin = await createUser({ roles: ['admin'] });
     const a = agent();
     const page = await a.get('/login').expect(200);
-    const before = sidOf(page);
-    assert.ok(before, 'the sign-in form starts a session for its CSRF token');
-    const login = await a.post('/login').type('form').send({ _csrf: csrfFrom(page.text), email: admin.email, password: admin.password }).expect(303);
+    assert.equal(sidOf(page), undefined, 'the sign-in form stores no session for a visitor');
+    const first = await a.post('/login').type('form').send({ _csrf: csrfFrom(page.text), email: admin.email, password: admin.password }).expect(303);
+    const before = sidOf(first);
+    assert.ok(before, 'the password starts a (pending) session');
+    const again = await a.get('/login').expect(200);
+    const login = await a.post('/login').type('form').send({ _csrf: csrfFrom(again.text), email: admin.email, password: admin.password }).expect(303);
     const pending = sidOf(login);
     assert.ok(pending && pending !== before, 'regenerated after the password');
     const mfaPage = await a.get('/mfa').expect(200);
     const done = await a.post('/mfa').type('form').send({ _csrf: csrfFrom(mfaPage.text), code: await freshTotp(admin.mfaSecret) }).expect(303);
     const signedIn = sidOf(done);
     assert.ok(signedIn && signedIn !== pending, 'regenerated after MFA');
-    // The pre-sign-in session no longer exists in the store.
+    // The session from before the password no longer exists in the store.
     const sid = decodeURIComponent(before).replace(/^s:/, '').split('.')[0];
     assert.equal((await db('session').where({ sid })).length, 0);
   });
@@ -126,7 +137,18 @@ describe('sign-in', () => {
     for (const bad of ['https://evil.example/', '//evil.example', '/\\evil.example', 'javascript:alert(1)', '/login', '/mfa?next=/x', '/ok\nbad']) {
       assert.equal(safeNext(bad), null, bad);
     }
+    // Dot segments the URL parser removes, leaving "//evil.example" (sweep AUTH-1 / F1).
+    for (const bad of ['/..//evil.example/', '/.//evil.example', '/%2e//evil.example', '/%2e%2e//evil.example', '/%2E%2e//evil.example', '/a/..//evil.example', '/admin/..//evil.example', '/%5cevil.example', '/LOGIN', '/x/../login']) {
+      assert.equal(safeNext(bad), null, bad);
+    }
     assert.equal(safeNext('/about#team'), '/about');
+    assert.equal(safeNext('/admin/../admin/team'), '/admin/team');
+  });
+
+  test('the sign-in screens use the site\'s tab-title pattern and the versioned brand sheet (DP-18)', async () => {
+    const page = await agent().get('/login').expect(200);
+    assert.match(page.text, /<title>Staff sign-in · [^<]+<\/title>/);
+    assert.match(page.text, /<link rel="stylesheet" href="\/brand\.css\?v=[0-9a-f]+">/);
   });
 
   test('signing in again while signed in just redirects', async () => {
@@ -134,6 +156,34 @@ describe('sign-in', () => {
     const a = agent();
     await signIn(a, admin);
     await a.get('/login').expect(303).expect('Location', '/admin');
+    // …and never to another site, however next= is dressed up (sweep AUTH-1 / F1).
+    for (const next of ['/..//evil.example/', '/.//evil.example/phish', '/%2e%2e//evil.example', '/admin/..//evil.example', '//evil.example', '/\\evil.example']) {
+      await a.get(`/login?next=${encodeURIComponent(next)}`).expect(303).expect('Location', '/admin');
+    }
+    await a.get(`/login?next=${encodeURIComponent('/admin/crm?x=1')}`).expect(303).expect('Location', '/admin/crm?x=1');
+  });
+});
+
+describe('an account without the field app that signs in from it (final sweep R-1)', () => {
+  test('goes to the admin, which says why; a field account still goes to the field app', async () => {
+    const editor = await createUser({ roles: ['editor'] });
+    const a = agent();
+    const { location } = await signIn(a, editor, { next: '/field/' });
+    assert.equal(location, '/admin');
+    const home = await a.get('/admin').redirects(3).expect(200);
+    assert.match(home.text, /data-flash/);
+    assert.match(home.text, /This account can(?:'|&#39;)t use the field app/);
+    // Shown once.
+    assert.doesNotMatch((await a.get('/admin').redirects(3).expect(200)).text, /This account can(?:'|&#39;)t use the field app/);
+    // Already signed in: /login?next=/field/ says it too.
+    await a.get('/login?next=%2Ffield%2F').expect(303).expect('Location', '/admin');
+    assert.match((await a.get('/admin').redirects(3).expect(200)).text, /This account can(?:'|&#39;)t use the field app/);
+
+    const both = await createUser({ roles: ['editor', 'field'] });
+    assert.equal((await signIn(agent(), both, { next: '/field/' })).location, '/field/');
+    const plain = agent();
+    assert.equal((await signIn(plain, editor)).location, '/admin');
+    assert.doesNotMatch((await plain.get('/admin').redirects(3).expect(200)).text, /This account can(?:'|&#39;)t use the field app/);
   });
 });
 
@@ -218,46 +268,62 @@ describe('field accounts', () => {
     await signIn(phone, field);
     assert.ok((await sessionSecondsLeft(field.id)) / 86400 > 29.9, '30 days while field-only');
     await users.setUserRoles(field.id, ['field', 'viewer'], null);
-    // /admin redirects to the landing screen (DECISIONS §62); the session is renewed either way.
-    await phone.get('/admin').expect(302);
+    // /admin is the Dashboard; the session is renewed.
+    await phone.get('/admin').expect(200);
     const hours = (await sessionSecondsLeft(field.id)) / 3600;
     assert.ok(hours > 11.9 && hours <= 12.01, `12 h once they are staff (got ${hours.toFixed(2)})`);
   });
 });
 
 describe('lockout and rate limit', () => {
-  test('5 wrong passwords lock the account for 15 minutes, even for the right password', async () => {
+  // §15's five-failure, 15-minute lock now holds per account AND address (sweep AUTH-2 /
+  // SB-1): the guesser is locked out, the owner on another connection is not.
+  test('5 wrong passwords lock the account from that address for 15 minutes, even for the right password', async () => {
     const admin = await createUser({ roles: ['admin'] });
+    const from = (ip) => ({ ip, a: agent() });
+    const login = async ({ ip, a }, password) => {
+      const page = await a.get('/login').set('X-Forwarded-For', ip).expect(200);
+      return a.post('/login').set('X-Forwarded-For', ip).type('form').send({ _csrf: csrfFrom(page.text), email: admin.email, password });
+    };
     for (let i = 0; i < 5; i += 1) {
-      assert.equal((await postLogin(agent(), admin.email, `wrong password number ${i}`)).status, 401);
+      assert.equal((await login(from('192.0.2.1'), `wrong password number ${i}`)).status, 401);
     }
-    const row = await db('users').where({ id: admin.id }).first(db.raw('locked_until - now() as left'));
-    assert.ok(row.left.minutes >= 14, 'locked for about 15 minutes');
-    const locked = await postLogin(agent(), admin.email, admin.password);
-    assert.equal(locked.status, 401, 'correct password refused while locked');
+    const { lockedUntil, passwordKey } = await import('../../src/services/signInThrottle.js');
+    const left = lockedUntil(passwordKey(admin.id, { ip: '192.0.2.1' })) - Date.now();
+    assert.ok(left > 14 * 60 * 1000 && left <= 15 * 60 * 1000, 'locked for about 15 minutes');
+    const locked = await login(from('192.0.2.1'), admin.password);
+    assert.equal(locked.status, 401, 'correct password refused from the locked address');
     assert.match(locked.text, /data-cms-key="auth\.login\.error"/, 'same generic message');
     assert.equal((await auditRows('auth.lockout', admin.id)).length, 1);
     assert.equal((await auditRows('auth.login_failure', admin.id)).length, 6);
+    assert.equal(await users.isLocked(admin.id), false, 'the account itself is not locked');
+    assert.equal((await login(from('198.51.100.7'), admin.password)).headers.location, '/mfa', 'the owner elsewhere still signs in');
 
     // When the lock runs out, the count starts again: one more mistake does not re-lock.
-    await db('users').where({ id: admin.id }).update({ locked_until: db.raw("now() - interval '1 second'") });
-    assert.equal((await postLogin(agent(), admin.email, 'one more wrong password')).status, 401);
-    assert.equal(await users.isLocked(admin.id), false, 'a new run of failures starts at one');
-    assert.equal((await postLogin(agent(), admin.email, admin.password)).status, 303, 'works again after the lock ends');
+    const { setSignInThrottleClock } = await import('../../src/services/signInThrottle.js');
+    setSignInThrottleClock(() => Date.now() + 16 * 60 * 1000);
+    assert.equal((await login(from('192.0.2.1'), 'one more wrong password')).status, 401);
+    assert.equal((await login(from('192.0.2.1'), admin.password)).status, 303, 'works again after the lock ends');
   });
 
-  test('a right password after four wrong ones neither locks the account nor clears the run', async () => {
+  test('a right password after four wrong ones does not lock, and wrong codes keep their own run', async () => {
     const editor = await createUser({ roles: ['editor'] });
     for (let i = 0; i < 4; i += 1) await postLogin(agent(), editor.email, `wrong password number ${i}`);
     // The fifth try is right: it must not trip the lock on its way to the code step.
     const a = agent();
     assert.equal((await postLogin(a, editor.email, editor.password)).headers.location, '/mfa');
     assert.equal(await users.isLocked(editor.id), false);
-    // The run of four still stands (the password is not a reset button for code
-    // guessing): one wrong code makes five and locks.
-    const page = await a.get('/mfa').expect(200);
+    // Wrong codes count account-wide (only someone with the password can make them),
+    // and the password is not a reset button for code guessing: four wrong codes, the
+    // right password again, then one more wrong code makes five and locks.
     const wrong = String((Number(totp(editor.mfaSecret)) + 500000) % 1000000).padStart(6, '0');
-    await a.post('/mfa').type('form').send({ _csrf: csrfFrom(page.text), code: wrong }).expect(401);
+    const page = await a.get('/mfa').expect(200);
+    for (let i = 0; i < 4; i += 1) await a.post('/mfa').type('form').send({ _csrf: csrfFrom(page.text), code: wrong }).expect(401);
+    assert.equal(await users.isLocked(editor.id), false);
+    const b = agent();
+    assert.equal((await postLogin(b, editor.email, editor.password)).headers.location, '/mfa');
+    const again = await b.get('/mfa').expect(200);
+    await b.post('/mfa').type('form').send({ _csrf: csrfFrom(again.text), code: wrong }).expect(401);
     assert.equal(await users.isLocked(editor.id), true);
   });
 
@@ -266,12 +332,13 @@ describe('lockout and rate limit', () => {
     const a = agent();
     const page = await a.get('/login').expect(200);
     const token = csrfFrom(page.text);
-    // Spread over many client addresses, so the per-IP limits are not what stops them.
+    // From one address: the per-IP-and-email limit lets 10 through, and of those the
+    // lock lets exactly five reach the password check.
     const guesses = Array.from({ length: 20 }, (_, i) =>
-      a.post('/login').set('X-Forwarded-For', `203.0.113.${i + 1}`).type('form').send({ _csrf: token, email: victim.email, password: `parallel wrong guess ${i}` }),
+      a.post('/login').set('X-Forwarded-For', '203.0.113.1').type('form').send({ _csrf: token, email: victim.email, password: `parallel wrong guess ${i}` }),
     );
     const res = await Promise.all(guesses);
-    assert.ok(res.every((r) => r.status === 401));
+    assert.ok(res.every((r) => r.status === 401 || r.status === 429), res.map((r) => r.status).join());
     const checked = (await auditRows('auth.login_failure', victim.id)).filter((r) => r.reason === 'wrong password');
     assert.equal(checked.length, 5, 'exactly five passwords were compared');
     assert.equal((await auditRows('auth.lockout', victim.id)).length, 1);
@@ -360,7 +427,7 @@ describe('MFA', () => {
     const a = agent();
     assert.equal((await postLogin(a, viewer.email, viewer.password)).headers.location, '/mfa');
     const page = await a.get('/mfa').expect(200);
-    assert.equal(page.headers['cache-control'], 'no-store');
+    assert.equal(page.headers['cache-control'], 'private, no-store');
     assert.match(page.text, /<img class="auth__qr" src="data:image\/png;base64,[A-Za-z0-9+/=]+"/);
     const secret = /id="mfa-secret">([^<]+)</.exec(page.text)[1].replace(/\s+/g, '');
     assert.match(secret, /^[A-Z2-7]{26,}$/);
@@ -490,6 +557,14 @@ describe('MFA', () => {
     ]);
     const page = await a.get('/mfa?next=%2Fadmin%2Fcrm%2Fexport').expect(200);
     assert.match(page.text, /data-cms-key="auth\.mfa\.recheck_intro"/);
+    // A way out that is not the page that asked (it would ask again), on both screens
+    // (final sweep DP-20); the sign-in cancel link is for signing in only.
+    const cancel = /<a\b[^>]*data-cms-key="auth\.mfa\.recheck_cancel_link"[^>]*>/;
+    assert.match(page.text, cancel);
+    assert.match(cancel.exec(page.text)[0], /href="\/admin"/);
+    assert.doesNotMatch(page.text, /data-cms-key="auth\.mfa\.cancel_link"/);
+    const recovery = await a.get('/mfa/recovery?next=%2Fadmin%2Fcrm%2Fexport').expect(200);
+    assert.match(recovery.text, cancel);
     const res = await a.post('/mfa').type('form').send({ _csrf: csrfFrom(page.text), code: await freshTotp(admin.mfaSecret), next: '/admin/crm/export' }).expect(303);
     assert.equal(res.headers.location, '/admin/crm/export');
     const sess = await db('session').whereRaw("sess ->> 'userId' = ?", [String(admin.id)]).first('sess');
@@ -903,7 +978,7 @@ describe('session API', () => {
     const res = await request.get('/api/auth/session').expect(200);
     assert.deepEqual(res.body, { user: null, csrfToken: null });
     assert.equal(res.headers['set-cookie'], undefined);
-    assert.equal(res.headers['cache-control'], 'no-store');
+    assert.equal(res.headers['cache-control'], 'private, no-store');
   });
 
   test('anonymous public pages without forms create no session', async () => {

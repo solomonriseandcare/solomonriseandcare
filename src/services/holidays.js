@@ -274,7 +274,7 @@ export async function addBusinessDays(value, n, { calendar } = {}) {
 /**
  * Business days after `from` up to and including `to` (negative when `to` is earlier).
  * Same staff day → 0; Friday → Monday → 1. With instants, this is "how many business
- * days did the first reply take" for the admin Home key metric (§9.2).
+ * days did the first reply take" for the reply-time figures (insights.js).
  * @param {string|Date} from
  * @param {string|Date} to
  * @param {{calendar?: BusinessCalendar}} [opts]

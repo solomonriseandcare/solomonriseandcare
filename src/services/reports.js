@@ -34,19 +34,21 @@ import config from '../config.js';
 import { HttpError } from '../middleware/errors.js';
 import { audit } from './audit.js';
 import { auditRequest } from './versions.js';
-import { BODY_MAX as STORY_BODY_MAX, createStoryFromEntry } from './stories.js';
+import { BODY_MAX as STORY_BODY_MAX, createStoryFromEntry, insertStoryIn, publishStoryIn, storyConsentProblem } from './stories.js';
+import { can } from '../middleware/roles.js';
 import { getSetting } from './settings.js';
 import { currentSnapshot } from './sync.js';
 import { fallBackFromMedia, linkConsentsToReport } from './consent.js';
 import { clearCache } from './cms.js';
-import { ENTRY_TYPES, ENTRY_TYPE_LABELS, formatDay, metricCatalog, requiredMetricIds, staffToday } from './checkins.js';
+import { ENTRY_TYPE_LABELS, formatDay, metricCatalog, requiredMetricIds, staffToday } from './checkins.js';
+import { dateTimeFormat } from '../admin/format.js';
 
 // ---------------------------------------------------------------------------------
 // Words (§2.9: plain language; the field app has its own copy in public/field/strings.js)
 
 export const STATUS_LABELS = Object.freeze({
   pending_review: 'Waiting for review',
-  needs_changes: 'Sent back for changes',
+  needs_changes: 'Sent back',
   approved: 'Approved',
   rejected: 'Rejected',
   withdrawn: 'Withdrawn',
@@ -63,8 +65,8 @@ const GPS_LABELS = {
   skipped: 'No location: none was taken for this entry.',
 };
 
-// Conditions on `field_reports as fr`, shared by the queue, admin Home and the
-// Approvals inbox (services/approvals.js) so the three always count the same entries.
+// Conditions on `field_reports as fr`, shared by Projects → To review, the Dashboard and
+// the sidebar badge so they always count the same entries.
 
 /** A phone version and a current version still waiting for "Keep this version" (§9.7). */
 export const OPEN_CONFLICT_SQL = 'exists (select 1 from field_report_revisions x where x.report_id = fr.id and x.is_conflict and x.resolution is null)';
@@ -78,26 +80,8 @@ export const OPEN_CONFLICT_SQL = 'exists (select 1 from field_report_revisions x
 export const PHOTOS_TO_REVIEW_SQL =
   "(fr.status = 'approved' and exists (select 1 from media m where m.report_id = fr.id and m.kind = 'field_photo' and m.deleted_at is null and m.review_status = 'pending'))";
 
-/** Waiting on a reviewer's decision: the queue's default list and the Home card. */
+/** Waiting on a reviewer's decision (the badge's rule, before its story and example filters). */
 export const WAITING_SQL = `(fr.status = 'pending_review' or ${PHOTOS_TO_REVIEW_SQL})`;
-
-/**
- * Queue filters (§9.7 "a queue with filters"). Waiting lists are oldest first, as §9.7
- * asks, so nothing sits at the bottom for weeks; decided lists show the latest
- * decisions first, which is what someone checking a past decision looks for.
- */
-export const QUEUE_FILTERS = Object.freeze({
-  waiting: { label: 'Waiting for review', where: WAITING_SQL, order: 'oldest' },
-  photos: { label: 'Approved, with new photos to review', where: PHOTOS_TO_REVIEW_SQL, order: 'oldest' },
-  conflicts: { label: 'Two versions to choose from', where: OPEN_CONFLICT_SQL, order: 'oldest' },
-  needs_changes: { label: 'Sent back for changes', statuses: ['needs_changes'], order: 'oldest' },
-  approved: { label: 'Approved', statuses: ['approved'], order: 'decided' },
-  rejected: { label: 'Rejected', statuses: ['rejected'], order: 'decided' },
-  withdrawn: { label: 'Withdrawn', statuses: ['withdrawn'], order: 'decided' },
-  all: { label: 'All entries', order: 'received' },
-});
-
-export const PAGE_SIZE = 25;
 
 // ---------------------------------------------------------------------------------
 // Small helpers
@@ -116,11 +100,7 @@ function inSentence(label) {
 }
 
 const idSchema = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
-const optionalId = z.preprocess((v) => (v === '' || v == null ? undefined : v), idSchema.optional());
 const reportIdSchema = z.guid();
-// zod's own message ("Invalid ISO date") is jargon on a staff form (§2.9).
-const isoDay = z.iso.date({ error: 'Use a date like 2026-03-15.' });
-const optionalDay = z.preprocess((v) => (v === '' || v == null ? undefined : v), isoDay.optional());
 
 function parseReportId(id) {
   const r = reportIdSchema.safeParse(id);
@@ -146,9 +126,9 @@ async function staffZone() {
 function formatWhen(date, tz) {
   if (!date) return '';
   try {
-    return new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: tz }).format(date);
+    return dateTimeFormat(tz).format(date);
   } catch {
-    return new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(date);
+    return dateTimeFormat('UTC').format(date);
   }
 }
 
@@ -189,7 +169,7 @@ function gpsView(g, projectPoint) {
 // ---------------------------------------------------------------------------------
 // Loading entries (shared by the queue and the detail page)
 
-function baseSelect(q) {
+export function baseSelect(q) {
   return q
     .join('projects as p', 'p.id', 'fr.project_id')
     .leftJoin('business_profiles as bp', 'bp.project_id', 'p.id')
@@ -447,7 +427,7 @@ function decorate(r, { checkins, metrics, photos, catalog, tz, today }) {
   };
 }
 
-async function decorateAll(conn, rows, { consentDetails = false } = {}) {
+export async function decorateAll(conn, rows, { consentDetails = false } = {}) {
   const ids = rows.map((r) => r.id);
   const tz = await staffZone();
   const [catalog, today, checkins, metrics, photos] = await Promise.all([
@@ -458,88 +438,6 @@ async function decorateAll(conn, rows, { consentDetails = false } = {}) {
     loadPhotos(conn, ids, tz, { consentDetails }),
   ]);
   return rows.map((r) => decorate(r, { checkins: checkins.get(r.id), metrics: metrics.get(r.id), photos: photos.get(r.id), catalog, tz, today }));
-}
-
-// ---------------------------------------------------------------------------------
-// The queue
-
-export const queueFilterSchema = z.object({
-  show: z.enum(Object.keys(QUEUE_FILTERS)).catch('waiting'),
-  projectId: optionalId.catch(undefined),
-  entryType: z.preprocess((v) => (v === '' ? undefined : v), z.enum(ENTRY_TYPES).optional()).catch(undefined),
-  submittedBy: optionalId.catch(undefined),
-  from: optionalDay.catch(undefined),
-  to: optionalDay.catch(undefined),
-  page: z.coerce.number().int().min(1).max(100000).catch(1),
-});
-
-function filtered(f) {
-  const filter = QUEUE_FILTERS[f.show];
-  return db('field_reports as fr').modify((qb) => {
-    if (filter.statuses) qb.whereIn('fr.status', filter.statuses);
-    if (filter.where) qb.whereRaw(filter.where);
-    if (f.projectId) qb.where('fr.project_id', f.projectId);
-    if (f.entryType) qb.where('fr.entry_type', f.entryType);
-    if (f.submittedBy) qb.where('fr.submitted_by', f.submittedBy);
-    if (f.from) qb.where('fr.visit_date', '>=', f.from);
-    if (f.to) qb.where('fr.visit_date', '<=', f.to);
-  });
-}
-
-/**
- * One page of the queue (§9.7), each entry with its check-ins and requirement ticks,
- * numbers, note, photos and location, so most entries can be judged from the list.
- * The queue shows no consent records, so it never loads their details.
- * @param {unknown} query the request's query string
- * @returns {Promise<{filters: object, rows: object[], total: number, pages: number}>}
- */
-export async function listEntries(query = {}) {
-  const f = queueFilterSchema.parse(query);
-  const filter = QUEUE_FILTERS[f.show];
-  const { n: total } = await filtered(f).count({ n: '*' }).first();
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const page = Math.min(f.page, pages);
-  const rows = await baseSelect(filtered(f))
-    .modify((qb) => {
-      if (filter.order === 'decided') qb.orderByRaw('fr.reviewed_at desc nulls last, fr.received_at desc, fr.id');
-      else if (filter.order === 'received') qb.orderByRaw('fr.received_at desc, fr.id');
-      else qb.orderByRaw('fr.received_at asc, fr.id');
-    })
-    .limit(PAGE_SIZE)
-    .offset((page - 1) * PAGE_SIZE);
-  return { filters: { ...f, page }, rows: await decorateAll(db, rows), total, pages };
-}
-
-/** The queue's default list: entries waiting for a decision (admin Home's card). */
-export async function countWaiting() {
-  const { n } = await db('field_reports as fr').whereRaw(WAITING_SQL).count({ n: '*' }).first();
-  return n;
-}
-
-/** Entries with a phone version and a current version to choose between (§9.7). */
-export async function countOpenConflicts() {
-  const { n } = await db('field_reports as fr').whereRaw(OPEN_CONFLICT_SQL).count({ n: '*' }).first();
-  return n;
-}
-
-/** Choices for the queue's filter form: projects with entries, and who sent entries. */
-export async function filterChoices() {
-  const [projects, people] = await Promise.all([
-    db('projects as p')
-      .whereExists(db('field_reports as fr').whereRaw('fr.project_id = p.id').select(db.raw('1')))
-      .orderByRaw('lower(p.name), p.id')
-      .select('p.id', 'p.name'),
-    db('users as u')
-      .whereExists(db('field_reports as fr').whereRaw('fr.submitted_by = u.id').select(db.raw('1')))
-      .orderByRaw("lower(coalesce(nullif(u.display_name, ''), u.email::text)), u.id")
-      .select('u.id', db.raw("coalesce(nullif(u.display_name, ''), u.email::text) as name")),
-  ]);
-  return {
-    projects,
-    people,
-    entryTypes: ENTRY_TYPES.map((key) => ({ key, label: ENTRY_TYPE_LABELS[key] })),
-    shows: Object.entries(QUEUE_FILTERS).map(([key, v]) => ({ key, label: v.label })),
-  };
 }
 
 // ---------------------------------------------------------------------------------
@@ -680,32 +578,32 @@ const commentText = (what, max = 2000) =>
 
 const expectedVersionSchema = z.preprocess((v) => (v === '' || v == null ? undefined : v), z.coerce.number().int().min(1).optional());
 
-async function lockReport(trx, reportId) {
+export async function lockReport(trx, reportId) {
   const r = await trx('field_reports').where({ id: reportId }).forUpdate().first();
   if (!r) throw new HttpError(404, 'not_found', 'That field entry was not found.');
   return r;
 }
 
-function assertNotOwn(r, user, verb = 'approve') {
+export function assertNotOwn(r, user, verb = 'approve') {
   // §4 note 2, also a CHECK on field_reports: someone else has to look at it.
   if (r.submitted_by === user.id) {
     throw new HttpError(403, 'own_entry', `You sent this entry yourself, so someone else needs to ${verb} it.`);
   }
 }
 
-function assertWaiting(r) {
+export function assertWaiting(r) {
   if (!['pending_review', 'needs_changes'].includes(r.status)) {
     throw new HttpError(409, 'already_decided', `This entry was already ${STATUS_LABELS[r.status].toLowerCase()}. Reload the page to see it.`);
   }
 }
 
-function assertVersion(r, expected) {
+export function assertVersion(r, expected) {
   if (expected != null && r.version !== expected) {
     throw new HttpError(409, 'stale_entry', 'This entry changed since you opened it. Reload the page to see the new version.');
   }
 }
 
-async function assertNoOpenConflict(trx, reportId) {
+export async function assertNoOpenConflict(trx, reportId) {
   const open = await trx('field_report_revisions').where({ report_id: reportId, is_conflict: true }).whereNull('resolution').first('id');
   if (open) throw new HttpError(409, 'conflict_open', 'This entry has two versions. Choose which one to keep first.');
 }
@@ -730,7 +628,7 @@ async function closeOpenConflicts(trx, reportId, user) {
 }
 
 /** Which of these pictures the public may see right now (§5.3 v_media_public_usable). */
-async function usableAmong(trx, mediaIds) {
+export async function usableAmong(trx, mediaIds) {
   if (!mediaIds.length) return new Set();
   return new Set(await trx('v_media_public_usable').whereIn('media_id', mediaIds).pluck('media_id'));
 }
@@ -746,21 +644,152 @@ const INTERNAL_FALLBACK_NOTE = 'Photo kept internal by a reviewer: the picture w
  * admin would go on naming a hidden picture as live, and the next unrelated publish of
  * that record would fail on it with no hint of why.
  */
-async function fallBackFromHidden(trx, wereUsable, nowInternal, { user, req }) {
+export async function fallBackFromHidden(trx, wereUsable, nowInternal, { user, req }) {
   const hidden = nowInternal.filter((id) => wereUsable.has(id));
   if (!hidden.length) return { changed: [], needsAttention: [] };
   return fallBackFromMedia(trx, hidden, { user, req, changeNote: INTERNAL_FALLBACK_NOTE });
 }
 
-const decisionSchema = z.object({
+export const decisionSchema = z.object({
   expectedVersion: expectedVersionSchema,
+  // The card's "Website: OK / No" per photo (Projects → To review, brief 2.3.6).
   photoDecisions: z.record(z.guid(), z.enum(['approve', 'internal'])).default({}),
+  // "People shown: No / Yes" per photo; Yes needs a consent that allows photos.
+  photoPeople: z.record(z.guid(), z.enum(['none', 'yes'])).default({}),
+  // The consent record that covers the people shown (picked or recorded on the card).
+  photoConsents: z.record(z.guid(), z.guid()).default({}),
   // The §9.7 "same check-in" choice: does this entry complete the check-in ('this') or
   // does another entry ('other')?
   checkinChoices: z.record(z.string().regex(/^[1-9]\d{0,15}$/), z.enum(['this', 'other'])).default({}),
 });
 
 const PHOTO_STATUS = { approve: 'approved', internal: 'rejected' };
+
+/** A photo refusal on the review card, naming the photo so the reviewer can find it. */
+function photoProblem(code, mediaId, n, message) {
+  return new HttpError(422, code, `Photo ${n}: ${message}`, { field: `people-${mediaId}`, mediaId });
+}
+
+/**
+ * The photo half of a review (brief 2.3.6): each photo's "Website: OK / No", "People
+ * shown: No / Yes" and the consent that covers the people in it. What the public may
+ * see is still decided by v_media_public_usable alone (review_status approved, not
+ * kept internal by the worker, and either nobody shown or a linked consent allowing
+ * photos); this only feeds it. The rules, checked before anything changes:
+ *   * Website OK needs a People answer (the phone's own answer counts; "the field
+ *     worker did not say" does not), so a photo is never public by accident;
+ *   * Website OK with people shown needs a consent that allows photos and is in force:
+ *     the one chosen on the card, or one the phone already linked;
+ *   * a photo the field worker asked to keep internal can't be OK.
+ * Lock order matches a consent withdrawal (services/consent.js): the chosen consents
+ * are share-locked first, then the photos, so the two queue instead of deadlocking.
+ * @param {import('knex').Knex.Transaction} trx
+ * @param {{id: string}} r the locked field_reports row
+ * @param {{photoDecisions: object, photoPeople: object, photoConsents: object}} p decisionSchema output
+ * @param {{user: object, req?: object, onlyPending?: boolean}} opts
+ * @returns {Promise<{photoChanges: object[], unreviewed: number, fallback: {changed: any[], needsAttention: any[]}}>}
+ */
+export async function applyPhotoReview(trx, r, p, { user, req, onlyPending = false }) {
+  const photos = await trx('media')
+    .where({ report_id: r.id, kind: 'field_photo' })
+    .whereNull('deleted_at')
+    .modify((q) => {
+      if (onlyPending) q.where('review_status', 'pending');
+    })
+    .orderBy([{ column: 'taken_at', order: 'asc', nulls: 'last' }, 'created_at', 'id'])
+    .select('id', 'review_status', 'people_in_photo', 'keep_internal');
+  const numberOf = new Map(photos.map((ph, i) => [ph.id, i + 1]));
+  const decided = photos.filter((ph) => p.photoDecisions[ph.id]);
+  const linked = decided.length
+    ? await trx('media_consents as mc')
+        .join('consent_records as cr', 'cr.id', 'mc.consent_record_id')
+        .whereIn('mc.media_id', decided.map((ph) => ph.id))
+        .select('mc.media_id', 'cr.allows_photo', 'cr.withdrawn_at')
+    : [];
+
+  // 1. Validate every decided photo before touching anything.
+  const wantedConsents = new Set();
+  for (const ph of decided) {
+    const n = numberOf.get(ph.id);
+    const decision = p.photoDecisions[ph.id];
+    const consentId = p.photoConsents[ph.id] ?? null;
+    if (consentId) wantedConsents.add(consentId.toLowerCase());
+    if (decision !== 'approve') continue;
+    if (ph.keep_internal) throw photoProblem('kept_internal', ph.id, n, 'the field worker asked to keep this photo internal, so set Website to No.');
+    const people = p.photoPeople[ph.id] ?? (ph.people_in_photo === 'unknown' ? null : ph.people_in_photo);
+    if (!people) throw photoProblem('people_required', ph.id, n, 'say whether people are shown in it, or set Website to No.');
+    if (people === 'yes' && !consentId) {
+      const own = linked.filter((l) => l.media_id === ph.id);
+      if (!own.length || own.some((l) => !l.allows_photo || l.withdrawn_at)) {
+        throw photoProblem('consent_required', ph.id, n, 'choose the consent that covers the people in it, or set Website to No.');
+      }
+    }
+  }
+  const consents = wantedConsents.size
+    ? await trx('consent_records as c')
+        .leftJoin('field_reports as cr', 'cr.id', 'c.report_id')
+        .whereIn('c.id', [...wantedConsents])
+        .orderBy('c.id')
+        .forShare('c')
+        .select('c.id', 'c.allows_photo', 'c.withdrawn_at', 'cr.project_id as report_project_id')
+    : [];
+  const consentById = new Map(consents.map((c) => [c.id, c]));
+  for (const ph of decided) {
+    const consentId = p.photoConsents[ph.id]?.toLowerCase();
+    if (!consentId) continue;
+    const n = numberOf.get(ph.id);
+    const c = consentById.get(consentId);
+    if (!c) throw photoProblem('consent_not_found', ph.id, n, 'that consent record was not found. Choose another.');
+    if (c.withdrawn_at) throw photoProblem('consent_withdrawn', ph.id, n, 'that consent was withdrawn. Choose another, or set Website to No.');
+    if (!c.allows_photo) throw photoProblem('consent_not_for_photos', ph.id, n, 'that consent does not allow photos. Choose another, or set Website to No.');
+    // The card offers this project's consents and those recorded without an entry
+    // (review.js photoConsentChoices); one given for another project's entry is someone else.
+    if (c.report_project_id != null && Number(c.report_project_id) !== Number(r.project_id)) {
+      throw photoProblem('consent_other_project', ph.id, n, 'that consent was given for another project’s entry. Choose one for this project.');
+    }
+  }
+
+  // 2. Lock the photos, note which the website may show now, then apply.
+  if (decided.length) {
+    await trx('media').whereIn('id', decided.map((ph) => ph.id)).orderBy('id').forUpdate().select('id');
+  }
+  const wereUsable = await usableAmong(
+    trx,
+    decided.filter((ph) => ph.review_status === 'approved').map((ph) => ph.id),
+  );
+  const photoChanges = [];
+  for (const ph of decided) {
+    const status = PHOTO_STATUS[p.photoDecisions[ph.id]];
+    const people = p.photoPeople[ph.id] ?? null;
+    const consentId = p.photoConsents[ph.id]?.toLowerCase() ?? null;
+    const patch = {};
+    if (status !== ph.review_status) patch.review_status = status;
+    if (people && people !== ph.people_in_photo) patch.people_in_photo = people;
+    if (Object.keys(patch).length) await trx('media').where({ id: ph.id }).update(patch);
+    let consentAdded = false;
+    if (consentId && (people ?? ph.people_in_photo) === 'yes') {
+      const ins = await trx('media_consents').insert({ media_id: ph.id, consent_record_id: consentId }).onConflict(['media_id', 'consent_record_id']).ignore().returning('media_id');
+      consentAdded = ins.length > 0;
+    }
+    if (Object.keys(patch).length || consentAdded) {
+      photoChanges.push({
+        mediaId: ph.id,
+        from: ph.review_status,
+        to: status,
+        ...(patch.people_in_photo ? { people: patch.people_in_photo } : {}),
+        ...(consentAdded ? { consentId } : {}),
+      });
+    }
+  }
+  const unreviewed = photos.filter((ph) => !p.photoDecisions[ph.id] && ph.review_status === 'pending').length;
+  const fallback = await fallBackFromHidden(
+    trx,
+    wereUsable,
+    photoChanges.filter((c) => c.to === 'rejected').map((c) => c.mediaId),
+    { user, req },
+  );
+  return { photoChanges, unreviewed, fallback };
+}
 
 /**
  * A draft story from an approved story entry (§9.7) when the entry's story subject
@@ -832,30 +861,9 @@ export async function approveEntry(id, input, opts = {}) {
     // taking them in the same order here means the two queue instead of deadlocking.
     const story = await draftStory(trx, r, user, opts.req);
 
-    const photos = await trx('media').where({ report_id: reportId, kind: 'field_photo' }).whereNull('deleted_at').select('id', 'review_status');
     // An entry approved before can be waiting again (a phone version was kept), so a
-    // photo may already be on the website when this form keeps it internal.
-    const wereUsable = await usableAmong(
-      trx,
-      photos.filter((ph) => ph.review_status === 'approved').map((ph) => ph.id),
-    );
-    const photoChanges = [];
-    for (const ph of photos) {
-      const decision = p.photoDecisions[ph.id];
-      if (!decision) continue;
-      const status = PHOTO_STATUS[decision];
-      if (status !== ph.review_status) {
-        await trx('media').where({ id: ph.id }).update({ review_status: status });
-        photoChanges.push({ mediaId: ph.id, from: ph.review_status, to: status });
-      }
-    }
-    const unreviewedPhotos = photos.filter((ph) => !p.photoDecisions[ph.id] && ph.review_status === 'pending').length;
-    const fallback = await fallBackFromHidden(
-      trx,
-      wereUsable,
-      photoChanges.filter((c) => c.to === 'rejected').map((c) => c.mediaId),
-      { user, req: opts.req },
-    );
+    // photo may already be on the website when this form sets Website to No.
+    const { photoChanges, unreviewed: unreviewedPhotos, fallback } = await applyPhotoReview(trx, r, p, { user, req: opts.req });
 
     await audit(
       auditRequest(opts.req, user),
@@ -1018,6 +1026,126 @@ export async function setPhotoDecision(id, mediaId, decisionInput, opts = {}) {
       trx,
     );
     return { changed: true, reviewStatus: status, recordsChanged: fallback.changed.length, needsAttention: fallback.needsAttention.length };
+  });
+  if (out.recordsChanged) clearCache();
+  return out;
+}
+
+/**
+ * Photos that arrived after their entry was approved (they keep the entry in To
+ * review): the same card decides them, with the same rules (applyPhotoReview), and
+ * each changed photo is audited as media.review.
+ * @param {string} id
+ * @param {unknown} input decisionSchema fields
+ * @param {{req?: object, user?: object}} opts
+ */
+export async function reviewPendingPhotos(id, input, opts = {}) {
+  const reportId = parseReportId(id);
+  const user = actorOf(opts);
+  const p = decisionSchema.parse(input ?? {});
+  const out = await db.transaction(async (trx) => {
+    const r = await lockReport(trx, reportId);
+    if (r.status !== 'approved') throw new HttpError(409, 'not_approved', 'Decide on the photos when you approve the entry.');
+    if (Object.values(p.photoDecisions).includes('approve')) assertNotOwn(r, user);
+    const { photoChanges, unreviewed, fallback } = await applyPhotoReview(trx, r, p, { user, req: opts.req, onlyPending: true });
+    for (const c of photoChanges) {
+      await audit(
+        auditRequest(opts.req, user),
+        {
+          action: 'media.review',
+          entityType: 'media',
+          entityId: c.mediaId,
+          before: { reviewStatus: c.from },
+          after: {
+            reviewStatus: c.to,
+            reportId,
+            ...(c.people ? { people: c.people } : {}),
+            ...(c.consentId ? { consentId: c.consentId } : {}),
+            ...(fallback.changed.length || fallback.needsAttention.length ? { recordsChanged: fallback.changed, needsAttention: fallback.needsAttention } : {}),
+          },
+        },
+        trx,
+      );
+    }
+    return { status: 'approved', photosChanged: photoChanges.length, unreviewedPhotos: unreviewed, recordsChanged: fallback.changed.length, needsAttention: fallback.needsAttention.length };
+  });
+  if (out.recordsChanged) clearCache();
+  return out;
+}
+
+const confirmStorySchema = decisionSchema.extend({
+  consentRecordId: z.preprocess((v) => (v === '' || v == null ? undefined : v), z.guid({ error: 'Choose whose consent covers this story.' })),
+  title: z.string({ error: 'Give the story a title.' }).trim().min(1, 'Give the story a title.').max(120, 'Use at most 120 characters for the title.'),
+  body: z.string({ error: 'Write the story.' }).trim().min(1, 'Write the story.').max(STORY_BODY_MAX, `Use at most ${STORY_BODY_MAX} characters for the story.`),
+  onWebsite: z.preprocess((v) => v === true || v === '1' || v === 'on' || v === 'true', z.boolean()).default(false),
+});
+
+/**
+ * Confirm a field story's consent (Projects → Stories, overnight decision "field
+ * stories arrive as stories waiting for consent"). A story sent from the field app is
+ * a story entry waiting for review; it becomes a story only here, once staff record or
+ * pick the consent of the person it is about, so stories.consent_record_id stays a
+ * database rule. One transaction: the entry is approved, its photo decided (same rules
+ * as the review card), the story drafted with that consent and, when asked and allowed,
+ * put on the website (the publish gate may refuse a name: then nothing is saved).
+ * @param {string} reportId
+ * @param {unknown} input confirmStorySchema
+ * @param {{req?: object, user?: object}} opts
+ * @returns {Promise<{storyId: string, published: boolean, projectId: number}>}
+ */
+export async function confirmFieldStory(reportId, input, opts = {}) {
+  const id = parseReportId(reportId);
+  const user = actorOf(opts);
+  const p = confirmStorySchema.parse(input ?? {});
+  if (p.onWebsite && !can(user, 'website.publish')) throw new HttpError(403, 'forbidden', 'You do not have permission to put stories on the website.');
+  const out = await db.transaction(async (trx) => {
+    const r = await lockReport(trx, id);
+    if (r.entry_type !== 'story') throw new HttpError(409, 'not_a_story', 'This entry is not a story.');
+    assertWaiting(r);
+    assertNotOwn(r, user, 'confirm');
+    assertVersion(r, p.expectedVersion);
+    await assertNoOpenConflict(trx, id);
+    const existing = await trx('stories').where({ report_id: id }).first('id');
+    if (existing) throw new HttpError(409, 'story_exists', 'This story was already confirmed. Reload the page to see it.');
+
+    const consent = await trx('consent_records').where({ id: p.consentRecordId.toLowerCase() }).forShare().first();
+    const problem = storyConsentProblem(consent);
+    if (problem) throw new HttpError(422, problem.code, problem.message, { field: 'consentRecordId' });
+    if (consent.report_id && consent.report_id !== id) {
+      const owner = await trx('field_reports').where({ id: consent.report_id }).first('project_id');
+      if (owner?.project_id !== r.project_id) {
+        throw new HttpError(422, 'consent_other_project', 'That consent was given for another project’s entry. Choose one for this project.', { field: 'consentRecordId' });
+      }
+    }
+
+    await trx('field_reports').where({ id }).update({ status: 'approved', reviewed_by: user.id, reviewed_at: trx.fn.now(), review_comment: null });
+    const { photoChanges, fallback } = await applyPhotoReview(trx, r, p, { user, req: opts.req });
+    const project = await trx('projects').where({ id: r.project_id }).first('id', 'name', 'is_example');
+    const story = await insertStoryIn(trx, { project, report: r, consent, title: p.title, body: p.body, changeNote: 'Confirmed from the field app' }, { user, req: opts.req });
+    let published = false;
+    if (p.onWebsite) {
+      const pub = await publishStoryIn(trx, story.id, { user, req: opts.req });
+      published = pub.published;
+    }
+    await audit(
+      auditRequest(opts.req, user),
+      {
+        action: 'report.approve',
+        entityType: 'field_report',
+        entityId: id,
+        before: { status: r.status, version: r.version },
+        after: {
+          status: 'approved',
+          version: r.version,
+          storyId: story.id,
+          consentRecordId: consent.id,
+          photos: photoChanges,
+          ...(fallback.changed.length || fallback.needsAttention.length ? { recordsChanged: fallback.changed, needsAttention: fallback.needsAttention } : {}),
+        },
+      },
+      trx,
+    );
+    return { storyId: story.id, published, projectId: r.project_id, recordsChanged: fallback.changed.length };
   });
   if (out.recordsChanged) clearCache();
   return out;

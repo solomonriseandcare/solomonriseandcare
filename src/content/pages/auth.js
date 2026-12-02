@@ -49,6 +49,13 @@ export const blocks = [
   ),
   text('auth.login.missing', SIGN_IN, 'Message when the email or password box is empty', 'Please enter your email and password.', 160),
   text('auth.login.signed_out', SIGN_IN, 'Message after someone signs out', "You've signed out.", 120),
+  text(
+    'auth.login.no_field_notice',
+    SIGN_IN,
+    'Message in the admin when someone without the field app signed in from it',
+    "This account can't use the field app, so you're in the admin instead. Ask an SRCA admin if you need the field app.",
+    200,
+  ),
   text('auth.login.invite_note', SIGN_IN, 'Note about how to get an account', 'You must have an invite from SRCA to sign up.', 160),
   link('auth.login.invite_link', SIGN_IN, 'Link for people who have an invite', { label: 'Have an invite?', href: '/invite' }),
   text(
@@ -132,6 +139,12 @@ export const blocks = [
   text('auth.mfa.error', CODE, 'Message when the code is wrong', "That code didn't work. Codes change every 30 seconds, so type the newest one.", 240),
   link('auth.mfa.recovery_link', CODE, 'Link to use a recovery code instead', { label: 'Lost your phone? Use a recovery code', href: '/mfa/recovery' }),
   link('auth.mfa.cancel_link', CODE, 'Link to start sign-in again', { label: 'Cancel and go back to sign-in', href: '/login' }),
+  // Not back to the page that asked: it needs the code too, so it would open this
+  // screen again (final sweep DP-20).
+  link('auth.mfa.recheck_cancel_link', CODE, 'Link to leave without entering the code again (before a sensitive action)', {
+    label: 'Cancel and go back',
+    href: '/admin',
+  }),
 
   // First-time setup
   text('auth.mfa_enrol.title', ENROL, 'Heading', 'Set up your sign-in code', 60),

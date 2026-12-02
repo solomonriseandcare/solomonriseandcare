@@ -1,324 +1,356 @@
-// Admin → Settings (§9.13, §4: admins only). One form with every setting in plain
-// words. The rules for each value (type, range, https-only giving link…) live in
-// services/settings.js SETTING_SCHEMAS; this screen turns the form's strings into
-// typed values, shows the service's limits as help text, and turns a refusal back into
-// a message beside the field. setSettings writes in one transaction and audits every
-// changed key as settings.update with its before and after (§15), so nothing here
-// writes to the database directly.
+// Admin → Settings (brief §2.11, prototype #a-settings): four tabs.
+//   Your account (everyone): name, email (read-only: it is how you sign in; an admin
+//     changes it in Team), phone, Change password, the sign-in code app (move it to a
+//     new phone), recovery codes and "sign out everywhere" (moved here from the old
+//     Your account page, whose addresses answer 301).
+//   Notifications (everyone): which staff emails you get (services/preferences.js; role
+//     defaults until you choose; not audited: a personal choice).
+//   Display (everyone): text size, high contrast, reduce motion for the admin, applied
+//     to every admin page by the layout (res.locals.adminDisplay).
+//   Organization (admins, settings.manage): the team inbox (settings.notification_email,
+//     audited as settings.update), and where the email signature and the Give online
+//     link now live.
+// Every other setting is fixed (brief §2.11 "Removed from the screen"): the 2026-12-02
+// migration set them once, they keep their rows and readers, and an admin can change
+// one only in Data → Tables → Settings (audited), the documented emergency path for
+// require_mfa_for_field.
 //
-// "Require sign-in codes for field accounts" is the one setting that weakens security
-// (§4: "That choice is audited, and the threat model records the trade-off"). Turning
-// it off needs a second, explicit tick under a warning that spells out the risk; the
-// server checks the tick, so the safeguard holds without JavaScript too.
+// Every form works without JavaScript (POST + 303 + status line); preferences.js
+// autosaves Notifications and Display through the same POST addresses with JSON.
 
 import { Router } from 'express';
-import { ZodError, z } from 'zod';
+import { ZodError } from 'zod';
 import db from '../../db.js';
-import config from '../../config.js';
-import { requireCan } from '../../middleware/auth.js';
-import { SETTING_SCHEMAS, getSettings, setSettings } from '../../services/settings.js';
+import { requireCan, requireRecentMfa } from '../../middleware/auth.js';
+import { HttpError } from '../../middleware/errors.js';
+import { ROLE_LABELS, ROLE_ORDER, can } from '../../middleware/roles.js';
+import { getSettings, setSettings } from '../../services/settings.js';
+import { NOTIFY_KINDS, TEXT_SIZES, getPreferences, setDisplayPreferences, setNotificationPreferences } from '../../services/preferences.js';
+import {
+  RECOVERY_CODE_COUNT,
+  changePassword,
+  enrolmentDetails,
+  getUser,
+  moveMfaApp,
+  newMfaSecret,
+  regenerateRecoveryCodes,
+  remainingRecoveryCodes,
+  updateUserDetails,
+} from '../../services/users.js';
 
 const router = Router();
+const canUse = requireCan('admin.home');
 const canManage = requireCan('settings.manage');
+const recentMfa = requireRecentMfa(15);
 
-const WEEKDAYS = [
-  { value: 1, label: 'Monday' },
-  { value: 2, label: 'Tuesday' },
-  { value: 3, label: 'Wednesday' },
-  { value: 4, label: 'Thursday' },
-  { value: 5, label: 'Friday' },
-  { value: 6, label: 'Saturday' },
-  { value: 7, label: 'Sunday' },
-];
+/** "Low" from this many unused codes, so people make new ones before they run out. */
+const LOW_CODES = 3;
 
-/** "From 1 to 30" from the service's own number schema, so help text never drifts from the rule. */
-function rangeOf(key) {
-  const s = SETTING_SCHEMAS[key];
-  return { min: s.minValue, max: s.maxValue, whole: Boolean(s.isInt) };
+/** What each notification says under its name (prototype #st-notify). */
+const NOTIFY_HELP = Object.freeze({
+  inquiries: 'Each time someone fills in a form on the website',
+  entries: 'When workers send entries (at most one email every 15 minutes)',
+  field_help: 'When a worker uses Contact us in the field app',
+  applications: 'When a university team applies',
+  weekly_summary: 'Mondays: what’s waiting and what’s overdue',
+});
+
+const TEXT_SIZE_LABELS = Object.freeze({ small: 'Small', normal: 'Normal', large: 'Large' });
+
+function render(res, view, locals) {
+  return res.renderPage(`admin/settings/${view}`, locals, { layout: 'admin' });
 }
 
-/**
- * Every §9.13 setting, grouped the way the owner thinks about them. `kind` decides the
- * control and how the form's text becomes a typed value. `message` is the sentence
- * shown when the service refuses a value whose own message is a generic type error.
- */
-const GROUPS = [
-  {
-    id: 'website',
-    legend: 'Website',
-    fields: [
-      {
-        key: 'show_example_data',
-        kind: 'boolean',
-        label: 'Show example data on the website',
-        help: 'Sample projects, numbers and stories, each marked “Example”. Turn this off before launch to hide all of them at once.',
-      },
-      {
-        key: 'require_publish_approval',
-        kind: 'boolean',
-        label: 'Require approval before publishing',
-        help: 'When this is on, an editor’s “Publish” becomes “Send for approval”, and an admin publishes the change from Needs review.',
-      },
-      {
-        key: 'online_giving_link',
-        kind: 'url',
-        label: 'Online giving link',
-        help: 'Leave this empty unless SRCA has an approved giving page. When it holds a web address starting with https://, the Donate page shows a “Give online” button that opens it.',
-        message: 'Enter a full web address starting with https://, or leave it empty.',
-      },
-    ],
-  },
-  {
-    id: 'inquiries',
-    legend: 'Inquiries and working days',
-    fields: [
-      {
-        key: 'staff_time_zone',
-        kind: 'timezone',
-        label: 'Staff time zone',
-        help: 'Used to count business days, to decide when check-ins are overdue, and for dates shown in the admin.',
-        message: 'Choose a time zone from the list.',
-      },
-      {
-        key: 'business_days',
-        kind: 'days',
-        label: 'Business days',
-        help: 'The days staff work. Reply times are counted in these days.',
-        message: 'Choose at least one business day.',
-      },
-      {
-        key: 'inquiry_response_business_days',
-        kind: 'number',
-        label: 'Inquiry response limit, in business days',
-        help: 'An inquiry with no reply from staff after this many business days is marked as waiting too long.',
-      },
-      {
-        key: 'auto_reply_enabled',
-        kind: 'boolean',
-        label: 'Send an automatic reply to each inquiry',
-        help: 'Thanks the person and tells them the team will reply. You can change its words in Website → Emails.',
-      },
-      {
-        key: 'notification_email',
-        kind: 'email',
-        label: 'Notification email',
-        help: 'A shared staff inbox for notification emails. Leave it empty if SRCA doesn’t have one.',
-        message: 'Enter an email address like name@example.org, or leave it empty.',
-      },
-    ],
-  },
-  {
-    id: 'field',
-    legend: 'Field app',
-    fields: [
-      {
-        key: 'field_photo_max_px',
-        kind: 'number',
-        label: 'Maximum photo size, in pixels along the longest side',
-        help: 'Phones shrink photos to this size before sending. Smaller photos use less mobile data.',
-      },
-      {
-        key: 'field_photo_quality',
-        kind: 'number',
-        step: 0.05,
-        label: 'Photo quality',
-        help: 'Lower numbers make smaller files; higher numbers make sharper photos.',
-      },
-      {
-        key: 'field_wifi_only_default',
-        kind: 'boolean',
-        label: 'Send photos on Wi-Fi only, unless field staff change it',
-        help: 'The starting choice on a new phone. Each person can still switch it in the app.',
-      },
-      {
-        key: 'field_upcoming_days',
-        kind: 'number',
-        label: 'How far ahead to show upcoming check-ins, in days',
-        help: 'Field staff see check-ins due within this many days, as well as those already due or overdue.',
-      },
-    ],
-  },
-  {
-    id: 'security',
-    legend: 'Security',
-    fields: [
-      {
-        key: 'require_mfa_for_field',
-        kind: 'boolean',
-        label: 'Require sign-in codes for field accounts',
-        help: 'Field staff enter a 6-digit code from an app on their phone about once a month, when they sign in.',
-      },
-    ],
-  },
-];
+function flash(req, type, message) {
+  req.session.flash = { type, message };
+}
 
-const FIELDS = GROUPS.flatMap((g) => g.fields);
-const FIELDS_BY_KEY = new Map(FIELDS.map((f) => [f.key, f]));
+/** The four tabs (Organization for admins only). */
+function tabsFor(user, current) {
+  return [
+    { key: 'account', label: 'Your account', href: '/admin/settings' },
+    { key: 'notifications', label: 'Notifications', href: '/admin/settings/notifications' },
+    { key: 'display', label: 'Display', href: '/admin/settings/display' },
+    ...(can(user, 'settings.manage') ? [{ key: 'organization', label: 'Organization', href: '/admin/settings/organization' }] : []),
+  ].map((t) => ({ ...t, current: t.key === current }));
+}
 
-for (const f of FIELDS) {
-  if (f.kind === 'number') {
-    const { min, max, whole } = rangeOf(f.key);
-    f.min = min;
-    f.max = max;
-    f.step ??= whole ? 1 : 0.01;
-    f.help = `${f.help} From ${min} to ${max}.`;
-    f.message ??= whole ? `Enter a whole number from ${min} to ${max}.` : `Enter a number from ${min} to ${max}.`;
+/** ['viewer', 'field'] → "View only + field app" (the Team screen's words). */
+function roleText(roles) {
+  const main = ROLE_ORDER.find((r) => roles.includes(r));
+  if (!main) return 'No role yet';
+  return main !== 'field' && roles.includes('field') ? `${ROLE_LABELS[main]} + field app` : ROLE_LABELS[main];
+}
+
+/** Field messages from a zod error or a service HttpError that names its field. */
+function fieldErrors(err) {
+  if (err instanceof ZodError) {
+    const out = {};
+    for (const issue of err.issues) out[issue.path[0] ?? '_form'] ??= issue.message;
+    return out;
   }
-}
-
-/** Every IANA zone this server knows, plus the current value (an older zone name stays choosable). */
-function timeZoneChoices(current) {
-  const zones = new Set(Intl.supportedValuesOf('timeZone'));
-  zones.add('UTC');
-  if (current) zones.add(current);
-  return [...zones].sort();
-}
-
-// The form posts strings. A hidden input before each checkbox (and before the
-// business-day boxes) means every field is always present: an unticked box reads as
-// its hidden "0" instead of disappearing, and a request that leaves a setting out
-// leaves it unchanged rather than switching it off.
-const lastOf = (v) => (Array.isArray(v) ? v.at(-1) : v);
-const formText = z.preprocess(lastOf, z.string().max(2000));
-const formSchema = z
-  .object({
-    show_example_data: formText,
-    require_publish_approval: formText,
-    staff_time_zone: formText,
-    business_days: z.preprocess((v) => (v === undefined ? undefined : [v].flat()), z.array(z.string().max(2)).max(8)),
-    inquiry_response_business_days: formText,
-    auto_reply_enabled: formText,
-    require_mfa_for_field: formText,
-    field_photo_max_px: formText,
-    field_photo_quality: formText,
-    field_wifi_only_default: formText,
-    field_upcoming_days: formText,
-    online_giving_link: formText,
-    notification_email: formText,
-    confirm_mfa_off: formText,
-  })
-  .partial();
-
-/**
- * The form's strings as typed values for setSettings. Values that are not even the
- * right shape (letters in a number box) become NaN, which the service then refuses
- * with this screen's message for that field.
- */
-function toPatch(body) {
-  const form = formSchema.parse(body ?? {});
-  const patch = {};
-  for (const f of FIELDS) {
-    const raw = form[f.key];
-    if (raw === undefined) continue;
-    if (f.kind === 'boolean') patch[f.key] = raw === '1' || raw === 'on' || raw === 'true';
-    else if (f.kind === 'number') patch[f.key] = raw.trim() === '' ? Number.NaN : Number(raw.trim());
-    else if (f.kind === 'days') patch[f.key] = raw.filter((d) => d !== '').map((d) => (/^\d$/.test(d) ? Number(d) : Number.NaN));
-    else patch[f.key] = raw;
+  if (err instanceof HttpError && err.status < 500) {
+    if (err.details?.fields) return err.details.fields;
+    return { [err.details?.field ?? '_form']: err.message };
   }
-  return { patch, confirmMfaOff: lastOf(form.confirm_mfa_off) === '1' };
+  return null;
 }
 
-/** One message per field, preferring the service's own plain sentence when it has one. */
-function errorsFrom(err) {
-  const errors = {};
-  for (const issue of err.issues) {
-    const key = issue.path[0];
-    const field = FIELDS_BY_KEY.get(key);
-    if (!field || errors[key]) continue;
-    // refine() messages in SETTING_SCHEMAS are written for people; zod's own type and
-    // range messages ("Too small: expected number to be >=1") are not.
-    errors[key] = issue.code === 'custom' || !field.message ? issue.message : field.message;
-  }
-  return errors;
+const wantsJson = (req) => (req.get('accept') ?? '').includes('application/json') && !(req.get('accept') ?? '').includes('text/html');
+
+/** Live sessions for this person (sess.userId is indexed). */
+async function activeSessions(userId) {
+  const row = await db('session').whereRaw(`sess ->> 'userId' = ?`, [String(userId)]).where('expire', '>', db.fn.now()).count({ n: '*' }).first();
+  return Number(row?.n ?? 0);
 }
 
-/** Who last changed each setting, for the small "Changed …" line under it. */
-async function lastChanges(timeZone) {
-  const fmt = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone });
-  const rows = await db('settings as s')
-    .leftJoin('users as u', 'u.id', 's.updated_by')
-    .whereNotNull('s.updated_by')
-    .select('s.key', 's.updated_at', db.raw("coalesce(nullif(u.display_name, ''), u.email::text) as by_name"));
-  return Object.fromEntries(rows.map((r) => [r.key, `Last changed ${fmt.format(r.updated_at)}${r.by_name ? ` by ${r.by_name}` : ''}`]));
-}
+// ---------------------------------------------------------------------------------
+// Your account
 
-/** Current values as the form shows them (strings, and the days as a list). */
-function formValues(settings) {
-  const out = {};
-  for (const f of FIELDS) {
-    const v = settings[f.key];
-    out[f.key] = f.kind === 'days' ? v.map(String) : f.kind === 'boolean' ? Boolean(v) : v == null ? '' : String(v);
-  }
-  return out;
-}
-
-/** Submitted strings back into the same shape, so a refused form keeps what was typed. */
-function submittedValues(body, current) {
-  const form = formSchema.safeParse(body ?? {});
-  const values = { ...current };
-  if (!form.success) return values;
-  for (const f of FIELDS) {
-    const raw = form.data[f.key];
-    if (raw === undefined) continue;
-    if (f.kind === 'boolean') values[f.key] = raw === '1' || raw === 'on' || raw === 'true';
-    else if (f.kind === 'days') values[f.key] = raw.filter((d) => d !== '');
-    else values[f.key] = raw;
-  }
-  return values;
-}
-
-async function renderForm(req, res, { values, errors = {}, status = 200 } = {}) {
-  const settings = await getSettings();
+async function renderAccount(req, res, { values = null, errors = {} } = {}, status = 200) {
+  const me = await getUser(req.user.id);
+  const phoneRow = await db('users').where({ id: req.user.id }).first('phone').catch(() => null);
+  const [codesLeft, sessions] = await Promise.all([remainingRecoveryCodes(req.user.id), activeSessions(req.user.id)]);
   res.status(status);
-  return res.renderPage(
-    'admin/settings/index',
-    {
-      title: 'Settings',
-      groups: GROUPS,
-      values: values ?? formValues(settings),
-      mfaWasOn: Boolean(settings.require_mfa_for_field),
-      errors,
-      weekdays: WEEKDAYS,
-      timeZones: timeZoneChoices(values?.staff_time_zone ?? settings.staff_time_zone),
-      changed: await lastChanges(settings.staff_time_zone || config.staffTz),
-    },
-    { layout: 'admin' },
-  );
+  return render(res, 'account', {
+    title: 'Settings',
+    tabs: tabsFor(req.user, 'account'),
+    me: { email: me.email, roleText: roleText(me.roles), mfaOn: me.mfaEnabled, fieldOnly: me.roles.every((r) => r === 'field') },
+    values: values ?? { displayName: me.displayName ?? '', phone: phoneRow?.phone ?? '' },
+    errors,
+    codesLeft,
+    codesTotal: RECOVERY_CODE_COUNT,
+    codesLow: codesLeft <= LOW_CODES,
+    sessions,
+  });
 }
 
-router.get('/settings', canManage, (req, res) => renderForm(req, res));
+router.get('/settings', canUse, (req, res) => renderAccount(req, res));
 
-router.post('/settings', canManage, async (req, res) => {
-  const current = await getSettings();
-  const { patch, confirmMfaOff } = toPatch(req.body);
-  const values = submittedValues(req.body, formValues(current));
-
-  if (current.require_mfa_for_field && patch.require_mfa_for_field === false && !confirmMfaOff) {
-    return renderForm(req, res, {
-      values,
-      status: 422,
-      errors: {
-        require_mfa_for_field: 'To turn sign-in codes off for field accounts, tick “I understand the risk” in the warning below, then save again.',
-      },
-    });
-  }
-
-  let changed;
+router.post('/settings/account', canUse, async (req, res) => {
+  const values = { displayName: String(req.body?.displayName ?? '').slice(0, 200), phone: String(req.body?.phone ?? '').slice(0, 60) };
   try {
-    changed = await setSettings(patch, req.user, { req });
+    // The email is how you sign in: never changed here, whatever the form sends.
+    const out = await updateUserDetails(req.user.id, { displayName: values.displayName, phone: values.phone }, req, { byAdmin: false });
+    flash(req, out.changed ? 'success' : 'info', out.changed ? 'Your details are saved.' : 'Nothing changed.');
+    return res.redirect(303, '/admin/settings');
   } catch (err) {
-    if (!(err instanceof ZodError)) throw err;
-    return renderForm(req, res, { values, errors: errorsFrom(err), status: 422 });
+    const errors = fieldErrors(err);
+    if (!errors) throw err;
+    return renderAccount(req, res, { values, errors }, 422);
   }
+});
 
-  let message = changed.length ? 'Settings saved.' : 'Nothing changed: the settings already had these values.';
-  if (changed.includes('require_mfa_for_field')) {
-    message += patch.require_mfa_for_field
-      ? ' Field staff who signed in without a code are signed out, and set one up when they next sign in.'
-      : ' Field accounts now sign in with a password only. Turn sign-in codes back on as soon as you can.';
+// --- Change password
+
+function renderPassword(req, res, errors = {}, status = 200) {
+  res.status(status);
+  return render(res, 'password', { title: 'Change your password', tabs: tabsFor(req.user, 'account'), errors });
+}
+
+router.get('/settings/account/password', canUse, (req, res) => renderPassword(req, res));
+
+router.post('/settings/account/password', canUse, async (req, res) => {
+  const current = String(req.body?.current ?? '');
+  const password = String(req.body?.password ?? '');
+  const confirm = String(req.body?.passwordConfirm ?? '');
+  if (!current) return renderPassword(req, res, { current: 'Enter your current password.' }, 422);
+  if (password !== confirm) return renderPassword(req, res, { passwordConfirm: 'The two new passwords don’t match.' }, 422);
+  try {
+    const out = await changePassword(req.user.id, { current, next: password }, req);
+    flash(req, 'success', out.sessionsEnded ? 'Password changed. You were signed out on your other devices.' : 'Password changed.');
+    return res.redirect(303, '/admin/settings');
+  } catch (err) {
+    const errors = fieldErrors(err);
+    if (!errors) throw err;
+    return renderPassword(req, res, errors, err.status);
   }
-  req.session.flash = { type: 'success', message };
+});
+
+// --- Move the sign-in code app to a new phone
+
+async function renderCodeApp(req, res, error = null, status = 200) {
+  const me = await getUser(req.user.id);
+  if (!me.mfaEnabled) {
+    flash(req, 'info', 'You haven’t set up a sign-in code app yet. You will be asked to the next time you sign in.');
+    return res.redirect(303, '/admin/settings');
+  }
+  if (req.session.mfaMove?.userId !== me.id) req.session.mfaMove = { userId: me.id, secretEnc: newMfaSecret(me) };
+  const { secretGrouped, qrDataUrl } = await enrolmentDetails(me, req.session.mfaMove.secretEnc);
+  res.status(status);
+  return render(res, 'code-app', { title: 'Move your sign-in code app to a new phone', tabs: tabsFor(req.user, 'account'), secretGrouped, qrDataUrl, error });
+}
+
+router.get('/settings/account/code-app', canUse, recentMfa, (req, res) => renderCodeApp(req, res));
+
+router.post('/settings/account/code-app', canUse, recentMfa, async (req, res) => {
+  const move = req.session.mfaMove;
+  if (move?.userId !== req.user.id) return renderCodeApp(req, res, 'The set-up expired. Scan the new code below, then type the code your new phone shows.', 409);
+  const out = await moveMfaApp(req.user.id, move.secretEnc, req.body?.code, req);
+  if (!out.ok) return renderCodeApp(req, res, 'That code didn’t match. Use the code the new phone shows now.', 401);
+  delete req.session.mfaMove;
+  flash(req, 'success', 'Your sign-in codes now come from your new phone. The old phone’s codes stop working.');
   return res.redirect(303, '/admin/settings');
 });
+
+// --- Recovery codes and signing out everywhere (moved from the old Your account page)
+
+router.get('/settings/account/recovery-codes', canUse, recentMfa, (req, res) =>
+  res.renderPage(
+    'admin/team/confirm',
+    {
+      title: 'Make new recovery codes',
+      heading: 'Make new recovery codes?',
+      lines: [
+        `You get ${RECOVERY_CODE_COUNT} new codes. Each one lets you sign in once without your phone.`,
+        'Your old recovery codes stop working straight away, including any you printed or wrote down.',
+      ],
+      action: '/admin/settings/account/recovery-codes',
+      button: 'Make new codes',
+      danger: false,
+      cancelHref: '/admin/settings',
+    },
+    { layout: 'admin' },
+  ),
+);
+
+router.post('/settings/account/recovery-codes', canUse, recentMfa, async (req, res) => {
+  let codes;
+  try {
+    codes = await regenerateRecoveryCodes(req.user.id, req);
+  } catch (err) {
+    // 409 when the person has no sign-in code app yet: nothing to make codes for.
+    if (!(err instanceof HttpError) || err.status >= 500) throw err;
+    flash(req, 'error', 'Set up your sign-in code app first: you will be asked to the next time you sign in.');
+    return res.redirect(303, '/admin/settings');
+  }
+  // Rendered straight from the POST, never stored or redirected to: the plain codes
+  // exist only in this response, which renderPage marks private and no-store.
+  return render(res, 'recovery-codes', { title: 'Your new recovery codes', codes });
+});
+
+router.get('/settings/account/sign-out-everywhere', canUse, (req, res) =>
+  res.renderPage(
+    'admin/team/confirm',
+    {
+      title: 'Sign out everywhere',
+      heading: 'Sign out on every device?',
+      lines: [
+        'Use this if you signed in on a computer or phone you no longer have, or think someone else may be using your account.',
+        'You are signed out everywhere, including here, and need your password and sign-in code to come back.',
+      ],
+      // auth's sign-out does the work; everywhere=1 ends every session, not just this one.
+      action: '/logout',
+      fields: { everywhere: '1' },
+      button: 'Sign out everywhere',
+      danger: true,
+      cancelHref: '/admin/settings',
+    },
+    { layout: 'admin' },
+  ),
+);
+
+// ---------------------------------------------------------------------------------
+// Notifications
+
+async function renderNotifications(req, res, status = 200) {
+  const prefs = await getPreferences(req.user);
+  res.status(status);
+  return render(res, 'notifications', {
+    title: 'Settings: notifications',
+    tabs: tabsFor(req.user, 'notifications'),
+    kinds: Object.entries(prefs.notify).map(([kind, v]) => ({ kind, label: NOTIFY_KINDS[kind].label, help: NOTIFY_HELP[kind] ?? '', on: v.on, teamInbox: NOTIFY_KINDS[kind].teamInbox })),
+  });
+}
+
+router.get('/settings/notifications', canUse, (req, res) => renderNotifications(req, res));
+
+router.post('/settings/notifications', canUse, async (req, res) => {
+  const prefs = await getPreferences(req.user);
+  const visible = Object.keys(prefs.notify);
+  let patch;
+  if (req.is('application/json')) {
+    // preferences.js: one switch at a time, {kind, on}.
+    const { kind, on } = req.body ?? {};
+    if (!visible.includes(kind) || typeof on !== 'boolean') throw new HttpError(400, 'invalid_preferences', 'Choose on or off for one of your emails.');
+    patch = { [kind]: on };
+  } else {
+    // The form: every switch you can see, ticked or not.
+    patch = Object.fromEntries(visible.map((kind) => [kind, req.body?.[`notify_${kind}`] === '1']));
+  }
+  await setNotificationPreferences(req.user, patch);
+  if (wantsJson(req) || req.is('application/json')) return res.json({ ok: true });
+  flash(req, 'success', 'Your email choices are saved.');
+  return res.redirect(303, '/admin/settings/notifications');
+});
+
+// ---------------------------------------------------------------------------------
+// Display
+
+async function renderDisplay(req, res, errors = {}, status = 200) {
+  const prefs = await getPreferences(req.user);
+  res.status(status);
+  return render(res, 'display', {
+    title: 'Settings: display',
+    tabs: tabsFor(req.user, 'display'),
+    display: prefs.display,
+    sizes: TEXT_SIZES.map((key) => ({ key, label: TEXT_SIZE_LABELS[key] ?? key })),
+    errors,
+  });
+}
+
+router.get('/settings/display', canUse, (req, res) => renderDisplay(req, res));
+
+router.post('/settings/display', canUse, async (req, res) => {
+  const json = req.is('application/json');
+  const b = req.body ?? {};
+  const values = json
+    ? Object.fromEntries(['textSize', 'highContrast', 'reduceMotion'].filter((k) => b[k] !== undefined).map((k) => [k, b[k]]))
+    : { textSize: b.textSize, highContrast: b.highContrast === '1', reduceMotion: b.reduceMotion === '1' };
+  try {
+    const display = await setDisplayPreferences(req.user, values);
+    if (json || wantsJson(req)) return res.json({ ok: true, display });
+    flash(req, 'success', 'Display saved.');
+    return res.redirect(303, '/admin/settings/display');
+  } catch (err) {
+    if (json) throw err;
+    const errors = fieldErrors(err);
+    if (!errors) throw err;
+    return renderDisplay(req, res, errors, 422);
+  }
+});
+
+// ---------------------------------------------------------------------------------
+// Organization (admins)
+
+async function renderOrganization(req, res, { value = null, error = null } = {}, status = 200) {
+  const settings = await getSettings();
+  res.status(status);
+  return render(res, 'organization', {
+    title: 'Settings: organization',
+    tabs: tabsFor(req.user, 'organization'),
+    value: value ?? settings.notification_email ?? '',
+    error,
+  });
+}
+
+router.get('/settings/organization', canManage, (req, res) => renderOrganization(req, res));
+
+router.post('/settings/organization', canManage, async (req, res) => {
+  const value = String(req.body?.notification_email ?? '').trim();
+  try {
+    await setSettings({ notification_email: value }, req.user, { req });
+  } catch (err) {
+    const errors = fieldErrors(err);
+    if (!errors) throw err;
+    return renderOrganization(req, res, { value: value.slice(0, 254), error: errors.notification_email ?? Object.values(errors)[0] }, 422);
+  }
+  flash(req, 'success', value ? `Team alerts now go to ${value}.` : 'No team inbox: team alerts go only to the people who switched them on.');
+  return res.redirect(303, '/admin/settings/organization');
+});
+
+// ---------------------------------------------------------------------------------
+// Old addresses (301) are answered by the admin shell's redirect table
+// (src/admin/redirects/settings.js, MASTER_PLAN §3.2).
 
 export default router;

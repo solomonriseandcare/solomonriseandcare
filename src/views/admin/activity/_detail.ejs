@@ -1,0 +1,72 @@
+<%#
+  What happened in one activity entry, by kind (brief §2.8), from
+  services/activity-detail.js entryDetail: a website change before and after (with Undo
+  when services/website-undo.js allows it and the person may publish), the reply that
+  was sent, the entry approved or sent back, the invite sent, a field app help reply.
+  Nothing here for other kinds: the Before / After table says it.
+  Locals: entry (getActivityEntry), canUndo, returnTo (optional).
+%><%
+  const d = entry.detail;
+  const u = entry.undo;
+  const day = (v) => (v ? new Date(v).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: entry.timeZone }) : '');
+  const isoDay = (v) => (v ? new Date(`${String(v).slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : '');
+%>
+<% if (d && d.kind === 'website') { %>
+<div class="act-detail act-detail--website" data-detail="website">
+  <% if (d.page || d.part) { %><p class="muted"><%= [d.page, d.part].filter(Boolean).join(' · ') %></p><% } %>
+  <% for (const [side, label, cls] of [[d.before, 'Before', 'act-diff--before'], [d.after, 'After', 'act-diff--after']]) { %>
+  <div class="act-diff <%= cls %>">
+    <p class="act-diff__label"><strong><%= label %></strong><% if (side?.versionNo) { %> <span class="muted">(version <%= side.versionNo %>)</span><% } %></p>
+    <% if (!side) { %>
+    <p class="muted">Nothing: this was the first version.</p>
+    <% } else { %>
+    <% if (side.text != null && side.text !== '') { %><p class="act-diff__text"><%= side.text %></p><% } %>
+    <% if (side.mediaId) { %><p><img class="act-diff__img" src="/media/<%= side.mediaId %>?size=thumb" alt="<%= side.altText || 'The picture ' + label.toLowerCase() + ' this change' %>" width="160" height="120"></p><% } %>
+    <% if (side.noPicture) { %><p><%= side.noPicture %></p><% } %>
+    <% if (side.framing) { %><p class="muted">Framing: <%= side.framing %></p><% } %>
+    <% if (side.href) { %><p class="muted">Link: <%= side.href %></p><% } %>
+    <% if ((side.text == null || side.text === '') && !side.mediaId && !side.href && !side.noPicture) { %><p class="muted">Empty</p><% } %>
+    <% } %>
+  </div>
+  <% } %>
+</div>
+<% } else if (d && d.kind === 'reply') { %>
+<div class="act-detail" data-detail="reply">
+  <p>Reply sent to <%= d.name || 'the contact' %><% if (d.email) { %> (<%= d.email %>)<% } %>.</p>
+  <% if (d.body) { %><div class="notice act-note"><p class="act-pre"><%= d.body %></p></div><% } %>
+  <% if (d.contactHref && entry.scope === 'all') { %><p><a href="<%= d.contactHref %>">Open the contact</a></p><% } %>
+</div>
+<% } else if (d && d.kind === 'entry' && !d.gone) { %>
+<div class="act-detail" data-detail="entry">
+  <p>Entry for <%= isoDay(d.visitDate) %><% if (d.project) { %> on <%= d.project %><% } %><% if (d.worker) { %> by <%= d.worker %><% } %>.</p>
+  <% if (d.numbers.length) { %><ul class="act-numbers"><% for (const n of d.numbers) { %><li><%= n.value %> <%= n.label %></li><% } %></ul><% } %>
+  <p><%= d.photos %> <%= d.photos === 1 ? 'photo' : 'photos' %><% if (d.photos) { %>, <%= d.usablePhotos %> OK for the website<% } %>.</p>
+  <% if (d.note) { %><p class="act-pre muted"><%= d.note %></p><% } %>
+  <% if (d.why) { %><p>Why it came back: <%= d.why %></p><% } %>
+  <p><a href="/admin/entries/<%= d.id %>">Open the entry</a></p>
+</div>
+<% } else if (d && d.kind === 'entry') { %>
+<p class="muted">The entry no longer exists.</p>
+<% } else if (d && d.kind === 'invite') { %>
+<div class="act-detail" data-detail="invite">
+  <p>Invite sent to <%= d.email %> as <%= d.roleText %>.<% if (d.expiresAt) { %> Link works until <%= day(d.expiresAt) %>.<% } %></p>
+  <p><%= d.outcome === 'accepted' ? `Accepted ${day(d.acceptedAt)}.` : d.outcome === 'expired' ? 'Expired unused.' : 'Not used yet.' %></p>
+</div>
+<% } else if (d && d.kind === 'help_reply') { %>
+<div class="act-detail" data-detail="help_reply">
+  <p>Reply sent to <%= d.name || 'the field worker' %><% if (d.email) { %> (<%= d.email %>)<% } %> about their field app message.</p>
+  <% if (d.body) { %><div class="notice act-note"><p class="act-pre"><%= d.body %></p></div><% } %>
+  <% if (d.messageId && entry.scope === 'all') { %><p><a href="/admin/team/help?message=<%= d.messageId %>#message">Open the message</a></p><% } %>
+</div>
+<% } %>
+
+<% if (u) { %>
+<% if (u.possible && canUndo) { %>
+<form method="post" action="/admin/activity/<%= entry.id %>/undo" class="act-undo" data-confirm="Undo this change? The earlier version goes live on the website straight away." data-confirm-title="Undo this change" data-confirm-label="Undo">
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <button type="submit" class="button button--primary">Undo this change</button>
+</form>
+<% } else { %>
+<p class="field__help act-undo-note" data-undo-reason><%= u.reason %></p>
+<% } %>
+<% } %>

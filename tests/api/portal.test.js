@@ -337,6 +337,8 @@ describe('the private page (§9.10 applicant portal)', () => {
       assert.equal(res.headers['cache-control'], 'private, no-store');
       assert.match(res.text, /data-cms-key="universities\.portal\.invalid\.title"/);
       assert.match(res.text, /data-cms-key="universities\.portal\.new_link\.submit"/);
+      // The page's one action is a primary button, like every other form's submit (DP-19).
+      assert.match(res.text, /<button[^>]*class="button button--primary"[^>]*data-cms-key="universities\.portal\.new_link\.submit"|<button[^>]*data-cms-key="universities\.portal\.new_link\.submit"[^>]*class="button button--primary"/);
       assert.ok(!res.text.includes(problem.title), 'nothing about the application');
     }
   });
@@ -617,7 +619,7 @@ describe('the application form (§9.10)', () => {
     assert.match(inquiry.spam_reason, /^repeated_message/);
   });
 
-  test('rate limits: 3 an hour per email (shared with the inquiry form)', async () => {
+  test('rate limits: 3 an hour per email; the 429 says when to come back', async () => {
     const problem = await makeProblem();
     const address = uniqueEmail('limited');
     await resetRateLimits();
@@ -627,7 +629,40 @@ describe('the application form (§9.10)', () => {
     }
     const { res } = await apply(problem, { email: address, proposal_summary: 'A fourth' }, { keepLimits: true });
     assert.equal(res.status, 429);
+    assert.ok(Number(res.headers['retry-after']) > 0, 'Retry-After, though the per-email limit sends no RateLimit headers');
+    assert.doesNotMatch(String(res.headers['ratelimit-policy'] ?? ''), /q=3;/, 'the per-email budget is not advertised');
     assert.equal((await applicationsFor(address)).length, 3);
+  });
+
+  test('rate limits: send-backs are handed back, so nobody can block an applicant with invalid posts (BB-3, BB-4, FP-1)', async () => {
+    const problem = await makeProblem();
+    const address = uniqueEmail('bounced');
+    await resetRateLimits();
+    // Six posts naming the address, each sent back for fixing (no team name): none of
+    // them is counted against the address's 3 or the client's 5.
+    for (let i = 0; i < 6; i += 1) {
+      const { res } = await apply(problem, { email: address, team_name: '' }, { keepLimits: true });
+      assert.equal(res.status, 303);
+      assert.match(res.headers.location, /#apply-errors$/);
+    }
+    for (let i = 0; i < 3; i += 1) {
+      const { res } = await apply(problem, { email: address, proposal_summary: `Fixed proposal ${i}` }, { keepLimits: true });
+      assert.equal(res.headers.location, BOARD, `accepted post ${i}`);
+    }
+    assert.equal((await applicationsFor(address)).length, 3);
+  });
+
+  test('rate limits: the inquiry form keeps its own counts (BB-3)', async () => {
+    const problem = await makeProblem();
+    await resetRateLimits();
+    const v = await visitor();
+    // 31 inquiry posts from this client: past the inquiry form's 30-an-hour cap.
+    const inquiry = () => v.a.post('/inquiries').type('form').send({ _csrf: v.csrf, form_mode: 'contact', source_page: '/contact', name: 'Lena' });
+    for (let i = 0; i < 30; i += 1) assert.equal((await inquiry()).status, 303);
+    assert.equal((await inquiry()).status, 429);
+    const { res, sent } = await apply(problem, {}, { who: v, keepLimits: true });
+    assert.equal(res.headers.location, BOARD, 'the same client can still apply');
+    assert.equal((await applicationsFor(sent.email)).length, 1);
   });
 
   test('rate limits: 5 an hour per client, refused before the upload is read', async () => {
@@ -645,6 +680,9 @@ describe('the application form (§9.10)', () => {
       .set('Content-Type', 'multipart/form-data; boundary=----srca')
       .send('------srca\r\nContent-Disposition: form-data; name="proposal"; filename="p.pdf"\r\n\r\n%PDF-1.4 cut off');
     assert.equal(res.status, 429);
+    // The inquiry form's counts are its own: the same client's contact form is answered.
+    const contact = await v.a.post('/inquiries').type('form').send({ _csrf: v.csrf, form_mode: 'contact', source_page: '/contact', name: 'Lena' });
+    assert.equal(contact.status, 303);
   });
 
   test('a closed, draft or unknown problem takes no application', async () => {
@@ -715,22 +753,38 @@ describe('CRM matching for applicants (§9.10 "creates or matches a CRM record a
     assert.equal(record.relationship_type, 'donor');
   });
 
-  test('a new email under a university name already in the CRM: a separate record, and the §9.4 suggestion for staff', async () => {
+  test('a new email under a university name already in the CRM: a separate contact, nothing detected automatically', async () => {
     const problem = await makeProblem();
     const first = await apply(problem);
     const second = await apply(problem, { name: 'Alan Second', university: `  ${first.sent.university.toUpperCase()} ` });
     const [a1] = await applicationsFor(first.sent.email);
     const [a2] = await applicationsFor(second.sent.email);
-    assert.notEqual(a2.record_id, a1.record_id, 'never merged automatically');
-    const notes = await db('crm_notes').where({ record_id: a2.record_id, kind: 'system' });
-    const note = notes.find((n) => n.body.startsWith('Add Alan Second as another contact on'));
-    assert.ok(note, JSON.stringify(notes.map((n) => n.body)));
-    assert.ok(note.body.includes(`(record #${a1.record_id})`));
-    assert.ok(note.body.includes('Move to another record'));
+    assert.notEqual(a2.record_id, a1.record_id, 'never merged automatically: staff merge by hand');
+    assert.ok(!(await db('crm_notes').where({ record_id: a2.record_id })).some((n) => n.body.includes('another contact')), 'no suggestion');
     const auditRow = await db('audit_log').where({ action: 'application.submit', entity_id: String(a2.id) }).first('after');
-    assert.equal(auditRow.after.suggestedRecordId, a1.record_id);
-    // The first applicant's record got no such note: nothing shared its name then.
-    assert.ok(!(await db('crm_notes').where({ record_id: a1.record_id })).some((n) => n.body.includes('another contact')));
+    assert.equal(auditRow.after.suggestedRecordId, null);
+    assert.deepEqual((await db('crm_contact_emails').where({ record_id: a2.record_id })).map((e) => [e.email, e.is_primary]), [[second.sent.email, true]]);
+  });
+
+  test('an applicant who writes from a second address of a known contact joins that contact', async () => {
+    const problem = await makeProblem();
+    const first = await apply(problem);
+    const [a1] = await applicationsFor(first.sent.email);
+    const extra = `second-${first.sent.email}`;
+    await db('crm_contact_emails').insert({ record_id: a1.record_id, email: extra, is_primary: false });
+    const p2 = await makeProblem();
+    await db('settings').insert({ key: 'notification_email', value: JSON.stringify('team-inbox@srca-team.net') }).onConflict('key').merge();
+    (await import('../../src/services/settings.js')).clearSettingsCache();
+    try {
+      await apply(p2, { email: extra, name: 'Second Address' });
+    } finally {
+      await db('settings').where({ key: 'notification_email' }).update({ value: JSON.stringify(null) });
+      (await import('../../src/services/settings.js')).clearSettingsCache();
+    }
+    const [a2] = await applicationsFor(extra);
+    assert.equal(a2.record_id, a1.record_id);
+    const staffAlert = await db('email_log').where({ template_key: 'application_notification', related_type: 'application', related_id: String(a2.id), to_email: 'team-inbox@srca-team.net' }).first();
+    assert.ok(staffAlert, 'the team inbox is told about a new application');
   });
 
   test("an applicant's second application uses the same record and contact", async () => {
@@ -887,11 +941,14 @@ describe('board files stay private (§4: the board is for admins and editors)', 
     const caption = `board-file-${id}.pdf`;
     await db('media').where({ id }).update({ caption });
     const listed = await request.get(`/api/admin/media?filter=all&q=${encodeURIComponent(caption)}`).set('Cookie', admin.cookie).expect(200);
-    const picker = await request.get('/admin/website/documents/new').set('Cookie', editor.cookie).expect(200);
+    // The PDFs an Accountability document may point at (Website → Accountability).
+    const { listDocumentFiles } = await import('../../src/services/media.js');
+    const picker = await listDocumentFiles();
+    await request.get('/api/admin/documents').set('Cookie', editor.cookie).expect(200);
     return {
       inLibrary: listed.body.total > 0,
       libraryItem: (await request.get(`/api/admin/media/${id}`).set('Cookie', admin.cookie)).status,
-      inDocumentPicker: picker.text.includes(id),
+      inDocumentPicker: picker.some((f) => f.id === id),
       forViewer: (await request.get(`/media/${id}`).set('Cookie', viewer.cookie)).status,
       forEditor: (await request.get(`/media/${id}`).set('Cookie', editor.cookie)).status,
     };
@@ -949,7 +1006,7 @@ describe('board files stay private (§4: the board is for admins and editors)', 
     );
   });
 
-  test('a report photo typed in by its id is refused as a website picture or a partner logo', async () => {
+  test('a report photo typed in by its id is refused as a website picture', async () => {
     const problem = await makeProblem();
     const app = await fundedApplication(problem);
     await report(app.token, app.milestones[0].id, { files: [{ data: PNG, name: 'tank.png', type: 'image/png' }] });
@@ -964,12 +1021,6 @@ describe('board files stay private (§4: the board is for admins and editors)', 
     // The pickers never offer it; these are the ids an editor or admin could type by hand.
     const { saveBlock } = await import('../../src/services/approvals-website.js');
     await assert.rejects(saveBlock('home.hero.image', { mediaId: photo, altText: 'A tank' }, { user }), (err) => err.status === 422 && err.code === 'media_not_found');
-    const { recordId } = await db('applications').where({ id: app.applicationId }).first('record_id as recordId');
-    const { updatePartnerListing } = await import('../../src/services/crm.js');
-    await assert.rejects(
-      updatePartnerListing(recordId, { showAsPartner: '1', publicName: 'Example university', publicLogoMediaId: photo }, { user }),
-      (err) => err.status === 422 && err.code === 'logo_not_usable',
-    );
   });
 });
 
@@ -1150,6 +1201,6 @@ describe('submissions of finished work (problems with no funding)', () => {
     assert.match(page.querySelector('#proposal-title').text, /What they made/);
     assert.doesNotMatch(page.querySelector('#team').text, /Requested/);
     const list = parse((await request.get(`/admin/board?problem=${problem.id}`).set('Cookie', cookie).expect(200)).text);
-    assert.match(list.querySelector(`[data-application-id="${app.id}"]`).text, /Submission/);
+    assert.match(list.querySelector(`[data-application-id="${app.id}"]`).text, /Finished work/);
   });
 });

@@ -57,28 +57,13 @@ import { createConsent, withdrawConsent, linkMedia, unlinkMedia } from './consen
 import { createStory, saveStoryText } from './stories.js';
 import { updateLibraryItem, deleteLibraryItem, createDocument, updateDocument, deleteDocument, publishDocument, unpublishDocument, STORED_AS_BOARD_FILE_SQL } from './media.js';
 import { addItem, removeItem, restoreItem, saveBlock } from './approvals-website.js';
-import {
-  createRecord,
-  updateRecordDetails,
-  changeStatus,
-  assignOwner,
-  updatePartnerListing,
-  addContact,
-  updateContact,
-  makePrimaryContact,
-  removeContact,
-  addNote,
-  logCallOrMeeting,
-  editNote,
-  setInquirySpam,
-  nextStatuses,
-  assignableOwners,
-  STATUS_LABELS as CRM_STATUS_LABELS,
-  clearInquiryLookups,
-  auditableChange,
-  auditableRow,
-} from './crm.js';
+import { addNote, logCallOrMeeting, editNote, setInquirySpam, clearInquiryLookups, auditableChange, auditableRow } from './crm.js';
+import { deleteContact, deletePreview as contactDeletePreview } from './crm-contacts.js';
+
+/** Data → Tables refuses to add or change contacts by hand (Inquiries → Contacts does). */
+const VIEW_ONLY_CRM = 'Change contacts in Inquiries → Contacts, so each email address stays with one contact and merges keep everything together.';
 import { createPin, updatePin, removePin } from './pins.js';
+import { dateTimeFormat } from '../admin/format.js';
 
 export const PAGE_SIZE = 50;
 /** References to tables up to this size are a dropdown; bigger ones are searched. */
@@ -175,7 +160,7 @@ async function fetchRow(t, key, conn = db) {
 
 async function timeContext() {
   const tz = await getSetting('staff_time_zone');
-  const dateTime = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: tz });
+  const dateTime = dateTimeFormat(tz);
   const day = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: tz,
@@ -427,12 +412,22 @@ const CONSTRAINT_MESSAGES = {
   users_mfa_needs_secret: ['_form', 'The sign-in code app can only be on once the person has set it up.'],
   projects_location_both_or_neither: ['public_lat', 'Enter both map latitude and longitude, or leave both empty.'],
   projects_end_after_start: ['end_date', 'The end date must be on or after the start date.'],
+  projects_exact_point_both_or_neither: ['exact_lat', 'Enter both the exact latitude and longitude, or leave both empty.'],
+  projects_goal_needs_metric_and_target: ['goal_metric_id', 'A project that works toward a goal needs the goal indicator and a target.'],
+  projects_exact_lat_check: ['exact_lat', 'The exact latitude must be between −12.9 and −4.9 (the Solomon Islands).'],
+  projects_exact_lon_check: ['exact_lon', 'The exact longitude must be between 155.0 and 170.5 (the Solomon Islands).'],
+  projects_goal_target_check: ['goal_target', 'The goal target must be more than 0.'],
+  users_phone_check: ['phone', 'Enter a phone number of 3 to 40 characters: digits, spaces and + ( ) . / - only.'],
   project_checkin_rules_end_after_start: ['end_date', 'The end date must be on or after the start date.'],
   project_checkin_rules_completion_needs_an_end: ['counts_toward_completion', 'Only a one-time check-in, or one with an end date, can count toward “complete”.'],
   checkins_skip_fields_only_when_skipped: ['skipped_reason', 'A reason only goes with a skipped check-in.'],
   checkins_skip_needs_reason: ['skipped_reason', 'A skipped check-in needs a reason.'],
   field_reports_gps_matches_status: ['gps_status', 'Latitude and longitude are needed exactly when the location was recorded.'],
   field_reports_no_self_approval: ['_form', 'Nobody can approve their own field entry.'],
+  field_reports_about_name_only_stories: ['about_name', 'Only a story entry says who it is about.'],
+  field_reports_needs_changes_has_comment: ['_form', 'An entry sent back needs a reason the field worker can read.'],
+  field_help_messages_answered_together: ['answered_at', 'An answered message needs the time it was answered, and a new one has none.'],
+  field_help_messages_answered_by_only_when_answered: ['answered_by', 'Only an answered message says who answered it.'],
   field_report_revisions_resolution_has_time: ['resolution', 'A settled revision needs the time it was settled.'],
   consent_records_child_needs_guardian: ['relationship', 'For a child, a parent or guardian must agree.'],
   consent_records_withdrawal_fields_only_when_withdrawn: ['_form', 'Withdrawal details only go with a withdrawn consent.'],
@@ -443,7 +438,10 @@ const CONSTRAINT_MESSAGES = {
   metric_definitions_currency_only_for_currency: ['currency', 'Money needs a currency (e.g. SBD), and other kinds of number have none.'],
   metric_definitions_approval_has_time: ['_form', 'An approval needs the time it was given.'],
   crm_records_partner_needs_public_name: ['public_name', 'To list them as a partner, give the public name to show.'],
-  crm_contacts_needs_email_or_phone: ['email', 'Give an email address or a phone number.'],
+  crm_contact_emails_email_key: ['email', 'This email address already belongs to another contact.'],
+  ux_crm_contact_emails_one_primary: ['is_primary', 'A contact has one main email.'],
+  ux_crm_contact_phones_one_primary: ['is_primary', 'A contact has one main phone number.'],
+  ux_crm_contact_phones_record_digits: ['phone', 'This contact already has that number.'],
   crm_contacts_opt_in_has_time: ['newsletter_opt_in_at', 'Say when they asked for the newsletter.'],
   ux_crm_contacts_one_primary: ['is_primary', 'This record already has a main contact. Untick “Main contact” on the other one first.'],
   inquiries_not_duplicate_of_itself: ['possible_duplicate_of', 'An inquiry can’t be a duplicate of itself.'],
@@ -570,7 +568,7 @@ function titlePart(c, v, time) {
     case 'datetime':
       return time.dateTime(v);
     case 'choice':
-      return c.options.find(([o]) => o === v)?.[1] ?? String(v);
+      return c.options.find(([o]) => o === String(v))?.[1] ?? String(v);
     case 'boolean':
       return v ? c.label : null;
     default: {
@@ -628,7 +626,8 @@ function display(c, v, labels, time, { short = false } = {}) {
     case 'datetime':
       return { text: time.dateTime(v) };
     case 'choice':
-      return { text: c.options.find(([o]) => o === v)?.[1] ?? String(v) };
+      // String(v): a yes/no/empty choice on a boolean column (user_preferences.notify_*) reads back true/false.
+      return { text: c.options.find(([o]) => o === String(v))?.[1] ?? String(v) };
     case 'ref': {
       const target = TABLES_BY_NAME.get(c.ref);
       const text = labels?.get(c.name)?.get(String(v)) ?? `${capital(target.one)} ${v}`;
@@ -1078,11 +1077,6 @@ function dayOf(v, time) {
 }
 
 const pick = (o, keys) => Object.fromEntries(keys.filter((k) => Object.hasOwn(o, k)).map((k) => [k, o[k]]));
-const CRM_DETAILS = ['display_name', 'record_kind', 'relationship_type', 'country_code', 'region'];
-const CRM_PARTNER = ['show_as_partner', 'public_name', 'public_website', 'public_logo_media_id'];
-const CONTACT_DETAILS = ['name', 'email', 'phone', 'role_title', 'newsletter_opt_in'];
-const partnerInput = (m) => ({ showAsPartner: Boolean(m.show_as_partner), publicName: m.public_name, publicWebsite: m.public_website, publicLogoMediaId: m.public_logo_media_id });
-const contactInput = (m) => ({ name: m.name, email: m.email, phone: m.phone, roleTitle: m.role_title, newsletter: Boolean(m.newsletter_opt_in) });
 
 const REFERENCE_LISTS = new Set(['pillars', 'inquiry_types', 'support_types', 'giving_ranges', 'countries']);
 
@@ -1101,6 +1095,26 @@ const projectInput = (m) => ({
   isPublished: m.is_published,
   isExample: m.is_example,
 });
+
+/** A project's columns from the redesign (2026-12-02), which the project service above does not save. */
+const PROJECT_EXTRA_COLUMNS = ['exact_lat', 'exact_lon', 'address', 'progress_mode', 'goal_metric_id', 'goal_target', 'goal_date'];
+
+/**
+ * The database's rules for those columns (db/schema.sql projects CHECKs and the goal's
+ * foreign key), for a new project: checked before it is created.
+ * @param {Record<string, unknown>} m the columns given (empty ones left out)
+ */
+async function checkProjectExtras(m) {
+  const outside = (v, lo, hi) => v != null && !(Number(v) >= lo && Number(v) <= hi);
+  if ((m.exact_lat == null) !== (m.exact_lon == null)) throw invalidOne(...CONSTRAINT_MESSAGES.projects_exact_point_both_or_neither);
+  if (outside(m.exact_lat, -12.9, -4.9)) throw invalidOne(...CONSTRAINT_MESSAGES.projects_exact_lat_check);
+  if (outside(m.exact_lon, 155, 170.5)) throw invalidOne(...CONSTRAINT_MESSAGES.projects_exact_lon_check);
+  if (m.goal_target != null && !(Number(m.goal_target) > 0)) throw invalidOne(...CONSTRAINT_MESSAGES.projects_goal_target_check);
+  if (m.progress_mode === 'goal' && (m.goal_metric_id == null || m.goal_target == null)) throw invalidOne(...CONSTRAINT_MESSAGES.projects_goal_needs_metric_and_target);
+  if (m.goal_metric_id != null && !(await db('metric_definitions').where({ id: m.goal_metric_id }).first('id'))) {
+    throw invalidOne('goal_metric_id', 'The chosen goal indicator doesn’t exist. Choose one from the list.');
+  }
+}
 
 const PROFILE_KEPT = 'This profile was on the website before, so it is kept for the record. It is already off the website; publish it again from the business’s page under Projects.';
 const NOTE_KEPT = 'The timeline keeps calls and meetings, emails sent, status and owner changes and automatic notes. Only a written note can be deleted.';
@@ -1253,13 +1267,23 @@ const HOOKS = {
   projects: {
     async create(values, ctx) {
       const v = Object.fromEntries(Object.entries(values).map(([k, x]) => [k, plain(x)]));
+      // The redesign's columns are not the project service's: checked before the project
+      // exists (a refusal afterwards would leave a project without them), then written
+      // directly, as an update writes them. data.create audits the whole row afterwards.
+      const extras = Object.fromEntries(Object.entries(pick(values, PROJECT_EXTRA_COLUMNS)).filter(([, x]) => x != null));
+      await checkProjectExtras(extras);
       const out = await createProject(projectInput({ ...v, status: v.status ?? 'planned', is_published: v.is_published ?? false, is_example: v.is_example ?? false }), {
         req: ctx.req,
         user: ctx.user,
       });
+      if (Object.keys(extras).length) await genericUpdate(ctx.t, { id: out.project.id }, extras, ctx, { audited: false });
       return { id: out.project.id };
     },
     update: {
+      // The columns the project service saves; the redesign's columns (exact spot,
+      // address, progress and goal: PROJECT_EXTRA_COLUMNS) are written directly, in the
+      // same audited change.
+      columns: ['name', 'project_type_id', 'focus_area_id', 'province_id', 'area_label', 'public_lat', 'public_lon', 'status', 'start_date', 'end_date', 'is_published', 'is_example'],
       // The project form's own rules (map point inside the islands, end after start),
       // checked before the text is saved, so a refused detail leaves the text as it was.
       check(changes, ctx) {
@@ -1607,93 +1631,42 @@ const HOOKS = {
     },
   },
 
-  // The CRM (§9.4): each change the CRM screen makes has its timeline note, its
-  // last-activity time and its own rules (status steps, who may own a record, one
-  // email per contact), so the same functions make it here.
+  // The CRM (Inquiries → Contacts, brief 2.5): contacts and the people who wrote in are
+  // changed on that screen, so each address stays with one contact and merges keep
+  // everything together. Deleting a contact here is the same privacy delete.
   crm_records: {
-    async create(values, ctx) {
-      const opts = { req: ctx.req, user: ctx.user };
-      // Checked before the record exists, since the status and partner listing are
-      // separate steps after it: a refusal there would leave half a record behind.
-      if (values.status && values.status !== 'new' && !nextStatuses('new').includes(values.status)) {
-        throw invalidOne('status', `A new record starts as New and can move to ${nextStatuses('new').map((x) => CRM_STATUS_LABELS[x]).join(' or ')} from there.`);
-      }
-      if (values.show_as_partner && !values.public_name) throw invalidOne('public_name', 'Enter the name to show on the website, or untick “Listed as a partner on the website”.');
-      const id = await createRecord(
-        { displayName: values.display_name, recordKind: values.record_kind, relationshipType: values.relationship_type, countryCode: values.country_code, region: values.region, ownerId: values.owner_id ?? null },
-        opts,
-      );
-      if (values.status && values.status !== 'new') await changeStatus(id, { status: values.status }, opts);
-      if (CRM_PARTNER.some((k) => values[k] != null && values[k] !== false)) await updatePartnerListing(id, partnerInput(values), opts);
-      const rest = Object.fromEntries(Object.entries(pick(values, ['last_activity_at', 'is_example'])).filter(([, v]) => v != null));
-      if (Object.keys(rest).length) await genericUpdate(ctx.t, { id }, rest, ctx, { audited: false });
-      return { id };
+    create() {
+      throw new HttpError(422, 'view_only', VIEW_ONLY_CRM);
     },
     update: {
-      // Each step below is its own CRM change (own transaction, timeline note, audit),
-      // so the CRM's refusals are checked first: otherwise a status step could be saved
-      // and the partner listing then refused, half a save the screen reports as none.
-      async check(changes, ctx) {
-        const b = ctx.before;
-        const m = merged(b, changes);
-        if (Object.hasOwn(changes, 'status') && changes.status !== b.status && !nextStatuses(b.status).includes(changes.status)) {
-          const allowed = nextStatuses(b.status).map((x) => CRM_STATUS_LABELS[x]);
-          throw invalidOne('status', `A record that is ${CRM_STATUS_LABELS[b.status]} can move to ${listing(allowed)} only. Statuses go New, Contacted, In conversation, Partner/Donor, Closed, and any record can be closed.`);
-        }
-        if (Object.hasOwn(changes, 'owner_id') && changes.owner_id != null && !(await assignableOwners()).some((o) => o.id === changes.owner_id)) {
-          throw invalidOne('owner_id', 'Choose someone who can work in the CRM (an admin or an editor).');
-        }
-        if (CRM_PARTNER.some((k) => Object.hasOwn(changes, k))) {
-          if (m.show_as_partner && !m.public_name) throw invalidOne('public_name', 'Enter the name to show on the website, or untick “Listed as a partner on the website”.');
-          if (Object.hasOwn(changes, 'public_logo_media_id') && m.public_logo_media_id) {
-            const logo = await db('media').where({ id: m.public_logo_media_id }).whereNull('deleted_at').first('mime_type');
-            if (!logo?.mime_type.startsWith('image/')) throw invalidOne('public_logo_media_id', 'That logo is no longer in Photos & files. Choose another picture.');
-          }
-        }
+      check() {
+        throw new HttpError(422, 'view_only', VIEW_ONLY_CRM);
       },
-      async run(changes, ctx) {
-        const opts = { req: ctx.req, user: ctx.user };
-        const m = merged(ctx.before, changes);
-        if (CRM_DETAILS.some((k) => Object.hasOwn(changes, k))) {
-          await updateRecordDetails(ctx.key.id, { displayName: m.display_name, recordKind: m.record_kind, relationshipType: m.relationship_type, countryCode: m.country_code, region: m.region }, opts);
-        }
-        if (Object.hasOwn(changes, 'status')) await changeStatus(ctx.key.id, { status: changes.status, from: ctx.before.status }, opts);
-        if (Object.hasOwn(changes, 'owner_id')) await assignOwner(ctx.key.id, { ownerId: changes.owner_id }, opts);
-        if (CRM_PARTNER.some((k) => Object.hasOwn(changes, k))) await updatePartnerListing(ctx.key.id, partnerInput(m), opts);
-        const rest = pick(changes, ['last_activity_at', 'is_example']);
-        if (Object.keys(rest).length) await genericUpdate(ctx.t, ctx.key, rest, ctx, { audited: false });
-      },
+      run() {},
+    },
+    previewDelete: async (ctx) => {
+      const p = await contactDeletePreview(ctx.key.id);
+      return p.blocker ? { refusal: p.blocker } : { blockers: [] };
+    },
+    async delete(ctx) {
+      await deleteContact(ctx.key.id, { reason: ctx.reason ?? null }, { req: ctx.req, user: ctx.user });
+      return { soft: false, message: 'Contact deleted, with everything they sent.' };
     },
   },
 
   crm_contacts: {
-    async create(values, ctx) {
-      const opts = { req: ctx.req, user: ctx.user };
-      const id = await addContact(values.record_id, contactInput(values), opts);
-      if (values.is_primary) await makePrimaryContact(values.record_id, id, opts);
-      return { id };
+    create() {
+      throw new HttpError(422, 'view_only', VIEW_ONLY_CRM);
     },
     update: {
-      check(changes) {
-        if (changes.is_primary === false) throw invalidOne('is_primary', 'A record keeps one main contact. Make another contact the main one instead.');
+      check() {
+        throw new HttpError(422, 'view_only', VIEW_ONLY_CRM);
       },
-      async run(changes, ctx) {
-        const opts = { req: ctx.req, user: ctx.user };
-        if (CONTACT_DETAILS.some((k) => Object.hasOwn(changes, k))) await updateContact(ctx.before.record_id, ctx.key.id, contactInput(merged(ctx.before, changes)), opts);
-        if (changes.is_primary === true) await makePrimaryContact(ctx.before.record_id, ctx.key.id, opts);
-      },
+      run() {},
     },
-    // The CRM keeps a contact who wrote in (their inquiries and applications were the
-    // conversation); naming those rows, as every other refused delete does (§9.14),
-    // tells the person which ones before they press anything.
-    previewDelete: async (ctx) => ({ blockers: await findBlockers(ctx.t, ctx.key) }),
-    async delete(ctx) {
-      const blockers = await findBlockers(ctx.t, ctx.key);
-      if (blockers.length) {
-        throw new HttpError(409, 'in_use', blockerSentence(ctx.t, blockers, 'Those stay with the person who sent them; to join them with another record, use “Move to another record” on the CRM.'), { blockers });
-      }
-      await removeContact(ctx.before.record_id, ctx.key.id, { req: ctx.req, user: ctx.user });
-      return { soft: false };
+    previewDelete: () => ({ refusal: VIEW_ONLY_CRM }),
+    delete() {
+      throw new HttpError(409, 'view_only', VIEW_ONLY_CRM);
     },
   },
 
@@ -1908,10 +1881,27 @@ function diff(t, before, after) {
 // behind. So an entry about those rows names every column that changed (after.changed)
 // and keeps the values of the non-personal ones only (crm.js AUDIT_VALUE_COLUMNS), as the
 // CRM screen's own entries do. Every other table keeps its before and after values.
+// Columns a descriptor marks auditValue: false (src/admin/tables.js: a project's exact
+// spot and address, a story subject's name, phones, field app help messages) are
+// treated the same way on every table: named in after.changed, never their values.
 function auditDiff(t, before, after) {
   const d = diff(t, before, after);
-  return auditableChange(t.name, d.before, d.after);
+  const c = auditableChange(t.name, d.before, d.after);
+  if (!t.columns.some((col) => col.auditValue === false)) return c;
+  const changed = c.after?.changed ?? Object.keys(d.after ?? d.before ?? {});
+  return { before: withoutPrivateValues(t, c.before), after: c.after ? { ...withoutPrivateValues(t, c.after), changed } : null };
 }
+
+/** A row (or part of one) without the values of its auditValue: false columns. */
+function withoutPrivateValues(t, row) {
+  if (!row) return row;
+  const out = { ...row };
+  for (const col of t.columns) if (col.auditValue === false) delete out[col.name];
+  return out;
+}
+
+/** A whole row as the activity history may keep it (crm.js auditableRow, then the private columns). */
+const auditRow = (t, row) => withoutPrivateValues(t, auditableRow(t.name, row));
 
 /** A version row's fields as services/versions.js takes them. */
 function versionFieldsFor(t, row, versionValues) {
@@ -1967,7 +1957,7 @@ export async function createRow(name, input, { req, from = 'json' } = {}) {
       const row = await db.transaction(async (trx) => {
         const [inserted] = await trx(t.name).insert(toDb(values, ctx.time)).returning(selectList(t));
         // A record with text to save is audited once both parts exist (below).
-        if (!withText) await audit(req, { action: 'data.create', entityType: t.name, entityId: keyString(t, inserted), after: auditableRow(t.name, inserted) }, trx);
+        if (!withText) await audit(req, { action: 'data.create', entityType: t.name, entityId: keyString(t, inserted), after: auditRow(t, inserted) }, trx);
         return inserted;
       });
       key = Object.fromEntries(t.key.map((k) => [k, row[k]]));
@@ -2004,7 +1994,7 @@ export async function createRow(name, input, { req, from = 'json' } = {}) {
     action: 'data.create',
     entityType: t.name,
     entityId: keyString(t, row),
-    after: { ...auditableRow(t.name, row), ...(version ? { version: pickVersion(t, row, version) } : {}), ...(warning ? { textNotSaved: true } : {}) },
+    after: { ...auditRow(t, row), ...(version ? { version: pickVersion(t, row, version) } : {}), ...(warning ? { textNotSaved: true } : {}) },
   });
   afterWrite(t);
   return { key: keyString(t, row), row, href: rowHref(t, row), warning };
@@ -2167,6 +2157,8 @@ export async function deletePreview(name, keyParam) {
 const DELETE_AUDIT_KEEPS = new Map([
   ['crm_records', ['id']],
   ['crm_contacts', ['id', 'record_id']],
+  ['crm_contact_emails', ['id', 'record_id', 'is_primary']],
+  ['crm_contact_phones', ['id', 'record_id', 'is_primary']],
   ['inquiries', ['id', 'record_id', 'contact_id']],
   // A timeline note's text is about the person (a call, a reply sent to them).
   ['crm_notes', ['id', 'record_id', 'inquiry_id', 'kind']],
@@ -2178,7 +2170,7 @@ const DELETE_AUDIT_KEEPS = new Map([
   // delete does the same.
   ['applications', ['id', 'kind', 'problem_id', 'record_id', 'contact_id', 'status', 'project_id']],
 ]);
-const deletedRowForAudit = (t, row) => (DELETE_AUDIT_KEEPS.has(t.name) && row ? pick(row, DELETE_AUDIT_KEEPS.get(t.name)) : row);
+const deletedRowForAudit = (t, row) => withoutPrivateValues(t, DELETE_AUDIT_KEEPS.has(t.name) && row ? pick(row, DELETE_AUDIT_KEEPS.get(t.name)) : row);
 
 /**
  * Delete a row: soft where the main screen's delete is, otherwise for good once

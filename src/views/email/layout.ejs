@@ -6,10 +6,13 @@
 
   Emails are not web pages: the site's CSP does not apply and mail clients strip
   external stylesheets, so the few styles live in this one <style> element. There are
-  no images, fonts or tracking pixels (§0 rule 6): nothing loads from anywhere.
+  no fonts or tracking pixels (§0 rule 6): nothing loads from anywhere. The one image is
+  SRCA's logo when the signature shows it, carried inside the email as an inline
+  attachment (cid:), so it too loads from nowhere.
 
   Locals: subject (string), paragraphs (Array<Array<{t:'text'|'br'|'a', v?, href?}>>),
-  footer (string), lang (string).
+  signature ({lines: Array<Array<node>>, logo: boolean, contentId: string} | null: the
+  team signature, Inquiries → Automatic emails), footer (string), lang (string).
 %><!doctype html>
 <html lang="<%= lang %>">
 <head>
@@ -22,6 +25,10 @@
   .email { max-width: 560px; margin: 0 auto; }
   .email p { margin: 0 0 16px; }
   .email a { color: #0b5c6b; word-break: break-all; }
+  .email__signature { margin-top: 24px; border-top: 1px solid #d5dcd8; padding-top: 12px; border-collapse: collapse; }
+  .email__logo-cell { padding: 12px 12px 0 0; vertical-align: top; }
+  .email__signature-cell { padding: 12px 0 0; vertical-align: top; }
+  .email__signature-text { margin: 0; font-size: 14px; color: #1b2a2f; }
   .email__footer { margin-top: 32px; padding-top: 16px; border-top: 1px solid #d5dcd8; color: #4a5a5f; font-size: 14px; }
 </style>
 </head>
@@ -29,6 +36,12 @@
 <div class="email">
 <% for (const para of paragraphs) { %>
 <p><% for (const n of para) { %><% if (n.t === 'br') { %><br><% } else if (n.t === 'a') { %><a href="<%= n.href %>"><%= n.v %></a><% } else { %><%= n.v %><% } %><% } %></p>
+<% } %>
+<% if (locals.signature && signature.lines.length) { %>
+<table class="email__signature" role="presentation"><tr>
+<% if (signature.logo) { %><td class="email__logo-cell"><img src="cid:<%= signature.contentId %>" width="48" height="48" alt="Solomon Rise &amp; Care Association"></td><% } %>
+<td class="email__signature-cell"><p class="email__signature-text"><% signature.lines.forEach((line, i) => { %><% if (i > 0) { %><br><% } %><% for (const n of line) { %><% if (n.t === 'a') { %><a href="<%= n.href %>"><%= n.v %></a><% } else { %><%= n.v %><% } %><% } %><% }) %></p></td>
+</tr></table>
 <% } %>
 <p class="email__footer"><%= footer %></p>
 </div>

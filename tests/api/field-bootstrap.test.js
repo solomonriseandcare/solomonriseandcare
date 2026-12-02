@@ -1,6 +1,9 @@
 // GET /api/field/bootstrap (§11.2): the documented shape, only assigned projects,
-// only check-ins that are overdue, due or upcoming within field_upcoming_days, progress
-// from v_project_progress, the user's own post statuses, and a strong ETag with 304.
+// only check-ins that are overdue, due or upcoming within the fixed 14-day window,
+// progress from v_project_progress, the user's own post statuses, and a strong ETag
+// with 304. Since the redesign (DECISIONS-OVERNIGHT "bootstrap superset") the answer
+// keeps every key older shells read and adds the new app's: field-bootstrap-v2 cases
+// at the end of this file.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -101,14 +104,22 @@ before(async () => {
 describe('shape (§11.2)', () => {
   test('top level, user, settings, metric definitions and entry-type defaults', async () => {
     const { body } = await get(worker.cookie).expect(200).expect('Content-Type', /json/);
-    assert.deepEqual(Object.keys(body).sort(), ['entryTypeDefaults', 'metricDefinitions', 'myReports', 'projects', 'serverTime', 'settings', 'today', 'user']);
+    // Superset: every key shells before 2.0.0 read, plus the new app's.
+    const OLD = ['entryTypeDefaults', 'metricDefinitions', 'myReports', 'projects', 'serverTime', 'settings', 'today', 'user'];
+    assert.deepEqual(Object.keys(body).sort(), [...OLD, 'entries', 'olderOwnEntries', 'todo'].sort());
     assert.ok(!Number.isNaN(Date.parse(body.serverTime)));
     assert.equal(body.today, today);
-    assert.deepEqual(body.user, { id: worker.id, displayName: 'Mere Example Worker', firstName: 'Mere', roles: ['field'] });
-    assert.deepEqual(body.settings, { photoMaxPx: 1600, photoQuality: 0.7, wifiOnlyDefault: false, upcomingDays: 14 });
+    const { email, ...userRest } = body.user;
+    assert.match(email, /@/);
+    assert.deepEqual(userRest, {
+      id: worker.id, displayName: 'Mere Example Worker', firstName: 'Mere', roles: ['field'],
+      phone: null, initials: 'MW', prefs: { language: 'en', textSize: 'normal', updatedAt: null },
+    });
+    // Fixed in code (brief §2.11); mapTiles is null without MAP_TILES_URL.
+    assert.deepEqual(body.settings, { photoMaxPx: 1600, photoQuality: 0.7, wifiOnlyDefault: false, upcomingDays: 14, mapTiles: null });
 
     const attendance = body.metricDefinitions.find((m) => m.key === 'attendance');
-    assert.deepEqual(attendance, { id: await metricId('attendance'), key: 'attendance', label: 'Attendance', unit: 'people', valueType: 'integer' });
+    assert.deepEqual(attendance, { id: await metricId('attendance'), key: 'attendance', label: 'Attendance', unit: 'people', valueType: 'integer', retired: false });
     assert.deepEqual(body.entryTypeDefaults, {
       people_served: [await metricId('people_served')],
       business_metrics: await Promise.all(['employees', 'hours_worked', 'monthly_revenue', 'self_sustaining_progress'].map(metricId)),
@@ -122,7 +133,11 @@ describe('shape (§11.2)', () => {
     const s = body.projects.find((p) => p.id === school.id);
     assert.deepEqual(Object.keys(s).sort(), [
       'area', 'checkins', 'coverThumbUrl', 'focus', 'focusName', 'id', 'isExample', 'kind', 'name', 'nextDue', 'pillar', 'pillarName', 'progress', 'publicLat', 'publicLon',
-    ]);
+      // added by the redesign
+      'address', 'exactLat', 'exactLon', 'indicators', 'olderEntries', 'photoIds',
+    ].sort());
+    assert.equal(s.exactLat, null);
+    assert.equal(s.address, null);
     assert.equal(s.kind, 'project');
     assert.equal(s.focus, 'edu');
     assert.equal(s.pillar, 'education');
@@ -146,9 +161,14 @@ describe('check-ins sent (§10.2, §11.2)', () => {
     assert.deepEqual(s.checkins.map((x) => x.id), [c.overdue, c.due, c.wellCheck, c.soon]);
     assert.deepEqual(s.checkins.map((x) => x.state), ['overdue', 'due', 'upcoming', 'upcoming']);
     const overdue = s.checkins[0];
+    const monthlyRule = (await db('checkins').where({ id: c.overdue }).first('rule_id')).rule_id;
     assert.deepEqual(overdue, {
       id: c.overdue,
+      ruleId: monthlyRule,
       name: 'Monthly check-in',
+      ruleName: 'Monthly check-in',
+      // A photo and attendance: an Entry (services/checkins.js checkinFormOf).
+      form: 'entry',
       dueDate: addDays(today, -20),
       dueBy: addDays(today, -13),
       state: 'overdue',
@@ -156,17 +176,19 @@ describe('check-ins sent (§10.2, §11.2)', () => {
       photosRequired: 1,
       reportRequired: false,
       metricIds: [await metricId('attendance')],
+      schedule: 'monthly',
+      every: 1,
     });
     // A people-served check-in asks for its entry type's default number (§5.2).
     assert.deepEqual(s.checkins.find((x) => x.id === c.wellCheck).metricIds, [await metricId('people_served')]);
-    assert.deepEqual(s.nextDue, { id: c.overdue, name: 'Monthly check-in', dueDate: addDays(today, -20), state: 'overdue' });
+    assert.deepEqual(s.nextDue, { id: c.overdue, name: 'Monthly check-in', dueDate: addDays(today, -20), state: 'overdue', form: 'entry' });
   });
 
   test('a project with nothing in the window sends no check-ins but still names its next one', async () => {
     const { body } = await get(worker.cookie).expect(200);
     const b = body.projects.find((p) => p.id === shop.id);
     assert.deepEqual(b.checkins, []);
-    assert.deepEqual(b.nextDue, { id: shop.checkins.farAway, name: 'Before photos', dueDate: addDays(today, 40), state: 'upcoming' });
+    assert.deepEqual(b.nextDue, { id: shop.checkins.farAway, name: 'Before photos', dueDate: addDays(today, 40), state: 'upcoming', form: 'entry' });
   });
 
   test('a paused project still lists, but asks for nothing', async () => {
@@ -251,18 +273,237 @@ describe('since and settings', () => {
     await get(worker.cookie, '/api/field/bootstrap?since=yesterday').expect(400);
   });
 
-  test('the upcoming window follows the field_upcoming_days setting', async () => {
+  test('the upcoming window is fixed at 14 days (brief §2.11): the old setting no longer moves it', async () => {
     await db('settings').insert({ key: 'field_upcoming_days', value: JSON.stringify(4) }).onConflict('key').merge();
     clearSettingsCache();
     try {
       const { body } = await get(worker.cookie).expect(200);
-      assert.equal(body.settings.upcomingDays, 4);
+      assert.equal(body.settings.upcomingDays, 14);
       const ids = body.projects.find((p) => p.id === school.id).checkins.map((c) => c.id);
       assert.ok(ids.includes(school.checkins.wellCheck)); // in 3 days
-      assert.ok(!ids.includes(school.checkins.soon)); // in 5 days
+      assert.ok(ids.includes(school.checkins.soon)); // in 5 days
+      assert.ok(!ids.includes(school.checkins.later)); // in 30 days
     } finally {
       await db('settings').where({ key: 'field_upcoming_days' }).del();
       clearSettingsCache();
     }
+  });
+});
+
+// ---------------------------------------------------------------------------------
+// The redesign's additions (brief §1.3, §1.5, §1.6): exact point and address,
+// indicators, the photo strip, entries (privacy and caps), To do and prefs.
+// ---------------------------------------------------------------------------------
+
+async function entryRow(projectId, by, { status = 'approved', entryType = 'visit', visitOffset = -1, note = null, aboutName = null, reviewComment = null, reviewer = null } = {}) {
+  const [r] = await db('field_reports')
+    .insert({
+      project_id: projectId,
+      entry_type: entryType,
+      submitted_by: by.id,
+      device_created_at: new Date(),
+      visit_date: addDays(today, visitOffset),
+      note,
+      about_name: aboutName,
+      gps_status: 'captured',
+      gps_lat: -9.4312345,
+      gps_lon: 159.9512345,
+      status,
+      reviewed_by: status === 'approved' || status === 'needs_changes' ? (reviewer?.id ?? null) : null,
+      reviewed_at: status === 'approved' || status === 'needs_changes' ? new Date() : null,
+      review_comment: reviewComment,
+      client_app_version: 'test-1',
+      is_example: true,
+    })
+    .returning('id');
+  return r.id;
+}
+
+async function photoOf(reportId, by, takenAt = new Date()) {
+  const id = randomUUID();
+  const sha = Buffer.alloc(32, seq++).toString('hex');
+  await db('media').insert({ id, kind: 'field_photo', mime_type: 'image/jpeg', width: 10, height: 10, byte_size: 100, sha256: sha, report_id: reportId, uploaded_by: by.id, taken_at: takenAt, is_example: true });
+  return id;
+}
+
+describe('redesign additions (bootstrap superset)', () => {
+  let me;
+  let colleague;
+  let admin;
+  let site;
+  let other;
+  const ids = {};
+
+  before(async () => {
+    me = await signedInCookie(['field'], { displayName: 'Ana Field' });
+    colleague = await signedInCookie(['field'], { displayName: 'Ben Colleague Smith' });
+    admin = await signedInCookie(['admin']);
+    site = await project({
+      members: [me, colleague],
+      rules: [
+        { name: 'Weekly visit', schedule: 'weekly', due: { lateOld: -30, lateNew: -15, soon: 4 } },
+        { name: 'Monthly numbers', due: { soonMonthly: 6 } },
+      ],
+    });
+    other = await project({ members: [me], rules: [{ name: 'Monthly check-in', due: { otherSoon: 10 } }] });
+    await db('projects').where({ id: site.id }).update({ exact_lat: '-9.431234', exact_lon: '159.955678', address: 'Behind the market, White River' });
+    const attendance = await metricId('attendance');
+    const served = await metricId('people_served');
+    const [retiredMetric] = await db('metric_definitions').insert({ key: `retired_test_${seq}`, unit: 'things', value_type: 'integer', aggregation: 'sum', period: 'all_time', retired_at: new Date() }).returning('id');
+    await db('project_indicators').insert([
+      { project_id: site.id, metric_definition_id: served, required: false, sort_order: 20 },
+      { project_id: site.id, metric_definition_id: attendance, required: true, sort_order: 10 },
+      { project_id: site.id, metric_definition_id: retiredMetric.id, required: true, sort_order: 5 },
+    ]);
+    ids.retiredMetric = retiredMetric.id;
+    ids.approvedStory = await entryRow(site.id, colleague, { entryType: 'story', note: 'A story.', aboutName: 'Rose', reviewer: admin, visitOffset: -3 });
+    ids.colleaguePending = await entryRow(site.id, colleague, { status: 'pending_review', visitOffset: -2 });
+    ids.mineBack = await entryRow(site.id, me, { status: 'needs_changes', reviewComment: 'Add the attendance number.', reviewer: admin, visitOffset: -5 });
+    ids.mineWaiting = await entryRow(other.id, me, { status: 'pending_review', visitOffset: -1 });
+    ids.colleagueApprovedVisit = await entryRow(site.id, colleague, { reviewer: admin, visitOffset: -4 });
+    await db('field_metric_values').insert({ report_id: ids.colleagueApprovedVisit, metric_definition_id: attendance, value: 21 });
+    ids.photoOld = await photoOf(ids.colleagueApprovedVisit, colleague, new Date(Date.now() - 86_400_000));
+    ids.photoNew = await photoOf(ids.approvedStory, colleague, new Date());
+    ids.pendingPhoto = await photoOf(ids.colleaguePending, colleague);
+  });
+
+  test('a project carries its exact point, address and indicators (retired ones left out)', async () => {
+    const { body } = await get(me.cookie).expect(200);
+    const p = body.projects.find((x) => x.id === site.id);
+    assert.equal(p.exactLat, -9.431234);
+    assert.equal(p.exactLon, 159.955678);
+    assert.equal(p.address, 'Behind the market, White River');
+    // The trigger keeps the public point at the exact one, rounded to 2 decimals.
+    assert.equal(p.publicLat, -9.43);
+    assert.equal(p.publicLon, 159.96);
+    assert.deepEqual(p.indicators, [
+      { metricId: await metricId('attendance'), label: 'Attendance', unit: 'people', valueType: 'integer', required: true },
+      { metricId: await metricId('people_served'), label: p.indicators[1].label, unit: p.indicators[1].unit, valueType: p.indicators[1].valueType, required: false },
+    ]);
+    assert.equal(body.metricDefinitions.find((m) => m.id === ids.retiredMetric)?.retired, true);
+    assert.deepEqual(body.projects.find((x) => x.id === other.id).indicators, []);
+  });
+
+  test('the photo strip holds the approved entries\' photos, newest first, and no waiting entry\'s', async () => {
+    const { body } = await get(me.cookie).expect(200);
+    const p = body.projects.find((x) => x.id === site.id);
+    assert.deepEqual(p.photoIds, [ids.photoNew, ids.photoOld]);
+  });
+
+  test('entries: own waiting and sent-back, the project\'s approved, never a colleague\'s waiting one', async () => {
+    const { body } = await get(me.cookie).expect(200);
+    const byId = new Map(body.entries.map((e) => [e.id, e]));
+    assert.ok(byId.has(ids.mineBack) && byId.has(ids.mineWaiting) && byId.has(ids.approvedStory) && byId.has(ids.colleagueApprovedVisit));
+    assert.ok(!byId.has(ids.colleaguePending));
+    const back = byId.get(ids.mineBack);
+    assert.equal(back.mine, true);
+    assert.equal(back.status, 'needs_changes');
+    assert.equal(back.reviewComment, 'Add the attendance number.');
+    assert.deepEqual(back.by, { name: 'Ana Field', initials: 'AF' });
+    const story = byId.get(ids.approvedStory);
+    assert.equal(story.mine, false);
+    assert.deepEqual(story.by, { name: 'Ben Colleague Smith', initials: 'BS' });
+    // A colleague's entry carries no staff-only words and no GPS.
+    assert.ok(!('aboutName' in story) && !('reviewComment' in story));
+    for (const e of body.entries) assert.ok(!('gps' in e) && !('gpsLat' in e));
+    assert.deepEqual(byId.get(ids.colleagueApprovedVisit).numbers, [
+      { metricId: await metricId('attendance'), label: 'Attendance', unit: 'people', valueType: 'integer', value: 21 },
+    ]);
+    assert.deepEqual(byId.get(ids.colleagueApprovedVisit).photoIds, [ids.photoOld]);
+    assert.equal(body.olderOwnEntries, false);
+    assert.equal(body.projects.find((x) => x.id === site.id).olderEntries, false);
+    // Newest visit first.
+    const dates = body.entries.map((e) => e.visitDate);
+    assert.deepEqual(dates, [...dates].sort().reverse());
+  });
+
+  test('the author sees their own story subject; nobody else does', async () => {
+    const { body } = await get(colleague.cookie).expect(200);
+    assert.equal(body.entries.find((e) => e.id === ids.approvedStory).aboutName, 'Rose');
+    // A colleague's own waiting entry is theirs to see.
+    assert.ok(body.entries.some((e) => e.id === ids.colleaguePending && e.mine));
+    // Another worker's sent-back entry is not on this phone.
+    assert.ok(!body.entries.some((e) => e.id === ids.mineBack));
+  });
+
+  test('To do: sent-back entries first, then one row per check-in (oldest late, else next due within 14 days)', async () => {
+    const { body } = await get(me.cookie).expect(200);
+    const rows = body.todo.map((r) => ({ kind: r.kind, projectId: r.projectId, checkinId: r.checkinId, reportId: r.reportId }));
+    assert.deepEqual(rows, [
+      { kind: 'fix', projectId: site.id, checkinId: null, reportId: ids.mineBack },
+      // The weekly check-in: its oldest late one only, however many are late.
+      { kind: 'late', projectId: site.id, checkinId: site.checkins.lateOld, reportId: null },
+      // The same project's other check-in has its own row.
+      { kind: 'upcoming', projectId: site.id, checkinId: site.checkins.soonMonthly, reportId: null },
+      { kind: 'upcoming', projectId: other.id, checkinId: other.checkins.otherSoon, reportId: null },
+    ]);
+    assert.equal(body.todo[0].reviewComment, 'Add the attendance number.');
+    assert.equal(body.todo[1].label, 'Weekly visit', 'the check-in\'s own name');
+    assert.equal(body.todo[1].ruleName, 'Weekly visit');
+    assert.equal(body.todo[1].labelKey, 'todo.weekly');
+    assert.equal(body.todo[1].form, 'entry');
+    assert.equal(body.todo[1].when, addDays(today, -30));
+    assert.equal(body.todo[2].label, 'Monthly numbers');
+    assert.equal(body.todo[3].label, 'Monthly check-in');
+  });
+
+  test('To do: check-ins of each type on one project, each its own row with its form; due ones say so', async () => {
+    const busy = await signedInCookie(['field']);
+    const p = await project({
+      members: [busy],
+      rules: [
+        { name: 'Monthly update', due: { entryDue: -2 } },
+        { name: 'Quarterly photos', photos: 1, due: { photosLate: -40, photosSoon: 9 } },
+        { name: 'Final story', schedule: 'once', entryType: 'story', due: { story: 12 } },
+        { name: 'Far away', due: { far: 30 } },
+      ],
+    });
+    const { body } = await get(busy.cookie).expect(200);
+    const rows = body.todo.filter((r) => r.projectId === p.id).map((r) => [r.kind, r.label, r.form, r.checkinId]);
+    assert.deepEqual(rows, [
+      ['late', 'Quarterly photos', 'photos', p.checkins.photosLate],
+      ['due', 'Monthly update', 'entry', p.checkins.entryDue],
+      ['upcoming', 'Final story', 'story', p.checkins.story],
+    ]);
+    const forms = Object.fromEntries(body.projects.find((x) => x.id === p.id).checkins.map((c) => [c.ruleName, c.form]));
+    assert.deepEqual(forms, { 'Monthly update': 'entry', 'Quarterly photos': 'photos', 'Final story': 'story' });
+  });
+
+  test('language and text size follow the account (PUT /api/field/prefs, then the bootstrap)', async () => {
+    const put = (body) => request.put('/api/field/prefs').set('Cookie', me.cookie).set('X-SRCA-Client', 'field').send(body);
+    const saved = await put({ language: 'pis', textSize: 'large' }).expect(200);
+    assert.equal(saved.body.applied, true);
+    assert.equal(saved.body.language, 'pis');
+    const { body } = await get(me.cookie).expect(200);
+    assert.equal(body.user.prefs.language, 'pis');
+    assert.equal(body.user.prefs.textSize, 'large');
+    assert.ok(!Number.isNaN(Date.parse(body.user.prefs.updatedAt)));
+  });
+
+  test('caps: a project\'s approved entries and the worker\'s finished ones stop at 50; waiting and sent-back ones never do', async () => {
+    const busy = await signedInCookie(['field']);
+    const big = await project({ members: [busy, colleague] });
+    for (let i = 0; i < 52; i += 1) await entryRow(big.id, colleague, { reviewer: admin, visitOffset: -1 - i });
+    for (let i = 0; i < 53; i += 1) await entryRow(big.id, busy, { status: 'pending_review', visitOffset: -1 - i });
+    for (let i = 0; i < 51; i += 1) await entryRow(big.id, busy, { status: 'rejected', visitOffset: -1 - i });
+    const { body } = await get(busy.cookie).expect(200);
+    const mine = body.entries.filter((e) => e.mine);
+    assert.equal(mine.filter((e) => e.status === 'pending_review').length, 53);
+    assert.equal(mine.filter((e) => e.status === 'rejected').length, 50);
+    assert.equal(body.olderOwnEntries, true);
+    assert.equal(body.entries.filter((e) => !e.mine && e.status === 'approved').length, 50);
+    assert.equal(body.projects.find((p) => p.id === big.id).olderEntries, true);
+    // The newest are kept.
+    const approved = body.entries.filter((e) => !e.mine).map((e) => e.visitDate).sort();
+    assert.equal(approved[0], addDays(today, -50));
+  });
+
+  test('a field user not on the project never gets its exact point or address', async () => {
+    const stranger = await signedInCookie(['field']);
+    await project({ members: [stranger] });
+    const { body } = await get(stranger.cookie).expect(200);
+    assert.ok(!body.projects.some((p) => p.id === site.id));
+    assert.ok(!JSON.stringify(body).includes('White River'));
+    assert.ok(!body.entries.some((e) => e.projectId === site.id));
   });
 });

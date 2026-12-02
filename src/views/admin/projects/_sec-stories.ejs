@@ -1,0 +1,17 @@
+<%#
+  A project's Stories section (brief 2.3 item 9, prototype #sec8): its stories, the
+  field stories waiting for consent, and "+ Add a story" (written here with the
+  person's consent recorded). Outside the project form. Data: projectStories, from
+  routes/admin/projects-review.js loadProjectSections; nothing is drawn without it (a new project).
+  Locals: projectStories {projectId, rows, canAdd, addHref, canPublish, back}, user.
+%><% const ps = locals.projectStories; if (ps) { %>
+<section class="card proj-sec project-sec rev-sec" id="stories" aria-labelledby="stories-h">
+  <h2 id="stories-h" class="proj-sec__title" tabindex="-1">Stories</h2>
+  <% if (ps.rows.length) { %>
+  <%- include('stories/_rows', { rows: ps.rows, showProject: false, back: ps.back, canConfirm: ps.canConfirm, canPublish: ps.canPublish }) %>
+  <% } else { %>
+  <p class="muted">No stories yet.</p>
+  <% } %>
+  <% if (ps.canAdd) { %><p><a class="button button--secondary" href="<%= ps.addHref %>">+ Add a story</a></p><% } %>
+</section>
+<% } %>

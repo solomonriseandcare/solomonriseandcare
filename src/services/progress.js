@@ -103,3 +103,159 @@ export async function overallOnSchedule({ trx } = {}) {
   const overdue = row?.overdue ?? 0;
   return { pct: kept + overdue > 0 ? Math.round((100 * kept) / (kept + overdue)) : null, kept, overdue };
 }
+
+// ---------------------------------------------------------------------------------
+// Goal progress (brief 2.3.5; orchestrator amendment I3)
+//
+// A project either works toward a goal (one of its indicators, a target and an
+// optional date) or is ongoing. The staff reading is computed here from the base
+// tables rather than read from v_project_goal_progress, so every admin screen (All
+// projects, the project page) shows the same number whatever the view's public rules:
+// approved entries only; for an indicator that adds up (aggregation 'sum') the total
+// of every approved entry, otherwise the latest approved value (by visit date, then
+// arrival). Example entries and example projects are left out while example data is
+// off, as on every staff list. The public site reads v_project_goal_progress.
+
+const MONTH_YEAR = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+const DAY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+const WHOLE = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+const DECIMAL = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+
+/** "1,050" or "12.5": whole numbers without decimals, others with up to two. */
+export function formatGoalNumber(value) {
+  const n = Number(value ?? 0);
+  return Number.isInteger(n) ? WHOLE.format(n) : DECIMAL.format(n);
+}
+
+/** 'YYYY-MM-DD' → "by Dec 2026", or '' without a date. */
+export function goalDateText(iso) {
+  if (!iso) return '';
+  const d = new Date(`${String(iso).slice(0, 10)}T00:00:00Z`);
+  return Number.isNaN(d.getTime()) ? '' : `by ${MONTH_YEAR.format(d)}`;
+}
+
+/** The indicator's words in a sentence: "Wash stations built" → "wash stations built". */
+function inSentence(label) {
+  const s = String(label ?? '').trim();
+  if (!s) return '';
+  // Keep acronyms and names ("SRCA visits") as they are.
+  return /^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s;
+}
+
+/**
+ * "105 of 150 wash stations built" (the goal's indicator name in sentence case), or
+ * "Ongoing since 2025" for a project without a goal.
+ * @param {{hasGoal: boolean, value: number, target: number, label: string, sinceYear: number|null}} g
+ */
+export function goalText(g) {
+  if (!g?.hasGoal) return g?.sinceYear ? `Ongoing since ${g.sinceYear}` : 'Ongoing';
+  const words = inSentence(g.label);
+  return `${formatGoalNumber(g.value)} of ${formatGoalNumber(g.target)}${words ? ` ${words}` : ''}`;
+}
+
+/**
+ * @typedef {object} GoalProgress
+ * @property {number} projectId
+ * @property {'goal'|'ongoing'} mode      what the project chose
+ * @property {boolean} hasGoal            mode 'goal' with an indicator and a target
+ * @property {number|null} metricId
+ * @property {string|null} label          the indicator's name
+ * @property {string|null} unit
+ * @property {string|null} valueType
+ * @property {string|null} aggregation
+ * @property {boolean} retired            the goal's indicator was removed
+ * @property {number|null} target
+ * @property {string|null} date           'YYYY-MM-DD' or null
+ * @property {number} value               approved total (sum) or latest approved value
+ * @property {number|null} pct            floored, 0-100, null without a goal
+ * @property {number|null} sinceYear      the year the project started
+ * @property {string|null} lastApprovedVisitDate
+ * @property {string} text                goalText()
+ * @property {string} dateText            goalDateText()
+ */
+
+/**
+ * Goal progress of some projects (staff reading, see above).
+ * @param {number[]} projectIds
+ * @param {{trx?: import('knex').Knex.Transaction}} [opts]
+ * @returns {Promise<Map<number, GoalProgress>>}
+ */
+export async function goalProgressFor(projectIds, { trx } = {}) {
+  const q = trx ?? db;
+  const ids = [...new Set((projectIds ?? []).map(Number).filter((n) => Number.isSafeInteger(n) && n > 0))];
+  if (!ids.length) return new Map();
+  const { rows } = await q.raw(
+    `with p as (
+       select p.id, p.progress_mode, p.goal_metric_id, p.goal_target, p.goal_date::text as goal_date,
+              extract(year from p.start_date)::int as since_year, p.is_example
+         from projects p
+        where p.id = any(?::bigint[])
+     ),
+     vals as (
+       select r.project_id, v.value, r.visit_date, r.received_at, r.id as report_id
+         from p
+         join field_reports r on r.project_id = p.id and r.status = 'approved'
+         join field_metric_values v on v.report_id = r.id and v.metric_definition_id = p.goal_metric_id
+        where p.progress_mode = 'goal'
+          and (srca_show_example_data() or not (r.is_example or p.is_example))
+     ),
+     agg as (
+       select project_id,
+              sum(value) as total,
+              (array_agg(value order by visit_date desc, received_at desc, report_id desc))[1] as latest
+         from vals
+        group by project_id
+     ),
+     last_visit as (
+       select r.project_id, max(r.visit_date)::text as last_date
+         from field_reports r
+         join p on p.id = r.project_id
+        where r.status = 'approved'
+          and (srca_show_example_data() or not (r.is_example or p.is_example))
+        group by r.project_id
+     )
+     select p.id as project_id, p.progress_mode, p.goal_metric_id, p.goal_target, p.goal_date, p.since_year,
+            md.unit, md.value_type, md.aggregation, md.retired_at,
+            coalesce(pv.label, dv.label, md.key) as label,
+            case when md.aggregation = 'sum' then a.total else a.latest end as value,
+            lv.last_date
+       from p
+       left join metric_definitions md on md.id = p.goal_metric_id
+       left join metric_definition_versions pv on pv.id = md.published_version_id
+       left join metric_definition_versions dv on dv.id = md.draft_version_id
+       left join agg a on a.project_id = p.id
+       left join last_visit lv on lv.project_id = p.id`,
+    [ids],
+  );
+  const out = new Map();
+  for (const r of rows) {
+    const target = r.goal_target == null ? null : Number(r.goal_target);
+    const hasGoal = r.progress_mode === 'goal' && r.goal_metric_id != null && target > 0;
+    const value = r.value == null ? 0 : Number(r.value);
+    const g = {
+      projectId: Number(r.project_id),
+      mode: r.progress_mode === 'goal' ? 'goal' : 'ongoing',
+      hasGoal,
+      metricId: r.goal_metric_id == null ? null : Number(r.goal_metric_id),
+      label: hasGoal ? r.label : null,
+      unit: hasGoal ? r.unit : null,
+      valueType: hasGoal ? r.value_type : null,
+      aggregation: hasGoal ? r.aggregation : null,
+      retired: Boolean(hasGoal && r.retired_at),
+      target,
+      date: r.goal_date ?? null,
+      value,
+      pct: hasGoal ? Math.max(0, Math.min(100, Math.floor((100 * value) / target))) : null,
+      sinceYear: r.since_year ?? null,
+      lastApprovedVisitDate: r.last_date ?? null,
+    };
+    g.text = goalText(g);
+    g.valueText = formatGoalNumber(value);
+    g.targetText = hasGoal ? formatGoalNumber(target) : '';
+    g.dateText = hasGoal ? goalDateText(g.date) : '';
+    // "Ongoing" shows the latest update's date beside "Ongoing since" (brief 2.3.5).
+    g.lastUpdateText = g.lastApprovedVisitDate ? `Latest update ${DAY.format(new Date(`${g.lastApprovedVisitDate}T00:00:00Z`))}` : '';
+    out.set(g.projectId, g);
+  }
+  return out;
+}

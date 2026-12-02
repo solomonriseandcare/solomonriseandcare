@@ -4,7 +4,7 @@
 // inline handlers and style attributes, so listeners are attached here and dynamic
 // sizes use element.style.
 
-import { t, language } from './strings.js';
+import { t, intlLocale } from './strings.js';
 
 /**
  * Create an element.
@@ -64,13 +64,19 @@ export function toast(message) {
 /**
  * Open a <dialog> as a modal sheet. The browser traps focus and Escape closes it;
  * focus returns to the control that opened it, so a one-handed user keeps their place.
+ * Not when something else already took focus by the time the 'close' event runs (it
+ * comes a task later): a Menu choice draws the new screen and focuses its title first,
+ * and pulling focus back to the Menu button would hide that title from a screen reader
+ * (final sweep F2).
  */
 export function openSheet(dialog) {
   const opener = document.activeElement;
   dialog.addEventListener(
     'close',
     () => {
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+      const now = document.activeElement;
+      const free = !now || now === document.body || dialog.contains(now);
+      if (free && opener instanceof HTMLElement && opener.isConnected) opener.focus();
     },
     { once: true },
   );
@@ -80,16 +86,19 @@ export function openSheet(dialog) {
 }
 
 /**
- * Ask a yes/no question in the shared #confirm dialog.
+ * Ask a yes/no question in the shared #confirm dialog. `danger` draws the yes button
+ * red (.btn--danger) for Delete and for Sign out with unsent items; every call sets it,
+ * so a question after a dangerous one is coral again.
  * @returns {Promise<boolean>}
  */
-export function ask({ title, message, yes, no, testid = 'confirm' }) {
+export function ask({ title, message, yes, no, testid = 'confirm', danger = false }) {
   const dialog = $('#confirm');
   dialog.dataset.testid = testid;
   fill($('#confirm-title'), title);
   fill($('#confirm-message'), message);
   const yesBtn = $('#confirm-yes');
   const noBtn = $('#confirm-no');
+  yesBtn.classList.toggle('btn--danger', danger);
   yesBtn.textContent = yes;
   noBtn.textContent = no;
   return new Promise((resolve) => {
@@ -113,6 +122,11 @@ export function ask({ title, message, yes, no, testid = 'confirm' }) {
     openSheet(dialog);
     noBtn.focus();
   });
+}
+
+/** A required field's mark: a red * for the eye and "(Required)" for a screen reader. */
+export function requiredMark() {
+  return [h('span', { class: 'req', 'aria-hidden': 'true', text: ' *' }), h('span', { class: 'sr-only', text: ` (${t('form.required')})` })];
 }
 
 // ---------------------------------------------------------------------------------
@@ -151,16 +165,19 @@ export function formatSize(bytes) {
 }
 
 /** "4:12 PM" in the phone's own time and language. */
-export const formatTime = (ms) => new Intl.DateTimeFormat(language(), { hour: 'numeric', minute: '2-digit' }).format(new Date(ms));
+export const formatTime = (ms) => new Intl.DateTimeFormat(intlLocale(), { hour: 'numeric', minute: '2-digit' }).format(new Date(ms));
 
 /** "30 Nov" for a YYYY-MM-DD or ISO string. */
 export function formatDay(value) {
   const d = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? fromISODate(value) : new Date(value);
-  return new Intl.DateTimeFormat(language(), { day: 'numeric', month: 'short' }).format(d);
+  return new Intl.DateTimeFormat(intlLocale(), { day: 'numeric', month: 'short' }).format(d);
 }
 
 /** "Fri" */
-export const weekday = (isoDate) => new Intl.DateTimeFormat(language(), { weekday: 'short' }).format(fromISODate(isoDate));
+export const weekday = (isoDate) => new Intl.DateTimeFormat(intlLocale(), { weekday: 'short' }).format(fromISODate(isoDate));
+
+/** "1,240" in the phone's number style. */
+export const formatNumber = (n) => (typeof n === 'number' && Number.isFinite(n) ? new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 2 }).format(n) : String(n ?? ''));
 
 const pad = (n) => String(n).padStart(2, '0');
 
