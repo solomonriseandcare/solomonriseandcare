@@ -1629,7 +1629,7 @@ T.push({
   title: ['path', 'day'],
   mainScreen: { label: 'Data', href: '/admin/data' },
   actions: {
-    view: 'The counts are read in this list and on Data → Spending & traffic; a single day’s count has no page of its own.',
+    view: 'The counts are read in this list, on Data and on Spending & traffic; a single day’s count has no page of its own.',
     create: 'The website counts its own page views.',
     update: 'The website counts its own page views, so the counts can’t be changed.',
     delete: 'The counts hold no personal details, so there is nothing to delete for privacy; old days are simply not shown.',
@@ -1650,9 +1650,9 @@ T.push({
   about: 'What Amazon Web Services charged each month, by service, copied once a day.',
   key: ['month', 'service'],
   title: ['month', 'service'],
-  mainScreen: { label: 'Data', href: '/admin/data' },
+  mainScreen: { label: 'Spending & traffic', href: '/admin/spending' },
   actions: {
-    view: 'The costs are read in this list and on Data → Spending & traffic; a single cost has no page of its own.',
+    view: 'The costs are read in this list and on Spending & traffic; a single cost has no page of its own.',
     create: 'The costs are copied from Amazon Web Services once a day.',
     update: 'The costs are copied from Amazon Web Services, so they can’t be changed here.',
     delete: 'The costs are copied from Amazon Web Services every day, so a deleted one would come straight back.',
@@ -1676,7 +1676,7 @@ T.push({
   about: 'Every attempt to read the costs from Amazon Web Services, and what happened.',
   key: ['id'],
   title: ['attempted_at', 'outcome'],
-  mainScreen: { label: 'Data', href: '/admin/data' },
+  mainScreen: { label: 'Spending & traffic', href: '/admin/spending' },
   actions: {
     create: 'Checks are made by the daily job or the Check now button.',
     update: 'This is a record of what happened, so it can’t be changed.',
