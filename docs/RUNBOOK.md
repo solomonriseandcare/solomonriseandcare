@@ -291,7 +291,8 @@ together, at a quiet hour.
       `Each email we send you has a new link, and the links in our earlier emails stop working. Keep this link private: anyone who has it can see your application.`
 - [ ] **Deploy the release build** (`infra/README.md` step (k)) and run the post-deploy
       check above on the preview address.
-- [ ] **Remove two leftover database grants.** The production database was built before
+- [x] **Remove two leftover database grants** (done: production applied the migration on
+      2026-12-01). The production database was built before
       the phase 9 fix to `db/schema.sql`, so `srca_app` still holds `INSERT, UPDATE,
       DELETE` on the views `v_pillar_metric_entries` and `v_pillar_results` (harmless,
       because neither view can be written through, but against the rule in
@@ -299,6 +300,10 @@ together, at a quiet hour.
       revokes them: apply it with `db-init --migrate` (`infra/README.md` step (k)0)
       before or with the release build. Then run the three queries in
       `docs/DB_ROLES.md`, "Checking a live database": the first two return no rows.
+- [ ] **Add the image framing columns.** The admin decluttering release (PR #8,
+      DECISIONS §62) reads four new nullable columns. Apply
+      `db/migrations/2026-12-01-website-image-framing.sql` with `db-init --migrate`
+      (`infra/README.md` step (k)0) before deploying it or any later build.
 - [ ] **Run the acceptance checks** above on the release build and record them.
 - [ ] **Field phones have sent everything.** On every phone that uses the field app or
       the demo Android app, the app shows nothing waiting to send. A phone keeps

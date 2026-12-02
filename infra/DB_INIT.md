@@ -747,6 +747,27 @@ kind of non-superuser master:
   and checks that the first query of `../docs/DB_ROLES.md`, "Checking a live
   database", returns no rows and that the grants equal a fresh build's.
 
+`2026-12-01-website-image-framing.sql` (2026-12-01, checked when PR #8 was merged into
+the unified tree, DECISIONS §63), on the same PostgreSQL 17 with the superuser standing
+in for the master:
+
+- A stand-in for production: `db-init --seed-demo` from phase 9's own files (commit
+  `5bd0a58`, whose `db/schema.sql` has the three applied migrations folded in), then
+  those three with `--migrate` from the same files, so `--check` listed them as
+  production does. `--migrate` with this file printed `Applied before:
+  2026-12-01-after-4af5c83.sql, 2026-12-01-individual-donor-label.sql,
+  2026-12-01-p9-view-grants.sql` and recorded it; the second `--migrate` refused with
+  exit code 2.
+- `pg_dump --schema-only --no-owner` of the result equals that of a fresh build of the
+  merged `db/schema.sql` except for `schema_migrations` and the order of the four new
+  columns, which `ALTER TABLE` adds last; with each entry's lines sorted, the dumps are
+  identical. Every column, constraint, table and column grant of `srca_app` and
+  `srca_readonly`, every ACL, every view definition and the default privileges are the
+  same. The merged schema changes no view (none exposes `focal_x` or `focal_y`), so no
+  view is recreated and phase 9's view grants are untouched.
+- The file run again by hand (psql) on the migrated copy, and on a fresh build of the
+  merged schema, changed nothing.
+
 Not tested locally: the real AWS endpoints, the CloudShell VPC environment itself, and
 TLS against an actual RDS certificate. All three were then used for real on 2026-12-01,
 when this procedure initialised the production database `srca` with `--seed-demo`

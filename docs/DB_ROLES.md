@@ -79,6 +79,7 @@ opening a path. `db/schema.sql` now revokes over every view in the catalog. A da
 built before the fix (the production database) keeps the two grants until the
 migration `db/migrations/2026-12-01-p9-view-grants.sql` is applied with `db-init
 --migrate` (`infra/DB_INIT.md`, "Applying a migration"); it runs the same loop.
+Production had it applied on 2026-12-01.
 
 ## `srca_readonly`: reporting
 

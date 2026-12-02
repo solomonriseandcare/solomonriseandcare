@@ -131,7 +131,7 @@ Known issues.
 | Area | Status | Notes and evidence |
 |---|---|---|
 | Repository, config, scripts | Built, tested | `src/config.js` validates every variable at boot; `npm run db:reset`, `seed:demo`, `create-admin`, `vendor`, `zip`, `smoke`. `tests/api/health.test.js` |
-| Database: roles, schema, seed | Built, tested | `db/roles.sql`, `db/schema.sql` (63 tables, 11 views, every §5.2 table), `db/seed.sql` (roles, pillars, provinces, countries, project types, metric definitions, check-in templates, settings), `db/seed-demo.sql` (six example projects with plans and check-ins, plus approved example entries, placeholder pictures, consents, stories and business figures; all `is_example`). `db:reset` rebuilds from empty and can run twice in a row. `db/migrations/2026-12-01-after-4af5c83.sql` brings the production database built on 2026-12-01 (commit `4af5c83`) up to the current schema in place, applied once with `db-init --migrate`, followed by `2026-12-01-individual-donor-label.sql` phase 9's `2026-12-01-p9-view-grants.sql` (every view read-only for `srca_app`) and `2026-12-01-website-image-framing.sql` (four nullable columns for image framing, DECISIONS §62), in that order; checked against a copy of that build (`infra/DB_INIT.md`, "How this was tested") |
+| Database: roles, schema, seed | Built, tested | `db/roles.sql`, `db/schema.sql` (63 tables, 11 views, every §5.2 table), `db/seed.sql` (roles, pillars, provinces, countries, project types, metric definitions, check-in templates, settings), `db/seed-demo.sql` (six example projects with plans and check-ins, plus approved example entries, placeholder pictures, consents, stories and business figures; all `is_example`). `db:reset` rebuilds from empty and can run twice in a row. `db/migrations/2026-12-01-after-4af5c83.sql` brings the production database built on 2026-12-01 (commit `4af5c83`) up to the current schema in place, applied once with `db-init --migrate`, followed by `2026-12-01-individual-donor-label.sql`, phase 9's `2026-12-01-p9-view-grants.sql` (every view read-only for `srca_app`) and `2026-12-01-website-image-framing.sql` (four nullable columns for image framing, DECISIONS §62), in that order; production has the first three, and the image framing file is the next to apply there; checked against a copy of that build (`infra/DB_INIT.md`, "How this was tested") |
 | ERD and normalization | Built | `db/erd.md` (Mermaid, full and by area), `db/normalization.md` (UNF to 3NF per table), generated from the live catalog |
 | Sign-in, MFA, recovery codes | Built, tested | Two-step sign-in, TOTP (single-use codes), 10 hashed recovery codes, 5-try lockout, re-check before sensitive actions. `tests/api/auth.test.js` |
 | Invites and team management | Built, tested | Admin → Team: invite, roles, resend, withdraw, new sign-up link, sign out all devices, reset MFA, disable/enable. `tests/api/team.test.js`, E2E owner flow |
@@ -349,9 +349,9 @@ its database afterwards. `BASE_URL` points `npm run smoke` at a server.
 ## Tests
 
 ```sh
-npm test                                   # 1321 API tests, about 30 s
+npm test                                   # 1372 API tests, about 40 s
 npx playwright install chromium            # once, before the first E2E run
-npm run test:e2e                           # 86 end-to-end tests, about 13 minutes
+npm run test:e2e                           # 88 end-to-end tests, about 13 minutes
 npx playwright test tests/e2e/offline.spec.js   # only the airplane-mode test (about 1.6 min)
 ```
 
