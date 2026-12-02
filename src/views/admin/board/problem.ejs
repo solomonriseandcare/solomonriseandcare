@@ -15,8 +15,11 @@
   const critValues = (name, c) => (cp.form === name ? cp.values : c ? { name: c.name, description: c.description ?? '', weight: c.weightText, maxScore: String(c.maxScore) } : { weight: '1', maxScore: '5' });
   const statusTone = { open: 'badge--ok', draft: 'badge--needs', closed: 'badge--off', archived: 'badge--off' };
 %>
-<header class="page-header">
-  <h1 class="page-header__title"><%= problem ? problem.title : 'Add an open problem' %></h1>
+<header class="page-header" data-page-header>
+  <div class="page-header__row">
+    <h1 class="page-header__title"><%= problem ? problem.title : 'Add an open problem' %></h1>
+    <div class="page-header__actions"><a class="page-header__help" href="/admin/guide#<%= locals.adminShell?.area?.guide ?? 'university-board' %>"><svg class="page-header__help-icon" aria-hidden="true" focusable="false"><use href="#i-help"></use></svg>Help with this screen</a></div>
+  </div>
   <% if (problem) { %>
   <p class="page-header__lede">
     <span class="badge <%= statusTone[problem.status] ?? '' %>"><%= problem.statusLabel %></span>

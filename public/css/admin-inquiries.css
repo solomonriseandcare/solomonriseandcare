@@ -330,7 +330,7 @@
 }
 @media (min-width: 64rem) {
   .inq-contacts {
-    grid-template-columns: minmax(0, 1fr) 24rem;
+    grid-template-columns: minmax(0, 1fr) 22rem;
   }
 }
 .inq-table {
@@ -346,6 +346,19 @@
 .inq-table__email {
   overflow-wrap: anywhere;
   min-width: 10rem;
+}
+/* Beside the admin sidebar and an open contact, the table shares the width with the
+   panel: headings may wrap (as the prototype's "Last heard from" does) and cells are a
+   little narrower, so at 1280 px all five columns fit without scrolling sideways. */
+@media (min-width: 64rem) {
+  .inq-table thead th {
+    white-space: normal;
+  }
+  .inq-table th,
+  .inq-table td {
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+  }
 }
 .inq-table__name {
   display: inline-flex;

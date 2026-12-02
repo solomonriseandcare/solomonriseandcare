@@ -18,9 +18,12 @@
   const others = app.reviews.filter((r) => !r.submitted || r.conflict);
   const mine = app.mine;
 %>
-<header class="page-header">
+<header class="page-header" data-page-header>
   <a class="page-header__back" href="/admin/board?app=<%= app.id %>#application">← Applications</a>
-  <h1 class="page-header__title"><%= app.teamName %></h1>
+  <div class="page-header__row">
+    <h1 class="page-header__title"><%= app.teamName %></h1>
+    <div class="page-header__actions"><a class="page-header__help" href="/admin/guide#<%= locals.adminShell?.area?.guide ?? 'university-board' %>"><svg class="page-header__help-icon" aria-hidden="true" focusable="false"><use href="#i-help"></use></svg>Help with this screen</a></div>
+  </div>
   <p class="page-header__lede">
     <%= app.universityName %> · <%= app.isSubmission ? 'submitted finished work for' : 'applied for' %> <a href="/admin/board/problems/<%= app.problem.id %>"><%= app.problem.title %></a>
     <span class="badge <%= statusTone[app.status] ?? '' %>" data-application-status="<%= app.status %>"><%= app.statusLabel %></span>

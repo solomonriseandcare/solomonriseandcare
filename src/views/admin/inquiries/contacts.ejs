@@ -35,8 +35,8 @@
         <p class="empty-state__text">Everyone who sends a form on the website appears here.</p>
       </div>
       <% } else { %>
-      <div class="table-wrap table-wrap--cards">
-        <table class="table inq-table">
+      <div class="table-wrap">
+        <table class="table table--cards inq-table">
           <caption class="visually-hidden">Contacts, the most recently heard from first<% if (list.total > list.rows.length) { %> (<%= list.total %> in all)<% } %></caption>
           <thead><tr>
             <% if (perms.canEdit) { %><th scope="col" class="inq-table__tick"><span class="visually-hidden">Choose to merge</span></th><% } %>

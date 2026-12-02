@@ -8,8 +8,11 @@
 %><%
   const sel = (a, b) => (String(a ?? '') === String(b) ? ' selected' : '');
 %>
-<header class="page-header">
-  <h1 class="page-header__title">A new project for <%= app.teamName %></h1>
+<header class="page-header" data-page-header>
+  <div class="page-header__row">
+    <h1 class="page-header__title">A new project for <%= app.teamName %></h1>
+    <div class="page-header__actions"><a class="page-header__help" href="/admin/guide#<%= locals.adminShell?.area?.guide ?? 'university-board' %>"><svg class="page-header__help-icon" aria-hidden="true" focusable="false"><use href="#i-help"></use></svg>Help with this screen</a></div>
+  </div>
   <p class="page-header__lede">For their work on “<%= app.problem.title %>”. Start and end days come from the team’s proposed dates.</p>
 </header>
 
