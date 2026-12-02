@@ -264,8 +264,34 @@ function start() {
  setApiBase(DATA.api);
  const canEdit = DATA.canEdit === true;
  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
- const toastEl = $("toast"); let toastT = 0;
- const toast = msg => { toastEl.textContent = msg; toastEl.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove("show"), 15000); };
+ // The status line (DECISIONS §62, §63), as shell.js toast() keeps it on the other admin
+ // screens: a routine result replaces the last one and clears itself after 15 s; an
+ // error goes in the alert region, so it is announced at once, and stays until its ✕ is
+ // chosen, because a message that vanishes before it is read is worse than none (WCAG
+ // 2.2.1). The same error again replaces the one already shown.
+ const toastEl = $("toast"), errsEl = $("toast-err"); let toastT = 0;
+ const toast = (msg, {error = false} = {}) => {
+  clearTimeout(toastT); toastEl.classList.remove("show");
+  if (!error) { toastEl.textContent = msg; toastEl.classList.add("show"); toastT = setTimeout(() => toastEl.classList.remove("show"), 15000); return; }
+  toastEl.textContent = "";
+  for (const old of errsEl.querySelectorAll(".aerr")) if (old.firstElementChild.textContent === msg) old.remove();
+  const el = document.createElement("div"), p = document.createElement("p"), x = document.createElement("button");
+  el.className = "aerr"; p.textContent = msg;
+  x.type = "button"; x.className = "aerr__x"; x.setAttribute("aria-label", "Close this message"); x.textContent = "✕";
+  el.append(p, x); errsEl.append(el);
+ };
+ // A refused or failed call (errMsg's words). "That pin was removed elsewhere" (404) is
+ // news rather than a fault, so it is a routine message, as it is everywhere else here.
+ const failed = er => toast(errMsg(er), {error: !(er && er.status === 404)});
+ // Closing an error removes the button that had focus: put focus on the panel's heading,
+ // just above where the message was, not the top of the document (WCAG 2.4.3).
+ errsEl.addEventListener("click", e => {
+  const x = e.target instanceof Element ? e.target.closest(".aerr__x") : null;
+  if (!x) return;
+  const had = x === document.activeElement;
+  x.closest(".aerr").remove();
+  if (had) { const h = $("admin-h"); h.tabIndex = -1; h.focus({preventScroll: true}); }
+ });
 
  /* ---------- Map state (prototype "State") ---------- */
  const stage = $("stage"), ov = $("ov"), octx = ov.getContext("2d");
@@ -413,7 +439,7 @@ function start() {
    renderAdminList(); placeAdminPins();
    // Keep focus on the moved pin's button so ↑ / ↓ can be pressed again.
    alist.querySelector(`[data-move="${mv.dataset.move}"][data-id="${CSS.escape(mv.dataset.id)}"]:not(:disabled)`)?.focus();
-  } catch (err) { toast(errMsg(err)); await reload(); }
+  } catch (err) { failed(err); await reload(); }
   saving = false;
  });
 
@@ -704,7 +730,7 @@ function start() {
   if (!form || saving || !editId) return; saving = true;
   const id = editId, stamp = form.updatedAt;
   try { const res = await removePin(id, stamp); all = (all || []).filter(r => r.id !== id); closeForm({focus: null}); toast(res && res.message || "Pin removed."); await reload(); }
-  catch (er) { toast(errMsg(er)); if (er && er.status === 404) { closeForm({focus: null}); await reload(); } }
+  catch (er) { failed(er); if (er && er.status === 404) { closeForm({focus: null}); await reload(); } }
   saving = false;
  });
 
@@ -736,7 +762,7 @@ function start() {
   } else if (rs && form && canEdit && !saving) {
    saving = true;
    try { const r = clean((await restoreVersion(editId, rs.dataset.vrestore, form.updatedAt)).pin); r.metric = r.metric || form.metric; all = (all || []).map(x => x.id === r.id ? r : x); openForm(r, false); toast("Restored as a draft. Choose a status and save to use it on the map."); }
-   catch (er) { toast(errMsg(er)); }
+   catch (er) { failed(er); }
    saving = false;
   }
  });
@@ -795,7 +821,7 @@ function start() {
    if (editId && !isNew && !all.some(r => r.id === editId)) { closeForm({focus: null}); toast(MSG.removed); }
   } catch (er) {
    if (all === null) all = [];
-   toast(er && er.status ? errMsg(er) : "The pins can’t be loaded right now. Check your connection and reload the page.");
+   toast(er && er.status ? errMsg(er) : "The pins can’t be loaded right now. Check your connection and reload the page.", {error: true});
   }
   renderAdminList(); placeAdminPins(); redraw();
  }

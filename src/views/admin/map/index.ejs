@@ -56,8 +56,11 @@
    <noscript><p class="anote anote--warn">The pin editor needs JavaScript, because pins are placed by clicking and dragging on the map. Please turn it on in your browser settings.</p></noscript>
    <p class="anote" id="anote" hidden></p>
    <%# DECISIONS §62: the outcome of the last action is a quiet line in the panel, not a
-       card floating over the map. %>
+       card floating over the map. An error goes in the alert region below instead: it
+       is announced at once and stays until its ✕ is chosen, as on the other admin
+       screens (DECISIONS §63). Both regions stay in the accessibility tree when empty. %>
    <p class="toast" id="toast" role="status" aria-live="polite"></p>
+   <div class="aerrs" id="toast-err" role="alert"></div>
    <p class="abtns">
     <a class="btn" id="previewTour" href="<%= editorData.previewHref %>" target="_blank" rel="noopener">Preview tour<span class="sr"> (opens in a new tab)</span></a>
    </p>
