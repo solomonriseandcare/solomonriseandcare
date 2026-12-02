@@ -455,7 +455,7 @@ async function distinctLogValues(column) {
 function namedItem(type, id) {
   const kind = kindForType(type);
   if (kind === 'setting') return fieldLabel(id);
-  if (kind === 'crm_export') return valueLabel('export', id) ?? fieldLabel(id);
+  if (kind === 'crm_export' || kind === 'data_export') return valueLabel('export', id) ?? fieldLabel(id);
   return null;
 }
 

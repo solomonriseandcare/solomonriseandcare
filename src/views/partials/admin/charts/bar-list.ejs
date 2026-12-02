@@ -1,0 +1,22 @@
+<%#
+  Labelled horizontal bars as an accessible table (src/admin/charts.js barList). The bar
+  is decoration (aria-hidden); the label and the number are the reading. Locals:
+  rows [{ label, href?, note?, text, pct, className }], caption (always given; shown
+  only to screen readers when captionVisible is false), valueHead (column name for the
+  numbers, default "Count"), labelHead (default "Name").
+%>
+<div class="table-wrap">
+<table class="bar-list">
+  <caption<% if (!locals.captionVisible) { %> class="visually-hidden"<% } %>><%= caption %></caption>
+  <thead class="visually-hidden"><tr><th scope="col"><%= locals.labelHead ?? 'Name' %></th><th scope="col">Share</th><th scope="col"><%= locals.valueHead ?? 'Count' %></th></tr></thead>
+  <tbody>
+    <% for (const r of rows) { %>
+    <tr>
+      <th scope="row" class="bar-list__label"><% if (r.href) { %><a href="<%= r.href %>"><%= r.label %></a><% } else { %><%= r.label %><% } %><% if (r.note) { %><span class="bar-list__note"><%= r.note %></span><% } %></th>
+      <td class="bar-list__bar"><svg viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="bar-list__track" width="100" height="8" rx="2"></rect><% if (r.pct > 0) { %><rect class="<%= r.className %>" width="<%= r.pct %>" height="8" rx="2"></rect><% } %></svg></td>
+      <td class="bar-list__value"><%= r.text %></td>
+    </tr>
+    <% } %>
+  </tbody>
+</table>
+</div>

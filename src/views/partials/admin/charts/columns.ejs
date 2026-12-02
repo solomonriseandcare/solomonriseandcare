@@ -1,0 +1,54 @@
+<%#
+  A column chart drawn on the server (src/admin/charts.js columnChart). Locals: chart
+  (the model), headingLevel (optional: render the title as an hN instead of a
+  figcaption line; the figure still names itself by it), noTable (optional, for a
+  sparkline whose card already says the numbers).
+  No style attributes (CSP): geometry is SVG attributes, colours are classes. The
+  summary sentence and the "Show the numbers" table say everything the picture does,
+  for screen readers and keyboard users and anyone who can't tell the colours apart.
+%><% const c = chart; %>
+<figure class="chart" aria-labelledby="<%= c.id %>-title">
+  <figcaption id="<%= c.id %>-title" class="chart__title"><%= c.title %></figcaption>
+  <p id="<%= c.id %>-summary" class="chart__summary"><%= c.summary %></p>
+  <svg class="chart__svg" viewBox="<%= c.viewBox %>" role="img" aria-labelledby="<%= c.id %>-title <%= c.id %>-summary" focusable="false">
+    <g class="chart__grid" aria-hidden="true">
+      <% for (const t of c.yTicks) { %>
+      <line x1="<%= c.plot.x %>" y1="<%= t.y %>" x2="<%= c.plot.x + c.plot.w %>" y2="<%= t.y %>"></line>
+      <text class="chart__tick" x="<%= c.plot.x - 6 %>" y="<%= t.y + 4 %>" text-anchor="end"><%= t.label %></text>
+      <% } %>
+    </g>
+    <g class="chart__marks">
+      <% for (const col of c.columns) { for (const m of col.marks) { %>
+      <path class="chart__mark <%= m.className %>" d="<%= m.d %>" data-tip="<%= m.tip %>"><title><%= m.tip %></title></path>
+      <% } } %>
+    </g>
+    <g class="chart__x" aria-hidden="true">
+      <% for (const col of c.columns) { %>
+      <text class="chart__xlabel<%= col.labelMinor ? ' chart__xlabel--minor' : '' %>" x="<%= col.x %>" y="<%= c.base + 20 %>" text-anchor="middle"><%= col.label %></text>
+      <% } %>
+    </g>
+  </svg>
+  <% if (c.legend.length) { %>
+  <ul class="chart__legend">
+    <% for (const l of c.legend) { %>
+    <li><svg class="chart__key" viewBox="0 0 10 10" aria-hidden="true" focusable="false"><rect class="<%= l.className %>" width="10" height="10" rx="2"></rect></svg><%= l.label %></li>
+    <% } %>
+  </ul>
+  <% } %>
+  <% if (!locals.noTable) { %>
+  <details class="chart__table">
+    <summary>Show the numbers</summary>
+    <div class="table-wrap">
+      <table class="table">
+        <caption class="visually-hidden"><%= c.table.caption %></caption>
+        <thead><tr><% c.table.head.forEach((h, i) => { %><th scope="col"<% if (i) { %> class="num"<% } %>><%= h %></th><% }) %></tr></thead>
+        <tbody>
+          <% for (const row of c.table.rows) { %>
+          <tr><% row.forEach((cell, i) => { %><% if (i === 0) { %><th scope="row"><%= cell %></th><% } else { %><td class="num"><%= cell %></td><% } %><% }) %></tr>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+  </details>
+  <% } %>
+</figure>

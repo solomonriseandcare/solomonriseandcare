@@ -1,7 +1,6 @@
 // Sidebar item 10: Spending & traffic (brief §2.10). Owner: data-spending.
-// INTERIM (admin-shell): answered by the "arrives later" placeholder
-// (src/routes/admin/placeholders.js) until the owner builds the screen and removes
-// `placeholder` here.
+// Final values: the screen is src/routes/admin/spending.js (admin and view-only; only
+// an admin may ask AWS again with "Check now", spending.refresh). No placeholder.
 
 /** @type {import('../nav.js').NavItem} */
 export const item = {
@@ -12,7 +11,6 @@ export const item = {
   group: 'more',
   capabilities: ['spending.view'],
   guide: 'spending-and-traffic',
-  placeholder: { soon: 'See what hosting costs each month and how many people visit the website.' },
 };
 
 export const links = {

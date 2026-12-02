@@ -1,237 +1,211 @@
-// Admin → Data (§9.14): one generic screen over every table, driven by
-// src/admin/tables.js. The friendly screens stay the main way to work; this one
-// guarantees every table can be listed, searched, viewed, added to, changed and
-// deleted from, with the same rules (services/data.js routes writes through the main
-// screens' services, saves publishable text as new versions, and audits everything).
+// Admin → Data (brief 2.9, "the intense spot"): insights for a chosen period, and the
+// spreadsheet downloads at the bottom.
 //
-// Admin only (data.manage, §4). Every screen works without JavaScript: forms post here
-// and redirect (303) with a flash; Delete has its own page that says what will happen
-// and what still uses the row before anything changes, so a mis-tap costs nothing.
-// public/js/admin/data.js only adds a search to reference boxes for big tables.
-// Sign-in tables (accounts, roles) ask for a recent sign-in code first (§15).
+//   GET  /admin/data?range=30d|3m|year|all   the dashboard (admin, editor, view-only)
+//   GET  /admin/data/download/:kind?range=   the confirmation page: how many rows,
+//                                            which period, what is left out
+//   POST /admin/data/download/:kind?range=   the file itself, streamed
+//
+// :kind is inquiries, contacts (crm.export), entries or projects (data.manage); all four
+// are admin only and re-check the sign-in code after 15 minutes, as the CRM's exports
+// did: the GET so /mfa returns to the page, the POST because it hands over the data.
+// Each download is audited before the first byte (crm.export_csv for inquiries and
+// contacts, as before, so Activity's Inquiries filter still finds them; data.export_csv
+// for the other two). The Tables editor is routes/admin/data-tables.js (loads first).
 
 import { Router } from 'express';
+import db from '../../db.js';
 import { requireCan, requireRecentMfa } from '../../middleware/auth.js';
 import { HttpError } from '../../middleware/errors.js';
-import { TABLES_BY_NAME, allows, reasonNot } from '../../admin/tables.js';
-import {
-  PAGE_SIZE,
-  listTables,
-  listRows,
-  getRow,
-  getTable,
-  formModel,
-  createRow,
-  updateRow,
-  deletePreview,
-  deleteRow,
-  fieldErrors,
-} from '../../services/data.js';
+import { can } from '../../middleware/roles.js';
+import { audit } from '../../services/audit.js';
+import { sendCsv } from '../../services/csv.js';
+import { RANGES, parseRange, rangeWindow, insightsData, bucketLabels } from '../../services/insights.js';
+import { exportSpec, countExport, exportFile, exportFilename, downloadList } from '../../services/exports.js';
+import { crmClock } from '../../services/crm.js';
+import { columnChart, barList } from '../../admin/charts.js';
 
 const router = Router();
-const canData = requireCan('data.manage');
-const recentMfa = requireRecentMfa();
-
-function mfaIfSensitive(req, res, next) {
-  if (TABLES_BY_NAME.get(req.params.table)?.sensitive) return recentMfa(req, res, next);
-  return next();
+const canView = requireCan('insights.view');
+const recentMfa = requireRecentMfa(15);
+const DOWNLOAD_GUARDS = Object.freeze({
+  inquiries: requireCan('crm.export'),
+  contacts: requireCan('crm.export'),
+  entries: requireCan('data.manage'),
+  projects: requireCan('data.manage'),
+});
+function downloadGuard(req, res, next) {
+  const guard = DOWNLOAD_GUARDS[req.params.kind];
+  if (!guard) return next(new HttpError(404, 'not_found', 'There is no download with that name.'));
+  return guard(req, res, next);
 }
 
-const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const fmt = (n) => Number(n ?? 0).toLocaleString('en-US');
+const plural = (n, one, many) => `${fmt(n)} ${n === 1 ? one : many}`;
+const dayText = (iso) => new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
 
-function render(res, view, locals, status = 200) {
-  res.status(status);
-  return res.renderPage(`admin/data/${view}`, locals, { layout: 'admin' });
-}
+// ---------------------------------------------------------------------------------
+// The dashboard
 
-function flash(req, type, message) {
-  req.session.flash = { type, message };
-}
+router.get('/data', canView, async (req, res) => {
+  const range = parseRange(req.query.range);
+  const data = await insightsData(range);
+  const { win } = data;
 
-/**
- * A documented exception (§9.14): the page says why and where to go instead. GET is
- * an answer, not an error; a POST that tried anyway gets 405.
- */
-function notOffered(req, res, t, action, row = null) {
-  return render(
-    res,
-    'not-offered',
+  const inq = bucketLabels(data.inquiries.starts, data.inquiries.unit);
+  const inquiriesChart = columnChart({
+    id: 'ins-inquiries',
+    title: `Inquiries by ${data.inquiries.unit}, by kind`,
+    labels: inq.labels,
+    tipLabels: inq.names,
+    series: data.inquiries.series,
+    mode: 'stacked',
+    unitWord: 'inquiries',
+    firstHead: data.inquiries.unit === 'week' ? 'Week' : 'Month',
+  });
+  const ent = bucketLabels(data.entries.starts, data.entries.unit);
+  const entriesChart = columnChart({
+    id: 'ins-entries',
+    title: `Field entries per ${data.entries.unit}`,
+    labels: ent.labels,
+    tipLabels: ent.names,
+    mode: 'grouped',
+    series: [
+      { key: 'approved', label: 'Approved', values: data.entries.buckets.map((b) => b.approved), className: 'chart__s1' },
+      { key: 'sentBack', label: 'Sent back at least once', values: data.entries.buckets.map((b) => b.sentBack), className: 'chart__s2' },
+    ],
+    firstHead: data.entries.unit === 'week' ? 'Week' : 'Month',
+  });
+  // The entries table also shows what was received and what is waiting now.
+  entriesChart.table.head = [...entriesChart.table.head, 'Received', 'Waiting now'];
+  entriesChart.table.rows = entriesChart.table.rows.map((row, i) => [...row, fmt(data.entries.buckets[i].received), fmt(data.entries.buckets[i].waiting)]);
+  const web = bucketLabels(data.views.byBucket.map((b) => b.bucket), win.monthlyBucket);
+  const viewsChart = columnChart({
+    id: 'ins-views',
+    title: `Website page views by ${win.monthlyBucket}`,
+    labels: web.labels,
+    tipLabels: web.names,
+    series: [{ key: 'views', label: 'Page views', values: data.views.byBucket.map((b) => b.views), className: 'chart__s1' }],
+    unitWord: 'views',
+    firstHead: win.monthlyBucket === 'week' ? 'Week' : 'Month',
+  });
+  const sources = barList(data.sources.map((s) => ({ label: s.group, value: s.count, text: `${s.pct}% (${fmt(s.count)})` })));
+  const projectViews = barList(data.views.topProjects.map((p) => ({ label: p.name, value: p.views, href: `/admin/projects/${p.id}` })));
+
+  const reply = data.reply;
+  const stats = [
+    { label: 'Inquiries received', value: fmt(data.headline.inquiries.value), change: data.headline.inquiries.change },
     {
-      title: t.label,
-      table: t,
-      action,
-      reason: reasonNot(t, action),
-      row,
+      label: 'Average first reply',
+      value: reply.averageDays === null ? '–' : `${reply.averageDays.toLocaleString('en-US')} working ${reply.averageDays === 1 ? 'day' : 'days'}`,
+      change: reply.answered ? `${plural(reply.answered, 'inquiry', 'inquiries')} answered` : 'No replies in this period',
     },
-    req.method === 'GET' ? 200 : 405,
+    { label: 'Field entries received', value: fmt(data.headline.entries.value), change: data.headline.entries.change },
+    { label: 'Website page views', value: fmt(data.headline.views.value), change: data.headline.views.change },
+  ];
+
+  return res.renderPage(
+    'admin/data/insights',
+    {
+      title: 'Data',
+      guideAnchor: 'data-charts-and-downloads',
+      range,
+      ranges: Object.entries(RANGES).map(([key, r]) => ({ key, label: r.label, current: key === range })),
+      win,
+      stats,
+      data,
+      inquiriesChart,
+      entriesChart,
+      viewsChart,
+      sources,
+      projectViews,
+      downloads: downloadList(req.user, win),
+      canTables: can(req.user, 'data.manage'),
+      firstViewDay: data.views.firstDay ? dayText(data.views.firstDay) : null,
+      dayText,
+    },
+    { layout: 'admin' },
   );
-}
-
-/** "the list" link back, keeping the search the person came from. */
-function listHref(t) {
-  return `/admin/data/${t.name}`;
-}
+});
 
 // ---------------------------------------------------------------------------------
-// Every table
+// Downloads
 
-router.get('/data', canData, async (req, res) =>
-  render(res, 'index', { title: 'Data', groups: await listTables() }),
-);
+// How Node reports a download the other end stopped reading.
+const CLIENT_GONE = new Set(['ERR_STREAM_PREMATURE_CLOSE', 'ERR_STREAM_DESTROYED', 'EPIPE', 'ECONNRESET']);
 
-// ---------------------------------------------------------------------------------
-// One table's rows
+async function downloadEnv(kind, query) {
+  const spec = exportSpec(kind);
+  const range = parseRange(query.range);
+  const clock = await crmClock();
+  const win = spec.usesRange ? await rangeWindow(range, { clock }) : null;
+  return { spec, range, env: { win, clock } };
+}
 
-router.get('/data/:table', canData, async (req, res) => {
-  const t = getTable(req.params.table);
-  if (!allows(t, 'list')) return notOffered(req, res, t, 'list');
-  const list = await listRows(t.name, req.query);
-  const params = (over) => {
-    const p = new URLSearchParams();
-    if (list.q) p.set('q', list.q);
-    for (const f of list.filters) p.set(f.name, String(f.value));
-    if (list.sort) p.set('sort', list.sort);
-    if (list.sort && list.dir) p.set('dir', list.dir);
-    for (const [k, v] of Object.entries(over)) {
-      if (v === null) p.delete(k);
-      else p.set(k, String(v));
+const LEFT_OUT = {
+  inquiries: 'Suspected spam is left out.',
+  contacts: 'Every contact is in it, whatever the period on the Data page, except those only suspected spam made.',
+  entries: 'Only approved entries are in it. Story entries, GPS positions and who a story is about are left out.',
+  projects: 'Every project is in it. Exact locations and addresses are left out: the file has the public place name only.',
+};
+
+router.get('/data/download/:kind', downloadGuard, recentMfa, async (req, res) => {
+  const { spec, range, env } = await downloadEnv(req.params.kind, req.query);
+  const count = await countExport(db, req.params.kind, env);
+  const what = env.win
+    ? `${spec.title} ${req.params.kind === 'entries' ? 'whose work was done' : 'received'} in the ${env.win.short} (${env.win.text}).`
+    : `Every one of SRCA's ${spec.many}.`;
+  const lines = [
+    count === 0 ? `There are no ${spec.many} to put in it, so the file will only have column headings.` : `The file will have ${plural(count, spec.one, spec.many)}.`,
+    what,
+    LEFT_OUT[req.params.kind],
+    'It may hold names, email addresses and messages. Keep it somewhere safe, share it only with people who need it, and delete it when you are done.',
+    'Text that starts with = + - or @ begins with an apostrophe in the file, so a spreadsheet never runs it as a formula.',
+  ];
+  return res.renderPage(
+    'admin/data/download-confirm',
+    {
+      title: `Download ${spec.many}`,
+      heading: `Download ${spec.many} as a spreadsheet file (CSV)?`,
+      lines,
+      action: `/admin/data/download/${req.params.kind}?range=${range}`,
+      button: 'Download the file',
+      cancelHref: `/admin/data?range=${range}#downloads`,
+      cancelLabel: 'Back to Data',
+    },
+    { layout: 'admin' },
+  );
+});
+
+router.post('/data/download/:kind', downloadGuard, recentMfa, async (req, res) => {
+  const kind = req.params.kind;
+  const { spec, range, env } = await downloadEnv(kind, req.query);
+  try {
+    // REPEATABLE READ: the count and the rows come from one snapshot, so the audit's
+    // row count is exactly the file's. Read only: a slow download holds a connection,
+    // never a lock anyone else waits on.
+    await db.transaction(
+      async (trx) => {
+        const rowCount = await countExport(trx, kind, env);
+        // On its own connection and committed before the file starts, so the entry
+        // stays even if the download is cut off.
+        await audit(req, {
+          action: spec.action,
+          entityType: spec.entityType,
+          entityId: kind,
+          after: { export: kind, range: spec.usesRange ? range : 'all', rowCount },
+        });
+        const { columns, rows } = await exportFile(trx, kind, env);
+        await sendCsv(res, { filename: exportFilename(kind, env.win, env.clock.today), columns, rows });
+      },
+      { isolationLevel: 'repeatable read', readOnly: true },
+    );
+  } catch (err) {
+    if (CLIENT_GONE.has(err?.code)) {
+      req.log?.info({ kind, code: err.code }, 'Data download stopped before the end');
+      return;
     }
-    const qs = p.toString();
-    return `${listHref(t)}${qs ? `?${qs}` : ''}`;
-  };
-  return render(res, 'list', {
-    title: t.label,
-    table: t,
-    list,
-    pageSize: PAGE_SIZE,
-    canAdd: allows(t, 'create'),
-    addReason: reasonNot(t, 'create'),
-    prevHref: list.page > 1 ? params({ page: list.page - 1 }) : null,
-    nextHref: list.page < list.pageCount ? params({ page: list.page + 1 }) : null,
-    sortHref: (col) => params({ sort: col, dir: list.sort === col && list.dir === 'asc' ? 'desc' : 'asc', page: null }),
-    clearHref: listHref(t),
-    filtered: Boolean(list.q || list.filters.length),
-  });
-});
-
-// ---------------------------------------------------------------------------------
-// Adding a row
-
-async function renderForm(req, res, t, mode, { keyParam, submitted = null, errors = {} } = {}) {
-  const form = await formModel(t.name, { mode, keyParam, submitted, errors });
-  const status = Object.keys(errors).length ? 422 : 200;
-  return render(
-    res,
-    'form',
-    {
-      title: mode === 'create' ? `Add ${/^[aeiou]/i.test(t.one) ? 'an' : 'a'} ${t.one}` : `Change ${form.title}`,
-      table: t,
-      form,
-      action: mode === 'create' ? listHref(t) : form.href,
-      cancelHref: mode === 'create' ? listHref(t) : form.href,
-      errors,
-    },
-    status,
-  );
-}
-
-/** Field messages for a refused form, or rethrow (404s and server faults get the error page). */
-function errorsOrThrow(err) {
-  const errors = fieldErrors(err);
-  if (!errors) throw err;
-  return errors;
-}
-
-router.get('/data/:table/new', canData, mfaIfSensitive, async (req, res) => {
-  const t = getTable(req.params.table);
-  if (!allows(t, 'create')) return notOffered(req, res, t, 'create');
-  return renderForm(req, res, t, 'create');
-});
-
-router.post('/data/:table', canData, mfaIfSensitive, async (req, res) => {
-  const t = getTable(req.params.table);
-  if (!allows(t, 'create')) return notOffered(req, res, t, 'create');
-  try {
-    const out = await createRow(t.name, req.body, { req, from: 'form' });
-    // Added but its text refused: the row's page, with why, so it isn't added twice.
-    if (out.warning) flash(req, 'error', out.warning);
-    else flash(req, 'success', `${capital(t.one)} added.`);
-    return res.redirect(303, out.href);
-  } catch (err) {
-    return renderForm(req, res, t, 'create', { submitted: req.body, errors: errorsOrThrow(err) });
-  }
-});
-
-// ---------------------------------------------------------------------------------
-// One row
-
-router.get('/data/:table/:key', canData, async (req, res) => {
-  const t = getTable(req.params.table);
-  if (!allows(t, 'view')) return notOffered(req, res, t, 'view');
-  const row = await getRow(t.name, req.params.key);
-  return render(res, 'show', {
-    title: row.title,
-    table: t,
-    row,
-    canEdit: allows(t, 'update'),
-    editReason: reasonNot(t, 'update'),
-    canDelete: allows(t, 'delete'),
-    deleteReason: reasonNot(t, 'delete'),
-  });
-});
-
-// ---------------------------------------------------------------------------------
-// Changing a row
-
-router.get('/data/:table/:key/edit', canData, mfaIfSensitive, async (req, res) => {
-  const t = getTable(req.params.table);
-  if (!allows(t, 'update')) return notOffered(req, res, t, 'update');
-  return renderForm(req, res, t, 'update', { keyParam: req.params.key });
-});
-
-router.post('/data/:table/:key', canData, mfaIfSensitive, async (req, res) => {
-  const t = getTable(req.params.table);
-  if (!allows(t, 'update')) return notOffered(req, res, t, 'update');
-  try {
-    const out = await updateRow(t.name, req.params.key, req.body, { req, from: 'form' });
-    flash(req, out.changed ? 'success' : 'info', out.changed ? (t.versions ? 'Saved. Changes to the public text are a new draft: publish it from the main screen.' : 'Saved.') : 'Nothing was changed.');
-    return res.redirect(303, out.href);
-  } catch (err) {
-    return renderForm(req, res, t, 'update', { keyParam: req.params.key, submitted: req.body, errors: errorsOrThrow(err) });
-  }
-});
-
-// ---------------------------------------------------------------------------------
-// Deleting a row: a page that says what will happen, then the change
-
-async function renderDelete(req, res, t, { reason = '', errors = {}, status } = {}) {
-  const preview = await deletePreview(t.name, req.params.key);
-  return render(
-    res,
-    'delete',
-    { title: `Delete ${preview.title}`, table: t, preview, reason, errors },
-    status ?? (Object.keys(errors).length ? 422 : 200),
-  );
-}
-
-router.get('/data/:table/:key/delete', canData, mfaIfSensitive, async (req, res) => {
-  const t = getTable(req.params.table);
-  if (!allows(t, 'delete')) return notOffered(req, res, t, 'delete');
-  return renderDelete(req, res, t);
-});
-
-router.post('/data/:table/:key/delete', canData, mfaIfSensitive, async (req, res) => {
-  const t = getTable(req.params.table);
-  if (!allows(t, 'delete')) return notOffered(req, res, t, 'delete');
-  const reason = typeof req.body?.reason === 'string' ? req.body.reason : '';
-  try {
-    const out = await deleteRow(t.name, req.params.key, { req, reason });
-    flash(req, 'success', out.message);
-    return res.redirect(303, out.soft ? `/admin/data/${t.name}/${encodeURIComponent(req.params.key)}` : listHref(t));
-  } catch (err) {
-    const errors = fieldErrors(err);
-    if (!errors) throw err;
-    return renderDelete(req, res, t, { reason: reason.slice(0, 1000), errors, status: err instanceof HttpError ? err.status : 422 });
+    throw err;
   }
 });
 

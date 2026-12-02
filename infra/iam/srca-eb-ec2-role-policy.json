@@ -25,6 +25,12 @@
       }
     },
     {
+      "Sid": "ReadMonthlyCostsForTheAdmin",
+      "Effect": "Allow",
+      "Action": "ce:GetCostAndUsage",
+      "Resource": "*"
+    },
+    {
       "Sid": "DenyUnusedManagedPolicyExtras",
       "Effect": "Deny",
       "Action": [

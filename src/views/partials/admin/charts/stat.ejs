@@ -1,0 +1,10 @@
+<%#
+  A stat tile: label, big number, and the change said in words (never a colour-only
+  arrow). Locals: label, value (text), change (text or null), note (optional).
+%>
+<div class="data-stat">
+  <p class="data-stat__label"><%= label %></p>
+  <p class="data-stat__value"><%= value %></p>
+  <% if (locals.change) { %><p class="data-stat__change"><%= change %></p><% } %>
+  <% if (locals.note) { %><p class="data-stat__note"><%= note %></p><% } %>
+</div>

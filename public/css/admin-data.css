@@ -1,5 +1,355 @@
-/*
- * Admin area styles: data (MASTER_PLAN §3.5). Linked by the admin layout after admin.css.
- * Shared classes (buttons, cards, tables, chips, switches, tabs, badges) are in admin.css;
- * rules here are for this area only and use its prefix.
- */
+/* Data and Spending & traffic (brief 2.9, 2.10): charts, range chips, stat tiles,
+   bar lists and the two pages' grids. Area classes: data-, spend-, chart, bar-list,
+   range-chip. No style attributes anywhere (CSP): every colour is one of these
+   classes. Series colours (chart__s1-4) are the dataviz reference slots 1-4, validated
+   for colour-vision deficiency; slots 3 and 4 are below 3:1 against the card, so they
+   get a darker edge, and every chart also has a legend (two or more series) and a
+   "Show the numbers" table. */
+
+/* Cards and grids (the shell's .card adds to these where it exists) */
+.data-card {
+  background: var(--white, #fff);
+  border: 1px solid var(--line, #d3e0dd);
+  border-radius: var(--r, 14px);
+  padding: 1.25rem;
+  min-width: 0;
+}
+.data-card__title {
+  font-size: 1.125rem;
+  margin: 0 0 0.75rem;
+}
+.data-card h3 {
+  font-size: 1rem;
+  margin: 1.25rem 0 0.5rem;
+}
+.data-big {
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.15;
+  margin: 0 0 0.25rem;
+}
+.spend-grid,
+.ins-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  margin-block: 1rem;
+}
+@media (min-width: 60rem) {
+  .spend-grid,
+  .ins-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.spend-cost__line {
+  margin: 0.25rem 0 1rem;
+}
+.spend-cost__state {
+  font-size: 1.5rem;
+}
+.spend-check {
+  margin: 0.75rem 0;
+}
+.spend-cost__help {
+  margin-top: 1rem;
+}
+
+/* Stat tiles */
+.data-stats {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  margin: 1rem 0;
+}
+.data-stat {
+  background: var(--white, #fff);
+  border: 1px solid var(--line, #d3e0dd);
+  border-radius: var(--r, 14px);
+  padding: 1rem 1.25rem;
+}
+.data-stat p {
+  margin: 0;
+}
+.data-stat__label {
+  color: var(--muted, #557079);
+}
+.data-stat__value {
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.2;
+  margin: 0.25rem 0;
+}
+.data-stat__change,
+.data-stat__note {
+  color: var(--muted, #557079);
+}
+
+/* Range chips: plain links, at least 44px tall (WCAG 2.5.8) */
+.range-chips ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+}
+.range-chip {
+  align-items: center;
+  border: 1px solid var(--input-border, #c6d6d2);
+  border-radius: 999px;
+  color: var(--ink, #0b2f38);
+  display: inline-flex;
+  min-height: max(44px, 2.75rem);
+  padding: 0 1rem;
+  text-decoration: none;
+}
+.range-chip:hover {
+  border-color: var(--ink, #0b2f38);
+}
+.range-chip[aria-current] {
+  background: var(--deep, #041e26);
+  border-color: var(--deep, #041e26);
+  color: var(--white, #fff);
+}
+.range-chip:focus-visible {
+  outline: 3px solid var(--ink, #0b2f38);
+  outline-offset: 2px;
+}
+
+/* Column charts */
+.chart {
+  margin: 0;
+}
+.chart__title {
+  font-weight: 600;
+  margin: 0;
+}
+.data-card .chart__title {
+  /* the card's heading already names the chart; kept for the figure's name */
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.chart__summary {
+  color: var(--muted, #557079);
+  margin: 0.25rem 0 0.5rem;
+}
+.chart__svg {
+  display: block;
+  height: auto;
+  overflow: visible;
+  width: 100%;
+}
+.chart__svg text {
+  fill: currentColor;
+  font-size: 13px;
+}
+.chart__grid line {
+  stroke: var(--line, #d3e0dd);
+  stroke-width: 1;
+}
+.chart__tick,
+.chart__xlabel {
+  color: var(--muted, #557079);
+}
+/* One x label in every few is drawn; the rest are in the tips and the table. */
+.chart__xlabel--minor {
+  display: none;
+}
+.chart__s1 {
+  fill: #2a78d6;
+}
+.chart__s2 {
+  fill: #eb6834;
+}
+.chart__s3 {
+  fill: #1baf7a;
+}
+.chart__s4 {
+  fill: #eda100;
+}
+/* Slots 3 and 4 are light (2.8:1 and 2.2:1 on white): a darker edge of the same hue
+   (4.6:1 and 4.3:1) keeps each mark's shape at 3:1 or more (WCAG 1.4.11). */
+.chart__s3,
+.chart__s4 {
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+.chart__s3 {
+  stroke: #13865d;
+}
+.chart__s4 {
+  stroke: #a56f00;
+}
+.chart__mark:hover {
+  opacity: 0.85;
+}
+.chart__legend {
+  color: var(--muted, #557079);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+}
+.chart__key {
+  height: 0.75rem;
+  margin-right: 0.35rem;
+  vertical-align: -1px;
+  width: 0.75rem;
+}
+.chart__table {
+  margin-top: 0.5rem;
+}
+.chart__table > summary,
+.data-more > summary {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  min-height: max(44px, 2.75rem);
+  text-decoration: underline;
+}
+.chart__table .num,
+.data-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.chart-tip {
+  background: var(--deep, #041e26);
+  border-radius: 0.375rem;
+  color: var(--white, #fff);
+  left: 0;
+  padding: 0.25rem 0.5rem;
+  pointer-events: none;
+  position: fixed;
+  top: 0;
+  z-index: 50;
+}
+.chart-tip[hidden] {
+  display: none;
+}
+
+/* Bar lists: label, decorative bar, value */
+.bar-list {
+  border-collapse: collapse;
+  width: 100%;
+}
+.bar-list th,
+.bar-list td {
+  padding: 0.4rem 0.5rem 0.4rem 0;
+  vertical-align: middle;
+}
+.bar-list__label {
+  font-weight: 400;
+  text-align: left;
+  width: 45%;
+}
+.bar-list__note {
+  color: var(--muted, #557079);
+  display: block;
+}
+.bar-list__bar {
+  width: 40%;
+}
+.bar-list__bar svg {
+  display: block;
+  height: 0.6rem;
+  width: 100%;
+}
+.bar-list__track {
+  fill: var(--note-bg, #eef6f4);
+}
+.bar-list__value {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Project progress rows */
+.data-progress {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.data-progress li {
+  border-top: 1px solid var(--line, #d3e0dd);
+  padding: 0.6rem 0;
+}
+.data-progress li:first-child {
+  border-top: 0;
+}
+.data-progress progress {
+  display: block;
+  height: 0.6rem;
+  margin: 0.35rem 0;
+  width: 100%;
+}
+.data-progress__meta {
+  color: var(--muted, #557079);
+  display: block;
+}
+
+/* Downloads */
+.data-downloads {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.data-downloads li {
+  align-items: center;
+  border-top: 1px solid var(--line, #d3e0dd);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  justify-content: space-between;
+  padding: 0.75rem 0;
+}
+.data-downloads li:first-child {
+  border-top: 0;
+}
+.data-downloads__text {
+  display: block;
+  flex: 1 1 16rem;
+}
+.data-downloads__text b {
+  display: block;
+}
+.data-downloads .button {
+  align-items: center;
+  display: inline-flex;
+  min-height: max(44px, 2.75rem);
+}
+.data-advanced {
+  margin-top: 1.5rem;
+}
+.data-advanced a {
+  align-items: center;
+  display: inline-flex;
+  min-height: max(44px, 2.75rem);
+}
+
+/* High contrast (Settings → Display): outline every mark */
+html.hc .chart__mark,
+html.hc .bar-list rect:not(.bar-list__track) {
+  stroke: #000;
+  stroke-width: 1px;
+}
+@media (forced-colors: active) {
+  .chart__mark,
+  .bar-list rect:not(.bar-list__track),
+  .chart__key rect {
+    fill: CanvasText;
+  }
+}
+
+/* Until the shell's admin.css sizes them everywhere: the page header's small icons. */
+.page-header__back-icon,
+.page-header__help-icon {
+  height: 1em;
+  width: 1em;
+  vertical-align: -0.125em;
+}
