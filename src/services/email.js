@@ -8,7 +8,7 @@
 //      record staff check when someone says an email never arrived; a weekly job
 //      prunes it after 180 days (§12).
 //
-// The daily digest of overdue work (§12) is assembled here too, at the bottom of this
+// The weekly digest of overdue work (§12) is assembled here too, at the bottom of this
 // file, because it is nothing but an email built from data other areas own.
 //
 // Email is a side effect of a request (an invite, an inquiry), never its purpose, so
@@ -387,7 +387,7 @@ export async function pruneEmailLog() {
 }
 
 // ---------------------------------------------------------------------------------
-// The daily digest (§9.4, §12: 08:00 staff time, job digest.send)
+// The weekly digest (§9.4, §12: Mondays 08:00 staff time, job digest.send)
 //
 // One email per person, listing what waits on them:
 //   - inquiries with no staff response after the Settings response limit (5 business
