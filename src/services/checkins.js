@@ -490,6 +490,25 @@ const reportedSql = (alias) =>
   `exists (select 1 from field_report_checkins f join field_reports fr on fr.id = f.report_id
             where f.checkin_id = ${alias}.id and fr.status in ('approved', 'pending_review', 'needs_changes'))`;
 
+// When a backfill writes past dates (see the header): the project has no check-in due
+// before today yet. One predicate for the generator and for the page's refusal of a past
+// one-time day (saveProjectCheckins), so they cannot disagree. `project` is a constant
+// SQL expression from this file, never input.
+const noPastCheckinSql = (project) =>
+  `not exists (select 1
+                 from checkins x
+                 join project_checkin_rules rx on rx.id = x.rule_id
+                where rx.project_id = ${project} and x.due_date < srca_today())`;
+
+/**
+ * Would a backfill of this project write its past dates now (generateForProject)?
+ * @returns {Promise<boolean>}
+ */
+export async function backfillWritesPast(q, projectId) {
+  const { rows } = await q.raw(`select ${noPastCheckinSql('?::bigint')} as yes`, [projectId]);
+  return rows[0].yes;
+}
+
 /**
  * Write the missing check-ins of one project: every active rule, if the project is
  * active, up to 60 days ahead and never past an end date. Idempotent: ON CONFLICT
@@ -520,11 +539,7 @@ export async function generateForProject(projectId, { trx, backfill = false, tod
         and p.status = 'active'
         and (d.due_date > srca_today()
              or (r.id = ?::bigint and d.due_date = srca_today())
-             or (?::boolean and not exists (
-                   select 1
-                     from checkins x
-                     join project_checkin_rules rx on rx.id = x.rule_id
-                    where rx.project_id = r.project_id and x.due_date < srca_today())))
+             or (?::boolean and ${noPastCheckinSql('r.project_id')}))
         and (r.schedule <> 'once'
              or not exists (select 1 from checkins x where x.rule_id = r.id and (x.skipped_at is null or ${reportedSql('x')})))
      on conflict (rule_id, due_date) do nothing`,
@@ -1031,6 +1046,12 @@ export async function createProjectRule(projectId, input, { req, user, trx } = {
 
 async function hasReportedCheckin(t, ruleId) {
   const { rows } = await t.raw(`select exists (select 1 from checkins c where c.rule_id = ? and ${reportedSql('c')}) as yes`, [ruleId]);
+  return rows[0].yes;
+}
+
+/** Has the rule an open check-in (not skipped, no entry in play): the one redateOnceCheckins moves? */
+async function hasOpenCheckin(t, ruleId) {
+  const { rows } = await t.raw(`select exists (select 1 from checkins c where c.rule_id = ? and c.skipped_at is null and not ${reportedSql('c')}) as yes`, [ruleId]);
   return rows[0].yes;
 }
 
@@ -1751,10 +1772,10 @@ function rowError(field, message, status = 422) {
  * with its own metricIds) or null for a new row; `project` the locked project row. The
  * page's day is a date: it must be on or after the project's start, and the offset
  * counts from the rule's own start (the project's, but for a sent one-time check-in
- * kept on its day, see followProjectStart). `today` and `backfill` (see
- * saveProjectCheckins) decide whether a one-time day in the past can still be asked.
+ * kept on its day, see followProjectStart). Whether a one-time day already past can
+ * still be asked is checkPastDay's.
  */
-function rowFields(row, rule, project, { today = null, backfill = false } = {}) {
+function rowFields(row, rule, project) {
   const anchor = rule?.startDate ?? project.start_date;
   const fromProject = daysBetween(project.start_date, row.startOn);
   if (!Number.isFinite(fromProject)) throw rowError(`ckStart-${row.n}`, 'Choose a day, like 2026-12-05.');
@@ -1770,14 +1791,6 @@ function rowFields(row, rule, project, { today = null, backfill = false } = {}) 
     const c = SCHEDULE_CHOICES[row.every];
     if (!c) throw rowError(`ckEvery-${row.n}`, 'Choose how often.');
     when = { schedule: c.schedule, intervalCount: c.intervalCount };
-  }
-  // The generator writes upcoming days only (this file's header), so a one-time
-  // check-in added to an active project on a day already past would never be asked:
-  // saved, but silent. Only a plan set up for the first time (a new project, a planned
-  // one starting now: backfill) writes its past days; a one-time check-in that already
-  // has its open day moves it (redateOnceCheckins).
-  if (when.schedule === 'once' && !backfill && today && project.status === 'active' && row.startOn < today && (!rule || rule.schedule !== 'once')) {
-    throw rowError(`ckStart-${row.n}`, `Choose today (${formatDay(today)}) or a later day. Workers are asked for a new one-time check-in from its day on.`);
   }
   if (!CHECKIN_TYPES.includes(row.type)) throw rowError(`ckType-${row.n}`, 'Choose Entry, Photos or Story.');
   const keep = rule && checkinFormOf(rule) === row.type;
@@ -1831,6 +1844,40 @@ function onRow(err, row) {
 }
 
 /**
+ * A one-time check-in on a day already past is asked only if something writes that
+ * day: the generator writes upcoming days only (this file's header), so otherwise it
+ * would be saved but never asked, whatever the project's status (resuming a paused
+ * project writes upcoming days only too). Refused on its row unless:
+ *   * it is a one-time check-in whose day this Save leaves as it was (an old plan's day
+ *     may have passed before workers were asked: its row says so, projectCheckins);
+ *   * its open check-in moves with it (redateOnceCheckins): not a skipped or sent one,
+ *     nor one more than 60 days ahead that was never written;
+ *   * the Save sets the plan up for the first time (`backfill`: a new project, a planned
+ *     one switched to active) and the generator's backfill will really write past days
+ *     (backfillWritesPast, the generator's own condition, asked now: an earlier Save of
+ *     the plan may have left check-ins before today).
+ * @param {{row: object, rule: object|null, fields: object}} item
+ */
+async function checkPastDay(trx, { row, rule, fields }, project, { today, backfill, dayBefore, byBackfill }) {
+  if (fields.schedule !== 'once' || !(row.startOn < today)) return;
+  if (rule && rule.schedule === 'once') {
+    if (row.startOn === dayBefore(rule)) return;
+    if (await hasOpenCheckin(trx, rule.id)) return;
+    // Sent: finished, updateProjectRule's answer (only its name can change) comes first.
+    if (await hasReportedCheckin(trx, rule.id)) return;
+  }
+  if (backfill && (await backfillWritesPast(trx, project.id))) {
+    byBackfill.push(row);
+    return;
+  }
+  throw pastDayError(row, today);
+}
+
+function pastDayError(row, today) {
+  return rowError(`ckStart-${row.n}`, `Choose today (${formatDay(today)}) or a later day. Workers are asked for a new one-time check-in from its day on.`);
+}
+
+/**
  * Save the page's check-ins inside the caller's transaction (see this part's header).
  * Rows are { n (the row's number on the page), id (null for a new one), name, type,
  * every, startOn, remove, done (a sent one-time check-in: its name only) }. A saved rule the rows do not mention stays as it is; Remove
@@ -1838,16 +1885,19 @@ function onRow(err, row) {
  * Refusals name the row's field (ckName-2, ckStart-2 …): 422, or 409 `stale_update`
  * when a row's check-in is no longer in the plan. `backfill`: the caller writes the
  * plan's past days after this (a new project, a planned one switched to active), so a
- * new one-time check-in may be on a day already past.
+ * new one-time check-in may be on a day already past (checkPastDay). `daysBefore`: each
+ * saved rule's day as the page showed it, when the caller moved the project's start
+ * first (followProjectStart).
  * @returns {Promise<{changed: boolean, created: number[], updated: number[], removed: Array<{id: number, name: string}>}>}
  */
-export async function saveProjectCheckins(trx, projectId, rows, { req, user, backfill = false } = {}) {
+export async function saveProjectCheckins(trx, projectId, rows, { req, user, backfill = false, daysBefore = null } = {}) {
   const id = parseId(projectId, 'That project was not found.');
   const project = await lockProject(trx, id);
-  const ctx = { today: await staffToday({ trx }), backfill };
   const active = await trx('project_checkin_rules').where({ project_id: id, is_active: true }).orderBy(['sort_order', 'id']).select('*');
   const metrics = await metricIdsByRule(trx, 'project_checkin_rule_metrics', active.map((r) => r.id));
   const byId = new Map(active.map((r) => [Number(r.id), ruleFromDb(r, metrics.get(r.id))]));
+  const dayBefore = (rule) => daysBefore?.get(Number(rule.id)) ?? ruleDay(rule);
+  const ctx = { today: await staffToday({ trx }), backfill, dayBefore, byBackfill: [] };
   const seen = new Set();
   for (const row of rows) {
     if (row.id == null) continue;
@@ -1859,24 +1909,36 @@ export async function saveProjectCheckins(trx, projectId, rows, { req, user, bac
   const kept = active.length - rows.filter((r) => r.id != null && r.remove).length + rows.filter((r) => r.id == null && !r.remove).length;
   if (kept > CHECKINS_MAX) throw rowError('checkins', `A project can have at most ${CHECKINS_MAX} check-ins.`);
 
+  // What each row kept asks for, before anything is written. A one-time check-in field
+  // staff already sent: only its name can change, whatever else the page carried (its
+  // day may now be before a moved project start).
+  const items = [];
+  for (const row of rows.filter((r) => !r.remove)) {
+    const rule = row.id != null ? byId.get(Number(row.id)) : null;
+    if (rule && row.done && rule.schedule === 'once' && (await hasReportedCheckin(trx, rule.id))) {
+      const name = String(row.name ?? '').trim() || rule.name;
+      items.push({ row, rule, sentName: name });
+    } else {
+      const fields = rowFields(row, rule, project);
+      items.push({ row, rule, fields });
+    }
+  }
+
   const out = { created: [], updated: [], removed: [] };
   for (const row of rows.filter((r) => r.id != null && r.remove)) {
     await deleteProjectRule(Number(row.id), { trx, req, user, removePast: false });
     out.removed.push({ id: Number(row.id), name: byId.get(Number(row.id)).name });
   }
-  for (const row of rows.filter((r) => r.id != null && !r.remove)) {
-    const rule = byId.get(Number(row.id));
-    // A one-time check-in field staff already sent: only its name can change, whatever
-    // else the page carried (its day may now be before a moved project start).
-    if (row.done && rule.schedule === 'once' && (await hasReportedCheckin(trx, rule.id))) {
-      const name = String(row.name ?? '').trim() || rule.name;
-      if (name === rule.name) continue;
-      await updateProjectRule(rule.id, { name }, { trx, req, user });
+  for (const item of items.filter((i) => i.rule)) {
+    const { row, rule, fields } = item;
+    if (item.sentName !== undefined) {
+      if (item.sentName === rule.name) continue;
+      await updateProjectRule(rule.id, { name: item.sentName }, { trx, req, user });
       out.updated.push(rule.id);
       continue;
     }
-    const fields = rowFields(row, rule, project, ctx);
     if (sameRule(rule, fields)) continue;
+    await checkPastDay(trx, item, project, ctx);
     try {
       await updateProjectRule(rule.id, fields, { trx, req, user });
     } catch (err) {
@@ -1884,8 +1946,9 @@ export async function saveProjectCheckins(trx, projectId, rows, { req, user, bac
     }
     out.updated.push(rule.id);
   }
-  for (const row of rows.filter((r) => r.id == null && !r.remove)) {
-    const fields = rowFields(row, null, project, ctx);
+  for (const item of items.filter((i) => !i.rule)) {
+    const { row, fields } = item;
+    await checkPastDay(trx, item, project, ctx);
     try {
       const created = await createProjectRule(id, fields, { trx, req, user });
       out.created.push(created.rule.id);
@@ -1893,5 +1956,8 @@ export async function saveProjectCheckins(trx, projectId, rows, { req, user, bac
       throw onRow(err, row);
     }
   }
+  // The backfill is the caller's, after this Save's rows: an open one-time check-in moved
+  // before today above (redateOnceCheckins) means it writes no past days after all.
+  if (ctx.byBackfill.length && !(await backfillWritesPast(trx, project.id))) throw pastDayError(ctx.byBackfill[0], ctx.today);
   return { ...out, changed: out.created.length + out.updated.length + out.removed.length > 0 };
 }

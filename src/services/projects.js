@@ -1413,6 +1413,7 @@ export async function saveProjectPage(projectId, input, opts = {}) {
     };
 
     let after;
+    let daysBefore = null;
     if (isNew) {
       const slug = await uniqueSlug(trx, 'projects', slugify(data.name));
       [after] = await trx('projects').insert({ slug, ...columns, is_example: false }).returning('*');
@@ -1439,8 +1440,9 @@ export async function saveProjectPage(projectId, input, opts = {}) {
             { field: row ? `ckRemove-${row.n}` : 'startDate' },
           );
         }
-        // A sent one-time check-in keeps the day it was due (followProjectStart).
-        await followProjectStart(trx, id, data.startDate);
+        // A sent one-time check-in keeps the day it was due; the days the page showed
+        // tell saveProjectCheckins which rows were left as they were.
+        daysBefore = await followProjectStart(trx, id, data.startDate);
       }
       [after] = await trx('projects').where({ id }).update(columns).returning('*');
       if (after.end_date && before.end_date && after.end_date !== before.end_date) {
@@ -1533,9 +1535,11 @@ export async function saveProjectPage(projectId, input, opts = {}) {
     if (data.checkinsSent || isNew) {
       const rows = data.checkinsSent ? data.checkins : [defaultCheckinRow(data.startDate)];
       // A new project, or a planned one starting now, writes its plan's past days below
-      // (backfill), so a new one-time check-in may be on a day already past.
+      // (backfill), so a new one-time check-in may be on a day already past, as long as
+      // the project has no check-in before today yet (saveProjectCheckins asks the
+      // generator's own condition).
       const backfill = isNew || (before.status === 'planned' && after.status === 'active');
-      checkinsOut = await saveProjectCheckins(trx, id, rows, { req: opts.req, user, backfill });
+      checkinsOut = await saveProjectCheckins(trx, id, rows, { req: opts.req, user, backfill, daysBefore });
       if (checkinsOut.changed && before) changed.push('checkins');
       for (const r of checkinsOut.removed) notes.push(`“${r.name}” was removed; its past check-ins are kept.`);
     }
