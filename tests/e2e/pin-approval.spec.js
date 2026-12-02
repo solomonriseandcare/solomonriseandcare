@@ -61,21 +61,17 @@ async function requireApproval(page, on) {
 }
 
 /**
- * Approvals (§9.3) → "Map pins sent for approval" → Review, which opens the pin in the
- * editor with its review (/admin/map?pin=<id>).
+ * The pin's review in the map editor (/admin/map?pin=<id>). The Approvals list that
+ * linked here was removed with Needs review (admin redesign, brief §2.13); the waiting
+ * pin is opened by its address, as the old list's Review link did.
  * @param {import('@playwright/test').Page} page
  * @param {number} pinId
  * @param {string} title
  */
 async function openFromApprovals(page, pinId, title) {
-  await page.goto('/admin/approvals');
-  const section = page.locator('section[data-approvals-section="map_pins"]');
-  const row = section.locator('tbody tr', { has: page.locator(`a[href="/admin/map?pin=${pinId}"]`) });
-  await expect(row).toHaveCount(1);
-  await expect(row).toContainText(`Map pin: ${title}`);
-  await expect(row).toContainText('Sent for approval');
-  await expect(row).toContainText(testUser('editor').displayName);
-  await row.getByRole('link', { name: /^Review/ }).click();
+  const [waiting] = await query('select approval_requested_at from map_pins where id = $1', [pinId]);
+  expect(waiting.approval_requested_at, `${title} is waiting for approval`).not.toBeNull();
+  await page.goto(`/admin/map?pin=${pinId}`);
   await page.waitForURL((url) => url.pathname === '/admin/map' && url.searchParams.get('pin') === String(pinId));
   const review = page.locator('#f-review');
   await expect(review).toBeVisible();
@@ -192,8 +188,6 @@ test('an editor sends a pin for approval, an admin sends it back with a note, th
       await expect(a.locator('#toast')).toHaveText('Sent back with your note. The editor sees it when they open this pin.');
       const [pin] = await query('select status, approval_note, approval_requested_at from map_pins where id = $1', [pinId]);
       expect(pin).toEqual({ status: 'draft', approval_note: note, approval_requested_at: null });
-      await a.goto('/admin/approvals');
-      await expect(a.locator(`section[data-approvals-section="map_pins"] a[href="/admin/map?pin=${pinId}"]`), 'no longer waiting').toHaveCount(0);
       expect(await publicPin()).toBeNull();
     });
 

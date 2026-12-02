@@ -512,12 +512,15 @@ a.side-me__who:hover {
     height: 100%;
     transform: translateX(-100%);
     visibility: hidden;
-    transition: transform 0.2s ease, visibility 0.2s;
+    /* Hidden only once it has slid away; visible at once when opened, so focus can
+       move into it straight away. */
+    transition: transform 0.2s ease, visibility 0s linear 0.2s;
   }
   .admin-sidebar[data-open],
   .admin-sidebar:target {
     transform: none;
     visibility: visible;
+    transition: transform 0.2s ease, visibility 0s;
   }
   .side-close {
     display: inline-flex;

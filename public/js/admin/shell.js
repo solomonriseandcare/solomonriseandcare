@@ -279,6 +279,10 @@ function wireSidebar() {
     side.setAttribute('aria-label', 'Admin menu');
     setInert(true);
     close.focus();
+    // Some browsers apply the drawer's visibility a frame later.
+    requestAnimationFrame(() => {
+      if (isOpen() && document.activeElement !== close) close.focus();
+    });
   };
   const hide = ({ returnFocus = true } = {}) => {
     if (!isOpen()) return;
