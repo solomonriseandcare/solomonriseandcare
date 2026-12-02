@@ -32,7 +32,7 @@
 <div class="act-detail" data-detail="reply">
   <p>Reply sent to <%= d.name || 'the contact' %><% if (d.email) { %> (<%= d.email %>)<% } %>.</p>
   <% if (d.body) { %><div class="notice act-note"><p class="act-pre"><%= d.body %></p></div><% } %>
-  <% if (d.recordId) { %><p><a href="/admin/crm/<%= d.recordId %>">Open the contact</a></p><% } %>
+  <% if (d.contactHref && entry.scope === 'all') { %><p><a href="<%= d.contactHref %>">Open the contact</a></p><% } %>
 </div>
 <% } else if (d && d.kind === 'entry' && !d.gone) { %>
 <div class="act-detail" data-detail="entry">

@@ -84,10 +84,10 @@ export const COVERAGE = Object.freeze({
   ]),
   notRecorded: Object.freeze([
     { what: 'Drafts saved before they are published', where: 'Each text’s “See earlier versions” in Website' },
-    { what: 'New CRM notes, and calls or meetings as they are logged (later edits to a note are recorded)', where: 'The record’s timeline in People → CRM records' },
-    { what: 'New inquiries sent from the website', where: 'People → CRM records' },
-    { what: 'Field entries as they arrive from phones (decisions on them are recorded)', where: 'Projects → Field entries' },
-    { what: 'Emails the system sends', where: 'Administration → Advanced tools → Data → Emails sent (kept 180 days)' },
+    { what: 'New CRM notes, and calls or meetings as they are logged (later edits to a note are recorded)', where: 'The contact’s timeline in Inquiries' },
+    { what: 'New inquiries sent from the website', where: 'Inquiries → Messages' },
+    { what: 'Field entries as they arrive from phones (decisions on them are recorded)', where: 'Projects → To review' },
+    { what: 'Emails the system sends', where: 'Data → Tables → Emails sent (kept 180 days)' },
     { what: 'Field app help messages as they arrive (replies to them are recorded)', where: 'Team → Field app help' },
     { what: 'Each person’s own notification and display choices', where: 'Settings' },
     { what: 'Someone opening or reading a page', where: 'Not recorded anywhere' },
@@ -955,6 +955,8 @@ export async function getActivityEntry(id, { timeZone, user } = {}) {
   const what = actionLabel(row.action);
   const actor = actorOf(row);
   const [detail, undo] = await Promise.all([entryDetail(row).catch((err) => (logger.warn({ err, auditId: row.id }, 'activity detail not read'), null)), undoStateFor(row, user)]);
+  // The contact a reply went to opens where Inquiries keeps contacts (its own address).
+  if (detail?.kind === 'reply' && detail.recordId) detail.contactHref = directItemHref('crm_record', String(detail.recordId));
   return {
     scope,
     group: groupOfAction(row.action),
