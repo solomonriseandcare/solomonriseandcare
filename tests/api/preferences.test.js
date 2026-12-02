@@ -15,14 +15,8 @@ const notify = await import('../../src/services/notify.js');
 const settings = await import('../../src/services/settings.js');
 const email = await import('../../src/services/email.js');
 
-// TEMPORARY until the foundation migration (user_preferences) is merged into this
-// branch: then this guard goes and every case runs.
-const { rows: [{ ready }] } = await db.raw("select to_regclass('public.user_preferences') is not null as ready");
-const skip = ready ? false : 'user_preferences arrives with the 2026-12-02 migration (foundation)';
-
 const people = {};
 before(async () => {
-  if (skip) return;
   for (const role of ['admin', 'editor', 'viewer', 'field']) people[role] = await createUser({ roles: [role], mfa: false });
 });
 after(() => email.setEmailTransportForTests());
@@ -30,7 +24,7 @@ after(() => email.setEmailTransportForTests());
 const row = (userId) => db('user_preferences').where({ user_id: userId }).first();
 const kindsOf = (p) => Object.keys(p.notify).sort();
 
-describe('role defaults (nothing stored)', { skip }, () => {
+describe('role defaults (nothing stored)', () => {
   test('admins get inquiries, entries, field app help and the weekly summary, not applications', async () => {
     const p = await prefs.getPreferences(people.admin);
     assert.equal(p.stored, false);
@@ -68,7 +62,7 @@ describe('role defaults (nothing stored)', { skip }, () => {
   });
 });
 
-describe('notifications', { skip }, () => {
+describe('notifications', () => {
   test('switching on and off, and null going back to the role default', async () => {
     const admin = await createUser({ roles: ['admin'], mfa: false });
     let p = await prefs.setNotificationPreferences(admin, { applications: true, inquiries: false });
@@ -91,7 +85,7 @@ describe('notifications', { skip }, () => {
   });
 });
 
-describe('display (admin)', { skip }, () => {
+describe('display (admin)', () => {
   test('saving Display keeps notifications and the field app choices', async () => {
     const admin = await createUser({ roles: ['admin'], mfa: false });
     await prefs.setNotificationPreferences(admin, { weekly_summary: false });
@@ -144,7 +138,7 @@ describe('display (admin)', { skip }, () => {
   });
 });
 
-describe('field app language and text size (last write wins)', { skip }, () => {
+describe('field app language and text size (last write wins)', () => {
   test('a later change applies; an older one is ignored and the stored values come back', async () => {
     const field = await createUser({ roles: ['field'], mfa: false });
     const t1 = new Date(Date.now() - 60_000);
@@ -183,7 +177,7 @@ describe('field app language and text size (last write wins)', { skip }, () => {
   });
 });
 
-describe('staff notification recipients (services/notify.js)', { skip }, () => {
+describe('staff notification recipients (services/notify.js)', () => {
   const INBOX = 'Team.Inbox@Example.org';
   beforeEach(() => settings.clearSettingsCache());
 

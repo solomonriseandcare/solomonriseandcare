@@ -49,8 +49,9 @@ describe('defaults', () => {
 
   test('the seeded rows hold the defaults', async () => {
     const seeded = await settings.getSettings();
-    // The seeded zone is the seed's own (db/seed.sql); the fallback follows STAFF_TZ.
-    assert.doesNotThrow(() => new Intl.DateTimeFormat('en-US', { timeZone: seeded.staff_time_zone }));
+    // Except the staff time zone: db/seed.sql seeds the Solomon Islands (admin and field
+    // app redesign, brief §2.11), while the default for a missing row comes from STAFF_TZ.
+    assert.equal(seeded.staff_time_zone, 'Pacific/Guadalcanal');
     assert.deepEqual({ ...seeded, staff_time_zone: null }, { ...settings.SETTING_DEFAULTS, staff_time_zone: null });
   });
 
