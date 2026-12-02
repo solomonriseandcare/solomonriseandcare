@@ -1150,6 +1150,6 @@ describe('submissions of finished work (problems with no funding)', () => {
     assert.match(page.querySelector('#proposal-title').text, /What they made/);
     assert.doesNotMatch(page.querySelector('#team').text, /Requested/);
     const list = parse((await request.get(`/admin/board?problem=${problem.id}`).set('Cookie', cookie).expect(200)).text);
-    assert.match(list.querySelector(`[data-application-id="${app.id}"]`).text, /Submission/);
+    assert.match(list.querySelector(`[data-application-id="${app.id}"]`).text, /Finished work/);
   });
 });

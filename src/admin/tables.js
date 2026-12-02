@@ -173,7 +173,7 @@ T.push({
   about: 'Each person’s own choices: which emails they get, how the admin looks, and the field app’s language and text size.',
   key: ['user_id'],
   title: ['user_id'],
-  mainScreen: { label: 'Your account', href: '/admin/account' },
+  mainScreen: { label: 'Settings', href: '/admin/settings/notifications' },
   actions: { create: true, update: true, delete: true },
   deleteHow: 'The person’s own choices are removed, so they get the defaults for their roles again.',
   columns: [

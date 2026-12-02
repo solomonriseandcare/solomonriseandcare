@@ -106,7 +106,7 @@ describe('who can open the admin', () => {
 
   test('area files that sort before areas.js still get the top bar', async () => {
     // account.js sorts before areas.js; app.js builds the shell before any area router.
-    const res = await people.editor.get('/admin/account').expect(200);
+    const res = await people.editor.get('/admin/settings').expect(200);
     assert.ok(sidebarKeys(res.text).includes('review'));
     assert.ok(!sidebarKeys(res.text).includes('home'), 'Home is no longer in the top bar (DECISIONS §62)');
   });
@@ -236,7 +236,7 @@ describe('the shell on every screen', () => {
       const token = /<meta name="csrf-token" content="([^"]+)">/.exec(res.text)?.[1];
       assert.ok(token, `${path}: csrf meta`);
       assert.match(res.text, new RegExp(`<form class="user-menu__signout" method="post" action="/logout">\\s*<input type="hidden" name="_csrf" value="${token}">`), path);
-      assert.match(res.text, /href="\/admin\/account"/, path);
+      assert.match(res.text, /href="\/admin\/settings"/, path);
       assert.match(res.text, /<a class="skip-link" href="#main">/, path);
       assert.match(res.text, /<main id="main"/, path);
       assert.equal(res.headers['cache-control'], 'private, no-store', path);
@@ -365,12 +365,15 @@ describe('the landing screen, and where Home\'s content went (DECISIONS §62)', 
     const res = await people.admin.get('/admin/activity').expect(200);
     const rows = [...res.text.matchAll(/data-activity-id="(\d+)"/g)].map((m) => Number(m[1]));
     assert.equal(rows[0], newest, 'newest first');
-    const first = new RegExp(`<tr data-activity-id="${newest}">\\s*<th scope="row"[^>]*><a href="/admin/activity/${newest}">[^<]+</a></th>\\s*<td data-label="Who">System</td>\\s*<td data-label="What happened">Changed a setting</td>\\s*<td data-label="Item"><a href="/admin/settings">Setting: Staff time zone</a>`);
+    // Activity history's rows are sentences now (brief §2.8): what, the item, who.
+    const first = new RegExp(`<li class="activity-list__item[^"]*" data-activity-id="${newest}">[\\s\\S]*?Changed a setting: Setting: Staff time zone</a>[\\s\\S]*?System`);
     assert.match(res.text, first);
     // The entry page opens from the row.
     await people.admin.get(`/admin/activity/${newest}`).expect(200);
     // Activity history is admin only (§4): nobody else opens it or sees its rows where they land.
-    for (const who of ['editor', 'viewer', 'editorViewer', 'viewerField']) {
+    // Editors see website changes only (activity.website); this row is not one.
+    assert.doesNotMatch((await people.editor.get('/admin/activity').expect(200)).text, new RegExp(`data-activity-id="${newest}"`));
+    for (const who of ['viewer', 'viewerField']) {
       await people[who].get('/admin/activity').expect(403);
       assert.doesNotMatch((await landing(people[who])).text, /data-activity-id=/, who);
     }
@@ -406,7 +409,7 @@ describe('every screen stays reachable (DECISIONS §59, §60)', () => {
         }
       }
       // Your account is in the user menu, as before.
-      assert.match(home.text, /href="\/admin\/account"/);
+      assert.match(home.text, /href="\/admin\/settings"/);
       for (const area of ADMIN_AREAS.filter((a) => a.section && ALLOWED[a.key].includes(role))) {
         assert.ok(reachable.has(area.href), `${role} cannot reach ${area.label} (${area.href})`);
       }

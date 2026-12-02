@@ -33,7 +33,7 @@ const router = Router();
 router.get('/', requireCan('admin.home'), (req, res) => {
   // admin.home is held by every admin-site role, and each has at least one section, so
   // landingFor answers; the fallback is the user menu's own screen, never a loop.
-  return res.redirect(302, landingFor(req.user) ?? '/admin/account');
+  return res.redirect(302, landingFor(req.user) ?? '/admin/settings');
 });
 
 export default router;
