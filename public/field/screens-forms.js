@@ -11,7 +11,7 @@ import { preparePhoto, PhotoError, MAX_INPUT_BYTES } from './photo.js';
 import { t } from './strings.js';
 import { h, fill, $, toast, openSheet, ask, blobUrl, releaseBlob, formatDay, todayISO } from './ui.js';
 import { icon } from './icons.js';
-import { state, hooks, projectById, entryById, indicatorsFor, load } from './state.js';
+import { state, hooks, projectById, entryById, indicatorsFor, metricDef, load } from './state.js';
 import {
   MAX_PHOTOS,
   NOTE_MAX,
@@ -425,7 +425,17 @@ export async function renderForm(el, route) {
     const c = (project.checkins ?? []).find((x) => String(x.id) === String(route.checkinId));
     if (c && !draft.checkinIds.some((x) => String(x) === String(c.id))) draft.checkinIds = [c.id];
   }
-  open = { draft, project, entry, form, el };
+  // The project's indicators (the admin's choice, brief §1.4), plus any number the
+  // check-in this entry is for asks for that is not one of them (a plan made before the
+  // project had indicators), so the worker can always give what To do asked for.
+  const indicators = indicatorsFor(project);
+  const checkin = (project.checkins ?? []).find((c) => draft.checkinIds.some((x) => String(x) === String(c.id)));
+  for (const id of checkin?.metricIds ?? []) {
+    if (indicators.some((i) => String(i.metricId) === String(id))) continue;
+    const def = metricDef(id);
+    if (def && !def.retired) indicators.push({ metricId: def.id, label: def.label ?? def.key, unit: def.unit ?? null, valueType: def.valueType ?? 'number', required: false });
+  }
+  open = { draft, project, entry, form, el, indicators };
   const existing = entry ? (entry.photoIds ?? []) : [];
   const grid = photoGrid(draft, { one: form === 'story', existing });
   setPhotoTarget({
@@ -448,7 +458,7 @@ export async function renderForm(el, route) {
   if (form === 'photos') parts.push(h('p', { class: 'lead', text: t('form.pickPhotos') }));
   parts.push(dateField(draft));
   if (form === 'entry') {
-    for (const ind of indicatorsFor(project)) parts.push(indicatorField(draft, ind));
+    for (const ind of indicators) parts.push(indicatorField(draft, ind));
     parts.push(
       label('notes', t('form.notes')),
       h('textarea', {
@@ -585,12 +595,12 @@ async function send() {
 }
 
 async function savePost() {
-  const { draft: d, project: p, entry, form } = open;
+  const { draft: d, project: p, entry, form, indicators } = open;
   const today = todayISO();
   const existing = entry ? (entry.photoIds ?? []).length : 0;
   let problems;
   let metrics = {};
-  if (form === 'entry') ({ metrics, problems } = entryProblems({ visitDate: d.visitDate, today, indicators: indicatorsFor(p), values: d.metrics, note: d.note, photoCount: d.photos.length + existing }));
+  if (form === 'entry') ({ metrics, problems } = entryProblems({ visitDate: d.visitDate, today, indicators, values: d.metrics, note: d.note, photoCount: d.photos.length + existing }));
   else if (form === 'photos') problems = photosProblems({ visitDate: d.visitDate, today, photoCount: d.photos.length + existing });
   else problems = storyProblems({ visitDate: d.visitDate, today, text: d.note });
   showProblems(problems);
