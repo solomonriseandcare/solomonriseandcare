@@ -518,25 +518,37 @@ on conflict (label) do nothing;
 -- -----------------------------------------------------------------------------
 -- Settings (§9.13): one row per setting, value as JSON. Other code relies on these
 -- keys (services/settings.js, the views' srca_today() and srca_show_example_data()):
---   show_example_data               boolean  true   hide every is_example row at once (§2.3)
---   require_publish_approval        boolean  false  editors "Send for approval" instead of Publish (§4)
---   staff_time_zone                 string   "America/Denver"  IANA name; "today" and business days
---   business_days                   number[] [1,2,3,4,5]  ISO weekdays, Monday = 1 (Mon–Fri)
+--   show_example_data               boolean  true   hide every is_example row at once (§2.3); fixed: not
+--                                                    on the Settings screen since 2026-12 (Data → Tables).
+--                                                    true here for tests and the demo; production's is
+--                                                    false (2026-12-02-admin-field-redesign.sql)
+--   require_publish_approval        boolean  false  editors "Send for approval" instead of Publish (§4);
+--                                                    fixed: not on the Settings screen since 2026-12 (Data → Tables)
+--   staff_time_zone                 string   "Pacific/Guadalcanal"  IANA name; "today" and business days
+--   business_days                   number[] [1,2,3,4,5]  ISO weekdays, Monday = 1 (Mon–Fri); fixed: not on
+--                                                    the Settings screen since 2026-12 (Data → Tables)
 --   inquiry_response_business_days  number   5      the "awaiting response" limit (§9.4)
 --   auto_reply_enabled              boolean  true   send the inquiry auto-reply (§13)
---   require_mfa_for_field           boolean  false  MFA for field-only accounts (§4; off by team decision, DECISIONS §44)
---   field_photo_max_px              number   1600   long edge after shrinking (§10.4)
---   field_photo_quality             number   0.7    JPEG quality (§10.4)
+--   require_mfa_for_field           boolean  false  MFA for field-only accounts (§4; off by team decision, DECISIONS §44);
+--                                                    fixed: not on the Settings screen since 2026-12 (Data → Tables)
+--   field_photo_max_px              number   1600   long edge after shrinking (§10.4); fixed: not on the
+--                                                    Settings screen since 2026-12 (Data → Tables), as are the
+--   field_photo_quality             number   0.7    JPEG quality (§10.4)                  other field_* keys
 --   field_wifi_only_default         boolean  false  "Send photos on Wi-Fi only" default (§10.2)
 --   field_upcoming_days             number   14     how far ahead the field app lists check-ins
---   online_giving_link              string|null  null  approved https giving URL; null = no "Give online" (§6.3)
---   notification_email              string|null  null  extra address for staff notifications
+--   online_giving_link              string|null  null  approved https giving URL; null = no "Give online" (§6.3);
+--                                                    fixed: not on the Settings screen since 2026-12 (Data → Tables)
+--   notification_email              string|null  null  the team inbox: where staff notifications go (null here so
+--                                                    tests and development send to nobody by default)
+--   email_signature                 string   (services/settings.js) the team signature added to every
+--                                                    email; {name} = who sends a reply
+--   email_signature_logo            boolean  true   the logo under the signature
 -- "Empty" and "—" in §9.13 are stored as JSON null, meaning "not set".
 -- -----------------------------------------------------------------------------
 insert into settings (key, value) values
   ('show_example_data',              'true'),
   ('require_publish_approval',       'false'),
-  ('staff_time_zone',                '"America/Denver"'),
+  ('staff_time_zone',                '"Pacific/Guadalcanal"'),
   ('business_days',                  '[1, 2, 3, 4, 5]'),
   ('inquiry_response_business_days', '5'),
   ('auto_reply_enabled',             'true'),
@@ -546,7 +558,9 @@ insert into settings (key, value) values
   ('field_wifi_only_default',        'false'),
   ('field_upcoming_days',            '14'),
   ('online_giving_link',             'null'),
-  ('notification_email',             'null')
+  ('notification_email',             'null'),
+  ('email_signature',                to_jsonb(E'{name}\nSolomon Rise & Care Association\nRising together, caring forever.\n+677 756 6868 · contact@solomonriseandcare.org\nsolomonriseandcare.org'::text)),
+  ('email_signature_logo',           'true')
 on conflict (key) do nothing;
 
 -- >>> brand kit logos

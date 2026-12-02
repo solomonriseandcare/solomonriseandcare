@@ -227,7 +227,7 @@ describe('statuses', () => {
 // The 5-business-day flag (§9.4, §14)
 
 describe('overdue after 5 business days', () => {
-  // Staff time zone America/Denver (the default); in late November that is UTC−7.
+  // Staff time zone America/Denver (set below); in late November that is UTC−7.
   // Thanksgiving, Thu 26 Nov 2026, is a US public holiday.
   const at = (iso) => new Date(iso);
   const MON_NOV_23 = at('2026-11-23T17:00:00Z'); // 10:00 in Denver
@@ -239,6 +239,8 @@ describe('overdue after 5 business days', () => {
 
   before(async () => {
     await db('settings').where({ key: 'staff_time_zone' }).update({ value: JSON.stringify('America/Denver') });
+    // The seed's zone is the Solomon Islands since the redesign: forget a cached one.
+    (await import('../../src/services/settings.js')).clearSettingsCache();
     monday = await crm.receiveInquiry(inquiry({ organization: `Clock Test Monday ${unique('m')}` }));
     friday = await crm.receiveInquiry(inquiry({ organization: `Clock Test Friday ${unique('f')}` }));
     await submittedAt(monday.inquiryId, MON_NOV_23);
