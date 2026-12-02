@@ -163,7 +163,7 @@ function focusSavedNote() {
   const note = $('[data-saved-note]');
   if (!note) return;
   note.focus({ preventScroll: true });
-  note.scrollIntoView({ block: 'nearest' });
+  note.scrollIntoView({ block: 'center' });
 }
 
 document.documentElement.classList.add('js');
