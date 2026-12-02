@@ -5,7 +5,11 @@
   "105 of 150 wash stations" with a bar here, in All projects and on the website) or
   "Ongoing" (no bar; "Ongoing since {year}" and the latest update's date). The goal
   list offers the indicators ticked in What workers report (project-page.js keeps it in
-  step as boxes are ticked; the server checks again).
+  step as boxes are ticked; the server checks again). A goal whose indicator was removed
+  (retired) in Tags & indicators keeps showing, here and on the website, and its
+  approved entries still count: v_project_goal_progress and goalProgressFor don't look
+  at retired_at. The list no longer offers it, so the next Save needs another indicator
+  or Ongoing.
   Locals: page, values, errors, ro.
 %><%
   const e = (k) => errors[k];
@@ -54,7 +58,7 @@
       <progress class="progress" id="proj-goal-bar" max="<%= g.target %>" value="<%= Math.min(g.value, g.target) %>" aria-labelledby="proj-goal-bar-label"></progress>
       <span class="progress__label" id="proj-goal-bar-label"><%= g.text %><%= g.dateText ? ` ${g.dateText}` : '' %></span>
     </div>
-    <% if (g.retired) { %><p class="notice notice--warning">This goal’s indicator was removed in Tags & indicators, so the website shows “Ongoing since <%= g.sinceYear %>”. Choose another indicator, or bring it back.</p><% } %>
+    <% if (g.retired) { %><p class="notice notice--warning" data-goal-retired>This goal’s indicator was removed in Tags & indicators. The goal still shows here and on the website, counting the entries already approved, but the field app no longer asks for it. To save this page, choose another indicator or Ongoing, or bring the indicator back in Tags & indicators.</p><% } %>
     <p class="field__help">Counts approved entries only.</p>
     <% } %>
   </div>

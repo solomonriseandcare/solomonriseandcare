@@ -121,6 +121,22 @@ describe('goalProgressFor', () => {
     assert.equal(g.metricId, m);
   });
 
+  test('a goal whose indicator was removed keeps showing, here and on the website, with its approved entries', async () => {
+    const m = await metric(`retired_${randomUUID().slice(0, 6)}`);
+    const p = await project(`retired-${randomUUID().slice(0, 6)}`, { metricId: m, target: 50 });
+    await db('projects').where({ id: p }).update({ is_published: true });
+    await entry(p, m, 20);
+    await db('metric_definitions').where({ id: m }).update({ retired_at: db.fn.now() });
+    const g = (await goalProgressFor([p])).get(p);
+    assert.equal(g.hasGoal, true);
+    assert.equal(g.retired, true, 'the project page warns about it');
+    assert.equal(g.value, 20);
+    assert.equal(g.text, `20 of 50 label ${(await db('metric_definitions').where({ id: m }).first()).key}`);
+    const pub = await db('v_project_goal_progress').where({ project_id: p }).first();
+    assert.equal(pub.public_goal_shown, true, 'the website still shows the goal, not "Ongoing since"');
+    assert.equal(Number(pub.public_goal_total), 20);
+  });
+
   test('words', () => {
     assert.equal(goalDateText('2027-01-31'), 'by Jan 2027');
     assert.equal(goalDateText(null), '');

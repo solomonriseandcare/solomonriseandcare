@@ -178,6 +178,16 @@ describe('a project’s page', () => {
     assert.match(res.text, /Ask for an entry/);
   });
 
+  test('a goal whose indicator was removed: the page says the goal still shows on the website', async () => {
+    const m = await metric(`goal_${process.pid}_retired`);
+    const p = await createViaPage(people.admin, { ind: [String(m)], progressMode: 'goal', goalMetricId: String(m), goalTarget: '40' });
+    await db('metric_definitions').where({ id: m }).update({ retired_at: db.fn.now() });
+    const res = await page(people.admin, `/admin/projects/${p.id}`).expect(200);
+    const note = /<p class="notice notice--warning" data-goal-retired>([^<]+)<\/p>/.exec(res.text)?.[1] ?? '';
+    assert.match(note, /The goal still shows here and on the website, counting the entries already approved/);
+    assert.doesNotMatch(note, /Ongoing since/);
+  });
+
   test('a viewer sees every control disabled and no Save', async () => {
     const res = await page(people.viewer, `/admin/projects/${project.id}`).expect(200);
     assert.match(res.text, /<fieldset class="proj-form__all" disabled>/);

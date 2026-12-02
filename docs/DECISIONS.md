@@ -4543,6 +4543,14 @@ The goal picker offers the indicators ticked in What workers report; a brand-new
 indicator becomes choosable after a Save. No public JSON API changed (neither
 `/api/public/results` nor `/api/public/map-pins` carried progress).
 
+A goal whose indicator is later removed (retired, §70) **keeps showing**, on the admin
+and on the website, counting the entries already approved: neither
+`v_project_goal_progress` nor the staff reading looks at `retired_at`, as setting a goal
+is the public statement. The project page says so under the bar; the picker no longer
+offers the indicator, so the next Save needs another indicator or Ongoing (the page's
+words said the website switched to "Ongoing since" until the final sweep's follow-up,
+2026-12-02).
+
 ## 72. One check-in line per project (it drives the field To do list)
 
 *Julian, 2026-12-01* (brief §2.3 item 6: one simple line, mapped onto the existing rule
