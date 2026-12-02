@@ -34,13 +34,24 @@ for (const form of document.querySelectorAll('[data-report-form]')) requireNoteW
 
 // The Applications panel decides with two buttons (Fund / Decline) instead of radios:
 // Decline needs the note, so say so before the form is sent. Delegated, so it works for
-// a panel split-panel.js swaps in later.
-document.addEventListener('submit', (event) => {
-  const form = event.target.closest?.('form[data-decision-form]');
-  if (!form || event.submitter?.value !== 'decline') return;
-  const note = form.querySelector('[name="note"]');
-  if (!note || note.value.trim() !== '') return;
-  event.preventDefault();
+// a panel split-panel.js swaps in later. Captured on window, so it runs before the
+// shell's "are you sure?" (captured on document): an empty note is said first, and no
+// question is asked about a decision that cannot be sent.
+window.addEventListener(
+  'submit',
+  (event) => {
+    const form = event.target.closest?.('form[data-decision-form]');
+    if (!form || event.submitter?.value !== 'decline') return;
+    const note = form.querySelector('[name="note"]');
+    if (!note || note.value.trim() !== '') return;
+    event.preventDefault();
+    event.stopPropagation();
+    showNoteError(form, note);
+  },
+  true,
+);
+
+function showNoteError(form, note) {
   let error = form.querySelector('[data-note-error]');
   if (!error) {
     error = document.createElement('p');
@@ -51,9 +62,11 @@ document.addEventListener('submit', (event) => {
     note.after(error);
   }
   note.setAttribute('aria-invalid', 'true');
-  note.setAttribute('aria-describedby', [note.getAttribute('aria-describedby'), error.id].filter(Boolean).join(' '));
+  if (!(note.getAttribute('aria-describedby') ?? '').split(' ').includes(error.id)) {
+    note.setAttribute('aria-describedby', [note.getAttribute('aria-describedby'), error.id].filter(Boolean).join(' '));
+  }
   note.focus();
-});
+}
 
 /** The unscored-criteria line next to Submit, for every review form under `root`. */
 function wireReviews(root) {

@@ -79,9 +79,12 @@
     <textarea class="control" id="panel-decision-note" name="note" rows="3" maxlength="4000" aria-describedby="panel-decision-note-help"></textarea>
     <p class="field__help" id="panel-decision-note-help">Sent with your decision. Needed when you decline.</p>
   </div>
+  <%# One click decides and emails the team, so each button asks first (the shell's
+      delegated [data-confirm] on the clicked button; without JavaScript the full page's
+      radios are one link away). %>
   <p class="button-row">
-    <button type="submit" class="button button--primary" name="decision" value="approve"><%= p.isSubmission ? 'Accept' : 'Fund' %></button>
-    <button type="submit" class="button" name="decision" value="decline">Decline</button>
+    <button type="submit" class="button button--primary" name="decision" value="approve" data-confirm="<%= p.isSubmission ? `Accept ${p.teamName}’s work? The team is emailed straight away.` : `Fund ${p.teamName}? The team is emailed straight away and gets its private page.` %>" data-confirm-title="<%= p.isSubmission ? 'Accept this work' : 'Fund this team' %>" data-confirm-label="<%= p.isSubmission ? 'Accept' : 'Fund' %>"><%= p.isSubmission ? 'Accept' : 'Fund' %></button>
+    <button type="submit" class="button" name="decision" value="decline" data-confirm="Decline <%= p.teamName %>? The team is emailed your note straight away." data-confirm-title="Decline this application" data-confirm-label="Decline">Decline</button>
   </p>
   <p class="field__help">The team is emailed either way, with a link to their private page.</p>
 </form>

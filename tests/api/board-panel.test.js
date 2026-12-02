@@ -120,8 +120,9 @@ describe('Applications: chips, list and panel', () => {
     assert.match(panel, /We will track clean water use\./);
     assert.doesNotMatch(panel, /Second paragraph/, 'only the first paragraph in the panel');
     assert.match(panel, new RegExp(`id="panel-score-${p.c1}" name="score_${p.c1}" type="number" min="0" max="5"`));
-    assert.match(panel, /name="decision" value="approve">Fund</);
-    assert.match(panel, /name="decision" value="decline">Decline</);
+    // One click decides and emails the team: each button asks first (shell's [data-confirm]).
+    assert.match(panel, /name="decision" value="approve" data-confirm="Fund [^"]+\? The team is emailed straight away[^"]*"[^>]*>Fund</);
+    assert.match(panel, /name="decision" value="decline" data-confirm="Decline [^"]+\?[^"]*"[^>]*>Decline</);
     assert.match(panel, new RegExp(`href="/admin/board/applications/${app.id}">Open the full page`));
     assert.match(res.text, new RegExp(`href="/admin/board\\?app=${app.id}#application"[^>]*aria-current="true"`));
 
@@ -143,7 +144,7 @@ describe('Applications: chips, list and panel', () => {
     const work = await application(free.id, { kind: 'submission', team_size: null, requested_amount_usd: null, proposed_start: null, proposed_end: null });
     const w = await page(admin, `/admin/board?app=${work.id}`).expect(200);
     assert.match(w.text, /Finished work: no funding asked/);
-    assert.match(w.text, /name="decision" value="approve">Accept</);
+    assert.match(w.text, /name="decision" value="approve" data-confirm="Accept [^"]+"[^>]*>Accept</);
 
     // A missing application: the list still shows, with a plain line in the panel.
     const gone = await page(admin, '/admin/board?app=99999999').expect(200);
