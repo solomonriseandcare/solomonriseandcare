@@ -487,6 +487,47 @@ describe('the Website section after the release check', () => {
   // The framing fields as the page posts them for the saved cover.
   const framingFields = (x, y, wasX, wasY) => ({ coverMediaId: cover, coverFramingSent: '1', coverFramingFor: cover, coverFocalX: x, coverFocalY: y, coverFocalXWas: wasX, coverFocalYWas: wasY });
 
+  test('the page carries the framing as drawn, beside the numbers', async () => {
+    await db('media').where({ id: cover }).update({ focal_x: 25, focal_y: 75 });
+    const html = (await page(people.admin, `/admin/projects/${project.id}`).expect(200)).text;
+    assert.match(html, /name="coverFocalXWas" value="25" data-focal-was="x"/);
+    assert.match(html, /name="coverFocalYWas" value="75" data-focal-was="y"/);
+    await db('media').where({ id: cover }).update({ focal_x: null, focal_y: null });
+  });
+
+  test('a Save that leaves the framing alone keeps framing set elsewhere since the page was opened', async () => {
+    // The page was opened with the usual framing; someone frames the cover elsewhere.
+    await db('media').where({ id: cover }).update({ focal_x: 15, focal_y: 85 });
+    const res = await save({ summary: 'Only the summary changed.', ...framingFields('', '', '', '') });
+    assert.equal(res.status, 303, res.text?.slice(0, 300));
+    assert.deepEqual(await focal(cover), [15, 85], 'the framing set elsewhere is kept');
+    assert.equal(await db('audit_log').where({ action: 'media.update', entity_id: cover }).whereRaw("reason = 'Framing set on a project page'").first('id'), undefined, 'nothing recorded as this person’s framing');
+  });
+
+  test('a Save that changes the framing over a framing set elsewhere is refused as stale; nothing is saved', async () => {
+    const before = await fresh();
+    // Drawn as 15/85 … but someone set 40/40 meanwhile.
+    await db('media').where({ id: cover }).update({ focal_x: 40, focal_y: 40 });
+    const res = await save({ summary: 'Should not stick.', ...framingFields('30', '70', '15', '85') });
+    assert.equal(res.status, 409);
+    assert.match(res.text, /Someone else saved this project while you were working/);
+    assert.match(res.text, /id="proj-framing-error">Someone else changed this picture’s framing while you were working. Reload the page to see it.</);
+    assert.deepEqual(await focal(cover), [40, 40]);
+    assert.equal((await fresh()).updated_at.getTime(), before.updated_at.getTime(), 'nothing else saved either');
+    // Typed and drawn framing stay on the page for the person to see.
+    assert.match(res.text, /id="proj-focal-x"[^>]*value="30"/);
+    assert.match(res.text, /name="coverFocalXWas" value="15"/);
+  });
+
+  test('a changed framing over the framing the page drew is saved', async () => {
+    const res = await save(framingFields('30', '70', '40', '40'));
+    assert.equal(res.status, 303);
+    assert.deepEqual(await focal(cover), [30, 70]);
+    // Back to the usual framing, drawn as 30/70.
+    assert.equal((await save(framingFields('', '', '30', '70'))).status, 303);
+    assert.deepEqual(await focal(cover), [null, null]);
+  });
+
   test('framing numbers out of range, fractions and words are refused in plain words', async () => {
     for (const bad of ['150', '-5', '12.5', 'abc', '1e9']) {
       const res = await save(framingFields(bad, '50', '', ''));

@@ -375,4 +375,50 @@ describe('Projects on the website: the picture each project’s cards show', () 
     // Viewers can't (the whole form needs website.publish).
     await post(people.viewer, row(p, { framingFor: picture, focalX: '20', focalY: '20' })).expect(403);
   });
+
+  // Verification fixes (lane C, 2026-12-02): every row posts its framing, so a Save
+  // must not put the framing the screen was opened with back over framing set since.
+  test('the screen carries the framing as drawn; a row not reframed keeps framing set elsewhere since', async () => {
+    await db('media').where({ id: picture }).update({ focal_x: 25, focal_y: 75 });
+    let p = await listed();
+    const screen = (await send(people.editor, 'get', '/admin/website?page=projects').expect(200)).text;
+    assert.match(screen, new RegExp(`name="rows\\[${p.id}\\]\\[focalXWas\\]" value="25"`));
+    assert.match(screen, new RegExp(`name="rows\\[${p.id}\\]\\[focalYWas\\]" value="75"`));
+    const loaded = { framingFor: picture, focalX: '25', focalY: '75', focalXWas: '25', focalYWas: '75' };
+    // Someone frames the picture elsewhere after the screen was opened …
+    await db('media').where({ id: picture }).update({ focal_x: 60, focal_y: 10 });
+    const audits = await db('audit_log').where({ action: 'media.update', entity_id: picture }).count({ n: '*' }).first();
+    // … and this screen is saved with only the card text changed on that row.
+    p = await listed();
+    await post(people.editor, row({ ...p, cardText: 'A new classroom for Gizo.' }, loaded)).expect(303);
+    assert.deepEqual(Object.values(await db('media').where({ id: picture }).first('focal_x', 'focal_y')), [60, 10], 'the framing set elsewhere is kept');
+    assert.deepEqual(await db('audit_log').where({ action: 'media.update', entity_id: picture }).count({ n: '*' }).first(), audits, 'nothing recorded as this person’s framing');
+    // The usual framing drawn, untouched, over a framing set since: kept too.
+    p = await listed();
+    await post(people.editor, row(p, { framingFor: picture, focalX: '', focalY: '', focalXWas: '', focalYWas: '' })).expect(303);
+    assert.deepEqual(Object.values(await db('media').where({ id: picture }).first('focal_x', 'focal_y')), [60, 10]);
+  });
+
+  test('a row reframed here over framing set elsewhere is refused as stale; reframed over the framing drawn, it is saved', async () => {
+    let p = await listed();
+    // Drawn as 25/75, reframed to 40/40 here; the picture is 60/10 now.
+    const bad = await post(people.editor, row(p, { framingFor: picture, focalX: '40', focalY: '40', focalXWas: '25', focalYWas: '75' })).expect(422);
+    assert.match(bad.text, /Someone changed the framing of Cards [^<]*’s picture while you were working. Reload to see it./);
+    assert.deepEqual(Object.values(await db('media').where({ id: picture }).first('focal_x', 'focal_y')), [60, 10], 'nothing saved');
+    // The refused page keeps what was typed and what was drawn on that row.
+    assert.match(bad.text, new RegExp(`name="rows\\[${p.id}\\]\\[focalX\\]" value="40"`));
+    assert.match(bad.text, new RegExp(`name="rows\\[${p.id}\\]\\[focalXWas\\]" value="25"`));
+    // Reframed over the framing the screen drew: saved.
+    p = await listed();
+    await post(people.editor, row(p, { framingFor: picture, focalX: '40', focalY: '40', focalXWas: '60', focalYWas: '10' })).expect(303);
+    assert.deepEqual(Object.values(await db('media').where({ id: picture }).first('focal_x', 'focal_y')), [40, 40]);
+    // And the service refuses it too, when the framing changed between the check and the save.
+    const { saveProjectWebsite } = await import('../../src/services/project-website.js');
+    const user = { id: people.admin.id, roles: ['admin'] };
+    await assert.rejects(
+      saveProjectWebsite(p.id, { framing: { mediaId: picture, focalX: 5, focalY: 5, expected: { x: 60, y: 10 } } }, { user }),
+      (err) => err.status === 409 && /Someone changed the framing of/.test(err.message),
+    );
+    assert.deepEqual(Object.values(await db('media').where({ id: picture }).first('focal_x', 'focal_y')), [40, 40]);
+  });
 });

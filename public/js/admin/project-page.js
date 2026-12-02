@@ -434,6 +434,11 @@ function initCover(form) {
     const fy = num(radio.dataset.focalY);
     framing.dataset.coverFraming = id;
     if (forInput) forInput.value = id;
+    // The framing as drawn for this picture: the Save frames it only if it is changed.
+    const wasX = framing.querySelector('[data-focal-was="x"]');
+    const wasY = framing.querySelector('[data-focal-was="y"]');
+    if (wasX) wasX.value = fx == null ? '' : String(fx);
+    if (wasY) wasY.value = fy == null ? '' : String(fy);
     const src = radio.dataset.src || `/media/${encodeURIComponent(id)}?size=thumb`;
     if (framing.framing) framing.framing.setSource(src, fx, fy);
     else {

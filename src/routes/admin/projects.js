@@ -170,8 +170,12 @@ function valuesFrom(page, body) {
     // No radio posted (none was checked): the Save kept the saved cover, so the page
     // shows it again; "No cover" ('' or 'none') stays chosen.
     coverMediaId: f.coverMediaId === undefined ? (page.website.coverId ?? '') : f.coverMediaId === 'none' ? '' : (f.coverMediaId ?? ''),
-    coverFocalX: f.coverFocalX ?? '',
-    coverFocalY: f.coverFocalY ?? '',
+    // The framing typed, and the framing the page first drew (kept so the next Save
+    // still tells a reframe from an untouched picture), only while they belong to the
+    // picture chosen; else the chosen picture's own framing is drawn afresh.
+    ...(f.coverFramingFor == null || f.coverFramingFor === f.coverMediaId
+      ? { coverFocalX: f.coverFocalX ?? '', coverFocalY: f.coverFocalY ?? '', coverFocalXWas: f.coverFocalXWas, coverFocalYWas: f.coverFocalYWas }
+      : {}),
   };
 }
 
@@ -246,7 +250,11 @@ router.post('/projects/:id', canEdit, async (req, res, next) => {
       return renderPage(req, res, {
         projectId,
         body: { ...req.body, expectedUpdatedAt: req.body.expectedUpdatedAt },
-        errors: { _form: 'Someone else saved this project while you were working. Your changes are below and were not saved. Reload to see theirs.' },
+        errors: {
+          _form: 'Someone else saved this project while you were working. Your changes are below and were not saved. Reload to see theirs.',
+          // The cover's framing, set elsewhere since the page was opened: said by it.
+          ...(err.details?.field === 'coverFocalX' ? { coverFocalX: err.message } : {}),
+        },
         status: 409,
         stale: true,
       });
