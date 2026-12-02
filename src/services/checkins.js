@@ -30,7 +30,9 @@
 //   may be the "day 0" check-in the same Save just wrote for a check-in it added: a new
 //   project's page adds several in one Save). And a
 //   check-in newly added to the plan also gets a date that falls today (a "day 0"
-//   milestone added on the day the project starts): nothing else can hold that day.
+//   milestone added on the day the project starts): nothing else can hold that day. So
+//   does a one-time check-in an edit leaves on today (a repeating one made one-time, or
+//   one with no open check-in to move, see below), or it would never be asked.
 //
 // * Editing a rule. What a check-in asks for (kind, photos, numbers, report), when it
 //   turns overdue and how it counts toward completion are read from the rule row it
@@ -496,7 +498,8 @@ const reportedSql = (alias) =>
  * @param {number} projectId
  * @param {{trx?: object, backfill?: boolean, todayForRuleId?: number|null}} [opts]
  *   backfill: also write past dates, if the project has none before today yet (a plan
- *   set up for the first time); todayForRuleId: a rule just added, which may also get today
+ *   set up for the first time); todayForRuleId: a rule just added, or one an edit leaves
+ *   one-time on today, which may also get today
  * @returns {Promise<number>} check-ins written
  */
 export async function generateForProject(projectId, { trx, backfill = false, todayForRuleId = null } = {}) {
@@ -1068,7 +1071,14 @@ async function updateProjectRuleIn(t, ruleId, input, { expectedUpdatedAt } = {})
   // new milestone, so they go as off the schedule.
   if (wasOnce && !kindChanged) await redateOnceCheckins(t, { ruleId });
   await removeUnscheduledFuture(t, { ruleId });
-  await generateForProject(project.id, { trx: t });
+  // A one-time check-in the edit leaves on today is asked today, as a new one is
+  // (createProjectRuleIn): the generator writes upcoming days only, a repeating rule's
+  // check-ins up to today stay on its earlier version, and there may be no open one to
+  // move (more than 60 days ahead, or skipped). The generator still writes it only
+  // while the rule has no open or sent check-in, so an open one just moved here stays
+  // the only one.
+  const onceToday = fields.schedule === 'once' && isoPlusDays(updated.start_date, fields.firstDueOffsetDays) === today;
+  await generateForProject(project.id, { trx: t, todayForRuleId: onceToday ? ruleId : null });
   const snapAfter = await snapshot(t, { ruleIds: [ruleId, earlierVersionId].filter(Boolean), openOnce: true });
   const rule = ruleFromDb(updated, metricIds);
   return {

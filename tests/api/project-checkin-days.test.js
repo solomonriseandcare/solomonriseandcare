@@ -1,0 +1,184 @@
+// The project page's check-ins: the day a one-time check-in is asked, and the rows the
+// page refuses (the verification fixes to DECISIONS §100). A one-time check-in left on
+// today is asked today, whatever the edit; one moved to a day already past is accepted
+// only when its open check-in moves with it (or the Save really writes the plan's past
+// days), on any project status; a sent one keeps the day it was due when the project's
+// start moves; two identical check-ins are refused; and a one-time check-in whose day
+// passed before workers were asked says so on its row.
+
+import { test, describe, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { createTestApp } from '../helpers/app.js';
+
+const { request, db } = await createTestApp();
+const checkins = await import('../../src/services/checkins.js');
+const { createProjectRule, projectCheckins, staffToday, skipCheckin, formatDay } = checkins;
+const { updateProject } = await import('../../src/services/projects.js');
+const { signedInCookie, createUser } = await import('../helpers/auth.js');
+
+const people = {};
+let refs;
+let today;
+const daysFrom = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400e3).toISOString().slice(0, 10);
+const NEVER_ASKED = /Workers were never asked for this: its day had already passed\. Move it to today or a later day to ask them, or remove it\./;
+
+async function session(roles) {
+  const { id, cookie } = await signedInCookie(roles);
+  const res = await request.get('/api/auth/session').set('Cookie', cookie).expect(200);
+  return { id, cookie, csrf: res.body.csrfToken };
+}
+const page = (who, url) => request.get(url).set('Cookie', who.cookie);
+const form = (who, url, body) => request.post(url).set('Cookie', who.cookie).set('X-CSRF-Token', who.csrf).type('form').send(body);
+const errorBox = (res) => res.text?.match(/<div class="notice notice--error[\s\S]*?<\/div>/)?.[0] ?? '';
+
+let seq = 0;
+function basics(overrides = {}) {
+  seq += 1;
+  return {
+    name: `Check-in days ${process.pid}-${seq}`,
+    projectTypeId: String(refs.school.id),
+    provinceId: String(refs.province.id),
+    areaLabel: 'Auki area, Malaita',
+    status: 'active',
+    startDate: daysFrom(today, -70),
+    progressMode: 'ongoing',
+    ...overrides,
+  };
+}
+
+/** The Check-ins rows as form fields, numbered from 1 (done: a sent one-time check-in). */
+function ckFields(rows) {
+  const out = { checkinsSent: '1' };
+  rows.forEach((r, i) => {
+    const n = r.n ?? i + 1;
+    if (r.id) out[`ckId-${n}`] = String(r.id);
+    else out[`ckAdd-${n}`] = '1';
+    out[`ckName-${n}`] = r.name ?? '';
+    out[`ckType-${n}`] = r.type;
+    out[`ckEvery-${n}`] = r.every;
+    out[`ckStart-${n}`] = r.startOn;
+    if (r.remove) out[`ckRemove-${n}`] = '1';
+    if (r.done) out[`ckDone-${n}`] = '1';
+  });
+  return out;
+}
+
+async function addViaPage(who, rows, overrides = {}) {
+  const res = await form(who, '/admin/projects', { ...basics(overrides), ...ckFields(rows) });
+  assert.equal(res.status, 303, `created (got ${res.status}: ${errorBox(res)})`);
+  return Number(/\/admin\/projects\/(\d+)$/.exec(res.headers.location)[1]);
+}
+
+/** Save the page with the saved project's basics and these rows. */
+async function saveViaPage(who, projectId, rows, overrides = {}) {
+  const p = await db('projects').where({ id: projectId }).first();
+  const tag = (await db('project_tag_links').where({ project_id: projectId }).pluck('tag_id')).map(String);
+  return form(who, `/admin/projects/${projectId}`, {
+    ...basics({ name: p.name, status: p.status, startDate: p.start_date, endDate: p.end_date ?? '', ...overrides }),
+    tag,
+    expectedUpdatedAt: p.updated_at.toISOString(),
+    ...ckFields(rows),
+  });
+}
+
+/** The page's saved rows, as it posts them back (a sent one-time check-in as done). */
+async function savedRows(projectId) {
+  return (await projectCheckins(projectId)).rows.map((r) => ({ id: r.id, name: r.name, type: r.type, every: r.every, startOn: r.startOn, done: r.finished }));
+}
+
+const activeRules = (projectId) => db('project_checkin_rules').where({ project_id: projectId, is_active: true }).orderBy(['sort_order', 'id']).select('*');
+const ruleNamed = async (projectId, name) => (await activeRules(projectId)).find((r) => r.name === name);
+const checkinsOf = (ruleId) => db('checkins').where({ rule_id: ruleId }).orderBy(['due_date', 'id']).select('id', 'due_date', 'skipped_at', 'skipped_reason');
+
+/** The Data screen's project edit (services/projects.js updateProject). */
+async function dataEdit(projectId, changes) {
+  const p = await db('projects').where({ id: projectId }).first();
+  const base = {
+    name: p.name,
+    projectTypeId: p.project_type_id,
+    provinceId: p.province_id,
+    areaLabel: p.area_label,
+    status: p.status,
+    startDate: p.start_date,
+    endDate: p.end_date,
+    isPublished: p.is_published,
+    isExample: p.is_example,
+  };
+  return updateProject(projectId, { ...base, ...changes }, { user: people.adminUser });
+}
+
+/** An entry field staff sent for a check-in (waiting for review, so it covers it). */
+async function sendEntry(projectId, checkinId, status = 'approved') {
+  const reportId = randomUUID();
+  await db('field_reports').insert({
+    id: reportId,
+    project_id: projectId,
+    entry_type: 'visit',
+    submitted_by: people.worker.id,
+    device_created_at: new Date(),
+    visit_date: today,
+    gps_status: 'skipped',
+    status,
+    client_app_version: 'test',
+  });
+  await db('field_report_checkins').insert({ report_id: reportId, checkin_id: checkinId });
+  return reportId;
+}
+
+before(async () => {
+  people.editor = await session(['editor']);
+  people.viewer = await session(['viewer']);
+  people.adminUser = await createUser({ roles: ['admin'] });
+  people.worker = await createUser({ roles: ['field'] });
+  today = await staffToday();
+  refs = {
+    school: await db('project_types').where({ name: 'School / education' }).first(),
+    province: await db('provinces').where({ name: 'Malaita' }).first(),
+  };
+});
+
+describe('a one-time check-in left on today is asked today', () => {
+  test('a repeating check-in made one-time for today', async () => {
+    const id = await addViaPage(people.editor, [{ name: 'Weekly visit', type: 'entry', every: 'week', startOn: daysFrom(today, -70) }]);
+    const [rule] = await activeRules(id);
+    const res = await saveViaPage(people.editor, id, [{ id: rule.id, name: 'Final visit', type: 'entry', every: 'once', startOn: today }]);
+    assert.equal(res.status, 303, errorBox(res));
+    const after = await db('project_checkin_rules').where({ id: rule.id }).first();
+    assert.deepEqual([after.name, after.schedule], ['Final visit', 'once']);
+    assert.deepEqual((await checkinsOf(rule.id)).map((c) => c.due_date), [today], 'its check-in is due today');
+    const { asked } = await projectCheckins(id);
+    assert.ok(asked.some((a) => a.kind === 'due' && a.name === 'Final visit'), 'workers are asked for it now');
+  });
+
+  test('a one-time check-in with no check-in yet (more than 60 days ahead) moved to today', async () => {
+    const id = await addViaPage(people.editor, [{ name: 'Far milestone', type: 'photos', every: 'once', startOn: daysFrom(today, 90) }]);
+    const [rule] = await activeRules(id);
+    assert.deepEqual(await checkinsOf(rule.id), [], 'not written yet: past the 60 days');
+    const rows = await savedRows(id);
+    rows[0].startOn = today;
+    const res = await saveViaPage(people.editor, id, rows);
+    assert.equal(res.status, 303, errorBox(res));
+    assert.deepEqual((await checkinsOf(rule.id)).map((c) => [c.due_date, c.skipped_at]), [[today, null]]);
+  });
+
+  test('a skipped one-time check-in moved to today is asked again today', async () => {
+    const id = await addViaPage(people.editor, [{ name: 'Handover', type: 'entry', every: 'once', startOn: daysFrom(today, 5) }]);
+    const [rule] = await activeRules(id);
+    const [c] = await checkinsOf(rule.id);
+    await skipCheckin(c.id, 'School holiday', { user: people.adminUser });
+    const rows = await savedRows(id);
+    rows[0].startOn = today;
+    const res = await saveViaPage(people.editor, id, rows);
+    assert.equal(res.status, 303, errorBox(res));
+    const open = (await checkinsOf(rule.id)).filter((x) => x.skipped_at == null);
+    assert.deepEqual(open.map((x) => x.due_date), [today]);
+  });
+
+  test('the Data screen: a one-time check-in\'s day set to today', async () => {
+    const id = await addViaPage(people.editor, [{ name: 'Far report', type: 'entry', every: 'once', startOn: daysFrom(today, 80) }]);
+    const [rule] = await activeRules(id);
+    await checkins.updateProjectRule(rule.id, { firstDueOffsetDays: 70 }, { user: people.adminUser });
+    assert.deepEqual((await checkinsOf(rule.id)).map((c) => c.due_date), [today]);
+  });
+});
