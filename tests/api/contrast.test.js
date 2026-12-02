@@ -1503,7 +1503,7 @@ test('the field app screens app.js draws: every colour pair, focus ring and fiel
 });
 
 test('rules no rendered page uses are still checked when they carry both colours (or are field app text), and nothing went unread', async (t) => {
-  const stateless = [...allAuthorRefs].filter((r) => !usedRefs.has(r) && /^(public\/)?(css\/(site|admin|editor)|field\/field)\.css$/.test(r.rule.file));
+  const stateless = [...allAuthorRefs].filter((r) => !usedRefs.has(r) && /^(public\/)?(css\/(site|admin|editor)|field\/(field|satmap))\.css$/.test(r.rule.file));
   const own = [];
   const unplaced = new Set();
   // The field app's screens are drawn by ui.js, so its text-only rules never meet a
