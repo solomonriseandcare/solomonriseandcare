@@ -14,7 +14,7 @@ import { ZodError } from 'zod';
 import { requireCan } from '../../middleware/auth.js';
 import { can } from '../../middleware/roles.js';
 import { HttpError } from '../../middleware/errors.js';
-import { listReviewCards, parseReviewForm, reviewCardsForProject, reviewEntry, REVIEW_STATUSES } from '../../services/review.js';
+import { listReviewCards, parseReviewForm, projectsAttention, reviewCardsForProject, reviewEntry, REVIEW_STATUSES } from '../../services/review.js';
 import { sendBack } from '../../services/reports.js';
 import { consentChoiceLabel, createConsent } from '../../services/consent.js';
 import { listAllStories } from '../../services/stories.js';
@@ -51,7 +51,8 @@ router.get('/projects/review', canView, async (req, res) => {
   return render(res, 'review/index', {
     title: 'To review',
     guideAnchor: 'approving-a-field-entry',
-    tabs: projectTabs(list.counts, { showReview: true }),
+    // Tab counts are the badge's: only for the people who can act on them (viewers none).
+    tabs: projectTabs(await projectsAttention(req.user), { showReview: true }),
     canAddProject: can(req.user, 'projects.edit'),
     cards: list.cards,
     total: list.total,

@@ -13,7 +13,7 @@ import { HttpError } from '../../middleware/errors.js';
 import db from '../../db.js';
 import { listAllStories, setStoryOnWebsite } from '../../services/stories.js';
 import { confirmFieldStory } from '../../services/reports.js';
-import { countsForTabs, fieldStoryToConfirm, parseReviewForm } from '../../services/review.js';
+import { fieldStoryToConfirm, parseReviewForm, projectsAttention } from '../../services/review.js';
 import { staffToday } from '../../services/checkins.js';
 import { flash, formErrors, hasPageHeader, isUserFacing, projectTabs, safeBack } from '../../admin/review-helpers.js';
 
@@ -36,7 +36,7 @@ router.get('/projects/stories', canView, async (req, res) => {
   const projectId = projectIdOf(req.query.project);
   const [rows, counts, projects] = await Promise.all([
     listAllStories({ projectId }, { user: req.user }),
-    countsForTabs(),
+    projectsAttention(req.user),
     db('projects').orderByRaw('lower(name), id').select('id', 'name'),
   ]);
   return render(res, 'stories/index', {

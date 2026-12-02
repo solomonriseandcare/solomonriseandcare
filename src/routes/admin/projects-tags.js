@@ -21,7 +21,7 @@ import {
   setIndicatorOnWebsite,
   updateIndicator,
 } from '../../services/metrics.js';
-import { countsForTabs } from '../../services/review.js';
+import { projectsAttention } from '../../services/review.js';
 import LEGACY from '../../admin/redirects/projects-review.js';
 import { firstMessage, flash, formErrors, hasPageHeader, isUserFacing, projectTabs, registerLegacyRows } from '../../admin/review-helpers.js';
 
@@ -43,7 +43,7 @@ function render(res, view, locals) {
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 router.get('/projects/tags', canView, async (req, res) => {
-  const [tags, indicators, counts] = await Promise.all([listTags({ includeRetired: true }), listIndicators(), countsForTabs()]);
+  const [tags, indicators, counts] = await Promise.all([listTags({ includeRetired: true }), listIndicators(), projectsAttention(req.user)]);
   return render(res, 'catalog/index', {
     title: 'Tags & indicators',
     guideAnchor: 'tags-and-indicators',
