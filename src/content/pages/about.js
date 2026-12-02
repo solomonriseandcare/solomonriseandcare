@@ -169,7 +169,7 @@ export const blocks = [
     default: 'Partners will be listed here once they agree to be named.',
     maxLength: 200,
     required: true,
-    help: 'Visitors don’t see this section until a partner is listed. Partners appear here only after they give permission, from their record in Contacts.',
+    help: 'Visitors don’t see this section until a partner is listed. Add partners in Website → About: name, logo and website.',
   },
 
   heading({ key: 'about.facts.heading', page: PAGE, section: 'Organization details', text: 'Organization details' }),
@@ -205,6 +205,21 @@ export const lists = [
       { name: 'name', label: 'Name', type: 'text', maxLength: 120, required: true },
       { name: 'role', label: 'Role', type: 'text', maxLength: 120, required: true, help: 'For example, "Board chair".' },
       { name: 'photo', label: 'Photo', type: 'image', help: 'Optional. Use a photo the person has agreed to share.' },
+    ],
+  },
+  // Current partners are About's own list (brief §2.4, §3), edited in Website → About.
+  // The CRM no longer feeds them; the first boot of this code copies the CRM's
+  // show_as_partner rows in once (src/content/first-values.js).
+  {
+    key: 'about.partners.items',
+    page: PAGE,
+    label: 'Current partners',
+    maxItems: 40,
+    emptyKey: 'about.partners.empty',
+    fields: [
+      { name: 'name', label: 'Partner’s name', type: 'text', maxLength: 120, required: true },
+      { name: 'logo', label: 'Logo', type: 'image', help: 'Optional. Their name is shown beside it, so screen readers skip the logo.' },
+      { name: 'website', label: 'Website', type: 'text', maxLength: 300, format: 'url', help: 'Optional. Their website, starting with https://' },
     ],
   },
 ];

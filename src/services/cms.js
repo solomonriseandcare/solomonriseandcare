@@ -103,6 +103,41 @@ export function safeHref(href) {
   return null;
 }
 
+/**
+ * Website editor (DECISIONS "Website editor"): is a text with a registry `format` a
+ * proper web address? null when fine, else the message. '' is fine (they are optional).
+ *   url        a partner's website: http(s) only, and safe to put in an href
+ *   https_url  the Donate page's "Give online" address: https only
+ * @param {'url'|'https_url'|null|undefined} format
+ * @param {unknown} value
+ * @returns {string|null}
+ */
+export function checkFormat(format, value) {
+  const v = String(value ?? '').trim();
+  if (!format || !v) return null;
+  if (format === 'url') {
+    return EXTERNAL.test(v) && safeHref(v) ? null : 'Use a full web address starting with https:// (or http://).';
+  }
+  if (format === 'https_url') return httpsHref(v) ? null : 'Use a full web address starting with https://. Leave it empty to hide the button.';
+  return null;
+}
+
+/**
+ * A safe https href, or null: the Donate page's "Give online" button is the one place
+ * this site sends people to pay, so anything else (http, javascript:, a bad URL) hides it.
+ * @param {unknown} value
+ * @returns {string|null}
+ */
+export function httpsHref(value) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  const v = value.trim();
+  try {
+    return new URL(v).protocol === 'https:' ? safeHref(v) : null;
+  } catch {
+    return null;
+  }
+}
+
 // §8.2 allowlist for formatted text. Protocol-relative links ("//host") are refused so
 // every external destination is explicit and gets rel="noopener".
 const RICH_OPTIONS = {
@@ -212,6 +247,7 @@ export function declarationFor(key) {
     maxLength: field.maxLength,
     required: field.required,
     help: field.help,
+    format: field.format ?? null,
     placeholder: false,
     listKey: list.key,
     itemId: Number(m[2]),
@@ -568,6 +604,21 @@ function staticVariants(src) {
  * to the last cached snapshot, then to the registry defaults.
  * @param {import('express').Request|null} req
  */
+/**
+ * The editor part a key belongs to: its list (an item's field, or the list's empty
+ * sentence), else its registry page and section.
+ * @param {string} key
+ * @returns {{id: string, label: string}}
+ */
+export function partOf(key) {
+  const m = LIST_ITEM_KEY.exec(key);
+  const list = (m && LISTS_BY_KEY.get(m[1])) ?? EMPTY_KEY_LIST.get(key);
+  if (list) return { id: `list:${list.key}`, label: list.label };
+  const d = declarationFor(key);
+  return { id: `section:${d.page}|${d.section}`, label: d.section };
+}
+const EMPTY_KEY_LIST = new Map(LISTS.filter((l) => l.emptyKey).map((l) => [l.emptyKey, l]));
+
 export function helpersFor(req) {
   const mode = cmsMode(req);
   const editing = mode === 'edit';
@@ -662,6 +713,13 @@ export function helpersFor(req) {
     const out = { 'data-cms-key': key };
     if (r.isPlaceholder) out['data-cms-placeholder'] = true;
     if (r.isDraft) out['data-cms-draft'] = true;
+    // Website editor parts (DECISIONS "Website editor"): one part = one registry
+    // section or one list. Edit and preview only, so public pages are unchanged.
+    if (showDrafts) {
+      const part = partOf(key);
+      out['data-cms-part'] = part.id;
+      out['data-cms-part-label'] = part.label;
+    }
     if (editing) {
       out['data-cms-type'] = r.decl.type;
       out['data-cms-label'] = r.decl.label;
@@ -823,6 +881,16 @@ export function helpersFor(req) {
      */
     framed(mediaId, base = '') {
       return framingClass(base || undefined, (mediaId && snap.mediaFocal?.get(mediaId)) || {}) ?? '';
+    },
+
+    /**
+     * A text block holding a web address (a partner's website), as a safe href, or
+     * null when it is empty or not a proper http(s) address. Output with <%= %>.
+     * @param {string} key
+     */
+    webHref(key) {
+      const v = String(value(key) ?? '').trim();
+      return v && checkFormat('url', v) === null ? safeHref(v) : null;
     },
 
     /** True while the block still holds its "needs SRCA content" placeholder (§8.8). */
@@ -1097,11 +1165,43 @@ export async function syncRegistry() {
       logger.warn({ count: undeclared.length, keys: undeclared.slice(0, 20) }, 'CMS blocks in the database that no page declares any more');
     }
     const missing = REGISTRY.filter((b) => !existing.has(b.key));
-    const inserted = await insertBlocks(
-      trx,
-      missing.map((b) => ({ ...b, value: b.default })),
-      { publish: true, changeNote: STARTING_NOTE },
-    );
+    // First-sync imports (src/content/first-values.js): a block that takes its first
+    // value from where it used to live (the Give online link from Settings).
+    const firsts = await import('../content/first-values.js');
+    let imported = 0;
+    const plain = [];
+    for (const b of missing) {
+      const fn = firsts.FIRST_BLOCK_VALUES[b.key];
+      const value = fn ? await fn(trx) : undefined;
+      if (value === undefined) {
+        plain.push(b);
+        continue;
+      }
+      const n = await insertBlocks(trx, [{ ...b, value }], { publish: true, changeNote: firsts.IMPORT_NOTE_GIVING });
+      if (!n) continue;
+      imported += 1;
+      const row = await trx('content_blocks').where({ key: b.key }).first('id', 'published_version_id');
+      await audit(
+        null,
+        {
+          action: 'content.publish',
+          entityType: 'content_block',
+          entityId: row.id,
+          actorLabel: 'system',
+          reason: 'The online giving link moved from Settings to the Donate page.',
+          before: null,
+          after: auditSnapshot(row.published_version_id, 1, versionColumnsFor(b.type, value)),
+        },
+        trx,
+      );
+    }
+    const inserted =
+      imported +
+      (await insertBlocks(
+        trx,
+        plain.map((b) => ({ ...b, value: b.default })),
+        { publish: true, changeNote: STARTING_NOTE },
+      ));
     const refreshed = await refreshUntouched(trx);
 
     let updated = 0;
@@ -1146,10 +1246,38 @@ export async function syncRegistry() {
         await createItem(trx, l, created.id, values, { status: 'published', userId: null, changeNote: STARTING_NOTE });
         itemsInserted += 1;
       }
+      // First-sync import: a list that replaces another source (About's partners, from
+      // the CRM) starts with that source's rows, published, once.
+      const importer = firsts.FIRST_LIST_ITEMS[l.key];
+      for (const imp of importer ? await importer(trx) : []) {
+        const item = await createItem(trx, l, created.id, imp.values, { status: 'published', userId: null, changeNote: firsts.IMPORT_NOTE_PARTNERS });
+        const imageField = l.fields.find((f) => f.type === 'image');
+        if (imp.logoMediaId && imageField) {
+          const block = await trx('content_blocks').where({ key: `${item.key}.${imageField.name}` }).first('id');
+          const [v] = await trx('content_versions')
+            .insert({ block_id: block.id, version_no: 2, text_value: null, media_id: imp.logoMediaId, alt_text: null, decorative: true, href: null, created_by: null, change_note: firsts.IMPORT_NOTE_PARTNERS })
+            .returning(['id']);
+          await trx('content_blocks').where({ id: block.id }).update({ draft_version_id: v.id, published_version_id: v.id, published_at: trx.fn.now() });
+        }
+        await audit(
+          null,
+          {
+            action: 'content.list_item_add',
+            entityType: 'content_list_item',
+            entityId: item.id,
+            actorLabel: 'system',
+            reason: 'Partners moved from the CRM to About’s own list.',
+            after: { list: l.key, status: 'published', from: imp.from },
+          },
+          trx,
+        );
+        itemsInserted += 1;
+        imported += 1;
+      }
     }
-    return { inserted, updated, refreshed, listsInserted, itemsInserted };
+    return { inserted, updated, refreshed, listsInserted, itemsInserted, imported };
   });
-  if (result.inserted || result.updated || result.refreshed || result.listsInserted) clearCache();
+  if (result.inserted || result.updated || result.refreshed || result.listsInserted || result.imported) clearCache();
   return result;
 }
 

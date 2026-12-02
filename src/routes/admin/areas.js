@@ -111,17 +111,6 @@ export const ADMIN_AREAS = Object.freeze(
       soon: 'Read the updates field staff send from their phones, check their photos and consent, and approve them, ask for changes or reject them.',
     },
     {
-      // The one map editor. Its home is Projects (the pins are projects' public
-      // locations); Website's menu links to the same screen for the Home page's tour.
-      key: 'map',
-      label: 'Map & featured projects',
-      href: '/admin/map',
-      capability: 'website.view',
-      section: 'projects',
-      guide: 'featuring-projects-on-the-home-page-map',
-      soon: 'Choose which projects appear on the home page map, place their pins, and set the order of the tour.',
-    },
-    {
       key: 'website',
       label: 'Website',
       href: '/admin/website',
@@ -129,15 +118,6 @@ export const ADMIN_AREAS = Object.freeze(
       section: 'website',
       guide: 'publishing-an-update',
       soon: 'Change the words, images and buttons on every page of the public website, preview your changes, publish them, and go back to an earlier version.',
-    },
-    {
-      key: 'media',
-      label: 'Photos & files',
-      href: '/admin/media',
-      capability: 'website.view',
-      section: 'website',
-      guide: 'publishing-an-update',
-      soon: 'Upload images and documents, describe them for people who cannot see them, and see where each one is used.',
     },
     {
       key: 'board',
@@ -266,7 +246,7 @@ export const ADMIN_SECTIONS = Object.freeze(
         { label: 'Check-ins due and overdue', href: '/admin/projects/checkins', capability: 'projects.view' },
         { label: 'Field entries', href: '/admin/entries', capability: 'entries.view' },
         { label: 'Progress', href: '/admin/projects/progress', capability: 'projects.view' },
-        { label: 'Map & featured projects', href: '/admin/map?from=projects', capability: 'website.view' },
+        { label: 'Projects on the website', href: '/admin/website?page=projects', capability: 'website.view' },
         { label: 'Numbers we count', href: '/admin/projects/numbers', capability: 'metrics.view', group: 'Set-up' },
         { label: 'Check-in plan templates', href: '/admin/projects/templates', capability: 'projects.view', group: 'Set-up' },
         { label: 'Project tags', href: '/admin/projects/tags', capability: 'projects.view', group: 'Set-up' },
@@ -279,21 +259,10 @@ export const ADMIN_SECTIONS = Object.freeze(
       key: 'website',
       label: 'Website',
       menu: [
-        { label: 'Live pages', href: '/admin/website', capability: 'website.view', group: 'Content' },
-        { label: 'Shared content', href: '/admin/website/shared', capability: 'website.view', group: 'Content' },
-        { label: 'Data-driven content', href: '/admin/website/data-driven', capability: 'website.view', group: 'Content' },
-        { label: 'Retired pages', href: '/admin/website/retired', capability: 'website.view', group: 'Content' },
-        { label: 'Edit visually', href: '/admin/website/edit', capability: 'website.view', group: 'Edit' },
-        // DECISIONS §62: the Home page's map tour is edited visually too, so it sits
-        // under Edit visually rather than with the site-wide settings.
-        { label: 'Home page map', href: '/admin/map?from=website', capability: 'website.view', group: 'Edit', sub: true },
-        { label: 'All text & images', href: '/admin/website/text', capability: 'website.view', group: 'Edit' },
-        { label: 'Changes to approve', href: '/admin/website/review', capability: 'website.approve', group: 'Edit' },
-        { label: 'Navigation & footer', href: '/admin/website/navigation', capability: 'website.view', group: 'Site-wide' },
-        { label: 'Emails', href: '/admin/website/emails', capability: 'website.view', group: 'Site-wide' },
-        { label: 'Brand', href: '/admin/website/brand', capability: 'website.view', group: 'Site-wide' },
-        { label: 'Documents', href: '/admin/website/documents', capability: 'website.view', group: 'Site-wide' },
-        { label: 'Photos & files', href: '/admin/media', capability: 'website.view', group: 'Site-wide' },
+        // One Website screen (brief §2.4, DECISIONS "Website editor"): its page list is
+        // inside the screen, so the section has no contextual menu. Emails (until
+        // Inquiries takes them) are linked from the foot of that page list.
+        { label: 'Website', href: '/admin/website', capability: 'website.view' },
       ],
     },
     {

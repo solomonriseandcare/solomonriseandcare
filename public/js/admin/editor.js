@@ -1,16 +1,19 @@
-// The website editor (§8.3): one set of controls for every block type, used by both
-// Website → Edit pages (the page in an iframe, controls in a side panel) and Website →
-// All text & images (the same controls opened in place, for keyboard users).
+// The Website editor (brief §2.4; DECISIONS "Website editor"): the client of the one
+// Website screen (src/views/admin/website/index.ejs).
 //
-//   BlockEditor   the controls for one block: text with a "42 of 60 characters"
-//                 counter, formatted text (Bold, Italic, Link, lists; paste cleaned),
-//                 image (library, upload, description or decorative), link (label and
-//                 a page or web address), plus autosave, Publish this change, Discard
-//                 draft and See earlier versions
-//   ListEditor    add, remove, drag or Move up / Move down, and each item's fields
-//   publishFlow   the summary before publishing ("3 changes on Home", §8.3), with the
-//                 §8.7 problems that block it and warnings that don't
-//   VisualEditor  the iframe, the overlay (editor-overlay.js), widths, the panel
+//   WebsiteEditor  the page in the frame (editor-overlay.js outlines its parts), the
+//                  toolbar ("N unpublished changes", Draft / Live, Preview, Publish)
+//                  and the side panel
+//   SectionEditor  one part of a page in the panel: every text and picture of that
+//                  section, the clicked one focused, updating the page as you type
+//   BlockEditor    the controls for one text or picture: text with a counter,
+//                  formatted text (Bold, Italic, List, Link), a picture (Upload a
+//                  picture, choose one already uploaded, its description, its framing)
+//   ListEditor     a list (partners, board members…): add, remove, Move up / Move down
+//                  or drag, and each item's fields
+//   publishFlow    the summary before publishing ("3 changes on About")
+// Edits are drafts: nothing reaches visitors until Publish. There is no approval
+// queue; Activity history keeps every change and can undo it.
 //
 // Every request goes to /api/admin/content and /api/admin/content-lists through
 // shell.js adminFetch (CSRF header, plain-language errors). The server is the
@@ -18,15 +21,17 @@
 
 import { adminFetch, confirmAction, toast } from './shell.js';
 import { attachOverlay } from './editor-overlay.js';
-import { openMediaPicker } from './media-picker.js';
+import { openMediaPicker, recentPictures } from './media-picker.js';
 import { uploadToLibrary } from './resize.js';
+import { framingPad } from './framing.js';
+import { PreviewDialog } from './editor-preview.js';
+import { DocumentsPanel } from './editor-documents.js';
 
 const DATA = JSON.parse(document.getElementById('site-editor-data')?.textContent || '{}');
 const API = '/api/admin/content';
 const LISTS_API = '/api/admin/content-lists';
 // Autosave waits for a pause in typing, well inside §8.3's "within 2 s".
 const SAVE_DELAY_MS = 800;
-const WIDTHS = { phone: 390, tablet: 820, desktop: 1280 };
 // Records whose cards carry numbers or dates worked out from field entries (§2.2); the
 // "can't be typed in" note is only true of these, not of documents, lookups or photos.
 const FIELD_DATA_SOURCES = new Set(['metric', 'project', 'business', 'pin', 'checkin', 'checkin_rule']);
@@ -59,8 +64,9 @@ function fill(el, ...kids) {
   el.replaceChildren(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
 }
 
+/** A registry page's name as the page list says it ("Privacy policy" → "Privacy"). */
 function pageLabel(name) {
-  return DATA.pages?.find((p) => p.name === name)?.label ?? name;
+  return DATA.views?.find((v) => v.registryPages?.[0] === name)?.label ?? name;
 }
 
 // ---------------------------------------------------------------------------------
@@ -88,52 +94,6 @@ async function write(from, url, opts) {
   const target = from?.isConnected ? from : document;
   target.dispatchEvent(new CustomEvent('cms:changed', { bubbles: true }));
   return out;
-}
-
-/**
- * How many changes a page's content holds that are not on the website, counted the
- * way the publish summary counts them (a new list item is one change, however many
- * fields it has), and how many of those were already sent for approval.
- * @param {{blocks: object[], lists: object[]}} data from GET /api/admin/content?page=
- * @param {string[]} [extraKeys] block keys the visual editor knows have drafts
- */
-function countChanges(data, extraKeys = []) {
-  const itemField = /\.\d+\.[a-z][a-z0-9_]*$/;
-  const own = new Set(data.blocks.filter((b) => b.hasDraft).map((b) => b.key));
-  for (const k of extraKeys) if (!itemField.test(k)) own.add(k);
-  let changes = own.size;
-  for (const l of data.lists) for (const it of l.items) changes += it.isDraft ? 1 : Object.values(it.fields).filter((f) => f?.hasDraft).length;
-  const waiting = data.blocks.filter((b) => b.hasDraft && b.approval).length;
-  return { changes, waiting };
-}
-
-/** Redraw a [data-publish-state] block (partials/admin/publish-state.ejs) for new counts. */
-function setPublishState(root, { changes, waiting = 0 }) {
-  if (!root) return;
-  const scope = root.dataset.publishScope || 'this page';
-  const status = root.querySelector('[data-publish-status]');
-  const button = root.querySelector('[data-publish-button]');
-  root.dataset.drafts = String(changes);
-  if (status) {
-    if (changes) {
-      fill(status,
-        h('span', { class: 'badge badge--waiting', text: 'Not published' }), ' ',
-        h('span', { text: `${plural(changes, 'change')} on ${scope} ${changes === 1 ? 'is' : 'are'} not on the website yet${waiting ? ` (${waiting} sent for approval)` : ''}.` }),
-      );
-    } else {
-      fill(status, h('span', { class: 'badge badge--ok', text: 'Up to date' }));
-    }
-  }
-  if (button) {
-    // If the button the person just used goes away, focus moves to the words that
-    // replace it rather than falling back to the top of the page.
-    const hadFocus = document.activeElement === button;
-    button.hidden = !changes;
-    if (hadFocus && !changes && status) {
-      status.tabIndex = -1;
-      status.focus();
-    }
-  }
 }
 
 function debounce(fn, ms) {
@@ -340,8 +300,8 @@ function summaryLine(summary) {
 }
 
 /**
- * Show the summary, then publish (or send for approval) on confirm.
- * @param {{page?: string, keys?: string[]}} target
+ * Show the summary, then publish on confirm.
+ * @param {{page?: string, pages?: string[], keys?: string[], lists?: string[]}} target
  * @param {{onShow?: (key: string) => void, onDone?: (result: object) => void}} [opts]
  */
 async function publishFlow(target, { onShow, onDone } = {}) {
@@ -356,16 +316,15 @@ async function publishFlow(target, { onShow, onDone } = {}) {
     toast('Nothing to publish: every change here is already on the website.', { type: 'info' });
     return;
   }
-  const sending = summary.sendForApproval;
   const title = publishDialog.querySelector('[data-publish-title]');
   const body = publishDialog.querySelector('[data-publish-body]');
   const confirm = publishDialog.querySelector('[data-publish-confirm]');
-  title.textContent = sending ? 'Send for approval' : 'Publish changes';
+  title.textContent = `Publish ${plural(summary.count, 'change')}?`;
   const problemList = summary.problems.length
     ? h(
         'div',
         { class: 'notice notice--error' },
-        h('p', { text: sending ? 'Fix these before sending:' : 'These must be fixed before you can publish:' }),
+        h('p', { text: 'These must be fixed before you can publish:' }),
         h(
           'ul',
           {},
@@ -405,20 +364,16 @@ async function publishFlow(target, { onShow, onDone } = {}) {
           'li',
           {},
           h('strong', { text: c.label }),
-          h('span', { class: 'publish-summary__where', text: c.kind === 'new_item' ? ` · ${pageLabel(c.page)}` : ` · ${pageLabel(c.page)}, ${c.section}` }),
+          h('span', { class: 'publish-summary__where', text: c.kind === 'new_item' ? ` · ${pageLabel(c.page)}` : ` · ${c.section}` }),
           c.after ? h('span', { class: 'publish-summary__after', text: c.after }) : null,
         ),
       ),
     ),
     problemList,
     warningList,
-    h('p', {
-      text: sending
-        ? `An admin reviews ${summary.count === 1 ? 'it and publishes it' : 'them and publishes them'}. The website does not change until then.`
-        : `${summary.count === 1 ? 'It appears' : 'They appear'} on the website straight away. You can go back to an earlier version at any time.`,
-    }),
+    h('p', { text: `${summary.count === 1 ? 'It appears' : 'They appear'} on the website straight away. Activity history can undo ${summary.count === 1 ? 'it' : 'them'}.` }),
   );
-  confirm.textContent = sending ? 'Send for approval' : 'Publish now';
+  confirm.textContent = 'Publish now';
   confirm.disabled = summary.problems.length > 0;
   const fresh = confirm.cloneNode(true);
   confirm.replaceWith(fresh);
@@ -427,8 +382,7 @@ async function publishFlow(target, { onShow, onDone } = {}) {
     try {
       const out = await write(document, `${API}/publish`, { method: 'POST', body: target });
       publishDialog.close();
-      if (out.sentForApproval) toast(`Sent ${plural(out.sentForApproval, 'change')} for approval. An admin will publish ${out.sentForApproval === 1 ? 'it' : 'them'}.`);
-      else toast(`Published ${plural(out.published, 'change')}. ${out.published === 1 ? 'It is' : 'They are'} on the website now.`);
+      toast(`Published: ${plural(out.published, 'change')} live on the website now.`);
       onDone?.(out);
     } catch (err) {
       fresh.disabled = false;
@@ -493,7 +447,7 @@ class BlockEditor {
     try {
       const { block } = await this.inflight;
       this.block = block;
-      this.setStatus(block.hasDraft ? 'Draft saved' : 'Saved: this is the same as the website', 'ok');
+      this.setStatus(block.hasDraft ? 'Saved as a draft' : 'Saved: the same as the website', 'ok');
       this.refreshMeta();
       this.opts.onSaved?.(block);
     } catch (err) {
@@ -537,13 +491,12 @@ class BlockEditor {
     const where = b.list ? `${pageLabel(b.page)} · ${b.list.label}` : `${pageLabel(b.page)} · ${b.section}`;
     fill(this.host,
       h(`h${level}`, { id: this.headingId, class: 'editor-block__title', tabindex: -1, text: b.label }),
-      h('p', { class: 'editor-block__where', text: where }),
+      this.opts.compact ? null : h('p', { class: 'editor-block__where', text: where }),
       b.help ? h('p', { class: 'field__help', text: b.help }) : null,
       this.metaEl,
       this.controls(),
       this.statusEl,
       this.actions(),
-      this.versionsEl,
     );
     this.refreshMeta();
   }
@@ -552,72 +505,36 @@ class BlockEditor {
     const b = this.block;
     const badges = [];
     if (b.isPlaceholder) badges.push(h('span', { class: 'badge badge--needs', text: 'Needs SRCA content' }));
-    if (b.hasDraft) badges.push(h('span', { class: 'badge badge--waiting', text: 'Draft: not on the website yet' }));
-    else if (b.live) badges.push(h('span', { class: 'badge badge--ok', text: 'Same as the website' }));
+    if (b.hasDraft) badges.push(h('span', { class: 'badge badge--waiting', text: 'Unpublished change' }));
     if (b.list?.itemStatus === 'draft') badges.push(h('span', { class: 'badge badge--waiting', text: 'New item: not on the website yet' }));
     const notes = [];
     if (b.isPlaceholder) notes.push(h('p', { class: 'field__help', text: 'Until SRCA writes its own words here, visitors see a neutral sentence such as “Details will be published here soon.”' }));
-    if (b.approval) {
-      notes.push(
-        h(
-          'p',
-          { class: 'notice notice--warning' },
-          `Sent for approval ${formatWhen(b.approval.requestedAt)}${b.approval.requestedBy ? ` by ${b.approval.requestedBy}` : ''}. An admin will publish it.`,
-          b.approval.changedSince ? ' It was changed after it was sent; the admin sees the newest version.' : '',
-        ),
-      );
-    } else if (b.sentBackNote) {
-      notes.push(h('div', { class: 'notice notice--warning' }, h('p', {}, h('strong', { text: 'An admin sent this back: ' }), b.sentBackNote)));
-    }
     fill(this.metaEl, badges.length ? h('p', { class: 'editor-badges' }, badges) : '', ...notes);
     if (this.discardBtn) this.discardBtn.hidden = !b.hasDraft;
-    if (this.publishBtn) this.publishBtn.hidden = !(b.hasDraft || b.list?.itemStatus === 'draft');
   }
 
+  // Per-field Publish is gone (DECISIONS "Website editor"): Publish is in the toolbar
+  // and covers the whole page. What is left is tucked under "More".
   actions() {
+    const more = h('details', { class: 'editor-more' });
     const row = h('div', { class: 'button-row editor-actions' });
-    if (!this.readOnly && DATA.canPublish) {
-      this.publishBtn = h('button', {
-        type: 'button',
-        class: 'button button--primary',
-        hidden: !(this.block.hasDraft || this.block.list?.itemStatus === 'draft'),
-        text: DATA.sendForApproval ? 'Send this change for approval' : 'Publish this change',
-        onclick: async () => {
-          await this.flush();
-          publishFlow({ keys: [this.block.key] }, { onShow: this.opts.onShow, onDone: (out) => this.afterPublish(out) });
-        },
-      });
-      row.append(this.publishBtn);
-    }
     if (!this.readOnly) {
-      this.discardBtn = h('button', { type: 'button', class: 'button', text: 'Discard draft', hidden: !this.block.hasDraft, onclick: () => this.discard() });
+      this.discardBtn = h('button', { type: 'button', class: 'button button--small', text: 'Undo my changes', hidden: !this.block.hasDraft, onclick: () => this.discard() });
       row.append(this.discardBtn);
     }
-    const toggle = h('button', { type: 'button', class: 'button', 'aria-expanded': 'false', text: 'See earlier versions' });
+    const toggle = h('button', { type: 'button', class: 'button button--small', 'aria-expanded': 'false', text: 'Earlier versions' });
     toggle.addEventListener('click', () => this.toggleVersions(toggle));
     row.append(toggle);
-    return row;
-  }
-
-  // reload() redraws the block, which removes the Publish button that had focus; focus
-  // goes back to the block's heading, as after Discard and Restore, so a keyboard user
-  // carries on from here instead of from the top of the page (WCAG 2.4.3). A list
-  // redraws itself on onPublished and places focus in its own redraw; this host is then
-  // gone and there is nothing left to focus here.
-  async afterPublish(out) {
-    await this.reload().catch((err) => toast(err.message, { type: 'error' }));
-    await this.opts.onPublished?.(out);
-    if (!this.host.isConnected) return;
-    this.setStatus(out?.sentForApproval ? 'Sent for approval. An admin will publish it.' : 'Published. This is on the website now.', 'ok');
-    this.host.querySelector(`#${this.headingId}`)?.focus();
+    more.append(h('summary', { class: 'editor-more__summary' }, 'More', h('span', { class: 'visually-hidden', text: `: ${this.block.label}` })), row, this.versionsEl);
+    return more;
   }
 
   async discard() {
     await this.flush();
     const ok = await confirmAction({
-      title: 'Discard draft?',
-      message: `Throw away your unpublished changes to “${this.block.label}”? The website keeps showing the published version, and the draft stays in See earlier versions.`,
-      confirmLabel: 'Discard draft',
+      title: 'Undo your changes?',
+      message: `Throw away the unpublished changes to “${this.block.label}”? The website keeps showing the published version, and the draft stays in Earlier versions.`,
+      confirmLabel: 'Undo my changes',
     });
     if (!ok) return;
     try {
@@ -627,7 +544,7 @@ class BlockEditor {
       });
       this.block = block;
       this.render();
-      this.setStatus('Draft discarded. This shows the published version again.', 'ok');
+      this.setStatus('Changes undone. This shows the published version again.', 'ok');
       this.opts.onSaved?.(block);
       this.opts.onPreview?.(block.key, previewValue(block, block.current));
       this.host.querySelector(`#${this.headingId}`)?.focus();
@@ -979,21 +896,22 @@ class BlockEditor {
     return out;
   }
 
-  // ----- image
+  // ----- image (brief §2.4: "Upload a picture or choose one already uploaded, plus
+  // its description for screen readers"; framing from PR #8, shared framing.js)
 
   imageControls() {
     const v = this.value;
     const id = uid('img');
     const countId = `${id}-count`;
     const img = v.image ?? {};
-    const thumb = img.src ? h('img', { class: 'editor-image__thumb', src: img.thumbSrc ?? img.src, alt: '' }) : h('div', { class: 'editor-image__empty', text: 'No image yet' });
-    const figure = h('figure', { class: 'editor-image' }, thumb, h('figcaption', { class: 'field__help', text: img.isIllustration ? 'The original illustration' : img.src ? 'The image on the page' : 'Nothing is shown here yet' }));
-    const alt = h('textarea', { id, rows: 3, maxlength: 500, 'aria-describedby': `${id}-help ${countId}`, readonly: this.readOnly });
+    const thumb = img.src ? h('img', { class: 'editor-image__thumb', src: img.thumbSrc ?? img.src, alt: '' }) : h('div', { class: 'editor-image__empty', text: 'No picture yet' });
+    const figure = h('figure', { class: 'editor-image' }, thumb, h('figcaption', { class: 'field__help', text: img.isIllustration ? 'The original illustration' : img.src ? 'The picture on the page now' : 'Nothing is shown here yet' }));
+    const alt = h('textarea', { id, rows: 2, maxlength: 500, 'aria-describedby': `${id}-help ${countId}`, readonly: this.readOnly, placeholder: 'For people who can’t see it' });
     alt.value = v.altText ?? '';
     const deco = h('input', { type: 'checkbox', id: `${id}-deco`, checked: Boolean(v.decorative), disabled: this.readOnly });
     const counter = this.counter(countId);
-    const need = h('p', { class: 'field__error', hidden: true, text: 'Add a description, or tick “This image is decorative”. You can’t publish without one.' });
-    const usableNote = img.usable === false ? h('p', { class: 'notice notice--error', text: 'This photo can’t be used publicly: no consent recorded. Choose another image.' }) : null;
+    const need = h('p', { class: 'field__error', hidden: true, text: 'Describe the picture, or tick “This picture is decorative”. You can’t publish without one.' });
+    const usableNote = img.usable === false ? h('p', { class: 'notice notice--error', text: 'This photo can’t be used publicly: no consent recorded. Choose another picture.' }) : null;
     const check = () => {
       this.updateCounter(counter, alt.value.length, 500, alt);
       const missing = !deco.checked && !alt.value.trim() && Boolean(img.src) && !img.isIllustration;
@@ -1020,37 +938,61 @@ class BlockEditor {
       this.pending = { ...(this.pending ?? {}), ...patch };
       await this.flush();
       this.render();
-      this.setStatus(this.block.hasDraft ? 'Image changed. Draft saved' : 'Saved', 'ok');
+      this.setStatus(this.block.hasDraft ? 'Picture changed. Saved as a draft' : 'Saved', 'ok');
       this.opts.onPreview?.(this.block.key, previewValue(this.block, this.block.current));
-      this.host.querySelector('.editor-image__replace')?.focus();
+      this.host.querySelector('.editor-image__upload')?.focus();
     };
-    const file = h('input', { type: 'file', id: `${id}-file`, accept: 'image/jpeg,image/png,image/webp', class: 'visually-hidden' });
-    file.addEventListener('change', async () => {
-      const f = file.files?.[0];
-      if (!f) return;
-      this.setStatus('Preparing the image…', 'busy');
-      try {
-        const fields = alt.value.trim() ? { altText: alt.value.trim() } : {};
-        const { item } = await uploadToLibrary(f, { fields, onStage: (s) => s === 'sending' && this.setStatus('Uploading…', 'busy') });
-        await choose(item);
-      } catch (err) {
-        this.setStatus(err.message, 'error');
-      }
-      file.value = '';
-    });
-    const buttons = this.readOnly
-      ? null
-      : h(
+    let tools = null;
+    if (!this.readOnly) {
+      const file = h('input', { type: 'file', id: `${id}-file`, accept: 'image/jpeg,image/png,image/webp', class: 'visually-hidden' });
+      file.addEventListener('change', async () => {
+        const f = file.files?.[0];
+        if (!f) return;
+        this.setStatus('Preparing the picture…', 'busy');
+        try {
+          const fields = alt.value.trim() ? { altText: alt.value.trim() } : {};
+          const { item } = await uploadToLibrary(f, { fields, onStage: (st) => st === 'sending' && this.setStatus('Uploading…', 'busy') });
+          await choose(item);
+        } catch (err) {
+          this.setStatus(err.message, 'error');
+        }
+        file.value = '';
+      });
+      const recent = h('div', { class: 'editor-recent', role: 'group', 'aria-label': 'Pictures already uploaded' });
+      recentPictures(6)
+        .then((items) => {
+          if (!items.length) {
+            fill(recent, h('p', { class: 'field__help', text: 'No pictures uploaded yet.' }));
+            return;
+          }
+          fill(recent,
+            items.map((it) =>
+              h(
+                'button',
+                { type: 'button', class: 'editor-recent__pick', 'aria-pressed': String(it.id === v.mediaId), onclick: () => choose(it) },
+                h('img', { src: it.thumbUrl, alt: '' }),
+                h('span', { class: 'visually-hidden', text: `Use ${it.altText || it.label || 'this picture'}` }),
+              ),
+            ),
+          );
+        })
+        .catch(() => fill(recent, h('p', { class: 'field__help', text: 'The pictures could not be loaded. Use See all pictures.' })));
+      tools = h(
+        'div',
+        { class: 'editor-image__tools' },
+        h('label', { class: 'button editor-image__upload', for: file.id, tabindex: 0, role: 'button', onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } } }, '⬆ Upload a picture'),
+        file,
+        h('p', { class: 'field__help editor-image__or', text: 'Or choose one already uploaded:' }),
+        recent,
+        h(
           'div',
           { class: 'button-row' },
           h('button', {
             type: 'button',
-            class: 'button editor-image__replace',
-            text: 'Replace image',
-            onclick: async () => choose(await openMediaPicker({ title: `Choose an image: ${this.block.label}`, selectedId: v.mediaId ?? null })),
+            class: 'button button--link',
+            text: 'See all pictures',
+            onclick: async () => choose(await openMediaPicker({ title: `Choose a picture: ${this.block.label}`, selectedId: v.mediaId ?? null })),
           }),
-          h('label', { class: 'button', for: file.id, text: 'Upload new' }),
-          file,
           this.block.defaultImage && v.mediaId
             ? h('button', {
                 type: 'button',
@@ -1064,29 +1006,30 @@ class BlockEditor {
                 },
               })
             : null,
-        );
+        ),
+      );
+    }
     return h(
       'div',
       { class: 'editor-control' },
       figure,
       usableNote,
-      buttons,
-      h('div', { class: 'check' }, deco, h('label', { for: deco.id, text: 'This image is decorative' }), h('span', { class: 'field__help', text: 'Screen readers skip it. Tick this only when the picture adds nothing to the words around it.' })),
-      h('label', { class: 'field__label', for: id, text: 'Describe this image for people who can’t see it' }),
-      h('span', { class: 'field__help', id: `${id}-help`, text: 'Say what the picture shows, in a sentence. Needed unless the image is decorative.' }),
+      tools,
+      h('label', { class: 'field__label', for: id, text: 'Describe the picture' }),
+      h('span', { class: 'field__help', id: `${id}-help`, text: 'Say what it shows, in a sentence, for people who can’t see it.' }),
       alt,
       counter,
       need,
+      h('div', { class: 'check' }, deco, h('label', { for: deco.id, text: 'This picture is decorative' }), h('span', { class: 'field__help', text: 'Screen readers skip it. Tick this only when the picture adds nothing to the words around it.' })),
       this.framingControls(img),
     );
   }
 
   /**
    * Framing (DECISIONS §62): which part of the picture stays in view where a card or a
-   * banner crops it. Click or drag on the picture, or use the two sliders (the keyboard
-   * way); the page in Edit visually follows as you move, and three common crops show
-   * here too, for All text & images and for widths the page isn't open at. Saved as a
-   * draft like any change; "Use the usual framing" goes back to the placement's own.
+   * banner crops it. Click or drag on the picture (framing.js), or use the two sliders
+   * (the keyboard way); the page follows as you move. Saved as a draft like any change;
+   * "Use the usual framing" goes back to the placement's own.
    */
   framingControls(img) {
     if (!img.src) return null;
@@ -1094,30 +1037,21 @@ class BlockEditor {
     let fx = v.focalX ?? null;
     let fy = v.focalY ?? null;
     const id = uid('frame');
-    const marker = h('span', { class: 'editor-framing__marker', 'aria-hidden': 'true' });
-    const pad = h('div', { class: 'editor-framing__pad' }, h('img', { class: 'editor-framing__img', src: img.thumbSrc ?? img.src, alt: '', draggable: 'false' }), marker);
-    const slider = (axis, label) =>
-      h('input', { type: 'range', id: `${id}-${axis}`, min: 0, max: 100, step: 1, disabled: this.readOnly, 'aria-label': label });
+    const slider = (axis, label) => h('input', { type: 'range', id: `${id}-${axis}`, min: 0, max: 100, step: 1, disabled: this.readOnly, 'aria-label': label });
     const across = slider('x', 'Across, from left to right');
     const down = slider('y', 'Down, from top to bottom');
-    const crops = [
-      ['wide', 'Banner'],
-      ['card', 'Card'],
-      ['square', 'Square'],
-    ].map(([k, label]) => h('figure', { class: `editor-framing__crop editor-framing__crop--${k}` }, h('img', { src: img.src, alt: '' }), h('figcaption', { text: label })));
     const words = h('p', { class: 'field__help', 'aria-live': 'polite' });
     const reset = h('button', { type: 'button', class: 'button button--link', text: 'Use the usual framing' });
+    let view;
     const draw = () => {
       const x = fx ?? 50;
       const y = fy ?? 50;
-      marker.style.left = `${x}%`;
-      marker.style.top = `${y}%`;
+      view.set(fx, fy);
       across.value = String(x);
       down.value = String(y);
       across.setAttribute('aria-valuetext', `${x}% across`);
       down.setAttribute('aria-valuetext', `${y}% down`);
-      for (const c of crops) c.querySelector('img').style.objectPosition = fx == null ? '' : `${x}% ${y}%`;
-      words.textContent = fx == null ? 'Usual framing: the picture’s own framing from Photos & files if it has one, otherwise this place’s default.' : `Keeps the part ${framingWords(fx, fy)} in view here.`;
+      words.textContent = fx == null ? 'Usual framing: the picture’s own framing if it has one, otherwise this place’s default.' : `Keeps the part ${framingWords(fx, fy)} in view here.`;
       reset.hidden = fx == null || this.readOnly;
     };
     const set = (x, y) => {
@@ -1127,36 +1061,28 @@ class BlockEditor {
       this.preview({ focalX: fx, focalY: fy });
       this.queue({ focalX: fx, focalY: fy });
     };
+    view = framingPad({ src: img.thumbSrc ?? img.src, x: fx, y: fy, editable: !this.readOnly, onChange: (x, y) => set(x, y) });
     if (!this.readOnly) {
-      const fromPointer = (e) => {
-        const r = pad.getBoundingClientRect();
-        set(((e.clientX - r.left) / r.width) * 100, ((e.clientY - r.top) / r.height) * 100);
-      };
-      pad.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        pad.setPointerCapture(e.pointerId);
-        fromPointer(e);
-      });
-      pad.addEventListener('pointermove', (e) => {
-        if (pad.hasPointerCapture(e.pointerId)) fromPointer(e);
-      });
       across.addEventListener('input', () => set(Number(across.value), fy ?? 50));
       down.addEventListener('input', () => set(fx ?? 50, Number(down.value)));
       reset.addEventListener('click', () => set(null, null));
     }
     draw();
     return h(
-      'fieldset',
-      { class: 'editor-framing' },
-      h('legend', { class: 'field__label', text: 'Framing' }),
-      h('p', { class: 'field__help', text: this.readOnly ? 'The part of the picture kept in view where a card or banner crops it.' : 'Where a card or banner crops the picture, choose the part to keep in view: click or drag on the picture, or use the sliders. The page shows it as you move.' }),
-      pad,
-      h('div', { class: 'editor-framing__sliders' },
-        h('label', { class: 'field__help', for: across.id, text: 'Across' }), across,
-        h('label', { class: 'field__help', for: down.id, text: 'Down' }), down),
-      h('div', { class: 'editor-framing__crops', 'aria-hidden': 'true' }, crops),
-      words,
-      reset,
+      'details',
+      { class: 'editor-framing-wrap' },
+      h('summary', { class: 'editor-more__summary', text: 'Framing' }),
+      h(
+        'fieldset',
+        { class: 'editor-framing' },
+        h('legend', { class: 'visually-hidden', text: 'Framing' }),
+        h('p', { class: 'field__help', text: this.readOnly ? 'The part of the picture kept in view where a card or banner crops it.' : 'Where a card or banner crops the picture, choose the part to keep in view: click or drag on the picture, or use the sliders.' }),
+        view.pad,
+        h('div', { class: 'editor-framing__sliders' }, h('label', { class: 'field__help', for: across.id, text: 'Across' }), across, h('label', { class: 'field__help', for: down.id, text: 'Down' }), down),
+        view.crops,
+        words,
+        reset,
+      ),
     );
   }
 }
@@ -1201,7 +1127,7 @@ class ListEditor {
   // the server refuses the rest. The controls follow the same rule so nobody is offered
   // a move that would be refused.
   get orderLocked() {
-    return !DATA.canPublish || Boolean(DATA.sendForApproval);
+    return !DATA.canPublish;
   }
 
   /** Would this order change what visitors see? (Only published items are shown.) */
@@ -1221,11 +1147,11 @@ class ListEditor {
     const ids = l.items.map((i) => i.id);
     const canUndo = !this.readOnly && this.undoOrder && this.undoOrder.join() !== ids.join() && [...this.undoOrder].sort().join() === [...ids].sort().join();
     fill(this.host,
-      h(`h${level}`, { class: 'editor-block__title', tabindex: -1, text: `${l.label} (list)` }),
+      h(`h${level}`, { class: 'editor-block__title', tabindex: -1, text: l.label }),
       h('p', { class: 'editor-block__where', text: `${pageLabel(l.page)} · ${plural(l.items.length, 'item')}${l.maxItems ? `, up to ${l.maxItems}` : ''}` }),
-      l.items.length ? h('p', { class: 'field__help', text: this.readOnly ? '' : 'Drag an item by its handle, or use Move up and Move down. New items appear on the website once published.' }) : h('p', { text: 'This list is empty, so the page shows its “nothing here yet” sentence.' }),
+      l.items.length ? h('p', { class: 'field__help', text: this.readOnly ? '' : 'Drag an item by its handle, or use Move up and Move down. New items appear on the website once you publish.' }) : h('p', { text: 'This list is empty, so the page shows its “nothing here yet” sentence.' }),
       !this.readOnly && this.orderLocked && liveCount > 1
-        ? h('p', { class: 'notice notice--warning', text: 'While approval is required, an admin changes the order of items that are on the website. You can still move new items.' })
+        ? h('p', { class: 'notice notice--warning', text: 'Only people who can publish change the order of items that are on the website. You can still move new items.' })
         : null,
       this.itemsEl,
       this.readOnly
@@ -1299,7 +1225,7 @@ class ListEditor {
           // redrawn; focus returns to the same field's heading in the redraw.
           onPublished: async (out) => {
             await this.load(`[data-item-id="${item.id}"] [data-item-field="${f.name}"] .editor-block__title`);
-            this.announce.textContent = out?.sentForApproval ? 'Sent for approval. An admin will publish it.' : 'Published. It is on the website now.';
+            this.announce.textContent = 'Published. It is on the website now.';
             this.opts.onChange?.();
           },
         });
@@ -1344,7 +1270,7 @@ class ListEditor {
     const live = this.changesWebsite(ids);
     if (live && this.orderLocked) {
       // Only a drag gets here (the buttons are switched off); put the item back.
-      toast('While approval is required, an admin changes the order of items that are on the website.', { type: 'info' });
+      toast('Only people who can publish change the order of items that are on the website.', { type: 'info' });
       this.render(focus);
       return;
     }
@@ -1460,164 +1386,233 @@ class ListEditor {
 }
 
 // ---------------------------------------------------------------------------------
-// Website → Edit pages
+// SectionEditor: one part of a page in the panel (amendment I1: one part = one block or
+// one list; a "block" here is a registry section: a heading with its paragraph and
+// picture, as the page module declares them)
 
-class VisualEditor {
+class SectionEditor {
+  /**
+   * @param {HTMLElement} host
+   * @param {{page: string, section: string, clickedKey?: string|null, overlay?: object|null,
+   *   viewLabel: string, onPreview?: Function, onSaved?: Function, onDocumentsChanged?: Function}} opts
+   */
+  constructor(host, opts) {
+    this.host = host;
+    this.opts = opts;
+    this.editors = [];
+  }
+
+  async load() {
+    const { page, section } = this.opts;
+    fill(this.host, h('p', { text: 'Loading…' }));
+    let data;
+    try {
+      data = await adminFetch(`${API}/section?page=${enc(page)}&section=${enc(section)}`);
+    } catch (err) {
+      fill(this.host, h('p', { class: 'field__error', text: err.message }));
+      return;
+    }
+    const overlay = this.opts.overlay;
+    const shown = [];
+    const hidden = [];
+    for (const b of data.blocks) (overlay && overlay.has(b.key) && !overlay.isShown(b.key) ? hidden : !overlay || overlay.has(b.key) ? shown : hidden).push(b);
+    const others = (data.alsoOn ?? []).filter((l) => l !== this.opts.viewLabel);
+    const where = page === 'Everywhere' ? 'On every page' : others.length ? `Also on: ${others.join(', ')}` : this.opts.viewLabel;
+    this.title = h('h2', { class: 'web-panel__title', id: 'editor-panel-title', tabindex: -1, text: section });
+    const fields = (blocks) =>
+      blocks.map((b) => {
+        const holder = h('div', { class: 'section-field', 'data-field': b.key });
+        this.editors.push(
+          new BlockEditor(holder, b, {
+            compact: true,
+            headingLevel: 3,
+            onPreview: this.opts.onPreview,
+            onSaved: this.opts.onSaved,
+          }),
+        );
+        return holder;
+      });
+    const isDocs = page === 'Accountability' && section === 'Reports and documents';
+    const docsHost = isDocs ? h('div', { class: 'section-documents' }) : null;
+    fill(this.host,
+      this.title,
+      h('p', { class: 'web-panel__where', text: where }),
+      DATA.canEdit ? h('p', { class: 'field__help', text: 'The page updates as you type. It fits phones and computers automatically.' }) : null,
+      fields(shown),
+      docsHost,
+      hidden.length
+        ? h(
+            'section',
+            { class: 'section-hidden' },
+            h('h3', { text: 'Not shown on the page' }),
+            h('p', { class: 'field__help', text: 'Read out by screen readers, or shown only sometimes (for example after a form is sent).' }),
+            fields(hidden),
+          )
+        : null,
+    );
+    if (docsHost) new DocumentsPanel(docsHost, { canEdit: DATA.canEdit, canPublish: DATA.canPublish, onChange: () => this.opts.onDocumentsChanged?.() });
+    const target = this.opts.clickedKey ? this.host.querySelector(`[data-field="${CSS.escape(this.opts.clickedKey)}"]`) : null;
+    const control = target?.querySelector('textarea, input:not([type="hidden"]):not(.visually-hidden), [contenteditable="true"], .editor-image__upload');
+    (control ?? this.title).focus({ preventScroll: true });
+    // Scroll the panel (not the page) so the clicked field is in view, keeping the part's
+    // name at the top when it fits.
+    const panel = this.host.closest('.web-panel');
+    if (panel && target) {
+      const top = target.getBoundingClientRect().top - panel.getBoundingClientRect().top + panel.scrollTop;
+      panel.scrollTop = top + target.offsetHeight > panel.clientHeight ? Math.max(0, top - 16) : 0;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------
+// WebsiteEditor: the screen
+
+const SOURCE_FROM = { projects: 'From projects', board: 'From the University board', data: 'From Data', website: 'From the website' };
+
+class WebsiteEditor {
   constructor(root) {
     this.root = root;
+    this.view = DATA.views.find((v) => v.id === DATA.current);
     this.frame = root.querySelector('[data-editor-frame]');
     this.stage = root.querySelector('[data-editor-stage]');
     this.panel = root.querySelector('[data-editor-panel]');
-    this.status = root.querySelector('[data-editor-status]');
-    this.state = root.querySelector('[data-publish-state]');
-    this.pageSelect = root.querySelector('[data-editor-page]');
-    this.current = DATA.current;
-    this.width = 'desktop';
-    // DECISIONS §62: 'draft' is the page with saved drafts, where editing happens;
-    // 'live' is the page exactly as visitors see it, for comparing in place.
-    this.view = 'draft';
-    this.showing = root.querySelector('[data-editor-showing]');
-    this.blocks = new Map();
-    this.lists = [];
-    this.editor = null;
-
-    root.querySelector('[data-editor-page-open]')?.classList.add('visually-hidden');
-    root.querySelector('[data-editor-page-form]').addEventListener('submit', (e) => {
-      e.preventDefault();
-      this.openPage(this.pageSelect.value);
-    });
-    this.pageSelect.addEventListener('change', () => this.openPage(this.pageSelect.value));
-    for (const btn of root.querySelectorAll('[data-editor-width]')) btn.addEventListener('click', () => this.setWidth(btn.dataset.editorWidth));
-    for (const btn of root.querySelectorAll('[data-editor-view]')) btn.addEventListener('click', () => this.setView(btn.dataset.editorView));
-    root.querySelector('[data-editor-publish]')?.addEventListener('click', () => this.publish());
-    root.querySelector('[data-editor-everything]').addEventListener('click', () => this.showEverything());
-    // Any saved change, discard, restore or publish: count this page's drafts again.
-    document.addEventListener('cms:changed', debounce(() => this.loadPageData(), 300));
-    this.frame.addEventListener('load', () => this.onFrameLoad());
-    new ResizeObserver(() => this.fit()).observe(this.stage);
-    warnBeforeLeaving();
-    // The iframe may have loaded before this module ran.
-    if (this.frame.contentDocument?.readyState === 'complete' && this.frame.contentDocument.body?.childElementCount) this.onFrameLoad();
-    this.fit();
-  }
-
-  pageInfo() {
-    return DATA.pages.find((p) => p.name === this.current);
-  }
-
-  async openPage(name) {
-    await flushEditors();
-    const page = DATA.pages.find((p) => p.name === name);
-    if (!page) return;
-    this.current = name;
-    this.pageSelect.value = name;
-    history.replaceState(null, '', `/admin/website/edit?page=${enc(name)}`);
-    this.showFacts(page);
-    this.idle();
-    this.loadFrame();
-  }
-
-  /** The page in the frame: with drafts and the editing overlay, or as it is live. */
-  loadFrame() {
-    const page = this.pageInfo();
-    if (!page) return;
-    const live = this.view === 'live';
-    this.frame.title = live ? `${page.label} page, as visitors see it now` : `${page.label} page, as visitors see it, with your drafts`;
-    this.attachedTo = null;
+    this.pill = root.querySelector('[data-editor-unpublished]');
+    this.publishBtn = root.querySelector('[data-editor-publish]');
+    this.previewBtn = root.querySelector('[data-editor-preview]');
+    this.mode = 'draft';
     this.overlay = null;
-    this.frame.src = live ? page.path : `${page.path}?edit=1`;
-  }
+    this.current = null; // what the panel shows: {kind, …}
 
-  setView(view) {
-    if (view === this.view || !['draft', 'live'].includes(view)) return Promise.resolve();
-    return flushEditors().then(() => {
-      this.view = view;
-      for (const btn of this.root.querySelectorAll('[data-editor-view]')) btn.setAttribute('aria-pressed', String(btn.dataset.editorView === view));
-      const live = view === 'live';
-      this.root.classList.toggle('is-live', live);
-      if (this.showing) {
-        fill(this.showing,
-          h('span', { class: `badge ${live ? 'badge--ok' : 'badge--waiting'}`, text: live ? 'Live' : 'Draft' }), ' ',
-          live
-            ? 'What visitors see now. Switch to Draft to make changes.'
-            : 'With your saved changes. Visitors don’t see these until they are published.',
-        );
-      }
-      if (live) {
-        fill(this.panel,
-          h('h2', { id: 'editor-panel-title', class: 'site-editor__panel-title', text: 'Viewing the live page' }),
-          h('p', { text: 'This is the page as visitors see it now, without your drafts. Choose Draft to compare and to make changes.' }),
-        );
-        this.editor = null;
-        this.listEditor = null;
-      } else {
-        this.idle();
-      }
-      this.loadFrame();
-    });
-  }
-
-  // The bar's kind, live address, preview and "Switch to the text list" follow the page.
-  showFacts(page) {
-    const r = this.root;
-    const set = (sel, fn) => {
-      const el = r.querySelector(sel);
-      if (el) fn(el);
+    this.publishBtn?.addEventListener('click', () => this.publish());
+    root.querySelector('[data-editor-everything]')?.addEventListener('click', () => this.showEverything());
+    for (const btn of root.querySelectorAll('[data-editor-view]')) btn.addEventListener('click', () => this.setMode(btn.dataset.editorView));
+    document.addEventListener('cms:changed', debounce(() => this.count(), 400));
+    const dialog = document.querySelector('[data-preview-dialog]');
+    if (dialog && this.previewBtn) {
+      this.preview = new PreviewDialog(dialog, {
+        src: DATA.previewSrc,
+        label: this.view.label,
+        returnFocus: this.previewBtn,
+        onPublish: () => this.publish(),
+      });
+      this.previewBtn.addEventListener('click', async () => {
+        await flushEditors();
+        this.preview.open();
+      });
+    }
+    // The page list is a disclosure on narrow screens; open beside the page on wide ones.
+    const pages = root.querySelector('[data-web-pages]');
+    const wide = window.matchMedia('(min-width: 64rem)');
+    const syncPages = () => {
+      if (pages) pages.open = wide.matches;
     };
-    set('[data-editor-kind]', (el) => (el.textContent = page.kind ?? ''));
-    set('[data-editor-path]', (el) => (el.textContent = page.path));
-    set('[data-editor-live-link]', (el) => el.setAttribute('href', page.path));
-    set('[data-editor-preview-link]', (el) => el.setAttribute('href', `${page.path}?preview=1`));
-    set('[data-editor-text-link]', (el) => el.setAttribute('href', `/admin/website/text?page=${enc(page.name)}`));
+    wide.addEventListener('change', syncPages);
+    syncPages();
+    warnBeforeLeaving();
+    if (this.frame) {
+      this.frame.addEventListener('load', () => this.onFrameLoad());
+      new ResizeObserver(() => this.fit()).observe(this.stage);
+      if (this.frame.contentDocument?.readyState === 'complete' && this.frame.contentDocument.body?.childElementCount) this.onFrameLoad();
+      this.fit();
+    } else {
+      this.renderWords();
+      this.count();
+    }
+  }
+
+  /** What Publish (and the count) covers: this view's pages, plus what its page shows. */
+  target() {
+    const keys = (this.overlay?.keys() ?? []).slice(0, 500);
+    const lists = (this.overlay?.lists() ?? []).slice(0, 30);
+    return { pages: this.view.registryPages.slice(0, 12), ...(keys.length ? { keys } : {}), ...(lists.length ? { lists } : {}) };
+  }
+
+  async count() {
+    if (!this.pill) return;
+    try {
+      const summary = await adminFetch(`${API}/publish`, { method: 'POST', body: { ...this.target(), dryRun: true } });
+      this.changes = summary.count;
+      this.pill.textContent = summary.count ? `${plural(summary.count, 'unpublished change')}` : 'Up to date';
+      this.pill.classList.toggle('web-unpub--none', !summary.count);
+      this.publishBtn?.setAttribute('aria-disabled', String(!summary.count));
+    } catch (err) {
+      // Viewers can't publish, so they can't ask for the summary either.
+      if (err.status === 403) this.pill.hidden = true;
+      else this.pill.textContent = 'Couldn’t count the changes';
+    }
+  }
+
+  async publish() {
+    await flushEditors();
+    await this.count();
+    if (!this.changes) {
+      toast('Nothing to publish: this page is up to date.', { type: 'info' });
+      return;
+    }
+    publishFlow(this.target(), { onShow: (k) => this.showKey(k), onDone: () => this.afterPublish() });
+  }
+
+  async afterPublish() {
+    this.reloadFrame();
+    await this.reopen();
+    this.count();
+  }
+
+  // ----- the frame
+
+  fit() {
+    if (!this.frame) return;
+    const avail = this.stage.clientWidth;
+    // Wide enough to lay the page out as on a computer, scaled down to fit; on a phone
+    // the page is drawn at the phone's own width.
+    const layout = avail >= 600 ? Math.max(avail, 900) : avail;
+    const scale = Math.min(1, avail / layout);
+    this.frame.style.width = `${layout}px`;
+    this.frame.style.height = `${Math.round(this.stage.clientHeight / scale)}px`;
+    this.frame.style.transform = scale < 1 ? `scale(${scale})` : '';
+  }
+
+  frameSrc() {
+    if (this.mode === 'live') return this.view.path;
+    return DATA.frameSrc;
   }
 
   reloadFrame() {
-    const y = this.frame.contentWindow?.scrollY ?? 0;
-    this.restoreScroll = y;
+    if (!this.frame) return;
+    this.restoreScroll = this.frame.contentWindow?.scrollY ?? 0;
+    this.attachedTo = null;
     this.frame.contentWindow?.location.reload();
   }
 
-  setWidth(w) {
-    this.width = w;
-    for (const btn of this.root.querySelectorAll('[data-editor-width]')) btn.setAttribute('aria-pressed', String(btn.dataset.editorWidth === w));
-    this.fit();
+  async setMode(mode) {
+    if (mode === this.mode || !['draft', 'live'].includes(mode)) return;
+    await flushEditors();
+    this.mode = mode;
+    for (const btn of this.root.querySelectorAll('[data-editor-view]')) btn.setAttribute('aria-pressed', String(btn.dataset.editorView === mode));
+    this.root.classList.toggle('is-live', mode === 'live');
+    this.frame.title = mode === 'live' ? `${this.view.label}, as visitors see it now` : `${this.view.label}, with your unpublished changes`;
+    this.attachedTo = null;
+    this.overlay = null;
+    this.frame.src = this.frameSrc();
+    if (mode === 'live') {
+      this.current = null;
+      fill(this.panel,
+        h('h2', { id: 'editor-panel-title', class: 'web-panel__title', text: 'The live page' }),
+        h('p', { text: 'This is the page as visitors see it now, without your unpublished changes. Choose Draft to make changes.' }),
+      );
+    } else {
+      this.idle();
+    }
   }
 
-  // The page is drawn at the chosen device width and scaled down to fit the stage, so
-  // "Desktop" really lays out as a desktop even in a narrow admin window.
-  fit() {
-    const target = WIDTHS[this.width];
-    const avail = this.stage.clientWidth;
-    const scale = Math.min(1, avail / target);
-    const height = this.stage.clientHeight;
-    this.frame.style.width = `${target}px`;
-    this.frame.style.height = `${Math.round(height / scale)}px`;
-    this.frame.style.transform = scale < 1 ? `scale(${scale})` : '';
-    this.frame.style.marginLeft = scale < 1 ? '0' : `${Math.max(0, Math.round((avail - target) / 2))}px`;
-  }
-
-  async onFrameLoad() {
+  onFrameLoad() {
     const doc = this.frame.contentDocument;
-    // The constructor's "already loaded" check and the load event can both see the
-    // same document; one overlay per document.
     if (!doc?.body || this.attachedTo === doc) return;
     this.attachedTo = doc;
-    // The live view is only for looking: no overlay, nothing to select or edit.
-    if (this.view === 'live') {
-      await this.loadPageData();
-      return;
-    }
-    // Links inside the frame are blocked by the overlay, but a page could still
-    // navigate itself; anything outside this site's pages is not edited here.
-    const path = this.frame.contentWindow.location.pathname;
-    const known = DATA.pages.find((p) => p.path === path && p.name === this.current) ?? DATA.pages.find((p) => p.path === path);
-    if (known && known.name !== this.current) {
-      this.current = known.name;
-      this.pageSelect.value = known.name;
-    }
+    if (this.mode === 'live') return;
     this.overlay = attachOverlay(this.frame, {
       cssHref: DATA.editorCss,
-      labelFor: ({ key, source, el }) => this.labelFor(key, source, el),
+      chromeOnly: this.view.kind === 'chrome',
       onSelect: (info) => this.select(info),
       onBlockedLink: (href) => this.blockedLink(href),
       onEscape: () => this.overlay?.clearSelection(),
@@ -1626,70 +1621,28 @@ class VisualEditor {
       this.frame.contentWindow.scrollTo(0, this.restoreScroll);
       this.restoreScroll = 0;
     }
-    await this.loadPageData();
-  }
-
-  async loadPageData() {
-    try {
-      const data = await adminFetch(`${API}?page=${enc(this.current)}`);
-      this.blocks = new Map(data.blocks.map((b) => [b.key, b]));
-      this.lists = data.lists;
-      this.updateStatus();
-    } catch (err) {
-      // Say what happened and what to do; the drafts themselves are safe on the server.
-      this.status.textContent = `We could not check this page’s unpublished changes. ${err.message}`;
-    }
-  }
-
-  draftCount() {
-    const own = [...this.blocks.values()].filter((b) => b.hasDraft).map((b) => b.key);
-    // A new item (or one put back) is published with its fields, even unchanged ones.
-    const items = this.lists.flatMap((l) => l.items.flatMap((it) => Object.values(it.fields).filter((f) => f && (f.hasDraft || it.isDraft)).map((f) => f.key)));
-    const shown = this.overlay?.draftKeys() ?? [];
-    return new Set([...own, ...items, ...shown]);
-  }
-
-  // Counted the way the publish summary counts: a new list item is one change, however
-  // many fields it has.
-  changeCount() {
-    const itemField = /\.\d+\.[a-z][a-z0-9_]*$/;
-    const own = new Set([...this.blocks.values()].filter((b) => b.hasDraft).map((b) => b.key));
-    for (const k of this.overlay?.draftKeys() ?? []) if (!itemField.test(k)) own.add(k);
-    let n = own.size;
-    for (const l of this.lists) for (const it of l.items) n += it.isDraft ? 1 : Object.values(it.fields).filter((f) => f?.hasDraft).length;
-    return n;
-  }
-
-  updateStatus() {
-    const { waiting } = countChanges({ blocks: [...this.blocks.values()], lists: this.lists });
-    setPublishState(this.state, { changes: this.changeCount(), waiting });
-  }
-
-  labelFor(key, source, el) {
-    if (key) {
-      const b = this.blocks.get(key);
-      return b?.label ?? el.getAttribute('data-cms-label') ?? 'Website text';
-    }
-    return 'Comes from SRCA’s records';
+    this.count();
   }
 
   blockedLink(href) {
-    const path = String(href ?? '').split(/[?#]/)[0];
-    const page = DATA.pages.find((p) => p.path === path);
-    if (page && page.name !== this.current) {
-      toast(`Opening ${page.label} in the editor.`, { type: 'info' });
-      this.openPage(page.name);
+    const path = String(href ?? '').split(/[?#]/)[0] || '/';
+    const view = DATA.views.find((v) => v.path === path && v.kind === 'page');
+    if (view && view.id !== this.view.id) {
+      flushEditors().then(() => window.location.assign(`/admin/website?page=${enc(view.id)}`));
     } else {
-      toast('Links don’t open while you edit. Choose another page from the Page list.', { type: 'info' });
+      toast('Links don’t open while you edit. Choose another page from the list on the left.', { type: 'info' });
     }
   }
 
+  // ----- the panel
+
   idle() {
-    this.editor = null;
-    this.listEditor = null;
+    this.current = null;
     fill(this.panel,
-      h('h2', { id: 'editor-panel-title', class: 'site-editor__panel-title', text: 'Choose something to change' }),
-      h('p', { text: 'Click any outlined text, picture or button on the page, or press Tab to move through them and Enter to choose one.' }),
+      h('h2', { id: 'editor-panel-title', class: 'web-panel__title', text: 'Edit' }),
+      h('p', { text: 'Click a part of the page to change its words or picture.' }),
+      h('p', { class: 'field__help', text: 'Or press Tab to move through the parts and Enter to open one.' }),
+      h('p', {}, h('button', { type: 'button', class: 'button button--link', text: 'Everything on this page', onclick: () => this.showEverything() })),
     );
   }
 
@@ -1699,91 +1652,63 @@ class VisualEditor {
 
   savedInFrame = (block) => {
     this.overlay?.markDraft(block.key, block.hasDraft);
-    if (this.blocks.has(block.key)) this.blocks.set(block.key, block);
-    this.updateStatus();
   };
 
-  async select({ key, source }) {
+  async select({ part, key, source }) {
     await flushEditors();
-    if (!key) return this.showSource(source);
-    try {
-      const { block } = await adminFetch(`${API}/blocks/${enc(key)}`);
-      this.showBlock(block);
-    } catch (err) {
-      toast(err.message, { type: 'error' });
-    }
-    return undefined;
+    if (part.startsWith('list:')) return this.showList(part.slice(5));
+    if (part.startsWith('source:')) return this.showSource(source);
+    const [page, section] = part.slice('section:'.length).split('|');
+    return this.showSection(page, section, key);
   }
 
-  showBlock(block) {
-    const host = h('div', { class: 'site-editor__block' });
-    const extra = [];
-    if (block.list) {
-      extra.push(
-        h(
-          'div',
-          { class: 'site-editor__list-note' },
-          h('p', { text: `This is part of the list “${block.list.label}”.` }),
-          h('button', { type: 'button', class: 'button', text: DATA.canEdit ? 'Edit the whole list' : 'See the whole list', onclick: () => this.showList(block.list.key, block.list.itemId) }),
-        ),
-      );
-    }
-    const emptyOf = this.lists.find((l) => l.emptyKey === block.key);
-    if (emptyOf) {
-      extra.push(
-        h(
-          'div',
-          { class: 'site-editor__list-note' },
-          h('p', { text: `Visitors see this sentence while the list “${emptyOf.label}” has nothing in it.` }),
-          h('button', { type: 'button', class: 'button', text: DATA.canEdit ? 'Add items to the list' : 'See the list', onclick: () => this.showList(emptyOf.key) }),
-        ),
-      );
-    }
-    fill(this.panel, host, ...extra);
-    this.listEditor = null;
-    this.editor = new BlockEditor(host, block, {
+  async showSection(page, section, clickedKey = null) {
+    this.current = { kind: 'section', page, section, clickedKey };
+    const host = h('div', { class: 'web-section' });
+    fill(this.panel, host, this.backToEverything());
+    const editor = new SectionEditor(host, {
+      page,
+      section,
+      clickedKey,
+      overlay: this.overlay,
+      viewLabel: this.view.label,
       onPreview: this.previewInFrame,
       onSaved: this.savedInFrame,
-      onShow: (k) => this.showKey(k),
-      // The block has already redrawn itself from the server; only the page behind it
-      // needs reloading to show the published state.
-      onPublished: () => this.reloadFrame(),
+      onDocumentsChanged: () => this.reloadFrame(),
     });
-    host.querySelector('.editor-block__title')?.focus();
+    await editor.load();
   }
 
-  showList(listKey, openItem) {
-    this.editor = null;
-    const host = h('div', { class: 'site-editor__block' });
-    fill(this.panel, host);
+  showList(listKey) {
+    this.current = { kind: 'list', listKey };
+    const host = h('div', { class: 'web-section' });
+    fill(this.panel, host, this.backToEverything());
     this.listEditor = new ListEditor(host, listKey, {
-      openItem,
       onPreview: this.previewInFrame,
       onSaved: this.savedInFrame,
-      // Adding, removing or moving items changes the page's structure, so it is
-      // redrawn from the server rather than patched in place.
-      onChange: () => {
-        this.reloadFrame();
-      },
+      // Adding, removing or moving items changes the page's structure: redrawn.
+      onChange: () => this.reloadFrame(),
     });
   }
 
   async showSource(source) {
-    this.editor = null;
-    this.listEditor = null;
+    this.current = { kind: 'source', source };
     const [type, ...rest] = String(source ?? '').split(':');
     const id = rest.join(':');
     fill(this.panel, h('p', { text: 'Loading…' }));
     try {
       const { source: s } = await adminFetch(`${API}/sources/${enc(type)}/${enc(id)}`);
-      const title = h('h2', { class: 'editor-block__title', tabindex: -1, text: 'This comes from SRCA’s records' });
+      const heading = SOURCE_FROM[s.from] ?? 'From projects';
+      const title = h('h2', { class: 'web-panel__title', id: 'editor-panel-title', tabindex: -1, text: heading });
+      const isMetric = type === 'metric';
       fill(this.panel,
         title,
         s.href
-          ? h('p', {}, 'This comes from ', h('strong', { text: `${s.area} → ${s.name}` }), '. Edit it there.')
-          : h('p', { text: 'It is filled in from SRCA’s records, not typed on this page, so it can’t be changed here.' }),
-        FIELD_DATA_SOURCES.has(type) ? h('p', { class: 'field__help', text: 'Numbers and dates from field data can’t be typed in. Only their labels and explanations are page text.' }) : null,
+          ? h('p', {}, 'This comes from ', h('strong', { text: `${s.area} → ${s.name}` }), '. Change it there.')
+          : h('p', { text: 'It is filled in from SRCA’s records, so it can’t be changed here.' }),
+        isMetric ? h('p', { class: 'field__help', text: 'Counted from approved field entries. Its name and what it counts are in Projects → Tags & indicators.' }) : null,
         s.href ? h('p', {}, h('a', { class: 'button button--primary', href: s.href, text: `Open ${s.name}` })) : null,
+        this.backToEverything(),
       );
       title.focus();
     } catch (err) {
@@ -1792,195 +1717,130 @@ class VisualEditor {
   }
 
   showKey(key) {
-    this.overlay?.focusKey(key);
-    this.select({ key });
+    const part = this.overlay?.partOfKey(key);
+    if (part) {
+      this.overlay.selectPart(part);
+      if (part.startsWith('list:')) return this.showList(part.slice(5));
+      const [page, section] = part.slice('section:'.length).split('|');
+      return this.showSection(page, section, key);
+    }
+    return this.showEverything();
+  }
+
+  async reopen() {
+    const c = this.current;
+    if (!c) return;
+    if (c.kind === 'section') await this.showSection(c.page, c.section, c.clickedKey);
+    else if (c.kind === 'list') this.showList(c.listKey);
+  }
+
+  backToEverything() {
+    return h('p', { class: 'web-panel__back' }, h('button', { type: 'button', class: 'button button--link', text: 'Everything on this page', onclick: () => this.showEverything() }));
+  }
+
+  /** Sections and lists of this view's pages (the keyboard and hidden-text home). */
+  async pagesContent() {
+    const pages = this.view.kind === 'chrome' ? ['Everywhere'] : this.view.registryPages;
+    const all = await Promise.all(pages.map((p) => adminFetch(`${API}?page=${enc(p)}`).then((d) => ({ page: p, ...d }))));
+    return all;
   }
 
   async showEverything() {
-    // Everything on this page is for editing: show the drafts first.
-    if (this.view === 'live') await this.setView('draft');
+    if (this.mode === 'live') await this.setMode('draft');
     await flushEditors();
-    this.editor = null;
-    this.listEditor = null;
-    await this.loadPageData();
-    const bySection = new Map();
-    for (const b of this.blocks.values()) {
-      if (!bySection.has(b.section)) bySection.set(b.section, []);
-      bySection.get(b.section).push(b);
+    this.current = { kind: 'everything' };
+    fill(this.panel, h('p', { text: 'Loading…' }));
+    let all;
+    try {
+      all = await this.pagesContent();
+    } catch (err) {
+      fill(this.panel, h('p', { class: 'field__error', text: err.message }));
+      return;
     }
-    const onPage = new Set(this.overlay?.keys() ?? []);
-    const title = h('h2', { class: 'editor-block__title', tabindex: -1, text: `Everything on ${this.pageInfo()?.label ?? this.current}` });
+    const title = h('h2', { class: 'web-panel__title', id: 'editor-panel-title', tabindex: -1, text: `Everything on ${this.view.label}` });
     fill(this.panel,
       title,
-      h('p', { class: 'field__help', text: 'Items marked “not on the page” only appear in some situations, such as the browser-tab title or a message after a form is sent.' }),
-      ...[...bySection.entries()].map(([section, blocks]) =>
-        h(
-          'section',
-          { class: 'site-editor__group' },
-          h('h3', { text: section }),
-          h(
-            'ul',
-            { class: 'site-editor__everything' },
-            blocks.map((b) =>
-              h(
-                'li',
-                {},
-                h('button', { type: 'button', class: 'button button--link', onclick: () => this.showKey(b.key) }, b.label),
-                b.hasDraft ? h('span', { class: 'badge badge--waiting', text: 'Draft' }) : null,
-                b.isPlaceholder ? h('span', { class: 'badge badge--needs', text: 'Needs SRCA content' }) : null,
-                onPage.has(b.key) ? null : h('span', { class: 'field__help', text: ' (not on the page)' }),
-              ),
-            ),
-          ),
-        ),
-      ),
-      this.lists.length
-        ? h(
-            'section',
-            { class: 'site-editor__group' },
-            h('h3', { text: 'Lists' }),
-            h(
-              'ul',
-              { class: 'site-editor__everything' },
-              this.lists.map((l) => h('li', {}, h('button', { type: 'button', class: 'button button--link', onclick: () => this.showList(l.key) }, `${l.label} (${plural(l.items.length, 'item')})`))),
-            ),
-          )
-        : null,
+      h('p', { class: 'field__help', text: 'Every part of this page, including words that only appear sometimes or are read out by screen readers.' }),
+      all.map((d) => this.everythingGroup(d)),
     );
     title.focus();
   }
 
-  async publish() {
-    await flushEditors();
-    await this.loadPageData();
-    const keys = [...this.draftCount()];
-    if (!keys.length) {
-      toast('Nothing to publish: everything on this page is already on the website.', { type: 'info' });
-      return;
+  everythingGroup(d) {
+    const sections = new Map();
+    for (const b of d.blocks) {
+      if (!sections.has(b.section)) sections.set(b.section, { drafts: 0, needs: 0 });
+      const s = sections.get(b.section);
+      if (b.hasDraft) s.drafts += 1;
+      if (b.isPlaceholder) s.needs += 1;
     }
-    publishFlow({ keys }, { onShow: (k) => this.showKey(k), onDone: () => this.afterPublish() });
-  }
-
-  // After Publish changes for the whole page: whatever the panel shows (one block, or a
-  // list whose new items are now live) is redrawn from the server so its badges agree.
-  async afterPublish() {
-    this.reloadFrame();
-    if (this.editor) await this.editor.reload().catch(() => {});
-    else await this.listEditor?.load();
-  }
-}
-
-// ---------------------------------------------------------------------------------
-// Website → All text & images
-
-function initTextList(root) {
-  // The read-only line above each Edit button follows what was saved, so the list can
-  // be scanned without reopening every item.
-  const setValue = (item, block) => {
-    const holder = item.querySelector('[data-block-value]');
-    const v = block.current;
-    if (!holder || !v) return;
-    let text;
-    if (block.type === 'image') text = v.decorative ? 'Decorative: screen readers skip it.' : v.altText ? `Description: ${v.altText}` : 'No description yet.';
-    else if (block.type === 'rich_text') text = textOfHtml(v.textValue).replace(/\s+/g, ' ').trim();
-    else if (block.type === 'link') text = `${v.textValue || 'Empty'} → ${v.href || 'no destination'}`;
-    else text = v.textValue;
-    if (block.type === 'image') {
-      const p = holder.querySelector('p');
-      if (p) p.textContent = text;
-      const img = holder.querySelector('img');
-      if (img && v.image?.thumbSrc) img.src = v.image.thumbSrc;
-    } else {
-      fill(holder, h('p', { class: `block-value${(text ?? '').trim() ? '' : ' block-value--empty'}`, text: (text ?? '').trim() ? text : 'Empty' }));
-    }
-  };
-  const setBadges = (item, block) => {
-    setValue(item, block);
-    const holder = item.querySelector('[data-block-badges]');
-    if (!holder) return;
-    fill(holder,
-      block.isPlaceholder ? h('span', { class: 'badge badge--needs', text: 'Needs SRCA content' }) : '',
-      block.hasDraft ? h('span', { class: 'badge badge--waiting', text: 'Draft' }) : '',
-      block.approval ? h('span', { class: 'badge badge--waiting', text: 'Waiting for approval' }) : '',
+    return h(
+      'section',
+      { class: 'web-everything' },
+      groupHeading(d.page, this.view),
+      h(
+        'ul',
+        { class: 'web-everything__list' },
+        [...sections.entries()].map(([section, c]) =>
+          h(
+            'li',
+            {},
+            h('button', { type: 'button', class: 'button button--link', onclick: () => this.showSection(d.page, section) }, section),
+            c.drafts ? h('span', { class: 'badge badge--waiting', text: 'Unpublished' }) : null,
+            c.needs ? h('span', { class: 'badge badge--needs', text: 'Needs SRCA content' }) : null,
+          ),
+        ),
+        d.lists.map((l) => h('li', {}, h('button', { type: 'button', class: 'button button--link', onclick: () => this.showList(l.key) }, `${l.label} (${plural(l.items.length, 'item')})`))),
+      ),
     );
-  };
+  }
 
-  warnBeforeLeaving();
-  // A change inside one page's group: count that page's drafts again for its publish
-  // control (DECISIONS §60), a moment after the last one.
-  const refreshers = new Map();
-  const refresh = (section) => {
-    const name = section.dataset.textPage;
-    if (!refreshers.has(name)) {
-      refreshers.set(
-        name,
-        debounce(async () => {
-          try {
-            const data = await adminFetch(`${API}?page=${enc(name)}`);
-            setPublishState(section.querySelector('[data-publish-state]'), countChanges(data));
-          } catch {
-            // The counts stay as they were; the next change or a reload tries again.
-          }
-        }, 400),
-      );
-    }
-    refreshers.get(name)();
-  };
-  root.addEventListener('cms:changed', (e) => {
-    const section = e.target instanceof Element ? e.target.closest('[data-text-page]') : null;
-    if (section) refresh(section);
-  });
-  root.addEventListener('click', async (e) => {
-    const target = e.target.nodeType === 1 ? e.target : null;
-    const editBtn = target?.closest('[data-edit-block], [data-edit-list]');
-    const publishBtn = target?.closest('[data-publish-page]');
-    if (publishBtn) {
-      // Words typed a moment ago are still waiting for autosave; the summary must count them.
-      await flushEditors();
-      publishFlow({ page: publishBtn.dataset.publishPage }, {
-        onShow: (key) => {
-          const item = root.querySelector(`[data-block-key="${CSS.escape(key)}"] [data-edit-block]`);
-          item?.scrollIntoView({ block: 'center' });
-          item?.focus();
-        },
-        onDone: () => window.location.reload(),
-      });
-      return;
-    }
-    if (!editBtn) return;
-    const region = document.getElementById(editBtn.getAttribute('aria-controls'));
-    const open = editBtn.getAttribute('aria-expanded') !== 'true';
-    editBtn.setAttribute('aria-expanded', String(open));
-    region.hidden = !open;
-    if (!open) return;
-    if (region.dataset.ready) {
-      region.querySelector('.editor-block__title')?.focus();
-      return;
-    }
-    region.dataset.ready = '1';
-    if (editBtn.dataset.editList) {
-      new ListEditor(region, editBtn.dataset.editList, { headingLevel: 4 });
-      return;
-    }
-    fill(region, h('p', { text: 'Loading…' }));
+  // ----- words views (error messages, sign-in): no page to show, so one card per part
+
+  async renderWords() {
+    const canvas = this.root.querySelector('[data-words-canvas]');
+    if (!canvas) return;
     try {
-      const { block } = await adminFetch(`${API}/blocks/${enc(editBtn.dataset.editBlock)}`);
-      const item = editBtn.closest('[data-block-key]');
-      new BlockEditor(region, block, {
-        headingLevel: 4,
-        onSaved: (b) => setBadges(item, b),
-        onShow: (key) => root.querySelector(`[data-block-key="${CSS.escape(key)}"] [data-edit-block]`)?.focus(),
-      });
-      region.querySelector('input, textarea, [contenteditable="true"], .editor-image__replace')?.focus();
+      const all = await this.pagesContent();
+      fill(canvas,
+        h('h2', { class: 'web-words__title', text: this.view.label }),
+        h('p', { class: 'field__help', text: 'These words are not on a page of their own. Choose a group to change it.' }),
+        h(
+          'ul',
+          { class: 'web-words__list' },
+          all.flatMap((d) => {
+            const sections = new Map();
+            for (const b of d.blocks) {
+              if (!sections.has(b.section)) sections.set(b.section, []);
+              sections.get(b.section).push(b);
+            }
+            return [...sections.entries()].map(([section, blocks]) =>
+              h(
+                'li',
+                {},
+                h(
+                  'button',
+                  { type: 'button', class: 'web-words__card', onclick: () => this.showSection(d.page, section) },
+                  h('strong', { class: 'web-words__name', text: section }),
+                  h('span', { class: 'web-words__sample', text: textOfHtml(blocks.find((b) => b.type !== 'image')?.current?.textValue ?? '').slice(0, 140) }),
+                  blocks.some((b) => b.hasDraft) ? h('span', { class: 'badge badge--waiting', text: 'Unpublished' }) : null,
+                ),
+              ),
+            );
+          }),
+        ),
+      );
     } catch (err) {
-      region.dataset.ready = '';
-      fill(region, h('p', { class: 'field__error', text: err.message }));
+      fill(canvas, h('p', { class: 'field__error', text: err.message }));
     }
-  });
+  }
+}
+
+function groupHeading(page, view) {
+  return h('h3', { text: page === view.registryPages[0] || page === 'Everywhere' ? view.label : page });
 }
 
 // ---------------------------------------------------------------------------------
 
-const visual = document.querySelector('[data-site-editor]');
-if (visual) new VisualEditor(visual);
-else if (document.querySelector('[data-edit-block], [data-edit-list], [data-publish-page]')) initTextList(document.querySelector('.admin-main'));
+const root = document.querySelector('[data-site-editor]');
+if (root && DATA.views) new WebsiteEditor(root);

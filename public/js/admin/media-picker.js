@@ -380,3 +380,14 @@ function wire() {
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire, { once: true });
 else wire();
+
+/**
+ * The newest pictures the website may use (website images and approved, consented
+ * project photos), for the Website editor's "Or choose one already uploaded" row.
+ * @param {number} [limit]
+ * @returns {Promise<Array<{id: string, label: string, altText: string|null, thumbUrl: string, url: string}>>}
+ */
+export async function recentPictures(limit = 6) {
+  const data = await adminFetch('/api/admin/media?filter=picker&page=1');
+  return (data.items ?? []).slice(0, limit);
+}

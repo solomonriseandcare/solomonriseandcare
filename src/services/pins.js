@@ -33,7 +33,6 @@ import { z } from 'zod';
 import db from '../db.js';
 import { audit } from './audit.js';
 import { auditRequest, hasPendingDraft, listVersions, publish, restore, saveDraft } from './versions.js';
-import { getSetting } from './settings.js';
 import { formatDay } from './checkins.js';
 import { PUBLIC_BOUNDS, roundCoord } from './projects.js';
 import { HttpError } from '../middleware/errors.js';
@@ -423,8 +422,11 @@ function requireCapability(user, capability, message) {
 }
 
 /** May this person's Publish go straight through (§4 note 1)? */
+// eslint-disable-next-line no-unused-vars
 async function mustSendForApproval(user) {
-  return Boolean(await getSetting('require_publish_approval')) && !can(user, 'website.approve');
+  // No approval queue any more (brief §2.4, §2.13): whoever may publish the website
+  // publishes pins straight away; require_publish_approval is no longer read.
+  return false;
 }
 
 /**

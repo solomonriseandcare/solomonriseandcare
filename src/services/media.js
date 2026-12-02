@@ -17,7 +17,6 @@ import { can } from '../middleware/roles.js';
 import { audit } from './audit.js';
 import { clearCache } from './cms.js';
 import { fallBackFromMedia, linkMedia, mediaUsage, unlinkMedia } from './consent.js';
-import { getSetting } from './settings.js';
 import { auditRequest } from './versions.js';
 
 const KB = 1024;
@@ -460,8 +459,9 @@ function actorOf(user, req) {
  * @returns {Promise<boolean>} true when this person's changes to live files need an admin
  */
 export async function liveChangesNeedAdmin(user) {
-  if (!can(user, 'website.publish')) return true;
-  return Boolean(await getSetting('require_publish_approval')) && !can(user, 'website.approve');
+  // No approval queue any more (brief §2.4, DECISIONS "Website editor"): whoever may
+  // publish the website changes live files; require_publish_approval is not read.
+  return !can(user, 'website.publish');
 }
 
 // Board files are private records (BOARD_FILE_SQL); excluded wherever the library reads.
@@ -656,7 +656,7 @@ export async function mediaUses(conn, mediaId) {
       kindLabel: USE_KIND_LABELS.public_document,
       id: d.id,
       label: `Accountability page document: ${d.title}${d.is_published ? '' : ' (not published)'}`,
-      href: `/admin/website/documents/${d.id}`,
+      href: '/admin/website?page=accountability',
       live: d.is_published,
       draft: !d.is_published,
     });

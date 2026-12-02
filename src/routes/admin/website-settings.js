@@ -490,26 +490,9 @@ async function renderNavigation(req, res, { values = {}, errors = {}, status = 2
   );
 }
 
-router.get('/website/navigation', canView, (req, res) => renderNavigation(req, res));
+// Navigation & footer and Brand are edited in Website → Header & footer now (brief
+// §2.4, DECISIONS "Website editor"); their old addresses redirect there (website.js).
 
-router.post('/website/navigation', canEdit, async (req, res) => {
-  const keys = [...NAV_KEYS];
-  const body = formSchema(keys).parse(req.body ?? {});
-  const action = body.action === 'reset_accent' ? 'save' : body.action;
-  const proposed = new Map();
-  const errors = {};
-  const values = {};
-  collectTexts(keys, body, proposed, errors, values);
-  return handlePost(req, res, {
-    keys,
-    proposed,
-    errors,
-    action,
-    seen: seenFrom(req.body, keys),
-    path: '/admin/website/navigation',
-    render: (o) => renderNavigation(req, res, { ...o, values }),
-  });
-});
 
 // ---------------------------------------------------------------------------------
 // Brand (§6.4, §6.5, §8.6)
@@ -631,55 +614,7 @@ async function renderBrand(req, res, { values = {}, errors = {}, status = 200, s
   );
 }
 
-router.get('/website/brand', canView, (req, res) => renderBrand(req, res));
 
-router.post('/website/brand', canEdit, async (req, res) => {
-  const keys = brandKeys();
-  const names = NAME_KEYS.filter(declared);
-  const body = formSchema(names, { logo: formString.optional(), accent: formString.optional() }).parse(req.body ?? {});
-  const proposed = new Map();
-  const errors = {};
-  const values = {};
-  collectTexts(names, body, proposed, errors, values);
-
-  let action = body.action;
-  if (declared(ACCENT_KEY)) {
-    // "Reset to default" (§6.4) puts the original coral in the draft; like any other
-    // change it reaches the website when it is published.
-    const raw = action === 'reset_accent' ? DEFAULT_ACCENT : body.accent;
-    if (raw !== undefined) {
-      values.accent = raw;
-      const check = checkAccent(raw);
-      if (!check.ok) errors[ACCENT_KEY] = check.problems.map((p) => p.message).join(' ');
-      else proposed.set(ACCENT_KEY, { textValue: check.hex });
-    }
-  }
-  if (action === 'reset_accent') action = 'save';
-
-  if (declared(LOGO_KEY) && body.logo !== undefined) {
-    values.logo = body.logo;
-    const mediaId = body.logo.trim() || null;
-    const current = (await screenBlocks([LOGO_KEY])).get(LOGO_KEY);
-    if (mediaId && !(await isLogoChoice(mediaId, current?.current?.mediaId ?? null))) {
-      errors[LOGO_KEY] = 'Choose one of the images shown, or the standard SRCA logo.';
-    } else {
-      // Decorative, like the brand kit's default in global.js: the site name is written
-      // beside the logo inside the same link, so a description would make screen
-      // readers announce the name twice.
-      proposed.set(LOGO_KEY, { mediaId, altText: null, decorative: true });
-    }
-  }
-
-  return handlePost(req, res, {
-    keys,
-    proposed,
-    errors,
-    action,
-    seen: seenFrom(req.body, keys),
-    path: '/admin/website/brand',
-    render: (o) => renderBrand(req, res, { ...o, values }),
-  });
-});
 
 // ---------------------------------------------------------------------------------
 // Emails (§8.6, §13)

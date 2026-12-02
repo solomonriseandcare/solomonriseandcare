@@ -5,18 +5,18 @@
 //
 // Already behind an admin-site role (routes/api/admin.js) and the CSRF check (every
 // non-GET needs X-CSRF-Token, app.js). §4: viewers may look (website.view); editors and
-// admins save drafts (website.edit) and publish (website.publish); only admins approve
-// what editors sent while approval is required (website.approve).
+// admins save drafts (website.edit) and publish (website.publish). There is no approval
+// queue any more (brief §2.4, DECISIONS "Website editor"): approve and send-back are gone.
 //
-//   GET    /content                          the pages the editor offers, with counts
-//   GET    /content?page=Home                a page's blocks and lists
+//   GET    /content                          the editor's page list (views), with counts
+//   GET    /content?page=Home                a registry page's blocks and lists
+//   GET    /content/section?page=&section=   one part of a page: its blocks in order
 //   GET    /content/blocks/:key              one block
 //   PUT    /content/blocks/:key              save a draft
 //   POST   /content/blocks/:key/discard      throw the draft away
 //   GET    /content/blocks/:key/versions     "See earlier versions"
 //   POST   /content/blocks/:key/restore/:versionId
-//   POST   /content/publish                  {page} | {keys}, optional dryRun → summary
-//   POST   /content/approve, /content/send-back   an admin's decision (§8.5)
+//   POST   /content/publish                  {page?, pages?, keys?, lists?}, optional dryRun
 //   GET    /content/sources/:type/:id        where dynamic content is edited (§8.1)
 //   GET    /content-lists/:key               one list with its items
 //   POST   /content-lists/:key/items         add an item (a draft)
@@ -30,9 +30,9 @@ import { z } from 'zod';
 import { requireCan } from '../../../middleware/auth.js';
 import { can } from '../../../middleware/roles.js';
 import { TOKENS } from '../../../services/cms.js';
+import { websiteViews } from '../../../services/website-editor.js';
 import {
   addItem,
-  approveChanges,
   blockVersions,
   describeSource,
   destinationPages,
@@ -40,7 +40,6 @@ import {
   editorPages,
   getBlock,
   getList,
-  mustSendForApproval,
   pageContent,
   publishChanges,
   publishSummary,
@@ -50,7 +49,7 @@ import {
   restoreBlock,
   restoreItem,
   saveBlock,
-  sendBackChanges,
+  sectionContent,
   targetSchema,
   updateItem,
 } from '../../../services/approvals-website.js';
@@ -60,7 +59,6 @@ const router = Router();
 const canView = requireCan('website.view');
 const canEdit = requireCan('website.edit');
 const canPublish = requireCan('website.publish');
-const canApprove = requireCan('website.approve');
 
 const pageQuery = z.object({
   page: z.string().trim().min(1).max(120).optional(),
@@ -68,29 +66,39 @@ const pageQuery = z.object({
 });
 const blockKey = z.string().min(3).max(200);
 const expected = z.object({ expectedUpdatedAt: z.string().max(40).optional() }).strict();
-const publishBody = z.object({ page: z.string().optional(), keys: z.array(z.string()).optional(), dryRun: z.boolean().optional() }).strict();
-const approveBody = z.object({ page: z.string().optional(), keys: z.array(z.string()).optional(), dryRun: z.boolean().optional() }).strict();
-const sendBackBody = z.object({ page: z.string().optional(), keys: z.array(z.string()).optional(), note: z.unknown() }).strict();
+const publishBody = z
+  .object({
+    page: z.string().optional(),
+    pages: z.array(z.string()).optional(),
+    keys: z.array(z.string()).optional(),
+    lists: z.array(z.string()).optional(),
+    dryRun: z.boolean().optional(),
+  })
+  .strict();
+const sectionQuery = z.object({ page: z.string().trim().min(1).max(120), section: z.string().trim().min(1).max(120) });
 
 /** What the signed-in person may do here, so the editor shows only the right buttons. */
-async function permissions(user) {
-  return {
-    canEdit: can(user, 'website.edit'),
-    canPublish: can(user, 'website.publish'),
-    canApprove: can(user, 'website.approve'),
-    sendForApproval: can(user, 'website.publish') ? await mustSendForApproval(user) : false,
-  };
+function permissions(user) {
+  return { canEdit: can(user, 'website.edit'), canPublish: can(user, 'website.publish') };
 }
 
 router.get('/content', canView, async (req, res) => {
   const { page, q } = pageQuery.parse(req.query);
-  const [perms, pages] = await Promise.all([permissions(req.user), editorPages()]);
+  const perms = permissions(req.user);
   if (!page && !q) {
-    return res.json({ pages, destinations: await destinationPages(), tokens: TOKENS, ...perms });
+    return res.json({ views: await websiteViews(), destinations: await destinationPages(), tokens: TOKENS, ...perms });
   }
+  const pages = await editorPages();
   const content = await pageContent({ page, q });
   const info = pages.find((p) => p.name === page) ?? null;
   return res.json({ page: page ?? null, path: info?.path ?? null, label: info?.label ?? page ?? null, ...content, ...perms });
+});
+
+router.get('/content/section', canView, async (req, res) => {
+  const { page, section } = sectionQuery.parse(req.query);
+  const views = await websiteViews();
+  const alsoOn = views.filter((v) => v.registryPages.includes(page)).map((v) => v.label);
+  res.json({ ...(await sectionContent(page, section)), alsoOn, ...permissions(req.user) });
 });
 
 router.get('/content/blocks/:key', canView, async (req, res) => {
@@ -116,27 +124,13 @@ router.post('/content/blocks/:key/restore/:versionId', canEdit, async (req, res)
 });
 
 // One address for both steps of §8.3 "Publish changes shows a summary first": dryRun
-// answers with the summary (changes, problems, warnings, and whether this person's
-// Publish is really "Send for approval"); without it the changes are published or sent.
+// answers with the summary (changes, problems, warnings); without it the changes go live.
 router.post('/content/publish', canPublish, async (req, res) => {
   const body = publishBody.parse(req.body ?? {});
-  const target = targetSchema.parse({ page: body.page, keys: body.keys });
+  const target = targetSchema.parse({ page: body.page, pages: body.pages, keys: body.keys, lists: body.lists });
   if (body.dryRun) return res.json(await publishSummary(target, { user: req.user }));
   const out = await publishChanges(target, { req });
   return res.json(out);
-});
-
-router.post('/content/approve', canApprove, async (req, res) => {
-  const body = approveBody.parse(req.body ?? {});
-  const target = targetSchema.parse({ page: body.page, keys: body.keys });
-  if (body.dryRun) return res.json(await publishSummary(target, { user: req.user, requestedOnly: true }));
-  return res.json(await approveChanges(target, { req }));
-});
-
-router.post('/content/send-back', canApprove, async (req, res) => {
-  const body = sendBackBody.parse(req.body ?? {});
-  const target = targetSchema.parse({ page: body.page, keys: body.keys });
-  res.json(await sendBackChanges(target, body.note, { req }));
 });
 
 router.get('/content/sources/:type/:id', canView, async (req, res) => {

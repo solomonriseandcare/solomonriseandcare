@@ -1,0 +1,77 @@
+<%#
+  Projects on the website (brief §2.4): every project with its Show on website and On
+  the map switches and its map card text, the same switches as each project's Website
+  section (services/project-website.js). One form, posted to /admin/website/projects;
+  live as soon as it is saved. The map order is in the panel (_map-order.ejs), inside
+  the same form through form="projects-form". Works without JavaScript;
+  public/js/admin/editor-projects.js adds drag ordering and Move up/down in place.
+  Locals: projects (listWebsiteProjects()), errors {projectId: message}, values
+  {projectId: {showOnWebsite, onMap, cardText}} (after a refused save), canPublish,
+  cardTextMax.
+%>
+<form id="projects-form" class="web-projects" method="post" action="/admin/website/projects" data-projects-form novalidate>
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <h2 class="web-projects__title">Projects on the website</h2>
+  <p class="field__help">The same switches as in each project’s Website section.</p>
+<% if (Object.keys(errors).length) { -%>
+  <div class="notice notice--error" role="alert" tabindex="-1" data-projects-errors>
+    <p>Nothing was saved. Fix these first:</p>
+    <ul>
+<% for (const p of projects.filter((x) => errors[x.id])) { -%>
+      <li><a href="#card-<%= p.id %>"><%= errors[p.id] %></a></li>
+<% } -%>
+    </ul>
+  </div>
+<% } -%>
+<% if (!projects.length) { -%>
+  <p>No projects yet. Add one in Projects.</p>
+<% } else { -%>
+  <div class="table-wrap">
+    <table class="web-projects__table">
+      <thead>
+        <tr>
+          <th scope="col"><span class="visually-hidden">Photo</span></th>
+          <th scope="col">Project</th>
+          <th scope="col" id="col-show">Show on website</th>
+          <th scope="col" id="col-map">On the map</th>
+          <th scope="col" id="col-card">Map card text</th>
+        </tr>
+      </thead>
+      <tbody>
+<% for (const p of projects) {
+     const v = values[p.id] ?? { showOnWebsite: p.showOnWebsite, onMap: p.onMap, cardText: p.cardText };
+     const blocked = !p.onMap && p.mapBlockers.filter((b) => !b.startsWith('Turn on Show')).length > 0;
+     const err = errors[p.id]; -%>
+        <tr data-project-row="<%= p.id %>"<% if (err) { %> class="is-invalid"<% } %>>
+          <td><% if (p.thumbMediaId) { %><img class="web-projects__thumb" src="/media/<%= p.thumbMediaId %>?size=thumb" alt="" width="56" height="56" loading="lazy"><% } else { %><span class="web-projects__thumb web-projects__thumb--none"></span><% } %></td>
+          <th scope="row" id="proj-<%= p.id %>"><%= p.name %></th>
+          <td>
+            <input type="hidden" name="rows[<%= p.id %>][present]" value="1">
+            <input type="hidden" name="rows[<%= p.id %>][updatedAt]" value="<%= new Date(p.updatedAt).toISOString() %>">
+<% if (p.pinUpdatedAt) { -%>
+            <input type="hidden" name="rows[<%= p.id %>][pinUpdatedAt]" value="<%= new Date(p.pinUpdatedAt).toISOString() %>">
+<% } -%>
+            <input class="switch" type="checkbox" role="switch" name="rows[<%= p.id %>][show]" value="1" id="show-<%= p.id %>" aria-labelledby="col-show proj-<%= p.id %>"<%= v.showOnWebsite ? ' checked' : '' %><%= canPublish ? '' : ' disabled' %> data-project-show>
+          </td>
+          <td>
+            <input class="switch" type="checkbox" role="switch" name="rows[<%= p.id %>][map]" value="1" id="map-<%= p.id %>" aria-labelledby="col-map proj-<%= p.id %>"<% if (blocked) { %> aria-describedby="why-<%= p.id %>"<% } %><%= v.onMap ? ' checked' : '' %><%= canPublish && !blocked ? '' : ' disabled' %> data-project-map>
+<% if (blocked) { -%>
+            <p class="field__help web-projects__why" id="why-<%= p.id %>"><%= p.mapBlockers.filter((b) => !b.startsWith('Turn on Show'))[0] %></p>
+<% } -%>
+          </td>
+          <td>
+            <input class="web-projects__card" type="text" id="card-<%= p.id %>" name="rows[<%= p.id %>][cardText]" maxlength="<%= cardTextMax %>" value="<%= v.cardText %>" placeholder="One short sentence" aria-labelledby="col-card proj-<%= p.id %>"<% if (err) { %> aria-invalid="true" aria-describedby="err-<%= p.id %>"<% } %><%= canPublish ? '' : ' disabled' %> data-project-card>
+<% if (err) { -%>
+            <p class="field__error" id="err-<%= p.id %>"><%= err %></p>
+<% } -%>
+          </td>
+        </tr>
+<% } -%>
+      </tbody>
+    </table>
+  </div>
+<% } -%>
+<% if (canPublish) { -%>
+  <p class="web-projects__save"><button type="submit" class="button button--primary">Save</button></p>
+<% } -%>
+</form>

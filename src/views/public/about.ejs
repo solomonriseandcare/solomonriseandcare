@@ -2,12 +2,13 @@
     we do and Our values under it, Our history beside a photo of the founders, a card for
     each founder (photo, name, role, short bio), Board and leadership (once SRCA names
     members beyond the founders), Organization details (team size and SRCA's
-    contact details; its legal status is on Accountability) and Current partners from the CRM (records with show_as_partner: public name,
-    logo and link only) once there are any. A section with nothing in it is left out for
+    contact details; its legal status is on Accountability) and Current partners (About's
+    own list, about.partners.items: name, logo, website; brief §2.4) once there are any. A section with nothing in it is left out for
     visitors and shown in the site editor, so its words stay editable. Data: aboutData()
     in src/routes/public.js. -%>
 <%
   const board = cms.list('about.board.members');
+  const partners = cms.list('about.partners.items');
   const editing = cms.mode === 'edit';
   const FOUNDERS = ['corey', 'janis'];
   // As on Contact and in the footer: a mailto: link only once it is shaped like an address.
@@ -114,17 +115,14 @@
 <% if (partners.length) { -%>
     <ul class="partners">
 <% for (const p of partners) { -%>
-      <li class="partner"<%- cms.source('partner', p.id) %>>
-<% if (p.logo) { -%>
-        <img class="<%= cms.framed(p.logo.id, 'partner__logo') %>" src="<%= p.logo.src %>" alt=""<% if (p.logo.width) { %> width="<%= p.logo.width %>" height="<%= p.logo.height %>"<% } %> loading="lazy" decoding="async">
+      <li class="partner">
+<% if (p.fields.logo && p.fields.logo.src) { -%>
+        <%- cms.img(`${p.key}.logo`, { size: 'thumb', attrs: { class: 'partner__logo', alt: '' } }) %>
 <% } -%>
-<% if (p.href) { -%>
-        <a class="partner__name" href="<%= p.href %>" rel="noopener"><%= p.name %><%- cms.text('global.external_link_hint', { attrs: { class: 'sr-only' } }) %></a>
+<% const partnerHref = cms.webHref(`${p.key}.website`); if (partnerHref) { -%>
+        <a class="partner__name" href="<%= partnerHref %>" rel="noopener"><%- cms.text(`${p.key}.name`) %><%- cms.text('global.external_link_hint', { attrs: { class: 'sr-only' } }) %></a>
 <% } else { -%>
-        <span class="partner__name"><%= p.name %></span>
-<% } -%>
-<% if (p.isExample) { -%>
-        <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
+        <%- cms.text(`${p.key}.name`, { attrs: { class: 'partner__name' } }) %>
 <% } -%>
       </li>
 <% } -%>

@@ -1,3 +1,9 @@
+// Website content for the editors (§8.3–8.7). The admin redesign (brief §2.4, DECISIONS
+// "Website editor") removed the approval queue: anyone with website.publish publishes,
+// mustSendForApproval() is always false and nothing sends for approval any more. The
+// file keeps its historical name because scripts and other services import it; the
+// approval functions below stay only for older importers until the integration pass.
+//
 // Website content for the editors (§8.3–8.7): reading blocks and lists the way the
 // visual editor and "All text & images" show them, saving drafts, publishing a page or
 // single items behind the §8.7 guardrails, "Send for approval" while approval is
@@ -18,8 +24,6 @@
 import { z } from 'zod';
 import db from '../db.js';
 import { audit } from './audit.js';
-import { getSetting } from './settings.js';
-import { registerApprovalSource } from './approvals.js';
 import { can } from '../middleware/roles.js';
 import { HttpError } from '../middleware/errors.js';
 import { REGISTRY, LISTS, REGISTRY_BY_KEY, LISTS_BY_KEY } from '../content/registry.js';
@@ -27,6 +31,7 @@ import {
   STARTING_NOTE,
   TOKENS,
   addListItem,
+  checkFormat,
   clearCache,
   declarationFor,
   isDeclared,
@@ -673,6 +678,22 @@ export async function pageContent({ page, q } = {}) {
   return { blocks, lists };
 }
 
+/**
+ * One part of a page in the Website editor (DECISIONS "Website editor"): every block
+ * of one registry section, in the order the page module declares them.
+ * @param {string} page registry page name
+ * @param {string} section registry section name
+ * @returns {Promise<{page: string, section: string, blocks: object[]}>}
+ */
+export async function sectionContent(page, section) {
+  const keys = REGISTRY.filter((b) => b.page === page && b.section === section).map((b) => b.key);
+  if (!keys.length) throw new HttpError(404, 'not_found', 'That part is not on the website any more. Reload the page.');
+  const rows = await selectBlocks(db).whereIn('b.key', keys);
+  const media = await mediaInfo(db, rows);
+  const blocks = rows.map((r) => toBlock(r, media, null)).sort(byRegistryOrder);
+  return { page, section, blocks };
+}
+
 // ---------------------------------------------------------------------------------
 // Saving drafts
 
@@ -739,6 +760,12 @@ export async function saveBlock(key, input, { req, user, trx } = {}) {
     const row = await t('content_blocks').where({ key }).first('id', 'block_type');
     let fields = pickFields(row.block_type, parsed);
     if (row.block_type === 'image') fields = await checkImage(t, fields, before.current?.mediaId ?? null);
+    // A text that must be a web address (registry `format`) is checked as it is saved.
+    const fmt = declarationFor(key).format;
+    if (fmt && typeof fields.textValue === 'string') {
+      const msg = checkFormat(fmt, fields.textValue);
+      if (msg) throw new HttpError(422, 'bad_link', msg, { field: 'textValue' });
+    }
     await saveDraft('content_block', row.id, fields, {
       req,
       user: user ?? req?.user,
@@ -811,9 +838,11 @@ export async function restoreBlock(key, versionId, { req, user } = {}) {
  * @param {object} user
  * @param {{trx?: import('knex').Knex.Transaction}} [opts] read the setting on the caller's transaction
  */
+// eslint-disable-next-line no-unused-vars
 export async function mustSendForApproval(user, { trx } = {}) {
-  if (can(user, 'website.approve')) return false;
-  return Boolean(await getSetting('require_publish_approval', { trx }));
+  // No approval queue any more (brief §2.4): the require_publish_approval setting is
+  // kept in the database but no longer read.
+  return false;
 }
 
 /**
@@ -822,44 +851,61 @@ export async function mustSendForApproval(user, { trx } = {}) {
  *   {keys}  those blocks; a field of a new list item brings the whole item
  *   requestedOnly  only blocks an editor sent for approval (Approve, Send back)
  */
-async function collectTargets(conn, { page, keys }, { requestedOnly = false } = {}) {
+async function collectTargets(conn, target, { requestedOnly = false } = {}) {
   const pendingSql = 'b.draft_version_id is not null and b.draft_version_id is distinct from b.published_version_id';
   const removed = await removedItemIds(conn);
-  const wanted = keys ? new Set(keys.filter((k) => isDeclared(k))) : null;
+  // The Website editor publishes a view: its registry pages, the keys its frame shows
+  // from other pages, and the lists it shows (DECISIONS "Website editor"). A legacy
+  // {page} is {pages: [page]}.
+  const pages = new Set([...(target.pages ?? []), ...(target.page ? [target.page] : [])]);
+  const wanted = target.keys ? new Set(target.keys.filter((k) => isDeclared(k))) : new Set();
+  const listKeys = new Set([...(target.lists ?? []).filter((k) => LISTS_BY_KEY.has(k)), ...LISTS.filter((l) => pages.has(l.page)).map((l) => l.key)]);
+  const pageOf = (key, stored) => {
+    const parts = itemKeyParts(key);
+    return parts ? LISTS_BY_KEY.get(parts.listKey).page : (REGISTRY_BY_KEY.get(key)?.page ?? stored);
+  };
 
-  // Draft items whose fields are named, or every draft item of the page's lists.
-  let items;
-  if (wanted) {
-    const ids = [...new Set([...wanted].map(itemKeyParts).filter(Boolean).map((p) => p.itemId))];
-    items = ids.length
-      ? await conn('content_list_items as i').join('content_lists as l', 'l.id', 'i.list_id').whereIn('i.id', ids).where('i.status', 'draft').select('i.id', 'l.key as list_key')
-      : [];
-  } else {
-    const listKeys = LISTS.filter((l) => l.page === page).map((l) => l.key);
-    items = listKeys.length
-      ? await conn('content_list_items as i').join('content_lists as l', 'l.id', 'i.list_id').whereIn('l.key', listKeys).where('i.status', 'draft').select('i.id', 'l.key as list_key')
-      : [];
-  }
+  // Draft items whose fields are named, or every draft item of the chosen lists.
+  const namedIds = [...new Set([...wanted].map(itemKeyParts).filter(Boolean).map((p) => p.itemId))];
+  let items = namedIds.length || listKeys.size
+    ? await conn('content_list_items as i')
+        .join('content_lists as l', 'l.id', 'i.list_id')
+        .where('i.status', 'draft')
+        .where((q) => {
+          if (namedIds.length) q.orWhereIn('i.id', namedIds);
+          if (listKeys.size) q.orWhereIn('l.key', [...listKeys]);
+        })
+        .select('i.id', 'l.key as list_key')
+    : [];
+  items = items.filter((it) => LISTS_BY_KEY.has(it.list_key));
   const itemFieldKeys = items.flatMap((it) => LISTS_BY_KEY.get(it.list_key).fields.map((f) => `${it.list_key}.${it.id}.${f.name}`));
+  // Fields of live items of the chosen lists (an edited partner's name).
+  const listFieldPrefixes = [...listKeys].map((k) => `${k}.`);
 
   const rows = await selectBlocks(conn).where((qb) => {
     qb.where((own) => {
-      if (wanted) own.whereIn('b.key', [...wanted]);
-      else own.where('b.page', page);
+      own.where((which) => {
+        if (wanted.size) which.orWhereIn('b.key', [...wanted]);
+        if (pages.size) which.orWhereIn('b.page', [...pages]);
+        for (const prefix of listFieldPrefixes) which.orWhere('b.key', 'like', `${prefix.replace(/[%_\\]/g, '\\$&')}%`);
+        if (!wanted.size && !pages.size && !listFieldPrefixes.length) which.whereRaw('false');
+      });
       if (requestedOnly) own.whereNotNull('b.approval_requested_at');
       else own.whereRaw(pendingSql);
     });
     if (itemFieldKeys.length && !requestedOnly) qb.orWhereIn('b.key', itemFieldKeys);
   });
   let blocks = rows.filter((r) => isDeclared(r.key) && !inRemovedItem(r.key, removed));
-  if (!wanted && page) {
-    // {page} covers the page's own blocks and its lists' items; a block whose stored
-    // page name is stale (the registry moved it) follows the registry.
-    blocks = blocks.filter((r) => {
-      const parts = itemKeyParts(r.key);
-      return parts ? LISTS_BY_KEY.get(parts.listKey).page === page : (REGISTRY_BY_KEY.get(r.key)?.page ?? r.page) === page;
-    });
-  }
+  // A block whose stored page name is stale (the registry moved it) follows the
+  // registry: it belongs to the target when its key is named, its registry page is one
+  // of the pages, or it is a field of a chosen list (or of a draft item being published).
+  const itemFields = new Set(itemFieldKeys);
+  blocks = blocks.filter((r) => {
+    if (wanted.has(r.key) || itemFields.has(r.key)) return true;
+    const parts = itemKeyParts(r.key);
+    if (parts && listKeys.has(parts.listKey)) return true;
+    return pages.has(pageOf(r.key, r.page));
+  });
   if (requestedOnly) {
     // An approval acts on the draft items its fields belong to.
     const ids = new Set(blocks.map((r) => itemKeyParts(r.key)?.itemId).filter(Boolean));
@@ -921,6 +967,11 @@ function problemsFor(row, f, usable) {
   }
   if (type === 'link' && f.href && !safeHref(f.href)) {
     out.push({ code: 'bad_link', message: 'The destination is not a page on this website or a full web address.' });
+  }
+  const fmt = isDeclared(row.key) ? declarationFor(row.key).format : null;
+  if (fmt && text.trim()) {
+    const msg = checkFormat(fmt, text);
+    if (msg) out.push({ code: 'bad_link', message: msg });
   }
   if (row.key === ACCENT_KEY && text.trim()) {
     const accent = checkAccent(text);
@@ -1023,9 +1074,11 @@ export async function publishSummary(target, { user, requestedOnly = false } = {
 export const targetSchema = z
   .object({
     page: z.string().trim().min(1).max(120).optional(),
-    keys: z.array(z.string().min(1).max(200)).min(1).max(500).optional(),
+    pages: z.array(z.string().trim().min(1).max(120)).max(12).optional(),
+    keys: z.array(z.string().min(1).max(200)).max(500).optional(),
+    lists: z.array(z.string().min(1).max(200)).max(30).optional(),
   })
-  .refine((t) => Boolean(t.page) !== Boolean(t.keys), 'Send either a page or a list of items.');
+  .refine((t) => Boolean(t.page) || Boolean(t.pages?.length) || Boolean(t.keys?.length) || Boolean(t.lists?.length), 'Send a page or a list of items.');
 
 // Every content block lock is taken in id order, so two publishes of overlapping pages
 // queue instead of deadlocking.
@@ -1403,7 +1456,7 @@ export async function removedItems(listKey) {
 const SOURCE_TYPES = {
   project: async (id) => {
     const p = await db('projects').where({ id }).first('id', 'name');
-    return p && { area: 'Projects & check-ins', name: p.name, href: `/admin/projects/${p.id}/text` };
+    return p && { area: 'Projects', name: p.name, href: `/admin/projects/${p.id}`, from: 'projects' };
   },
   business: async (id) => {
     const b = await db('business_profiles as b')
@@ -1411,39 +1464,39 @@ const SOURCE_TYPES = {
       .leftJoin('business_profile_versions as v', 'v.id', db.raw('coalesce(b.draft_version_id, b.published_version_id)'))
       .where('b.id', id)
       .first('b.project_id', db.raw("coalesce(nullif(v.name, ''), p.name) as name"));
-    return b && { area: 'Projects & check-ins', name: b.name, href: `/admin/projects/${b.project_id}/business` };
+    return b && { area: 'Projects', name: b.name, href: `/admin/projects/${b.project_id}#website`, from: 'projects' };
   },
   story: async (id) => {
     const s = await db('stories as s')
       .leftJoin('story_versions as v', 'v.id', db.raw('coalesce(s.draft_version_id, s.published_version_id)'))
       .where('s.id', id)
       .first('s.id', 's.project_id', 'v.title');
-    return s && { area: 'Stories', name: s.title || 'Untitled story', href: `/admin/projects/${s.project_id}/stories/${s.id}` };
+    return s && { area: 'Projects → Stories', name: s.title || 'Untitled story', href: `/admin/projects/${s.project_id}/stories/${s.id}`, from: 'projects' };
   },
   metric: async (id) => {
     const m = await db('metric_definitions as m')
       .leftJoin('metric_definition_versions as v', 'v.id', db.raw('coalesce(m.draft_version_id, m.published_version_id)'))
       .where('m.id', id)
       .first('m.id', 'v.label');
-    return m && { area: 'Numbers we count', name: m.label || 'A number', href: `/admin/projects/numbers/${m.id}` };
+    return m && { area: 'Projects → Tags & indicators', name: m.label || 'A number', href: `/admin/projects/numbers/${m.id}`, from: 'projects' };
   },
   media: async (id) => {
-    const m = await db('media').where({ id }).first('id', 'alt_text', 'caption');
-    return m && { area: 'Photos & files', name: m.alt_text || m.caption || 'A photo', href: `/admin/media/${m.id}` };
+    // Photos & files is gone (brief §2.13): a field photo opens its project.
+    const m = await db('media as m').leftJoin('field_reports as r', 'r.id', 'm.report_id').where('m.id', id).first('m.id', 'm.alt_text', 'm.caption', 'r.project_id');
+    if (!m) return null;
+    return m.project_id
+      ? { area: 'Projects', name: m.alt_text || m.caption || 'A photo', href: `/admin/projects/${m.project_id}`, from: 'projects' }
+      : { area: 'Website photos', name: m.alt_text || m.caption || 'A photo', href: null, from: 'website' };
   },
-  // Accountability page files (§8.6 Website → Documents).
+  // Accountability's documents are managed on the Accountability page of the Website
+  // editor (brief §2.4), which opens its documents panel itself.
   document: async (id) => {
     const d = await db('public_documents').where({ id }).first('id', 'title');
-    return d && { area: 'Website → Documents', name: d.title, href: `/admin/website/documents/${d.id}` };
-  },
-  // About → Current partners are CRM records shown with permission (§6.3, §5.2).
-  partner: async (id) => {
-    const r = await db('crm_records').where({ id }).first('id', 'public_name', 'display_name');
-    return r && { area: 'CRM', name: r.public_name || r.display_name, href: `/admin/crm/${r.id}` };
+    return d && { area: 'Website → Accountability', name: d.title, href: '/admin/website?page=accountability', from: 'website' };
   },
   checkin_rule: async (id) => {
     const r = await db('project_checkin_rules as r').join('projects as p', 'p.id', 'r.project_id').where('r.id', id).first('r.project_id', 'p.name');
-    return r && { area: 'Check-in plan', name: r.name, href: `/admin/projects/${r.project_id}/plan` };
+    return r && { area: 'Projects → Check-ins', name: r.name, href: `/admin/projects/${r.project_id}`, from: 'projects' };
   },
   checkin: async (id) => {
     const c = await db('checkins as c')
@@ -1451,51 +1504,51 @@ const SOURCE_TYPES = {
       .join('projects as p', 'p.id', 'r.project_id')
       .where('c.id', id)
       .first('r.project_id', 'p.name');
-    return c && { area: 'Check-in plan', name: c.name, href: `/admin/projects/${c.project_id}/plan` };
+    return c && { area: 'Projects → Check-ins', name: c.name, href: `/admin/projects/${c.project_id}`, from: 'projects' };
   },
   pillar: async (id) => {
     const p = await db('pillars').where({ id }).first('name');
-    return p && { area: 'Data → Pillars', name: p.name, href: '/admin/data/pillars' };
+    return p && { area: 'Data → Pillars', name: p.name, href: '/admin/data/pillars', from: 'data' };
   },
   focus_area: async (id) => {
     const f = await db('focus_areas').where({ id }).first('name');
-    return f && { area: 'Data → Focus areas', name: f.name, href: '/admin/data/focus_areas' };
+    return f && { area: 'Data → Focus areas', name: f.name, href: '/admin/data/focus_areas', from: 'data' };
   },
   province: async (id) => {
     const p = await db('provinces').where({ id }).first('name');
-    return p && { area: 'Data → Provinces', name: p.name, href: '/admin/data/provinces' };
+    return p && { area: 'Data → Provinces', name: p.name, href: '/admin/data/provinces', from: 'data' };
   },
   // The inquiry form's choices are lookup tables (§5.2), edited on the Data screen like
   // pillars (§9.14 /admin/data/:table).
   inquiry_type: async (id) => {
     const t = await db('inquiry_types').where({ id }).first('label');
-    return t && { area: 'Data → Inquiry types', name: t.label, href: '/admin/data/inquiry_types' };
+    return t && { area: 'Data → Inquiry types', name: t.label, href: '/admin/data/inquiry_types', from: 'data' };
   },
   support_type: async (id) => {
     const t = await db('support_types').where({ id }).first('label');
-    return t && { area: 'Data → Support types', name: t.label, href: '/admin/data/support_types' };
+    return t && { area: 'Data → Support types', name: t.label, href: '/admin/data/support_types', from: 'data' };
   },
   giving_range: async (id) => {
     const g = await db('giving_ranges').where({ id }).first('label');
-    return g && { area: 'Data → Giving ranges', name: g.label, href: '/admin/data/giving_ranges' };
+    return g && { area: 'Data → Giving ranges', name: g.label, href: '/admin/data/giving_ranges', from: 'data' };
   },
   pin: async (id) => {
     const p = await db('map_pins as m').join('projects as p', 'p.id', 'm.project_id').where('m.id', id).first('p.name');
-    return p && { area: 'Map & featured projects', name: p.name, href: '/admin/map' };
+    return p && { area: 'Website → Projects on the website', name: p.name, href: '/admin/website?page=projects', from: 'projects' };
   },
   // Get involved → Universities (§9.10): problems, funded teams and their milestones
   // are University board records, edited on its screens.
   open_problem: async (id) => {
     const p = await db('open_problems').where({ id }).first('id', 'title');
-    return p && { area: 'University board', name: p.title, href: `/admin/board/problems/${p.id}` };
+    return p && { area: 'University board', name: p.title, href: `/admin/board/problems/${p.id}`, from: 'board' };
   },
   application: async (id) => {
     const a = await db('applications').where({ id }).first('id', 'team_name');
-    return a && { area: 'University board', name: a.team_name, href: `/admin/board/applications/${a.id}` };
+    return a && { area: 'University board', name: a.team_name, href: `/admin/board/applications/${a.id}`, from: 'board' };
   },
   milestone: async (id) => {
     const m = await db('milestones').where({ id }).first('id', 'application_id', 'title');
-    return m && { area: 'University board', name: m.title, href: `/admin/board/applications/${m.application_id}#milestone-${m.id}` };
+    return m && { area: 'University board', name: m.title, href: `/admin/board/applications/${m.application_id}#milestone-${m.id}`, from: 'board' };
   },
 };
 
@@ -1521,7 +1574,7 @@ export async function describeSource(type, id) {
       if (err?.code !== '22P02') throw err;
     }
   }
-  return { type, id: String(id), area: found?.area ?? null, name: found?.name ?? null, href: found?.href ?? null };
+  return { type, id: String(id), area: found?.area ?? null, name: found?.name ?? null, href: found?.href ?? null, from: found?.from ?? 'projects' };
 }
 
 // ---------------------------------------------------------------------------------
@@ -1561,8 +1614,7 @@ const websitePagesSource = {
   },
 };
 
-// Registered on import: the Website screens and the content API import this module at
-// startup, so the inbox has the section from the first request.
-registerApprovalSource(websitePagesSource);
+// No longer registered with Needs review (brief §2.4: no approval queue); kept for the
+// re-export in approvals/website-pages.js until the integration pass removes both.
 
 export default websitePagesSource;
