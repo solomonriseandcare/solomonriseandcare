@@ -23,6 +23,9 @@ export const VIEW_GROUPS = Object.freeze([
   Object.freeze({ id: 'pages', label: 'Pages' }),
   Object.freeze({ id: 'every-page', label: 'On every page' }),
   Object.freeze({ id: 'other', label: 'Other words' }),
+  // Final polish R41: the Share kit (share text, link, flyers, buttons) and the share
+  // page the footer's buttons lead to.
+  Object.freeze({ id: 'sharing', label: 'Sharing' }),
 ]);
 
 // Static part; the three Our work pages and the record pages are resolved in
@@ -50,6 +53,8 @@ export const WEBSITE_VIEWS = Object.freeze(
     { id: 'business-page', label: 'A business’s page', group: 'other', kind: 'page', record: 'business', registryPages: ['Business pages', 'Our businesses'] },
     { id: 'errors', label: 'Error messages', group: 'other', kind: 'words', registryPages: ['Error pages'] },
     { id: 'sign-in', label: 'Staff sign-in', group: 'other', kind: 'words', registryPages: ['Staff sign-in'] },
+    { id: 'share-kit', label: 'Share kit', group: 'sharing', kind: 'share-kit', registryPages: [] },
+    { id: 'share', label: 'Share page', group: 'sharing', kind: 'page', path: '/share', registryPages: ['Share page'] },
   ].map((v) => Object.freeze(v)),
 );
 

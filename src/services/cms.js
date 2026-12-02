@@ -22,6 +22,8 @@ import { ADMIN_SITE_ROLES, can, hasRole } from '../middleware/roles.js';
 import { REGISTRY, LISTS, REGISTRY_BY_KEY, LISTS_BY_KEY } from '../content/registry.js';
 import { HERO_WIDTHS, heroVariantPath } from '../content/pages/_page.js';
 import { checkAccent, DEFAULT_ACCENT } from '../../public/js/admin/accent.js';
+import { SETTING_DEFAULTS } from './settings.js';
+import { APP_HOMES, FLYER_PLATFORMS, SHARE_BUTTONS, captionOf, shareLinks } from './share-links.js';
 
 // ---------------------------------------------------------------------------------
 // The staff link at the end of the public footer (final polish R37)
@@ -301,7 +303,7 @@ const CACHE_TTL_MS = 30_000;
  *   lists: Map<string, Array<{ id: number, status: string, sortOrder: number }>> }} Snapshot */
 
 /** @type {Snapshot} */
-const EMPTY_SNAPSHOT = Object.freeze({ blocks: new Map(), lists: new Map(), mediaFocal: new Map() });
+const EMPTY_SNAPSHOT = Object.freeze({ blocks: new Map(), lists: new Map(), mediaFocal: new Map(), shareKit: null });
 
 let cached = null; // { snapshot, expiresAt }
 let inflight = null;
@@ -459,8 +461,40 @@ async function readSnapshot() {
   // through framed() below; a website image block's own framing overrides it there.
   const framed = await db('media').whereNotNull('focal_x').whereNull('deleted_at').select('id', 'focal_x', 'focal_y');
   const mediaFocal = new Map(framed.map((m) => [m.id, { focalX: m.focal_x, focalY: m.focal_y }]));
-  return { blocks, lists, mediaFocal };
+  return { blocks, lists, mediaFocal, shareKit: await readShareKit() };
 }
+
+/**
+ * The Share kit setting (R41) for the footer, the share page and the Open Graph tags,
+ * read with the content so every public page draws it without waiting: the link to
+ * share, which buttons show, and each saved flyer while its picture is still usable
+ * (a flyer deleted from Photos & files falls back to the one that ships with the site).
+ */
+async function readShareKit() {
+  const row = await db('settings').where({ key: 'share_kit' }).first('value');
+  const kit = { ...SETTING_DEFAULTS.share_kit, ...(row?.value ?? {}) };
+  const flyers = { ...SETTING_DEFAULTS.share_kit.flyers, ...(kit.flyers ?? {}) };
+  const ids = Object.values(flyers).map((f) => f?.mediaId).filter(Boolean);
+  const usable = ids.length
+    ? new Map(
+        (await db('media as m').join('v_media_public_usable as u', 'u.media_id', 'm.id').whereIn('m.id', ids).select('m.id', 'm.width', 'm.height')).map((m) => [m.id, m]),
+      )
+    : new Map();
+  for (const size of Object.keys(flyers)) {
+    const m = flyers[size]?.mediaId ? usable.get(flyers[size].mediaId) : null;
+    flyers[size] = m ? { ...flyers[size], width: m.width, height: m.height } : null;
+  }
+  return { link: kit.link, buttons: { ...SETTING_DEFAULTS.share_kit.buttons, ...(kit.buttons ?? {}) }, flyers };
+}
+
+/** The three flyer sizes (R41): square for posts, tall for Stories, link for previews. */
+export const FLYER_SIZES = Object.freeze({
+  square: Object.freeze({ width: 1080, height: 1080, file: '/brand/v1/share-square.png' }),
+  tall: Object.freeze({ width: 1080, height: 1920, file: '/brand/v1/share-tall.png' }),
+  link: Object.freeze({ width: 1200, height: 630, file: '/brand/v1/share-link.png' }),
+});
+// Which flyer each app's share sheet sends.
+const FLYER_FOR = Object.freeze({ instagram: 'square', tiktok: 'tall' });
 
 /**
  * The content snapshot for a request. Public requests share the cached copy (30 s TTL,
@@ -961,6 +995,37 @@ export function helpersFor(req) {
      */
     draftsShown() {
       return draftsShown;
+    },
+
+    /**
+     * Everything the share section, the share page and the Open Graph tags need (R41):
+     * the buttons that show (in order, each with its address), the caption, the link
+     * and the share page's address, and the three flyers (a saved one, else the one
+     * that ships with the site).
+     */
+    share() {
+      const kit = snap.shareKit ?? { link: SETTING_DEFAULTS.share_kit.link, buttons: SETTING_DEFAULTS.share_kit.buttons, flyers: SETTING_DEFAULTS.share_kit.flyers };
+      const caption = captionOf(value('global.share.text'), value('global.share.hashtags'));
+      const links = shareLinks({ origin: config.publicOrigin, link: kit.link, caption });
+      const flyers = Object.fromEntries(
+        Object.entries(FLYER_SIZES).map(([size, f]) => {
+          const saved = kit.flyers?.[size];
+          const src = saved?.mediaId ? `/media/${saved.mediaId}?size=full` : f.file;
+          return [size, { size, src, absolute: `${config.publicOrigin}${src}`, width: saved?.width ?? f.width, height: saved?.height ?? f.height, saved: Boolean(saved?.mediaId) }];
+        }),
+      );
+      const buttons = SHARE_BUTTONS.filter((p) => kit.buttons?.[p] !== false && isDeclared(`global.share.${p}`)).map((p) => ({
+        platform: p,
+        href: links[p] ?? null,
+        appHome: APP_HOMES[p] ?? null,
+        flyer: FLYER_PLATFORMS.includes(p) ? flyers[FLYER_FOR[p]] : null,
+      }));
+      return { ...links, origin: config.publicOrigin, caption, buttons, copy: kit.buttons?.copy !== false, flyers };
+    },
+
+    /** Whether a CMS key is declared (words a later release adds, such as LinkedIn's). */
+    isDeclared(key) {
+      return isDeclared(key);
     },
 
     /** The footer's staff link for the signed-in person, if any (R37, accountLink). */

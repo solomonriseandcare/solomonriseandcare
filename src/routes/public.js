@@ -110,6 +110,10 @@ const PAGES = [
         },
       ),
   },
+  // The share page (final polish R41, call 29): the flyers, the caption, the steps for
+  // each app and the link, where the footer's Instagram and TikTok buttons lead without
+  // JavaScript. Its Open Graph image is the 1200×630 flyer, so a shared link previews it.
+  { path: '/share', view: 'public/share', page: 'share', fallback: 'share.hero.title', extra: { ogFlyer: true } },
   { path: '/privacy', view: 'public/privacy', page: 'privacy', fallback: 'global.footer.privacy' },
   { path: '/accessibility', view: 'public/accessibility', page: 'accessibility', fallback: 'global.footer.accessibility' },
 ];

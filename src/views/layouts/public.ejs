@@ -50,6 +50,8 @@
   <link rel="stylesheet" href="<%= asset(href) %>">
 <% } -%>
   <script type="module" src="<%= asset('/js/site/nav.js') %>"></script>
+  <%# The footer's share buttons (final polish R41): Copy link, the share sheet, the windows. -%>
+  <script type="module" src="<%= asset('/js/site/share.js') %>"></script>
 <% for (const src of locals.scripts ?? []) { -%>
   <script type="module" src="<%= asset(src) %>"></script>
 <% } -%>

@@ -807,6 +807,148 @@ html:not(.js) .site-nav__toggle {
   gap: 12px;
 }
 
+/* "Help for free: share our message" (final polish R41): plain buttons with the
+   platform's name as text, 44 px tall; gold only as the small accent under the
+   heading, never filling a button (the brand guide). */
+.site-footer__share {
+  padding-block: clamp(32px, 5vw, 56px);
+  border-bottom: 1px solid rgba(232, 242, 240, 0.12);
+}
+
+.share__heading {
+  margin: 0 0 8px;
+  font-size: clamp(22px, 2.4vw, 30px);
+}
+
+.share__heading::after {
+  content: '';
+  display: block;
+  width: 48px;
+  height: 3px;
+  margin-top: 10px;
+  border-radius: 2px;
+  background: var(--sunrise-gold, #f2c14e);
+}
+
+.share__intro {
+  margin: 0 0 18px;
+  max-width: 60ch;
+  color: var(--text2);
+}
+
+.share__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.share__button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 1px solid rgba(232, 242, 240, 0.45);
+  border-radius: 99px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.share__button:hover {
+  border-color: var(--text);
+  background: rgba(232, 242, 240, 0.08);
+}
+
+.share__icon {
+  flex: none;
+}
+
+.share__link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 16px 0 0;
+  font-size: 14px;
+  color: var(--text2);
+}
+
+.share__link-input {
+  min-height: 44px;
+  min-width: min(100%, 22rem);
+  padding: 8px 12px;
+  border: 1px solid rgba(232, 242, 240, 0.45);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+
+.share__status:empty {
+  display: none;
+}
+
+.share__status {
+  margin: 12px 0 0;
+  color: var(--text);
+}
+
+.share-dialog {
+  width: min(92vw, 30rem);
+  max-height: 90vh;
+  padding: 24px;
+  border: 0;
+  border-radius: var(--r);
+  background: #fff;
+  color: var(--ink);
+}
+
+.share-dialog :focus-visible {
+  outline-color: var(--ink);
+}
+
+.share-dialog::backdrop {
+  background: rgba(4, 30, 38, 0.6);
+}
+
+.share-dialog__title {
+  margin: 0 0 12px;
+  font-size: 22px;
+}
+
+.share-dialog__flyer {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: 40vh;
+  margin: 0 auto 12px;
+  border-radius: 8px;
+}
+
+.share-dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 16px 0 8px;
+}
+
+.share-dialog__status:empty {
+  display: none;
+}
+
+.share-dialog__close {
+  margin-top: 8px;
+}
+
 .site-footer__base {
   padding-block: 28px 40px;
   font-size: 14px;
@@ -2975,4 +3117,89 @@ a.pill.impact-chip {
 .update-card__label {
   display: block;
   font-size: 14px;
+}
+
+/* The share page (final polish R41). */
+.share-page__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.share-flyers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  align-items: end;
+  gap: 24px;
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.share-flyer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.share-flyer__img {
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+  box-shadow: 0 6px 20px rgba(4, 30, 38, 0.18);
+}
+
+.share-flyer--tall .share-flyer__img {
+  max-height: 32rem;
+  width: auto;
+  max-width: 100%;
+}
+
+.share-flyer__name {
+  margin: 0;
+  font-weight: 600;
+}
+
+.share-caption {
+  max-width: 60ch;
+  padding: 16px 20px;
+  border-left: 4px solid var(--accent);
+  background: var(--note);
+  font-size: 18px;
+}
+
+.share-how {
+  display: grid;
+  gap: 12px;
+  max-width: 70ch;
+  padding-left: 1.2em;
+}
+
+.share-how li {
+  scroll-margin-top: calc(var(--bar-h) + 16px);
+}
+
+.share-how li:target {
+  outline: 3px solid var(--accent);
+  outline-offset: 6px;
+}
+
+.share-page__link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.share-page__link-input {
+  min-height: 44px;
+  min-width: min(100%, 24rem);
+  padding: 8px 12px;
+  border: 1px solid var(--input-line);
+  border-radius: 8px;
+  font: inherit;
 }
