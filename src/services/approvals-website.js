@@ -142,15 +142,6 @@ export const PAGE_ORDER = [
   { name: 'Staff sign-in', kind: 'shared', about: 'The staff sign-in, sign-in code and invitation screens (/login).' },
 ];
 
-// The four groups the Website editor lists (DECISIONS §60, from §59's kinds): live
-// pages, shared content, data-driven content (words around pages and cards made from
-// records) and, outside this map because nothing in it is editable, retired pages.
-export const CONTENT_KINDS = Object.freeze({
-  page: Object.freeze({ key: 'page', label: 'Live pages', one: 'Live page', href: '/admin/website' }),
-  template: Object.freeze({ key: 'template', label: 'Data-driven content', one: 'Made from records', href: '/admin/website/data-driven' }),
-  shared: Object.freeze({ key: 'shared', label: 'Shared content', one: 'Shared content', href: '/admin/website/shared' }),
-  other: Object.freeze({ key: 'other', label: 'Other content', one: 'Other content', href: '/admin/website/shared' }),
-});
 const FIXED_PATHS = [...new Set(PAGE_ORDER.filter((p) => p.path).map((p) => p.path))];
 
 // Signed-in and system addresses that are real pages but not in the editor's list;
@@ -289,37 +280,6 @@ export async function destinationPages() {
     out.push({ label: p.label, path: p.path });
   }
   return out;
-}
-
-// ---------------------------------------------------------------------------------
-// Does the editor's page list match the site? (DECISIONS §59)
-
-/**
- * Checks the editor's live pages against the public routes and the site's menus, so a
- * page is never offered for editing that visitors can't reach, a live page is never
- * missing from the editor, and the menus never point at a page that doesn't exist.
- * Pages addressed by a record are checked through their table (pillars); project and
- * business pages are templates, checked by having a published record to show.
- * @returns {Promise<{places: Map<string, string[]>, problems: string[]}>}
- */
-export async function siteCheck() {
-  const [{ FIXED_PUBLIC_PATHS }, { menuPlaces }, pages, pillars] = await Promise.all([
-    import('../routes/public.js'),
-    import('../content/siteNav.js'),
-    editorPages(),
-    db('pillars').pluck('page_slug'),
-  ]);
-  const live = new Set([...FIXED_PUBLIC_PATHS, ...pillars.map((sl) => `/our-work/${sl}`)]);
-  const editable = new Set(pages.filter((p) => p.kind === 'page' && p.path).map((p) => p.path));
-  const places = menuPlaces();
-  const problems = [];
-  for (const p of pages.filter((pg) => pg.kind === 'page')) {
-    if (!p.path) problems.push(`“${p.label}” is listed as a page but has no address on the site.`);
-    else if (!live.has(p.path)) problems.push(`“${p.label}” is listed as a page at ${p.path}, which the site does not serve.`);
-  }
-  for (const path of live) if (!editable.has(path)) problems.push(`The site serves ${path}, but the editor has no page for it.`);
-  for (const path of places.keys()) if (!live.has(path)) problems.push(`The site’s menus link to ${path}, which is not a page on the site.`);
-  return { places, problems };
 }
 
 // ---------------------------------------------------------------------------------
@@ -782,12 +742,11 @@ export async function mustSendForApproval(user, { trx } = {}) {
 }
 
 /**
- * The blocks and draft items a publish (or an approval) acts on.
+ * The blocks, draft items and staged list changes a publish acts on.
  *   {page}  every unpublished change on that page, including new list items
  *   {keys}  those blocks; a field of a new list item brings the whole item
- *   requestedOnly  only blocks an editor sent for approval (Approve, Send back)
  */
-async function collectTargets(conn, target, { requestedOnly = false } = {}) {
+async function collectTargets(conn, target) {
   const pendingSql = 'b.draft_version_id is not null and b.draft_version_id is distinct from b.published_version_id';
   const removed = await removedItemIds(conn);
   // The Website editor publishes a view: its registry pages, the keys its frame shows
@@ -826,10 +785,9 @@ async function collectTargets(conn, target, { requestedOnly = false } = {}) {
         for (const prefix of listFieldPrefixes) which.orWhere('b.key', 'like', `${prefix.replace(/[%_\\]/g, '\\$&')}%`);
         if (!wanted.size && !pages.size && !listFieldPrefixes.length) which.whereRaw('false');
       });
-      if (requestedOnly) own.whereNotNull('b.approval_requested_at');
-      else own.whereRaw(pendingSql);
+      own.whereRaw(pendingSql);
     });
-    if (itemFieldKeys.length && !requestedOnly) qb.orWhereIn('b.key', itemFieldKeys);
+    if (itemFieldKeys.length) qb.orWhereIn('b.key', itemFieldKeys);
   });
   let blocks = rows.filter((r) => isDeclared(r.key) && !inRemovedItem(r.key, removed));
   // A block whose stored page name is stale (the registry moved it) follows the
@@ -842,11 +800,6 @@ async function collectTargets(conn, target, { requestedOnly = false } = {}) {
     if (parts && listKeys.has(parts.listKey)) return true;
     return pages.has(pageOf(r.key, r.page));
   });
-  if (requestedOnly) {
-    // An approval acts on the draft items its fields belong to.
-    const ids = new Set(blocks.map((r) => itemKeyParts(r.key)?.itemId).filter(Boolean));
-    items = ids.size ? await conn('content_list_items as i').join('content_lists as l', 'l.id', 'i.list_id').whereIn('i.id', [...ids]).where('i.status', 'draft').select('i.id', 'l.key as list_key') : [];
-  }
   const media = await mediaInfo(conn, blocks);
   const usable = new Set([...media.values()].filter((m) => m.usable).map((m) => m.id));
   // Staged list changes of the chosen lists (and of lists whose item fields are named):
@@ -854,7 +807,7 @@ async function collectTargets(conn, target, { requestedOnly = false } = {}) {
   const opLists = new Set([...listKeys, ...[...wanted].map(itemKeyParts).filter(Boolean).map((p) => p.listKey)]);
   const removals = [];
   const orders = [];
-  if (!requestedOnly && opLists.size) {
+  if (opLists.size) {
     const rowsOf = await conn('content_list_items as i')
       .join('content_lists as l', 'l.id', 'i.list_id')
       .whereIn('l.key', [...opLists])
@@ -1040,8 +993,8 @@ function describeTargets(targets, known) {
  * @param {{page?: string, keys?: string[]}} target
  * @param {{user: object}} opts
  */
-export async function publishSummary(target, { user, requestedOnly = false } = {}) {
-  const [targets, known] = await Promise.all([collectTargets(db, target, { requestedOnly }), knownPaths()]);
+export async function publishSummary(target, { user } = {}) {
+  const [targets, known] = await Promise.all([collectTargets(db, target), knownPaths()]);
   return { ...describeTargets(targets, known), sendForApproval: false };
 }
 
