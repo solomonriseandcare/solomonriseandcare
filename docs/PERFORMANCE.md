@@ -36,8 +36,9 @@ merged site; the times have not been measured again ("Still open").
   declares, `tests/api/budgets.test.js`).
 - **Home** shows its title at 4.68 s and draws the canvas map at 8.65 s, before Lenis
   and MapLibre (§16's two stages).
-- **The field app's shell is 108.8 kB** compressed (budget 250 KB); its "Opening…" line
-  paints at 4.92 s over HTTP/2 (§10.12 sets no time budget).
+- **The field app's shell is 114.5 kB** compressed on the merged tree (budget 250 KB;
+  108.8 kB on phase 9, before main's field app work added `tasks.js`); its "Opening…"
+  line painted at 4.92 s over HTTP/2 on phase 9 (§10.12 sets no time budget).
 - **The deployed site has not been measured with these changes.** When it was measured
   the preview ran commit `ab41d67`, and it has since been redeployed from GitHub main,
   which does not have phase 9 either. There the same preset reads 0.25–0.47 s slower,
@@ -175,9 +176,10 @@ staff account there.
 ## Field app (§10.12: 250 KB)
 
 **Within budget.** On its first visit the service worker precaches the shell: the
-page, its nine modules, `field.css`, the manifest, four icons and `/js/map/coastline.js`.
-Those 17 files plus `sw.js` come to 108.8 kB compressed, headers included
-(`tests/api/budgets.test.js`; the precache list is `SHELL` in `public/field/sw.js`).
+page, its ten modules (main's field app work added `tasks.js`), `field.css`, the manifest,
+four icons and `/js/map/coastline.js`. Those 18 files plus `sw.js` come to 114.5 kB
+compressed on the merged tree, headers included (108.8 kB for 17 files plus `sw.js` on
+phase 9; `tests/api/budgets.test.js`; the precache list is `SHELL` in `public/field/sw.js`).
 What the page itself fetches is 65.7 kB over HTTP/2 (after it has loaded, it sends a
 signed-out visitor to `/login`; the figures below stop there).
 
@@ -336,7 +338,7 @@ at most 1 MB. The field app's precached shell plus `sw.js` must be at most 250 K
 It also checks the image and caching rules above, and that `boot.js` preloads exactly
 the modules `tour.js` imports. Totals it printed on 2026-12-01: 109.0 kB (`/login`) to
 328.6 kB (Our work → Job creation) per page, Home 164.1 kB, and the field app's shell
-108.8 kB (18 files).
+108.8 kB (18 files) on phase 9; on the merged tree it prints 114.5 kB (19 files).
 
 ## Still open
 

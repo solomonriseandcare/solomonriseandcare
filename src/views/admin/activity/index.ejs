@@ -4,14 +4,16 @@
   §60): who, what happened and the dates on one row, the item behind "More filters",
   and each filter that is on as a removable chip. It is still a plain GET form (works
   without JavaScript; a filtered list can be bookmarked). Nothing on this screen
-  changes anything. "What is and isn’t recorded here" and the reason and item link on
-  each row come from the first Activity history built on main (DECISIONS §59, §61).
+  changes anything. "What is and isn’t recorded here", and the reason, item link and
+  "All activity on it" on each row, come from the first Activity history built on main
+  (DECISIONS §59, §61).
   Rendered by src/routes/admin/activity.js. Locals: values {who, what, entityType,
   entityId, from, to}, errors {field: message}, who {people, others}, what [{label,
   value, allLabel, families, actions}], items {kinds, tables, others}, coverage
   {recorded, notRecorded}, timeZone, summary[], chips, clearHref, moreFiltersOn,
   anyFilter, pageSize, list {total, page, pageCount, prevHref, nextHref, rows [{id,
-  href, whenText, actor {text, note}, what, known, action, item, itemHref, reason}]}
+  href, whenText, actor {text, note}, what, known, action, item, itemHref, historyHref,
+  reason}]}
   or null when a filter was refused.
 %><%
   const sel = (a, b) => (String(a ?? '') === String(b) ? ' selected' : '');
@@ -150,7 +152,7 @@
           <th scope="row" data-label="When" class="table__name"><a href="<%= r.href %>"><%= r.whenText %></a></th>
           <td data-label="Who"><%= r.actor.text %><% if (r.actor.note) { %><br><span class="field__help"><%= r.actor.note %></span><% } %></td>
           <td data-label="What happened"><%= r.what %><% if (!r.known) { %><br><span class="field__help">Stored as <%= r.action %></span><% } %><% if (r.reason) { %><br><span class="field__help">Reason: <%= r.reason %></span><% } %></td>
-          <td data-label="Item"><% if (r.item && r.itemHref) { %><a href="<%= r.itemHref %>"><%= r.item %></a><% } else { %><%= r.item || '—' %><% } %></td>
+          <td data-label="Item"><% if (r.item && r.itemHref) { %><a href="<%= r.itemHref %>"><%= r.item %></a><% } else { %><%= r.item || '—' %><% } %><% if (r.historyHref) { %><br><a href="<%= r.historyHref %>">All activity on it<span class="visually-hidden">: <%= r.item %></span></a><% } %></td>
         </tr>
         <% } %>
       </tbody>

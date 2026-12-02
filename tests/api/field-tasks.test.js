@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TASK_GROUPS, taskGroup, draftKey, taskProgress, recentProjects } from '../public/field/tasks.js';
+import { TASK_GROUPS, taskGroup, draftKey, taskProgress, recentProjects } from '../../public/field/tasks.js';
 
 test('task groups cover every overdue boundary without mixing waiting work into the backlog', () => {
   assert(TASK_GROUPS.indexOf('upcoming') < TASK_GROUPS.indexOf('lateWeek'));

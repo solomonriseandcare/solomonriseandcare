@@ -19,9 +19,11 @@
 // Merged with the Activity history built on main (DECISIONS §59, §61): this module's
 // behaviour is kept, and that version's additions are carried in: the list of what the
 // log does and does not record (COVERAGE), whole action families in the "What
-// happened" list, values found in the log that no list names, the reason and a link to
-// the item on each row, and its address forms (?who=u12, ?who=l:system,
-// ?action=crm.*, ?itemType=…&itemId=…), so its links and bookmarks still work.
+// happened" list, values found in the log that no list names (read by hopping their
+// index, never a DISTINCT over the whole log), the reason, a link to the item and "All
+// activity on it" on each row, a check-in's link to its project's plan, and its address
+// forms (?who=u12, ?who=l:system, ?action=crm.*, ?itemType=…&itemId=…), so its links
+// and bookmarks still work.
 
 import { z } from 'zod';
 import config from '../config.js';
@@ -380,19 +382,53 @@ export function itemKindChoices({ types: unnamed = [] } = {}) {
  * Actions and item kinds the log holds that have no plain name (older rows, or a name
  * since retired), so the form can still offer them. The first Activity history built
  * its lists from the log alone (DECISIONS §59); this keeps that guarantee for what the
- * label lists don't cover. Each is a walk of one index (ix_audit_log_action,
- * ix_audit_log_entity), capped.
+ * label lists don't cover. Runs on every load of the list, so it must not read the
+ * whole log: see distinctLogValues.
  * @returns {Promise<{actions: string[], types: string[]}>}
  */
 export async function logOnlyChoices() {
-  const [actions, types] = await Promise.all([
-    db('audit_log').distinct('action').orderBy('action').limit(1000),
-    db('audit_log').whereNotNull('entity_type').distinct('entity_type').orderBy('entity_type').limit(1000),
-  ]);
+  const [actions, types] = await Promise.all([distinctLogValues('action'), distinctLogValues('entity_type')]);
   return {
-    actions: actions.map((r) => r.action).filter((a) => !actionLabel(a).known),
-    types: types.map((r) => r.entity_type).filter((t) => !entityLabel(t).known),
+    actions: actions.filter((a) => !actionLabel(a).known),
+    types: types.filter((t) => !entityLabel(t).known),
   };
+}
+
+/** The audit_log columns that lead an index of their own, with that index's name. */
+const DISTINCT_INDEXED = Object.freeze({ action: 'ix_audit_log_action', entity_type: 'ix_audit_log_entity' });
+const DISTINCT_CAP = 1000;
+
+/**
+ * The query behind distinctLogValues, exported for the EXPLAIN test. A plain DISTINCT
+ * reads every row or index entry (PostgreSQL has no loose index scan for it), so this
+ * hops the column's index instead: each step asks for the first value greater than the
+ * last one found, one index probe per distinct value, however many rows each value
+ * has. Stops after DISTINCT_CAP values.
+ * @param {'action'|'entity_type'} column
+ */
+export function distinctLogValuesQuery(column) {
+  if (!Object.hasOwn(DISTINCT_INDEXED, column)) throw new Error(`audit_log.${column} has no index to walk`);
+  return db.raw(
+    `with recursive found (value, n) as (
+       (select ${column}, 1 from audit_log where ${column} is not null order by ${column} limit 1)
+       union all
+       select (select a.${column} from audit_log a where a.${column} > found.value order by a.${column} limit 1), found.n + 1
+       from found
+       where found.value is not null and found.n < ?
+     )
+     select value from found where value is not null`,
+    [DISTINCT_CAP],
+  );
+}
+
+/**
+ * Every value of an indexed audit_log column, in order (see distinctLogValuesQuery).
+ * @param {'action'|'entity_type'} column
+ * @returns {Promise<string[]>}
+ */
+async function distinctLogValues(column) {
+  const { rows } = await distinctLogValuesQuery(column);
+  return rows.map((r) => r.value);
 }
 
 // ---------------------------------------------------------------------------------
@@ -485,6 +521,7 @@ async function listRows(qb, limit, offset) {
       known: what.known,
       item: itemText(r.entity_type, r.entity_id),
       itemHref: directItemHref(r.entity_type, r.entity_id),
+      historyHref: itemHistoryHref(r.entity_type, r.entity_id),
       reason: r.reason ? clip(r.reason, REASON_CLIP_AT) : null,
     };
   });
@@ -507,6 +544,18 @@ export function directItemHref(type, id) {
   if (screen.noRow || kind === 'user' || kind === 'project_tag') return screen.href();
   if (id == null || !(/^\d{1,15}$/.test(String(id)) || UUID.test(String(id)))) return null;
   return screen.href(encodeURIComponent(String(id).toLowerCase()));
+}
+
+/**
+ * The list filtered to one item ("All activity on it", from the first Activity
+ * history, DECISIONS §61): built from the row alone, so it asks nothing of the database.
+ * Null when there is no item number, or the kind is not one the filter accepts.
+ */
+export function itemHistoryHref(type, id) {
+  if (!type || id === null || id === undefined || id === '') return null;
+  const kind = kindForType(type) ?? type;
+  if (!ENTITY_TYPE.test(kind) || String(id).length > 120) return null;
+  return `/admin/activity?${activityFilterParams({ entityType: kind, entityId: String(id) })}`;
 }
 
 /**
@@ -542,7 +591,9 @@ const ENTRY_COLUMNS = ['id', 'at', 'actor_user_id', 'actor_label', 'action', 'en
 /**
  * Where each kind of item is worked on, named as the top bar and its menus name the
  * place (DECISIONS §60). `needs` names a column of the item's own row that the address
- * needs (the record a contact belongs to, say); the row is read once.
+ * needs (the record a contact belongs to, say); the row is read once. When that column
+ * is on a related row instead, `via(key)` reads it (one more query, on the entry page
+ * only).
  */
 const SCREENS = {
   user: { href: () => '/admin/team', label: 'Administration → Team' },
@@ -566,6 +617,14 @@ const SCREENS = {
   project_tag: { href: () => '/admin/projects/tags', label: 'Projects → Project tags' },
   checkin_rule: { needs: 'project_id', href: (id, row) => `/admin/projects/${row.project_id}/plan/rules/${id}`, label: 'Projects → the project’s Check-in plan' },
   checkin_template_rule: { href: (id) => `/admin/projects/templates/rules/${id}`, label: 'Projects → Check-in plan templates' },
+  // A check-in's row names only its plan rule, so `via` reads the rule's project (as
+  // the first Activity history's describeSource('checkin', …) did, DECISIONS §61).
+  checkin: {
+    needs: 'project_id',
+    via: (key) => db('checkins as c').join('project_checkin_rules as r', 'r.id', 'c.rule_id').where('c.id', key).first('r.project_id'),
+    href: (id, row) => `/admin/projects/${row.project_id}/plan`,
+    label: 'Projects → the project’s Check-in plan',
+  },
   setting: { href: () => '/admin/settings', label: 'Administration → Settings', noRow: true },
 };
 
@@ -631,12 +690,14 @@ export async function describeItem(type, id) {
     return out;
   }
   const titleCols = (TITLE_OVERRIDES[table.name] ?? table.title).filter((c) => TITLE_TYPES.has(table.columnsByName.get(c)?.type));
-  const wanted = [...new Set([table.key[0], ...titleCols, ...(screen?.needs ? [screen.needs] : [])])];
+  const wanted = [...new Set([table.key[0], ...titleCols, ...(screen?.needs && !screen.via ? [screen.needs] : [])])];
   const row = await db(table.name).where(table.key[0], key).first(wanted);
   if (!row) {
     out.gone = true;
     return out;
   }
+  // The column the address needs lives on a related row (a check-in's project is its rule's).
+  if (screen?.via) row[screen.needs] = (await screen.via(key))?.[screen.needs] ?? null;
   const parts = titleCols
     .map((c) => {
       const v = row[c];

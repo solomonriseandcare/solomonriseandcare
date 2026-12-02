@@ -264,7 +264,7 @@ together, at a quiet hour.
 - [ ] **SRCA approves the drafts.** The privacy policy and the accessibility statement
       are drafts for SRCA's review (`docs/PRIVACY_POLICY.md` lists the reviewer's
       questions; `docs/ACCESSIBILITY.md`). Publish the approved wording on `/privacy`
-      and `/accessibility` in Website → Edit pages, and clear each page's "Draft for
+      and `/accessibility` in Website → Edit visually, and clear each page's "Draft for
       SRCA review" notice.
 - [ ] **Confirm the headcount.** Once the client-content loader has run, About says
       "About 110 people work with SRCA." (SRCA's deck, team decision, DECISIONS §46;

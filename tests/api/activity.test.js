@@ -14,8 +14,9 @@
 // (g) Nothing can be written: POST, PATCH, PUT and DELETE find no route.
 // (h) What the first Activity history built on main brought (DECISIONS §59, §61), its
 //     tests folded in here: the "what is and isn't recorded" list, its address forms,
-//     whole families of action, values only the log names, and the reason and item
-//     link on each row.
+//     whole families of action, values only the log names (read by hopping their
+//     index), the reason, item link and "All activity on it" on each row, and a
+//     skipped check-in's link to its project's check-in plan.
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -701,18 +702,89 @@ describe('(h) carried over from the first Activity history (DECISIONS §59, §61
     assert.ok(types.includes('legacy_thing') && !types.includes('crm_record'));
   });
 
+  test('those values are read by hopping an index, never the whole log (§51)', async () => {
+    for (const [column, index] of [
+      ['action', 'ix_audit_log_action'],
+      ['entity_type', 'ix_audit_log_entity'],
+    ]) {
+      const query = activity.distinctLogValuesQuery(column);
+      const { sql, bindings } = query.toSQL();
+      const plan = await db.transaction(async (trx) => {
+        await trx.raw('set local enable_seqscan = off');
+        // The recursive step's subquery is only set up when the step first runs, so only
+        // a plan that runs (analyze; the query only reads) shows it.
+        const { rows } = await trx.raw(`explain (analyze, verbose, format json) ${sql}`, bindings);
+        return JSON.stringify(rows[0]['QUERY PLAN']);
+      });
+      assert.match(plan, /"Node Type":"Recursive Union"/, column);
+      assert.ok(plan.includes(`"Index Name":"${index}"`), `${column} → ${plan}`);
+      // Each step starts where the last value ended: one index probe per value.
+      assert.match(plan, new RegExp(`"Index Cond":"\\(a\\.${column} > found_1\\.value\\)"`), `${column} → ${plan}`);
+      // The same values, in the same order, as a plain DISTINCT.
+      const { rows } = await query;
+      const plain = await db('audit_log').whereNotNull(column).distinct(column).orderBy(column);
+      assert.deepEqual(
+        rows.map((r) => r.value),
+        plain.map((r) => r[column]),
+        column,
+      );
+    }
+    assert.throws(() => activity.distinctLogValuesQuery('reason'), /no index/);
+  });
+
   test('each row shows its reason and links to its item where the address is known', async () => {
     const res = await people.admin.get('/admin/activity').expect(200);
     const row = (id) => new RegExp(`<tr data-activity-id="${id}">[\\s\\S]*?</tr>`).exec(res.text)?.[0] ?? '';
     assert.match(row(ids.data), /Reason: Fixing a typo/);
     assert.match(row(ids.data), new RegExp(`<a href="/admin/crm/${ids.record}">CRM record ${ids.record}</a>`));
     assert.match(row(ids.status), new RegExp(`<a href="/admin/crm/${ids.record}">CRM record ${ids.record}</a>`));
+    // "All activity on it": the list filtered to the item, for a main-screen and a
+    // Data-screen change alike.
+    const onIt = `<br><a href="/admin/activity\\?entityType=crm_record&amp;entityId=${ids.record}">All activity on it<span class="visually-hidden">: CRM record ${ids.record}</span></a>`;
+    assert.match(row(ids.data), new RegExp(onIt));
+    assert.match(row(ids.status), new RegExp(onIt));
+    assert.deepEqual(await mineOn(`?entityType=crm_record&entityId=${ids.record}`), [ids.data, ids.status]);
     // A kind whose screen needs its row read first is linked from the entry page only.
     assert.equal(activity.directItemHref('story', '5'), null);
     assert.equal(activity.directItemHref('setting', 'business_days'), '/admin/settings');
     assert.equal(activity.directItemHref('project', '<x>'), null);
     assert.equal(activity.directItemHref('legacy_thing', 'abc'), null);
-    assert.match(row(ids.unknown), /<td data-label="Item">Other item abc<\/td>/);
+    assert.match(row(ids.unknown), /<td data-label="Item">Other item abc<br><a href="\/admin\/activity\?entityType=legacy_thing&amp;entityId=abc">All activity on it/);
+    assert.deepEqual(await mineOn('?entityType=legacy_thing&entityId=abc'), [ids.unknown]);
+    assert.equal(activity.itemHistoryHref('setting', 'business_days'), '/admin/activity?entityType=setting&entityId=business_days');
+    assert.equal(activity.itemHistoryHref('crm_record', null), null);
+    assert.equal(activity.itemHistoryHref('Not A Kind', '1'), null);
+  });
+
+  test('a skipped check-in’s entry links to its project’s check-in plan, as main’s list did', async () => {
+    const province = (await db('provinces').orderBy('id').first('id')).id;
+    const kind = await db('project_types').orderBy('id').first('id', 'default_focus_area_id');
+    const [project] = await db('projects')
+      .insert({
+        slug: `activity-${Math.random().toString(36).slice(2, 10)}`,
+        name: 'Activity check-in project',
+        project_type_id: kind.id,
+        focus_area_id: kind.default_focus_area_id,
+        province_id: province,
+        area_label: 'Test area',
+        status: 'active',
+        start_date: '2026-01-01',
+        is_example: true,
+      })
+      .returning('id');
+    const [rule] = await db('project_checkin_rules').insert({ project_id: project.id, name: 'Visit', entry_type: 'visit', schedule: 'once', start_date: '2026-01-01' }).returning('id');
+    const [checkin] = await db('checkins').insert({ rule_id: rule.id, due_date: '2026-02-01' }).returning('id');
+    await audit(reqAs(people.admin.id), { action: 'checkin.skip', entityType: 'checkin', entityId: checkin.id, reason: 'Road closed', before: { state: 'overdue' }, after: { state: 'skipped' } });
+    const entry = await lastId();
+    const res = await people.admin.get(`/admin/activity/${entry}`).expect(200);
+    assert.match(res.text, new RegExp(`<a href="/admin/projects/${project.id}/plan">Open Projects → the project’s Check-in plan</a>`));
+    assert.match(res.text, new RegExp(`href="/admin/data/checkins/${checkin.id}">Open its row on the Data screen`));
+    // The list never reads the row, so it links there from the entry page only.
+    assert.equal(activity.directItemHref('checkin', String(checkin.id)), null);
+    // A check-in removed since then says so, and links nowhere.
+    await db('checkins').where({ id: checkin.id }).delete();
+    const gone = await people.admin.get(`/admin/activity/${entry}`).expect(200);
+    assert.doesNotMatch(gone.text, new RegExp(`/admin/projects/${project.id}/plan`));
   });
 
   test('the filter parser reads the older forms into the screen’s own', () => {

@@ -3761,15 +3761,28 @@ cards). Everything from both sides is kept. Where both built the same thing:
     `LIKE`, so the action index still serves it; the `EXPLAIN` test has a case for it;
   - values only the log holds (its `activityChoices` built every list from the log):
     actions and item kinds with no plain name are offered last, under "Not named yet"
-    (`logOnlyChoices`), so every row can still be asked for from the form;
+    (`logOnlyChoices`), so every row can still be asked for from the form. A plain
+    `SELECT DISTINCT` would read the whole index on every load of the list, so each
+    list is read by hopping its index once per distinct value (a recursive query,
+    `distinctLogValuesQuery`; the `EXPLAIN` test checks both use their index), and the
+    screen stays quick as the log grows (§51);
   - the reason on each row, and the item as a link to its screen where the address
     follows from the item alone (stories, contacts and the other kinds whose address
-    needs their row read are linked from the entry page, as before);
+    needs their row read are linked from the entry page, as before). Skipped and
+    brought-back check-ins (`checkin.skip`, `checkin.unskip`) link from the entry page
+    to the project's check-in plan, as its `describeSource('checkin', …)` did: a
+    check-in's row names only its rule, so the entry page reads the rule's project;
+  - **All activity on it** under each row's item: the list filtered to that item,
+    built from the row alone (`itemHistoryHref`), the same filter as the entry page's
+    "Everything recorded for this item";
   - its addresses: `?who=u12`, `?who=l:system`, `?action=…` and
     `?itemType=…&itemId=…` are read as phase 9's `who`, `what`, `entityType` and
     `entityId`, so its links and bookmarks keep working.
 - **Not carried over, on purpose:** raw JSON before-and-after snapshots in the list
-  (phase 9 shows them on the entry page, in words, §2.9); silently dropping a filter
+  (phase 9 shows them on the entry page, in words, §2.9); the stored action name under
+  every action's label (§2.9 keeps code names off the screens: the list and the entry
+  page show "Stored as …" only for an action or item kind with no plain name, which the
+  label scan keeps to older rows); silently dropping a filter
   that doesn't parse (phase 9 answers 400 with a message beside the field, so §59's
   "nonsense" address now expects the message); and an item number without its kind
   (still refused, because `ix_audit_log_entity` needs the kind). §59's tests were
@@ -3788,6 +3801,9 @@ cards). Everything from both sides is kept. Where both built the same thing:
   date box's focus ring, the 48 px banner link, the muted text-box edges), which merged
   without overlap. `APP_VERSION` is `1.0.0-p9.3`, above both sides' versions
   (`1.0.0-p9.2` and `1.0.0-p9.2-field-tasks.1`), so every phone fetches the merged shell.
+  PR #6's unit tests for task groups, draft keys, progress and recent projects moved
+  from `tests/field-tasks.test.js`, outside `npm test`'s `tests/api/**` glob, to
+  `tests/api/field-tasks.test.js`, so `npm test` and CI run them.
 - **`src/routes/public.js`** exports the fixed public paths under both names:
   `FIXED_PUBLIC_PATHS` (§59's check of the editor's page list) and `PUBLIC_PAGE_PATHS`
   (phase 9's budgets).
