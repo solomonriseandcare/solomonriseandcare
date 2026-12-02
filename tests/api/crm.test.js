@@ -566,10 +566,17 @@ describe('who may do what', () => {
     for (const f of ['/admin/crm', '/admin/crm/new', '/admin/crm/:id{/*rest}', '/admin/crm/export/:kind', '/admin/website/emails', '/admin/website/emails/:template', '/admin/website/navigation', '/admin/website/brand']) {
       assert.ok(from.includes(f), `row for ${f}`);
     }
-    const crmRow = rows.find((r) => r.from === '/admin/crm');
-    assert.equal(crmRow.to({ query: { awaiting: '1' } }), '/admin/inquiries?show=new');
-    assert.equal(crmRow.to({ query: { spam: '1' } }), '/admin/inquiries?show=spam');
-    assert.equal(crmRow.to({ query: {} }), '/admin/inquiries/contacts');
+    const to = (f, req) => rows.find((r) => r.from === f).to(req);
+    assert.equal(to('/admin/crm', { query: { awaiting: '1' } }), '/admin/inquiries?show=new');
+    assert.equal(to('/admin/crm', { query: { spam: '1' } }), '/admin/inquiries?show=spam');
+    assert.equal(to('/admin/crm', { query: {} }), '/admin/inquiries/contacts');
+    assert.equal(to('/admin/crm/:id{/*rest}', { params: { id: '12' } }), '/admin/inquiries/contacts/12');
+    assert.equal(to('/admin/website/emails/:template', { params: { template: 'staff_invite' } }), '/admin/inquiries/emails/staff_invite');
+    assert.equal(to('/admin/crm/export/:kind', {}), '/admin/data#downloads');
     assert.equal(rows.find((r) => r.from === '/admin/crm/:id{/*rest}').when({ params: { id: 'abc' } }), false);
+    // Every target opens.
+    for (const target of ['/admin/inquiries?show=new', '/admin/inquiries/contacts', '/admin/inquiries/contacts/new', '/admin/inquiries/emails', '/admin/inquiries/emails/staff_invite']) {
+      await page(admin, target).expect(200);
+    }
   });
 });

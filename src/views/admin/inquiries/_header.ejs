@@ -1,19 +1,11 @@
 <%#
   The Inquiries page header: the title and the three tabs (brief 2.5: Messages with its
-  count, Contacts, Automatic emails). MASTER_PLAN §3.3 has the shared page-header partial
-  render area tabs; until that partial is in this build the area draws the same markup
-  (classes .page-header, .tabs of §3.5) itself. The area's own styles are linked here
-  too (the new admin layout links admin-inquiries.css itself; a second link is harmless).
-  Locals: tabs [{key, label, href, count, countText, current}], heading (optional).
+  count, Contacts, Automatic emails), drawn by the shared page-header partial (MASTER_PLAN
+  §3.3; copied unchanged from the admin-shell lane until it is merged). The area's styles
+  are linked here too: the new admin layout links admin-inquiries.css itself, so this
+  link is only for the old layout and may go once the shell is merged (a second link is
+  harmless).
+  Locals: tabs [{key, label, href, count, countText, current}], currentTab.
 %>
 <link rel="stylesheet" href="<%= asset('/css/admin-inquiries.css') %>">
-<header class="page-header inq-header">
-  <h1 class="page-header__title"><%= locals.heading || 'Inquiries' %></h1>
-</header>
-<nav class="tabs inq-tabs" aria-label="Inquiries" data-admin-tabs>
-  <ul class="tabs__list">
-    <% for (const t of tabs) { %>
-    <li><a class="tabs__tab" href="<%= t.href %>"<% if (t.current) { %> aria-current="page"<% } %>><%= t.label %><% if (t.count) { %> <span class="tabs__count"><%= t.count %><span class="visually-hidden"> new</span></span><% } %></a></li>
-    <% } %>
-  </ul>
-</nav>
+<%- include('../../partials/admin/page-header', { title: 'Inquiries', tabs, currentTab: locals.currentTab, help: locals.guideAnchor ?? 'answering-an-inquiry' }) %>
