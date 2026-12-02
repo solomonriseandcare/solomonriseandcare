@@ -106,6 +106,10 @@ test('an editor features a project with an approved entry, types its location an
     });
     const [photo] = await query('select id from media where report_id = $1', [reportId]);
     expect(photo, 'the photo reached the server').toBeTruthy();
+    // The phone asks nothing about the people in a photo (brief §1.4); staff decide at
+    // review (brief §2.3.6). Until the redesigned review screen does it (projects lane),
+    // the answer review would record is written here: nobody in this example photo.
+    await query("update media set people_in_photo = 'no' where id = $1", [photo.id]);
 
     await test.step('an editor approves the entry and its photo', async () => {
       await approveEntry(editor.page, { projectId: project.id, reportId, photoIds: [photo.id] });
