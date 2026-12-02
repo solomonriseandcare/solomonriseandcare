@@ -55,5 +55,16 @@ document.addEventListener('click', (event) => {
   });
 });
 
-// The panel's state lives in the address: going back redraws it from the server.
-window.addEventListener('popstate', () => location.reload());
+// The panel's state lives in the address (path and query): going back or forward to
+// another one redraws it from the server. A jump within the page (the skip link, #invite)
+// also fires popstate but changes only the fragment: that must not reload, or the skip
+// link would throw keyboard users back to the top.
+let shown = location.pathname + location.search;
+const remember = () => {
+  shown = location.pathname + location.search;
+};
+window.addEventListener('popstate', () => {
+  if (location.pathname + location.search === shown) return;
+  location.reload();
+});
+document.addEventListener('admin:panel-loaded', remember);

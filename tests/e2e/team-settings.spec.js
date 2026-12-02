@@ -72,6 +72,24 @@ test('a person opens in the panel from the keyboard, and focus lands on it', asy
   await expect(link).toHaveAttribute('aria-current', 'true');
 });
 
+test('a jump within the page (the skip link) does not reload a list page; Back redraws the panel', async ({ page }) => {
+  await signIn(page, 'admin');
+  await page.goto('/admin/team');
+  await page.evaluate(() => {
+    window.__stillHere = true;
+  });
+  await page.evaluate(() => {
+    location.hash = '#invite';
+  });
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => window.__stillHere === true), 'a fragment change must not reload').toBe(true);
+  await page.locator('a[data-panel-link]').first().click();
+  await expect(page).toHaveURL(/\?person=\d+#person$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/admin\/team#invite$/);
+  await expect(page.locator('[data-panel]')).toContainText('Choose someone to see their details.');
+});
+
 test('Display applies at once and is remembered', async ({ page }) => {
   await signIn(page, 'editor');
   await page.goto('/admin/settings/display');
