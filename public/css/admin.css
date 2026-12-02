@@ -247,7 +247,7 @@ a:hover {
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  padding: 0.25rem 0.5rem 1rem;
+  padding: 0.25rem 0.5rem 0.75rem;
 }
 .side-brand {
   display: inline-flex;
@@ -361,7 +361,14 @@ a:hover {
   padding: 0.75rem 0.25rem 0;
   border-top: 1px solid rgba(255, 255, 255, 0.16);
 }
+.side-me__top {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
 .side-me__who {
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 0.625rem;
@@ -390,8 +397,8 @@ a.side-me__who:hover {
 .side-me__links {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 1rem;
-  margin: 0.25rem 0 0;
+  gap: 0 0.875rem;
+  margin: 0;
   padding: 0 0.25rem;
   list-style: none;
 }
@@ -401,8 +408,8 @@ a.side-me__who:hover {
   min-height: 2.75rem;
 }
 .side-me__signout {
+  flex: none;
   margin: 0;
-  padding: 0 0.25rem;
 }
 .side-me__button {
   min-height: 2.75rem;
@@ -1915,6 +1922,15 @@ details[open] > .website-steps__title::before {
 .item-list__title {
   font-weight: 700;
   overflow-wrap: anywhere;
+}
+/* The row is the target (below), so the name reads as a heading, not inline link text;
+ * it is underlined on hover and focus. */
+a.item-list__title {
+  text-decoration: none;
+}
+a.item-list__title:hover,
+a.item-list__title:focus-visible {
+  text-decoration: underline;
 }
 a.item-list__title::after {
   content: '';

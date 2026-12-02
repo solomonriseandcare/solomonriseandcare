@@ -30,19 +30,21 @@
   <% } %>
   <% if (user) { %>
   <div class="side-me">
-    <% if (me?.accountHref) { %>
-    <a class="side-me__who" href="<%= me.accountHref %>"><span class="avatar" aria-hidden="true"><%= me.initials %></span><span class="side-me__text"><span class="side-me__name"><%= me.name %></span><span class="side-me__role"><%= me.roleLabel %></span></span><span class="visually-hidden">: your account</span></a>
-    <% } else if (me) { %>
-    <p class="side-me__who"><span class="avatar" aria-hidden="true"><%= me.initials %></span><span class="side-me__text"><span class="side-me__name"><%= me.name %></span><span class="side-me__role"><%= me.roleLabel %></span></span></p>
-    <% } %>
+    <div class="side-me__top">
+      <% if (me?.accountHref) { %>
+      <a class="side-me__who" href="<%= me.accountHref %>"><span class="avatar" aria-hidden="true"><%= me.initials %></span><span class="side-me__text"><span class="side-me__name"><%= me.name %></span><span class="side-me__role"><%= me.roleLabel %></span></span><span class="visually-hidden">: your account</span></a>
+      <% } else if (me) { %>
+      <p class="side-me__who"><span class="avatar" aria-hidden="true"><%= me.initials %></span><span class="side-me__text"><span class="side-me__name"><%= me.name %></span><span class="side-me__role"><%= me.roleLabel %></span></span></p>
+      <% } %>
+      <form class="side-me__signout" method="post" action="/logout">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <button type="submit" class="side-me__button">Sign out</button>
+      </form>
+    </div>
     <ul class="side-me__links">
       <li><a class="side-me__link" href="/">View the website</a></li>
       <% if (shell?.canUseFieldApp) { %><li><a class="side-me__link" href="/field/">Open the field app</a></li><% } %>
     </ul>
-    <form class="side-me__signout" method="post" action="/logout">
-      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-      <button type="submit" class="side-me__button">Sign out</button>
-    </form>
   </div>
   <% } %>
 </div>
