@@ -70,8 +70,12 @@ another. "§" numbers refer to the specification.
   (`src/content/pages/errors.js`); `HttpError` messages go only to API clients and logs.
 - **`maplibre-gl` and `lenis` are devDependencies**: production serves the committed
   copies in `public/vendor/`.
-- **`npm run zip`** also leaves out `.git`, `.scratch`, `test-results` and
-  `playwright-report`, and stores paths from the repo root so `Procfile`, `.platform`
+- **`npm run zip`** packs only the files git tracks (`git ls-files`), so nothing
+  untracked can leak: no `.env`, `node_modules`, `.git`, `.scratch` or test output, and
+  not the agent worktrees under `.claude/worktrees/` (each with its own `.env`), which
+  `.git/info/exclude` hides from `git status` (security audit finding D3, 2026-12-01).
+  It says how many untracked files it left out. Outside a git checkout it excludes
+  those paths by name. Paths are stored from the repo root so `Procfile`, `.platform`
   and `.ebextensions` sit where Beanstalk looks.
 
 ### Background jobs
