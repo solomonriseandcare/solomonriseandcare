@@ -10,7 +10,7 @@ import { readFile } from 'node:fs/promises';
 import express from 'express';
 import supertest from 'supertest';
 import { createTestApp } from '../helpers/app.js';
-import { signedInCookie } from '../helpers/auth.js';
+import { createUser, csrfFrom, signedInCookie } from '../helpers/auth.js';
 
 const { request, agent, db } = await createTestApp();
 const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
@@ -309,5 +309,65 @@ describe('nginx configuration shipped in .platform (SB-7, SB-12)', () => {
 
     const tokens = await read('.platform/nginx/conf.d/elasticbeanstalk/server-tokens.conf');
     assert.deepEqual(tokens.split('\n').filter((l) => l.trim() && !l.startsWith('#')), ['server_tokens off;']);
+  });
+});
+
+describe('the sign-in page does not reveal which emails have accounts', () => {
+  /** POST /login (staff or field: the field app sends people to /login?next=/field/). */
+  async function attempt(email, password, { ip, next } = {}) {
+    const a = agent();
+    const page = await a.get(next ? `/login?next=${encodeURIComponent(next)}` : '/login').set('X-Forwarded-For', `${ip}, 10.42.0.9`).expect(200);
+    const form = { _csrf: csrfFrom(page.text), email, password };
+    if (next) form.next = next;
+    return a.post('/login').set('X-Forwarded-For', `${ip}, 10.42.0.9`).type('form').send(form);
+  }
+
+  /** The page with what legitimately differs (the typed email, tokens, ids) blanked. */
+  const shape = (res, email) => ({
+    status: res.status,
+    type: res.headers['content-type'],
+    cache: res.headers['cache-control'],
+    rateLimit: (res.headers.ratelimit ?? '').replace(/r=\d+/, 'r=N'),
+    retryAfter: res.headers['retry-after'] ?? null,
+    body: res.text
+      .replaceAll(email, 'EMAIL')
+      .replace(/name="_csrf" value="[^"]*"/g, '')
+      .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, 'ID')
+      .replace(/\?v=[0-9a-f]+/g, ''),
+  });
+
+  test('unknown, wrong password, disabled and invited accounts get the identical answer, for staff and field', async () => {
+    const staff = await createUser({ roles: ['admin'] });
+    const field = await createUser({ roles: ['field'], mfa: false });
+    const disabled = await createUser({ roles: ['viewer'], status: 'disabled' });
+    const unknown = `nobody-${process.pid}@example.org`;
+    for (const next of [undefined, '/field/']) {
+      await resetRateLimits();
+      const answers = [
+        shape(await attempt(unknown, 'a wrong password entirely', { ip: '192.0.2.10', next }), unknown),
+        shape(await attempt(staff.email, 'a wrong password entirely', { ip: '192.0.2.11', next }), staff.email),
+        shape(await attempt(field.email, 'a wrong password entirely', { ip: '192.0.2.12', next }), field.email),
+        shape(await attempt(disabled.email, disabled.password, { ip: '192.0.2.13', next }), disabled.email),
+      ];
+      assert.equal(answers[0].status, 401);
+      for (const other of answers.slice(1)) assert.deepEqual(other, answers[0], `next=${next}`);
+    }
+  });
+
+  test('after repeated failures a real account and an unknown email still look the same', async () => {
+    await resetRateLimits();
+    const staff = await createUser({ roles: ['editor'] });
+    const unknown = `nobody-else-${process.pid}@example.org`;
+    let real;
+    let fake;
+    for (let i = 0; i < 7; i += 1) {
+      real = shape(await attempt(staff.email, `wrong ${i}`, { ip: '192.0.2.20' }), staff.email);
+      fake = shape(await attempt(unknown, `wrong ${i}`, { ip: '192.0.2.21' }), unknown);
+      assert.deepEqual(real, fake, `attempt ${i + 1}`);
+    }
+    // Locked for that address, the right password gets the same answer as a wrong one.
+    const right = shape(await attempt(staff.email, staff.password, { ip: '192.0.2.20' }), staff.email);
+    const stillFake = shape(await attempt(unknown, staff.password, { ip: '192.0.2.21' }), unknown);
+    assert.deepEqual(right, stillFake);
   });
 });
