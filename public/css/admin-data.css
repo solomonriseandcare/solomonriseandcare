@@ -11,7 +11,7 @@
   background: var(--white, #fff);
   border: 1px solid var(--line, #d3e0dd);
   border-radius: var(--r, 14px);
-  padding: 1.25rem;
+  padding: var(--card-pad, 1.25rem);
   min-width: 0;
 }
 .data-card__title {
@@ -93,14 +93,18 @@
   margin: 0.5rem 0 0;
   padding: 0;
 }
+/* The shared chip look (admin.css .chip, A-5): one frame, weight and fill everywhere. */
 .range-chip {
   align-items: center;
-  border: 1px solid var(--input-border, #c6d6d2);
+  background: var(--white, #fff);
+  border: 1px solid var(--control-line, #8fa7a3);
   border-radius: 999px;
   color: var(--ink, #0b2f38);
   display: inline-flex;
+  font-weight: 700;
+  gap: 0.375rem;
   min-height: max(44px, 2.75rem);
-  padding: 0 1rem;
+  padding: 0 0.875rem;
   text-decoration: none;
 }
 .range-chip:hover {
@@ -110,10 +114,6 @@
   background: var(--deep, #041e26);
   border-color: var(--deep, #041e26);
   color: var(--white, #fff);
-}
-.range-chip:focus-visible {
-  outline: 3px solid var(--ink, #0b2f38);
-  outline-offset: 2px;
 }
 
 /* Column charts */

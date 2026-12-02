@@ -16,7 +16,6 @@
 // (§9.1 "every destructive action asks for confirmation").
 
 import { Router } from 'express';
-import { pageHeaderLocals } from '../../admin/page-header-local.js';
 import { ZodError } from 'zod';
 import config from '../../config.js';
 import { requireCan } from '../../middleware/auth.js';
@@ -71,7 +70,6 @@ import {
 } from '../../services/board.js';
 
 const router = Router();
-router.use(pageHeaderLocals);
 const canView = requireCan('board.view');
 const canScore = requireCan('board.score');
 const canManage = requireCan('board.manage');

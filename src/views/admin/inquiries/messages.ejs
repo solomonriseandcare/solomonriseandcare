@@ -43,7 +43,7 @@
       <li class="inq-list__item<%= isSel ? ' is-selected' : '' %>">
         <a class="inq-list__link" href="/admin/inquiries/messages/<%= m.id %><%= qs %>"<% if (isSel) { %> aria-current="true"<% } %>>
           <span class="inq-list__top">
-            <% if (m.isLate) { %><span class="badge inq-pill inq-pill--late inq-badge">Late</span><% } else if (m.isNew) { %><span class="inq-dot" aria-hidden="true"></span><span class="badge inq-pill inq-pill--new inq-badge">New</span><% } else if (m.isReplied) { %><span class="badge badge--ok inq-badge">Replied</span><% } else if (m.isSpam) { %><span class="badge badge--off inq-badge">Spam</span><% } %>
+            <% if (m.isLate) { %><span class="badge badge--bad inq-badge">Late</span><% } else if (m.isNew) { %><span class="inq-dot" aria-hidden="true"></span><span class="badge badge--new inq-badge">New</span><% } else if (m.isReplied) { %><span class="badge badge--ok inq-badge">Replied</span><% } else if (m.isSpam) { %><span class="badge badge--off inq-badge">Spam</span><% } %>
             <strong class="inq-list__name"><%= m.contactName %></strong>
             <% if (m.isExample) { %><span class="badge badge--example inq-badge">Example</span><% } %>
           </span>

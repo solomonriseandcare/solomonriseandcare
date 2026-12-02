@@ -4,13 +4,12 @@
   due" milestone back to Planned; moving it closer asks the team for the report at once.
   Locals: app, milestone, values, errors, reportDueDays.
 %>
-<header class="page-header" data-page-header>
-  <div class="page-header__row">
-    <h1 class="page-header__title">Change milestone <%= milestone.seq %></h1>
-    <div class="page-header__actions"><a class="page-header__help" href="/admin/guide#<%= locals.adminShell?.area?.guide ?? 'university-board' %>"><svg class="page-header__help-icon" aria-hidden="true" focusable="false"><use href="#i-help"></use></svg>Help with this screen</a></div>
-  </div>
-  <p class="page-header__lede"><%= app.teamName %> · <%= app.problem.title %> · <%= milestone.statusLabel %></p>
-</header>
+<%- include('../../partials/admin/page-header', {
+  title: `Change milestone ${milestone.seq}`,
+  tabs: false,
+  back: { href: `/admin/board/applications/${app.id}#milestones`, label: app.teamName },
+  lede: `${app.teamName} · ${app.problem.title} · ${milestone.statusLabel}`,
+}) %>
 
 <section class="admin-section panel" aria-labelledby="milestone-form-title">
   <h2 id="milestone-form-title" class="visually-hidden">Milestone details</h2>

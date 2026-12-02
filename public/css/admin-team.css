@@ -47,16 +47,20 @@
 .act-split > * {
   min-width: 0;
 }
-@media (min-width: 64rem) {
+/* Two columns only from 80rem: at 1024-1279 px beside the sidebar a 24rem column left
+   the list about 320 px for a 490 px table (F-08). Below it, an empty "Choose …" panel
+   is hidden, and a chosen item's panel shows under the list. */
+@media (min-width: 80rem) {
   .team-split,
   .board-split,
   .act-split {
     grid-template-columns: minmax(0, 1fr) 24rem;
   }
 }
-.set-card input[readonly] {
-  background: #f3f1ec;
-  color: var(--ink);
+@media (max-width: 79.99rem) {
+  :is(.team-split, .board-split, .act-split) [data-panel]:has(> .detail-panel__empty) {
+    display: none;
+  }
 }
 
 /* --- Team → People ------------------------------------------------------------- */
@@ -77,7 +81,7 @@
 }
 .team-panel {
   margin-top: 1rem;
-  padding: 1.125rem 1.25rem;
+  padding: var(--card-pad, 1.25rem);
   background: var(--white);
   border: 1px solid var(--line);
   border-radius: var(--r, 14px);
@@ -249,12 +253,6 @@
 /* --- Activity history ------------------------------------------------------------- */
 .act-split {
   margin-bottom: 1rem;
-}
-.board-panel__title .badge,
-.team-help__title .badge,
-.act-panel__title .badge {
-  font-size: 1rem;
-  vertical-align: middle;
 }
 .act-routine {
   margin: 0 0 0.75rem;

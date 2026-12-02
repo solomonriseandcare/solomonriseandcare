@@ -76,7 +76,7 @@ describe('the list cards agree with the badges', () => {
     const res = await page('admin').expect(200);
     const card = cardHtml(res.text, 'inquiries');
     assert.match(card, new RegExp(`<span class="badge badge--new">${data.count} new</span>`));
-    if (data.items.some((i) => i.overdue)) assert.match(card, /<span class="badge badge--bad">Overdue<\/span>/);
+    if (data.items.some((i) => i.overdue)) assert.match(card, /<span class="badge badge--bad">Late<\/span>/);
   });
 
   test('entries, applications and help count what their badges count', async () => {

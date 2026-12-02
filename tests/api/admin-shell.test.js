@@ -9,7 +9,7 @@
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import express from 'express';
 import supertest from 'supertest';
 import { createTestApp } from '../helpers/app.js';
@@ -244,6 +244,34 @@ describe('the page header', () => {
     assert.match(actions, /<a class="page-header__back" href="\/admin\/projects">/);
     assert.match(actions, /<a class="button button--primary" href="\/admin\/projects\/new" data-x="1"><svg class="button__icon"/);
     assert.doesNotMatch(actions, /onclick/, 'only data- and aria- attributes');
+
+    // A lede made of parts: text, a link and badges, every part escaped.
+    const parts = await render({
+      title: 'Team <b>',
+      adminShell: shell,
+      tabs: false,
+      titleId: 'confirm-heading',
+      lede: ['Applied for ', { href: '/admin/board/problems/1', label: 'A <problem>' }, ' ', { badge: 'Approved', tone: 'badge--ok', attrs: { 'data-application-status': 'approved', onclick: 'x' } }],
+    });
+    assert.match(parts, /<h1 class="page-header__title" id="confirm-heading">Team &lt;b&gt;<\/h1>/);
+    assert.match(parts, /<p class="page-header__lede">Applied for <a href="\/admin\/board\/problems\/1">A &lt;problem&gt;<\/a> <span class="badge badge--ok" data-application-status="approved">Approved<\/span><\/p>/);
+    assert.doesNotMatch(parts, /onclick/);
+  });
+
+  // F-10, LC-5, LC-7, A-10: every header in these areas is the shared partial, its back
+  // link the chevron .page-header__back; no typed arrows and no unstyled .back-link.
+  test('the admin areas draw their headers and back links one way', () => {
+    const dirs = ['inquiries', 'dashboard', 'board', 'team', 'activity', 'data', 'settings'].map((d) => `${ROOT_DIR}/src/views/admin/${d}`);
+    const files = [`${ROOT_DIR}/src/views/admin/_header.ejs`];
+    for (const dir of dirs) for (const f of readdirSync(dir)) if (f.endsWith('.ejs')) files.push(`${dir}/${f}`);
+    for (const file of files) {
+      const text = readFileSync(file, 'utf8');
+      const name = file.slice(ROOT_DIR.length);
+      assert.doesNotMatch(text, /class="page-header"/, `${name}: a hand-written page header`);
+      assert.doesNotMatch(text, /class="back-link"/, `${name}: .back-link has no CSS`);
+      assert.doesNotMatch(text, />\s*← /, `${name}: a typed back arrow`);
+      assert.doesNotMatch(text, /inq-pill/, `${name}: the old yellow New pill`);
+    }
   });
 });
 
@@ -291,13 +319,15 @@ describe('the shell on every screen', () => {
     }
   });
 
-  test('the shell script, the six stylesheets and the confirm dialog are wired in', async () => {
+  test('the shell script, the area stylesheets and the confirm dialog are wired in', async () => {
     const res = await people.admin.get('/admin').expect(200);
     const js = /<script type="module" src="(\/js\/admin\/shell\.js\?v=[0-9a-f]+)"><\/script>/.exec(res.text)?.[1];
     assert.ok(js);
     await request.get(js).expect(200).expect('Content-Type', /javascript/);
     const sheets = [...res.text.matchAll(/<link rel="stylesheet" href="(\/css\/[^"?]+)\?v=[0-9a-f]+">/g)].map((m) => m[1]);
-    assert.deepEqual(sheets.slice(0, 6), ['/css/admin.css', '/css/admin-inquiries.css', '/css/admin-projects.css', '/css/admin-website.css', '/css/admin-team.css', '/css/admin-data.css']);
+    // admin-website.css held only a comment and was removed (LC-17).
+    assert.deepEqual(sheets.slice(0, 5), ['/css/admin.css', '/css/admin-inquiries.css', '/css/admin-projects.css', '/css/admin-team.css', '/css/admin-data.css']);
+    assert.ok(!sheets.includes('/css/admin-website.css'));
     for (const s of sheets) await request.get(s).expect(200).expect('Content-Type', /css/);
     assert.match(res.text, /<dialog class="confirm-dialog" id="admin-confirm"/);
     assert.match(res.text, /role="status" aria-live="polite" data-toast-region="polite"/);

@@ -3,10 +3,11 @@
   asks for confirmation"): removing a scoring criterion and cancelling a milestone. It
   works without scripts and is itself the confirmation, so the form carries no
   data-confirm. With action null it only explains why the action isn't possible.
-  Locals: heading, lines[], action|null, button, cancelHref, cancelLabel?, reasonField?
+  Locals: heading, lines[], action|null, button, cancelHref, cancelLabel?, reasonField?,
+  backLabel? (the header's back link to cancelHref, default the area's name).
 %>
 <section class="confirm-page" aria-labelledby="confirm-heading">
-  <h1 id="confirm-heading" class="page-header__title"><%= heading %></h1>
+  <%- include('../../partials/admin/page-header', { title: heading, titleId: 'confirm-heading', tabs: false, back: { href: cancelHref, label: locals.backLabel ?? locals.adminShell?.area?.label ?? 'Back' } }) %>
   <% for (const line of lines) { %>
   <p><%= line %></p>
   <% } %>

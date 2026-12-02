@@ -4,9 +4,7 @@
   private and no-store, and the codes exist nowhere else in plain form.
   Locals: codes [string].
 %>
-<header class="page-header">
-  <h1 class="page-header__title">Your new recovery codes</h1>
-</header>
+<%- include('../../partials/admin/page-header', { title: 'Your new recovery codes', tabs: false, help: 'your-account', back: { href: '/admin/settings', label: 'Your account' } }) %>
 
 <div class="notice notice--warning" role="status">
   <p>Save these now. You will not see them again, and your old codes no longer work.</p>

@@ -1,24 +1,7 @@
 <%#
   The page header of Team, University board, Activity history and Settings: the admin
-  shell's page-header partial when the tree has it (res.locals.shellPageHeader,
-  src/admin/page-header-local.js), else the same markup and classes drawn here.
-  Locals: title, lede?, back? {href, label}, actions? [{label, href, kind}], tabs? (array,
-  or false), tabsLabel?, help? (guide anchor).
-%><%
-  const t = Array.isArray(locals.tabs) ? locals.tabs : [];
-%><% if (locals.shellPageHeader) { %><%- include('../partials/admin/page-header', { title, lede: locals.lede ?? null, back: locals.back ?? null, actions: locals.actions ?? [], tabs: t.length ? t : false, help: locals.help ?? undefined }) %><% } else { %>
-<header class="page-header">
-  <% if (locals.back) { %><a class="page-header__back" href="<%= back.href %>">← <%= back.label %></a><% } %>
-  <div class="page-header__row">
-    <h1 class="page-header__title"><%= title %></h1>
-    <% if ((locals.actions ?? []).length || locals.help) { %>
-    <div class="page-header__actions">
-      <% for (const a of (locals.actions ?? [])) { %><a class="button<%= a.kind === 'primary' ? ' button--primary' : '' %>" href="<%= a.href %>"><%= a.label %></a><% } %>
-      <% if (locals.help) { %><a class="page-header__help" href="/admin/guide#<%= help %>">Help with this screen</a><% } %>
-    </div>
-    <% } %>
-  </div>
-  <% if (locals.lede) { %><p class="page-header__lede"><%= lede %></p><% } %>
-  <% if (t.length) { %><%- include('_tabs', { label: locals.tabsLabel ?? title, tabs: t }) %><% } %>
-</header>
-<% } %>
+  shell's page-header partial (partials/admin/page-header.ejs). Tabs are this screen's
+  own list (an array), or none.
+  Locals: title, lede?, back? {href, label}, actions? [{label, href, kind, icon}], tabs?
+  (array, or false), help? (guide anchor).
+%><%- include('../partials/admin/page-header', { title, lede: locals.lede ?? null, back: locals.back ?? null, actions: locals.actions ?? [], tabs: Array.isArray(locals.tabs) && locals.tabs.length ? locals.tabs : false, help: locals.help ?? undefined }) %>

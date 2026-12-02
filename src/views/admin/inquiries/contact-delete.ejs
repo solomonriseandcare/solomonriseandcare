@@ -4,7 +4,7 @@
 %><% const p = preview; const n = (count, one, many) => `${count} ${count === 1 ? one : many}`; %>
 <%- include('_header', { tabs }) %>
 <section class="card inq-form-card" aria-labelledby="delete-title">
-  <p><a class="back-link" href="/admin/inquiries/contacts/<%= p.id %>">← Back to the contact</a></p>
+  <p class="inq-back"><a class="page-header__back" href="/admin/inquiries/contacts/<%= p.id %>"><svg class="page-header__back-icon" aria-hidden="true" focusable="false"><use href="#i-back"></use></svg>Back to the contact</a></p>
   <h2 id="delete-title">Delete <%= p.name %>?</h2>
   <% if (errors._form) { %><p class="notice notice--error" role="alert"><%= errors._form %></p><% } %>
   <% if (p.blocker) { %>

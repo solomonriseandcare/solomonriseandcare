@@ -169,7 +169,7 @@
   <%- include('_entry-panel', { entry, canUndo, returnTo: `/admin/activity?entry=${entry.id}` }) %>
   <% } else { %>
   <h2 id="entry-title" class="visually-hidden">What happened</h2>
-  <p class="muted"><%= entryMissing ? 'That entry isn’t available.' : 'Choose something in the list to see what happened.' %></p>
+  <p class="muted<%= entryMissing ? '' : ' detail-panel__empty' %>"><%= entryMissing ? 'That entry isn’t available.' : 'Choose something in the list to see what happened.' %></p>
   <% } %>
 </section>
 </div>
