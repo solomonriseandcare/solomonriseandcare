@@ -523,8 +523,9 @@ srca_master -c "select pid, usename, application_name, state, wait_event_type,
 - **Before a file**, no row should be `idle in transaction` for more than a few
   seconds. One that is would block the migration: close that session (a forgotten
   `psql`), or end it with `srca_master -c "select pg_terminate_backend(<pid>)"`.
-- **If a `--migrate` run hangs** (no new line for longer than its lock timeout), run
-  the same query: the runner's session is `srca-db-init`, and
+- **If a `--migrate` run hangs** (no new line for more than about 30 seconds: the
+  redesign file alone may wait about 24 s for its locks before it gives up by itself),
+  run the same query: the runner's session is `srca-db-init`, and
   `wait_event_type` `Lock` means it is waiting for a lock. **Ctrl-C does not release
   it**: the statement keeps waiting on the server after the runner has stopped, and
   every request queued behind it keeps waiting too. Cancel it from the second shell:
@@ -673,9 +674,11 @@ srca_ro -c "select key, value from settings where key in ('staff_time_zone', 're
    The redesign file's own run also prints that count, as a Postgres notice, when there
    are any.
 
-   After the deploy, the same `srca_ro` (defined again if the tab timed out: step 5,
-   then the function) runs the partners check from the redesign migration's header. The
-   two numbers must be equal:
+   After the deploy, the same `srca_ro` runs the partners check from the redesign
+   migration's header (if the tab timed out: first
+   [Step 5](#step-5-vpc-environment-download-unpack-and-check) at the top of this file,
+   which downloads, unpacks and sources `db-init.env`, then the `srca_ro` block above).
+   The two numbers must be equal:
 
 ```bash
 srca_ro -c "select (select count(*) from content_list_items i join content_lists l on l.id = i.list_id
@@ -736,9 +739,14 @@ Done in 1.4 s.
    Running the same `--migrate` command again prints `Refused:
    2026-12-01-after-4af5c83.sql was already applied ...` with exit code 2 and changes
    nothing.
-6. [Step 7](#step-7-clean-up): clean up the endpoints, the bucket and the VPC environment.
+6. Keep the endpoints, the bucket and the VPC environment until the deploy in step 7 is
+   done: the partners check after the deploy (step 4) runs from the VPC tab. Then
+   [Step 7](#step-7-clean-up): clean up the endpoints, the bucket and the VPC
+   environment (for the admin and field app redesign: [`README.md`](README.md) step (k),
+   the redesign release, item 6; keep them if the team inbox file follows the same day).
 7. Deploy the app version that needs it ([`README.md`](README.md) step (k)); its
-   deploy block runs the smoke test.
+   deploy block runs the smoke test. After it, and after the partners check in step 4,
+   clean up as step 6 says.
 
    **Do not run the content loaders again.** `load-client-content.mjs` and
    `load-srca-projects.mjs --apply` ([`README.md`](README.md) step (j2)) were the first

@@ -885,7 +885,7 @@ aws logs tail "/aws/elasticbeanstalk/$EB_ENV/var/log/eb-engine.log" --since 30m
 | Green, but pages return 500 | Database not initialised (step (e)), or `srca_app`'s password does not match `srca/prod/db-app` (`DB_INIT.md`, `--sync-app-password`). |
 | 502/503 from the load balancer | The app did not start; read `web.stdout.log` and `eb-engine.log`. |
 | HTTPS times out | `alb-sg` missing port 443, or the 443 listener was not created (check `SSLCertificateArns` in f.3). |
-| f.4 or the new environment fails with a message about security groups, inbound rules or the load balancer's group | Beanstalk's check for `DisableDefaultEC2SecurityGroup=true` (f.3 note). Run block 3 item 3: `app-sg` must allow tcp 80 from `alb-sg`. If it does and the message asks for a managed load balancer group, add the line `opt("aws:elbv2:loadbalancer"; "ManagedSecurityGroup"; $alb_sg),` after the `SecurityGroups` line in f.3 and paste f.3. If no environment exists, paste f.4 again; if one exists, set only that one option with `update-environment --option-settings` ((k), "Changing an option"; never the whole f.3 file before launch, see the warning in f.3). Then run block 3 again. |
+| f.4 or the new environment fails with a message about security groups, inbound rules or the load balancer's group | Beanstalk's check for `DisableDefaultEC2SecurityGroup=true` (f.3 note). Run block 3 item 3: `app-sg` must allow tcp 80 from `alb-sg`. If it does and the message asks for a managed load balancer group: if no environment exists, add the line `opt("aws:elbv2:loadbalancer"; "ManagedSecurityGroup"; $alb_sg),` after the `SecurityGroups` line in f.3, then paste f.3 and f.4 again. If one exists, do not paste f.3 (the warning in f.3); set only that option: `source ~/srca-vars.sh && aws elasticbeanstalk update-environment --environment-name "$EB_ENV" --option-settings "Namespace=aws:elbv2:loadbalancer,OptionName=ManagedSecurityGroup,Value=$ALB_SG"` (and add the line to f.3 in this file for a later rebuild). Then run block 3 again. |
 | Block 3 item 1 lists a second, `awseb…` group on the load balancer | Beanstalk made a load balancer group of its own. Traffic still works: `alb-sg` is also attached and `app-sg` admits only `alb-sg`. To keep the four groups of spec 17.2, add `ManagedSecurityGroup` as in the row above, apply it with `update-environment`, and run block 3 again to see whether the extra group is gone. |
 | Block 3 item 3 shows a second rule on `app-sg`, or item 5 shows `DRIFTED` | Beanstalk changed a group that the network stack owns (expected only with `ManagedSecurityGroup`). See "Repairing `app-sg`" below. |
 
@@ -1396,6 +1396,10 @@ npm run content:client -- --apply
 npm run content:client -- --apply --content-dir /path/to/client-materials
 ```
 
+**On production this ran on 2026-12-01: do not run steps 1 to 4 again as part of a
+release** (`DB_INIT.md`, "Applying a migration", step 7). Step 5's block only removes
+the photo bundle and is safe to paste at any time.
+
 **Production, from the CloudShell VPC environment** (as in (j) Option 1: the
 environment `srca-dbinit`, the bucket and the Secrets Manager endpoint from
 `DB_INIT.md` steps 2 to 4; repeat those steps first if `DB_INIT.md` step 7 already
@@ -1901,9 +1905,10 @@ In this order:
 5. **After the first boot.** Run the partners check query in the redesign migration's
    header (About's partners and Donate's Give online link are copied into the website
    at that boot; its two counts must be equal), from the VPC tab with `srca_ro`
-   (`DB_INIT.md`, "Applying a migration", step 4; repeat its step 5 first if the tab
-   timed out). Then the post-deploy check in `../docs/RUNBOOK.md`, including the new
-   cookie names (`__Host-srca.sid`; `__Host-srca.csrf` on a page with a form), and on a
+   (`DB_INIT.md`, "Applying a migration", step 4; if the VPC tab timed out, first
+   repeat `DB_INIT.md` "Step 5. VPC environment: download, unpack and check" and the
+   `srca_ro` block). Then the post-deploy check in `../docs/RUNBOOK.md`, including the
+   new cookie names (`__Host-srca.sid`; `__Host-srca.csrf` on a page with a form), and on a
    field phone: the field app updates to 2.0.2, an entry with two photos arrives once,
    and sending it back needs a reason. The warning `CMS blocks in the database that no
    page declares any more` (about 172) is expected. Look over each project's indicators
@@ -1968,10 +1973,12 @@ before launch** (the warning in f.3); after launch it is safe only once the cont
 mailbox is confirmed and f.3's `TWA_SHA256_FINGERPRINTS` line holds the fingerprints
 (`../twa/README.md`).
 
-For one environment property (a plain value, never a secret), this block checks the
-new value with the release's own `src/config.js` in `~/srca` first (a value it refuses
-makes every instance exit at boot), sets only that property, and runs the smoke test.
-Beanstalk restarts the app on the instances.
+For one environment property (a plain value, never a secret), this block refuses a
+name that `src/config.js` does not read (it would ignore a misspelt name without a
+word) and the names of environment secrets, checks the new value with the release's
+own `src/config.js` in `~/srca` (a value it refuses makes every instance exit at boot),
+sets only that property, and runs the smoke test. Beanstalk restarts the app on the
+instances.
 
 ```bash
 (
@@ -1979,6 +1986,13 @@ set -euo pipefail
 source ~/srca-vars.sh
 read -rp "Property name, exactly as in f.3's table (for example STAFF_TZ): " NAME
 read -rp "New value (shown; never a secret): " VALUE
+case "$NAME" in
+  ''|*[!A-Z0-9_]*) echo "A property name is capital letters, digits and _ only."; false ;;
+  DB_USERNAME|DB_PASSWORD|SESSION_SECRET|MFA_ENC_KEY|IP_HASH_SALT|MAP_TILES_URL)
+    echo "$NAME is an environment secret: not with this block ((l); MAP_TILES_URL: item 3 of the redesign release)."; false ;;
+esac
+grep -qE "^  ${NAME}: z(\.|\$)" ~/srca/src/config.js \
+  || { echo "src/config.js reads no property named $NAME: check the spelling."; false; }
 cd ~/srca
 [ -d node_modules ] || npm ci --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error
 NAME="$NAME" VALUE="$VALUE" node --input-type=module -e '
@@ -2003,7 +2017,8 @@ BASE_URL="$SITE_URL" node ~/srca/scripts/smoke.mjs
 )
 ```
 
-If it prints `Invalid configuration:` and the property's name, nothing was changed.
+If it prints `Invalid configuration:` and the property's name, `src/config.js reads no
+property named …`, or `… is an environment secret`, nothing was changed.
 After changing `PUBLIC_BASE_URL` (the launch switch), the smoke test runs on the new
 address, so do that only once DNS points there (`../docs/RUNBOOK.md`, "Launch
 checklist", has its own block).
@@ -2071,19 +2086,40 @@ working). Do it at a quiet hour and run the three steps back to back.
    `aws elasticbeanstalk wait environment-updated --environment-names srca-prod`.
 
 If a secret is ever deleted and created again, its ARN suffix changes, and the
-environment's secret options must name the new ARN. Paste f.3 again (that only writes
-`~/srca-eb-options.json`), then apply **only its environment secrets**, never the whole
-file before launch (the warning in f.3):
+environment's secret options must name the new ARN. Apply the environment secrets with
+the new ARNs (read from `~/srca-vars.sh`; f.3 is not needed). All of them go in one
+update, `MAP_TILES_URL` included when it is set, because an option still naming the
+deleted secret's ARN cannot be resolved:
 
 ```bash
 (
 set -euo pipefail
 source ~/srca-vars.sh
-jq '[.[] | select(.Namespace == "aws:elasticbeanstalk:application:environmentsecrets")]' \
-  ~/srca-eb-options.json > ~/srca-secret-options.json
+srca_need DB_APP_SECRET_ARN APP_SECRET_ARN SITE_URL
+jq -n --arg db "$DB_APP_SECRET_ARN" --arg app "$APP_SECRET_ARN" '
+  def secret($name; $arn; $key): {Namespace: "aws:elasticbeanstalk:application:environmentsecrets", OptionName: $name, Value: "\($arn):\($key)"};
+  [secret("DB_USERNAME"; $db; "username"), secret("DB_PASSWORD"; $db; "password"),
+   secret("SESSION_SECRET"; $app; "SESSION_SECRET"), secret("MFA_ENC_KEY"; $app; "MFA_ENC_KEY"),
+   secret("IP_HASH_SALT"; $app; "IP_HASH_SALT")]' > ~/srca-secret-options.json
+REMOVE=""
+MAP_SET="$(aws elasticbeanstalk describe-configuration-settings --application-name "$APP_NAME" --environment-name "$EB_ENV" \
+  --query "length(ConfigurationSettings[0].OptionSettings[?OptionName=='MAP_TILES_URL'])" --output text)"
+if [ "$MAP_SET" != 0 ]; then
+  # Reads only whether the key is there; the value is never printed.
+  if aws secretsmanager get-secret-value --secret-id srca/prod/app --query SecretString --output text \
+      | jq -e 'has("map_tiles_url")' >/dev/null; then
+    jq --arg app "$APP_SECRET_ARN" \
+      '. + [{Namespace: "aws:elasticbeanstalk:application:environmentsecrets", OptionName: "MAP_TILES_URL", Value: "\($app):map_tiles_url"}]' \
+      ~/srca-secret-options.json > ~/srca-secret-options.new && mv ~/srca-secret-options.new ~/srca-secret-options.json
+  else
+    echo "srca/prod/app holds no map_tiles_url: MAP_TILES_URL is removed in this update; add the key again afterwards with item 3 of the redesign release in (k)."
+    REMOVE="--options-to-remove Namespace=aws:elasticbeanstalk:application:environmentsecrets,OptionName=MAP_TILES_URL"
+  fi
+fi
 jq -r '.[] | "\(.OptionName) = \(.Value)"' ~/srca-secret-options.json
+# $REMOVE is unquoted on purpose: empty, or the option and its value.
 aws elasticbeanstalk update-environment --environment-name "$EB_ENV" \
-  --option-settings "file://$HOME/srca-secret-options.json" --query Status --output text
+  --option-settings "file://$HOME/srca-secret-options.json" $REMOVE --query Status --output text
 rm -f ~/srca-secret-options.json
 for i in 1 2 3; do
   aws elasticbeanstalk wait environment-updated --environment-names "$EB_ENV" && break
@@ -2093,9 +2129,10 @@ BASE_URL="$SITE_URL" node ~/srca/scripts/smoke.mjs
 )
 ```
 
-If `srca/prod/app` was the one created again and the satellite map was set, put its
-key back and point `MAP_TILES_URL` at the new ARN with item 3 of the redesign release
-in (k). The instance role's policy matches any suffix and needs no change.
+If `srca/prod/app` was re-created and the satellite map was set, the block removes
+`MAP_TILES_URL` in the same update (a secret created again by (c) holds only the three
+keys); add the key back afterwards with item 3 of the redesign release in (k). The
+instance role's policy matches any suffix and needs no change.
 
 ---
 
