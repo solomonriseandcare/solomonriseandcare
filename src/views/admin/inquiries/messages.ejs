@@ -10,6 +10,7 @@
 %>
 <%- include('_header', { tabs }) %>
 
+<div class="inq-filters<%= detailOpen ? ' inq-filters--detail' : '' %>">
 <nav class="inq-chips" aria-label="Show messages">
   <ul class="inq-chips__list">
     <% for (const c of showChips) { %>
@@ -26,6 +27,7 @@
   </ul>
 </nav>
 <% } %>
+</div>
 
 <div class="inq-split<%= detailOpen ? ' inq-split--detail' : '' %>">
   <div class="inq-list-col">

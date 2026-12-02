@@ -100,7 +100,9 @@ body.admin:not(:has(.admin-sidebar)) .tabs__count {
   }
 }
 @media (max-width: 63.99rem) {
-  .inq-split--detail .inq-list-col {
+  .inq-split--detail .inq-list-col,
+  .inq-filters--detail,
+  .inq-contacts--open .inq-contacts__main {
     display: none;
   }
   .inq-split:not(.inq-split--detail) .inq-detail {
@@ -228,8 +230,8 @@ body.admin:not(:has(.admin-sidebar)) .tabs__count {
   margin: 0.75rem 0;
 }
 .inq-details > summary {
-  display: flex;
-  align-items: center;
+  display: list-item;
+  padding: 0.625rem 0;
   min-height: max(44px, 2.75rem);
   cursor: pointer;
   font-weight: 600;
@@ -321,13 +323,19 @@ body.admin:not(:has(.admin-sidebar)) .tabs__count {
 }
 .inq-search {
   display: flex;
-  flex-wrap: wrap;
   gap: 0.5rem;
   align-items: center;
+  flex: 1 1 24rem;
+  max-width: 32rem;
 }
 .inq-search .control {
-  min-width: min(20rem, 100%);
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
   min-height: max(44px, 2.75rem);
+}
+.inq-search .button {
+  flex: none;
 }
 .inq-merge-bar {
   display: flex;
@@ -372,6 +380,7 @@ body.admin:not(:has(.admin-sidebar)) .tabs__count {
 }
 .inq-table__email {
   overflow-wrap: anywhere;
+  min-width: 10rem;
 }
 .inq-table__name {
   display: inline-flex;
@@ -561,8 +570,13 @@ html.js .js-only {
   margin: 0;
   accent-color: var(--deep, #041e26);
 }
-.inq-days {
+.inq-inline .inq-days {
+  flex: none;
   width: 5.5rem;
+}
+.inq-inline select.control {
+  flex: 1 1 12rem;
+  width: auto;
 }
 .inq-email-list {
   margin: 0;

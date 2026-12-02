@@ -67,6 +67,7 @@
     <% } %>
   </div>
   <aside class="inq-panel" id="contact-detail" aria-label="<%= contact ? contact.name : merge ? 'Merge two contacts' : 'Contact' %>">
+    <% if (merge || contact) { %><p class="inq-back"><a class="back-link" href="/admin/inquiries/contacts<%= query %>">← All contacts</a></p><% } %>
     <% if (merge) { %>
       <%- include('_merge', { merge, errors, values }) %>
     <% } else if (contact) { %>

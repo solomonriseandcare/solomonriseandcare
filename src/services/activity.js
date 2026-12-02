@@ -603,7 +603,8 @@ const SCREENS = {
   business_profile: { needs: 'project_id', href: (id, row) => `/admin/projects/${row.project_id}/business`, label: 'Projects → the project’s Business profile' },
   public_document: { href: (id) => `/admin/website/documents/${id}`, label: 'Website → Documents' },
   metric_definition: { href: (id) => `/admin/projects/numbers/${id}`, label: 'Projects → Numbers we count' },
-  content_block: { needs: 'page', href: (id, row) => `/admin/website/text?page=${encodeURIComponent(row.page)}`, label: 'Website → All text & images' },
+  // An email's words are edited in Inquiries → Automatic emails (brief 2.5).
+  content_block: { needs: 'page', href: (id, row) => (row.page === 'Emails' ? '/admin/inquiries/emails' : `/admin/website/text?page=${encodeURIComponent(row.page)}`), label: 'Website → All text & images' },
   consent_record: { href: (id) => `/admin/consent/${id}`, label: 'People → Photo and story consent' },
   project_tag: { href: () => '/admin/projects/tags', label: 'Projects → Project tags' },
   checkin_rule: { needs: 'project_id', href: (id, row) => `/admin/projects/${row.project_id}/plan/rules/${id}`, label: 'Projects → the project’s Check-in plan' },
