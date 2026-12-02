@@ -703,7 +703,7 @@ class BlockEditor {
     const countId = `${id}-count`;
     const max = this.block.maxLength;
     const multiline = !max || max > 120 || /\n/.test(this.value.textValue ?? '');
-    const input = h('textarea', { id, rows: multiline ? (max && max <= 400 ? 4 : 8) : 2, 'aria-describedby': countId, readonly: this.readOnly });
+    const input = h('textarea', { id, rows: multiline ? (max && max <= 400 ? 4 : 8) : 2, 'aria-describedby': `${this.headingId} ${countId}`, readonly: this.readOnly });
     input.value = this.value.textValue ?? '';
     // A short text (a heading, a button word) is shown on one line, where a line break
     // would silently become a space; only longer texts take Enter.
@@ -1457,9 +1457,24 @@ class SectionEditor {
     const others = (data.alsoOn ?? []).filter((l) => l !== this.opts.viewLabel);
     const where = page === 'Everywhere' ? 'On every page' : others.length ? `Also on: ${others.join(', ')}` : this.opts.viewLabel;
     this.title = h('h2', { class: 'web-panel__title', id: 'editor-panel-title', tabindex: -1, text: section });
+    // A long part (a form's words, the footer) opens with each field folded to its name,
+    // except the one that was clicked (DECISIONS "Website editor").
+    const fold = data.blocks.length > 6;
     const fields = (blocks) =>
       blocks.map((b) => {
         const holder = h('div', { class: 'section-field', 'data-field': b.key });
+        if (fold) {
+          const box = h('details', { class: 'section-field__fold', open: b.key === this.opts.clickedKey }, h('summary', { class: 'section-field__summary', text: b.label }), holder);
+          this.editors.push(
+            new BlockEditor(holder, b, {
+              compact: true,
+              headingLevel: 3,
+              onPreview: this.opts.onPreview,
+              onSaved: this.opts.onSaved,
+            }),
+          );
+          return box;
+        }
         this.editors.push(
           new BlockEditor(holder, b, {
             compact: true,
@@ -1489,8 +1504,9 @@ class SectionEditor {
         : null,
     );
     if (docsHost) new DocumentsPanel(docsHost, { canEdit: DATA.canEdit, canPublish: DATA.canPublish, onChange: () => this.opts.onDocumentsChanged?.() });
-    const target = this.opts.clickedKey ? this.host.querySelector(`[data-field="${CSS.escape(this.opts.clickedKey)}"]`) : null;
-    const control = target?.querySelector('textarea, input:not([type="hidden"]):not(.visually-hidden), [contenteditable="true"], .editor-image__upload');
+    const clicked = this.opts.clickedKey ? this.host.querySelector(`[data-field="${CSS.escape(this.opts.clickedKey)}"]`) : null;
+    const target = clicked?.closest('.section-field__fold') ?? clicked;
+    const control = clicked?.querySelector('textarea, input:not([type="hidden"]):not(.visually-hidden), [contenteditable="true"], .editor-image__upload');
     (control ?? this.title).focus({ preventScroll: true });
     // Scroll the panel (not the page) so the clicked field is in view, keeping the part's
     // name at the top when it fits.

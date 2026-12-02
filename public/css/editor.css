@@ -1194,3 +1194,33 @@ html.cms-chrome-only main#main {
 .list-editor__pending {
   margin: 0.5rem 0;
 }
+html.cms-editing .cms-from-badge {
+  white-space: nowrap;
+}
+.section-field__fold {
+  border-top: 1px solid var(--line);
+}
+.section-field__fold:first-of-type {
+  border-top: 0;
+}
+.section-field__summary {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.section-field__fold > .section-field {
+  border-top: 0;
+  padding-top: 0;
+}
+/* Folded fields already show their name in the summary. */
+.section-field__fold .editor-block__title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
