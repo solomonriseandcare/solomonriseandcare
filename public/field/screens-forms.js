@@ -14,7 +14,7 @@ import { h, fill, $, toast, openSheet, ask, blobUrl, releaseBlob, requiredMark, 
 import { icon } from './icons.js';
 import { state, hooks, projectById, entryById, indicatorsFor, metricDef, load } from './state.js';
 import { unitSuffix } from './entries.js';
-import { checkinHref, formOf, whatOf } from './todo.js';
+import { checkinHref, formOf, whatOf, linkedCheckin, postLinks } from './todo.js';
 import { FORM_ICON, checkinRows, whatWords, whenWords, kindWords } from './screens-projects.js';
 import {
   MAX_PHOTOS,
@@ -29,6 +29,7 @@ import {
   entryTypeFor,
   draftHasContent,
   fromOldDraft,
+  withoutCheckinNumbers,
 } from './form-rules.js';
 
 const MB = 1024 * 1024;
@@ -170,17 +171,21 @@ export function flushDraft() {
 
 /**
  * Drafts the old app left (one per project or check-in) become drafts of the new forms,
- * once (meta draftsV2). A converted draft never overwrites one the new app made.
+ * once (meta draftsV2). A converted draft never overwrites one the new app made. Each
+ * is read against its project's check-ins as this phone saved them (the old app's last
+ * download, before the new app's first), so one that ticked only Photos check-ins
+ * becomes a Photos draft and every draft keeps the check-ins it ticked (fromOldDraft).
  */
 export async function migrateOldDrafts() {
   if (await meta.get('draftsV2')) return;
   const all = await getAll(S.drafts);
   const today = todayISO();
+  const saved = new Map((await getAll(S.projects)).map((p) => [String(p.id), p.checkins ?? []]));
   const keys = new Set(all.filter((d) => d.form).map((d) => d.key));
   await tx(S.drafts, 'readwrite', (s) => {
     for (const old of all) {
       if (old.form) continue;
-      const next = fromOldDraft(old, today);
+      const next = fromOldDraft(old, today, saved.get(String(old.projectId)) ?? []);
       if (next && !keys.has(next.key)) {
         s[S.drafts].put(next);
         keys.add(next.key);
@@ -491,20 +496,26 @@ export async function renderForm(el, route) {
   }
   // A To do row, a "Due now" row or a project's "Next" passes its check-in: the post
   // covers it (DECISIONS overnight), when it is one this form answers.
+  // Linking it again undoes an earlier × (noAutoLink) and the old app's ticks.
   if (route.checkinId && !entry) {
     const c = (project.checkins ?? []).find((x) => String(x.id) === String(route.checkinId));
-    if (c && formOf(c) === form && !draft.checkinIds.some((x) => String(x) === String(c.id))) draft.checkinIds = [c.id];
+    if (c && formOf(c) === form && !draft.checkinIds.some((x) => String(x) === String(c.id))) {
+      draft.checkinIds = [c.id];
+      delete draft.noAutoLink;
+      delete draft.oldTicks;
+    }
   }
   // The project's indicators (the admin's choice, brief §1.4), plus any number the
   // check-in this entry is for asks for that is not one of them (a plan made before the
-  // project had indicators), so the worker can always give what To do asked for.
+  // project had indicators), so the worker can always give what To do asked for. Those
+  // (`forCheckin`) go again with the check-in's × (withoutCheckinNumbers).
   const indicators = indicatorsFor(project);
   const checkin = entry ? null : linkedCheckin(project, draft, form);
   const photosNeeded = photosNeededFor(checkin, form);
   for (const id of checkin?.metricIds ?? []) {
     if (indicators.some((i) => String(i.metricId) === String(id))) continue;
     const def = metricDef(id);
-    if (def && !def.retired) indicators.push({ metricId: def.id, label: def.label ?? def.key, unit: def.unit ?? null, valueType: def.valueType ?? 'number', required: false });
+    if (def && !def.retired) indicators.push({ metricId: def.id, label: def.label ?? def.key, unit: def.unit ?? null, valueType: def.valueType ?? 'number', required: false, forCheckin: true });
   }
   // A Fix replaces every number of the entry (the server rewrites them all), so a number
   // the entry holds that is not one of the project's indicators any more (removed or
@@ -613,14 +624,6 @@ export async function renderForm(el, route) {
   if (!entry) locate();
 }
 
-/**
- * The check-in a new post is for: the one its draft is linked to, while the phone still
- * lists it as open and it is of this form's type; null when none.
- */
-function linkedCheckin(project, draft, form) {
-  return (project.checkins ?? []).find((c) => formOf(c) === form && (draft.checkinIds ?? []).some((x) => String(x) === String(c.id))) ?? null;
-}
-
 /** What the linked check-in asks for in photos ({count, name}), or null (a Story holds one). */
 function photosNeededFor(checkin, form) {
   const count = Math.min(Math.max(0, Number(checkin?.photosRequired) || 0), form === 'story' ? 1 : MAX_PHOTOS);
@@ -629,9 +632,11 @@ function photosNeededFor(checkin, form) {
 
 /**
  * The quiet line under "For {project}": the check-in this post is for ("Monthly update
- * · Due 5 Dec"), what it asks for in photos, and a small × that posts it without the
- * link (the server then links it to the earliest due check-in of the same type, as for
- * a post made from the three choices).
+ * · Due 5 Dec"), what it asks for in photos, and a small × ("Not for Monthly update")
+ * that posts it without the link. The post then counts for no check-in: it says
+ * noAutoLink, so neither the server nor To do on this phone links it to the earliest
+ * due one of its type, which is usually this very check-in (field app 2.1.1). The
+ * number boxes shown only for this check-in go with it (withoutCheckinNumbers).
  */
 function checkinLine(checkin, draft, project, form, photosNeeded) {
   const day = todayISO();
@@ -657,6 +662,16 @@ function checkinLine(checkin, draft, project, form, photosNeeded) {
         on: {
           click: () => {
             draft.checkinIds = [];
+            draft.noAutoLink = true;
+            delete draft.oldTicks;
+            // Its own number boxes go too: the post must not carry a number only this
+            // check-in asked for (the server refuses it for good).
+            const left = open?.draft === draft ? withoutCheckinNumbers(open.indicators, draft.metrics) : null;
+            if (left) {
+              open.indicators = left.indicators;
+              draft.metrics = left.metrics;
+              for (const ind of left.removed) document.querySelector(`#main [data-testid="indicator"][data-metric-id="${CSS.escape(String(ind.metricId))}"]`)?.remove();
+            }
             saveDraft({ now: true, draft });
             // The address stops naming the check-in, so Back to this form or a reload
             // keeps the post unlinked; tapping the row again links it again.
@@ -667,7 +682,7 @@ function checkinLine(checkin, draft, project, form, photosNeeded) {
             }
             line.remove();
             for (const mark of document.querySelectorAll('#main .photos-mark')) mark.remove();
-            toast(t('form.unlinked', { name }));
+            toast(t(left?.removed.length ? 'form.unlinkedNumbers' : 'form.unlinked', { name }));
             $('#title').focus();
           },
         },
@@ -759,8 +774,14 @@ async function savePost() {
   const existing = kept.length;
   // The check-in this post is for, while the phone still lists it as open: one that
   // left the list (another entry covered it) is dropped, and the server then links the
-  // post to the earliest due one of the same type instead.
+  // post to the earliest due one of the same type instead, unless the worker took it
+  // off with the × (postLinks: noAutoLink).
   const checkin = entry ? null : linkedCheckin(p, d, form);
+  // A Fix of a post sent after the × keeps it from being linked as well (the server
+  // links a Fix with no check-in otherwise); this phone knows it from its history.
+  const links = entry
+    ? { checkinIds: [], noAutoLink: state.history.some((x) => String(x.id) === String(entry.id) && x.payload?.noAutoLink === true) }
+    : postLinks(p, d, form);
   const photosNeeded = photosNeededFor(checkin, form);
   const photoCount = d.photos.length + existing;
   let problems;
@@ -791,7 +812,7 @@ async function savePost() {
     visitDate: d.visitDate,
     note: form === 'photos' ? '' : String(d.note ?? '').trim(),
     aboutName: form === 'story' ? String(d.aboutName ?? '').trim() || null : null,
-    checkinIds: checkin ? [checkin.id] : [],
+    checkinIds: links.checkinIds,
     metrics: form === 'entry' ? metrics : {},
     gps: entry ? null : gpsPayload(),
     consentIds: consents.map((c) => c.id),
@@ -799,6 +820,7 @@ async function savePost() {
     photoIds: [...kept, ...newPhotoIds],
     planAsOf,
   };
+  if (links.noAutoLink) payload.noAutoLink = true;
   if (entry) Object.assign(payload, { revisionOf: entry.id, revisionId: id, baseVersion: entry.version ?? 1 });
 
   clearTimeout(saveTimer);
