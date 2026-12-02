@@ -510,6 +510,18 @@ describe('final sweep: numbers that belong to the project (FP-6)', () => {
 });
 
 describe('numbers of a check-in that changed while the phone was offline', () => {
+  // planAsOf is the server's clock (bootstrap serverTime) and the changes are stamped by
+  // the database's (created_at, audit_log.at). A database in Docker can run some
+  // milliseconds apart from the host, so each step waits until it is clearly on its
+  // side of the plan on both clocks, rather than for a fixed time.
+  const dbClock = async () => Date.parse((await db.raw('select clock_timestamp() as t')).rows[0].t.toISOString());
+  const pause = () => new Promise((r) => setTimeout(r, 5));
+  const serverClockPast = async (ms) => {
+    while (Date.now() <= ms + 5) await pause();
+  };
+  const dbClockPast = async (ms) => {
+    while ((await dbClock()) <= ms + 5) await pause();
+  };
   // A School project whose only number is the one its check-in asks for (Attendance, not
   // one of the project's indicators): the Entry form shows its box while linked. The
   // phone downloads the plan, the worker fills the form offline, then the admin changes
@@ -519,13 +531,14 @@ describe('numbers of a check-in that changed while the phone was offline', () =>
     await db('projects').where({ id: p.id }).update({ start_date: addDays(today, -40) });
     const { rule } = await checkinsSvc.createProjectRule(p.id, { name: 'Weekly check-in', entryType: 'visit', schedule: 'weekly', firstDueOffsetDays: 0, metricIds: [attendance] }, { user: { id: null } });
     await checkinsSvc.generateForProject(p.id, { backfill: true });
+    await serverClockPast(await dbClock());
     const boot = await field(worker.cookie).get('/api/field/bootstrap').expect(200);
     const shown = boot.body.projects.find((x) => x.id === p.id);
     assert.deepEqual(shown.indicators, []);
     const upcoming = shown.checkins.find((c) => c.state === 'upcoming');
     assert.deepEqual(upcoming.metricIds, [attendance]);
     const body = post(p.id, { note: 'Visit', checkinIds: [upcoming.id], metrics: { [attendance]: 25 }, planAsOf: boot.body.serverTime, appVersion: '2.1.1' });
-    await new Promise((r) => setTimeout(r, 20));
+    await dbClockPast(Date.parse(boot.body.serverTime));
     await db.transaction((trx) => change({ trx, p, rule, upcoming }));
     return { p, rule, upcoming, body };
   }
@@ -573,8 +586,10 @@ describe('numbers of a check-in that changed while the phone was offline', () =>
     // A phone that showed a plan from after the removal (a sync while the form stayed
     // open, and the post sent with that newer plan) is not forgiven the removed
     // check-in's own number: the check-in was out of that plan. The phone sends the plan
-    // the form was drawn with (screens-forms.js savePost), which is.
-    res = await field(worker.cookie).post('/api/field/reports', { ...body, id: randomUUID(), metrics: { [attendance]: 25 }, planAsOf: new Date().toISOString() }).expect(422);
+    // the form was drawn with (screens-forms.js savePost), which is. (The database's
+    // clock, which stamped the removal: the test's own may run a little behind it.)
+    const afterRemoval = (await db.raw('select clock_timestamp() as t')).rows[0].t.toISOString();
+    res = await field(worker.cookie).post('/api/field/reports', { ...body, id: randomUUID(), metrics: { [attendance]: 25 }, planAsOf: afterRemoval }).expect(422);
     assert.deepEqual(res.body.error.details.metricIds, [attendance]);
     await field(worker.cookie).post('/api/field/reports', { ...body, id: randomUUID(), metrics: { [attendance]: 25 } }).expect(201);
     // Nor, with any planAsOf, a number the check-in never asked for.
@@ -592,7 +607,8 @@ describe('numbers of a check-in that changed while the phone was offline', () =>
     const sys = { user: { id: null } };
     const [later, gone] = (await db('metric_definitions').whereNull('retired_at').whereNot('id', attendance).orderBy('id').limit(2).pluck('id')).map(Number);
     const p = await makeProject({ members: [worker] });
-    const boot = await field(worker.cookie).get('/api/field/bootstrap').expect(200);
+    // The phone's plan, on the database's clock (which stamps the changes below).
+    const planAsOf = (await db.raw('select clock_timestamp() as t')).rows[0].t.toISOString();
     await new Promise((r) => setTimeout(r, 20));
     // Added after the plan, then renamed (a change since, audited with the rule before it).
     const { rule: renamed } = await checkinsSvc.createProjectRule(p.id, { name: 'New check', entryType: 'visit', schedule: 'monthly', firstDueOffsetDays: 90, metricIds: [later] }, sys);
@@ -603,7 +619,7 @@ describe('numbers of a check-in that changed while the phone was offline', () =>
     assert.equal(await db('project_checkin_rules').where({ id: removed.id }).first('id'), undefined, 'the rule is gone');
     for (const m of [later, gone]) {
       const res = await field(worker.cookie)
-        .post('/api/field/reports', post(p.id, { checkinIds: [2_000_000_002], metrics: { [m]: 1 }, planAsOf: boot.body.serverTime, appVersion: '2.1.1' }))
+        .post('/api/field/reports', post(p.id, { checkinIds: [2_000_000_002], metrics: { [m]: 1 }, planAsOf, appVersion: '2.1.1' }))
         .expect(422);
       assert.deepEqual(res.body.error.details.metricIds, [m]);
     }
