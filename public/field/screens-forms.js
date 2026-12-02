@@ -1,0 +1,679 @@
+// Add entry (brief §1.4): the sheet with three choices, and the Entry, Photos and Story
+// forms, plus Fix (the Entry form filled in with a sent-back entry, the reason on top;
+// sending it replaces that entry). Everything is checked on the phone (offline too) and
+// saved to the phone first: the draft as it is typed (IndexedDB `drafts`, so a camera
+// app that kills the browser loses nothing), then on Send one transaction moves it
+// into the outbox, and sync.js sends it when there is signal.
+
+import { S, tx, get, del, getAll, meta, update } from './idb.js';
+import { runSync, registerBackgroundSync } from './sync.js';
+import { preparePhoto, PhotoError, MAX_INPUT_BYTES } from './photo.js';
+import { t } from './strings.js';
+import { h, fill, $, toast, openSheet, ask, blobUrl, releaseBlob, formatDay, todayISO } from './ui.js';
+import { icon } from './icons.js';
+import { state, hooks, projectById, entryById, indicatorsFor, load } from './state.js';
+import {
+  MAX_PHOTOS,
+  NOTE_MAX,
+  ABOUT_MAX,
+  entryProblems,
+  photosProblems,
+  storyProblems,
+  stepValue,
+  draftKey,
+  fixDraftKey,
+  entryTypeFor,
+  draftHasContent,
+  fromOldDraft,
+} from './form-rules.js';
+
+const MB = 1024 * 1024;
+const STORAGE_LOW = 50 * MB;
+const STORAGE_FULL = 15 * MB;
+const GPS_OPTIONS = { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 };
+
+/** The open form: { draft, project, entry (fix), form, checkinId, el }. */
+let open = null;
+
+// ---------------------------------------------------------------------------------
+// The Add entry sheet
+
+export function openAddSheet(projectId) {
+  const d = $('#add-sheet');
+  const choice = (form, iconName, testid) =>
+    h(
+      'button',
+      {
+        type: 'button',
+        class: 'choice',
+        data: { testid },
+        on: {
+          click: () => {
+            d.close();
+            hooks.go(`#p/${projectId}/${form}`);
+          },
+        },
+      },
+      icon(iconName),
+      h('span', { text: t(`add.${form}`) }),
+    );
+  fill(
+    d,
+    h('h2', { id: 'add-title', class: 'sr-only', text: t('add.title') }),
+    h('div', { class: 'choices' }, choice('photos', 'camera', 'choose-photos'), choice('story', 'heart', 'choose-story'), choice('entry', 'entry', 'choose-entry')),
+    h('button', { type: 'button', class: 'sheet__close', data: { testid: 'add-close' }, on: { click: () => d.close() } }, t('nav.close')),
+  );
+  openSheet(d);
+}
+
+// ---------------------------------------------------------------------------------
+// Storage and GPS (as before the redesign: §10.4, §10.5, §10.9)
+
+export async function checkStorage() {
+  try {
+    const { quota, usage } = await navigator.storage.estimate();
+    const free = quota - usage;
+    state.storage = free < STORAGE_FULL ? 'full' : free < STORAGE_LOW ? 'low' : 'ok';
+  } catch {
+    state.storage = 'ok';
+  }
+  return state.storage;
+}
+
+const freshFix = (g) => g.status === 'captured' && Date.now() - (g.at ?? 0) < GPS_OPTIONS.maximumAge;
+
+/** Ask for the phone's position silently (staff-only, as today); never blocks a post. */
+export function locate(onFix) {
+  if (!('geolocation' in navigator)) {
+    state.gps = { status: 'unavailable' };
+    return;
+  }
+  if (!freshFix(state.gps)) state.gps = { status: 'pending' };
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      state.gps = { status: 'captured', lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy, at: Date.now() };
+      onFix?.(state.gps);
+    },
+    (err) => {
+      if (!freshFix(state.gps)) state.gps = { status: err.code === err.PERMISSION_DENIED ? 'denied' : 'unavailable' };
+    },
+    GPS_OPTIONS,
+  );
+}
+
+function gpsPayload(g = state.gps) {
+  if (freshFix(g)) return { lat: Number(g.lat.toFixed(6)), lon: Number(g.lon.toFixed(6)), accuracy: Math.round(g.accuracy * 10) / 10, status: 'captured' };
+  const status = g.status === 'denied' || g.status === 'unavailable' ? g.status : 'skipped';
+  return { lat: null, lon: null, accuracy: null, status };
+}
+
+// ---------------------------------------------------------------------------------
+// Drafts
+
+let saveTimer = null;
+let pendingWrite = null;
+
+function saveDraft({ now = false, draft = open?.draft } = {}) {
+  const d = draft;
+  if (!d) return Promise.resolve();
+  d.updatedAt = Date.now();
+  const write = async () => {
+    if (draftHasContent(d) || d.mode === 'fix') await tx(S.drafts, 'readwrite', (s) => s[S.drafts].put(d));
+    else await del(S.drafts, d.key);
+  };
+  if (now) {
+    clearTimeout(saveTimer);
+    pendingWrite = null;
+    return write();
+  }
+  clearTimeout(saveTimer);
+  pendingWrite = write;
+  saveTimer = setTimeout(() => {
+    pendingWrite = null;
+    write();
+  }, 300);
+  return Promise.resolve();
+}
+
+/** Write a draft change still waiting (route changes, the page hiding). */
+export function flushDraft() {
+  clearTimeout(saveTimer);
+  const write = pendingWrite;
+  pendingWrite = null;
+  return write ? write() : Promise.resolve();
+}
+
+/**
+ * Drafts the old app left (one per project or check-in) become drafts of the new forms,
+ * once (meta draftsV2). A converted draft never overwrites one the new app made.
+ */
+export async function migrateOldDrafts() {
+  if (await meta.get('draftsV2')) return;
+  const all = await getAll(S.drafts);
+  const today = todayISO();
+  const keys = new Set(all.filter((d) => d.form).map((d) => d.key));
+  await tx(S.drafts, 'readwrite', (s) => {
+    for (const old of all) {
+      if (old.form) continue;
+      const next = fromOldDraft(old, today);
+      if (next && !keys.has(next.key)) {
+        s[S.drafts].put(next);
+        keys.add(next.key);
+      }
+      s[S.drafts].delete(old.key);
+    }
+  });
+  await meta.set('draftsV2', true);
+}
+
+function newDraft(project, form, checkinId) {
+  return {
+    key: draftKey(state.user.id, project.id, form),
+    userId: state.user.id,
+    projectId: project.id,
+    form,
+    mode: 'new',
+    reportId: null,
+    visitDate: todayISO(),
+    metrics: {},
+    note: '',
+    aboutName: '',
+    photos: [],
+    checkinIds: checkinId ? [checkinId] : [],
+    consents: {},
+    updatedAt: Date.now(),
+  };
+}
+
+function fixDraft(entry) {
+  return {
+    key: fixDraftKey(state.user.id, entry.id),
+    userId: state.user.id,
+    projectId: entry.projectId,
+    form: entry.form,
+    mode: 'fix',
+    reportId: entry.id,
+    visitDate: entry.visitDate ?? todayISO(),
+    metrics: Object.fromEntries((entry.numbers ?? []).map((n) => [String(n.metricId), String(n.value)])),
+    note: entry.note ?? '',
+    aboutName: entry.aboutName ?? '',
+    photos: [],
+    checkinIds: [],
+    consents: {},
+    updatedAt: Date.now(),
+  };
+}
+
+// ---------------------------------------------------------------------------------
+// Drawing a form
+
+function label(forId, text, extra) {
+  return h('label', { class: 'f', for: forId }, text, extra ?? null);
+}
+
+function requiredMark() {
+  return [h('span', { class: 'req', 'aria-hidden': 'true', text: ' *' }), h('span', { class: 'sr-only', text: ` (${t('form.required')})` })];
+}
+
+function dateField(d) {
+  const input = h('input', {
+    type: 'date',
+    id: 'visit-date',
+    class: 't t--date',
+    max: todayISO(),
+    required: true,
+    value: d.visitDate ?? todayISO(),
+    data: { testid: 'visit-date' },
+    on: {
+      input: (e) => {
+        d.visitDate = e.currentTarget.value;
+        saveDraft();
+      },
+    },
+  });
+  return [label('visit-date', t('form.date')), input, h('p', { class: 'field__error', id: 'visit-date-err', hidden: true })];
+}
+
+function indicatorField(d, ind) {
+  const id = `n-${ind.metricId}`;
+  const input = h('input', {
+    id,
+    type: 'text',
+    class: 'stepper__input',
+    inputmode: ind.valueType === 'integer' ? 'numeric' : 'decimal',
+    autocomplete: 'off',
+    placeholder: '0',
+    value: d.metrics[String(ind.metricId)] ?? '',
+    'aria-required': ind.required ? 'true' : null,
+    data: { testid: 'indicator-input', metricId: ind.metricId },
+    on: {
+      input: (e) => {
+        d.metrics[String(ind.metricId)] = e.currentTarget.value;
+        saveDraft();
+      },
+    },
+  });
+  const stepBtn = (dir) =>
+    h('button', {
+      type: 'button',
+      class: 'stepper__btn',
+      text: dir < 0 ? '−' : '+',
+      'aria-label': t(dir < 0 ? 'form.lessLabel' : 'form.moreLabel', { label: ind.label }),
+      data: { testid: dir < 0 ? 'indicator-less' : 'indicator-more' },
+      on: {
+        click: () => {
+          input.value = stepValue(input.value, dir);
+          d.metrics[String(ind.metricId)] = input.value;
+          saveDraft();
+        },
+      },
+    });
+  return h(
+    'div',
+    { class: 'indicator', data: { testid: 'indicator', metricId: ind.metricId, required: ind.required ? '1' : '0' } },
+    label(id, ind.label, [ind.unit ? h('span', { class: 'unit', text: ` (${ind.unit})` }) : null, ind.required ? requiredMark() : null]),
+    h('div', { class: 'stepper' }, stepBtn(-1), input, stepBtn(1)),
+    h('p', { class: 'field__error', id: `${id}-err`, hidden: true }),
+  );
+}
+
+function photoGrid(d, { one = false, existing = [] } = {}) {
+  const grid = h('div', { class: 'add-photos', id: 'photos', data: { testid: 'draft-photos' } });
+  const draw = () => {
+    const total = existing.length + d.photos.length;
+    fill(
+      grid,
+      existing.map((id, i) => h('img', { class: 'add-photos__img', src: `/media/${encodeURIComponent(id)}?size=thumb`, alt: t('form.photoN', { n: i + 1 }), data: { testid: 'existing-photo' } })),
+      d.photos.map((ph, i) =>
+        h(
+          'span',
+          { class: 'add-photos__item', data: { testid: 'draft-photo' } },
+          h('img', { class: 'add-photos__img', src: blobUrl(ph.thumb, `photo:${ph.id}`), alt: t('form.photoN', { n: existing.length + i + 1 }) }),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'add-photos__remove',
+              'aria-label': t('form.removePhoto', { n: existing.length + i + 1 }),
+              data: { testid: 'remove-photo' },
+              on: {
+                click: () => {
+                  releaseBlob(`photo:${ph.id}`);
+                  d.photos = d.photos.filter((x) => x.id !== ph.id);
+                  saveDraft({ now: true });
+                  draw();
+                  $('#add-photo')?.focus();
+                },
+              },
+            },
+            icon('close'),
+          ),
+        ),
+      ),
+      (one && total >= 1) || total >= MAX_PHOTOS
+        ? null
+        : h(
+            'button',
+            {
+              type: 'button',
+              class: 'add-photos__slot',
+              id: 'add-photo',
+              'aria-label': t(one && open?.form === 'contact' ? 'contact.addPicture' : 'form.addPhoto'),
+              data: { testid: 'add-photo' },
+              on: { click: () => pickPhotos(one) },
+            },
+            icon('camera'),
+          ),
+      h('p', { class: 'add-photos__busy', id: 'photo-busy', role: 'status', hidden: !preparing, text: preparing ? t('form.preparing') : '' }),
+    );
+  };
+  grid.redraw = draw;
+  draw();
+  return grid;
+}
+
+let preparing = false;
+function pickPhotos(one) {
+  if (preparing) return;
+  if (state.storage === 'full') return toast(t('form.phoneFull'));
+  // Kept inside the tap's user activation: waiting for anything first makes mobile
+  // browsers refuse to open the picker.
+  $(one ? '#photo-input-one' : '#photo-input').click();
+}
+
+/** Files from either picker, for whichever form (or Contact us) is open. */
+export async function onPhotoFiles(e) {
+  const input = e.currentTarget;
+  const files = [...(input.files ?? [])];
+  input.value = '';
+  const target = photoTarget;
+  if (!files.length || !target) return;
+  if ((await checkStorage()) === 'full') return toast(t('form.phoneFull'));
+  setPreparing(true);
+  try {
+    for (const file of files) {
+      if (target.photos.length + target.existing >= target.max) {
+        toast(t('form.tooManyPhotos'));
+        break;
+      }
+      if (file.size > MAX_INPUT_BYTES) {
+        toast(t('form.photoTooBig'));
+        continue;
+      }
+      try {
+        const out = await preparePhoto(file, target.opts);
+        target.photos.push({ id: crypto.randomUUID(), ...out, takenAt: new Date(file.lastModified || Date.now()).toISOString() });
+        await target.save();
+        target.redraw();
+      } catch (err) {
+        toast(err instanceof PhotoError && err.code === 'too_big' ? t('form.photoTooBig') : t('form.photoFailed'));
+      }
+    }
+  } finally {
+    setPreparing(false);
+    target.redraw();
+  }
+}
+
+/** Where picked photos go: { photos, existing, max, opts, save(), redraw() }. */
+let photoTarget = null;
+export function setPhotoTarget(target) {
+  photoTarget = target;
+}
+
+function setPreparing(on) {
+  preparing = on;
+  const busy = $('#photo-busy');
+  if (busy) {
+    busy.hidden = !on;
+    busy.textContent = on ? t('form.preparing') : '';
+  }
+  const slot = $('#add-photo');
+  if (slot) {
+    slot.disabled = on;
+    slot.setAttribute('aria-busy', on ? 'true' : 'false');
+  }
+}
+
+/**
+ * Draw a form. route: { form: 'entry'|'photos'|'story', projectId, checkinId } for a new
+ * one, or { fixId } for a Fix.
+ */
+export async function renderForm(el, route) {
+  let entry = null;
+  let project;
+  let form;
+  let key;
+  if (route.fixId) {
+    entry = entryById(route.fixId);
+    if (!entry || !entry.mine) return fill(el, h('p', { class: 'empty', data: { testid: 'not-found' }, text: t('entry.notFound') }));
+    project = projectById(entry.projectId);
+    if (!project) return fill(el, h('p', { class: 'empty', data: { testid: 'not-found' }, text: t('entry.notAssigned') }));
+    form = entry.form;
+    key = fixDraftKey(state.user.id, entry.id);
+  } else {
+    project = projectById(route.projectId);
+    if (!project) return fill(el, h('p', { class: 'empty', data: { testid: 'not-found' }, text: t('project.notFound') }));
+    form = route.form;
+    key = draftKey(state.user.id, project.id, form);
+  }
+  let draft = (await get(S.drafts, key)) ?? (entry ? fixDraft(entry) : newDraft(project, form, null));
+  draft.photos ??= [];
+  draft.metrics ??= {};
+  // A To do row passes its check-in: the entry covers it (DECISIONS overnight).
+  if (route.checkinId && !entry) {
+    const c = (project.checkins ?? []).find((x) => String(x.id) === String(route.checkinId));
+    if (c && !draft.checkinIds.some((x) => String(x) === String(c.id))) draft.checkinIds = [c.id];
+  }
+  open = { draft, project, entry, form, el };
+  const existing = entry ? (entry.photoIds ?? []) : [];
+  const grid = photoGrid(draft, { one: form === 'story', existing });
+  setPhotoTarget({
+    photos: draft.photos,
+    existing: existing.length,
+    max: form === 'story' ? 1 : MAX_PHOTOS,
+    opts: { maxPx: state.boot.settings.photoMaxPx || 1600, quality: state.boot.settings.photoQuality || 0.7 },
+    save: () => saveDraft({ now: true, draft }),
+    redraw: () => grid.redraw(),
+  });
+
+  const parts = [];
+  if (entry) {
+    parts.push(
+      h('div', { class: 'why why--top', data: { testid: 'form-why' } }, h('p', { class: 'why__title' }, icon('speech'), h('span', { text: t('entry.why') })), h('p', { class: 'why__text', text: entry.reviewComment ?? '' })),
+    );
+  }
+  parts.push(h('p', { class: 'form__for', data: { testid: 'form-for' }, text: t('form.for', { project: project.name }) }));
+  parts.push(h('div', { id: 'form-problems', class: 'problems', role: 'alert', tabindex: '-1', data: { testid: 'form-problems' } }));
+  if (form === 'photos') parts.push(h('p', { class: 'lead', text: t('form.pickPhotos') }));
+  parts.push(dateField(draft));
+  if (form === 'entry') {
+    for (const ind of indicatorsFor(project)) parts.push(indicatorField(draft, ind));
+    parts.push(
+      label('notes', t('form.notes')),
+      h('textarea', {
+        id: 'notes',
+        class: 't',
+        maxlength: NOTE_MAX,
+        placeholder: t('form.notesHint'),
+        data: { testid: 'notes' },
+        value: draft.note,
+        on: {
+          input: (e) => {
+            draft.note = e.currentTarget.value;
+            saveDraft();
+          },
+        },
+      }),
+      label('add-photo', t('form.photos')),
+      grid,
+    );
+  } else if (form === 'photos') {
+    parts.push(h('p', { class: 'f', id: 'photos-label', text: t('form.photos') }), grid);
+  } else {
+    parts.push(
+      label('story-who', t('form.storyWho')),
+      h('input', {
+        id: 'story-who',
+        class: 't',
+        type: 'text',
+        maxlength: ABOUT_MAX,
+        autocomplete: 'off',
+        placeholder: t('form.storyWhoHint'),
+        value: draft.aboutName ?? '',
+        data: { testid: 'story-who' },
+        on: {
+          input: (e) => {
+            draft.aboutName = e.currentTarget.value;
+            saveDraft();
+          },
+        },
+      }),
+      label('story', t('form.storyText'), requiredMark()),
+      h('textarea', {
+        id: 'story',
+        class: 't t--story',
+        maxlength: NOTE_MAX,
+        required: true,
+        rows: 8,
+        placeholder: t('form.storyHint'),
+        value: draft.note,
+        data: { testid: 'story-text' },
+        on: {
+          input: (e) => {
+            draft.note = e.currentTarget.value;
+            saveDraft();
+          },
+        },
+      }),
+      h('p', { class: 'field__error', id: 'story-err', hidden: true }),
+      label('add-photo', t('form.photo')),
+      grid,
+    );
+  }
+  parts.push(h('button', { type: 'button', class: 'btn btn--send', data: { testid: 'send' }, on: { click: () => send() } }, icon('send'), h('span', { text: t('form.send') })));
+  if (!entry && draftHasContent(draft)) {
+    parts.push(h('button', { type: 'button', class: 'linkbtn linkbtn--danger', data: { testid: 'delete-draft' }, on: { click: () => deleteDraft() } }, t('form.delete')));
+  }
+  fill(el, parts);
+  if (!entry) locate();
+}
+
+async function deleteDraft() {
+  if (!open) return;
+  const ok = await ask({ title: t('form.deleteTitle'), message: '', yes: t('form.deleteYes'), no: t('form.deleteNo'), testid: 'delete-confirm' });
+  if (!ok || !open) return;
+  clearTimeout(saveTimer);
+  pendingWrite = null;
+  for (const ph of open.draft.photos) releaseBlob(`photo:${ph.id}`);
+  await del(S.drafts, open.draft.key);
+  hooks.render();
+}
+
+// ---------------------------------------------------------------------------------
+// Send
+
+function showProblems(problems) {
+  const box = $('#form-problems');
+  for (const el of document.querySelectorAll('#main [aria-invalid]')) el.removeAttribute('aria-invalid');
+  for (const el of document.querySelectorAll('#main .field__error')) {
+    el.hidden = true;
+    el.textContent = '';
+  }
+  if (!problems.length) {
+    fill(box);
+    return;
+  }
+  const fieldId = (f) => (f === 'date' ? 'visit-date' : f === 'notes' ? 'notes' : f === 'photos' ? 'add-photo' : f);
+  fill(
+    box,
+    h('p', { class: 'problems__title', text: t('form.problems') }),
+    h(
+      'ul',
+      {},
+      problems.map((p) =>
+        h(
+          'li',
+          {},
+          h('button', { type: 'button', class: 'problems__link', on: { click: () => document.getElementById(fieldId(p.field))?.focus() } }, t(p.key, p.vars)),
+        ),
+      ),
+    ),
+  );
+  for (const p of problems) {
+    const input = document.getElementById(fieldId(p.field));
+    const err = document.getElementById(`${fieldId(p.field)}-err`);
+    if (input && input.tagName !== 'BUTTON') input.setAttribute('aria-invalid', 'true');
+    if (err) {
+      err.hidden = false;
+      err.textContent = t(p.key, p.vars);
+      input?.setAttribute('aria-describedby', err.id);
+    }
+  }
+  box.focus();
+}
+
+let sending = false;
+async function send() {
+  if (sending || !open) return;
+  sending = true;
+  try {
+    await savePost();
+  } finally {
+    sending = false;
+  }
+}
+
+async function savePost() {
+  const { draft: d, project: p, entry, form } = open;
+  const today = todayISO();
+  const existing = entry ? (entry.photoIds ?? []).length : 0;
+  let problems;
+  let metrics = {};
+  if (form === 'entry') ({ metrics, problems } = entryProblems({ visitDate: d.visitDate, today, indicators: indicatorsFor(p), values: d.metrics, note: d.note, photoCount: d.photos.length + existing }));
+  else if (form === 'photos') problems = photosProblems({ visitDate: d.visitDate, today, photoCount: d.photos.length + existing });
+  else problems = storyProblems({ visitDate: d.visitDate, today, text: d.note });
+  showProblems(problems);
+  if (problems.length) return;
+
+  // Someone else may have signed in on this phone since the screen was drawn: a post
+  // saved under the previous person's id would be sent from their account (§10.10).
+  const owner = await meta.get('user');
+  if (!owner || owner.id !== state.user.id || d.userId !== state.user.id) {
+    toast(t('form.otherUser'));
+    hooks.reload();
+    return;
+  }
+
+  const createdAt = new Date().toISOString();
+  const planAsOf = (await meta.get('lastSyncAt')) ?? null;
+  const id = crypto.randomUUID();
+  const newPhotoIds = d.photos.map((x) => x.id);
+  const consents = Object.values(d.consents ?? {});
+  const payload = {
+    form,
+    entryType: entry ? entry.entryType : entryTypeFor(p, form),
+    visitDate: d.visitDate,
+    note: form === 'photos' ? '' : String(d.note ?? '').trim(),
+    aboutName: form === 'story' ? String(d.aboutName ?? '').trim() || null : null,
+    checkinIds: entry ? [] : d.checkinIds ?? [],
+    metrics: form === 'entry' ? metrics : {},
+    gps: entry ? null : gpsPayload(),
+    consentIds: consents.map((c) => c.id),
+    photoIds: [...(entry?.photoIds ?? []), ...newPhotoIds],
+    planAsOf,
+  };
+  if (entry) Object.assign(payload, { revisionOf: entry.id, revisionId: id, baseVersion: entry.version ?? 1 });
+
+  clearTimeout(saveTimer);
+  pendingWrite = null;
+  try {
+    // One transaction: the post and its photos land together or not at all, and the
+    // draft only goes once they are safely in the outbox (§10.6).
+    await tx([S.reports, S.photos, S.consents, S.drafts], 'readwrite', (s) => {
+      for (const c of consents) s[S.consents].put({ id: c.id, userId: state.user.id, payload: c, state: 'saved' });
+      s[S.reports].put({ id, userId: state.user.id, projectId: p.id, createdAt, payload, checkins: [], state: 'saved', attempts: 0, lastError: null, sentAt: null });
+      for (const ph of d.photos) {
+        s[S.photos].put({
+          id: ph.id,
+          reportId: id,
+          userId: state.user.id,
+          blob: ph.blob,
+          thumb: ph.thumb,
+          bytes: ph.bytes,
+          width: ph.width,
+          height: ph.height,
+          sha256: ph.sha256,
+          // No questions about the photos (brief §1.4): staff decide at review, and
+          // nothing reaches the website until they mark it OK.
+          peopleInPhoto: ph.peopleInPhoto ?? 'unknown',
+          keepInternal: ph.keepInternal ?? false,
+          consentIds: ph.consentIds ?? [],
+          takenAt: ph.takenAt,
+          state: 'waiting',
+          attempts: 0,
+        });
+      }
+      s[S.drafts].delete(d.key);
+    });
+  } catch {
+    toast(t('form.failed'));
+    return;
+  }
+  // A position that arrives while the post is still on the phone fills in one it went
+  // without (§10.5); a Fix keeps the original visit's.
+  if (!entry) locate((fix) => update(S.reports, id, (r) => (r && r.state === 'saved' && r.payload.gps && r.payload.gps.status !== 'captured' ? { ...r, payload: { ...r.payload, gps: gpsPayload(fix) } } : r)));
+  open = null;
+  toast(t('form.saved'));
+  await load();
+  hooks.afterSend(p.id);
+  registerBackgroundSync();
+  if (navigator.onLine) runSync({ trigger: 'post', ignoreBackoff: true });
+}
+
+/** True while a form is on screen (sync events must not redraw it). */
+export const formOpen = () => open !== null;
+export function closeForm() {
+  open = null;
+  setPhotoTarget(null);
+}

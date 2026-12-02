@@ -1,0 +1,202 @@
+// The Entry, Photos, Story and Contact us forms' rules (brief §1.4, §1.7), checked on
+// the phone before anything is saved, offline included; the server checks the same
+// again. Pure: no DOM, no IndexedDB, no strings (problems come back as string keys
+// with their variables), so `node --test` imports it (tests/api/field-client.test.js).
+
+export const FORMS = Object.freeze(['entry', 'photos', 'story']);
+/** Photos per entry (DECISIONS overnight: raised from 30 to 60). */
+export const MAX_PHOTOS = 60;
+export const NOTE_MAX = 2000;
+export const ABOUT_MAX = 60;
+export const HELP_MAX = 2000;
+/** The same ceiling the server applies to a number (services/sync.js validateMetrics). */
+const NUMBER_MAX = 1e12;
+
+/** 'percent' | 'whole' | 'any': the rule an indicator's definition puts on its value. */
+export function numberKind(def) {
+  // Unit is free text; the server treats "percent" and "%" as a percentage too.
+  if (def && ['percent', '%'].includes(String(def.unit ?? '').trim().toLowerCase())) return 'percent';
+  return def?.valueType === 'integer' ? 'whole' : 'any';
+}
+
+/**
+ * A typed value as a number: null when empty, NaN when the server would refuse it
+ * (not a number, below 0, too big, decimals on a whole number, over 100 %).
+ */
+export function parseValue(raw, def) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return null;
+  const n = Number(String(raw).trim().replace(',', '.'));
+  if (!Number.isFinite(n) || n < 0 || n > NUMBER_MAX) return NaN;
+  const kind = numberKind(def);
+  if (kind === 'whole' && !Number.isInteger(n)) return NaN;
+  if (kind === 'percent' && n > 100) return NaN;
+  return n;
+}
+
+/** The problem key for a value parseValue refused. */
+function badValueKey(raw, def) {
+  const n = Number(String(raw).trim().replace(',', '.'));
+  if (!Number.isFinite(n) || n < 0) return 'form.badNumber';
+  if (n > NUMBER_MAX) return 'form.tooBig';
+  const kind = numberKind(def);
+  if (kind === 'whole' && !Number.isInteger(n)) return 'form.wholeNumber';
+  if (kind === 'percent' && n > 100) return 'form.percent';
+  return 'form.badNumber';
+}
+
+/**
+ * The − and + buttons (prototype .stepper): empty − → 0, empty + → 1, never below 0;
+ * a decimal value keeps its decimals. Returns the new text for the box.
+ */
+export function stepValue(raw, dir) {
+  const text = String(raw ?? '').trim().replace(',', '.');
+  const n = text === '' ? null : Number(text);
+  if (n === null || !Number.isFinite(n)) return dir < 0 ? '0' : '1';
+  const next = Math.max(0, n + (dir < 0 ? -1 : 1));
+  const decimals = (text.split('.')[1] ?? '').length;
+  return decimals ? next.toFixed(decimals) : String(next);
+}
+
+/** The date problem, or null: a date must be given and must not be after today. */
+export function dateProblem(visitDate, today) {
+  if (!visitDate || !/^\d{4}-\d{2}-\d{2}$/.test(visitDate)) return { key: 'form.dateMissing', field: 'date' };
+  if (visitDate > today) return { key: 'form.dateFuture', field: 'date' };
+  return null;
+}
+
+/**
+ * Entry form problems (brief §1.4): date; every required indicator filled; each filled
+ * value valid; something present (a number, a note or a photo). `photoCount` includes
+ * a fixed entry's existing photos.
+ * @param {{visitDate:string, today:string, indicators:Array<{metricId:number,label:string,unit?:string,valueType?:string,required?:boolean}>, values:Record<string,string>, note:string, photoCount:number}} input
+ * @returns {{metrics: Record<string, number>, problems: Array<{key:string, vars?:object, field:string}>}}
+ */
+export function entryProblems({ visitDate, today, indicators = [], values = {}, note = '', photoCount = 0 }) {
+  const problems = [];
+  const metrics = {};
+  const dp = dateProblem(visitDate, today);
+  if (dp) problems.push(dp);
+  for (const ind of indicators) {
+    const raw = values[String(ind.metricId)];
+    const v = parseValue(raw, ind);
+    const field = `n-${ind.metricId}`;
+    if (v === null) {
+      if (ind.required) problems.push({ key: 'form.needsValue', vars: { label: ind.label }, field });
+    } else if (Number.isNaN(v)) problems.push({ key: badValueKey(raw, ind), vars: { label: ind.label }, field });
+    else metrics[String(ind.metricId)] = v;
+  }
+  if (photoCount > MAX_PHOTOS) problems.push({ key: 'form.tooManyPhotos', field: 'photos' });
+  if (!problems.length && !Object.keys(metrics).length && !String(note).trim() && !photoCount) problems.push({ key: 'form.empty', field: 'notes' });
+  return { metrics, problems };
+}
+
+/** Photos form: a date and at least one photo, nothing else (brief §1.4). */
+export function photosProblems({ visitDate, today, photoCount = 0 }) {
+  const problems = [];
+  const dp = dateProblem(visitDate, today);
+  if (dp) problems.push(dp);
+  if (!photoCount) problems.push({ key: 'form.needPhotos', field: 'photos' });
+  if (photoCount > MAX_PHOTOS) problems.push({ key: 'form.tooManyPhotos', field: 'photos' });
+  return problems;
+}
+
+/** Story form: date and text; "Who is it about?" and the one photo are optional. */
+export function storyProblems({ visitDate, today, text = '' }) {
+  const problems = [];
+  const dp = dateProblem(visitDate, today);
+  if (dp) problems.push(dp);
+  if (!String(text).trim()) problems.push({ key: 'form.needStory', field: 'story' });
+  return problems;
+}
+
+/** Contact us: a message is all it needs. */
+export function helpProblems({ message = '' }) {
+  return String(message).trim() ? [] : [{ key: 'contact.needMessage', field: 'message' }];
+}
+
+/** The form an entry type belongs to (a Fix opens the same form). */
+export function formOfEntryType(entryType) {
+  if (entryType === 'photos') return 'photos';
+  if (entryType === 'story') return 'story';
+  return 'entry';
+}
+
+/** The entry type a new form sends: a business's Entry stays "Business numbers" (design D2). */
+export function entryTypeFor(project, form) {
+  if (form === 'photos') return 'photos';
+  if (form === 'story') return 'story';
+  return project?.kind === 'business' ? 'business_metrics' : 'visit';
+}
+
+/** Draft keys: one per person, project and form, and one per entry being fixed. */
+export const draftKey = (userId, projectId, form) => `${userId}:${projectId}:${form}`;
+export const fixDraftKey = (userId, reportId) => `${userId}:fix:${reportId}`;
+
+/**
+ * The indicators a project's Entry asks for. The bootstrap's `indicators` (the admin's
+ * choice for the project) when the server sends them; an older server's answer falls
+ * back to the check-ins' numbers and the entry type's defaults, required when a
+ * check-in asks for them.
+ */
+export function indicatorsOf(project, metricDefinitions = [], entryTypeDefaults = {}) {
+  const defs = new Map(metricDefinitions.map((m) => [String(m.id), m]));
+  if (Array.isArray(project?.indicators)) {
+    return project.indicators
+      .map((i) => {
+        const d = defs.get(String(i.metricId)) ?? {};
+        return { metricId: i.metricId, label: i.label ?? d.label ?? d.key ?? '', unit: i.unit ?? d.unit ?? null, valueType: i.valueType ?? d.valueType ?? 'number', required: i.required === true };
+      })
+      .filter((i) => !defs.get(String(i.metricId))?.retired);
+  }
+  const required = new Set();
+  const ids = [];
+  const add = (id) => !ids.includes(String(id)) && ids.push(String(id));
+  for (const c of project?.checkins ?? []) for (const id of c.metricIds ?? []) {
+    add(id);
+    required.add(String(id));
+  }
+  for (const id of entryTypeDefaults[project?.kind === 'business' ? 'business_metrics' : 'people_served'] ?? []) add(id);
+  return ids
+    .filter((id) => defs.has(id))
+    .map((id) => {
+      const d = defs.get(id);
+      return { metricId: d.id, label: d.label ?? d.key, unit: d.unit ?? null, valueType: d.valueType ?? 'number', required: required.has(id) };
+    });
+}
+
+/** True when a draft holds anything worth keeping. */
+export function draftHasContent(d) {
+  if (!d) return false;
+  return Boolean(d.photos?.length || String(d.note ?? '').trim() || String(d.aboutName ?? '').trim() || Object.values(d.metrics ?? {}).some((v) => String(v ?? '').trim() !== ''));
+}
+
+/**
+ * A version-1 draft (the old app's "u:p" / "u:p:checkin:c" records) as a version-2
+ * draft, or null when it holds nothing. Its people's consents travel with it, so a
+ * post started on the old app keeps them when it is sent from the new one.
+ */
+export function fromOldDraft(old, today) {
+  if (!old || typeof old !== 'object' || old.form || !old.userId) return null;
+  const photos = Array.isArray(old.photos) ? old.photos : [];
+  const note = String(old.note ?? '');
+  const metrics = Object.fromEntries(Object.entries(old.metrics ?? {}).map(([k, v]) => [String(k), v == null ? '' : String(v)]));
+  if (!photos.length && !note.trim() && !Object.values(metrics).some((v) => v !== '') && !old.revision) return null;
+  const base = {
+    userId: old.userId,
+    projectId: old.projectId,
+    visitDate: old.visitDate ?? today,
+    metrics,
+    note,
+    aboutName: '',
+    photos,
+    checkinIds: Array.isArray(old.checkinIds) ? old.checkinIds : [],
+    consents: old.consents ?? {},
+    storyConsentIds: old.storyConsentIds ?? null,
+    updatedAt: Date.now(),
+  };
+  if (old.revision?.reportId) {
+    return { ...base, key: fixDraftKey(old.userId, old.revision.reportId), form: formOfEntryType(old.revision.entryType ?? old.entryType), mode: 'fix', reportId: old.revision.reportId };
+  }
+  const form = old.entryType === 'story' ? 'story' : 'entry';
+  return { ...base, key: draftKey(old.userId, old.projectId, form), form, mode: 'new', reportId: null };
+}

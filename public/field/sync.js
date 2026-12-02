@@ -32,6 +32,9 @@ const REPORT_MS = 20_000; // §10.7 rule 8
 const PHOTO_MS = 90_000; // §10.7 rule 8
 const BOOTSTRAP_MS = 30_000; // not in §10.7: bootstrap is a few KB of JSON, so a report-sized wait plus margin
 const THUMB_MS = 20_000;
+/** Thumbnails warmed into the service worker's cache after each download (offline project screens). */
+const WARM_MAX = 150;
+const WARM_DAYS = 30;
 const HISTORY_KEEP_MS = 60 * 24 * 60 * 60 * 1000; // §10.6: history pruned after 60 days
 
 const FIELD_HEADERS = { 'X-SRCA-Client': 'field' };
@@ -127,9 +130,15 @@ export const canUseField = (roles) => Array.isArray(roles) && (roles.includes('f
  */
 export async function adoptUser(serverUser) {
   const current = await meta.get('user');
-  const user = { id: serverUser.id, firstName: firstNameOf(serverUser.displayName), roles: serverUser.roles ?? [] };
+  const user = {
+    id: serverUser.id,
+    firstName: firstNameOf(serverUser.displayName),
+    displayName: serverUser.displayName ?? current?.displayName ?? '',
+    email: serverUser.email ?? (current?.id === serverUser.id ? current?.email : null) ?? null,
+    roles: serverUser.roles ?? [],
+  };
   if (current && current.id !== user.id) await clearCachedData();
-  if (!current || current.id !== user.id || current.firstName !== user.firstName || String(current.roles) !== String(user.roles)) {
+  if (!current || current.id !== user.id || current.firstName !== user.firstName || current.displayName !== user.displayName || current.email !== user.email || String(current.roles) !== String(user.roles)) {
     await meta.set('user', user);
     if (!current || current.id !== user.id) emit('user-changed', { userId: user.id });
   }
@@ -139,10 +148,11 @@ export async function adoptUser(serverUser) {
 
 /** Sign-out and user switch (§10.10): drop cached projects and history; keep every outbox. */
 export async function clearCachedData() {
-  await tx([S.projects, S.history, S.meta], 'readwrite', (s) => {
+  await tx([S.projects, S.history, S.entries, S.meta], 'readwrite', (s) => {
     s[S.projects].clear();
     s[S.history].clear();
-    for (const k of ['user', 'bootstrap', 'bootstrapEtag', 'lastSyncAt', 'lastSyncedAt', 'syncFailures', 'nextRetryAt', 'projectVisits']) s[S.meta].delete(k);
+    s[S.entries].clear();
+    for (const k of ['user', 'bootstrap', 'bootstrapEtag', 'lastSyncAt', 'lastSyncedAt', 'syncFailures', 'nextRetryAt', 'projectVisits', 'prefsPending', 'lastHelpPhone']) s[S.meta].delete(k);
   });
   await globalThis.caches?.delete(THUMB_CACHE).catch(() => {});
 }
@@ -190,9 +200,10 @@ const byCreated = (a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.cr
 
 /** The signed-in person's outbox, oldest first. */
 export async function outboxFor(userId) {
-  const [reports, photos] = await Promise.all([getAllBy(S.reports, 'userId', userId), getAllBy(S.photos, 'userId', userId)]);
+  const [reports, photos, help] = await Promise.all([getAllBy(S.reports, 'userId', userId), getAllBy(S.photos, 'userId', userId), getAllBy(S.help, 'userId', userId)]);
   reports.sort(byCreated);
-  return { reports, photos };
+  help.sort(byCreated);
+  return { reports, photos, help };
 }
 
 /**
@@ -201,16 +212,18 @@ export async function outboxFor(userId) {
  * items: posts with anything still to send (the badge); held: photos waiting for Wi-Fi.
  */
 export async function queueSummary(userId) {
-  if (userId == null) return { posts: 0, photos: 0, items: 0, held: 0, heldBytes: 0, errors: 0 };
-  const { reports, photos } = await outboxFor(userId);
+  if (userId == null) return { posts: 0, photos: 0, help: 0, items: 0, held: 0, heldBytes: 0, errors: 0 };
+  const { reports, photos, help } = await outboxFor(userId);
   const held = photos.filter((p) => p.state === 'held_wifi');
   return {
     posts: reports.filter((r) => r.state !== 'sent').length,
     photos: photos.filter((p) => p.state !== 'sent').length,
-    items: reports.length,
+    help: help.length,
+    // The Sync badge: posts with anything still to send, and Contact us messages.
+    items: reports.length + help.length,
     held: held.length,
     heldBytes: held.reduce((n, p) => n + (p.bytes || 0), 0),
-    errors: reports.filter((r) => r.state === 'error').length + photos.filter((p) => p.state === 'error').length,
+    errors: reports.filter((r) => r.state === 'error').length + photos.filter((p) => p.state === 'error').length + help.filter((h) => h.state === 'error').length,
   };
 }
 
@@ -285,7 +298,6 @@ function reportBody(r) {
     note: p.note || null,
     checkinIds: p.checkinIds,
     metrics: p.metrics,
-    gps: p.gps,
     consentIds: p.consentIds,
     // §11.2 step 2: the photo requirement is checked against the photos the report
     // declares, because the photos themselves arrive after it.
@@ -293,6 +305,14 @@ function reportBody(r) {
     planAsOf: p.planAsOf ?? null,
     appVersion: APP_VERSION,
   };
+  // A Fix from the new app has no GPS of the original visit: leaving it out keeps the
+  // stored one (the server's revision rule). Old outbox rows always carry one.
+  if (p.gps) body.gps = p.gps;
+  // Posts from the new forms say which form they came from (Entry, Photos, Story); the
+  // server then checks project indicators instead of check-in rules. Old outbox rows
+  // have no form and take the old path unchanged.
+  if (p.form) body.form = p.form;
+  if (p.form === 'story') body.aboutName = p.aboutName || null;
   if (p.revisionOf) Object.assign(body, { revisionId: p.revisionId, baseVersion: p.baseVersion });
   return body;
 }
@@ -430,6 +450,74 @@ async function sendPhotos(userId, { allowMobileData }) {
   }
 }
 
+/**
+ * Contact us messages (brief §1.7), oldest first, one request each with their picture.
+ * Sent even with "Wi-Fi only" on: a help message is urgent and small (design D9).
+ */
+async function sendHelp(userId) {
+  const items = (await getAllBy(S.help, 'userId', userId)).filter((h) => h.state === 'saved' || h.state === 'sending').sort(byCreated);
+  for (const h of items) {
+    await setFields(S.help, h.id, { state: 'sending' });
+    const form = new FormData();
+    form.append(
+      'meta',
+      JSON.stringify({
+        id: h.id,
+        message: h.payload.message,
+        ...(h.payload.phone ? { phone: h.payload.phone } : {}),
+        ...(h.picture && h.sha256 ? { sha256: h.sha256 } : {}),
+        deviceCreatedAt: h.createdAt,
+        appVersion: APP_VERSION,
+      }),
+    );
+    if (h.picture) form.append('picture', h.picture, `${h.id}.jpg`);
+    if (h.picture && h.thumb) form.append('thumb', h.thumb, `${h.id}-thumb.jpg`);
+    let res;
+    let result;
+    try {
+      res = await request('/api/field/help', { method: 'POST', form, headers: FIELD_HEADERS, timeoutMs: PHOTO_MS });
+      result = outcome(res);
+    } catch (err) {
+      await setFields(S.help, h.id, { state: 'saved', attempts: (h.attempts || 0) + 1, lastError: err.kind ?? 'unreachable' });
+      throw err;
+    }
+    if (result === 'ok') {
+      const body = await readJson(res);
+      if (body?.id !== h.id) {
+        await setFields(S.help, h.id, { state: 'saved', attempts: (h.attempts || 0) + 1, lastError: 'no_echo' });
+        throw new SyncStop('unreachable');
+      }
+      await tx(S.help, 'readwrite', (s) => s[S.help].delete(h.id));
+      emit('help-sent', { id: h.id });
+    } else {
+      const code = result === 'conflict' ? 'conflict' : await errorCode(res);
+      await setFields(S.help, h.id, { state: 'error', attempts: (h.attempts || 0) + 1, lastError: code });
+    }
+    emit('outbox-changed');
+  }
+}
+
+/**
+ * The language and text size the person chose on this phone, for their account
+ * (brief §1.6). A newer tap made while this was on its way stays pending.
+ */
+async function sendPrefs(userId) {
+  const pending = await meta.get('prefsPending');
+  if (!pending || pending.userId !== userId) return;
+  const res = await request('/api/field/prefs', {
+    method: 'PUT',
+    json: { language: pending.language, textSize: pending.textSize, changedAt: pending.changedAt },
+    headers: FIELD_HEADERS,
+    timeoutMs: REPORT_MS,
+  });
+  const result = outcome(res);
+  // An answer retrying can't change (a server without the route, a refused value) is
+  // dropped too: a preference must never block the queue.
+  if (result === 'ok' || result === 'rejected' || result === 'conflict') {
+    await update(S.meta, 'prefsPending', (cur) => (cur && cur.changedAt === pending.changedAt ? undefined : cur));
+  }
+}
+
 /** A post whose report and photos are all confirmed moves to history (§10.7 rule 5.4). */
 async function finishPosts(userId) {
   const { reports, photos } = await outboxFor(userId);
@@ -495,10 +583,16 @@ async function applyBootstrap(body) {
     else covers.set(p.id, await fetchThumb(p.coverThumbUrl));
   }
 
-  const wifiOnly = await meta.get('wifiOnly');
+  const m = await meta.getMany(['wifiOnly', 'prefsPending', 'user']);
+  const wifiOnly = m.wifiOnly;
   const statuses = new Map((body.myReports ?? []).map((r) => [r.id, r]));
+  const entries = Array.isArray(body.entries) ? body.entries : null;
+  const u = body.user ?? {};
+  // The account's language and text size, unless a change made on this phone is still
+  // waiting to be sent (that one wins, design D11).
+  const prefs = u.prefs && !(m.prefsPending && m.prefsPending.userId === u.id) ? u.prefs : null;
 
-  await tx([S.projects, S.meta, S.history], 'readwrite', (s) => {
+  await tx([S.projects, S.meta, S.history, S.entries], 'readwrite', (s) => {
     // The bootstrap is the full list of the person's assigned projects (§11.2), so a
     // project that is missing has been unassigned and leaves the phone.
     s[S.projects].clear();
@@ -510,13 +604,30 @@ async function applyBootstrap(body) {
           photoQuality: Number(settings.photoQuality) || 0.7,
           wifiOnlyDefault: settings.wifiOnlyDefault === true,
           upcomingDays: Number(settings.upcomingDays) || 14,
+          mapTiles: settings.mapTiles && typeof settings.mapTiles.url === 'string' ? { url: settings.mapTiles.url, attribution: String(settings.mapTiles.attribution ?? '') } : null,
         },
         metricDefinitions: body.metricDefinitions ?? [],
         entryTypeDefaults: body.entryTypeDefaults ?? {},
         serverTime: body.serverTime ?? null,
+        today: typeof body.today === 'string' ? body.today : null,
+        // Whether this server sends `entries` (an older one does not; the screens then
+        // fall back to the phone's own history).
+        hasEntries: entries !== null,
+        user: { email: u.email ?? null, phone: u.phone ?? null, initials: u.initials ?? null, displayName: u.displayName ?? null },
       },
       'bootstrap',
     );
+    if (entries) {
+      s[S.entries].clear();
+      for (const e of entries) s[S.entries].put(e);
+    }
+    if (m.user && m.user.id === u.id && (u.email || u.displayName)) {
+      s[S.meta].put({ ...m.user, email: u.email ?? m.user.email ?? null, displayName: u.displayName ?? m.user.displayName }, 'user');
+    }
+    if (prefs) {
+      if (['en', 'pis'].includes(prefs.language)) s[S.meta].put(prefs.language, 'language');
+      if (['small', 'normal', 'large'].includes(prefs.textSize)) s[S.meta].put(prefs.textSize, 'textSize');
+    }
     // "Wi-Fi only" is set per phone (§10.7 rule 6); the admin's default applies until
     // the person changes it.
     if (wifiOnly === undefined) s[S.meta].put(settings.wifiOnlyDefault === true, 'wifiOnly');
@@ -560,6 +671,35 @@ async function pullBootstrap() {
   emit('data-changed');
 }
 
+/**
+ * Put recent thumbnails in the service worker's cache while there is signal, so the
+ * project screens show photos offline (design §3.6). Best effort: a failure here never
+ * fails a run.
+ */
+async function warmThumbs() {
+  try {
+    if (!globalThis.caches || globalThis.navigator?.connection?.saveData) return;
+    if ((await meta.get('wifiOnly')) === true && !onWifi()) return;
+    const [projects, entries] = await Promise.all([tx(S.projects, 'readonly', (s) => s[S.projects].getAll()), tx(S.entries, 'readonly', (s) => s[S.entries].getAll())]);
+    const since = new Date(Date.now() - WARM_DAYS * 86_400_000).toISOString().slice(0, 10);
+    const ids = [];
+    for (const p of projects) ids.push(...(p.photoIds ?? []).slice(0, 6));
+    for (const e of entries) if ((e.visitDate ?? '') >= since) ids.push(...(e.photoIds ?? []));
+    const cache = await caches.open(THUMB_CACHE);
+    let n = 0;
+    for (const id of [...new Set(ids)]) {
+      if (n >= WARM_MAX) break;
+      n += 1;
+      const url = `/media/${encodeURIComponent(id)}?size=thumb`;
+      if (await cache.match(url)) continue;
+      const res = await request(url, { timeoutMs: THUMB_MS }).catch(() => null);
+      if (res?.ok && (res.headers.get('Content-Type') ?? '').startsWith('image/')) await cache.put(url, res);
+    }
+  } catch {
+    /* thumbnails are a nicety */
+  }
+}
+
 // ---------------------------------------------------------------------------------
 // Running
 
@@ -600,10 +740,13 @@ async function syncOnce({ trigger = 'auto', allowMobileData = false, ignoreBacko
     const user = await sessionUser();
     await sendConsents(user.id);
     await sendReports(user.id);
+    await sendHelp(user.id);
     await sendPhotos(user.id, { allowMobileData });
+    await sendPrefs(user.id);
     await finishPosts(user.id);
     await pullBootstrap();
     await finishPosts(user.id);
+    await warmThumbs();
     await tx(S.meta, 'readwrite', (s) => {
       s[S.meta].put(0, 'syncFailures');
       s[S.meta].put(0, 'nextRetryAt');
