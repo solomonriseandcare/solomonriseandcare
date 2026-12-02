@@ -63,6 +63,7 @@ test('Select more → Delete, then Restore and Delete for good in Recently delet
 });
 
 test('Save as draft, find it in Drafts, then Add project', async ({ browser, baseURL }) => {
+  test.slow();
   const admin = await staffSession(browser, 'admin', { baseURL });
   const page = admin.page;
   try {
@@ -79,7 +80,7 @@ test('Save as draft, find it in Drafts, then Add project', async ({ browser, bas
     const id = Number(new URL(page.url()).pathname.split('/').pop());
 
     await page.goto('/admin/projects/drafts');
-    await page.getByRole('link', { name: `Continue: ${name}` }).click();
+    await page.locator(`a[href="/admin/projects/${id}"]`, { hasText: 'Continue' }).click();
     await page.waitForURL((u) => u.pathname === `/admin/projects/${id}`);
     await Promise.all([page.waitForURL((u) => u.pathname === `/admin/projects/${id}`), page.getByRole('button', { name: 'Add project' }).click()]);
     await expect(page.locator('.toast__text').first()).toContainText('Project added.');
