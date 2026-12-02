@@ -129,3 +129,9 @@ ul.qr-blockers {
 .qr-cap {
   max-width: 10rem;
 }
+
+/* The grid's gap spaces the cards; admin-inquiries.css's stacked-card margin would add to it. */
+.qr-layout > .inq-card + .inq-card,
+.qr-side > .inq-card + .inq-card {
+  margin-top: 0;
+}
