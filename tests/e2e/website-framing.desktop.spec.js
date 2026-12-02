@@ -238,7 +238,9 @@ test('project pictures: Framing in Projects on the website, and a new cover fram
     await expect(framing.locator('.editor-framing__crop img').first()).toHaveCSS('object-position', '70% 50%');
     await page.locator('[data-savebar] button[type="submit"]').click();
     await page.waitForLoadState();
-    await expect(page.locator('.toast--error, .notice--error')).toHaveCount(0);
+    // Only errors a person can see: the page also carries a hidden, empty consent-form
+    // error slot ([data-consent-form-error]) whenever a picture's consent can be recorded.
+    await expect(page.locator('.toast--error:visible, .notice--error:visible')).toHaveCount(0);
     await expect(page.locator('#proj-focal-x')).toHaveValue('70');
 
     const cover = await visitorSees(browser, baseURL, `/projects/${pick.slug}`, banner);
