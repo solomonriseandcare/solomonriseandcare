@@ -171,6 +171,12 @@ describe('Undo', () => {
     const msg = await people.admin.get(`/admin/activity?entry=${ids.website}`).expect(200);
     assert.match(msg.text, /This part was changed again after this/);
 
+    // The website editor's own name for it: undoChange(auditId, actor, {req}).
+    const viaChange = [];
+    activity.setWebsiteUndoForTests({ undoInfo: () => ({ undoable: true }), undoChange: async (auditId, actor) => (viaChange.push([auditId, actor.id]), { message: 'Undone through undoChange.' }) });
+    await people.editor.post(`/admin/activity/${ids.website}/undo`).expect(303);
+    assert.deepEqual(viaChange, [[ids.website, people.editor.id]]);
+
     // Not undoable: nothing is called.
     activity.setWebsiteUndoForTests({ undoInfo: () => ({ undoable: false, reason: 'Nothing earlier.' }), undoWebsiteChange: async () => assert.fail('must not be called') });
     await people.admin.post(`/admin/activity/${ids.crm}/undo`).expect(303);

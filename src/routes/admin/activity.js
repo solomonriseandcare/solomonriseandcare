@@ -184,12 +184,19 @@ router.post('/activity/:id/undo', canView, async (req, res, next) => {
   const back = `/admin/activity?entry=${entry.id}#entry`;
   if (!can(req.user, 'website.publish')) throw new HttpError(403, 'forbidden', 'Only people who can publish the website can undo a change.');
   const mod = await websiteUndo();
-  if (!entry.undo?.possible || !mod?.undoWebsiteChange) {
+  // The website editor's service: undoChange(auditId, actor, {req}) (or its other name,
+  // undoWebsiteChange(auditId, {req, user}), MASTER_PLAN §3.18).
+  const undo = mod?.undoChange
+    ? (id) => mod.undoChange(id, req.user, { req })
+    : mod?.undoWebsiteChange
+      ? (id) => mod.undoWebsiteChange(id, { req, user: req.user })
+      : null;
+  if (!entry.undo?.possible || !undo) {
     req.session.flash = { type: 'error', message: entry.undo?.reason ?? 'This change can’t be undone here. Change it back in Website.' };
     return res.redirect(303, back);
   }
   try {
-    const out = await mod.undoWebsiteChange(entry.id, { req, user: req.user });
+    const out = await undo(entry.id);
     req.session.flash = { type: 'success', message: out?.message ?? 'Undone: the earlier version is live again.' };
   } catch (err) {
     if (!(err instanceof HttpError) || err.status >= 500) {
