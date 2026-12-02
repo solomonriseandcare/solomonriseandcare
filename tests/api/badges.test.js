@@ -215,6 +215,16 @@ describe('cost', () => {
     await request.get('/api/auth/session').set('Cookie', people.admin.cookie).expect(200);
     c.stop();
     assert.equal(c.seen.length, 0, 'not on JSON');
+
+    // A form posted back with its errors is drawn in the admin layout too, but badges
+    // are for GET pages only (MASTER_PLAN §3.3).
+    const { csrfToken } = (await request.get('/api/auth/session').set('Cookie', people.admin.cookie).expect(200)).body;
+    c = counting();
+    const posted = await request.post('/admin/team/invite').set('Cookie', people.admin.cookie).type('form').send({ _csrf: csrfToken, email: 'not-an-email' });
+    c.stop();
+    assert.ok(posted.status < 500, `the invite form answered ${posted.status}`);
+    assert.match(posted.text, /data-admin-shell/, 'the form came back in the admin layout');
+    assert.equal(c.seen.length, 0, 'not on a POST');
   });
 
   test('a failing count leaves the page working, without badges', async () => {

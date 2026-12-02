@@ -38,13 +38,15 @@ export function adminShellLocals(req, res, next) {
 }
 
 /**
- * Badges for a page about to be drawn in the admin layout. Skipped for error pages
- * (status >= 400), people who cannot use the admin, and requests that never built a
- * shell. On a slow or failing count the page is drawn without badges.
+ * Badges for a page about to be drawn in the admin layout. Only for GET pages that
+ * succeed (MASTER_PLAN §3.3): skipped for error pages (status >= 400), a form posted
+ * back with its errors, people who cannot use the admin, and requests that never
+ * built a shell. On a slow or failing count the page is drawn without badges.
  * @returns {Promise<void>}
  */
 export async function prepareAdminLayout(req, res) {
   try {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return;
     if (!res.locals.adminShell || !req.user || res.statusCode >= 400 || !can(req.user, 'admin.home')) return;
     const counts = await badgesFor(req);
     res.locals.adminBadges = counts;
