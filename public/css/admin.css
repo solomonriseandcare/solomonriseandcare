@@ -673,6 +673,11 @@ a.side-me__who:hover {
   background: var(--needs-bg);
   color: var(--needs-text);
 }
+.notice--ok {
+  border-left-color: var(--ok);
+  background: var(--ok-bg);
+  color: var(--ink);
+}
 
 .panel {
   margin: 0 0 var(--gap);
@@ -704,6 +709,12 @@ a.side-me__who:hover {
 }
 .button:hover {
   background: var(--note-bg);
+}
+/* The everyday look, named for screens that say so (MASTER_PLAN §3.5). */
+.button--secondary {
+  background: var(--white);
+  border-color: #8fa7a3;
+  color: var(--ink);
 }
 /* `hidden` must win over the button's own display (the publish control hides its
    button when there is nothing to publish, DECISIONS §60). */
@@ -804,6 +815,7 @@ a.side-me__who:hover {
   font-weight: 600;
 }
 .control,
+.field__input,
 .admin-main input[type='text'],
 .admin-main input[type='email'],
 .admin-main input[type='search'],
@@ -2143,6 +2155,9 @@ input.switch:disabled {
 .split {
   display: grid;
   gap: 1rem;
+}
+.split__list {
+  min-width: 0;
 }
 @media (min-width: 64rem) {
   .split {
