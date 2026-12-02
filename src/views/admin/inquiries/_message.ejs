@@ -83,7 +83,7 @@
       <% } %>
       <div class="field">
         <label class="field__label" for="reply-body">Your reply</label>
-        <textarea class="control field__input inq-textarea" id="reply-body" name="body" rows="8" maxlength="4000" aria-describedby="reply-help<%= replyErr.body || replyErr._form ? ' reply-error' : '' %>"><%= replyText %></textarea>
+        <textarea class="control field__input inq-textarea" id="reply-body" name="body" rows="8" maxlength="4000" aria-describedby="reply-help<%= replyErr.body || replyErr._form ? ' reply-error' : '' %>"<% if (replyErr.body || replyErr._form) { %> aria-invalid="true"<% } %>><%= replyText %></textarea>
         <% if (replyErr.body || replyErr._form) { %><p class="field__error" id="reply-error"><%= replyErr.body || replyErr._form %></p><% } %>
         <p class="field__help" id="reply-help">Replies are emailed from SRCA, signed with your name, and kept here with the message.</p>
       </div>
@@ -111,7 +111,7 @@
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <div class="field">
           <label class="field__label" for="answered-body">What was said (a call, a meeting, in person)</label>
-          <textarea class="control field__input" id="answered-body" name="body" rows="3" maxlength="4000"><%= form === 'answered' ? (values.body ?? '') : '' %></textarea>
+          <textarea class="control field__input" id="answered-body" name="body" rows="3" maxlength="4000"<% if (err('answered').body || err('answered')._form) { %> aria-invalid="true"<% } %>><%= form === 'answered' ? (values.body ?? '') : '' %></textarea>
           <% if (err('answered').body || err('answered')._form) { %><p class="field__error"><%= err('answered').body || err('answered')._form %></p><% } %>
           <p class="field__help">This counts as the answer: the message stops being New.</p>
         </div>

@@ -29,7 +29,8 @@
   <%- include('_errors', { errors: contactErrors, fieldIds: { name: 'contact-name', kind: 'contact-kind', status: 'contact-status', notes: 'contact-notes', mainEmail: 'emails-legend', mainPhone: 'phones-legend' } }) %>
   <div class="field">
     <label class="field__label" for="contact-name">Name</label>
-    <input class="control field__input inq-name-input" id="contact-name" name="name" maxlength="200" required value="<%= editing ? v.name : c.name %>">
+    <input class="control field__input inq-name-input" id="contact-name" name="name" maxlength="200" required value="<%= editing ? v.name : c.name %>"<% if (contactErrors.name) { %> aria-invalid="true" aria-describedby="contact-name-error"<% } %>>
+    <% if (contactErrors.name) { %><p class="field__error" id="contact-name-error"><%= contactErrors.name %></p><% } %>
   </div>
   <% if (c.isExample) { %><p><span class="badge badge--example">Example</span></p><% } %>
   <div class="inq-kv-grid">
@@ -59,7 +60,8 @@
   </fieldset>
   <div class="field">
     <label class="field__label" for="contact-notes">Notes</label>
-    <textarea class="control field__input" id="contact-notes" name="notes" rows="3" maxlength="4000"><%= editing ? v.notes : c.notes %></textarea>
+    <textarea class="control field__input" id="contact-notes" name="notes" rows="3" maxlength="4000"<% if (contactErrors.notes) { %> aria-invalid="true" aria-describedby="contact-notes-error"<% } %>><%= editing ? v.notes : c.notes %></textarea>
+    <% if (contactErrors.notes) { %><p class="field__error" id="contact-notes-error"><%= contactErrors.notes %></p><% } %>
   </div>
   <p class="visually-hidden" id="row-status" aria-live="polite"></p>
   <button class="button button--primary" type="submit">Save</button>
