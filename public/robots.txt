@@ -1,0 +1,16 @@
+# The public website is open to search engines. Staff, field, sign-in, applicant and
+# API addresses are not for crawling; they also answer with X-Robots-Tag: noindex, so a
+# crawler that ignores this file still keeps them out of search results.
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /field
+Disallow: /api/
+Disallow: /login
+Disallow: /mfa
+Disallow: /invite
+Disallow: /logout
+Disallow: /get-involved/universities/my/
+Disallow: /media/*?
+Disallow: /*?edit=
+Disallow: /*?preview=
