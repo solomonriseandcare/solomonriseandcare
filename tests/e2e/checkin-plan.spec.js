@@ -97,12 +97,15 @@ test('a school check-in plan set in the admin reaches the phone, and its approva
     const checkinId = checkins[0].id;
     expect(await query('select state from v_checkins where id = $1', [checkinId])).toEqual([{ state: 'due' }]);
 
-    await test.step('the public pages show the plan and an empty completion bar', async () => {
+    // The public bar comes from the project's goal now (brief 2.3.5), not from its
+    // check-ins: the project works toward 40 on attendance, as its Progress section saves it.
+    await query("update projects set progress_mode = 'goal', goal_metric_id = $1, goal_target = 40 where id = $2", [attendanceId, project.id]);
+    await test.step('the public pages show an empty goal bar', async () => {
       await page.goto(await projectCardsPath(project.id));
-      expect(await readProgress(projectCard(page, project.id))).toEqual({ label: '0% complete', pct: 0 });
+      expect(await readProgress(projectCard(page, project.id))).toEqual({ label: '0 of 40 attendance', value: 0, max: 40 });
       await projectCard(page, project.id).getByRole('link', { name: projectName }).click();
       await page.waitForURL((url) => url.pathname.startsWith('/projects/'));
-      expect(await readProgress(page.locator('section[aria-labelledby="project-progress-heading"]'))).toEqual({ label: '0% complete', pct: 0 });
+      expect(await readProgress(page.locator('section[aria-labelledby="project-progress-heading"]'))).toEqual({ label: '0 of 40 attendance', value: 0, max: 40 });
       // The project page is a dashboard now (user request, 2026-12-01, DECISIONS §49):
       // the plan in words is the admin's, not shown to visitors.
       await expect(page.locator(`li[data-cms-source="checkin_rule:${ruleId}"]`)).toHaveCount(0);
@@ -171,7 +174,7 @@ test('a school check-in plan set in the admin reaches the phone, and its approva
 
     await test.step('waiting for review does not move the public bar', async () => {
       await page.goto(await projectCardsPath(project.id));
-      expect((await readProgress(projectCard(page, project.id))).pct).toBe(0);
+      expect((await readProgress(projectCard(page, project.id))).value).toBe(0);
     });
 
     await test.step('an editor, not the poster, approves it', async () => {
@@ -197,10 +200,10 @@ test('a school check-in plan set in the admin reaches the phone, and its approva
 
     await test.step('the progress bar moves on its Our work page and the project page', async () => {
       await page.goto(await projectCardsPath(project.id));
-      expect(await readProgress(projectCard(page, project.id))).toEqual({ label: `${approvedPct}% complete`, pct: approvedPct });
+      expect(await readProgress(projectCard(page, project.id))).toEqual({ label: '24 of 40 attendance', value: 24, max: 40 });
       await projectCard(page, project.id).getByRole('link', { name: projectName }).click();
       await page.waitForURL((url) => url.pathname.startsWith('/projects/'));
-      expect(await readProgress(page.locator('section[aria-labelledby="project-progress-heading"]'))).toEqual({ label: `${approvedPct}% complete`, pct: approvedPct });
+      expect(await readProgress(page.locator('section[aria-labelledby="project-progress-heading"]'))).toEqual({ label: '24 of 40 attendance', value: 24, max: 40 });
       // Recent check-ins are no longer listed on the dashboard; the bar is what moves.
     });
 
