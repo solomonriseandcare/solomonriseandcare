@@ -326,7 +326,7 @@ Everything staff and the system changed, newest first: website changes, projects
 
 Where to find it: **Data**. How SRCA's work is going, in numbers.
 
-Choose a period at the top (**30 days**, **3 months**, **This year**, **All time**). The cards show inquiries by week and by kind, where they came from, how fast the team replies, field entries per month (approved and sent back), each field worker's entries with how many were on time and sent back, each project's progress, website page views and the most-viewed projects. Each card says how its numbers are counted, and **Show the numbers** gives the figures as a table.
+Choose a period at the top (**Last 30 days**, **Last 3 months**, **This year**, **All time**; it starts on the last 3 months). The cards show inquiries by week and by kind, where they came from, how fast the team replies, field entries per month (approved and sent back), each field worker's entries with how many were on time and sent back, each project's progress, website page views and the most-viewed projects. Each card says how its numbers are counted, and **Show the numbers** gives the figures as a table.
 
 ### Exporting the CRM
 
