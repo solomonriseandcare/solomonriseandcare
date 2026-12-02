@@ -96,7 +96,9 @@ deployment steps.
 | Everyone signed out at once | Expected after `SESSION_SECRET` changes (rotating secrets, below). |
 | The Play app shows an address bar | `twa/README.md`, "If the address bar still shows". |
 | Security group errors when creating or changing the environment | The security group rows of the step (g) table, and "Repairing `app-sg`". |
-| The new version will not start and the log names missing columns | A migration was not applied before the deploy (`missingColumns()` in `server.js`). The old version usually keeps serving (the deploy block says `NOT Ready, Green and on …`); if not, roll back. Apply the file (`infra/README.md` step (k)0) and deploy again. |
+| The new version will not start and the log says `The database is missing …` (columns, or `the trigger users.users_set_updated_at of 2026-12-03-users-last-seen-updated-at.sql`) | A migration was not applied before the deploy (`missingColumns()` and `missingTriggers()` in `server.js`; the line names the file for a trigger). The old version usually keeps serving (the deploy block says `NOT Ready, Green and on …`); if not, roll back. Apply the file (`infra/README.md` step (k)0) and deploy again. |
+| Someone can't sign in from a new place (another phone, network or Wi-Fi) though they are sure of the password, and admins got the email "Sign-in alert: many wrong passwords for …" | The account-wide password ceiling (DECISIONS §97): after 30 wrong passwords for one account within 24 hours, counted from the failed sign-ins in Activity history since its last completed sign-in, a password from an address the account has never signed in from is refused without being checked, with the usual sign-in error. Addresses it signed in from before still work. It clears by itself as the failures pass 24 hours, or at the next completed sign-in. An admin cannot reset the count (it is read from the audit log), but can send them a new invite (Team → People → the person → **Send new invite**, which also sets a new password): accepting it is a completed sign-in and clears it. Activity history shows the tries ("Sign-in refused") and one "Account locked after too many wrong tries" row with scope `account`. If the person did not make those tries, someone is guessing that password: consider turning on `require_mfa_for_field` (launch checklist). |
+| A field worker says the app shows "You are signed out" (or "This account can't use the field app") and their projects and map are gone | Expected since field app 2.0.3 (DECISIONS §97): when SRCA itself answers that the session has ended (Deactivate, Sign out all devices, a new invite accepted, a password change on another device, the 30-day idle or 90-day limit, or a rollback past the redesign) or that the account lost the field role, the phone clears the downloaded projects, exact points, addresses, history and map key. Posts and drafts waiting to send stay. They sign in again with a signal, and their projects download again and the waiting posts send. Never happens without a signal. For "can't use the field app", check their role in Team → People. |
 | Spending & traffic says "Not connected yet" | Expected until the instance role may call `ce:GetCostAndUsage` and Cost Explorer is on in the account (`infra/README.md` (d2)). Then an admin chooses **Check now**. Nothing else depends on it. |
 | The field app and the admin show only the simple island map, no satellite | `MAP_TILES_URL` is not set (an environment secret, `infra/README.md` (k), the redesign release, item 3), or Esri refuses the key (its allowed referrers must include the site's address; check the ArcGIS account's usage page). Field phones pick up a map set after their version's deploy only with the next field app version (`APP_VERSION`). |
 | Every instance stops at boot with `Invalid configuration: MAP_TILES_URL: …` | The tile URL in `srca/prod/app` is a template `src/config.js` refuses (for example Esri's `{level}/{row}/{col}` form). Remove the option (`aws elasticbeanstalk update-environment --environment-name srca-prod --options-to-remove Namespace=aws:elasticbeanstalk:application:environmentsecrets,OptionName=MAP_TILES_URL`), then set a checked URL with the block in `infra/README.md` (k), the redesign release, item 3. |
@@ -138,8 +140,12 @@ two costs to tell staff about:
 - **Everyone is signed out once.** That release renamed the session cookie to
   `__Host-srca.sid` (and the form cookie to `__Host-srca.csrf`) and clears the old
   `srca.sid`; older versions read only `srca.sid`. Staff sign in again; field phones
-  need the password again and keep unsent posts until then. Deploying the redesign
-  again later signs nobody out.
+  need the password again and keep unsent posts until then. A phone still on field app
+  2.0.3 also clears its downloaded projects, exact points and map key when it hears it
+  is signed out (troubleshooting row "A field worker says the app shows 'You are signed
+  out'"); signing in brings them back. Deploying the redesign again later signs nobody
+  out, until 2027-03-02 (the old cookie's carry-over; launch checklist, "Check the new
+  cookie names").
 - **Data only the newer version shows stays in the database, unused**: field help
   messages and pictures, Photos entries, contacts' email and phone lists, page views,
   project goals and indicators. Nothing is lost, only what staff see differs, and it
@@ -327,15 +333,22 @@ together, at a quiet hour.
       default (`docs/DECISIONS.md` §44), and since the redesign the switch is no longer
       on the Settings screen (DECISIONS §85). SRCA decides whether to keep it off;
       record the decision there. To turn codes on, an admin sets
-      `require_mfa_for_field` to true on Data → Tables → Settings. Since the hardening
-      pass wrong passwords lock per address, not per account (DECISIONS §92), so a
-      password-only field account has no account-wide limit on guessing spread over many
-      addresses: turning codes on before the graded run is recommended.
+      `require_mfa_for_field` to true on Data → Tables → Settings (Data → Tables asks
+      for a sign-in code from the last 15 minutes before it shows any rows, DECISIONS
+      §97). Wrong passwords lock per address (DECISIONS §92), and since §97 an
+      account-wide ceiling sits on top: after 30 wrong passwords for one account in 24
+      hours, only addresses it has signed in from before may try its password
+      (troubleshooting row "Someone can't sign in from a new place" above). Below 30, a
+      password-only field account can still be guessed at about 5 tries per address
+      per lock, so turning codes on before the graded run is still recommended.
 - [ ] **Check the new cookie names after the deploy** (DECISIONS §92). Signed in on the
       live site, the browser's cookies show `__Host-srca.sid` (Secure, HttpOnly,
       SameSite=Lax, Path=/, no Domain), and a page with a form shows `__Host-srca.csrf`.
-      Old `srca.sid` cookies are carried over until 2027-02-15, so nobody should be
-      signed out.
+      Old `srca.sid` cookies are carried over until 2027-03-02, so nobody should be
+      signed out. That date is the deploy day plus 90 days, the longest a field session
+      lasts: `LEGACY_COOKIE_UNTIL` in `src/middleware/auth.js` adds 90 days to
+      `HOST_PREFIX_DEPLOYED_ON` (2026-12-02; DECISIONS §97). If the redesign's deploy
+      slips past 2027-01-31, change that constant to the real day before deploying.
 - [ ] **Saved email templates on the production database.** The four university
       applicant emails gained a paragraph in phase 7, but text an admin already saved
       in Inquiries → Automatic emails is never overwritten by a code change (`docs/DECISIONS.md`
@@ -357,12 +370,14 @@ together, at a quiet hour.
       DECISIONS §62) reads four new nullable columns. Apply
       `db/migrations/2026-12-01-website-image-framing.sql` with `db-init --migrate`
       (`infra/README.md` step (k)0) before deploying it or any later build.
-- [ ] **The admin and field app redesign release** (DECISIONS §64 to §91;
+- [ ] **The admin and field app redesign release** (DECISIONS §64 to §91 and §97;
       `infra/README.md` step (k), "The admin and field app redesign release", which
       gives the order): record the state and snapshot; apply the image framing file
       (if not yet), `db/migrations/2026-12-02-admin-field-redesign.sql` and then
-      `db/migrations/2026-12-03-users-last-seen-updated-at.sql` with `db-init --migrate`
-      before deploying it (the last may also go after the deploy); set `STAFF_TZ` to
+      `db/migrations/2026-12-03-users-last-seen-updated-at.sql` with `db-init --migrate`,
+      all before deploying it (the new version refuses to start without any of them,
+      the last included); check each real project's indicators (`infra/DB_INIT.md`,
+      "Applying a migration", step 4); set `STAFF_TZ` to
       `Pacific/Guadalcanal`, and the satellite map key if it exists, before the deploy;
       deploy; after the first boot run the partners check query in the migration's
       header (About's partners and Donate's Give online link are copied into the
@@ -390,8 +405,9 @@ together, at a quiet hour.
 - [ ] **Project progress.** After the redesign every project reads "Ongoing since" its
       start year (best guesses, DECISIONS §47) until an admin sets a goal. Set each
       programme's goal or leave it ongoing, confirm the start years, and look over each
-      project's Required indicators, which the migration set from the old check-in
-      rules (DECISIONS §70, §71).
+      project's indicators and Required switches. The migration set them from the old
+      check-in rules and added, optional, the numbers already in approved real entries,
+      such as the loader's headline figures (DECISIONS §70, §71, §97).
 - [ ] **Pijin.** SRCA's team checks the field app's Pijin words
       (`public/field/strings.json`); then set `"draft"` to false and release (DECISIONS
       §67).

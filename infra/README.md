@@ -1560,8 +1560,9 @@ nothing was changed, so run it again.
    release or any later one. The admin and field app redesign adds three more, applied
    in this order: `2026-12-02-admin-field-redesign.sql` (after the image framing file
    and before deploying the redesign), then `2026-12-03-users-last-seen-updated-at.sql`
-   (right after it, before or after the deploy: a last-active write no longer moves
-   `users.updated_at`; it refuses to run without the redesign's `users.last_seen_at`),
+   (right after it, also before the deploy: a last-active write no longer moves
+   `users.updated_at`; it refuses to run without the redesign's `users.last_seen_at`, and
+   the redesign refuses to start without its trigger, `missingTriggers()` in `server.js`),
    and `2026-12-02-team-inbox.sql` only once the contact@solomonriseandcare.org mailbox
    exists (see the redesign release below). This is the one place where name order is
    not the order to apply: the team inbox file waits on the mailbox, and the 2026-12-03
@@ -1692,9 +1693,13 @@ Rolling back past the admin and field app redesign release costs two more things
 - **Everyone is signed out once.** The new version renamed the session cookie to
   `__Host-srca.sid` (and the form cookie to `__Host-srca.csrf`) and cleared the old
   `srca.sid`; the older version reads only `srca.sid`. Staff sign in again; field
-  phones need their password again and keep their unsent posts until then. Deploying
-  the redesign again later signs nobody out: it carries `srca.sid` over (until
-  2027-02-15).
+  phones need their password again and keep their unsent posts until then. A phone
+  still on field app 2.0.3 that hears from the older version that it is signed out also
+  clears the projects it downloaded (with their exact points and addresses) and the map
+  key; signing in again downloads them. Deploying the redesign again later signs nobody
+  out: it carries `srca.sid` over until 2027-03-02 (`LEGACY_COOKIE_UNTIL` in
+  `src/middleware/auth.js`: `HOST_PREFIX_DEPLOYED_ON`, 2026-12-02, plus the 90-day field
+  session lifetime).
 - **What only the newer version shows stays in the database, unused**: field help
   messages and pictures, Photos entries, the contacts' email and phone lists, page
   views, project goals and indicators. Nothing is lost; it is back when the newer
@@ -1773,7 +1778,8 @@ at it.
    still name `srca-prod-db`. Keep the old instance (its deletion protection stays on)
    until the cause is understood, then decide which instance stays.
 
-**The admin and field app redesign release** (DECISIONS §64 to §91). Plan about two hours
+**The admin and field app redesign release** (DECISIONS §64 to §91, and §97 for the
+fixes after its verification). Plan about two hours
 at a quiet hour (22:00 to 06:00 in Honiara is 11:00 to 19:00 UTC), with an admin
 account and a field account and phone at hand for the checks. Tell staff not to work
 during item 4, and have field staff sync their phones before it: old and new instances
@@ -1818,13 +1824,19 @@ In this order:
    |---|---|---|---|
    | 1 | `2026-12-01-website-image-framing.sql` | Before the deploy, unless `--check` already lists it | The redesign file refuses to run without it, and the new app refuses to start without its columns |
    | 2 | `2026-12-02-admin-field-redesign.sql` | Before the deploy | The new app refuses to start without it (it logs the missing columns and exits: `missingColumns()` in `server.js`); files 3 and 4 refuse to run before it |
-   | 3 | `2026-12-03-users-last-seen-updated-at.sql` | Right after file 2 (it may also go after the deploy) | Nothing. Without it, Data → Tables refuses an admin's edit of anyone who was active meanwhile |
+   | 3 | `2026-12-03-users-last-seen-updated-at.sql` | Right after file 2, before the deploy | The new app refuses to start without it (it logs `The database is missing the trigger users.users_set_updated_at of 2026-12-03-users-last-seen-updated-at.sql` and exits: `missingTriggers()` in `server.js`, DECISIONS §97). The old app is unaffected |
    | 4 | `2026-12-02-team-inbox.sql` | Only once the contact@solomonriseandcare.org mailbox exists and receives mail (item 9) | Nothing. Until then staff notifications go to nobody extra, as today |
 
    `db-init --check` lists only the migrations already applied, never the pending ones:
    compare its list with this table. Before this release production shows
    `Initialised: 119 tables, views and sequences in public` and the three 2026-12-01
-   files it already has (step 0); after file 3, `Initialised: 133 …` and six files. The release that
+   files it already has (step 0); after file 3, `Initialised: 133 …` and six files. Each
+   `--migrate` run ends with `Checked: 119 …` (file 1), `Checked: 133 …` (file 2) and
+   `Checked: 133 …` (file 3). File 2 prints its notices under its `Running …` line
+   (`DB_INIT.md`, "Applying a migration", step 4: a `projects_public_point` notice is
+   expected, and a count of CRM addresses not copied when there are any). Every run waits
+   at most 5 s for each lock (2 s in files 2 and 3) and then stops with `canceling
+   statement due to lock timeout`, changing nothing: run it again. The release that
    is live keeps working on the migrated database: run the smoke test again
    (`source ~/srca-vars.sh && BASE_URL="$SITE_URL" node ~/srca/scripts/smoke.mjs`) and
    do not deploy if it fails.
@@ -1899,8 +1911,9 @@ In this order:
    live label unchanged, and `All 11 checks passed.` If the check prints `Invalid
    configuration: MAP_TILES_URL: …`, nothing was written: fix the URL or answer `no`.
    The key is in the secret before the option points at it, as it must be.
-4. **Deploy**: block f.1, then the deploy block (steps 2 and 3 above). If file 1 or 2 of
-   item 2 is missing, the new version refuses to start, the old version keeps serving,
+4. **Deploy**: block f.1, then the deploy block (steps 2 and 3 above). If file 1, 2 or 3
+   of item 2 is missing, the new version refuses to start (`The database is missing …`
+   in `web.stdout.log` names the columns or the trigger), the old version keeps serving,
    and the deploy block stops with `NOT Ready, Green and on …`.
 5. **After the first boot.** Run the partners check query in the redesign migration's
    header (About's partners and Donate's Give online link are copied into the website
@@ -1909,11 +1922,14 @@ In this order:
    repeat `DB_INIT.md` "Step 5. VPC environment: download, unpack and check" and the
    `srca_ro` block). Then the post-deploy check in `../docs/RUNBOOK.md`, including the
    new cookie names (`__Host-srca.sid`; `__Host-srca.csrf` on a page with a form), and on a
-   field phone: the field app updates to 2.0.2, an entry with two photos arrives once,
+   field phone: the field app updates to 2.0.3, an entry with two photos arrives once,
    and sending it back needs a reason. The warning `CMS blocks in the database that no
    page declares any more` (about 172) is expected. Look over each project's indicators
    and Required switches (Projects → the project → Progress and indicators): the
-   migration took them from the old check-in rules. If something stops staff or field
+   migration took them from the old check-in rules and, optional and last, from the
+   numbers already in approved real entries. `DB_INIT.md`, "Applying a migration", step
+   4, has the query and what each real project should show (16 indicators, 7 Required,
+   none without one). If something stops staff or field
    work and no setting can fix it, roll back (above; everyone is signed out once).
 6. **Clean up**, the same day:
    - in the VPC tab, `cd ~ && rm -rf srca-db-init srca-db-init.zip db-init.env`, then
