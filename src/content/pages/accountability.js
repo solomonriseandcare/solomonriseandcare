@@ -53,15 +53,18 @@ export const blocks = [
   },
   {
     // Final polish R-DOCS: the full grouped list moves to /about/reports; Accountability
-    // keeps a short part that ends with this link (drawn by the web/docs lane).
+    // keeps a short part that ends with a link there (drawn by the web/docs lane). Only
+    // the words are editable: the address is fixed in the page (like the menu labels),
+    // so the link cannot be pointed somewhere else by mistake.
     key: 'accountability.documents.all_link',
     page: PAGE,
     section: 'Reports and documents',
-    label: 'Link to the Reports and documents page',
-    type: 'link',
-    default: { label: 'See all reports and documents', href: '/about/reports' },
+    label: 'Words of the link to the Reports and documents page',
+    type: 'text',
+    default: 'See all reports and documents',
     maxLength: 60,
     required: true,
+    help: 'Where the link goes is fixed: the Reports and documents page.',
   },
   {
     key: 'accountability.documents.file_type',
