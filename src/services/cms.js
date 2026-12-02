@@ -349,11 +349,29 @@ function rawVersion(row, p) {
   };
 }
 
+// A list item's picture that came with the site (final polish R57): a founder card made
+// from a list's defaultItems keeps the committed photo (public/img/about) its fixed block
+// showed, because a list field has no default picture of its own (DECISIONS §48). The
+// image version stores that path in href (unused by images otherwise), and only a path
+// some list declares in its defaultItems is ever drawn, so href can't point anywhere else.
+const COMMITTED_PICTURES = new Map(
+  LISTS.flatMap((l) =>
+    (l.defaultItems ?? []).flatMap((item) =>
+      l.fields.filter((f) => f.type === 'image' && item[f.name]?.src).map((f) => [item[f.name].src, item[f.name]]),
+    ),
+  ),
+);
+
+/** The committed picture an image version names, or null. */
+function committedPicture(href) {
+  return (typeof href === 'string' && COMMITTED_PICTURES.get(href)) || null;
+}
+
 // Framing (DECISIONS §62) belongs to the version that chose it, so it travels with the
 // picture: a fallback to an older version (§9.9) shows that version's framing.
 function imageOf(v, fellBack = false) {
   const focal = v.fx != null && v.fy != null ? { focalX: v.fx, focalY: v.fy } : { focalX: null, focalY: null };
-  if (!v.media) return { mediaId: null, width: null, height: null, alt: v.alt, decorative: v.decorative, fellBack, ...focal };
+  if (!v.media) return { mediaId: null, width: null, height: null, alt: v.alt, decorative: v.decorative, fellBack, committed: committedPicture(v.href), ...focal };
   return { mediaId: v.media, width: v.w, height: v.h, alt: v.alt ?? v.mediaAlt, decorative: v.decorative, fellBack, ...focal };
 }
 
@@ -719,12 +737,15 @@ export function helpersFor(req) {
     // No photo chosen (or the chosen one fell back): the registry's illustration, with
     // the description saved alongside it when there is one.
     const keepOwnText = img && !img.fellBack;
+    // A list item has no declared illustration; one made from defaultItems may name the
+    // committed picture it started with (R57).
+    const pic = dflt.src ? dflt : (img?.committed ?? dflt);
     return {
       mediaId: null,
-      src: dflt.src ?? null,
-      alt: (keepOwnText ? img.alt : null) ?? dflt.alt ?? '',
-      width: dflt.width,
-      height: dflt.height,
+      src: pic.src ?? null,
+      alt: (keepOwnText ? img.alt : null) ?? pic.alt ?? '',
+      width: pic.width,
+      height: pic.height,
       decorative: keepOwnText ? Boolean(img.decorative) : Boolean(dflt.decorative),
       ...focal,
     };
@@ -991,9 +1012,20 @@ function versionColumnsFor(type, value) {
       return { text_value: sanitizeRich(value), media_id: null, alt_text: null, decorative: false, href: null };
     case 'link':
       return { text_value: value?.label ?? '', media_id: null, alt_text: null, decorative: false, href: value?.href ?? '' };
-    default:
+    default: {
       // media_id null = "the registry's illustration" (schema comment on content_versions).
-      return { text_value: null, media_id: null, alt_text: value?.alt || null, decorative: Boolean(value?.decorative), href: null };
+      // A list item's starting picture (R57) may be a library photo (mediaId, copied from
+      // the fixed block it replaces) or a committed picture (its path in href).
+      const cols = {
+        text_value: null,
+        media_id: value?.mediaId ?? null,
+        alt_text: value?.alt || null,
+        decorative: Boolean(value?.decorative),
+        href: !value?.mediaId && committedPicture(value?.src) ? value.src : null,
+      };
+      if (value?.focalX != null && value?.focalY != null) Object.assign(cols, { focal_x: value.focalX, focal_y: value.focalY });
+      return cols;
+    }
   }
 }
 
@@ -1293,9 +1325,13 @@ export async function syncRegistry() {
       if (!created) continue;
       listsInserted += 1;
       // Default items only when the list itself is new, so items the owner removed are
-      // never brought back by a later boot.
-      for (const values of l.defaultItems) {
-        await createItem(trx, l, created.id, values, { status: 'published', userId: null, changeNote: STARTING_NOTE });
+      // never brought back by a later boot. A list that replaces fixed blocks (R57: the
+      // founder cards) takes their currently published words and photos instead of the
+      // code's defaults, once, so an edit made on the live site is not lost.
+      const fixed = LIST_FROM_FIXED_BLOCKS[l.key] ?? [];
+      for (const [i, values] of l.defaultItems.entries()) {
+        const fromBlocks = fixed[i] ? await publishedFixedValues(trx, l, fixed[i]) : {};
+        await createItem(trx, l, created.id, { ...values, ...fromBlocks }, { status: 'published', userId: null, changeNote: STARTING_NOTE });
         itemsInserted += 1;
       }
       // First-sync import: a list that replaces another source (About's partners, from
@@ -1331,6 +1367,43 @@ export async function syncRegistry() {
   });
   if (result.inserted || result.updated || result.refreshed || result.listsInserted || result.imported) clearCache();
   return result;
+}
+
+// Lists that replace fixed blocks (final polish R57, DECISIONS §48's follow-up): the
+// i-th default item takes the published values of the i-th prefix's blocks
+// (<prefix>.<field>) when the list is first created.
+const LIST_FROM_FIXED_BLOCKS = Object.freeze({
+  'about.founders.items': ['about.founders.corey', 'about.founders.janis'],
+});
+
+/**
+ * The published values of the fixed blocks <prefix>.<field> for a list's fields, as
+ * createItem's starting values. A field whose block is missing or unpublished keeps the
+ * list's default. Images keep a library photo (with its description and framing), or
+ * the committed picture when the block still shows its illustration.
+ */
+async function publishedFixedValues(trx, list, prefix) {
+  const rows = await trx('content_blocks as b')
+    .join('content_versions as v', 'v.id', 'b.published_version_id')
+    .whereIn(
+      'b.key',
+      list.fields.map((f) => `${prefix}.${f.name}`),
+    )
+    .select('b.key', 'b.block_type', 'v.text_value', 'v.media_id', 'v.alt_text', 'v.decorative', 'v.focal_x', 'v.focal_y');
+  const out = {};
+  for (const f of list.fields) {
+    const row = rows.find((r) => r.key === `${prefix}.${f.name}`);
+    if (!row || row.block_type !== f.type) continue;
+    if (f.type === 'image') {
+      const decl = REGISTRY_BY_KEY.get(row.key);
+      out[f.name] = row.media_id
+        ? { mediaId: row.media_id, alt: row.alt_text, decorative: row.decorative, focalX: row.focal_x, focalY: row.focal_y }
+        : { src: decl?.default?.src ?? null, alt: row.alt_text ?? decl?.default?.alt ?? '', decorative: row.decorative };
+    } else {
+      out[f.name] = row.text_value ?? '';
+    }
+  }
+  return out;
 }
 
 /**
