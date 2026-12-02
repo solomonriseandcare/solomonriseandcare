@@ -486,10 +486,11 @@ router.post('/team/:id/details', canManage, recentMfa, async (req, res) => {
 
 const helpWhen = (fmt) => (d) => (d ? fmt.dateTime(d) : '');
 
-async function renderHelp(req, res, { replyValue = '', replyError = null } = {}, status = 200) {
+async function renderHelp(req, res, { replyValue = '', replyError = null, messageId = null } = {}, status = 200) {
   const page = Math.max(1, Number.parseInt(String(req.query.page ?? '1'), 10) || 1);
   const [list, helpCount, fmt] = await Promise.all([listHelpMessages({ page }), countNewHelpMessages(), formatter()]);
-  const selectedId = UUID.test(String(req.query.message ?? '')) ? String(req.query.message).toLowerCase() : null;
+  const asked = messageId ?? req.query.message;
+  const selectedId = UUID.test(String(asked ?? '')) ? String(asked).toLowerCase() : null;
   const message = selectedId ? await getHelpMessage(selectedId) : null;
   const when = helpWhen(fmt);
   res.status(status);
@@ -551,12 +552,10 @@ router.post('/team/help/:id/reply', canManage, async (req, res) => {
     return res.redirect(303, `/admin/team/help?message=${req.params.id.toLowerCase()}#message`);
   } catch (err) {
     if (err instanceof z.ZodError) {
-      req.query.message = req.params.id;
-      return renderHelp(req, res, { replyValue: body.slice(0, 5000), replyError: err.issues[0]?.message ?? 'Write your reply.' }, 422);
+      return renderHelp(req, res, { messageId: req.params.id, replyValue: body.slice(0, 5000), replyError: err.issues[0]?.message ?? 'Write your reply.' }, 422);
     }
     if (err instanceof HttpError && err.status !== 404 && (err.status < 500 || err.code === 'email_failed')) {
-      req.query.message = req.params.id;
-      return renderHelp(req, res, { replyValue: body.slice(0, 5000), replyError: err.message }, err.status);
+      return renderHelp(req, res, { messageId: req.params.id, replyValue: body.slice(0, 5000), replyError: err.message }, err.status);
     }
     throw err;
   }
