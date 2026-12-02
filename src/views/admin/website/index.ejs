@@ -5,8 +5,9 @@
   their own screen (the contextual menu); both editors open every row.
   Locals: rows [{name, label, path, kind, about, manage, source, menus, blocks, drafts,
   placeholders, waiting}], kind (CONTENT_KINDS.page), totals {drafts, placeholders,
-  waiting}, problems [string], retired (count), canEdit, canPublish, canApprove,
-  sendForApproval, plural(n, word).
+  waiting}, problems [string], retired (count), needsContent [{page, section, href,
+  items [{key, label, href}]}] (admin Home's checklist, DECISIONS §52), canEdit,
+  canPublish, canApprove, sendForApproval, plural(n, word).
 %>
 <header class="page-header">
   <h1 class="page-header__title">Live pages</h1>
@@ -14,7 +15,7 @@
     <a class="button button--primary" href="/admin/website/edit"><%= canEdit ? 'Edit visually' : 'Look at pages' %></a>
     <a class="button" href="/admin/website/text">Search all text</a>
   </p>
-  <p class="page-header__lede">Each of these is a page visitors can open at its own address. Words used on many pages, and pages made from records, are under Shared content and Data-driven content.</p>
+  <p class="page-header__lede">Pages visitors open at their own address. Words used on many pages are under Shared content; pages built from records are under Data-driven content.</p>
 </header>
 
 <%- include('_summary') %>
@@ -32,6 +33,28 @@
 <section class="admin-section" aria-labelledby="website-<%= kind.key %>-title" data-content-kind="<%= kind.key %>">
   <h2 id="website-<%= kind.key %>-title" class="list-count"><%= plural(rows.length, 'live page') %></h2>
   <%- include('_content-table', { rows, kindKey: 'page', caption: 'Live pages, with their addresses, menus and unpublished changes' }) %>
+</section>
+
+<section class="admin-section panel" id="needs-content" aria-labelledby="needs-content-title" data-needs-content>
+  <% if (needsContent.length) { %>
+  <h2 id="needs-content-title"><%= needsContent.length %> <%= needsContent.length === 1 ? 'section still needs' : 'sections still need' %> SRCA’s own words</h2>
+  <p class="field__help">Until then, the website shows a neutral sentence such as “Details will be published here soon.”</p>
+  <ul class="needs-content">
+    <% for (const s of needsContent) { %>
+    <li class="needs-content__item">
+      <a href="<%= s.href %>"><%= s.page %>: <%= s.section %></a>
+      <span class="badge badge--needs">Needs SRCA content</span>
+      <ul class="needs-content__what">
+        <% for (const it of s.items) { %>
+        <li><a href="<%= it.href %>" data-needs-key="<%= it.key %>"><%= it.label %></a></li>
+        <% } %>
+      </ul>
+    </li>
+    <% } %>
+  </ul>
+  <% } else { %>
+  <h2 id="needs-content-title">Every section has SRCA’s own words</h2>
+  <% } %>
 </section>
 
 <section class="admin-section" aria-labelledby="website-check-title" data-site-check>

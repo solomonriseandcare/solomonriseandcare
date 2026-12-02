@@ -31,7 +31,7 @@ const applicationsSource = {
   nextAction: 'Score or decide',
   listHref: '/admin/board?waiting=1',
   listText: 'Open the university board’s waiting list',
-  emptyText: 'No university applications are waiting for you. New ones appear here when a team applies from the website.',
+  emptyText: 'None waiting for you.',
   async count({ user } = {}) {
     const { n } = await waitingApplications(user).count({ n: '*' }).first();
     return Number(n);
@@ -82,7 +82,7 @@ const progressReportsSource = {
   order: 51,
   typeLabel: 'Progress report',
   nextAction: 'Review report',
-  emptyText: 'No progress reports are waiting. A funded team sends one for each milestone from their private page.',
+  emptyText: 'None waiting. A funded team sends one for each milestone.',
   async count() {
     const { n } = await reportsWaiting().count({ n: '*' }).first();
     return Number(n);

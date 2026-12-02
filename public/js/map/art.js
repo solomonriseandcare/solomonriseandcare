@@ -154,7 +154,11 @@ export const artHTML = (r, size = "full", defer = false) => {
  const k = size === "thumb" ? Math.min(1, THUMB_PX / Math.max(r.photoW, r.photoH)) : 1;
  const dims = r.photoW && r.photoH ? ` width="${Math.round(r.photoW * k)}" height="${Math.round(r.photoH * k)}"` : "";
  const src = `/media/${esc(r.photo)}?size=${size}`;
- return `<img ${defer ? `data-src="${src}"` : `src="${src}"`} alt="${esc(r.photoAlt || r.title)}"${dims}${defer ? "" : ' loading="lazy"'} decoding="async">`;
+ // Framing (DECISIONS §52): site.css's classes, as on every other picture (no style
+ // attribute: the CSP forbids it).
+ const f = r.photoFocus;
+ const cls = f ? ` class="cms-framed cms-fx-${f[0]} cms-fy-${f[1]}"` : "";
+ return `<img${cls} ${defer ? `data-src="${src}"` : `src="${src}"`} alt="${esc(r.photoAlt || r.title)}"${dims}${defer ? "" : ' loading="lazy"'} decoding="async">`;
 };
 
 /**

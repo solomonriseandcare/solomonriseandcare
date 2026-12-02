@@ -39,8 +39,9 @@
 // (for example, applications where the reviewer declared a conflict of interest).
 //
 // This registry is the one source of truth for "what waits on whom": Needs review
-// draws every section from it, and admin Home's cards for the same kinds of work
-// either read the same rule (services/crm.js, services/board.js) or say why their
+// draws every section from it, and the attention counts for the same kinds of work
+// on other screens (the CRM's Replies panel, the board's waiting count; admin Home's
+// cards until DECISIONS §52) either read the same rule (services/crm.js, services/board.js) or say why their
 // number differs.
 
 import { readdir } from 'node:fs/promises';
@@ -155,20 +156,10 @@ export async function approvalsFor(user, { limit = 20 } = {}) {
         items: items.map((i) => ({ ...i, state: i.state && Object.hasOwn(STATES, i.state) ? i.state : null })),
         listHref: s.listHref ?? null,
         listText: s.listText ?? null,
-        emptyText: s.emptyText ?? 'Nothing is waiting here.',
+        emptyText: s.emptyText ?? 'None waiting.',
       };
     }),
   );
-}
-
-/**
- * Counts per section for this person without listing items: what admin Home and the
- * Needs review summary show. Same count() as the screen, so the numbers agree.
- * @returns {Promise<Array<{key: string, label: string, need: string, count: number}>>}
- */
-export async function approvalCounts(user) {
-  const list = await sourcesFor(user);
-  return Promise.all(list.map(async (s) => ({ key: s.key, label: s.label, need: s.need, count: Number(await s.count({ user })) || 0 })));
 }
 
 /** Everything waiting for this person, across every section they may see. */
@@ -212,7 +203,7 @@ registerApprovalSource({
   nextAction: 'Review entry',
   listHref: '/admin/entries',
   listText: 'Open the full Field entries queue',
-  emptyText: 'No field entries are waiting. New ones appear here when field staff send them.',
+  emptyText: 'None waiting.',
   async count({ user } = {}) {
     const { n } = await waitingEntriesFor(user).count({ n: '*' }).first();
     return n;
@@ -267,7 +258,7 @@ registerApprovalSource({
   order: 40,
   typeLabel: 'Story',
   nextAction: 'Open story',
-  emptyText: 'No stories are waiting. Approving a story entry from a field worker makes a draft story here.',
+  emptyText: 'None waiting. Approving a story entry from the field makes a draft story here.',
   async count() {
     const { n } = await db('stories as s').whereRaw(STORY_WAITING_SQL).count({ n: '*' }).first();
     return n;

@@ -10,7 +10,8 @@
   labelled cards on phones.
   Locals: filters, summary[], chips, clearHref, moreFiltersOn, anyFilter, types,
   pillars, owners, statuses, days, total, page, pageCount, prevHref, nextHref, rows,
-  spamCount, canEdit, exportLinks|null.
+  spamCount, replies, responseMetric (the "Replies" panel, _replies.ejs, DECISIONS
+  §52), canEdit, exportLinks|null.
 %><%
   const sel = (a, b) => (String(a ?? '') === String(b) ? ' selected' : '');
 %>
@@ -20,6 +21,8 @@
 </header>
 
 <%- include('_tabs', { current: 'records', spamCount }) %>
+
+<%- include('_replies', { replies, responseMetric }) %>
 
 <%# DECISIONS §51: search and the filters used most (status, owner, replies) on one
     row; type, area of work and dates behind "More filters", open while one is on.

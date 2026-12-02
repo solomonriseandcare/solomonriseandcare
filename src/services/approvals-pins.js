@@ -38,7 +38,7 @@ const mapPinsSource = {
   nextAction: 'Review pin',
   listHref: '/admin/map',
   listText: 'Open the map editor',
-  emptyText: 'No map pins are waiting. When an editor sends a pin for approval, it appears here.',
+  emptyText: 'None waiting. A pin appears here when an editor sends it for approval.',
   async count() {
     const { n } = await waitingPins().count({ n: '*' }).first();
     return Number(n);

@@ -17,7 +17,6 @@
 
 <section class="admin-section" aria-labelledby="website-<%= kind.key %>-title" data-content-kind="<%= kind.key %>">
   <h2 id="website-<%= kind.key %>-title">Pages and cards made from records</h2>
-  <p class="field__help">The same words appear on every page or card of this kind. Each row says where each record’s own words are edited.</p>
   <%- include('_content-table', { rows, kindKey: 'template', caption: 'Words used on every page or card made from a record' }) %>
 </section>
 

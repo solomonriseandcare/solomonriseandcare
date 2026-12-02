@@ -621,18 +621,23 @@ describe('the same check-in covered by two entries (§9.7)', () => {
   });
 });
 
-describe('admin Home (§9.2)', () => {
-  test('shows field entries to review, check-ins on schedule and project progress', async () => {
+describe('admin Home’s figures, where they live now (§9.2, DECISIONS §52)', () => {
+  test('field entries to review, check-ins on schedule and project progress', async () => {
     const { WAITING_SQL } = await import('../../src/services/reports.js');
-    const res = await page(editor, '/admin').expect(200);
-    // New entries plus approved ones with late photos, the queue's default list.
+    // New entries plus approved ones with late photos, the queue's default list: the
+    // Field entries screen opens on it and says how many.
     const waiting = Number((await db('field_reports as fr').whereRaw(WAITING_SQL).count({ n: '*' }))[0].n);
     assert.ok(waiting >= Number((await db('field_reports').where({ status: 'pending_review' }).count({ n: '*' }))[0].n));
-    assert.match(res.text, new RegExp(`data-card="entries-to-review">\\s*<a class="home-card__link" href="/admin/entries">\\s*<span class="home-card__count">${waiting}<`));
-    assert.match(res.text, /data-key-metric="checkins-on-schedule"/);
-    assert.match(res.text, /Check-ins on schedule/);
-    assert.match(res.text, /Project progress/);
+    const entries = await page(editor, '/admin/entries').expect(200);
+    assert.match(entries.text, new RegExp(`<h2 id="entries-list-title">[^<]*\\(${waiting}\\)</h2>`));
+    // Projects → Progress: the on-schedule figure, and Home's "Project progress" list
+    // as the "Recently updated" order.
+    const progress = await page(editor, '/admin/projects/progress?show=active&sort=recent').expect(200);
+    assert.match(progress.text, /data-key-metric="checkins-on-schedule"/);
+    assert.match(progress.text, /Check-ins on schedule/);
+    assert.match(progress.text, /href="\/admin\/projects\/progress\?show=active&amp;sort=recent" aria-current="page">Recently updated</);
     // The most recently updated active project is a test project with entries.
-    assert.match(res.text, /Review test school \d+/);
+    const first = /data-progress-project="\d+">\s*<th scope="row" data-label="Project">\s*<a href="[^"]+">([^<]+)</.exec(progress.text)?.[1];
+    assert.match(first ?? '', /Review test school \d+/);
   });
 });

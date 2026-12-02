@@ -131,9 +131,11 @@ export async function adminFetch(url, { method = 'GET', body, headers = {}, sign
 }
 
 // ---------------------------------------------------------------------------------
-// Toasts
+// The status line (DECISIONS §52; was floating toast cards)
 
-const TOAST_MS = 8000;
+// A routine result clears itself after a while so an old "Saved" never describes a
+// later action; an error stays until closed (WCAG 2.2.1).
+const STATUS_MS = 15000;
 
 function region(kind) {
   return document.querySelector(`[data-toast-region="${kind}"]`);
@@ -151,15 +153,18 @@ function addClose(el) {
 }
 
 /**
- * Show a short message in plain words (§9.1). Errors stay until closed, because a
- * message that vanishes before it is read is worse than none (WCAG 2.2.1); others
- * close themselves after a few seconds and can be closed sooner.
+ * Say how the last action went, in plain words (§9.1), on the quiet status line at the
+ * top of the page. One message at a time: a new one replaces the last. Errors stay
+ * until closed, because a message that vanishes before it is read is worse than none
+ * (WCAG 2.2.1); others clear themselves after a while. Use it only when the page itself
+ * doesn't already show the outcome.
  * @param {string} message
  * @param {{type?: 'success'|'info'|'error'}} [opts]
  */
 export function toast(message, { type = 'success' } = {}) {
   const host = region(type === 'error' ? 'assertive' : 'polite');
   if (!host) return null;
+  for (const old of document.querySelectorAll('[data-toast-region] [data-toast]')) old.remove();
   const el = document.createElement('div');
   el.className = `toast toast--${type}`;
   el.dataset.toast = '';
@@ -167,9 +172,9 @@ export function toast(message, { type = 'success' } = {}) {
   p.className = 'toast__text';
   p.textContent = message;
   el.append(p);
-  addClose(el);
+  if (type === 'error') addClose(el);
   host.append(el);
-  if (type !== 'error') setTimeout(() => el.remove(), TOAST_MS);
+  if (type !== 'error') setTimeout(() => el.remove(), STATUS_MS);
   return el;
 }
 
@@ -398,14 +403,15 @@ function wireToasts() {
     if (close) close.closest('[data-toast]')?.remove();
   });
   // Re-insert the server-rendered flash so screen readers announce it (a live region
-  // only announces changes), and give it the same close and timing as other toasts.
+  // only announces changes), with the same close and timing as other status messages.
   for (const flash of document.querySelectorAll('[data-flash]')) {
     const host = flash.parentElement;
+    const isError = flash.classList.contains('toast--error');
     flash.remove();
-    addClose(flash);
+    if (isError) addClose(flash);
     requestAnimationFrame(() => {
       host.append(flash);
-      if (!flash.classList.contains('toast--error')) setTimeout(() => flash.remove(), TOAST_MS);
+      if (!isError) setTimeout(() => flash.remove(), STATUS_MS);
     });
   }
 }

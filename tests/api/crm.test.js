@@ -344,20 +344,21 @@ describe('overdue after 5 business days', () => {
 });
 
 // ---------------------------------------------------------------------------------
-// Admin Home (§9.2)
+// The CRM's Replies panel (admin Home's inquiry cards and key metric, §9.2; moved to the
+// list they open in DECISIONS §52)
 
-describe('admin Home', () => {
-  test('shows the two inquiry cards and the response-time key metric', async () => {
-    const res = await page(admin, '/admin').expect(200);
+describe('the CRM Replies panel (was admin Home)', () => {
+  test('shows the two inquiry counts and the response-time key metric', async () => {
+    const res = await page(admin, '/admin/crm').expect(200);
     const doc = parse(res.text);
     const counts = await crm.inquiryCounts();
     const waiting = doc.querySelector('[data-card="new-inquiries"]');
     const overdue = doc.querySelector('[data-card="inquiries-overdue"]');
-    assert.equal(waiting.querySelector('.home-card__count').text.trim(), String(counts.waiting));
-    assert.equal(overdue.querySelector('.home-card__count').text.trim(), String(counts.overdue));
-    assert.match(overdue.text, /Inquiry replies overdue/);
+    assert.equal(waiting.querySelector('.crm-replies__n').text.trim(), String(counts.waiting));
+    assert.equal(overdue.querySelector('.crm-replies__n').text.trim(), String(counts.overdue));
+    assert.match(overdue.text, /repl(y|ies) overdue/);
     assert.match(overdue.text, /Waiting over 5 business days/);
-    assert.equal(overdue.classList.contains('home-card--warn'), counts.overdue > 0, 'red while any inquiry is overdue');
+    assert.equal(overdue.classList.contains('crm-replies__warn'), counts.overdue > 0, 'red while any inquiry is overdue');
     assert.equal(overdue.querySelector('a').getAttribute('href'), '/admin/crm?filter=1&awaiting=1');
     assert.ok(doc.querySelector('[data-key-metric="inquiry-response-time"]'));
   });
@@ -376,8 +377,8 @@ describe('admin Home', () => {
     assert.equal(after.overdue - before.overdue, 1);
     assert.equal(after.waiting, (await crm.listRecords({ waiting: '1' })).total, '"New inquiries" = the list it opens');
     assert.equal(after.overdue, (await crm.listRecords({ awaiting: '1' })).total, 'the red card = the list it opens');
-    const doc = parse((await page(admin, '/admin').expect(200)).text);
-    assert.equal(doc.querySelector('[data-card="new-inquiries"] .home-card__count').text.trim(), String(after.waiting));
+    const doc = parse((await page(admin, '/admin/crm').expect(200)).text);
+    assert.equal(doc.querySelector('[data-card="new-inquiries"] .crm-replies__n').text.trim(), String(after.waiting));
     assert.equal(doc.querySelector('[data-card="new-inquiries"] a').getAttribute('href'), '/admin/crm?filter=1&waiting=1');
   });
 
@@ -393,9 +394,9 @@ describe('admin Home', () => {
       assert.equal(shown.overdue - hidden.overdue, 1);
       assert.deepEqual(hidden.examplesLeftOut, { waiting: 1, overdue: 1 });
       assert.equal(hidden.overdue + hidden.examplesLeftOut.overdue, (await crm.listRecords({ awaiting: '1' })).total, 'the list still shows the example, badged');
-      const doc = parse((await page(admin, '/admin').expect(200)).text);
+      const doc = parse((await page(admin, '/admin/crm').expect(200)).text);
       const red = doc.querySelector('[data-card="inquiries-overdue"]');
-      assert.equal(red.querySelector('.home-card__count').text.trim(), String(hidden.overdue));
+      assert.equal(red.querySelector('.crm-replies__n').text.trim(), String(hidden.overdue));
       assert.match(red.text, /The list also shows 1 example record, not counted here because example data is hidden/);
     } finally {
       await db('settings').where({ key: 'show_example_data' }).update({ value: JSON.stringify(true) });

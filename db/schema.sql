@@ -651,6 +651,12 @@ create table media (
   alt_text         text check (char_length(alt_text) <= 500),
   caption          text check (char_length(caption) <= 500),
   credit           text check (char_length(credit) <= 200),
+  -- The picture's own framing (DECISIONS §52): the point kept in view wherever it is
+  -- cropped (cards, banners, the map tour), % from the left and the top. Null = each
+  -- placement's default. A website image block's own framing (content_versions.focal_x)
+  -- overrides it in that one place.
+  focal_x          smallint check (focal_x between 0 and 100),
+  focal_y          smallint check (focal_y between 0 and 100),
   people_in_photo  text not null default 'unknown' check (people_in_photo in ('none', 'yes', 'unknown')),
   -- Added: the field app's "Keep this photo internal" and the reviewer's "Keep internal
   -- only" (§10.3, §9.7, §11.2 keepInternal). Stored for records, never public: the
@@ -669,6 +675,7 @@ create table media (
   created_at       timestamptz not null default now(),
   updated_at       timestamptz(3) not null default now(),
   constraint media_documents_are_pdfs check ((kind = 'document') = (mime_type = 'application/pdf')),
+  constraint media_focal_pair_check check ((focal_x is null) = (focal_y is null)),
   -- §5.2: SVG only for seeded illustrations and logo files, which are site images.
   constraint media_svg_only_site_images check (mime_type <> 'image/svg+xml' or kind = 'site_image')
 );
@@ -877,11 +884,18 @@ create table content_versions (
   alt_text     text check (char_length(alt_text) <= 500),
   decorative   boolean not null default false,
   href         text check (char_length(href) <= 2000),
+  -- Image framing (DECISIONS §52): the point of the picture kept in view when a card or
+  -- page crops it, as % from the left and from the top. Null = the placement's own
+  -- default (most centre the picture). Saved with the version, so it is a draft, is
+  -- approved and is published with the rest of the change.
+  focal_x      smallint check (focal_x between 0 and 100),
+  focal_y      smallint check (focal_y between 0 and 100),
   created_by   bigint references users (id),
   change_note  text check (char_length(change_note) <= 500),
   created_at   timestamptz not null default now(),
   unique (block_id, version_no),
-  unique (block_id, id)
+  unique (block_id, id),
+  constraint content_versions_focal_pair_check check ((focal_x is null) = (focal_y is null))
 );
 create index ix_content_versions_media_id on content_versions (media_id);
 create index ix_content_versions_created_by on content_versions (created_by);

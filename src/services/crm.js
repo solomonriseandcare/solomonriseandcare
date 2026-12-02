@@ -1981,7 +1981,7 @@ export async function setInquirySpam(id, inquiryId, spam, opts = {}) {
 }
 
 // ---------------------------------------------------------------------------------
-// Admin Home (§9.2)
+// The CRM's Replies panel (admin Home's cards and key metric, §9.2, until DECISIONS §52)
 
 /**
  * The two inquiry cards (§9.2), counted in records because each card opens the CRM

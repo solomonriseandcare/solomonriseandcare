@@ -121,7 +121,7 @@ function setPublishState(root, { changes, waiting = 0 }) {
         h('span', { text: `${plural(changes, 'change')} on ${scope} ${changes === 1 ? 'is' : 'are'} not on the website yet${waiting ? ` (${waiting} sent for approval)` : ''}.` }),
       );
     } else {
-      fill(status, h('span', { class: 'badge badge--ok', text: 'Up to date' }), ' ', h('span', { text: `Everything on ${scope} is on the website.` }));
+      fill(status, h('span', { class: 'badge badge--ok', text: 'Up to date' }));
     }
   }
   if (button) {
@@ -232,6 +232,16 @@ function withChips(text, tokens) {
   return out;
 }
 
+/**
+ * Image framing in words (DECISIONS §52), as the server's change summary says it
+ * (services/approvals-website.js framingWords).
+ */
+function framingWords(x, y) {
+  const across = x < 35 ? 'towards the left' : x > 65 ? 'towards the right' : null;
+  const down = y < 35 ? 'towards the top' : y > 65 ? 'towards the bottom' : null;
+  return `${[across, down].filter(Boolean).join(', ') || 'on the centre'}: ${x}% across, ${y}% down`;
+}
+
 /** What the iframe should show for a value while it is edited. */
 function previewValue(block, v) {
   if (!v) return null;
@@ -239,7 +249,13 @@ function previewValue(block, v) {
   const label = (name) => tokens.find((t) => t.name === name)?.label ?? name.replace(/_/g, ' ');
   const fillChips = (s) => String(s ?? '').replace(TOKEN, (m, n) => `«${label(n)}»`);
   if (block.type === 'image') {
-    return { type: 'image', imageSrc: v.image?.src ?? null, alt: v.decorative ? '' : v.altText ?? v.image?.libraryAlt ?? '' };
+    return {
+      type: 'image',
+      imageSrc: v.image?.src ?? null,
+      alt: v.decorative ? '' : v.altText ?? v.image?.libraryAlt ?? '',
+      // DECISIONS §52: null = the placement's own default framing.
+      focal: v.focalX != null && v.focalY != null ? { x: v.focalX, y: v.focalY } : null,
+    };
   }
   if (block.type === 'rich_text') return { type: 'rich_text', fragmentFrom: (doc) => cleanFragment(fillChips(v.textValue), doc) };
   return { type: block.type, text: fillChips(v.textValue) };
@@ -705,6 +721,7 @@ class BlockEditor {
         { class: 'editor-value' },
         v.image?.thumbSrc ? h('img', { class: 'editor-image__thumb', src: v.image.thumbSrc, alt: '' }) : h('p', { text: 'No image' }),
         h('p', { text: v.decorative ? 'Decorative: screen readers skip it.' : v.altText ? `Description: ${v.altText}` : 'No description.' }),
+        h('p', { class: 'editor-value__framing', text: v.focalX != null ? `Framing: ${framingWords(v.focalX, v.focalY)}` : 'Framing: the usual' }),
       );
     }
     if (type === 'rich_text') {
@@ -996,7 +1013,9 @@ class BlockEditor {
 
     const choose = async (media) => {
       if (!media) return;
-      const patch = { mediaId: media.id };
+      // A new picture starts from the usual framing: a point chosen for another photo
+      // rarely fits it (DECISIONS §52).
+      const patch = { mediaId: media.id, focalX: null, focalY: null };
       if (!alt.value.trim() && media.altText) patch.altText = media.altText;
       this.pending = { ...(this.pending ?? {}), ...patch };
       await this.flush();
@@ -1058,6 +1077,86 @@ class BlockEditor {
       alt,
       counter,
       need,
+      this.framingControls(img),
+    );
+  }
+
+  /**
+   * Framing (DECISIONS §52): which part of the picture stays in view where a card or a
+   * banner crops it. Click or drag on the picture, or use the two sliders (the keyboard
+   * way); the page in Edit visually follows as you move, and three common crops show
+   * here too, for All text & images and for widths the page isn't open at. Saved as a
+   * draft like any change; "Use the usual framing" goes back to the placement's own.
+   */
+  framingControls(img) {
+    if (!img.src) return null;
+    const v = this.value;
+    let fx = v.focalX ?? null;
+    let fy = v.focalY ?? null;
+    const id = uid('frame');
+    const marker = h('span', { class: 'editor-framing__marker', 'aria-hidden': 'true' });
+    const pad = h('div', { class: 'editor-framing__pad' }, h('img', { class: 'editor-framing__img', src: img.thumbSrc ?? img.src, alt: '', draggable: 'false' }), marker);
+    const slider = (axis, label) =>
+      h('input', { type: 'range', id: `${id}-${axis}`, min: 0, max: 100, step: 1, disabled: this.readOnly, 'aria-label': label });
+    const across = slider('x', 'Across, from left to right');
+    const down = slider('y', 'Down, from top to bottom');
+    const crops = [
+      ['wide', 'Banner'],
+      ['card', 'Card'],
+      ['square', 'Square'],
+    ].map(([k, label]) => h('figure', { class: `editor-framing__crop editor-framing__crop--${k}` }, h('img', { src: img.src, alt: '' }), h('figcaption', { text: label })));
+    const words = h('p', { class: 'field__help', 'aria-live': 'polite' });
+    const reset = h('button', { type: 'button', class: 'button button--link', text: 'Use the usual framing' });
+    const draw = () => {
+      const x = fx ?? 50;
+      const y = fy ?? 50;
+      marker.style.left = `${x}%`;
+      marker.style.top = `${y}%`;
+      across.value = String(x);
+      down.value = String(y);
+      across.setAttribute('aria-valuetext', `${x}% across`);
+      down.setAttribute('aria-valuetext', `${y}% down`);
+      for (const c of crops) c.querySelector('img').style.objectPosition = fx == null ? '' : `${x}% ${y}%`;
+      words.textContent = fx == null ? 'Usual framing: the picture’s own framing from Photos & files if it has one, otherwise this place’s default.' : `Keeps the part ${framingWords(fx, fy)} in view here.`;
+      reset.hidden = fx == null || this.readOnly;
+    };
+    const set = (x, y) => {
+      fx = x == null ? null : Math.min(100, Math.max(0, Math.round(x)));
+      fy = y == null ? null : Math.min(100, Math.max(0, Math.round(y)));
+      draw();
+      this.preview({ focalX: fx, focalY: fy });
+      this.queue({ focalX: fx, focalY: fy });
+    };
+    if (!this.readOnly) {
+      const fromPointer = (e) => {
+        const r = pad.getBoundingClientRect();
+        set(((e.clientX - r.left) / r.width) * 100, ((e.clientY - r.top) / r.height) * 100);
+      };
+      pad.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        pad.setPointerCapture(e.pointerId);
+        fromPointer(e);
+      });
+      pad.addEventListener('pointermove', (e) => {
+        if (pad.hasPointerCapture(e.pointerId)) fromPointer(e);
+      });
+      across.addEventListener('input', () => set(Number(across.value), fy ?? 50));
+      down.addEventListener('input', () => set(fx ?? 50, Number(down.value)));
+      reset.addEventListener('click', () => set(null, null));
+    }
+    draw();
+    return h(
+      'fieldset',
+      { class: 'editor-framing' },
+      h('legend', { class: 'field__label', text: 'Framing' }),
+      h('p', { class: 'field__help', text: this.readOnly ? 'The part of the picture kept in view where a card or banner crops it.' : 'Where a card or banner crops the picture, choose the part to keep in view: click or drag on the picture, or use the sliders. The page shows it as you move.' }),
+      pad,
+      h('div', { class: 'editor-framing__sliders' },
+        h('label', { class: 'field__help', for: across.id, text: 'Across' }), across,
+        h('label', { class: 'field__help', for: down.id, text: 'Down' }), down),
+      h('div', { class: 'editor-framing__crops', 'aria-hidden': 'true' }, crops),
+      words,
+      reset,
     );
   }
 }
@@ -1374,6 +1473,10 @@ class VisualEditor {
     this.pageSelect = root.querySelector('[data-editor-page]');
     this.current = DATA.current;
     this.width = 'desktop';
+    // DECISIONS §52: 'draft' is the page with saved drafts, where editing happens;
+    // 'live' is the page exactly as visitors see it, for comparing in place.
+    this.view = 'draft';
+    this.showing = root.querySelector('[data-editor-showing]');
     this.blocks = new Map();
     this.lists = [];
     this.editor = null;
@@ -1385,6 +1488,7 @@ class VisualEditor {
     });
     this.pageSelect.addEventListener('change', () => this.openPage(this.pageSelect.value));
     for (const btn of root.querySelectorAll('[data-editor-width]')) btn.addEventListener('click', () => this.setWidth(btn.dataset.editorWidth));
+    for (const btn of root.querySelectorAll('[data-editor-view]')) btn.addEventListener('click', () => this.setView(btn.dataset.editorView));
     root.querySelector('[data-editor-publish]')?.addEventListener('click', () => this.publish());
     root.querySelector('[data-editor-everything]').addEventListener('click', () => this.showEverything());
     // Any saved change, discard, restore or publish: count this page's drafts again.
@@ -1408,10 +1512,49 @@ class VisualEditor {
     this.current = name;
     this.pageSelect.value = name;
     history.replaceState(null, '', `/admin/website/edit?page=${enc(name)}`);
-    this.frame.title = `${page.label} page, as visitors see it, with your drafts`;
     this.showFacts(page);
     this.idle();
-    this.frame.src = `${page.path}?edit=1`;
+    this.loadFrame();
+  }
+
+  /** The page in the frame: with drafts and the editing overlay, or as it is live. */
+  loadFrame() {
+    const page = this.pageInfo();
+    if (!page) return;
+    const live = this.view === 'live';
+    this.frame.title = live ? `${page.label} page, as visitors see it now` : `${page.label} page, as visitors see it, with your drafts`;
+    this.attachedTo = null;
+    this.overlay = null;
+    this.frame.src = live ? page.path : `${page.path}?edit=1`;
+  }
+
+  setView(view) {
+    if (view === this.view || !['draft', 'live'].includes(view)) return Promise.resolve();
+    return flushEditors().then(() => {
+      this.view = view;
+      for (const btn of this.root.querySelectorAll('[data-editor-view]')) btn.setAttribute('aria-pressed', String(btn.dataset.editorView === view));
+      const live = view === 'live';
+      this.root.classList.toggle('is-live', live);
+      if (this.showing) {
+        fill(this.showing,
+          h('span', { class: `badge ${live ? 'badge--ok' : 'badge--waiting'}`, text: live ? 'Live' : 'Draft' }), ' ',
+          live
+            ? 'What visitors see now. Switch to Draft to make changes.'
+            : 'With your saved changes. Visitors don’t see these until they are published.',
+        );
+      }
+      if (live) {
+        fill(this.panel,
+          h('h2', { id: 'editor-panel-title', class: 'site-editor__panel-title', text: 'Viewing the live page' }),
+          h('p', { text: 'This is the page as visitors see it now, without your drafts. Choose Draft to compare and to make changes.' }),
+        );
+        this.editor = null;
+        this.listEditor = null;
+      } else {
+        this.idle();
+      }
+      this.loadFrame();
+    });
   }
 
   // The bar's kind, live address, preview and "Switch to the text list" follow the page.
@@ -1459,6 +1602,11 @@ class VisualEditor {
     // same document; one overlay per document.
     if (!doc?.body || this.attachedTo === doc) return;
     this.attachedTo = doc;
+    // The live view is only for looking: no overlay, nothing to select or edit.
+    if (this.view === 'live') {
+      await this.loadPageData();
+      return;
+    }
     // Links inside the frame are blocked by the overlay, but a page could still
     // navigate itself; anything outside this site's pages is not edited here.
     const path = this.frame.contentWindow.location.pathname;
@@ -1541,7 +1689,7 @@ class VisualEditor {
     this.listEditor = null;
     fill(this.panel,
       h('h2', { id: 'editor-panel-title', class: 'site-editor__panel-title', text: 'Choose something to change' }),
-      h('p', { text: 'Click any outlined text, picture or button on the page. You can also press Tab to move through them and Enter to choose one.' }),
+      h('p', { text: 'Click any outlined text, picture or button on the page, or press Tab to move through them and Enter to choose one.' }),
     );
   }
 
@@ -1649,6 +1797,8 @@ class VisualEditor {
   }
 
   async showEverything() {
+    // Everything on this page is for editing: show the drafts first.
+    if (this.view === 'live') await this.setView('draft');
     await flushEditors();
     this.editor = null;
     this.listEditor = null;

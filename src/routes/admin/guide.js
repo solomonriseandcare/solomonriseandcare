@@ -135,7 +135,6 @@ router.get('/guide', requireCan('admin.home'), async (req, res) => {
       guideTitle: hasTitle ? first.text : 'Admin guide',
       guideHtml: hasTitle ? guide.html.replace(/^<h1 [^>]*>.*?<\/h1>\n?/, '') : guide.html,
       contents: guide.headings.filter((h) => h.level === 2),
-      tip: 'Step-by-step help for common tasks. Use the list of topics to jump to one.',
     },
     { layout: 'admin' },
   );

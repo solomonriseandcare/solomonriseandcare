@@ -172,6 +172,7 @@ async function detailLocals(req, id, extra = {}) {
     canEdit: can(req.user, 'website.edit'),
     canConsent: consentDetails,
     replaceNeedsAdmin,
+    framingNeedsAdmin: picture && can(req.user, 'website.edit') && item.usedOn.some((u) => u.live) && (await liveChangesNeedAdmin(req.user)),
     replaceInstead: REPLACE_INSTEAD[item.kind] ?? '',
     linkable: linkable.map((c) => ({
       id: c.id,
@@ -183,6 +184,8 @@ async function detailLocals(req, id, extra = {}) {
       altText: item.altText ?? '',
       caption: item.caption ?? '',
       credit: item.credit ?? '',
+      focalX: item.focalX ?? '',
+      focalY: item.focalY ?? '',
       peopleInPhoto: item.peopleInPhoto,
     },
     errors: {},
@@ -260,6 +263,10 @@ router.post('/media/:id', canEdit, async (req, res) => {
         altText: body.altText ?? undefined,
         caption: body.caption ?? undefined,
         credit: body.credit ?? undefined,
+        // Framing (DECISIONS §52): sent only by the form's Framing fields; "usual"
+        // empties both.
+        focalX: body.framing === 'usual' ? null : body.focalX,
+        focalY: body.framing === 'usual' ? null : body.focalY,
         peopleInPhoto: body.peopleInPhoto,
         expectedUpdatedAt: body.expectedUpdatedAt,
       },
@@ -272,7 +279,7 @@ router.post('/media/:id', canEdit, async (req, res) => {
     if (!errors) throw err;
     res.status(err.status === 409 ? 409 : 422);
     const locals = await detailLocals(req, req.params.id);
-    return render(res, 'show', { ...locals, errors, values: { ...locals.values, ...pick(body, ['altText', 'caption', 'credit', 'peopleInPhoto']) } });
+    return render(res, 'show', { ...locals, errors, values: { ...locals.values, ...pick(body, ['altText', 'caption', 'credit', 'focalX', 'focalY', 'peopleInPhoto']) } });
   }
 });
 

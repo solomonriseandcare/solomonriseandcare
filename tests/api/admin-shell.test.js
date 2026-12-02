@@ -1,5 +1,5 @@
-// Admin shell (§9.1), Home (§9.2), the "arrives later" area screens and the Admin
-// guide. The permission expectations below are copied from the §4 table by hand, not
+// Admin shell (§9.1), the landing screen and where Home's content went (DECISIONS
+// §52; Home was §9.2), the "arrives later" area screens and the Admin guide. The permission expectations below are copied from the §4 table by hand, not
 // computed with roles.js, so a mistake in the capability map fails here instead of
 // being mirrored.
 //
@@ -20,7 +20,6 @@ const { renderMarkdown } = await import('../../src/routes/admin/guide.js');
 
 // §4, row by row: which areas each role may open.
 const ALLOWED = {
-  home: ['admin', 'editor', 'viewer'],
   review: ['admin', 'editor'],
   crm: ['admin', 'editor', 'viewer'],
   website: ['admin', 'editor', 'viewer'],
@@ -37,10 +36,9 @@ const ALLOWED = {
   settings: ['admin'],
   account: ['admin', 'editor', 'viewer'],
 };
-// The seven everyday top bar areas (DECISIONS §50, §51) and who sees each: an area
-// appears when the person may open at least one screen in it.
+// The six everyday top bar areas (DECISIONS §50, §51, §52: Home left the bar) and who
+// sees each: an area appears when the person may open at least one screen in it.
 const SECTIONS = {
-  home: ['admin', 'editor', 'viewer'],
   review: ['admin', 'editor'],
   people: ['admin', 'editor', 'viewer'],
   projects: ['admin', 'editor', 'viewer'],
@@ -55,6 +53,16 @@ const sidebarFor = (roles) => SIDEBAR_ORDER.filter((k) => SECTIONS[k].some((r) =
 async function signedIn(roles, displayName) {
   const { id, cookie } = await signedInCookie(roles, { displayName });
   return { id, get: (url) => request.get(url).set('Cookie', cookie) };
+}
+
+/**
+ * /admin redirects to the person's landing screen (DECISIONS §52); this opens it.
+ * @returns {Promise<{status: number, text: string, landing: string}>}
+ */
+async function landing(person) {
+  const res = await person.get('/admin').expect(302);
+  const page = await person.get(res.headers.location).expect(200);
+  return Object.assign(page, { landing: res.headers.location });
 }
 
 /** data-admin-area values of the top bar's area links, in page order. */
@@ -96,7 +104,8 @@ describe('who can open the admin', () => {
   test('area files that sort before areas.js still get the top bar', async () => {
     // account.js sorts before areas.js; app.js builds the shell before any area router.
     const res = await people.editor.get('/admin/account').expect(200);
-    assert.ok(sidebarKeys(res.text).includes('home'));
+    assert.ok(sidebarKeys(res.text).includes('review'));
+    assert.ok(!sidebarKeys(res.text).includes('home'), 'Home is no longer in the top bar (DECISIONS §52)');
   });
 });
 
@@ -110,14 +119,14 @@ describe('the top bar shows only what the roles allow (§4, §9.1)', () => {
   ];
   for (const [who, roles] of cases) {
     test(`${roles.join(' + ')}`, async () => {
-      const res = await people[who].get('/admin').expect(200);
+      const res = await landing(people[who]);
       assert.deepEqual(sidebarKeys(res.text), sidebarFor(roles));
     });
   }
 
   test('the current area is marked for screen readers', async () => {
-    const res = await people.admin.get('/admin').expect(200);
-    assert.match(res.text, /data-admin-area="home" aria-current="page"/);
+    const res = await landing(people.admin);
+    assert.match(res.text, /data-admin-area="review" aria-current="page"/);
     assert.doesNotMatch(res.text, /data-admin-area="people" aria-current/);
     const placeholder = PLACEHOLDER_AREAS.find((a) => a.section && ALLOWED[a.key].includes('admin'));
     if (placeholder) {
@@ -137,7 +146,7 @@ describe('the top bar shows only what the roles allow (§4, §9.1)', () => {
       const r = await people.admin.get(path).expect(200);
       assert.match(r.text, new RegExp(`data-admin-area="${section}" aria-current="page"`), path);
     }
-    // Pages that belong to no area mark nothing, rather than claiming to be Home.
+    // Pages that belong to no area mark nothing.
     for (const path of ['/admin/guide', '/admin/no-such-screen']) {
       const other = await people.admin.get(path);
       assert.doesNotMatch(other.text, /aria-current="page"/, path);
@@ -145,9 +154,9 @@ describe('the top bar shows only what the roles allow (§4, §9.1)', () => {
   });
 
   test('the field app link appears only for people who may use it', async () => {
-    const both = await people.viewerField.get('/admin').expect(200);
+    const both = await landing(people.viewerField);
     assert.match(both.text, /href="\/field\/"/);
-    const viewer = await people.viewer.get('/admin').expect(200);
+    const viewer = await landing(people.viewer);
     assert.doesNotMatch(viewer.text, /href="\/field\/"/);
   });
 });
@@ -185,7 +194,7 @@ describe('areas that arrive in a later phase', () => {
 });
 
 describe('the shell on every screen', () => {
-  const screens = () => ['/admin', '/admin/guide', '/admin/review', '/admin/administration', '/admin/activity', ...PLACEHOLDER_AREAS.filter((a) => ALLOWED[a.key].includes('admin')).map((a) => a.href)];
+  const screens = () => ['/admin/review', '/admin/crm', '/admin/guide', '/admin/review', '/admin/administration', '/admin/activity', ...PLACEHOLDER_AREAS.filter((a) => ALLOWED[a.key].includes('admin')).map((a) => a.href)];
 
   test('CSRF meta tag, sign-out POST form, account link and skip link', async () => {
     for (const path of screens()) {
@@ -200,11 +209,18 @@ describe('the shell on every screen', () => {
     }
   });
 
-  test('a one-line "?" tip linking into the Admin guide', async () => {
+  // DECISIONS §52: the one-line "?" tip banner is gone; each screen's guide topic is a
+  // quiet "Help with this screen" link in the user menu (and at the foot of the
+  // contextual menu), and the whole guide stays in the user menu.
+  test('no "?" tip banner; the screen\'s guide topic is one click away', async () => {
     for (const path of screens()) {
       const res = await people.admin.get(path).expect(200);
-      assert.match(res.text, /class="admin-tip"[\s\S]*?class="admin-tip__link" href="\/admin\/guide(#[a-z0-9-]+)?">Admin guide<\/a>/, path);
+      assert.doesNotMatch(res.text, /admin-tip/, path);
+      assert.match(res.text, /<li><a href="\/admin\/guide">Admin guide<\/a><\/li>/, path);
+      if (path !== '/admin/guide') assert.match(res.text, /<li><a href="\/admin\/guide#[a-z0-9-]+">Help with this screen<\/a><\/li>/, path);
     }
+    const projects = await people.admin.get('/admin/projects').expect(200);
+    assert.match(projects.text, /<p class="context-nav__help"><a href="\/admin\/guide#setting-up-a-check-in-plan">Help with this screen<\/a><\/p>/);
   });
 
   test('no inline script or style (the CSP forbids them)', async () => {
@@ -219,7 +235,7 @@ describe('the shell on every screen', () => {
   });
 
   test('the shell script, styles and the confirm dialog are wired in', async () => {
-    const res = await people.admin.get('/admin').expect(200);
+    const res = await people.admin.get('/admin/review').expect(200);
     const js = /<script type="module" src="(\/js\/admin\/shell\.js\?v=[0-9a-f]+)"><\/script>/.exec(res.text)?.[1];
     const css = /<link rel="stylesheet" href="(\/css\/admin\.css\?v=[0-9a-f]+)">/.exec(res.text)?.[1];
     assert.ok(js && css);
@@ -236,9 +252,10 @@ describe('the shell on every screen', () => {
     const sess = typeof row.sess === 'string' ? JSON.parse(row.sess) : row.sess;
     sess.flash = { type: 'success', message: 'Your changes are saved.' };
     await db('session').where('sid', row.sid).update({ sess: JSON.stringify(sess) });
-    const first = await user.get('/admin').expect(200);
-    assert.match(first.text, /data-toast data-flash>\s*<p class="toast__text">Your changes are saved\.<\/p>/);
-    const second = await user.get('/admin').expect(200);
+    const first = await user.get('/admin/review').expect(200);
+    // DECISIONS §52: a quiet status line inside the page, not a floating card.
+    assert.match(first.text, /<main[\s\S]*class="admin-status"[\s\S]*data-toast data-flash>\s*<p class="toast__text">Your changes are saved\.<\/p>/);
+    const second = await user.get('/admin/review').expect(200);
     assert.doesNotMatch(second.text, /Your changes are saved/);
   });
 
@@ -248,44 +265,25 @@ describe('the shell on every screen', () => {
   });
 });
 
-describe('Home (§9.2)', () => {
-  test('greets the person by name', async () => {
-    const res = await people.admin.get('/admin').expect(200);
-    assert.match(res.text, /<h1 class="page-header__title">Good (morning|afternoon|evening), Ana Admin<\/h1>/);
+// DECISIONS §52: Home is gone. /admin opens the landing screen, and everything Home
+// showed has a working place where the work is done; these check each one.
+describe('the landing screen, and where Home\'s content went (DECISIONS §52)', () => {
+  test('/admin opens Needs review for admins and editors, and People → CRM for viewers', async () => {
+    assert.equal((await landing(people.admin)).landing, '/admin/review');
+    assert.equal((await landing(people.editor)).landing, '/admin/review');
+    assert.equal((await landing(people.viewer)).landing, '/admin/crm');
+    assert.equal((await landing(people.viewerField)).landing, '/admin/crm');
+    // A field-only account is still refused, not redirected into a loop.
+    await people.field.get('/admin').expect(403);
   });
 
-  test('cards link only to lists the person can open', async () => {
-    const cardsOf = async (who) => [...(await people[who].get('/admin').expect(200)).text.matchAll(/data-card="([a-z-]+)"/g)].map((m) => m[1]);
-    // "Do these first" (overdue replies, field entries, overdue check-ins), then the rest.
-    assert.deepEqual(await cardsOf('admin'), [
-      'inquiries-overdue',
-      'entries-to-review',
-      'checkins-overdue',
-      'new-inquiries',
-      'website-changes',
-      'applications-to-review',
-      'needs-content',
-    ]);
-    assert.deepEqual(await cardsOf('editor'), [
-      'inquiries-overdue',
-      'entries-to-review',
-      'checkins-overdue',
-      'new-inquiries',
-      'applications-to-review',
-      'needs-content',
-    ]);
-    assert.deepEqual(await cardsOf('viewer'), ['inquiries-overdue', 'entries-to-review', 'checkins-overdue', 'new-inquiries', 'needs-content']);
-  });
-
-  test('counts come from the data: an unanswered inquiry is counted, spam is not', async () => {
-    // The card links to the CRM list filtered the same way (phase 6), so the address
-    // carries a query string. A missing card must fail rather than compare NaN to NaN.
+  test('the inquiry counts are on the CRM list: an unanswered inquiry is counted, spam is not', async () => {
     const countOf = (html) => {
-      const m = /data-card="new-inquiries">\s*<a class="home-card__link" href="\/admin\/crm[^"]*">\s*<span class="home-card__count">(\d+)</.exec(html);
-      assert.ok(m, 'the New inquiries card shows a count');
+      const m = /data-card="new-inquiries">\s*<a href="\/admin\/crm\?filter=1&amp;waiting=1"><span class="crm-replies__n">(\d+)</.exec(html);
+      assert.ok(m, 'the Replies panel shows the not-answered count');
       return Number(m[1]);
     };
-    const before = countOf((await people.viewer.get('/admin').expect(200)).text);
+    const before = countOf((await people.viewer.get('/admin/crm').expect(200)).text);
 
     const [{ id: recordId }] = await db('crm_records')
       .insert({ display_name: 'Example Org', record_kind: 'organization', relationship_type: 'nonprofit', country_code: 'US', is_example: true })
@@ -295,44 +293,30 @@ describe('Home (§9.2)', () => {
     const inquiry = { record_id: recordId, contact_id: contactId, inquiry_type_id: typeId, country_code: 'US', message: 'Example message.', consent_to_contact: true, source_page: '/contact', is_example: true };
     await db('inquiries').insert([inquiry, { ...inquiry, is_spam: true }, { ...inquiry, first_staff_response_at: new Date() }]);
 
-    const after = countOf((await people.viewer.get('/admin').expect(200)).text);
+    const after = countOf((await people.viewer.get('/admin/crm').expect(200)).text);
     assert.equal(after, before + 1);
   });
 
-  test('"sections still need your content" lists each placeholder section with a link', async () => {
-    // Before the CMS has synced the registry into content_blocks, the registry's own
-    // placeholder flags are the checklist; afterwards the table is.
-    const { REGISTRY } = await import('../../src/content/registry.js');
-    const expected = new Set(REGISTRY.filter((b) => b.placeholder).map((b) => `${b.page}|${b.section}`)).size;
-    const empty = (await db('content_blocks').count({ n: '*' }).first()).n === 0;
-    if (empty && expected > 0) {
-      const res = await people.editor.get('/admin').expect(200);
-      assert.match(res.text, new RegExp(`${expected} sections? still needs? your content`));
-    }
-
-    // Once synced, Home reads the CMS's own checklist (listNeedsContent), which leaves
-    // out keys no page declares any more and blocks the owner already filled in, so the
-    // count can reach zero. A renamed key and a filled-in placeholder prove both.
+  test('"sections still need SRCA’s own words" is on Website → Live pages, each placeholder with a link', async () => {
     const cms = await import('../../src/services/cms.js');
     await cms.syncRegistry();
     await db('content_blocks').insert({ key: 'test.renamed.history', page: 'About', section: 'Old history', label: 'History', block_type: 'rich_text', is_placeholder: true });
     await db('content_blocks').where({ key: 'about.legal.body' }).update({ is_placeholder: false });
     const sections = new Set((await cms.listNeedsContent()).map((r) => `${r.page}|${r.section}`)).size;
-    const res = await people.editor.get('/admin').expect(200);
-    assert.match(res.text, new RegExp(`<h2 id="needs-content-title">${sections} sections still need your content</h2>`));
-    assert.match(res.text, /<a href="\/admin\/website\?page=About">About: Our history<\/a>\s*<span class="badge badge--needs">Needs SRCA content<\/span>/);
+    const res = await people.viewer.get('/admin/website').expect(200);
+    assert.match(res.text, new RegExp(`<h2 id="needs-content-title">${sections} sections still need SRCA’s own words</h2>`));
+    assert.match(res.text, /<a href="\/admin\/website\/text\?page=About">About: Our history<\/a>\s*<span class="badge badge--needs">Needs SRCA content<\/span>/);
     assert.match(res.text, /data-needs-key="about\.history\.body"/);
     assert.doesNotMatch(res.text, /About: Old history/);
     assert.doesNotMatch(res.text, /About: Legal status/);
+    // Needs review links to it, for the people who land there.
+    const review = await people.editor.get('/admin/review').expect(200);
+    assert.match(review.text, new RegExp(`<a href="/admin/website#needs-content" data-also="needs-content">${sections} website sections still need SRCA’s own words</a>`));
   });
 
-  // "Check-ins on schedule" arrived with phase 3's progress views and the inquiry
-  // response figures with the CRM's business-day clock (phase 6); the figures
-  // themselves are checked in crm.test.js. Both key metrics are on Home (§9.2).
-  test('both key metrics are shown, computed from the data', async () => {
-    const res = await people.admin.get('/admin').expect(200);
-    assert.ok(res.text.includes('data-key-metric="inquiry-response-time"'));
-    assert.ok(res.text.includes('data-key-metric="checkins-on-schedule"'));
+  test('both key metrics are where their work is: replies on the CRM, check-ins on Progress', async () => {
+    assert.ok((await people.viewer.get('/admin/crm').expect(200)).text.includes('data-key-metric="inquiry-response-time"'));
+    assert.ok((await people.viewer.get('/admin/projects/progress').expect(200)).text.includes('data-key-metric="checkins-on-schedule"'));
   });
 });
 
@@ -343,7 +327,7 @@ describe('Home (§9.2)', () => {
 describe('every screen stays reachable (DECISIONS §50, §51)', () => {
   const menuHrefs = (html) => {
     const nav = /<nav id="context-nav"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '';
-    return [...nav.matchAll(/class="context-nav__link" href="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, '&'));
+    return [...nav.matchAll(/class="context-nav__link[^"]*" href="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, '&'));
   };
   const sidebarHrefs = (html) => {
     const nav = /<nav id="admin-nav"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '';
@@ -353,8 +337,8 @@ describe('every screen stays reachable (DECISIONS §50, §51)', () => {
 
   for (const role of ['admin', 'editor', 'viewer']) {
     test(`${role}: every area they may open is in the top bar or a contextual menu, and every link opens`, async () => {
-      const home = await people[role].get('/admin').expect(200);
-      const reachable = new Set();
+      const home = await landing(people[role]);
+      const reachable = new Set([pathOf(home.landing)]);
       for (const href of sidebarHrefs(home.text)) {
         reachable.add(pathOf(href));
         const res = await people[role].get(href);
@@ -413,8 +397,14 @@ describe('every screen stays reachable (DECISIONS §50, §51)', () => {
     for (const b of ['data-context-collapse', 'data-context-expand', 'data-context-toggle']) assert.match(html, new RegExp(`${b} aria-controls="context-nav-list" aria-expanded="(true|false)" hidden`));
     assert.match(html, /class="context-nav__group" id="context-nav-group-\d+">Set-up<\/p>/);
     assert.match(html, /<span class="context-nav__toggle-area">Projects menu<\/span><span class="context-nav__toggle-current"><span class="visually-hidden">, now showing <\/span>All projects<\/span>/);
-    // Home and other single-screen areas have no contextual menu.
-    assert.doesNotMatch((await people.editor.get('/admin').expect(200)).text, /id="context-nav"/);
+    // A single-screen area has no contextual menu (a viewer's People).
+    assert.doesNotMatch((await people.viewer.get('/admin/crm').expect(200)).text, /id="context-nav"/);
+    // DECISIONS §52: group headings are set apart from links, and Home page map is a
+    // subsection under Website → Edit visually, not under Site-wide.
+    const site = (await people.editor.get('/admin/website').expect(200)).text;
+    assert.match(site, /class="context-nav__group" id="context-nav-group-\d+">Edit<\/p>\s*<ul class="context-nav__list"[^>]*>\s*<li><a class="context-nav__link" href="\/admin\/website\/edit">[\s\S]*?<\/li>\s*<li class="context-nav__item--sub"><a class="context-nav__link context-nav__link--sub" href="\/admin\/map\?from=website">/);
+    const siteWide = /Site-wide<\/p>\s*<ul[\s\S]*?<\/ul>/.exec(site)[0];
+    assert.doesNotMatch(siteWide, /\/admin\/map/);
   });
 
   test('Projects: Check-in plans and Progress open for every role that sees projects', async () => {
@@ -461,13 +451,17 @@ describe('every screen stays reachable (DECISIONS §50, §51)', () => {
     await people.viewer.get('/admin/administration').expect(403);
   });
 
-  test('Home puts urgent work first and points reviewers to Needs review', async () => {
-    const asEditor = (await people.editor.get('/admin').expect(200)).text;
-    assert.ok(asEditor.indexOf('data-home-tier="urgent"') < asEditor.indexOf('data-home-tier="also"'));
-    assert.ok(asEditor.indexOf('data-home-tier="also"') < asEditor.indexOf('data-key-metric="inquiry-response-time"'), 'summaries come after the work');
-    assert.match(asEditor, /data-home-review[\s\S]*?href="\/admin\/review">Open Needs review/);
-    // Viewers can't act on the queue, so Home doesn't send them there.
-    assert.doesNotMatch((await people.viewer.get('/admin').expect(200)).text, /data-home-review/);
+  test('Needs review is the landing screen; the work waiting outside it is one quiet line', async () => {
+    const asEditor = await landing(people.editor);
+    assert.equal(asEditor.landing, '/admin/review');
+    assert.match(asEditor.text, /<h1 class="page-header__title">Needs review<\/h1>/);
+    // Overdue check-ins (Home's third urgent card) are linked from here when there are any.
+    const { overdueCheckins } = await import('../../src/admin/attention.js');
+    const { count } = await overdueCheckins();
+    if (count) assert.match(asEditor.text, /data-also="checkins-overdue"/);
+    else assert.doesNotMatch(asEditor.text, /data-also="checkins-overdue"/);
+    // Viewers can't act on the queue, so they don't land there.
+    assert.equal((await landing(people.viewer)).landing, '/admin/crm');
   });
 });
 
@@ -491,7 +485,7 @@ describe('Admin guide (§9.1, §20)', () => {
     }
   });
 
-  test('every "?" tip links to a heading that exists', () => {
+  test('every area\'s help link goes to a heading that exists', () => {
     for (const a of ADMIN_AREAS) assert.ok(ids.has(a.guide), `${a.label} → #${a.guide}`);
   });
 

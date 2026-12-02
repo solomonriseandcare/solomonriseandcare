@@ -24,7 +24,7 @@ const router = Router();
 const AREA = ADMIN_AREAS.find((a) => a.key === 'map');
 
 // Where "Back to admin" goes when the editor was opened from a section's menu.
-const BACK_TO = Object.freeze({ projects: '/admin/projects', website: '/admin/website' });
+const BACK_TO = Object.freeze({ projects: '/admin/projects', website: '/admin/website/edit' });
 
 /**
  * The preview card is "the real card component" (§9.5 Live preview), so its words
@@ -76,7 +76,8 @@ router.get('/map', requireCan('website.view'), async (req, res) => {
     {
       title: 'Map pins',
       editorData,
-      tip: AREA.tip,
+      // One title and description however the editor was opened (DECISIONS §52).
+      about: 'Choose which projects appear on the home page map, and in what order.',
       guideHref: `/admin/guide#${AREA.guide}`,
     },
     { layout: null },

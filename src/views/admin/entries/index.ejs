@@ -13,7 +13,7 @@
 %>
 <header class="page-header">
   <h1 class="page-header__title">Field entries</h1>
-  <p class="page-header__lede">Updates field staff sent from their phones. Nothing here reaches the website until someone approves it, and nobody approves their own entry.</p>
+  <p class="page-header__lede">An entry reaches the website only once someone else approves it: nobody approves their own.</p>
 </header>
 
 <form method="get" action="/admin/entries" class="panel" aria-labelledby="entries-filter-title">
@@ -69,9 +69,7 @@
   <% if (!entries.length) { %>
   <%- include('../../partials/admin/empty', {
         emptyTitle: filters.show === 'waiting' && !anyFilter ? 'Nothing is waiting for review.' : 'No entries match these choices.',
-        emptyText: filters.show === 'waiting' && !anyFilter
-          ? 'When field staff send updates from their phones, they appear here for someone to approve.'
-          : 'Try another choice under Show, or clear the filters.' }) %>
+        emptyText: filters.show === 'waiting' && !anyFilter ? null : 'Try another choice under Show, or clear the filters.' }) %>
   <% } else { %>
   <ol class="check-list" aria-label="<%= showLabel %>">
     <% for (const e of entries) { %>

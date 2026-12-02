@@ -4,7 +4,11 @@
   (services/approvals.js sources), oldest first. Each row opens the specialist screen
   where the work is done. DECISIONS §51: the kinds of work, with counts, are in the
   contextual menu (routes/admin/review.js); the three quick views stay at the top.
-  Locals: groups [{key, label, text, sections}], sections (all, for the filter),
+  DECISIONS §52: the admin opens here. `also` [{key, text, href}] is the work waiting
+  outside this queue (overdue check-ins, unpublished website drafts, sections needing
+  SRCA content), one quiet line under the heading. A section with nothing waiting says
+  so in one sentence (its emptyText).
+  Locals: groups [{key, label, text, sections}], sections (all, for the filter), also,
   totals {all, reply, decide}, need, type, typeLabel, states, needs.
   Each section: {key, label, need, typeLabel, nextAction, count, items [{id, title,
   detail, by, owner, state, nextAction, waitingText, sinceText, href, badges}],
@@ -18,6 +22,10 @@
   <h1 class="page-header__title">Needs review</h1>
   <p class="page-header__lede"><%= totals.all === 0 ? 'Nothing is waiting for a reply or a decision.' : `${items(totals.all)} waiting: ${totals.reply} ${totals.reply === 1 ? 'needs' : 'need'} a reply, ${totals.decide} ${totals.decide === 1 ? 'needs' : 'need'} a decision.` %></p>
 </header>
+
+<% if (also.length) { %>
+<p class="review-also" data-review-also>Also needs attention: <% also.forEach((a, i) => { %><%= i ? ' · ' : '' %><a href="<%= a.href %>" data-also="<%= a.key %>"><%= a.text %></a><% }) %></p>
+<% } %>
 
 <% if (!sections.length) { %>
 <%- include('../../partials/admin/empty', { emptyTitle: 'Nothing to review.', emptyText: 'Your account has nothing it can reply to or decide. Use the menu to open the parts of the admin you work in.' }) %>
@@ -74,7 +82,7 @@
     <p><a href="<%= s.listHref %>"><%= s.count > s.items.length ? `See all ${s.count}` : (s.listText ?? 'Open the full list') %></a><% if (s.count > s.items.length && s.listText) { %> (<%= s.listText.charAt(0).toLowerCase() + s.listText.slice(1) %>)<% } %></p>
     <% } %>
     <% } else { %>
-    <p class="review-empty"><strong>Nothing waiting.</strong> <span class="field__help"><%= s.emptyText %></span></p>
+    <p class="review-empty"><%= s.emptyText %></p>
     <% } %>
   </section>
   <% } %>

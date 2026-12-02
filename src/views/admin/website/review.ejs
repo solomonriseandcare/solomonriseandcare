@@ -3,6 +3,11 @@
   by side, each change's live and draft value, then Approve (publishes them) or Send
   back with a note. Both forms post the keys shown here, so only what the admin saw is
   decided. Works without JavaScript.
+  DECISIONS §52: public/js/admin/review-compare.js adds a Side by side / Live / Draft
+  switch (one version at a time suits a phone), the editor's Phone / Tablet / Desktop
+  widths for both frames, an outline on every changed item in both pages, and a "Show
+  on the page" button on each change that scrolls both to it. Without JavaScript the
+  two frames stay side by side (stacked on narrow screens).
   Locals: page, label, path, group ({blocks [block + liveText, draftText], by, since})
   or null, summary ({problems, warnings}) or null, plural.
 %>
@@ -20,19 +25,37 @@
 <% } else { %>
 
 <% if (path) { %>
-<section class="admin-section" aria-labelledby="review-preview-title">
-  <h2 id="review-preview-title">Live and draft, side by side</h2>
-  <div class="review-compare">
-    <figure class="review-compare__side">
-      <figcaption class="review-compare__caption">Live: what visitors see now</figcaption>
-      <iframe class="review-compare__frame" src="<%= path %>" title="<%= label %> as visitors see it now" loading="lazy"></iframe>
+<section class="admin-section" aria-labelledby="review-preview-title" data-review-compare data-changed-keys="<%= JSON.stringify(group.blocks.map((b) => b.key)) %>">
+  <h2 id="review-preview-title">Live and draft</h2>
+  <div class="review-compare__tools" data-compare-tools hidden>
+    <div class="site-editor__widths" role="group" aria-label="Show">
+      <span class="site-editor__widths-label" aria-hidden="true">Show</span>
+      <button type="button" class="button site-editor__width" data-compare-view="both" aria-pressed="true">Side by side</button>
+      <button type="button" class="button site-editor__width" data-compare-view="live" aria-pressed="false">Live</button>
+      <button type="button" class="button site-editor__width" data-compare-view="draft" aria-pressed="false">Draft</button>
+    </div>
+    <div class="site-editor__widths" role="group" aria-label="Preview width">
+      <span class="site-editor__widths-label" aria-hidden="true">Width</span>
+      <button type="button" class="button site-editor__width" data-compare-width="phone" aria-pressed="false">Phone</button>
+      <button type="button" class="button site-editor__width" data-compare-width="tablet" aria-pressed="false">Tablet</button>
+      <button type="button" class="button site-editor__width" data-compare-width="desktop" aria-pressed="true">Desktop</button>
+    </div>
+  </div>
+  <div class="review-compare" data-compare data-view="both">
+    <figure class="review-compare__side review-compare__side--live">
+      <figcaption class="review-compare__caption"><span class="badge badge--ok">Live</span> What visitors see now</figcaption>
+      <div class="review-compare__stage" data-compare-stage>
+        <iframe class="review-compare__frame" data-compare-frame="live" src="<%= path %>" title="<%= label %> as visitors see it now" loading="lazy"></iframe>
+      </div>
     </figure>
-    <figure class="review-compare__side">
-      <figcaption class="review-compare__caption">Draft: after you approve</figcaption>
-      <iframe class="review-compare__frame" src="<%= path %>?preview=1" title="<%= label %> with the changes waiting for approval" loading="lazy"></iframe>
+    <figure class="review-compare__side review-compare__side--draft">
+      <figcaption class="review-compare__caption"><span class="badge badge--waiting">Draft</span> After you approve</figcaption>
+      <div class="review-compare__stage" data-compare-stage>
+        <iframe class="review-compare__frame" data-compare-frame="draft" src="<%= path %>?preview=1" title="<%= label %> with the changes waiting for approval" loading="lazy"></iframe>
+      </div>
     </figure>
   </div>
-  <p class="field__help">The draft view shows every unpublished change on this page, including any not sent for approval yet. Only the changes listed below are published when you approve.</p>
+  <p class="field__help">Each changed item is outlined in both versions. The draft also shows any other unpublished change on this page; only the changes listed below are published when you approve.</p>
 </section>
 <% } %>
 
@@ -50,6 +73,7 @@
           <th scope="row">
             <%= b.label %><br><span class="field__help"><%= b.section %><%= b.list ? ` · ${b.list.itemStatus === 'draft' ? 'new item' : 'item'} in ${b.list.label}` : '' %></span>
             <% if (b.approval?.changedSince) { %><br><span class="badge badge--waiting">Changed after it was sent</span><% } %>
+            <% if (path) { %><br><button type="button" class="button button--small" data-compare-show="<%= b.key %>" hidden>Show on the page<span class="visually-hidden">: <%= b.label %></span></button><% } %>
           </th>
           <td><%- include('_value', { v: b.live, type: b.type, emptyText: 'Not on the website yet' }) %></td>
           <td><%- include('_value', { v: b.current, type: b.type }) %></td>
@@ -101,3 +125,4 @@
   </form>
 </div>
 <% } %>
+<script type="module" src="<%= asset('/js/admin/review-compare.js') %>"></script>

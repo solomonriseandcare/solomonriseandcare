@@ -1436,7 +1436,9 @@ nothing was changed, so run it again.
    does not list yet, in name order. The 2026-12-01 releases added two:
    `2026-12-01-after-4af5c83.sql` (the release that merged PRs #3 and #4) and
    `2026-12-01-individual-donor-label.sql` (the Contact and Get involved release). Both
-   were applied to production on 2026-12-01.
+   were applied to production on 2026-12-01. The admin decluttering release (DECISIONS
+   §52) adds `2026-12-01-website-image-framing.sql` (four nullable columns); apply it
+   before deploying that release. Not yet applied to production.
 1. On the developer machine: `npm run zip` on the commit being released.
 2. In CloudShell: **Actions → Upload file** → `dist/srca-web.zip` (it replaces
    `~/srca-web.zip`), then refresh the unpacked copy and register a new version:

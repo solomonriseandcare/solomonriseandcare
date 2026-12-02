@@ -6,11 +6,11 @@
 <link rel="stylesheet" href="<%= asset('/css/editor.css') %>">
 <header class="page-header">
   <h1 class="page-header__title">Website changes to review</h1>
-  <p class="page-header__lede">Changes editors sent for approval. Open a page to compare the live page with the draft, then approve or send it back with a note.</p>
+  <p class="page-header__lede">Open a page to compare the live version with the draft side by side, then approve it or send it back with a note.</p>
 </header>
 
 <% if (!groups.length) { %>
-<%- include('../../partials/admin/empty', { emptyTitle: 'Nothing is waiting.', emptyText: 'When “Require approval before publishing” is on in Settings, the changes editors send for approval appear here and in Needs review.', emptyAction: { href: '/admin/review', label: 'Open Needs review' } }) %>
+<%- include('../../partials/admin/empty', { emptyTitle: 'Nothing is waiting. Editors send changes here only while “Require approval before publishing” is on in Settings.' }) %>
 <% } else { %>
 <div class="table-wrap">
   <table class="table">

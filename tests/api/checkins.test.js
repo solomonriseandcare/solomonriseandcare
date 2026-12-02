@@ -627,14 +627,16 @@ describe('a phone that already holds a check-in', () => {
       assert.equal(c.photosRequired, 0, 'with what it asked for then');
     }
 
-    const home = await request.get('/admin').set('Cookie', admin.cookie).expect(200);
-    const tile = Number(/data-card="checkins-overdue">\s*<a class="home-card__link" href="[^"]*">\s*<span class="home-card__count">(\d+)</.exec(home.text)?.[1]);
+    // DECISIONS §52: Home's "Check-ins overdue" card is Needs review's "Also needs
+    // attention" link now, counted by the same rule.
+    const home = await request.get('/admin/review').set('Cookie', admin.cookie).expect(200);
+    const tile = Number(/data-also="checkins-overdue">(\d+) check-ins? overdue/.exec(home.text)?.[1]);
     const overdue = (where) => db('v_checkins').where({ state: 'overdue', project_status: 'active', ...where }).count({ n: '*' }).first().then((r) => Number(r.n));
     assert.equal(tile, await overdue({ is_tracked: true }));
     assert.ok(tile >= (await overdue({ rule_is_active: true })) + missed.length, 'the kept ones are counted');
   });
 
-  test('with example data hidden, example projects leave Home’s check-in card and on-schedule figure, as they leave the digest (§2.3)', async () => {
+  test('with example data hidden, example projects leave the overdue count and on-schedule figure, as they leave the digest (§2.3)', async () => {
     const { overallOnSchedule } = await import('../../src/services/progress.js');
     const { buildOverdueDigest } = await import('../../src/services/email.js');
     const { clearSettingsCache } = await import('../../src/services/settings.js');
@@ -654,9 +656,9 @@ describe('a phone that already holds a check-in', () => {
     assert.ok(exampleOverdue >= 3, '20, 13 and 6 days ago');
 
     const card = async () => {
-      const home = await request.get('/admin').set('Cookie', admin.cookie).expect(200);
-      const html = /data-card="checkins-overdue">([\s\S]*?)<\/li>/.exec(home.text)?.[1] ?? '';
-      return { count: Number(/<span class="home-card__count">(\d+)</.exec(html)?.[1]), html };
+      const home = await request.get('/admin/review').set('Cookie', admin.cookie).expect(200);
+      const html = /data-also="checkins-overdue">([^<]*)</.exec(home.text)?.[1] ?? '';
+      return { count: Number(/^(\d+) check-ins? overdue/.exec(html)?.[1]), html };
     };
     const shown = await card();
     const onShown = await overallOnSchedule();
@@ -668,7 +670,7 @@ describe('a phone that already holds a check-in', () => {
     try {
       const hidden = await card();
       assert.equal(shown.count - hidden.count, exampleOverdue, 'the card leaves the example project out');
-      assert.match(hidden.html, new RegExp(`The list also shows ${exampleOverdue} overdue check-ins of example projects`));
+      assert.match(hidden.html, new RegExp(`the list also shows ${exampleOverdue} from example projects`));
       const onHidden = await overallOnSchedule();
       assert.equal(onShown.overdue - onHidden.overdue, exampleOverdue, 'and so does the on-schedule figure');
       const digest = await buildOverdueDigest();

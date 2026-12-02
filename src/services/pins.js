@@ -166,6 +166,11 @@ export async function listPublicPins({ preview = false } = {}) {
       'pm.height as pin_photo_height',
       'pm.alt_text as pin_photo_alt',
       'pm.is_example as pin_photo_is_example',
+      // The picture's own framing (DECISIONS §52, Photos & files), for the tour card.
+      'pm.focal_x as pin_photo_fx',
+      'pm.focal_y as pin_photo_fy',
+      db.raw('(select lm.focal_x from media lm where lm.id = lp.media_id) as latest_fx'),
+      db.raw('(select lm.focal_y from media lm where lm.id = lp.media_id) as latest_fy'),
       'lp.media_id as latest_id',
       'lp.width as latest_width',
       'lp.height as latest_height',
@@ -212,12 +217,17 @@ async function firstMetrics(projectIds) {
   );
 }
 
+/** A picture's framing as [x, y] (% across, % down), or null for the usual (DECISIONS §52). */
+function focusOf(x, y) {
+  return x == null || y == null ? null : [Number(x), Number(y)];
+}
+
 function toPublicPin(r, metric) {
   const chosen = r.pin_photo_id && r.photo_consent_confirmed;
   const photo = chosen
-    ? { id: r.pin_photo_id, width: r.pin_photo_width, height: r.pin_photo_height, alt: r.pin_photo_alt, isExample: Boolean(r.pin_photo_is_example), source: 'pin' }
+    ? { id: r.pin_photo_id, width: r.pin_photo_width, height: r.pin_photo_height, alt: r.pin_photo_alt, isExample: Boolean(r.pin_photo_is_example), source: 'pin', focus: focusOf(r.pin_photo_fx, r.pin_photo_fy) }
     : r.latest_id
-      ? { id: r.latest_id, width: r.latest_width, height: r.latest_height, alt: r.latest_alt, isExample: Boolean(r.latest_is_example), source: 'latest' }
+      ? { id: r.latest_id, width: r.latest_width, height: r.latest_height, alt: r.latest_alt, isExample: Boolean(r.latest_is_example), source: 'latest', focus: focusOf(r.latest_fx, r.latest_fy) }
       : null;
   return {
     id: r.id,
@@ -278,6 +288,8 @@ export function toFeature(pin) {
       // card and list image (§16) and scales them down for the 400 px thumbnail.
       photoWidth: pin.photo?.width ?? null,
       photoHeight: pin.photo?.height ?? null,
+      // The picture's framing (DECISIONS §52): [% across, % down], or null.
+      photoFocus: pin.photo?.focus ?? null,
       metric: pin.metric
         ? {
             label: pin.metric.label,
@@ -969,8 +981,12 @@ function adminPinQuery(conn) {
       db.raw('pu.media_id is not null as photo_usable'),
       'pm.alt_text as photo_alt',
       'pm.deleted_at as photo_deleted_at',
+      'pm.focal_x as photo_fx',
+      'pm.focal_y as photo_fy',
       'lp.media_id as latest_id',
       'lp.alt_text as latest_alt',
+      db.raw('(select lm.focal_x from media lm where lm.id = lp.media_id) as latest_fx'),
+      db.raw('(select lm.focal_y from media lm where lm.id = lp.media_id) as latest_fy'),
       db.raw("coalesce(nullif(ru.display_name, ''), ru.email::text) as requested_by_name"),
       db.raw('srca_show_example_data() as show_examples'),
     );
@@ -1019,10 +1035,10 @@ function toAdminPin(r, publicIds, metrics) {
     live,
     hasUnpublishedChanges: hasPendingDraft(r),
     photo: working?.photoMediaId
-      ? { id: working.photoMediaId, url: PHOTO_URL(working.photoMediaId), alt: r.photo_alt ?? null, usable: Boolean(r.photo_usable), removed: Boolean(r.photo_deleted_at) }
+      ? { id: working.photoMediaId, url: PHOTO_URL(working.photoMediaId), alt: r.photo_alt ?? null, usable: Boolean(r.photo_usable), removed: Boolean(r.photo_deleted_at), focus: focusOf(r.photo_fx, r.photo_fy) }
       : null,
     // "Use the latest approved photo" (§9.5 Photo): what the card falls back to.
-    latestPhoto: r.latest_id ? { id: r.latest_id, url: PHOTO_URL(r.latest_id), alt: r.latest_alt ?? null } : null,
+    latestPhoto: r.latest_id ? { id: r.latest_id, url: PHOTO_URL(r.latest_id), alt: r.latest_alt ?? null, focus: focusOf(r.latest_fx, r.latest_fy) } : null,
     hasApprovedEntry: Number(r.approved_count) > 0,
     // The preview card's metric line (§9.5 "number, metric line and connector"): the
     // same first public figure the tour's card shows, whatever the pin's status.

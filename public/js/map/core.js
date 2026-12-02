@@ -150,6 +150,8 @@ export function clean(id, d) {
   lat: lat >= BOUNDS.lat0 && lat <= BOUNDS.lat1 ? lat : NaN, lon: lon >= BOUNDS.lon0 && lon <= BOUNDS.lon1 ? lon : NaN,
   span: isFinite(num(d.span)) ? clamp(num(d.span), 200, 700) : 330,
   photo: typeof d.photo === "string" && PHOTO_ID.test(d.photo) ? d.photo : "", consent: d.consent === true, photoW: px(d.photoW), photoH: px(d.photoH),
+  // The picture's framing (DECISIONS §52): [% across, % down] as whole numbers, or null.
+  photoFocus: Array.isArray(d.photoFocus) && d.photoFocus.length === 2 && d.photoFocus.every(v => Number.isInteger(v) && v >= 0 && v <= 100) ? [d.photoFocus[0], d.photoFocus[1]] : null,
   status: ["draft", "published", "withdrawn"].includes(d.status) ? d.status : "draft",
   order: isFinite(num(d.order)) ? num(d.order) : 999, updatedAt: s(d.updatedAt, 40),
   focusName: s(d.focusName, 60), photoAlt: s(d.photoAlt, 500),
@@ -172,7 +174,7 @@ export function fromFeature(f) {
  const photo = typeof p.photo === "string" ? (MEDIA_URL.exec(p.photo) || [])[1] : undefined;
  return clean(p.id, {
   title: p.title, area: p.area, desc: p.desc, pillar: p.focus, focusName: p.focusName, art: p.art, span: p.span,
-  lon: c[0], lat: c[1], photo, consent: Boolean(photo), photoAlt: p.photoAlt, photoW: p.photoWidth, photoH: p.photoHeight, metric: p.metric,
+  lon: c[0], lat: c[1], photo, consent: Boolean(photo), photoAlt: p.photoAlt, photoW: p.photoWidth, photoH: p.photoHeight, photoFocus: p.photoFocus, metric: p.metric,
   url: p.projectUrl, order: p.order, updatedAt: p.updatedAt, isExample: p.isExample, status: "published"
  });
 }

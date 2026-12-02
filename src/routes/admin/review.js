@@ -11,10 +11,18 @@
 // The area needs entries.review (areas.js: admins and editors, the people who can
 // empty it); each section also checks its own capability, so a section only admins
 // may act on is shown only to admins.
+//
+// DECISIONS §52: this is the screen the admin opens on (/admin redirects here for
+// admins and editors). Home's cards that are not a reply or a decision (overdue
+// check-ins, unpublished website drafts, sections still needing SRCA content) are one
+// quiet "Also needs attention" line under the heading, each linking to its list, and
+// shown only when it is not zero.
 
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireCan } from '../../middleware/auth.js';
+import { can } from '../../middleware/roles.js';
+import { overdueCheckins, sectionsNeedingContent, unpublishedWebsiteDrafts } from '../../admin/attention.js';
 import { approvalsFor, NEEDS, STATES } from '../../services/approvals.js';
 import { countWaiting } from '../../services/reports.js';
 import config from '../../config.js';
@@ -22,6 +30,36 @@ import { getSetting } from '../../services/settings.js';
 import { buildContextMenu } from './areas.js';
 
 const router = Router();
+
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * The work that waits outside this queue, for the people who can see it (DECISIONS
+ * §52): each counts what its list shows, by the rules in admin/attention.js.
+ * @returns {Promise<Array<{key: string, text: string, href: string}>>}
+ */
+async function alsoWaiting(user) {
+  const jobs = [];
+  if (can(user, 'projects.view')) {
+    // While example data is hidden, example projects' check-ins are left out of the
+    // count (as the 08:00 digest does) but still listed; the line says so.
+    jobs.push(
+      overdueCheckins().then(
+        ({ count, leftOut, href }) =>
+          (count || leftOut) && { key: 'checkins-overdue', text: `${plural(count, 'check-in')} overdue${leftOut ? ` (the list also shows ${leftOut} from example projects)` : ''}`, href },
+      ),
+    );
+  }
+  if (can(user, 'website.publish')) {
+    jobs.push(unpublishedWebsiteDrafts().then((n) => n && { key: 'website-drafts', text: `${plural(n, 'website change')} saved but not published`, href: '/admin/website' }));
+  }
+  if (can(user, 'website.view')) {
+    jobs.push(
+      sectionsNeedingContent().then((list) => list.length && { key: 'needs-content', text: `${plural(list.length, 'website section')} still ${list.length === 1 ? 'needs' : 'need'} SRCA’s own words`, href: '/admin/website#needs-content' }),
+    );
+  }
+  return (await Promise.all(jobs)).filter(Boolean);
+}
 
 /** How long something has waited, in the words a busy person scans for. */
 function waitingText(since, now = Date.now()) {
@@ -51,6 +89,7 @@ async function renderQueue(req, res) {
     // The configured zone is fine if settings can't be read.
   }
   const fmt = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: tz });
+  const also = await alsoWaiting(req.user);
   const all = (await approvalsFor(req.user, { limit: 20 })).map((s) => ({
     ...s,
     items: s.items.map((i) => ({ ...i, waitingText: waitingText(i.waitingSince), sinceText: i.waitingSince ? fmt.format(new Date(i.waitingSince)) : '' })),
@@ -105,6 +144,7 @@ async function renderQueue(req, res) {
       contextMenu,
       groups,
       sections: all,
+      also,
       totals,
       need,
       type,

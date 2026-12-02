@@ -478,7 +478,6 @@ async function renderNavigation(req, res, { values = {}, errors = {}, status = 2
     'admin/website-settings/navigation',
     {
       title: 'Navigation & footer',
-      tip: 'Reword the menu and the footer. Where each item leads is fixed, so the menu always works.',
       sections: sectionsOf(NAV_KEYS, blocks),
       values,
       errors,
@@ -611,7 +610,6 @@ async function renderBrand(req, res, { values = {}, errors = {}, status = 200, s
     'admin/website-settings/brand',
     {
       title: 'Brand',
-      tip: 'The logo, name and colour used across the public website.',
       logo,
       logoChoices: logo ? await logoChoices(logo.current?.mediaId ?? null) : [],
       logoValue: values.logo ?? logo?.current?.mediaId ?? '',
@@ -709,7 +707,6 @@ router.get('/website/emails', canView, async (req, res) => {
     'admin/website-settings/emails',
     {
       title: 'Emails',
-      tip: 'The words of every email the system sends. Words in braces, like {name}, are filled in for each person.',
       guideAnchor: GUIDE,
       rows: await emailRows(),
     },
@@ -761,7 +758,6 @@ async function renderTemplate(req, res, tpl, { values = {}, errors = {}, status 
     'admin/website-settings/email',
     {
       title: tpl.label,
-      tip: 'Change the words, then publish. Words in braces, like {name}, are filled in for each person.',
       tpl,
       tokens: Object.entries(tpl.tokens).map(([name, t]) => ({ name, label: t.label, url: Boolean(t.url) })),
       fields: keys

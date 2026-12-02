@@ -11,8 +11,13 @@
   opens the list. Without JavaScript neither button exists and the list is always
   shown, so every link stays reachable.
 
-  Locals: menu {key, label, groups [{label, links [{label, href, current, count}]}],
-  currentLabel}.
+  DECISIONS §52: a group's heading is set apart from its links (small capitals, a rule
+  above it, more space), and a link marked `sub` is drawn indented under the link
+  before it, as its subsection. The foot of the menu links to this screen's topic in
+  the Admin guide.
+
+  Locals: menu {key, label, groups [{label, links [{label, href, current, count, sub}]}],
+  currentLabel}, guideHref (optional).
 %>
 <nav id="context-nav" class="context-nav" aria-label="<%= menu.label %>" data-context-nav="<%= menu.key %>">
   <div class="context-nav__inner">
@@ -29,10 +34,11 @@
     <% if (g.label) { %><p class="context-nav__group" id="context-nav-group-<%= gi %>"><%= g.label %></p><% } %>
     <ul class="context-nav__list"<% if (g.label) { %> aria-labelledby="context-nav-group-<%= gi %>"<% } %>>
       <% for (const link of g.links) { %>
-      <li><a class="context-nav__link" href="<%= link.href %>"<% if (link.current) { %> aria-current="page"<% } %>><span class="context-nav__label"><%= link.label %></span><% if (link.count != null) { %><span class="context-nav__count"><span class="visually-hidden">: </span><%= link.count %></span><% } %></a></li>
+      <li<% if (link.sub) { %> class="context-nav__item--sub"<% } %>><a class="context-nav__link<%= link.sub ? ' context-nav__link--sub' : '' %>" href="<%= link.href %>"<% if (link.current) { %> aria-current="page"<% } %>><span class="context-nav__label"><%= link.label %></span><% if (link.count != null) { %><span class="context-nav__count"><span class="visually-hidden">: </span><%= link.count %></span><% } %></a></li>
       <% } %>
     </ul>
     <% }) %>
+    <% if (locals.guideHref) { %><p class="context-nav__help"><a href="<%= guideHref %>">Help with this screen</a></p><% } %>
   </div>
   </div>
 </nav>

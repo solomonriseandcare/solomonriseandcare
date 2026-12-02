@@ -173,7 +173,8 @@ describe('publish controls follow the drafts, the role and the setting (DECISION
   test('no drafts: "Up to date", and no button to press', async () => {
     await discardBlock(KEY).catch(() => {});
     const s = state((await editor.get('/admin/website/edit?page=Accessibility').expect(200)).text);
-    assert.match(s.status, /^Up to date Everything on this page is on the website\.$/);
+    // DECISIONS §52: the badge alone; the sentence that repeated it is gone.
+    assert.match(s.status, /^Up to date$/);
     assert.equal(s.button.hidden, true);
     // The visual editor still offers Preview and the switch to the text list.
     const html = (await editor.get('/admin/website/edit?page=Accessibility').expect(200)).text;
