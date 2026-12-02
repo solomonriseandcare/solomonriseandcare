@@ -5,7 +5,7 @@
 import { S, tx, meta } from './idb.js';
 import { runSync, registerBackgroundSync } from './sync.js';
 import { t, isDraft, LANGUAGES } from './strings.js';
-import { h, fill, $, toast, openSheet, blobUrl, releaseBlob, formatDay, formatTime } from './ui.js';
+import { h, fill, $, toast, openSheet, blobUrl, releaseBlob, formatDay, formatTime, todayISO } from './ui.js';
 import { icon } from './icons.js';
 import { state, hooks, projectById, me, load } from './state.js';
 import { mineEntries, mineCounts, MINE_FILTERS } from './entries.js';
@@ -22,7 +22,7 @@ import { APP_VERSION } from './version.js';
 export const todoCount = () => state.todo.length;
 export const fixCount = () => mineCounts(state.entries).fix;
 /** The Menu's dot (brief §1.1): something needs the worker. */
-export const menuNeedsYou = () => needsYou(state.todo, new Date().toISOString().slice(0, 10)) || state.summary.errors > 0 || state.authState === 'signed_out';
+export const menuNeedsYou = () => needsYou(state.todo, todayISO()) || state.summary.errors > 0 || state.authState === 'signed_out';
 
 // ---------------------------------------------------------------------------------
 // The menu drawer
@@ -77,7 +77,7 @@ export function openMenu() {
 
 export function renderTodo(el) {
   const rows = state.todo;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayISO();
   fill(
     el,
     rows.length
