@@ -1003,6 +1003,38 @@ describe('what the Data screen leaves to the main screens (review findings)', ()
     assert.doesNotMatch(JSON.stringify(d), /Secret trouble|999/);
   });
 
+  test('a person’s notification choices stay “the role’s default” when an admin changes something else on the form', async () => {
+    const [u] = await db('users').insert({ email: `prefs-${randomBytes(3).toString('hex')}@example.org`, status: 'invited' }).returning('id');
+    await db('user_preferences').insert({ user_id: u.id });
+    const href = `/admin/data/user_preferences/${u.id}`;
+    // A browser sends every select, the untouched ones empty.
+    const saved = await form(admin, href, {
+      _csrf: admin.csrf,
+      notify_inquiries: '',
+      notify_entries: 'false',
+      notify_field_help: '',
+      notify_applications: '',
+      notify_weekly_summary: 'true',
+      admin_text_size: 'large',
+      field_language: 'pis',
+      field_text_size: 'normal',
+    });
+    assert.equal(saved.status, 303, saved.text);
+    const row = await db('user_preferences').where({ user_id: u.id }).first();
+    assert.deepEqual(
+      [row.notify_inquiries, row.notify_entries, row.notify_field_help, row.notify_applications, row.notify_weekly_summary, row.admin_text_size, row.field_language],
+      [null, false, null, null, true, 'large', 'pis'],
+    );
+    const show = decode((await get(admin, href).expect(200)).text);
+    assert.match(show, /Email me entries to review[\s\S]*?No/);
+    const edit = (await get(admin, `${href}/edit`).expect(200)).text;
+    assert.match(edit, /<option value="false" selected/);
+    // JSON clients may send real booleans, and null for "the role's default".
+    await api(admin, 'patch', `/api/admin/data/user_preferences/${u.id}`).send({ notify_inquiries: true, notify_entries: null }).expect(200);
+    const again = await db('user_preferences').where({ user_id: u.id }).first('notify_inquiries', 'notify_entries');
+    assert.deepEqual([again.notify_inquiries, again.notify_entries], [true, null]);
+  });
+
   test('a new project keeps its exact spot, address and goal (the project service does not save them), never in the activity history', async () => {
     const base = {
       project_type_id: fx.schoolType.id,

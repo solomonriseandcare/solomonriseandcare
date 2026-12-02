@@ -580,7 +580,7 @@ function titlePart(c, v, time) {
     case 'datetime':
       return time.dateTime(v);
     case 'choice':
-      return c.options.find(([o]) => o === v)?.[1] ?? String(v);
+      return c.options.find(([o]) => o === String(v))?.[1] ?? String(v);
     case 'boolean':
       return v ? c.label : null;
     default: {
@@ -638,7 +638,8 @@ function display(c, v, labels, time, { short = false } = {}) {
     case 'datetime':
       return { text: time.dateTime(v) };
     case 'choice':
-      return { text: c.options.find(([o]) => o === v)?.[1] ?? String(v) };
+      // String(v): a yes/no/empty choice on a boolean column (user_preferences.notify_*) reads back true/false.
+      return { text: c.options.find(([o]) => o === String(v))?.[1] ?? String(v) };
     case 'ref': {
       const target = TABLES_BY_NAME.get(c.ref);
       const text = labels?.get(c.name)?.get(String(v)) ?? `${capital(target.one)} ${v}`;

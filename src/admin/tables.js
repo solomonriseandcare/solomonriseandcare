@@ -165,6 +165,12 @@ T.push({
   ],
 });
 
+// A notification choice is yes, no or empty (null: the default for the person's roles),
+// so it is a choice rather than a tick box: a form's unticked box would save "no" for
+// every notification the admin did not touch.
+const notifyChoice = (name, label, roleDefault) =>
+  choice(name, label, [['true', 'Yes'], ['false', 'No']], { help: `Empty (none) = the default for the person’s roles (${roleDefault}).` });
+
 T.push({
   name: 'user_preferences',
   label: 'Personal settings',
@@ -178,11 +184,11 @@ T.push({
   deleteHow: 'The person’s own choices are removed, so they get the defaults for their roles again.',
   columns: [
     ref('user_id', 'Person', 'users', { required: true, fixed: true }),
-    bool('notify_inquiries', 'Email me new inquiries', { help: 'Empty = the default for the person’s roles (admins: yes).' }),
-    bool('notify_entries', 'Email me entries to review', { help: 'Empty = the default for the person’s roles (admins: yes).' }),
-    bool('notify_field_help', 'Email me field app help messages', { help: 'Empty = the default for the person’s roles (admins: yes).' }),
-    bool('notify_applications', 'Email me university applications', { help: 'Empty = the default for the person’s roles (off).' }),
-    bool('notify_weekly_summary', 'Email me the weekly summary', { help: 'Empty = the default for the person’s roles (admins: yes).' }),
+    notifyChoice('notify_inquiries', 'Email me new inquiries', 'admins: yes'),
+    notifyChoice('notify_entries', 'Email me entries to review', 'admins: yes'),
+    notifyChoice('notify_field_help', 'Email me field app help messages', 'admins: yes'),
+    notifyChoice('notify_applications', 'Email me university applications', 'off'),
+    notifyChoice('notify_weekly_summary', 'Email me the weekly summary', 'admins: yes'),
     choice('admin_text_size', 'Admin text size', [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']]),
     bool('admin_high_contrast', 'Admin high contrast'),
     bool('admin_reduce_motion', 'Admin reduced motion'),
