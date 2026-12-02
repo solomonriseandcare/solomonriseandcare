@@ -405,9 +405,9 @@ its database afterwards. `BASE_URL` points `npm run smoke` at a server.
 ## Tests
 
 ```sh
-npm test                                   # 1718 API tests in 102 files, about 1 minute
+npm test                                   # 1759 API tests in 102 files, about 1 minute
 npx playwright install chromium            # once, before the first E2E run
-npm run test:e2e                           # 122 end-to-end tests in 29 files, about 21 minutes
+npm run test:e2e                           # 123 end-to-end tests in 29 files, about 21 minutes
 npx playwright test tests/e2e/offline.spec.js   # only the airplane-mode test (about 1.6 min)
 ```
 
