@@ -60,8 +60,8 @@ page passes or fails the same way in every spec.
 
 | Check | How | Result | Date |
 |---|---|---|---|
-| axe-core: zero serious or critical violations on every public page | `tests/e2e/a11y-public.spec.js`, on every page found by following the site's own links, on a Pixel 7 and at 1440×900 | Pass: 0 violations of any impact on all 33 pages at both sizes, plus the open menus and Donate flyout, the phone Menu panel, the inquiry form showing its errors (with and without JavaScript) and the 404 page (each state is logged at every impact, as the crawl is, so moderate or minor findings would be attached as `axe-minor.json`) | 2026-12-01 |
-| axe-core on the admin screens | `tests/e2e/a11y-staff.desktop.spec.js` (desktop) and `tests/e2e/a11y-staff.spec.js` (Pixel 7): an admin, an editor and a viewer each follow every link from `/admin`, one screen of each kind, plus the states listed under "Admin and field screens" below | Pass: 0 violations of any impact on 168 admin screens (admin), 76 (editor) and 45 (viewer) at desktop size, 168 on a Pixel 7 with the open Menu, and 27 further states at desktop size | 2026-12-01 |
+| axe-core: zero serious or critical violations on every public page | `tests/e2e/a11y-public.spec.js`, on every page found by following the site's own links, on a Pixel 7 and at 1440×900 | Pass: 0 violations of any impact on all 26 pages at both sizes (33 in phase 9, before main's site changes of 2026-12-01 removed five pages and the Our businesses list), plus the open About and Get involved menus, the phone Menu panel, the inquiry form showing its errors (on Donate with JavaScript, on Contact as the server sends it back without) and the 404 page (each state is logged at every impact, as the crawl is, so moderate or minor findings would be attached as `axe-minor.json`) | 2026-12-01 |
+| axe-core on the admin screens | `tests/e2e/a11y-staff.desktop.spec.js` (desktop) and `tests/e2e/a11y-staff.spec.js` (Pixel 7): an admin, an editor and a viewer each follow every link from `/admin`, one screen of each kind, plus the states listed under "Admin and field screens" below | Pass: 0 violations of any impact on 167 admin screens (admin), 77 (editor) and 45 (viewer) at desktop size, 168 on a Pixel 7 with the open Menu, and 27 further states at desktop size (the counts move by one or two with the data earlier specs leave) | 2026-12-01 |
 | axe-core on the field app | `tests/e2e/a11y-staff.spec.js` on a Pixel 7: the sign-in pages, the gate, and 19 states of Home, Projects, a project, its sheets and banners | Pass: 0 violations of any impact | 2026-12-01 |
 | Keyboard-only walkthrough of every public page | The checklist below: items 1 to 3 scripted on every page in `tests/e2e/keyboard.desktop.spec.js` at 1440×900 and 390×844; items 4 and 5 in `nav.spec.js` and `foundation.spec.js`; items 6 and 7 scripted, then checked by hand | Pass (see "Keyboard walkthrough results") | 2026-12-01 |
 | The four §21.4 admin tasks and a field post with the keyboard alone | `tests/e2e/keyboard.desktop.spec.js`: set up a check-in plan, post from the field app, approve the entry, publish an update in All text & images, export the CRM; every control reached with Tab | Pass | 2026-12-01 |
@@ -126,7 +126,7 @@ Findings from the target-size and focus checks, all fixed:
 | Field app banner | "Sign in to send your saved posts" was an 18 px tall link (§10.12) | 48 px tall like every other control (`field.css`) |
 | Sign-in pages on a phone | Boxes 45 px, the button 44 px, "Have an invite?" and "Back to sign-in" 19 px tall: fine for 2.5.8, under the field app's 48 px, and field staff sign in here | Boxes, buttons and a link alone on its line are 48 px tall on the sign-in pages (`site.css`) |
 | Field app text and number boxes | Their light border was 1.5:1 against white (1.4.11, found once the contrast test checked the drawn screens) | A muted border, 5.3:1 (`field.css`) |
-| Sign-in pages | No "Skip to main content" link, so the statement's "every page starts with" was not true there | The bare layout has the same skip link as every other page, with an ink ring on the light background |
+| Sign-in pages | No "Skip to main content" link, so the statement's "every page starts with" was not true there | The bare layout has the same skip link as every other page, with an ink ring on a light background and its usual lagoon ring on the sign-in screens' deep background |
 
 Two things the scans do differently from a person, recorded so the results read right:
 
@@ -163,10 +163,10 @@ links from Home and the sign-in page (and from the three Our work pages and Dona
 which nothing links to any more), and fails if any page listed in §6.3 is missing from
 what it found. A redirect (such as `/our-businesses`, which now answers 302 to Our
 impact) is not counted as a page. After the site changes of 2026-12-01 (DECISIONS §45
-to §49) it found __COUNT__ pages: every §6.3 page (including Our impact, the three Our
+to §49) it found 26 pages: every §6.3 page (including Our impact, the three Our
 work pages, Donate and sign-in), the invite page, every project and business page the
-demo data publishes, the university application form, and the Get involved form opened
-for a project ("Help with this project") and as "Volunteer or mentor". Home is scanned
+demo data publishes, the application forms of its two open university problems, and
+the Get involved form opened for a project ("Help with this project"). Home is scanned
 with its map tour (the demo data features six pins). Before those changes, in phase 9,
 the same scan found 33 pages, including the three Donate paths, Nonprofits, the Project
 board and the Our businesses list, which have since been removed.
@@ -174,7 +174,8 @@ board and the Our businesses list, which have since been removed.
 - Phase 4: one serious finding, `color-contrast` on Nonprofits. The inquiry form sat on
   the sand background, where its muted help text and "(required)" markers are 4.25:1.
   Fixed by keeping every form section on the paper background (5.1:1).
-- Phase 9: no violations of any impact on any page, and no target under 24×24 px.
+- Phase 9: no violations of any impact on any page, and no target under 24×24 px; the
+  same after the merge with main's site changes (26 pages).
 
 ### Keyboard walkthrough checklist
 
@@ -183,13 +184,14 @@ For each public page, using only Tab, Shift+Tab, Enter, Space and Escape:
 1. The first Tab shows "Skip to main content"; Enter moves focus to the page's main area.
 2. Every link, button and form control can be reached, in an order that follows the page.
 3. Focus is always visible and never hidden behind the top bar.
-4. The About and Get involved menus (and the Donate flyout) open with their arrow buttons,
-   and Escape closes them and returns focus to the button.
+4. The About and Get involved menus open with their arrow buttons, and Escape closes
+   them and returns focus to the button.
 5. On a phone-sized window, "Menu" opens the panel, focus stays inside it, and Close or
    Escape returns focus to "Menu".
 6. Every form can be filled in and sent, and each error message is read out with its
    field.
-7. "How we count this" and each question on the Donate pages open with Enter or Space.
+7. "How we count this" and the "Change" control for the kind of inquiry (on Donate) open
+   with Enter or Space.
 
 ### Keyboard walkthrough results (2026-12-01)
 
@@ -206,14 +208,16 @@ in a 390×844 window:
   is wholly covered or off screen, going down with Tab and back up with Shift+Tab.
 - Item 6: the inquiry form's error summary takes focus when a send is refused, and each
   of its links moves focus to its field, which is marked invalid and tied to its
-  message. Item 7: "How we count this" and the Donate questions open with Enter and
-  close with Space.
+  message. Item 7: "How we count this" and Donate's "Change" for the kind of inquiry
+  open with Enter and close with Space.
 
-Items 4 and 5 are `tests/e2e/nav.spec.js` (menus by keyboard, the Donate flyout, Escape
-returning focus; the phone Menu panel's focus trap) and `foundation.spec.js`.
+Items 4 and 5 are `tests/e2e/nav.spec.js` (the About and Get involved menus by keyboard,
+Escape returning focus; the phone Menu panel's focus trap) and `foundation.spec.js`.
 
 By hand (a browser driven only from the keyboard, against a local server with the demo
-seed):
+seed), in phase 9, before main's site changes of 2026-12-01 removed Donate → Individuals
+and the Project board and made Contact's form a plain message form; the scripted walk
+above covers the pages as they are now:
 
 - The Tab order on Home, Contact, Donate → Individuals, the Project board, Our impact and
   sign-in follows the page: top bar, then the page's own content in reading order, then
@@ -233,7 +237,8 @@ seed):
 - No screen reader has been used on the site, the admin or the field app; the checks
   above test the markup, not the speech.
 - The map tour on Home and the admin pin editor are visual. The tour's projects are also
-  listed as text (Featured projects, the Project board); in the pin editor, the list
+  listed as text (each project's page and Our impact's list of projects); in the pin
+  editor, the list
   beside the map opens each pin, and a pin is placed by typed coordinates or arrow keys.
 - Automated checks find only part of WCAG. Clear wording, sensible headings and useful
   image descriptions still depend on the people who write the content.
