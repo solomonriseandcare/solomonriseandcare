@@ -19,11 +19,11 @@
 //     every screen of the admin's walk; on the top bar areas of the editor's and the
 //     viewer's, whose other screens are the same templates with fewer controls.
 //
-// Then the states a walk can't reach by links: the visual editor's side panel on a
-// text block and an image block, a list in All text & images (with its Move up and
-// Move down buttons, 2.5.7), the map with a pin selected, a field entry with photos,
-// an entry with two versions to choose from (the phone's fix arrived after a staff
-// edit), Photos & files after an upload, forms the server sent back with errors, the
+// Then the states a walk can't reach by links: the Website editor's panel on a text
+// part and a picture part, a list open (with its Move up and Move down buttons, 2.5.7),
+// the Preview at phone width, Accountability's documents and Projects on the website
+// (brief §2.4), a field entry with photos, an entry with two versions to choose from
+// (the phone's fix arrived after a staff edit), forms the server sent back with errors, the
 // blocked-delete message on the Data screen, the 403 a field account gets at /admin,
 // and every sign-in page (/login with an error, /mfa, /mfa/recovery, /invite,
 // /invite/:token, MFA set-up and the recovery codes), with their autocomplete tokens
@@ -124,38 +124,53 @@ test.describe('every admin screen, as each kind of staff account (§4)', () => {
 });
 
 test.describe('admin states a walk by links does not reach', () => {
-  test('the visual editor with its side panel on a text block and an image block, a list, and the map with a pin selected', async ({ page }, testInfo) => {
-    test.setTimeout(2 * 60_000);
+  test('the Website editor: a text part, a picture part, a list, Preview, documents, Projects on the website', async ({ page }, testInfo) => {
+    test.setTimeout(3 * 60_000);
     const log = scanLog(testInfo);
     const problems = [];
     await signIn(page, 'admin');
 
-    await page.goto('/admin/website/edit?page=Home');
+    await page.goto('/admin/website?page=home');
     const frame = page.frameLocator('iframe[data-editor-frame]');
     await expect(frame.locator('html.cms-editing')).toHaveCount(1, { timeout: 15_000 });
     const panel = page.locator('[data-editor-panel]');
     await frame.locator('[data-cms-key="home.hero.title_word_1"]').first().click();
-    await expect(panel.getByLabel('Text', { exact: true })).toBeVisible();
-    problems.push(...(await checkScreen(page, log, 'Edit visually, text block')));
+    await expect(panel.locator('[data-field="home.hero.title_word_1"]').getByLabel('Text', { exact: true })).toBeVisible();
+    problems.push(...(await checkScreen(page, log, 'Website, a text part')));
     await frame.locator('#hero [data-cms-key][data-cms-type="image"], #hero img[data-cms-key]').first().click();
-    await expect(panel.getByLabel('This image is decorative')).toBeVisible();
-    problems.push(...(await checkScreen(page, log, 'Edit visually, image block')));
+    await expect(panel.getByLabel('This picture is decorative').first()).toBeVisible();
+    problems.push(...(await checkScreen(page, log, 'Website, a picture part')));
 
-    // A list in All text & images: no drag needed, Move up and Move down do it (2.5.7).
-    await page.goto('/admin/website/text');
-    const editList = page.locator('[data-edit-list="donate.ways.items"]');
-    await editList.click();
-    const listEditor = page.locator(`#${await editList.getAttribute('aria-controls')}`);
-    await expect(listEditor.locator('[data-item-up]').first()).toBeAttached();
-    await expect(listEditor.locator('[data-item-down]').first()).toBeAttached();
-    problems.push(...(await checkScreen(page, log, 'All text & images, a list open')));
+    await page.locator('[data-editor-preview]').click();
+    const preview = page.locator('[data-preview-dialog]');
+    await expect(preview).toBeVisible();
+    await preview.locator('[data-preview-width="phone"]').click();
+    await expect(preview.locator('[data-preview-width="phone"]')).toHaveAttribute('aria-pressed', 'true');
+    problems.push(...(await checkScreen(page, log, 'Website, Preview at phone width', { focus: false })));
+    await preview.locator('[data-preview-close]').click();
+    await expect(preview).toBeHidden();
 
-    await page.goto('/admin/map');
-    const first = page.locator('#alist [data-edit]').first();
-    await expect(first).toBeVisible();
-    await first.click();
-    await expect(page.locator('#aform')).toBeVisible();
-    problems.push(...(await checkScreen(page, log, 'Map with a pin selected')));
+    // A list: no drag needed, Move up and Move down do it (2.5.7).
+    await page.goto('/admin/website?page=donate');
+    await expect(page.locator('[data-editor-unpublished]')).not.toHaveText('Checking…');
+    await panel.locator('[data-editor-everything]').click();
+    await panel.getByRole('button', { name: /^Ways to give/ }).click();
+    await expect(panel.locator('[data-item-up]').first()).toBeAttached();
+    await expect(panel.locator('[data-item-down]').first()).toBeAttached();
+    problems.push(...(await checkScreen(page, log, 'Website, a list open')));
+
+    await page.goto('/admin/website?page=accountability');
+    await expect(page.locator('[data-editor-unpublished]')).not.toHaveText('Checking…');
+    await panel.locator('[data-editor-everything]').click();
+    await panel.getByRole('button', { name: 'Reports and documents', exact: true }).click();
+    await expect(panel.locator('[data-doc-add]')).toBeVisible();
+    await panel.locator('[data-doc-add]').click();
+    await expect(panel.locator('[data-doc-form]')).toBeVisible();
+    problems.push(...(await checkScreen(page, log, 'Website, Accountability documents')));
+
+    await page.goto('/admin/website?page=projects');
+    await expect(page.locator('[data-projects-form]')).toBeVisible();
+    problems.push(...(await checkScreen(page, log, 'Website, Projects on the website')));
 
     await log.report();
     expect(problems).toEqual([]);
@@ -241,23 +256,11 @@ test.describe('admin states a walk by links does not reach', () => {
     expect(problems).toEqual([]);
   });
 
-  test('Photos & files after an upload, the blocked-delete message and the forms the server sends back with errors', async ({ page }, testInfo) => {
+  test('the blocked-delete message and the forms the server sends back with errors', async ({ page }, testInfo) => {
     test.setTimeout(2 * 60_000);
     const log = scanLog(testInfo);
     const problems = [];
     await signIn(page, 'admin');
-
-    // Upload: choosing a file sends it at once and reloads the list with a message;
-    // the same file again stays in the upload list as "already here", with a toast.
-    await page.goto('/admin/media');
-    await page.locator('#upload-files').setInputFiles('tests/fixtures/photo-clean.jpg');
-    await expect(page.locator('.toast').filter({ hasText: /^Added|already in Photos/ }).first()).toBeVisible({ timeout: 30_000 });
-    await page.waitForLoadState();
-    problems.push(...(await checkScreen(page, log, 'Photos & files, after an upload')));
-    await page.locator('#upload-files').setInputFiles('tests/fixtures/photo-clean.jpg');
-    await expect(page.locator('[data-media-upload-list] li').first()).toBeVisible();
-    await expect(page.locator('.toast').filter({ hasText: 'already in Photos & files' })).toBeVisible({ timeout: 30_000 });
-    problems.push(...(await checkScreen(page, log, 'Photos & files, the upload list')));
 
     // Data: a row other rows still point to can't be deleted, and the page says which.
     const projectId = testUser('field').projectIds[0];

@@ -102,13 +102,15 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
     if (!parts.has(info.part)) parts.set(info.part, { ...info, els: [] });
     parts.get(info.part).els.push(el);
   }
+  // Content hidden from screen readers (a decorative banner) can't take focus (axe
+  // aria-hidden-focus); it stays clickable.
+  const hiddenFromAT = (el) => Boolean(el.closest('[aria-hidden="true"]'));
   for (const p of parts.values()) {
-    const first = p.els.find(visible) ?? null;
+    const first = p.els.find((el) => visible(el) && !hiddenFromAT(el)) ?? null;
     p.first = first;
     for (const el of p.els) {
       if (el === first) {
         if (!el.matches(FOCUSABLE)) el.tabIndex = 0;
-        el.setAttribute('aria-label', `Edit: ${p.label}`);
       } else if (!el.matches(FOCUSABLE)) {
         el.tabIndex = -1;
       }
