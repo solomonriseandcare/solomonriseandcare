@@ -249,12 +249,18 @@ describe('the redesign migration on a database from before it', () => {
 
   test('2026-12-03-users-last-seen-updated-at.sql: a last-active write then leaves users.updated_at alone; a real change still moves it', async () => {
     const [u] = await q(`insert into users (email, display_name, status) values ('last.seen@example.org', 'Last Seen', 'invited') returning id, updated_at`);
-    const touch = async () => (await q(`update users set last_seen_at = clock_timestamp(), last_seen_app = 'field' where id = $1 returning updated_at`, [u.id]))[0].updated_at;
+    // JavaScript dates hold milliseconds and Postgres microseconds: wait 2 ms first, so
+    // a write right after the insert can't land in the same millisecond.
+    const touch = async () => {
+      await q('select pg_sleep(0.002)');
+      return (await q(`update users set last_seen_at = clock_timestamp(), last_seen_app = 'field' where id = $1 returning updated_at`, [u.id]))[0].updated_at;
+    };
     const before = await touch();
     assert.ok(before.getTime() > u.updated_at.getTime(), 'before the file (old trigger): last active moved updated_at');
     await su.query(LAST_SEEN);
     await su.query(LAST_SEEN); // safe to run again by hand
     assert.equal((await touch()).getTime(), before.getTime(), 'last active is not an edit of the account');
+    await q('select pg_sleep(0.002)');
     const [named] = await q(`update users set display_name = 'Last Seen, renamed' where id = $1 returning updated_at`, [u.id]);
     assert.ok(named.updated_at.getTime() > before.getTime(), 'a real change moves updated_at');
     await q(`delete from users where id = $1`, [u.id]);
