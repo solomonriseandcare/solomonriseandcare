@@ -72,7 +72,6 @@ import {
   publishState,
   versionMeta,
   versionTail,
-  RELATIONSHIP_TYPES,
 } from './tables/helpers.js';
 import { CRM_TABLES } from './tables/crm.js';
 
