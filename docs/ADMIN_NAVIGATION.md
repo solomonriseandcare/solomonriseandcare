@@ -232,7 +232,7 @@ What the removed screens did, and where that work is done now.
 | People & consent: list, add from a paper form | Consents are recorded on review cards and stories (**+ Record new consent**) |
 | People & consent: link and unlink photos | The review card's **People shown** and **Covered by** |
 | People & consent: Record a withdrawal | The consent record's page, reached from any card, story or entry that shows it (`/admin/consent/:id`) |
-| Projects → Check-in plans, a project's plan, rule editor, templates | A project's **Check-ins** line (one rule per project, §72) |
+| Projects → Check-in plans, a project's plan, rule editor, templates | A project's **Check-ins** list (several per project, each with a type and how often, or once; §72, §100) |
 | Projects → Check-ins due and overdue (skip, undo) | Field workers' **To do**; overdue check-ins in the weekly summary |
 | Projects → Progress (overview) | "Check-ins on schedule" → the Dashboard's **Key figures**; the list → All projects' **Progress** column, each project's Progress section, Data → Project progress |
 | Projects → Numbers we count | Projects → **Tags & indicators** (indicators, their page, On website) |

@@ -3,9 +3,10 @@
 Branch `admin-field-redesign` (pushed; not merged to `main` or `srca-v1`). Built overnight from
 `ADMIN_FIELD_REDESIGN_PROMPT.md`, then put through a security hardening pass and a whole-site
 sweep (design consistency, code and black-box security, bot resistance, functional tests, loose
-code), then the build session's verification fixes (`bfix/*`, merged 2026-12-02 morning). Every
-decision is in `docs/DECISIONS.md` §64–§97; §65, §93, §94, §95, §96 and §97 list the defaults
-chosen while Julian was asleep. Admin help: `docs/ADMIN_GUIDE.md`; old addresses:
+code), then the build session's verification fixes (`bfix/*`, merged 2026-12-02 morning), then
+Julian's 2026-12-02 request (several check-ins per project, picture framing; `feat/checkins` and
+`feat/framing`). Every decision is in `docs/DECISIONS.md` §64–§100; §65, §93, §94, §95, §96 and
+§97 list the defaults chosen while Julian was asleep, and §100 those of his request. Admin help: `docs/ADMIN_GUIDE.md`; old addresses:
 `docs/ADMIN_NAVIGATION.md`.
 
 ## 1. Decisions only Julian can make (recommendation in bold)
@@ -53,14 +54,16 @@ chosen while Julian was asleep. Admin help: `docs/ADMIN_GUIDE.md`; old addresses
 13. **Write SRCA's own meaning and counting rule for the six real indicators** (Projects → Tags &
     indicators); an indicator can only go on the website with a definition.
 
-## 2. Defaults to confirm (all in DECISIONS §65, §93–§97)
+## 2. Defaults to confirm (all in DECISIONS §65, §93–§100)
 
 New this morning (DECISIONS §98, Julian's request): **admins see every project in the field app** and can post to any of them; their To do and check-in links stay limited to the projects whose field team they are on (default to confirm).
 
+From Julian's 2026-12-02 request (DECISIONS §100; he asked to push the questions off for now): **several check-ins per project**, each with a name, a type (Entry, Photos or Story) and how often or once, replacing §72's one line (Save no longer takes other rules out of the plan; numbers stay per project); To do shows one row per check-in and Add entry lists them under "Due now", each opening its own form, linked; a post without a check-in links to the earliest due one **of its own type**; a new one-time check-in on an active project must be today or later; the phone groups a check-in's dates by name and type. Open: a removed check-in's late dates stay on To do (no Skip in the new admin). **Picture framing** is back in the Website editor's picture panel (open, with previews in each place's shapes, part of the draft, undone from Activity), a project's Website section (a new cover framed in the same Save) and Projects on the website (a Framing dialog); Activity says a picture's framing on each side; the old Photos & files screen stays gone.
+
 Pijin code `pis`; up to 60 photos per entry; phones hold every waiting/sent-back entry plus the
 newest 50 others and the exact point and address of each assigned project (shelters included); a
-new Entry links itself to the earliest due check-in; To do looks 14 days ahead; one check-in line
-per project (older rules drop out on the first Save); a goal can use any project indicator (sum for
+new post links itself to the earliest due check-in of its own type; To do looks 14 days ahead;
+several check-ins per project (§100, above); a goal can use any project indicator (sum for
 summed ones, else the latest value) and shows publicly whenever set; no exact points were copied
 from the rounded public points ("Location not set yet" until set); Featured goes live at once but
 stays off the map until an approved entry; field upload caps 500 uploads / 500 MB / 20 Contact us
@@ -89,6 +92,14 @@ sent on a try after that hour.
 - To review: a photo with People = Yes and a consent record appears on the public page.
 - A project page: one Save; set a goal; click the satellite map to move the pin.
 - Website → About: edit a part, Preview at laptop and phone, Publish, Undo from Activity history.
+- Website → Home or About: click a picture; frame it (click or drag the ring, or the arrow keys), watch the
+  previews and the page, Preview, Publish, then Undo the framing from Activity history. A project page:
+  choose a new cover, frame it, one Save; Website → Projects on the website: **Framing** under a picture.
+- A project page → Check-ins: add an Entry every month, a Photos check-in every 3 months and a
+  one-time Story; Save; Remove one (its past check-ins stay). On the phone (after a sync, then in
+  airplane mode): To do has one row per check-in, Add entry lists them under "Due now", a row opens
+  its own form with the check-in named and a ×, and a post from the three choices clears the
+  earliest due check-in of its own type.
 - Public progress: a goal project ("105 of 150 …" bar), an ongoing one ("Ongoing since …").
 - Inquiries → Contacts: several emails, Make main, Merge two contacts.
 - DevTools: cookies are `__Host-srca.sid` / `__Host-srca.csrf`; nobody was signed out.
