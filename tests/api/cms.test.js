@@ -609,18 +609,49 @@ describe('drafts, modes and the cache', () => {
 });
 
 describe('blocks no page shows (LC-1)', () => {
-  test('the unused-blocks migration removes only undeclared keys, and the editor no longer offers them', async () => {
-    const { readFileSync } = await import('node:fs');
-    const sql = readFileSync(new URL('../../db/migrations/2026-12-04-unused-cms-blocks.sql', import.meta.url), 'utf8');
-    const list = sql.slice(sql.indexOf('where key in ('), sql.indexOf(');', sql.indexOf('where key in (')));
-    const keys = [...list.matchAll(/'([a-z_.]+)'/g)].map((m) => m[1]);
-    assert.equal(keys.length, 35);
-    for (const k of keys) assert.equal(cms.isDeclared(k), false, `${k} is still declared, so the migration would delete a live block`);
-    // A leftover row is deleted with its versions by the migration's statement.
-    const [row] = await db('content_blocks')
-      .insert({ key: 'project.plan.heading', page: 'Project pages', section: 'Check-in plan', label: 'Old', block_type: 'text', required: false })
-      .returning('id');
-    await db('content_blocks').whereIn('key', keys).del();
-    assert.equal(await db('content_blocks').where({ id: row.id }).first(), undefined);
+  // These 35 keys left the public pages (DECISIONS §49) and their declarations were
+  // removed, so the Website editor no longer offers them. Their database rows are kept
+  // (the brief keeps existing data; §49 keeps retired words with their history); the app
+  // only logs them at boot as no longer declared.
+  const RETIRED = [
+    'project.goals.heading',
+    'project.goals.empty',
+    'project.plan.heading',
+    'project.plan.intro',
+    'project.plan.empty',
+    'project.plan.once_start',
+    'project.plan.once_after',
+    'project.plan.weekly',
+    'project.plan.weekly_n',
+    'project.plan.monthly',
+    'project.plan.monthly_n',
+    'project.plan.yearly',
+    'project.plan.yearly_n',
+    'project.plan.with',
+    'project.plan.and',
+    'project.plan.photo',
+    'project.plan.photos',
+    'project.plan.report',
+    'project.checkins.heading',
+    'project.checkins.due',
+    'project.checkins.done',
+    'project.checkins.overdue',
+    'project.checkins.empty',
+    'project.stories.heading',
+    'project.business.heading',
+    'project.business.link',
+    'impact.results.how_we_count',
+    'impact.results.definition_label',
+    'impact.results.counting_rule_label',
+    'impact.results.based_on',
+    'impact.results.based_on_one',
+    'universities.form.heading',
+    'universities.form.intro',
+    'about.facts.location_label',
+    'about.facts.location',
+  ];
+  test('the retired keys are no longer declared, so the editor never offers them', () => {
+    assert.equal(RETIRED.length, 35);
+    for (const k of RETIRED) assert.equal(cms.isDeclared(k), false, `${k} is still declared`);
   });
 });

@@ -3,8 +3,8 @@
 // render with data-cms-source; these are the words shared by every project page.
 //
 // The goals, the check-in plan, recent check-ins, the stories heading and the business
-// section left the page (DECISIONS §49); their blocks were removed from the registry
-// and the database (LC-1, db/migrations/2026-12-04-unused-cms-blocks.sql).
+// section left the page (DECISIONS §49); their declarations were removed from the
+// registry (LC-1); their database rows are kept, as §49 keeps retired words.
 
 import { heading } from './_page.js';
 
