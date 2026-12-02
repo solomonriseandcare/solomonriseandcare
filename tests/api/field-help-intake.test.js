@@ -137,8 +137,10 @@ describe('POST /api/field/help', () => {
   });
 
   test('staff are emailed a link, never the message', { skip: !TEMPLATES_BY_KEY.has('field_help_notification') && 'the field_help_notification template arrives with the platform package' }, async () => {
+    // A sender of its own: `worker` has sent messages a moment ago (the email gap below).
+    const sender = await signedInCookie(['field']);
     const m = meta({ message: 'Secret words 4f7a' });
-    await send(worker.cookie, m).expect(201);
+    await send(sender.cookie, m).expect(201);
     const mails = await db('email_log').where({ related_type: 'field_help', related_id: m.id });
     assert.ok(mails.length >= 1);
     assert.ok(mails.some((e) => e.to_email === 'team@example.org'));
@@ -146,6 +148,30 @@ describe('POST /api/field/help', () => {
       assert.equal(e.template_key, 'field_help_notification');
       assert.ok(!e.subject.includes('4f7a'));
     }
+  });
+
+  test('one email per sender per 15 minutes: a message inside the gap is stored and waits, unmailed; another sender is mailed', { skip: !TEMPLATES_BY_KEY.has('field_help_notification') && 'the field_help_notification template arrives with the platform package' }, async () => {
+    const mailsFor = async (id) => (await db('email_log').where({ related_type: 'field_help', related_id: id }).count('* as n').first()).n;
+    const sender = await signedInCookie(['field']);
+    const first = meta();
+    await send(sender.cookie, first).expect(201);
+    assert.ok(Number(await mailsFor(first.id)) >= 1, 'the first message is emailed');
+
+    const second = meta({ message: 'And another thing.' });
+    await send(sender.cookie, second).expect(201);
+    assert.equal((await db('field_help_messages').where({ id: second.id }).first('status')).status, 'new', 'stored as new, so the badge counts it');
+    assert.equal(Number(await mailsFor(second.id)), 0, 'no second email inside the gap');
+
+    const other = await signedInCookie(['field']);
+    const theirs = meta();
+    await send(other.cookie, theirs).expect(201);
+    assert.ok(Number(await mailsFor(theirs.id)) >= 1, 'the gap is per sender');
+
+    // Once the earlier email is older than the gap, the next message is emailed again.
+    await db('email_log').where({ related_type: 'field_help', related_id: first.id }).update({ created_at: db.raw("now() - interval '16 minutes'") });
+    const later = meta();
+    await send(sender.cookie, later).expect(201);
+    assert.ok(Number(await mailsFor(later.id)) >= 1, 'emailed again after the gap');
   });
 
   test('field accounts only, with the field client header', async () => {
