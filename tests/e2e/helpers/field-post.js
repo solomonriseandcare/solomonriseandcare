@@ -71,7 +71,10 @@ export async function postAndSend(page, projectId) {
         const fresh = (await readStore(page, 'history')).filter((h) => !earlier.has(h.id) && String(h.projectId) === String(projectId));
         sent = fresh[0] ?? null;
         // A refused entry stays a draft and says why: show that rather than a bare timeout.
-        const problems = ((await problemsBox.count()) ? await problemsBox.textContent() : '').trim();
+        // allTextContents() never waits: the app leaves the form once the entry is saved,
+        // and a textContent() made just as it left waited for a box that never came back,
+        // so that one poll call outlived the whole timeout.
+        const problems = (await problemsBox.allTextContents()).join(' ').trim();
         return { ...(await outboxCounts(page)), sent: fresh.length, problems };
       },
       { timeout: 60_000, message: 'the phone sends the entry and its photos' },
