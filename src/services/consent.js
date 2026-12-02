@@ -466,13 +466,24 @@ export const adminConsentSchema = z
   });
 
 /**
- * Record a consent given outside the field app, e.g. on a signed paper form.
+ * Record a consent given outside the field app, e.g. on a signed paper form, or
+ * "+ Record new consent" on a review card or a field story (Projects → To review and
+ * Stories, brief 2.3.6). With `reportId` the record is tied to that field entry
+ * (consent_records.report_id), as a consent taken on the phone is, so it is offered
+ * for that project's photos and stories and its detail page links back to the entry.
+ * @param {unknown} input adminConsentSchema
+ * @param {{user?: object, req?: object, trx?: import('knex').Knex.Transaction, reportId?: string|null}} [opts]
  * @returns {Promise<string>} the new record's id
  */
-export async function createConsent(input, { user = null, req = null } = {}) {
+export async function createConsent(input, { user = null, req = null, trx: outer = null, reportId = null } = {}) {
   const c = adminConsentSchema.parse(input ?? {});
   const actor = actorOf(user, req);
-  return db.transaction(async (trx) => {
+  const rid = reportId == null || reportId === '' ? null : idSchema.safeParse(reportId).data?.toLowerCase();
+  if (reportId != null && reportId !== '' && !rid) throw new HttpError(422, 'invalid_input', 'That field entry was not found.', { field: 'reportId' });
+  const run = async (trx) => {
+    if (rid && !(await trx('field_reports').where({ id: rid }).first('id'))) {
+      throw new HttpError(422, 'invalid_input', 'That field entry was not found.', { field: 'reportId' });
+    }
     const { expr: obtainedAt } = await dayToInstant(trx, c.obtainedOn, { field: 'obtainedOn' });
     const [row] = await trx('consent_records')
       .insert({
@@ -487,6 +498,7 @@ export async function createConsent(input, { user = null, req = null } = {}) {
         language: c.language ?? null,
         obtained_by: actor.id,
         obtained_at: obtainedAt,
+        report_id: rid,
       })
       .returning(['id', 'obtained_at']);
     // Names stay out of the audit trail: the record itself is the place for them, and
@@ -505,12 +517,34 @@ export async function createConsent(input, { user = null, req = null } = {}) {
           allowsName: c.allowsName,
           method: c.method,
           obtainedAt: row.obtained_at,
+          ...(rid ? { reportId: rid } : {}),
         },
       },
       trx,
     );
     return row.id;
-  });
+  };
+  return outer ? run(outer) : db.transaction(run);
+}
+
+/**
+ * How a consent is named in a picker on a review card or a story form: who it covers,
+ * what they allow and when it was given. Names: only for people with consent.manage
+ * (callers never build these choices for anyone else).
+ * @param {{consenter_name?: string, subject_name?: string|null, subject_kind?: string,
+ *   allows_photo?: boolean, allows_story?: boolean, allows_name?: boolean, obtained_at?: Date|string}} c
+ */
+export function consentChoiceLabel(c) {
+  const who = (c.subject_name ?? c.subjectName ?? '').trim() || (c.consenter_name ?? c.consenterName ?? '').trim() || 'Someone';
+  const kind = (c.subject_kind ?? c.subjectKind) === 'child' ? 'Child' : 'Adult';
+  const allows = [
+    (c.allows_photo ?? c.allowsPhoto) && 'photos',
+    (c.allows_story ?? c.allowsStory) && 'story',
+    (c.allows_name ?? c.allowsName) && 'name',
+  ].filter(Boolean);
+  const when = c.obtained_at ?? c.obtainedAt;
+  const day = when ? new Date(when).toISOString().slice(0, 10) : null;
+  return `${who} (${kind}) · ${allows.length ? `${allows.join(', ')} allowed` : 'nothing allowed'}${day ? ` · ${day}` : ''}`;
 }
 
 // ---------------------------------------------------------------------------------

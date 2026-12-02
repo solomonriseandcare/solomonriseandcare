@@ -2,16 +2,17 @@
   Start a story (§9.6), from an approved story entry or from scratch. The consent is
   chosen first and is required: a story is told only with its subject's agreement
   (§2.5). Only consents that allow stories and are in force are offered: this
-  project's entries' and those entered in People & consent without an entry.
-  Locals: project, tabs, activeTab, entry ({id, visited, note, isExample}|null),
-  shortened, consents [toConsent shape + obtained, fromThisEntry, entryVisitDate],
-  values {reportId, consentRecordId, title, body}, errors, titleMax, bodyMax.
+  project's entries' and those recorded without an entry; "+ Record new consent" adds
+  one here (brief 2.3: staff write a story with the person's consent recorded).
+  Locals: project, backHref, entry ({id, visited, note, isExample}|null), shortened,
+  consents [toConsent shape + obtained, label, fromThisEntry, entryVisitDate],
+  values {reportId, consentRecordId, title, body}, errors, titleMax, bodyMax, today.
 %><%
   const err = (name) => errors[name];
   const invalid = (name) => (err(name) ? ' aria-invalid="true"' : '');
 %>
-<%- include('../projects/_tabs', { project, tabs, activeTab }) %>
-<p><a href="/admin/projects/<%= project.id %>/stories">← All stories of this project</a></p>
+<%- include('../projects/_head', { head: { title: entry ? 'Make a story from a field entry' : 'Write a new story', back: { href: backHref, label: project.name }, tabs: false } }) %>
+<link rel="stylesheet" href="<%= asset('/css/admin-review.css') %>">
 
 <section class="admin-section" aria-labelledby="new-story-title">
   <h2 id="new-story-title"><%= entry ? 'Make a story from a field entry' : 'Write a new story' %></h2>
@@ -25,31 +26,19 @@
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <input type="hidden" name="reportId" value="<%= values.reportId %>">
 
-    <fieldset class="fieldset" aria-describedby="story-consent-help<%= err('consentRecordId') ? ' story-consent-error' : '' %>">
-      <legend class="fieldset__legend">Whose consent covers this story?</legend>
-      <p class="field__help" id="story-consent-help">Only people who agreed to have their story shared, and have not withdrawn it, are listed.</p>
-      <% if (consents.length) { %>
-      <ul class="check-list">
+    <div class="field rev-consent" data-consent-wrap>
+      <label class="field__label" for="story-consent">Whose consent covers this story? <abbr class="rev-required" title="required">*</abbr></label>
+      <span class="field__help" id="story-consent-help">Only people who agreed to have their story shared, and have not withdrawn it, are listed. Choose “+ Record new consent” for a signed paper form.</span>
+      <select class="control" id="story-consent" name="consentRecordId" required data-consent-select data-consent-kind="story" data-report-id="<%= values.reportId %>" aria-describedby="story-consent-help<%= err('consentRecordId') ? ' story-consent-error' : '' %>"<%- invalid('consentRecordId') %>>
+        <option value="">Choose a record…</option>
         <% for (const c of consents) { %>
-        <li class="check">
-          <input type="radio" id="consent-<%= c.id %>" name="consentRecordId" value="<%= c.id %>"<%= values.consentRecordId === c.id ? ' checked' : '' %><%- invalid('consentRecordId') %> aria-describedby="consent-<%= c.id %>-help">
-          <label for="consent-<%= c.id %>">
-            <%= c.consenterName %><% if (c.subjectName) { %> for <%= c.subjectName %><% } %>
-            <% if (c.fromThisEntry) { %><span class="badge badge--ok">From this entry</span><% } %>
-            <% if (c.isExample) { %><span class="badge badge--example">Example</span><% } %>
-          </label>
-          <span class="field__help" id="consent-<%= c.id %>-help">
-            <%= c.subjectKindLabel %> · <%= c.relationshipLabel %> · <%= c.methodLabel %> · <%= c.obtained %> ·
-            <%= c.allowsName ? 'Name may be shown' : 'Name must not be shown' %>
-          </span>
-        </li>
+        <option value="<%= c.id %>"<%= values.consentRecordId === c.id ? ' selected' : '' %>><%= c.label %><%= c.fromThisEntry ? ' (from this entry)' : '' %><%= c.isExample ? ' (example)' : '' %></option>
         <% } %>
-      </ul>
-      <% } else { %>
-      <p class="notice notice--warning">No one has agreed to share a story for this project yet. Record a consent in <a href="/admin/consent">People &amp; consent</a> (from a signed paper form, for example), or ask field staff to send the story from the field app with the person’s consent.</p>
-      <% } %>
+        <option value="__new">+ Record new consent</option>
+      </select>
+      <a class="rev-consent__new" data-nojs-only href="/admin/projects/consents/new?<%= values.reportId ? 'report=' + encodeURIComponent(values.reportId) + '&amp;' : '' %>back=<%= encodeURIComponent('/admin/projects/' + project.id + '/stories/new' + (values.reportId ? '?entry=' + values.reportId : '')) %>">Record a new consent</a>
       <% if (err('consentRecordId')) { %><p class="field__error" id="story-consent-error"><%= err('consentRecordId') %></p><% } %>
-    </fieldset>
+    </div>
 
     <div class="field">
       <label class="field__label" for="story-title">Title</label>
@@ -64,9 +53,11 @@
       <% if (err('body')) { %><p class="field__error" id="story-body-error"><%= err('body') %></p><% } %>
     </div>
     <p class="button-row">
-      <button type="submit" class="button button--primary"<%= consents.length ? '' : ' disabled' %>>Save as a draft</button>
-      <a class="button" href="/admin/projects/<%= project.id %>/stories">Cancel</a>
+      <button type="submit" class="button button--primary">Save as a draft</button>
+      <a class="button" href="<%= backHref %>">Cancel</a>
     </p>
   </form>
 </section>
+<%- include('../projects/review/_consent-dialog', { back: '/admin/projects/' + project.id + '/stories/new', today }) %>
 <script type="module" src="<%= asset('/js/admin/stories.js') %>"></script>
+<script type="module" src="<%= asset('/js/admin/review.js') %>"></script>

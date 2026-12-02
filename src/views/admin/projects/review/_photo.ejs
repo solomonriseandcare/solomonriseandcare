@@ -1,0 +1,61 @@
+<%#
+  One photo on a review card (brief 2.3.6): Website OK / No, People shown No / Yes and,
+  when Yes, the consent that covers them (pick one, or "+ Record new consent"). The
+  radios and the select belong to the card's approve form. A photo already decided
+  (an approved entry) shows the decision in words instead.
+  Locals: ph (services/review.js cardPhoto), card, editable (boolean).
+%><%
+  const pid = ph.id;
+  const base = `rev-${card.id}-${pid}`;
+  const decidedText = ph.reviewStatus === 'approved' ? (ph.usable ? 'On the website' : 'Approved, not shown (see why)') : 'Not for the website';
+%>
+<figure class="rev-photo" data-photo-id="<%= pid %>">
+  <a class="rev-photo__link" href="<%= ph.fullUrl %>"><img class="rev-photo__img" src="<%= ph.thumbUrl %>" alt="Photo <%= ph.n %> from this entry<%= ph.altText ? ': ' + ph.altText : '' %>" width="170" height="110" loading="lazy" decoding="async"></a>
+  <figcaption class="rev-photo__opts">
+    <% if (!editable || (ph.decided && card.photosOnly)) { %>
+    <p class="rev-photo__state"><span class="badge <%= ph.reviewStatus === 'approved' && ph.usable ? 'badge--ok' : ph.reviewStatus === 'pending' ? 'badge--waiting' : 'badge--off' %>"><%= ph.reviewStatus === 'pending' ? 'Not decided yet' : decidedText %></span></p>
+    <p class="rev-photo__help"><%= ph.publicText %></p>
+    <% } else { %>
+    <fieldset class="rev-seg" data-website>
+      <legend class="rev-seg__legend">Website</legend>
+      <span class="rev-seg__opts">
+        <input class="rev-seg__input" type="radio" id="<%= base %>-web-ok" name="website-<%= pid %>" value="ok"<%= ph.website === 'ok' ? ' checked' : '' %><%= ph.keepInternal ? ' disabled' : '' %>>
+        <label class="rev-seg__label" for="<%= base %>-web-ok">OK</label>
+        <input class="rev-seg__input" type="radio" id="<%= base %>-web-no" name="website-<%= pid %>" value="no"<%= ph.website === 'no' ? ' checked' : '' %>>
+        <label class="rev-seg__label" for="<%= base %>-web-no">No</label>
+      </span>
+    </fieldset>
+    <% if (ph.keepInternal) { %><p class="rev-photo__help">The field worker asked to keep this photo internal.</p><% } %>
+    <fieldset class="rev-seg" data-people>
+      <legend class="rev-seg__legend">People shown</legend>
+      <span class="rev-seg__opts">
+        <input class="rev-seg__input" type="radio" id="<%= base %>-ppl-no" name="people-<%= pid %>" value="no"<%= ph.people === 'none' ? ' checked' : '' %>>
+        <label class="rev-seg__label" for="<%= base %>-ppl-no">No</label>
+        <input class="rev-seg__input" type="radio" id="<%= base %>-ppl-yes" name="people-<%= pid %>" value="yes"<%= ph.people === 'yes' ? ' checked' : '' %>>
+        <label class="rev-seg__label" for="<%= base %>-ppl-yes">Yes</label>
+      </span>
+    </fieldset>
+    <% if (ph.consents.length) { %>
+    <p class="rev-photo__help">Covered by:
+      <% ph.consents.forEach((c, i) => { %><a href="/admin/consent/<%= c.id %>"><%= c.label %></a><%= c.withdrawn ? ' (withdrawn)' : '' %><%= i < ph.consents.length - 1 ? '; ' : '' %><% }) %>
+    </p>
+    <% } else if (ph.consentCount) { %>
+    <p class="rev-photo__help">Consent is recorded for <%= ph.consentCount === 1 ? '1 person' : `${ph.consentCount} people` %> in it.</p>
+    <% } %>
+    <% if (card.canConsent) { %>
+    <div class="rev-consent" data-consent-wrap>
+      <label class="rev-consent__label" for="<%= base %>-consent"><%= ph.consents.length ? 'Add a consent' : 'Which consent covers them?' %></label>
+      <select class="rev-consent__select" id="<%= base %>-consent" name="consent-<%= pid %>" data-consent-select data-report-id="<%= card.id %>">
+        <option value="">Choose a record…</option>
+        <% for (const c of card.consentChoices.filter((x) => x.allowsPhoto && !x.withdrawn)) { %>
+        <option value="<%= c.id %>"><%= c.label %></option>
+        <% } %>
+        <option value="__new">+ Record new consent</option>
+      </select>
+      <a class="rev-consent__new" data-nojs-only href="/admin/projects/consents/new?report=<%= encodeURIComponent(card.id) %>&amp;back=<%= encodeURIComponent(locals.back || '/admin/projects/review') %>">Record a new consent</a>
+      <p class="rev-photo__error" id="<%= base %>-error" data-photo-error hidden></p>
+    </div>
+    <% } %>
+    <% } %>
+  </figcaption>
+</figure>
