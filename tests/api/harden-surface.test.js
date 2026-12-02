@@ -104,7 +104,21 @@ describe('uniform errors (no framework hints)', () => {
     const field = await request.get('/field?from=home').expect(301);
     assert.equal(field.headers.location, '/field/?from=home');
     assert.equal(field.text, '');
+    // …and /field/ itself is the app, not another redirect (routing is not strict).
+    const shell = await request.get('/field/').expect(200).expect('Content-Type', /html/);
+    assert.match(shell.text, /<title>SRCA Field<\/title>/);
+    await request.get('/field/?x=1').expect(200);
     assert.equal((await request.get('/x').expect(404)).headers['x-powered-by'], undefined);
+  });
+
+  test('redirects carry no body (Express’s "Redirecting to" text names the framework)', async () => {
+    for (const [path, accept] of [['/admin', 'text/html'], ['/admin/projects', 'text/plain'], ['/admin/crm', '*/*']]) {
+      const res = await request.get(path).set('Accept', accept);
+      assert.equal(res.status, 303, path);
+      assert.equal(res.headers.location, `/login?next=${encodeURIComponent(path)}`);
+      assert.equal(res.text ?? '', '', path);
+      assert.equal(res.headers['content-length'], '0');
+    }
   });
 
   test('parser errors: a stable code and the generic message, never the parser’s own words', async () => {

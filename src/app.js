@@ -295,6 +295,22 @@ function adoptLegacySessionCookie(req, res, next) {
   next();
 }
 
+/**
+ * res.redirect([status], url) without Express's body (uniform answers, harden pass).
+ * The URL is encoded and set by res.location exactly as Express would; the status
+ * defaults to 302 as in Express. Later wrappers (the flash save below) wrap this one.
+ */
+function plainRedirects(req, res, next) {
+  res.redirect = function plainRedirect(statusOrUrl, maybeUrl) {
+    const [status, url] = typeof statusOrUrl === 'number' ? [statusOrUrl, maybeUrl] : [302, statusOrUrl];
+    this.location(url);
+    this.status(status);
+    this.set('Content-Length', '0');
+    this.end();
+  };
+  next();
+}
+
 // ---------------------------------------------------------------------------------
 // Router discovery
 
@@ -350,6 +366,9 @@ export async function createApp() {
     next();
   });
   app.use(renderPageMiddleware);
+  // Redirects carry no body. Express's own ("See Other. Redirecting to /login", or its
+  // HTML twin) names the framework to anyone looking; browsers only read Location.
+  app.use(plainRedirects);
 
   // 2. Request logging. URLs are scrubbed of query strings and token-like segments
   //    (privacy, §15); the ALB health probe is not logged (one line per 10 s per target).
