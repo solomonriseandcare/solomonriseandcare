@@ -321,15 +321,19 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
   });
 });
 
-describe('top bar logo (§6.5)', () => {
-  test('the white icon sits beside the site name, and the file exists', async () => {
+describe('top bar logo (§6.5, final polish D12)', () => {
+  test('the full white logo, named by its alt text, and the file exists', async () => {
     const doc = await page('/about');
     const logo = doc.querySelector('header .site-top__logo');
-    const img = logo.querySelector('img[data-cms-key="global.brand.logo"]');
-    assert.equal(img.getAttribute('alt'), '', 'decorative: the name beside it is the link text');
-    assert.ok(img.getAttribute('width') && img.getAttribute('height'));
-    assert.ok(existsSync(join(ROOT_DIR, 'public', img.getAttribute('src'))), `${img.getAttribute('src')} is served`);
-    assert.match(logo.text, /SRCA\s+Solomon Rise & Care Association/);
+    const img = logo.querySelector('img.site-top__full');
+    assert.ok(img, 'the full logo (brand guide: "use the full logo in the header")');
+    assert.equal(img.getAttribute('alt'), 'Solomon Rise & Care Association', 'the link’s name');
+    assert.equal(img.getAttribute('width'), '568');
+    assert.equal(img.getAttribute('height'), '170');
+    const src = img.getAttribute('src').replace(/\?v=[0-9a-f]+$/, '');
+    assert.equal(src, '/brand/v1/logo-full-white.svg');
+    assert.ok(existsSync(join(ROOT_DIR, 'public', src)), `${src} is served`);
+    assert.equal(logo.text.trim(), '', 'no second copy of the name');
   });
 });
 

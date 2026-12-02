@@ -23,12 +23,21 @@
     <%# §6.5: the white icon on the dark bar, then the name as real text, which is
         also the link's accessible name (the icon is decorative). Not lazy: it is the
         first thing on every page, and lazy images in view still wait for layout. -%>
+    <%# The brand guide: "use the full logo in the header" (final polish D12), the white
+        version on the Deep Ocean bar, at least 180 px wide; its name is the link's
+        accessible name. A logo the owner chose in Website (a library picture) keeps the
+        old arrangement: that picture beside the name as real text. -%>
+<% const chosenLogo = cms.value('global.brand.logo'); -%>
     <a class="site-top__logo" href="/">
+<% if (chosenLogo?.mediaId) { -%>
       <%- cms.img('global.brand.logo', { attrs: { class: 'site-top__mark', loading: 'eager' } }) %>
       <span class="site-top__names">
         <%- cms.text('global.brand.short_name', { attrs: { class: 'site-top__wordmark' } }) %>
         <%- cms.text('global.brand.full_name', { attrs: { class: 'site-top__fullname' } }) %>
       </span>
+<% } else { -%>
+      <img class="site-top__full" src="<%= asset('/brand/v1/logo-full-white.svg') %>" alt="<%= cms.value('global.brand.full_name') %>" width="568" height="170"<%- cms.marks('global.brand.logo') || ' data-cms-key="global.brand.logo"' %>>
+<% } -%>
     </a>
     <%- cms.text('global.nav.menu_button', { tag: 'a', attrs: { class: 'site-top__menu', href: '#site-nav', 'data-nav-open-link': true } }) %>
     <%- cms.text('global.nav.menu_button', { tag: 'button', attrs: { class: 'site-top__menu', type: 'button', hidden: true, 'aria-expanded': 'false', 'aria-controls': 'site-nav', 'data-nav-open': true } }) %>

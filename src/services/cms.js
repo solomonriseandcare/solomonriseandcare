@@ -1395,7 +1395,7 @@ export async function syncRegistry() {
       // code's defaults, once, so an edit made on the live site is not lost.
       const fixed = LIST_FROM_FIXED_BLOCKS[l.key] ?? [];
       for (const [i, values] of l.defaultItems.entries()) {
-        const fromBlocks = fixed[i] ? await publishedFixedValues(trx, l, fixed[i]) : {};
+        const fromBlocks = fixed[i] ? await publishedFixedValues(trx, l, fixed[i], values) : {};
         await createItem(trx, l, created.id, { ...values, ...fromBlocks }, { status: 'published', userId: null, changeNote: STARTING_NOTE });
         itemsInserted += 1;
       }
@@ -1447,7 +1447,7 @@ const LIST_FROM_FIXED_BLOCKS = Object.freeze({
  * list's default. Images keep a library photo (with its description and framing), or
  * the committed picture when the block still shows its illustration.
  */
-async function publishedFixedValues(trx, list, prefix) {
+async function publishedFixedValues(trx, list, prefix, defaults = {}) {
   const rows = await trx('content_blocks as b')
     .join('content_versions as v', 'v.id', 'b.published_version_id')
     .whereIn(
@@ -1463,7 +1463,9 @@ async function publishedFixedValues(trx, list, prefix) {
       const decl = REGISTRY_BY_KEY.get(row.key);
       out[f.name] = row.media_id
         ? { mediaId: row.media_id, alt: row.alt_text, decorative: row.decorative, focalX: row.focal_x, focalY: row.focal_y }
-        : { src: decl?.default?.src ?? null, alt: row.alt_text ?? decl?.default?.alt ?? '', decorative: row.decorative };
+        : // The block still shows its committed picture: the same file the list's default
+          // item names (kept even once about.js stops declaring the fixed blocks).
+          { src: decl?.default?.src ?? defaults[f.name]?.src ?? null, alt: row.alt_text ?? decl?.default?.alt ?? defaults[f.name]?.alt ?? '', decorative: row.decorative };
     } else {
       out[f.name] = row.text_value ?? '';
     }

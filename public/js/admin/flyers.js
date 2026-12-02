@@ -73,6 +73,13 @@ export function drawFlyer(canvas, o) {
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext('2d');
+  // The words drawn, kept on the canvas for checking (the e2e reads the as-of date).
+  const drawn = [];
+  const text = (t, x, y) => {
+    drawn.push(String(t));
+    ctx.fillText(String(t), x, y);
+  };
+  canvas.flyerTexts = drawn;
   ctx.fillStyle = COLORS.ocean;
   ctx.fillRect(0, 0, W, H);
   const wide = o.size === 'link';
@@ -114,7 +121,7 @@ export function drawFlyer(canvas, o) {
     y += Math.max(0, Math.round((room - block) / 2));
   }
   for (const line of lines) {
-    ctx.fillText(line, col.x, y);
+    text(line, col.x, y);
     y += Math.round(headSize * 1.18);
   }
   y += Math.round(headSize * 0.25);
@@ -127,18 +134,18 @@ export function drawFlyer(canvas, o) {
     const numSize = Math.round(headSize * (wide ? 1.35 : 1.7));
     ctx.fillStyle = COLORS.white;
     ctx.font = `700 ${numSize}px ${FONT}`;
-    ctx.fillText(String(o.figure.value), col.x, y);
+    text(String(o.figure.value), col.x, y);
     y += Math.round(numSize * 1.08);
     const labelSize = Math.round(headSize * 0.5);
     ctx.fillStyle = COLORS.mist;
     ctx.font = `600 ${labelSize}px ${FONT}`;
     for (const line of wrap(ctx, o.figure.label, col.w, 2)) {
-      ctx.fillText(line, col.x, y);
+      text(line, col.x, y);
       y += Math.round(labelSize * 1.25);
     }
     if (o.figure.asOfLine) {
       ctx.font = `400 ${Math.round(labelSize * 0.85)}px ${FONT}`;
-      ctx.fillText(o.figure.asOfLine, col.x, y);
+      text(o.figure.asOfLine, col.x, y);
     }
   }
 
@@ -147,7 +154,7 @@ export function drawFlyer(canvas, o) {
   ctx.fillStyle = COLORS.mist;
   ctx.font = `600 ${addrSize}px ${FONT}`;
   ctx.textBaseline = 'alphabetic';
-  ctx.fillText(o.address, col.x, col.y + col.h);
+  text(o.address, col.x, col.y + col.h);
   if (o.qr) {
     const q = Math.round(Math.min(W, H) * (wide ? 0.26 : 0.2));
     const qx = (wide && o.photo ? col.x + col.w : W - pad) - q;

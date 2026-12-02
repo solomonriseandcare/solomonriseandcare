@@ -40,7 +40,7 @@
     <%- cms.text('share.flyers.intro', { tag: 'p' }) %>
     <ul class="share-flyers">
 <% for (const [size, nameKey, downloadKey] of FLYERS) { const f = share.flyers[size]; -%>
-      <li class="share-flyer share-flyer--<%= size %>">
+      <li class="share-flyer share-flyer--<%= size %>"<%- cms.source('share_kit', size) %>>
         <img class="share-flyer__img" src="<%= f.src %>" alt="<%= alt %>" width="<%= f.width %>" height="<%= f.height %>" loading="lazy" decoding="async">
         <%- cms.text(nameKey, { tag: 'p', attrs: { class: 'share-flyer__name' } }) %>
         <%- cms.text(downloadKey, { tag: 'a', attrs: { class: 'button button--primary', href: f.src, download: `srca-flyer-${size}.png` } }) %>

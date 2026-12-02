@@ -43,7 +43,7 @@
 <% for (const b of share.buttons.filter((x) => x.flyer)) { const vars = { platform: label(b.platform) }; -%>
     <template data-share-template="<%= b.platform %>">
       <%- cms.text('global.share.dialog_title', { tag: 'h2', vars, attrs: { id: 'share-dialog-title', class: 'share-dialog__title', tabindex: '-1' } }) %>
-      <img class="share-dialog__flyer" src="<%= b.flyer.src %>" alt="<%= cms.value('share.flyers.alt', { vars: { headline: cms.value('share.flyers.headline') } }) %>" width="<%= b.flyer.width %>" height="<%= b.flyer.height %>">
+      <img class="share-dialog__flyer" src="<%= b.flyer.src %>" alt="<%= cms.value('share.flyers.alt', { vars: { headline: cms.value('share.flyers.headline') } }) %>" width="<%= b.flyer.width %>" height="<%= b.flyer.height %>" loading="lazy" decoding="async">
       <%- cms.text('global.share.dialog_steps', { tag: 'p', vars }) %>
       <%- cms.text('global.share.apps_note', { tag: 'p', attrs: { class: 'share-dialog__note' } }) %>
       <p class="share-dialog__actions">

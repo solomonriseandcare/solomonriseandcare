@@ -195,9 +195,11 @@ describe('layouts (D12, F9)', () => {
     });
   }
 
-  test('the empty share partial adds nothing to the footer yet', async () => {
+  // Foundation request 10 (web, R41): the share section now renders between the
+  // call-to-action band and the small links.
+  test('the share section sits between the call-to-action band and the small links', async () => {
     const doc = parse((await request.get('/about').expect(200)).text);
     const footer = doc.querySelector('footer.site-footer');
-    assert.equal(footer.childNodes.filter((n) => n.nodeType === 1).map((n) => n.getAttribute('class')).join(' | '), 'site-footer__cta | site-footer__base');
+    assert.equal(footer.childNodes.filter((n) => n.nodeType === 1).map((n) => n.getAttribute('class')).join(' | '), 'site-footer__cta | site-footer__share share | site-footer__base');
   });
 });

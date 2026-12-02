@@ -435,6 +435,21 @@ input[type='date']:focus-within {
   height: 32px;
 }
 
+/* The full white logo (brand guide: the full logo in the header), at least 180 px
+   wide at every width: 54 px tall is 180 px wide. */
+.site-top__full {
+  display: block;
+  flex: none;
+  width: auto;
+  height: 54px;
+}
+
+@media (min-width: 761px) {
+  .site-top__full {
+    height: 56px;
+  }
+}
+
 .site-top__names {
   display: inline-flex;
   align-items: baseline;
@@ -2525,6 +2540,10 @@ a.pill.impact-chip {
   }
 }
 
+.impact-figures--light .impact-figure__asof {
+  color: var(--muted);
+}
+
 @media (max-width: 640px) {
   .impact-figures__list {
     grid-template-columns: 1fr;
@@ -3157,7 +3176,7 @@ a.pill.impact-chip {
   min-height: 44px;
   min-width: min(100%, 24rem);
   padding: 8px 12px;
-  border: 1px solid var(--input-line);
+  border: 1px solid var(--muted);
   border-radius: 8px;
   font: inherit;
 }
