@@ -11,7 +11,9 @@
 //      sneaks in) and pins keep the 2-decimal public point;
 //   4. public pages' CSP names no third-party host (map tiles are for /admin and
 //      /field/ only);
-//   5. a field story shows its title and body, never its about_name.
+//   5. a field story shows its title and body, never its about_name;
+//   6. the staff-only "Where does this number come from?" links under public figures
+//      lead to admin pages that answer (they catch a moved Numbers or entry page).
 
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -156,10 +158,30 @@ before(async () => {
 });
 
 test('no database view reads an exact point, an address, GPS or a story’s about_name', async () => {
-  const rows = await db('information_schema.view_column_usage')
-    .where({ table_schema: 'public' })
-    .whereIn('table_name', Object.keys(STAFF_ONLY_COLUMNS))
-    .select('view_name', 'table_name', 'column_name');
+  // Read from pg_depend, not information_schema.view_column_usage: that view lists only
+  // columns of tables the current role owns, and the app's role (srca_app) owns none,
+  // so it would always answer "nothing" and the check would pass whatever the views read.
+  const { rows } = await db.raw(
+    `select distinct v.relname as view_name, t.relname as table_name, a.attname as column_name
+       from pg_depend d
+       join pg_rewrite rw on rw.oid = d.objid
+       join pg_class v on v.oid = rw.ev_class
+       join pg_namespace n on n.oid = v.relnamespace
+       join pg_class t on t.oid = d.refobjid
+       join pg_attribute a on a.attrelid = t.oid and a.attnum = d.refobjsubid
+      where d.classid = 'pg_rewrite'::regclass
+        and d.refclassid = 'pg_class'::regclass
+        and v.relkind in ('v', 'm')
+        and n.nspname = 'public'
+        and v.oid <> t.oid
+        and t.relname = any(?)`,
+    [Object.keys(STAFF_ONLY_COLUMNS)],
+  );
+  // The catalog is really read: the goal view reads the project's goal and status.
+  const reads = new Set(rows.map((r) => `${r.view_name}:${r.table_name}.${r.column_name}`));
+  for (const known of ['v_project_goal_progress:projects.goal_target', 'v_project_goal_progress:projects.is_published', 'v_media_public_usable:media.kind']) {
+    assert.ok(reads.has(known), `the dependency query sees ${known}`);
+  }
   const bad = rows.filter((r) => STAFF_ONLY_COLUMNS[r.table_name].includes(r.column_name)).map((r) => `${r.view_name} reads ${r.table_name}.${r.column_name}`);
   assert.deepEqual(bad, []);
 });
@@ -270,4 +292,23 @@ test('a field story shows its title and body, never the name it is about', async
   } finally {
     await db('consent_records').where({ id: ctx.story.consentId }).update({ allows_name: false, subject_name: null });
   }
+});
+
+test('as staff, every "Where does this number come from?" link under a public figure answers', async () => {
+  const { cookie } = await signedInCookie(['admin']);
+  const paths = ['/about/impact', '/our-work/education', '/our-work/basic-needs', '/our-work/job-creation', ...ctx.pages.map((p) => p.path).filter((p) => /^\/(projects|our-businesses)\//.test(p))];
+  const hrefs = new Set();
+  for (const p of paths) {
+    const res = await get(p, cookie).expect(200);
+    for (const a of parse(res.text).querySelectorAll('.figure__source a')) hrefs.add(a.getAttribute('href'));
+  }
+  assert.ok([...hrefs].some((h) => h.startsWith('/admin/projects/numbers/')), 'figures link to their sources');
+  const broken = [];
+  for (const href of hrefs) {
+    let res = await get(href, cookie);
+    // A moved page may answer with a redirect to its new admin address; that address must answer.
+    if (res.status >= 300 && res.status < 400 && res.headers.location?.startsWith('/admin')) res = await get(res.headers.location, cookie);
+    if (res.status !== 200) broken.push(`${href}: ${res.status}`);
+  }
+  assert.deepEqual(broken, []);
 });
