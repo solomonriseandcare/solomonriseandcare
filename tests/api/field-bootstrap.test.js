@@ -447,6 +447,24 @@ describe('redesign additions (bootstrap superset)', () => {
     assert.ok(!Number.isNaN(Date.parse(body.user.prefs.updatedAt)));
   });
 
+  test('caps: a project\'s approved entries and the worker\'s finished ones stop at 50; waiting and sent-back ones never do', async () => {
+    const busy = await signedInCookie(['field']);
+    const big = await project({ members: [busy, colleague] });
+    for (let i = 0; i < 52; i += 1) await entryRow(big.id, colleague, { reviewer: admin, visitOffset: -1 - i });
+    for (let i = 0; i < 53; i += 1) await entryRow(big.id, busy, { status: 'pending_review', visitOffset: -1 - i });
+    for (let i = 0; i < 51; i += 1) await entryRow(big.id, busy, { status: 'rejected', visitOffset: -1 - i });
+    const { body } = await get(busy.cookie).expect(200);
+    const mine = body.entries.filter((e) => e.mine);
+    assert.equal(mine.filter((e) => e.status === 'pending_review').length, 53);
+    assert.equal(mine.filter((e) => e.status === 'rejected').length, 50);
+    assert.equal(body.olderOwnEntries, true);
+    assert.equal(body.entries.filter((e) => !e.mine && e.status === 'approved').length, 50);
+    assert.equal(body.projects.find((p) => p.id === big.id).olderEntries, true);
+    // The newest are kept.
+    const approved = body.entries.filter((e) => !e.mine).map((e) => e.visitDate).sort();
+    assert.equal(approved[0], addDays(today, -50));
+  });
+
   test('a field user not on the project never gets its exact point or address', async () => {
     const stranger = await signedInCookie(['field']);
     await project({ members: [stranger] });
