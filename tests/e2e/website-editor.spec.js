@@ -1,6 +1,8 @@
 // The Website screen (brief §2.4; DECISIONS "Website editor"), as the owner uses it:
-// a part of the page is outlined with its name on hover; clicking it opens the whole
-// part in the panel; typing updates the page and the "unpublished changes" count;
+// a part of the page (one block: a heading, a paragraph, a picture; or one list;
+// amendment I1) is outlined with its name on hover; clicking it opens that one part in
+// the panel, with its section's other parts folded under it; typing updates the page
+// and the "unpublished changes" count;
 // Preview shows the page at laptop and phone widths; About's partners are added in
 // their list and published; Donate's Give online address is set and published. The
 // public side is read in a separate visitor context.
@@ -37,7 +39,7 @@ async function visitor(browser, baseURL, path, fn) {
   }
 }
 
-test('parts are outlined and open whole; typing updates the page and the count; Preview at phone width', async ({ browser, baseURL }) => {
+test('one part at a time is outlined and opened; typing updates the page and the count; Preview at phone width', async ({ browser, baseURL }) => {
   const admin = await staffSession(browser, 'admin', { baseURL });
   const { page } = admin;
   const errors = [];
@@ -47,15 +49,33 @@ test('parts are outlined and open whole; typing updates the page and the count; 
     const frame = await editorFrame(page);
     await expect(page.locator('[data-editor-unpublished]')).toHaveText('Up to date');
 
-    // Hover: one box over the whole part, with its name.
-    await frame.locator('[data-cms-key="about.mission.body"]').hover();
+    // Hover: one box over that block only (not its whole section), with its name.
+    const body = frame.locator('[data-cms-key="about.mission.body"]');
+    await body.hover();
     await expect(frame.locator('.cms-part-box--hover .cms-part-box__tag')).toHaveText('Edit: Our mission');
+    const [boxH, bodyH] = await Promise.all([
+      frame.locator('.cms-part-box--hover').evaluate((el) => el.getBoundingClientRect().height),
+      body.evaluate((el) => el.getBoundingClientRect().height),
+    ]);
+    expect(boxH).toBeLessThan(bodyH + 20);
+    await frame.locator('[data-cms-key="about.mission.heading"]').hover();
+    await expect(frame.locator('.cms-part-box--hover .cms-part-box__tag')).toHaveText('Edit: Section heading');
 
-    // Click: the part opens with all its fields; the clicked one has focus.
+    // Click: that one field opens, focused, with its section as context and the
+    // section's other parts folded under it.
     await frame.locator('[data-cms-key="about.mission.heading"]').click();
     const panel = page.locator('[data-editor-panel]');
+    await expect(panel.locator('h2.web-panel__title')).toHaveText('Section heading');
+    await expect(panel.locator('.web-panel__where')).toContainText('Part of “Our mission”');
+    await expect(panel.locator('[data-field]')).toHaveCount(1);
+    const others = panel.locator('details.section-others');
+    await expect(others).not.toHaveAttribute('open', '');
+    await others.locator('summary').click();
+    await others.getByRole('button', { name: 'Our mission', exact: true }).click();
     await expect(panel.locator('h2.web-panel__title')).toHaveText('Our mission');
-    await expect(panel.locator('[data-field]')).not.toHaveCount(1);
+    await expect(panel.locator('[data-field="about.mission.body"]')).toHaveCount(1);
+    await frame.locator('[data-cms-key="about.mission.heading"]').click();
+    await expect(panel.locator('h2.web-panel__title')).toHaveText('Section heading');
     const heading = panel.locator('[data-field="about.mission.heading"]').getByLabel('Text', { exact: true });
     await expect(heading).toBeFocused();
     await heading.fill('Our mission today');
@@ -139,7 +159,7 @@ test('Donate’s Give online: set the address, publish, the button appears; empt
     const frame = await editorFrame(page);
     await frame.locator('.giving-note .cms-badge--hidden').click();
     const panel = page.locator('[data-editor-panel]');
-    await expect(panel.locator('h2.web-panel__title')).toHaveText('How giving works');
+    await expect(panel.locator('h2.web-panel__title')).toHaveText('Address the “Give online” button opens');
     const address = panel.locator('[data-field="donate.give_online.link"]').getByLabel('Text', { exact: true });
     await address.fill('http://not-secure.example.org');
     await expect(panel.locator('[data-field="donate.give_online.link"] .editor-status')).toContainText('https://');

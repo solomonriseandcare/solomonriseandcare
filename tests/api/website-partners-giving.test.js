@@ -98,7 +98,20 @@ describe('the editor’s rules for the two new fields', () => {
     assert.equal(summary.body.published, 1);
     assert.equal((await page('/get-involved/donate')).querySelector('.giving-note a.button'), null, 'empty = no button');
     const edit = await page('/get-involved/donate?edit=1', cookie);
-    assert.ok(edit.querySelector('.giving-note .cms-badge--hidden'), 'the editor still shows where the button goes');
+    assert.ok(edit.querySelector('.giving-note .cms-badge--hidden[data-cms-part="block:donate.give_online.link"]'), 'the editor still shows where the button goes, as the address’s own part');
+
+    // Once set, the address stays clickable in the editor (the button's words are their
+    // own part); visitors and Preview see only the button.
+    await put('donate.give_online.link', 'https://give.example.org/again').expect(200);
+    const setEdit = await page('/get-involved/donate?edit=1', cookie);
+    const stand = setEdit.querySelector('.giving-note [data-cms-part="block:donate.give_online.link"]');
+    assert.ok(stand, 'the address is a part of its own in the editor');
+    assert.match(stand.text, /give\.example\.org\/again/);
+    assert.ok(setEdit.querySelector('.giving-note a.button [data-cms-part="block:donate.give_online.label"]'), 'the button’s words are another part');
+    const preview = await page('/get-involved/donate?preview=1&ribbon=0', cookie);
+    assert.equal(preview.querySelector('.giving-note .cms-badge--hidden'), null, 'Preview looks as visitors will see it');
+    assert.equal(preview.querySelector('.giving-note a.button').getAttribute('href'), 'https://give.example.org/again');
+    await put('donate.give_online.link', '').expect(200);
   });
 
   test('the partners section is hidden from visitors while empty, shown in the editor', async () => {

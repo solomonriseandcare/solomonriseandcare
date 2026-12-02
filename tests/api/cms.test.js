@@ -521,14 +521,14 @@ describe('drafts, modes and the cache', () => {
     assert.equal(ed.mode, 'edit');
     assert.equal(
       ed.text('accessibility.hero.intro'),
-      '<span data-cms-key="accessibility.hero.intro" data-cms-draft data-cms-part="section:Accessibility|Top of page" data-cms-part-label="Top of page" data-cms-type="text" data-cms-label="Introduction under the main heading">A draft intro<span class="cms-badge cms-badge--draft">Draft</span></span>',
+      '<span data-cms-key="accessibility.hero.intro" data-cms-draft data-cms-part="block:accessibility.hero.intro" data-cms-part-label="Introduction under the main heading" data-cms-part-section="Accessibility|Top of page" data-cms-type="text" data-cms-label="Introduction under the main heading">A draft intro<span class="cms-badge cms-badge--draft">Draft</span></span>',
     );
     assert.equal(ed.draftsShown(), 1);
 
     // A viewer may look at the editor but not edit: drafts, no editing markup.
     const pv = await helpers({ user: { id: viewer.id, roles: ['viewer'] }, query: { edit: '1' } });
     assert.equal(pv.mode, 'preview');
-    assert.equal(pv.text('accessibility.hero.intro'), '<span data-cms-key="accessibility.hero.intro" data-cms-draft data-cms-part="section:Accessibility|Top of page" data-cms-part-label="Top of page">A draft intro</span>');
+    assert.equal(pv.text('accessibility.hero.intro'), '<span data-cms-key="accessibility.hero.intro" data-cms-draft data-cms-part="block:accessibility.hero.intro" data-cms-part-label="Introduction under the main heading" data-cms-part-section="Accessibility|Top of page">A draft intro</span>');
 
     // Visitors cannot switch modes with the query string.
     assert.equal((await helpers({ query: { edit: '1', preview: '1' } })).mode, 'public');

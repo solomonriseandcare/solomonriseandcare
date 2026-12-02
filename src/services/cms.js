@@ -602,26 +602,28 @@ function staticVariants(src) {
 }
 
 /**
+ * The Website editor part a key belongs to (brief §2.4 "a heading, a paragraph block,
+ * a list, a picture"; amendment I1): one block (`block:<key>`, named by its own label,
+ * with its registry page and section as context), or, for a list item's field or a
+ * list's empty sentence, the whole list (`list:<key>`).
+ * @param {string} key
+ * @returns {{id: string, label: string, section: string|null}} section: "<page>|<section>"
+ */
+export function partOf(key) {
+  const m = LIST_ITEM_KEY.exec(key);
+  const list = (m && LISTS_BY_KEY.get(m[1])) ?? EMPTY_KEY_LIST.get(key);
+  if (list) return { id: `list:${list.key}`, label: list.label, section: null };
+  const d = declarationFor(key);
+  return { id: `block:${key}`, label: d.label, section: `${d.page}|${d.section}` };
+}
+const EMPTY_KEY_LIST = new Map(LISTS.filter((l) => l.emptyKey).map((l) => [l.emptyKey, l]));
+
+/**
  * Build the per-request CMS helpers exposed to every view as `cms` (§8.2). Reads the
  * snapshot cmsLocals put on the request; errors raised before cmsLocals ran fall back
  * to the last cached snapshot, then to the registry defaults.
  * @param {import('express').Request|null} req
  */
-/**
- * The editor part a key belongs to: its list (an item's field, or the list's empty
- * sentence), else its registry page and section.
- * @param {string} key
- * @returns {{id: string, label: string}}
- */
-export function partOf(key) {
-  const m = LIST_ITEM_KEY.exec(key);
-  const list = (m && LISTS_BY_KEY.get(m[1])) ?? EMPTY_KEY_LIST.get(key);
-  if (list) return { id: `list:${list.key}`, label: list.label };
-  const d = declarationFor(key);
-  return { id: `section:${d.page}|${d.section}`, label: d.section };
-}
-const EMPTY_KEY_LIST = new Map(LISTS.filter((l) => l.emptyKey).map((l) => [l.emptyKey, l]));
-
 export function helpersFor(req) {
   const mode = cmsMode(req);
   const editing = mode === 'edit';
@@ -716,12 +718,14 @@ export function helpersFor(req) {
     const out = { 'data-cms-key': key };
     if (r.isPlaceholder) out['data-cms-placeholder'] = true;
     if (r.isDraft) out['data-cms-draft'] = true;
-    // Website editor parts (DECISIONS "Website editor"): one part = one registry
-    // section or one list. Edit and preview only, so public pages are unchanged.
+    // Website editor parts (amendment I1): one part = one block or one list, with the
+    // block's registry section as context. Edit and preview only, so public pages are
+    // unchanged.
     if (showDrafts) {
       const part = partOf(key);
       out['data-cms-part'] = part.id;
       out['data-cms-part-label'] = part.label;
+      if (part.section) out['data-cms-part-section'] = part.section;
     }
     if (editing) {
       out['data-cms-type'] = r.decl.type;
@@ -936,6 +940,17 @@ export function helpersFor(req) {
      */
     source(type, id) {
       return ` data-cms-source="${escapeHtml(`${type}:${id}`)}"`;
+    },
+
+    /**
+     * The editor markers of a block as attributes, for an edit-mode stand-in that is
+     * not the block's own rendering (Donate's "Give online" address, which is an href
+     * rather than words on the page). '' for visitors.
+     * @param {string} key
+     */
+    marks(key) {
+      if (!showDrafts) return '';
+      return renderAttrs(markers(key, resolve(key, undefined, { counts: false })));
     },
   };
 }

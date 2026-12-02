@@ -1,10 +1,12 @@
 // The Website editor's overlay (brief §2.4; DECISIONS "Website editor"; amendment I1):
 // attached by editor.js to the page in the editor's frame (/{path}?edit=1). The page is
-// edited in PARTS, never word by word: one part = one section of the page (a heading
-// with its paragraph and picture, as the page module declares it) or one list. The
-// server marks every editable element with its part (data-cms-part, cms.js, edit and
-// preview only). Hovering or focusing any element of a part outlines the whole part
-// with one box and its name; clicking it, or Enter, opens it in the side panel.
+// edited in PARTS, never word by word (amendment I1, as admin-prototype.html draws
+// it): one part = one block (a heading, a paragraph block, a picture, a button's
+// words) or one list. The server marks every editable element with its part
+// (data-cms-part, its name data-cms-part-label and, for a block, its registry section
+// data-cms-part-section; cms.js, edit and preview only). Hovering or focusing a part
+// outlines it with one box and its name; clicking it, or Enter, opens it in the side
+// panel.
 //
 // Parts worked out from data (the map tour, project cards, figures: data-cms-source)
 // carry a "From projects" badge and open a note saying where they are changed.
@@ -17,8 +19,10 @@
 const EDITABLE = '[data-cms-part], [data-cms-source]';
 const FOCUSABLE = 'a[href], button, input, select, textarea, summary, iframe, [contenteditable]';
 const RIBBON_TEXT = 'Draft: this preview shows changes that are not published yet';
-const DOCUMENTS_PART = 'section:Accountability|Reports and documents';
-const CHROME_PREFIX = 'section:Everywhere|';
+// Accountability's documents (records, not CMS blocks) open the documents panel.
+export const DOCUMENTS_PART = 'documents';
+export const DOCUMENTS_SECTION = 'Accountability|Reports and documents';
+const CHROME_SECTION = 'Everywhere|';
 
 /** Where a source type is changed, for its badge ("From projects"). */
 export function fromLabel(type) {
@@ -32,7 +36,7 @@ export function fromLabel(type) {
  * @param {HTMLIFrameElement} frame
  * @param {{
  *   cssHref: string,
- *   onSelect: (info: {part: string, label: string, key: string|null, source: string|null, el: Element}) => void,
+ *   onSelect: (info: {part: string, label: string, key: string|null, source: string|null, section: string|null, el: Element}) => void,
  *   onBlockedLink?: (href: string) => void,
  *   onEscape?: () => void,
  *   chromeOnly?: boolean,
@@ -59,13 +63,20 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
     const source = el.getAttribute('data-cms-source');
     const key = el.getAttribute('data-cms-key');
     if (el.hasAttribute('data-cms-part') && !(source && !key)) {
-      return { part: el.getAttribute('data-cms-part'), label: el.getAttribute('data-cms-part-label') || 'Part of the page', key, source: null };
+      return {
+        part: el.getAttribute('data-cms-part'),
+        label: el.getAttribute('data-cms-part-label') || 'Part of the page',
+        key,
+        source: null,
+        section: el.getAttribute('data-cms-part-section') || null,
+      };
     }
     const [type] = String(source).split(':');
-    if (type === 'document') return { part: DOCUMENTS_PART, label: 'Reports and documents', key: null, source };
-    return { part: `source:${source}`, label: fromLabel(type), key: null, source };
+    if (type === 'document') return { part: DOCUMENTS_PART, label: 'Reports and documents', key: null, source, section: DOCUMENTS_SECTION };
+    return { part: `source:${source}`, label: fromLabel(type), key: null, source, section: null };
   }
-  const usable = (info) => !chromeOnly || info.part.startsWith(CHROME_PREFIX);
+  // Header & footer: only the parts that are on every page.
+  const usable = (info) => !chromeOnly || String(info.section ?? '').startsWith(CHROME_SECTION);
 
   // The innermost editable element wins (template words inside a project card stay
   // editable as page text; the card around them is "From projects").
@@ -86,9 +97,8 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
 
   function elementsOf(part) {
     if (part.startsWith('source:')) return [...doc.querySelectorAll(`[data-cms-source="${esc(part.slice(7))}"]`)];
-    const keyed = [...doc.querySelectorAll(`[data-cms-part="${esc(part)}"]`)];
-    if (part === DOCUMENTS_PART) keyed.push(...doc.querySelectorAll('[data-cms-source^="document:"]'));
-    return keyed;
+    if (part === DOCUMENTS_PART) return [...doc.querySelectorAll('[data-cms-source^="document:"]')];
+    return [...doc.querySelectorAll(`[data-cms-part="${esc(part)}"]`)];
   }
 
   // ---- parts and one Tab stop each
@@ -135,7 +145,17 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
   const hoverBox = makeBox('cms-part-box--hover');
   const selectedBox = makeBox('cms-part-box--selected');
   let hovered = null;
+  let hoveredEl = null;
   let selected = null;
+  let selectedEl = null;
+
+  // A block shown in two places (the same words in the footer and on Contact) is
+  // outlined where it is pointed at, not as one box over the whole page.
+  const ownRect = (el) => {
+    if (!el?.isConnected || !visible(el)) return null;
+    const r = el.getBoundingClientRect();
+    return { top: r.top + win.scrollY, left: r.left + win.scrollX, width: r.width, height: r.height };
+  };
 
   function unionRect(part) {
     let top = Infinity;
@@ -153,9 +173,9 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
     return top === Infinity ? null : { top: top + win.scrollY, left: left + win.scrollX, width: right - left, height: bottom - top };
   }
 
-  function place(box, part) {
+  function place(box, part, el = null) {
     const p = part && parts.get(part);
-    const r = p ? unionRect(part) : null;
+    const r = p ? ((part.startsWith('block:') && ownRect(el)) || unionRect(part)) : null;
     if (!r) {
       box.hidden = true;
       return;
@@ -214,8 +234,8 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
     if (raf) return;
     raf = win.requestAnimationFrame(() => {
       raf = 0;
-      place(hoverBox, hovered);
-      place(selectedBox, selected);
+      place(hoverBox, hovered, hoveredEl);
+      place(selectedBox, selected, selectedEl);
       placeBadges();
     });
   };
@@ -224,27 +244,30 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
   win.addEventListener('load', redraw);
   redraw();
 
-  function setHover(part) {
-    if (hovered === part) return;
+  function setHover(part, el = null) {
+    if (hovered === part && hoveredEl === el) return;
     hovered = part;
-    place(hoverBox, part);
+    hoveredEl = el;
+    place(hoverBox, part, el);
   }
 
   function choose(el) {
     const info = partInfo(el);
     selected = info.part;
-    place(selectedBox, selected);
+    selectedEl = el;
+    place(selectedBox, selected, el);
     onSelect({ ...info, el });
   }
 
   doc.addEventListener('mouseover', (e) => {
     const el = editableFrom(e.target);
-    setHover(el ? partInfo(el).part : null);
+    setHover(el ? partInfo(el).part : null, el);
   });
   doc.addEventListener('mouseleave', () => setHover(null));
   doc.addEventListener('focusin', (e) => {
     const el = e.target.nodeType === 1 && e.target.matches(EDITABLE) ? e.target : null;
-    setHover(el && usable(partInfo(el)) ? partInfo(el).part : null);
+    const ok = el && usable(partInfo(el));
+    setHover(ok ? partInfo(el).part : null, ok ? el : null);
   });
 
   // Capture phase, ahead of the page's own scripts: while editing, a click chooses a
@@ -333,9 +356,9 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
       return [...parts.keys()].filter((p) => p.startsWith('list:')).map((p) => p.slice(5));
     },
 
-    /** Parts in page order: {part, label, source, keys}. */
+    /** Parts in page order: {part, label, source, section, keys}. */
     parts() {
-      return [...parts.values()].map((p) => ({ part: p.part, label: p.label, source: p.source, keys: [...new Set(p.els.map((e) => e.getAttribute('data-cms-key')).filter(Boolean))] }));
+      return [...parts.values()].map((p) => ({ part: p.part, label: p.label, source: p.source, section: p.section, keys: [...new Set(p.els.map((e) => e.getAttribute('data-cms-key')).filter(Boolean))] }));
     },
 
     /** Is a key drawn visibly on the page (not only read out by screen readers)? */
@@ -401,9 +424,11 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
     selectPart(part) {
       const p = parts.get(part);
       if (!p) return false;
-      (p.first ?? p.els[0]).scrollIntoView({ block: 'center', behavior: 'smooth' });
+      const el = p.first ?? p.els[0];
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
       selected = part;
-      win.setTimeout(() => place(selectedBox, selected), 350);
+      selectedEl = el;
+      win.setTimeout(() => place(selectedBox, selected, selectedEl), 350);
       return true;
     },
 
@@ -411,6 +436,12 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
     partOfKey(key) {
       const el = elementsFor(key)[0];
       return el ? partInfo(el).part : null;
+    },
+
+    /** The registry "<page>|<section>" of a block on this page, or null. */
+    sectionOfKey(key) {
+      const el = elementsFor(key)[0];
+      return el ? partInfo(el).section : null;
     },
 
     /** Put keyboard focus back on a part's Tab stop (after Escape in the panel). */
@@ -421,6 +452,7 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
 
     clearSelection() {
       selected = null;
+      selectedEl = null;
       place(selectedBox, null);
     },
 

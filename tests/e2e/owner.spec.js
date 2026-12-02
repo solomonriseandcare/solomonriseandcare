@@ -1,6 +1,6 @@
 // The owner flow (§8.3, §8.5, §19 phase 4 check, §21.2; brief §2.4): in Website → Home,
-// an admin clicks the top of the page (one part: its headline and picture open
-// together in the panel), changes the headline and the picture, publishes from the
+// an admin clicks the headline (one part: it opens alone in the panel; amendment I1),
+// then the picture, changes both, publishes from the
 // toolbar, sees both on the public page, then brings back the previous version from
 // the field's "More → Earlier versions" and sees the old content again. Everything
 // goes through the real screen a non-technical owner uses.
@@ -41,22 +41,19 @@ async function editorFrame(page) {
   return frame;
 }
 
-/** Click something on the framed page and wait for its part in the side panel. */
+/** Click something on the framed page and wait for that one part in the side panel. */
 async function choose(page, frame, selector) {
-  await frame.locator(selector).first().click();
+  const target = frame.locator(selector).first();
+  const key = await target.getAttribute('data-cms-key');
+  await target.click();
   const panel = page.locator('[data-editor-panel]');
-  await expect(panel.locator('h2.web-panel__title')).toHaveText(/Top of page/);
+  await expect(panel.locator(`[data-field="${key}"]`)).toHaveCount(1);
+  await expect(panel.locator('[data-field]')).toHaveCount(1);
+  await expect(panel.locator('.web-panel__where')).toContainText('Top of page');
   return panel;
 }
 
 const field = (panel, key) => panel.locator(`[data-field="${key}"]`);
-
-/** A long part opens folded, the clicked field open: open another field's fold. */
-async function openField(panel, key) {
-  const fold = panel.locator(`details.section-field__fold:has([data-field="${key}"])`);
-  if ((await fold.count()) && !(await fold.evaluate((d) => d.open))) await fold.locator('summary.section-field__summary').click();
-  return field(panel, key);
-}
 
 /** Publish in the toolbar → the summary → "Publish now"; returns the summary line. */
 async function publishPage(page) {
@@ -169,7 +166,10 @@ async function ownerFlow(browser, baseURL, admin, before) {
   panel = await choose(page, frame, `[data-cms-key="${HEADLINE_KEY}"]`);
   await restorePrevious(page, field(panel, HEADLINE_KEY), user.displayName);
   await expect(field(panel, HEADLINE_KEY).getByLabel('Text', { exact: true })).toHaveValue(before.headline);
-  if (hasHeroImage) await restorePrevious(page, await openField(panel, imageKey), user.displayName);
+  if (hasHeroImage) {
+    panel = await choose(page, frame, HERO_IMAGE);
+    await restorePrevious(page, field(panel, imageKey), user.displayName);
+  }
   // Restoring makes a draft; the site changes only when it is published (§8.5).
   expect((await visitorHome(browser, baseURL)).headline).toBe(NEW_HEADLINE);
   await publishPage(page);

@@ -1225,3 +1225,35 @@ html.cms-editing .cms-from-badge {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* One part in the panel (amendment I1): the section's other parts, folded under it. */
+.section-others {
+  margin-top: 1rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+}
+.section-others__summary {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.section-others__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.section-others__list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+.section-others__list .button--link {
+  min-height: 2.75rem;
+  text-align: left;
+}
+.section-others__note {
+  margin: 0;
+}

@@ -4,8 +4,10 @@
 //   WebsiteEditor  the page in the frame (editor-overlay.js outlines its parts), the
 //                  toolbar ("N unpublished changes", Draft / Live, Preview, Publish)
 //                  and the side panel
-//   SectionEditor  one part of a page in the panel: every text and picture of that
-//                  section, the clicked one focused, updating the page as you type
+//   SectionEditor  one part of a page in the panel (amendment I1: a heading, a
+//                  paragraph block, a picture), updating the page as you type, with
+//                  the other parts of its section folded under it; or, from
+//                  "Everything on this page", a whole section
 //   BlockEditor    the controls for one text or picture: text with a counter,
 //                  formatted text (Bold, Italic, List, Link), a picture (Upload a
 //                  picture, choose one already uploaded, its description, its framing)
@@ -20,7 +22,7 @@
 // authority on every rule; checks here only save the owner a round trip.
 
 import { adminFetch, confirmAction, toast } from './shell.js';
-import { attachOverlay } from './editor-overlay.js';
+import { attachOverlay, DOCUMENTS_PART, DOCUMENTS_SECTION } from './editor-overlay.js';
 import { openMediaPicker, recentPictures } from './media-picker.js';
 import { uploadToLibrary } from './resize.js';
 import { framingPad } from './framing.js';
@@ -484,13 +486,14 @@ class BlockEditor {
   render() {
     const b = this.block;
     const level = this.opts.headingLevel ?? 2;
-    this.headingId = uid('block-heading');
+    // In a one-part panel the panel's own title names the field (opts.titleId).
+    this.headingId = this.opts.titleId ?? uid('block-heading');
     this.statusEl = h('p', { class: 'editor-status', role: 'status' });
     this.metaEl = h('div', { class: 'editor-meta' });
     this.versionsEl = h('div', { class: 'editor-versions', hidden: true });
     const where = b.list ? `${pageLabel(b.page)} · ${b.list.label}` : `${pageLabel(b.page)} · ${b.section}`;
     fill(this.host,
-      h(`h${level}`, { id: this.headingId, class: 'editor-block__title', tabindex: -1, text: b.label }),
+      this.opts.titleId ? null : h(`h${level}`, { id: this.headingId, class: 'editor-block__title', tabindex: -1, text: b.label }),
       this.opts.compact ? null : h('p', { class: 'editor-block__where', text: where }),
       b.help ? h('p', { class: 'field__help', text: b.help }) : null,
       this.metaEl,
@@ -547,7 +550,7 @@ class BlockEditor {
       this.setStatus('Changes undone. This shows the published version again.', 'ok');
       this.opts.onSaved?.(block);
       this.opts.onPreview?.(block.key, previewValue(block, block.current));
-      this.host.querySelector(`#${this.headingId}`)?.focus();
+      document.getElementById(this.headingId)?.focus();
     } catch (err) {
       toast(err.message, { type: 'error' });
     }
@@ -623,7 +626,7 @@ class BlockEditor {
       this.setStatus(`Version ${v.versionNo} copied into your draft.`, 'ok');
       this.opts.onSaved?.(block);
       this.opts.onPreview?.(block.key, previewValue(block, block.current));
-      this.host.querySelector(`#${this.headingId}`)?.focus();
+      document.getElementById(this.headingId)?.focus();
     } catch (err) {
       toast(err.message, { type: 'error' });
     }
@@ -1424,15 +1427,20 @@ class ListEditor {
 }
 
 // ---------------------------------------------------------------------------------
-// SectionEditor: one part of a page in the panel (amendment I1: one part = one block or
-// one list; a "block" here is a registry section: a heading with its paragraph and
-// picture, as the page module declares them)
+// SectionEditor: one part of a page in the panel. Clicking the page opens ONE part
+// (amendment I1, as admin-prototype.html's editPart() does): the clicked block alone,
+// with its section's name as context and the section's other parts folded under it
+// ("Other parts of Our mission"). "Everything on this page" and the words views open a
+// whole registry section instead (long ones folded).
 
 class SectionEditor {
   /**
    * @param {HTMLElement} host
-   * @param {{page: string, section: string, clickedKey?: string|null, overlay?: object|null,
-   *   viewLabel: string, onPreview?: Function, onSaved?: Function, onDocumentsChanged?: Function}} opts
+   * @param {{page: string, section: string, clickedKey?: string|null, single?: boolean,
+   *   documents?: boolean, overlay?: object|null, viewLabel: string, onPreview?: Function,
+   *   onSaved?: Function, onDocumentsChanged?: Function, onOpenKey?: (key: string) => void,
+   *   onOpenDocuments?: () => void}} opts
+   *   single: one part (clickedKey, or the documents panel when documents is true)
    */
   constructor(host, opts) {
     this.host = host;
@@ -1450,6 +1458,7 @@ class SectionEditor {
       fill(this.host, h('p', { class: 'field__error', text: err.message }));
       return;
     }
+    if (this.opts.single) return this.loadOne(data);
     const overlay = this.opts.overlay;
     const shown = [];
     const hidden = [];
@@ -1515,6 +1524,64 @@ class SectionEditor {
       const top = target.getBoundingClientRect().top - panel.getBoundingClientRect().top + panel.scrollTop;
       panel.scrollTop = top + target.offsetHeight > panel.clientHeight ? Math.max(0, top - 16) : 0;
     }
+  }
+
+  /** Where this section is shown: "On every page", "Also on: …" or the view's name. */
+  where(data) {
+    const others = (data.alsoOn ?? []).filter((l) => l !== this.opts.viewLabel);
+    return this.opts.page === 'Everywhere' ? 'On every page' : others.length ? `Also on: ${others.join(', ')}` : this.opts.viewLabel;
+  }
+
+  /** One part: the clicked block (or Accountability's documents), then the others folded. */
+  loadOne(data) {
+    const { section, clickedKey } = this.opts;
+    const block = clickedKey ? data.blocks.find((b) => b.key === clickedKey) : null;
+    const isDocsSection = `${this.opts.page}|${section}` === DOCUMENTS_SECTION;
+    const showDocs = isDocsSection && (this.opts.documents || !block);
+    if (clickedKey && !block) {
+      fill(this.host, h('p', { class: 'field__error', text: 'That part is not on the website any more. Reload the page.' }));
+      return;
+    }
+    const titleId = 'editor-panel-title';
+    this.title = h('h2', { class: 'web-panel__title', id: titleId, tabindex: -1, text: block ? block.label : section });
+    const holder = block ? h('div', { class: 'section-field', 'data-field': block.key }) : null;
+    const docsHost = showDocs ? h('div', { class: 'section-documents' }) : null;
+    const others = data.blocks.filter((b) => b.key !== block?.key);
+    const otherButtons = [
+      ...others.map((b) =>
+        h(
+          'li',
+          {},
+          h('button', { type: 'button', class: 'button button--link', onclick: () => this.opts.onOpenKey?.(b.key) }, b.label),
+          b.hasDraft ? h('span', { class: 'badge badge--waiting', text: 'Unpublished' }) : null,
+          this.opts.overlay && !this.opts.overlay.isShown(b.key) ? h('span', { class: 'field__help section-others__note', text: 'not shown on the page' }) : null,
+        ),
+      ),
+      ...(isDocsSection && !showDocs ? [h('li', {}, h('button', { type: 'button', class: 'button button--link', onclick: () => this.opts.onOpenDocuments?.() }, 'The documents'))] : []),
+    ];
+    fill(this.host,
+      this.title,
+      h('p', { class: 'web-panel__where' }, `Part of “${section}”`, h('span', { class: 'web-panel__where-sep', 'aria-hidden': 'true', text: ' · ' }), h('span', { class: 'visually-hidden', text: ', ' }), this.where(data)),
+      block && DATA.canEdit ? h('p', { class: 'field__help', text: 'The page updates as you type. It fits phones and computers automatically.' }) : null,
+      holder,
+      docsHost,
+      otherButtons.length
+        ? h(
+            'details',
+            { class: 'section-others' },
+            h('summary', { class: 'section-others__summary' }, `Other parts of “${section}”`),
+            h('ul', { class: 'section-others__list' }, otherButtons),
+          )
+        : null,
+    );
+    if (holder) {
+      this.editors.push(new BlockEditor(holder, block, { compact: true, titleId, onPreview: this.opts.onPreview, onSaved: this.opts.onSaved }));
+    }
+    if (docsHost) new DocumentsPanel(docsHost, { canEdit: DATA.canEdit, canPublish: DATA.canPublish, onChange: () => this.opts.onDocumentsChanged?.() });
+    const control = holder?.querySelector('textarea, input:not([type="hidden"]):not(.visually-hidden), [contenteditable="true"], .editor-image__upload');
+    (control ?? this.title).focus({ preventScroll: true });
+    const panel = this.host.closest('.web-panel');
+    if (panel) panel.scrollTop = 0;
   }
 }
 
@@ -1708,12 +1775,49 @@ class WebsiteEditor {
     this.overlay?.markDraft(block.key, block.hasDraft);
   };
 
-  async select({ part, key, source }) {
+  async select({ part, key, source, section }) {
     await flushEditors();
     if (part.startsWith('list:')) return this.showList(part.slice(5));
+    if (part === DOCUMENTS_PART) return this.showPart(DOCUMENTS_SECTION, null, { documents: true });
     if (part.startsWith('source:')) return this.showSource(source);
-    const [page, section] = part.slice('section:'.length).split('|');
-    return this.showSection(page, section, key);
+    return this.showPart(section, key);
+  }
+
+  /**
+   * One part in the panel (amendment I1): a block, or Accountability's documents.
+   * @param {string} where "<registry page>|<section>"
+   * @param {string|null} key
+   */
+  async showPart(where, key, { documents = false } = {}) {
+    const cut = String(where ?? '').indexOf('|');
+    if (cut < 0) return this.showEverything();
+    const page = where.slice(0, cut);
+    const section = where.slice(cut + 1);
+    this.current = { kind: 'part', where, key, documents };
+    const host = h('div', { class: 'web-section' });
+    fill(this.panel, host, this.backToEverything());
+    const editor = new SectionEditor(host, {
+      page,
+      section,
+      clickedKey: key,
+      single: true,
+      documents,
+      overlay: this.overlay,
+      viewLabel: this.view.label,
+      onPreview: this.previewInFrame,
+      onSaved: this.savedInFrame,
+      onDocumentsChanged: () => this.reloadFrame(),
+      onOpenKey: async (k) => {
+        await flushEditors();
+        this.showKey(k);
+      },
+      onOpenDocuments: async () => {
+        await flushEditors();
+        this.overlay?.selectPart(DOCUMENTS_PART);
+        this.showPart(DOCUMENTS_SECTION, null, { documents: true });
+      },
+    });
+    await editor.load();
   }
 
   async showSection(page, section, clickedKey = null) {
@@ -1770,21 +1874,31 @@ class WebsiteEditor {
     }
   }
 
-  showKey(key) {
+  /** Open the part a key belongs to (a publish problem's "Show me", "Other parts of…"). */
+  async showKey(key) {
     const part = this.overlay?.partOfKey(key);
-    if (part) {
-      this.overlay.selectPart(part);
-      if (part.startsWith('list:')) return this.showList(part.slice(5));
-      const [page, section] = part.slice('section:'.length).split('|');
-      return this.showSection(page, section, key);
+    if (part) this.overlay.selectPart(part);
+    else this.overlay?.clearSelection();
+    if (part?.startsWith('list:')) return this.showList(part.slice(5));
+    let where = this.overlay?.sectionOfKey(key) ?? null;
+    if (!where) {
+      // Not drawn on this page (read out by screen readers, shown only sometimes).
+      try {
+        const { block } = await adminFetch(`${API}/blocks/${enc(key)}`);
+        if (block.list) return this.showList(block.list.key);
+        where = `${block.page}|${block.section}`;
+      } catch {
+        return this.showEverything();
+      }
     }
-    return this.showEverything();
+    return this.showPart(where, key);
   }
 
   async reopen() {
     const c = this.current;
     if (!c) return;
-    if (c.kind === 'section') await this.showSection(c.page, c.section, c.clickedKey);
+    if (c.kind === 'part') await this.showPart(c.where, c.key, { documents: c.documents });
+    else if (c.kind === 'section') await this.showSection(c.page, c.section, c.clickedKey);
     else if (c.kind === 'list') this.showList(c.listKey);
   }
 

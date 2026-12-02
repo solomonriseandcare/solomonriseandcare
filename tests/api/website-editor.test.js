@@ -126,11 +126,14 @@ describe('the screen', () => {
 });
 
 describe('parts of a page (amendment I1)', () => {
-  test('edit and preview mark each element with its part; the public page does not', async () => {
+  test('edit and preview mark each element with its part (one block or one list); the public page does not', async () => {
     const edit = (await people.editor.get('/about?edit=1').expect(200)).text;
-    assert.match(edit, /data-cms-key="about\.mission\.heading"[^>]*data-cms-part="section:About\|Our mission" data-cms-part-label="Our mission"/);
+    // A heading is its own part, named by its label, with its section as context.
+    assert.match(edit, /data-cms-key="about\.mission\.heading"[^>]*data-cms-part="block:about\.mission\.heading" data-cms-part-label="Section heading" data-cms-part-section="About\|Our mission"/);
+    assert.match(edit, /data-cms-key="about\.mission\.body"[^>]*data-cms-part="block:about\.mission\.body"/);
+    assert.doesNotMatch(edit, /data-cms-part="section:/);
     assert.match(edit, /data-cms-part="list:about\.board\.members"/);
-    assert.match((await people.viewer.get('/about?preview=1').expect(200)).text, /data-cms-part="section:About\|Our mission"/);
+    assert.match((await people.viewer.get('/about?preview=1').expect(200)).text, /data-cms-part="block:about\.mission\.heading"/);
     cms.clearCache();
     assert.doesNotMatch((await request.get('/about').expect(200)).text, /data-cms-part/);
   });
