@@ -264,10 +264,13 @@ function wireSidebar() {
   const shell = document.querySelector('[data-admin-shell]');
   const main = document.getElementById('main');
   const bar = document.querySelector('.admin-bar');
+  const skip = document.querySelector('.skip-link');
   if (!open || !side || !close) return;
   const isOpen = () => side.hasAttribute('data-open');
+  // Everything focusable outside the drawer: the page, the bar and the skip link
+  // before them (Shift+Tab from Close must not leave the dialog).
   const setInert = (on) => {
-    for (const el of [main, bar]) if (el) el.inert = on;
+    for (const el of [main, bar, skip]) if (el) el.inert = on;
   };
   const show = () => {
     side.setAttribute('data-open', '');

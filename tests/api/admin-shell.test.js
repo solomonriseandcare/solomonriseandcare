@@ -130,6 +130,11 @@ describe('who can open the admin', () => {
     assert.match(res.text, /href="\/field\/"/);
     assert.doesNotMatch(res.text, /href="\/admin\/(guide|account|settings)/, 'no links to admin pages it cannot open');
     assert.doesNotMatch(res.text, /class="admin-bar"/, 'no Menu button with nothing in it');
+    // With no Menu, the sidebar must not be a drawer on phones (admin.css draws a "bare"
+    // shell's sidebar above the page), or the field app link and Sign out are unreachable.
+    assert.match(res.text, /<div class="admin-shell admin-shell--bare" data-admin-shell>/);
+    const admin = await people.admin.get('/admin').expect(200);
+    assert.match(admin.text, /<div class="admin-shell" data-admin-shell>/);
   });
 
   test('area files that sort first still get the sidebar', async () => {

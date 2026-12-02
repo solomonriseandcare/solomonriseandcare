@@ -525,6 +525,20 @@ a.side-me__who:hover {
   .side-close {
     display: inline-flex;
   }
+  /* No area to open (a field-only account on the role guard's 403, or an error raised
+     before the shell was built): there is no Menu bar, so the sidebar's note, "Open the
+     field app" and Sign out sit above the page instead of in a drawer nobody can open. */
+  .admin-shell--bare .admin-sidebar {
+    position: static;
+    width: auto;
+    height: auto;
+    transform: none;
+    visibility: visible;
+    transition: none;
+  }
+  .admin-shell--bare .side-close {
+    display: none;
+  }
   .admin-scrim {
     position: fixed;
     inset: 0;

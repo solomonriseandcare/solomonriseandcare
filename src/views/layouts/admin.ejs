@@ -45,7 +45,7 @@
   <a class="skip-link" href="#main">Skip to main content</a>
   <%- include('../partials/admin/icons') %>
   <%- include('../partials/admin/phone-bar', { shell }) %>
-  <div class="admin-shell" data-admin-shell>
+  <div class="admin-shell<%= shell?.items?.length ? '' : ' admin-shell--bare' %>" data-admin-shell>
     <%- include('../partials/admin/sidebar', { shell }) %>
     <main id="main" class="admin-main" tabindex="-1">
       <noscript><p class="notice notice--warning">Some buttons in the admin need JavaScript. Please turn it on in your browser settings.</p></noscript>
