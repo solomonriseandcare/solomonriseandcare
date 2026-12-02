@@ -8,7 +8,8 @@
 //   3. The seeded overdue example is Late; "Answered another way" clears it.
 //   4. The admin replies: email_log has crm_reply, its text is signed with the admin's
 //      name (the signature's {name}); the message shows the reply and Replied.
-//   5. Contacts: a second email and a phone are added, the new email made main, saved.
+//   5. Contacts: a second email and a phone are added, the new email made main, saved;
+//      then ✕ on the old email removes it (the page script disables the ticked row).
 //   6. Merge: "Example Family Foundation" and "EXAMPLE FAMILY FOUNDATION" (the demo
 //      seed's duplicate) become one contact, keeping the first name and the trustee
 //      email as main; both inquiries and every email are on it.
@@ -162,6 +163,17 @@ test('a form reaches Inquiries with its emails; staff answer, edit the contact a
       ]);
       const phones = await query('select phone, is_primary from crm_contact_phones where record_id = $1', [inquiry.record_id]);
       expect(phones).toEqual([{ phone: '+677 744 0000', is_primary: true }]);
+    });
+
+    await test.step('Contacts: ✕ on the old email (the page greys the row out) removes it on Save', async () => {
+      const [old] = await query('select id from crm_contact_emails where record_id = $1 and not is_primary order by id limit 1', [inquiry.record_id]);
+      await a.goto(`/admin/inquiries/contacts/${inquiry.record_id}`);
+      await a.locator(`label[for="email-${old.id}-remove"]`).click();
+      await expect(a.locator(`#email-${old.id}`)).toBeDisabled();
+      await expect(a.locator('#row-status')).toHaveText('Will be removed when you save.');
+      await submit(a, a.locator('form[data-contact-form] button[type="submit"]'), (url) => url.pathname === `/admin/inquiries/contacts/${inquiry.record_id}`, 'The removal');
+      const emails = await query('select email::text as email from crm_contact_emails where record_id = $1 order by id', [inquiry.record_id]);
+      expect(emails).toEqual([{ email: `second-${tag}@example.org` }]);
     });
 
     await test.step('Merge the seeded duplicate: one contact, both inquiries, every email', async () => {
