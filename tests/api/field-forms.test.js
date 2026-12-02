@@ -1,4 +1,5 @@
-// The redesigned field app's posts (brief §1.4): Entry, Photos and Story forms, the
+// The redesigned field app's posts (brief §1.4): Entry and Story forms (field app 2.2.0
+// dropped the Photos form; posts older phones queued with it are still accepted), the
 // project's required indicators checked on the server too (with the offline leniency),
 // the due check-in of the post's own form linked automatically (DECISIONS-OVERNIGHT;
 // several check-ins of different types per project, Julian 2026-12-02), the 60-photo cap, and
@@ -101,20 +102,40 @@ before(async () => {
   served = await metricId('people_served');
 });
 
-describe('Photos form', () => {
-  test('a date and photos only: stored as a photos entry, waiting for review', async () => {
-    const p = await makeProject({ members: [worker], indicators: [{ key: 'attendance', required: true }] });
-    const body = post(p.id, { form: 'photos', entryType: 'photos', photoIds: [randomUUID(), randomUUID()] });
+describe('field app 2.2.0: an Entry with a number, a note or a photo; older phones\' Photos posts (R43)', () => {
+  test('a numbers-only Entry and a photo-only Entry (no note, no number) are kept; an empty one is refused', async () => {
+    const p = await makeProject({ members: [worker], indicators: [{ key: 'attendance' }] });
+    const f = field(worker.cookie);
+    const numbers = post(p.id, { metrics: { [attendance]: 14 } });
+    await f.post('/api/field/reports', numbers).expect(201);
+    assert.deepEqual(await db('field_metric_values').where({ report_id: numbers.id }).pluck('metric_definition_id'), [attendance]);
+    const photoOnly = post(p.id, { appVersion: '2.2.0', photoIds: [randomUUID(), randomUUID()] });
+    const res = await f.post('/api/field/reports', photoOnly).expect(201);
+    assert.deepEqual(res.body, { id: photoOnly.id, status: 'pending_review' });
+    const row = await db('field_reports').where({ id: photoOnly.id }).first('entry_type', 'note');
+    assert.deepEqual(row, { entry_type: 'visit', note: null });
+    const empty = await f.post('/api/field/reports', post(p.id, { appVersion: '2.2.0' })).expect(422);
+    assert.equal(empty.body.error.code, 'empty_post');
+    assert.equal(empty.body.error.message, 'Add a number, a note or a photo.');
+  });
+
+  test('an older phone\'s queued Photos post is still accepted (201) and links an Entry check-in', async () => {
+    const p = await makeProject({ members: [worker], indicators: [{ key: 'attendance', required: true }], due: [-5] });
+    const body = post(p.id, { form: 'photos', entryType: 'photos', appVersion: '2.1.0', photoIds: [randomUUID(), randomUUID()] });
     const res = await field(worker.cookie).post('/api/field/reports', body).expect(201);
     assert.deepEqual(res.body, { id: body.id, status: 'pending_review' });
     const row = await db('field_reports').where({ id: body.id }).first();
-    assert.equal(row.entry_type, 'photos');
+    assert.equal(row.entry_type, 'photos', 'stored as it came: a Photos entry');
     assert.equal(row.note, null);
-    // Required indicators are the Entry form's, not a Photos post's.
-    assert.deepEqual(await linksOf(body.id), []);
+    // Required indicators are the Entry form's, not a Photos post's; it covers the due
+    // Entry check-in (no Photos check-in type any more).
+    assert.deepEqual(await linksOf(body.id), [p.checkins[0]]);
+    // A repeat of it (the phone lost the answer) is acknowledged.
+    const again = await field(worker.cookie).post('/api/field/reports', body).expect(200);
+    assert.equal(again.body.duplicate, true);
   });
 
-  test('refused with a note or numbers, without photos, or without the form', async () => {
+  test('the server\'s Photos rules are unchanged for those posts: a note or numbers, no photo or no form is refused', async () => {
     const p = await makeProject({ members: [worker] });
     const f = field(worker.cookie);
     const photo = [randomUUID()];
@@ -134,9 +155,27 @@ describe('Photos form', () => {
   test('up to 60 photos in one entry; 61 is refused', async () => {
     const p = await makeProject({ members: [worker] });
     const many = (n) => Array.from({ length: n }, () => randomUUID());
+    await field(worker.cookie).post('/api/field/reports', post(p.id, { photoIds: many(60) })).expect(201);
     await field(worker.cookie).post('/api/field/reports', post(p.id, { form: 'photos', entryType: 'photos', photoIds: many(60) })).expect(201);
-    const res = await field(worker.cookie).post('/api/field/reports', post(p.id, { form: 'photos', entryType: 'photos', photoIds: many(61) })).expect(400);
+    const res = await field(worker.cookie).post('/api/field/reports', post(p.id, { photoIds: many(61) })).expect(400);
     assert.equal(res.body.error.code, 'invalid_input');
+  });
+
+  test('a Fix of an old Photos entry is sent from the Entry form: it becomes a visit and keeps its photos', async () => {
+    const p = await makeProject({ members: [worker] });
+    const f = field(worker.cookie);
+    const photos = [randomUUID(), randomUUID()];
+    const original = post(p.id, { form: 'photos', entryType: 'photos', photoIds: photos, appVersion: '2.1.0' });
+    await f.post('/api/field/reports', original).expect(201);
+    await db('field_reports').where({ id: original.id }).update({ status: 'needs_changes', review_comment: 'Say what these show.' });
+    const fix = { revisionId: randomUUID(), baseVersion: 1, form: 'entry', entryType: 'visit', visitDate: today, note: 'The new roof.', checkinIds: [], metrics: {}, photoIds: photos, appVersion: '2.2.0' };
+    const res = await f.post(`/api/field/reports/${original.id}/revisions`, fix).expect(201);
+    assert.equal(res.body.applied, true);
+    assert.deepEqual(await db('field_reports').where({ id: original.id }).first('entry_type', 'note', 'status'), { entry_type: 'visit', note: 'The new roof.', status: 'pending_review' });
+    // The form still refuses type photos on an Entry.
+    const wrong = { ...fix, revisionId: randomUUID(), baseVersion: 2, entryType: 'photos' };
+    const refused = await f.post(`/api/field/reports/${original.id}/revisions`, wrong).expect(422);
+    assert.equal(refused.body.error.code, 'form_mismatch');
   });
 });
 
@@ -257,45 +296,47 @@ describe('the due check-in is linked automatically', () => {
     assert.ok(later);
   });
 
-  test('a To do row may pass its check-in; Photos and Story posts never take an Entry check-in', async () => {
+  test('a To do row may pass its check-in; a Story never takes an Entry check-in; an older phone\'s Photos post links as an Entry', async () => {
     const p = await makeProject({ members: [worker], due: [-30, -3] });
     const [old, recent] = p.checkins;
     const f = field(worker.cookie);
     const chosen = post(p.id, { note: 'From To do', checkinIds: [recent] });
     await f.post('/api/field/reports', chosen).expect(201);
     assert.deepEqual(await linksOf(chosen.id), [recent]);
-    const photos = post(p.id, { form: 'photos', entryType: 'photos', photoIds: [randomUUID()] });
-    await f.post('/api/field/reports', photos).expect(201);
-    assert.deepEqual(await linksOf(photos.id), []);
     const story = post(p.id, { form: 'story', entryType: 'story', note: 'A story' });
     await f.post('/api/field/reports', story).expect(201);
     assert.deepEqual(await linksOf(story.id), []);
-    const entry = post(p.id, { note: 'Next' });
-    await f.post('/api/field/reports', entry).expect(201);
-    assert.deepEqual(await linksOf(entry.id), [old]);
-  });
-
-  test('each form covers its own kind: Photos the Photos check-in, a Story the Story one, an Entry neither', async () => {
-    const p = await makeProject({ members: [worker], due: [-6], photosDue: [-20, -1, 4], storyDue: [-3] });
-    const f = field(worker.cookie);
-    const entry = post(p.id, { note: 'A visit with photos', photoIds: [randomUUID()] });
-    await f.post('/api/field/reports', entry).expect(201);
-    assert.deepEqual(await linksOf(entry.id), [p.checkins[0]], 'the Entry check-in, though the Photos one is older');
     const photos = post(p.id, { form: 'photos', entryType: 'photos', photoIds: [randomUUID()] });
     await f.post('/api/field/reports', photos).expect(201);
-    assert.deepEqual(await linksOf(photos.id), [p.photosCheckins[0]], 'the earliest open Photos check-in');
-    const photos2 = post(p.id, { form: 'photos', entryType: 'photos', photoIds: [randomUUID()] });
-    await f.post('/api/field/reports', photos2).expect(201);
-    assert.deepEqual(await linksOf(photos2.id), [p.photosCheckins[1]]);
-    const photos3 = post(p.id, { form: 'photos', entryType: 'photos', photoIds: [randomUUID()] });
-    await f.post('/api/field/reports', photos3).expect(201);
-    assert.deepEqual(await linksOf(photos3.id), [], 'one not due yet is never taken');
+    assert.deepEqual(await linksOf(photos.id), [old]);
+    const entry = post(p.id, { note: 'Next' });
+    await f.post('/api/field/reports', entry).expect(201);
+    assert.deepEqual(await linksOf(entry.id), []);
+  });
+
+  test('an unlinked post covers only a check-in whose photos it gives; a Photos check-in is an Entry one (FE §1.3 point 9)', async () => {
+    // "Quarterly photos" (a visit asking for a photo) and "Monthly update" (nothing) are
+    // both Entry check-ins in 2.2.0.
+    const p = await makeProject({ members: [worker], due: [-6], photosDue: [-20, -1, 4], storyDue: [-3] });
+    const f = field(worker.cookie);
+    const words = post(p.id, { note: 'A visit, no photo' });
+    await f.post('/api/field/reports', words).expect(201);
+    assert.deepEqual(await linksOf(words.id), [p.checkins[0]], 'not the older photos one it gives no photo for');
+    const withPhoto = post(p.id, { note: 'A visit with a photo', photoIds: [randomUUID()] });
+    await f.post('/api/field/reports', withPhoto).expect(201);
+    assert.deepEqual(await linksOf(withPhoto.id), [p.photosCheckins[0]], 'the earliest one whose photo it gives');
+    const oldPhotos = post(p.id, { form: 'photos', entryType: 'photos', photoIds: [randomUUID()] });
+    await f.post('/api/field/reports', oldPhotos).expect(201);
+    assert.deepEqual(await linksOf(oldPhotos.id), [p.photosCheckins[1]], 'an older phone\'s Photos post, as an Entry');
+    const later = post(p.id, { photoIds: [randomUUID()] });
+    await f.post('/api/field/reports', later).expect(201);
+    assert.deepEqual(await linksOf(later.id), [], 'one not due yet is never taken');
     const story = post(p.id, { form: 'story', entryType: 'story', note: 'Rose learned to read.' });
     await f.post('/api/field/reports', story).expect(201);
     assert.deepEqual(await linksOf(story.id), [p.storyCheckins[0]]);
-    const entry2 = post(p.id, { note: 'Another visit' });
-    await f.post('/api/field/reports', entry2).expect(201);
-    assert.deepEqual(await linksOf(entry2.id), [], 'no Entry check-in left; the others are not its kind');
+    const words2 = post(p.id, { note: 'Another visit' });
+    await f.post('/api/field/reports', words2).expect(201);
+    assert.deepEqual(await linksOf(words2.id), [], 'nothing left it can cover');
   });
 
   test('a Fix without a link covers the open check-in of its form', async () => {

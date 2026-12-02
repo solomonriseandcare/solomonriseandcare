@@ -1,46 +1,76 @@
 /*
-  SRCA Field app styles (brief §1, field-app-prototype.html): system UI font (no web
-  fonts on a phone that pays for data), touch targets of at least 48 px, big words, and
-  everything reachable with one thumb (Add entry and Send sit at the bottom).
-  Colours are the site palette (§6.4). Coral is only ever a fill or a large shape here,
-  never small text on a light background (about 2.7:1 on paper).
+  SRCA Field app styles (brief §1, field-app-prototype.html): touch targets of at least
+  48 px, big words, and everything reachable with one thumb (Add entry and Send sit at
+  the bottom).
+  Colours and type are the brand guide's (final polish D12, field app 2.2.0): Deep Ocean
+  for the top bar, primary buttons and dark surfaces, Forest Green for secondary marks
+  and Approved, Sunrise Gold only as a fill or a line on Deep Ocean (never text, and no
+  text on gold below 4.5:1), Mist for soft panels, Ink for text. Status colours stay
+  functional (Fix red, Waiting brown, Approved green). Noto Sans 400 and 700 (latin)
+  are precached by the service worker (sw.js SHELL) and fall back to the system font.
   Sizes are in rem so Settings → Text size (html.fs-s / html.fs-l, 90 % / 120 %) scales
   the whole app; touch targets never shrink below 48 px (--tap). High contrast
   (html.hc, "black and white", for bright sun): black on white, thick outlines.
   No style= anywhere (CSP): what changes at run time is set through CSSOM by app.js.
 */
 
+@font-face {
+  font-family: 'Noto Sans';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/noto-sans-latin-400.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Noto Sans';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/noto-sans-latin-700.woff2') format('woff2');
+}
+
 :root {
-  --deep: #041e26;
-  --deep2: #0b3540;
-  --lagoon: #5fd3c6;
-  --coral: #ff6b57;
-  --on-coral: #2b0d07;
-  /* Coral as a line on white (icons): the Add entry choices and the address pin. */
-  --coral-ink: #b4321f;
-  --sand: #efe6d3;
-  --paper: #fbfcfa;
+  /* Brand palette (D12). */
+  --deep: #123a52; /* Deep Ocean */
+  --green: #287a57; /* Forest Green */
+  --gold: #f2c14e; /* Sunrise Gold: fills and lines only */
+  --mist: #eaf2f3; /* Mist */
+  --ink: #153746; /* Ink */
+  /* Surfaces on Deep Ocean: a raised button, the banner below the bar. */
+  --deep2: #123a52;
+  --deep-raised: #1e4a66;
+  --deep-low: #0e2e42;
+  /* Focus ring and the update bar on Deep Ocean: gold, a line or a fill (7.1:1). */
+  --lagoon: #f2c14e;
+  /* Primary buttons (Send, Add entry, Fix): Deep Ocean with white words. */
+  --primary: #123a52;
+  --on-primary: #ffffff;
+  /* Icons in Forest Green on white: the Add entry choices and the address pin. */
+  --icon-accent: #287a57;
+  --sand: #eaf2f3;
+  --paper: #ffffff;
   --card: #ffffff;
-  --ink: #0b2f38;
-  --muted: #557079;
-  --text: #e8f2f0;
-  --text2: #a7c3c1;
-  --line: #d3e0dd;
-  --input-border: #6b8288;
-  /* Placeholder words (final sweep A-14): 5.28:1 on white. Not --muted, which High
+  --muted: #4f6873;
+  --text: #ffffff;
+  --text2: #eaf2f3;
+  --line: #c5d6da;
+  --input-border: #5b7480;
+  /* Placeholder words (final sweep A-14): 5.9:1 on white. Not --muted, which High
      contrast turns near-black, so a hint would read like a typed value. */
-  --placeholder: #557079;
-  --note-bg: #eef6f4;
+  --placeholder: #4f6873;
+  --note-bg: #eaf2f3;
+  /* Status colours (functional, call 21): Fix red, Waiting brown, Approved green. */
   --error: #b3261e;
-  --ok: #1e6b3c;
+  --ok: #287a57;
   --ok-bg: #e3f3ea;
   --wait: #8a5300;
   --wait-bg: #fbf0dc;
   --bad: #b3261e;
   --bad-bg: #fdecea;
-  --gone: #4c6670;
+  --alert-deep: #5c1712;
+  --gone: #4f6873;
   --dot-ok: #4ade80;
-  --dot-alert: #ff6b57;
+  --dot-alert: #f2c14e;
   --r: 18px;
   --tap: max(48px, 3rem);
   color-scheme: light;
@@ -49,6 +79,11 @@
 html.hc {
   --deep: #000000;
   --deep2: #000000;
+  --deep-raised: #000000;
+  --deep-low: #000000;
+  --primary: #000000;
+  --icon-accent: #000000;
+  --green: #14532d;
   --paper: #ffffff;
   --sand: #ececec;
   --ink: #000000;
@@ -83,7 +118,7 @@ html.fs-l {
 
 body {
   margin: 0;
-  font: 1rem/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font: 1rem/1.5 'Noto Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   color: var(--ink);
   background: var(--paper);
   -webkit-tap-highlight-color: transparent;
@@ -189,7 +224,7 @@ input[type='date']:focus-within {
   padding: 0;
   border: 0;
   border-radius: 14px;
-  background: #1a3640;
+  background: var(--deep-raised);
   color: #ffffff;
   font: inherit;
   cursor: pointer;
@@ -234,8 +269,8 @@ input[type='date']:focus-within {
   text-align: center;
 }
 .iconbtn--sync[data-state='offline'] .iconbtn__badge {
-  background: #d8e2e0;
-  color: #1f3a42;
+  background: var(--mist);
+  color: var(--ink);
 }
 .iconbtn--sync[data-state='error'] .iconbtn__badge {
   background: var(--bad-bg);
@@ -266,9 +301,9 @@ input[type='date']:focus-within {
   gap: 0.75rem;
   min-height: var(--tap);
   padding: 0.375rem 0.75rem 0.5rem;
-  background: #0b3a45;
+  background: var(--deep-low);
   color: var(--text);
-  border-top: 1px solid #1b4f5a;
+  border-top: 1px solid var(--deep-raised);
 }
 .banner.is-empty {
   min-height: 0;
@@ -279,7 +314,7 @@ input[type='date']:focus-within {
 .banner[data-state='error'],
 .banner[data-state='forbidden'],
 .banner[data-state='storage-full'] {
-  background: #5c1712;
+  background: var(--alert-deep);
 }
 .banner__text {
   flex: 1;
@@ -597,7 +632,8 @@ input[type='date']:focus-within {
   inset: 0;
   border-radius: 16px;
 }
-.entry .btn--fix {
+.entry .btn--fix,
+.entry .failed-help__actions {
   position: relative;
   z-index: 1;
 }
@@ -627,8 +663,8 @@ input[type='date']:focus-within {
   width: 3rem;
   height: 3rem;
   font-size: 1.05rem;
-  background: var(--coral);
-  color: var(--on-coral);
+  background: var(--primary);
+  color: var(--on-primary);
 }
 .st {
   flex: none;
@@ -753,6 +789,11 @@ input[type='date']:focus-within {
   flex-wrap: wrap;
   gap: 0.25rem 1rem;
 }
+.failed-help__actions .why__text {
+  flex-basis: 100%;
+  margin: 0.5rem 0 0;
+  color: var(--bad);
+}
 .failed-help__actions .linkbtn {
   margin: 0.25rem 0 0;
 }
@@ -769,8 +810,8 @@ input[type='date']:focus-within {
   padding: 0 1rem;
   border: 0;
   border-radius: var(--r);
-  background: var(--coral);
-  color: var(--on-coral);
+  background: var(--primary);
+  color: var(--on-primary);
   font: inherit;
   font-size: 1.15rem;
   font-weight: 800;
@@ -789,7 +830,7 @@ input[type='date']:focus-within {
   background: var(--card);
   color: var(--ink);
 }
-/* Delete, and Sign out with unsent items (final sweep F10): red, never coral (6.5:1). */
+/* Delete, and Sign out with unsent items (final sweep F10): red (6.5:1). */
 .btn--danger {
   background: var(--bad);
   color: #ffffff;
@@ -834,8 +875,8 @@ input[type='date']:focus-within {
   min-height: 4rem;
   border: 0;
   border-radius: 20px;
-  background: var(--coral);
-  color: var(--on-coral);
+  background: var(--primary);
+  color: var(--on-primary);
   font: inherit;
   font-size: 1.2rem;
   font-weight: 800;
@@ -1148,6 +1189,27 @@ textarea.t {
   width: 2.125rem;
   height: 2.125rem;
 }
+/* Take photo and Choose photos (R44): two tiles, the words under the icon. */
+.add-photos__slot--tile {
+  align-content: center;
+  gap: 0.25rem;
+  width: 7rem;
+  height: auto;
+  min-height: 5.75rem;
+  padding: 0.5rem 0.375rem;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+}
+.add-photos__slot--tile svg {
+  color: var(--icon-accent);
+}
+.add-photos__word {
+  overflow-wrap: anywhere;
+}
 /* The slot while its error line shows (final sweep F17), like a refused box. */
 .add-photos__slot.is-invalid {
   border: 2px dashed var(--bad);
@@ -1273,7 +1335,7 @@ textarea.t {
   flex: none;
   width: 1.25rem;
   height: 1.25rem;
-  color: var(--coral-ink);
+  color: var(--icon-accent);
 }
 .next__what {
   flex: 1 1 8rem;
@@ -1315,7 +1377,7 @@ textarea.t {
   flex: none;
   width: 2.25rem;
   height: 2.25rem;
-  color: var(--coral-ink);
+  color: var(--icon-accent);
 }
 .due__body {
   flex: 1 1 7rem;
@@ -1326,7 +1388,100 @@ textarea.t {
   font-weight: 800;
 }
 
-/* Your entries' filters (prototype .chips) */
+/* Your entries: three collapsible groups (call 23, FE §3.2, DS 7.8). Each is a solid
+   bar in its status colour with white words, icon and count; the open box is edged in
+   the same colour. White on Fix red 6.5:1, on Waiting brown 6.3:1, on Approved green
+   5.2:1. An empty group is only its bar. */
+.mgroup {
+  margin: 0 0 0.875rem;
+  --group: var(--muted);
+}
+.mgroup--bad {
+  --group: var(--bad);
+}
+.mgroup--wait {
+  --group: var(--wait);
+}
+.mgroup--ok {
+  --group: var(--ok);
+}
+.mgroup__h {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.mgroup__bar {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0.5rem 0.875rem;
+  border: 2px solid var(--group);
+  border-radius: 14px;
+  background: var(--group);
+  color: #ffffff;
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+}
+.mgroup__toggle {
+  cursor: pointer;
+}
+.mgroup__toggle[aria-expanded='true'] {
+  border-radius: 14px 14px 0 0;
+}
+.mgroup__toggle:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+.mgroup__icon svg,
+.mgroup__chev svg {
+  display: block;
+  width: 1.375rem;
+  height: 1.375rem;
+}
+.mgroup__word {
+  flex: 1;
+}
+.mgroup__count {
+  min-width: 1.75rem;
+  padding: 0 0.4rem;
+  border-radius: 99px;
+  background: #ffffff;
+  color: var(--group);
+  font-weight: 700;
+  text-align: center;
+}
+.mgroup__chev {
+  transition: transform 0.15s;
+}
+.mgroup__toggle[aria-expanded='true'] .mgroup__chev {
+  transform: rotate(90deg);
+}
+.mgroup__box {
+  padding: 0.75rem 0.625rem;
+  border: 2px solid var(--group);
+  border-top: 0;
+  border-radius: 0 0 14px 14px;
+}
+.mgroup__sub {
+  margin: 0.875rem 0 0.5rem;
+  font-size: 0.95rem;
+  color: var(--muted);
+}
+.entries--notused .entry {
+  border-style: dashed;
+}
+/* "Not synced for 30 days" (R46): one line on Projects until the next sync. */
+.places-note {
+  margin: 0 0 0.75rem;
+  padding: 0.625rem 0.875rem;
+  border-radius: 12px;
+  background: var(--mist);
+  color: var(--ink);
+}
+
+/* Your entries' filters (prototype .chips), no longer drawn (2.2.0); kept for older captures. */
 .chips {
   /* Wrap rather than scroll (final sweep F4): at 360 px "Approved" was off screen with
      no sign that the row scrolled. */
@@ -1542,12 +1697,17 @@ textarea.t {
   font-size: 0.85rem;
   color: var(--text);
 }
+/* The account's email in the Menu wraps rather than overflowing at Large text (LE C.1 #15). */
+.drawer__head .drawer__id span {
+  display: block;
+  overflow-wrap: anywhere;
+}
 /* Large text: a wider menu, so the email breaks less (final sweep F8). */
 html.fs-l .drawer {
   width: min(90%, 24rem);
 }
 .drawer__close {
-  background: #1a3640;
+  background: var(--deep-raised);
 }
 .drawer__nav {
   display: grid;
@@ -1657,7 +1817,8 @@ html.fs-l .drawer {
 }
 .choices {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
+  /* Entry and Story (field app 2.2.0: no Photos choice). */
+  grid-template-columns: 1fr 1fr;
   gap: 0.625rem;
 }
 .choice {
@@ -1678,7 +1839,7 @@ html.fs-l .drawer {
 .choice svg {
   width: 3.25rem;
   height: 3.25rem;
-  color: var(--coral-ink);
+  color: var(--icon-accent);
 }
 
 .viewer {
@@ -1812,6 +1973,14 @@ html.hc .num {
   background: #ffffff;
   border: 1px solid #000000;
 }
+/* Your entries' bars in black and white: black bars, the group's word and an outline
+   still tell them apart; the box keeps a thick black edge. */
+html.hc .mgroup {
+  --group: #000000;
+}
+html.hc .mgroup__box {
+  border-width: 3px;
+}
 /* The black outlines above must not hide a refused box or a sent-back card (F6). */
 html.hc .t[aria-invalid='true'],
 html.hc .stepper__input[aria-invalid='true'],
@@ -1836,6 +2005,9 @@ html.hc .entry--bad {
 }
 
 @media (forced-colors: active) {
+  .mgroup__bar,
+  .mgroup__box,
+  .mgroup__count,
   .st,
   .pill,
   .when,

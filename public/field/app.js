@@ -1,6 +1,6 @@
 // The field app (brief §1; field-app-prototype.html): the shell around the screens.
-// Projects home, a project, its map, one entry, the Entry / Photos / Story forms and
-// Fix, To do, Your entries, Settings and Contact us, all drawn from IndexedDB so the
+// Projects home, a project, its map, one entry, the Entry and Story forms and Fix, To
+// do, Your entries, Settings and Contact us, all drawn from IndexedDB so the
 // app opens and saves with no signal at all. The server is only ever reached through
 // sync.js, in the background; nothing on these screens waits for the network.
 //
@@ -9,19 +9,23 @@
 // service worker, and sign-out. The screens live in screens-*.js.
 
 import { meta } from './idb.js';
-import { CHANNEL_NAME, runSync, adoptUser, clearCachedData, forgetEndedSession, canUseField, canTellWifi, onWifi, syncRunning, registerBackgroundSync } from './sync.js';
+import { CHANNEL_NAME, runSync, adoptUser, clearCachedData, forgetEndedSession, canUseField, canTellWifi, onWifi, syncRunning, registerBackgroundSync, wipeStalePlaces } from './sync.js';
 import { t } from './strings.js';
 import { h, fill, $, toast, ask, formatSize, waitText } from './ui.js';
 import { APP_VERSION } from './version.js';
 import { state, hooks, load, projectById, entryById } from './state.js';
 import { earlyPrefs, loadPrefs, prefs } from './prefs.js';
 import { renderProjects, renderProject, renderMap, renderDetail, destroyMaps } from './screens-projects.js';
-import { renderForm, openAddSheet, flushDraft, formOpen, closeForm, migrateOldDrafts, onPhotoFiles, checkStorage } from './screens-forms.js';
+import { renderForm, openAddSheet, flushDraft, formOpen, closeForm, migrateOldDrafts, convertPhotosDraftsOnce, onPhotoFiles, checkStorage } from './screens-forms.js';
+import { fixFormOf } from './form-rules.js';
+import { detailTitleKey } from './entries.js';
+import { entryHashFor } from './todo.js';
 import { drawMenu, openMenu, renderTodo, renderMine, renderSettings, renderContact, menuNeedsYou } from './screens-menu.js';
 
 const LOGIN_URL = '/login?next=%2Ffield%2F';
 const TIMER_MS = 2 * 60 * 1000; // §10.7 rule 1: every 2 minutes while something waits
-const SCREENS = ['projects', 'project', 'map', 'entry', 'photos', 'story', 'detail', 'todo', 'mine', 'settings', 'contact', 'gate'];
+// Field app 2.2.0: no Photos screen (call 23); an old #p/:id/photos address opens Entry.
+const SCREENS = ['projects', 'project', 'map', 'entry', 'story', 'detail', 'todo', 'mine', 'settings', 'contact', 'gate'];
 
 // Text size, contrast and language before anything is drawn, so nothing flashes.
 earlyPrefs();
@@ -48,11 +52,16 @@ function parseRoute(hash = location.hash) {
   // location.js linked to during development, still opens it.
   if ((m = /^(?:p|project)\/([^/]+)\/map$/.exec(s))) return { name: 'map', projectId: m[1] };
   // A form, and the check-in it answers when opened from To do, "Due now" or "Next"
-  // (#p/:id/photos/c/:checkinId).
-  if ((m = /^p\/([^/]+)\/(entry|photos|story)(?:\/c\/([^/]+))?$/.exec(s))) return { name: m[2], form: m[2], projectId: m[1], checkinId: m[3] ?? null };
+  // (#p/:id/entry/c/:checkinId). An old Photos address is read as Entry's (route()
+  // also puts the Entry address in the bar).
+  if ((m = /^p\/([^/]+)\/(entry|photos|story)(?:\/c\/([^/]+))?$/.exec(s))) {
+    const form = m[2] === 'story' ? 'story' : 'entry';
+    return { name: form, form, projectId: m[1], checkinId: m[3] ?? null };
+  }
   if ((m = /^e\/([^/]+)\/fix$/.exec(s))) {
     const e = entryById(m[1]);
-    return { name: e?.form ?? 'entry', fixId: m[1], projectId: e?.projectId ?? null };
+    // A Fix of an old Photos entry opens the Entry form.
+    return { name: fixFormOf(e?.entryType), fixId: m[1], projectId: e?.projectId ?? null };
   }
   if ((m = /^e\/([^/]+)$/.exec(s))) return { name: 'detail', entryId: m[1] };
   if (['todo', 'mine', 'settings', 'contact'].includes(s)) return { name: s };
@@ -76,8 +85,9 @@ function titleOf(r) {
   if (r.name === 'project') return projectById(r.projectId)?.name ?? t('title.projects');
   if (r.name === 'map') return t('title.map');
   if (r.fixId) return t('title.fix');
-  if (r.name === 'entry' || r.name === 'photos' || r.name === 'story') return t(`title.${r.name}`);
-  if (r.name === 'detail') return t('title.detail');
+  if (r.name === 'entry' || r.name === 'story') return t(`title.${r.name}`);
+  // One entry: titled with its kind ("Story", "Photos"), not always "Entry" (R46).
+  if (r.name === 'detail') return t(detailTitleKey(entryById(r.entryId)));
   if (r.name === 'gate') return t('app.name');
   return t(`nav.${r.name}`);
 }
@@ -103,6 +113,10 @@ function route(opts) {
 
 async function doRoute({ focus = true, force = false } = {}) {
   if (!state.user || state.route.name === 'gate') return;
+  // The old Photos form's address (a link, or the screen open when 2.2.0 arrived): the
+  // Entry form's address takes its place in history, linked to the same check-in.
+  const entryHash = entryHashFor(location.hash);
+  if (entryHash) history.replaceState(history.state, '', entryHash);
   const prev = state.route;
   // history.back() fires both popstate and hashchange: the second one finds the screen
   // already drawn.
@@ -115,7 +129,7 @@ async function doRoute({ focus = true, force = false } = {}) {
   destroyMaps();
   // Forms and Contact us share element ids (form-problems, add-photo…): only the one
   // on screen may hold its fields.
-  for (const id of ['entry', 'photos', 'story', 'contact']) if (id !== next.name) fill($(`#screen-${id}`));
+  for (const id of ['entry', 'story', 'contact']) if (id !== next.name) fill($(`#screen-${id}`));
   state.route = next;
   drawn.key = null;
   await drawScreen();
@@ -137,6 +151,7 @@ function screenKey() {
     state.projects.map((p) => [p.id, p.name, p.area, p.coverThumbUrl, Boolean(p.coverThumb), p.checkins, p.photoIds, p.exactLat, p.exactLon, p.address]),
     state.entries.map((e) => [e.id, e.status, e.version, e.photoIds?.length, e.localPhotos?.length, e.reviewComment]),
     state.todo,
+    state.placesWiped,
     state.boot.settings.mapTiles,
   ]);
 }
@@ -151,7 +166,7 @@ async function drawScreen({ fromSync = false } = {}) {
   if (fromSync) {
     // Never redraw under the person's fingers: forms, Settings and Contact us keep what
     // is typed; a list redraws only when what it shows changed.
-    if (['entry', 'photos', 'story', 'settings', 'contact'].includes(r.name)) return;
+    if (['entry', 'story', 'settings', 'contact'].includes(r.name)) return;
     const active = document.activeElement;
     if (active && el.contains(active) && active.matches('input, textarea')) return;
     const key = screenKey();
@@ -554,6 +569,9 @@ function wire() {
   $('#menu-btn').addEventListener('click', () => openMenu());
   $('#banner-action').addEventListener('click', () => bannerAction?.());
   $('#update-btn').addEventListener('click', applyUpdate);
+  // Take photo (the camera) and Choose photos (the library; one for a Story and Contact
+  // us) all add to the open form (R44).
+  $('#photo-camera').addEventListener('change', onPhotoFiles);
   $('#photo-input').addEventListener('change', onPhotoFiles);
   $('#photo-input-one').addEventListener('change', onPhotoFiles);
   // Backdrop taps close the menu and the sheets (a click on the <dialog> itself, not
@@ -609,6 +627,9 @@ async function start() {
     if (checked === 'signed_out') return showGate('signedOut');
   }
   await migrateOldDrafts();
+  await convertPhotosDraftsOnce();
+  // Not synced for 30 days: the exact places and the map key leave the phone (R46).
+  if (await wipeStalePlaces()) await load();
   await loadPrefs();
   applyStrings();
   await protectQueue();

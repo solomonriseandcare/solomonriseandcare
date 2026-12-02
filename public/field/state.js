@@ -43,7 +43,10 @@ export const state = {
   storage: 'ok',
   gps: { status: 'idle' },
   search: '',
-  mineFilter: 'all',
+  /** Your entries: which of the three groups are open (meta mineOpen; all on first use). */
+  mineOpen: { fix: true, waiting: true, approved: true },
+  /** When a 30-day wipe took the exact places off this phone (sync.js wipeStalePlaces). */
+  placesWiped: null,
 };
 
 /** Callbacks app.js provides: go(hash), back(), render(), reload(), syncNow(), signOut(). */
@@ -88,7 +91,7 @@ export function derive() {
 }
 
 export async function load() {
-  const m = await meta.getMany(['user', 'authState', 'bootstrap', 'wifiOnly', 'lastSyncAt', 'lastSyncedAt', 'nextRetryAt', 'lastHelpPhone']);
+  const m = await meta.getMany(['user', 'authState', 'bootstrap', 'wifiOnly', 'lastSyncAt', 'lastSyncedAt', 'nextRetryAt', 'lastHelpPhone', 'mineOpen', 'placesWiped']);
   state.user = m.user ?? null;
   state.authState = m.authState ?? 'ok';
   // No stored bootstrap (signed out, a session the server ended): forget the one in
@@ -100,6 +103,8 @@ export async function load() {
   state.lastSyncedAt = m.lastSyncedAt ?? 0;
   state.nextRetryAt = m.nextRetryAt ?? 0;
   state.lastHelpPhone = m.lastHelpPhone ?? null;
+  state.placesWiped = m.placesWiped ?? null;
+  if (m.mineOpen && typeof m.mineOpen === 'object') state.mineOpen = { ...state.mineOpen, ...m.mineOpen };
   if (!state.user) {
     Object.assign(state, { projects: [], serverEntries: [], history: [], drafts: [], outbox: { reports: [], photos: [], help: [] }, entries: [], todo: [] });
     state.summary = await queueSummary(null);

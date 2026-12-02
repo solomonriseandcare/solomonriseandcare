@@ -129,10 +129,10 @@ export function drawMiniMap(canvas, { area = null, me = null } = {}) {
   if (areaXY) {
     const [x, y] = toScreen(areaXY);
     star(ctx, x, y, 12);
-    ctx.fillStyle = '#ff6b57';
+    ctx.fillStyle = '#f2c14e';
     ctx.fill();
     ctx.lineWidth = 2;
-    ctx.strokeStyle = '#041e26';
+    ctx.strokeStyle = '#123a52';
     ctx.stroke();
   }
 }

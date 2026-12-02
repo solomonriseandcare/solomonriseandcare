@@ -14,7 +14,7 @@ import { locationBlock, mapScreen } from './location.js';
 // ---------------------------------------------------------------------------------
 // Check-ins: the words To do, the Add entry sheet, a form and a project share
 
-/** The icon of each type of entry (the Add entry sheet's three choices). */
+/** The icon of each type of entry (the Add entry sheet's two choices; 'photos' for an old Photos entry). */
 export const FORM_ICON = Object.freeze({ entry: 'entry', photos: 'camera', story: 'heart' });
 
 /** A check-in's name ("Monthly update"), or words from how often it comes. */
@@ -98,7 +98,7 @@ function cardTitle(e, showProject) {
 }
 
 /** One entry as a card (prototype .entry). The whole card opens it; Fix sits above. */
-export function entryCard(e, { showProject = false } = {}) {
+export function entryCard(e, { showProject = false, extra = null } = {}) {
   const thumbs = entryThumbs(e);
   const shown = thumbs.slice(0, 4);
   const kind = e.form === 'photos' || e.form === 'story' ? t(`entry.kind.${e.form}`) : null;
@@ -134,6 +134,7 @@ export function entryCard(e, { showProject = false } = {}) {
       : null,
     e.mine && e.status === 'sentBack' ? whyBox(e.reviewComment) : null,
     canFix(e) ? fixButton(e) : null,
+    extra,
     h('a', { class: 'entry__open', href: `#e/${e.id}`, data: { testid: 'entry-open' } }, h('span', { class: 'sr-only', text: t('entry.open', { date: formatDay(e.visitDate) }) })),
   );
 }
@@ -203,8 +204,10 @@ export function renderProjects(el) {
         },
       },
     });
-    fill(el, h('div', { class: 'search', role: 'search' }, icon('search', 'search__icon'), input), h('ul', { id: 'project-list', class: 'projlist', role: 'list' }), h('p', { id: 'projects-none', class: 'empty', data: { testid: 'projects-none' }, hidden: true }), h('p', { id: 'projects-found', class: 'sr-only', role: 'status', data: { testid: 'projects-found' } }));
+    fill(el, h('p', { class: 'places-note', id: 'places-note', data: { testid: 'places-note' }, hidden: !state.placesWiped, text: t('home.placesWiped') }), h('div', { class: 'search', role: 'search' }, icon('search', 'search__icon'), input), h('ul', { id: 'project-list', class: 'projlist', role: 'list' }), h('p', { id: 'projects-none', class: 'empty', data: { testid: 'projects-none' }, hidden: true }), h('p', { id: 'projects-found', class: 'sr-only', role: 'status', data: { testid: 'projects-found' } }));
   } else {
+    $('#places-note', el).hidden = !state.placesWiped;
+    $('#places-note', el).textContent = t('home.placesWiped');
     const input = $('#project-search', el);
     input.placeholder = t('home.search');
     input.setAttribute('aria-label', t('home.searchLabel'));
