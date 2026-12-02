@@ -820,14 +820,6 @@ export async function logCallOrMeeting(id, input, opts = {}) {
 // notes are history.
 const EDITABLE_NOTE_KINDS = Object.freeze(['note', 'call_or_meeting']);
 
-/** The one note (Data → Tables). */
-export async function getNote(id, noteId) {
-  const rid = idOf(id);
-  const nid = idOf(noteId, 'That note was not found.');
-  const note = await db('crm_notes').where({ id: nid, record_id: rid }).first('id', 'kind', 'body', 'created_at');
-  if (!note) throw new HttpError(404, 'not_found', 'That note was not found.');
-  return { id: note.id, kind: note.kind, kindLabel: NOTE_KIND_LABELS[note.kind], body: note.body, createdAt: note.created_at, editable: EDITABLE_NOTE_KINDS.includes(note.kind) };
-}
 
 /** Correct a note or a call/meeting note (Data → Tables). */
 export async function editNote(id, noteId, input, opts = {}) {
