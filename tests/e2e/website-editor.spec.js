@@ -215,3 +215,26 @@ test('Header & footer: only the parts on every page can be chosen; the page betw
     await admin.close();
   }
 });
+
+test('with the keyboard: each part is one Tab stop and Enter opens it', async ({ browser, baseURL }) => {
+  const admin = await staffSession(browser, 'editor', { baseURL });
+  const { page } = admin;
+  try {
+    await page.goto('/admin/website?page=about');
+    const frame = await editorFrame(page);
+    const heading = frame.locator('[data-cms-key="about.mission.heading"]');
+    const body = frame.locator('[data-cms-key="about.mission.body"]');
+    await expect(heading).toHaveAttribute('tabindex', '0');
+    await heading.focus();
+    await expect(frame.locator('.cms-part-box--hover .cms-part-box__tag')).toHaveText('Edit: Section heading');
+    await page.keyboard.press('Tab');
+    await expect(body).toBeFocused();
+    await page.keyboard.press('Enter');
+    const panel = page.locator('[data-editor-panel]');
+    await expect(panel.locator('h2.web-panel__title')).toHaveText('Our mission');
+    await expect(panel.locator('[data-field="about.mission.body"] [contenteditable="true"]')).toBeFocused();
+    await expect(frame.locator('.cms-part-box--selected')).toBeVisible();
+  } finally {
+    await admin.close();
+  }
+});
