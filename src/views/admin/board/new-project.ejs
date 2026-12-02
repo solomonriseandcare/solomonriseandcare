@@ -21,7 +21,7 @@
     <%- include('../../partials/admin/form-field', { id: 'project-name', name: 'name', label: 'Project name', value: values.name, error: errors.name, maxlength: 120, required: true }) %>
     <div class="field">
       <label class="field__label" for="project-type">Kind of project</label>
-      <span class="field__help" id="project-type-help">Decides which check-in plan it starts with.</span>
+      <span class="field__help" id="project-type-help">A business kind also gets a business profile.</span>
       <select class="control" id="project-type" name="projectTypeId" required aria-describedby="project-type-help<%= errors.projectTypeId ? ' project-type-error' : '' %>"<% if (errors.projectTypeId) { %> aria-invalid="true"<% } %>>
         <option value="">Choose one</option>
         <% for (const t of types) { %><option value="<%= t.id %>"<%- sel(values.projectTypeId, t.id) %>><%= t.name %></option><% } %>
@@ -39,7 +39,7 @@
     <%- include('../../partials/admin/form-field', { id: 'project-area', name: 'areaLabel', label: 'Area', help: 'For example “Auki area, Malaita”. An area, never a household or exact village.', value: values.areaLabel, error: errors.areaLabel, maxlength: 120, required: true }) %>
     <%- include('../../partials/admin/form-field', { id: 'project-start', name: 'startDate', label: 'Starts', type: 'date', value: values.startDate, error: errors.startDate, required: true }) %>
     <%- include('../../partials/admin/form-field', { id: 'project-end', name: 'endDate', label: 'Ends (optional)', type: 'date', value: values.endDate, error: errors.endDate }) %>
-    <p class="field__help">The project gets its kind’s check-in plan, starts as Planned and stays off the website until you publish it from Projects.</p>
+    <p class="field__help">The project asks its field team for an entry every month from its start, starts as Planned and stays off the website until you publish it from Projects.</p>
     <p class="button-row">
       <button type="submit" class="button button--primary">Add the project and link it</button>
       <a class="button" href="/admin/board/applications/<%= app.id %>#project">Cancel</a>
