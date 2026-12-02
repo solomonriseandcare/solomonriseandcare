@@ -11,17 +11,17 @@
  * ------------------------------------------------------------------------------- */
 
 /* Shared by the list + panel screens: the chosen row, deactivated rows, the panel. */
-.is-selected > th,
-.is-selected > td,
-li.is-selected {
+/* Scoped to this file's screens: admin-team.css loads on every admin page, and other
+ * areas may use the same state classes their own way. */
+:is(.team-split, .board-split, .act-split) :is(.is-selected > th, .is-selected > td, li.is-selected) {
   background: #eef6f4;
 }
-.is-selected [aria-current='true'] {
+:is(.team-split, .board-split, .act-split) .is-selected [aria-current='true'] {
   font-weight: 800;
   text-decoration-thickness: 2px;
 }
-.is-muted > th,
-.is-muted > td {
+.team-table .is-muted > th,
+.team-table .is-muted > td {
   color: var(--muted);
 }
 .detail-panel {
