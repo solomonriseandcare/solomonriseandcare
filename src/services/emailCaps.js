@@ -56,6 +56,9 @@ export const EMAIL_CAPS = Object.freeze({
   submission_confirmation: { perAddress: { max: 5, hours: 24 }, overall: { max: 40, hours: 1 } },
   portal_link: { perAddress: { max: 6, hours: 24 }, overall: { max: 40, hours: 1 } },
   crm_reply: { perAddress: { max: 20, hours: 24 }, overall: { max: 60, hours: 1 } },
+  // An admin alert a stranger can set off by guessing passwords for many accounts (one
+  // per account per day already, services/users.js): bursts are capped per admin.
+  sign_in_alert: { perAddress: { max: 10, hours: 1 } },
   ...Object.fromEntries(STAFF_ALERT_TEMPLATES.map((key) => [key, STAFF_ALERTS])),
 });
 

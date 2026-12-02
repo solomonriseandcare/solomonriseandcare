@@ -10,7 +10,8 @@
 // and redirect (303) with a flash; Delete has its own page that says what will happen
 // and what still uses the row before anything changes, so a mis-tap costs nothing.
 // public/js/admin/data.js only adds a search to reference boxes for big tables.
-// Sign-in tables (accounts, roles) ask for a recent sign-in code first (§15).
+// Every table's rows (reading too) ask for a recent sign-in code first (§15), like the
+// CSV downloads; the list of tables does not.
 
 import { Router } from 'express';
 import { requireCan, requireRecentMfa } from '../../middleware/auth.js';
@@ -32,12 +33,11 @@ import {
 
 const router = Router();
 const canData = requireCan('data.manage');
+// Every table screen, reading included, asks for a sign-in code from the last 15
+// minutes (verification low item): most tables hold personal details (contacts,
+// inquiries, field workers, exact places, the audit trail), as the CSV downloads do.
+// Only the list of tables (names and counts) does not.
 const recentMfa = requireRecentMfa();
-
-function mfaIfSensitive(req, res, next) {
-  if (TABLES_BY_NAME.get(req.params.table)?.sensitive) return recentMfa(req, res, next);
-  return next();
-}
 
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -88,7 +88,7 @@ router.get('/data/tables', canData, async (req, res) =>
 // ---------------------------------------------------------------------------------
 // One table's rows
 
-router.get('/data/:table', knownTable, canData, async (req, res) => {
+router.get('/data/:table', knownTable, canData, recentMfa, async (req, res) => {
   const t = getTable(req.params.table);
   if (!allows(t, 'list')) return notOffered(req, res, t, 'list');
   const list = await listRows(t.name, req.query);
@@ -148,13 +148,13 @@ function errorsOrThrow(err) {
   return errors;
 }
 
-router.get('/data/:table/new', knownTable, canData, mfaIfSensitive, async (req, res) => {
+router.get('/data/:table/new', knownTable, canData, recentMfa, async (req, res) => {
   const t = getTable(req.params.table);
   if (!allows(t, 'create')) return notOffered(req, res, t, 'create');
   return renderForm(req, res, t, 'create');
 });
 
-router.post('/data/:table', knownTable, canData, mfaIfSensitive, async (req, res) => {
+router.post('/data/:table', knownTable, canData, recentMfa, async (req, res) => {
   const t = getTable(req.params.table);
   if (!allows(t, 'create')) return notOffered(req, res, t, 'create');
   try {
@@ -171,7 +171,7 @@ router.post('/data/:table', knownTable, canData, mfaIfSensitive, async (req, res
 // ---------------------------------------------------------------------------------
 // One row
 
-router.get('/data/:table/:key', knownTable, canData, async (req, res) => {
+router.get('/data/:table/:key', knownTable, canData, recentMfa, async (req, res) => {
   const t = getTable(req.params.table);
   if (!allows(t, 'view')) return notOffered(req, res, t, 'view');
   const row = await getRow(t.name, req.params.key);
@@ -189,13 +189,13 @@ router.get('/data/:table/:key', knownTable, canData, async (req, res) => {
 // ---------------------------------------------------------------------------------
 // Changing a row
 
-router.get('/data/:table/:key/edit', knownTable, canData, mfaIfSensitive, async (req, res) => {
+router.get('/data/:table/:key/edit', knownTable, canData, recentMfa, async (req, res) => {
   const t = getTable(req.params.table);
   if (!allows(t, 'update')) return notOffered(req, res, t, 'update');
   return renderForm(req, res, t, 'update', { keyParam: req.params.key });
 });
 
-router.post('/data/:table/:key', knownTable, canData, mfaIfSensitive, async (req, res) => {
+router.post('/data/:table/:key', knownTable, canData, recentMfa, async (req, res) => {
   const t = getTable(req.params.table);
   if (!allows(t, 'update')) return notOffered(req, res, t, 'update');
   try {
@@ -220,13 +220,13 @@ async function renderDelete(req, res, t, { reason = '', errors = {}, status } = 
   );
 }
 
-router.get('/data/:table/:key/delete', knownTable, canData, mfaIfSensitive, async (req, res) => {
+router.get('/data/:table/:key/delete', knownTable, canData, recentMfa, async (req, res) => {
   const t = getTable(req.params.table);
   if (!allows(t, 'delete')) return notOffered(req, res, t, 'delete');
   return renderDelete(req, res, t);
 });
 
-router.post('/data/:table/:key/delete', knownTable, canData, mfaIfSensitive, async (req, res) => {
+router.post('/data/:table/:key/delete', knownTable, canData, recentMfa, async (req, res) => {
   const t = getTable(req.params.table);
   if (!allows(t, 'delete')) return notOffered(req, res, t, 'delete');
   const reason = typeof req.body?.reason === 'string' ? req.body.reason : '';

@@ -450,6 +450,34 @@ describe('who may use it (§4)', () => {
     assert.equal(await db('provinces').whereIn('name', ['No token', 'Cross site']).first('id'), undefined);
   });
 
+  test('every table, reading included, wants a sign-in code from the last 15 minutes; the list of tables does not', async () => {
+    const stale = await session(['admin']);
+    await db('session')
+      .whereRaw("sess->>'userId' = ?", [String(stale.id)])
+      .update({ sess: db.raw("jsonb_set(sess::jsonb, '{mfaAt}', to_jsonb(?::bigint))::json", [Date.now() - 60 * 60 * 1000]) });
+    // Personal tables and plain reference tables alike, on the API and the screens.
+    for (const path of ['/api/admin/data/crm_records', '/api/admin/data/users', '/api/admin/data/audit_log', '/api/admin/data/provinces', `/api/admin/data/pillars/${fx.pillars[0]}`, '/api/admin/data/users?pick=1']) {
+      const res = await get(stale, path);
+      assert.equal(res.status, 403, path);
+      assert.equal(res.body.error.code, 'mfa_required', path);
+      assert.equal(JSON.stringify(res.body).includes('@'), false, `${path} shows no address`);
+    }
+    for (const path of ['/admin/data/crm_records', '/admin/data/users', `/admin/data/pillars/${fx.pillars[0]}`]) {
+      const page = await get(stale, path);
+      assert.equal(page.status, 303, path);
+      assert.equal(page.headers.location, `/mfa?next=${encodeURIComponent(path)}`);
+    }
+    const added = await api(stale, 'post', '/api/admin/data/provinces').send({ name: 'Stale and refused' });
+    assert.equal(added.status, 403);
+    assert.equal(await db('provinces').where({ name: 'Stale and refused' }).first('id'), undefined);
+    // The list of tables (names and counts only) still opens.
+    await get(stale, '/api/admin/data').expect(200);
+    await get(stale, '/admin/data/tables').expect(200);
+    // A fresh code opens them again.
+    await get(admin, '/api/admin/data/crm_records').expect(200);
+    await get(admin, '/admin/data/crm_records').expect(200);
+  });
+
   test('sign-in tables want a sign-in code from the last 15 minutes (§15)', async () => {
     const stale = await session(['admin']);
     await db('session')
@@ -461,9 +489,8 @@ describe('who may use it (§4)', () => {
     const page = await get(stale, '/admin/data/user_roles/new');
     assert.equal(page.status, 303);
     assert.match(page.headers.location, /^\/mfa\?next=/);
-    // Reading is not a change, and other tables don't ask.
-    await get(stale, '/api/admin/data/user_roles').expect(200);
-    await api(stale, 'post', '/api/admin/data/provinces').send({ name: 'Stale but fine' }).expect(201);
+    // Reading asks too, and so do other tables (see the test above).
+    assert.equal((await get(stale, '/api/admin/data/user_roles')).status, 403);
     // BB-5: Settings hold require_mfa_for_field, so a stale session can't turn it off.
     assert.equal(TABLES_BY_NAME.get('settings').sensitive, true);
     const before = (await db('settings').where({ key: 'require_mfa_for_field' }).first('value'))?.value;

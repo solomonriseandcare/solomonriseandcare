@@ -158,8 +158,9 @@ async function mfaContext(req) {
     // Signed in without a code app: only a password-only field account (with
     // require_mfa_for_field off) can be. Setting one up from here would let whoever
     // holds the session (a borrowed or lost phone) do it without the password and lock
-    // the owner out (middleware/auth.js loadUser). Nothing links here for them, so the
-    // session ends and a code app can only follow a fresh password step.
+    // the owner out (middleware/auth.js loadUser). Nothing links here for them: a GET
+    // sends them home still signed in (reauthHome), a POST ends the session, so a code
+    // app can only follow a fresh password step.
     if (!req.user.mfaEnabled) return { mode: 'reauth', user: req.user };
     const next = safeNext(req.body?.next ?? req.query.next);
     return { mode: 'recheck', user: req.user, stage: 'verify', next };
@@ -185,6 +186,16 @@ async function endSessionToLogin(req, res) {
   await destroy(req);
   clearSessionCookies(res);
   return res.redirect(303, '/login');
+}
+
+/**
+ * GET /mfa or /mfa/recovery for a password-only field session ('reauth'). A GET must not
+ * end a session: any site could link or redirect a signed-in phone here and sign it
+ * out. They go back to their home page still signed in; only a POST (with its CSRF
+ * check) ends the session.
+ */
+function reauthHome(req, res) {
+  return res.redirect(303, destinationFor(req.user, null));
 }
 
 // ---------------------------------------------------------------------------------
@@ -261,7 +272,7 @@ const codeSchema = z.object({ code: z.string().max(40).default(''), next: z.stri
 router.get('/mfa', async (req, res) => {
   const ctx = await mfaContext(req);
   if (!ctx) return res.redirect(303, '/login');
-  if (ctx.mode === 'reauth') return endSessionToLogin(req, res);
+  if (ctx.mode === 'reauth') return reauthHome(req, res);
   return ctx.stage === 'enrol' ? renderEnrol(req, res, ctx) : renderVerify(res, ctx);
 });
 
@@ -323,7 +334,7 @@ router.post('/mfa', signInLimit, async (req, res) => {
 router.get('/mfa/recovery', async (req, res) => {
   const ctx = await mfaContext(req);
   if (!ctx) return res.redirect(303, '/login');
-  if (ctx.mode === 'reauth') return endSessionToLogin(req, res);
+  if (ctx.mode === 'reauth') return reauthHome(req, res);
   if (ctx.stage === 'enrol') return res.redirect(303, withNext('/mfa', ctx.mode === 'recheck' ? ctx.next : null));
   return renderRecovery(res, ctx);
 });

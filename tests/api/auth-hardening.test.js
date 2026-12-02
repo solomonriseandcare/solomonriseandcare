@@ -159,12 +159,15 @@ describe('a password-only field session cannot set up a code app (AUTH-5)', () =
     return { field, phone };
   }
 
-  test('GET /mfa ends the session instead of showing a set-up key', async (t) => {
+  test('GET /mfa and /mfa/recovery send them home still signed in, without a set-up key (a link cannot sign a phone out)', async (t) => {
     const { field, phone } = await passwordOnlyField(t);
-    const res = await phone.get('/mfa').expect(303);
-    assert.equal(res.headers.location, '/login');
-    assert.doesNotMatch(res.text, /mfa-secret/);
-    assert.equal((await phone.get('/api/auth/session')).body.user, null);
+    for (const path of ['/mfa', '/mfa/recovery', '/mfa?next=%2Ffield%2F']) {
+      const res = await phone.get(path).set('Sec-Fetch-Site', 'cross-site').set('Referer', 'https://evil.example/').expect(303);
+      assert.equal(res.headers.location, '/field/', path);
+      assert.doesNotMatch(res.text, /mfa-secret/);
+      assert.equal(cookieNamed(res, 'srca.sid')?.includes('Expires=Thu, 01 Jan 1970') ?? false, false, `${path} does not clear the cookie`);
+      assert.equal((await phone.get('/api/auth/session')).body.user?.id, field.id, `${path} leaves the session signed in`);
+    }
     assert.equal((await db('users').where({ id: field.id }).first('mfa_enabled')).mfa_enabled, false);
   });
 
@@ -177,8 +180,131 @@ describe('a password-only field session cannot set up a code app (AUTH-5)', () =
     assert.equal((await db('users').where({ id: field.id }).first('mfa_enabled')).mfa_enabled, false);
 
     const { phone: second } = await passwordOnlyField(t);
-    await second.get('/mfa/recovery').expect(303).expect('Location', '/login');
+    const token2 = await getCsrfToken(second);
+    await second.post('/mfa/recovery').type('form').send({ _csrf: token2, code: 'AAAA-BBBB-CCCC-DDDD' }).expect(303).expect('Location', '/login');
     assert.equal((await second.get('/api/auth/session')).body.user, null);
+  });
+});
+
+describe('account-wide ceiling on wrong passwords (verification item 7)', () => {
+  /** A password-only field account (DECISIONS §38) that has signed in once from `home`. */
+  async function fieldAccount(t, home) {
+    const before = await getSetting('require_mfa_for_field');
+    const admin = { id: (await createUser({ roles: ['admin'] })).id, roles: ['admin'] };
+    await setSetting('require_mfa_for_field', false, admin);
+    t.after(() => setSetting('require_mfa_for_field', before, admin));
+    const field = await createUser({ roles: ['field'], mfa: false });
+    assert.equal((await loginFrom(home, field.email, field.password)).res.headers.location, '/field/');
+    return field;
+  }
+  /** Wrong passwords as audit rows (what authenticate writes), `hoursAgo` old (0: now, after any sign-in so far). */
+  async function pastFailures(userId, n, hoursAgo = 0) {
+    await db('audit_log').insert(
+      Array.from({ length: n }, () => ({
+        actor_label: 'sign-in attempt',
+        action: 'auth.login_failure',
+        entity_type: 'user',
+        entity_id: String(userId),
+        reason: 'wrong password',
+        at: db.raw(`now() - make_interval(hours => ?)`, [hoursAgo]),
+      })),
+    );
+  }
+  const alerts = (userId) => db('email_log').where({ template_key: 'sign_in_alert', related_type: 'user', related_id: String(userId) });
+  const activeAdmins = async () =>
+    Number(
+      (
+        await db('users as u').join('user_roles as ur', 'ur.user_id', 'u.id').join('roles as r', 'r.id', 'ur.role_id').where({ 'u.status': 'active', 'r.key': 'admin' }).countDistinct({ n: 'u.id' }).first()
+      ).n,
+    );
+
+  test('30 wrong passwords from many addresses: new addresses are refused even with the right password, known ones still sign in, success clears it', async (t) => {
+    const field = await fieldAccount(t, '198.51.100.7');
+    // A bot spreads 30 guesses over six addresses, five each (under every per-address lock).
+    for (let a = 1; a <= 6; a += 1) {
+      for (let i = 0; i < 5; i += 1) assert.equal((await loginFrom(`203.0.113.${100 + a}`, field.email, `guess ${a} ${i}`)).res.status, 401);
+      await resetRateLimits();
+    }
+    assert.equal((await users.passwordCeiling(field.id, { ip: '203.0.113.200' })).failures, 30);
+    // A new address is refused before the password is checked, right password or not.
+    const refused = await loginFrom('203.0.113.200', field.email, field.password);
+    assert.equal(refused.res.status, 401);
+    assert.equal((await refused.a.get('/api/auth/session')).body.user, null);
+    const last = (await auditRows('auth.login_failure', field.id)).at(-1);
+    assert.equal(last.reason, users.CEILING_REFUSED_REASON);
+    assert.equal((await users.passwordCeiling(field.id, { ip: '203.0.113.200' })).failures, 30, 'refused tries do not add to the count');
+    // One account-wide lockout row and one email to each active admin.
+    const lockouts = (await auditRows('auth.lockout', field.id)).filter((r) => r.after?.scope === 'account');
+    assert.equal(lockouts.length, 1);
+    const sent = await alerts(field.id);
+    assert.equal(sent.length, await activeAdmins());
+    assert.ok(sent.every((e) => e.status === 'logged' && /many wrong passwords/.test(e.subject)));
+    // The owner at home (an address this account signed in from) is not affected …
+    const home = await loginFrom('198.51.100.7', field.email, field.password);
+    assert.equal(home.res.headers.location, '/field/');
+    // … and that completed sign-in clears the count: new addresses work again.
+    assert.equal((await users.passwordCeiling(field.id, { ip: '203.0.113.201' })).failures, 0);
+    assert.equal((await loginFrom('203.0.113.201', field.email, field.password)).res.headers.location, '/field/');
+  });
+
+  test('the admin email goes out at most once per account per day', async (t) => {
+    const field = await fieldAccount(t, '198.51.100.8');
+    await pastFailures(field.id, 29);
+    assert.equal((await loginFrom('198.51.100.8', field.email, 'the thirtieth guess')).res.status, 401);
+    const first = (await alerts(field.id)).length;
+    assert.equal(first, await activeAdmins());
+    // More wrong passwords from the known address (still allowed, under its own lock).
+    for (let i = 0; i < 3; i += 1) await loginFrom('198.51.100.8', field.email, `more ${i}`);
+    assert.equal((await alerts(field.id)).length, first, 'no second email');
+    assert.equal((await auditRows('auth.lockout', field.id)).filter((r) => r.after?.scope === 'account').length, 1);
+    // Parallel tries that all reach the ceiling still send one alert.
+    const other = await fieldAccount(t, '198.51.100.9');
+    await pastFailures(other.id, 29);
+    await Promise.all(Array.from({ length: 4 }, (_, i) => loginFrom('198.51.100.9', other.email, `parallel ${i}`)));
+    assert.equal((await alerts(other.id)).length, await activeAdmins());
+  });
+
+  test('failures older than 24 hours do not count; under the ceiling nothing is refused', async () => {
+    // Never signed in, so only the 24-hour window limits the count.
+    const field = await createUser({ roles: ['field'], mfa: false });
+    await pastFailures(field.id, 40, 25);
+    await pastFailures(field.id, 29, 1);
+    assert.equal((await users.passwordCeiling(field.id, { ip: '203.0.113.210' })).failures, 29);
+    const { res } = await loginFrom('203.0.113.210', field.email, field.password);
+    assert.equal(res.status, 303, 'under the ceiling: the right password is accepted');
+    assert.equal(await users.passwordCeiling(field.id, { ip: '203.0.113.210' }).then((c) => c.failures), 0, 'and clears the count');
+    assert.equal((await alerts(field.id)).length, 0);
+  });
+
+  test('an IPv6 phone is known by its /56 network, as the per-address lock counts it', async (t) => {
+    const field = await fieldAccount(t, '2001:db8:5:100::1');
+    await pastFailures(field.id, 30);
+    // Same /56 (the phone got a new address on the same network): signs in.
+    assert.equal((await loginFrom('2001:db8:5:1ff::2', field.email, field.password)).res.headers.location, '/field/');
+    await pastFailures(field.id, 30);
+    // Another network: refused.
+    assert.equal((await loginFrom('2001:db8:6:100::1', field.email, field.password)).res.status, 401);
+  });
+
+  test('staff accounts have the same ceiling', async () => {
+    const editor = await createUser({ roles: ['editor'] });
+    await signIn(agent(), editor);
+    await pastFailures(editor.id, 30);
+    assert.equal((await loginFrom('203.0.113.220', editor.email, editor.password)).res.status, 401);
+    // From an address where the editor completed a sign-in (127.0.0.1 in tests), the password still leads to the code step.
+    const { location } = await signIn(agent(), editor);
+    assert.equal(location, '/admin');
+  });
+});
+
+describe('the old session cookie name is carried over for the deploy day plus the longest session', () => {
+  test('LEGACY_COOKIE_UNTIL = the __Host- deploy day + 90 days, which covers the 30-day idle limit', async () => {
+    const auth = await import('../../src/middleware/auth.js');
+    const deployed = Date.parse(`${auth.HOST_PREFIX_DEPLOYED_ON}T00:00:00Z`);
+    assert.equal(auth.LEGACY_COOKIE_UNTIL, deployed + auth.FIELD_SESSION_ABSOLUTE_MS);
+    assert.equal(auth.FIELD_SESSION_ABSOLUTE_MS, 90 * 24 * 60 * 60 * 1000);
+    assert.ok(auth.LEGACY_COOKIE_UNTIL - deployed > auth.FIELD_SESSION_MS);
+    assert.equal(new Date(auth.LEGACY_COOKIE_UNTIL).toISOString(), '2027-03-02T00:00:00.000Z');
   });
 });
 

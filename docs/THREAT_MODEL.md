@@ -68,7 +68,8 @@ Controls:
   recovery codes are stored only as hashes; the read-only reporting role can read none
   of it (`docs/DB_ROLES.md`, `tests/api/db-roles.test.js`).
 - Session cookie `__Host-srca.sid` in production (`srca.sid` in development and tests;
-  an old `srca.sid` cookie is carried over once until 2027-02-15): HttpOnly, Secure,
+  an old `srca.sid` cookie is carried over once until 2027-03-02, the prefix's deploy
+  day plus the 90-day longest session): HttpOnly, Secure,
   SameSite=Lax, Path=/, no Domain, never set over plain HTTP; sessions stored in
   Postgres; idle limits 12 hours for staff and 30 days for field-only accounts, and an
   absolute limit from sign-in of 7 days for staff and 90 days for field-only accounts
@@ -92,10 +93,16 @@ Residual risk:
 - Field accounts sign in with a password only by default (accepted risk, below).
 - Rate-limit counts and the per-address password lock live in each instance's memory
   (accepted risk, below); the database lock on wrong codes is unaffected.
-- **Password-only field accounts** have no account-wide limit on guessing spread over
-  many addresses (each address still gets about five tries per lock, shrinking as the
-  lock doubles). Turning on `require_mfa_for_field` (Data → Tables → Settings) closes
-  this; it is Julian's decision (DECISIONS §92, `docs/RUNBOOK.md`).
+- **Guessing spread over many addresses** is capped account-wide: after 30 wrong
+  passwords for one account within 24 hours (counted from the audit log, so across
+  instances), a password from an address the account has never completed a sign-in
+  from is refused unchecked, admins get one email per account per day, and the count
+  clears on the next completed sign-in (`services/users.js` passwordCeiling). Below
+  the ceiling a password-only field account can still be guessed at about five tries
+  per address per lock, and a guesser behind the owner's own address (a shared mobile
+  carrier address) is held only by that address's lock. Turning on
+  `require_mfa_for_field` (Data → Tables → Settings) closes the rest; it is Julian's
+  decision (DECISIONS §38, §92, `docs/RUNBOOK.md`).
 - The per-IP sign-in limit (30 failures per 15 minutes) also covers the MFA re-check, so
   someone on the same public address (a classroom or office NAT) can still stop a
   signed-in admin there from confirming a code for up to 15 minutes.

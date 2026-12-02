@@ -48,6 +48,21 @@ export const FIELD_SESSION_ABSOLUTE_MS = 90 * 24 * 60 * 60 * 1000;
 export const SESSION_COOKIE = config.isProd ? '__Host-srca.sid' : 'srca.sid';
 /** The name used before the __Host- prefix; app.js carries a session over from it once. */
 export const LEGACY_SESSION_COOKIE = 'srca.sid';
+/**
+ * The first day the __Host- name can reach production: the admin and field redesign's
+ * deploy (main never had the prefix). Move it to the real day if that deploy slips past
+ * the end of January 2027 (see LEGACY_COOKIE_UNTIL).
+ */
+export const HOST_PREFIX_DEPLOYED_ON = '2026-12-02';
+/**
+ * Until when app.js carries an old-name cookie over: that day plus the longest a session
+ * can last (90 days, the field-only absolute lifetime). A cookie still under the old
+ * name was last renewed before the deploy, so it lapses within the 30-day field idle
+ * limit of it; 90 days covers that with room for a deploy up to two months late. After
+ * this the old name is only cleared, so a cookie planted under it (no __Host-
+ * protection) can never become someone's session.
+ */
+export const LEGACY_COOKIE_UNTIL = Date.parse(`${HOST_PREFIX_DEPLOYED_ON}T00:00:00Z`) + FIELD_SESSION_ABSOLUTE_MS;
 
 /** Clear the session cookie (and the pre-prefix one) in the browser, e.g. at sign-out. */
 export function clearSessionCookies(res) {

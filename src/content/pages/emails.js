@@ -275,6 +275,27 @@ export const templates = [
       "For privacy, the team's details are not copied into this email.",
     ].join('\n\n'),
   },
+  // Verification item 7: an account reached the account-wide ceiling on wrong passwords
+  // (services/users.js alertPasswordCeiling). Sent to every active admin, at most once
+  // per account per day.
+  {
+    key: 'sign_in_alert',
+    label: 'Many wrong passwords for one account (to admins)',
+    sentTo: 'every active admin, at most once a day for each account',
+    tokens: {
+      name: { label: 'the account’s name' },
+      count: { label: 'how many wrong passwords' },
+      hours: { label: 'over how many hours' },
+      link: LINK,
+    },
+    subject: 'Sign-in alert: many wrong passwords for {name}',
+    body: [
+      'Hello,',
+      'At least {count} wrong passwords were tried for {name}’s account in the last {hours} hours.',
+      'Until {name} signs in again, their password only works from places they have signed in from before. If they cannot sign in, send them a new invite from Team, which also sets a new password:\n{link}',
+      'Activity shows when the tries happened.',
+    ].join('\n\n'),
+  },
 ];
 
 /** key → template */

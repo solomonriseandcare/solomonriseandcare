@@ -35,6 +35,8 @@ const SECTION_13 = [
   'field_help_reply',
   'entries_to_review',
   'application_notification',
+  // Verification item 7: an account reached the wrong-password ceiling.
+  'sign_in_alert',
 ];
 
 /** Publish new words for a CMS key the way the CMS does: a version, the pointer, a cache clear. */
