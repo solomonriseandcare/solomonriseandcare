@@ -115,8 +115,8 @@ or delete it, or ask us to stop sending you news. Please use the form on our
 | Consent box required on every form | Inquiry form validation and the `inquiries.consent_to_contact` check constraint (§2.6) |
 | Newsletter only when ticked | `newsletter_opt_in` defaults to false and is set only from the form's box |
 | IP addresses only as salted hashes | `hashIp()` in `src/services/audit.js` (SHA-256 with `IP_HASH_SALT`, §15) |
-| Three cookies, no trackers | Session settings in `src/app.js`; no third-party hosts in the public pages' content security policy (§14, §15); the satellite map's host is allowed only on staff and field app pages (`src/middleware/csp.js`, DECISIONS §68; `tests/api/public-privacy-guard.test.js`) |
-| Page views counted with no personal data | `page_view_counts (path, day, views)` only: no cookie, IP address, user agent or session (`src/middleware/pageViews.js`, DECISIONS §88; `tests/api/page-views.test.js`) |
+| Four cookies, no trackers | Session settings in `src/app.js` and the visitor form token in `src/middleware/csrf.js` (DECISIONS §92); no third-party hosts in the public pages' content security policy (§14, §15); the satellite map's host is allowed only on staff and field app pages (`src/middleware/csp.js`, DECISIONS §68; `tests/api/public-privacy-guard.test.js`) |
+| Page views counted with no personal data | `page_view_counts (path, day, views)` and the row's `created_at` only: no cookie, IP address, user agent or session (`src/middleware/pageViews.js`, DECISIONS §88; `tests/api/page-views.test.js`) |
 | Staff-only access, second sign-in step | Roles and MFA (§4, §15) |
 | Email log deleted after 180 days | Weekly job `email_log.prune` |
 | Deleted information gone from backups within 7 days | RDS automated daily backups kept for 7 days (§15 Backups, §17) |

@@ -290,7 +290,15 @@ together, at a quiet hour.
       default (`docs/DECISIONS.md` §44), and since the redesign the switch is no longer
       on the Settings screen (DECISIONS §85). SRCA decides whether to keep it off;
       record the decision there. To turn codes on, an admin sets
-      `require_mfa_for_field` to true on Data → Tables → Settings.
+      `require_mfa_for_field` to true on Data → Tables → Settings. Since the hardening
+      pass wrong passwords lock per address, not per account (DECISIONS §92), so a
+      password-only field account has no account-wide limit on guessing spread over many
+      addresses: turning codes on before the graded run is recommended.
+- [ ] **Check the new cookie names after the deploy** (DECISIONS §92). Signed in on the
+      live site, the browser's cookies show `__Host-srca.sid` (Secure, HttpOnly,
+      SameSite=Lax, Path=/, no Domain), and a page with a form shows `__Host-srca.csrf`.
+      Old `srca.sid` cookies are carried over until 2027-02-15, so nobody should be
+      signed out.
 - [ ] **Saved email templates on the production database.** The four university
       applicant emails gained a paragraph in phase 7, but text an admin already saved
       in Inquiries → Automatic emails is never overwritten by a code change (`docs/DECISIONS.md`
@@ -314,8 +322,9 @@ together, at a quiet hour.
       (`infra/README.md` step (k)0) before deploying it or any later build.
 - [ ] **The admin and field app redesign release** (DECISIONS §64 to §91;
       `infra/README.md` step (k), "The admin and field app redesign release"):
-      snapshot, then apply `db/migrations/2026-12-02-admin-field-redesign.sql` with
-      `db-init --migrate` before deploying it; set `MAIL_FROM` and `MAIL_REPLY_TO` to
+      snapshot, then apply `db/migrations/2026-12-02-admin-field-redesign.sql` and then
+      `db/migrations/2026-12-03-users-last-seen-updated-at.sql` with `db-init --migrate`
+      before deploying it (the second may also go after the deploy); set `MAIL_FROM` and `MAIL_REPLY_TO` to
       `contact@solomonriseandcare.org` and `STAFF_TZ` to `Pacific/Guadalcanal`; deploy;
       after the first boot run the partners check query in the migration's header
       (About's partners and Donate's Give online link are copied into the website then).
@@ -327,8 +336,8 @@ together, at a quiet hour.
       imagery only, referrers the production and test addresses, a usage alert) and the
       build session stores it as the `MAP_TILES_URL` environment secret. Until then the
       field app and the admin show the simple island map.
-- [ ] **Cost Explorer.** Julian adds `ce:GetCostAndUsage` (and `ce:GetCostForecast`) to
-      the instance role and turns Cost Explorer on (`infra/README.md` (d2)); an admin
+- [ ] **Cost Explorer.** Julian adds `ce:GetCostAndUsage` to the instance role
+      and turns Cost Explorer on (`infra/README.md` (d2)); an admin
       then chooses **Check now** on Spending & traffic. Decide whether the AWS Budgets
       alert moves from US$25 to the page's US$70.
 - [ ] **Project progress.** After the redesign every project reads "Ongoing since" its
