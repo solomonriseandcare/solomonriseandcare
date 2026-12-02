@@ -74,16 +74,16 @@ const ACCENT_KEY = 'global.brand.accent';
 // them for people who may follow the link.
 const PROJECTS_SOURCE = { href: '/admin/projects', label: 'Projects', capability: 'projects.view' };
 export const PAGE_ORDER = [
-  { name: 'Home', path: '/', kind: 'page', about: 'The map tour’s stops, their pins and cards come from the map editor.', source: { href: '/admin/map?from=website', label: 'Home page map', capability: 'website.view' } },
+  { name: 'Home', path: '/', kind: 'page', about: 'The map tour’s stops, their pins and cards come from Projects on the website.', source: { href: '/admin/website?page=projects', label: 'Projects on the website', capability: 'website.view' } },
   {
     name: 'Everywhere',
     path: '/',
     label: 'Menu and footer (on every page)',
     kind: 'shared',
     about: 'The top bar’s menus and the footer on every page.',
-    manage: { href: '/admin/website/navigation', label: 'Navigation & footer', capability: 'website.view' },
+    manage: { href: '/admin/website?page=header-footer', label: 'Header & footer', capability: 'website.view' },
   },
-  { name: 'About', path: '/about', kind: 'page', about: 'Current partners come from CRM records shown with permission.', source: { href: '/admin/crm', label: 'CRM', capability: 'crm.view' } },
+  { name: 'About', path: '/about', kind: 'page', about: 'Current partners are the page’s own list: name, logo and website.' },
   { name: 'Our impact', path: '/about/impact', kind: 'page', about: 'The three headline figures are counted from reviewed field entries; their labels are edited here. What each number counts is defined in Numbers we count.', source: { href: '/admin/projects/numbers', label: 'Numbers we count', capability: 'metrics.view' } },
   {
     name: 'Figures from field data (used on many pages)',
@@ -109,7 +109,7 @@ export const PAGE_ORDER = [
     kind: 'other',
     about: 'The list of businesses at /our-businesses. That address sends visitors to Our impact for now, so these words are not shown; they are kept for when the list returns.',
   },
-  { name: 'Accountability', path: '/about/accountability', kind: 'page', about: 'Reports and documents are added in Documents.', source: { href: '/admin/website/documents', label: 'Documents', capability: 'website.view' } },
+  { name: 'Accountability', path: '/about/accountability', kind: 'page', about: 'Reports and documents are added in the page’s “Reports and documents” part.' },
   { name: 'Contact', path: '/contact', kind: 'page' },
   {
     name: 'Message form (used on many pages)',
@@ -118,7 +118,7 @@ export const PAGE_ORDER = [
     about: 'The inquiry form on Contact, Get involved and Donate, and its messages.',
   },
   { name: 'Get involved', path: '/get-involved', kind: 'page' },
-  { name: 'Donate', path: '/get-involved/donate', kind: 'page', about: 'The projects a donor can choose are the ones featured on the home page map.', source: { href: '/admin/map?from=website', label: 'Home page map', capability: 'website.view' } },
+  { name: 'Donate', path: '/get-involved/donate', kind: 'page', about: 'The projects a donor can choose are the ones on the home page map.', source: { href: '/admin/website?page=projects', label: 'Projects on the website', capability: 'website.view' } },
   {
     name: 'Universities',
     label: 'University project board',

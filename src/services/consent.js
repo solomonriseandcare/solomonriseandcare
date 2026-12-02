@@ -769,7 +769,7 @@ const USE_LABELS = {
       .leftJoin('map_pin_versions as v', 'v.id', db.raw('coalesce(mp.draft_version_id, mp.published_version_id)'))
       .whereIn('mp.id', ids)
       .select('mp.id', db.raw('coalesce(v.card_title, p.name) as name'));
-    return new Map(rows.map((r) => [r.id, { label: `Map pin: ${r.name}`, href: '/admin/map' }]));
+    return new Map(rows.map((r) => [r.id, { label: `Map pin: ${r.name}`, href: '/admin/website?page=projects' }]));
   },
   async content_block(conn, ids) {
     const rows = await conn('content_blocks').whereIn('id', ids).select('id', 'page', 'section', 'label');

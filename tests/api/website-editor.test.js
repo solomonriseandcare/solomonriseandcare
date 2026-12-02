@@ -123,6 +123,20 @@ describe('the screen', () => {
     // Removed forms are gone, not redirected.
     await request.post('/admin/website/review/approve').set('Cookie', people.admin.cookie).type('form').send({ _csrf: people.admin.csrf }).expect(404);
   });
+
+  test('links from elsewhere (Activity, the content checklist) name the new places, not the removed screens', async () => {
+    const { describeItem } = await import('../../src/services/activity.js');
+    const { settingsScreenFor } = await import('../../src/routes/admin/website-settings.js');
+    const { sectionsNeedingContent } = await import('../../src/admin/attention.js');
+    const block = await db('content_blocks').where({ key: 'about.mission.heading' }).first('id');
+    const item = await describeItem('content_block', String(block.id));
+    assert.equal(item.href, '/admin/website?block=about.mission.heading');
+    assert.equal((await people.editor.get(item.href).expect(303)).headers.location, '/admin/website?page=about');
+    assert.equal(settingsScreenFor('global.footer.email'), '/admin/website?block=global.footer.email');
+    for (const g of await sectionsNeedingContent()) {
+      for (const href of [g.href, ...g.items.map((i) => i.href)]) assert.doesNotMatch(href, /\/admin\/website\/(text|brand|navigation)/, href);
+    }
+  });
 });
 
 describe('parts of a page (amendment I1)', () => {

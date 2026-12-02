@@ -47,11 +47,11 @@ export async function unpublishedWebsiteDrafts() {
 
 /**
  * Where to fix one placeholder: the Navigation, Brand or Emails screen for the words
- * those screens own, otherwise "All text & images" for its page, searched for the
- * block's own label so the list opens on it.
+ * those screens own, otherwise the Website page that shows the block
+ * (/admin/website?block=<key>).
  */
 function placeholderHref({ key, page, label }) {
-  return settingsScreenFor(key) ?? `/admin/website/text?page=${encodeURIComponent(page)}&q=${encodeURIComponent(label)}`;
+  return settingsScreenFor(key) ?? `/admin/website?block=${encodeURIComponent(key)}`;
 }
 
 /**
@@ -84,7 +84,7 @@ export async function sectionsNeedingContent() {
     // other section opens its page's list in All text & images.
     const screens = new Set(g.items.map((it) => settingsScreenFor(it.key)?.split('#')[0] ?? null));
     const only = screens.size === 1 ? [...screens][0] : null;
-    return { ...g, href: only ?? `/admin/website/text?page=${encodeURIComponent(g.page)}` };
+    return { ...g, href: only ?? `/admin/website?page=${encodeURIComponent(g.page)}` };
   });
 }
 

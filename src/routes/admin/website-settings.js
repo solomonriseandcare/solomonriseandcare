@@ -135,8 +135,9 @@ export function blockAnchor(key) {
  * @returns {string|null}
  */
 export function settingsScreenFor(key) {
-  if (key.startsWith(BRAND_PREFIX)) return declared(key) ? `/admin/website/brand#${blockAnchor(key)}` : null;
-  if (NAV_KEYS.includes(key)) return `/admin/website/navigation#${blockAnchor(key)}`;
+  // Brand and Navigation & footer are gone (brief §2.13): Website → Header & footer.
+  if (key.startsWith(BRAND_PREFIX)) return declared(key) ? `/admin/website?block=${encodeURIComponent(key)}` : null;
+  if (NAV_KEYS.includes(key)) return `/admin/website?block=${encodeURIComponent(key)}`;
   const m = /^emails\.([a-z_]+)\.[a-z_]+$/.exec(key);
   const tpl = m && emailTemplate(m[1]);
   if (tpl && emailKeys(tpl).includes(key)) return `/admin/website/emails/${tpl.key}#${blockAnchor(key)}`;
