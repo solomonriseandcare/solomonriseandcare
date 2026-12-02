@@ -251,13 +251,11 @@ test.describe('the four §21.4 admin tasks and a field post, with the keyboard a
     });
 
     await test.step('approve a field entry', async () => {
-      await page.goto('/admin/entries');
-      await tabTo(page, page.locator(`a[href^="/admin/entries/${reportId}"]`).first(), { max: 300 });
+      // Projects → To review: the entry's card, its Approve button (brief 2.3.6).
+      await page.goto('/admin/projects/review');
+      await tabTo(page, page.locator(`#entry-${reportId} [data-approve]`), { max: 300 });
       await page.keyboard.press('Enter');
-      await page.waitForURL((url) => url.pathname === `/admin/entries/${reportId}`);
-      await tabTo(page, page.getByRole('button', { name: 'Approve entry' }));
-      await page.keyboard.press('Enter');
-      await page.waitForURL((url) => url.pathname === '/admin/entries');
+      await page.waitForURL((url) => url.pathname === '/admin/projects/review');
       await page.goto(`/admin/entries/${reportId}`);
       await expect(page.locator('main .badge').first()).toHaveText('Approved');
     });

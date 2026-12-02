@@ -98,7 +98,7 @@ test.describe('every admin screen, as each kind of staff account (§4)', () => {
     // withdrawn that consent (core-loop does), its page has no "Record a withdrawal".
     // The active consents are opened first, so the record the walk opens can be
     // withdrawn and the withdrawal screen is checked.
-    const { problems, visited } = await walkAs(page, 'admin', testInfo, { first: ['/admin/consent?status=active'] });
+    const { problems, visited } = await walkAs(page, 'admin', testInfo, { first: ['/admin/projects/stories'] });
     // The walk reaches the screens §16 calls the main ones, not just the top bar.
     for (const kind of ['/admin/crm/:id', '/admin/projects/:id/plan', '/admin/projects/:id/plan/rules/new', '/admin/consent/:id/withdraw', '/admin/board/applications/:id', '/admin/team/invite', '/admin/settings', '/admin/account', '/admin/account/recovery-codes']) {
       const re = new RegExp(`^${kind.replace(/:id/g, '[^/]+')}$`);
@@ -168,9 +168,8 @@ test.describe('admin states a walk by links does not reach', () => {
     await signIn(page, 'admin');
 
     // Demo entries with photos: one waiting (photo approve boxes), one approved.
-    await page.goto('/admin/entries');
-    for (const status of ['pending_review', 'approved']) {
-      await page.goto(`/admin/entries?status=${status}`);
+    for (const status of ['waiting', 'approved']) {
+      await page.goto(`/admin/projects/review?status=${status}`);
       const reviewLinks = await page.locator('main a[href^="/admin/entries/"]').evaluateAll((as) => [...new Set(as.map((a) => a.getAttribute('href')).filter((h) => /^\/admin\/entries\/[0-9a-f-]{36}$/.test(h)))]);
       let found = false;
       for (const href of reviewLinks) {
@@ -206,10 +205,13 @@ test.describe('admin states a walk by links does not reach', () => {
       const sent = await postAndSend(fp, projectId);
       reportId = sent.id;
 
-      await page.goto(`/admin/entries/${sent.id}/needs-changes`);
-      await page.locator('#decide-text').fill('Please add the attendance.');
-      await page.getByRole('button', { name: 'Send back for changes' }).click();
-      await page.waitForURL((url) => url.pathname === '/admin/entries');
+      // Send back from the card on To review (brief 2.3.6).
+      await page.goto(`/admin/projects/review?project=${projectId}`);
+      const card = page.locator(`#entry-${sent.id}`);
+      await card.locator('[data-sendback-toggle]').click();
+      await card.getByLabel(/Why are you sending it back/).fill('Please add the attendance.');
+      await card.locator('[data-sendback-form] button[type="submit"]').click();
+      await page.waitForURL((url) => url.pathname === '/admin/projects/review');
       // The phone learns it was sent back (still version 1)...
       await fp.getByTestId('sync-now').click();
       const item = fp.locator(`#screen-project [data-testid="post-item"][data-post-id="${sent.id}"]`);
@@ -272,7 +274,7 @@ test.describe('admin states a walk by links does not reach', () => {
     const forms = [
       ['/admin/crm/new', '/admin/crm'],
       ['/admin/projects/new', '/admin/projects'],
-      ['/admin/consent/new', '/admin/consent'],
+      ['/admin/projects/consents/new', '/admin/projects/consents'],
       ['/admin/team/invite', '/admin/team/invite', (form) => form.locator('[data-roles] input[type="checkbox"]').first().check()],
       ['/admin/board/problems/new', '/admin/board/problems'],
       [`/admin/projects/${projectId}/plan/rules/new`, `/admin/projects/${projectId}/plan/rules`],
