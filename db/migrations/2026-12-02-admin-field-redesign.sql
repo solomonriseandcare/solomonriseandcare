@@ -62,9 +62,8 @@
 --        wash_stations_built, food-support, local-building-crews, microloans).
 --                                                                        [projects]
 --   field entries
---    11. field_reports_entry_type_check gains 'photos', and so does
---        project_checkin_rules_entry_type_check (a Photos check-in, Julian
---        2026-12-02: several check-ins per project, each Entry, Photos or Story) [field]
+--    11. field_reports_entry_type_check gains 'photos' (check-in rules keep their four
+--        values)                                                            [field]
 --    12. field_reports.about_name text (1-60), only on story entries
 --        (field_reports_about_name_only_stories). Staff only.               [field]
 --    13. DATA + CHECK: a sent-back entry needs a reason
@@ -402,31 +401,6 @@ begin
       execute format('alter table field_reports drop constraint %I', c.conname);
     end loop;
     alter table field_reports add constraint field_reports_entry_type_check
-      check (entry_type in ('visit', 'people_served', 'business_metrics', 'story', 'photos'));
-  end if;
-end;
-$$;
-
--- 11b. Check-in rules get the same 'photos' type: a check-in can ask for Photos (Julian,
---      2026-12-02). On a database built from schema.sql the CHECK is named
---      project_checkin_rules_entry_type_check.
-do $$
-declare
-  c record;
-begin
-  if not exists (select 1 from pg_constraint
-                  where conrelid = 'public.project_checkin_rules'::regclass and conname = 'project_checkin_rules_entry_type_check'
-                    and pg_get_constraintdef(oid) like '%''photos''%') then
-    for c in
-      select conname from pg_constraint
-       where conrelid = 'public.project_checkin_rules'::regclass and contype = 'c'
-         and pg_get_constraintdef(oid) like '%entry_type%'
-         and pg_get_constraintdef(oid) like '%''people_served''%'
-         and pg_get_constraintdef(oid) like '%''business_metrics''%'
-    loop
-      execute format('alter table project_checkin_rules drop constraint %I', c.conname);
-    end loop;
-    alter table project_checkin_rules add constraint project_checkin_rules_entry_type_check
       check (entry_type in ('visit', 'people_served', 'business_metrics', 'story', 'photos'));
   end if;
 end;
@@ -1050,7 +1024,7 @@ begin
       ('projects_exact_lat_check'), ('projects_exact_lon_check'), ('projects_address_check'),
       ('projects_progress_mode_check'), ('projects_goal_metric_id_fkey'), ('projects_goal_target_check'),
       ('projects_exact_point_both_or_neither'), ('projects_goal_needs_metric_and_target'),
-      ('field_reports_entry_type_check'), ('project_checkin_rules_entry_type_check'), ('field_reports_about_name_check'),
+      ('field_reports_entry_type_check'), ('field_reports_about_name_check'),
       ('field_reports_about_name_only_stories'), ('field_reports_needs_changes_has_comment'),
       ('media_kind_check'), ('media_help_pictures_private'),
       ('content_list_items_pending_sort_order_check'), ('crm_records_notes_check'), ('crm_contact_emails_email_key'),
@@ -1072,8 +1046,6 @@ begin
   end if;
   if not exists (select 1 from pg_constraint where conrelid = 'public.field_reports'::regclass
                   and conname = 'field_reports_entry_type_check' and pg_get_constraintdef(oid) like '%''photos''%')
-     or not exists (select 1 from pg_constraint where conrelid = 'public.project_checkin_rules'::regclass
-                  and conname = 'project_checkin_rules_entry_type_check' and pg_get_constraintdef(oid) like '%''photos''%')
      or not exists (select 1 from pg_constraint where conrelid = 'public.media'::regclass
                      and conname = 'media_kind_check' and pg_get_constraintdef(oid) like '%''help_picture''%') then
     raise exception 'Migration check failed: the entry type or picture kind CHECK was not replaced';
