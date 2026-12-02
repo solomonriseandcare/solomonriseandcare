@@ -61,7 +61,7 @@ import { addNote, logCallOrMeeting, editNote, setInquirySpam, clearInquiryLookup
 import { deleteContact, deletePreview as contactDeletePreview } from './crm-contacts.js';
 
 /** Data → Tables refuses to add or change contacts by hand (Inquiries → Contacts does). */
-const VIEW_ONLY_CRM = 'Change contacts in Inquiries → Contacts, so each email address stays with one contact and merges keep everything together.';
+const VIEW_ONLY_CRM = 'Change contacts in Inquiries → Contacts, so each email address stays with one contact and its history stays together.';
 import { createPin, updatePin, removePin } from './pins.js';
 import { dateTimeFormat } from '../admin/format.js';
 
@@ -1651,8 +1651,8 @@ const HOOKS = {
   },
 
   // The CRM (Inquiries → Contacts, brief 2.5): contacts and the people who wrote in are
-  // changed on that screen, so each address stays with one contact and merges keep
-  // everything together. Deleting a contact here is the same privacy delete.
+  // changed on that screen, so each address stays with one contact and its history
+  // stays together. Deleting a contact here is the same privacy delete.
   crm_records: {
     create() {
       throw new HttpError(422, 'view_only', VIEW_ONLY_CRM);

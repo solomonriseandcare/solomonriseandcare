@@ -1,6 +1,7 @@
 <%#
-  A Dashboard card with a short list: Inquiries, Field entries to review, University
-  board, Team (field app help) and Latest website changes.
+  A Dashboard card with a short list: Inquiries, Field entries to review, Check-ins
+  overdue (final polish R34; the University board card went with its Applications
+  page), Team (field app help) and Latest website changes.
 %><%
   const d = c.data ?? {};
   const items = d.items ?? [];
@@ -8,7 +9,7 @@
   const pill = {
     inquiries: n ? `${n} new` : null,
     entries: n ? String(n) : null,
-    applications: n ? `${n} new ${n === 1 ? 'application' : 'applications'}` : null,
+    checkins: n ? `${n} overdue` : null,
     help: n ? `${n} help ${n === 1 ? 'message' : 'messages'}` : null,
   }[c.key] ?? null;
   const pillWords = {
@@ -17,7 +18,7 @@
   const empty = {
     inquiries: 'No new inquiries.',
     entries: 'Nothing waiting for review.',
-    applications: 'No new applications.',
+    checkins: 'No check-ins overdue.',
     help: 'No help messages waiting.',
     changes: 'No website changes yet.',
   }[c.key];
@@ -36,8 +37,8 @@
         <% } else if (c.key === 'entries') { %>
           <% if (it.thumbUrl) { %><img class="thumb" src="<%= it.thumbUrl %>" alt="" width="44" height="44" loading="lazy"><% } else { %><span class="thumb thumb--icon" aria-hidden="true"><svg focusable="false"><use href="#i-projects"></use></svg></span><% } %>
           <span class="item-list__main"><a class="item-list__title" href="<%= it.href %>"><%= it.projectName %></a><span class="item-list__meta"><%= it.workerName %> · <%= fmt.date(it.entryDate) %></span></span>
-        <% } else if (c.key === 'applications') { %>
-          <span class="item-list__main"><a class="item-list__title" href="<%= it.href %>"><%= it.teamName %></a><span class="item-list__meta"><%= it.problemTitle %> · <%= fmt.when(it.submittedAt) %></span></span>
+        <% } else if (c.key === 'checkins') { %>
+          <span class="item-list__main"><a class="item-list__title" href="<%= it.href %>"><%= it.projectName %></a><span class="item-list__meta"><%= it.overdue === 1 ? '1 check-in overdue' : `${it.overdue} check-ins overdue` %> · oldest due <%= fmt.date(it.oldestDue) %></span></span>
         <% } else if (c.key === 'help') { %>
           <span class="avatar avatar--team" aria-hidden="true"><%= it.initials %></span>
           <span class="item-list__main"><a class="item-list__title" href="<%= it.href %>"><%= it.name %></a><span class="item-list__meta">“<%= it.excerpt %>” · <%= fmt.when(it.receivedAt) %></span></span>
