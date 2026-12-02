@@ -163,7 +163,47 @@ export async function setSchedule(page, projectId, { every, startOn }) {
 export async function addCheckin(page, projectId, rule) {
   const every = rule.schedule === 'weekly' && rule.every === 2 ? 'two_weeks' : SCHEDULE_EVERY[rule.schedule ?? 'monthly'] ?? 'month';
   const { ruleId } = await setSchedule(page, projectId, { every });
+  // The old rule's numbers ("Label (unit)") are what workers report on the project now.
+  if (rule.numbers?.length) await setIndicators(page, projectId, { labels: rule.numbers });
   return { ruleId, preview: null };
+}
+
+/**
+ * The project page's "What workers report" (brief 2.3 item 4): tick these indicators
+ * (by id, or by "Label (unit)" as the check-box reads), optionally Required, and Save.
+ * The field app's entry form asks for them.
+ * @param {import('@playwright/test').Page} page
+ * @param {number} projectId
+ * @param {{ids?: number[], labels?: string[], required?: boolean}} which
+ */
+export async function setIndicators(page, projectId, { ids = [], labels = [], required = false }) {
+  await openProjectPage(page, projectId);
+  const boxes = page.locator('[data-ind-check]');
+  const all = await boxes.evaluateAll((els) => els.map((el) => ({ id: Number(el.value), text: `${el.dataset.label} (${el.dataset.unit})` })));
+  const wanted = all.filter((b) => ids.includes(b.id) || labels.includes(b.text));
+  expect(wanted.length, `indicators ${[...ids, ...labels].join(', ')} are on the page`).toBe(ids.length + labels.length);
+  for (const b of wanted) {
+    await page.locator(`#ind-${b.id}`).check();
+    if (required) await page.locator(`#req-${b.id}`).check();
+  }
+  await saveProjectPage(page, projectId, 'Ticking what workers report');
+}
+
+/**
+ * The project page's Progress (brief 2.3 item 5): "Working toward a goal" on one of the
+ * project's indicators (ticked here if it is not yet), with a target, then Save.
+ * @param {import('@playwright/test').Page} page
+ * @param {number} projectId
+ * @param {{metricId: number, target: number, date?: string}} goal
+ */
+export async function setGoal(page, projectId, { metricId, target, date }) {
+  await openProjectPage(page, projectId);
+  await page.locator(`#ind-${metricId}`).check();
+  await page.locator('input[name="progressMode"][value="goal"]').check();
+  await page.locator('#proj-goal-metric').selectOption(String(metricId));
+  await page.locator('#proj-goal-target').fill(String(target));
+  if (date) await page.locator('#proj-goal-date').fill(date);
+  await saveProjectPage(page, projectId, `Setting the goal to ${target}`);
 }
 
 // To review and a consent's withdrawal (brief 2.3.6): helpers/review.js, re-exported so
