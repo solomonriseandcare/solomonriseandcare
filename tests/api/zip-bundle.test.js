@@ -76,7 +76,7 @@ describe('the bundle allowlist', () => {
   });
 
   test('parses git ls-tree -z output, names with spaces included', () => {
-    const out = '100644 blob abc\tpackage.json\0120000 blob def\tnode_modules\0100644 blob 012\tdocs/a b.md\0';
+    const out = ['100644 blob abc\tpackage.json', '120000 blob def\tnode_modules', '100644 blob 012\tdocs/a b.md', ''].join('\u0000');
     assert.deepEqual(parseLsTree(out), [blob('package.json'), blob('node_modules', '120000'), blob('docs/a b.md')]);
   });
 });
