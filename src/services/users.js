@@ -4,7 +4,7 @@
 // mfa_recovery_codes, so every rule below holds no matter which screen made the change.
 //
 // Secrets kept by this module and how:
-//   password       bcrypt hash (cost 12)
+//   password       bcrypt hash (cost 12), computed on a worker thread (passwordHash.js)
 //   TOTP secret    AES-256-GCM ciphertext under MFA_ENC_KEY, bound to the user id
 //   recovery code  SHA-256 hash; each code carries ~78 bits of randomness, so a fast
 //                  hash is enough (bcrypt would cost ~0.3 s per stored code per try)
@@ -13,7 +13,8 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomInt } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import bcrypt from 'bcryptjs';
+import * as passwordPool from './passwordHash.js';
+import * as throttle from './signInThrottle.js';
 import { generateSecret, generateURI, verifySync } from 'otplib';
 import QRCode from 'qrcode';
 import { z } from 'zod';
@@ -103,8 +104,31 @@ export function passwordProblem(password, { email } = {}) {
   return null;
 }
 
+// Every hash and compare runs on a worker thread (services/passwordHash.js), so a burst
+// of sign-in attempts cannot stall the pages everyone else is loading. When the pool is
+// full the check is refused at once with 503 rather than queued without end.
+function busy(err) {
+  if (err?.code !== 'busy') return err;
+  const out = new HttpError(503, 'busy', 'Signing in is busy right now. Please try again in a moment.');
+  out.headers = { 'Retry-After': '5' };
+  return out;
+}
+
+async function runHash(fn) {
+  try {
+    return await fn();
+  } catch (err) {
+    throw busy(err);
+  }
+}
+
 export function hashPassword(password) {
-  return bcrypt.hash(String(password), BCRYPT_COST);
+  return runHash(() => passwordPool.hash(String(password), BCRYPT_COST));
+}
+
+/** Does this password match the stored bcrypt hash? (Worker thread; 503 when busy.) */
+export function checkPassword(password, hash) {
+  return runHash(() => passwordPool.compare(String(password ?? ''), hash));
 }
 
 // A real hash to compare against when the email is unknown or the account cannot sign
@@ -112,8 +136,11 @@ export function hashPassword(password) {
 // reveal which emails have accounts (§15 "generic error messages").
 let dummyHash;
 async function burnPasswordCheck(password) {
-  dummyHash ??= await bcrypt.hash('srca-dummy-password-for-timing', BCRYPT_COST);
-  await bcrypt.compare(String(password ?? ''), dummyHash);
+  dummyHash ??= hashPassword('srca-dummy-password-for-timing').catch((err) => {
+    dummyHash = undefined; // a busy pool must not leave a rejected promise behind
+    throw err;
+  });
+  await checkPassword(password, await dummyHash);
 }
 
 // ---------------------------------------------------------------------------------
@@ -194,9 +221,12 @@ export async function mfaRequired(user) {
 // Signing in
 
 /**
- * Check an email and password, applying the account lockout (§15: 5 failures lock the
- * account for 15 minutes, on top of the per-IP rate limit). Every outcome is audited;
- * the caller shows the same generic message for all failures.
+ * Check an email and password, applying the lockout (§15: 5 failures lock for 15
+ * minutes, on top of the per-IP rate limit). The lock is per account AND client
+ * address (services/signInThrottle.js): five wrong passwords from one address lock
+ * the account for that address, doubling with each new lock, while the owner on any
+ * other connection still signs in. Every outcome is audited; the caller shows the same
+ * generic message for all failures.
  * @returns {Promise<{ok: true, user: object} | {ok: false}>}
  */
 export async function authenticate(email, password, req) {
@@ -214,24 +244,48 @@ export async function authenticate(email, password, req) {
     await audit(req, { action: 'auth.login_failure', entityType: 'user', entityId: row.id, reason: `account ${row.status}`, actorLabel: 'sign-in attempt' });
     return { ok: false };
   }
-  const attempt = await startAttempt(row.id);
+  const key = throttle.passwordKey(row.id, req);
+  const attempt = throttle.claim(key);
   if (!attempt.allowed) {
-    // Locked accounts still pay the bcrypt cost, so timing does not reveal the lock.
+    // Locked tries still pay the bcrypt cost, so timing does not reveal the lock.
     await burnPasswordCheck(password);
-    await refusedAttempt(row.id, req);
+    await refusedAttempt(row.id, req, 'locked for this address');
     return { ok: false };
   }
-  if (!(await bcrypt.compare(String(password ?? ''), row.password_hash))) {
-    await failAttempt(row.id, req, 'wrong password', attempt);
+  let right;
+  try {
+    right = await checkPassword(password, row.password_hash);
+  } catch (err) {
+    throttle.refund(key, attempt); // never checked, so not a failure
+    throw err;
+  }
+  if (!right) {
+    await audit(req, { action: 'auth.login_failure', entityType: 'user', entityId: row.id, reason: 'wrong password', actorLabel: 'sign-in attempt' });
+    if (attempt.lastTry && throttle.lockedUntil(key)) {
+      await audit(req, {
+        action: 'auth.lockout',
+        entityType: 'user',
+        entityId: row.id,
+        after: { lockedMinutes: Math.round((throttle.lockedUntil(key) - Date.now()) / 60000), scope: 'address' },
+        reason: `${throttle.MAX_FAILURES} wrong passwords from one address`,
+        actorLabel: 'system',
+      });
+    }
     return { ok: false };
   }
-  // The password was right, so this try is not a failure. Nothing more is cleared: a
-  // run of wrong codes before it still counts, or someone holding the password could
-  // alternate it with code guesses forever. A completed sign-in clears the run.
-  await refundAttempt(row.id);
+  // The password was right, so this try is not a failure. The account-wide count of
+  // wrong codes is left alone: a run of wrong codes before it still counts, or someone
+  // holding the password could alternate it with code guesses forever. A completed
+  // sign-in clears both.
+  throttle.refund(key, attempt);
   return { ok: true, user: await getUser(row.id) };
 }
 
+// The account-wide lock below (users.failed_logins / locked_until) counts wrong sign-in
+// codes and recovery codes. Reaching the code step takes the right password, so only
+// someone who has it can add to this count; wrong passwords are counted per address
+// instead (signInThrottle.js), so a stranger cannot lock the owner out.
+//
 // The lockout counts each try *before* the secret is checked (startAttempt), not after
 // it fails. Checking first and counting afterwards let every request already in flight
 // read "not locked": ten parallel guesses were all checked against a limit of five.
@@ -245,7 +299,7 @@ export async function authenticate(email, password, req) {
 // has run out, the next try starts a new run at 1.
 
 /**
- * Claim one password, code or recovery-code try for this account.
+ * Claim one sign-in code or recovery-code try for this account.
  * @returns {Promise<{allowed: boolean, lastTry: boolean}>} allowed false → locked (do
  *   not check the secret); lastTry → this try reached the limit and set the lock
  */
@@ -276,15 +330,14 @@ export async function refundAttempt(userId) {
   );
 }
 
-/** Audit a try refused because the account is locked (it was never checked). */
-export async function refusedAttempt(userId, req) {
-  await audit(req, { action: 'auth.login_failure', entityType: 'user', entityId: userId, reason: 'account locked', actorLabel: 'sign-in attempt' });
+/** Audit a try refused because of a lock (it was never checked). */
+export async function refusedAttempt(userId, req, reason = 'account locked') {
+  await audit(req, { action: 'auth.login_failure', entityType: 'user', entityId: userId, reason, actorLabel: 'sign-in attempt' });
 }
 
 /**
- * Record a wrong password or code (already counted by startAttempt). Wrong MFA codes
- * count too: by then the attacker has the password, and the lock is what keeps them
- * from walking the code space.
+ * Record a wrong code (already counted by startAttempt). By then the person has the
+ * password, and the lock is what keeps them from walking the code space.
  * @param {{lastTry: boolean}} attempt what startAttempt returned for this try
  * @returns {Promise<{locked: boolean}>}
  */
@@ -323,6 +376,40 @@ export async function clearFailures(userId) {
     .update({ failed_logins: 0, locked_until: null });
 }
 
+// MFA re-checks (requireRecentMfa) by someone already signed in are counted per
+// session, never against the account: the account-wide lock above must not stop a
+// signed-in admin from confirming their code, and nothing a stranger does can add to a
+// session's count. Five wrong codes end the session (routes/auth.js), so someone
+// holding a borrowed or stolen session cannot keep guessing.
+
+/** Claim one re-check try for this session; see signInThrottle.claim. */
+export function startRecheck(req) {
+  return throttle.claim(throttle.recheckKey(req));
+}
+
+/** Forget this session's re-check failures (a right code, or the session ended). */
+export function clearRecheck(req) {
+  throttle.clear(throttle.recheckKey(req));
+}
+
+/**
+ * Audit a wrong re-check code; on the try that reached the limit, the lockout too.
+ * @returns {Promise<{endSession: boolean}>}
+ */
+export async function failRecheck(userId, req, reason, attempt) {
+  await audit(req, { action: 'auth.login_failure', entityType: 'user', entityId: userId, reason, actorLabel: 'sign-in attempt' });
+  if (!attempt?.lastTry) return { endSession: false };
+  await audit(req, {
+    action: 'auth.lockout',
+    entityType: 'user',
+    entityId: userId,
+    after: { scope: 'session' },
+    reason: `${throttle.MAX_FAILURES} wrong codes while confirming a sign-in: that session was ended`,
+    actorLabel: 'system',
+  });
+  return { endSession: true };
+}
+
 /**
  * The database half of a completed sign-in: clear the failure counter, stamp
  * last_login_at, audit auth.login_success. The session half is in routes/auth.js.
@@ -331,6 +418,7 @@ export async function clearFailures(userId) {
  * @param {'password'|'password+code'|'password+recovery_code'|'invite'|'invite+code'} method
  */
 export async function recordLogin(userId, req, method) {
+  if (req) throttle.clear(throttle.passwordKey(userId, req));
   await db('users').where('id', userId).update({ failed_logins: 0, locked_until: null, last_login_at: db.fn.now() });
   await audit(req, { action: 'auth.login_success', entityType: 'user', entityId: userId, actorUserId: userId, after: { method } });
 }

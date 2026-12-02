@@ -15,6 +15,11 @@
 // this scale (§15 says to document this). The account lockout in services/users.js is
 // in the database, so it holds across instances regardless.
 //
+// Limiters keyed by an email address send no RateLimit headers: their count is shared
+// by everyone who types that address, so "remaining" would tell anyone whether someone
+// else had recently sent an inquiry or application, or asked for a portal link, with it
+// (hardening sweep F6). The per-IP halves of the same chains still send theirs.
+//
 // Use on the route, after any body parser the key depends on:
 //   router.post('/login', signIn, handler)
 //   router.post('/apply', formsPerIp, upload.single('file'), formsPerEmail, handler)
@@ -108,6 +113,7 @@ export const formsPerIp = limiter({ windowMs: 60 * MINUTE, limit: 5, keyGenerato
 export const formsPerEmail = limiter({
   windowMs: 60 * MINUTE,
   limit: 3,
+  standardHeaders: false,
   keyGenerator: (req) => emailOf(req),
   // No email yet (e.g. a malformed post): the per-IP limit still applies.
   skip: (req) => !emailOf(req),
@@ -129,6 +135,7 @@ const portalLinkPerIp = limiter({ windowMs: 60 * MINUTE, limit: 3, keyGenerator:
 const portalLinkPerEmail = limiter({
   windowMs: 60 * MINUTE,
   limit: 3,
+  standardHeaders: false,
   keyGenerator: (req) => emailOf(req),
   skip: (req) => !emailOf(req),
 });

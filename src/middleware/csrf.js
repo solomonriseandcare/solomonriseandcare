@@ -8,9 +8,20 @@
 //    A request with neither header (curl, server-to-server, very old browsers) passes
 //    this check and must still present the token.
 //
-// 2. Synchronizer token: one random value per session, rendered into every form as
-//    the hidden input `_csrf` (admin fetch calls send it as `X-CSRF-Token`). A
-//    cross-site page cannot read it, so it cannot forge a request that carries it.
+// 2. A token rendered into every form as the hidden input `_csrf` (admin fetch calls
+//    send it as `X-CSRF-Token`). A cross-site page cannot read it, so it cannot forge a
+//    request that carries it. Two kinds:
+//    - Signed-in people (and a sign-in part-way through MFA): a synchronizer token,
+//      one random value kept in their session.
+//    - Visitors: a signed double-submit token, so that opening a page with a form no
+//      longer stores anything (hardening sweep AUTH-4 / SB-2: every cookieless GET of
+//      /login or /contact used to insert a 24-hour row into the session table, with no
+//      limit). The browser gets a random value in an HttpOnly cookie (srca.csrf,
+//      __Host-srca.csrf in production) and the form gets HMAC(SESSION_SECRET, that
+//      value). A POST must bring both; another site can neither read the cookie nor
+//      compute the HMAC. A session row is only written when a POST has something to
+//      keep (a sign-in, a sent-back form's answers, a flash message), and POSTs are
+//      rate-limited. Visitor tokens are never accepted from a signed-in session.
 //
 // Field sync APIs (/api/field) skip the token. Their requests are queued on the phone
 // and replayed by the service worker, sometimes days later and after the session was
@@ -24,9 +35,15 @@
 //   - the Origin check above whenever the browser sends Origin (it does for these).
 // Without the header, an /api/field request is treated like any other and needs the token.
 
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import config from '../config.js';
 import { HttpError } from './errors.js';
+import { VISITOR_SESSION_MS } from './auth.js';
+
+/** The visitor token's cookie. __Host- in production for the same reason as the session's. */
+export const VISITOR_CSRF_COOKIE = config.isProd ? '__Host-srca.csrf' : 'srca.csrf';
+const VISITOR_CONTEXT = 'srca:csrf:v1:';
+const NONCE = /^[A-Za-z0-9_-]{43}$/;
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -43,20 +60,73 @@ function sessionToken(req) {
   return req.session.csrfToken;
 }
 
+/** One cookie value from the Cookie header (no cookie-parser in this app). */
+function readCookie(req, name) {
+  const header = req.headers.cookie;
+  if (!header) return null;
+  for (const part of header.split(';')) {
+    const i = part.indexOf('=');
+    if (i < 0 || part.slice(0, i).trim() !== name) continue;
+    try {
+      return decodeURIComponent(part.slice(i + 1).trim());
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+const visitorTokenFor = (nonce) => createHmac('sha256', config.sessionSecret).update(VISITOR_CONTEXT + nonce).digest('base64url');
+
 /**
- * res.locals.csrfToken is a lazy value: the token (and so the session row that stores
- * it) is only created when a template actually prints it. Anonymous visitors reading
- * pages without a form therefore get no cookie and leave no row in `session`; a page
- * with a form (contact, sign-in) creates one, which it needs anyway. It behaves as a
+ * A visitor's form token. The cookie's value is reused while it is valid and its 24
+ * hours restart each time a form is shown, so a form left open overnight still sends
+ * (the inquiry form's signed render time allows 24 hours, §15).
+ */
+function visitorToken(req, res) {
+  let nonce = req.csrfNonce ?? readCookie(req, VISITOR_CSRF_COOKIE);
+  if (!nonce || !NONCE.test(nonce)) nonce = randomBytes(32).toString('base64url');
+  if (req.csrfNonce !== nonce) {
+    req.csrfNonce = nonce;
+    // Like express-session, never send a Secure cookie on a plain-http request.
+    if (!res.headersSent && (!config.isProd || req.secure)) {
+      res.cookie(VISITOR_CSRF_COOKIE, nonce, { httpOnly: true, sameSite: 'lax', secure: config.isProd, path: '/', maxAge: VISITOR_SESSION_MS });
+    }
+  }
+  return visitorTokenFor(nonce);
+}
+
+/** Does the request carry a visitor cookie whose HMAC is `given`? */
+function visitorTokenValid(req, given) {
+  const nonce = readCookie(req, VISITOR_CSRF_COOKIE);
+  return Boolean(nonce && NONCE.test(nonce) && safeEqual(visitorTokenFor(nonce), given));
+}
+
+/** Session-bound for anyone signed in or signing in, or already holding one; else a visitor token. */
+function formToken(req, res) {
+  const s = req.session;
+  if (req.user || s?.csrfToken || s?.pending || s?.mfaEnrol) return sessionToken(req);
+  return visitorToken(req, res);
+}
+
+/**
+ * res.locals.csrfToken is a lazy value: a token is only made when a template actually
+ * prints it, so pages without a form set no cookie at all. A visitor's page with a form
+ * gets the visitor cookie and no session row; a signed-in person's token lives in the
+ * session they already have. Printing one also marks the response as private and
+ * never stored (renderPage), since it carries a per-visitor secret. It behaves as a
  * string in `<%= csrfToken %>`, template literals, String() and JSON.
  */
 class LazyToken {
   #req;
-  constructor(req) {
+  #res;
+  constructor(req, res) {
     this.#req = req;
+    this.#res = res;
   }
   toString() {
-    return sessionToken(this.#req);
+    this.#res.locals.csrfPrinted = true;
+    return formToken(this.#req, this.#res);
   }
   toJSON() {
     return this.toString();
@@ -115,7 +185,7 @@ function fail(reason) {
  * @type {import('express').RequestHandler}
  */
 export function csrf(req, res, next) {
-  res.locals.csrfToken = new LazyToken(req);
+  res.locals.csrfToken = new LazyToken(req, res);
   if (SAFE_METHODS.has(req.method)) return next();
 
   const problem = originProblem(req);
@@ -130,8 +200,11 @@ export function csrf(req, res, next) {
 
   const expected = req.session?.csrfToken;
   const given = presentedToken(req);
-  if (!expected || !given || !safeEqual(expected, given)) return next(fail(expected ? 'token mismatch' : 'no token in session'));
-  next();
+  if (given) {
+    if (expected && safeEqual(expected, given)) return next();
+    if (!req.user && visitorTokenValid(req, given)) return next();
+  }
+  next(fail(expected ? 'token mismatch' : 'no token in session'));
 }
 
 export default csrf;

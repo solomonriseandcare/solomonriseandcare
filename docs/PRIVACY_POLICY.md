@@ -55,12 +55,16 @@ a scrambled form (a salted hash) that cannot be turned back into the address. We
 to protect our forms from spam and abuse.
 
 **Cookies.** This website uses no advertising or analytics cookies, so it does not ask
-for cookie consent. It uses up to three cookies:
+for cookie consent. It uses up to four cookies (on the live site the first two are named
+with a __Host- prefix, which tells your browser to send them only to this website):
 
-- **srca.sid** (essential) keeps your session. It is set when you open a page with a
-  form, where it holds the security code that protects the form, and when staff sign
-  in. It ends 12 hours after your last visit, or after 30 days for field staff using
-  their phones.
+- **srca.csrf** (essential) is set when you open a page with a form. Together with a
+  code in the form, it protects the form from being sent by another website. It ends
+  24 hours after you last opened a form.
+- **srca.sid** (essential) keeps your session. It is set when staff sign in, and when a
+  form you sent has to be shown to you again. It ends 12 hours after your last visit
+  (24 hours for a form), or after 30 days for field staff using their phones, and staff
+  sign in again at least once a week (field staff every 90 days).
 - **srca_admin_prefs** (functional, staff only) remembers list filters in the staff
   area for 180 days.
 - **srca_motion** (functional) remembers for one year whether you chose to reduce

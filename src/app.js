@@ -25,7 +25,7 @@ import config, { ROOT_DIR } from './config.js';
 import logger, { scrubUrl } from './logger.js';
 import { pgPoolAdapter } from './db.js';
 import { httpsRedirect } from './middleware/https.js';
-import { loadUser, requireRole, STAFF_SESSION_MS, FIELD_SESSION_MS } from './middleware/auth.js';
+import { loadUser, requireRole, STAFF_SESSION_MS, FIELD_SESSION_MS, SESSION_COOKIE, LEGACY_SESSION_COOKIE } from './middleware/auth.js';
 import { ADMIN_SITE_ROLES } from './middleware/roles.js';
 import { csrf } from './middleware/csrf.js';
 import { cmsLocals } from './middleware/cmsLocals.js';
@@ -198,7 +198,9 @@ export function jsonForScript(value) {
  * rendered view) and all the same locals. layout: 'public' | 'admin' | 'bare' | null
  * (null sends the view unwrapped). Also passes `flash` (req.session.flash, cleared so
  * it shows once) and sets the HTML cache policy: no-cache for public pages (§16),
- * private no-store when someone is signed in (staff pages carry personal data).
+ * private no-store when someone is signed in (staff pages carry personal data) or the
+ * page printed a form's CSRF token (a per-visitor secret that no cache may keep or
+ * hand to someone else).
  * Returns a promise; render errors go to the error handler unless opts.onError is given.
  */
 function renderPageMiddleware(req, res, next) {
@@ -210,7 +212,7 @@ function renderPageMiddleware(req, res, next) {
         resolve();
       };
       const send = (html) => {
-        if (!res.get('Cache-Control')) res.set('Cache-Control', req.user ? 'private, no-store' : 'no-cache');
+        if (!res.get('Cache-Control')) res.set('Cache-Control', req.user || res.locals.csrfPrinted ? 'private, no-store' : 'no-cache');
         res.type('html').send(html);
         resolve();
       };
@@ -233,6 +235,60 @@ function renderPageMiddleware(req, res, next) {
   res.locals.user = null;
   res.locals.editMode = false;
   res.locals.csrfToken = '';
+  next();
+}
+
+// ---------------------------------------------------------------------------------
+// Cache policy and the session cookie
+
+/** Cache-Control: private, no-store (staff areas). */
+function privateNoStore(req, res, next) {
+  res.set('Cache-Control', 'private, no-store');
+  next();
+}
+
+/**
+ * A response that sets a cookie (the rolling session cookie, a visitor's CSRF cookie)
+ * must never be kept by a shared cache, which could hand the cookie to someone else.
+ * Registered before express-session, so its writeHead wrapper runs after the session's
+ * own (on-headers calls the newest wrapper first) and sees the Set-Cookie it adds.
+ * A policy that is already private or no-store is left as it is (the field app's
+ * bootstrap revalidates with 'private, no-cache'); 'public' becomes 'private' with the
+ * same lifetimes (media and API answers for someone signed in); anything else, such as
+ * a page's no-cache, becomes 'private, no-store'.
+ */
+function privateWhenSettingCookies(req, res, next) {
+  const writeHead = res.writeHead;
+  res.writeHead = function writeHeadPrivate(...args) {
+    if (res.getHeader('Set-Cookie')) {
+      const cc = String(res.getHeader('Cache-Control') ?? '');
+      if (/\bpublic\b/i.test(cc)) res.setHeader('Cache-Control', cc.replace(/\bpublic\b/gi, 'private'));
+      else if (!/\b(private|no-store)\b/i.test(cc)) res.setHeader('Cache-Control', 'private, no-store');
+    }
+    return writeHead.apply(this, args);
+  };
+  next();
+}
+
+/**
+ * Until this date a session cookie under the old name (srca.sid, before the __Host-
+ * prefix) is carried over once, so deploying the prefix signs nobody out: the request
+ * is read as if it had sent the new cookie, the response sets the new one (sessions are
+ * rolling) and clears the old. After it, the old name is only cleared. The window is
+ * longer than the 30-day field idle limit, so a phone used once a month is carried over.
+ */
+const LEGACY_COOKIE_UNTIL = Date.parse('2027-02-15T00:00:00Z');
+
+function adoptLegacySessionCookie(req, res, next) {
+  if (SESSION_COOKIE === LEGACY_SESSION_COOKIE || !req.headers.cookie) return next();
+  const header = req.headers.cookie;
+  const pairs = header.split(';').map((p) => p.trim());
+  const legacy = pairs.find((p) => p.startsWith(`${LEGACY_SESSION_COOKIE}=`));
+  if (!legacy) return next();
+  if (Date.now() < LEGACY_COOKIE_UNTIL && !pairs.some((p) => p.startsWith(`${SESSION_COOKIE}=`))) {
+    req.headers.cookie = `${header}; ${SESSION_COOKIE}=${legacy.slice(LEGACY_SESSION_COOKIE.length + 1)}`;
+  }
+  res.clearCookie(LEGACY_SESSION_COOKIE, { path: '/', httpOnly: true, sameSite: 'lax', secure: config.isProd });
   next();
 }
 
@@ -387,8 +443,10 @@ export async function createApp() {
 
   // 9. Sessions in Postgres so every instance behind the ALB shares them (§3). The
   //    table comes from db/schema.sql (createTableIfMissing would need DDL rights
-  //    srca_app does not have). Uninitialised sessions are not saved, so anonymous
-  //    visitors create no rows.
+  //    srca_app does not have). Uninitialised sessions are not saved, and a visitor's
+  //    form token lives in a cookie rather than the session (csrf.js), so anonymous
+  //    visitors create no rows until a POST has something to keep. The cookie is
+  //    __Host-srca.sid in production (middleware/auth.js SESSION_COOKIE).
   const PgStore = connectPgSimple(session);
   const sessionStore = new PgStore({
     pool: pgPoolAdapter,
@@ -404,9 +462,11 @@ export async function createApp() {
   app.use('/api/health', healthRouter);
   app.use(wellKnownRouter);
 
+  app.use(privateWhenSettingCookies);
+  app.use(adoptLegacySessionCookie);
   app.use(
     session({
-      name: 'srca.sid',
+      name: SESSION_COOKIE,
       secret: config.sessionSecret,
       store: sessionStore,
       resave: false,
@@ -416,6 +476,15 @@ export async function createApp() {
       cookie: { httpOnly: true, sameSite: 'lax', secure: config.isProd, maxAge: STAFF_SESSION_MS },
     }),
   );
+  // A session stored before this deployment's settings (or by a script) keeps its own
+  // cookie attributes; in production the cookie must be Secure whatever they say, or a
+  // browser refuses the __Host- name.
+  if (config.isProd) {
+    app.use((req, res, next) => {
+      if (req.session?.cookie && !req.session.cookie.secure) req.session.cookie.secure = true;
+      next();
+    });
+  }
   // A flash message is set just before a redirect, but express-session stores a changed
   // session from inside res.end, after the headers have gone, and browsers follow a 303
   // as soon as they see them: under load the next page could render before the flash
@@ -441,6 +510,10 @@ export async function createApp() {
   app.use(mediaRouter);
   app.use('/api/public', publicApiRouter);
   app.use('/api/field', fieldApiRouter);
+  // Staff JSON and pages carry personal data: never stored by the browser or anything
+  // in between (renderPage already does this for /admin pages; this covers the APIs,
+  // redirects and downloads too). A route may still set its own policy.
+  app.use(['/api/admin', '/admin'], privateNoStore);
   app.use('/api/admin', adminApiRouter);
 
   // The admin shell (sidebar, tips) is built before the role guard rather than inside
