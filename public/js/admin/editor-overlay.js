@@ -57,6 +57,9 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
   }
   doc.documentElement.classList.add('cms-editing');
   doc.documentElement.classList.toggle('cms-chrome-only', chromeOnly);
+  // Header & footer: the page between them is a dimmed stand-in, out of the Tab order
+  // and the accessibility tree.
+  doc.getElementById('main')?.toggleAttribute('inert', chromeOnly);
 
   /** The part an element belongs to, and its name. */
   function partInfo(el) {

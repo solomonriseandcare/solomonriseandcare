@@ -1178,6 +1178,10 @@ html.cms-editing [data-cms-source]:focus-visible {
 html.cms-chrome-only main#main {
   opacity: 0.35;
   pointer-events: none;
+  /* As the prototype draws Header & footer: a short stand-in for the page between
+     them, so the header and the footer are both in view. */
+  max-height: 14rem;
+  overflow: hidden;
 }
 .cms-badge--hidden {
   display: inline-block;

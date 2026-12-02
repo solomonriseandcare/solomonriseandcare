@@ -193,3 +193,25 @@ test('on a phone, tapping a part brings its panel into view, and "Back to the pa
     await admin.close();
   }
 });
+
+test('Header & footer: only the parts on every page can be chosen; the page between is a short dimmed stand-in', async ({ browser, baseURL }) => {
+  const admin = await staffSession(browser, 'admin', { baseURL });
+  const { page } = admin;
+  try {
+    await page.goto('/admin/website?page=header-footer');
+    const frame = await editorFrame(page);
+    await expect(frame.locator('html.cms-chrome-only')).toHaveCount(1);
+    await expect(frame.locator('main#main')).toHaveAttribute('inert', '');
+    // The footer is in view without scrolling past the whole page.
+    const footer = frame.locator('footer [data-cms-part^="block:global."]').first();
+    await expect(footer).toBeAttached();
+    const top = await footer.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+    expect(top).toBeLessThan(900);
+    await footer.click();
+    const panel = page.locator('[data-editor-panel]');
+    await expect(panel.locator('.web-panel__where')).toContainText('On every page');
+    await expect(panel.locator('[data-field]')).toHaveCount(1);
+  } finally {
+    await admin.close();
+  }
+});
