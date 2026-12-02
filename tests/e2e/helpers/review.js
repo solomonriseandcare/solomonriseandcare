@@ -18,7 +18,8 @@ async function submitAndArrive(page, button, arrived, what) {
 
 /**
  * To review, filtered to one project: the entry's card, each photo set to Website OK
- * (People shown No unless `people` says Yes for it, with the consent to pick), then
+ * (People shown as the phone said, No when it said nothing, or Yes with the consent
+ * in `people`), then
  * Approve. The reviewer must not be the person who sent it.
  * @param {import('@playwright/test').Page} page
  * @param {{projectId: number, reportId: string, photoIds?: string[], people?: Record<string, {consentId: string}>}} entry
@@ -36,7 +37,8 @@ export async function approveEntry(page, { projectId, reportId, photoIds = [], p
     if (people[id]) {
       await photo.locator('[data-people] label', { hasText: /^Yes$/ }).click();
       await photo.locator('select[data-consent-select]').selectOption(people[id].consentId);
-    } else {
+    } else if (!(await photo.locator('[data-people] input:checked').count())) {
+      // The phone's answer (and its consents) stand; only an unanswered photo gets No.
       await photo.locator('[data-people] label', { hasText: /^No$/ }).click();
     }
   }

@@ -166,48 +166,6 @@ export async function addCheckin(page, projectId, rule) {
   return { ruleId, preview: null };
 }
 
-/**
- * Field entries (§9.7): narrow the queue to one project, open the entry from it, approve
- * every photo and the entry. The reviewer must not be the person who sent it (§9.7,
- * "Nobody approves their own entry"); the page would say so and this would fail.
- * @param {import('@playwright/test').Page} page
- * @param {{projectId: number, reportId: string, photoIds?: string[]}} entry
- * @returns {Promise<{checkinsText: string}>} the "Check-ins it covers" line as the reviewer read it
- */
-export async function approveEntry(page, { projectId, reportId, photoIds = [] }) {
-  await page.goto('/admin/entries');
-  await page.getByText('More filters: project, type, who sent it, visit dates').click();
-  await page.locator('#entries-project').selectOption(String(projectId));
-  await page.getByRole('button', { name: 'Show entries' }).click();
-  await page.waitForURL((url) => url.pathname === '/admin/entries' && url.searchParams.get('projectId') === String(projectId));
-
-  const card = page.locator(`article[aria-labelledby="entry-${reportId}-title"]`);
-  await expect(card, 'the entry waits in the review queue').toBeVisible();
-  await card.getByRole('link', { name: /^Review / }).click();
-  await page.waitForURL((url) => url.pathname === `/admin/entries/${reportId}`);
-
-  const checkinsText = (await page.locator('section[aria-labelledby="entry-checkins-title"]').innerText()).trim();
-  for (const id of photoIds) await page.locator(`#photo-${id}-approve`).check();
-  await submitAndArrive(page, page.getByRole('button', { name: 'Approve entry' }), (url) => url.pathname === '/admin/entries', 'Approving the entry');
-  return { checkinsText };
-}
-
-/**
- * People & consent (§9.9): find a person's consent by name, open it and record its
- * withdrawal (date today, the form's default, and a reason).
- * @param {import('@playwright/test').Page} page
- * @param {{consenterName: string, consentId: string, reason: string}} c
- */
-export async function withdrawConsent(page, { consenterName, consentId, reason }) {
-  await page.goto('/admin/consent');
-  await page.getByLabel('Name contains').fill(consenterName);
-  await page.getByRole('button', { name: 'Show records' }).click();
-  await page.waitForURL((url) => url.pathname === '/admin/consent' && url.searchParams.get('q') === consenterName);
-  await page.locator(`a[href="/admin/consent/${consentId}"]`).click();
-  await page.waitForURL((url) => url.pathname === `/admin/consent/${consentId}`);
-  await page.getByRole('link', { name: 'Record a withdrawal' }).click();
-  await page.waitForURL((url) => url.pathname === `/admin/consent/${consentId}/withdraw`);
-  await page.getByLabel('Reason').fill(reason);
-  await submitAndArrive(page, page.getByRole('button', { name: 'Record withdrawal' }), (url) => url.pathname === `/admin/consent/${consentId}`, 'Recording the withdrawal');
-  await expect(page.locator('.page-header__lede .badge--danger')).toHaveText('Withdrawn');
-}
+// To review and a consent's withdrawal (brief 2.3.6): helpers/review.js, re-exported so
+// specs that import them from here keep working.
+export { approveEntry, sendBack, withdrawConsent } from './review.js';
