@@ -47,3 +47,32 @@ for (const root of document.querySelectorAll("[data-slider]")) {
   }, { passive: true });
   show(0);
 }
+
+// The row of field updates under a project's dashboard (data-carousel): the arrows move
+// it by about a screen's width of cards, and switch off at either end.
+for (const root of document.querySelectorAll("[data-carousel]")) {
+  const track = root.querySelector("[data-carousel-track]");
+  const controls = root.querySelector("[data-carousel-controls]");
+  const prev = root.querySelector("[data-carousel-prev]");
+  const next = root.querySelector("[data-carousel-next]");
+  if (!track || !controls || !prev || !next) continue;
+  const update = () => {
+    const max = track.scrollWidth - track.clientWidth;
+    controls.hidden = max <= 2;
+    // aria-disabled, as on the photo arrows, so focus never drops off a button at an end.
+    prev.setAttribute("aria-disabled", String(track.scrollLeft <= 2));
+    next.setAttribute("aria-disabled", String(track.scrollLeft >= max - 2));
+  };
+  const step = (dir) => {
+    const card = track.firstElementChild;
+    const gap = parseFloat(getComputedStyle(track).columnGap) || 0;
+    const per = card ? card.getBoundingClientRect().width + gap : track.clientWidth;
+    const n = Math.max(1, Math.floor((track.clientWidth + gap) / per));
+    track.scrollBy({ left: dir * n * per, behavior: reduce ? "auto" : "smooth" });
+  };
+  prev.addEventListener("click", () => { if (prev.getAttribute("aria-disabled") !== "true") step(-1); });
+  next.addEventListener("click", () => { if (next.getAttribute("aria-disabled") !== "true") step(1); });
+  track.addEventListener("scroll", () => requestAnimationFrame(update), { passive: true });
+  addEventListener("resize", update);
+  update();
+}

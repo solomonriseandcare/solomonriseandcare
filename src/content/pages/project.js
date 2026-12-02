@@ -101,6 +101,14 @@ export const blocks = [
   text('project.photos.next', 'Photos', 'Button to show the next photo', 'Next photo', { maxLength: 40 }),
   text('project.photos.count', 'Photos', 'Which photo is showing', '{n} of {total}', { maxLength: 40, help: '{n} is the photo showing and {total} how many there are.' }),
   heading({ key: 'project.location.heading', page: PAGE, section: 'Location', text: 'Location' }),
+  // The carousel of approved field updates at the foot of the page (user request, 2026-12-01).
+  heading({ key: 'project.updates.heading', page: PAGE, section: 'Field updates', text: 'Field updates' }),
+  text('project.updates.type.visit', 'Field updates', 'Name of a site-visit update', 'Site visit', { maxLength: 40 }),
+  text('project.updates.type.people_served', 'Field updates', 'Name of an update counting the people served', 'People served', { maxLength: 40 }),
+  text('project.updates.type.business_metrics', 'Field updates', 'Name of an update with a business’s numbers', 'Business numbers', { maxLength: 40 }),
+  text('project.updates.date', 'Field updates', 'The date on each update', '{date}', { maxLength: 40, help: '{date} is the day of the visit, for example "Nov 30, 2026".' }),
+  text('project.updates.previous', 'Field updates', 'Button to show earlier updates', 'Earlier updates', { maxLength: 40 }),
+  text('project.updates.next', 'Field updates', 'Button to show later updates', 'Later updates', { maxLength: 40 }),
   heading({ key: 'project.stories.heading', page: PAGE, section: 'Stories', text: 'Stories' }),
   // Used by every story on every page: the person is named only when their consent
   // allows it (§5.2); otherwise this line is left out.

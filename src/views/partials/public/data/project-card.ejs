@@ -37,9 +37,8 @@
     </ul>
     <p class="content-card__meta"><%= p.area %></p>
     <%- include('progress', { progress: p.progress, id: `progress-${p.id}` }) %>
-<% if (p.nextDueText) { -%>
-    <%- cms.text('project_card.next_due', { tag: 'p', attrs: { class: 'content-card__meta' }, vars: { month: p.nextDueText } }) %>
-<% } -%>
+<%# No "Next check-in due" line: the next check-in date is not published (user
+    request, 2026-12-01). -%>
 <% if (p.lastUpdateText) { -%>
     <%- cms.text('project_card.last_update', { tag: 'p', attrs: { class: 'content-card__meta' }, vars: { date: p.lastUpdateText } }) %>
 <% } -%>

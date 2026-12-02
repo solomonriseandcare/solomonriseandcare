@@ -283,17 +283,17 @@ describe('an approved entry updates the public pages, with as-of dates (§19 pha
     assert.equal(text(card.querySelector('.progress__label')), '50% complete', 'the words name the kind of progress');
     assert.equal(text(card.querySelector('[data-cms-key="project_card.last_update"]')), 'Last approved update Mar 10, 2026');
 
-    // The full figure (date, "How we count this") is on the project page; Home and Our
-    // impact show only the three headline numbers.
+    // The project's dashboard shows the number and its label only: no "As of" date and
+    // no "How we count this" (user request, 2026-12-01).
     const projectPage = await get('/projects/pages-bakery');
     const figure = projectPage.querySelector('[aria-labelledby="project-results-heading"] [data-cms-source^="metric:"]');
     assert.ok(figure, 'the figure appears');
     assert.equal(text(figure.querySelector('.figure__label')), 'Label of pages_people');
     assert.equal(text(figure.querySelector('.figure__number')), '12');
-    assert.equal(text(figure.querySelector('[data-cms-key="impact.results.as_of"]')), 'As of Mar 10, 2026');
-    assert.equal(text(figure.querySelector('[data-cms-key="impact.results.based_on_one"]')), 'Based on 1 reviewed field entry');
-    assert.equal(text(figure.querySelector('summary')), 'How we count this');
-    assert.match(text(figure.querySelector('details')), /What pages_people means\./);
+    assert.equal(figure.querySelector('[data-cms-key="impact.results.as_of"]'), null);
+    assert.equal(figure.querySelector('details'), null);
+    assert.equal(projectPage.querySelector('main [data-cms-key="project_card.last_update"]'), null, 'no last update date');
+    assert.equal(projectPage.querySelector('main [data-cms-key="project_card.next_due"]'), null, 'no next check-in date');
 
     // The project page is a dashboard now (DECISIONS §49): the business's figures are on
     // the business's own page.
@@ -340,7 +340,6 @@ describe('an approved entry updates the public pages, with as-of dates (§19 pha
 
     const figure = doc.querySelector('[aria-labelledby="project-results-heading"] [data-cms-source^="metric:"]');
     assert.equal(text(figure.querySelector('.figure__number')), '12');
-    assert.equal(text(figure.querySelector('[data-cms-key="impact.results.as_of"]')), 'As of Mar 10, 2026');
     assert.ok(doc.querySelector('[data-project-map] canvas[data-static-map]'), 'the location card draws the static map');
   });
 
@@ -621,6 +620,18 @@ describe('example data, photos and stories (§2.3, §2.5)', () => {
     assert.equal(img.getAttribute('src'), `/media/${shown[0]}?size=thumb`);
     assert.equal(img.getAttribute('alt'), 'A school roof');
     assert.deepEqual([img.getAttribute('width'), img.getAttribute('height')], ['400', '300']);
+    // The field updates at the foot of the page: the approved entry with its first
+    // usable photo, its date and kind; never the entry still waiting for review, and
+    // never the field worker's note (user request, 2026-12-01).
+    await db('field_reports').where({ id: report }).update({ note: 'Private note: Test person was there.' });
+    const withUpdates = await get('/projects/pages-school');
+    const update = withUpdates.querySelector(`.updates-track .update-card[data-cms-source="field_report:${report}"]`);
+    assert.ok(update, 'the approved entry is an update');
+    assert.equal(withUpdates.querySelector(`[data-cms-source="field_report:${pending}"]`), null, 'not the waiting one');
+    assert.equal(text(update.querySelector('[data-cms-key="project.updates.date"]')), 'Mar 1, 2026');
+    assert.equal(text(update.querySelector('[data-cms-key="project.updates.type.business_metrics"]')), 'Business numbers');
+    assert.ok(shown.includes(update.querySelector('figure').getAttribute('data-cms-source').slice(6)), 'one of its usable photos');
+    assert.ok(!withUpdates.text.includes('Private note'), 'no note');
     // The slider sits below the hero, so every photo loads lazily (§16 budgets,
     // tests/api/budgets.test.js): the first as it nears the screen, the rest as needed.
     assert.deepEqual(doc.querySelectorAll('.slider__track img').map((i) => i.getAttribute('loading')), ['lazy', 'lazy']);
@@ -683,8 +694,9 @@ describe('every word is CMS text or marked data (§8.1), nothing the CSP blocks 
       assert.deepEqual(unmarkedText(doc.querySelector('body')), [], `${path}: text outside the CMS`);
       assert.deepEqual(unmarkedImages(doc), [], `${path}: images outside the CMS`);
       assert.deepEqual(cspProblems(doc), [], `${path}: CSP`);
-      // Every figure on the page shows its date (§2.2).
-      for (const fig of doc.querySelectorAll('.figure')) assert.ok(fig.querySelector('[data-cms-key="impact.results.as_of"]'), `${path}: figure without As of`);
+      // Every figure on the page shows its date (§2.2), except on a project's dashboard,
+      // which shows the numbers alone (user request, 2026-12-01).
+      if (!path.startsWith('/projects/')) for (const fig of doc.querySelectorAll('.figure')) assert.ok(fig.querySelector('[data-cms-key="impact.results.as_of"]'), `${path}: figure without As of`);
     }
   });
 
@@ -702,7 +714,9 @@ describe('every word is CMS text or marked data (§8.1), nothing the CSP blocks 
 describe('Our work results: each pillar’s share of the figures (§6.3)', () => {
   const results = (doc) => doc.querySelector('[aria-labelledby="our-work-results-heading"]');
   const figure = (doc, key) => results(doc).querySelectorAll('.figure').find((f) => text(f.querySelector('.figure__label')) === `Label of ${key}`) ?? null;
-  const shown = (f) => [text(f.querySelector('.figure__number')), text(f.querySelector('[data-cms-key="impact.results.as_of"]')), text(f.querySelector('details > .as-of'))];
+  // The number and its date ("How we count this", with its count of entries, left the
+  // public figures at the user's request, 2026-12-01).
+  const shown = (f) => [text(f.querySelector('.figure__number')), text(f.querySelector('[data-cms-key="impact.results.as_of"]'))];
   const keys = ['pages_hours', 'pages_ready', 'pages_peak', 'pages_jobs_only'];
 
   before(async () => {
@@ -733,21 +747,21 @@ describe('Our work results: each pillar’s share of the figures (§6.3)', () =>
   test('a period metric counts only the pillar’s newest period, each project’s latest value', async () => {
     // Basic needs' newest month is October (w2's newest is September, so it is left
     // out); job creation's is November; Our impact's is November across all projects.
-    assert.deepEqual(shown(figure(await get('/our-work/basic-needs'), 'pages_hours')), ['9', 'As of Oct 20, 2026', 'Based on 1 reviewed field entry']);
-    assert.deepEqual(shown(figure(await get('/our-work/job-creation'), 'pages_hours')), ['50', 'As of Nov 5, 2026', 'Based on 1 reviewed field entry']);
+    assert.deepEqual(shown(figure(await get('/our-work/basic-needs'), 'pages_hours')), ['9', 'As of Oct 20, 2026']);
+    assert.deepEqual(shown(figure(await get('/our-work/job-creation'), 'pages_hours')), ['50', 'As of Nov 5, 2026']);
     const all = (await publicResults()).find((r) => r.key === 'pages_hours');
     assert.equal(all.display.number, '50');
   });
 
   test('a percentage is averaged over the pillar’s projects, never added up', async () => {
     // Each project's latest value: 40 and 25 → 32.5%, not 65% (and not w2's older 10).
-    assert.deepEqual(shown(figure(await get('/our-work/basic-needs'), 'pages_ready')), ['32.5%', 'As of Oct 3, 2026', 'Based on 2 reviewed field entries']);
-    assert.deepEqual(shown(figure(await get('/our-work/job-creation'), 'pages_ready')), ['90%', 'As of Nov 5, 2026', 'Based on 1 reviewed field entry']);
+    assert.deepEqual(shown(figure(await get('/our-work/basic-needs'), 'pages_ready')), ['32.5%', 'As of Oct 3, 2026']);
+    assert.deepEqual(shown(figure(await get('/our-work/job-creation'), 'pages_ready')), ['90%', 'As of Nov 5, 2026']);
   });
 
   test('a highest-value metric keeps the pillar’s own highest, with every entry that reached it', async () => {
-    assert.deepEqual(shown(figure(await get('/our-work/basic-needs'), 'pages_peak')), ['30', 'As of Oct 3, 2026', 'Based on 2 reviewed field entries']);
-    assert.deepEqual(shown(figure(await get('/our-work/job-creation'), 'pages_peak')), ['80', 'As of Nov 5, 2026', 'Based on 1 reviewed field entry']);
+    assert.deepEqual(shown(figure(await get('/our-work/basic-needs'), 'pages_peak')), ['30', 'As of Oct 3, 2026']);
+    assert.deepEqual(shown(figure(await get('/our-work/job-creation'), 'pages_peak')), ['80', 'As of Nov 5, 2026']);
   });
 
   test('a metric assigned to a pillar shows only on that pillar’s page', async () => {

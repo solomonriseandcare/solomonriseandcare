@@ -3165,10 +3165,15 @@ The user asked for these changes on 2026-12-01, one at a time, after §48.
   still answer though nothing links to them. The footer now shows SRCA's contact details
   from `contact.details.body` (office, mailing address and phones) and the email from
   `global.footer.email`, so they are edited in one place for Contact and the footer.
-  The unused footer labels stay in the registry.
+  The unused footer labels stay in the registry, except `global.footer.email_label`
+  ("Email:"), which nothing had used since the email moved into the details list; it
+  left the registry.
 - **Reports and documents:** "contact us" in the empty-state sentence is a link to
-  `/contact` (`accountability.documents.contact_link`, a link block; its label carries
-  the full stop so no text sits outside the CMS).
+  `/contact`. The sentence and its link are one formatted-text block,
+  `accountability.documents.empty_note`, so they are edited together; it replaced a
+  text block followed by a link block (`accountability.documents.empty` and
+  `.contact_link`), where rewording the sentence to end in "contact us" would have
+  repeated the link.
 - **Project cards and project pages show the project's tags** as pills, in place of the
   focus area.
 - **Home:** the button at the end of the map tour reads "See all projects". "Scroll to
@@ -3250,10 +3255,36 @@ The user asked for these changes on 2026-12-01, one at a time, after §48.
   for the plan and recent check-ins, and the user's decision replaces that. Their
   blocks stay in the registry, unused. A business page is now reached from its map card,
   so the crawls take a sample (content-coverage) or start there (a11y).
-- **Sign-in screens** (the bare layout): SRCA's full logo above a white card with an
-  accent stripe, on the deep brand background. The logo is a CSS background
-  (decorative, so the screen's words stay all CMS text); the stylesheet test now
-  accepts self-hosted `/brand/` files beside `/fonts/`.
+- **The dashboard's later changes** (user requests, 2026-12-01):
+  - "How we count this" left every public figure (the project dashboard and the Our
+    work figures), and the "Next check-in due" line left the project page and the
+    project cards: the next check-in date is not published. The project dashboard also
+    drops each number's "As of" date and the "Last approved update" line (§2.2 asked
+    for a date on every number; the user's decision replaces that on project pages,
+    and the field updates below carry their own dates). The map's extra dots take the
+    numbered pins' coral and dark ring. The definitions stay in
+    Projects → Numbers for staff.
+  - The photo arrows sit on either side of the photo, with "{n} of {total}" above it.
+  - Every project lines up the same way: the photo fills a frame sized by the cards
+    beside it (it never sets the height itself), the last card takes any spare height,
+    and a project with no photos puts its map in the photos' place.
+  - **Field updates** at the foot of a project's page: a row of cards that scrolls
+    sideways (arrows move it a screen at a time), one per approved field entry, newest
+    first (up to 24): its date, its kind (Site visit, People served, Business numbers),
+    the numbers it recorded for published figures and its first usable photo. Story
+    entries are left out, and so is the field worker's note, which nobody reviews for
+    the public and which can name people (`loadUpdates` in `src/routes/public.js`).
+- **Sign-in screens** (the bare layout): the brand's own logo and names above a white
+  card with an accent stripe, on the deep brand background. They are the top bar's CMS
+  blocks (`global.brand.logo`, `.short_name`, `.full_name`), rendered by
+  `layouts/bare.ejs` and shown only on the sign-in screens (`body.bare:has(.auth)`),
+  so a new logo or name in Website → Brand reaches them too (§8.1). (A first version
+  drew a fixed logo file as a CSS background.)
+- **"Show password"** (user request, 2026-12-01): a checkbox under the password box on
+  sign-in, and under both boxes when accepting an invite, shows what is typed
+  (`auth.show_password`, `public/js/site/show-password.js`). It is hidden without
+  JavaScript, turns off phones' auto-capitalisation for the shown text, and puts the
+  boxes back to passwords before the form is sent.
 - Tests: `tests/api/public-pages.test.js` (Organization details in the About outline,
   legal status first on Accountability, the contact link, the 302, Contact's plain
   form), `tests/api/forms.test.js` (a Contact message is filed as "Other" with nothing

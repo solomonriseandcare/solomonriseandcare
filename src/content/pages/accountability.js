@@ -43,24 +43,16 @@ export const blocks = [
 
   heading({ key: 'accountability.documents.heading', page: PAGE, section: 'Reports and documents', text: 'Reports and documents' }),
   {
-    key: 'accountability.documents.empty',
+    // One formatted-text block with its link to Contact, so the sentence and the link
+    // are edited together and the link can never be repeated by a reworded sentence.
+    // (It replaced a text block followed by a separate link block.)
+    key: 'accountability.documents.empty_note',
     page: PAGE,
     section: 'Reports and documents',
     label: 'Sentence shown when no documents are published',
-    type: 'text',
-    default: 'SRCA reports to its donors every month on how their money is spent. To ask for a copy of a report,',
-    maxLength: 200,
-    required: true,
-    help: 'The link to the Contact page follows these words.',
-  },
-  {
-    key: 'accountability.documents.contact_link',
-    page: PAGE,
-    section: 'Reports and documents',
-    label: 'Link to the Contact page after that sentence',
-    type: 'link',
-    default: { label: 'contact us.', href: '/contact' },
-    maxLength: 40,
+    type: 'rich_text',
+    default: '<p>SRCA reports to its donors every month on how their money is spent. To ask for a copy of a report, <a href="/contact">contact us</a>.</p>',
+    maxLength: 400,
     required: true,
   },
   ...DOCUMENT_CATEGORIES.map(({ category, text }) => ({

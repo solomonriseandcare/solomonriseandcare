@@ -24,7 +24,7 @@ signal; every post arrives exactly once and waits in **Field entries**; an edito
 approves it (never their own); the approved, dated numbers update Our impact, Our work,
 business pages, project pages and the map tour on Home (a scroll
 journey from island to island, one stop per featured project, whose pins appear only
-once their project has an approved entry), each figure with its "As of" date;
+once their project has an approved entry);
 and visitors send inquiries through one shared form on every Get involved, Donate and
 Contact page, which stores them, sends the auto-reply and notifies the owner; staff
 then follow up in the **CRM** (records, contacts, inquiries, statuses, owners, notes,
@@ -238,8 +238,9 @@ field app needs HTTPS (or `localhost`) for the service worker and the camera.
 **Trying the review loop.** Sent posts appear in the admin under **Projects → Field entries** (and
 **Needs review**). Sign in as someone other than the sender, open the entry, choose a
 website verdict for each photo and **Approve entry**; Our impact, the project cards on
-Our work, the business page and the project's page then show the new figures with their "As of"
-date. Signed in, each figure has a "Where does this number come from?" link. Only
+Our work and the business page then show the new figures with their "As of" date, and
+the project's page shows them on its dashboard and the entry under Field updates (no "As of"
+there, DECISIONS §49). Signed in, each figure has a "Where does this number come from?" link. Only
 numbers an admin approved in **Projects → Numbers we count** appear on Our
 impact; the demo seed approves one example number.
 

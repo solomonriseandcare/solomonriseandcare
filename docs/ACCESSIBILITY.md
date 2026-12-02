@@ -194,8 +194,8 @@ For each public page, using only Tab, Shift+Tab, Enter, Space and Escape:
    Escape returns focus to "Menu".
 6. Every form can be filled in and sent, and each error message is read out with its
    field.
-7. "How we count this" and the "Change" control for the kind of inquiry (on Donate) open
-   with Enter or Space.
+7. The "Change" control for the kind of inquiry (on Donate) opens with Enter or Space.
+   ("How we count this" left the public figures at the user's request, DECISIONS §49.)
 
 ### Keyboard walkthrough results (2026-12-01)
 
@@ -212,8 +212,8 @@ in a 390×844 window:
   is wholly covered or off screen, going down with Tab and back up with Shift+Tab.
 - Item 6: the inquiry form's error summary takes focus when a send is refused, and each
   of its links moves focus to its field, which is marked invalid and tied to its
-  message. Item 7: "How we count this" and Donate's "Change" for the kind of inquiry
-  open with Enter and close with Space.
+  message. Item 7: Donate's "Change" for the kind of inquiry opens with Enter and closes
+  with Space ("How we count this" has since left the public figures, DECISIONS §49).
 
 Items 4 and 5 are `tests/e2e/nav.spec.js` (the About and Get involved menus by keyboard,
 Escape returning focus; the phone Menu panel's focus trap) and `foundation.spec.js`.

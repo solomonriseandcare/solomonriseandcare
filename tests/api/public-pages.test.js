@@ -431,7 +431,7 @@ describe('reports and documents (Accountability, §6.3)', () => {
     });
 
     let m = main(await page('/about/accountability'));
-    assert.equal(byKey(m, 'accountability.documents.empty'), null);
+    assert.equal(byKey(m, 'accountability.documents.empty_note'), null);
     assert.deepEqual(
       m.querySelectorAll('.doc-group > h3').map((h) => h.getAttribute('data-cms-key')),
       ['accountability.documents.category_annual_report', 'accountability.documents.category_governance', 'accountability.documents.category_policy'],
@@ -454,8 +454,9 @@ describe('reports and documents (Accountability, §6.3)', () => {
 
   test('with nothing published, the empty-state sentence shows, with a link to Contact', async () => {
     const m = main(await page('/about/accountability'));
-    assert.ok(byKey(m, 'accountability.documents.empty'));
-    assert.equal(byKey(m, 'accountability.documents.contact_link').getAttribute('href'), '/contact');
+    const note = byKey(m, 'accountability.documents.empty_note');
+    assert.ok(note);
+    assert.deepEqual(note.querySelectorAll('a').map((a) => [a.text, a.getAttribute('href')]), [['contact us', '/contact']]);
   });
 
   test('legal status opens the Accountability page', async () => {

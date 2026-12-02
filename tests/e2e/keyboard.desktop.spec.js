@@ -7,8 +7,8 @@
 //      and form control (item 2); every stop shows a focus ring that differs from its
 //      unfocused look (2.4.7) and is never covered by the sticky top bar, going down
 //      with Tab or back up with Shift+Tab (2.4.11, item 3).
-//   2. "How we count this" and Donate's "Change" for the kind of inquiry open and
-//      close with Enter and Space (item 7); the inquiry form's error summary takes
+//   2. Donate's "Change" for the kind of inquiry opens and closes with Enter and Space
+//      (item 7; "How we count this" left the public figures, DECISIONS §49); the inquiry form's error summary takes
 //      focus and its links move focus to the field (item 6). The form is not sent
 //      here: the run shares the five-an-hour form limit with the specs that do send one.
 //   3. The four §21.4 admin tasks with the keyboard alone: set up a check-in plan,
@@ -139,12 +139,11 @@ test.describe('every public page with the keyboard alone, in a phone-sized windo
 test.describe('public controls with the keyboard', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('"How we count this" and Donate\'s "Change" for the kind of inquiry open with Enter and Space (item 7)', async ({ page }) => {
-    // The public pages' disclosures: a figure's "How we count this", and the inquiry
-    // form's "I'm getting in touch as: Individual donor · Change" on Donate (the only
-    // page whose form still has it; the Donate paths' questions went with them).
+  test('Donate\'s "Change" for the kind of inquiry opens with Enter and Space (item 7)', async ({ page }) => {
+    // The public pages' one disclosure: the inquiry form's "I'm getting in touch as:
+    // Individual donor · Change" on Donate. A figure's "How we count this" left the
+    // public pages at the user's request (DECISIONS §49).
     for (const [path, selector] of [
-      ['/our-work/education', 'main details.figure__how summary'],
       ['/get-involved/donate', 'main details.inquiry-type summary'],
     ]) {
       await page.goto(path);

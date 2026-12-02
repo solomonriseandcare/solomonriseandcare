@@ -527,6 +527,58 @@ async function loadPhotos(projectId, { coverId = null, limit = 12 } = {}) {
   return photos;
 }
 
+// --- Field updates (the project dashboard's carousel) ---------------------------------
+
+/**
+ * A project's approved field updates, newest first, for the carousel at the foot of its
+ * page (user request, 2026-12-01): when each was made, what kind it was, the numbers it
+ * recorded for figures the site publishes, and its photos the website may show. The
+ * field worker's note is not shown: nobody reviews it for the public and it can name
+ * people. Story entries are left out (stories have their own consent and pages).
+ * @param {number} projectId
+ * @param {{limit?: number}} [opts]
+ */
+async function loadUpdates(projectId, { limit = 24 } = {}) {
+  const reports = await db('field_reports as r')
+    .where({ 'r.project_id': projectId, 'r.status': 'approved' })
+    .whereNot('r.entry_type', 'story')
+    .andWhere(exampleVisible('r.is_example'))
+    .orderBy([{ column: 'r.visit_date', order: 'desc' }, { column: 'r.reviewed_at', order: 'desc' }])
+    .limit(limit)
+    .select('r.id', 'r.entry_type', 'r.visit_date', 'r.is_example');
+  if (!reports.length) return [];
+  const ids = reports.map((r) => r.id);
+  const [values, media] = await Promise.all([
+    // Through v_public_metrics, like every other public number: public, approved, and
+    // hidden with the rest of the example data when it is off (§2.3). metric_definitions
+    // only supplies the order.
+    db('field_metric_values as v')
+      .join('v_public_metrics as pm', 'pm.id', 'v.metric_definition_id')
+      .join('metric_definitions as md', 'md.id', 'pm.id')
+      .whereIn('v.report_id', ids)
+      .orderByRaw('md.public_order, md.id')
+      .select('v.report_id', 'v.value', 'pm.id as metric_id', 'pm.unit', 'pm.value_type', 'pm.label', 'pm.is_example'),
+    db('media as m')
+      .join('v_media_public_usable as u', 'u.media_id', 'm.id')
+      .whereIn('m.report_id', ids)
+      .andWhere('m.kind', 'field_photo')
+      .orderByRaw('coalesce(m.taken_at, m.created_at), m.id')
+      .select('m.id', 'm.report_id', 'm.width', 'm.height', 'm.alt_text', 'm.caption', 'm.is_example'),
+  ]);
+  return reports.map((r) => ({
+    id: r.id,
+    type: r.entry_type,
+    dateText: fmtDate(r.visit_date),
+    isExample: Boolean(r.is_example),
+    figures: values
+      .filter((v) => v.report_id === r.id)
+      .map((v) => ({ metricId: v.metric_id, label: v.label, isExample: Boolean(v.is_example), display: formatFigure(v.value, { unit: v.unit, valueType: v.value_type }) })),
+    photos: media
+      .filter((m) => m.report_id === r.id)
+      .map((m) => photoView({ id: m.id, width: m.width, height: m.height, alt: m.alt_text, caption: m.caption, isExample: m.is_example })),
+  }));
+}
+
 // --- Check-in plan and recent check-ins ---------------------------------------------
 
 // The schedule half of "Checks in monthly with …" (§6.3), as a CMS key plus the number
@@ -1072,9 +1124,10 @@ router.get('/projects/:slug', async (req, res) => {
   // The page is a dashboard (user request, 2026-12-01): photos, results, progress and
   // the map. The check-in plan, recent check-ins, stories and the business section are
   // no longer shown, so they are not loaded.
-  const [results, photos] = await Promise.all([
+  const [results, photos, updates] = await Promise.all([
     projectResults(project.id),
     loadPhotos(project.id, { coverId: project.photo?.id ?? null }),
+    loadUpdates(project.id),
   ]);
   const meta = recordMeta(res, {
     titleKey: 'project.meta.title',
@@ -1087,6 +1140,7 @@ router.get('/projects/:slug', async (req, res) => {
     project,
     results,
     photos,
+    updates,
   });
 });
 

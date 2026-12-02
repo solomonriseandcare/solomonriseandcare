@@ -314,16 +314,6 @@ export const blocks = [
     required: true,
     help: NAV_HELP,
   },
-  {
-    key: 'global.footer.email_label',
-    page: PAGE,
-    section: FOOT,
-    label: 'Words before the contact email in the footer',
-    type: 'text',
-    default: 'Email:',
-    maxLength: 30,
-    required: true,
-  },
   // SRCA's contact address (team, 2026-12-01). It is a text block rather than a link
   // so the owner types just the address; the footer and Contact turn it into a mailto:
   // link only while it looks like an email address, so a sentence typed here is never
