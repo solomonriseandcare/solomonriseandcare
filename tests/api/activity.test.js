@@ -133,7 +133,8 @@ function writtenEntityTypes() {
 describe('(a) every audit action and item kind has a plain label', () => {
   test('the scan finds the actions it should (a guard on the scanner itself)', () => {
     const { actions } = writtenActions();
-    for (const a of ['auth.login_success', 'crm.export_csv', 'crm.inquiry_spam', 'crm.inquiry_not_spam', 'pin.set_draft', 'pin.withdraw', 'user.invite_expire', 'content.restore', 'data.update']) {
+    // (The CRM's own downloads, crm.export_csv, moved to Data in the redesign.)
+    for (const a of ['auth.login_success', 'crm.inquiry_spam', 'crm.inquiry_not_spam', 'pin.set_draft', 'pin.withdraw', 'user.invite_expire', 'content.restore', 'data.update']) {
       assert.ok(actions.has(a), `scanner missed ${a}`);
     }
     assert.ok(actions.size > 120, `only ${actions.size} actions found`);
@@ -193,7 +194,7 @@ describe('(a) every audit action and item kind has a plain label', () => {
     const { types } = writtenEntityTypes();
     const missing = [...types].filter(([t]) => !labels.entityLabel(t).known).map(([t, file]) => `${t} (${file})`);
     assert.deepEqual(missing, [], 'add these to ENTITY_KINDS in src/services/activity-labels.js');
-    for (const t of ['user', 'crm_record', 'map_pin', 'crm_export', 'content_list', 'setting', 'crm_records', 'project_checkin_rules']) {
+    for (const t of ['user', 'crm_record', 'map_pin', 'content_list', 'setting', 'crm_records', 'project_checkin_rules']) {
       assert.ok(types.has(t), `scanner missed ${t}`);
     }
     for (const [kind, k] of Object.entries(labels.ENTITY_KINDS)) {
@@ -636,11 +637,18 @@ describe('(f) one entry, in plain words', () => {
     assert.match(login.text, /<th scope="row">How<\/th>\s*<td><span class="field__help">Empty<\/span><\/td>\s*<td>Password and sign-in code<\/td>/);
   });
 
-  test('a CRM change made on the CRM screens names its fields in words, and its owner by name (§2.9)', async () => {
-    // Through the real services, so the test sees the shape they really store.
+  test('a contact change names its fields in words, and its owner by name where owners exist (§2.9)', async () => {
+    // Through the real services, so the test sees the shape they really store: the
+    // Inquiries redesign's contacts service when the tree has it, else the CRM's.
     const crm = await import('../../src/services/crm.js');
+    const contacts = await import('../../src/services/crm-contacts.js').catch(() => null);
     const as = { user: { id: people.admin.id, displayName: 'Ada Admin' } };
-    await crm.updateRecordDetails(ids.record, { displayName: 'Example Org for activity, renamed', recordKind: 'organization', relationshipType: 'funder', countryCode: 'US' }, as);
+    if (contacts?.updateContact) {
+      const rec = await db('crm_records').where({ id: ids.record }).first();
+      await contacts.updateContact(ids.record, { name: 'Example Org for activity, renamed', kind: 'funder', status: rec.status, notes: rec.notes ?? '', emails: [], phones: [] }, as);
+    } else {
+      await crm.updateRecordDetails(ids.record, { displayName: 'Example Org for activity, renamed', recordKind: 'organization', relationshipType: 'funder', countryCode: 'US' }, as);
+    }
     const renamed = await db('audit_log').where({ action: 'crm.record_update', entity_id: String(ids.record) }).orderBy('id', 'desc').first('id', 'after');
     assert.ok(renamed.after.changed.includes('display_name'), 'the service stores column names');
     const res = await people.admin.get(`/admin/activity/${renamed.id}`).expect(200);
@@ -650,6 +658,7 @@ describe('(f) one entry, in plain words', () => {
     assert.match(main, /<th scope="row">Relationship <span class="badge">Changed<\/span><\/th>\s*<td>Nonprofit<\/td>\s*<td>Funder<\/td>/);
     assert.doesNotMatch(main, /display_name|relationship_type|Changed <span class="badge">Changed/);
 
+    if (typeof crm.assignOwner !== 'function') return; // owners retired with the Inquiries redesign
     await crm.assignOwner(ids.record, { ownerId: people.admin.id }, as);
     const owner = await db('audit_log').where({ action: 'crm.owner_change', entity_id: String(ids.record) }).orderBy('id', 'desc').first('id');
     const ownerPage = await people.admin.get(`/admin/activity/${owner.id}`).expect(200);
