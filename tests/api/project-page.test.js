@@ -1,8 +1,9 @@
 // Admin → Projects (brief 2.3) through its real pages: All projects, + New project and
 // a project's page with ONE Save = one POST = one transaction (overnight decision),
 // the exact spot kept staff-only with the public point derived by the database, field
-// team changes audited, the goal tied to the project's indicators, the stale-form
-// lock, and the 301s of the removed screens.
+// team changes audited, the goal tied to the project's indicators, the check-ins
+// (several, of different types: tests/api/project-schedule.test.js has the rest), the
+// stale-form lock, and the 301s of the removed screens.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -48,8 +49,6 @@ function pageForm(overrides = {}) {
     indicatorsSent: '1',
     websiteSent: '1',
     progressMode: 'ongoing',
-    scheduleEvery: 'month',
-    scheduleStart: daysFrom(today, -30),
     cardText: '',
     ...overrides,
   };
@@ -84,7 +83,7 @@ before(async () => {
 });
 
 describe('+ New project', () => {
-  test('one Save creates the project with its tags, a new tag, indicators, a new indicator, team, schedule and goal', async () => {
+  test('one Save creates the project with its tags, a new tag, indicators, a new indicator, team, check-ins and goal', async () => {
     const m1 = await metric(`wash_${process.pid}_a`);
     const tagName = `Tag ${randomUUID().slice(0, 8)}`;
     const project = await createViaPage(people.admin, {
@@ -99,7 +98,22 @@ describe('+ New project', () => {
       goalMetricId: String(m1),
       goalTarget: '150',
       goalDate: daysFrom(today, 365),
-      scheduleEvery: 'two_weeks',
+      checkinsSent: '1',
+      'ckAdd-1': '1',
+      'ckName-1': 'Update every 2 weeks',
+      'ckType-1': 'entry',
+      'ckEvery-1': 'two_weeks',
+      'ckStart-1': daysFrom(today, -30),
+      // The blank row offered without JavaScript: no name, so it is not added.
+      'ckName-2': '',
+      'ckType-2': 'entry',
+      'ckEvery-2': 'month',
+      'ckStart-2': daysFrom(today, -30),
+      'ckAdd-3': '1',
+      'ckName-3': '',
+      'ckType-3': 'photos',
+      'ckEvery-3': 'once',
+      'ckStart-3': daysFrom(today, 20),
     });
     assert.equal(project.exact_lat, '-8.771234');
     assert.equal(project.exact_lon, '160.704912');
@@ -122,11 +136,15 @@ describe('+ New project', () => {
     assert.equal(created.aggregation, 'sum');
     const team = await db('project_assignments').where({ project_id: project.id }).pluck('user_id');
     assert.deepEqual(team.map(Number), [people.field.id]);
-    const rules = await db('project_checkin_rules').where({ project_id: project.id, is_active: true }).select('*');
-    assert.equal(rules.length, 1);
-    assert.equal(rules[0].schedule, 'weekly');
-    assert.equal(rules[0].interval_count, 2);
-    assert.equal(rules[0].entry_type, 'visit');
+    const rules = await db('project_checkin_rules').where({ project_id: project.id, is_active: true }).orderBy('sort_order').select('*');
+    assert.equal(rules.length, 2, 'the two check-ins the page added, not the blank row');
+    assert.deepEqual(
+      rules.map((r) => [r.name, r.entry_type, r.schedule, r.interval_count, r.photos_required, r.first_due_offset_days]),
+      [
+        ['Update every 2 weeks', 'visit', 'weekly', 2, 0, 0],
+        ['One-time photos', 'visit', 'once', 1, 1, 50],
+      ],
+    );
     const text = await db('project_versions').where({ id: project.published_version_id }).first();
     assert.match(text.summary, /water tank/);
     const audit = await db('audit_log').where({ action: 'project.create', entity_id: String(project.id) }).first('after');
@@ -175,7 +193,14 @@ describe('a project’s page', () => {
     assert.doesNotMatch(res.text, /\sstyle="/);
     assert.doesNotMatch(res.text, /<script>(?!\s*<\/script>)|<script(?![^>]*\b(src|type="application\/json")\b)[^>]*>/);
     assert.match(res.text, /John Kiko/);
-    assert.match(res.text, /Ask for an entry/);
+    // Check-ins: the new project's one Monthly update, "+ Add a check-in" and the row
+    // template the script copies.
+    assert.match(res.text, /<input type="hidden" name="checkinsSent" value="1">/);
+    assert.match(res.text, /name="ckName-1" type="text" maxlength="80" autocomplete="off" value="Monthly update"/);
+    assert.match(res.text, /<option value="month" selected>Every month<\/option>/);
+    assert.match(res.text, /<summary class="button">\+ Add a check-in<\/summary>/);
+    assert.match(res.text, /<template data-ck-template>[\s\S]*name="ckName-__N__"[\s\S]*<\/template>/);
+    assert.match(res.text, /What workers are asked now/);
   });
 
   test('a goal whose indicator was removed: the page says the goal still shows on the website', async () => {
@@ -194,7 +219,10 @@ describe('a project’s page', () => {
     assert.doesNotMatch(res.text, /form="project-form" type="submit"/);
     // No toggles that still open (a disabled fieldset doesn't disable <summary>), and
     // the read-only note is under the header, not at the bottom (FA-10).
-    assert.doesNotMatch(res.text, /\+ New tag|\+ Add team member|\+ Add a new indicator/);
+    assert.doesNotMatch(res.text, /\+ New tag|\+ Add team member|\+ Add a new indicator|\+ Add a check-in|data-ck-template/);
+    // Check-ins read-only: the rows, without Remove.
+    assert.match(res.text, /name="ckName-1"[^>]*value="Monthly update"/);
+    assert.doesNotMatch(res.text, /name="ckRemove-/);
     const note = res.text.indexOf('You can look at this project but not change it.');
     assert.ok(note > 0 && note < res.text.indexOf('id="basics"'), 'the note comes before the first section');
     const own = await page(people.admin, `/admin/projects/${project.id}`).expect(200);

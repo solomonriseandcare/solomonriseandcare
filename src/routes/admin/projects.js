@@ -29,7 +29,7 @@ import {
   parseProjectPageForm,
   saveProjectPage,
 } from '../../services/projects.js';
-import { SCHEDULE_CHOICES } from '../../services/checkins.js';
+import { CHECKIN_DEFAULT_NAMES, CHECKIN_TYPE_LABELS, CHECKIN_TYPES, SCHEDULE_CHOICES, defaultCheckinName } from '../../services/checkins.js';
 import { projectTabsFor } from '../../admin/review-helpers.js';
 import { loadProjectSections } from './projects-review.js';
 
@@ -85,6 +85,23 @@ router.get('/projects', canView, async (req, res) => {
 // ---------------------------------------------------------------------------------
 // A project's page (new and existing)
 
+/**
+ * The Check-ins rows the section draws: the saved ones (new project: one Monthly update
+ * Entry from the start), or the posted ones after a refusal, each with what the page
+ * knows about its saved check-in (the "as now" schedule, extras, sent).
+ */
+function checkinValues(page, posted, startDate) {
+  const saved = new Map(page.checkins.rows.map((r) => [String(r.id), r]));
+  if (!posted) {
+    if (page.isNew) return [{ n: 1, id: null, isNew: true, name: defaultCheckinName('entry', 'month'), type: 'entry', every: 'month', startOn: startDate, remove: false }];
+    return page.checkins.rows.map((r, i) => ({ ...r, n: i + 1, isNew: false, remove: false }));
+  }
+  return posted.map((r) => {
+    const was = r.id != null ? saved.get(String(r.id)) : null;
+    return { ...(was ?? {}), ...r, isNew: r.id == null, name: r.name, finished: Boolean(was?.finished) };
+  });
+}
+
 /** The page's values: the saved project, or what the person typed after a refusal. */
 function valuesFrom(page, body) {
   const p = page.project;
@@ -112,8 +129,7 @@ function valuesFrom(page, body) {
       goalMetricId: p.goalMetricId,
       goalTarget: p.goalTarget ?? '',
       goalDate: p.goalDate ?? '',
-      scheduleEvery: page.schedule.every ?? 'month',
-      scheduleStart: page.schedule.startOn ?? p.startDate ?? '',
+      checkins: checkinValues(page, null, p.startDate ?? ''),
       isPublished: page.website.isPublished,
       featured: page.website.featured,
       cardText: page.website.cardText ?? '',
@@ -145,8 +161,8 @@ function valuesFrom(page, body) {
     goalMetricId: f.goalMetricId ? Number(f.goalMetricId) : null,
     goalTarget: f.goalTarget ?? '',
     goalDate: f.goalDate ?? '',
-    scheduleEvery: f.scheduleEvery ?? 'month',
-    scheduleStart: f.scheduleStart ?? '',
+    // A form without the section (an older page) keeps what is saved.
+    checkins: checkinValues(page, f.checkinsSent === '1' || f.checkinsSent === true ? f.checkins : null, f.startDate ?? ''),
     isPublished: f.isPublished === '1',
     featured: f.featured === '1',
     cardText: f.cardText ?? '',
@@ -177,7 +193,11 @@ async function renderPage(req, res, { projectId = null, body = null, errors = {}
     values,
     errors,
     stale,
-    scheduleChoices: Object.entries(SCHEDULE_CHOICES).map(([key, c]) => ({ key, label: c.label })),
+    checkinChoices: {
+      types: CHECKIN_TYPES.map((key) => ({ key, label: CHECKIN_TYPE_LABELS[key] })),
+      every: Object.entries(SCHEDULE_CHOICES).map(([key, c]) => ({ key, label: c.label })),
+      names: CHECKIN_DEFAULT_NAMES,
+    },
     expectedUpdatedAt: body?.expectedUpdatedAt ?? page.project.updatedAt?.toISOString?.() ?? '',
     tabs,
     readOnly: !page.can.edit,

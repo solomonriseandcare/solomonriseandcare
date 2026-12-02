@@ -1,5 +1,5 @@
 // Admin → Projects (brief 2.3) through the project page's one form: creating a project
-// writes its one check-in line and its check-ins, the same name twice gets two
+// writes its Monthly update check-in and its check-ins, the same name twice gets two
 // addresses, a small business gets its business profile, status and date changes
 // touch upcoming check-ins only, someone who is not field staff can't join a field
 // team, the summary is published straight away, and who may do what.
@@ -44,8 +44,6 @@ function pageForm(overrides = {}) {
     indicatorsSent: '1',
     websiteSent: '1',
     progressMode: 'ongoing',
-    scheduleEvery: 'month',
-    scheduleStart: startDate,
     ...overrides,
   };
 }
@@ -87,7 +85,7 @@ describe('creating a project', () => {
     assert.equal(audit.actor_user_id, people.editor.id);
   });
 
-  test('createProject (Data, the board, the loader) also writes the one line', async () => {
+  test('createProject (Data, the board, the loader) also writes one Monthly update', async () => {
     const out = await createProject(
       { name: `Service ${process.pid}`, projectTypeId: refs.school.id, provinceId: refs.province.id, areaLabel: 'Honiara', status: 'planned', startDate: today, isPublished: false, isExample: false },
       { user: people.admin.user },
@@ -163,11 +161,12 @@ describe('changing a project', () => {
     const visit = await db('checkins').where({ rule_id: rule.id }).first();
     assert.equal(visit.due_date, daysFrom(today, 5));
     const fresh = await db('projects').where({ id: project.id }).first();
-    // The page's one line keeps the monthly rule (earliest); the one-time visit leaves
-    // the plan (amendment I6) and its upcoming milestone nobody sent goes with it.
-    const res = await form(people.editor, `/admin/projects/${project.id}`, pageForm({ name: project.name, startDate: daysFrom(today, -65), scheduleStart: daysFrom(today, -65), expectedUpdatedAt: fresh.updated_at.toISOString() }));
+    // Both check-ins stay (a project has several, Julian 2026-12-02); they count from
+    // the new start, so the one-time visit nobody sent moves with it (the same check-in).
+    const res = await form(people.editor, `/admin/projects/${project.id}`, pageForm({ name: project.name, startDate: daysFrom(today, -65), expectedUpdatedAt: fresh.updated_at.toISOString() }));
     assert.equal(res.status, 303);
-    assert.equal(await db('project_checkin_rules').where({ project_id: project.id, is_active: true }).count({ n: '*' }).first().then((r) => Number(r.n)), 1);
+    assert.equal(await db('project_checkin_rules').where({ project_id: project.id, is_active: true }).count({ n: '*' }).first().then((r) => Number(r.n)), 2);
+    assert.deepEqual(await db('checkins').where({ rule_id: rule.id }).select('id', 'due_date'), [{ id: visit.id, due_date: daysFrom(today, 15) }]);
     const monthly = (await checkinsOf(project.id)).filter((c) => c.name === 'Monthly update');
     assert.ok(monthly.every((c) => (Date.parse(c.due_date) - Date.parse(daysFrom(today, -65))) % 86400e3 === 0));
   });

@@ -196,17 +196,17 @@ test.describe('the four §21.4 admin tasks and a field post, with the keyboard a
     const worker = addAccount('kbfield', { roles: ['field'], displayName: 'Test Keyboard Field' });
     await addToFieldTeam(page, projectId, worker);
 
-    await test.step('set up the check-in line', async () => {
-      // Brief 2.3 item 6: one line on the project page, "Ask for an entry every … starting …".
+    await test.step('set up the check-ins', async () => {
+      // The project page's Check-ins (Julian, 2026-12-02): the first check-in's How often.
       await page.goto(`/admin/projects/${projectId}`);
-      const every = page.locator('#proj-schedule-every');
+      const every = page.locator('#ckEvery-1');
       await tabTo(page, every, { max: 300 });
       await page.keyboard.type('every 2');
       await expect(every).toHaveValue('two_weeks');
       await tabTo(page, page.locator('.proj-savebar button[type="submit"]'), { max: 300 });
       await page.keyboard.press('Enter');
       await page.waitForURL((url) => url.pathname === `/admin/projects/${projectId}`);
-      await expect(page.locator('#proj-schedule-every')).toHaveValue('two_weeks');
+      await expect(page.locator('#ckEvery-1')).toHaveValue('two_weeks');
     });
 
     let reportId = null;

@@ -46,8 +46,6 @@ function body(overrides = {}) {
     areaLabel: 'Auki',
     status: 'active',
     startDate: today,
-    scheduleEvery: 'month',
-    scheduleStart: today,
     teamSent: '1',
     indicatorsSent: '1',
     websiteSent: '1',

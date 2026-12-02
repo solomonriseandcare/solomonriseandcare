@@ -1,6 +1,7 @@
 // The redesigned field app's posts (brief §1.4): Entry, Photos and Story forms, the
 // project's required indicators checked on the server too (with the offline leniency),
-// the due check-in linked automatically (DECISIONS-OVERNIGHT), the 60-photo cap, and
+// the due check-in of the post's own form linked automatically (DECISIONS-OVERNIGHT;
+// several check-ins of different types per project, Julian 2026-12-02), the 60-photo cap, and
 // Fix revisions that keep the stored GPS and check-in links. Posts without `form` (older
 // shells) keep the old path: tests/api/field-reports.test.js.
 
@@ -18,7 +19,12 @@ const today = (await db.raw('select srca_today()::text as d')).rows[0].d;
 const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const metricId = async (key) => (await db('metric_definitions').where({ key }).first('id')).id;
 
-async function makeProject({ members = [], indicators = [], due = [] } = {}) {
+/**
+ * A test project. `due`: day offsets of an Entry check-in ("Monthly update"); `photosDue`
+ * and `storyDue`: of a Photos check-in (a visit asking for a photo only) and a Story one.
+ * checkins, photosCheckins, storyCheckins: their ids in that order.
+ */
+async function makeProject({ members = [], indicators = [], due = [], photosDue = [], storyDue = [] } = {}) {
   seq += 1;
   const type = await db('project_types').where({ name: 'School / education' }).first();
   const [project] = await db('projects')
@@ -40,17 +46,22 @@ async function makeProject({ members = [], indicators = [], due = [] } = {}) {
     await db('project_indicators').insert({ project_id: project.id, metric_definition_id: await metricId(i.key), required: i.required ?? false, sort_order: order });
     order += 10;
   }
-  const checkins = [];
-  if (due.length) {
+  const withRule = async (offsets, columns) => {
+    const ids = [];
+    if (!offsets.length) return ids;
     const [rule] = await db('project_checkin_rules')
-      .insert({ project_id: project.id, name: 'Monthly update', entry_type: 'visit', schedule: 'monthly', start_date: addDays(today, -90) })
+      .insert({ project_id: project.id, schedule: 'monthly', start_date: addDays(today, -90), ...columns })
       .returning('id');
-    for (const offset of due) {
+    for (const offset of offsets) {
       const [c] = await db('checkins').insert({ rule_id: rule.id, due_date: addDays(today, offset) }).returning('id');
-      checkins.push(c.id);
+      ids.push(c.id);
     }
-  }
-  return { id: project.id, checkins };
+    return ids;
+  };
+  const checkins = await withRule(due, { name: 'Monthly update', entry_type: 'visit' });
+  const photosCheckins = await withRule(photosDue, { name: 'Quarterly photos', entry_type: 'visit', photos_required: 1 });
+  const storyCheckins = await withRule(storyDue, { name: 'Final story', entry_type: 'story' });
+  return { id: project.id, checkins, photosCheckins, storyCheckins };
 }
 
 const field = (cookie) => ({
@@ -244,7 +255,7 @@ describe('the due check-in is linked automatically', () => {
     assert.ok(later);
   });
 
-  test('a To do row may pass its check-in; Photos and Story posts are not linked', async () => {
+  test('a To do row may pass its check-in; Photos and Story posts never take an Entry check-in', async () => {
     const p = await makeProject({ members: [worker], due: [-30, -3] });
     const [old, recent] = p.checkins;
     const f = field(worker.cookie);
@@ -260,6 +271,43 @@ describe('the due check-in is linked automatically', () => {
     const entry = post(p.id, { note: 'Next' });
     await f.post('/api/field/reports', entry).expect(201);
     assert.deepEqual(await linksOf(entry.id), [old]);
+  });
+
+  test('each form covers its own kind: Photos the Photos check-in, a Story the Story one, an Entry neither', async () => {
+    const p = await makeProject({ members: [worker], due: [-6], photosDue: [-20, -1, 4], storyDue: [-3] });
+    const f = field(worker.cookie);
+    const entry = post(p.id, { note: 'A visit with photos', photoIds: [randomUUID()] });
+    await f.post('/api/field/reports', entry).expect(201);
+    assert.deepEqual(await linksOf(entry.id), [p.checkins[0]], 'the Entry check-in, though the Photos one is older');
+    const photos = post(p.id, { form: 'photos', entryType: 'photos', photoIds: [randomUUID()] });
+    await f.post('/api/field/reports', photos).expect(201);
+    assert.deepEqual(await linksOf(photos.id), [p.photosCheckins[0]], 'the earliest open Photos check-in');
+    const photos2 = post(p.id, { form: 'photos', entryType: 'photos', photoIds: [randomUUID()] });
+    await f.post('/api/field/reports', photos2).expect(201);
+    assert.deepEqual(await linksOf(photos2.id), [p.photosCheckins[1]]);
+    const photos3 = post(p.id, { form: 'photos', entryType: 'photos', photoIds: [randomUUID()] });
+    await f.post('/api/field/reports', photos3).expect(201);
+    assert.deepEqual(await linksOf(photos3.id), [], 'one not due yet is never taken');
+    const story = post(p.id, { form: 'story', entryType: 'story', note: 'Rose learned to read.' });
+    await f.post('/api/field/reports', story).expect(201);
+    assert.deepEqual(await linksOf(story.id), [p.storyCheckins[0]]);
+    const entry2 = post(p.id, { note: 'Another visit' });
+    await f.post('/api/field/reports', entry2).expect(201);
+    assert.deepEqual(await linksOf(entry2.id), [], 'no Entry check-in left; the others are not its kind');
+  });
+
+  test('a Fix without a link covers the open check-in of its form', async () => {
+    const p = await makeProject({ members: [worker], photosDue: [-2] });
+    const f = field(worker.cookie);
+    // Sent while the check-in was skipped: no link.
+    await db('checkins').whereIn('id', p.photosCheckins).update({ skipped_at: new Date(), skipped_reason: 'Not yet', skipped_by: worker.id });
+    const original = post(p.id, { form: 'photos', entryType: 'photos', photoIds: [randomUUID()] });
+    await f.post('/api/field/reports', original).expect(201);
+    assert.deepEqual(await linksOf(original.id), []);
+    await db('checkins').whereIn('id', p.photosCheckins).update({ skipped_at: null, skipped_reason: null, skipped_by: null });
+    const fix = { revisionId: randomUUID(), baseVersion: 1, form: 'photos', entryType: 'photos', visitDate: today, checkinIds: [], photoIds: [randomUUID()], appVersion: '2.0.0' };
+    await f.post(`/api/field/reports/${original.id}/revisions`, fix).expect(201);
+    assert.deepEqual(await linksOf(original.id), [p.photosCheckins[0]]);
   });
 
   test('entries sent at the same moment take one check-in each, never the same one', async () => {

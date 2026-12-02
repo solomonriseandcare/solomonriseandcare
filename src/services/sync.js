@@ -27,7 +27,7 @@ import { LIMITS, getMediaInfo, insertMedia, sha256Hex, validateUpload } from './
 import { assertUploadReserved, lockUploads } from './field-quota.js';
 // One definition of "the numbers a check-in asks for" (entry-type defaults plus its
 // own, §5.2) for the admin's requirement lines, the bootstrap and the check below.
-import { ENTRY_TYPES, defaultMetricIds, metricCatalog, requiredMetricIds } from './checkins.js';
+import { ENTRY_TYPES, checkinFormOf, checkinFormSql, defaultMetricIds, metricCatalog, requiredMetricIds } from './checkins.js';
 import { progressFor } from './progress.js';
 import { mapTilesForClient } from './location.js';
 import { hasRole } from '../middleware/roles.js';
@@ -458,15 +458,20 @@ async function dropPhotosLeftOut(trx, reportId, user, p) {
 }
 
 /**
- * DECISIONS-OVERNIGHT "New Entry links itself to the due check-in": an Entry sent
- * without a check-in id covers the project's earliest due or overdue check-in at or
- * before its visit date that nothing covers yet, so To do clears. Runs inside the
- * insert transaction; an advisory lock per project serialises concurrent posts so two
- * entries never take the same check-in. (`r.is_active or c.due_date <= r.end_date` is
- * v_checkins.is_tracked without its coverage clauses, which `not exists` replaces.)
+ * DECISIONS-OVERNIGHT "New Entry links itself to the due check-in", by form since a
+ * project has check-ins of several types (Julian, 2026-12-02): a post sent without a
+ * check-in id covers the project's earliest due or overdue check-in of its own form
+ * (an Entry covers Entry check-ins, which are visits, people served and business
+ * numbers; Photos covers Photos; a Story covers Story; services/checkins.js
+ * checkinFormOf) at or before its visit date that nothing covers yet, so To do clears.
+ * Runs inside the insert transaction; an advisory lock per project serialises
+ * concurrent posts so two entries never take the same check-in. (`r.is_active or
+ * c.due_date <= r.end_date` is v_checkins.is_tracked without its coverage clauses,
+ * which `not exists` replaces.)
+ * @param {'entry'|'photos'|'story'} form
  * @returns {Promise<number|null>} the check-in linked
  */
-async function autoLinkCheckin(trx, reportId, projectId, visitDate) {
+async function autoLinkCheckin(trx, reportId, projectId, visitDate, form) {
   await trx.raw('select pg_advisory_xact_lock(hashtext(?), ?)', ['srca-field-autolink', projectId]);
   const row = (
     await trx.raw(
@@ -479,13 +484,14 @@ async function autoLinkCheckin(trx, reportId, projectId, visitDate) {
           and c.skipped_at is null
           and c.due_date <= least(?::date, srca_today())
           and (r.is_active or c.due_date <= r.end_date)
+          and ${checkinFormSql('r')} = ?
           and not exists (select 1 from field_report_checkins frc
                             join field_reports fr on fr.id = frc.report_id
                            where frc.checkin_id = c.id
                              and fr.status in ('pending_review', 'needs_changes', 'approved'))
         order by c.due_date, c.id
         limit 1`,
-      [projectId, visitDate],
+      [projectId, visitDate, form],
     )
   ).rows[0];
   if (!row) return null;
@@ -667,7 +673,7 @@ export async function createReport(user, input) {
       return reportRepeat(await trx('field_reports').where({ id: p.id }).first('submitted_by', 'status'), user, p.id);
     }
     await writeLinks(trx, p.id, p);
-    if (p.form === 'entry' && !p.checkinIds.length && onTeam) await autoLinkCheckin(trx, p.id, p.projectId, p.visitDate);
+    if (p.form && !p.checkinIds.length && onTeam) await autoLinkCheckin(trx, p.id, p.projectId, p.visitDate, p.form);
     await linkConsentsToReport(trx, user, p.id, p.consentIds);
     return { status: 201, body: { id: p.id, status: 'pending_review' } };
   });
@@ -793,8 +799,8 @@ export async function createRevision(user, reportId, input) {
     // status alone says it is waiting again.
     await trx('field_reports').where({ id: reportId }).update({ ...contentColumns(p), version, status: 'pending_review' });
     await writeLinks(trx, reportId, p, { replace: true, keepCheckins });
-    if (p.form === 'entry' && onTeam && !(await trx('field_report_checkins').where({ report_id: reportId }).first('checkin_id'))) {
-      await autoLinkCheckin(trx, reportId, report.project_id, p.visitDate);
+    if (p.form && onTeam && !(await trx('field_report_checkins').where({ report_id: reportId }).first('checkin_id'))) {
+      await autoLinkCheckin(trx, reportId, report.project_id, p.visitDate, p.form);
     }
     await linkConsentsToReport(trx, user, reportId, p.consentIds);
     await dropPhotosLeftOut(trx, reportId, user, p);
@@ -929,11 +935,14 @@ const TODO_LABELS = Object.freeze({
 });
 
 /**
- * Brief §1.5 To do, in order: the worker's sent-back entries (with the reason), then at
- * most one row per project: its oldest late check-in, else its next one due within the
- * window (DECISIONS: one short list; a weekly rule left for months does not fill the
- * screen). Built on the server from the same snapshot as the rest, and rebuilt by the
- * phone from its own outbox while offline.
+ * Brief §1.5 To do, in order: the worker's sent-back entries (with the reason), then one
+ * row per check-in (a project may have several, Julian 2026-12-02): its oldest late
+ * occurrence, else its next one due within the window (a weekly check-in left for
+ * months is still one row). Late rows come first, then due and upcoming ones by date.
+ * Each row says the check-in's name (`label`), the form it opens and its kind: late,
+ * due (due today or in its window) or upcoming. Built on the server from the same
+ * snapshot as the rest, and rebuilt by the phone from its own outbox while offline.
+ * `labelKey` (the schedule's word, todo.weekly …) stays for phones that translate it.
  */
 function todoRows(entries, checkinsByProject, projects, today, upcomingDays) {
   const rows = [];
@@ -945,19 +954,28 @@ function todoRows(entries, checkinsByProject, projects, today, upcomingDays) {
     });
   }
   const limit = addDaysIso(today, upcomingDays);
+  const byDate = (a, b) => a.dueDate.localeCompare(b.dueDate) || a.id - b.id;
   for (const p of projects) {
-    const list = checkinsByProject.get(p.id) ?? [];
-    const late = list.filter((c) => c.state === 'overdue').sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.id - b.id)[0];
-    const next = late ?? list.filter((c) => c.state !== 'overdue' && c.dueDate <= limit).sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.id - b.id)[0];
-    if (!next) continue;
-    const [labelKey, label] = TODO_LABELS[next.schedule] ?? TODO_LABELS.once;
-    rows.push({
-      kind: late ? 'late' : 'upcoming', labelKey, label, ruleName: next.name, when: next.dueDate, dueBy: next.dueBy,
-      projectId: p.id, checkinId: next.id, reportId: null,
-    });
+    const byRule = new Map();
+    for (const c of checkinsByProject.get(p.id) ?? []) {
+      if (!byRule.has(c.ruleId)) byRule.set(c.ruleId, []);
+      byRule.get(c.ruleId).push(c);
+    }
+    for (const list of byRule.values()) {
+      const late = list.filter((c) => c.state === 'overdue').sort(byDate)[0];
+      const next = late ?? list.filter((c) => c.state !== 'overdue' && c.dueDate <= limit).sort(byDate)[0];
+      if (!next) continue;
+      const [labelKey] = TODO_LABELS[next.schedule] ?? TODO_LABELS.once;
+      rows.push({
+        kind: late ? 'late' : next.state === 'due' ? 'due' : 'upcoming', labelKey, label: next.name, ruleName: next.name, form: next.form,
+        when: next.dueDate, dueBy: next.dueBy, projectId: p.id, checkinId: next.id, ruleId: next.ruleId, reportId: null,
+      });
+    }
   }
-  const order = { fix: 0, late: 1, upcoming: 2 };
-  return rows.sort((a, b) => order[a.kind] - order[b.kind] || String(a.when).localeCompare(String(b.when)) || a.projectId - b.projectId);
+  const order = { fix: 0, late: 1, due: 2, upcoming: 2 };
+  return rows.sort(
+    (a, b) => order[a.kind] - order[b.kind] || String(a.when).localeCompare(String(b.when)) || a.projectId - b.projectId || (a.checkinId ?? 0) - (b.checkinId ?? 0),
+  );
 }
 
 function addDaysIso(iso, n) {
@@ -1044,7 +1062,7 @@ export async function getBootstrap(user, query = {}) {
       // counts as overdue in progress and in Projects → Check-ins), so the phone must
       // list it too.
       const checkins = await trx.raw(
-        `select c.id, c.project_id, c.rule_name, c.due_date, c.due_by, c.state, c.entry_type,
+        `select c.id, c.rule_id, c.project_id, c.rule_name, c.due_date, c.due_by, c.state, c.entry_type,
                 c.photos_required, c.report_required, c.metric_definition_ids, c.today,
                 c.schedule, c.interval_count,
                 (c.due_date <= c.today + ?::int) as in_window
@@ -1148,12 +1166,19 @@ export async function getBootstrap(user, query = {}) {
   const nextDue = new Map();
   const checkinsByProject = new Map();
   for (const c of data.checkins) {
-    if (!nextDue.has(c.project_id)) nextDue.set(c.project_id, { id: c.id, name: c.rule_name, dueDate: c.due_date, state: c.state });
+    const form = checkinFormOf(c);
+    if (!nextDue.has(c.project_id)) nextDue.set(c.project_id, { id: c.id, name: c.rule_name, dueDate: c.due_date, state: c.state, form });
     if (c.state === 'upcoming' && !c.in_window) continue;
     if (!checkinsByProject.has(c.project_id)) checkinsByProject.set(c.project_id, []);
     checkinsByProject.get(c.project_id).push({
       id: c.id,
+      // The check-in (rule) it is an occurrence of, its name and the form it opens
+      // (Entry, Photos or Story; services/checkins.js checkinFormOf). entryType stays
+      // the rule's own (visit for a Photos check-in), as older shells read it.
+      ruleId: c.rule_id,
       name: c.rule_name,
+      ruleName: c.rule_name,
+      form,
       dueDate: c.due_date,
       dueBy: c.due_by,
       state: c.state,

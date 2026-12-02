@@ -8,7 +8,7 @@
   includes this view with page.isNew: sections 1-7, "Add project").
   Viewers see every control disabled and no Save.
   Locals: page (getProjectPage / newProjectDefaults), values, errors, stale,
-  scheduleChoices, expectedUpdatedAt, readOnly, projectEntries, projectStories (projects-review.js loadProjectSections).
+  checkinChoices, expectedUpdatedAt, readOnly, projectEntries, projectStories (projects-review.js loadProjectSections).
 %><%
   const p = page.project;
   const isNew = page.isNew;
@@ -21,7 +21,7 @@
     exactLat: 'exactLat', exactLon: 'exactLon', address: 'address', provinceId: 'proj-province', areaLabel: 'proj-area', location: 'exactLat',
     teamUserIds: 'proj-team', indicatorIds: 'proj-indicators', requiredIds: 'proj-indicators', newIndicators: 'proj-new-ind',
     progressMode: 'proj-progress-mode', goalMetricId: 'proj-goal-metric', goalTarget: 'proj-goal-target', goalDate: 'proj-goal-date',
-    scheduleEvery: 'proj-schedule-every', scheduleStart: 'proj-schedule-start',
+    checkins: 'proj-checkins',
     isPublished: 'proj-published', featured: 'proj-featured', cardText: 'proj-card-text', coverMediaId: 'proj-cover', coverFocalX: 'proj-cover',
   };
   const sections = [
@@ -54,7 +54,7 @@
       <% if (errorCount) { %>
       <ul>
         <% for (const [k, m] of Object.entries(errors)) { if (k === '_form') continue; %>
-        <li><a href="#<%= FIELD_IDS[k] ?? 'basics' %>"><%= m %></a></li>
+        <li><a href="#<%= FIELD_IDS[k] ?? (/^ck[A-Z][A-Za-z]*-\d+$/.test(k) ? k : 'basics') %>"><%= m %></a></li>
         <% } %>
       </ul>
       <% } %>

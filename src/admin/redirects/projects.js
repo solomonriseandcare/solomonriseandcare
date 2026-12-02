@@ -28,7 +28,7 @@ function reviewFromEntries(req) {
 
 /** @type {Array<{ from: string, to: string | ((req: import('express').Request) => string), keepQuery?: true|string[], when?: (req: import('express').Request) => boolean, why: string }>} */
 export default [
-  { from: '/admin/projects/plans', to: '/admin/projects', why: 'Check-in plans overview removed (brief 2.13): each project has one check-in line.' },
+  { from: '/admin/projects/plans', to: '/admin/projects', why: 'Check-in plans overview removed (brief 2.13): each project page lists its check-ins.' },
   { from: '/admin/projects/progress', to: '/admin/projects', why: 'Progress overview removed (brief 2.13): All projects shows each project’s progress.' },
   { from: '/admin/projects/templates{/*rest}', to: '/admin/projects', why: 'Check-in plan templates removed (brief 2.13).' },
   { from: '/admin/projects/checkins{/*rest}', to: '/admin/projects', why: 'Check-ins due and overdue removed (brief 2.13): the field app’s To do list shows them.' },

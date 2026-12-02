@@ -1,6 +1,6 @@
 // Projects and businesses (§5.2, §9.6): the records behind the field app's to-do list,
 // the Project board and the map. Every write that can move check-ins goes through
-// services/checkins.js (lockProject, setProjectSchedule, rescheduleProject), so
+// services/checkins.js (lockProject, saveProjectCheckins, rescheduleProject), so
 // the plan rules in that file's header hold whichever screen changed the project.
 //
 // What this file decides:
@@ -23,7 +23,19 @@ import { audit } from './audit.js';
 import { auditRequest, saveDraft, publish, listVersions, getLive, getDraft, hasPendingDraft } from './versions.js';
 import { HttpError } from '../middleware/errors.js';
 import { can } from '../middleware/roles.js';
-import { generateForProject, isoDate, lockProject, projectSchedule, rescheduleProject, SCHEDULE_CHOICES, setProjectSchedule } from './checkins.js';
+import {
+  CHECKINS_MAX,
+  CHECKIN_TYPES,
+  SCHEDULE_CHOICES,
+  defaultCheckinRow,
+  formatDay,
+  generateForProject,
+  isoDate,
+  lockProject,
+  projectCheckins,
+  rescheduleProject,
+  saveProjectCheckins,
+} from './checkins.js';
 // pins.js imports this file (PUBLIC_BOUNDS, roundCoord) at load time, so it is
 // imported lazily here (pinsModule) rather than at the top, which would be a cycle.
 const pinsModule = () => import('./pins.js');
@@ -323,8 +335,8 @@ export async function getProject(projectId, { trx } = {}) {
 // Creating and changing
 
 /**
- * Create a project: its one check-in line (every month from the start unless the
- * caller says otherwise), the business profile for a business, and its check-ins
+ * Create a project: one check-in (a Monthly update Entry from the start, unless the
+ * caller says how often), the business profile for a business, and its check-ins
  * (back to the start date: the plan is new).
  * @param {object} input projectSchema fields
  * @param {{req?: object, user?: object}} opts
@@ -359,10 +371,16 @@ export async function createProject(input, opts = {}) {
     // No tag ticked (or a form without tags): the pillar's tag, so the project shows
     // under its area in Our impact's filter.
     const tags = await setProjectTags(trx, row.id, tagIds?.length ? tagIds : await defaultTagIds(trx, focusAreaId));
-    // Brief 2.3.6: one check-in line per project, no plan templates. The caller may
-    // say how often (the project page does); otherwise every month from the start.
-    const schedule = await setProjectSchedule(trx, row.id, { every: input?.scheduleEvery ?? 'month', startOn: input?.scheduleStart ?? row.start_date }, { req: opts.req, user });
-    const scheduleRuleId = schedule.ruleId;
+    // No plan templates (brief 2.3.6): one Monthly update from the start. The caller
+    // may say how often (scheduleEvery: once, week, two_weeks, month, three_months) and
+    // from when (scheduleStart).
+    const first = await saveProjectCheckins(
+      trx,
+      row.id,
+      [{ ...defaultCheckinRow(input?.scheduleStart ?? row.start_date, { every: input?.scheduleEvery ?? 'month' }) }],
+      { req: opts.req, user },
+    );
+    const scheduleRuleId = first.created[0] ?? null;
     const businessProfileId = type.isBusiness ? await ensureBusinessProfile(trx, row, user) : null;
     const generatedCheckins = await generateForProject(row.id, { trx, backfill: true });
     await audit(
@@ -664,6 +682,21 @@ function exactCoordinate(min, max, name, example) {
 
 const requiredId = (message) => z.coerce.number({ error: message }).int(message).positive(message).max(Number.MAX_SAFE_INTEGER, message);
 
+const CHECKIN_EVERY = Object.freeze([...Object.keys(SCHEDULE_CHOICES), 'current']);
+
+/** One check-in row of the page (parseProjectPageForm), its words checked in projectPageSchema. */
+const checkinRowSchema = z.object({
+  n: z.number().int().min(1).max(999),
+  id: z.string().nullable(),
+  name: z.string().max(1000),
+  type: z.string().max(40),
+  every: z.string().max(40),
+  startOn: z.string().max(40),
+  remove: z.boolean(),
+  // A one-time check-in field staff already sent: only its name is taken.
+  done: z.boolean().default(false),
+});
+
 /** The project page's fields after parseProjectPageForm, camelCase. */
 export const projectPageSchema = z
   .object({
@@ -710,8 +743,10 @@ export const projectPageSchema = z
       z.coerce.number({ error: 'Enter the target as a number, like 150.' }).refine(Number.isFinite, 'Enter the target as a number, like 150.').gt(0, 'The target must be more than 0.').max(999999999999, 'That target is too large.').nullable(),
     ),
     goalDate: z.preprocess((v) => (v === '' || v == null ? null : v), isoDate.nullable()),
-    scheduleEvery: z.enum([...Object.keys(SCHEDULE_CHOICES), 'current'], { error: 'Choose how often to ask for an entry.' }),
-    scheduleStart: z.preprocess((v) => (v === '' || v == null ? undefined : v), z.string({ error: 'Choose the day to start asking.' }).pipe(isoDate)),
+    // Check-ins (services/checkins.js saveProjectCheckins): numbered rows, checked
+    // below so each message names its row's field (ckStart-2 …).
+    checkinsSent: flag.default(false),
+    checkins: z.array(checkinRowSchema).max(CHECKINS_MAX + 40, `A project can have at most ${CHECKINS_MAX} check-ins.`).default([]),
     websiteSent: flag.default(false),
     isPublished: flag.default(false),
     featured: flag.default(false),
@@ -732,8 +767,16 @@ export const projectPageSchema = z
         issue('goalMetricId', 'Choose one of the indicators ticked in What workers report.');
       }
     }
-    if (v.scheduleStart && v.startDate && v.scheduleStart < v.startDate) {
-      issue('scheduleStart', `Choose a day on or after the project's start, ${v.startDate}.`);
+    if (v.checkins.filter((r) => !r.remove).length > CHECKINS_MAX) issue('checkins', `A project can have at most ${CHECKINS_MAX} check-ins.`);
+    for (const r of v.checkins) {
+      if (r.id != null && !/^\d{1,15}$/.test(r.id)) issue(`ckName-${r.n}`, 'This check-in is not one of the project’s. Reload the page.');
+      if (r.remove) continue;
+      if (r.name.length > 80) issue(`ckName-${r.n}`, 'Use at most 80 characters for the name.');
+      if (r.done && r.id) continue;
+      if (!CHECKIN_TYPES.includes(r.type)) issue(`ckType-${r.n}`, 'Choose Entry, Photos or Story.');
+      if (!CHECKIN_EVERY.includes(r.every)) issue(`ckEvery-${r.n}`, 'Choose how often.');
+      if (!isoDate.safeParse(r.startOn).success) issue(`ckStart-${r.n}`, 'Choose a day, like 2026-12-05.');
+      else if (r.startOn < v.startDate) issue(`ckStart-${r.n}`, `Choose a day on or after the project's start, ${formatDay(v.startDate)}.`);
     }
     if (v.websiteSent && v.featured && !v.cardText) issue('cardText', 'Write one short sentence for the map card.');
     const seen = new Set();
@@ -792,8 +835,8 @@ export function parseProjectPageForm(body = {}) {
     goalMetricId: b.goalMetricId,
     goalTarget: b.goalTarget,
     goalDate: b.goalDate,
-    scheduleEvery: b.scheduleEvery,
-    scheduleStart: b.scheduleStart,
+    checkinsSent: b.checkinsSent,
+    checkins: checkinRows(b),
     websiteSent: b.websiteSent,
     isPublished: b.isPublished,
     featured: b.featured,
@@ -803,6 +846,34 @@ export function parseProjectPageForm(body = {}) {
     coverFocalY: b.coverFramingUsual === '1' ? '' : b.coverFocalY,
     coverFramingSent: b.coverFramingSent,
   };
+}
+
+/**
+ * The Check-ins section's numbered rows (ckId-1, ckName-1, ckType-1, ckEvery-1,
+ * ckStart-1, ckRemove-1, ckAdd-1, ckDone-1 …). A row without an id is a new check-in when it is
+ * marked to add (ckAdd, the rows the page or its script adds) or has a name (the blank
+ * row offered without JavaScript); otherwise it is left out.
+ */
+function checkinRows(b) {
+  const rows = [];
+  const str = (v) => (Array.isArray(v) ? String(v.at(-1) ?? '') : v == null ? '' : String(v));
+  for (let n = 1; n <= 200; n += 1) {
+    if (b[`ckType-${n}`] === undefined && b[`ckId-${n}`] === undefined && b[`ckName-${n}`] === undefined) continue;
+    const id = str(b[`ckId-${n}`]).trim() || null;
+    const name = str(b[`ckName-${n}`]).trim().replace(/\s+/g, ' ');
+    if (!id && str(b[`ckAdd-${n}`]) !== '1' && !name) continue;
+    rows.push({
+      n,
+      id,
+      name,
+      type: str(b[`ckType-${n}`]).trim(),
+      every: str(b[`ckEvery-${n}`]).trim(),
+      startOn: str(b[`ckStart-${n}`]).trim(),
+      remove: str(b[`ckRemove-${n}`]) === '1',
+      done: str(b[`ckDone-${n}`]) === '1',
+    });
+  }
+  return rows;
 }
 
 /** Two letters for an avatar: "John Kiko" → "JK", "mary@x.org" → "MA". */
@@ -1139,7 +1210,8 @@ export async function newProjectDefaults({ user } = {}) {
     candidates: candidates.map((c) => ({ id: c.id, name: c.name, initials: initialsOf(c.name), roleLabel: roleLabelOf(roles.get(c.id), c.status === 'invited') })),
     indicators: indicators.map((i) => ({ ...i, used: false, required: false })),
     progress: null,
-    schedule: { every: 'month', currentText: null, startOn: today, ruleId: null, otherRules: [] },
+    // One Monthly update Entry from the start (the rows are values.checkins).
+    checkins: { rows: [], asked: [], projectStatus: 'planned', today },
     website: { isPublished: false, featured: false, cardText: '', pinId: null, coverId: null, coverChoices: [] },
     mapTiles: mapTilesForClient(),
     waiting: { entries: 0, stories: 0, approved: 0, sentBack: 0 },
@@ -1173,7 +1245,7 @@ export async function getProjectPage(projectId, { user } = {}) {
     .first('p.*', 'b.id as business_profile_id', 'f.key as focus_key');
   if (!row) throw new HttpError(404, 'not_found', 'That project was not found.');
   const pins = await pinsModule();
-  const [refs, tags, linkedTags, indicators, chosen, team, candidates, goals, schedule, text, pin, waiting] = await Promise.all([
+  const [refs, tags, linkedTags, indicators, chosen, team, candidates, goals, checkins, text, pin, waiting] = await Promise.all([
     referenceLists(),
     liveTags(db),
     db('project_tag_links').where({ project_id: id }).pluck('tag_id'),
@@ -1186,7 +1258,7 @@ export async function getProjectPage(projectId, { user } = {}) {
       .select('u.id', 'u.email', 'u.display_name', 'u.status'),
     fieldTeamCandidates(),
     goalProgressFor([id]),
-    projectSchedule(id),
+    projectCheckins(id),
     getProjectText(id),
     pins.projectPin(id),
     waitingByProject([id]),
@@ -1226,7 +1298,7 @@ export async function getProjectPage(projectId, { user } = {}) {
       .map((i) => ({ ...i, used: chosenBy.has(i.id), required: Boolean(chosenBy.get(i.id)?.required) }))
       .sort((a, b) => usedOrder(a) - usedOrder(b) || a.label.localeCompare(b.label, 'en', { sensitivity: 'base' })),
     progress: goals.get(id) ?? null,
-    schedule,
+    checkins,
     website: {
       isPublished: row.is_published,
       featured: Boolean(pin?.live),
@@ -1338,8 +1410,26 @@ export async function saveProjectPage(projectId, input, opts = {}) {
       id = after.id;
     } else {
       if (data.startDate !== before.start_date) {
-        // Rules ending before the new start can't keep mirroring it; they leave the
-        // plan below (one rule per project), so only the others follow now.
+        // Check-ins count their days from the project's start, so they follow it before
+        // the rows below are saved. One that stops before the new start can't (an old
+        // plan's stop date): it must be removed in this Save, or the start kept.
+        const removing = new Set(data.checkinsSent ? data.checkins.filter((r) => r.remove && r.id).map((r) => Number(r.id)) : []);
+        const stops = await trx('project_checkin_rules')
+          .where({ project_id: id, is_active: true })
+          .whereNotNull('end_date')
+          .where('end_date', '<', data.startDate)
+          .orderBy(['sort_order', 'id'])
+          .select('id', 'name', 'end_date');
+        const blocking = stops.find((r) => !removing.has(Number(r.id)));
+        if (blocking) {
+          const row = data.checkins.find((r) => Number(r.id) === Number(blocking.id));
+          throw new HttpError(
+            422,
+            'invalid_input',
+            `The check-in “${blocking.name}” stops on ${formatDay(blocking.end_date)}, before the new start date. Remove it, or keep the old start date.`,
+            { field: row ? `ckRemove-${row.n}` : 'startDate' },
+          );
+        }
         await trx('project_checkin_rules')
           .where({ project_id: id, is_active: true })
           .where((w) => w.whereNull('end_date').orWhere('end_date', '>=', data.startDate))
@@ -1429,10 +1519,16 @@ export async function saveProjectPage(projectId, input, opts = {}) {
       if (teamChanged && before) changed.push('team');
     }
 
-    // Check-ins: the one line (amendment I6).
-    const scheduleOut = await setProjectSchedule(trx, id, { every: data.scheduleEvery, startOn: data.scheduleStart ?? data.startDate }, { req: opts.req, user });
-    if (scheduleOut.changed && before) changed.push('checkins');
-    if (scheduleOut.removedRules) notes.push('The older check-ins were replaced by this one; past ones are kept.');
+    // Check-ins (Julian, 2026-12-02): the section's rows, every one in this Save; the
+    // project's other check-ins stay as they are. A new project the page did not send
+    // them for starts with one Monthly update from its start.
+    let checkinsOut = null;
+    if (data.checkinsSent || isNew) {
+      const rows = data.checkinsSent ? data.checkins : [defaultCheckinRow(data.startDate)];
+      checkinsOut = await saveProjectCheckins(trx, id, rows, { req: opts.req, user });
+      if (checkinsOut.changed && before) changed.push('checkins');
+      for (const r of checkinsOut.removed) notes.push(`“${r.name}” was removed; its past check-ins are kept.`);
+    }
     if (!isNew && data.startDate !== before.start_date) {
       await trx('project_checkin_rules').where({ project_id: id, is_active: true }).update({ start_date: data.startDate });
     }
@@ -1503,7 +1599,10 @@ export async function saveProjectPage(projectId, input, opts = {}) {
       ...(data.teamSent ? { team: [...new Set(data.teamUserIds)].sort((a, b) => a - b) } : {}),
       ...(exactPoint ? { exactPoint } : {}),
       ...(addressChanged ? { address: 'changed' } : {}),
-      ...(scheduleOut.changed ? { scheduleRuleId: scheduleOut.ruleId, schedule: data.scheduleEvery } : {}),
+      // Each check-in change has its own audit row too (checkin_rule.create/update/delete).
+      ...(checkinsOut?.created.length ? { checkinsAdded: checkinsOut.created } : {}),
+      ...(checkinsOut?.updated.length ? { checkinsChanged: checkinsOut.updated } : {}),
+      ...(checkinsOut?.removed.length ? { checkinsRemoved: checkinsOut.removed.map((r) => r.id) } : {}),
       ...(businessProfileId ? { businessProfileId } : {}),
     };
     if (isNew) {

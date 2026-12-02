@@ -8,6 +8,7 @@
 //   const { id } = await createProject(admin.page, { name, typeName: 'School / education', … });
 //   await addToFieldTeam(admin.page, id, testUser('field2'));
 //   const { ruleId } = await setSchedule(admin.page, id, { every: 'month' });
+//   const { ruleId: photos } = await addCheckinRow(admin.page, id, { name: 'Quarterly photos', type: 'photos', every: 'three_months' });
 //   await admin.close();
 //
 // Staff screens run in their own desktop context: §1.1 puts US staff on desktops, the
@@ -67,8 +68,9 @@ async function submitAndArrive(page, button, arrived, what) {
 
 /**
  * Admin → Projects → + New project (brief 2.3): the project page in new mode, Basics
- * and Location filled, saved with "Add project". The project asks for an entry every
- * month from its start (the page's default check-in line); setSchedule changes that.
+ * and Location filled, saved with "Add project". The project has one check-in, a
+ * Monthly update from its start (the page's default row); setSchedule changes it and
+ * addCheckinRow adds others.
  * Test projects are example data (§2.3), set in the database after saving because the
  * page has no such switch.
  * @param {import('@playwright/test').Page} page
@@ -85,7 +87,7 @@ export async function createProject(page, p) {
   await page.locator('#proj-area').fill(p.areaLabel);
   await page.locator('input[name="status"][value="active"]').check();
   await page.locator('#proj-start').fill(p.startDate);
-  await page.locator('#proj-schedule-start').fill(p.startDate);
+  await page.locator('#ckStart-1').fill(p.startDate);
   if (p.endDate) await page.locator('#proj-end').fill(p.endDate);
   if (p.exactLat) await page.locator('#exactLat').fill(p.exactLat);
   if (p.exactLon) await page.locator('#exactLon').fill(p.exactLon);
@@ -136,28 +138,52 @@ export async function addToFieldTeam(page, projectId, person) {
 const SCHEDULE_EVERY = { weekly: 'week', monthly: 'month', quarterly: 'three_months', once: 'once' };
 
 /**
- * The project page's Check-ins line (brief 2.3 item 6): "Ask for an entry every
- * [week / 2 weeks / month / 3 months / once] starting [date]".
+ * The project page's first check-in (Check-ins section, Julian 2026-12-02): how often
+ * (and its starting day, its type), then Save.
  * @param {import('@playwright/test').Page} page
  * @param {number} projectId
- * @param {{every: 'week'|'two_weeks'|'month'|'three_months'|'once', startOn?: string}} line
- * @returns {Promise<{ruleId: number}>} the project's one active check-in rule
+ * @param {{every: 'week'|'two_weeks'|'month'|'three_months'|'once', startOn?: string, type?: 'entry'|'photos'|'story'}} line
+ * @returns {Promise<{ruleId: number}>} the project's first active check-in rule
  */
-export async function setSchedule(page, projectId, { every, startOn }) {
+export async function setSchedule(page, projectId, { every, startOn, type }) {
   await openProjectPage(page, projectId);
-  await page.locator('#proj-schedule-every').selectOption(every);
-  if (startOn) await page.locator('#proj-schedule-start').fill(startOn);
-  await saveProjectPage(page, projectId, `Setting the check-in line to ${every}`);
+  if (type) await page.locator('#ckType-1').selectOption(type);
+  await page.locator('#ckEvery-1').selectOption(every);
+  if (startOn) await page.locator('#ckStart-1').fill(startOn);
+  await saveProjectPage(page, projectId, `Setting the first check-in to ${every}`);
   const { query } = await import('./db.js');
   const [rule] = await query('select id from project_checkin_rules where project_id = $1 and is_active order by sort_order, id limit 1', [projectId]);
   return { ruleId: Number(rule.id) };
 }
 
 /**
- * Kept for specs written for the old plan editor: a project now has one check-in line,
- * so this sets it from the old rule's schedule (weekly, monthly, quarterly or once) and
- * returns that rule. The rule's name, numbers and photos no longer exist per rule
- * (what workers report is the project's indicators).
+ * The project page's "+ Add a check-in": a new row with its name (the friendly one when
+ * left out), type, how often and starting day (today, or the project's start, when left
+ * out), then Save.
+ * @param {import('@playwright/test').Page} page
+ * @param {number} projectId
+ * @param {{name?: string, type: 'entry'|'photos'|'story', every: 'week'|'two_weeks'|'month'|'three_months'|'once', startOn?: string}} c
+ * @returns {Promise<{ruleId: number}>} the new check-in's rule
+ */
+export async function addCheckinRow(page, projectId, { name, type, every, startOn }) {
+  await openProjectPage(page, projectId);
+  await page.locator('[data-ck-add]').click();
+  const row = page.locator('[data-ck-row]').last();
+  await row.locator('[data-ck-type]').selectOption(type);
+  await row.locator('[data-ck-every]').selectOption(every);
+  if (name) await row.locator('[data-ck-name]').fill(name);
+  if (startOn) await row.locator('[data-ck-start]').fill(startOn);
+  await saveProjectPage(page, projectId, `Adding the check-in ${name ?? `${type} ${every}`}`);
+  const { query } = await import('./db.js');
+  const [rule] = await query('select id from project_checkin_rules where project_id = $1 and is_active order by id desc limit 1', [projectId]);
+  return { ruleId: Number(rule.id) };
+}
+
+/**
+ * Kept for specs written for the old plan editor: sets the project's first check-in
+ * from the old rule's schedule (weekly, monthly, quarterly or once) and returns that
+ * rule. Numbers are no longer asked per rule (what workers report is the project's
+ * indicators), so the old rule's numbers are ticked there.
  * @returns {Promise<{ruleId: number, preview: null}>}
  */
 export async function addCheckin(page, projectId, rule) {
