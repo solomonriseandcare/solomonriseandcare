@@ -11,7 +11,7 @@
   <p class="page-header__lede">For a partner, donor or funder who has not used the form on the website. People who send the form get a record automatically.</p>
 </header>
 
-<%- include('_errors', { errors }) %>
+<%- include('../../partials/admin/form-errors', { errors }) %>
 
 <form method="post" action="/admin/crm" class="panel" novalidate>
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -30,10 +30,10 @@
   <fieldset class="fieldset">
     <legend class="fieldset__legend">First contact (optional)</legend>
     <p class="field__help">The person you talk to. You can add more people on the record afterwards.</p>
-    <%- include('_field', { id: 'crm-new-contactName', name: 'contactName', label: 'Name', value: values.contactName, error: err('contactName'), maxlength: 200 }) %>
-    <%- include('_field', { id: 'crm-new-contactEmail', name: 'contactEmail', label: 'Email address', help: 'An email address or a phone number is needed for a contact.', value: values.contactEmail, error: err('contactEmail'), type: 'email', maxlength: 254 }) %>
-    <%- include('_field', { id: 'crm-new-contactPhone', name: 'contactPhone', label: 'Phone', value: values.contactPhone, error: err('contactPhone'), type: 'tel', maxlength: 40 }) %>
-    <%- include('_field', { id: 'crm-new-contactRole', name: 'contactRole', label: 'Role or job title', value: values.contactRole, error: err('contactRole'), maxlength: 120 }) %>
+    <%- include('../../partials/admin/form-field', { id: 'crm-new-contactName', name: 'contactName', label: 'Name', value: values.contactName, error: err('contactName'), maxlength: 200 }) %>
+    <%- include('../../partials/admin/form-field', { id: 'crm-new-contactEmail', name: 'contactEmail', label: 'Email address', help: 'An email address or a phone number is needed for a contact.', value: values.contactEmail, error: err('contactEmail'), type: 'email', maxlength: 254 }) %>
+    <%- include('../../partials/admin/form-field', { id: 'crm-new-contactPhone', name: 'contactPhone', label: 'Phone', value: values.contactPhone, error: err('contactPhone'), type: 'tel', maxlength: 40 }) %>
+    <%- include('../../partials/admin/form-field', { id: 'crm-new-contactRole', name: 'contactRole', label: 'Role or job title', value: values.contactRole, error: err('contactRole'), maxlength: 120 }) %>
   </fieldset>
 
   <p class="button-row">

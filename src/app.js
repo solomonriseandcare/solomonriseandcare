@@ -29,6 +29,9 @@ import { loadUser, requireRole, STAFF_SESSION_MS, FIELD_SESSION_MS } from './mid
 import { ADMIN_SITE_ROLES } from './middleware/roles.js';
 import { csrf } from './middleware/csrf.js';
 import { cmsLocals } from './middleware/cmsLocals.js';
+import { imgSrcTail } from './middleware/csp.js';
+import { countPageViews } from './middleware/pageViews.js';
+import { adminDisplayLocals } from './services/preferences.js';
 import { notFound, errorHandler } from './middleware/errors.js';
 
 import { healthRouter, deepHealthRouter } from './routes/health.js';
@@ -332,7 +335,9 @@ export async function createApp() {
           defaultSrc: ["'self'"],
           scriptSrc: ["'self'"],
           styleSrc: ["'self'"],
-          imgSrc: ["'self'", 'data:', 'blob:'],
+          // The last source is 'blob:', plus the satellite tile host on /field and
+          // /admin responses when MAP_TILES_URL is set (middleware/csp.js).
+          imgSrc: ["'self'", 'data:', imgSrcTail(config.mapTiles)],
           fontSrc: ["'self'"],
           connectSrc: ["'self'"],
           // MapLibre starts its worker from a blob: URL.
@@ -446,8 +451,12 @@ export async function createApp() {
   // Deny by default under /admin (§4): field-only accounts and visitors never reach an
   // area router; each area then checks its own capability.
   app.use('/admin', requireRole(...ADMIN_SITE_ROLES));
+  // Text size, high contrast and reduce motion for the admin layout (Settings → Display).
+  app.use('/admin', adminDisplayLocals);
   for (const { router } of adminRouters) app.use('/admin', router);
 
+  // Public page views for Spending & traffic (a path and a day, nothing personal).
+  app.use(countPageViews);
   for (const { router } of siteRouters) app.use(router);
   app.use(publicRouter);
 

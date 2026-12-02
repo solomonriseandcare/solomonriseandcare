@@ -105,6 +105,10 @@ export async function startServer(target) {
       // Origin checks (CSRF, §15) and links in emails must name this server.
       PUBLIC_BASE_URL: baseURL,
       EMAIL_MODE: 'log',
+      // No satellite tiles from a developer's .env: specs that test the map stub a tile
+      // host themselves. Empty means unset (src/config.js).
+      MAP_TILES_URL: process.env.E2E_MAP_TILES_URL ?? '',
+      MAP_TILES_ATTRIBUTION: process.env.E2E_MAP_TILES_ATTRIBUTION ?? '',
     },
     stdio: ['ignore', out, out],
   });
