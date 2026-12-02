@@ -1,0 +1,92 @@
+<%#
+  One email's wording (prototype #emailEditor): who gets it, the words it can fill in
+  ({tokens}), subject and message (and any extra words), token warnings, Preview and
+  Save (saving puts the words in use at once), the preview with the signature, and
+  earlier versions with "Use this version".
+  Locals: ed (see routes/admin/inquiries-emails.js), values, errors, perms.
+%><% const canSave = perms.canPublish; const tpl = ed.tpl; %>
+<section class="card inq-card inq-editor" id="email-editor" aria-labelledby="email-editor-title" tabindex="-1">
+  <h2 class="card__title" id="email-editor-title"><%= tpl.label %></h2>
+  <p class="muted">Sent to <%= tpl.sentTo %>.</p>
+  <% if (ed.tokens.length) { %>
+  <p class="inq-tokens">You can use: <% for (const t of ed.tokens) { %><span class="inq-token"><code>{<%= t.name %>}</code> <%= t.label %></span> <% } %></p>
+  <% } %>
+  <%- include('_errors', { errors, fieldIds: Object.fromEntries([...ed.fields, ...(ed.extras?.fields ?? [])].map((f) => [f.key, f.anchor])) }) %>
+  <form method="post" action="/admin/inquiries/emails/<%= tpl.key %>" novalidate data-email-form>
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <% const fieldHtml = (f) => { %>
+      <div class="field">
+        <label class="field__label" for="<%= f.anchor %>"><%= f.label %></label>
+        <% if (f.multiline) { %>
+        <textarea class="control field__input inq-textarea" id="<%= f.anchor %>" name="<%= f.key %>" rows="<%= f.key.endsWith('.body') ? 8 : 3 %>"<% if (f.maxLength) { %> maxlength="<%= f.maxLength %>"<% } %><% if (!canSave) { %> readonly<% } %> data-token-field="<%= f.key.endsWith('.subject') ? 'subject' : f.key.endsWith('.body') ? 'body' : '' %>"><%= f.value %></textarea>
+        <% } else { %>
+        <input class="control field__input" id="<%= f.anchor %>" name="<%= f.key %>" value="<%= f.value %>"<% if (f.maxLength) { %> maxlength="<%= f.maxLength %>"<% } %><% if (!canSave) { %> readonly<% } %> data-token-field="<%= f.key.endsWith('.subject') ? 'subject' : '' %>">
+        <% } %>
+        <input type="hidden" name="seen.<%= f.key %>" value="<%= f.seen %>">
+        <% if (errors[f.key]) { %><p class="field__error"><%= errors[f.key] %></p><% } %>
+      </div>
+    <% } %>
+    <% for (const f of ed.fields) fieldHtml(f) %>
+    <% if (ed.extras) { %>
+    <details class="inq-details"<% if (ed.extras.fields.some((f) => errors[f.key])) { %> open<% } %>>
+      <summary><%= ed.extras.title %></summary>
+      <% if (ed.extras.intro) { %><p class="muted"><%= ed.extras.intro %></p><% } %>
+      <% for (const f of ed.extras.fields) fieldHtml(f) %>
+    </details>
+    <% } %>
+    <div id="token-warnings" class="inq-token-warnings" aria-live="polite">
+      <% if (ed.warnings.length) { %>
+      <div class="notice notice--warning"><ul><% for (const w of ed.warnings) { %><li><%= w %></li><% } %></ul></div>
+      <% } %>
+    </div>
+    <% if (ed.held && canSave) { %>
+    <div class="check inq-check"><input type="checkbox" id="accept-tokens" name="accept_tokens" value="1"><label for="accept-tokens">Keep these words anyway</label></div>
+    <% } %>
+    <% if (canSave) { %>
+    <div class="button-row">
+      <button class="button" type="submit" name="action" value="preview">Preview</button>
+      <button class="button button--primary" type="submit" name="action" value="save">Save</button>
+    </div>
+    <% } %>
+  </form>
+  <script type="application/json" id="email-tokens"><%- jsonForScript(ed.tokenJson) %></script>
+
+  <% if (ed.preview) { %>
+  <h3 class="inq-h3">Preview</h3>
+  <div class="inq-sig-preview inq-email-preview">
+    <p class="inq-email-preview__subject"><strong>Subject:</strong> <%= ed.preview.subject %></p>
+    <% for (const para of ed.preview.paragraphs) { %><p><%= para.join('\n') %></p><% } %>
+    <% if (ed.preview.signatureLines.length) { %>
+    <div class="inq-sig-preview__sig">
+      <% if (ed.preview.logo) { %><img class="inq-sig-preview__logo" src="/brand/v1/logo-icon-192.png" width="40" height="40" alt="SRCA logo"><% } %>
+      <p class="inq-sig-preview__text"><%= ed.preview.signatureLines.join('\n') %></p>
+    </div>
+    <% } %>
+  </div>
+  <p class="field__help">Words in [square brackets] stand for what each email fills in.<%= ed.signedBySender ? ' This email is signed with the name of whoever sends it.' : ' Automatic emails are signed “The SRCA team”.' %></p>
+  <% } %>
+
+  <% if (ed.versions.length) { %>
+  <details class="inq-details">
+    <summary>Earlier versions</summary>
+    <% for (const v of ed.versions) { %>
+    <h3 class="inq-h3"><%= v.label %></h3>
+    <ol class="inq-versions">
+      <% for (const r of v.rows) { %>
+      <li>
+        <p class="inq-history__when">Version <%= r.versionNo %> · <%= r.by %><%= r.inUse ? ' · in use' : '' %></p>
+        <p class="inq-message"><%= r.text %></p>
+        <% if (!r.inUse && canSave) { %>
+        <form method="post" action="/admin/inquiries/emails/<%= tpl.key %>/restore">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <input type="hidden" name="versionId" value="<%= r.id %>">
+          <button class="button button--small" type="submit">Use this version<span class="visually-hidden"> (<%= v.label %>, version <%= r.versionNo %>)</span></button>
+        </form>
+        <% } %>
+      </li>
+      <% } %>
+    </ol>
+    <% } %>
+  </details>
+  <% } %>
+</section>

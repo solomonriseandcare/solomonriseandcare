@@ -1,0 +1,130 @@
+<%#
+  One contact in the side panel (prototype showContact): name, kind and status, every
+  email and phone number (Main / Make main / ✕), notes and Save; then the history
+  (messages, thank-you replies, replies, notes, calls, status changes, applications),
+  "Email" and "Add a note". Admins also get "Delete this contact…". Viewers read the
+  same values as text.
+  Locals: c (getContactDetail), form, errors, values, kinds, statuses, perms, fmt, query.
+%><%
+  const editing = form === 'contact';
+  const v = editing ? values : {};
+  const err = (f) => (form === f ? errors : {});
+  const rowsOf = (kind) => {
+    if (editing) {
+      const list = (kind === 'email' ? v.emails : v.phones) ?? [];
+      const main = kind === 'email' ? v.mainEmail : v.mainPhone;
+      const rows = list.map((r) => ({ key: r.key, value: r.value, remove: r.remove, isMain: String(main) === r.key }));
+      if (!rows.some((r) => r.key.startsWith('n'))) rows.push({ key: 'n1', value: '', remove: false, isMain: false });
+      return rows;
+    }
+    const src = kind === 'email' ? c.emails.map((e) => ({ key: String(e.id), value: e.email, isMain: e.isPrimary })) : c.phones.map((p) => ({ key: String(p.id), value: p.phone, isMain: p.isPrimary }));
+    return [...src, { key: 'n1', value: '', remove: false, isMain: false }];
+  };
+  const contactErrors = err('contact');
+%>
+<% if (perms.canEdit) { %>
+<form class="inq-contact-form" method="post" action="/admin/inquiries/contacts/<%= c.id %><%= query %>" novalidate data-contact-form>
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <input type="hidden" name="expectedUpdatedAt" value="<%= c.updatedAt %>">
+  <%- include('_errors', { errors: contactErrors, fieldIds: { name: 'contact-name', kind: 'contact-kind', status: 'contact-status', notes: 'contact-notes', mainEmail: 'emails-legend', mainPhone: 'phones-legend' } }) %>
+  <div class="field">
+    <label class="field__label" for="contact-name">Name</label>
+    <input class="control field__input inq-name-input" id="contact-name" name="name" maxlength="200" required value="<%= editing ? v.name : c.name %>">
+  </div>
+  <% if (c.isExample) { %><p><span class="badge badge--example">Example</span></p><% } %>
+  <div class="inq-kv-grid">
+    <div class="field">
+      <label class="field__label" for="contact-kind">Kind</label>
+      <select class="control field__input" id="contact-kind" name="kind">
+        <% for (const k of kinds) { %><option value="<%= k.key %>"<% if (k.key === (editing ? v.kind : c.kindKey)) { %> selected<% } %>><%= k.label %></option><% } %>
+      </select>
+    </div>
+    <div class="field">
+      <label class="field__label" for="contact-status">Status</label>
+      <select class="control field__input" id="contact-status" name="status">
+        <% for (const s of statuses) { %><option value="<%= s.key %>"<% if (s.key === (editing ? v.status : c.status)) { %> selected<% } %>><%= s.label %></option><% } %>
+      </select>
+    </div>
+  </div>
+  <fieldset class="fieldset inq-rows" data-rows="email">
+    <legend class="field__label" id="emails-legend">Emails</legend>
+    <div data-row-list><%- include('_contact-rows', { kind: 'email', rows: rowsOf('email'), errors: contactErrors }) %></div>
+    <button class="button button--small js-only" type="button" data-add-row="email">+ Add an email</button>
+  </fieldset>
+  <fieldset class="fieldset inq-rows" data-rows="phone">
+    <legend class="field__label" id="phones-legend">Phone numbers</legend>
+    <% if (!c.phones.length && !editing) { %><p class="muted inq-none">None yet.</p><% } %>
+    <div data-row-list><%- include('_contact-rows', { kind: 'phone', rows: rowsOf('phone'), errors: contactErrors }) %></div>
+    <button class="button button--small js-only" type="button" data-add-row="phone">+ Add a phone number</button>
+  </fieldset>
+  <div class="field">
+    <label class="field__label" for="contact-notes">Notes</label>
+    <textarea class="control field__input" id="contact-notes" name="notes" rows="3" maxlength="4000"><%= editing ? v.notes : c.notes %></textarea>
+  </div>
+  <p class="visually-hidden" id="row-status" aria-live="polite"></p>
+  <button class="button button--primary" type="submit">Save</button>
+</form>
+<template id="email-row-template"><%- include('_contact-rows', { kind: 'email', rows: [{ key: '__KEY__', value: '', isMain: false }], errors: {} }) %></template>
+<template id="phone-row-template"><%- include('_contact-rows', { kind: 'phone', rows: [{ key: '__KEY__', value: '', isMain: false }], errors: {} }) %></template>
+<% } else { %>
+<h2 class="inq-panel__title"><%= c.name %></h2>
+<dl class="details-list inq-kv">
+  <div><dt>Kind</dt><dd><%= c.kindLabel %></dd></div>
+  <div><dt>Status</dt><dd><%= c.statusLabel %></dd></div>
+  <div><dt>Emails</dt><dd><% if (c.emails.length) { %><ul class="plain-list"><% for (const e of c.emails) { %><li><%= e.email %><%= e.isPrimary ? ' (main)' : '' %></li><% } %></ul><% } else { %>None<% } %></dd></div>
+  <div><dt>Phone numbers</dt><dd><% if (c.phones.length) { %><ul class="plain-list"><% for (const p of c.phones) { %><li><%= p.phone %><%= p.isPrimary ? ' (main)' : '' %></li><% } %></ul><% } else { %>None<% } %></dd></div>
+  <% if (c.notes) { %><div><dt>Notes</dt><dd class="inq-message"><%= c.notes %></dd></div><% } %>
+</dl>
+<% } %>
+
+<h3 class="inq-h3" id="history" tabindex="-1">History</h3>
+<% if (!c.history.length) { %><p class="muted">Nothing yet.</p><% } else { %>
+<ol class="inq-history">
+  <% for (const h of c.history) { %>
+  <li class="inq-history__item inq-history__item--<%= h.kind %>">
+    <p class="inq-history__title"><% if (h.href) { %><a href="<%= h.href %>"><%= h.title %></a><% } else { %><%= h.title %><% } %><% if (h.by) { %> · <%= h.by %><% } %></p>
+    <p class="inq-history__when"><time datetime="<%= new Date(h.at).toISOString() %>"><%= fmt.dateTime(h.at) %></time></p>
+    <% if (h.text) { %><% if (h.kind === 'reply') { %><details><summary>The reply that was sent</summary><p class="inq-message"><%= h.text %></p></details><% } else { %><p class="inq-message"><%= h.text %></p><% } %><% } %>
+  </li>
+  <% } %>
+</ol>
+<% } %>
+
+<% if (perms.canEdit) { %>
+<div class="inq-actions">
+  <% if (c.emails.length) { %>
+  <details class="inq-details" id="email"<% if (form === 'email') { %> open<% } %>>
+    <summary>Email</summary>
+    <form method="post" action="/admin/inquiries/contacts/<%= c.id %>/email" novalidate>
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <%- include('_errors', { errors: err('email'), fieldIds: { body: 'email-body', to: 'email-to', _form: 'email-body' } }) %>
+      <div class="field">
+        <label class="field__label" for="email-to">To</label>
+        <select class="control field__input" id="email-to" name="to">
+          <% for (const e of c.emails) { %><option value="<%= e.id %>"<% if (form === 'email' ? String(values.to) === String(e.id) : e.isPrimary) { %> selected<% } %>><%= e.email %></option><% } %>
+        </select>
+      </div>
+      <div class="field">
+        <label class="field__label" for="email-body">Message</label>
+        <textarea class="control field__input" id="email-body" name="body" rows="5" maxlength="4000" aria-describedby="email-help"><%= form === 'email' ? (values.emailBody ?? '') : '' %></textarea>
+        <p class="field__help" id="email-help">Signed with your name. Sending this also marks their waiting messages as replied.</p>
+      </div>
+      <button class="button button--primary" type="submit">Send email</button>
+    </form>
+  </details>
+  <% } %>
+  <details class="inq-details" id="note"<% if (form === 'note') { %> open<% } %>>
+    <summary>Add a note</summary>
+    <form method="post" action="/admin/inquiries/contacts/<%= c.id %>/notes" novalidate>
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <div class="field">
+        <label class="field__label" for="note-body">Note</label>
+        <textarea class="control field__input" id="note-body" name="body" rows="3" maxlength="4000"><%= form === 'note' ? (values.noteBody ?? '') : '' %></textarea>
+        <% if (err('note').body || err('note')._form) { %><p class="field__error"><%= err('note').body || err('note')._form %></p><% } %>
+      </div>
+      <button class="button" type="submit">Add note</button>
+    </form>
+  </details>
+</div>
+<% } %>
+<% if (perms.canDelete) { %><p class="inq-delete"><a class="inq-danger-link" href="/admin/inquiries/contacts/<%= c.id %>/delete">Delete this contact…</a></p><% } %>

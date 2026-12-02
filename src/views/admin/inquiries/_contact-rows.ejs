@@ -1,0 +1,21 @@
+<%#
+  The editable rows of a contact's emails or phone numbers: the value, "Main" / "Make
+  main" (a radio: one main per list) and ✕ Remove (a checkbox: removed when saved).
+  Also drawn inside a <template> with the key __KEY__ for "+ Add" (inquiries.js).
+  Locals: kind ('email'|'phone'), rows [{key, value, isMain, remove}], errors.
+%><%
+  const isEmail = kind === 'email';
+  const noun = isEmail ? 'Email' : 'Phone number';
+  const Kind = isEmail ? 'Email' : 'Phone';
+%><% rows.forEach((r, i) => { const id = `${kind}-${r.key}`; const err = errors[`${kind}.${r.key}`]; %>
+<div class="inq-row<%= r.remove ? ' is-removed' : '' %>" data-row>
+  <input class="control field__input inq-row__value" type="<%= isEmail ? 'email' : 'tel' %>" id="<%= id %>" name="<%= kind %>.<%= r.key %>" value="<%= r.value %>" maxlength="<%= isEmail ? 254 : 40 %>" autocomplete="off" aria-label="<%= noun %> <%= r.key.startsWith('n') ? '(new)' : i + 1 %>"<% if (err) { %> aria-invalid="true" aria-describedby="<%= id %>-error"<% } %>>
+  <input class="inq-main" type="radio" name="main<%= Kind %>" value="<%= r.key %>" id="<%= id %>-main"<% if (r.isMain) { %> checked<% } %>>
+  <label class="inq-main-label" for="<%= id %>-main"><span class="inq-main-label__on">Main</span><span class="inq-main-label__off">Make main</span><span class="visually-hidden"> <%= noun.toLowerCase() %><%= r.value ? `: ${r.value}` : '' %></span></label>
+  <% if (!r.key.startsWith('n') || r.key === '__KEY__') { %>
+  <input class="inq-remove" type="checkbox" name="remove<%= Kind %>" value="<%= r.key %>" id="<%= id %>-remove"<% if (r.remove) { %> checked<% } %> data-remove-row>
+  <label class="inq-remove-label" for="<%= id %>-remove"><span aria-hidden="true">✕</span><span class="visually-hidden">Remove <%= r.value || `this ${noun.toLowerCase()}` %></span></label>
+  <% } %>
+  <% if (err) { %><p class="field__error inq-row__error" id="<%= id %>-error"><%= err %></p><% } %>
+</div>
+<% }) %>

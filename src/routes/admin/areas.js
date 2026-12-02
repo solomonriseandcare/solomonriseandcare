@@ -77,7 +77,7 @@ export const ADMIN_AREAS = Object.freeze(
     {
       key: 'crm',
       label: 'CRM',
-      href: '/admin/crm',
+      href: '/admin/inquiries',
       capability: 'crm.view',
       section: 'people',
       guide: 'answering-an-inquiry',
@@ -253,7 +253,7 @@ export const ADMIN_SECTIONS = Object.freeze(
       key: 'people',
       label: 'People',
       menu: [
-        { label: 'CRM records', href: '/admin/crm', capability: 'crm.view' },
+        { label: 'Inquiries', href: '/admin/inquiries', capability: 'crm.view' },
         { label: 'Photo and story consent', href: '/admin/consent', capability: 'consent.manage' },
       ],
     },
@@ -289,9 +289,7 @@ export const ADMIN_SECTIONS = Object.freeze(
         { label: 'Home page map', href: '/admin/map?from=website', capability: 'website.view', group: 'Edit', sub: true },
         { label: 'All text & images', href: '/admin/website/text', capability: 'website.view', group: 'Edit' },
         { label: 'Changes to approve', href: '/admin/website/review', capability: 'website.approve', group: 'Edit' },
-        { label: 'Navigation & footer', href: '/admin/website/navigation', capability: 'website.view', group: 'Site-wide' },
-        { label: 'Emails', href: '/admin/website/emails', capability: 'website.view', group: 'Site-wide' },
-        { label: 'Brand', href: '/admin/website/brand', capability: 'website.view', group: 'Site-wide' },
+        { label: 'Emails', href: '/admin/inquiries/emails', capability: 'crm.view', group: 'Site-wide' },
         { label: 'Documents', href: '/admin/website/documents', capability: 'website.view', group: 'Site-wide' },
         { label: 'Photos & files', href: '/admin/media', capability: 'website.view', group: 'Site-wide' },
       ],

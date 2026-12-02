@@ -1,5 +1,6 @@
 // CMS registry declarations: the subject and message of every email template (§13),
-// edited in Website → Emails (§8.6). Owned by the email engineer.
+// edited in Inquiries → Automatic emails (brief 2.5). Every email also ends with the
+// team signature (settings email_signature, services/email.js signatureFor).
 // Shape: see src/content/registry.js and docs/CONVENTIONS.md.
 //
 // Each template is declared once below and turned into two blocks:
@@ -44,8 +45,8 @@ const LINK = { label: 'the link', url: true };
 export const templates = [
   {
     key: 'inquiry_auto_reply',
-    label: 'Automatic reply to an inquiry',
-    sentTo: 'the person who sent an inquiry from the website',
+    label: 'Thank-you reply to a form',
+    sentTo: 'the person who sent a form on the website',
     tokens: { name: { label: 'their name' } },
     subject: 'Thank you for contacting SRCA',
     body: [
@@ -56,8 +57,8 @@ export const templates = [
   },
   {
     key: 'inquiry_notification',
-    label: 'New inquiry (to staff)',
-    sentTo: 'the staff member who looks after that kind of inquiry, or every admin',
+    label: 'New inquiry for staff',
+    sentTo: 'the team inbox and staff who get new-inquiry emails',
     tokens: { inquiry_type: { label: 'kind of inquiry' }, link: LINK },
     subject: 'New inquiry: {inquiry_type}',
     body: [
@@ -73,9 +74,8 @@ export const templates = [
     // dates), but its wording is the owner's: see DIGEST_LINES below. The counts are
     // separate tokens so the subject can mention them.
     key: 'overdue_digest',
-    label: 'Daily summary of overdue work (to staff)',
-    sentTo:
-      'the staff member who looks after each inquiry still waiting for a reply, and for overdue check-ins the notification email or every admin (each morning, only when something is overdue)',
+    label: 'Weekly summary (to staff)',
+    sentTo: 'staff who get the weekly summary, on Mondays, when something is waiting',
     tokens: {
       name: { label: 'their name' },
       summary: { label: 'the list of overdue items', multiline: true },
@@ -96,19 +96,20 @@ export const templates = [
     // them). No link token: a reply is a personal
     // message, and the person answers it from their own mail program.
     key: 'crm_reply',
-    label: 'Reply from the CRM',
-    sentTo: 'someone who contacted SRCA, when staff reply to them from the CRM',
+    label: 'Reply from staff',
+    sentTo: 'someone who contacted SRCA, when staff reply from Inquiries',
     tokens: {
       name: { label: 'their name' },
-      message: { label: 'the reply staff write in the CRM', multiline: true },
-      sender: { label: 'the staff member replying' },
+      message: { label: 'the reply staff write in Inquiries', multiline: true },
+      sender: { label: 'the staff member replying (the signature already names them)' },
     },
     subject: 'Your message to Solomon Rise & Care Association (SRCA)',
-    body: ['Hello {name},', '{message}', '{sender}\nSolomon Rise & Care Association (SRCA)'].join('\n\n'),
+    // The sign-off is the team signature now, signed with the sender's name.
+    body: ['Hello {name},', '{message}'].join('\n\n'),
   },
   {
     key: 'staff_invite',
-    label: 'Invitation to join the staff site',
+    label: 'Team invite',
     sentTo: 'a new team member',
     tokens: {
       inviter: { label: 'who sent the invite' },
@@ -249,14 +250,14 @@ const DIGEST_LINE_DECLS = [
     name: 'inquiriesHeading',
     key: 'inquiries_heading',
     label: 'Heading above the inquiries waiting for a reply',
-    default: 'Inquiries with no reply after {days} business days: {count}',
-    help: '{days} is the reply limit set in Settings; {count} is how many inquiries are listed.',
+    default: 'Inquiries with no reply after {days} working days: {count}',
+    help: '{days} is the reply limit set in Inquiries → Automatic emails; {count} is how many inquiries are listed.',
   },
   {
     name: 'inquiriesHeadingOne',
     key: 'inquiries_heading_one',
     label: 'Heading above the inquiries waiting for a reply, when the reply limit is one business day',
-    default: 'Inquiries with no reply after 1 business day: {count}',
+    default: 'Inquiries with no reply after 1 working day: {count}',
     help: '{count} is how many inquiries are listed.',
   },
   {

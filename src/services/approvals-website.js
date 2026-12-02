@@ -76,9 +76,9 @@ export const PAGE_ORDER = [
     label: 'Menu and footer (on every page)',
     kind: 'shared',
     about: 'The top bar’s menus and the footer on every page.',
-    manage: { href: '/admin/website/navigation', label: 'Navigation & footer', capability: 'website.view' },
+    manage: { href: '/admin/website', label: 'Website', capability: 'website.view' },
   },
-  { name: 'About', path: '/about', kind: 'page', about: 'Current partners come from CRM records shown with permission.', source: { href: '/admin/crm', label: 'CRM', capability: 'crm.view' } },
+  { name: 'About', path: '/about', kind: 'page', about: 'Current partners come from CRM records shown with permission.', source: { href: '/admin/inquiries/contacts', label: 'Inquiries → Contacts', capability: 'crm.view' } },
   { name: 'Our impact', path: '/about/impact', kind: 'page', about: 'The three headline figures are counted from reviewed field entries; their labels are edited here. What each number counts is defined in Numbers we count.', source: { href: '/admin/projects/numbers', label: 'Numbers we count', capability: 'metrics.view' } },
   {
     name: 'Figures from field data (used on many pages)',
@@ -132,7 +132,7 @@ export const PAGE_ORDER = [
   },
   { name: 'Privacy policy', path: '/privacy', kind: 'page' },
   { name: 'Accessibility', path: '/accessibility', kind: 'page' },
-  { name: 'Emails', kind: 'shared', about: 'Every email the system sends: subjects, wording and starting texts.', manage: { href: '/admin/website/emails', label: 'Emails', capability: 'website.view' } },
+  { name: 'Emails', kind: 'shared', about: 'Every email the system sends: subjects, wording and starting texts.', manage: { href: '/admin/inquiries/emails', label: 'Inquiries → Automatic emails', capability: 'crm.view' } },
   { name: 'Error pages', kind: 'shared', about: 'Messages shown when a page is not found, a form has expired or something goes wrong.' },
   { name: 'Staff sign-in', kind: 'shared', about: 'The staff sign-in, sign-in code and invitation screens (/login).' },
 ];
@@ -1439,7 +1439,7 @@ const SOURCE_TYPES = {
   // About → Current partners are CRM records shown with permission (§6.3, §5.2).
   partner: async (id) => {
     const r = await db('crm_records').where({ id }).first('id', 'public_name', 'display_name');
-    return r && { area: 'CRM', name: r.public_name || r.display_name, href: `/admin/crm/${r.id}` };
+    return r && { area: 'Inquiries', name: r.public_name || r.display_name, href: `/admin/inquiries/contacts/${r.id}` };
   },
   checkin_rule: async (id) => {
     const r = await db('project_checkin_rules as r').join('projects as p', 'p.id', 'r.project_id').where('r.id', id).first('r.project_id', 'p.name');

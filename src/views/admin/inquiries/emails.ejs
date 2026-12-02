@@ -1,0 +1,100 @@
+<%#
+  Inquiries → Automatic emails (brief 2.5, prototype #inq-emails): Reply settings (the
+  thank-you reply on/off, reply within n working days), the list of emails (the four
+  main ones, then the others), the team signature with its live preview, and, when one
+  email is open, its wording editor (_email-editor.ejs).
+  Locals: tabs, rows {main, other}, sender {from, replyTo}, settings {autoReply,
+  replyWithin}, signature {text, logo, preview, me}, editor|null, values, errors, perms.
+%><% const e = errors; const sigErr = e.signature || e.logo; %>
+<%- include('_header', { tabs }) %>
+
+<div class="inq-grid-2">
+  <section class="card inq-card" id="reply-settings" aria-labelledby="reply-settings-title">
+    <h2 class="card__title" id="reply-settings-title">Reply settings</h2>
+    <p class="inq-note-box">Emails are sent from <strong><%= sender.from %></strong>, and replies come back to <strong><%= sender.replyTo %></strong>.</p>
+    <% if (perms.canManageSettings) { %>
+    <form method="post" action="/admin/inquiries/emails/settings" novalidate>
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <div class="switch-row inq-switch-row">
+        <input class="switch inq-switch" type="checkbox" role="switch" id="auto-reply" name="autoReply" value="on"<% if (settings.autoReply) { %> checked<% } %>>
+        <label for="auto-reply"><strong>Send an automatic reply when someone fills in a form</strong></label>
+      </div>
+      <div class="field">
+        <label class="field__label" for="reply-within">Reply to every inquiry within</label>
+        <div class="inq-inline"><input class="control field__input inq-days" id="reply-within" name="replyWithin" type="number" min="1" max="30" inputmode="numeric" value="<%= settings.replyWithin %>" aria-describedby="reply-within-help<%= e.replyWithin ? ' reply-within-error' : '' %>"<% if (e.replyWithin) { %> aria-invalid="true"<% } %>> <span>working days</span></div>
+        <% if (e.replyWithin) { %><p class="field__error" id="reply-within-error"><%= e.replyWithin %></p><% } %>
+        <p class="field__help" id="reply-within-help">Working days are Monday to Friday. Inquiries waiting longer are marked Late.</p>
+      </div>
+      <button class="button button--primary" type="submit">Save</button>
+    </form>
+    <% } else { %>
+    <dl class="details-list inq-kv">
+      <div><dt>Automatic reply</dt><dd><%= settings.autoReply ? 'On' : 'Off' %></dd></div>
+      <div><dt>Reply within</dt><dd><%= settings.replyWithin %> working days</dd></div>
+    </dl>
+    <% } %>
+  </section>
+
+  <section class="card inq-card" aria-labelledby="emails-title">
+    <h2 class="card__title" id="emails-title">Emails</h2>
+    <ul class="inq-email-list">
+      <% for (const r of rows.main) { %>
+      <li><div class="inq-email-list__main"><strong><%= r.label %></strong><span class="muted">Sent to <%= r.sentTo %></span></div><a class="button button--small" href="/admin/inquiries/emails/<%= r.key %>#email-editor"><%= perms.canPublish ? 'Edit' : 'View' %><span class="visually-hidden">: <%= r.label %></span></a></li>
+      <% } %>
+    </ul>
+    <details class="inq-details">
+      <summary>Other automatic emails (<%= rows.other.length %>)</summary>
+      <ul class="inq-email-list">
+        <% for (const r of rows.other) { %>
+        <li><div class="inq-email-list__main"><strong><%= r.label %></strong><span class="muted">Sent to <%= r.sentTo %></span></div><a class="button button--small" href="/admin/inquiries/emails/<%= r.key %>#email-editor"><%= perms.canPublish ? 'Edit' : 'View' %><span class="visually-hidden">: <%= r.label %></span></a></li>
+        <% } %>
+      </ul>
+    </details>
+  </section>
+</div>
+
+<section class="card inq-card" id="signature" aria-labelledby="signature-title">
+  <h2 class="card__title" id="signature-title">Email signature</h2>
+  <p class="muted">Added to the end of every email. <strong>{name}</strong> becomes the name of the admin who sends a reply (on automatic emails: “The SRCA team”).</p>
+  <div class="inq-sig-grid">
+    <div>
+      <% if (perms.canManageSettings) { %>
+      <form method="post" action="/admin/inquiries/emails/signature" novalidate>
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <div class="field">
+          <label class="field__label" for="sig-text">Signature</label>
+          <textarea class="control field__input inq-sig-text" id="sig-text" name="signature" rows="6" maxlength="600" aria-describedby="sig-help<%= sigErr ? ' sig-error' : '' %>"<% if (sigErr) { %> aria-invalid="true"<% } %>><%= signature.text %></textarea>
+          <% if (sigErr) { %><p class="field__error" id="sig-error"><%= sigErr %></p><% } %>
+          <p class="field__help" id="sig-help">Plain text, up to 10 lines. Web and email addresses become links.</p>
+        </div>
+        <div class="switch-row inq-switch-row">
+          <input class="switch inq-switch" type="checkbox" role="switch" id="sig-logo" name="logo" value="on"<% if (signature.logo) { %> checked<% } %>>
+          <label for="sig-logo">Show the SRCA logo</label>
+        </div>
+        <button class="button button--primary" type="submit">Save</button>
+      </form>
+      <% } else { %>
+      <p class="inq-message inq-sig-readonly"><%= signature.text %></p>
+      <p>SRCA logo: <%= signature.logo ? 'shown' : 'not shown' %></p>
+      <% } %>
+    </div>
+    <div>
+      <p class="inq-eyebrow" id="sig-preview-label">Preview</p>
+      <div class="seg inq-seg" role="group" aria-label="Preview the signature as">
+        <button type="button" class="inq-seg__btn" data-sig-as="<%= signature.me %>" aria-pressed="true">A reply from <%= signature.me %></button>
+        <button type="button" class="inq-seg__btn" data-sig-as="The SRCA team" aria-pressed="false">An automatic email</button>
+      </div>
+      <div class="inq-sig-preview" aria-labelledby="sig-preview-label">
+        <p class="inq-sig-preview__body">Hello [their name],<br>Thank you for getting in touch…</p>
+        <div class="inq-sig-preview__sig">
+          <img id="sig-preview-logo" class="inq-sig-preview__logo" src="/brand/v1/logo-icon-192.png" width="40" height="40" alt="SRCA logo"<% if (!signature.logo) { %> hidden<% } %>>
+          <p id="sig-preview-text" class="inq-sig-preview__text" data-template="<%= signature.text %>"><%= signature.preview.lines.join('\n') %></p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<% if (editor) { %><%- include('_email-editor', { ed: editor, values, errors, perms }) %><% } %>
+
+<script type="module" src="<%= asset('/js/admin/inquiries.js') %>"></script>

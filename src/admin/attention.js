@@ -15,7 +15,11 @@ import db from '../db.js';
 import { REGISTRY } from '../content/registry.js';
 import { listNeedsContent } from '../services/cms.js';
 import { editorPages } from '../services/approvals-website.js';
-import { settingsScreenFor } from '../routes/admin/website-settings.js';
+import { emailScreenFor } from '../services/email-wording.js';
+
+// The Navigation and Brand screens moved into the Website editor; email words are edited
+// in Inquiries → Automatic emails.
+const settingsScreenFor = (key) => emailScreenFor(key);
 
 /**
  * Overdue check-ins that can still be acted on: active projects, and tracked check-ins

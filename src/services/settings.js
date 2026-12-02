@@ -34,6 +34,10 @@ export const SETTING_DEFAULTS = Object.freeze({
   field_upcoming_days: 14,
   online_giving_link: null,
   notification_email: null,
+  // The team signature added to every email (Inquiries → Automatic emails, brief 2.5);
+  // {name} = who sends a reply, "The SRCA team" on automatic emails.
+  email_signature: '{name}\nSolomon Rise & Care Association\nRising together, caring forever.\n+677 756 6868 · contact@solomonriseandcare.org\nsolomonriseandcare.org',
+  email_signature_logo: true,
 });
 
 const isTimeZone = (tz) => {
@@ -86,6 +90,11 @@ export const SETTING_SCHEMAS = Object.freeze({
       }, 'Enter a full web address starting with https://.'),
   ),
   notification_email: emptyToNull(z.string().trim().max(254).pipe(z.email('Enter an email address like name@example.org.'))),
+  email_signature: z
+    .string()
+    .transform((v) => v.replace(/\r\n?/g, '\n').split('\n').map((l) => l.trimEnd()).join('\n').trim())
+    .pipe(z.string().max(600, 'Keep the signature under 600 characters.').refine((v) => v.split('\n').length <= 10, 'Keep the signature to 10 lines or fewer.')),
+  email_signature_logo: z.boolean(),
 });
 
 const CACHE_MS = 10_000;

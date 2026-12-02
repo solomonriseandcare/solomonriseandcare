@@ -1,0 +1,59 @@
+<%#
+  "+ Add a contact" (by hand, e.g. a donor who phoned): name, kind, country (and US
+  state), email, phone, notes. Locals: tabs, kinds, countries, usStates, usCode, values, errors.
+%><% const v = values; const e = errors; %>
+<%- include('_header', { tabs }) %>
+<section class="card inq-form-card" aria-labelledby="new-contact-title">
+  <p><a class="back-link" href="/admin/inquiries/contacts">← Contacts</a></p>
+  <h2 id="new-contact-title">Add a contact</h2>
+  <p class="muted">For someone SRCA heard from outside the website forms. When they write in from this email address later, their message joins this contact.</p>
+  <form method="post" action="/admin/inquiries/contacts" novalidate>
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <%- include('_errors', { errors: e, fieldIds: { name: 'new-name', kind: 'new-kind', countryCode: 'new-country', region: 'new-region', email: 'new-email', phone: 'new-phone', notes: 'new-notes' } }) %>
+    <div class="field">
+      <label class="field__label" for="new-name">Name of the person or organization</label>
+      <input class="control field__input" id="new-name" name="name" maxlength="200" required value="<%= v.name ?? '' %>">
+      <% if (e.name) { %><p class="field__error"><%= e.name %></p><% } %>
+    </div>
+    <div class="field">
+      <label class="field__label" for="new-kind">Kind</label>
+      <select class="control field__input" id="new-kind" name="kind">
+        <% for (const k of kinds) { %><option value="<%= k.key %>"<% if (k.key === (v.kind ?? 'donor')) { %> selected<% } %>><%= k.label %></option><% } %>
+      </select>
+    </div>
+    <div class="field">
+      <label class="field__label" for="new-country">Country</label>
+      <select class="control field__input" id="new-country" name="countryCode">
+        <% for (const c of countries) { %><option value="<%= c.code %>"<% if (c.code === (v.countryCode ?? 'SB')) { %> selected<% } %>><%= c.name %></option><% } %>
+      </select>
+      <% if (e.countryCode) { %><p class="field__error"><%= e.countryCode %></p><% } %>
+    </div>
+    <div class="field">
+      <label class="field__label" for="new-region">US state (only for the United States)</label>
+      <select class="control field__input" id="new-region" name="region">
+        <option value="">None</option>
+        <% for (const s of usStates) { %><option value="<%= s.code %>"<% if (s.code === v.region) { %> selected<% } %>><%= s.name %></option><% } %>
+      </select>
+      <% if (e.region) { %><p class="field__error"><%= e.region %></p><% } %>
+    </div>
+    <div class="field">
+      <label class="field__label" for="new-email">Email (optional)</label>
+      <input class="control field__input" id="new-email" name="email" type="email" maxlength="254" value="<%= v.email ?? '' %>">
+      <% if (e.email) { %><p class="field__error"><%= e.email %><% if (e.otherId) { %> <a href="/admin/inquiries/contacts/<%= e.otherId %>">Open that contact</a><% } %></p><% } %>
+    </div>
+    <div class="field">
+      <label class="field__label" for="new-phone">Phone number (optional)</label>
+      <input class="control field__input" id="new-phone" name="phone" type="tel" maxlength="40" value="<%= v.phone ?? '' %>">
+      <% if (e.phone) { %><p class="field__error"><%= e.phone %></p><% } %>
+    </div>
+    <div class="field">
+      <label class="field__label" for="new-notes">Notes (optional)</label>
+      <textarea class="control field__input" id="new-notes" name="notes" rows="3" maxlength="4000"><%= v.notes ?? '' %></textarea>
+    </div>
+    <div class="button-row">
+      <button class="button button--primary" type="submit">Add contact</button>
+      <a class="button" href="/admin/inquiries/contacts">Cancel</a>
+    </div>
+  </form>
+</section>
+<script type="module" src="<%= asset('/js/admin/inquiries.js') %>"></script>
