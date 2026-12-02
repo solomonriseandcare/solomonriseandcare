@@ -1,5 +1,5 @@
 <%#
-  Admin top bar (§9.1, DECISIONS §51): the logo and name, the seven everyday areas this
+  Admin top bar (§9.1, DECISIONS §51, §52): the logo and name, the six everyday areas this
   person may open (src/routes/admin/areas.js ADMIN_SECTIONS, already filtered by role,
   so nothing here decides permissions), the website link and the user menu.
 
@@ -39,6 +39,7 @@
         <ul class="user-menu__list">
           <% if (!shell || shell.canUseAdmin) { %>
           <li><a href="/admin/account">Your account and sign-in codes</a></li>
+          <% if (locals.guideHref) { %><li><a href="<%= guideHref %>">Help with this screen</a></li><% } %>
           <li><a href="/admin/guide">Admin guide</a></li>
           <% } %>
           <li class="user-menu__site"><a href="/">View the website</a></li>

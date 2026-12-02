@@ -127,7 +127,7 @@
         <label class="choice choice--project"<%- cms.source('project', p.id) %>>
           <input class="choice__input" type="radio" id="inq-project-<%= p.slug %>" name="project" value="<%= p.slug %>"<%= chosenProject === p.slug ? ' checked' : '' %>>
 <% if (p.photo) { -%>
-          <img class="choice__media" src="<%= p.photo.src %>" alt=""<% if (p.photo.width) { %> width="<%= p.photo.width %>" height="<%= p.photo.height %>"<% } %> loading="lazy" decoding="async">
+          <img class="<%= cms.framed(p.photo.id, 'choice__media') %>" src="<%= p.photo.src %>" alt=""<% if (p.photo.width) { %> width="<%= p.photo.width %>" height="<%= p.photo.height %>"<% } %> loading="lazy" decoding="async">
 <% } -%>
           <span class="choice__title"><%= p.name %></span>
           <span class="choice__text"><%= p.area %></span>

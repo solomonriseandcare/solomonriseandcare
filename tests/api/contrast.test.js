@@ -1343,8 +1343,9 @@ test('every public page: every colour pair meets WCAG AA, and coral is never sma
 test('every admin screen reachable from the top bar: every colour pair meets WCAG AA', async () => {
   const { cookie } = await signedInCookie(['admin']);
   const get = (p) => request.get(p).set('Cookie', cookie);
-  const home = await get('/admin').expect(200);
-  const queue = ['/admin', ...parse(home.text).querySelectorAll('[data-admin-area]').map((a) => a.getAttribute('href'))];
+  // /admin redirects to the landing screen (DECISIONS §52); crawl from there.
+  const home = await get('/admin/review').expect(200);
+  const queue = ['/admin/review', ...parse(home.text).querySelectorAll('[data-admin-area]').map((a) => a.getAttribute('href'))];
   const seen = new Set();
   const patternOf = (p) => p.replace(/\?.*$/, '').replace(/\/\d+(?=\/|$)/g, '/:id');
   let count = 0;

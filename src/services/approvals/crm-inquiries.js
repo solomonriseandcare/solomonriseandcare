@@ -37,7 +37,7 @@ export default {
   nextAction: 'Reply',
   listHref: '/admin/crm?filter=1&waiting=1',
   listText: 'Open them in the CRM',
-  emptyText: 'Nobody is waiting for a reply. New inquiries from the website’s forms appear here until staff reply, call or meet.',
+  emptyText: 'Nobody is waiting. An inquiry stays here until staff reply, call or meet.',
   async count() {
     const clock = await crmClock();
     const { n } = await waitingRecords(clock).count({ n: '*' }).first();

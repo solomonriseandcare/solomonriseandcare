@@ -243,9 +243,75 @@ function wireReplace(form) {
 }
 
 // ---------------------------------------------------------------------------------
+// Framing (DECISIONS §52): the picture to click or drag on, with a marker, and three
+// common crops (banner, card, square) drawn the way the site crops, kept in step with
+// the two number fields the form posts. Styles go through the CSSOM (the CSP allows no
+// style attributes).
+
+function wireFraming(set) {
+  const x = set.querySelector('[data-focal="x"]');
+  const y = set.querySelector('[data-focal="y"]');
+  const usual = set.querySelector('[data-focal-usual]');
+  const src = set.dataset.src;
+  if (!x || !y || !src) return;
+  const editable = !x.disabled;
+  const el = (tag, cls, attrs = {}) => Object.assign(document.createElement(tag), { className: cls, ...attrs });
+  const marker = el('span', 'editor-framing__marker');
+  marker.setAttribute('aria-hidden', 'true');
+  const pad = el('div', 'editor-framing__pad');
+  pad.append(el('img', 'editor-framing__img', { src, alt: '', draggable: false }), marker);
+  const crops = el('div', 'editor-framing__crops');
+  crops.setAttribute('aria-hidden', 'true');
+  const cropImgs = [];
+  for (const [k, label] of [['wide', 'Banner'], ['card', 'Card'], ['square', 'Square']]) {
+    const fig = el('figure', `editor-framing__crop editor-framing__crop--${k}`);
+    const img = el('img', '', { src, alt: '' });
+    cropImgs.push(img);
+    fig.append(img, el('figcaption', '', { textContent: label }));
+    crops.append(fig);
+  }
+  set.querySelector('.media-framing__fields').before(pad, crops);
+
+  const num = (input) => (input.value.trim() === '' ? null : Math.min(100, Math.max(0, Math.round(Number(input.value)))));
+  const draw = () => {
+    const fx = usual.checked ? null : num(x);
+    const fy = usual.checked ? null : num(y);
+    const set2 = fx != null || fy != null;
+    marker.style.left = `${fx ?? 50}%`;
+    marker.style.top = `${fy ?? 50}%`;
+    for (const img of cropImgs) img.style.objectPosition = set2 ? `${fx ?? 50}% ${fy ?? 50}%` : '';
+  };
+  if (editable) {
+    const fromPointer = (e) => {
+      const r = pad.getBoundingClientRect();
+      x.value = String(Math.min(100, Math.max(0, Math.round(((e.clientX - r.left) / r.width) * 100))));
+      y.value = String(Math.min(100, Math.max(0, Math.round(((e.clientY - r.top) / r.height) * 100))));
+      usual.checked = false;
+      draw();
+    };
+    pad.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      pad.setPointerCapture(e.pointerId);
+      fromPointer(e);
+    });
+    pad.addEventListener('pointermove', (e) => {
+      if (pad.hasPointerCapture(e.pointerId)) fromPointer(e);
+    });
+    for (const input of [x, y]) input.addEventListener('input', () => { usual.checked = false; draw(); });
+    usual.addEventListener('change', () => {
+      if (usual.checked) {
+        x.value = '';
+        y.value = '';
+      }
+      draw();
+    });
+  }
+  draw();
+}
 
 function init() {
   showPendingToast();
+  for (const set of document.querySelectorAll('[data-media-framing]')) wireFraming(set);
   for (const panel of document.querySelectorAll('[data-media-upload]')) wireUpload(panel);
   for (const form of document.querySelectorAll('form[data-media-replace]')) wireReplace(form);
   // Thumbnails fill their card; the width and height attributes still reserve the

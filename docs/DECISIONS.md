@@ -3441,3 +3441,128 @@ calls are not; emails sent are not in the audit log but are listed on Data → E
   reader.
 - The task sessions with staff that the findings recommend were not run; label and
   layout choices are reasoned, not observed.
+
+## 52. Admin decluttering: Needs review first, no Home, quiet copy, editor comparison and image framing (user request, 2026-12-01)
+
+The user asked for a simpler, less cluttered admin with **every** task, record, role and
+outcome kept, and supplied a copy review (`admin-decluttering-review.md`, outside the
+repository). The functionality inventory and where each item lives now are in
+`docs/ADMIN_NAVIGATION.md` ("§52: where everything went"); this section records the
+decisions.
+
+### Landing and navigation
+
+- **`/admin` redirects** (302) to `areas.js landingFor(user)`: Needs review for whoever
+  holds `entries.review` (admins and editors), otherwise the first top bar section the
+  person may open (a viewer's People → CRM records). Viewers were not given Needs review:
+  its guard is deliberately `entries.review` (§50, a list they could never empty), and
+  this work changes no permission. Sign-in, the logo, bookmarks and every old link to
+  `/admin` keep working through the redirect; `/admin/approvals` still opens Needs review.
+- **Home left the top bar**, which is now Needs review, People, Projects, Website,
+  University board, Administration. `views/admin/home.ejs` and `_home-cards.ejs` and
+  their CSS were removed only after each item had a working place (next list).
+- **Home's content, relocated** (shared rules in `src/admin/attention.js`, moved from
+  `routes/admin/home.js` unchanged, so every count still matches its list):
+  - inquiry replies overdue, inquiries not answered yet, the response-time key metric →
+    a **Replies** panel at the top of People → CRM records (`crm/_replies.ejs`), with the
+    "example records left out" sentence;
+  - overdue check-ins, website changes saved but not published, sections that still
+    need SRCA content → one quiet **Also needs attention** line under Needs review's
+    heading, shown only for items above zero and only to people who may open the list;
+  - field entries to review, website changes waiting, map pins, stories, university
+    applications and progress reports → Needs review's own sections (unchanged), and
+    each list screen;
+  - university applications waiting for you (with the example-data note and admins'
+    progress reports) → the top of University board → Applications, by the same
+    `waitingCounts` rule;
+  - "Check-ins on schedule" and "Project progress" → Projects → Progress (the figure on
+    top; the list as the new **Recently updated** order, `?sort=recent`);
+  - the "needs SRCA content" checklist → Website → Live pages (`#needs-content`);
+  - the greeting was dropped: it carried no information.
+- **Home page map** moved from Website → Site-wide to Website → Edit, as an indented
+  subsection under **Edit visually** (menu links may carry `sub: true`). The map editor's
+  "Back to admin" from there returns to Edit visually.
+- **Sidebar hierarchy**: group headings are small capitals in the muted colour with a
+  rule above and more space, so they no longer read as links; text stays 16 px (§9.1).
+
+### Copy
+
+- The one-line **"?" tip banner** (`partials/admin/tip.ejs`, every area's `tip`, the
+  routes' `tip:` overrides) is gone: on almost every screen it restated the title or the
+  introduction. Each screen's guide topic is kept as **Help with this screen** in the user
+  menu and at the foot of the contextual menu. A tip that said something the page did
+  not was moved beside the control it concerns (a new project from an application "starts
+  as Planned and stays off the website"; a new open problem's draft → scoring guide →
+  open order; the Data screen's "keeps its rules and history in one place").
+- Introductions, empty states and status lines were shortened per the review: one
+  sentence where the heading and body said the same thing (Needs review's sections,
+  Changes to approve, Documents, Field entries), the "Everything on this page is on the
+  website" sentence after **Up to date** removed, the Data-driven section blurb that
+  repeated the introduction removed, back links that duplicated the contextual menu
+  removed. Kept: search hints, approval and publishing rules, status calculations,
+  template effects, public-display rules, upload limits, accessible names, table
+  captions and keyboard instructions.
+- Record forms were scanned at source level for help text that only repeats its label;
+  one was found and removed (a business's "Started on"). Every other help line states a
+  limit, consequence or example.
+
+### Feedback
+
+- **Toasts became a status line.** The same regions (`partials/admin/status.ejs`, was
+  `toasts.ejs`) sit at the top of the page content instead of floating over it. Routine
+  results are one quiet line with a tick, one at a time, cleared after 15 s; errors are a
+  red notice that stays until closed. The `toast` class names stay as hooks (shell.js,
+  tests). The map editor's own toast is a line in its panel. No confirmation was added or
+  removed: the existing ones are all destructive or hard-to-reverse actions.
+
+### Website editor
+
+- **Draft / Live switch** in Edit visually: Draft is the page with saved drafts and the
+  editing overlay; Live is the plain public page in the same frame, at the same preview
+  width, with the badge above the page saying which is shown.
+- **Approval comparison** (`public/js/admin/review-compare.js`): Side by side / Live /
+  Draft (narrow screens start on Draft), Phone / Tablet / Desktop for both frames, every
+  changed item marked in both by a box drawn above it (styled through the CSSOM, which
+  the CSP allows; an element's own outline is hidden under a banner's shade), redrawn at
+  each width, and **Show on the page** per change. Without JavaScript the two frames stay side by side, as before.
+  Approve and Send back are unchanged: still the keys shown, still admins only.
+- The Live pages list is still reconciled against the site's routes and menus on every
+  load (§51); retired content keeps its own screen and every version.
+
+### Image framing
+
+- Saved on the **version** (`content_versions.focal_x`, `focal_y`, 0–100, both or
+  neither; migration `db/migrations/2026-12-01-website-image-framing.sql`), so framing is
+  a draft, follows the approval setting, is published with the change, is restored with
+  an earlier version, and shows in the publish summary and the review table in words.
+  Null keeps the placement's own default (the hero photos' hand-tuned positions), so
+  nothing looks different until someone frames a picture.
+- Rendered as classes (`cms-framed cms-fx-N cms-fy-N`, 202 rules in `site.css` with
+  `!important` over placement defaults) because the CSP forbids style attributes. The
+  editor previews with `style.setProperty(…, 'important')` through the CSSOM.
+- **Every picture** (user request, same day): a picture's own framing is saved on the
+  library file (`media.focal_x`, `focal_y`, same migration) and set in **Photos & files**
+  (two numbers without JavaScript; click or drag on the picture, with banner, card and
+  square previews, with it). It is used wherever the picture appears: project banners,
+  cards and photo grids, business pages, Our impact, Donate's project choices, partner
+  logos, the map tour's cards (the pins API sends `photoFocus`; the pin editor's preview
+  card shows it), and website image blocks that have no framing of their own. A
+  block's own framing still wins in that one place (CMS image blocks: page banners,
+  the Home hero, About's photos, founders, list items such as person cards, including
+  the registry's own illustrations).
+- The library file has no draft, so a new framing shows at once. As with **Replace**,
+  while "Require approval before publishing" is on only an admin may reframe a
+  picture the website shows (`liveChangesNeedAdmin`); an editor can frame it on one
+  page as a draft in the page editor instead. The change is audited (`media.update`)
+  and editable on the Data screen. The CMS snapshot carries the (few) framed
+  pictures, so templates read it synchronously with `cms.framed(mediaId, class)`.
+- Choosing a different picture in a block resets that block's framing to the usual one.
+
+### Known limits
+
+- A picture's own framing is one per file, not per record: a photo used as two
+  projects' covers is framed the same in both (a website page can still set its own).
+- The review's per-field copy audit was a source-level scan of the record forms, not a
+  screen-by-screen pass through every record type with live data.
+- Visual checks of the new layouts were made in Chromium through the E2E suite; the
+  status line and sidebar headings were not tested with a screen reader.

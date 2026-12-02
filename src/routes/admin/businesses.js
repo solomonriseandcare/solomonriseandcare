@@ -117,7 +117,6 @@ function flash(req, type, message) {
 // ---------------------------------------------------------------------------------
 // The page
 
-const TIP = 'The business’s name, description, photo and stage. Its numbers come only from approved field entries.';
 const GUIDE = 'stories-and-business-profiles';
 
 async function renderBusiness(req, res, projectId, { values, details, errors = {}, detailErrors = {} } = {}) {
@@ -131,7 +130,7 @@ async function renderBusiness(req, res, projectId, { values, details, errors = {
   ]);
   if (!business) {
     res.status(404);
-    return res.renderPage('admin/businesses/none', { ...locals, title: `${locals.project.name}: business profile`, tip: TIP, guideAnchor: GUIDE }, { layout: 'admin' });
+    return res.renderPage('admin/businesses/none', { ...locals, title: `${locals.project.name}: business profile`, guideAnchor: GUIDE }, { layout: 'admin' });
   }
   const userCanPublish = can(req.user, 'website.publish');
   const working = business.working ?? { name: '', whatItDoes: null, photoMediaId: null };
@@ -140,7 +139,6 @@ async function renderBusiness(req, res, projectId, { values, details, errors = {
     {
       ...locals,
       title: `${locals.project.name}: business profile`,
-      tip: TIP,
       guideAnchor: GUIDE,
       business,
       figures: business.figures,
@@ -244,7 +242,6 @@ router.get('/projects/:id/business/unpublish', canPublish, async (req, res) => {
     {
       ...locals,
       title: `${locals.project.name}: ${cancelOnly ? 'cancel the approval request' : 'take off the website'}`,
-      tip: TIP,
       guideAnchor: GUIDE,
       heading: cancelOnly ? 'Cancel the approval request?' : 'Take this business off Our businesses?',
       lines: cancelOnly

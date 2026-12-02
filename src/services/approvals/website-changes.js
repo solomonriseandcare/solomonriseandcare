@@ -59,7 +59,7 @@ export default {
   order: 21,
   typeLabel: 'Project or business text',
   nextAction: 'Review changes',
-  emptyText: 'No project or business changes are waiting. When “Require approval before publishing” is on, project text and business profiles that editors send for approval appear here.',
+  emptyText: 'None waiting. Editors send project text and business profiles here only while “Require approval before publishing” is on.',
   async count() {
     const counts = await Promise.all(KINDS.map((k) => k.query().clearSelect().count({ n: '*' }).first()));
     return counts.reduce((a, c) => a + Number(c?.n ?? 0), 0);

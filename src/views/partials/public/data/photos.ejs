@@ -10,7 +10,7 @@
 <% for (const photo of photos) { -%>
   <figure class="content-card photo-grid__item"<%- cms.source('media', photo.id) %>>
     <div class="content-card__media">
-      <img src="<%= photo.src %>" alt="<%= photo.alt ?? cms.value('project.photos.alt', { vars: { project: name } }) %>"<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="lazy" decoding="async">
+      <img<% if (cms.framed(photo.id)) { %> class="<%= cms.framed(photo.id) %>"<% } %> src="<%= photo.src %>" alt="<%= photo.alt ?? cms.value('project.photos.alt', { vars: { project: name } }) %>"<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="lazy" decoding="async">
     </div>
 <% if (photo.caption || photo.isExample) { -%>
     <figcaption class="content-card__body">

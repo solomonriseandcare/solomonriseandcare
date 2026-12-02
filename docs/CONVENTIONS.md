@@ -502,7 +502,7 @@ worker's own choice.
 
 ### Needs review (was Approvals) — `src/services/approvals.js` (§9.3, DECISIONS §50)
 `registerApprovalSource(source)`, `loadApprovalSources()`, `sourcesFor(user)`,
-`approvalsFor(user, {limit})`, `approvalCounts(user)`, `approvalsWaitingCount(user)`,
+`approvalsFor(user, {limit})`, `approvalsWaitingCount(user)`,
 `NEEDS`, `STATES`. A source is `{key, label, capability, order, need?: 'reply'|'decide',
 typeLabel?, nextAction?, count({user}), list({user, limit}), listHref?, listText?,
 emptyText?}`; `list` returns `{id, title, detail?, by?, owner?, state?, nextAction?,

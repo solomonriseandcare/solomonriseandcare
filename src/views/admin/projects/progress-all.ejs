@@ -3,34 +3,62 @@
   v_project_progress (the same reading as its own Progress screen, Home and the field
   app), with overdue check-ins, the last approved visit and the next due date. Each row
   opens the project's Progress screen (§9.6).
+  DECISIONS §52: admin Home's "Check-ins on schedule" figure (onSchedule {pct, kept,
+  overdue}, services/progress.js overallOnSchedule) sits at the top, and its "Project
+  progress" list is the "Recently updated" order (sort=recent).
   Locals: projects [list rows + full (Progress|null), progressText, nextDueText,
-  lastApprovedText], show ('current'|'active'|'all').
+  lastApprovedText], show ('current'|'active'|'all'), sort ('name'|'recent'), onSchedule.
 %><%
   const shows = [['current', 'Active, planned and paused'], ['active', 'Active only'], ['all', 'All, including completed']];
+  const sorts = [['name', 'By name'], ['recent', 'Recently updated']];
+  const href = (s, o) => {
+    const q = new URLSearchParams();
+    if (s !== 'current') q.set('show', s);
+    if (o !== 'name') q.set('sort', o);
+    return `/admin/projects/progress${q.size ? `?${q}` : ''}`;
+  };
 %>
 <header class="page-header">
   <h1 class="page-header__title">Progress</h1>
-  <p class="page-header__lede">How far each project has come, from approved field entries. Updates still waiting for review are noted under the bar. Open a project to see its recent and overdue check-ins.</p>
+  <p class="page-header__lede">Worked out from approved field entries; updates still waiting for review are noted under the bar. Open a project for its recent and overdue check-ins.</p>
 </header>
 
+<p class="progress-schedule" data-key-metric="checkins-on-schedule">
+  <% if (onSchedule.pct != null) { %>
+  <strong>Check-ins on schedule: <span class="progress-schedule__figure"><%= onSchedule.pct %>%</span></strong>
+  <span class="field__help">Across active projects, of the check-ins due in the last 12 months, <%= onSchedule.kept %> <%= onSchedule.kept === 1 ? 'was' : 'were' %> sent and <%= onSchedule.overdue %> <%= onSchedule.overdue === 1 ? 'is' : 'are' %> still overdue. Skipped check-ins are left out.</span>
+  <% } else { %>
+  <strong>Check-ins on schedule:</strong> nothing to measure yet; no check-in has been due on an active project in the last 12 months.
+  <% } %>
+</p>
+
+<div class="segmented-row">
 <nav class="segmented" aria-label="Which projects">
   <ul class="segmented__list">
     <% for (const [key, label] of shows) { %>
-    <li><a class="segmented__link" href="/admin/projects/progress<%= key === 'current' ? '' : `?show=${key}` %>"<% if (show === key) { %> aria-current="page"<% } %>><%= label %></a></li>
+    <li><a class="segmented__link" href="<%= href(key, sort) %>"<% if (show === key) { %> aria-current="page"<% } %>><%= label %></a></li>
     <% } %>
   </ul>
 </nav>
+<nav class="segmented" aria-label="Order">
+  <ul class="segmented__list">
+    <% for (const [key, label] of sorts) { %>
+    <li><a class="segmented__link" href="<%= href(show, key) %>"<% if (sort === key) { %> aria-current="page"<% } %>><%= label %></a></li>
+    <% } %>
+  </ul>
+</nav>
+</div>
 
 <% if (!projects.length) { %>
 <%- include('../../partials/admin/empty', {
       emptyTitle: 'No projects to show.',
       emptyText: show === 'all' ? 'Projects appear here once they are added.' : 'Try “All, including completed”.',
-      emptyAction: show === 'all' ? null : { href: '/admin/projects/progress?show=all', label: 'Show all projects' } }) %>
+      emptyAction: show === 'all' ? null : { href: href('all', sort), label: 'Show all projects' } }) %>
 <% } else { %>
 <h2 class="list-count"><%= projects.length %> <%= projects.length === 1 ? 'project' : 'projects' %></h2>
 <div class="table-wrap">
   <table class="table table--cards" data-progress-table>
-    <caption class="visually-hidden">Progress of each project, with overdue check-ins and dates</caption>
+    <caption class="visually-hidden">Progress of each project, with overdue check-ins and dates<%= sort === 'recent' ? ', most recently updated first' : '' %></caption>
     <thead>
       <tr>
         <th scope="col">Project</th>

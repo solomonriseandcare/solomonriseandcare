@@ -62,7 +62,6 @@ function notOffered(req, res, t, action, row = null) {
       action,
       reason: reasonNot(t, action),
       row,
-      tip: 'Some changes are made elsewhere, so their rules and history stay in one place.',
     },
     req.method === 'GET' ? 200 : 405,
   );

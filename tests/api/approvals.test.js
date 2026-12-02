@@ -177,7 +177,7 @@ describe('field entries and stories (§9.3, §9.7)', () => {
 // Admin Home's "Website changes waiting" card links here, so whatever it counts must be
 // listed (src/services/approvals/website-changes.js).
 describe('website changes sent for approval (§9.3, §8.5)', () => {
-  test('a project’s public text sent for approval is listed for admins and matches the Home card', async () => {
+  test('a project’s public text sent for approval is listed for admins, and counted in the menu', async () => {
     await db('projects').where({ id: projectId }).update({ approval_requested_by: editor.id, approval_requested_at: db.fn.now() });
     try {
       const res = await page(admin, '/admin/approvals').expect(200);
@@ -188,8 +188,9 @@ describe('website changes sent for approval (§9.3, §8.5)', () => {
       assert.doesNotMatch(res.text, /No website changes are waiting/);
       assert.match(res.text, /Public text: Approvals test tank/);
       assert.match(res.text, new RegExp(`href="/admin/projects/${projectId}/text"`));
-      const home = await page(admin, '/admin').expect(200);
-      assert.match(home.text, /data-card="website-changes">[\s\S]*?home-card__count">1</, 'the Home card counts the same item');
+      // DECISIONS §52: Home's "Website changes waiting" card is gone; the section's own
+      // count in Needs review's contextual menu says the same.
+      assert.match(res.text, /href="\/admin\/review\?type=website_changes"><span class="context-nav__label">Website changes: projects and businesses<\/span><span class="context-nav__count"><span class="visually-hidden">: <\/span>1<\/span>/);
       const asEditor = await page(editor, '/admin/approvals').expect(200);
       assert.doesNotMatch(asEditor.text, /data-approvals-section="website_changes"/, 'only admins approve website changes');
     } finally {

@@ -113,7 +113,7 @@
 <% for (const p of partners) { -%>
       <li class="partner"<%- cms.source('partner', p.id) %>>
 <% if (p.logo) { -%>
-        <img class="partner__logo" src="<%= p.logo.src %>" alt=""<% if (p.logo.width) { %> width="<%= p.logo.width %>" height="<%= p.logo.height %>"<% } %> loading="lazy" decoding="async">
+        <img class="<%= cms.framed(p.logo.id, 'partner__logo') %>" src="<%= p.logo.src %>" alt=""<% if (p.logo.width) { %> width="<%= p.logo.width %>" height="<%= p.logo.height %>"<% } %> loading="lazy" decoding="async">
 <% } -%>
 <% if (p.href) { -%>
         <a class="partner__name" href="<%= p.href %>" rel="noopener"><%= p.name %><%- cms.text('global.external_link_hint', { attrs: { class: 'sr-only' } }) %></a>

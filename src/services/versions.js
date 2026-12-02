@@ -39,6 +39,11 @@ const requiredText = (max) => z.string().trim().min(1, 'This can’t be empty.')
 // guid, not uuid: photo ids are generated on phones, and Postgres accepts any
 // 8-4-4-4-12 hex value, so zod's stricter RFC version check could refuse a real id.
 const mediaId = z.preprocess((v) => (v === '' ? null : v), z.guid('Choose an image from the library.').nullable());
+// Image framing (DECISIONS §52): a whole percentage, 0 to 100, or null for the default.
+const focalPoint = z.preprocess(
+  (v) => (v === '' || v === undefined ? null : typeof v === 'string' ? Number(v) : v),
+  z.number('Use a number from 0 to 100.').int('Use a whole number from 0 to 100.').min(0, 'Use a number from 0 to 100.').max(100, 'Use a number from 0 to 100.').nullable(),
+);
 const changeNoteSchema = z.preprocess((v) => (v === '' ? null : v), z.string().trim().max(500).nullable());
 
 /**
@@ -58,6 +63,9 @@ const KIND_CONFIG = {
       alt_text: { schema: nullableText(500), empty: null },
       decorative: { schema: z.boolean(), empty: false },
       href: { schema: nullableText(2000), empty: null },
+      // Image framing (DECISIONS §52): the point kept in view, % from left and top.
+      focal_x: { schema: focalPoint, empty: null },
+      focal_y: { schema: focalPoint, empty: null },
     },
     prepare: prepareContentBlock,
     checkPublish: checkContentBlock,
@@ -178,7 +186,9 @@ function prepareContentBlock(block, f) {
   const out = { ...f };
   // Only the columns that mean something for the block's type are kept, so a version
   // never carries a stale href on a text block or text on an image.
-  if (block.block_type !== 'image') Object.assign(out, { mediaId: null, altText: null, decorative: false });
+  if (block.block_type !== 'image') Object.assign(out, { mediaId: null, altText: null, decorative: false, focalX: null, focalY: null });
+  // Framing is a point: both coordinates or neither (null = the placement's default).
+  else if ((out.focalX == null) !== (out.focalY == null)) Object.assign(out, { focalX: out.focalX ?? 50, focalY: out.focalY ?? 50 });
   if (block.block_type !== 'link') out.href = null;
   if (block.block_type === 'image') out.textValue = null;
 

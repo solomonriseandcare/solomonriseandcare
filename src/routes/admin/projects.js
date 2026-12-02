@@ -72,8 +72,9 @@ import {
   unassignFieldStaff,
   updateProject,
 } from '../../services/projects.js';
-import { progressFor, progressLabel, projectProgress } from '../../services/progress.js';
+import { overallOnSchedule, progressFor, progressLabel, projectProgress } from '../../services/progress.js';
 import { filterChips } from '../../admin/filters.js';
+import { recentRank } from '../../admin/attention.js';
 import { createTag, deleteTag, getTag, listTags, renameTag } from '../../services/projectTags.js';
 
 const router = Router();
@@ -187,7 +188,12 @@ router.get('/projects', canView, async (req, res) => {
 // (v_project_progress, the plan's own rules and planned dates).
 
 const OVERVIEW_STATUSES = { current: ['active', 'planned', 'paused'], active: ['active'], all: null };
-const overviewQuery = z.object({ show: z.enum(Object.keys(OVERVIEW_STATUSES)).catch('current') });
+const overviewQuery = z.object({
+  show: z.enum(Object.keys(OVERVIEW_STATUSES)).catch('current'),
+  // Progress only (DECISIONS §52): "recent" is admin Home's old "Project progress"
+  // order, latest record change or field entry first.
+  sort: z.enum(['name', 'recent']).catch('name'),
+});
 
 async function projectsFor(show) {
   const statuses = OVERVIEW_STATUSES[show];
@@ -221,13 +227,19 @@ router.get('/projects/plans', canView, async (req, res) => {
   });
 });
 
+// DECISIONS §52: admin Home's "Check-ins on schedule" figure and its "Project progress"
+// list (the most recently updated projects) live here now: the figure at the top, the
+// list as the "Recently updated" order.
 router.get('/projects/progress', canView, async (req, res) => {
-  const { show } = overviewQuery.parse(req.query);
-  const [projects, today] = await Promise.all([projectsFor(show), staffToday()]);
+  const { show, sort } = overviewQuery.parse(req.query);
+  const [listed, today, onSchedule, rank] = await Promise.all([projectsFor(show), staffToday(), overallOnSchedule(), sort === 'recent' ? recentRank() : null]);
+  const projects = rank ? [...listed].sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9)) : listed;
   const progress = await progressFor(projects.map((p) => p.id));
   return render(res, 'progress-all', {
     title: 'Progress',
     show,
+    sort,
+    onSchedule,
     projects: projects.map((p) => {
       const g = progress.get(p.id) ?? null;
       return {

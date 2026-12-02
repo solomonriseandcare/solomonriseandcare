@@ -5,7 +5,7 @@
 //
 //   import { signIn, testUser } from './helpers/auth.js';
 //   await signIn(page, 'field');                 // lands on /field/
-//   await signIn(page, 'admin');                 // lands on /admin
+//   await signIn(page, 'admin');                 // lands on /admin (→ Needs review)
 //   await signIn(page, 'editor', { next: '/admin/website' });
 //
 // Accounts are made by global setup (create-users.mjs) and arrive in E2E_USERS.

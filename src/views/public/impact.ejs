@@ -41,7 +41,7 @@
       <article class="content-card impact-card"<%- cms.source('project', p.id) %> data-impact-card data-tags="<%= p.tags.map((t) => t.slug).join(' ') %>"<% if (p.hidden) { %> hidden<% } %>>
         <div class="content-card__media">
 <% if (p.photo) { -%>
-          <img src="<%= p.photo.src %>" alt="<%= p.photo.alt ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (p.photo.width) { %> width="<%= p.photo.width %>" height="<%= p.photo.height %>"<% } %> loading="lazy" decoding="async"<%- cms.source('media', p.photo.id) %>>
+          <img<% if (cms.framed(p.photo.id)) { %> class="<%= cms.framed(p.photo.id) %>"<% } %> src="<%= p.photo.src %>" alt="<%= p.photo.alt ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (p.photo.width) { %> width="<%= p.photo.width %>" height="<%= p.photo.height %>"<% } %> loading="lazy" decoding="async"<%- cms.source('media', p.photo.id) %>>
 <% } else { -%>
           <svg class="impact-card__placeholder" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 44c6-4 10-4 16 0s10 4 16 0 10-4 16 0v4c-6-4-10-4-16 0s-10 4-16 0-10-4-16 0zm22-30 14 20H16z"/></svg>
 <% } -%>

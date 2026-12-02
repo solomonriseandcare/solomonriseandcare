@@ -30,6 +30,7 @@ import {
   sendBackChanges,
   waitingChanges,
 } from '../../services/approvals-website.js';
+import { sectionsNeedingContent } from '../../admin/attention.js';
 
 const router = Router();
 
@@ -78,17 +79,20 @@ async function websiteLocals(req) {
   return { pages, perms, totals: totalsOf(pages), plural, ...perms };
 }
 
-// Home's "Sections that need content" links here with ?page=: the list view shows
-// every text of that page, including ones the visual editor can't point at (the
-// browser-tab title, messages that only appear after a form is sent).
+// The "needs SRCA content" checklist links here with ?page= (and older links from
+// admin Home do too): the list view shows every text of that page, including ones the
+// visual editor can't point at (the browser-tab title, messages that only appear
+// after a form is sent).
+// DECISIONS §52: the checklist itself (admin Home's "Sections that need content") is
+// on this screen now, at #needs-content.
 router.get('/website', requireCan('website.view'), async (req, res) => {
   const { page } = pageParam.parse(req.query);
   if (page) return res.redirect(303, `/admin/website/text?page=${encodeURIComponent(page)}`);
-  const [base, check, retired] = await Promise.all([websiteLocals(req), siteCheck(), retiredCount()]);
+  const [base, check, retired, needsContent] = await Promise.all([websiteLocals(req), siteCheck(), retiredCount(), sectionsNeedingContent()]);
   const rows = rowsOf(base.pages, ['page'], req.user, check);
   return res.renderPage(
     'admin/website/index',
-    { title: 'Live pages', ...base, kind: CONTENT_KINDS.page, rows, problems: check.problems, retired },
+    { title: 'Live pages', ...base, kind: CONTENT_KINDS.page, rows, problems: check.problems, retired, needsContent },
     { layout: 'admin' },
   );
 });
