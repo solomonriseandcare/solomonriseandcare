@@ -51,6 +51,13 @@ async function choose(page, frame, selector) {
 
 const field = (panel, key) => panel.locator(`[data-field="${key}"]`);
 
+/** A long part opens folded, the clicked field open: open another field's fold. */
+async function openField(panel, key) {
+  const fold = panel.locator(`details.section-field__fold:has([data-field="${key}"])`);
+  if ((await fold.count()) && !(await fold.evaluate((d) => d.open))) await fold.locator('summary.section-field__summary').click();
+  return field(panel, key);
+}
+
 /** Publish in the toolbar → the summary → "Publish now"; returns the summary line. */
 async function publishPage(page) {
   await page.locator('[data-editor-publish]').click();
@@ -162,7 +169,7 @@ async function ownerFlow(browser, baseURL, admin, before) {
   panel = await choose(page, frame, `[data-cms-key="${HEADLINE_KEY}"]`);
   await restorePrevious(page, field(panel, HEADLINE_KEY), user.displayName);
   await expect(field(panel, HEADLINE_KEY).getByLabel('Text', { exact: true })).toHaveValue(before.headline);
-  if (hasHeroImage) await restorePrevious(page, field(panel, imageKey), user.displayName);
+  if (hasHeroImage) await restorePrevious(page, await openField(panel, imageKey), user.displayName);
   // Restoring makes a draft; the site changes only when it is published (§8.5).
   expect((await visitorHome(browser, baseURL)).headline).toBe(NEW_HEADLINE);
   await publishPage(page);
