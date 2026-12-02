@@ -8,6 +8,7 @@ import logger from './src/logger.js';
 import db, { closeDb } from './src/db.js';
 import { syncRegistry } from './src/services/cms.js';
 import { startJobs, stopJobs } from './src/jobs.js';
+import { startPageViewFlusher, stopPageViewFlusher, flushPageViews } from './src/services/pageViews.js';
 
 const app = await createApp();
 
@@ -31,6 +32,7 @@ const synced = await syncRegistry();
 logger.info({ inserted: synced?.inserted ?? 0 }, 'CMS registry synced');
 
 await startJobs();
+startPageViewFlusher();
 
 // Express 5 hands a listen error (port taken, no permission) to this callback instead
 // of throwing. Ignoring it would log "listening" and leave a live process holding no
@@ -55,6 +57,9 @@ function shutdown(signal) {
   const force = setTimeout(() => process.exit(1), 10_000);
   force.unref();
   server.close(async () => {
+    // Page views counted in memory since the last flush are written before the pool closes.
+    stopPageViewFlusher();
+    await flushPageViews().catch(() => {});
     await closeDb().catch(() => {});
     process.exit(0);
   });
