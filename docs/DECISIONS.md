@@ -4157,7 +4157,8 @@ Spending & traffic and page views; §89 the removed pages; §90 the migrations; 
 documents and tests. Two sections record what was merged into the same release that
 night: §92 the security hardening from the early audit, and §93 the defaults the
 integration fixers chose. The final sweep's sections follow: §94 the field app's Contact
-us limits and §95 the sweep's admin defaults.
+us limits, §95 the sweep's admin defaults, and §96 what the sweep checked, its design
+tokens, the field upload caps and the migration it withdrew.
 
 ## 65. Defaults chosen while Julian was unavailable (2026-12-01 night)
 
@@ -5558,11 +5559,14 @@ someone sees or gets; each is reversible.
 - An edit to an automatic email shows in Activity history as a website change ("Published
   website text or an image", under the Website chip), although its link opens Inquiries →
   Automatic emails. Moving it would change the editor's website-only scope and Undo.
+  Since the final sweep it reads "Changed an automatic email's wording" under Inquiries;
+  the action, its filter chip and Undo are unchanged (§96).
 - A viewer or Website editor who opens `/login?next=/field/` lands on `/admin` rather
   than the field app's gate ("This account can't use the field app."), which opening
-  `/field/` directly shows.
+  `/field/` directly shows. The final sweep added a one-time note there (§96, R-1).
 - After Send, the field app says "Saved. It sends when there is signal." even when it is
-  online (the prototype says "Sent").
+  online (the prototype says "Sent"). Settled by the final sweep: it says "Sent." once the
+  entry reaches the server, and "Saved…" offline or if the send fails (§96).
 - The cost category is "File storage" where the brief says "photo storage" (§87).
 
 ## 94. Contact us in the field app: one email per sender per 15 minutes, and Send again or Delete for a refused message
@@ -5604,3 +5608,123 @@ same two defaults are rows of §93's table; this section gives the reasons.
 - **Lists beside a detail panel** (Team, University board, Activity, Contacts) use two
   columns from 80rem instead of 64rem; below it the chosen item shows under the list
   (Contacts: in place of it, with All contacts to go back).
+
+## 96. The final sweep (2026-12-02 night): what it checked, the design tokens, field upload caps, and a withdrawn migration
+
+*Claude's defaults while Julian was unavailable, to be confirmed by Julian.* Before the
+hand-over Julian asked for one sweeping review of the whole redesigned release. §94 and
+§95 record the sweep's Contact us and admin defaults; this section records the rest.
+
+**What the sweep checked.** Five reviews ran over the redesign with the hardening merged in
+(`be19c17`), each on its own throwaway database and local server:
+
+- **Design consistency:** the public site, the sign-in pages, the admin and the field app
+  against the brand guide and the two approved prototypes: colour tokens, fonts and
+  sizes, focus rings and every kind of control, High contrast included.
+- **Security, from the code:** every new or changed route, service, view and client
+  script, read for permissions, CSRF, XSS, other people's records, mass assignment, SQL,
+  CSV, redirects, uploads, private locations and contact details, and email headers.
+- **Security and bots, black-box:** a production-mode instance attacked from outside as a
+  visitor, each staff role and field accounts (a password-only one included), with every
+  outside call refused: what a bot can fill, slip past or learn about the stack.
+- **Functional tests of everything:** the admin as an admin, an editor and a viewer; the
+  field app as two workers; every public page and form with and without JavaScript; the
+  University board and the applicant portal end to end.
+- **Loose code:** unused files, routes, views, CSS, exports and CMS blocks; help texts,
+  comments and docs that named removed screens; tests that tested nothing.
+
+Each finding was checked again by a second reviewer, who tried to prove it wrong, before
+anything was fixed: 132 held (0 critical, 2 high, 26 medium, 104 low); the rest were
+already fixed, by design, or refuted. Four fixers then worked by area, each in its own
+worktree (field app; admin Projects and Website; the rest of the admin; public site,
+sign-in, portal and infrastructure), and their branches were merged one at a time. The
+merged tree passed the full API suite (1756 tests) and the full end-to-end suite (123
+tests). The end-to-end server now starts with outside hosts blocked
+(`tests/e2e/helpers/server.js`), so a fresh test database no longer fetches holidays at
+boot.
+
+**The canonical design tokens.** The sweep wrote one design spec (kept in the sweep's
+notes, outside the repository) and the CSS now follows it; the values below are the ones
+in the `:root` of `public/css/site.css`, `admin.css` and `public/field/field.css`.
+
+- **One core palette on every surface:** `--deep` `#041e26` (dark surfaces) and
+  `--deep2` `#0b3540`; `--lagoon` `#5fd3c6` **only on dark** (1.7:1 on white); `--coral`
+  `#ff6b57` (public CSS writes `var(--accent)`, which Website → Brand can override) for
+  **fills and lines only**, never text on light, with `--on-accent` `#2b0d07` text on it;
+  `--sand` `#efe6d3`; `--paper` `#fbfcfa`; `--ink` `#0b2f38` for text and focus on light;
+  `--muted` `#557079`; `--text` / `--text2` `#e8f2f0` / `#a7c3c1` on deep; `--line`
+  `#d3e0dd` (decorative, never a control's only edge); `--error` `#b3261e`. The logo's
+  colours stay in the logo files.
+- **New tokens:** `--placeholder` `#557079` on all three surfaces (its own token because
+  High contrast turns `--muted` near-black, and a placeholder in ink looks typed); in the
+  admin `--control-line` `#8fa7a3` (ink in High contrast) for secondary buttons, chips
+  and segments, `--off` `#3d4f53` on `--off-bg` `#edf1f0` for Archived, Spam and Off,
+  `--card-pad` 1.25rem, and `--chart` `#2a78d6`.
+- **Fonts:** Figtree on the public site and the admin, Instrument Serif only for public
+  display headings, and the system font in the field app (no web fonts on a phone that
+  pays for data). Admin text is never below 1rem.
+- **Focus:** a 2 px ink ring on light and lagoon on dark; 3 px in the field app.
+- **One of each control:** a primary button (accent fill) for the one main action and
+  every form submit; a secondary button for everything else, Cancel and Back included,
+  and for Search, Find and Show; a danger button in `--error` (new in the field app,
+  `.btn--danger`); the action before Cancel in admin and public dialogs (the field app's
+  sheet keeps the prototype's [Keep][Yes]); the native select; read-only and disabled
+  boxes on sand, keeping their muted bottom edge; invalid boxes with an `--error` edge;
+  checkboxes and radios in ink; the admin's base switch as the only switch; filter chips
+  as links with `aria-current`; a chosen segment in deep with white text; one `.badge`
+  (New and Late red, On the website green, Archived grey); every admin page header from
+  the page-header partial with the chevron back link; the white logomark on every dark
+  bar, the field app's top bar included.
+- **The public look changed on purpose in four places** (DP-1 to DP-4): the forms line up
+  with the page's left edge; a project page's card titles (Photos, Results, Progress) are
+  Figtree, not the display serif; "Help with this project" is a coral primary button on
+  the project cards; Our impact's cards show the Example badge first. Also visible: Our
+  impact's filter chips are 44 px tall, and field update types are neutral badges.
+
+**Field upload caps** (`FIELD_QUOTA` in `src/services/field-quota.js`): each field
+account may upload **500 files (photos and Contact us pictures) or 500 MB, and send 20
+Contact us messages, per 24 hours**. *Claude's default while Julian was unavailable, to be confirmed.* The 600
+requests per 15 minutes on the field API still let one account, or a lost phone still
+signed in, store about 7 GB of photos an hour, enough to fill the database volume; these
+caps sit far above a real day's work (a big event is a few hundred photos of about 300 to
+500 KB). Over a cap the server answers 429 `upload_quota` or `too_many_messages` with
+Retry-After 3600, and the phone keeps that item queued and holds back only that kind
+until then, so posts and the download of projects carry on and nothing is lost
+(`public/field/sync.js`; `tests/api/field-photos.test.js`,
+`tests/api/field-help-intake.test.js`, `tests/e2e/field-app.spec.js`).
+
+**`/login?next=/field/` for an account without the field app (R-1).** A viewer or
+Website editor who signs in from the field app's link still lands on `/admin`, which now
+shows a one-time note: "This account can't use the field app, so you're in the admin
+instead. Ask an SRCA admin if you need the field app." (CMS block
+`auth.login.no_field_notice`; `tests/api/auth.test.js`). *Claude's default, to be
+confirmed:* the alternative is to honour `next=/field/` and show the field app's own gate.
+
+**The migration that deleted 35 retired website text blocks was withdrawn.** The sweep
+removed the declarations of 35 blocks that no page shows any more (the project page's
+goals, check-in plan, check-ins, stories and business headings, Our impact's "How we
+count this" words, the old University form heading and About's location fact; LC-1) and
+added `db/migrations/2026-12-04-unused-cms-blocks.sql` to delete their rows. That file
+is **deleted and must not be applied**: the brief keeps existing data, and §49 keeps
+retired words with their history. Their rows stay in the database; the Website editor no
+longer offers them, because only declared blocks are listed; and the app logs them at
+boot as blocks no page declares any more (`src/services/cms.js`). `tests/api/cms.test.js`
+names the 35 keys and checks none is declared.
+
+**Also settled by the sweep:** §93's open items on the field app's toast after Send ("Sent."
+once the entry reaches the server) and on automatic-email edits in Activity history
+("Changed an automatic email's wording", under Inquiries).
+
+**Open, for Julian:**
+
+- Confirm the field upload caps, the R-1 note, §94 and §95.
+- §15's form limit of 5 accepted posts an hour per IP is unchanged; graders on one
+  classroom network share it. Raise it or keep it.
+- A Try again or Delete screen for a field entry the server refused (Contact us has one,
+  §93); the old unused retry code was deleted.
+- SRCA writes the meaning and counting rule for the six real indicators.
+- The demo seed's example numbers on Home and Our impact (48, 3 and 12, with the Example
+  badge): keep or remove.
+- `node server.js` on a fresh local database still asks the holiday API once at boot;
+  seed the holidays or skip that fetch outside production.
+- A Pijin speaker checks the new field app and admin strings.

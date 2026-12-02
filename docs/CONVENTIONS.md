@@ -596,7 +596,8 @@ view of check-ins would read (the project page no longer lists them, DECISIONS ย
 and for signed-in staff the "Where does this number come from?" link, from
 `res.locals.showSources`), `project-card`, `progress`, `story`, `business-figures`,
 `photos`. Shared figure words are CMS keys `impact.results.{as_of, source_link}` (the
-"How we count this" words were removed with their blocks, LC-1). Photos
+"How we count this" words are no longer declared, LC-1; their database rows are kept,
+DECISIONS ยง96). Photos
 only through `v_media_public_usable` / `v_project_latest_photo`; stories only through
 `stories.listPublicStories()`. "Help with this project" links to
 `/contact?project=<project slug>` (P4's inquiry form preselects it).
