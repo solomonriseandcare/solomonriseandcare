@@ -24,7 +24,7 @@ const { renderMarkdown } = await import('../../src/routes/admin/guide.js');
 // §4, row by row: which areas each role may open.
 const ALLOWED = {
   review: ['admin', 'editor'],
-  crm: ['admin', 'editor', 'viewer'],
+  inquiries: ['admin', 'editor', 'viewer'],
   website: ['admin', 'editor', 'viewer'],
   map: ['admin', 'editor', 'viewer'],
   projects: ['admin', 'editor', 'viewer'],
@@ -91,7 +91,7 @@ describe('who can open the admin', () => {
   });
 
   test('a field-only account cannot open the admin, and sees no admin menu', async () => {
-    for (const path of ['/admin', '/admin/guide', '/admin/crm', '/admin/account']) {
+    for (const path of ['/admin', '/admin/guide', '/admin/inquiries', '/admin/account']) {
       const res = await people.field.get(path);
       assert.ok(res.status === 403 || (res.status === 303 && res.headers.location.startsWith('/field')), `${path} → ${res.status}`);
       if (res.status === 403) assert.deepEqual(sidebarKeys(res.text), [], `${path} shows admin areas`);
@@ -228,7 +228,7 @@ describe('areas that arrive in a later phase', () => {
 });
 
 describe('the shell on every screen', () => {
-  const screens = () => ['/admin/review', '/admin/crm', '/admin/guide', '/admin/review', '/admin/administration', '/admin/activity', ...PLACEHOLDER_AREAS.filter((a) => ALLOWED[a.key].includes('admin')).map((a) => a.href)];
+  const screens = () => ['/admin/review', '/admin/inquiries', '/admin/guide', '/admin/review', '/admin/administration', '/admin/activity', ...PLACEHOLDER_AREAS.filter((a) => ALLOWED[a.key].includes('admin')).map((a) => a.href)];
 
   test('CSRF meta tag, sign-out POST form, account link and skip link', async () => {
     for (const path of screens()) {
@@ -308,31 +308,13 @@ describe('the landing screen, and where Home\'s content went (DECISIONS §62)', 
   test('/admin opens Needs review for admins and editors, and People → CRM for viewers', async () => {
     assert.equal((await landing(people.admin)).landing, '/admin/review');
     assert.equal((await landing(people.editor)).landing, '/admin/review');
-    assert.equal((await landing(people.viewer)).landing, '/admin/crm');
-    assert.equal((await landing(people.viewerField)).landing, '/admin/crm');
+    assert.equal((await landing(people.viewer)).landing, '/admin/inquiries');
+    assert.equal((await landing(people.viewerField)).landing, '/admin/inquiries');
     // A field-only account is still refused, not redirected into a loop.
     await people.field.get('/admin').expect(403);
   });
 
-  test('the inquiry counts are on the CRM list: an unanswered inquiry is counted, spam is not', async () => {
-    const countOf = (html) => {
-      const m = /data-card="new-inquiries">\s*<a href="\/admin\/crm\?filter=1&amp;waiting=1"><span class="crm-replies__n">(\d+)</.exec(html);
-      assert.ok(m, 'the Replies panel shows the not-answered count');
-      return Number(m[1]);
-    };
-    const before = countOf((await people.viewer.get('/admin/crm').expect(200)).text);
-
-    const [{ id: recordId }] = await db('crm_records')
-      .insert({ display_name: 'Example Org', record_kind: 'organization', relationship_type: 'nonprofit', country_code: 'US', is_example: true })
-      .returning('id');
-    const [{ id: contactId }] = await db('crm_contacts').insert({ record_id: recordId, name: 'Example Person', email: 'example-person@example.org', is_primary: true }).returning('id');
-    const typeId = (await db('inquiry_types').first('id')).id;
-    const inquiry = { record_id: recordId, contact_id: contactId, inquiry_type_id: typeId, country_code: 'US', message: 'Example message.', consent_to_contact: true, source_page: '/contact', is_example: true };
-    await db('inquiries').insert([inquiry, { ...inquiry, is_spam: true }, { ...inquiry, first_staff_response_at: new Date() }]);
-
-    const after = countOf((await people.viewer.get('/admin/crm').expect(200)).text);
-    assert.equal(after, before + 1);
-  });
+  // The inquiry counts are the Inquiries → Messages count now (tests/api/crm.test.js).
 
   test('"sections still need SRCA’s own words" is on Website → Live pages, each placeholder with a link', async () => {
     const cms = await import('../../src/services/cms.js');
@@ -351,8 +333,7 @@ describe('the landing screen, and where Home\'s content went (DECISIONS §62)', 
     assert.match(review.text, new RegExp(`<a href="/admin/website#needs-content" data-also="needs-content">${sections} website sections still need SRCA’s own words</a>`));
   });
 
-  test('both key metrics are where their work is: replies on the CRM, check-ins on Progress', async () => {
-    assert.ok((await people.viewer.get('/admin/crm').expect(200)).text.includes('data-key-metric="inquiry-response-time"'));
+  test('the check-ins key metric is where its work is, on Progress', async () => {
     assert.ok((await people.viewer.get('/admin/projects/progress').expect(200)).text.includes('data-key-metric="checkins-on-schedule"'));
   });
 
@@ -427,17 +408,15 @@ describe('every screen stays reachable (DECISIONS §59, §60)', () => {
       '/admin/website/text',
       '/admin/media',
       '/admin/website/documents',
-      '/admin/website/navigation',
-      '/admin/website/brand',
-      '/admin/website/emails',
+      '/admin/inquiries/emails',
       '/admin/map?from=website',
     ]) {
       assert.ok(editorSite.includes(h), h);
     }
     // People holds the CRM and consent records; viewers may not open consent (§4), so
     // they have one screen there and no menu.
-    assert.deepEqual(menuHrefs((await people.viewer.get('/admin/crm').expect(200)).text), []);
-    assert.deepEqual(menuHrefs((await people.editor.get('/admin/crm').expect(200)).text), ['/admin/crm', '/admin/consent']);
+    assert.deepEqual(menuHrefs((await people.viewer.get('/admin/inquiries').expect(200)).text), []);
+    assert.deepEqual(menuHrefs((await people.editor.get('/admin/inquiries').expect(200)).text), ['/admin/inquiries', '/admin/consent']);
     // The screen open now is marked in its section menu.
     const tags = await people.viewer.get('/admin/projects/tags').expect(200);
     assert.match(tags.text, /class="context-nav__link" href="\/admin\/projects\/tags" aria-current="page"/);
@@ -455,7 +434,7 @@ describe('every screen stays reachable (DECISIONS §59, §60)', () => {
     assert.match(html, /class="context-nav__group" id="context-nav-group-\d+">Set-up<\/p>/);
     assert.match(html, /<span class="context-nav__toggle-area">Projects menu<\/span><span class="context-nav__toggle-current"><span class="visually-hidden">, now showing <\/span>All projects<\/span>/);
     // A single-screen area has no contextual menu (a viewer's People).
-    assert.doesNotMatch((await people.viewer.get('/admin/crm').expect(200)).text, /id="context-nav"/);
+    assert.doesNotMatch((await people.viewer.get('/admin/inquiries').expect(200)).text, /id="context-nav"/);
     // DECISIONS §62: group headings are set apart from links, and Home page map is a
     // subsection under Website → Edit visually, not under Site-wide.
     const site = (await people.editor.get('/admin/website').expect(200)).text;
@@ -488,9 +467,8 @@ describe('every screen stays reachable (DECISIONS §59, §60)', () => {
     const res = await people.editor.get('/admin/review?type=field_entries').expect(200);
     const nav = /<nav id="context-nav"[\s\S]*?<\/nav>/.exec(res.text)?.[0] ?? '';
     assert.match(nav, /href="\/admin\/review"><span class="context-nav__label">Everything<\/span><span class="context-nav__count">/);
-    assert.match(nav, /href="\/admin\/review\?need=reply"><span class="context-nav__label">All replies/);
+    // Replies left Needs review: inquiries are answered in Inquiries → Messages.
     assert.match(nav, /href="\/admin\/review\?type=field_entries" aria-current="page"><span class="context-nav__label">Field entries<\/span><span class="context-nav__count"><span class="visually-hidden">: <\/span>(\d+)</);
-    assert.ok(nav.indexOf('Reply needed') < nav.indexOf('Decision needed'), 'replies come before decisions');
   });
 
   test('every Data screen table that names its main screen links to one that opens', async () => {
@@ -518,7 +496,7 @@ describe('every screen stays reachable (DECISIONS §59, §60)', () => {
     if (count) assert.match(asEditor.text, /data-also="checkins-overdue"/);
     else assert.doesNotMatch(asEditor.text, /data-also="checkins-overdue"/);
     // Viewers can't act on the queue, so they don't land there.
-    assert.equal((await landing(people.viewer)).landing, '/admin/crm');
+    assert.equal((await landing(people.viewer)).landing, '/admin/inquiries');
   });
 });
 
