@@ -1012,86 +1012,90 @@ audits `board.*`; the decision also writes a `system` note on the team's CRM rec
 
 ## Field app test hooks
 
-The field app (`/field/`, §10) is vanilla ES modules over IndexedDB. Tests drive it
-through these `data-testid` hooks and attributes; they are stable, so change them only
-with this list. Every visible word comes from `public/field/strings.js`, so prefer
-test ids over text.
+The field app (`/field/`, §10; redesigned 2026-12 after `field-app-prototype.html`) is
+vanilla ES modules over IndexedDB. Tests drive it through these `data-testid` hooks and
+attributes; they are stable, so change them only with this list. Every visible word comes
+from `public/field/strings.json` (English and draft Pijin), so prefer test ids over text.
+`tests/e2e/helpers/field.js` (`openFieldApp`, `openMenuItem`, `goHome`, `openProject`,
+`openForm`, `currentScreen`, `readStore`, `outboxCounts`, `waitForSyncIdle`,
+`signOutFromMenu`, `slowNetwork`) and `tests/e2e/helpers/field-post.js` (`addPhoto`,
+`fillIndicator`, `fillRequired`, `fillNotes`, `postAndSend`) wrap the common steps.
 
-**Ready signals.** `html[data-field-ready="1"]` once the first screen is drawn;
-`html[data-sw-ready="1"]` once the service worker is active, which means the app shell
-is precached and a reload works offline. Wait for both before `context.setOffline(true)`.
+**Ready signals and preferences.** `html[data-field-ready="1"]` once the first screen is
+drawn; `html[data-sw-ready="1"]` once the service worker is active, which means the app
+shell is precached and a reload works offline. Wait for both before
+`context.setOffline(true)`. `<html>` also carries the person's settings: `data-lang`
+(`en` | `pis`) and the classes `hc` (high contrast), `fs-s` / `fs-l` (small / large text).
 
-**Routes** (hash): `#home`, `#projects`, `#project/{id}`, `#project/{id}/checkin/{checkinId}`
-(opens the project with that check-in ticked). Screens: `screen-home`, `screen-projects`,
-`screen-project`, `screen-gate` (not signed in on this phone; `gate-message`, `gate-sign-in`).
-Hidden screens keep their old DOM, so scope selectors: `#screen-project [data-testid=…]`.
+**Routes** (hash): `#projects` (the home), `#p/{id}` (a project), `#p/{id}/map` (full-screen
+map; `#project/{id}/map` still opens it), `#p/{id}/entry`, `#p/{id}/entry/c/{checkinId}`
+(an Entry for that check-in), `#p/{id}/photos`, `#p/{id}/story`, `#e/{entryId}` (one entry),
+`#e/{entryId}/fix` (fixing a sent-back entry), `#todo`, `#mine`, `#settings`, `#contact`.
+Each route has one `screen-{name}` section (`screen-projects`, `screen-project`,
+`screen-map`, `screen-entry`, `screen-photos`, `screen-story`, `screen-detail`,
+`screen-todo`, `screen-mine`, `screen-settings`, `screen-contact`), plus `screen-gate`
+(not signed in on this phone; `gate-message`, `gate-sign-in`). Hidden screens keep their
+old DOM, so scope selectors (`#screen-project [data-testid=…]`) or use `currentScreen(page)`.
 
-**Header and status.** `tab-home`, `tab-projects` (`aria-current="page"` when current),
-`sync-now` (the sync icon button), `sync-badge` (posts with anything unsent; text and
-`data-count`; hidden at 0), `sign-out` (Home only), `update-ready` (new version waiting),
-`toast` (class `is-shown` while a message shows; "Saved on this phone…" after Post).
-`sync-banner` has `data-state`: `none`, `offline`, `sending`, `wifi`, `retrying`,
-`signed-out`, `forbidden`, `error`, `waiting`, `done` (fades after 4 s); its parts are
-`sync-banner-text` and `sync-banner-action` (Send now / Sync now).
+**Top bar, menu and status.** `title`, `back` (hidden on the home), `sync-now` (the sync
+button), `sync-badge` (anything unsent; `data-count`, hidden at 0), `menu-open`,
+`menu-dot` (something needs you: a To do row that is sent back, late or due today, an
+item the server refused, or a signed-out phone). The menu is the `menu` dialog: `menu-name`, `menu-email`, `menu-close`,
+`menu-home`, `menu-todo`, `menu-mine`, `menu-settings`, `menu-contact` (the current one has
+`aria-current="page"`), `menu-todo-count`, `menu-mine-count`, `sign-out`. `update-ready`
+(a new version is waiting), `toast` (class `is-shown` while a message shows; after Send it
+reads "Saved. It sends when there is signal." even online). `sync-banner` has
+`data-state`: `none`, `offline`, `retrying`, `wifi`, `signed-out`, `forbidden`, `error`,
+`storage-low`, `storage-full`; its parts are `sync-banner-text` and `sync-banner-action`.
 
-**Home.** `welcome`, `your-projects` (a `<details>`), `home-project` (`data-project-id`),
-`next-updates` (list) with `next-update` rows (`data-checkin-id`, `data-mark` =
-`todo` | `waiting` | `done`: the §10.2 empty / half-filled / ticked box), `something-else`
-(opens `picker-sheet` with `picker-project` rows), `wifi-only` (checkbox, `role=switch`),
-`install`, `persist-notice`, `storage-notice`.
+**Projects (home).** `project-search`, `projects-found`, `projects-none`, `project-row`
+(`data-project-id`) with `project-tag` (`data-kind`) and `project-flag` (one of your
+entries there was sent back).
 
-**Projects.** `project-search`, `project-row` (`data-project-id`), `progress` (bar with
-`role=progressbar`, `aria-valuenow` = approved %; a project with nothing measured yet,
-server `pct: null`, has `data-pct="none"`, a label and no bar). The "Next:" line falls
-back to the bootstrap's `nextDue` when nothing is to do inside the window.
+**A project.** `project-location` with `project-map` (the small map), `gallery`
+(`gallery-photo`, or `gallery-empty`), `project-entries` (or `no-entries`) of `entry-card`
+rows (`data-entry-id`, `data-status` = `waiting` | `sentBack` | `approved` | `notUsed` |
+`onPhone` | `error`) with `entry-status`, `entry-number`, `entry-why` (the reviewer's
+reason), `fix` and `entry-open`. `add-entry` (the + button) opens the `add-sheet` dialog:
+`choose-entry`, `choose-photos`, `choose-story`, `add-close`. Full-screen map:
+`map-screen-map`, `map-address`, `map-coords`, `map-copy`, `map-directions`, or
+`map-not-set` when the project has no exact spot.
 
-**Project (its tasks).** A project opens on its list of tasks (`#project/{id}`):
-`project-title`, `project-tasks` holding `details.task-group` boxes (`data-task-group` =
-`now` | `upcoming` | `lateDays` | `lateWeek` | `lateMonth` | `waiting` | `done`; the late
-ones start closed) of `checkin` task cards with `task-progress` and `open-task`
-(`data-checkin-id`, opens `#project/{id}/checkin/{checkinId}`), and `new-update` ("Add
-another update", `#project/{id}/update`), which opens the report screen below not tied
-to one check-in. `tests/e2e/helpers/field.js` has `openNewUpdate` and `revealTask`.
+**Entry, Photos and Story forms.** `form-for` (the project it is for),
+`form-why` (while fixing: the reviewer's reason), `form-problems` (filled when Send is
+refused), `visit-date`, `indicator` rows (`data-metric-id`, `data-required` = `1` | `0`)
+with `indicator-input`, `indicator-less`, `indicator-more`; `notes`, `story-who`,
+`story-text`; photos: `add-photo`, `draft-photos` of `draft-photo` (and `existing-photo`
+while fixing), `remove-photo`. `send`, and `delete-draft` (asks `delete-confirm`). Photos
+come in through the hidden file inputs `photo-input` (several) and `photo-input-one`:
+`addPhoto(page, file)` sets them.
 
-**Project (report).** `project-title`, `add-photo`, `write`, `distance` (mini-map caption),
-`next-up` with `checkin` rows (`data-checkin-id`, `data-mark`) whose box is `tick-{checkinId}`;
-ticked rows show requirement lines and number inputs `metric-{metricDefinitionId}` (also
-`input[data-metric]`; the entry type's own numbers are under `numbers`);
-`project-something-else`; `entry-types` with radios `type-visit`, `type-people_served`,
-`type-business_metrics`, `type-story`; `draft`, `draft-photos`, `draft-photo`
-(`data-photo-id`), `remove-photo`, `consent-chip`, `story-consent-chip`, `draft-note`,
-`location` (`data-status` = `idle` | `pending` | `captured` | `denied` | `unavailable`),
-`visit-date`, `post-problems` (filled when Post is refused; `untick` buttons, and
-`ask-story-consent` for a story whose subject's consent is unanswered), `post`,
-`revision-notice` (while fixing a post). `recent-posts` lists `post-item`
-(`data-post-id`, `data-status` = `saved` | `sending` | `pending_review` | `approved` |
-`needs_changes` | `rejected` | `withdrawn` | `error` | `conflict`) with `post-status`,
-`photo-state` (`data-state` = `waiting` | `uploading` | `held_wifi` | `sent` | `error`),
-`review-comment`, `fix-resend`, `retry`.
+**One entry (`#e/{id}`).** `detail-project`, `detail-status`, `detail-why`, `detail-fix`,
+`detail-number`, `detail-photo` (opens the `photo-viewer` dialog; `viewer-close`),
+`detail-note`.
 
-**Taking a photo.** The camera is a hidden file input: `page.setInputFiles('[data-testid=camera-input]', 'tests/fixtures/photo-exif-gps.jpg')`
-on the project screen (wait for `#screen-project [data-testid=project-title]` first: a photo
-lands in the draft of the project open when it finishes). The consent sheet
-`#consent-sheet` (`consent-sheet`) then opens: `consent-no-people`, `consent-yes`,
-`consent-remove-photo`; per person (`consent-person`): `consent-adult`, `consent-child`,
-`consent-name`, `consent-allowsPhoto`, `consent-allowsStory`, `consent-allowsName`,
-`consent-told`, `consent-paper`; then `consent-add-person`, `consent-save`,
-`consent-keep-internal`. Every permission box starts unticked and Save refuses a person
-with none ticked (`.field__error` under the boxes, which get `aria-invalid`), so tick
-`consent-allowsPhoto` (or another) before `consent-save`. The same sheet asks for a
-story's subject whenever a draft becomes a Story with text and no answer yet: after
-Write, after choosing `type-story`, after ticking a story check-in, and on Post. A closed
-`<dialog>` is hidden, so wait with `waitForSelector('#consent-sheet', { state: 'hidden' })`.
-Write sheet: `write-sheet`, `write-text`, `write-save`.
+**To do, Your entries, Settings, Contact us.** `todo-list` of `todo-row` links
+(`data-kind` = `fix` | `late` | `soon`, `data-project-id`) with `todo-when`, or
+`todo-empty`. `mine-filter` (`data-filter` = `all` | `fix` | `waiting` | `approved`),
+`mine-count`, `mine-list`, `mine-empty`. Settings: `settings-profile`, radios
+`text-size-small` / `text-size-normal` / `text-size-large`, `high-contrast`, `lang-en` /
+`lang-pis` (`pijin-draft-note` while the Pijin words are a draft), `wifi-only` (checkbox,
+`role=switch`), `install`. Contact us: `contact-name`, `contact-email`, `contact-phone`,
+`contact-message`, `contact-add-picture`, `contact-picture`, `contact-remove-picture`,
+`contact-send`; messages the server refused are listed in `contact-failed` as
+`contact-failed-item` (`data-help-id`) with `contact-retry` (Send again: a new copy with a
+new id) and `contact-delete` (asks `contact-delete-confirm`).
 
 **Questions** use one dialog, `#confirm`, whose `data-testid` names the question:
-`signout-confirm` (unsent posts), `wifi-confirm` ("Send N photos (size) using mobile
-data?"), `fix-confirm`; answer with `confirm-yes` / `confirm-no`.
+`signout-confirm` (unsent entries), `wifi-confirm` ("Send N photos (size) using mobile
+data?"), `delete-confirm`, `contact-delete-confirm`; answer with `confirm-yes` /
+`confirm-no`.
 
-**IndexedDB** `srca-field` stores: `meta`, `projects`, `outbox_reports`, `outbox_photos`,
-`outbox_consents`, `history`, `drafts`. "The outbox is empty" means the first three
-outbox stores count 0 (a post moves to `history` once its report and every photo are
-confirmed). Read them with `page.evaluate` and `indexedDB.open('srca-field')`.
+**IndexedDB** `srca-field` stores: `meta`, `projects`, `entries` (the server's entries from
+the bootstrap), `outbox_reports`, `outbox_photos`, `outbox_consents`, `outbox_help`
+(Contact us messages), `history`, `drafts`. "The outbox is empty" means the four outbox
+stores count 0 (`outboxCounts(page)` reads them; an entry moves to `history` once its
+report and every photo are confirmed). Read others with `readStore(page, store)`.
 
 **Things that trip tests up.**
 - Don't edit a spec file while a run is using it: Playwright copies the spec's source
