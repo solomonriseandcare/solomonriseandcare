@@ -427,12 +427,22 @@ const CONSTRAINT_MESSAGES = {
   users_mfa_needs_secret: ['_form', 'The sign-in code app can only be on once the person has set it up.'],
   projects_location_both_or_neither: ['public_lat', 'Enter both map latitude and longitude, or leave both empty.'],
   projects_end_after_start: ['end_date', 'The end date must be on or after the start date.'],
+  projects_exact_point_both_or_neither: ['exact_lat', 'Enter both the exact latitude and longitude, or leave both empty.'],
+  projects_goal_needs_metric_and_target: ['goal_metric_id', 'A project that works toward a goal needs the goal indicator and a target.'],
+  projects_exact_lat_check: ['exact_lat', 'The exact latitude must be between −12.9 and −4.9 (the Solomon Islands).'],
+  projects_exact_lon_check: ['exact_lon', 'The exact longitude must be between 155.0 and 170.5 (the Solomon Islands).'],
+  projects_goal_target_check: ['goal_target', 'The goal target must be more than 0.'],
+  users_phone_check: ['phone', 'Enter a phone number of 3 to 40 characters: digits, spaces and + ( ) . / - only.'],
   project_checkin_rules_end_after_start: ['end_date', 'The end date must be on or after the start date.'],
   project_checkin_rules_completion_needs_an_end: ['counts_toward_completion', 'Only a one-time check-in, or one with an end date, can count toward “complete”.'],
   checkins_skip_fields_only_when_skipped: ['skipped_reason', 'A reason only goes with a skipped check-in.'],
   checkins_skip_needs_reason: ['skipped_reason', 'A skipped check-in needs a reason.'],
   field_reports_gps_matches_status: ['gps_status', 'Latitude and longitude are needed exactly when the location was recorded.'],
   field_reports_no_self_approval: ['_form', 'Nobody can approve their own field entry.'],
+  field_reports_about_name_only_stories: ['about_name', 'Only a story entry says who it is about.'],
+  field_reports_needs_changes_has_comment: ['_form', 'An entry sent back needs a reason the field worker can read.'],
+  field_help_messages_answered_together: ['answered_at', 'An answered message needs the time it was answered, and a new one has none.'],
+  field_help_messages_answered_by_only_when_answered: ['answered_by', 'Only an answered message says who answered it.'],
   field_report_revisions_resolution_has_time: ['resolution', 'A settled revision needs the time it was settled.'],
   consent_records_child_needs_guardian: ['relationship', 'For a child, a parent or guardian must agree.'],
   consent_records_withdrawal_fields_only_when_withdrawn: ['_form', 'Withdrawal details only go with a withdrawn consent.'],
@@ -570,7 +580,7 @@ function titlePart(c, v, time) {
     case 'datetime':
       return time.dateTime(v);
     case 'choice':
-      return c.options.find(([o]) => o === v)?.[1] ?? String(v);
+      return c.options.find(([o]) => o === String(v))?.[1] ?? String(v);
     case 'boolean':
       return v ? c.label : null;
     default: {
@@ -628,7 +638,8 @@ function display(c, v, labels, time, { short = false } = {}) {
     case 'datetime':
       return { text: time.dateTime(v) };
     case 'choice':
-      return { text: c.options.find(([o]) => o === v)?.[1] ?? String(v) };
+      // String(v): a yes/no/empty choice on a boolean column (user_preferences.notify_*) reads back true/false.
+      return { text: c.options.find(([o]) => o === String(v))?.[1] ?? String(v) };
     case 'ref': {
       const target = TABLES_BY_NAME.get(c.ref);
       const text = labels?.get(c.name)?.get(String(v)) ?? `${capital(target.one)} ${v}`;
@@ -1102,6 +1113,26 @@ const projectInput = (m) => ({
   isExample: m.is_example,
 });
 
+/** A project's columns from the redesign (2026-12-02), which the project service above does not save. */
+const PROJECT_EXTRA_COLUMNS = ['exact_lat', 'exact_lon', 'address', 'progress_mode', 'goal_metric_id', 'goal_target', 'goal_date'];
+
+/**
+ * The database's rules for those columns (db/schema.sql projects CHECKs and the goal's
+ * foreign key), for a new project: checked before it is created.
+ * @param {Record<string, unknown>} m the columns given (empty ones left out)
+ */
+async function checkProjectExtras(m) {
+  const outside = (v, lo, hi) => v != null && !(Number(v) >= lo && Number(v) <= hi);
+  if ((m.exact_lat == null) !== (m.exact_lon == null)) throw invalidOne(...CONSTRAINT_MESSAGES.projects_exact_point_both_or_neither);
+  if (outside(m.exact_lat, -12.9, -4.9)) throw invalidOne(...CONSTRAINT_MESSAGES.projects_exact_lat_check);
+  if (outside(m.exact_lon, 155, 170.5)) throw invalidOne(...CONSTRAINT_MESSAGES.projects_exact_lon_check);
+  if (m.goal_target != null && !(Number(m.goal_target) > 0)) throw invalidOne(...CONSTRAINT_MESSAGES.projects_goal_target_check);
+  if (m.progress_mode === 'goal' && (m.goal_metric_id == null || m.goal_target == null)) throw invalidOne(...CONSTRAINT_MESSAGES.projects_goal_needs_metric_and_target);
+  if (m.goal_metric_id != null && !(await db('metric_definitions').where({ id: m.goal_metric_id }).first('id'))) {
+    throw invalidOne('goal_metric_id', 'The chosen goal indicator doesn’t exist. Choose one from the list.');
+  }
+}
+
 const PROFILE_KEPT = 'This profile was on the website before, so it is kept for the record. It is already off the website; publish it again from the business’s page under Projects.';
 const NOTE_KEPT = 'The timeline keeps calls and meetings, emails sent, status and owner changes and automatic notes. Only a written note can be deleted.';
 
@@ -1253,15 +1284,22 @@ const HOOKS = {
   projects: {
     async create(values, ctx) {
       const v = Object.fromEntries(Object.entries(values).map(([k, x]) => [k, plain(x)]));
+      // The redesign's columns are not the project service's: checked before the project
+      // exists (a refusal afterwards would leave a project without them), then written
+      // directly, as an update writes them. data.create audits the whole row afterwards.
+      const extras = Object.fromEntries(Object.entries(pick(values, PROJECT_EXTRA_COLUMNS)).filter(([, x]) => x != null));
+      await checkProjectExtras(extras);
       const out = await createProject(projectInput({ ...v, status: v.status ?? 'planned', is_published: v.is_published ?? false, is_example: v.is_example ?? false }), {
         req: ctx.req,
         user: ctx.user,
       });
+      if (Object.keys(extras).length) await genericUpdate(ctx.t, { id: out.project.id }, extras, ctx, { audited: false });
       return { id: out.project.id };
     },
     update: {
       // The columns the project service saves; the redesign's columns (exact spot,
-      // address, progress and goal) are written directly, in the same audited change.
+      // address, progress and goal: PROJECT_EXTRA_COLUMNS) are written directly, in the
+      // same audited change.
       columns: ['name', 'project_type_id', 'focus_area_id', 'province_id', 'area_label', 'public_lat', 'public_lon', 'status', 'start_date', 'end_date', 'is_published', 'is_example'],
       // The project form's own rules (map point inside the islands, end after start),
       // checked before the text is saved, so a refused detail leaves the text as it was.

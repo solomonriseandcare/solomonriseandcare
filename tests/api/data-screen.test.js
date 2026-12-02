@@ -359,6 +359,24 @@ describe('tables.js describes the whole database (§9.14)', () => {
     }
   });
 
+  test('every choice offers exactly the values its column’s CHECK allows (check-in rules have no “Photos only”)', async () => {
+    const rows = (await db.raw(`select conrelid::regclass::text as t, pg_get_constraintdef(oid) as def from pg_constraint where contype = 'c' and connamespace = 'public'::regnamespace`)).rows;
+    let compared = 0;
+    for (const t of TABLES) {
+      for (const c of t.columns.filter((x) => x.type === 'choice')) {
+        const re = new RegExp(`^CHECK \\(\\(${c.name} = ANY \\(ARRAY\\[(.*)\\]\\)\\)\\)$`);
+        const m = rows.filter((r) => r.t === t.name).map((r) => re.exec(r.def)).find(Boolean);
+        if (!m) continue; // no one-column list CHECK (a yes/no/empty choice on a boolean)
+        const allowed = [...m[1].matchAll(/'([^']*)'::/g)].map((x) => x[1]).sort();
+        assert.deepEqual(c.options.map(([v]) => v).sort(), allowed, `${t.name}.${c.name}`);
+        compared += 1;
+      }
+    }
+    assert.ok(compared > 30, `compared ${compared} choices`);
+    assert.ok(!TABLES_BY_NAME.get('project_checkin_rules').columnsByName.get('entry_type').options.some(([v]) => v === 'photos'));
+    assert.ok(TABLES_BY_NAME.get('field_reports').columnsByName.get('entry_type').options.some(([v]) => v === 'photos'));
+  });
+
   test('every action is offered or has a written reason', () => {
     for (const t of TABLES) {
       for (const [action, v] of Object.entries(t.actions)) {
@@ -1001,6 +1019,88 @@ describe('what the Data screen leaves to the main screens (review findings)', ()
     const d = await db('audit_log').where({ action: 'data.delete', entity_type: 'field_help_messages', entity_id: m.id }).first('before');
     assert.ok(d, 'the delete is in the activity history');
     assert.doesNotMatch(JSON.stringify(d), /Secret trouble|999/);
+  });
+
+  test('a person’s notification choices stay “the role’s default” when an admin changes something else on the form', async () => {
+    const [u] = await db('users').insert({ email: `prefs-${randomBytes(3).toString('hex')}@example.org`, status: 'invited' }).returning('id');
+    await db('user_preferences').insert({ user_id: u.id });
+    const href = `/admin/data/user_preferences/${u.id}`;
+    // A browser sends every select, the untouched ones empty.
+    const saved = await form(admin, href, {
+      _csrf: admin.csrf,
+      notify_inquiries: '',
+      notify_entries: 'false',
+      notify_field_help: '',
+      notify_applications: '',
+      notify_weekly_summary: 'true',
+      admin_text_size: 'large',
+      field_language: 'pis',
+      field_text_size: 'normal',
+    });
+    assert.equal(saved.status, 303, saved.text);
+    const row = await db('user_preferences').where({ user_id: u.id }).first();
+    assert.deepEqual(
+      [row.notify_inquiries, row.notify_entries, row.notify_field_help, row.notify_applications, row.notify_weekly_summary, row.admin_text_size, row.field_language],
+      [null, false, null, null, true, 'large', 'pis'],
+    );
+    const show = decode((await get(admin, href).expect(200)).text);
+    assert.match(show, /Email me entries to review[\s\S]*?No/);
+    const edit = (await get(admin, `${href}/edit`).expect(200)).text;
+    assert.match(edit, /<option value="false" selected/);
+    // JSON clients may send real booleans, and null for "the role's default".
+    await api(admin, 'patch', `/api/admin/data/user_preferences/${u.id}`).send({ notify_inquiries: true, notify_entries: null }).expect(200);
+    const again = await db('user_preferences').where({ user_id: u.id }).first('notify_inquiries', 'notify_entries');
+    assert.deepEqual([again.notify_inquiries, again.notify_entries], [true, null]);
+  });
+
+  test('a new project keeps its exact spot, address and goal (the project service does not save them), never in the activity history', async () => {
+    const base = {
+      project_type_id: fx.schoolType.id,
+      focus_area_id: fx.schoolType.default_focus_area_id,
+      province_id: fx.province,
+      area_label: 'Honiara area',
+      start_date: '2026-01-05',
+    };
+    const res = await api(admin, 'post', '/api/admin/data/projects').send({
+      ...base,
+      name: 'Data screen safe house',
+      address: 'Lot 42, behind the market',
+      exact_lat: '-9.431234',
+      exact_lon: '159.951234',
+      progress_mode: 'goal',
+      goal_metric_id: fx.metrics.attendance,
+      goal_target: '150',
+      goal_date: '2027-06-30',
+    });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    const p = await db('projects').where({ id: Number(res.body.key) }).first();
+    assert.equal(p.address, 'Lot 42, behind the market');
+    assert.deepEqual([Number(p.exact_lat), Number(p.exact_lon), Number(p.public_lat), Number(p.public_lon)], [-9.431234, 159.951234, -9.43, 159.95]);
+    assert.deepEqual([p.progress_mode, Number(p.goal_metric_id), Number(p.goal_target)], ['goal', Number(fx.metrics.attendance), 150]);
+    const rows = await db('audit_log').where({ entity_id: String(p.id) }).whereIn('entity_type', ['projects', 'project']).select('before', 'after');
+    assert.ok(rows.length >= 1);
+    assert.doesNotMatch(JSON.stringify(rows), /behind the market|9\.4312|159\.9512/, 'no address or exact spot in audit_log');
+
+    // Refused before the project exists: nothing is left behind half-made.
+    const count = async () => (await db('projects').count({ n: '*' }))[0].n;
+    const n0 = await count();
+    for (const [body, field] of [
+      [{ exact_lat: '-9.4' }, 'exact_lat'],
+      [{ exact_lat: '-20', exact_lon: '160' }, 'exact_lat'],
+      [{ progress_mode: 'goal', goal_metric_id: fx.metrics.attendance }, 'goal_metric_id'],
+      [{ goal_target: '0' }, 'goal_target'],
+      [{ goal_metric_id: 99999999 }, 'goal_metric_id'],
+    ]) {
+      const bad = await api(admin, 'post', '/api/admin/data/projects').send({ ...base, name: 'Refused project', ...body });
+      assert.equal(bad.status, 422, `${JSON.stringify(body)}: ${JSON.stringify(bad.body)}`);
+      assert.ok((bad.body.error.details?.fields ?? []).some((f) => f.path === field), `${JSON.stringify(body)} points at ${field}: ${JSON.stringify(bad.body.error)}`);
+    }
+    assert.equal(await count(), n0, 'no project was created by a refused form');
+
+    // An update the database refuses says why in plain words.
+    const upd = await api(admin, 'patch', `/api/admin/data/projects/${p.id}`).send({ exact_lat: null });
+    assert.equal(upd.status, 422, JSON.stringify(upd.body));
+    assert.match(JSON.stringify(upd.body.error), /both the exact latitude and longitude/);
   });
 
   test('public text is saved through its own editor’s rules (§9.14)', async () => {

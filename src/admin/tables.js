@@ -72,7 +72,6 @@ import {
   publishState,
   versionMeta,
   versionTail,
-  RELATIONSHIP_TYPES,
 } from './tables/helpers.js';
 import { CRM_TABLES } from './tables/crm.js';
 
@@ -86,6 +85,9 @@ const ENTRY_TYPES = [
   ['story', 'Story'],
   ['photos', 'Photos only'],
 ];
+// Check-in rules keep the four kinds they had: a "Photos only" entry is the field app's,
+// never something a plan asks for (db/schema.sql: the rules' CHECKs list four values).
+const RULE_ENTRY_TYPES = ENTRY_TYPES.filter(([v]) => v !== 'photos');
 const SCHEDULES = [
   ['once', 'Once'],
   ['weekly', 'Every week'],
@@ -165,6 +167,12 @@ T.push({
   ],
 });
 
+// A notification choice is yes, no or empty (null: the default for the person's roles),
+// so it is a choice rather than a tick box: a form's unticked box would save "no" for
+// every notification the admin did not touch.
+const notifyChoice = (name, label, roleDefault) =>
+  choice(name, label, [['true', 'Yes'], ['false', 'No']], { help: `Empty (none) = the default for the person’s roles (${roleDefault}).` });
+
 T.push({
   name: 'user_preferences',
   label: 'Personal settings',
@@ -178,11 +186,11 @@ T.push({
   deleteHow: 'The person’s own choices are removed, so they get the defaults for their roles again.',
   columns: [
     ref('user_id', 'Person', 'users', { required: true, fixed: true }),
-    bool('notify_inquiries', 'Email me new inquiries', { help: 'Empty = the default for the person’s roles (admins: yes).' }),
-    bool('notify_entries', 'Email me entries to review', { help: 'Empty = the default for the person’s roles (admins: yes).' }),
-    bool('notify_field_help', 'Email me field app help messages', { help: 'Empty = the default for the person’s roles (admins: yes).' }),
-    bool('notify_applications', 'Email me university applications', { help: 'Empty = the default for the person’s roles (off).' }),
-    bool('notify_weekly_summary', 'Email me the weekly summary', { help: 'Empty = the default for the person’s roles (admins: yes).' }),
+    notifyChoice('notify_inquiries', 'Email me new inquiries', 'admins: yes'),
+    notifyChoice('notify_entries', 'Email me entries to review', 'admins: yes'),
+    notifyChoice('notify_field_help', 'Email me field app help messages', 'admins: yes'),
+    notifyChoice('notify_applications', 'Email me university applications', 'off'),
+    notifyChoice('notify_weekly_summary', 'Email me the weekly summary', 'admins: yes'),
     choice('admin_text_size', 'Admin text size', [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']]),
     bool('admin_high_contrast', 'Admin high contrast'),
     bool('admin_reduce_motion', 'Admin reduced motion'),
@@ -632,7 +640,7 @@ T.push({
 
 const ruleColumns = () => [
   text('name', 'Name', 80, { required: true }),
-  choice('entry_type', 'Kind of update', ENTRY_TYPES, { required: true }),
+  choice('entry_type', 'Kind of update', RULE_ENTRY_TYPES, { required: true }),
   choice('schedule', 'How often', SCHEDULES, { required: true }),
   int('interval_count', 'Every how many (weeks, months…)', 1, 99),
   int('first_due_offset_days', 'First due, days after the start', 0, 3650),

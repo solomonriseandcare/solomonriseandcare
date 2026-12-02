@@ -1,4 +1,5 @@
-// db/migrations/2026-12-02-admin-field-redesign.sql (and 2026-12-02-team-inbox.sql) on a
+// db/migrations/2026-12-02-admin-field-redesign.sql (and 2026-12-02-team-inbox.sql, then
+// 2026-12-03-users-last-seen-updated-at.sql) on a
 // database put back into the state before them (MASTER_PLAN §4.6.2): the example build
 // (seed-demo.sql) with the new lists emptied, the old CHECKs back, a sent-back entry with
 // no reason, the old settings and some awkward CRM rows. The migration runs as psql
@@ -18,6 +19,7 @@ import { DB_DIR } from '../../scripts/lib/dbsetup.mjs';
 
 const FILE = readFileSync(path.join(DB_DIR, 'migrations', '2026-12-02-admin-field-redesign.sql'), 'utf8');
 const INBOX = readFileSync(path.join(DB_DIR, 'migrations', '2026-12-02-team-inbox.sql'), 'utf8');
+const LAST_SEEN = readFileSync(path.join(DB_DIR, 'migrations', '2026-12-03-users-last-seen-updated-at.sql'), 'utf8');
 const PLACEHOLDER = 'Sent back before a reason was required. Ask the office what to change.';
 
 const { name, adminUrl } = await useTestDb({ files: ['seed-demo.sql'] });
@@ -61,6 +63,9 @@ async function preMigrationState() {
     alter table media add constraint media_kind_check check (kind in ('field_photo', 'site_image', 'document'));
     alter table crm_contacts add constraint crm_contacts_needs_email_or_phone check (email is not null or phone is not null);
     drop trigger projects_public_point on projects;
+    drop trigger users_set_updated_at on users;
+    create trigger users_set_updated_at before update on users for each row
+      when (old.* is distinct from new.*) execute function set_updated_at();
     update settings set value = '"America/Denver"' where key = 'staff_time_zone';
     update settings set value = 'true' where key in ('show_example_data', 'require_publish_approval');
     update settings set value = '[1, 2, 3]' where key = 'business_days';
@@ -240,6 +245,19 @@ describe('the redesign migration on a database from before it', () => {
     const [forced] = await q(`update projects set public_lat = -5.00 where id = $1 returning public_lat`, [p.id]);
     assert.equal(Number(forced.public_lat), -9.44, 'a direct write cannot move the public point away from the exact spot');
     await q(`update projects set exact_lat = null, exact_lon = null, public_lat = $2, public_lon = $3 where id = $1`, [p.id, p.public_lat, p.public_lon]);
+  });
+
+  test('2026-12-03-users-last-seen-updated-at.sql: a last-active write then leaves users.updated_at alone; a real change still moves it', async () => {
+    const [u] = await q(`insert into users (email, display_name, status) values ('last.seen@example.org', 'Last Seen', 'invited') returning id, updated_at`);
+    const touch = async () => (await q(`update users set last_seen_at = clock_timestamp(), last_seen_app = 'field' where id = $1 returning updated_at`, [u.id]))[0].updated_at;
+    const before = await touch();
+    assert.ok(before.getTime() > u.updated_at.getTime(), 'before the file (old trigger): last active moved updated_at');
+    await su.query(LAST_SEEN);
+    await su.query(LAST_SEEN); // safe to run again by hand
+    assert.equal((await touch()).getTime(), before.getTime(), 'last active is not an edit of the account');
+    const [named] = await q(`update users set display_name = 'Last Seen, renamed' where id = $1 returning updated_at`, [u.id]);
+    assert.ok(named.updated_at.getTime() > before.getTime(), 'a real change moves updated_at');
+    await q(`delete from users where id = $1`, [u.id]);
   });
 
   test('v_project_goal_progress has one row per project, and reads no staff-only column', async () => {

@@ -46,11 +46,22 @@ describe('indicators read API', () => {
     } finally {
       await db('metric_definitions').where({ id: row.metric_definition_id }).update({ retired_at: null });
     }
-    await db.transaction(async (trx) => {
+    // Read inside the caller's transaction, which is then rolled back. The reading is
+    // checked outside, so a failed assertion is never swallowed with the rollback.
+    const trx = await db.transaction();
+    let inside;
+    let outsideMeanwhile;
+    try {
       await trx('project_indicators').where({ project_id: projectId }).update({ required: false });
-      assert.deepEqual(await requiredIndicatorIds(projectId, { trx }), [], 'read inside the caller’s transaction');
+      inside = await requiredIndicatorIds(projectId, { trx });
+      inside = { required: inside, list: (await listProjectIndicators([projectId], { trx })).get(projectId).map((i) => i.required) };
+      outsideMeanwhile = await requiredIndicatorIds(projectId);
+    } finally {
       await trx.rollback();
-    }).catch(() => {});
+    }
+    assert.deepEqual(inside.required, [], 'read inside the caller’s transaction');
+    assert.ok(inside.list.length > 0 && inside.list.every((r) => r === false), 'the list reads the transaction too');
+    assert.deepEqual(outsideMeanwhile, before, 'other connections do not see the uncommitted change');
     assert.deepEqual(await requiredIndicatorIds(projectId), before);
     assert.deepEqual(await requiredIndicatorIds('nope'), []);
     assert.deepEqual([...(await listProjectIndicators([])).keys()], []);

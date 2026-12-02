@@ -39,6 +39,11 @@ export default defineConfig({
     baseURL,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
+    // The browser's clock reads Solomon Islands time, like the seeded staff_time_zone
+    // (the server's "today") and the field phones it stands in for. On the test
+    // machine's own zone the two "todays" differ for most of the day, and a check-in
+    // the server calls due today would be "upcoming" on the phone.
+    timezoneId: 'Pacific/Guadalcanal',
   },
   projects: [
     { name: 'pixel-7', use: { ...devices['Pixel 7'] }, testIgnore: DESKTOP_SPECS },

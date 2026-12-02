@@ -888,7 +888,9 @@ a:hover {
  * has focus Chromium drops the box's :focus and :focus-visible (only :focus-within still
  * matches), leaving only its own small blue ring. Keep the ink ring round the whole box
  * whatever part of it has focus (2.4.7). */
-.admin-main input[type='date']:focus-within {
+.admin-main input[type='date']:focus-within,
+.admin-main input[type='datetime-local']:focus-within,
+.admin-main input[type='time']:focus-within {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
   border-color: var(--ink);
