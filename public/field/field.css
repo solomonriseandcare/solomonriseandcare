@@ -961,8 +961,9 @@ input[type='date']:focus-within {
   flex: none;
   display: grid;
   place-items: center;
-  width: max(44px, 2.75rem);
-  height: max(44px, 2.75rem);
+  /* §10.12: 48 px touch targets in the field app. */
+  width: var(--tap);
+  height: var(--tap);
   border: 0;
   border-radius: 12px;
   background: none;
@@ -1260,7 +1261,7 @@ textarea.t {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
-  min-height: 2.75rem;
+  min-height: var(--tap);
   padding: 0.375rem 0.625rem;
   border: 1px solid var(--line);
   border-radius: 14px;

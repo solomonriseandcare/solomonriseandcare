@@ -205,6 +205,12 @@ test.describe('the field app (§10)', () => {
       await check(`Menu → ${item}`);
     }
 
+    // A form opened from a To do row names its check-in, with the × that unlinks it.
+    await openMenuItem(page, 'todo');
+    await page.locator('#screen-todo [data-testid="todo-row"][data-checkin-id]').first().click();
+    await expect(currentScreen(page).getByTestId('form-checkin')).toBeVisible();
+    await check('a form for a check-in, opened from To do');
+
     // Pijin (brief §1.8): every word switches, and the draft note shows.
     await openMenuItem(page, 'settings');
     await page.getByTestId('lang-pis').check({ force: true });
@@ -230,6 +236,17 @@ test.describe('the field app (§10)', () => {
     await check('a project in high contrast, large text');
     await openForm(page, projectId, 'entry');
     await check('the Entry form in high contrast, large text');
+    await openMenuItem(page, 'todo');
+    await check('To do in high contrast, large text');
+    await page.locator('#screen-todo [data-testid="todo-row"][data-checkin-id]').first().click();
+    await expect(currentScreen(page).getByTestId('form-checkin')).toBeVisible();
+    await check('a form for a check-in in high contrast, large text');
+    await openProject(page, projectId);
+    await page.getByTestId('add-entry').click();
+    await expect(page.getByTestId('add-sheet')).toBeVisible();
+    await check('the Add entry sheet in high contrast, large text');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('add-sheet')).toBeHidden();
     await openMenuItem(page, 'settings');
     await page.getByTestId('high-contrast').uncheck();
     await page.getByTestId('text-size-normal').check({ force: true });
