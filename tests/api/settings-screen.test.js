@@ -128,24 +128,5 @@ describe('the §6.4 accent rule (shared by the live check and the server)', () =
 // Automatic emails (brief 2.5, tests/api/inquiries-emails.test.js). Their old addresses
 // are 301 rows in src/admin/redirects/inquiries.js.
 
-describe('admin Home’s cards, where they live now (§9.2, §8.8, DECISIONS §62)', () => {
-  test('"sections still need SRCA’s own words" (Live pages) links each placeholder to where it is filled in', async () => {
-    const needs = await cms.listNeedsContent();
-    const sections = new Set(needs.map((r) => `${r.page}|${r.section}`)).size;
-    const res = await editor.a.get('/admin/website').expect(200);
-    assert.match(res.text, new RegExp(`<h2 id="needs-content-title">${sections} sections? still needs? SRCA’s own words</h2>`));
-    for (const r of needs) assert.ok(res.text.includes(`data-needs-key="${r.key}"`), `link for ${r.key}`);
-    const other = needs.find((r) => !r.key.startsWith('global.'));
-    if (other) assert.ok(res.text.includes(`href="/admin/website/text?page=${encodeURIComponent(other.page)}&amp;q=`), 'other placeholders open All text & images');
-  });
-
-  test('publishing the owner’s own words takes a placeholder off the list', async () => {
-    assert.match((await admin.a.get('/admin/website').expect(200)).text, /data-needs-key="contact\.people\.empty"/);
-    const block = await db('content_blocks').where({ key: 'contact.people.empty' }).first('id');
-    await versions.saveDraft('content_block', block.id, { textValue: 'Please write to us with the form on this page.' }, { user: admin.user });
-    await versions.publish('content_block', block.id, { user: admin.user });
-    const res = await admin.a.get('/admin/website').expect(200);
-    assert.doesNotMatch(res.text, /data-needs-key="contact\.people\.empty"/);
-  });
-
-});
+// The Live pages checklist ("N sections still need SRCA’s own words") went with the old
+// Website screens (brief §2.4); the website editor's tests cover what replaced it.

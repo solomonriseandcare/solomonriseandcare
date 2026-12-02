@@ -103,8 +103,10 @@ describe('who may use the editor (§4)', () => {
       const page = await send(people.viewer, 'get', url).expect(200);
       assert.doesNotMatch(page.text, /\b(slug|JSON|block key|CRUD)\b/, `${url} uses plain language (§2.9)`);
     }
+    // The central redirect table keeps the old page name; the editor turns it into its view.
     const old = await send(people.viewer, 'get', `/admin/website/text?page=${encodeURIComponent('About')}`).expect(301);
-    assert.equal(old.headers.location, '/admin/website?page=about');
+    assert.equal(old.headers.location, '/admin/website?page=About');
+    assert.equal((await send(people.viewer, 'get', old.headers.location).expect(301)).headers.location, '/admin/website?page=about');
   });
 
   test('?edit=1 is the editor only for editors and admins (§8.3)', async () => {
