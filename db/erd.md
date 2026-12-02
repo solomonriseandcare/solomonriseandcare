@@ -5,8 +5,9 @@ key markers, and every relationship with its cardinality and optionality.
 
 The diagrams were generated from the live catalog of a database built by
 `npm run db:reset` from `db/schema.sql` (not typed from the spec), so they match what the
-SQL actually creates: **65 tables, 631 columns and
-141 foreign keys**. When `db/schema.sql` changes, this file must change with
+SQL actually creates: **74 tables, 716 columns and
+152 foreign keys** (regenerated for the admin and field app redesign of 2026-12-02: nine
+new tables, new columns on seven others and eleven new foreign keys). When `db/schema.sql` changes, this file must change with
 it. The normalization reasoning for the same tables is in
 [`normalization.md`](normalization.md).
 
@@ -61,6 +62,7 @@ so a type's parameters are joined with underscores. The convention, used everywh
 | `numeric(5,2)` | `numeric_5_2` | public map coordinates, about 1 km |
 | `numeric(9,6)` | `numeric_9_6` | exact GPS (staff-only) |
 | `numeric(12,2)`, `numeric(4,2)`, `numeric(5,1)`, `numeric(8,1)` | `numeric_12_2`, `numeric_4_2`, `numeric_5_1`, `numeric_8_1` | money in USD, rubric weights, pin span, GPS accuracy |
+| `numeric(12,4)`, `numeric(14,2)` | `numeric_12_4`, `numeric_14_2` | AWS costs (to a hundredth of a cent), a project's goal target |
 | `character(2)`, `character(3)` | `char_2`, `char_3` | ISO country and currency codes |
 | `timestamp with time zone` | `timestamptz` | every point in time |
 | `timestamp(3) with time zone` | `timestamptz_3` | every `updated_at` (millisecond precision, the optimistic-locking token) |
@@ -94,8 +96,8 @@ submitted by exactly one user; each user has submitted zero or more field report
 
 ## 2. Full diagram
 
-All 65 tables with all 631 columns, and all
-141 foreign keys drawn as 137 lines (the four composite consistency keys,
+All 74 tables with all 716 columns, and all
+152 foreign keys drawn as 148 lines (the four composite consistency keys,
 two "contact belongs to the record", "story's entry is on its project" and "note's inquiry
 is on its record", each share a line with the plain key between the same tables; see
 section 6).
@@ -117,6 +119,9 @@ erDiagram
     integer failed_logins
     timestamptz locked_until "nullable"
     timestamptz last_login_at "nullable"
+    text phone "3 to 40 characters; nullable"
+    timestamptz last_seen_at "nullable"
+    text last_seen_app "'admin' or 'field'; nullable"
     timestamptz created_at
     timestamptz_3 updated_at
   }
@@ -161,6 +166,22 @@ erDiagram
     varchar sid PK
     json sess
     timestamp_6 expire
+  }
+  user_preferences {
+    bigint user_id PK, FK "to users"
+    boolean notify_inquiries "nullable"
+    boolean notify_entries "nullable"
+    boolean notify_field_help "nullable"
+    boolean notify_applications "nullable"
+    boolean notify_weekly_summary "nullable"
+    text admin_text_size
+    boolean admin_high_contrast
+    boolean admin_reduce_motion
+    text field_language
+    text field_text_size
+    timestamptz field_prefs_updated_at "nullable"
+    timestamptz created_at
+    timestamptz_3 updated_at
   }
   %% Reference lists
   pillars {
@@ -211,9 +232,16 @@ erDiagram
     text area_label
     numeric_5_2 public_lat "nullable"
     numeric_5_2 public_lon "nullable"
+    numeric_9_6 exact_lat "staff only; public_lat is derived from it; nullable"
+    numeric_9_6 exact_lon "staff only; public_lon is derived from it; nullable"
+    text address "staff only; nullable"
     text status
     date start_date
     date end_date "nullable"
+    text progress_mode "'goal' or 'ongoing'"
+    bigint goal_metric_id FK "to metric_definitions; nullable"
+    numeric_14_2 goal_target "nullable"
+    date goal_date "nullable"
     boolean is_published
     boolean is_example
     bigint published_version_id FK "to project_versions; nullable"
@@ -248,6 +276,7 @@ erDiagram
     text slug UK
     smallint pillar_id FK, UK "to pillars; nullable: the tag new projects in that pillar start with"
     smallint sort_order
+    timestamptz retired_at "set: no longer offered; nullable"
     timestamptz created_at
     timestamptz updated_at
   }
@@ -365,6 +394,7 @@ erDiagram
     bigint approval_requested_by FK "to users; nullable"
     timestamptz approval_requested_at "nullable"
     text approval_note "nullable"
+    timestamptz retired_at "set: no longer offered; nullable"
     timestamptz created_at
     timestamptz_3 updated_at
   }
@@ -379,6 +409,14 @@ erDiagram
     text change_note "nullable"
     timestamptz created_at
   }
+  project_indicators {
+    bigint project_id PK, FK "to projects"
+    bigint metric_definition_id PK, FK "to metric_definitions"
+    boolean required "must be filled in on each entry"
+    smallint sort_order
+    timestamptz created_at
+    timestamptz_3 updated_at
+  }
   %% Field entries, consent and stories
   field_reports {
     uuid id PK
@@ -389,6 +427,7 @@ erDiagram
     timestamptz received_at
     date visit_date
     text note "nullable"
+    text about_name "a story: who it is about; staff only; nullable"
     numeric_9_6 gps_lat "nullable"
     numeric_9_6 gps_lon "nullable"
     numeric_8_1 gps_accuracy_m "nullable"
@@ -568,6 +607,8 @@ erDiagram
     bigint list_id FK "to content_lists"
     integer sort_order
     text status
+    boolean pending_remove "removal waits for Publish"
+    integer pending_sort_order "new order waits for Publish; nullable"
     bigint created_by FK "to users; nullable"
     timestamptz created_at
     timestamptz_3 updated_at
@@ -633,6 +674,7 @@ erDiagram
     bigint owner_id FK "to users; nullable"
     char_2 country_code FK "to countries"
     text region "nullable"
+    text notes "nullable"
     boolean show_as_partner
     text public_name "nullable"
     uuid public_logo_media_id FK "to media; nullable"
@@ -730,6 +772,22 @@ erDiagram
     date date PK
     char_2 country_code PK, FK "to countries"
     text name
+    timestamptz created_at
+    timestamptz_3 updated_at
+  }
+  crm_contact_emails {
+    bigint id PK
+    bigint record_id FK "to crm_records"
+    citext email UK
+    boolean is_primary "one true per record_id"
+    timestamptz created_at
+    timestamptz_3 updated_at
+  }
+  crm_contact_phones {
+    bigint id PK
+    bigint record_id FK, UK "unique with the digits of phone; to crm_records"
+    text phone UK "unique with record_id, by its digits"
+    boolean is_primary "one true per record_id"
     timestamptz created_at
     timestamptz_3 updated_at
   }
@@ -876,6 +934,54 @@ erDiagram
     timestamptz created_at
     timestamptz_3 updated_at
   }
+  page_view_counts {
+    text path PK
+    date day PK
+    integer views
+    timestamptz created_at
+  }
+  aws_cost_cache {
+    date month PK
+    text service PK
+    numeric_12_4 amount
+    char_3 currency
+    boolean is_estimated
+    timestamptz fetched_at
+    timestamptz created_at
+  }
+  aws_cost_fetches {
+    bigint id PK
+    timestamptz attempted_at
+    text kind
+    text outcome "'ok', 'not_connected' or 'failed'"
+    text detail "nullable"
+    timestamptz created_at
+  }
+  %% Field app help
+  field_help_messages {
+    uuid id PK "made on the phone"
+    bigint user_id FK "to users"
+    text message
+    text phone "nullable"
+    uuid media_id FK "to media; nullable"
+    text status "'new' or 'answered'"
+    bigint answered_by FK "to users; nullable"
+    timestamptz answered_at "nullable"
+    timestamptz device_created_at
+    timestamptz received_at
+    text client_app_version
+    boolean is_example
+    timestamptz created_at
+    timestamptz_3 updated_at
+  }
+  field_help_replies {
+    bigint id PK
+    uuid message_id FK "to field_help_messages"
+    bigint author_id FK "to users"
+    text body
+    bigint email_log_id "no foreign key (section 5); nullable"
+    timestamptz created_at
+  }
   %% Relationships: parent on the left, child (the table holding the foreign key) on the right
   users ||--o{ user_roles : "user_id"
   roles ||--o{ user_roles : "role_id"
@@ -884,6 +990,7 @@ erDiagram
   invites ||--o{ invite_roles : "invite_id"
   roles ||--o{ invite_roles : "role_id"
   users ||..o{ mfa_recovery_codes : "user_id"
+  users ||--o| user_preferences : "user_id"
   pillars ||..o{ focus_areas : "pillar_id"
   focus_areas |o..o{ project_types : "default_focus_area_id"
   project_types ||..o{ projects : "project_type_id"
@@ -909,6 +1016,7 @@ erDiagram
   business_profiles ||..o{ business_profile_versions : "business_profile_id"
   media |o..o{ business_profile_versions : "photo_media_id"
   users |o..o{ business_profile_versions : "created_by"
+  metric_definitions |o..o{ projects : "goal_metric_id"
   project_types ||..o{ checkin_template_rules : "project_type_id"
   checkin_template_rules ||--o{ checkin_template_rule_metrics : "rule_id"
   metric_definitions ||--o{ checkin_template_rule_metrics : "metric_definition_id"
@@ -926,6 +1034,8 @@ erDiagram
   users |o..o{ metric_definitions : "approval_requested_by"
   metric_definitions ||..o{ metric_definition_versions : "metric_definition_id"
   users |o..o{ metric_definition_versions : "created_by"
+  metric_definitions ||--o{ project_indicators : "metric_definition_id"
+  projects ||--o{ project_indicators : "project_id"
   projects ||..o{ field_reports : "project_id"
   users ||..o{ field_reports : "submitted_by"
   users |o..o{ field_reports : "reviewed_by"
@@ -994,6 +1104,8 @@ erDiagram
   inquiries |o..o{ crm_notes : "inquiry_id (same record_id)"
   users |o..o{ crm_notes : "author_id"
   countries ||--o{ holidays : "country_code"
+  crm_records ||..o{ crm_contact_emails : "record_id"
+  crm_records ||..o{ crm_contact_phones : "record_id"
   pillars ||..o{ open_problems : "pillar_id"
   open_problems ||..o{ rubric_criteria : "problem_id"
   open_problems ||..o{ applications : "problem_id"
@@ -1014,6 +1126,11 @@ erDiagram
   progress_reports ||--o{ progress_report_files : "progress_report_id"
   media ||--o{ progress_report_files : "media_id"
   users |o..o{ audit_log : "actor_user_id"
+  users |o..o{ field_help_messages : "answered_by"
+  media |o..o{ field_help_messages : "media_id"
+  users ||..o{ field_help_messages : "user_id"
+  users ||..o{ field_help_replies : "author_id"
+  field_help_messages ||..o{ field_help_replies : "message_id"
 ```
 
 ---
@@ -1034,7 +1151,7 @@ area diagrams too.
 
 ### 3.1 Identity and access
 
-Tables: `users`, `roles`, `user_roles`, `invites`, `invite_roles`, `mfa_recovery_codes`, `session`.
+Tables: `users`, `roles`, `user_roles`, `invites`, `invite_roles`, `mfa_recovery_codes`, `session`, `user_preferences`.
 
 ```mermaid
 erDiagram
@@ -1050,6 +1167,9 @@ erDiagram
     integer failed_logins
     timestamptz locked_until "nullable"
     timestamptz last_login_at "nullable"
+    text phone "3 to 40 characters; nullable"
+    timestamptz last_seen_at "nullable"
+    text last_seen_app "'admin' or 'field'; nullable"
     timestamptz created_at
     timestamptz_3 updated_at
   }
@@ -1095,6 +1215,22 @@ erDiagram
     json sess
     timestamp_6 expire
   }
+  user_preferences {
+    bigint user_id PK, FK "to users"
+    boolean notify_inquiries "nullable"
+    boolean notify_entries "nullable"
+    boolean notify_field_help "nullable"
+    boolean notify_applications "nullable"
+    boolean notify_weekly_summary "nullable"
+    text admin_text_size
+    boolean admin_high_contrast
+    boolean admin_reduce_motion
+    text field_language
+    text field_text_size
+    timestamptz field_prefs_updated_at "nullable"
+    timestamptz created_at
+    timestamptz_3 updated_at
+  }
   users ||--o{ user_roles : "user_id"
   roles ||--o{ user_roles : "role_id"
   users |o..o{ user_roles : "granted_by"
@@ -1102,6 +1238,7 @@ erDiagram
   invites ||--o{ invite_roles : "invite_id"
   roles ||--o{ invite_roles : "role_id"
   users ||..o{ mfa_recovery_codes : "user_id"
+  users ||--o| user_preferences : "user_id"
 ```
 
 ### 3.2 Reference lists
@@ -1167,9 +1304,16 @@ erDiagram
     text area_label
     numeric_5_2 public_lat "nullable"
     numeric_5_2 public_lon "nullable"
+    numeric_9_6 exact_lat "staff only; public_lat is derived from it; nullable"
+    numeric_9_6 exact_lon "staff only; public_lon is derived from it; nullable"
+    text address "staff only; nullable"
     text status
     date start_date
     date end_date "nullable"
+    text progress_mode "'goal' or 'ongoing'"
+    bigint goal_metric_id FK "to metric_definitions; nullable"
+    numeric_14_2 goal_target "nullable"
+    date goal_date "nullable"
     boolean is_published
     boolean is_example
     bigint published_version_id FK "to project_versions; nullable"
@@ -1204,6 +1348,7 @@ erDiagram
     text slug UK
     smallint pillar_id FK, UK "to pillars; nullable: the tag new projects in that pillar start with"
     smallint sort_order
+    timestamptz retired_at "set: no longer offered; nullable"
     timestamptz created_at
     timestamptz updated_at
   }
@@ -1257,6 +1402,9 @@ erDiagram
   users {
     bigint id PK
   }
+  metric_definitions {
+    bigint id PK
+  }
   project_types ||..o{ projects : "project_type_id"
   focus_areas ||..o{ projects : "focus_area_id"
   provinces ||..o{ projects : "province_id"
@@ -1274,13 +1422,14 @@ erDiagram
   business_profile_versions |o..o| business_profiles : "draft_version_id"
   business_profiles ||..o{ business_profile_versions : "business_profile_id"
   media |o..o{ business_profile_versions : "photo_media_id"
+  metric_definitions |o..o{ projects : "goal_metric_id"
 ```
 
 Drawn only in the full diagram (staff "who did it" columns to `users`): `projects.published_by`, `projects.approval_requested_by`, `project_versions.created_by`, `business_profiles.published_by`, `business_profiles.approval_requested_by`, `business_profile_versions.created_by`.
 
 ### 3.4 Check-in plans and metric definitions
 
-Tables: `checkin_template_rules`, `checkin_template_rule_metrics`, `project_checkin_rules`, `project_checkin_rule_metrics`, `checkins`, `metric_definitions`, `metric_definition_versions`.
+Tables: `checkin_template_rules`, `checkin_template_rule_metrics`, `project_checkin_rules`, `project_checkin_rule_metrics`, `checkins`, `metric_definitions`, `metric_definition_versions`, `project_indicators`.
 
 ```mermaid
 erDiagram
@@ -1363,6 +1512,7 @@ erDiagram
     bigint approval_requested_by FK "to users; nullable"
     timestamptz approval_requested_at "nullable"
     text approval_note "nullable"
+    timestamptz retired_at "set: no longer offered; nullable"
     timestamptz created_at
     timestamptz_3 updated_at
   }
@@ -1376,6 +1526,14 @@ erDiagram
     bigint created_by FK "to users; nullable"
     text change_note "nullable"
     timestamptz created_at
+  }
+  project_indicators {
+    bigint project_id PK, FK "to projects"
+    bigint metric_definition_id PK, FK "to metric_definitions"
+    boolean required "must be filled in on each entry"
+    smallint sort_order
+    timestamptz created_at
+    timestamptz_3 updated_at
   }
   %% Tables from other areas, shown by their key only
   pillars {
@@ -1399,6 +1557,8 @@ erDiagram
   metric_definition_versions |o..o| metric_definitions : "published_version_id"
   metric_definition_versions |o..o| metric_definitions : "draft_version_id"
   metric_definitions ||..o{ metric_definition_versions : "metric_definition_id"
+  metric_definitions ||--o{ project_indicators : "metric_definition_id"
+  projects ||--o{ project_indicators : "project_id"
 ```
 
 Drawn only in the full diagram (staff "who did it" columns to `users`): `checkins.skipped_by`, `metric_definitions.approved_by`, `metric_definitions.published_by`, `metric_definitions.approval_requested_by`, `metric_definition_versions.created_by`.
@@ -1418,6 +1578,7 @@ erDiagram
     timestamptz received_at
     date visit_date
     text note "nullable"
+    text about_name "a story: who it is about; staff only; nullable"
     numeric_9_6 gps_lat "nullable"
     numeric_9_6 gps_lon "nullable"
     numeric_8_1 gps_accuracy_m "nullable"
@@ -1654,6 +1815,8 @@ erDiagram
     bigint list_id FK "to content_lists"
     integer sort_order
     text status
+    boolean pending_remove "removal waits for Publish"
+    integer pending_sort_order "new order waits for Publish; nullable"
     bigint created_by FK "to users; nullable"
     timestamptz created_at
     timestamptz_3 updated_at
@@ -1746,7 +1909,7 @@ Drawn only in the full diagram (staff "who did it" columns to `users`): `map_pin
 
 ### 3.9 CRM
 
-Tables: `crm_records`, `crm_contacts`, `inquiry_types`, `support_types`, `giving_ranges`, `inquiries`, `inquiry_pillars`, `inquiry_support_types`, `crm_notes`, `holidays`.
+Tables: `crm_records`, `crm_contacts`, `inquiry_types`, `support_types`, `giving_ranges`, `inquiries`, `inquiry_pillars`, `inquiry_support_types`, `crm_notes`, `holidays`, `crm_contact_emails`, `crm_contact_phones`.
 
 ```mermaid
 erDiagram
@@ -1759,6 +1922,7 @@ erDiagram
     bigint owner_id FK "to users; nullable"
     char_2 country_code FK "to countries"
     text region "nullable"
+    text notes "nullable"
     boolean show_as_partner
     text public_name "nullable"
     uuid public_logo_media_id FK "to media; nullable"
@@ -1859,6 +2023,22 @@ erDiagram
     timestamptz created_at
     timestamptz_3 updated_at
   }
+  crm_contact_emails {
+    bigint id PK
+    bigint record_id FK "to crm_records"
+    citext email UK
+    boolean is_primary "one true per record_id"
+    timestamptz created_at
+    timestamptz_3 updated_at
+  }
+  crm_contact_phones {
+    bigint id PK
+    bigint record_id FK, UK "unique with the digits of phone; to crm_records"
+    text phone UK "unique with record_id, by its digits"
+    boolean is_primary "one true per record_id"
+    timestamptz created_at
+    timestamptz_3 updated_at
+  }
   %% Tables from other areas, shown by their key only
   countries {
     char_2 code PK
@@ -1896,6 +2076,8 @@ erDiagram
   inquiries |o..o{ crm_notes : "inquiry_id (same record_id)"
   users |o..o{ crm_notes : "author_id"
   countries ||--o{ holidays : "country_code"
+  crm_records ||..o{ crm_contact_emails : "record_id"
+  crm_records ||..o{ crm_contact_phones : "record_id"
 ```
 
 ### 3.10 University project board
@@ -2059,7 +2241,7 @@ Drawn only in the full diagram (staff "who did it" columns to `users`): `applica
 
 ### 3.11 Operations
 
-Tables: `audit_log`, `email_log`.
+Tables: `audit_log`, `email_log`, `page_view_counts`, `aws_cost_cache`, `aws_cost_fetches`.
 
 ```mermaid
 erDiagram
@@ -2091,6 +2273,29 @@ erDiagram
     timestamptz created_at
     timestamptz_3 updated_at
   }
+  page_view_counts {
+    text path PK
+    date day PK
+    integer views
+    timestamptz created_at
+  }
+  aws_cost_cache {
+    date month PK
+    text service PK
+    numeric_12_4 amount
+    char_3 currency
+    boolean is_estimated
+    timestamptz fetched_at
+    timestamptz created_at
+  }
+  aws_cost_fetches {
+    bigint id PK
+    timestamptz attempted_at
+    text kind
+    text outcome "'ok', 'not_connected' or 'failed'"
+    text detail "nullable"
+    timestamptz created_at
+  }
   %% Tables from other areas, shown by their key only
   users {
     bigint id PK
@@ -2098,6 +2303,58 @@ erDiagram
   users |o..o{ audit_log : "actor_user_id"
 ```
 
+`page_view_counts`, `aws_cost_cache` and `aws_cost_fetches` (Spending & traffic, DECISIONS
+§87 and §88) have no foreign keys: a page view is an address and a day, and the cost copy
+is AWS's own figures by month and service.
+
+### 3.12 Field app help
+
+Tables: `field_help_messages`, `field_help_replies`.
+
+The field app's Contact us messages (DECISIONS §82). The message id is made on the phone,
+so a message sent twice is stored once; a picture is a `media` row of kind
+`help_picture`, which a CHECK on `media` keeps private.
+
+```mermaid
+erDiagram
+  field_help_messages {
+    uuid id PK "made on the phone"
+    bigint user_id FK "to users"
+    text message
+    text phone "nullable"
+    uuid media_id FK "to media; nullable"
+    text status "'new' or 'answered'"
+    bigint answered_by FK "to users; nullable"
+    timestamptz answered_at "nullable"
+    timestamptz device_created_at
+    timestamptz received_at
+    text client_app_version
+    boolean is_example
+    timestamptz created_at
+    timestamptz_3 updated_at
+  }
+  field_help_replies {
+    bigint id PK
+    uuid message_id FK "to field_help_messages"
+    bigint author_id FK "to users"
+    text body
+    bigint email_log_id "no foreign key (section 5); nullable"
+    timestamptz created_at
+  }
+  %% Tables from other areas, shown by their key only
+  users {
+    bigint id PK
+  }
+  media {
+    uuid id PK
+  }
+  users ||..o{ field_help_messages : "user_id"
+  media |o..o{ field_help_messages : "media_id"
+  field_help_messages ||..o{ field_help_replies : "message_id"
+  users ||..o{ field_help_replies : "author_id"
+```
+
+Drawn only in the full diagram (staff "who did it" columns to `users`): `field_help_messages.answered_by`.
 
 ---
 
@@ -2111,7 +2368,8 @@ key is unique in the child, otherwise 0..*). "On delete" is what happens to the 
 when its parent is deleted: `cascade` deletes it with the parent (parts of the parent:
 versions, link rows, image bytes), `set null` clears the reference (provenance only), and
 `no action` refuses the delete while the row is still used, so the Data screen (§9.14) can
-say what still uses it.
+say what still uses it. Rows 142 to 152 are the keys the admin and field app redesign
+added (2026-12-02); they follow the others so the earlier numbers stay as they were.
 
 | # | Child column(s) | Parent column(s) | Parent end | Child end | Parents per child | Children per parent | Line | On delete |
 |---|---|---|---|---|---|---|---|---|
@@ -2256,6 +2514,17 @@ say what still uses it.
 | 139 | `progress_report_files.progress_report_id` | `progress_reports.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
 | 140 | `progress_report_files.media_id` | `media.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
 | 141 | `audit_log.actor_user_id` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 142 | `user_preferences.user_id` | `users.id` | `\|\|` | `o\|` | 1 | 0..1 | identifying | cascade |
+| 143 | `projects.goal_metric_id` | `metric_definitions.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 144 | `project_indicators.project_id` | `projects.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
+| 145 | `project_indicators.metric_definition_id` | `metric_definitions.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
+| 146 | `crm_contact_emails.record_id` | `crm_records.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
+| 147 | `crm_contact_phones.record_id` | `crm_records.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
+| 148 | `field_help_messages.user_id` | `users.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
+| 149 | `field_help_messages.media_id` | `media.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 150 | `field_help_messages.answered_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 151 | `field_help_replies.message_id` | `field_help_messages.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
+| 152 | `field_help_replies.author_id` | `users.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
 
 ---
 
@@ -2273,6 +2542,9 @@ They are not drawn as lines because a line in an ERD claims a constraint.
 | `projects.focus_area_id → focus_areas.pillar_id` | `pillars` | Not missing: a project's pillar is derived through its focus area and never stored (§5.2), so it can't disagree. |
 | Entry-type default numbers | `metric_definitions.key` | `people_served` and `business_metrics` entries always ask for fixed metric keys (§5.2); that is a product rule resolved in code, so the `*_rule_metrics` tables hold only a check-in's extra numbers. |
 | `field_report_checkins`: the check-in's project | `field_reports.project_id` | An entry may only cover check-ins of its own project. The project of a check-in is two joins away (`checkins → project_checkin_rules → projects`), which a foreign key can't express; the sync and review services check it. |
+| `field_help_replies.email_log_id` | `email_log.id` | The record of the reply's email. `email_log` rows are deleted after 180 days (job `email_log.prune`), and the reply itself must stay; the id is kept as a pointer that may no longer resolve. |
+| `crm_contacts.email`, `crm_contacts.phone` | `crm_contact_emails`, `crm_contact_phones` (the contact's main ones) | Kept for the code and the old app that read `crm_contacts` directly; the app keeps them in step with the main email and phone in the lists, and adopts rows the old app wrote at boot (DECISIONS §80). The lists are the source of truth. See `normalization.md`. |
+| `projects.public_lat`, `public_lon` | `projects.exact_lat`, `exact_lon` | Not missing: the public point is derived from the exact one (rounded to 2 decimals) by the trigger `projects_public_point`, so it can't disagree; it is stored because public pages and the pins API must never read the exact columns (DECISIONS §69). |
 | `review_scores.criterion_id` belongs to the application's problem | `rubric_criteria.problem_id` | Spans three tables, so the `review_scores_guard` trigger enforces it (with the conflict-of-interest and maximum-score rules); the `application_reviews_conflict_guard` trigger refuses ticking `conflict_of_interest` while the review has scores, and `review_scores_guard` locks the review row (FOR SHARE) so the two can't race. |
 
 ---
@@ -2300,6 +2572,9 @@ unique:
 - `media_blobs.media_id`: the bytes of a media row, split off so list queries never read
   image data (§5.2). Primary key and foreign key at once, so the line is solid.
 - `progress_reports.milestone_id`: one progress report per milestone.
+- `user_preferences.user_id`: a person's notification, display and field app choices,
+  at most one row per user (none until they choose; the code falls back to role
+  defaults). Primary key and foreign key at once, so the line is solid.
 
 **Map pins.** §5.2 says `project_id unique`; removing a pin is a soft delete (§9.5), so
 the schema enforces "one live pin per project" with a partial unique index. Deleted pins
@@ -2331,8 +2606,9 @@ the suggested record is never stored twice.
 
 **Many-to-many link tables** (solid lines, composite primary keys): `user_roles`,
 `invite_roles`, `project_tag_links`, `project_assignments`, `checkin_template_rule_metrics`,
-`project_checkin_rule_metrics`, `field_report_checkins`, `field_metric_values` (carries a
-value), `media_consents`, `inquiry_pillars`, `inquiry_support_types`, `application_files`,
+`project_checkin_rule_metrics`, `project_indicators` (carries `required` and
+`sort_order`: what a project's field workers report, DECISIONS §70), `field_report_checkins`,
+`field_metric_values` (carries a value), `media_consents`, `inquiry_pillars`, `inquiry_support_types`, `application_files`,
 `review_scores` (carries a score) and `progress_report_files`.
 
 ---
@@ -2348,7 +2624,7 @@ catalog):
 |---|---|
 | `v_checkins` | `checkins`, `project_checkin_rules`, `projects`, `project_checkin_rule_metrics`, `field_report_checkins`, `field_reports`; today via `srca_today()` (setting `staff_time_zone`) |
 | `v_project_progress` | `v_checkins`, `project_checkin_rules`, `checkins`, `field_reports`, `projects` |
-| `v_public_metrics` | `metric_definitions`, `metric_definition_versions`, `pillars` |
+| `v_public_metrics` | `metric_definitions` (leaving out retired ones, `retired_at`), `metric_definition_versions`, `pillars` |
 | `v_public_metric_entries` | `field_metric_values`, `field_reports`, `projects`, `v_public_metrics` |
 | `v_public_results` | `v_public_metric_entries`, `v_public_metrics` |
 | `v_project_results` | `v_public_metric_entries`, `v_public_metrics` |
@@ -2357,6 +2633,7 @@ catalog):
 | `v_business_figures` | `business_profiles`, `projects`, `field_metric_values`, `field_reports`, `metric_definitions` |
 | `v_media_public_usable` | `media`, `media_consents`, `consent_records`, `public_documents` |
 | `v_project_latest_photo` | `media`, `v_media_public_usable`, `field_reports` |
+| `v_project_goal_progress` | `projects` (`progress_mode`, `goal_metric_id`, `goal_target`, `goal_date`, `start_date`), `metric_definitions`, `metric_definition_versions`, `field_reports`, `field_metric_values` (added by the 2026-12-02 redesign, DECISIONS §71) |
 
 `v_checkins` reads each check-in's requirements, window and weight from the rule row
 `checkins.rule_id` points at, which may be an inactive `project_checkin_rules` row: an
@@ -2370,7 +2647,8 @@ tracked check-ins.
 
 The views that can show example data (`v_checkins` and `v_project_progress` for their
 `public_*` columns, `v_public_metrics`, `v_public_metric_entries`,
-`v_business_figures`, `v_media_public_usable`, `v_project_latest_photo`) also read the
+`v_business_figures`, `v_media_public_usable`, `v_project_latest_photo`,
+`v_project_goal_progress`) also read the
 `show_example_data` setting through `srca_show_example_data()` (§2.3). Function bodies
 don't appear in the dependency catalog, so this is listed by hand.
 `srca_show_example_data()` and `srca_today()` fall back to the §9.13 defaults when the
@@ -2389,3 +2667,4 @@ number come from?"):
 | `v_project_progress` | `public_progress_pct`, `public_progress_is_example`, `public_next_due_date`, `public_approved_report_count`, `public_last_approved_visit_date`, `public_last_update_is_example` |
 | `v_business_figures` | `employees_is_example`, `self_sustaining_progress_is_example` (the figure's entry), and `is_example` = the business OR its project |
 | `v_project_latest_photo` | `is_example`: the photo or its entry |
+| `v_project_goal_progress` | `goal_total`, `goal_pct` (the staff reading); `public_goal_shown`, `public_goal_label`, `public_goal_total`, `public_goal_pct`, `public_goal_is_example` (the public one: approved entries only, the total for an indicator that adds up, else the latest approved value). It reads no exact point, address, GPS or `about_name` |
