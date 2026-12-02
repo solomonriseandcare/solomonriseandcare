@@ -170,7 +170,9 @@ export const ADMIN_AREAS = Object.freeze(
       key: 'settings',
       label: 'Settings',
       href: '/admin/settings',
-      capability: 'settings.manage',
+      // Everyone has Settings now (Your account, Notifications, Display); Organization
+      // is admins only (brief §2.11).
+      capability: 'admin.home',
       section: 'administration',
       guide: 'settings',
       soon: 'Change options for the whole system, such as working days, the reply time limit and whether example data is shown.',
@@ -192,18 +194,8 @@ export const ADMIN_AREAS = Object.freeze(
       section: 'administration',
       guide: 'activity-history',
     },
-    {
-      // The user menu's "Sign-in code settings" (§9.1). In no section. There is no
-      // self-service name or password change (§15 has no reset flow; an admin sends a
-      // new sign-up link).
-      key: 'account',
-      label: 'Your account',
-      href: '/admin/account',
-      capability: 'admin.home',
-      section: null,
-      guide: 'your-account',
-      soon: 'See your sign-in code app and recovery codes, and sign out of other devices.',
-    },
+    // Your account moved into Settings (brief §2.11): /admin/account answers 301 to
+    // /admin/settings (src/admin/redirects/settings.js), so it has no area of its own.
   ].map(({ capability, capabilities, aliases = [], ...a }) =>
     Object.freeze({ ...a, capabilities: Object.freeze(capabilities ?? [capability]), aliases: Object.freeze(aliases) }),
   ),

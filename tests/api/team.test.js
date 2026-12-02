@@ -1,7 +1,10 @@
-// Admin → Team (§9.11) and Your account (§9.1): who may open them (§4), the MFA
-// re-check before invites, role changes and MFA resets (§15), the invite email and its
-// link (§13), "Sign out all devices" for a lost phone (§10.10), and an audit row for
-// every change (§15). Everyone signs in through the real pages, MFA included.
+// Admin → Team → People (brief §2.6, §9.11): who may open it (§4), the list (name,
+// role, projects, last active), the person panel, Invite someone (Field staff, Admin,
+// View only), Change role, Edit details, the MFA re-check before invites, role changes
+// and MFA resets (§15), the invite email and its link (§13), "Sign out all devices" for
+// a lost phone (§10.10), and an audit row for every change (§15). Everyone signs in
+// through the real pages, MFA included. Your account moved to Settings
+// (settings-account.test.js); Field app help has field-help.test.js.
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -79,101 +82,146 @@ describe('who can open Team', () => {
     test(`${roles} gets 403 on the list and on every change`, async () => {
       const { a } = await person(roles);
       await a.get('/admin/team').expect(403);
-      await a.get('/admin/team/invite').expect(403);
-      const page = await a.get('/admin/account').expect(200);
+      await a.get('/admin/team/help').expect(403);
+      await a.get(`/admin/team/${admin.user.id}/panel`).expect(403);
+      const page = await a.get('/admin/settings').expect(200);
       const res = await a.post(`/admin/team/${admin.user.id}/disable`).type('form').send({ _csrf: csrfFrom(page.text) });
       assert.equal(res.status, 403);
       assert.equal((await db('users').where({ id: admin.user.id }).first()).status, 'active');
     });
   }
 
-  test('a field-only account cannot open Team or Your account (§21.1 4)', async () => {
+  test('a field-only account cannot open Team or Settings (§21.1 4)', async () => {
     const { a } = await person(['field']);
     await a.get('/admin/team').expect(403);
-    await a.get('/admin/account').expect(403);
+    await a.get('/admin/settings').expect(403);
   });
 
-  test('admins see everyone with roles, status, last sign-in and MFA', async () => {
-    const other = await createUser({ roles: ['editor', 'field'], displayName: 'Mele Editor', mfa: false });
+  test('admins see everyone: name, role (in the Team’s words), projects and last active', async () => {
+    const other = await createUser({ roles: ['viewer', 'field'], displayName: 'Mele Viewer', mfa: false });
+    const editor = await createUser({ roles: ['editor'], displayName: 'Eli Editor' });
+    const worker = await createUser({ roles: ['field'], displayName: 'John Kiko', mfa: false });
+    const project = await db('projects').orderBy('id').first('id', 'name');
+    if (project) await db('project_assignments').insert({ project_id: project.id, user_id: worker.id }).onConflict().ignore();
+    await db('users').where({ id: worker.id }).update({ last_seen_at: db.fn.now(), last_seen_app: 'field' });
     const res = await admin.a.get('/admin/team').expect(200);
-    assert.match(res.text, /Mele Editor/);
-    assert.match(res.text, /Editor and Field staff/);
-    assert.match(res.text, /Not set up yet/);
-    assert.match(res.text, new RegExp(`/admin/team/${other.id}/roles`));
-    assert.match(res.text, new RegExp(`/admin/team/${other.id}/sign-out`));
-    // The signed-in admin's own row links to Your account, not to actions on itself.
-    assert.doesNotMatch(res.text, new RegExp(`/admin/team/${admin.user.id}/(disable|sign-out|reset-mfa)`));
-    // DECISIONS §62: no tip banner; the screen's guide topic is one click away.
-    assert.doesNotMatch(res.text, /class="admin-tip"/);
-    assert.match(res.text, /href="\/admin\/guide#adding-a-team-member">Help with this screen</);
+    const row = (id) => new RegExp(`<tr data-person-id="${id}"[\\s\\S]*?</tr>`).exec(res.text)?.[0] ?? '';
+    assert.match(row(other.id), /Mele Viewer/);
+    assert.match(row(other.id), /View only \+ field app/);
+    assert.match(row(other.id), /<td>All<\/td>/);
+    assert.match(row(editor.id), /Website editor/);
+    assert.match(row(worker.id), /Field staff/);
+    assert.match(row(worker.id), new RegExp(`<td>${project ? 1 : 'None'}</td>`));
+    assert.match(row(worker.id), /Now|Today, \d{2}:\d{2}/);
+    assert.match(row(other.id), new RegExp(`href="/admin/team\\?person=${other.id}#person" data-panel-link data-panel-src="/admin/team/${other.id}/panel"`));
+    assert.match(res.text, /id="invite"[\s\S]*?Invite someone/);
+    for (const label of ['Field staff', 'Admin', 'View only']) assert.match(res.text, new RegExp(`name="role" value="[a-z]+"[^>]*>\\s*${label}`));
+    assert.doesNotMatch(res.text, /name="role" value="editor"/, 'Website editor is not offered when inviting');
+    assert.match(res.text, /class="tabs__tab" href="\/admin\/team" aria-current="page">People</);
+    assert.match(res.text, /href="\/admin\/team\/help">Field app help/);
     assert.equal(res.headers['cache-control'], 'private, no-store');
+  });
+
+  test('a person’s panel: email, phone, role, projects, last activity, sign-in set-up, entries sent', async () => {
+    const worker = await createUser({ roles: ['field'], displayName: 'Mary Tega', mfa: false });
+    await db('users').where({ id: worker.id }).update({ phone: '+677 745 1123', last_seen_at: db.fn.now(), last_seen_app: 'field' });
+    const res = await admin.a.get(`/admin/team?person=${worker.id}`).expect(200);
+    const panel = /<section class="detail-panel team-panel" id="person"[\s\S]*?<\/section>/.exec(res.text)[0];
+    assert.match(panel, /<h2 id="person-title"[^>]*>Mary Tega</);
+    assert.match(panel, new RegExp(`mailto:${worker.email}`));
+    assert.match(panel, /href="tel:\+6777451123">\+677 745 1123</);
+    assert.match(panel, /Field staff/);
+    assert.match(panel, /Not needed \(field staff\)/);
+    assert.match(panel, /\(field app\)/);
+    assert.match(panel, /Entries sent<\/dt><dd>None yet/);
+    assert.match(panel, new RegExp(`href="/admin/team/${worker.id}/roles">Change role`));
+    assert.match(panel, new RegExp(`href="/admin/team/${worker.id}/new-link">Send new invite`));
+    assert.match(panel, new RegExp(`href="/admin/team/${worker.id}/disable">Deactivate`));
+    assert.match(res.text, new RegExp(`data-person-id="${worker.id}" class="is-selected"`));
+
+    const frag = await admin.a.get(`/admin/team/${worker.id}/panel`).expect(200);
+    assert.doesNotMatch(frag.text, /<html/);
+    assert.match(frag.text, /id="person-title"/);
+    assert.match(frag.headers['cache-control'], /no-store/);
+    await admin.a.get('/admin/team/99999999/panel').expect(404);
+    const missing = await admin.a.get('/admin/team?person=99999999').expect(200);
+    assert.match(missing.text, /That person was not found\./);
+
+    // Your own panel has no buttons, only the way to Settings.
+    const own = await admin.a.get(`/admin/team?person=${admin.user.id}`).expect(200);
+    assert.match(own.text, /This is you\. Change your details in <a href="\/admin\/settings">/);
+    assert.doesNotMatch(own.text, new RegExp(`/admin/team/${admin.user.id}/(disable|sign-out|reset-mfa|roles)`));
   });
 });
 
 describe('inviting', () => {
   test('sends the staff invite with a working 7-day link, and audits it', async () => {
     const to = newAddress();
-    const form = await admin.a.get('/admin/team/invite').expect(200);
+    const form = await admin.a.get('/admin/team').expect(200);
     const res = await admin.a
       .post('/admin/team/invite')
       .type('form')
-      .send(`_csrf=${encodeURIComponent(csrfFrom(form.text))}&email=${encodeURIComponent(to.toUpperCase())}&roles=editor&roles=field`)
+      .send(`_csrf=${encodeURIComponent(csrfFrom(form.text))}&email=${encodeURIComponent(to.toUpperCase())}&role=viewer`)
       .expect(303);
-    assert.equal(res.headers.location, '/admin/team');
-
     const user = await db('users').where({ email: to }).first();
+    assert.equal(res.headers.location, `/admin/team?person=${user.id}#person`);
     assert.equal(user.status, 'invited');
     const invite = await db('invites').where({ email: to }).first();
     const days = (invite.expires_at - invite.created_at) / 86_400_000;
     assert.ok(Math.abs(days - 7) < 0.01, `link lasts 7 days (got ${days})`);
     const roles = await db('invite_roles as ir').join('roles as r', 'r.id', 'ir.role_id').where('ir.invite_id', invite.id).pluck('r.key');
-    assert.deepEqual(roles.sort(), ['editor', 'field']);
+    assert.deepEqual(roles.sort(), ['viewer']);
 
     const log = await db('email_log').where({ related_type: 'invite', related_id: String(invite.id) }).first();
     assert.deepEqual([log.template_key, log.status, log.to_email], ['staff_invite', 'sent', to]);
     const msg = sent.at(-1);
-    assert.match(msg.Content.Simple.Body.Text.Data, /as: Editor and Field staff/);
+    assert.match(msg.Content.Simple.Body.Text.Data, /as: View only/);
     assert.match(msg.Content.Simple.Body.Text.Data, new RegExp(admin.user.displayName));
 
     // The link in the email is one the sign-up page accepts.
     await request.get(lastInviteLink(to)).expect(200);
     assert.equal((await auditRows('user.invite', user.id)).length, 1);
 
-    const list = await admin.a.get('/admin/team').expect(200);
+    const list = await admin.a.get(`/admin/team?person=${user.id}`).expect(200);
     assert.match(list.text, new RegExp(`Email sent to ${to}`), 'flash says what happened');
-    assert.match(list.text, /Invited as Editor and Field staff/);
-    assert.match(list.text, /Link works until/);
+    assert.match(list.text, /Invited as View only · link works until/);
+    const [row] = await auditRows('user.invite', user.id);
+    assert.deepEqual(row.after.roles, ['viewer']);
   });
 
   test('explains problems in plain words and keeps what was typed', async () => {
-    const form = await admin.a.get('/admin/team/invite').expect(200);
+    const form = await admin.a.get('/admin/team').expect(200);
     const csrf = csrfFrom(form.text);
-    const noRoles = await admin.a.post('/admin/team/invite').type('form').send({ _csrf: csrf, email: 'someone@solomonriseandcare.org' }).expect(422);
-    assert.match(noRoles.text, /Choose at least one role\./);
-    assert.match(noRoles.text, /value="someone@solomonriseandcare.org"/);
-    const badEmail = await admin.a.post('/admin/team/invite').type('form').send({ _csrf: csrf, email: 'not an email', roles: 'viewer' }).expect(422);
+    const noRole = await admin.a.post('/admin/team/invite').type('form').send({ _csrf: csrf, email: 'someone@solomonriseandcare.org' }).expect(422);
+    assert.match(noRole.text, /Choose what they will be\./);
+    assert.match(noRole.text, /value="someone@solomonriseandcare.org"/);
+    const badEmail = await admin.a.post('/admin/team/invite').type('form').send({ _csrf: csrf, email: 'not an email', role: 'viewer' }).expect(422);
     assert.match(badEmail.text, /Enter a full email address/);
-    const badRole = await admin.a.post('/admin/team/invite').type('form').send({ _csrf: csrf, email: newAddress(), roles: 'owner' }).expect(422);
-    assert.match(badRole.text, /Choose roles from the list/);
-    const existing = await admin.a.post('/admin/team/invite').type('form').send({ _csrf: csrf, email: admin.user.email, roles: 'viewer' }).expect(422);
+    for (const role of ['owner', 'editor']) {
+      const badRole = await admin.a.post('/admin/team/invite').type('form').send({ _csrf: csrf, email: newAddress(), role }).expect(422);
+      assert.match(badRole.text, /Choose what they will be\./, `${role} is not offered`);
+    }
+    const existing = await admin.a.post('/admin/team/invite').type('form').send({ _csrf: csrf, email: admin.user.email, role: 'viewer' }).expect(422);
     assert.match(existing.text, /already has an account/);
+    // The old invite page answers 301 to the card.
+    const old = await admin.a.get('/admin/team/invite').expect(301);
+    assert.equal(old.headers.location, '/admin/team#invite');
   });
 
-  test('needs a recent MFA check (§15), then returns to the form', async () => {
+  test('needs a recent MFA check (§15)', async () => {
     const { user, a } = await person(['admin']);
+    const page = await a.get('/admin/team').expect(200);
     await staleMfa(user.id);
-    const res = await a.get('/admin/team/invite').expect(303);
-    assert.equal(res.headers.location, '/mfa?next=%2Fadmin%2Fteam%2Finvite');
-    const mfa = await a.get('/mfa').expect(200);
-    const back = await a.post('/mfa').type('form').send({ _csrf: csrfFrom(mfa.text), code: await freshTotp(user.mfaSecret), next: '/admin/team/invite' }).expect(303);
-    assert.equal(back.headers.location, '/admin/team/invite');
-    await a.get('/admin/team/invite').expect(200);
+    const to = newAddress();
+    const res = await a.post('/admin/team/invite').type('form').send({ _csrf: csrfFrom(page.text), email: to, role: 'field' }).expect(303);
+    assert.match(res.headers.location, /^\/mfa\?next=/);
+    assert.equal(await db('users').where({ email: to }).first(), undefined, 'nobody was invited');
   });
 
   test('sending again replaces the link; withdrawing ends it', async () => {
     const to = newAddress();
-    const form = await admin.a.get('/admin/team/invite').expect(200);
-    await admin.a.post('/admin/team/invite').type('form').send({ _csrf: csrfFrom(form.text), email: to, roles: 'viewer' }).expect(303);
+    const form = await admin.a.get('/admin/team').expect(200);
+    await admin.a.post('/admin/team/invite').type('form').send({ _csrf: csrfFrom(form.text), email: to, role: 'viewer' }).expect(303);
     const first = lastInviteLink(to);
     const { id } = await db('users').where({ email: to }).first('id');
 
@@ -188,36 +236,64 @@ describe('inviting', () => {
     assert.equal(withdrawn.status, 303);
     await request.get(second).expect(410);
     assert.equal((await auditRows('user.invite_withdraw', id)).length, 1);
-    const list = await admin.a.get('/admin/team').expect(200);
+    const list = await admin.a.get(`/admin/team?person=${id}`).expect(200);
     assert.match(list.text, /Link expired or withdrawn/);
   });
 });
 
-describe('roles', () => {
-  test('grants and revokes, one audit row per role (§5.2 user.role_grant / user.role_revoke)', async () => {
-    const target = await createUser({ roles: ['viewer'] });
+describe('Change role', () => {
+  test('field staff, admin, view only; view only may also work in the field app; one audit row per role', async () => {
+    const target = await createUser({ roles: ['field'] });
     const page = await admin.a.get(`/admin/team/${target.id}/roles`).expect(200);
-    assert.match(page.text, /name="roles" value="viewer"[^>]*checked/);
-    await admin.a
-      .post(`/admin/team/${target.id}/roles`)
-      .type('form')
-      .send(`_csrf=${encodeURIComponent(csrfFrom(page.text))}&roles=editor&roles=field`)
-      .expect(303);
+    assert.match(page.text, /name="role" value="field"[^>]*checked/);
+    assert.doesNotMatch(page.text, /name="role" value="editor"/, 'Website editor only for someone who has it');
+    await admin.a.post(`/admin/team/${target.id}/roles`).type('form').send({ _csrf: csrfFrom(page.text), role: 'viewer', alsoField: '1' }).expect(303).expect('Location', `/admin/team?person=${target.id}#person`);
+    const now = await db('user_roles as ur').join('roles as r', 'r.id', 'ur.role_id').where('ur.user_id', target.id).pluck('r.key');
+    assert.deepEqual(now.sort(), ['field', 'viewer']);
+    assert.equal((await auditRows('user.role_grant', target.id)).length, 1);
+    const again = await admin.a.get(`/admin/team/${target.id}/roles`).expect(200);
+    assert.match(again.text, /name="role" value="viewer"[^>]*checked/);
+    assert.match(again.text, /name="alsoField" value="1" checked/);
+    await admin.a.post(`/admin/team/${target.id}/roles`).type('form').send({ _csrf: csrfFrom(page.text), role: 'admin' }).expect(303);
+    const after = await db('user_roles as ur').join('roles as r', 'r.id', 'ur.role_id').where('ur.user_id', target.id).pluck('r.key');
+    assert.deepEqual(after, ['admin']);
+    const revoke = await auditRows('user.role_revoke', target.id);
+    assert.equal(revoke.length, 2);
+    assert.equal(revoke[0].actor_user_id, admin.user.id);
+  });
+
+  test('an editor keeps Website editor on offer; a role not offered is refused', async () => {
+    const target = await createUser({ roles: ['editor'] });
+    const page = await admin.a.get(`/admin/team/${target.id}/roles`).expect(200);
+    assert.match(page.text, /name="role" value="editor"[^>]*checked/);
+    await admin.a.post(`/admin/team/${target.id}/roles`).type('form').send({ _csrf: csrfFrom(page.text), role: 'editor', alsoField: '1' }).expect(303);
     const now = await db('user_roles as ur').join('roles as r', 'r.id', 'ur.role_id').where('ur.user_id', target.id).pluck('r.key');
     assert.deepEqual(now.sort(), ['editor', 'field']);
-    assert.equal((await auditRows('user.role_grant', target.id)).length, 2);
-    const revoke = await auditRows('user.role_revoke', target.id);
-    assert.equal(revoke.length, 1);
-    assert.equal(revoke[0].actor_user_id, admin.user.id);
-    assert.equal(revoke[0].after.role, 'viewer');
+    const other = await createUser({ roles: ['viewer'] });
+    await admin.a.post(`/admin/team/${other.id}/roles`).type('form').send({ _csrf: csrfFrom(page.text), role: 'editor' }).expect(422);
+  });
+
+  test('someone invited gets the invite again with the new role', async () => {
+    const to = newAddress();
+    const form = await admin.a.get('/admin/team').expect(200);
+    await admin.a.post('/admin/team/invite').type('form').send({ _csrf: csrfFrom(form.text), email: to, role: 'field' }).expect(303);
+    const { id } = await db('users').where({ email: to }).first('id');
+    const first = lastInviteLink(to);
+    const page = await admin.a.get(`/admin/team/${id}/roles`).expect(200);
+    assert.match(page.text, /saving sends them the invite again/);
+    await admin.a.post(`/admin/team/${id}/roles`).type('form').send({ _csrf: csrfFrom(page.text), role: 'admin' }).expect(303);
+    assert.notEqual(lastInviteLink(to), first);
+    const invite = await db('invites').where({ email: to }).orderBy('id', 'desc').first('id');
+    const roles = await db('invite_roles as ir').join('roles as r', 'r.id', 'ir.role_id').where('ir.invite_id', invite.id).pluck('r.key');
+    assert.deepEqual(roles, ['admin']);
   });
 
   test('a change takes effect on the person’s next click', async () => {
     const { user, a } = await person(['editor']);
-    await a.get('/admin/account').expect(200);
+    await a.get('/admin/settings').expect(200);
     const page = await admin.a.get(`/admin/team/${user.id}/roles`).expect(200);
-    await admin.a.post(`/admin/team/${user.id}/roles`).type('form').send({ _csrf: csrfFrom(page.text), roles: 'field' }).expect(303);
-    await a.get('/admin/account').expect(403);
+    await admin.a.post(`/admin/team/${user.id}/roles`).type('form').send({ _csrf: csrfFrom(page.text), role: 'field' }).expect(303);
+    await a.get('/admin/settings').expect(403);
   });
 
   test('needs a recent MFA check (§15)', async () => {
@@ -225,7 +301,7 @@ describe('roles', () => {
     const target = await createUser({ roles: ['viewer'] });
     const page = await a.get(`/admin/team/${target.id}/roles`).expect(200);
     await staleMfa(user.id);
-    const res = await a.post(`/admin/team/${target.id}/roles`).type('form').send({ _csrf: csrfFrom(page.text), roles: 'admin' }).expect(303);
+    const res = await a.post(`/admin/team/${target.id}/roles`).type('form').send({ _csrf: csrfFrom(page.text), role: 'admin' }).expect(303);
     assert.match(res.headers.location, /^\/mfa\?next=/);
     const roles = await db('user_roles as ur').join('roles as r', 'r.id', 'ur.role_id').where('ur.user_id', target.id).pluck('r.key');
     assert.deepEqual(roles, ['viewer'], 'nothing changed');
@@ -233,10 +309,34 @@ describe('roles', () => {
 
   test('an admin cannot remove their own admin role', async () => {
     const page = await admin.a.get(`/admin/team/${admin.user.id}/roles`).expect(200);
-    const res = await admin.a.post(`/admin/team/${admin.user.id}/roles`).type('form').send({ _csrf: csrfFrom(page.text), roles: 'editor' }).expect(422);
+    const res = await admin.a.post(`/admin/team/${admin.user.id}/roles`).type('form').send({ _csrf: csrfFrom(page.text), role: 'viewer' }).expect(422);
     assert.match(res.text, /can&#39;t remove your own Admin role/);
     const roles = await db('user_roles as ur').join('roles as r', 'r.id', 'ur.role_id').where('ur.user_id', admin.user.id).pluck('r.key');
     assert.deepEqual(roles, ['admin']);
+  });
+});
+
+describe('Edit details', () => {
+  test('name, email and phone; the email change is audited with before and after, the phone never', async () => {
+    const target = await createUser({ roles: ['field'], displayName: 'Peter Sale' });
+    const page = await admin.a.get(`/admin/team/${target.id}/details`).expect(200);
+    const to = newAddress();
+    await admin.a.post(`/admin/team/${target.id}/details`).type('form').send({ _csrf: csrfFrom(page.text), displayName: 'Peter Sale Jr', email: to, phone: '+677 123 4567' }).expect(303).expect('Location', `/admin/team?person=${target.id}#person`);
+    const row = await db('users').where({ id: target.id }).first();
+    assert.deepEqual([row.display_name, row.email, row.phone], ['Peter Sale Jr', to, '+677 123 4567']);
+    const [a] = await auditRows('user.update', target.id);
+    assert.deepEqual(a.before, { displayName: 'Peter Sale', email: target.email });
+    assert.equal(a.after.email, to);
+    assert.deepEqual(a.after.changed.sort(), ['display_name', 'email', 'phone']);
+    assert.ok(!JSON.stringify(a).includes('123 4567'), 'the phone number is not in the log');
+
+    const taken = await admin.a.post(`/admin/team/${target.id}/details`).type('form').send({ _csrf: csrfFrom(page.text), displayName: 'Peter', email: admin.user.email, phone: '' }).expect(409);
+    assert.match(taken.text, /Someone else already signs in with that email address\./);
+    const badPhone = await admin.a.post(`/admin/team/${target.id}/details`).type('form').send({ _csrf: csrfFrom(page.text), displayName: 'Peter', email: to, phone: 'call me' }).expect(422);
+    assert.match(badPhone.text, /Use digits, spaces and \+ \( \) - only/);
+    // Your own details are in Settings.
+    const own = await admin.a.get(`/admin/team/${admin.user.id}/details`).expect(303);
+    assert.equal(own.headers.location, '/admin/settings');
   });
 });
 
@@ -255,15 +355,16 @@ describe('lost phone, disable, reset MFA', () => {
     assert.equal(row.actor_user_id, admin.user.id);
   });
 
-  test('Disable signs them out and stops sign-in; Enable lets them back', async () => {
+  test('Deactivate signs them out and stops sign-in; Reactivate lets them back', async () => {
     const { user, a } = await person(['editor']);
     await confirm(admin.a, `/admin/team/${user.id}/disable`);
     assert.equal((await db('users').where({ id: user.id }).first()).status, 'disabled');
     assert.equal((await a.get('/api/auth/session').expect(200)).body.user, null);
     assert.equal((await auditRows('user.disable', user.id)).length, 1);
 
-    const list = await admin.a.get('/admin/team').expect(200);
-    assert.match(list.text, new RegExp(`/admin/team/${user.id}/enable`));
+    const list = await admin.a.get(`/admin/team?person=${user.id}`).expect(200);
+    assert.match(list.text, new RegExp(`/admin/team/${user.id}/enable">Reactivate`));
+    assert.match(list.text, new RegExp(`data-person-id="${user.id}" class="is-muted`));
     await confirm(admin.a, `/admin/team/${user.id}/enable`);
     assert.equal((await db('users').where({ id: user.id }).first()).status, 'active');
     assert.equal((await auditRows('user.enable', user.id)).length, 1);
@@ -293,14 +394,14 @@ describe('lost phone, disable, reset MFA', () => {
     assert.equal((await db('users').where({ id: user.id }).first()).status, 'active', 'still active until they use it');
   });
 
-  test('a disabled account is not offered a new sign-up link: only Enable turns it back on', async () => {
+  test('a deactivated account is not offered a new invite: only Reactivate turns it back on', async () => {
     const { user } = await person(['editor'], { email: newAddress() });
     await confirm(admin.a, `/admin/team/${user.id}/disable`);
-    const list = await admin.a.get('/admin/team').expect(200);
+    const list = await admin.a.get(`/admin/team?person=${user.id}`).expect(200);
     assert.doesNotMatch(list.text, new RegExp(`/admin/team/${user.id}/new-link`));
-    assert.equal((await admin.a.get(`/admin/team/${user.id}/new-link`).expect(303)).headers.location, '/admin/team');
+    assert.equal((await admin.a.get(`/admin/team/${user.id}/new-link`).expect(303)).headers.location, `/admin/team?person=${user.id}#person`);
 
-    const page = await admin.a.get('/admin/account').expect(200);
+    const page = await admin.a.get('/admin/settings').expect(200);
     await admin.a.post(`/admin/team/${user.id}/new-link`).type('form').send({ _csrf: csrfFrom(page.text) }).expect(303);
     assert.equal(await db('invites').where({ email: user.email }).first(), undefined, 'no link was made');
     assert.equal((await db('users').where({ id: user.id }).first()).status, 'disabled');
@@ -320,12 +421,12 @@ describe('lost phone, disable, reset MFA', () => {
   });
 
   test('the Team screen never acts on your own account', async () => {
-    const page = await admin.a.get('/admin/account').expect(200);
+    const page = await admin.a.get('/admin/settings').expect(200);
     const res = await admin.a.post(`/admin/team/${admin.user.id}/disable`).type('form').send({ _csrf: csrfFrom(page.text) }).expect(303);
     assert.equal(res.headers.location, '/admin/team');
     assert.equal((await db('users').where({ id: admin.user.id }).first()).status, 'active');
     const list = await admin.a.get('/admin/team').expect(200);
-    assert.match(list.text, /use Your account instead/);
+    assert.match(list.text, /use Settings → Your account instead/);
   });
 
   test('changes without the CSRF token are refused (§15)', async () => {
@@ -338,58 +439,5 @@ describe('lost phone, disable, reset MFA', () => {
   test('unknown people are a 404', async () => {
     await admin.a.get('/admin/team/999999/sign-out').expect(404);
     await admin.a.get('/admin/team/abc/roles').expect(404);
-  });
-});
-
-describe('Your account', () => {
-  test('shows roles, recovery codes left and devices, with sign-out controls', async () => {
-    const { a } = await person(['editor', 'viewer']);
-    const res = await a.get('/admin/account').expect(200);
-    assert.match(res.text, /Editor, Viewer/);
-    assert.match(res.text, /signed in only here/);
-    assert.match(res.text, /action="\/logout"/);
-    assert.match(res.text, /href="\/admin\/account\/sign-out-everywhere"/);
-    assert.match(res.text, /href="\/admin\/guide#your-account">Help with this screen</);
-  });
-
-  test('Make new recovery codes: MFA re-check, 10 new codes shown once, old ones stop working', async () => {
-    const { user, a } = await person(['viewer'], { mfa: false }); // enrols at sign-in, so it has codes
-    assert.equal(user.recoveryCodes.length, 10);
-    const oldCode = user.recoveryCodes[0];
-
-    await staleMfa(user.id);
-    await a.get('/admin/account/recovery-codes').expect(303);
-    const mfa = await a.get('/mfa').expect(200);
-    await a.post('/mfa').type('form').send({ _csrf: csrfFrom(mfa.text), code: await freshTotp(user.mfaSecret) }).expect(303);
-
-    const done = await confirm(a, '/admin/account/recovery-codes');
-    assert.equal(done.status, 200);
-    assert.equal(done.headers['cache-control'], 'private, no-store');
-    const codes = [...done.text.matchAll(/<li><code>([A-Z0-9-]+)<\/code><\/li>/g)].map((m) => m[1]);
-    assert.equal(codes.length, 10);
-    assert.ok(!codes.includes(oldCode));
-    assert.equal((await auditRows('mfa.recovery_regenerate', user.id)).length, 1);
-
-    // A new code works at sign-in and an old one does not.
-    const phone = agent();
-    const login = await phone.get('/login').expect(200);
-    await phone.post('/login').type('form').send({ _csrf: csrfFrom(login.text), email: user.email, password: user.password }).expect(303);
-    const rec = await phone.get('/mfa/recovery').expect(200);
-    await phone.post('/mfa/recovery').type('form').send({ _csrf: csrfFrom(rec.text), code: oldCode }).expect(401);
-    const ok = await phone.post('/mfa/recovery').type('form').send({ _csrf: csrfFrom(rec.text), code: codes[0] });
-    assert.ok([200, 303].includes(ok.status), `new code accepted (got ${ok.status})`);
-    assert.ok((await phone.get('/api/auth/session').expect(200)).body.user);
-  });
-
-  test('Sign out everywhere ends this and every other session', async () => {
-    const { user, a } = await person(['editor']);
-    const other = agent();
-    await signIn(other, user);
-    const res = await confirm(a, '/admin/account/sign-out-everywhere');
-    assert.equal(res.status, 303);
-    assert.equal(res.headers.location, '/login?signed_out=1');
-    for (const device of [a, other]) assert.equal((await device.get('/api/auth/session').expect(200)).body.user, null);
-    const left = await db('session').whereRaw(`sess ->> 'userId' = ?`, [String(user.id)]).count({ n: '*' }).first();
-    assert.equal(left.n, 0);
   });
 });

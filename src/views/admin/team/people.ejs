@@ -1,0 +1,61 @@
+<%#
+  Admin → Team → People (brief §2.6, prototype #a-team): everyone who can sign in (name,
+  role, projects, last active), the chosen person's panel beside the list (after it on
+  phones; ?person=<id>#person), and the Invite someone card. Rows are links, so all of
+  it works without JavaScript; split-panel.js swaps the panel in place when it can.
+  Locals: tabs, rows [{id, name, email, initials, status, roleText, projectsText,
+  lastActiveText, panelHref, selected, isSelf}], panel, panelMissing, invite, choices,
+  inviteDays.
+%>
+<header class="page-header">
+  <h1 class="page-header__title">Team</h1>
+  <%- include('../_tabs', { label: 'Team', tabs }) %>
+</header>
+
+<div class="split team-split">
+  <div class="split__list team-main">
+    <div class="table-wrap">
+      <table class="table team-table">
+        <caption class="visually-hidden">Everyone who can sign in. Choose a name to see their details beside the list.</caption>
+        <thead>
+          <tr>
+            <th scope="col">Name</th>
+            <th scope="col">Role</th>
+            <th scope="col">Projects</th>
+            <th scope="col">Last active</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% for (const r of rows) { %>
+          <tr data-person-id="<%= r.id %>" class="<%= [r.status === 'disabled' ? 'is-muted' : '', r.selected ? 'is-selected' : ''].filter(Boolean).join(' ') %>">
+            <th scope="row">
+              <span class="team-name">
+                <span class="avatar avatar--team" aria-hidden="true"><%= r.initials %></span>
+                <a class="table__row-link" href="<%= r.panelHref %>" data-panel-link data-panel-src="/admin/team/<%= r.id %>/panel"<% if (r.selected) { %> aria-current="true"<% } %>><%= r.name %></a>
+                <% if (r.isSelf) { %><span class="badge">You</span><% } %>
+                <% if (r.status === 'invited') { %><span class="badge badge--waiting">Invited</span><% } else if (r.status === 'disabled') { %><span class="badge badge--off">Deactivated</span><% } %>
+              </span>
+            </th>
+            <td><%= r.roleText %></td>
+            <td><%= r.projectsText %></td>
+            <td class="nowrap"><%= r.lastActiveText %></td>
+          </tr>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+    <section class="detail-panel team-panel" id="person" data-panel aria-labelledby="person-title" tabindex="-1">
+      <% if (panel) { %>
+      <%- include('_person', { panel }) %>
+      <% } else { %>
+      <h2 id="person-title" class="visually-hidden">Person</h2>
+      <p class="muted"><%= panelMissing ? 'That person was not found.' : 'Choose someone to see their details.' %></p>
+      <% } %>
+    </section>
+  </div>
+  <div class="split__detail team-side">
+    <%- include('_invite-card', { invite, choices, inviteDays }) %>
+  </div>
+</div>
+<script type="module" src="<%= asset('/js/admin/split-panel.js') %>"></script>
+<script type="module" src="<%= asset('/js/admin/team.js') %>"></script>

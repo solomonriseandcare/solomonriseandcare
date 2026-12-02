@@ -1,0 +1,28 @@
+<%#
+  "They will be": the role radios of Invite someone and Change role (brief §2.6), as
+  chips. Field staff, Admin, View only (and Website editor only for someone who already
+  holds it); View only and Website editor may also work in the field app.
+  Locals: idPrefix, choices [{value, label, help}], selected {role, alsoField},
+  error, withAlsoField (Change role only).
+%>
+<fieldset class="fieldset team-roles" data-role-choice<% if (error) { %> aria-describedby="<%= idPrefix %>-role-error"<% } %>>
+  <legend class="fieldset__legend">They will be</legend>
+  <div class="chips team-role-chips">
+    <% for (const c of choices) { %>
+    <label class="chip team-role-chip" for="<%= idPrefix %>-role-<%= c.value %>">
+      <input class="chip__input" type="radio" id="<%= idPrefix %>-role-<%= c.value %>" name="role" value="<%= c.value %>" aria-describedby="<%= idPrefix %>-role-<%= c.value %>-help"<% if (selected.role === c.value) { %> checked<% } %>>
+      <%= c.label %>
+    </label>
+    <% } %>
+  </div>
+  <ul class="team-role-help muted">
+    <% for (const c of choices) { %><li id="<%= idPrefix %>-role-<%= c.value %>-help"><strong><%= c.label %>:</strong> <%= c.help %></li><% } %>
+  </ul>
+  <% if (locals.withAlsoField) { %>
+  <div class="check team-also-field" data-also-field<% if (!['viewer', 'editor'].includes(selected.role)) { %> hidden<% } %>>
+    <input type="checkbox" id="<%= idPrefix %>-also-field" name="alsoField" value="1"<% if (selected.alsoField) { %> checked<% } %>>
+    <label for="<%= idPrefix %>-also-field">Also works in the field app</label>
+  </div>
+  <% } %>
+  <% if (error) { %><p class="field__error" id="<%= idPrefix %>-role-error"><%= error %></p><% } %>
+</fieldset>

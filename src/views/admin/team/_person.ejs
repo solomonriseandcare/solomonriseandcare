@@ -1,0 +1,43 @@
+<%#
+  One person in Team → People's panel (brief §2.6, prototype showPerson()): email, phone,
+  role, projects, last activity, sign-in set-up and entries sent, with Change role, Send
+  new invite (also how a password is reset) and Deactivate / Reactivate; other actions
+  below. Your own account shows no buttons. Rendered inside People and alone by
+  GET /admin/team/:id/panel (split-panel.js).
+  Locals: panel (routes/admin/team.js personPanel).
+%><%
+  const p = panel;
+%>
+<div class="team-person__head">
+  <span class="avatar avatar--team team-person__avatar" aria-hidden="true"><%= p.initials %></span>
+  <div>
+    <h2 id="person-title" class="team-person__name"><%= p.name %></h2>
+    <p class="muted"><%= p.roleText %> · joined <%= p.joinedText %><% if (p.status === 'invited') { %> · <span class="badge badge--waiting">Invited</span><% } else if (p.status === 'disabled') { %> · <span class="badge badge--off">Deactivated</span><% } %></p>
+  </div>
+</div>
+<% if (p.isSelf) { %>
+<p class="notice">This is you. Change your details in <a href="/admin/settings">Settings → Your account</a>.</p>
+<% } else { %>
+<p class="button-row team-person__actions">
+  <% if (p.canChangeRole) { %><a class="button" href="/admin/team/<%= p.id %>/roles">Change role</a><% } %>
+  <% for (const a of p.mainActions) { %><a class="button<%= a.danger ? ' button--danger' : '' %>" href="<%= a.href %>"><%= a.label %></a><% } %>
+</p>
+<% } %>
+<dl class="details-list team-person__facts">
+  <dt>Email</dt><dd><a href="mailto:<%= p.email %>"><%= p.email %></a></dd>
+  <dt>Phone</dt><dd><% if (p.phone) { %><a href="tel:<%= p.phone.replace(/[^0-9+]/g, '') %>"><%= p.phone %></a><% } else { %><span class="muted">Not given</span><% } %></dd>
+  <dt>Role</dt><dd><%= p.roleText %></dd>
+  <dt>Projects</dt>
+  <dd><% if (!p.fieldOnly) { %>All projects (works in the admin)<% if (p.projects.length) { %><br><span class="muted">Field app: <% p.projects.forEach((pr, i) => { %><% if (i) { %> · <% } %><a href="/admin/projects/<%= pr.id %>"><%= pr.name %></a><% }) %></span><% } %><% } else if (p.projects.length) { %><% p.projects.forEach((pr, i) => { %><% if (i) { %> · <% } %><a href="/admin/projects/<%= pr.id %>"><%= pr.name %></a><% }) %><% } else { %>None<% } %></dd>
+  <dt>Last active</dt><dd><%= p.lastActiveText %></dd>
+  <dt>Sign-in set-up</dt><dd><%= p.signInText %><% if (p.lockedText) { %><br><span class="muted"><%= p.lockedText %></span><% } %></dd>
+  <dt>Entries sent</dt><dd><%= p.entriesText %></dd>
+  <% if (p.inviteText) { %><dt>Invite</dt><dd><%= p.inviteText %></dd><% } %>
+</dl>
+<% if (!p.isSelf && (p.canEditDetails || p.otherActions.length)) { %>
+<h3 class="team-person__more">Other actions</h3>
+<ul class="action-list">
+  <% if (p.canEditDetails && p.status !== 'invited') { %><li><a href="/admin/team/<%= p.id %>/details">Edit name, email or phone</a></li><% } %>
+  <% for (const a of p.otherActions) { %><li><a href="<%= a.href %>"<% if (a.danger) { %> class="action-list__danger"<% } %>><%= a.label %></a></li><% } %>
+</ul>
+<% } %>
