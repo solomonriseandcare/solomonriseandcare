@@ -21,15 +21,13 @@ import { HttpError } from '../../middleware/errors.js';
 import { STATUS_LABELS, getEntry, rejectEntry, resolveConflict, setPhotoDecision, staffEdit, withdrawEntry } from '../../services/reports.js';
 import { defaultMetricIds, metricCatalog, staffToday } from '../../services/checkins.js';
 import { cardForEntry } from '../../services/review.js';
-import LEGACY from '../../admin/redirects/projects-review.js';
-import { fallbackSentences, registerLegacyRows } from '../../admin/review-helpers.js';
+import { fallbackSentences } from '../../admin/review-helpers.js';
 
 const router = Router();
 const canView = requireCan('entries.view');
 const canReview = requireCan('entries.review');
 
-// Old addresses first, so /entries/:id never takes them (brief 2.13).
-registerLegacyRows(router, LEGACY.filter((r) => r.from.startsWith('/admin/entries')));
+// The old Field entries addresses answer 301 from _projects-redirects.js (brief 2.13).
 
 function render(res, view, locals) {
   return res.renderPage(`admin/entries/${view}`, locals, { layout: 'admin' });

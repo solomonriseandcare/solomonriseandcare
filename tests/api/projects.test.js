@@ -196,3 +196,53 @@ describe('field team', () => {
     assert.ok(await db('project_assignments').where({ project_id: project.id, user_id: people.field.id }).first());
   });
 });
+
+describe('old addresses (brief 2.13)', () => {
+  test('every removed Projects screen answers 301 to its new place, for any admin role', async () => {
+    const project = await create(people.editor);
+    const id = project.id;
+    const consent = '00000000-0000-4000-8000-000000000001';
+    const entry = '00000000-0000-4000-8000-000000000002';
+    const cases = [
+      ['/admin/projects/plans', '/admin/projects'],
+      ['/admin/projects/progress', '/admin/projects'],
+      ['/admin/projects/templates', '/admin/projects'],
+      ['/admin/projects/templates/rules/4', '/admin/projects'],
+      ['/admin/projects/checkins', '/admin/projects'],
+      ['/admin/projects/checkins/9/skip', '/admin/projects'],
+      [`/admin/projects/${id}/text`, `/admin/projects/${id}#basics`],
+      [`/admin/projects/${id}/plan`, `/admin/projects/${id}#checkins`],
+      [`/admin/projects/${id}/plan/rules/new`, `/admin/projects/${id}#checkins`],
+      [`/admin/projects/${id}/team`, `/admin/projects/${id}#team`],
+      [`/admin/projects/${id}/progress`, `/admin/projects/${id}#progress`],
+      [`/admin/projects/${id}/stories`, `/admin/projects/${id}#stories`],
+      ['/admin/projects/numbers', '/admin/projects/tags#indicators'],
+      ['/admin/projects/numbers/3', '/admin/projects/indicators/3'],
+      ['/admin/map', '/admin/website?page=projects'],
+      ['/admin/entries', '/admin/projects/review'],
+      [`/admin/entries?show=needs_changes&projectId=${id}`, `/admin/projects/review?status=sent_back&project=${id}`],
+      ['/admin/entries?show=approved', '/admin/projects/review?status=approved'],
+      [`/admin/entries/${entry}/needs-changes`, `/admin/entries/${entry}`],
+      ['/admin/consent', '/admin/projects/stories'],
+      ['/admin/consent/new', '/admin/projects/stories'],
+      [`/admin/consent/${consent}/photos/x/unlink`, `/admin/consent/${consent}`],
+    ];
+    for (const who of [people.admin, people.viewer]) {
+      for (const [from, to] of cases) {
+        const res = await page(who, from);
+        assert.equal(res.status, 301, `${from} answers 301`);
+        assert.equal(res.headers.location, to, `${from} → ${to}`);
+      }
+    }
+    // The pages that stayed are not redirected, and a word is never read as a project id.
+    await page(people.viewer, `/admin/projects/${id}`).expect(200);
+    await page(people.editor, '/admin/projects/new').expect(200);
+    await page(people.viewer, '/admin/projects/review').expect(200);
+    // GET only: a form posted to an old address is not sent anywhere.
+    const posted = await form(people.editor, `/admin/projects/${id}/team`, {});
+    assert.notEqual(posted.status, 301);
+    // Visitors and field accounts get what they get for any admin page.
+    assert.equal((await request.get('/admin/projects/plans')).status, 303);
+    await page(people.field, '/admin/projects/plans').expect(403);
+  });
+});

@@ -13,9 +13,9 @@ import { HttpError } from '../../middleware/errors.js';
 import db from '../../db.js';
 import { listAllStories, setStoryOnWebsite } from '../../services/stories.js';
 import { confirmFieldStory } from '../../services/reports.js';
-import { fieldStoryToConfirm, parseReviewForm, projectsAttention } from '../../services/review.js';
+import { fieldStoryToConfirm, parseReviewForm } from '../../services/review.js';
 import { staffToday } from '../../services/checkins.js';
-import { flash, formErrors, hasPageHeader, isUserFacing, projectTabs, safeBack } from '../../admin/review-helpers.js';
+import { flash, formErrors, hasPageHeader, isUserFacing, projectTabsFor, safeBack } from '../../admin/review-helpers.js';
 
 const router = Router();
 const canView = requireCan('projects.view');
@@ -34,15 +34,15 @@ const projectIdOf = (v) => (/^\d{1,15}$/.test(String(v ?? '')) ? Number(v) : nul
 
 router.get('/projects/stories', canView, async (req, res) => {
   const projectId = projectIdOf(req.query.project);
-  const [rows, counts, projects] = await Promise.all([
+  const [rows, tabs, projects] = await Promise.all([
     listAllStories({ projectId }, { user: req.user }),
-    projectsAttention(req.user),
+    projectTabsFor(req, res),
     db('projects').orderByRaw('lower(name), id').select('id', 'name'),
   ]);
   return render(res, 'stories/index', {
     title: 'Stories',
     guideAnchor: 'stories-and-business-profiles',
-    tabs: projectTabs(counts, { showReview: can(req.user, 'entries.view') }),
+    tabs,
     rows,
     projects,
     projectId,

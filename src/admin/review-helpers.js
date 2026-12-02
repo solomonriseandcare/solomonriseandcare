@@ -7,7 +7,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ZodError } from 'zod';
 import { HttpError } from '../middleware/errors.js';
-import { requireRole } from '../middleware/auth.js';
+import { can } from '../middleware/roles.js';
+import { projectsAttention } from '../services/review.js';
 
 const VIEWS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'views');
 
@@ -60,17 +61,32 @@ export function firstMessage(err, fallback = 'That did not work. Please try agai
 
 /**
  * The Projects area tabs (brief 2.3: All projects, To review (count), Stories, Tags &
- * indicators), for page-header's `tabs` local or the views' own markup.
+ * indicators), for page-header's `tabs` local or the views' own markup. countText is
+ * the whole of what a screen reader hears for the (aria-hidden) count, as the shell's
+ * page-header partial reads it, so it carries the number.
  * @param {{entries?: number, stories?: number}} counts
- * @param {{canReview?: boolean}} [opts]
+ * @param {{showReview?: boolean}} [opts]
  */
 export function projectTabs(counts = {}, { showReview = true } = {}) {
+  const entries = counts.entries || 0;
+  const stories = counts.stories || 0;
   return [
     { key: 'all', label: 'All projects', href: '/admin/projects' },
-    ...(showReview ? [{ key: 'review', label: 'To review', href: '/admin/projects/review', count: counts.entries || 0, countText: 'waiting' }] : []),
-    { key: 'stories', label: 'Stories', href: '/admin/projects/stories', count: counts.stories || 0, countText: 'to confirm' },
+    ...(showReview ? [{ key: 'review', label: 'To review', href: '/admin/projects/review', count: entries, countText: `${entries} waiting` }] : []),
+    { key: 'stories', label: 'Stories', href: '/admin/projects/stories', count: stories, countText: `${stories} to confirm` },
     { key: 'tags', label: 'Tags & indicators', href: '/admin/projects/tags' },
   ];
+}
+
+/**
+ * The tabs for this person: counts are the sidebar badge's (MASTER_PLAN §3.7: only
+ * what they can act on; viewers see none). The shell's res.locals.adminBadges wins
+ * once it is set; until then services/review.js projectsAttention (same predicates).
+ */
+export async function projectTabsFor(req, res) {
+  const b = res.locals?.adminBadges;
+  const counts = b && typeof b === 'object' ? { entries: b.entries ?? 0, stories: b.stories ?? 0 } : await projectsAttention(req.user);
+  return projectTabs(counts, { showReview: can(req.user, 'entries.view') });
 }
 
 /** What keeping a photo off the website did to the places that showed it. */
@@ -84,31 +100,3 @@ export function fallbackSentences(out) {
   }
   return parts;
 }
-
-function compile(from) {
-  // Express 5 string paths only (route-guards test): the row's own pattern.
-  return from.replace(/^\/admin/, '') || '/';
-}
-
-function fill(to, params) {
-  return to.replace(/:(\w+)/g, (_, k) => encodeURIComponent(params[k] ?? ''));
-}
-
-/**
- * Register 301 rows (MASTER_PLAN §3.2 shape) on a router mounted at /admin. Used
- * until the central redirect table is in the tree; behind the admin role guard
- * because the router is.
- * @param {import('express').Router} router
- * @param {Array<{from: string, to: string|Function, when?: Function}>} rows
- */
-export function registerLegacyRows(router, rows) {
-  for (const row of rows) {
-    router.get(compile(row.from), (req, res, next) => {
-      if (row.when && !row.when(req)) return next();
-      const to = typeof row.to === 'function' ? row.to(req) : fill(row.to, req.params);
-      return res.redirect(301, to);
-    });
-  }
-}
-
-export { requireRole };

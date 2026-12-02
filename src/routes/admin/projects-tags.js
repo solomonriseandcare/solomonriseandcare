@@ -21,9 +21,7 @@ import {
   setIndicatorOnWebsite,
   updateIndicator,
 } from '../../services/metrics.js';
-import { projectsAttention } from '../../services/review.js';
-import LEGACY from '../../admin/redirects/projects-review.js';
-import { firstMessage, flash, formErrors, hasPageHeader, isUserFacing, projectTabs, registerLegacyRows } from '../../admin/review-helpers.js';
+import { firstMessage, flash, formErrors, hasPageHeader, isUserFacing, projectTabsFor } from '../../admin/review-helpers.js';
 
 const router = Router();
 const canView = requireCan('projects.view');
@@ -34,8 +32,6 @@ const canApprove = requireCan('metrics.approve');
 const TAGS_HREF = '/admin/projects/tags';
 const INDICATORS_HREF = '/admin/projects/tags#indicators';
 
-registerLegacyRows(router, LEGACY.filter((r) => r.from.startsWith('/admin/projects/tags/')));
-
 function render(res, view, locals) {
   return res.renderPage(`admin/projects/${view}`, { hasPageHeader, ...locals }, { layout: 'admin' });
 }
@@ -43,11 +39,11 @@ function render(res, view, locals) {
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 router.get('/projects/tags', canView, async (req, res) => {
-  const [tags, indicators, counts] = await Promise.all([listTags({ includeRetired: true }), listIndicators(), projectsAttention(req.user)]);
+  const [tags, indicators, tabs] = await Promise.all([listTags({ includeRetired: true }), listIndicators(), projectTabsFor(req, res)]);
   return render(res, 'catalog/index', {
     title: 'Tags & indicators',
     guideAnchor: 'tags-and-indicators',
-    tabs: projectTabs(counts, { showReview: can(req.user, 'entries.view') }),
+    tabs,
     tags: tags.filter((t) => !t.retiredAt),
     retiredTags: tags.filter((t) => t.retiredAt),
     indicators: indicators.filter((i) => !i.retiredAt),

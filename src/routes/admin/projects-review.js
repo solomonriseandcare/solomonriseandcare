@@ -14,12 +14,12 @@ import { ZodError } from 'zod';
 import { requireCan } from '../../middleware/auth.js';
 import { can } from '../../middleware/roles.js';
 import { HttpError } from '../../middleware/errors.js';
-import { listReviewCards, parseReviewForm, projectsAttention, reviewCardsForProject, reviewEntry, REVIEW_STATUSES } from '../../services/review.js';
+import { listReviewCards, parseReviewForm, reviewCardsForProject, reviewEntry, REVIEW_STATUSES } from '../../services/review.js';
 import { sendBack } from '../../services/reports.js';
 import { consentChoiceLabel, createConsent } from '../../services/consent.js';
 import { listAllStories } from '../../services/stories.js';
 import { staffToday } from '../../services/checkins.js';
-import { fallbackSentences, firstMessage, flash, formErrors, hasPageHeader, isUserFacing, projectTabs, safeBack } from '../../admin/review-helpers.js';
+import { fallbackSentences, firstMessage, flash, formErrors, hasPageHeader, isUserFacing, projectTabsFor, safeBack } from '../../admin/review-helpers.js';
 
 const router = Router();
 const canView = requireCan('entries.view');
@@ -52,7 +52,7 @@ router.get('/projects/review', canView, async (req, res) => {
     title: 'To review',
     guideAnchor: 'approving-a-field-entry',
     // Tab counts are the badge's: only for the people who can act on them (viewers none).
-    tabs: projectTabs(await projectsAttention(req.user), { showReview: true }),
+    tabs: await projectTabsFor(req, res),
     canAddProject: can(req.user, 'projects.edit'),
     cards: list.cards,
     total: list.total,

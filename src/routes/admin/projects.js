@@ -9,7 +9,8 @@
 //
 // The removed screens (Check-in plans, Check-ins due and overdue, plan templates,
 // Progress, a project's Details/Public text/Plan/Team/Progress pages, Map & featured
-// projects) answer 301 to their new place (src/admin/redirects/projects.js).
+// projects) answer 301 to their new place (src/admin/redirects/projects.js, served by
+// _projects-redirects.js until the shell's central redirect router is in the tree).
 //
 // Every screen works without JavaScript: the page is one plain form that posts here
 // and redirects (303) with a flash; a refused Save draws the page again with the
@@ -30,10 +31,9 @@ import {
   newProjectDefaults,
   parseProjectPageForm,
   saveProjectPage,
-  waitingByProject,
 } from '../../services/projects.js';
 import { SCHEDULE_CHOICES } from '../../services/checkins.js';
-import legacyRows, { projectsLegacyLocation } from '../../admin/redirects/projects.js';
+import { projectTabsFor } from '../../admin/review-helpers.js';
 
 const router = Router();
 const canView = requireCan('projects.view');
@@ -89,60 +89,19 @@ function formErrors(err) {
   return null;
 }
 
-/**
- * The Projects tabs' counts (To review: entries waiting; Stories: field stories to
- * confirm), only for people who act on them (MASTER_PLAN §3.7: viewers see no badge).
- * The shell's badge numbers win once it sets res.locals.adminBadges.
- */
-async function tabCounts(req, res) {
-  const badges = res.locals.adminBadges;
-  if (badges && typeof badges === 'object') return { entries: badges.entries ?? 0, stories: badges.stories ?? 0 };
-  const canReview = can(req.user, 'entries.review');
-  if (!canReview) return { entries: 0, stories: 0 };
-  const totals = { entries: 0, stories: 0 };
-  for (const w of (await waitingByProject()).values()) {
-    totals.entries += w.entries;
-    totals.stories += w.stories;
-  }
-  if (!can(req.user, 'consent.manage')) totals.stories = 0;
-  return totals;
-}
-
-/** The Projects area tabs (brief 2.3), in the page-header partial's shape. */
-export function projectAreaTabs(counts = {}) {
-  return [
-    { key: 'all', label: 'All projects', href: '/admin/projects' },
-    // countText is what a screen reader hears for the (visually shown, aria-hidden)
-    // count, as the shell's page-header partial reads it.
-    { key: 'review', label: 'To review', href: '/admin/projects/review', count: counts.entries || 0, countText: `${counts.entries || 0} waiting` },
-    { key: 'stories', label: 'Stories', href: '/admin/projects/stories', count: counts.stories || 0, countText: `${counts.stories || 0} to confirm` },
-    { key: 'tags', label: 'Tags & indicators', href: '/admin/projects/tags' },
-  ];
-}
-
 const isProjectId = (v) => /^\d{1,15}$/.test(String(v ?? ''));
-
-// ---------------------------------------------------------------------------------
-// Old addresses (brief 2.13): 301 to the new place, registered before /projects/:id.
-
-for (const row of legacyRows) {
-  router.get(row.from.replace(/^\/admin/, ''), canView, (req, res, next) => {
-    if (row.when && !row.when(req)) return next();
-    return res.redirect(301, projectsLegacyLocation(row, req));
-  });
-}
 
 // ---------------------------------------------------------------------------------
 // All projects
 
 router.get('/projects', canView, async (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
-  const [rows, counts] = await Promise.all([listProjectsTable({ q }), tabCounts(req, res)]);
+  const [rows, tabs] = await Promise.all([listProjectsTable({ q }), projectTabsFor(req, res)]);
   return render(res, 'index', {
     title: 'Projects',
     projects: rows,
     q,
-    tabs: projectAreaTabs(counts),
+    tabs,
     currentTab: 'all',
     canEdit: can(req.user, 'projects.edit'),
     guideAnchor: 'adding-a-project',
@@ -235,7 +194,7 @@ async function renderPage(req, res, { projectId = null, body = null, errors = {}
     page.team = [...everyone.values()].filter((p) => wanted.has(p.id));
     page.candidates = [...everyone.values()].filter((p) => !wanted.has(p.id) && !p.disabled);
   }
-  const counts = await tabCounts(req, res);
+  const tabs = await projectTabsFor(req, res);
   const isNew = page.isNew;
   return render(res, isNew ? 'new' : 'show', {
     title: isNew ? 'New project' : page.project.name,
@@ -245,7 +204,7 @@ async function renderPage(req, res, { projectId = null, body = null, errors = {}
     stale,
     scheduleChoices: Object.entries(SCHEDULE_CHOICES).map(([key, c]) => ({ key, label: c.label })),
     expectedUpdatedAt: body?.expectedUpdatedAt ?? page.project.updatedAt?.toISOString?.() ?? '',
-    tabs: projectAreaTabs(counts),
+    tabs,
     readOnly: !page.can.edit,
     guideAnchor: 'adding-a-project',
   });

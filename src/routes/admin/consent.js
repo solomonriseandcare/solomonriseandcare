@@ -18,14 +18,12 @@ import { HttpError } from '../../middleware/errors.js';
 import { getSetting } from '../../services/settings.js';
 import { staffToday } from '../../services/checkins.js';
 import { getConsent, withdrawConsent } from '../../services/consent.js';
-import LEGACY from '../../admin/redirects/projects-review.js';
-import { registerLegacyRows } from '../../admin/review-helpers.js';
 
 const router = Router();
 const canManage = requireCan('consent.manage');
 
-// Old addresses first, so /consent/:id never takes "new" (brief 2.13).
-registerLegacyRows(router, LEGACY.filter((r) => r.from.startsWith('/admin/consent')));
+// The old People & consent addresses answer 301 from _projects-redirects.js, which
+// loads before this router, so /consent/:id never takes "new" (brief 2.13).
 
 // Plain-language words for the stored values (§2.9).
 const RELATIONSHIP_LABELS = { self: 'The person shown', parent_or_guardian: 'Their parent or guardian' };

@@ -39,8 +39,6 @@ import { getProject } from '../../services/projects.js';
 import { consentChoiceLabel } from '../../services/consent.js';
 import { staffToday } from '../../services/checkins.js';
 import { staffDateFormatter, formErrors, parseIdParam } from './businesses.js';
-import LEGACY from '../../admin/redirects/projects-review.js';
-import { registerLegacyRows } from '../../admin/review-helpers.js';
 
 const router = Router();
 const canView = requireCan('projects.view');
@@ -48,8 +46,8 @@ const canEdit = requireCan('projects.edit');
 const canConsent = requireCan('consent.manage');
 const canPublish = requireCan('website.publish');
 
-// Old addresses first (a project's story list, the unpublish question page).
-registerLegacyRows(router, LEGACY.filter((r) => r.from.startsWith('/admin/projects/:id/stories')));
+// Old addresses (a project's story list, the unpublish question page) answer 301 from
+// _projects-redirects.js (brief 2.13).
 
 /** The project head the story pages share: name and the way back to its page. */
 async function projectLocals(req, projectId) {

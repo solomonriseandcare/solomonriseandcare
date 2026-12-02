@@ -9,13 +9,9 @@ import { z } from 'zod';
 import { requireCan } from '../../middleware/auth.js';
 import { HttpError } from '../../middleware/errors.js';
 import { metricSources } from '../../services/metrics.js';
-import LEGACY from '../../admin/redirects/projects-review.js';
-import { registerLegacyRows } from '../../admin/review-helpers.js';
 
 const router = Router();
 const canView = requireCan('metrics.view');
-
-registerLegacyRows(router, LEGACY.filter((r) => r.from.startsWith('/admin/projects/numbers')));
 
 function render(res, view, locals) {
   return res.renderPage(`admin/metrics/${view}`, { guideAnchor: 'tags-and-indicators', ...locals }, { layout: 'admin' });
