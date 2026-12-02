@@ -145,6 +145,12 @@ describe('sign-in', () => {
     assert.equal(safeNext('/admin/../admin/team'), '/admin/team');
   });
 
+  test('the sign-in screens use the site\'s tab-title pattern and the versioned brand sheet (DP-18)', async () => {
+    const page = await agent().get('/login').expect(200);
+    assert.match(page.text, /<title>Staff sign-in · [^<]+<\/title>/);
+    assert.match(page.text, /<link rel="stylesheet" href="\/brand\.css\?v=[0-9a-f]+">/);
+  });
+
   test('signing in again while signed in just redirects', async () => {
     const admin = await createUser({ roles: ['admin'] });
     const a = agent();
@@ -551,6 +557,14 @@ describe('MFA', () => {
     ]);
     const page = await a.get('/mfa?next=%2Fadmin%2Fcrm%2Fexport').expect(200);
     assert.match(page.text, /data-cms-key="auth\.mfa\.recheck_intro"/);
+    // A way out that is not the page that asked (it would ask again), on both screens
+    // (final sweep DP-20); the sign-in cancel link is for signing in only.
+    const cancel = /<a\b[^>]*data-cms-key="auth\.mfa\.recheck_cancel_link"[^>]*>/;
+    assert.match(page.text, cancel);
+    assert.match(cancel.exec(page.text)[0], /href="\/admin"/);
+    assert.doesNotMatch(page.text, /data-cms-key="auth\.mfa\.cancel_link"/);
+    const recovery = await a.get('/mfa/recovery?next=%2Fadmin%2Fcrm%2Fexport').expect(200);
+    assert.match(recovery.text, cancel);
     const res = await a.post('/mfa').type('form').send({ _csrf: csrfFrom(page.text), code: await freshTotp(admin.mfaSecret), next: '/admin/crm/export' }).expect(303);
     assert.equal(res.headers.location, '/admin/crm/export');
     const sess = await db('session').whereRaw("sess ->> 'userId' = ?", [String(admin.id)]).first('sess');

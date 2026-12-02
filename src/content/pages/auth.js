@@ -139,6 +139,12 @@ export const blocks = [
   text('auth.mfa.error', CODE, 'Message when the code is wrong', "That code didn't work. Codes change every 30 seconds, so type the newest one.", 240),
   link('auth.mfa.recovery_link', CODE, 'Link to use a recovery code instead', { label: 'Lost your phone? Use a recovery code', href: '/mfa/recovery' }),
   link('auth.mfa.cancel_link', CODE, 'Link to start sign-in again', { label: 'Cancel and go back to sign-in', href: '/login' }),
+  // Not back to the page that asked: it needs the code too, so it would open this
+  // screen again (final sweep DP-20).
+  link('auth.mfa.recheck_cancel_link', CODE, 'Link to leave without entering the code again (before a sensitive action)', {
+    label: 'Cancel and go back',
+    href: '/admin',
+  }),
 
   // First-time setup
   text('auth.mfa_enrol.title', ENROL, 'Heading', 'Set up your sign-in code', 60),

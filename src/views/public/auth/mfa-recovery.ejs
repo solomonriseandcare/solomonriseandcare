@@ -15,5 +15,8 @@
       <button class="button button--primary" type="submit"><%- cms.text('auth.mfa_recovery.submit') %></button>
     </div>
   </form>
-  <p class="auth__aside"><%- cms.link('auth.mfa_recovery.back_link', { attrs: { href: next ? '/mfa?next=' + encodeURIComponent(next) : '/mfa' } }) %></p>
+  <div class="auth__aside">
+    <p><%- cms.link('auth.mfa_recovery.back_link', { attrs: { href: next ? '/mfa?next=' + encodeURIComponent(next) : '/mfa' } }) %></p>
+    <% if (mode === 'recheck') { %><p><%- cms.link('auth.mfa.recheck_cancel_link') %></p><% } %>
+  </div>
 </section>

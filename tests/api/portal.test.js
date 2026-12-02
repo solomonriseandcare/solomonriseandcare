@@ -337,6 +337,8 @@ describe('the private page (§9.10 applicant portal)', () => {
       assert.equal(res.headers['cache-control'], 'private, no-store');
       assert.match(res.text, /data-cms-key="universities\.portal\.invalid\.title"/);
       assert.match(res.text, /data-cms-key="universities\.portal\.new_link\.submit"/);
+      // The page's one action is a primary button, like every other form's submit (DP-19).
+      assert.match(res.text, /<button[^>]*class="button button--primary"[^>]*data-cms-key="universities\.portal\.new_link\.submit"|<button[^>]*data-cms-key="universities\.portal\.new_link\.submit"[^>]*class="button button--primary"/);
       assert.ok(!res.text.includes(problem.title), 'nothing about the application');
     }
   });

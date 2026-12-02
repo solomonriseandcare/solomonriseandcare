@@ -322,7 +322,7 @@ const STATE_RE = new RegExp(`:(${STATE_PSEUDOS.join('|')})(?![\\w-])`, 'g');
 // Keyboard focus puts all three focus states on at once (the element, and :focus-within
 // on its ancestors), so they form one state.
 const stateGroup = (s) => (s.startsWith('focus') ? 'focus' : s === 'user-invalid' ? 'invalid' : s);
-const PSEUDO_ELEMENT_RE = /::?(before|after|placeholder|marker|selection|backdrop|first-line|first-letter|-webkit-[a-z-]+|-moz-[a-z-]+)$/;
+const PSEUDO_ELEMENT_RE = /::?(before|after|placeholder|marker|selection|backdrop|first-line|first-letter|file-selector-button|-webkit-[a-z-]+|-moz-[a-z-]+)$/;
 const PSEUDO_KIND = { before: 'before', after: 'after', placeholder: 'placeholder', '-webkit-progress-bar': 'progress-bar', '-webkit-progress-value': 'progress-value', '-webkit-input-placeholder': 'placeholder' };
 
 /** a·10⁶ + b·10³ + c, so specificities compare as numbers. */

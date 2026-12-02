@@ -26,7 +26,9 @@
         <input class="control" id="new-link-email" name="email" type="email" autocomplete="email" inputmode="email" spellcheck="false" maxlength="254" required value="<%= lf.email %>"<%- hasError ? ' aria-invalid="true" aria-describedby="new-link-email-error"' : '' %>>
       </div>
       <div class="button-row">
-        <%- cms.text('universities.portal.new_link.submit', { tag: 'button', attrs: { type: 'submit', class: 'button' } }) %>
+<%# The dead-link page's one action is primary, like every other form's submit; on a
+    working page the report is the main action, so this one stays secondary (DP-19). -%>
+        <%- cms.text('universities.portal.new_link.submit', { tag: 'button', attrs: { type: 'submit', class: locals.intro ? 'button' : 'button button--primary' } }) %>
       </div>
     </form>
   </div>

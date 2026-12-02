@@ -151,7 +151,7 @@
 <% } -%>
         <div class="update-card__body">
           <%- cms.text('project.updates.date', { tag: 'p', attrs: { class: 'update-card__date' }, vars: { date: u.dateText } }) %>
-          <p class="update-card__meta"><%- cms.text(`project.updates.type.${u.type}`, { attrs: { class: 'pill' } }) %><% if (u.isExample) { %> <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %><% } %></p>
+          <p class="update-card__meta"><%- cms.text(`project.updates.type.${u.type}`, { attrs: { class: 'badge' } }) %><% if (u.isExample) { %> <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %><% } %></p>
 <% if (u.figures.length) { -%>
           <ul class="update-card__figures">
 <% for (const f of u.figures) { -%>
