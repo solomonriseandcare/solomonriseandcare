@@ -7,7 +7,7 @@
   const sel = (a, b) => (String(a ?? '') === String(b) ? ' selected' : '');
   const chk = (a, b) => (String(a ?? '') === String(b) ? ' checked' : '');
 %>
-<%- include('_field', { id: `${prefix}-displayName`, name: 'displayName', label: 'Name', help: 'The organization’s name, or the person’s name for an individual.', value: values.displayName, error: err('displayName'), maxlength: 200, required: true }) %>
+<%- include('../../partials/admin/form-field', { id: `${prefix}-displayName`, name: 'displayName', label: 'Name', help: 'The organization’s name, or the person’s name for an individual.', value: values.displayName, error: err('displayName'), maxlength: 200, required: true }) %>
 
 <fieldset class="fieldset"<% if (err('recordKind')) { %> aria-describedby="<%= prefix %>-recordKind-error"<% } %>>
   <legend class="fieldset__legend">This record is</legend>

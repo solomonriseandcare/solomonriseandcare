@@ -9,6 +9,10 @@ import { createUser } from '../helpers/auth.js';
 
 const { db } = await createTestApp();
 const settings = await import('../../src/services/settings.js');
+const { default: config, DEFAULT_STAFF_TZ } = await import('../../src/config.js');
+
+const SIGNATURE =
+  '{name}\nSolomon Rise & Care Association\nRising together, caring forever.\n+677 756 6868 · contact@solomonriseandcare.org\nsolomonriseandcare.org';
 
 let admin;
 before(async () => {
@@ -24,7 +28,8 @@ describe('defaults', () => {
     assert.deepEqual({ ...settings.SETTING_DEFAULTS, business_days: [...settings.SETTING_DEFAULTS.business_days] }, {
       show_example_data: true,
       require_publish_approval: false,
-      staff_time_zone: 'America/Denver',
+      // STAFF_TZ, or Pacific/Guadalcanal when it is unset (a developer's .env may set it).
+      staff_time_zone: process.env.STAFF_TZ?.trim() || 'Pacific/Guadalcanal',
       business_days: [1, 2, 3, 4, 5],
       inquiry_response_business_days: 5,
       auto_reply_enabled: true,
@@ -35,11 +40,19 @@ describe('defaults', () => {
       field_upcoming_days: 14,
       online_giving_link: null,
       notification_email: null,
+      email_signature: SIGNATURE,
+      email_signature_logo: true,
     });
+    assert.equal(DEFAULT_STAFF_TZ, 'Pacific/Guadalcanal');
+    assert.equal(settings.SETTING_DEFAULTS.staff_time_zone, config.staffTz);
   });
 
   test('the seeded rows hold the defaults', async () => {
-    assert.deepEqual(await settings.getSettings(), { ...settings.SETTING_DEFAULTS });
+    const seeded = await settings.getSettings();
+    // Except the staff time zone: db/seed.sql seeds the Solomon Islands (admin and field
+    // app redesign, brief §2.11), while the default for a missing row comes from STAFF_TZ.
+    assert.equal(seeded.staff_time_zone, 'Pacific/Guadalcanal');
+    assert.deepEqual({ ...seeded, staff_time_zone: null }, { ...settings.SETTING_DEFAULTS, staff_time_zone: null });
   });
 
   test('a missing row, or one that no longer fits its type, reads as the default', async () => {
@@ -102,6 +115,10 @@ describe('changing settings', () => {
       ['field_upcoming_days', 90],
       ['field_photo_quality', 2],
       ['show_example_data', 'false'],
+      ['email_signature', 'x'.repeat(601)],
+      ['email_signature', Array.from({ length: 11 }, (_, i) => `line ${i + 1}`).join('\n')],
+      ['email_signature', null],
+      ['email_signature_logo', 'yes'],
     ];
     for (const [key, value] of bad) {
       await assert.rejects(settings.setSetting(key, value, admin), { name: 'ZodError' }, `${key} = ${JSON.stringify(value)}`);
@@ -111,17 +128,31 @@ describe('changing settings', () => {
   });
 
   test('several settings change together, one audit entry each', async () => {
+    // A zone neither the old seed (America/Denver) nor the new one (Pacific/Guadalcanal) holds.
     const changed = await settings.setSettings(
-      { staff_time_zone: 'Pacific/Guadalcanal', field_upcoming_days: 21, field_wifi_only_default: false },
+      { staff_time_zone: 'Pacific/Auckland', field_upcoming_days: 21, field_wifi_only_default: false },
       admin,
     );
     assert.deepEqual(changed.sort(), ['field_upcoming_days', 'staff_time_zone']);
-    assert.equal(await settings.getSetting('staff_time_zone'), 'Pacific/Guadalcanal');
+    assert.equal(await settings.getSetting('staff_time_zone'), 'Pacific/Auckland');
     assert.equal((await auditsFor('staff_time_zone')).length, 1);
     assert.equal((await auditsFor('field_wifi_only_default')).length, 0);
     // The SQL views read the same row, so "today" follows the new zone at once.
-    const { rows } = await db.raw("select srca_today() = (now() at time zone 'Pacific/Guadalcanal')::date as same");
+    const { rows } = await db.raw("select srca_today() = (now() at time zone 'Pacific/Auckland')::date as same");
     assert.equal(rows[0].same, true);
+  });
+
+  test('the email signature: plain text, line endings normalised, at most 600 characters and 10 lines', async () => {
+    await settings.setSetting('email_signature', '{name}  \r\nSRCA\r\n\r\nHoniara   \n', admin);
+    assert.equal(await stored('email_signature'), '{name}\nSRCA\n\nHoniara');
+    assert.equal(await settings.getSetting('email_signature'), '{name}\nSRCA\n\nHoniara');
+    await settings.setSetting('email_signature', Array.from({ length: 10 }, () => 'x'.repeat(50)).join('\n'), admin);
+    await settings.setSetting('email_signature', '', admin);
+    assert.equal(await settings.getSetting('email_signature'), '', 'an empty signature adds nothing to emails');
+    await settings.setSetting('email_signature_logo', false, admin);
+    assert.equal(await settings.getSetting('email_signature_logo'), false);
+    await settings.setSettings({ email_signature: SIGNATURE, email_signature_logo: true }, admin);
+    assert.equal(await settings.getSetting('email_signature'), SIGNATURE);
   });
 
   test('reads are cached briefly; a change made through the service is seen at once', async () => {

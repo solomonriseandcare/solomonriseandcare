@@ -84,6 +84,12 @@ export async function useTestDb({ files = [] } = {}) {
   process.env.DB_NAME = name;
   // 3 per file × 4 files in parallel stays well under the server's connection cap.
   process.env.DB_POOL_MAX = '3';
+  // Settings a developer's .env may hold for local browsing (a satellite tile key, a
+  // sender, Cost Explorer) never leak into tests: empty means unset, so the documented
+  // defaults apply. A test opts in with createTestApp({ env: { MAP_TILES_URL: … } }).
+  for (const key of ['MAP_TILES_URL', 'MAP_TILES_ATTRIBUTION', 'MAIL_FROM', 'MAIL_FROM_NAME', 'MAIL_REPLY_TO', 'COST_EXPLORER']) {
+    process.env[key] = '';
+  }
 
   current = { name, adminUrl };
   after(cleanupTestDb);

@@ -234,6 +234,44 @@ describe('production: media (§11.4, §15)', () => {
   });
 });
 
+describe('production: the satellite tile host in the CSP (field app and admin only)', () => {
+  const TILES = 'https://tiles.example.test/tile/{z}/{y}/{x}?token=prod-test-key';
+  const STAFF_CSP = EXPECTED_CSP.replace("img-src 'self' data: blob:;", "img-src 'self' data: blob: https://tiles.example.test;");
+
+  test('public pages keep the §15 policy; /field and /admin may load tiles; the key is never sent', async () => {
+    const tiled = await startProduction({ PUBLIC_BASE_URL: PUBLIC_URL, MAP_TILES_URL: TILES, MAP_TILES_ATTRIBUTION: 'Test imagery' });
+    const get = (path) => fetch(tiled + path, { redirect: 'manual', headers: viaAlb() });
+    for (const path of ['/', '/about', '/login', '/api/health', '/fieldwork', '/fonts/figtree-400.woff2', '/administration']) {
+      const res = await get(path);
+      assert.equal(res.headers.get('content-security-policy'), EXPECTED_CSP, path);
+      await res.arrayBuffer();
+    }
+    // (/field without the slash is express.static's own redirect, with its own policy.)
+    for (const path of ['/field/', '/field/sw.js', '/field/app.js', '/admin', '/admin/projects']) {
+      const res = await get(path);
+      assert.equal(res.headers.get('content-security-policy'), STAFF_CSP, path);
+      for (const [name, value] of res.headers) assert.doesNotMatch(value, /prod-test-key/, `${path}: ${name}`);
+      await res.arrayBuffer();
+    }
+  });
+
+  test('a production instance refuses an http:// tile template, without printing it', async () => {
+    const run = promisify(execFile);
+    await assert.rejects(
+      run(process.execPath, ['--input-type=module', '-e', "await import('./src/config.js');"], {
+        cwd: ROOT_DIR,
+        env: productionEnv({ PUBLIC_BASE_URL: PUBLIC_URL, MAP_TILES_URL: 'http://tiles.example.test/{z}/{y}/{x}?token=prod-test-key', MAP_TILES_ATTRIBUTION: 'x' }),
+      }),
+      (err) => {
+        assert.equal(err.code, 1);
+        assert.match(err.stderr, /MAP_TILES_URL: must use https/);
+        assert.doesNotMatch(err.stderr, /prod-test-key/);
+        return true;
+      },
+    );
+  });
+});
+
 describe('HSTS only when config.hsts is set (§15 "once the custom domain works")', () => {
   const run = promisify(execFile);
   const hstsFor = async (env) => {

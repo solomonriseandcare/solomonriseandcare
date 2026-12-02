@@ -277,6 +277,17 @@ describe('srca_app (§5.4)', () => {
     assert.deepEqual(wrong, []);
   });
 
+  test('only the app may merge two contacts (srca_crm_merge, 2026-12-02 redesign)', async () => {
+    const fn = 'public.srca_crm_merge(bigint, bigint, bigint)';
+    const rows = await q(
+      `select r as role, has_function_privilege(r, $1, 'EXECUTE') as ok from unnest(array['srca_app', 'srca_readonly']) as r`,
+      [fn],
+    );
+    assert.deepEqual(Object.fromEntries(rows.map((r) => [r.role, r.ok])), { srca_app: true, srca_readonly: false });
+    const [{ secdef }] = await q(`select prosecdef as secdef from pg_proc where oid = $1::regprocedure`, [fn]);
+    assert.equal(secdef, false, 'security invoker: it runs with the caller’s rights');
+  });
+
   test("the views' helper functions are executable", async () => {
     for (const fn of ['srca_today()', 'srca_show_example_data()', 'checkin_due_dates(date, integer, text, integer, date)']) {
       for (const role of ['srca_app', 'srca_readonly']) {
