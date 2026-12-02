@@ -32,6 +32,7 @@ import { audit } from './audit.js';
 import { auditRequest, saveDraft, publish, discardDraft, restore, listVersions, getLive, getDraft, hasPendingDraft } from './versions.js';
 import { HttpError } from '../middleware/errors.js';
 import { can } from '../middleware/roles.js';
+import { STORIES_WAITING_WHERE } from './badges.js';
 
 /** Plain-language status names for the admin (§2.9). */
 export const STATUS_LABELS = Object.freeze({
@@ -738,7 +739,8 @@ export const REPORT_EXAMPLE_RULE_SQL = '(srca_show_example_data() or not fr.is_e
  * Projects badge's "stories" half, MASTER_PLAN §3.7): a story entry waiting for review
  * that has no story yet. Condition on `field_reports as fr`.
  */
-export const STORIES_TO_CONFIRM_SQL = `fr.entry_type = 'story' and fr.status = 'pending_review' and not exists (select 1 from stories s where s.report_id = fr.id) and ${REPORT_EXAMPLE_RULE_SQL}`;
+// One definition with the sidebar badge (src/services/badges.js; LE C.1 #10, final polish F10).
+export const STORIES_TO_CONFIRM_SQL = STORIES_WAITING_WHERE;
 
 /** A field story the reviewer sent back (shown as "Sent back" on the Stories tab). */
 const STORIES_SENT_BACK_SQL = `fr.entry_type = 'story' and fr.status = 'needs_changes' and not exists (select 1 from stories s where s.report_id = fr.id) and ${REPORT_EXAMPLE_RULE_SQL}`;

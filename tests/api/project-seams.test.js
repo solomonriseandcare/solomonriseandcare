@@ -6,10 +6,8 @@
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestApp } from '../helpers/app.js';
-import { ensurePolishSchema } from '../helpers/polish-schema.js';
 
-const { db, dbName } = await createTestApp({ files: ['seed-demo.sql'] });
-await ensurePolishSchema(dbName);
+const { db } = await createTestApp({ files: ['seed-demo.sql'] });
 const { LIVE_PROJECT_SQL, liveProjectSql, isLiveProject, exampleProjectVisible, exampleProjectVisibleSql } = await import('../../src/services/project-state.js');
 const { removeProjectPin, restoreProjectPin } = await import('../../src/services/pins.js');
 const follow = await import('../../src/services/project-follow.js');

@@ -10,10 +10,8 @@ import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createTestApp } from '../helpers/app.js';
-import { ensurePolishSchema } from '../helpers/polish-schema.js';
 
-const { db, dbName } = await createTestApp({ files: ['seed-demo.sql'] });
-await ensurePolishSchema(dbName);
+const { db } = await createTestApp({ files: ['seed-demo.sql'] });
 const ps = await import('../../src/services/public-safe.js');
 const { clearSettingsCache } = await import('../../src/services/settings.js');
 

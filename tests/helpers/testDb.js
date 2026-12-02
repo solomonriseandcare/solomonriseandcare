@@ -87,7 +87,7 @@ export async function useTestDb({ files = [] } = {}) {
   // Settings a developer's .env may hold for local browsing (a satellite tile key, a
   // sender, Cost Explorer) never leak into tests: empty means unset, so the documented
   // defaults apply. A test opts in with createTestApp({ env: { MAP_TILES_URL: … } }).
-  for (const key of ['MAP_TILES_URL', 'MAP_TILES_ATTRIBUTION', 'MAIL_FROM', 'MAIL_FROM_NAME', 'MAIL_REPLY_TO', 'COST_EXPLORER']) {
+  for (const key of ['MAP_TILES_URL', 'MAP_TILES_ATTRIBUTION', 'MAIL_FROM', 'MAIL_FROM_NAME', 'MAIL_REPLY_TO', 'COST_EXPLORER', 'AI_MODE', 'AI_LIVE', 'AI_MOCK_SCENARIO', 'ANTHROPIC_API_KEY', 'HOLIDAYS_FETCH', 'EMAIL_LINK_SECRET']) {
     process.env[key] = '';
   }
 
