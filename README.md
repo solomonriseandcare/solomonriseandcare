@@ -130,7 +130,7 @@ Known issues.
 
 | Area | Status | Notes and evidence |
 |---|---|---|
-| Repository, config, scripts | Built, tested | `src/config.js` validates every variable at boot; `npm run db:reset`, `seed:demo`, `create-admin`, `vendor`, `zip`, `smoke`. `tests/api/health.test.js` |
+| Repository, config, scripts | Built, tested | `src/config.js` validates every variable at boot; `npm run db:reset`, `db:migrate`, `seed:demo`, `create-admin`, `vendor`, `zip`, `smoke`. `tests/api/health.test.js` |
 | Database: roles, schema, seed | Built, tested | `db/roles.sql`, `db/schema.sql` (65 tables, 11 views, every §5.2 table), `db/seed.sql` (roles, pillars, provinces, countries, project types, metric definitions, check-in templates, settings), `db/seed-demo.sql` (six example projects with plans and check-ins, plus approved example entries, placeholder pictures, consents, stories and business figures; all `is_example`). `db:reset` rebuilds from empty and can run twice in a row. `db/migrations/2026-12-01-after-4af5c83.sql` brings the production database built on 2026-12-01 (commit `4af5c83`) up to the current schema in place, applied once with `db-init --migrate`, followed by `2026-12-01-individual-donor-label.sql`, phase 9's `2026-12-01-p9-view-grants.sql` (every view read-only for `srca_app`) and `2026-12-01-website-image-framing.sql` (four nullable columns for image framing, DECISIONS §62), in that order; production has the first three, and the image framing file is the next to apply there; checked against a copy of that build (`infra/DB_INIT.md`, "How this was tested") |
 | ERD and normalization | Built | `db/erd.md` (Mermaid, full and by area), `db/normalization.md` (UNF to 3NF per table), generated from the live catalog |
 | Sign-in, MFA, recovery codes | Built, tested | Two-step sign-in, TOTP (single-use codes), 10 hashed recovery codes, 5-try lockout, re-check before sensitive actions. `tests/api/auth.test.js` |
@@ -242,6 +242,30 @@ npm run create-admin -- --email you@example.org
 and password, and set up a sign-in code app. Locally, emails are written to the log
 (`EMAIL_MODE=log`), never sent.
 
+### Updating a local database after a pull (migrations)
+
+When a pull adds a file to `db/migrations/`, your existing local database is missing what
+it adds. The server then refuses to start and says so ("The database is missing
+media.focal_x: a migration in db/migrations/ has not been applied"). Apply what is
+pending, keeping your data, then start the server again:
+
+```sh
+npm run db:migrate -- --check   # list applied and pending migrations, change nothing
+npm run db:migrate              # apply every pending one, in name order
+npm run dev
+```
+
+`db:migrate` uses `DB_ADMIN_URL` and `DB_NAME` from `.env` (so `DB_NAME=srca_yourname
+npm run db:migrate` for your own database) and runs each file with the production runner
+(`scripts/db-init.mjs --migrate`): one transaction per file, as `srca_owner`, recorded in
+`schema_migrations` so it never runs twice. A failed file changes nothing; the message
+says why. Every migration is safe on a database that already has its changes, so a
+database built by `db:reset` simply records them. To start over instead (losing local
+data), `npm run db:reset && npm run seed:demo`.
+
+Applying a migration by hand with `psql` works but records nothing, so `db:migrate`
+lists it as pending afterwards; running `db:migrate` then is harmless and records it.
+
 Working next to teammates on one Postgres? Give yourself a database and port:
 `DB_NAME=srca_yourname npm run db:reset`, then `PORT=2xxxx DB_NAME=srca_yourname npm run dev`.
 
@@ -292,6 +316,7 @@ are random values nobody holds, so to see the applicant's side, make your own ap
 | `npm run dev` | Start the app with `node --watch` (restarts on file changes) |
 | `npm start` | Start the app (`node server.js`; Beanstalk's Procfile does the same) |
 | `npm run db:reset` | Drop and rebuild `DB_NAME` from `db/roles.sql`, `schema.sql` and `seed.sql`. Refuses production and any name not shaped like `srca` or `srca_<name>` |
+| `npm run db:migrate [-- --check]` | Apply every `db/migrations/*.sql` file `DB_NAME` has not recorded yet, in name order, with `scripts/db-init.mjs --migrate` (one transaction each, as `srca_owner`, recorded in `schema_migrations`); `--check` only lists applied and pending files. Keeps the data. Refuses production (see Deploy) |
 | `npm run seed:demo` | Add `db/seed-demo.sql` (example data, all marked `is_example`) to `DB_NAME`: the six example projects with their check-in plans, check-ins dated around today (overdue, due, upcoming and skipped), approved example field entries with placeholder pictures, consents, stories and business figures (so the public data pages have something to show), and an example field account and editor who are invited only (no password; an admin sends the invite again from Team) |
 | `npm run create-admin -- --email …` | Print a one-time sign-up link for an admin (also the way back in if the only admin loses phone and recovery codes) |
 | `npm run content:client [-- --apply]` | Publish SRCA's own text (`scripts/client-content/content.js`) as new versions of the About, Accountability, Contact and Our work blocks (page introductions stay empty, as the team chose; About's mission and history edited for one voice, DECISIONS §48), and load SRCA's photos from `--content-dir` (default `../team-inputs/client-materials`, never in git) into Photos & files as approved website images. A dry run unless `--apply`. Running it again changes nothing already in place and never replaces text someone published in the editor since (reported as "edited", exit status 1; `--overwrite-edits` replaces it). `--text-only` / `--photos-only` do one half; `--list-files` prints the files it reads. Start the app once against the database first. Production: `infra/README.md` step (j2) |
@@ -513,7 +538,17 @@ In outline: create the network and the database, initialise the database (for th
 course demo with `seed-demo.sql` too; its example data is labelled as such and the
 `show_example_data` setting hides all of it at launch), then `npm run zip` and create
 the Beanstalk environment from `dist/srca-web.zip`. Never run `db:reset` against
-production. Create the owner's first sign-up link with `create-admin` (step (j)), then
+production.
+
+**Migrations before a deploy.** When a release adds a file to `db/migrations/`, apply it
+to production **before** deploying that release, from the db-init bundle of the same
+commit (`npm run bundle:db`, then in CloudShell `node scripts/db-init.mjs --migrate
+db/migrations/<file>.sql`; `infra/DB_INIT.md`, "Applying a migration";
+`infra/README.md` step (k)). `node scripts/db-init.mjs --check` lists what is applied.
+The new version refuses to start on a database missing a migration's columns, so a
+forgotten migration fails the deploy's health check instead of serving broken pages.
+Pending for this release: `2026-12-01-website-image-framing.sql` (image framing,
+DECISIONS §62). Create the owner's first sign-up link with `create-admin` (step (j)), then
 run `BASE_URL=https://solomonriseandcare.org npm run smoke` and open
 `/api/health/deep` signed in to confirm the database and proxy settings. SRCA's own
 text and photos are published afterwards with `npm run content:client` (step (j2)).

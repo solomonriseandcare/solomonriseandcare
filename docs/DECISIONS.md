@@ -4018,14 +4018,13 @@ is on one version again. Everything from both sides is kept; where they met:
   (accessibility checks), deployed. As in §61, the deployed numbers stay: PR #8's entry
   is §62, and inside it main's §50 and §51 read §59 and §60. Every reference that meant
   PR #8's entry was changed (code comments, `docs/ADMIN_NAVIGATION.md`'s "§62: where
-  everything went", README, `infra/`, tests, and the header comment of
-  `db/migrations/2026-12-01-website-image-framing.sql`). "§52" means phase 9's
-  accessibility checks everywhere. Changing the migration's comment changed the file's
-  SHA-256; it has not been applied to production, so no recorded checksum is affected.
-  GitHub main's pre-merge copy (SHA-256 starting `699c42c4`) runs the same SQL. The
-  file is applied from the unified tree's bundle, never main's copy, and
-  `infra/DB_INIT.md` ("Two copies of the image framing file") says what a record of
-  main's checksum would mean.
+  everything went", README, `infra/`, tests). "§52" means phase 9's accessibility checks
+  everywhere except one place: the header comment of
+  `db/migrations/2026-12-01-website-image-framing.sql`, which keeps main's "§52" so the
+  file is byte for byte main's copy (SHA-256 starting `699c42c4`). It was on GitHub main
+  before this merge, and PR #9's `npm run db:migrate` may already have applied and recorded
+  it on teammates' databases, so editing it would give one file name two checksums. A
+  migration file is never edited once it is on main (`infra/DB_INIT.md`).
 - **The status line keeps phase 9's accessibility behaviour.** PR #8's design stays (a
   quiet line inside the page, one routine message at a time, cleared after 15 s), with:
   - **announced**: the two regions keep `role="status"` / `aria-live="polite"` and

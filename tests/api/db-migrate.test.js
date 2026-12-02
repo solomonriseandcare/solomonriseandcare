@@ -116,12 +116,40 @@ describe('db-init --migrate', () => {
     assert.equal(rows[0].n, 1);
   });
 
+  // npm run db:migrate (scripts/db-migrate.mjs): the local way to bring a database up
+  // to date. Every file must be safe on a database that already has its changes, so on
+  // this current build each pending file is applied, changes nothing, and is recorded.
+  test('db:migrate applies every pending file in order, changing nothing on a current build, then says it is up to date', async (t) => {
+    if (!loopback) return t.skip('DB_ADMIN_URL is not on this machine');
+    const before = await catalog();
+    const local = (...args) =>
+      spawnSync(process.execPath, ['scripts/db-migrate.mjs', ...args], {
+        cwd: ROOT_DIR,
+        env: { PATH: process.env.PATH, NODE_ENV: 'test', DB_ADMIN_URL: adminUrl, DB_NAME: name },
+        encoding: 'utf8',
+        timeout: 120_000,
+      });
+    const check = local('--check');
+    assert.equal(check.status, 0, check.stderr || check.stdout);
+    for (const f of MIGRATIONS.filter((m) => m !== NEWEST)) assert.match(check.stdout, new RegExp(`pending +${f.replace(/\./g, '\\.')}`));
+    assert.match(check.stdout, new RegExp(`applied +${NEWEST.replace(/\./g, '\\.')}`));
+    const out = local();
+    assert.equal(out.status, 0, out.stderr || out.stdout);
+    assert.deepEqual(await catalog(), before, 'every migration is already in db/schema.sql');
+    const { rows } = await client.query('select name from schema_migrations order by name');
+    assert.deepEqual(rows.map((r) => r.name), MIGRATIONS);
+    assert.match(local().stdout, /Up to date: nothing to apply\./);
+    const prod = spawnSync(process.execPath, ['scripts/db-migrate.mjs'], { cwd: ROOT_DIR, env: { PATH: process.env.PATH, NODE_ENV: 'production', DB_ADMIN_URL: adminUrl, DB_NAME: name }, encoding: 'utf8' });
+    assert.equal(prod.status, 1);
+    assert.match(prod.stderr, /Refusing to run with NODE_ENV=production/);
+  });
+
   // Phase 9's migration on the grants production was built with (4af5c83): db/schema.sql
   // then gave srca_app writes on "all tables", views included, and took them back from a
   // list of nine views that missed the two pillar views. Production applied the file on
-  // 2026-12-01; here the runner applies it to those grants as it did there. Test 1
-  // recorded only the newest file; its record is removed first in case that is this
-  // one. The check is the first query of docs/DB_ROLES.md, "Checking a live database",
+  // 2026-12-01; here the runner applies it to those grants as it did there. The
+  // db:migrate test above recorded every file, so this file's record is removed first.
+  // It runs after that test, which expects every file but the newest to be pending. The check is the first query of docs/DB_ROLES.md, "Checking a live database",
   // read from the document itself.
   test('2026-12-01-p9-view-grants.sql takes back the writes the old named-list revoke left on two views', async (t) => {
     if (!loopback) return t.skip('DB_ADMIN_URL is not on this machine');

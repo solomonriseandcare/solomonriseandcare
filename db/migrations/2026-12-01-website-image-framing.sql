@@ -1,5 +1,5 @@
 -- =============================================================================
--- SRCA migration: image framing for every picture (DECISIONS §62)
+-- SRCA migration: image framing for every picture (DECISIONS §52)
 -- =============================================================================
 -- Editors can now move a picture within its frame, so the important part stays in view
 -- where a card or a page crops it, as % from the left and from the top:
@@ -9,8 +9,8 @@
 --   - content_versions.focal_x / focal_y: a website image block's framing for that one
 --     place, saved on the block's version, so it is a draft, is sent for approval and is
 --     published like any other change, and every earlier version keeps its own. Apply it after
--- 2026-12-01-p9-view-grants.sql (production has that one and the two before it), with
--- the runner (infra/DB_INIT.md, "Applying a migration"):
+-- 2026-12-01-individual-donor-label.sql, with the runner (infra/DB_INIT.md, "Applying
+-- a migration"):
 --
 --   node scripts/db-init.mjs --migrate db/migrations/2026-12-01-website-image-framing.sql
 --

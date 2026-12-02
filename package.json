@@ -18,6 +18,7 @@
     "start": "node server.js",
     "db:reset": "node scripts/db-reset.mjs",
     "seed:demo": "node scripts/db-reset.mjs --seed-demo",
+    "db:migrate": "node scripts/db-migrate.mjs",
     "create-admin": "node scripts/create-admin.mjs",
     "content:client": "node scripts/load-client-content.mjs",
     "vendor": "node scripts/vendor.mjs",

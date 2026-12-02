@@ -5,11 +5,25 @@
 import { createApp } from './src/app.js';
 import config from './src/config.js';
 import logger from './src/logger.js';
-import { closeDb } from './src/db.js';
+import db, { closeDb } from './src/db.js';
 import { syncRegistry } from './src/services/cms.js';
 import { startJobs, stopJobs } from './src/jobs.js';
 
 const app = await createApp();
+
+// The database must have every column this version reads. A database built before a
+// release that added a migration (db/migrations/) would otherwise fail on every page
+// with "column … does not exist", so say what to do instead of starting half-working.
+const missing = await missingColumns();
+if (missing.length) {
+  logger.fatal(
+    { missing },
+    `The database is missing ${missing.join(', ')}: a migration in db/migrations/ has not been applied. ` +
+      'Locally: npm run db:migrate. Production: apply it with the db-init bundle (infra/DB_INIT.md, "Applying a migration") before deploying.',
+  );
+  await closeDb();
+  process.exit(1);
+}
 
 // Before listening, so no page is served while a newly declared key is still missing
 // from content_blocks (§8.1: "a new key never breaks a page").
@@ -47,3 +61,17 @@ function shutdown(signal) {
 }
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));
+
+/**
+ * Columns added by migrations that this version reads, missing from the database.
+ * Add a line here when a migration adds a column the app depends on.
+ */
+async function missingColumns() {
+  const needed = [
+    ['content_versions', 'focal_x'], // 2026-12-01-website-image-framing.sql
+    ['media', 'focal_x'], // 2026-12-01-website-image-framing.sql
+  ];
+  const rows = await db('information_schema.columns').where('table_schema', 'public').select('table_name', 'column_name');
+  const have = new Set(rows.map((r) => `${r.table_name}.${r.column_name}`));
+  return needed.map(([t, c]) => `${t}.${c}`).filter((k) => !have.has(k));
+}
