@@ -76,7 +76,9 @@
 .confirm[hidden]{display:none}
 .ahint{position:absolute;right:16px;bottom:16px;margin:0;background:rgba(4,30,38,.9);color:var(--text);padding:8px 12px;border-radius:10px;font-size:16px;pointer-events:none;max-width:min(360px,calc(100% - 32px))}
 .pin-editor .toast{position:static;transform:none;max-width:none;margin:0 0 8px;padding:0;background:none;box-shadow:none;border-radius:0;font-size:16px;font-weight:600;color:var(--ink);opacity:1;transition:none}
-.pin-editor .toast:not(.show){display:none}
+/* Hidden between messages without leaving the accessibility tree: a live region that is
+   display: none when its text changes may not be announced (DECISIONS §63). */
+.pin-editor .toast:not(.show){position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 
 /* ---------- §9.5 additions ---------- */
 /* Status dots: published coral, draft white with a 2 px ring, in review lagoon,

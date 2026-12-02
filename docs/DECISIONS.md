@@ -4063,3 +4063,12 @@ is on one version again. Everything from both sides is kept; where they met:
   `focal_y`), so no view needs recreating and phase 9's view grants stay as they are.
   It is the next file to apply on production (`infra/DB_INIT.md`, `infra/README.md`
   step (k)0).
+- **Found after the merge, fixed in their own commits:**
+  - PR #8 removed admin Home's card styles, which two other screens still used:
+    Photos & files' grid (`home-cards`, `home-card`) fell back to a bulleted list, and
+    an application's weighted score lost its large figure (`home-card__count`). They
+    have their own rules now (`.media-grid`, `.media-card`, `.score-figure`);
+    `university.spec.js` reads the score by its new class.
+  - The map editor's status line was `display: none` between messages, the same
+    live-region problem as the admin's; it is now hidden visually only, so screen
+    readers still announce each message (`pin-editor.css`).
