@@ -225,6 +225,10 @@ test.describe('the four §21.4 admin tasks and a field post, with the keyboard a
         await fp.keyboard.press('Enter');
         const screen = fp.locator('#screen-project');
         await expect(screen.getByTestId('project-title')).toBeVisible();
+        // The project opens on its tasks; "Add another update" opens the editor.
+        await tabTo(fp, screen.getByTestId('new-update'));
+        await fp.keyboard.press('Enter');
+        await expect(screen.getByTestId('post')).toBeVisible();
         await tabTo(fp, screen.getByTestId('type-visit'));
         await fp.keyboard.press('Space');
         await expect(screen.getByTestId('type-visit')).toBeChecked();

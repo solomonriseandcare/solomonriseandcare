@@ -31,7 +31,10 @@ test('task cards group work clearly, save separate drafts offline, and open the 
   });
   await signIn(page, 'field', { next: '/field/' });
   await openFieldApp(page);
-  await expect(page.getByTestId('sync-now')).toHaveText('Sync');
+  // The button's visible word; its queue badge holds "0" while hidden, so the button's
+  // whole text is "Sync0" (toHaveText reads hidden text too).
+  await expect(page.getByTestId('sync-now').locator('[data-t="sync.label"]')).toHaveText('Sync');
+  await expect(page.getByTestId('sync-badge')).toBeHidden();
   const home = page.locator('#screen-home');
   for (const [i, group] of ['now', 'lateDays', 'lateWeek', 'lateMonth', 'upcoming'].entries()) {
     await expect(home.locator(`[data-task-group="${group}"] [data-checkin-id="${ids[i]}"]`)).toContainText('Take photos and add numbers');
@@ -56,6 +59,8 @@ test('task cards group work clearly, save separate drafts offline, and open the 
   await context.setOffline(true);
   await page.locator(`[data-testid="open-task"][data-checkin-id="${ids[0]}"]`).click();
   const screen = page.locator('#screen-project');
+  // The task's own screen (with Post) replaces the list, whose cards carry progress too.
+  await expect(screen.getByTestId('post')).toBeVisible();
   await expect(screen.getByTestId('task-progress').getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0');
 
   // A click must actually open a chooser; setInputFiles alone would miss the original bug.
@@ -77,6 +82,7 @@ test('task cards group work clearly, save separate drafts offline, and open the 
   const secondTask = page.locator(`[data-testid="open-task"][data-checkin-id="${ids[1]}"]`);
   await revealTask(page, secondTask);
   await secondTask.click();
+  await expect(screen.getByTestId('post')).toBeVisible();
   await expect(screen.getByTestId('draft-photo')).toHaveCount(0);
   await expect(screen.getByTestId(`metric-${metricId}`)).toHaveValue('');
   await expect(screen.getByTestId('task-progress').getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0');
@@ -138,5 +144,6 @@ test('a task posted offline sends once when online and leaves the to-do count', 
   await expect.poll(() => outboxCounts(page), { timeout: 60_000 }).toEqual({ reports: 0, photos: 0, consents: 0 });
   expect(await query('select id from field_reports where id = $1', [queued.id])).toHaveLength(1);
   expect(await query('select checkin_id from field_report_checkins where report_id = $1', [queued.id])).toEqual([{ checkin_id: Number(checkin.id) }]);
-  await expect(screen.getByTestId('post-status')).toContainText('Waiting');
+  // "Sent · waiting for review" (strings.js).
+  await expect(screen.getByTestId('post-status')).toContainText(/waiting for review/i);
 });

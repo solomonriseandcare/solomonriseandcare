@@ -24,7 +24,7 @@ import { randomBytes } from 'node:crypto';
 import { test, expect, devices } from '@playwright/test';
 import { signIn, testUser } from './helpers/auth.js';
 import { query, closeDb } from './helpers/db.js';
-import { openFieldApp } from './helpers/field.js';
+import { openFieldApp, openNewUpdate } from './helpers/field.js';
 import { postAndSend, takePhoto } from './helpers/field-post.js';
 import { addToFieldTeam, approveEntry, createProject, staffSession } from './helpers/admin.js';
 import { countWord, expectConnector, expectNumbersMatch, expectStop, fill, openTour, settle, tourModel } from './helpers/tour.js';
@@ -100,6 +100,7 @@ test('an editor features a project with an approved entry, types its location an
       await openFieldApp(page);
       await page.locator(`#screen-home [data-testid="home-project"][data-project-id="${project.id}"]`).click();
       await expect(page.locator('#screen-project').getByTestId('project-title')).toHaveText(projectName);
+      await openNewUpdate(page);
       await takePhoto(page, cameraPhoto(301));
       reportId = (await postAndSend(page, project.id)).id;
     });

@@ -14,9 +14,10 @@ const en = {
   'nav.label': 'Field app',
   'nav.home': 'Home',
   'nav.projects': 'Projects',
-  'sync.button': 'Sync now',
   'sync.label': 'Sync',
-  'sync.buttonWaiting': { one: 'Sync now. 1 post waiting', other: 'Sync now. {count} posts waiting' },
+  // Read after the button's visible word and the badge's number ("Sync 3 posts
+  // waiting"), so its name starts with what is on screen (WCAG 2.5.3).
+  'sync.waiting': { one: 'post waiting', other: 'posts waiting' },
 
   // §10.8 banner
   'count.posts': { one: '1 post', other: '{count} posts' },

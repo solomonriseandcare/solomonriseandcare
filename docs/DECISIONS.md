@@ -3799,3 +3799,20 @@ cards). Everything from both sides is kept. Where both built the same thing:
 - **E2E specs adapted to the new navigation:** the phone admin's open Menu is
   `#admin-nav` (was `#admin-sidebar`), the walks' comments name the top bar and menus,
   and the activity spec no longer opens a "Filter the list" disclosure.
+- **E2E specs adapted to the field app's task screens:** a project now opens on its
+  list of tasks, so the specs that post from a project (`a11y-staff`, `a11y-staff.desktop`,
+  `keyboard.desktop`, `field-users`, `pin-flow`, `pin-approval`) open **Add another
+  update** first (`helpers/field.js` `openNewUpdate`), and the phone's accessibility
+  walk scans both the task list and the new update. `revealTask` finds a task's
+  collapsed group from the row upwards (`filter({ has })` missed it when the row's
+  locator started at `#screen-home`), and `core-loop` and `offline` use it. Three
+  assertions in main's own `field-tasks.spec.js` were corrected: the Sync button's word
+  without its hidden badge's "0", waiting for the task's own screen before reading its
+  progress bar, and the status's real wording ("Sent · waiting for review").
+- **Fixed on the way: the field app's Sync button name** (WCAG 2.5.3, axe
+  `label-content-name-mismatch`, serious, found by the phone walk on the merged tree).
+  Main's field app work gave the button the visible word "Sync" but kept the label
+  "Sync now. 3 posts waiting", which doesn't contain the visible "Sync 3". The button is
+  now named by its own words, with "posts waiting" for screen readers only
+  (`sync.waiting` in `strings.js`). `APP_VERSION` stays `1.0.0-p9.3`, which no phone has
+  yet.

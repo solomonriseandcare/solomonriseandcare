@@ -31,10 +31,31 @@ export async function openFieldApp(page, { projects } = {}) {
   else await expect(rows.first()).toBeVisible({ timeout: 30_000 });
 }
 
-/** Open the overdue box containing a link before tapping that task. */
+/**
+ * A project opens on its list of tasks (main's field app work, DECISIONS §61). Open
+ * "Add another update", the editor not tied to one check-in, and wait for its Post
+ * button: what the project screen was before tasks.
+ * @param {import('@playwright/test').Page} page on a project's task list
+ */
+export async function openNewUpdate(page) {
+  const screen = page.locator('#screen-project');
+  await screen.getByTestId('new-update').click();
+  await expect(screen.getByTestId('post')).toBeVisible();
+}
+
+/**
+ * Open the collapsed group (late tasks start closed) holding a task's link before
+ * tapping it. The group is found from the row upwards: `filter({ has: row })` misses
+ * it when the row's locator starts above the group (`#screen-home …`), and only once
+ * the row is on the page, so a list still drawing isn't taken for "no group".
+ * @param {import('@playwright/test').Page} page
+ * @param {import('@playwright/test').Locator} row
+ */
 export async function revealTask(page, row) {
-  const group = page.locator('details.task-group').filter({ has: row });
-  if (await group.count() && await group.getAttribute('open') === null) await group.locator('summary').click();
+  // The list may still be drawing (just back from a task): wait for the row itself.
+  await row.waitFor({ state: 'attached' });
+  const group = row.locator('xpath=ancestor::details[contains(concat(" ", normalize-space(@class), " "), " task-group ")]');
+  if ((await group.count()) && (await group.getAttribute('open')) === null) await group.locator('summary').first().click();
 }
 
 /**

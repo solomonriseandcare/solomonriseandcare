@@ -25,7 +25,7 @@ import { randomBytes } from 'node:crypto';
 import { test, expect } from '@playwright/test';
 import { signIn, testUser } from './helpers/auth.js';
 import { query, closeDb } from './helpers/db.js';
-import { openFieldApp } from './helpers/field.js';
+import { openFieldApp, revealTask } from './helpers/field.js';
 import { addCheckin, addToFieldTeam, approveEntry, createProject, staffSession, withdrawConsent } from './helpers/admin.js';
 import { addDays, projectCard, projectCardsPath, readFigure, readProgress, siteDay } from './helpers/site.js';
 import { postAndSend, takePhoto } from './helpers/field-post.js';
@@ -110,8 +110,7 @@ test('an approved field entry updates the project card and Our impact with its d
       await openFieldApp(page);
       const row = page.locator(`#screen-home [data-testid="next-update"][data-checkin-id="${checkinId}"]`);
       await expect(row).toHaveAttribute('data-mark', 'todo');
-      const collapsed = page.locator('details.task-group').filter({ has: row });
-      if (await collapsed.count() && await collapsed.getAttribute('open') === null) await collapsed.locator('summary').click();
+      await revealTask(page, row);
       await row.click();
       const screen = page.locator('#screen-project');
       await expect(screen.getByTestId('project-title')).toHaveText(projectName);

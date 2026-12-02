@@ -333,7 +333,10 @@ function renderHeader() {
   badge.textContent = String(n);
   badge.hidden = n === 0;
   badge.dataset.count = String(n);
-  $('#sync-btn').setAttribute('aria-label', n ? t('sync.buttonWaiting', { count: n }) : t('sync.button'));
+  // The button is named by its own words, "Sync" and the badge's number, then "posts
+  // waiting" for screen readers only: an aria-label of other words ("Sync now") would
+  // not contain the visible "Sync 3" (WCAG 2.5.3, axe label-content-name-mismatch).
+  $('#sync-waiting').textContent = n ? ` ${t('sync.waiting', { count: n })}` : '';
   $('#sync-btn').classList.toggle('is-spinning', state.sync.running);
   $('#topline').hidden = name !== 'home' || !state.user;
   $('#chrome').hidden = !state.user;

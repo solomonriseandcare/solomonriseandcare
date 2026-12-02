@@ -23,7 +23,7 @@ import { randomBytes } from 'node:crypto';
 import { test, expect, devices } from '@playwright/test';
 import { signIn, testUser } from './helpers/auth.js';
 import { query, closeDb } from './helpers/db.js';
-import { openFieldApp } from './helpers/field.js';
+import { openFieldApp, openNewUpdate } from './helpers/field.js';
 import { postAndSend } from './helpers/field-post.js';
 import { addToFieldTeam, approveEntry, createProject, staffSession } from './helpers/admin.js';
 import { fill, openTour, tourModel } from './helpers/tour.js';
@@ -126,6 +126,7 @@ test('an editor sends a pin for approval, an admin sends it back with a note, th
       await page.locator(`#screen-home [data-testid="home-project"][data-project-id="${project.id}"]`).click();
       const screen = page.locator('#screen-project');
       await expect(screen.getByTestId('project-title')).toHaveText(projectName);
+      await openNewUpdate(page);
       await screen.getByTestId('write').click();
       await page.getByTestId('write-text').fill('Example visit note from the pin approval test.');
       await page.getByTestId('write-save').click();

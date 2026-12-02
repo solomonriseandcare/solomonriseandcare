@@ -24,7 +24,7 @@ import { signIn, testUser } from './helpers/auth.js';
 import { addAccount } from './helpers/accounts.js';
 import { addToFieldTeam, createProject, staffSession } from './helpers/admin.js';
 import { query, closeDb } from './helpers/db.js';
-import { openFieldApp, outboxCounts, readStore, waitForSyncIdle } from './helpers/field.js';
+import { openFieldApp, openNewUpdate, outboxCounts, readStore, waitForSyncIdle } from './helpers/field.js';
 
 // Only geolocation is granted, so Chromium refuses Background Sync: the service worker
 // never sends anything by itself, and every send in this test is the page's own.
@@ -107,6 +107,7 @@ test('a second person signing in on the same phone never sees or sends the first
     await projectRow.click();
     const screen = page.locator('#screen-project');
     await expect(screen.getByTestId('project-title')).toHaveText(projectName);
+    await openNewUpdate(page);
     for (let i = 1; i <= POSTS; i += 1) {
       await screen.getByTestId('write').click();
       await page.getByTestId('write-text').fill(`Example post ${i} saved with no signal (${mark}).`);

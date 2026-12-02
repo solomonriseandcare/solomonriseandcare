@@ -1432,7 +1432,7 @@ test('the field app shell, with the words app.js puts in it: every colour pair m
     for (const el of doc.querySelectorAll('[data-t]')) el.set_content(escape(say(el.getAttribute('data-t'))));
     for (const el of doc.querySelectorAll('[data-t-aria]')) el.setAttribute('aria-label', say(el.getAttribute('data-t-aria')));
     // The other slots app.js fills from its state, with typical words.
-    const fill = { 'confirm-title': say('app.name'), 'confirm-message': say('app.opening'), 'confirm-no': say('nav.home'), 'confirm-yes': say('sync.button'), badge: '3', toast: say('app.opening') };
+    const fill = { 'confirm-title': say('app.name'), 'confirm-message': say('app.opening'), 'confirm-no': say('nav.home'), 'confirm-yes': say('sync.label'), badge: '3', toast: say('app.opening') };
     for (const [id, words] of Object.entries(fill)) doc.querySelector(`#${id}`)?.set_content(escape(words));
     const el = doc.querySelector('#banner');
     el.setAttribute('data-state', state);

@@ -1039,6 +1039,14 @@ Hidden screens keep their old DOM, so scope selectors: `#screen-project [data-te
 server `pct: null`, has `data-pct="none"`, a label and no bar). The "Next:" line falls
 back to the bootstrap's `nextDue` when nothing is to do inside the window.
 
+**Project (its tasks).** A project opens on its list of tasks (`#project/{id}`):
+`project-title`, `project-tasks` holding `details.task-group` boxes (`data-task-group` =
+`now` | `upcoming` | `lateDays` | `lateWeek` | `lateMonth` | `waiting` | `done`; the late
+ones start closed) of `checkin` task cards with `task-progress` and `open-task`
+(`data-checkin-id`, opens `#project/{id}/checkin/{checkinId}`), and `new-update` ("Add
+another update", `#project/{id}/update`), which opens the report screen below not tied
+to one check-in. `tests/e2e/helpers/field.js` has `openNewUpdate` and `revealTask`.
+
 **Project (report).** `project-title`, `add-photo`, `write`, `distance` (mini-map caption),
 `next-up` with `checkin` rows (`data-checkin-id`, `data-mark`) whose box is `tick-{checkinId}`;
 ticked rows show requirement lines and number inputs `metric-{metricDefinitionId}` (also

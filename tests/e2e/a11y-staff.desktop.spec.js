@@ -187,8 +187,9 @@ test.describe('admin states a walk by links does not reach', () => {
       const fp = await phone.newPage();
       await signIn(fp, 'a11yposter', { next: '/field/' });
       await openFieldApp(fp);
-      await fp.goto(`/field/#project/${projectId}`);
-      await expect(fp.locator('#screen-project [data-testid="project-title"]')).toBeVisible();
+      // "Add another update" on the project (main's task list, DECISIONS §61).
+      await fp.goto(`/field/#project/${projectId}/update`);
+      await expect(fp.locator('#screen-project [data-testid="post"]')).toBeVisible();
       await fp.locator('#screen-project [data-testid="type-visit"]').check();
       await fp.getByTestId('write').click();
       await fp.getByTestId('write-text').fill('The phone’s first note.');

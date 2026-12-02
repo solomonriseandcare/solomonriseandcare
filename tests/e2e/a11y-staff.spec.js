@@ -29,7 +29,7 @@ import { addToFieldTeam, staffSession } from './helpers/admin.js';
 import { scanLog, smallTargets, tabThrough, walkAdmin } from './helpers/axe.js';
 import { signIn, testUser } from './helpers/auth.js';
 import { closeDb } from './helpers/db.js';
-import { openFieldApp } from './helpers/field.js';
+import { openFieldApp, openNewUpdate } from './helpers/field.js';
 
 test.afterAll(closeDb);
 
@@ -156,7 +156,10 @@ test.describe('the field app (§10)', () => {
     await page.goto(`/field/#project/${projectId}`);
     const screen = page.locator('#screen-project');
     await expect(screen.getByTestId('project-title')).toBeVisible();
-    await check('a project');
+    await check('a project, its tasks');
+    // "Add another update": the editor not tied to one check-in.
+    await openNewUpdate(page);
+    await check('a project, a new update');
     for (const type of ['visit', 'people_served', 'business_metrics', 'story']) {
       await screen.getByTestId(`type-${type}`).check();
       await expect(screen.getByTestId(`type-${type}`)).toBeChecked();
@@ -180,8 +183,8 @@ test.describe('the field app (§10)', () => {
 
     // A photo with a person in it: the consent sheet for an adult, then a child (the
     // parent or guardian answers), then Save refused with nothing ticked.
-    await page.goto(`/field/#project/${projectId}`);
-    await expect(screen.getByTestId('project-title')).toBeVisible();
+    await page.goto(`/field/#project/${projectId}/update`);
+    await expect(screen.getByTestId('post')).toBeVisible();
     await page.getByTestId('camera-input').setInputFiles(cameraPhoto(1));
     const sheet = page.locator('#consent-sheet');
     await expect(sheet).toBeVisible({ timeout: 15_000 });

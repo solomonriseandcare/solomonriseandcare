@@ -26,7 +26,7 @@ import { test as base, expect } from '@playwright/test';
 import { signIn } from './helpers/auth.js';
 import { startCutProxy } from './helpers/cut-proxy.js';
 import { query, closeDb } from './helpers/db.js';
-import { openFieldApp, outboxCounts, readStore, slowNetwork, waitForSyncIdle, SLOW_3G } from './helpers/field.js';
+import { openFieldApp, outboxCounts, readStore, revealTask, slowNetwork, waitForSyncIdle, SLOW_3G } from './helpers/field.js';
 import { hasExif, jpegSize } from './helpers/jpeg.js';
 import { cameraPhoto, CAMERA_SIZE, EXIF_GPS } from './fixtures/camera-photos.mjs';
 
@@ -130,8 +130,7 @@ test('ten posts made in airplane mode arrive exactly once over a slow connection
       await page.getByTestId('tab-home').click();
       const row = page.locator(`#screen-home [data-testid="next-update"][data-checkin-id="${c.id}"]`);
       await expect(row).toHaveAttribute('data-mark', 'todo');
-      const collapsed = page.locator('details.task-group').filter({ has: row });
-      if (await collapsed.count() && await collapsed.getAttribute('open') === null) await collapsed.locator('summary').click();
+      await revealTask(page, row);
       await row.click();
 
       const screen = page.locator('#screen-project');
