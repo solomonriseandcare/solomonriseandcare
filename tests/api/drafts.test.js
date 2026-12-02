@@ -193,3 +193,13 @@ describe('a draft reaches nobody outside the admin (D8)', () => {
     assert.ok(!res.body.projects.some((p) => p.id === d.id));
   });
 });
+
+describe('the Website editor\'s switch (setProjectShown)', () => {
+  test('refuses to show a draft or a deleted project, with a plain reason', async () => {
+    const d = await saveDraft(people.admin, required());
+    await assert.rejects(projects.setProjectShown(d.id, true, { user: people.admin.user }), { status: 409, code: 'project_draft' });
+    const e = await saveDraft(people.admin, required());
+    await projects.deleteProject(e.id, { user: people.admin.user });
+    await assert.rejects(projects.setProjectShown(e.id, true, { user: people.admin.user }), { status: 409, code: 'project_deleted' });
+  });
+});

@@ -1747,6 +1747,10 @@ export async function setProjectShown(projectId, on, opts = {}) {
   return db.transaction(async (trx) => {
     const before = await lockProject(trx, id);
     if (Boolean(before.is_published) === Boolean(on)) return { changed: false };
+    // A draft or a project in Recently deleted is never on the website (R18, R19; the
+    // CHECKs projects_draft_not_published and projects_deleted_not_published).
+    if (on && before.deleted_at) throw new HttpError(409, 'project_deleted', 'This project is in Recently deleted. Restore it first.');
+    if (on && before.is_draft) throw new HttpError(409, 'project_draft', 'This project is a draft. Add it first (Projects → Drafts).');
     await trx('projects').where({ id }).update({ is_published: Boolean(on) });
     await audit(auditRequest(opts.req, user), { action: 'project.update', entityType: 'project', entityId: id, before: { is_published: before.is_published }, after: { is_published: Boolean(on) } }, trx);
     return { changed: true };
