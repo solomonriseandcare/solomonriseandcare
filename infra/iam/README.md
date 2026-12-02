@@ -85,11 +85,30 @@ database (`aws_cost_cache`), so opening the page never calls AWS.
 environment change are needed):
 
 1. Billing and Cost Management → Cost Explorer: turn Cost Explorer on if it isn't
-   already (one time; figures appear within about a day).
-2. From `~/srca`, after pulling the branch with this file:
+   already (one time; figures appear within about a day). Account `366622680836` is a
+   member of an AWS Organization (`../../docs/infrastructure.md`). If the console says
+   Cost Explorer is managed by the management account, it has to be turned on there,
+   by someone signed in to the management account, together with access for member
+   accounts.
+2. In the regular CloudShell tab, from `~/srca`: the unpacked `srca-web.zip` of a
+   release that has this statement (`../README.md` step (k) 2). CloudShell has no git,
+   so nothing is pulled; the policy file is the one in that zip. `put-role-policy`
+   replaces the whole inline policy with the file, so the block first compares the live
+   policy with the file, leaving out this one statement, and stops if anything else
+   differs (a statement added or changed by hand would otherwise be lost):
 
    ```bash
+   (
+   set -euo pipefail
    source ~/srca-vars.sh
+   cd ~/srca
+   NOCE='del(.Statement[] | select(.Sid == "ReadMonthlyCostsForTheAdmin"))'
+   umask 077; live="$(mktemp)"; file="$(mktemp)"; trap 'rm -f "$live" "$file"' EXIT
+   aws iam get-role-policy --role-name "$EC2_ROLE" --policy-name srca-eb-ec2-role-policy \
+     --query PolicyDocument --output json | jq -S "$NOCE" > "$live"
+   jq -S "$NOCE" infra/iam/srca-eb-ec2-role-policy.json > "$file"
+   diff "$live" "$file" && echo "Same apart from ReadMonthlyCostsForTheAdmin: safe to put." \
+     || { echo "The live policy differs from the file in other ways (diff above). Nothing was changed. Stop and look."; false; }
    aws iam put-role-policy --role-name "$EC2_ROLE" --policy-name srca-eb-ec2-role-policy \
      --policy-document file://infra/iam/srca-eb-ec2-role-policy.json
    # Expect "allowed":
@@ -97,7 +116,12 @@ environment change are needed):
      --policy-source-arn "arn:aws:iam::${ACCOUNT_ID}:role/${EC2_ROLE}" \
      --action-names ce:GetCostAndUsage \
      --query 'EvaluationResults[].[EvalActionName,EvalDecision]' --output table
+   )
    ```
+
+   If it stops at the comparison, decide with the diff in front of you: put the
+   difference into `srca-eb-ec2-role-policy.json` (a new release), or take it out of
+   the live policy on purpose. Never put the file over a policy you have not compared.
 
 3. In the admin, open Spending & traffic and press **Check now**. "Costs copied from
    AWS." confirms it.

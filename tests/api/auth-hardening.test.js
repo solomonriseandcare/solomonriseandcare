@@ -264,6 +264,104 @@ describe('account-wide ceiling on wrong passwords (verification item 7)', () => 
     assert.equal((await alerts(other.id)).length, await activeAdmins());
   });
 
+  // Release verification (2026-12-02): the alert was decided from the count read before
+  // the password check, so a burst in which no try saw the 30th failure, and every
+  // refused try after it, sent nothing.
+  const accountLockouts = async (userId) => (await auditRows('auth.lockout', userId)).filter((r) => r.after?.scope === 'account');
+
+  test('parallel tries that each read the count before the others wrote still alert once', async (t) => {
+    const field = await fieldAccount(t, '198.51.100.10');
+    await pastFailures(field.id, 28);
+    // Two new addresses at once: both read 28 before either wrote its failure.
+    const tries = await Promise.all(['203.0.113.240', '203.0.113.241'].map((ip) => loginFrom(ip, field.email, `parallel guess ${ip}`)));
+    assert.deepEqual(tries.map((x) => x.res.status), [401, 401]);
+    assert.equal((await users.passwordCeiling(field.id, { ip: '203.0.113.242' })).failures, 30);
+    assert.equal((await accountLockouts(field.id)).length, 1, 'the try that wrote the 30th failure counted again and alerted');
+    assert.equal((await alerts(field.id)).length, await activeAdmins());
+    // A further try from a new address is refused and changes nothing.
+    assert.equal((await loginFrom('203.0.113.242', field.email, field.password)).res.status, 401);
+    assert.equal((await accountLockouts(field.id)).length, 1);
+    assert.equal((await alerts(field.id)).length, await activeAdmins());
+  });
+
+  test('a refused try alerts when no wrong password did (a burst nobody saw reach 30)', async (t) => {
+    const field = await fieldAccount(t, '198.51.100.11');
+    await pastFailures(field.id, 52); // written by tries that each read a count under 29
+    assert.equal((await accountLockouts(field.id)).length, 0);
+    assert.equal((await loginFrom('203.0.113.243', field.email, 'refused guess')).res.status, 401);
+    assert.equal((await auditRows('auth.login_failure', field.id)).at(-1).reason, users.CEILING_REFUSED_REASON);
+    const [row] = await accountLockouts(field.id);
+    assert.ok(row, 'one account-wide lockout row');
+    assert.equal(row.after.adminsEmailed, await activeAdmins());
+    assert.equal((await alerts(field.id)).length, await activeAdmins());
+    // Parallel refused tries do not alert again.
+    await Promise.all(['203.0.113.244', '203.0.113.245', '203.0.113.246'].map((ip) => loginFrom(ip, field.email, 'more')));
+    assert.equal((await accountLockouts(field.id)).length, 1);
+    assert.equal((await alerts(field.id)).length, await activeAdmins());
+  });
+
+  test('after the owner signs in, a new run of 30 wrong passwords the same day is announced again', async (t) => {
+    const field = await fieldAccount(t, '198.51.100.12');
+    await pastFailures(field.id, 29);
+    assert.equal((await loginFrom('198.51.100.12', field.email, 'the thirtieth guess')).res.status, 401);
+    assert.equal((await accountLockouts(field.id)).length, 1);
+    const admins = await activeAdmins();
+    assert.equal((await alerts(field.id)).length, admins);
+    // The owner signs in at home, which clears the count …
+    assert.equal((await loginFrom('198.51.100.12', field.email, field.password)).res.headers.location, '/field/');
+    // … and someone guesses 30 more times within the day.
+    await pastFailures(field.id, 30);
+    assert.equal((await loginFrom('203.0.113.247', field.email, field.password)).res.status, 401, 'a new address is refused again');
+    assert.equal((await accountLockouts(field.id)).length, 2, 'a second lockout row');
+    assert.equal((await alerts(field.id)).length, 2 * admins, 'and a second email to each admin');
+  });
+
+  test('an alert whose admin emails were all over the hourly cap is sent once the hour has passed', async (t) => {
+    const { setEmailCapsForTests, EMAIL_CAPS } = await import('../../src/services/emailCaps.js');
+    setEmailCapsForTests(true);
+    t.after(() => setEmailCapsForTests(false));
+    const field = await fieldAccount(t, '198.51.100.13');
+    // Every active admin already had this hour's sign-in alerts (other accounts).
+    const { rows: adminEmails } = await db.raw(
+      `select distinct u.email::text as email from users u join user_roles ur on ur.user_id = u.id join roles r on r.id = ur.role_id where u.status = 'active' and r.key = 'admin'`,
+    );
+    const capRows = adminEmails.flatMap(({ email }) =>
+      Array.from({ length: EMAIL_CAPS.sign_in_alert.perAddress.max }, () => ({ to_email: email, template_key: 'sign_in_alert', subject: 'Sign-in alert', status: 'logged', related_type: 'user', related_id: '0' })),
+    );
+    const inserted = await db('email_log').insert(capRows).returning('id');
+    await pastFailures(field.id, 30);
+    assert.equal((await loginFrom('203.0.113.248', field.email, 'refused guess')).res.status, 401);
+    let rows = await accountLockouts(field.id);
+    assert.equal(rows.length, 1, 'Activity still records the account lockout');
+    assert.equal(rows[0].after.adminsEmailed, 0);
+    assert.equal(rows[0].after.emailsHeld, true);
+    assert.equal((await alerts(field.id)).length, 0, 'nobody emailed: every admin was over the cap');
+    const { fieldLabel } = await import('../../src/services/activity-labels.js');
+    assert.match(fieldLabel('emailsHeld'), /held back/, 'Activity says so in plain words');
+    // Within the hour a held alert is not retried on every try.
+    assert.equal((await loginFrom('203.0.113.249', field.email, 'refused guess')).res.status, 401);
+    assert.equal((await accountLockouts(field.id)).length, 1);
+    // An hour on (a held row written over an hour ago, and the cap's hour over): the next
+    // try sends it. An account that never signed in, so the old row is still in this run.
+    await db('email_log').whereIn('id', inserted.map((r) => r.id)).del();
+    const other = await createUser({ roles: ['field'], mfa: false });
+    await pastFailures(other.id, 30, 2);
+    await db('audit_log').insert({
+      actor_label: 'system',
+      action: 'auth.lockout',
+      entity_type: 'user',
+      entity_id: String(other.id),
+      after: { scope: 'account', ceiling: 30, hours: 24, adminsEmailed: 0, emailsHeld: true },
+      at: db.raw(`now() - interval '61 minutes'`),
+    });
+    assert.equal((await loginFrom('203.0.113.250', other.email, 'refused guess')).res.status, 401);
+    rows = await accountLockouts(other.id);
+    assert.equal(rows.length, 2);
+    assert.equal(rows.at(-1).after.adminsEmailed, await activeAdmins());
+    assert.equal(rows.at(-1).after.emailsHeld, undefined);
+    assert.equal((await alerts(other.id)).length, await activeAdmins());
+  });
+
   test('failures older than 24 hours do not count; under the ceiling nothing is refused', async () => {
     // Never signed in, so only the 24-hour window limits the count.
     const field = await createUser({ roles: ['field'], mfa: false });

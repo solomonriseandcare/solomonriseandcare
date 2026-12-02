@@ -151,12 +151,18 @@ export EB_ENV_ID="$(_srca aws elasticbeanstalk describe-environments --applicati
   --environment-names "$EB_ENV" --no-include-deleted --query 'Environments[0].EnvironmentId' --output text)"
 export EB_CNAME="$(_srca aws elasticbeanstalk describe-environments --application-name "$APP_NAME" \
   --environment-names "$EB_ENV" --no-include-deleted --query 'Environments[0].CNAME' --output text)"
+# Where the app answers: the environment's PUBLIC_BASE_URL. That is the hidden preview
+# address until launch and https://solomonriseandcare.org after the launch switch. Smoke
+# tests use it. Before launch https://$DOMAIN is Cloudflare's placeholder, not the app.
+export SITE_URL="$(_srca aws elasticbeanstalk describe-configuration-settings --application-name "$APP_NAME" \
+  --environment-name "$EB_ENV" \
+  --query "ConfigurationSettings[0].OptionSettings[?OptionName=='PUBLIC_BASE_URL'].Value | [0]" --output text)"
 
 srca_show() {
   local v
   for v in VPC_ID PUBLIC_SUBNETS PRIVATE_SUBNETS PRIVATE_SUBNET_1 ALB_SG APP_SG DB_SG CLOUDSHELL_SG \
            DB_SUBNET_GROUP DB_HOST DB_MASTER_SECRET_ARN DB_APP_SECRET_ARN APP_SECRET_ARN CERT_ARN \
-           SOLUTION_STACK EB_ENV_ID EB_CNAME; do
+           SOLUTION_STACK EB_ENV_ID EB_CNAME SITE_URL; do
     printf '%-21s %s\n' "$v" "${!v:-(not created yet)}"
   done
 }
@@ -171,8 +177,8 @@ source ~/srca-vars.sh && srca_show
 ```
 
 At this point only `SOLUTION_STACK` (and `CERT_ARN`, since the certificate exists)
-should have values. `SOLUTION_STACK` must look like
-`64bit Amazon Linux 2023 v6.x.y running Node.js 24`, the platform branch
+should have values (`SITE_URL` fills in once the environment exists). `SOLUTION_STACK`
+must look like `64bit Amazon Linux 2023 v6.x.y running Node.js 24`, the platform branch
 "Node.js 24 running on 64bit Amazon Linux 2023". The first match is the newest version.
 
 ---
@@ -367,7 +373,9 @@ Beanstalk guide ("Managing Elastic Beanstalk service roles"):
 `arn:aws:iam::aws:policy/service-role/AWSElasticBeanstalkEnhancedHealth` and
 `arn:aws:iam::aws:policy/AWSElasticBeanstalkManagedUpdatesCustomerRolePolicy`.
 (`AWSElasticBeanstalkService` is deprecated.) Attaching a policy that is already
-attached changes nothing.
+attached changes nothing. `put-role-policy`, on the other hand, replaces the whole
+inline policy with the file: on a role that already exists, compare the live policy
+with the file first ((d2) step 2 does), so a statement added by hand is not lost.
 
 ```bash
 (
@@ -466,16 +474,22 @@ from the AWS Cost Explorer API, copied once a day (job `costs.fetch`, 06:00 UTC;
 `GetCostAndUsage` call, US$0.01, about US$0.30 a month; an admin's **Check now** adds at
 most one an hour). Until the permission exists the page says "Not connected yet" and
 nothing else is affected. On an environment built before December 2026, **Julian**
-applies it (his AWS sign-in), from `~/srca` in CloudShell after unpacking the release:
+applies it (his AWS sign-in), in the regular CloudShell tab, from `~/srca`: the unpacked
+`srca-web.zip` of a release that has the statement ((k) step 2). CloudShell has no git
+and nothing is pulled; the policy file is the one in that zip.
 
 1. **Billing and Cost Management → Cost Explorer**: turn Cost Explorer on if it is not
-   on yet (one time; figures appear within about a day).
-2. Put the updated inline policy on the instance role and check it:
-   `aws iam put-role-policy --role-name "$EC2_ROLE" --policy-name srca-eb-ec2-role-policy
-   --policy-document file://infra/iam/srca-eb-ec2-role-policy.json`, then the Cost
-   Explorer simulator lines of the (d) block (expect `allowed` for `ce:GetCostAndUsage`). The
-   full block, with why each action is there, is in
-   [`iam/README.md`](iam/README.md) ("ReadMonthlyCostsForTheAdmin").
+   on yet (one time; figures appear within about a day). This account is a member of
+   an AWS Organization (`../docs/infrastructure.md`): if the console says Cost Explorer
+   is managed by the management account, it is turned on there, by someone signed in
+   to the management account, together with access for member accounts.
+2. Put the updated inline policy on the instance role and check it, with the block in
+   [`iam/README.md`](iam/README.md) ("Applying it to the running environment"). It
+   compares the live inline policy with the file first and stops if they differ in
+   anything but this statement, because `put-role-policy` replaces the whole policy;
+   then it puts the file and runs the simulator (expect `allowed` for
+   `ce:GetCostAndUsage`). That file also says why each action is there
+   ("ReadMonthlyCostsForTheAdmin").
 3. In the admin, open **Spending & traffic** and choose **Check now**. "Costs copied from
    AWS" confirms it.
 4. Optional: set the AWS Budgets alert to US$70 a month, the figure the page shows (it
@@ -582,6 +596,19 @@ aws acm describe-certificate --certificate-arn "$CERT_ARN" --query "$Q" --output
 
 ### f.3 Option settings
 
+> **Before launch, never apply f.3 to the running environment.** The file holds the
+> values for launch day: `PUBLIC_BASE_URL` is `https://solomonriseandcare.org` (still
+> Cloudflare's placeholder until the launch switch), `MAIL_FROM` and `MAIL_REPLY_TO`
+> are `contact@solomonriseandcare.org` (only once Julian confirms that mailbox receives
+> mail) and `STAFF_TZ` is `Pacific/Guadalcanal`. Until launch, production runs with
+> `PUBLIC_BASE_URL` = `https://preview-rl9vjv.solomonriseandcare.org`, `MAIL_FROM` =
+> `hello@solomonriseandcare.org` and no `MAIL_REPLY_TO`. Applying this file with
+> `update-environment --option-settings file://$HOME/srca-eb-options.json` would send
+> every emailed link and the HTTP to HTTPS redirect to the placeholder, and switch the
+> sender to a mailbox that may not exist yet. Pasting the block only writes the file
+> and changes nothing in AWS. To change a setting on the running environment, change
+> that one option ((k), "Changing an option").
+
 This writes `~/srca-eb-options.json` with `jq` from the variables, then prints it (it
 holds IDs, ARNs and plain settings, no secret values). These settings are applied
 directly to the environment, so they take precedence over the same options in
@@ -639,9 +666,9 @@ Notes:
   values, so a sender name in the usual form
   `Solomon Rise & Care Association <contact@solomonriseandcare.org>` is outside it (`&`,
   `<` and `>`). Recipients see the address without a name. Optional, untested: change
-  the `MAIL_FROM=` line below to that full form and paste f.3 and f.4 (or apply it with
-  `update-environment`, end of (k)); if Beanstalk rejects it, go back to the bare
-  address. The lasting fix asked for in
+  the `MAIL_FROM=` line below to that full form and paste f.3 and f.4 (on a running
+  environment, set only `MAIL_FROM`: (k), "Changing an option"); if Beanstalk rejects
+  it, go back to the bare address. The lasting fix asked for in
   [`../docs/DECISIONS.md`](../docs/DECISIONS.md) §42 now exists: an optional
   `MAIL_FROM_NAME` property without `&` (for example `Solomon Rise and Care
   Association`) that the app combines with the bare address (DECISIONS §81).
@@ -655,6 +682,8 @@ Notes:
 (
 set -euo pipefail
 source ~/srca-vars.sh
+# Launch-day values. Before launch, never apply this file to the running environment
+# (the warning at the top of f.3). Writing it changes nothing in AWS.
 srca_need VPC_ID PUBLIC_SUBNETS APP_SG ALB_SG CERT_ARN DB_HOST DB_APP_SECRET_ARN APP_SECRET_ARN
 MAIL_FROM='contact@solomonriseandcare.org'
 jq -n \
@@ -856,7 +885,7 @@ aws logs tail "/aws/elasticbeanstalk/$EB_ENV/var/log/eb-engine.log" --since 30m
 | Green, but pages return 500 | Database not initialised (step (e)), or `srca_app`'s password does not match `srca/prod/db-app` (`DB_INIT.md`, `--sync-app-password`). |
 | 502/503 from the load balancer | The app did not start; read `web.stdout.log` and `eb-engine.log`. |
 | HTTPS times out | `alb-sg` missing port 443, or the 443 listener was not created (check `SSLCertificateArns` in f.3). |
-| f.4 or the new environment fails with a message about security groups, inbound rules or the load balancer's group | Beanstalk's check for `DisableDefaultEC2SecurityGroup=true` (f.3 note). Run block 3 item 3: `app-sg` must allow tcp 80 from `alb-sg`. If it does and the message asks for a managed load balancer group, add the line `opt("aws:elbv2:loadbalancer"; "ManagedSecurityGroup"; $alb_sg),` after the `SecurityGroups` line in f.3 and paste f.3. If no environment exists, paste f.4 again; if one exists, apply the file with `update-environment --option-settings` (end of (k)). Then run block 3 again. |
+| f.4 or the new environment fails with a message about security groups, inbound rules or the load balancer's group | Beanstalk's check for `DisableDefaultEC2SecurityGroup=true` (f.3 note). Run block 3 item 3: `app-sg` must allow tcp 80 from `alb-sg`. If it does and the message asks for a managed load balancer group: if no environment exists, add the line `opt("aws:elbv2:loadbalancer"; "ManagedSecurityGroup"; $alb_sg),` after the `SecurityGroups` line in f.3, then paste f.3 and f.4 again. If one exists, do not paste f.3 (the warning in f.3); set only that option: `source ~/srca-vars.sh && aws elasticbeanstalk update-environment --environment-name "$EB_ENV" --option-settings "Namespace=aws:elbv2:loadbalancer,OptionName=ManagedSecurityGroup,Value=$ALB_SG"` (and add the line to f.3 in this file for a later rebuild). Then run block 3 again. |
 | Block 3 item 1 lists a second, `awseb…` group on the load balancer | Beanstalk made a load balancer group of its own. Traffic still works: `alb-sg` is also attached and `app-sg` admits only `alb-sg`. To keep the four groups of spec 17.2, add `ManagedSecurityGroup` as in the row above, apply it with `update-environment`, and run block 3 again to see whether the extra group is gone. |
 | Block 3 item 3 shows a second rule on `app-sg`, or item 5 shows `DRIFTED` | Beanstalk changed a group that the network stack owns (expected only with `ManagedSecurityGroup`). See "Repairing `app-sg`" below. |
 
@@ -1367,6 +1396,10 @@ npm run content:client -- --apply
 npm run content:client -- --apply --content-dir /path/to/client-materials
 ```
 
+**On production this ran on 2026-12-01: do not run steps 1 to 4 again as part of a
+release** (`DB_INIT.md`, "Applying a migration", step 7). Step 5's block only removes
+the photo bundle and is safe to paste at any time.
+
 **Production, from the CloudShell VPC environment** (as in (j) Option 1: the
 environment `srca-dbinit`, the bucket and the Secrets Manager endpoint from
 `DB_INIT.md` steps 2 to 4; repeat those steps first if `DB_INIT.md` step 7 already
@@ -1414,9 +1447,13 @@ removed them).
    npm ci --omit=dev --ignore-scripts --no-audit --no-fund
    rm -f ~/srca-content.zip && zip -qr ~/srca-content.zip . && ls -lh ~/srca-content.zip
    aws s3 cp ~/srca-content.zip "s3://${BUCKET}/srca-content.zip" --only-show-errors
-   rm -rf ~/srca-content ~/srca-client-photos.zip
+   rm -rf ~/srca-content ~/srca-content.zip ~/srca-client-photos.zip
    )
    ```
+
+   The regular CloudShell home is kept between sessions, so the block deletes every
+   copy of the photos from it once the bundle is in the bucket. Delete the zip on the
+   developer machine too, once it is uploaded: `rm ~/srca-client-photos.zip`.
 
 3. In the **VPC environment's** tab, the dry run first. Read it. On a first run it lists
    eight blocks as `publish` (each with its text now and its new text), then the line
@@ -1463,9 +1500,30 @@ removed them).
    ```
 
    Visitors see the new text within 30 seconds (each instance's content cache).
-5. In the regular tab, remove the bundle from the bucket:
-   `aws s3 rm s3://srca-prod-dbinit-366622680836/srca-content.zip` (or let
-   `DB_INIT.md` step 7 delete the whole bucket).
+5. **Remove the photo bundle** as soon as the loaders are done, even if the bucket stays
+   for a later migration: it holds SRCA's photos of identifiable people, children among
+   them. In the regular tab:
+
+   ```bash
+   (
+   set -euo pipefail
+   source ~/srca-vars.sh
+   BUCKET="srca-prod-dbinit-${ACCOUNT_ID}"
+   if aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then
+     aws s3 rm "s3://${BUCKET}/srca-content.zip" --only-show-errors
+     echo "Left in the bucket (srca-content.zip must not be listed):"
+     aws s3 ls "s3://${BUCKET}/"
+   fi
+   rm -rf ~/srca-content ~/srca-content.zip ~/srca-client-photos.zip
+   LEFT="$(ls -d ~/srca-content* ~/srca-client-photos.zip 2>/dev/null || true)"
+   [ -z "$LEFT" ] && echo "No photo bundle left in this home." || { echo "Still in this home: $LEFT"; false; }
+   )
+   ```
+
+   The VPC tab's copy went with the last command of step 4 (and its home is deleted when
+   the environment times out). `DB_INIT.md` step 7 deletes the whole bucket later. Any
+   later visit to the bucket (`DB_INIT.md`, "Applying a migration", step 3) checks again
+   that no `srca-content.zip` was left behind.
 
 Exit status 1 means something was left for a person, and the output names each one:
 
@@ -1490,7 +1548,8 @@ nothing was changed, so run it again.
    version is deployed: [`DB_INIT.md`](DB_INIT.md), "Applying a migration"
    (`node scripts/db-init.mjs --migrate db/migrations/<file>.sql` from the db-init
    bundle of the same commit). Apply every file in `db/migrations/` that `node scripts/db-init.mjs --check`
-   does not list yet, in name order. The 2026-12-01 releases added two:
+   does not list yet (it lists only the files already applied), in name order. The
+   2026-12-01 releases added two:
    `2026-12-01-after-4af5c83.sql` (the release that merged PRs #3 and #4) and
    `2026-12-01-individual-donor-label.sql` (the Contact and Get involved release). Both
    were applied to production on 2026-12-01, and so was phase 9's
@@ -1501,60 +1560,123 @@ nothing was changed, so run it again.
    release or any later one. The admin and field app redesign adds three more, applied
    in this order: `2026-12-02-admin-field-redesign.sql` (after the image framing file
    and before deploying the redesign), then `2026-12-03-users-last-seen-updated-at.sql`
-   (right after it, before or after the deploy: a last-active write no longer moves
-   `users.updated_at`; it refuses to run without the redesign's `users.last_seen_at`),
+   (right after it, also before the deploy: a last-active write no longer moves
+   `users.updated_at`; it refuses to run without the redesign's `users.last_seen_at`, and
+   the redesign refuses to start without its trigger, `missingTriggers()` in `server.js`),
    and `2026-12-02-team-inbox.sql` only once the contact@solomonriseandcare.org mailbox
    exists (see the redesign release below). This is the one place where name order is
    not the order to apply: the team inbox file waits on the mailbox, and the 2026-12-03
    file does not wait for it.
 1. On the developer machine: `npm run zip` on the commit being released.
 2. In CloudShell: **Actions → Upload file** → `dist/srca-web.zip` (it replaces
-   `~/srca-web.zip`), then refresh the unpacked copy and register a new version:
+   `~/srca-web.zip`; if CloudShell names the upload `srca-web(1).zip`, rename it), then
+   refresh the unpacked copy:
 
    ```bash
    rm -rf ~/srca && mkdir -p ~/srca && unzip -q ~/srca-web.zip -d ~/srca
    ```
 
-   Then paste block **f.1** again. It writes the new label to `~/srca-version`.
-3. Deploy it:
+   Paste block **0.4** again, as this file has it at the release being deployed: it
+   rewrites `~/srca-vars.sh`, and a release may add a name to it (`SITE_URL`, December
+   2026). Then paste block **f.1** again. It writes the new label to `~/srca-version`.
+3. Deploy it. The block saves the label that is live now in `~/srca-rollback-version`
+   (the rollback target), deploys, waits, stops unless the environment ends `Ready`,
+   `Green` and on the new label, and then runs the smoke test on `$SITE_URL`:
 
 ```bash
 (
 set -euo pipefail
 source ~/srca-vars.sh
+[ -n "${SITE_URL:-}" ] || { echo "SITE_URL is empty: paste block 0.4 again (step 2)."; false; }
 VERSION="$(cat ~/srca-version)"
+LIVE="$(aws elasticbeanstalk describe-environments --environment-names "$EB_ENV" --no-include-deleted \
+  --query 'Environments[0].VersionLabel' --output text)"
+echo "Live: $LIVE   Deploying: $VERSION   Smoke test on: $SITE_URL"
+[ "$LIVE" != "$VERSION" ] || { echo "$VERSION is already live."; false; }
+echo "$LIVE" > ~/srca-rollback-version
 aws elasticbeanstalk update-environment --environment-name "$EB_ENV" --version-label "$VERSION" \
   --query '[Status,VersionLabel]' --output text
-for i in 1 2 3; do aws elasticbeanstalk wait environment-updated --environment-names "$EB_ENV" && break; done
-aws elasticbeanstalk describe-environments --environment-names "$EB_ENV" --no-include-deleted \
-  --query 'Environments[0].{Status:Status,Health:Health,Version:VersionLabel}' --output table
-BASE_URL="https://$DOMAIN" node ~/srca/scripts/smoke.mjs
+for i in 1 2 3; do
+  aws elasticbeanstalk wait environment-updated --environment-names "$EB_ENV" && break
+  echo "Still updating after wait $i of 3."
+done
+STATE=""
+for i in $(seq 18); do   # up to 3 minutes for Green: Yellow for a minute after the wait is normal
+  STATE="$(aws elasticbeanstalk describe-environments --environment-names "$EB_ENV" --no-include-deleted \
+    --query 'Environments[0].[Status,Health,VersionLabel]' --output text | tr '\t' ' ')"
+  [ "$STATE" = "Ready Green $VERSION" ] && break
+  sleep 10
+done
+aws elasticbeanstalk describe-events --environment-name "$EB_ENV" --max-items 15 \
+  --query 'Events[].[EventDate,Severity,Message]' --output text
+echo "Environment: $STATE"
+[ "$STATE" = "Ready Green $VERSION" ] \
+  || { echo "NOT Ready, Green and on $VERSION: the deploy failed or has not finished (events above)."; false; }
+BASE_URL="$SITE_URL" node ~/srca/scripts/smoke.mjs
 )
 ```
 
-Until launch, `https://$DOMAIN` is the placeholder, so the smoke test at the end of
-that block does not reach the app. Run it again against the preview address:
-`BASE_URL=https://preview-rl9vjv.solomonriseandcare.org node ~/srca/scripts/smoke.mjs`,
-then the rest of the post-deploy check in `../docs/RUNBOOK.md`.
+Expect `Updating`, then after 8 to 15 minutes events ending with "Environment update
+completed successfully", `Environment: Ready Green <the new label>` and `All 11 checks
+passed.` Then do the rest of the post-deploy check in `../docs/RUNBOOK.md`.
+
+- **The smoke test runs on `$SITE_URL`**, the environment's `PUBLIC_BASE_URL`: the
+  hidden preview address until launch, the real domain after the launch switch. Before
+  launch `https://$DOMAIN` is Cloudflare's placeholder, so a smoke test there fails
+  after every deploy, good or bad.
+- **The wait alone proves nothing.** `wait environment-updated` returns as soon as the
+  environment is `Ready` again, also after a deploy that failed while the old version
+  kept serving, and a wait that runs out prints `Still updating after wait N of 3.`
+  That is why the block checks the health and the version label itself. If it stops
+  with `NOT Ready, Green and on …`, read the events it printed and the logs
+  (`../docs/RUNBOOK.md`, "Troubleshooting"). Usually the new instance could not start
+  (for example `Invalid configuration` or `The database is missing …` in
+  `web.stdout.log`), Beanstalk gave up after up to about 10 minutes, and the old
+  version is still serving: fix the cause and deploy again. If the environment is left
+  `Red`, or on a mix of versions, roll back (below).
+- Pasted again after the new label went live, the block stops with `… is already
+  live.`; then run the smoke test on its own:
+  `source ~/srca-vars.sh && BASE_URL="$SITE_URL" node ~/srca/scripts/smoke.mjs`.
 
 Deployments use `RollingWithAdditionalBatch` with batches of one
 (`.ebextensions/01-options.config`): a new instance starts first, so the site stays up
-while the environment runs a single instance. Plain `Rolling`, the literal value for
-spec 17.6's "rolling deployment policy", would take the only instance out of service
-for each deploy; the choice is recorded in `docs/DECISIONS.md` §42.
+while the environment runs a single instance. For a few minutes the old and the new
+instance then serve side by side (no sticky sessions are configured), so one person's
+requests can reach either version: deploy at a quiet hour, tell staff not to work
+during it, and have field staff sync their phones before it. Plain `Rolling`, the
+literal value for spec 17.6's "rolling deployment policy", would take the only instance
+out of service for each deploy; the choice is recorded in `docs/DECISIONS.md` §42.
 
-**Rollback** to an earlier version (the bundles stay in S3):
+**Rollback** to an earlier version (the bundles stay in S3). Press Enter at the prompt
+to take the label the deploy block saved in `~/srca-rollback-version`:
 
 ```bash
 (
 set -euo pipefail
 source ~/srca-vars.sh
+[ -n "${SITE_URL:-}" ] || { echo "SITE_URL is empty: paste block 0.4 again (step 2)."; false; }
 aws elasticbeanstalk describe-application-versions --application-name "$APP_NAME" --max-items 10 \
   --query 'ApplicationVersions[].[VersionLabel,DateCreated,Status]' --output table
-read -rp "Version label to roll back to: " VERSION
+SAVED="$(cat ~/srca-rollback-version 2>/dev/null || true)"
+read -rp "Version label to roll back to [${SAVED:-none saved}]: " VERSION
+VERSION="${VERSION:-$SAVED}"
+[ -n "$VERSION" ] || { echo "No version label given."; false; }
 aws elasticbeanstalk update-environment --environment-name "$EB_ENV" --version-label "$VERSION" \
   --query '[Status,VersionLabel]' --output text
-for i in 1 2 3; do aws elasticbeanstalk wait environment-updated --environment-names "$EB_ENV" && break; done
+for i in 1 2 3; do
+  aws elasticbeanstalk wait environment-updated --environment-names "$EB_ENV" && break
+  echo "Still updating after wait $i of 3."
+done
+STATE=""
+for i in $(seq 18); do
+  STATE="$(aws elasticbeanstalk describe-environments --environment-names "$EB_ENV" --no-include-deleted \
+    --query 'Environments[0].[Status,Health,VersionLabel]' --output text | tr '\t' ' ')"
+  [ "$STATE" = "Ready Green $VERSION" ] && break
+  sleep 10
+done
+echo "Environment: $STATE"
+[ "$STATE" = "Ready Green $VERSION" ] || { echo "NOT Ready, Green and on $VERSION. Read the events and logs."; false; }
+BASE_URL="$SITE_URL" node ~/srca/scripts/smoke.mjs
 )
 ```
 
@@ -1564,18 +1686,286 @@ migration"): they only add what the newer code uses (columns with a default or t
 may be empty, relaxed NOT NULL), so the older version runs on the migrated database. A
 migration that cannot follow the rule says so in its header, and rolling back past it
 needs the snapshot taken before it. Undoing a migration itself means restoring
-the snapshot taken before it (`DB_INIT.md`, "Applying a migration", and step (n)), which
-also loses everything written since.
+the snapshot taken before it (below), which also loses everything written since.
 
-**The admin and field app redesign release** (DECISIONS §64 to §91). In this order:
+Rolling back past the admin and field app redesign release costs two more things:
 
-1. Snapshot the database, then apply `2026-12-02-admin-field-redesign.sql` and then
-   `2026-12-03-users-last-seen-updated-at.sql` with `db-init --migrate` (step 0 above;
-   [`DB_INIT.md`](DB_INIT.md)). The release that is live keeps working on the migrated
-   database. Leave `2026-12-02-team-inbox.sql` for step 6, even though
-   `db-init --check` lists it as pending.
-2. Change three environment properties (the sender, its Reply-To and the staff time
-   zone; Beanstalk restarts the app servers):
+- **Everyone is signed out once.** The new version renamed the session cookie to
+  `__Host-srca.sid` (and the form cookie to `__Host-srca.csrf`) and cleared the old
+  `srca.sid`; the older version reads only `srca.sid`. Staff sign in again; field
+  phones need their password again and keep their unsent posts until then. A phone
+  still on field app 2.0.3 that hears from the older version that it is signed out also
+  clears the projects it downloaded (with their exact points and addresses) and the map
+  key; signing in again downloads them. Deploying the redesign again later signs nobody
+  out: it carries `srca.sid` over until 2027-03-02 (`LEGACY_COOKIE_UNTIL` in
+  `src/middleware/auth.js`: `HOST_PREFIX_DEPLOYED_ON`, 2026-12-02, plus the 90-day field
+  session lifetime).
+- **What only the newer version shows stays in the database, unused**: field help
+  messages and pictures, Photos entries, the contacts' email and phone lists, page
+  views, project goals and indicators. Nothing is lost; it is back when the newer
+  version is deployed again. The settings the migration fixed stay as they are (approval
+  off, `Pacific/Guadalcanal`), and `STAFF_TZ` and `MAP_TILES_URL` need no change.
+- **Contact details edited in the older version are only partly carried over.** At each
+  start the newer version adds the email or phone the older version wrote to the
+  contacts' lists (`syncLegacyContactDetails` in `src/services/crm-contacts.js`), but it
+  never removes or demotes one. So a contact the older version **deleted** keeps its
+  email and phone in the lists, and an email it **changed** arrives as an extra address
+  while the old one stays Main (and is preselected in a reply's To). This applies to the
+  minutes between applying the redesign migration and the deploy, and to any time spent
+  on a rollback. Keep that window short and ask staff not to edit CRM contacts in it.
+  Afterwards, open **Activity history**, filter to the CRM contact changes made since the
+  migration (`crm.contact_update`, `crm.contact_delete`), and fix those contacts by hand
+  in Inquiries → Contacts (Make main, remove the old address). Reconciling them in code
+  from those audit rows is a known follow-up.
+
+**Database restore (last resort, 45 to 60 minutes).** Only if a migration damaged data
+and the damage cannot be repaired in place. **Everything written after the snapshot is
+lost**: inquiries, consents, staff edits, and field posts the server had already
+acknowledged (the phones will not send them again). An RDS snapshot cannot be restored
+in place, so it becomes a new instance, `srca-prod-db-restored`, and the app is pointed
+at it.
+
+1. Roll back the app first (block above), to the version that ran before the migration,
+   so no newer code writes while the restore runs.
+2. Restore the snapshot (regular tab). Press Enter to take the name saved in
+   `~/srca-snapshot-name`, or type one from the list. If the CLI refuses an option,
+   check `aws rds restore-db-instance-from-db-snapshot help`:
+
+   ```bash
+   (
+   set -euo pipefail
+   source ~/srca-vars.sh
+   srca_need DB_SG DB_SUBNET_GROUP
+   aws rds describe-db-snapshots --db-instance-identifier "$DB_ID" --snapshot-type manual \
+     --query 'DBSnapshots[].[DBSnapshotIdentifier,SnapshotCreateTime,Status]' --output table
+   SAVED="$(cat ~/srca-snapshot-name 2>/dev/null || true)"
+   read -rp "Snapshot to restore [${SAVED:-none saved}]: " SNAP
+   SNAP="${SNAP:-$SAVED}"
+   [ -n "$SNAP" ] || { echo "No snapshot name given."; false; }
+   aws rds restore-db-instance-from-db-snapshot --db-instance-identifier srca-prod-db-restored \
+     --db-snapshot-identifier "$SNAP" --db-instance-class db.t4g.micro --storage-type gp3 \
+     --db-subnet-group-name "$DB_SUBNET_GROUP" --vpc-security-group-ids "$DB_SG" \
+     --no-publicly-accessible --no-multi-az --deletion-protection --manage-master-user-password \
+     --ca-certificate-identifier rds-ca-rsa2048-g1 \
+     --engine-lifecycle-support open-source-rds-extended-support-disabled \
+     --tags Key=Project,Value=srca Key=Environment,Value=prod \
+     --query 'DBInstance.[DBInstanceIdentifier,DBInstanceStatus]' --output text
+   for i in 1 2 3; do aws rds wait db-instance-available --db-instance-identifier srca-prod-db-restored && break; done
+   aws rds modify-db-instance --db-instance-identifier srca-prod-db-restored --backup-retention-period 7 \
+     --apply-immediately --query 'DBInstance.DBInstanceIdentifier' --output text
+   aws rds describe-db-instances --db-instance-identifier srca-prod-db-restored \
+     --query 'DBInstances[0].[DBInstanceStatus,Endpoint.Address]' --output text
+   )
+   ```
+
+3. Point the app at it. `srca_app`'s password is inside the restored database, the same
+   as in `srca/prod/db-app` unless it was rotated after the snapshot. If it was, set it
+   again with `db-init --sync-app-password` aimed at the new instance (`DB_INIT.md`; in
+   `db-init.env`, `DB_HOST` and `SRCA_MASTER_SECRET_ID` become the restored instance's
+   endpoint and master secret, from `aws rds describe-db-instances
+   --db-instance-identifier srca-prod-db-restored`):
+
+   ```bash
+   (
+   set -euo pipefail
+   source ~/srca-vars.sh
+   NEW_HOST="$(aws rds describe-db-instances --db-instance-identifier srca-prod-db-restored \
+     --query 'DBInstances[0].Endpoint.Address' --output text)"
+   case "$NEW_HOST" in srca-prod-db-restored.*) ;; *) echo "No endpoint for srca-prod-db-restored yet."; false ;; esac
+   aws elasticbeanstalk update-environment --environment-name "$EB_ENV" \
+     --option-settings "Namespace=aws:elasticbeanstalk:application:environment,OptionName=DB_HOST,Value=$NEW_HOST" \
+     --query Status --output text
+   for i in 1 2 3; do
+     aws elasticbeanstalk wait environment-updated --environment-names "$EB_ENV" && break
+     echo "Still updating after wait $i of 3."
+   done
+   aws elasticbeanstalk describe-environments --environment-names "$EB_ENV" --no-include-deleted \
+     --query 'Environments[0].{Status:Status,Health:Health,Version:VersionLabel}' --output table
+   BASE_URL="$SITE_URL" node ~/srca/scripts/smoke.mjs
+   )
+   ```
+
+4. Afterwards `~/srca-vars.sh` (`DB_ID`), `db-init.env` and `../docs/infrastructure.md`
+   still name `srca-prod-db`. Keep the old instance (its deletion protection stays on)
+   until the cause is understood, then decide which instance stays.
+
+**The admin and field app redesign release** (DECISIONS §64 to §91, and §97 for the
+fixes after its verification). Plan about two hours
+at a quiet hour (22:00 to 06:00 in Honiara is 11:00 to 19:00 UTC), with an admin
+account and a field account and phone at hand for the checks. Tell staff not to work
+during item 4, and have field staff sync their phones before it: old and new instances
+serve side by side for a few minutes, and the new version renames the session cookie
+(`__Host-srca.sid`), so a request that reaches the old instance then looks signed out.
+In this order:
+
+1. **Build, upload and record.** On the developer machine, on the release commit:
+   `npm run zip` and `npm run bundle:db` (keep both `sha256` lines). In CloudShell,
+   upload both zips, unpack `srca-web.zip` and paste block 0.4 again (step 2 above; f.1
+   can wait for item 4). Then record the state before, in the regular tab:
+
+   ```bash
+   (
+   set -euo pipefail
+   source ~/srca-vars.sh
+   aws elasticbeanstalk describe-environments --environment-names "$EB_ENV" --no-include-deleted \
+     --query 'Environments[0].{Status:Status,Health:Health,Version:VersionLabel}' --output table
+   aws elasticbeanstalk describe-configuration-settings --application-name "$APP_NAME" --environment-name "$EB_ENV" \
+     --query "ConfigurationSettings[0].OptionSettings[?Namespace=='aws:elasticbeanstalk:application:environment' || Namespace=='aws:elasticbeanstalk:application:environmentsecrets'].[Namespace,OptionName,Value]" \
+     --output text | sed 's/aws:elasticbeanstalk:application://' | sort
+   BASE_URL="$SITE_URL" node ~/srca/scripts/smoke.mjs
+   ) 2>&1 | tee ~/srca-before-redesign.txt
+   ```
+
+   Expect `Ready`, `Green` and the live version label (write it down: it is the
+   rollback target); before launch `PUBLIC_BASE_URL` is the preview address,
+   `MAIL_FROM` is `hello@solomonriseandcare.org`, `STAFF_TZ` is `America/Denver`, and
+   there is no `MAIL_REPLY_TO` and no `MAP_TILES_URL`. Environment secrets show as ARNs,
+   never as values. `All 11 checks passed.` Do not go on if the environment is not
+   green or the smoke test fails.
+
+   Then paste the block of (j2) step 5. Until December 2026 the (j2) bundle block left
+   `~/srca-content.zip`, SRCA's photos, in the regular home, and the 2026-12-01 run may
+   have left it in the bucket too; the block removes both and says what is left.
+2. **Snapshot and migrations**: [`DB_INIT.md`](DB_INIT.md), "Applying a migration",
+   steps 2 to 5 (the snapshot; the bundle, the endpoints and the VPC environment; the
+   numbers to record before the redesign file; the files; `--check`). The release's
+   files, in this order:
+
+   | # | File | When | What waits for it |
+   |---|---|---|---|
+   | 1 | `2026-12-01-website-image-framing.sql` | Before the deploy, unless `--check` already lists it | The redesign file refuses to run without it, and the new app refuses to start without its columns |
+   | 2 | `2026-12-02-admin-field-redesign.sql` | Before the deploy | The new app refuses to start without it (it logs the missing columns and exits: `missingColumns()` in `server.js`); files 3 and 4 refuse to run before it |
+   | 3 | `2026-12-03-users-last-seen-updated-at.sql` | Right after file 2, before the deploy | The new app refuses to start without it (it logs `The database is missing the trigger users.users_set_updated_at of 2026-12-03-users-last-seen-updated-at.sql` and exits: `missingTriggers()` in `server.js`, DECISIONS §97). The old app is unaffected |
+   | 4 | `2026-12-02-team-inbox.sql` | Only once the contact@solomonriseandcare.org mailbox exists and receives mail (item 9) | Nothing. Until then staff notifications go to nobody extra, as today |
+
+   `db-init --check` lists only the migrations already applied, never the pending ones:
+   compare its list with this table. Before this release production shows
+   `Initialised: 119 tables, views and sequences in public` and the three 2026-12-01
+   files it already has (step 0); after file 3, `Initialised: 133 …` and six files. Each
+   `--migrate` run ends with `Checked: 119 …` (file 1), `Checked: 133 …` (file 2) and
+   `Checked: 133 …` (file 3). File 2 prints its notices under its `Running …` line
+   (`DB_INIT.md`, "Applying a migration", step 4: a `projects_public_point` notice is
+   expected, and a count of CRM addresses not copied when there are any). Every run waits
+   at most 5 s for each lock (2 s in files 2 and 3) and then stops with `canceling
+   statement due to lock timeout`, changing nothing: run it again. The release that
+   is live keeps working on the migrated database: run the smoke test again
+   (`source ~/srca-vars.sh && BASE_URL="$SITE_URL" node ~/srca/scripts/smoke.mjs`) and
+   do not deploy if it fails.
+3. **Environment settings, before the deploy.** `STAFF_TZ` becomes `Pacific/Guadalcanal`
+   (only a fallback: the redesign migration already set the database's
+   `staff_time_zone`). If Julian has created the satellite map key (ArcGIS Location
+   Platform, his sign-in; the imagery basemap privilege only, referrers the production
+   and preview addresses, a usage alert, no payment method), it goes in now too, as the
+   environment secret `MAP_TILES_URL`: field phones keep the field app's content
+   security policy from the version they cached, so a key added after the deploy
+   reaches them only with the next field app version (an `APP_VERSION` bump in
+   `public/field/version.js`, which is a code change). The admin gets it at once either
+   way. The value is a URL template with the key, such as
+   `https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?token=…`.
+   A template that `src/config.js` refuses (Esri's `{level}/{row}/{col}` form, `http`,
+   a missing `{z}`, `{x}` or `{y}`) makes every instance exit at boot, so the block
+   first runs the release's own `src/config.js` on it in `~/srca` (after `npm ci
+   --omit=dev --ignore-scripts`, with `NODE_ENV=production` and throwaway values for
+   the secrets). That check prints only the host and stops the block, before anything
+   is written, if the URL is refused. The key is never printed. Beanstalk restarts the
+   app on the instances (a few seconds of errors at most); the live old version ignores
+   `MAP_TILES_URL`. `MAIL_FROM` and `MAIL_REPLY_TO` do not change here (item 9).
+
+   ```bash
+   (
+   set -euo pipefail
+   source ~/srca-vars.sh
+   srca_need APP_SECRET_ARN SITE_URL
+   OPTS="$HOME/srca-redesign-options.json"
+   jq -n '[{Namespace: "aws:elasticbeanstalk:application:environment", OptionName: "STAFF_TZ", Value: "Pacific/Guadalcanal"}]' > "$OPTS"
+   read -rp "Add the satellite map key now? (yes/no): " MAP
+   if [ "$MAP" = yes ]; then
+     cd ~/srca
+     [ -d node_modules ] || npm ci --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error
+     read -rsp "Satellite tile URL with its key (not shown): " TILES; echo
+     # The app's own check, with throwaway values for everything else. Prints the host only; exits 1 if refused.
+     TILES="$TILES" node --input-type=module -e '
+       Object.assign(process.env, { NODE_ENV: "production", PUBLIC_BASE_URL: "https://example.org",
+         DB_PASSWORD: "x", SESSION_SECRET: "x".repeat(40), MFA_ENC_KEY: Buffer.alloc(32).toString("base64"),
+         IP_HASH_SALT: "x".repeat(20), MAP_TILES_URL: process.env.TILES });
+       const c = (await import("./src/config.js")).default;
+       console.log("Accepted. Tile host for the CSP:", c.mapTiles.origin);'
+     umask 077; tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
+     aws secretsmanager get-secret-value --secret-id srca/prod/app --query SecretString --output text \
+       | TILES="$TILES" jq '.map_tiles_url = env.TILES' > "$tmp"
+     test "$(jq -r 'keys | join(",")' "$tmp")" = "IP_HASH_SALT,MFA_ENC_KEY,SESSION_SECRET,map_tiles_url" \
+       || { echo "srca/prod/app has unexpected keys; nothing written. Stop and look."; false; }
+     aws secretsmanager put-secret-value --secret-id srca/prod/app --secret-string "file://$tmp" \
+       --query VersionId --output text
+     unset TILES
+     jq --arg arn "$APP_SECRET_ARN" \
+       '. + [{Namespace: "aws:elasticbeanstalk:application:environmentsecrets", OptionName: "MAP_TILES_URL", Value: "\($arn):map_tiles_url"}]' \
+       "$OPTS" > "$OPTS.new" && mv "$OPTS.new" "$OPTS"
+   fi
+   jq -r '.[] | "\(.OptionName) = \(.Value)"' "$OPTS"
+   aws elasticbeanstalk update-environment --environment-name "$EB_ENV" --option-settings "file://$OPTS" \
+     --query Status --output text
+   rm -f "$OPTS"
+   for i in 1 2 3; do
+     aws elasticbeanstalk wait environment-updated --environment-names "$EB_ENV" && break
+     echo "Still updating after wait $i of 3."
+   done
+   aws elasticbeanstalk describe-environments --environment-names "$EB_ENV" --no-include-deleted \
+     --query 'Environments[0].{Status:Status,Health:Health,Version:VersionLabel}' --output table
+   BASE_URL="$SITE_URL" node ~/srca/scripts/smoke.mjs
+   )
+   ```
+
+   Expect, with the key, `Accepted. Tile host for the CSP: https://ibasemaps-api.arcgis.com`
+   and a secret `VersionId`; then `STAFF_TZ = Pacific/Guadalcanal` (and `MAP_TILES_URL =
+   arn:…:secret:srca/prod/app-XXXXXX:map_tiles_url`), `Updating`, `Ready`, `Green`, the
+   live label unchanged, and `All 11 checks passed.` If the check prints `Invalid
+   configuration: MAP_TILES_URL: …`, nothing was written: fix the URL or answer `no`.
+   The key is in the secret before the option points at it, as it must be.
+4. **Deploy**: block f.1, then the deploy block (steps 2 and 3 above). If file 1, 2 or 3
+   of item 2 is missing, the new version refuses to start (`The database is missing …`
+   in `web.stdout.log` names the columns or the trigger), the old version keeps serving,
+   and the deploy block stops with `NOT Ready, Green and on …`.
+5. **After the first boot.** Run the partners check query in the redesign migration's
+   header (About's partners and Donate's Give online link are copied into the website
+   at that boot; its two counts must be equal), from the VPC tab with `srca_ro`
+   (`DB_INIT.md`, "Applying a migration", step 4; if the VPC tab timed out, first
+   repeat `DB_INIT.md` "Step 5. VPC environment: download, unpack and check" and the
+   `srca_ro` block). Then the post-deploy check in `../docs/RUNBOOK.md`, including the
+   new cookie names (`__Host-srca.sid`; `__Host-srca.csrf` on a page with a form), and on a
+   field phone: the field app updates to 2.0.3, an entry with two photos arrives once,
+   and sending it back needs a reason. The warning `CMS blocks in the database that no
+   page declares any more` (about 172) is expected. Look over each project's indicators
+   and Required switches (Projects → the project → Progress and indicators): the
+   migration took them from the old check-in rules and, optional and last, from the
+   numbers already in approved real entries. `DB_INIT.md`, "Applying a migration", step
+   4, has the query and what each real project should show (16 indicators, 7 Required,
+   none without one). If something stops staff or field
+   work and no setting can fix it, roll back (above; everyone is signed out once).
+6. **Clean up**, the same day:
+   - in the VPC tab, `cd ~ && rm -rf srca-db-init srca-db-init.zip db-init.env`, then
+     **Actions → Delete** for `srca-dbinit` (unless item 9 follows today);
+   - in the regular tab, `DB_INIT.md` step 7 (the endpoints stack, which bills by the
+     hour, and the bucket; both `deleted` lines must appear), unless item 9 follows
+     today;
+   - check that no copy of SRCA's photo bundle is left in the bucket or in the regular
+     home: the block of (j2) step 5;
+   - keep the snapshot for a few days, then delete it (`DB_INIT.md`, "Applying a
+     migration", step 8);
+   - record the post-deploy check in `../docs/RUNBOOK.md`, and keep
+     `~/srca-before-redesign.txt` and the numbers recorded before the redesign file
+     with the deploy notes.
+7. **Cost Explorer**: Julian applies (d2), whenever convenient.
+8. **The satellite map after the deploy**, if item 3 went without it: paste item 3's
+   block again and answer `yes`. The admin gets the map at once; field phones only with
+   the next field app version (`APP_VERSION`). Until then, and without the key, the
+   field app and the admin show the simple island map.
+9. **The contact@ mailbox**, once Julian confirms that
+   contact@solomonriseandcare.org receives mail. Set the sender and its Reply-To (the
+   SES domain identity and the instance role's `ses:FromAddress` condition already
+   cover the address), then apply `2026-12-02-team-inbox.sql` with `db-init --migrate`
+   (`DB_INIT.md`, "Applying a migration"; its steps 2 to 5 first if item 6 removed the
+   endpoints). The file sets the team inbox only if none is set.
 
    ```bash
    (
@@ -1583,64 +1973,82 @@ also loses everything written since.
    source ~/srca-vars.sh
    jq -n '[
      {Namespace: "aws:elasticbeanstalk:application:environment", OptionName: "MAIL_FROM", Value: "contact@solomonriseandcare.org"},
-     {Namespace: "aws:elasticbeanstalk:application:environment", OptionName: "MAIL_REPLY_TO", Value: "contact@solomonriseandcare.org"},
-     {Namespace: "aws:elasticbeanstalk:application:environment", OptionName: "STAFF_TZ", Value: "Pacific/Guadalcanal"}
-   ]' > ~/srca-redesign-options.json
+     {Namespace: "aws:elasticbeanstalk:application:environment", OptionName: "MAIL_REPLY_TO", Value: "contact@solomonriseandcare.org"}
+   ]' > ~/srca-mail-options.json
    aws elasticbeanstalk update-environment --environment-name "$EB_ENV" \
-     --option-settings "file://$HOME/srca-redesign-options.json" --query Status --output text
-   for i in 1 2 3; do aws elasticbeanstalk wait environment-updated --environment-names "$EB_ENV" && break; done
-   rm -f ~/srca-redesign-options.json
+     --option-settings "file://$HOME/srca-mail-options.json" --query Status --output text
+   rm -f ~/srca-mail-options.json
+   for i in 1 2 3; do
+     aws elasticbeanstalk wait environment-updated --environment-names "$EB_ENV" && break
+     echo "Still updating after wait $i of 3."
+   done
+   BASE_URL="$SITE_URL" node ~/srca/scripts/smoke.mjs
    )
    ```
 
-   Hold the `MAIL_FROM` and `MAIL_REPLY_TO` lines until Julian confirms the contact@
-   mailbox exists in Google Workspace; the SES domain identity and the instance role's
-   `ses:FromAddress` condition already cover the address.
-3. Deploy the release (steps 1 to 3 above). The new app refuses to start if step 1 was
-   missed. After its first boot, run the partners check query in the migration's
-   header (About's partners and Donate's Give online link are copied into the website
-   at that boot).
-4. Julian applies (d2) (Cost Explorer), whenever convenient.
-5. **The satellite map**, once Julian has created the key (ArcGIS Location Platform, his
-   sign-in; the imagery basemap privilege only, referrers the production and test
-   addresses, a usage alert, no payment method). The value is a URL template with the
-   key, such as
-   `https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?token=…`.
-   It is never printed:
-
-   ```bash
-   (
-   set -euo pipefail
-   source ~/srca-vars.sh
-   srca_need APP_SECRET_ARN
-   read -rsp "Satellite tile URL with its key (not shown): " TILES; echo
-   umask 077; tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
-   aws secretsmanager get-secret-value --secret-id srca/prod/app --query SecretString --output text \
-     | TILES="$TILES" jq '.map_tiles_url = env.TILES' > "$tmp"
-   aws secretsmanager put-secret-value --secret-id srca/prod/app --secret-string "file://$tmp" \
-     --query VersionId --output text
-   aws elasticbeanstalk update-environment --environment-name "$EB_ENV" \
-     --option-settings "Namespace=aws:elasticbeanstalk:application:environmentsecrets,OptionName=MAP_TILES_URL,Value=${APP_SECRET_ARN}:map_tiles_url" \
-     --query Status --output text
-   for i in 1 2 3; do aws elasticbeanstalk wait environment-updated --environment-names "$EB_ENV" && break; done
-   )
-   ```
-
-   The key must be in the secret before the option points at it. Field phones get the
-   map with the next field app version (`APP_VERSION`), because their cached app keeps
-   its content security policy. Until then, and without the key, the field app and the
-   admin show the simple island map.
-6. Once Julian confirms the contact@ mailbox receives mail: apply
-   `2026-12-02-team-inbox.sql` with `db-init --migrate` (it sets the team inbox only if
-   none is set).
+   A sender name is optional: `MAIL_FROM_NAME`, letters, digits, spaces and `. , ' -`
+   only (`Solomon Rise and Care Association`; an `&` stops the app at boot), set with
+   the block in "Changing an option" below, which checks it first.
 
 **Changing an option.** An option set in f.3 overrides `.ebextensions` for good;
-editing `.ebextensions` will not change it. Change it on the environment instead, for
-example `aws elasticbeanstalk update-environment --environment-name srca-prod
---option-settings Namespace=aws:autoscaling:asg,OptionName=MaxSize,Value=3`. To hand
-an option back to `.ebextensions`, remove it with `--options-to-remove`. After editing
-f.3 (for example a new secret ARN), paste f.3 again and run
-`aws elasticbeanstalk update-environment --environment-name srca-prod --option-settings file://$HOME/srca-eb-options.json`.
+editing `.ebextensions` will not change it. Change it on the environment instead, one
+option at a time, for example `aws elasticbeanstalk update-environment
+--environment-name srca-prod --option-settings
+Namespace=aws:autoscaling:asg,OptionName=MaxSize,Value=3`. To hand an option back to
+`.ebextensions`, remove it with `--options-to-remove`. **Never apply the whole f.3 file
+before launch** (the warning in f.3); after launch it is safe only once the contact@
+mailbox is confirmed and f.3's `TWA_SHA256_FINGERPRINTS` line holds the fingerprints
+(`../twa/README.md`).
+
+For one environment property (a plain value, never a secret), this block refuses a
+name that `src/config.js` does not read (it would ignore a misspelt name without a
+word) and the names of environment secrets, checks the new value with the release's
+own `src/config.js` in `~/srca` (a value it refuses makes every instance exit at boot),
+sets only that property, and runs the smoke test. Beanstalk restarts the app on the
+instances.
+
+```bash
+(
+set -euo pipefail
+source ~/srca-vars.sh
+read -rp "Property name, exactly as in f.3's table (for example STAFF_TZ): " NAME
+read -rp "New value (shown; never a secret): " VALUE
+case "$NAME" in
+  ''|*[!A-Z0-9_]*) echo "A property name is capital letters, digits and _ only."; false ;;
+  DB_USERNAME|DB_PASSWORD|SESSION_SECRET|MFA_ENC_KEY|IP_HASH_SALT|MAP_TILES_URL)
+    echo "$NAME is an environment secret: not with this block ((l); MAP_TILES_URL: item 3 of the redesign release)."; false ;;
+esac
+grep -qE "^  ${NAME}: z(\.|\$)" ~/srca/src/config.js \
+  || { echo "src/config.js reads no property named $NAME: check the spelling."; false; }
+cd ~/srca
+[ -d node_modules ] || npm ci --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error
+NAME="$NAME" VALUE="$VALUE" node --input-type=module -e '
+  Object.assign(process.env, { NODE_ENV: "production", PUBLIC_BASE_URL: "https://example.org",
+    DB_PASSWORD: "x", SESSION_SECRET: "x".repeat(40), MFA_ENC_KEY: Buffer.alloc(32).toString("base64"),
+    IP_HASH_SALT: "x".repeat(20), [process.env.NAME]: process.env.VALUE });
+  await import("./src/config.js");
+  console.log("src/config.js accepts it.");'
+jq -n --arg n "$NAME" --arg v "$VALUE" \
+  '[{Namespace: "aws:elasticbeanstalk:application:environment", OptionName: $n, Value: $v}]' > ~/srca-one-option.json
+aws elasticbeanstalk update-environment --environment-name "$EB_ENV" \
+  --option-settings "file://$HOME/srca-one-option.json" --query Status --output text
+rm -f ~/srca-one-option.json
+for i in 1 2 3; do
+  aws elasticbeanstalk wait environment-updated --environment-names "$EB_ENV" && break
+  echo "Still updating after wait $i of 3."
+done
+source ~/srca-vars.sh   # reads SITE_URL again, in case the property was PUBLIC_BASE_URL
+aws elasticbeanstalk describe-environments --environment-names "$EB_ENV" --no-include-deleted \
+  --query 'Environments[0].{Status:Status,Health:Health,Version:VersionLabel}' --output table
+BASE_URL="$SITE_URL" node ~/srca/scripts/smoke.mjs
+)
+```
+
+If it prints `Invalid configuration:` and the property's name, `src/config.js reads no
+property named …`, or `… is an environment secret`, nothing was changed.
+After changing `PUBLIC_BASE_URL` (the launch switch), the smoke test runs on the new
+address, so do that only once DNS points there (`../docs/RUNBOOK.md`, "Launch
+checklist", has its own block).
 
 ---
 
@@ -1704,9 +2112,54 @@ working). Do it at a quiet hour and run the three steps back to back.
 3. Restart: `aws elasticbeanstalk restart-app-server --environment-name srca-prod`, then
    `aws elasticbeanstalk wait environment-updated --environment-names srca-prod`.
 
-If a secret is ever deleted and created again, its ARN suffix changes: paste f.3 again
-and apply it with `update-environment --option-settings` (end of (k)). The instance
-role's policy matches any suffix and needs no change.
+If a secret is ever deleted and created again, its ARN suffix changes, and the
+environment's secret options must name the new ARN. Apply the environment secrets with
+the new ARNs (read from `~/srca-vars.sh`; f.3 is not needed). All of them go in one
+update, `MAP_TILES_URL` included when it is set, because an option still naming the
+deleted secret's ARN cannot be resolved:
+
+```bash
+(
+set -euo pipefail
+source ~/srca-vars.sh
+srca_need DB_APP_SECRET_ARN APP_SECRET_ARN SITE_URL
+jq -n --arg db "$DB_APP_SECRET_ARN" --arg app "$APP_SECRET_ARN" '
+  def secret($name; $arn; $key): {Namespace: "aws:elasticbeanstalk:application:environmentsecrets", OptionName: $name, Value: "\($arn):\($key)"};
+  [secret("DB_USERNAME"; $db; "username"), secret("DB_PASSWORD"; $db; "password"),
+   secret("SESSION_SECRET"; $app; "SESSION_SECRET"), secret("MFA_ENC_KEY"; $app; "MFA_ENC_KEY"),
+   secret("IP_HASH_SALT"; $app; "IP_HASH_SALT")]' > ~/srca-secret-options.json
+REMOVE=""
+MAP_SET="$(aws elasticbeanstalk describe-configuration-settings --application-name "$APP_NAME" --environment-name "$EB_ENV" \
+  --query "length(ConfigurationSettings[0].OptionSettings[?OptionName=='MAP_TILES_URL'])" --output text)"
+if [ "$MAP_SET" != 0 ]; then
+  # Reads only whether the key is there; the value is never printed.
+  if aws secretsmanager get-secret-value --secret-id srca/prod/app --query SecretString --output text \
+      | jq -e 'has("map_tiles_url")' >/dev/null; then
+    jq --arg app "$APP_SECRET_ARN" \
+      '. + [{Namespace: "aws:elasticbeanstalk:application:environmentsecrets", OptionName: "MAP_TILES_URL", Value: "\($app):map_tiles_url"}]' \
+      ~/srca-secret-options.json > ~/srca-secret-options.new && mv ~/srca-secret-options.new ~/srca-secret-options.json
+  else
+    echo "srca/prod/app holds no map_tiles_url: MAP_TILES_URL is removed in this update; add the key again afterwards with item 3 of the redesign release in (k)."
+    REMOVE="--options-to-remove Namespace=aws:elasticbeanstalk:application:environmentsecrets,OptionName=MAP_TILES_URL"
+  fi
+fi
+jq -r '.[] | "\(.OptionName) = \(.Value)"' ~/srca-secret-options.json
+# $REMOVE is unquoted on purpose: empty, or the option and its value.
+aws elasticbeanstalk update-environment --environment-name "$EB_ENV" \
+  --option-settings "file://$HOME/srca-secret-options.json" $REMOVE --query Status --output text
+rm -f ~/srca-secret-options.json
+for i in 1 2 3; do
+  aws elasticbeanstalk wait environment-updated --environment-names "$EB_ENV" && break
+  echo "Still updating after wait $i of 3."
+done
+BASE_URL="$SITE_URL" node ~/srca/scripts/smoke.mjs
+)
+```
+
+If `srca/prod/app` was re-created and the satellite map was set, the block removes
+`MAP_TILES_URL` in the same update (a secret created again by (c) holds only the three
+keys); add the key back afterwards with item 3 of the redesign release in (k). The
+instance role's policy matches any suffix and needs no change.
 
 ---
 
@@ -1983,3 +2436,11 @@ Not recorded there, so still unverified until someone records the result:
   (`../twa/README.md`). The defaults avoid both.
 - Step (j): option 1 is not recorded in `../docs/infrastructure.md`; option 2 (SSM
   Agent and AWS CLI on the Beanstalk AL2023 image) has not been run.
+- Step (k), added December 2026 and run only against a stand-in for the AWS CLI: the
+  deploy and rollback blocks' check of `Status`, `Health` and `VersionLabel` (that a
+  rolling deploy Beanstalk gives up on leaves the environment on the old label or not
+  `Green`), the "Database restore" blocks (`restore-db-instance-from-db-snapshot` with
+  `--manage-master-user-password` and `--engine-lifecycle-support`), and turning Cost
+  Explorer on for a member account of an Organization ((d2)). The `src/config.js`
+  checks of `MAP_TILES_URL` and of single properties were run locally on the release's
+  code.

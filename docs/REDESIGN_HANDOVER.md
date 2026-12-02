@@ -72,7 +72,10 @@ to read; the Dashboard's eighth card, Key figures (median first reply over 30 da
 working days, Check-ins on schedule); a field phone whose session the server ended forgets its
 projects, exact points and map key (outboxes and drafts stay), and lost field access shows "This
 account can't use the field app"; the field photo cap is strict (the photo that would cross it is
-refused); numbers from approved entries become optional indicators (below).
+refused); numbers from approved entries become optional indicators (below). From the release
+verification (§99): the ceiling's admin email goes out again when an account signs in and is then
+guessed at 30 more times the same day, and an alert whose emails were all over the hourly cap is
+sent on a try after that hour.
 
 ## 3. What to check on the test site
 
