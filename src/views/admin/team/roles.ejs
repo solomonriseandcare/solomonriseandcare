@@ -6,11 +6,7 @@
   Locals: person {id, name, email}, choices, selected {role, alsoField}, errors {role?},
   isSelf, invited.
 %>
-<header class="page-header">
-  <a class="page-header__back" href="/admin/team?person=<%= person.id %>#person">← <%= person.name %></a>
-  <h1 class="page-header__title">Change <%= person.name %>’s role</h1>
-  <p class="page-header__lede"><%= person.email %></p>
-</header>
+<%- include('../_header', { title: `Change ${person.name}’s role`, lede: person.email, back: { href: `/admin/team?person=${person.id}#person`, label: person.name }, tabs: false, help: 'adding-a-team-member' }) %>
 
 <% if (errors.role) { %>
 <div class="notice notice--error" role="alert" tabindex="-1" id="form-errors"><p><%= errors.role %></p></div>

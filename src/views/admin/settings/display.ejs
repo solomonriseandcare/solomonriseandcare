@@ -13,12 +13,14 @@
   <% if (errors.textSize || errors._form) { %><p class="notice notice--error" role="alert"><%= errors.textSize ?? errors._form %></p><% } %>
   <form method="post" action="/admin/settings/display" data-prefs-form="display">
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-    <fieldset class="seg set-seg">
+    <fieldset class="set-seg">
       <legend class="fieldset__legend">Text size</legend>
-      <% for (const s of sizes) { %>
-      <input class="seg__input" type="radio" id="text-size-<%= s.key %>" name="textSize" value="<%= s.key %>"<% if (display.textSize === s.key) { %> checked<% } %>>
-      <label class="seg__label" for="text-size-<%= s.key %>"><%= s.label %></label>
-      <% } %>
+      <div class="seg">
+        <% for (const s of sizes) { %>
+        <input type="radio" id="text-size-<%= s.key %>" name="textSize" value="<%= s.key %>"<% if (display.textSize === s.key) { %> checked<% } %>>
+        <label for="text-size-<%= s.key %>"><%= s.label %></label>
+        <% } %>
+      </div>
     </fieldset>
     <ul class="item-list set-switches">
       <li class="item-list__item switch-row">

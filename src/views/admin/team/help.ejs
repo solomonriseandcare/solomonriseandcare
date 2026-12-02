@@ -7,10 +7,7 @@
   whenText, panelHref, selected, isExample}], total, page, pageCount, prevHref, nextHref},
   panel, panelMissing, replyValue, replyError.
 %>
-<header class="page-header">
-  <h1 class="page-header__title">Team</h1>
-  <%- include('../_tabs', { label: 'Team', tabs }) %>
-</header>
+<%- include('../_header', { title: 'Team', tabs, help: 'answering-field-app-help' }) %>
 
 <div class="split team-split">
   <section class="split__list card team-help-list" aria-labelledby="help-list-title">

@@ -2,8 +2,4 @@
   Settings' page header and tabs (Your account, Notifications, Display, Organization).
   Locals: tabs (routes/admin/settings.js tabsFor), lede (optional).
 %>
-<header class="page-header">
-  <h1 class="page-header__title">Settings</h1>
-  <%- include('../_tabs', { label: 'Settings', tabs }) %>
-  <% if (locals.lede) { %><p class="page-header__lede"><%= lede %></p><% } %>
-</header>
+<%- include('../_header', { title: 'Settings', tabs, lede: locals.lede ?? null, help: tabs.find((t) => t.current)?.key === 'account' ? 'your-account' : 'settings' }) %>

@@ -137,7 +137,7 @@ describe('who can open Team', () => {
     assert.match(panel, new RegExp(`href="/admin/team/${worker.id}/roles">Change role`));
     assert.match(panel, new RegExp(`href="/admin/team/${worker.id}/new-link">Send new invite`));
     assert.match(panel, new RegExp(`href="/admin/team/${worker.id}/disable">Deactivate`));
-    assert.match(res.text, new RegExp(`data-person-id="${worker.id}" class="is-selected"`));
+    assert.match(res.text, new RegExp(`data-person-id="${worker.id}" class="table__row-link is-selected"`));
 
     const frag = await admin.a.get(`/admin/team/${worker.id}/panel`).expect(200);
     assert.doesNotMatch(frag.text, /<html/);
@@ -364,7 +364,7 @@ describe('lost phone, disable, reset MFA', () => {
 
     const list = await admin.a.get(`/admin/team?person=${user.id}`).expect(200);
     assert.match(list.text, new RegExp(`/admin/team/${user.id}/enable">Reactivate`));
-    assert.match(list.text, new RegExp(`data-person-id="${user.id}" class="is-muted`));
+    assert.match(list.text, new RegExp(`data-person-id="${user.id}" class="table__row-link is-muted`));
     await confirm(admin.a, `/admin/team/${user.id}/enable`);
     assert.equal((await db('users').where({ id: user.id }).first()).status, 'active');
     assert.equal((await auditRows('user.enable', user.id)).length, 1);

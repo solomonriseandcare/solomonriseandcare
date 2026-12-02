@@ -20,6 +20,7 @@
 
 import { existsSync } from 'node:fs';
 import { Router } from 'express';
+import { pageHeaderLocals } from '../../admin/page-header-local.js';
 import { ZodError } from 'zod';
 import db from '../../db.js';
 import { requireCan, requireRecentMfa } from '../../middleware/auth.js';
@@ -40,6 +41,7 @@ import {
 } from '../../services/users.js';
 
 const router = Router();
+router.use(pageHeaderLocals);
 const canUse = requireCan('admin.home');
 const canManage = requireCan('settings.manage');
 const recentMfa = requireRecentMfa(15);

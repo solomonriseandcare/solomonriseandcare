@@ -7,10 +7,7 @@
   lastActiveText, panelHref, selected, isSelf}], panel, panelMissing, invite, choices,
   inviteDays.
 %>
-<header class="page-header">
-  <h1 class="page-header__title">Team</h1>
-  <%- include('../_tabs', { label: 'Team', tabs }) %>
-</header>
+<%- include('../_header', { title: 'Team', tabs, help: 'adding-a-team-member' }) %>
 
 <div class="split team-split">
   <div class="split__list team-main">
@@ -27,11 +24,11 @@
         </thead>
         <tbody>
           <% for (const r of rows) { %>
-          <tr data-person-id="<%= r.id %>" class="<%= [r.status === 'disabled' ? 'is-muted' : '', r.selected ? 'is-selected' : ''].filter(Boolean).join(' ') %>">
+          <tr data-person-id="<%= r.id %>" class="<%= ['table__row-link', r.status === 'disabled' ? 'is-muted' : '', r.selected ? 'is-selected' : ''].filter(Boolean).join(' ') %>">
             <th scope="row">
               <span class="team-name">
                 <span class="avatar avatar--team" aria-hidden="true"><%= r.initials %></span>
-                <a class="table__row-link" href="<%= r.panelHref %>" data-panel-link data-panel-src="/admin/team/<%= r.id %>/panel"<% if (r.selected) { %> aria-current="true"<% } %>><%= r.name %></a>
+                <a href="<%= r.panelHref %>" data-panel-link data-panel-src="/admin/team/<%= r.id %>/panel"<% if (r.selected) { %> aria-current="true"<% } %>><%= r.name %></a>
                 <% if (r.isSelf) { %><span class="badge">You</span><% } %>
                 <% if (r.status === 'invited') { %><span class="badge badge--waiting">Invited</span><% } else if (r.status === 'disabled') { %><span class="badge badge--off">Deactivated</span><% } %>
               </span>
@@ -53,7 +50,7 @@
       <% } %>
     </section>
   </div>
-  <div class="split__detail team-side">
+  <div class="team-side">
     <%- include('_invite-card', { invite, choices, inviteDays }) %>
   </div>
 </div>

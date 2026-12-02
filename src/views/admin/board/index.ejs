@@ -14,13 +14,7 @@
 %><%
   const sel = (a, b) => (String(a ?? '') === String(b) ? ' selected' : '');
 %>
-<header class="page-header">
-  <div class="page-header__row">
-    <h1 class="page-header__title">University board</h1>
-    <% if (canManage) { %><div class="page-header__actions"><a class="button button--primary" href="/admin/board/problems/new">+ New problem</a></div><% } %>
-  </div>
-  <%- include('../_tabs', { label: 'University board', tabs }) %>
-</header>
+<%- include('../_header', { title: 'University board', tabs, actions: canManage ? [{ label: 'New problem', href: '/admin/board/problems/new', kind: 'primary', icon: 'plus' }] : [], help: 'running-the-university-board' }) %>
 
 <nav class="chips board-chips" aria-label="Show applications">
   <% for (const s of stages) { %><a class="chip" href="<%= s.href %>"<% if (s.current) { %> aria-current="true"<% } %>><%= s.label %></a><% } %>
@@ -80,9 +74,9 @@
       </thead>
       <tbody>
         <% for (const r of rows) { %>
-        <tr data-application-id="<%= r.id %>"<% if (r.selected) { %> class="is-selected"<% } %>>
+        <tr class="table__row-link<%= r.selected ? ' is-selected' : '' %>" data-application-id="<%= r.id %>">
           <th scope="row">
-            <a class="table__row-link" href="<%= r.panelHref %>" data-panel-link data-panel-src="/admin/board/applications/<%= r.id %>/panel"<% if (r.selected) { %> aria-current="true"<% } %>><%= r.teamName %></a>
+            <a href="<%= r.panelHref %>" data-panel-link data-panel-src="/admin/board/applications/<%= r.id %>/panel"<% if (r.selected) { %> aria-current="true"<% } %>><%= r.teamName %></a>
             <% if (r.isSubmission) { %><span class="badge">Finished work</span><% } %>
             <% if (r.isExample) { %><span class="badge badge--example">Example</span><% } %>
             <% if (r.isPublished) { %><span class="badge badge--ok">On the website</span><% } %>

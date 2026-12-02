@@ -6,10 +6,7 @@
 %><%
   const err = (k) => errors[k] ?? null;
 %>
-<header class="page-header">
-  <a class="page-header__back" href="/admin/team?person=<%= person.id %>#person">← <%= person.name %></a>
-  <h1 class="page-header__title">Edit <%= person.name %>’s details</h1>
-</header>
+<%- include('../_header', { title: `Edit ${person.name}’s details`, back: { href: `/admin/team?person=${person.id}#person`, label: person.name }, tabs: false }) %>
 <form method="post" action="/admin/team/<%= person.id %>/details" class="form card" novalidate>
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
   <div class="field">
