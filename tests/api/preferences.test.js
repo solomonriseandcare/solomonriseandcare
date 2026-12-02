@@ -83,6 +83,21 @@ describe('notifications', () => {
     await assert.rejects(prefs.setNotificationPreferences(viewer, { inquiries: 'yes' }), { status: 400, code: 'invalid_preferences' });
     assert.equal(await row(viewer.id), undefined);
   });
+
+  test('names of Object.prototype members are unknown kinds (a 400, never a 500)', async () => {
+    const admin = await createUser({ roles: ['admin'], mfa: false });
+    for (const kind of ['constructor', 'toString', 'hasOwnProperty', '__proto__', 'valueOf']) {
+      const patch = JSON.parse(`{"${kind}": true}`);
+      // zod drops a "__proto__" key from a record (nothing to write); the others are refused.
+      if (kind === '__proto__') await prefs.setNotificationPreferences(admin, patch);
+      else await assert.rejects(prefs.setNotificationPreferences(admin, patch), { status: 400, code: 'unknown_notification' }, kind);
+      assert.throws(() => prefs.notifyDefault(kind, ['admin']), /Unknown notification kind/, kind);
+      await assert.rejects(notify.staffRecipients(kind), /Unknown notification kind/, kind);
+      assert.equal(prefs.notifyKind(kind), null, kind);
+    }
+    assert.equal(prefs.notifyKind('inquiries'), prefs.NOTIFY_KINDS.inquiries);
+    assert.equal(await row(admin.id), undefined);
+  });
 });
 
 describe('display (admin)', () => {
@@ -163,9 +178,21 @@ describe('field app language and text size (last write wins)', () => {
     assert.equal(next.textSize, 'normal');
   });
 
+  test('a missing moment (null or empty) counts as now, never as 1970', async () => {
+    const field = await createUser({ roles: ['field'], mfa: false });
+    await prefs.setFieldPreferences(field, { textSize: 'large', changedAt: new Date(Date.now() - 60_000) });
+    for (const changedAt of [null, '']) {
+      const out = await prefs.setFieldPreferences(field, { textSize: changedAt === null ? 'small' : 'normal', changedAt });
+      assert.equal(out.applied, true, JSON.stringify(changedAt));
+      assert.ok(Date.now() - out.updatedAt.getTime() < 60_000, 'stored as now');
+    }
+    const epoch = await prefs.setFieldPreferences(field, { language: 'pis', changedAt: Date.now() });
+    assert.equal(epoch.applied, true, 'epoch milliseconds are a moment too');
+  });
+
   test('bad values are a 422 and nothing is written', async () => {
     const field = await createUser({ roles: ['field'], mfa: false });
-    for (const bad of [{ language: 'pij' }, { textSize: 'tiny' }, { changedAt: 'yesterday-ish' }, { extra: 1 }]) {
+    for (const bad of [{ language: 'pij' }, { textSize: 'tiny' }, { changedAt: 'yesterday-ish' }, { changedAt: true }, { changedAt: {} }, { extra: 1 }]) {
       await assert.rejects(prefs.setFieldPreferences(field, bad), { status: 422 }, JSON.stringify(bad));
     }
     assert.equal(await row(field.id), undefined);
