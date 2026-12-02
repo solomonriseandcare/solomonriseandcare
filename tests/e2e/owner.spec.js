@@ -142,7 +142,8 @@ async function ownerFlow(browser, baseURL, admin, before) {
     await block.getByLabel('Describe the picture').fill(NEW_ALT);
     await block.locator('input[type="file"]').setInputFiles('tests/fixtures/photo-clean.jpg');
     await expect(block.locator('.editor-status')).toHaveText(/Picture changed\. Saved as a draft|Saved as a draft/, { timeout: 30_000 });
-    await expect(block.locator('.editor-image__thumb')).toHaveAttribute('src', /^\/media\/[0-9a-f-]{8,}/);
+    // The new picture is drawn as its framing control ("What stays in view"), ready to frame.
+    await expect(block.locator('.editor-framing__img')).toHaveAttribute('src', /^\/media\/[0-9a-f-]{8,}/);
   }
 
   // Drafts are not public (§8.5): a visitor still sees the old headline.

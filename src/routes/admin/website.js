@@ -98,7 +98,10 @@ router.get('/website', canView, async (req, res) => {
 // ---------------------------------------------------------------------------------
 // Projects on the website (no-JS form; editor-projects.js enhances it)
 
-const ROW_FIELD = /^rows\[(\d{1,18})\]\[(present|show|map|cardText|updatedAt|pinUpdatedAt)\]$/;
+const ROW_FIELD = /^rows\[(\d{1,18})\]\[(present|show|map|cardText|updatedAt|pinUpdatedAt|framingFor|focalX|focalY)\]$/;
+
+// A framing value: '' is the usual framing (null), else a whole number from 0 to 100.
+const focalValue = (v) => (v === undefined || String(v).trim() === '' ? null : /^\d{1,3}$/.test(String(v).trim()) && Number(v) <= 100 ? Number(v) : NaN);
 
 function parseProjectsForm(body) {
   const rows = new Map();
@@ -135,8 +138,18 @@ router.post('/website/projects', requireCan('website.publish'), async (req, res)
     if (!p) continue;
     // A project hidden from the website can't be on its map either.
     const next = { showOnWebsite: r.show === '1', onMap: r.map === '1' && r.show === '1', cardText: (r.cardText ?? '').trim() };
-    values[p.id] = next;
-    const changed = next.showOnWebsite !== p.showOnWebsite || next.onMap !== p.onMap || next.cardText !== String(p.cardText ?? '').trim();
+    // The framing of the picture the cards show (Julian 2026-12-02), only for the
+    // picture this screen drew it for.
+    const fx = focalValue(r.focalX);
+    const fy = focalValue(r.focalY);
+    const framing = r.framingFor && r.framingFor === p.thumbMediaId ? { mediaId: p.thumbMediaId, focalX: fx, focalY: fy } : null;
+    values[p.id] = { ...next, ...(framing ? { focalX: r.focalX ?? '', focalY: r.focalY ?? '' } : {}) };
+    const framingChanged = Boolean(framing) && ((fx ?? null) !== (p.thumbFocal?.x ?? null) || (fy ?? null) !== (p.thumbFocal?.y ?? null));
+    if (framingChanged && (Number.isNaN(fx) || Number.isNaN(fy))) {
+      errors[p.id] = `Use whole numbers from 0 to 100 for the framing of ${p.name}’s picture.`;
+      continue;
+    }
+    const changed = framingChanged || next.showOnWebsite !== p.showOnWebsite || next.onMap !== p.onMap || next.cardText !== String(p.cardText ?? '').trim();
     if (!changed) continue;
     if (r.updatedAt && new Date(r.updatedAt).getTime() !== new Date(p.updatedAt).getTime()) {
       errors[p.id] = `Someone changed ${p.name} while you were working. Reload to see it.`;
@@ -148,7 +161,7 @@ router.post('/website/projects', requireCan('website.publish'), async (req, res)
       const blockers = p.mapBlockers.filter((b) => !(b.startsWith('Turn on Show') && next.showOnWebsite));
       if (blockers.length) errors[p.id] = `${p.name} can’t go on the map yet: ${blockers[0].charAt(0).toLowerCase()}${blockers[0].slice(1)}.`;
     }
-    if (!errors[p.id]) changes.push({ p, next, r });
+    if (!errors[p.id]) changes.push({ p, next: framingChanged ? { ...next, framing } : next, r });
   }
   if (Object.keys(errors).length) {
     return render(req, res, current, views, { projects, errors, values, status: 422 });

@@ -25,7 +25,7 @@ import { adminFetch, confirmAction, toast } from './shell.js';
 import { attachOverlay, DOCUMENTS_PART, DOCUMENTS_SECTION } from './editor-overlay.js';
 import { openMediaPicker, recentPictures } from './media-picker.js';
 import { uploadToLibrary } from './resize.js';
-import { framingPad } from './framing.js';
+import { framingControl, framingWords, shapesForKey } from './framing.js';
 import { PreviewDialog } from './editor-preview.js';
 import { DocumentsPanel } from './editor-documents.js';
 
@@ -194,15 +194,13 @@ function withChips(text, tokens) {
   return out;
 }
 
-/**
- * Image framing in words (DECISIONS §62), as the server's change summary says it
- * (services/approvals-website.js framingWords).
- */
-function framingWords(x, y) {
-  const across = x < 35 ? 'towards the left' : x > 65 ? 'towards the right' : null;
-  const down = y < 35 ? 'towards the top' : y > 65 ? 'towards the bottom' : null;
-  return `${[across, down].filter(Boolean).join(', ') || 'on the centre'}: ${x}% across, ${y}% down`;
-}
+// Image framing in words (DECISIONS §62) is framing.js framingWords, which says it as
+// the server's change summary does (services/approvals-website.js framingWords).
+
+// Where the page in the frame would put a picture's point with no framing of its own
+// here (the placement's default, such as a banner's hand-tuned position): set by the
+// WebsiteEditor once the page has loaded (editor-overlay.js usualFocal).
+let usualInFrame = () => null;
 
 /** What the iframe should show for a value while it is edited. */
 function previewValue(block, v) {
@@ -215,8 +213,10 @@ function previewValue(block, v) {
       type: 'image',
       imageSrc: v.image?.src ?? null,
       alt: v.decorative ? '' : v.altText ?? v.image?.libraryAlt ?? '',
-      // DECISIONS §62: null = the placement's own default framing.
+      // DECISIONS §62: null = the placement's own default framing, or the picture's
+      // own framing when it has one (Website editor panel, project cover).
       focal: v.focalX != null && v.focalY != null ? { x: v.focalX, y: v.focalY } : null,
+      usual: v.image?.ownFocal ?? null,
     };
   }
   if (block.type === 'rich_text') return { type: 'rich_text', fragmentFrom: (doc) => cleanFragment(fillChips(v.textValue), doc) };
@@ -923,8 +923,21 @@ class BlockEditor {
     const id = uid('img');
     const countId = `${id}-count`;
     const img = v.image ?? {};
-    const thumb = img.src ? h('img', { class: 'editor-image__thumb', src: img.thumbSrc ?? img.src, alt: '' }) : h('div', { class: 'editor-image__empty', text: 'No picture yet' });
-    const figure = h('figure', { class: 'editor-image' }, thumb, h('figcaption', { class: 'field__help', text: img.isIllustration ? 'The original illustration' : img.src ? 'The picture on the page now' : 'Nothing is shown here yet' }));
+    // Julian (2026-12-02): the picture itself is the framing control, shown open for
+    // the picture on the page now and for one just chosen or uploaded, so choosing the
+    // part to keep in view is part of changing a picture. A picture the site shows whole
+    // (a logo) keeps a plain thumbnail.
+    const shapes = shapesForKey(this.block.key);
+    const framing = img.src && shapes ? this.framingControls(img, shapes) : null;
+    const caption = img.isIllustration ? 'The original illustration' : img.src ? 'The picture on the page now' : 'Nothing is shown here yet';
+    const figure = framing
+      ? h('p', { class: 'field__help editor-image__now', text: caption })
+      : h(
+          'figure',
+          { class: 'editor-image' },
+          img.src ? h('img', { class: 'editor-image__thumb', src: img.thumbSrc ?? img.src, alt: '' }) : h('div', { class: 'editor-image__empty', text: 'No picture yet' }),
+          h('figcaption', { class: 'field__help', text: caption }),
+        );
     const alt = h('textarea', { id, rows: 2, maxlength: 500, 'aria-describedby': `${id}-help ${countId}`, readonly: this.readOnly, placeholder: 'For people who can’t see it' });
     alt.value = v.altText ?? '';
     const deco = h('input', { type: 'checkbox', id: `${id}-deco`, checked: Boolean(v.decorative), disabled: this.readOnly });
@@ -948,6 +961,14 @@ class BlockEditor {
     });
     check();
 
+    // After a new picture: its framing is drawn at once and takes focus, so the arrow
+    // keys (or a click) set the part to keep in view straight away.
+    const showNewPicture = (said) => {
+      this.render();
+      this.setStatus(this.block.hasDraft ? `${said}. Saved as a draft` : 'Saved', 'ok');
+      this.opts.onPreview?.(this.block.key, previewValue(this.block, this.block.current));
+      (this.host.querySelector('.editor-framing__pad[tabindex]') ?? this.host.querySelector('.editor-image__upload'))?.focus();
+    };
     const choose = async (media) => {
       if (!media) return;
       // A new picture starts from the usual framing: a point chosen for another photo
@@ -956,10 +977,7 @@ class BlockEditor {
       if (!alt.value.trim() && media.altText) patch.altText = media.altText;
       this.pending = { ...(this.pending ?? {}), ...patch };
       await this.flush();
-      this.render();
-      this.setStatus(this.block.hasDraft ? 'Picture changed. Saved as a draft' : 'Saved', 'ok');
-      this.opts.onPreview?.(this.block.key, previewValue(this.block, this.block.current));
-      this.host.querySelector('.editor-image__upload')?.focus();
+      showNewPicture('Picture changed');
     };
     let tools = null;
     if (!this.readOnly) {
@@ -999,6 +1017,7 @@ class BlockEditor {
       tools = h(
         'div',
         { class: 'editor-image__tools' },
+        h('p', { class: 'field__label editor-image__change', text: img.src ? 'Change the picture' : 'Add a picture' }),
         h('label', { class: 'button editor-image__upload', for: file.id, tabindex: 0, role: 'button', onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } } }, '⬆ Upload a picture'),
         file,
         h('p', { class: 'field__help editor-image__or', text: 'Or choose one already uploaded:' }),
@@ -1018,10 +1037,9 @@ class BlockEditor {
                 class: 'button button--link',
                 text: 'Use the original illustration',
                 onclick: async () => {
-                  this.pending = { ...(this.pending ?? {}), mediaId: null, altText: this.block.defaultImage.alt || null };
+                  this.pending = { ...(this.pending ?? {}), mediaId: null, altText: this.block.defaultImage.alt || null, focalX: null, focalY: null };
                   await this.flush();
-                  this.render();
-                  this.opts.onPreview?.(this.block.key, previewValue(this.block, this.block.current));
+                  showNewPicture('Back to the original illustration');
                 },
               })
             : null,
@@ -1032,6 +1050,7 @@ class BlockEditor {
       'div',
       { class: 'editor-control' },
       figure,
+      framing,
       usableNote,
       tools,
       h('label', { class: 'field__label', for: id, text: 'Describe the picture' }),
@@ -1040,69 +1059,35 @@ class BlockEditor {
       counter,
       need,
       h('div', { class: 'check' }, deco, h('label', { for: deco.id, text: 'This picture is decorative' }), h('span', { class: 'field__help', text: 'Screen readers skip it. Tick this only when the picture adds nothing to the words around it.' })),
-      this.framingControls(img),
     );
   }
 
   /**
-   * Framing (DECISIONS §62): which part of the picture stays in view where a card or a
-   * banner crops it. Click or drag on the picture (framing.js), or use the two sliders
-   * (the keyboard way); the page follows as you move. Saved as a draft like any change;
-   * "Use the usual framing" goes back to the placement's own.
+   * Framing (DECISIONS §62; Julian 2026-12-02): which part of the picture stays in view
+   * where this place crops it, with previews in the shapes this place uses (framing.js
+   * framingControl, shared with the project screens). The page in the middle follows
+   * as you move. Saved as a draft like any change, so it shows in Preview, goes live
+   * with Publish and Activity history can undo it; "Use the usual framing" goes back
+   * to the picture's own framing or this place's default.
    */
-  framingControls(img) {
-    if (!img.src) return null;
+  framingControls(img, shapes) {
     const v = this.value;
-    let fx = v.focalX ?? null;
-    let fy = v.focalY ?? null;
-    const id = uid('frame');
-    const slider = (axis, label) => h('input', { type: 'range', id: `${id}-${axis}`, min: 0, max: 100, step: 1, disabled: this.readOnly, 'aria-label': label });
-    const across = slider('x', 'Across, from left to right');
-    const down = slider('y', 'Down, from top to bottom');
-    const words = h('p', { class: 'field__help', 'aria-live': 'polite' });
-    const reset = h('button', { type: 'button', class: 'button button--link', text: 'Use the usual framing' });
-    let view;
-    const draw = () => {
-      const x = fx ?? 50;
-      const y = fy ?? 50;
-      view.set(fx, fy);
-      across.value = String(x);
-      down.value = String(y);
-      across.setAttribute('aria-valuetext', `${x}% across`);
-      down.setAttribute('aria-valuetext', `${y}% down`);
-      words.textContent = fx == null ? 'Usual framing: the picture’s own framing if it has one, otherwise this place’s default.' : `Keeps the part ${framingWords(fx, fy)} in view here.`;
-      reset.hidden = fx == null || this.readOnly;
-    };
-    const set = (x, y) => {
-      fx = x == null ? null : Math.min(100, Math.max(0, Math.round(x)));
-      fy = y == null ? null : Math.min(100, Math.max(0, Math.round(y)));
-      draw();
-      this.preview({ focalX: fx, focalY: fy });
-      this.queue({ focalX: fx, focalY: fy });
-    };
-    view = framingPad({ src: img.thumbSrc ?? img.src, x: fx, y: fy, editable: !this.readOnly, onChange: (x, y) => set(x, y) });
-    if (!this.readOnly) {
-      across.addEventListener('input', () => set(Number(across.value), fy ?? 50));
-      down.addEventListener('input', () => set(fx ?? 50, Number(down.value)));
-      reset.addEventListener('click', () => set(null, null));
-    }
-    draw();
-    return h(
-      'details',
-      { class: 'editor-framing-wrap' },
-      h('summary', { class: 'editor-more__summary editor-framing__summary', text: 'Framing' }),
-      h(
-        'fieldset',
-        { class: 'editor-framing' },
-        h('legend', { class: 'visually-hidden', text: 'Framing' }),
-        h('p', { class: 'field__help', text: this.readOnly ? 'The part of the picture kept in view where a card or banner crops it.' : 'Where a card or banner crops the picture, choose the part to keep in view: click or drag on the picture, or use the sliders.' }),
-        view.pad,
-        h('div', { class: 'editor-framing__sliders' }, h('label', { class: 'field__help', for: across.id, text: 'Across' }), across, h('label', { class: 'field__help', for: down.id, text: 'Down' }), down),
-        view.crops,
-        words,
-        reset,
-      ),
-    );
+    const usual = img.ownFocal ?? usualInFrame(this.block.key, img.src);
+    const control = framingControl({
+      src: img.thumbSrc ?? img.src,
+      x: v.focalX ?? null,
+      y: v.focalY ?? null,
+      usual,
+      shapes,
+      editable: !this.readOnly,
+      legend: 'What stays in view',
+      usualWords: img.ownFocal ? 'The usual framing: the picture’s own.' : 'The usual framing for this place.',
+      onChange: (fx, fy) => {
+        this.preview({ focalX: fx, focalY: fy });
+        this.queue({ focalX: fx, focalY: fy });
+      },
+    });
+    return control.el;
   }
 }
 
@@ -1512,7 +1497,8 @@ class SectionEditor {
     if (docsHost) new DocumentsPanel(docsHost, { canEdit: DATA.canEdit, canPublish: DATA.canPublish, onChange: () => this.opts.onDocumentsChanged?.() });
     const clicked = this.opts.clickedKey ? this.host.querySelector(`[data-field="${CSS.escape(this.opts.clickedKey)}"]`) : null;
     const target = clicked?.closest('.section-field__fold') ?? clicked;
-    const control = clicked?.querySelector('textarea, input:not([type="hidden"]):not(.visually-hidden), [contenteditable="true"], .editor-image__upload');
+    // A picture: the picture itself, to frame it (its arrow keys), which comes first.
+    const control = clicked?.querySelector('textarea, input:not([type="hidden"]):not(.visually-hidden), [contenteditable="true"], .editor-framing__pad[tabindex], .editor-image__upload');
     (control ?? this.title).focus({ preventScroll: true });
     // Scroll the panel (not the page) so the clicked field is in view, keeping the part's
     // name at the top when it fits.
@@ -1749,6 +1735,7 @@ class WebsiteEditor {
       onBlockedLink: (href) => this.blockedLink(href),
       onEscape: () => this.overlay?.clearSelection(),
     });
+    usualInFrame = (key, src) => this.overlay?.usualFocal(key, src) ?? null;
     if (this.restoreScroll) {
       this.frame.contentWindow.scrollTo(0, this.restoreScroll);
       this.restoreScroll = 0;

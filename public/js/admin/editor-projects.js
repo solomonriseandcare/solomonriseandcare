@@ -5,8 +5,14 @@
 //     new position in a polite live region (the keyboard alternative to dragging,
 //     WCAG 2.5.7);
 //   - a stop can be dragged by its handle (pointer events);
-//   - any change shows "Unsaved changes" by the Save button, and leaving warns.
+//   - any change shows "Unsaved changes" by the Save button, and leaving warns;
+//   - Framing (Julian 2026-12-02) opens the picture a project's cards show in the
+//     shared framing control (framing.js, as in the Website editor and the project
+//     page), with previews of its card, map card and banner; Done fills the row's
+//     hidden fields and the thumbnail follows.
 // Nothing is saved until Save: the order goes with the form's hidden order fields.
+
+import { SHAPES, framingControl } from './framing.js';
 
 // The page list is a disclosure on narrow screens, open beside the page on wide ones
 // (the same rule as editor.js).
@@ -95,6 +101,92 @@ if (list) {
   };
   list.addEventListener('pointerup', end);
   list.addEventListener('pointercancel', end);
+}
+
+// ---------------------------------------------------------------------------------
+// Framing of each project's picture
+
+const num = (v) => (v === undefined || String(v).trim() === '' ? null : Number(v));
+
+function showFraming(cell) {
+  const thumb = cell.querySelector('[data-project-thumb]');
+  const x = num(cell.querySelector('[data-focal="x"]')?.value);
+  const y = num(cell.querySelector('[data-focal="y"]')?.value);
+  if (thumb) thumb.style.objectPosition = x == null ? '' : `${x}% ${y ?? 50}%`;
+}
+
+function framingDialog() {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'editor-dialog web-frame-dialog';
+  dialog.setAttribute('aria-labelledby', 'frame-dialog-title');
+  document.body.append(dialog);
+  return dialog;
+}
+
+function openFraming(link, dialog) {
+  const cell = link.closest('td');
+  const xIn = cell.querySelector('[data-focal="x"]');
+  const yIn = cell.querySelector('[data-focal="y"]');
+  const name = link.dataset.projectName ?? '';
+  let chosen = { x: num(xIn.value), y: num(yIn.value) };
+  const control = framingControl({
+    src: link.dataset.src,
+    x: chosen.x,
+    y: chosen.y,
+    shapes: SHAPES.cover,
+    legend: 'What stays in view',
+    usualWords: 'The usual framing: the centre of the picture.',
+    onChange: (fx, fy) => {
+      chosen = { x: fx, y: fy };
+    },
+  });
+  const title = Object.assign(document.createElement('h2'), { id: 'frame-dialog-title', textContent: `Framing: ${name}` });
+  const about = Object.assign(document.createElement('p'), {
+    className: 'field__help',
+    textContent: `${link.dataset.isCover ? 'Its cover picture, as its project cards and its banner show it' : 'Its newest approved photo (it has no cover), as its project cards, its map card and its banner show it'}. The framing belongs to the picture, so it is the same wherever the picture appears. To choose a different cover, open the project’s Website section.`,
+  });
+  const done = Object.assign(document.createElement('button'), { type: 'button', className: 'button button--primary', textContent: 'Done' });
+  const cancel = Object.assign(document.createElement('button'), { type: 'button', className: 'button', textContent: 'Cancel' });
+  const note = Object.assign(document.createElement('p'), { className: 'field__help', textContent: 'Done keeps it on this screen; Save puts it on the website.' });
+  const row = Object.assign(document.createElement('div'), { className: 'button-row' });
+  row.append(done, cancel);
+  dialog.replaceChildren(title, about, control.el, note, row);
+  const close = () => {
+    dialog.close();
+    link.focus();
+  };
+  done.addEventListener('click', () => {
+    const before = `${xIn.value}|${yIn.value}`;
+    xIn.value = chosen.x == null ? '' : String(chosen.x);
+    yIn.value = chosen.x == null ? '' : String(chosen.y ?? 50);
+    showFraming(cell);
+    if (`${xIn.value}|${yIn.value}` !== before) form.dispatchEvent(new Event('change', { bubbles: true }));
+    close();
+  });
+  cancel.addEventListener('click', close);
+  dialog.onclose = () => link.focus();
+  dialog.showModal();
+  control.focus();
+}
+
+if (form) {
+  let dialog = null;
+  for (const link of form.querySelectorAll('[data-frame-picture]')) {
+    // A link without JavaScript (to the project's Website section), a button here.
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'button button--small web-projects__frame';
+    btn.dataset.src = link.dataset.src;
+    btn.dataset.projectName = link.dataset.projectName;
+    btn.dataset.isCover = link.dataset.isCover;
+    btn.append(...link.childNodes);
+    link.replaceWith(btn);
+    showFraming(btn.closest('td'));
+    btn.addEventListener('click', () => {
+      dialog ??= framingDialog();
+      openFraming(btn, dialog);
+    });
+  }
 }
 
 if (form) {

@@ -32,6 +32,7 @@ import { mapTilesForClient } from './location.js';
 import { createTag, defaultTagIds, listTags, setProjectTags, tagIdsSchema } from './projectTags.js';
 import { createIndicator } from './metrics.js';
 import { dayInZone, staffTimeZoneSetting } from './consent.js';
+import { clearCache as clearCmsCache } from './cms.js';
 
 export const PROJECT_STATUSES = Object.freeze(['planned', 'active', 'completed', 'paused']);
 
@@ -720,6 +721,9 @@ export const projectPageSchema = z
     coverFocalX: z.preprocess((v) => (v == null || String(v).trim() === '' ? null : Number(v)), z.number().int('Use a whole number from 0 to 100.').min(0).max(100).nullable()).optional(),
     coverFocalY: z.preprocess((v) => (v == null || String(v).trim() === '' ? null : Number(v)), z.number().int('Use a whole number from 0 to 100.').min(0).max(100).nullable()).optional(),
     coverFramingSent: flag.default(false),
+    // The picture the framing fields were drawn for (the page's script follows the
+    // picture chosen); the framing is saved only onto that picture.
+    coverFramingFor: z.preprocess((v) => (v === '' || v == null ? undefined : v), z.guid('Choose a picture from the list.').optional()),
   })
   .superRefine((v, ctx) => {
     const issue = (path, message) => ctx.addIssue({ code: 'custom', path: [path], message });
@@ -802,6 +806,7 @@ export function parseProjectPageForm(body = {}) {
     coverFocalX: b.coverFramingUsual === '1' ? '' : b.coverFocalX,
     coverFocalY: b.coverFramingUsual === '1' ? '' : b.coverFocalY,
     coverFramingSent: b.coverFramingSent,
+    coverFramingFor: b.coverFramingFor,
   };
 }
 
@@ -1270,6 +1275,7 @@ export async function saveProjectPage(projectId, input, opts = {}) {
   const parsed = projectPageSchema.safeParse(input ?? {});
   if (!parsed.success) throw parsed.error;
   const data = parsed.data;
+  let framingChanged = false;
   const isNew = projectId == null;
   const id0 = isNew ? null : parseProjectId(projectId);
   if (data.newIndicators.length && !can(user, 'metrics.edit')) {
@@ -1461,19 +1467,12 @@ export async function saveProjectPage(projectId, input, opts = {}) {
     }
 
     // The cover's framing (PR #8): the picture's own focal point, used wherever it is cropped.
-    // Only for the cover the page showed the framing of (a newly chosen one is framed after saving).
-    if (data.websiteSent && data.coverFramingSent && coverAfter && coverAfter === coverBefore && data.coverFocalX !== undefined) {
-      const fx = data.coverFocalX ?? null;
-      const fy = data.coverFocalY ?? (fx == null ? null : 50);
-      const fxx = fx == null && fy != null ? 50 : fx;
-      const m = await trx('media').where({ id: coverAfter }).whereNull('deleted_at').forUpdate().first('id', 'focal_x', 'focal_y', 'kind');
-      if (m && m.kind !== 'document' && (m.focal_x !== fxx || m.focal_y !== fy)) {
-        await trx('media').where({ id: m.id }).update({ focal_x: fxx, focal_y: fy });
-        await audit(
-          auditRequest(opts.req, user),
-          { action: 'media.update', entityType: 'media', entityId: m.id, before: { focal_x: m.focal_x, focal_y: m.focal_y }, after: { focal_x: fxx, focal_y: fy }, reason: 'Framing set on a project page' },
-          trx,
-        );
+    // Only onto the picture the framing was drawn for: the page's script follows the
+    // picture chosen, a new cover included (coverFramingFor); without it, the saved cover.
+    const framedPicture = data.coverFramingFor ?? coverBefore;
+    if (data.websiteSent && data.coverFramingSent && coverAfter && coverAfter === framedPicture && data.coverFocalX !== undefined) {
+      if (await setPictureFraming(trx, coverAfter, data.coverFocalX ?? null, data.coverFocalY ?? null, { req: opts.req, user, reason: 'Framing set on a project page' })) {
+        framingChanged = true;
         if (before) changed.push('framing');
       }
     }
@@ -1513,7 +1512,39 @@ export async function saveProjectPage(projectId, input, opts = {}) {
     }
     return { project: toProject(latest), created: isNew, changed: [...new Set(changed)] };
   });
+  // The public pages read pictures' own framing from the CMS snapshot (cms.framed).
+  if (framingChanged) clearCmsCache();
   return { ...result, notes };
+}
+
+/**
+ * A picture's own framing (DECISIONS §62: media.focal_x / focal_y, used wherever the
+ * picture appears: project cards, the map tour, the project's banner, and website
+ * images with no framing of their own), set from a project screen inside the caller's
+ * transaction and audited as media.update, like Photos & files did. Both null = the
+ * usual framing; one alone sits on the other's centre line. The caller clears the CMS
+ * snapshot after commit (cms.clearCache), as saveProjectPage does.
+ * @param {import('knex').Knex.Transaction} trx
+ * @param {string} mediaId
+ * @param {number|null} focalX % from the left, 0-100
+ * @param {number|null} focalY % from the top, 0-100
+ * @param {{req?: object, user?: object, reason?: string}} [opts]
+ * @returns {Promise<boolean>} whether it changed
+ */
+export async function setPictureFraming(trx, mediaId, focalX, focalY, { req, user, reason } = {}) {
+  const ok = (v) => v == null || (Number.isInteger(v) && v >= 0 && v <= 100);
+  if (!ok(focalX) || !ok(focalY)) throw new HttpError(422, 'invalid_input', 'Use a whole number from 0 to 100.', { field: 'focalX' });
+  const fx = focalX == null && focalY == null ? null : (focalX ?? 50);
+  const fy = fx == null ? null : (focalY ?? 50);
+  const m = await trx('media').where({ id: mediaId }).whereNull('deleted_at').forUpdate().first('id', 'focal_x', 'focal_y', 'kind');
+  if (!m || m.kind === 'document' || (m.focal_x === fx && m.focal_y === fy)) return false;
+  await trx('media').where({ id: m.id }).update({ focal_x: fx, focal_y: fy });
+  await audit(
+    auditRequest(req, user),
+    { action: 'media.update', entityType: 'media', entityId: m.id, before: { focal_x: m.focal_x, focal_y: m.focal_y }, after: { focal_x: fx, focal_y: fy }, reason: reason ?? 'Framing set on a project screen' },
+    trx,
+  );
+  return true;
 }
 
 /**

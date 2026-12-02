@@ -99,8 +99,9 @@ refused); numbers from approved entries become optional indicators (below).
 - No satellite imagery until the key is set, and none offline with Esri.
 - Pijin is an unreviewed draft; words from the database (indicator names) stay English.
 - The required-number leniency for old phones trusts the phone's clock.
-- Website editor: the picture picker has no framing control (framing is in the picture panel);
-  "Projects on the website" is tight at 1280 px.
+- Website editor: the picture picker has no framing control (framing is in the picture panel,
+  shown as soon as a picture is chosen, DECISIONS §99); "Projects on the website" is tight at
+  1280 px.
 - nginx still accepts 52 MB bodies on every address (narrowing it is a later, tested change);
   MapLibre 5.24.1 needs a network install (`scripts/vendor.mjs`).
 - Everyone behind one NAT shares the per-IP sign-in and visitor limits: during the graded run,

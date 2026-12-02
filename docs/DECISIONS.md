@@ -6051,3 +6051,75 @@ Field staff still see only the projects whose field team they are on (§4, §21.
   gets its check-ins) and `tests/api/field-forms.test.js` (an admin not on the team covers
   none of its check-ins; the worker's next entry still takes it). Reviewed by two independent
   checkers, who found and confirmed the check-in link problem fixed here.
+
+## 99. Picture framing in the new Website editor and the project screens (Julian, 2026-12-02)
+
+*Julian, 2026-12-02 morning*: "use the new admin dashboard ... The other thing that we
+like is when editing the website and changing photos that it has the framing function so
+that we can choose what part of the photo is shown on the website." The deployed admin
+(be23010, PR #8, §62) framed pictures in the old editor's picture panel and in Photos &
+files. The redesign kept the data and the public rendering (§62, §75, §78) but folded the
+control under a closed "Framing" at the foot of the panel, showed three generic crops,
+had no keyboard way on the picture, and a project's new cover could only be framed after
+saving it. Now:
+
+- **One control, three places** (`public/js/admin/framing.js` `framingControl`, its
+  `wireFraming` form version and `framingPad`): the Website editor's picture panel, a
+  project's Website section, and Projects on the website. It shows the picture with a
+  ring on the point kept in view (click or drag; once selected, the arrow keys move it by
+  1%, Shift by 10%, Home centres it; `role="application"` so screen readers pass the keys
+  through), **Centre**, **Use the usual framing**, the **Across** and **Down** sliders (the
+  plain keyboard and screen reader way; number boxes on the project page, which works
+  without JavaScript), where the point is in words (read out once a move settles), and
+  previews in the **shapes that place uses**, measured on the public site at 1440 and 390
+  px: page banners 16:3 on a computer and 3:2 on a phone; Home's picture a computer and a
+  phone screen; About's history photo a circle; the founders 4:5; people in lists a
+  circle; a project's picture its card (5:3), the map card on a phone (23:10) and its
+  banner (16:3, 3:2). Logos (the site's, partners') are shown whole, never cropped, so
+  they have no framing. Positions and shapes go through the CSSOM (the CSP allows no style
+  attributes).
+- **Website editor.** The picture on the page now is drawn as the control, open, under
+  "What stays in view", before **Change the picture** (Upload a picture, choose one
+  already uploaded, See all pictures) and the description for screen readers. After an
+  upload or a choice, the new picture is drawn at once and takes focus, so the arrow keys
+  frame it straight away; a new picture (or the original illustration again) starts from
+  the usual framing (§62). The page in the middle follows every move; the framing is part
+  of the draft (`content_versions.focal_*`), shows in Preview at both widths, goes live
+  with Publish (the summary says "framed …"), and **Undo** in Activity history restores
+  the version before, framing included.
+- **The usual framing is shown as it will be.** The block API now gives each picture's
+  own framing (`image.ownFocal`, from `media.focal_*`); without one, the editor measures
+  the place's default on the page itself (a hidden copy of the picture beside it,
+  `editor-overlay.js` `usualFocal`), so a banner's hand-tuned default (`site.css`) shows
+  as such. The ring is dashed while the usual framing applies. The page preview of "usual"
+  uses the picture's own framing too (before, it dropped it).
+- **A project's Website section.** The framing follows the picture chosen, a new cover or
+  an upload included (each choice carries its picture and own framing), and is saved onto
+  that picture in the same Save: the form names it (`coverFramingFor`), and the server
+  frames only that picture, never another (without JavaScript: the selected picture's,
+  as before). "No cover" hides it and sends nothing.
+- **Projects on the website.** Each project's picture (its cover, else its newest
+  approved photo: the one its cards show) has **Framing** under it: a dialog with the
+  control and its card, map card and banner previews; **Done** fills the row's hidden
+  fields and the thumbnail follows; **Save** frames the picture with the rest, live at
+  once. Without JavaScript, Framing is a link to the project's Website section.
+- **The picture's own framing** is set by one service, `projects.setPictureFraming`
+  (both project screens; audited as `media.update` with its reason, as Photos & files
+  was), and both screens clear the content cache after saving, so public pages show it
+  at once rather than within 30 s.
+- **No schema change and no migration**: the four columns of
+  `2026-12-01-website-image-framing.sql` (§62) hold everything.
+
+### Known limits
+
+- The previews are fixed shapes; a screen wider than 1440 px crops a banner wider still.
+- A picture's own framing (project screens) is a `media.update`: Activity history lists it
+  under Projects and has no Undo for it (Undo is for website changes, §84); set it back on
+  the same screen.
+- The arrow keys work once the picture is selected; in a screen reader's browse mode the
+  sliders (or number boxes) are the way.
+- Tests: `tests/api/image-framing.test.js` (per place, Preview, Publish, Undo, the
+  picture's own framing in the block API, Projects on the website),
+  `tests/api/project-page.test.js` (a new cover framed in the same Save),
+  `tests/e2e/website-framing.desktop.spec.js`, and the framing screens in
+  `tests/e2e/a11y-staff.desktop.spec.js`.

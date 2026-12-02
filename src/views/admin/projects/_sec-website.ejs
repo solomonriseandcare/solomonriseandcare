@@ -3,14 +3,19 @@
   hidden from the public site, kept here), Featured on the home page map (a numbered
   stop on the tour, published at once: no approval queue), the map card's one
   sentence, and the cover picture, chosen from this project's approved photos or
-  uploaded (media picker), with the picture's framing (PR #8, framing.js) for the
-  cover already saved. Without JavaScript the cover is chosen from the list.
+  uploaded (media picker), with the picture's framing (PR #8, framing.js, the same
+  control as the Website editor's): what stays in view where the project's cards, the
+  map tour and its banner crop it. With JavaScript the framing follows the picture
+  chosen, a new one included, and is saved with it (coverFramingFor names the picture
+  it belongs to). Without JavaScript the cover is chosen from the list and the
+  framing, two numbers, is the selected picture's.
   Locals: page, values, errors, ro.
 %><%
   const e = (k) => errors[k];
   const w = page.website;
   const coverSel = String(values.coverMediaId ?? '');
-  const current = w.coverChoices.find((c) => c.current) ?? null;
+  const selected = w.coverChoices.find((c) => c.id === coverSel) ?? null;
+  const num = (v) => (v === undefined || v === null ? '' : String(v));
   const p = page.project;
   const noPoint = p.publicLat == null && !values.exactLat;
 %>
@@ -48,7 +53,7 @@
       </label>
       <% w.coverChoices.forEach((c, n) => { %>
       <label class="proj-cover__option">
-        <input type="radio" name="coverMediaId" value="<%= c.id %>"<%= coverSel === c.id ? ' checked' : '' %> data-cover-radio>
+        <input type="radio" name="coverMediaId" value="<%= c.id %>"<%= coverSel === c.id ? ' checked' : '' %> data-cover-radio data-src="<%= c.thumbUrl %>" data-focal-x="<%= num(c.focalX) %>" data-focal-y="<%= num(c.focalY) %>">
         <img class="proj-cover__img" src="<%= c.thumbUrl %>" alt="<%= c.alt %>" width="96" height="96" loading="lazy">
         <span class="visually-hidden"><%= c.current ? '(the cover now)' : `Photo ${n + 1}` %></span>
       </label>
@@ -58,23 +63,24 @@
     <% if (e('coverMediaId')) { %><p class="field__error" id="proj-cover-error"><%= e('coverMediaId') %></p><% } %>
   </fieldset>
 
-  <% if (current) { %>
-  <fieldset class="fieldset media-framing proj-framing" data-media-framing data-cover-framing="<%= current.id %>" data-src="<%= current.fullUrl %>" aria-describedby="proj-framing-help">
-    <legend class="fieldset__legend">Framing of the cover</legend>
+  <% if (w.coverChoices.length || (!ro && page.can.publish)) { %>
+  <fieldset class="fieldset media-framing proj-framing" id="proj-framing" data-media-framing data-cover-framing="<%= selected ? selected.id : '' %>" data-shapes="cover" data-src="<%= selected ? selected.thumbUrl : '' %>" aria-describedby="proj-framing-help<%= e('coverFocalX') || e('coverFocalY') ? ' proj-framing-error' : '' %>"<%= selected ? '' : ' hidden' %>>
+    <legend class="fieldset__legend">What stays in view</legend>
     <input type="hidden" name="coverFramingSent" value="1">
-    <p class="field__help" id="proj-framing-help">Where a card, banner or the map tour crops this picture, the point kept in view. Used everywhere the picture appears. Leave both empty for the usual framing.</p>
+    <input type="hidden" name="coverFramingFor" value="<%= selected ? selected.id : '' %>" data-cover-framing-for>
+    <p class="field__help" id="proj-framing-help">Where the website crops the cover (project cards, the map tour and this project’s banner), this part stays in view. It is the picture’s own framing, used wherever it appears. Leave both empty for the usual framing.</p>
     <div class="media-framing__fields">
       <div class="field">
         <label class="field__label" for="proj-focal-x">Across, % from the left</label>
-        <input class="control" id="proj-focal-x" name="coverFocalX" type="number" min="0" max="100" step="1" inputmode="numeric" value="<%= values.coverFocalX ?? current.focalX ?? '' %>" data-focal="x">
+        <input class="control" id="proj-focal-x" name="coverFocalX" type="number" min="0" max="100" step="1" inputmode="numeric" value="<%= values.coverFocalX !== undefined ? values.coverFocalX : num(selected?.focalX) %>" data-focal="x">
       </div>
       <div class="field">
         <label class="field__label" for="proj-focal-y">Down, % from the top</label>
-        <input class="control" id="proj-focal-y" name="coverFocalY" type="number" min="0" max="100" step="1" inputmode="numeric" value="<%= values.coverFocalY ?? current.focalY ?? '' %>" data-focal="y">
+        <input class="control" id="proj-focal-y" name="coverFocalY" type="number" min="0" max="100" step="1" inputmode="numeric" value="<%= values.coverFocalY !== undefined ? values.coverFocalY : num(selected?.focalY) %>" data-focal="y">
       </div>
     </div>
     <div class="check"><input type="checkbox" id="proj-framing-usual" name="coverFramingUsual" value="1" data-focal-usual><label for="proj-framing-usual">Use the usual framing</label></div>
-    <p class="field__help" data-framing-other hidden>Save first, then frame the new cover here.</p>
+    <% if (e('coverFocalX') || e('coverFocalY')) { %><p class="field__error" id="proj-framing-error"><%= e('coverFocalX') || e('coverFocalY') %></p><% } %>
   </fieldset>
   <% } %>
 

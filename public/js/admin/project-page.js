@@ -15,11 +15,12 @@
 //   indicators; the Progress goal list follows the ticked indicators.
 // - Progress: the goal fields only while "Working toward a goal" is chosen.
 // - Website: "upload one" opens the media picker and adds the picture as the chosen
-//   cover; the framing (framing.js, PR #8) belongs to the saved cover only.
+//   cover; the framing (framing.js, PR #8, the Website editor's control) follows the
+//   picture chosen, a new one included, and is saved with it on Save.
 // - Basics: choosing a kind of project picks its usual focus area until one is chosen.
 // - Leaving with unsaved changes asks first.
 
-import './framing.js';
+import { wireFraming } from './framing.js';
 
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
@@ -298,13 +299,33 @@ function initTypeFocus(form) {
 function initCover(form) {
   const grid = form.querySelector('[data-cover-grid]');
   const framing = form.querySelector('[data-cover-framing]');
+  const forInput = framing?.querySelector('[data-cover-framing-for]');
+  // Viewers see it read only: the whole form is a disabled fieldset.
+  const readOnly = Boolean(framing?.parentElement?.closest('fieldset[disabled]'));
   const syncFraming = () => {
     if (!framing) return;
-    const chosen = form.querySelector('[data-cover-radio]:checked')?.value ?? '';
-    const same = chosen === framing.dataset.coverFraming;
-    for (const el of framing.querySelectorAll('input')) el.disabled = !same;
-    framing.querySelector('[data-framing-other]')?.toggleAttribute('hidden', same);
-    framing.classList.toggle('is-off', !same);
+    const radio = form.querySelector('[data-cover-radio]:checked');
+    const id = radio?.value ?? '';
+    // "No cover": nothing to frame, and nothing about framing is sent. The inputs, not
+    // the fieldset, are disabled: a disabled fieldset in the form means a read-only page
+    // to the rest of this file (initTeam, initDirty).
+    framing.hidden = !id;
+    for (const el of framing.querySelectorAll('input')) el.disabled = !id || readOnly;
+    if (!id || id === framing.dataset.coverFraming) return;
+    const num = (v) => (v === undefined || v === '' ? null : Number(v));
+    const fx = num(radio.dataset.focalX);
+    const fy = num(radio.dataset.focalY);
+    framing.dataset.coverFraming = id;
+    if (forInput) forInput.value = id;
+    const src = radio.dataset.src || `/media/${encodeURIComponent(id)}?size=thumb`;
+    if (framing.framing) framing.framing.setSource(src, fx, fy);
+    else {
+      // The page opened with no cover: draw the framing for the first one chosen.
+      framing.dataset.src = src;
+      framing.querySelector('[data-focal="x"]').value = fx == null ? '' : String(fx);
+      framing.querySelector('[data-focal="y"]').value = fy == null ? '' : String(fy);
+      wireFraming(framing);
+    }
   };
   for (const r of $$('[data-cover-radio]', form)) r.addEventListener('change', syncFraming);
   syncFraming();
@@ -321,6 +342,9 @@ function initCover(form) {
       const label = Object.assign(document.createElement('label'), { className: 'proj-cover__option' });
       radio = Object.assign(document.createElement('input'), { type: 'radio', name: 'coverMediaId', value: item.id });
       radio.setAttribute('data-cover-radio', '');
+      radio.dataset.src = item.thumbUrl ?? `/media/${item.id}?size=thumb`;
+      radio.dataset.focalX = item.focalX ?? '';
+      radio.dataset.focalY = item.focalY ?? '';
       radio.addEventListener('change', syncFraming);
       const img = Object.assign(document.createElement('img'), { className: 'proj-cover__img', src: item.thumbUrl ?? `/media/${item.id}?size=thumb`, alt: item.altText || item.label || 'The new cover picture', width: 96, height: 96 });
       label.append(radio, img);

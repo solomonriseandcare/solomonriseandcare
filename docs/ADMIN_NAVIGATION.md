@@ -259,8 +259,9 @@ What the removed screens did, and where that work is done now.
 
 ## What stayed from PR #8 (DECISIONS §62)
 
-- **Image framing** on every picture: the Website editor's picture panel and the project
-  cover picker both offer it (shared `public/js/admin/framing.js`).
+- **Image framing** on every picture: the Website editor's picture panel, the project
+  cover picker and Projects on the website all offer the same control (shared
+  `public/js/admin/framing.js`, DECISIONS §99).
 - **The editor's Draft / Live comparison** while editing a page.
 - **The quiet status line** at the top of the content instead of floating messages;
   errors stay until closed.

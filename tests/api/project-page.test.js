@@ -369,4 +369,53 @@ describe('the Website section', () => {
     assert.deepEqual([m.focal_x, m.focal_y], [30, 70]);
     assert.ok(await db('audit_log').where({ action: 'media.update', entity_id: photo.id }).first(), 'the framing change is audited');
   });
+
+  // Julian (2026-12-02): framing like the Website editor's, for a picture just chosen
+  // too. The page's script points coverFramingFor at the chosen picture; the framing is
+  // saved onto that picture in the same Save, and never onto another.
+  test('a newly chosen cover is framed in the same Save; framing drawn for another picture is left alone', async () => {
+    const project = await createViaPage(people.admin);
+    const reportId = randomUUID();
+    await db('field_reports').insert({
+      id: reportId, project_id: project.id, entry_type: 'visit', submitted_by: people.field.id, device_created_at: new Date(), visit_date: today,
+      gps_status: 'skipped', status: 'approved', reviewed_by: people.admin.id, reviewed_at: new Date(), client_app_version: 'test',
+    });
+    const photo = async (n, focal = {}) =>
+      (await db('media')
+        .insert({ kind: 'field_photo', mime_type: 'image/jpeg', width: 800, height: 600, byte_size: 100, sha256: randomUUID().replaceAll('-', '').padEnd(64, String(n)), people_in_photo: 'none', review_status: 'approved', alt_text: `Photo ${n}`, report_id: reportId, uploaded_by: people.field.id, ...focal })
+        .returning('id'))[0].id;
+    const first = await photo(2);
+    const second = await photo(3, { focal_x: 60, focal_y: 40 });
+
+    // No cover yet: the framing is drawn hidden (its fields name no picture, so the
+    // server frames nothing); each choice carries its picture and its own framing for
+    // the script. Not a disabled fieldset: that means a read-only page to the script.
+    const before = (await page(people.admin, `/admin/projects/${project.id}`).expect(200)).text;
+    assert.match(before, /id="proj-framing" data-media-framing data-cover-framing="" data-shapes="cover" data-src=""[^>]* hidden>/);
+    assert.match(before, /name="coverFramingFor" value=""/);
+    assert.doesNotMatch(before.slice(before.indexOf('id="project-form"')), /<fieldset[^>]* disabled/, 'an editor’s page has no disabled fieldset');
+    assert.match(before, new RegExp(`value="${second}" data-cover-radio data-src="/media/${second}\\?size=thumb" data-focal-x="60" data-focal-y="40"`));
+
+    let fresh = await db('projects').where({ id: project.id }).first();
+    const chosen = await form(people.admin, `/admin/projects/${project.id}`, pageForm({ name: fresh.name, coverMediaId: first, coverFramingSent: '1', coverFramingFor: first, coverFocalX: '20', coverFocalY: '80', expectedUpdatedAt: fresh.updated_at.toISOString() }));
+    assert.equal(chosen.status, 303);
+    fresh = await db('projects').where({ id: project.id }).first();
+    assert.equal((await db('project_versions').where({ id: fresh.published_version_id }).first()).cover_media_id, first, 'the new cover is live');
+    assert.deepEqual(Object.values(await db('media').where({ id: first }).first('focal_x', 'focal_y')), [20, 80], 'and framed in the same Save');
+    const after = (await page(people.admin, `/admin/projects/${project.id}`).expect(200)).text;
+    assert.match(after, new RegExp(`data-cover-framing="${first}" data-shapes="cover" data-src="/media/${first}\\?size=thumb"`));
+    assert.match(after, /id="proj-focal-x"[^>]*value="20"/);
+
+    // A different cover, with framing the page drew for the old one: the new cover is
+    // chosen, its own framing kept.
+    const stale = await form(people.admin, `/admin/projects/${project.id}`, pageForm({ name: fresh.name, coverMediaId: second, coverFramingSent: '1', coverFramingFor: first, coverFocalX: '5', coverFocalY: '5', expectedUpdatedAt: fresh.updated_at.toISOString() }));
+    assert.equal(stale.status, 303);
+    assert.deepEqual(Object.values(await db('media').where({ id: second }).first('focal_x', 'focal_y')), [60, 40]);
+    assert.deepEqual(Object.values(await db('media').where({ id: first }).first('focal_x', 'focal_y')), [20, 80]);
+
+    // "Use the usual framing" clears the picture's own.
+    fresh = await db('projects').where({ id: project.id }).first();
+    await form(people.admin, `/admin/projects/${project.id}`, pageForm({ name: fresh.name, coverMediaId: second, coverFramingSent: '1', coverFramingFor: second, coverFramingUsual: '1', coverFocalX: '60', coverFocalY: '40', expectedUpdatedAt: fresh.updated_at.toISOString() })).expect(303);
+    assert.deepEqual(Object.values(await db('media').where({ id: second }).first('focal_x', 'focal_y')), [null, null]);
+  });
 });

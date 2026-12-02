@@ -372,7 +372,8 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
      * Show a value in the page while it is being typed (live preview).
      * @param {string} key
      * @param {{type: string, text?: string, fragmentFrom?: (doc: Document) => DocumentFragment,
-     *   imageSrc?: string|null, alt?: string, focal?: {x: number, y: number}|null}} v
+     *   imageSrc?: string|null, alt?: string, focal?: {x: number, y: number}|null,
+     *   usual?: {x: number, y: number}|null}} v
      */
     preview(key, v) {
       for (const el of elementsFor(key)) {
@@ -385,11 +386,12 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
             if (el.getAttribute('src') !== v.imageSrc && !el.src.endsWith(v.imageSrc)) el.src = v.imageSrc;
             el.alt = v.alt ?? '';
             // Framing (DECISIONS §62), shown as it is adjusted, set through the CSSOM.
-            if (v.focal) el.style.setProperty('object-position', `${v.focal.x}% ${v.focal.y}%`, 'important');
-            else {
-              el.style.removeProperty('object-position');
-              for (const c of [...el.classList]) if (c === 'cms-framed' || /^cms-f[xy]-\d+$/.test(c)) el.classList.remove(c);
-            }
+            // With none of its own here, the picture's own framing (v.usual) applies,
+            // else the placement's default.
+            const point = v.focal ?? v.usual ?? null;
+            if (point) el.style.setProperty('object-position', `${point.x}% ${point.y}%`, 'important');
+            else el.style.removeProperty('object-position');
+            if (!v.focal) for (const c of [...el.classList]) if (c === 'cms-framed' || /^cms-f[xy]-\d+$/.test(c)) el.classList.remove(c);
           }
         } else if (v.type === 'rich_text' && v.fragmentFrom) {
           el.replaceChildren(v.fragmentFrom(doc), ...kids);
@@ -398,6 +400,32 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
         }
       }
       redraw();
+    },
+
+    /**
+     * Where this place puts a picture's point when neither the place nor the picture
+     * has framing of its own (DECISIONS §62: a banner's hand-tuned default, else the
+     * centre): a hidden copy of the picture without framing, with `src` (the picture's
+     * own address decides some defaults), is measured beside it. Null if absent.
+     * @param {string} key
+     * @param {string} [src]
+     * @returns {{x: number, y: number}|null}
+     */
+    usualFocal(key, src) {
+      const el = elementsFor(key).find((e) => e.tagName === 'IMG');
+      if (!el?.parentNode) return null;
+      const probe = el.cloneNode(false);
+      for (const c of [...probe.classList]) if (c === 'cms-framed' || /^cms-f[xy]-\d+$/.test(c)) probe.classList.remove(c);
+      for (const a of ['style', 'srcset', 'data-cms-key', 'data-cms-part', 'tabindex', 'id']) probe.removeAttribute(a);
+      if (src) probe.setAttribute('src', src);
+      probe.setAttribute('aria-hidden', 'true');
+      probe.style.setProperty('visibility', 'hidden');
+      probe.style.setProperty('position', 'absolute');
+      el.after(probe);
+      const pos = win.getComputedStyle(probe).objectPosition;
+      probe.remove();
+      const m = /^(-?[\d.]+)%\s+(-?[\d.]+)%$/.exec(String(pos).trim());
+      return m ? { x: Math.round(Number(m[1])), y: Math.round(Number(m[2])) } : null;
     },
 
     /** Mark a key as a saved draft (its "Draft" badge), or not. The unpublished count

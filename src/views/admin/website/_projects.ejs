@@ -5,9 +5,13 @@
   live as soon as it is saved. The map order is in the panel (_map-order.ejs), inside
   the same form through form="projects-form". Works without JavaScript;
   public/js/admin/editor-projects.js adds drag ordering and Move up/down in place.
+  The picture each project's cards show has its framing here too (Julian 2026-12-02):
+  with JavaScript, Framing opens the shared framing control (framing.js) and fills the
+  row's hidden fields, saved with Save; without it, the link goes to the project's
+  Website section, where the cover's framing is two numbers.
   Locals: projects (listWebsiteProjects()), errors {projectId: message}, values
-  {projectId: {showOnWebsite, onMap, cardText}} (after a refused save), canPublish,
-  cardTextMax.
+  {projectId: {showOnWebsite, onMap, cardText, focalX?, focalY?}} (after a refused
+  save), canPublish, cardTextMax.
 %>
 <form id="projects-form" class="web-projects" method="post" action="/admin/website/projects" data-projects-form novalidate>
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -30,7 +34,7 @@
     <table class="web-projects__table">
       <thead>
         <tr>
-          <th scope="col"><span class="visually-hidden">Photo</span></th>
+          <th scope="col"><span class="visually-hidden">Picture on its cards</span></th>
           <th scope="col">Project</th>
           <th scope="col" id="col-show">Show on website</th>
           <th scope="col" id="col-map">On the map</th>
@@ -43,7 +47,21 @@
      const blocked = !p.onMap && p.mapBlockers.filter((b) => !b.startsWith('Turn on Show')).length > 0;
      const err = errors[p.id]; -%>
         <tr data-project-row="<%= p.id %>"<% if (err) { %> class="is-invalid"<% } %>>
-          <td><% if (p.thumbMediaId) { %><img class="web-projects__thumb" src="/media/<%= p.thumbMediaId %>?size=thumb" alt="" width="56" height="56" loading="lazy"><% } else { %><span class="web-projects__thumb web-projects__thumb--none"></span><% } %></td>
+          <td class="web-projects__pic">
+<% if (p.thumbMediaId) {
+     const fx = v.focalX !== undefined ? v.focalX : (p.thumbFocal ? p.thumbFocal.x : '');
+     const fy = v.focalY !== undefined ? v.focalY : (p.thumbFocal ? p.thumbFocal.y : ''); -%>
+            <img class="web-projects__thumb" src="/media/<%= p.thumbMediaId %>?size=thumb" alt="" width="56" height="56" loading="lazy" data-project-thumb>
+<% if (canPublish) { -%>
+            <input type="hidden" name="rows[<%= p.id %>][framingFor]" value="<%= p.thumbMediaId %>">
+            <input type="hidden" name="rows[<%= p.id %>][focalX]" value="<%= fx %>" data-focal="x">
+            <input type="hidden" name="rows[<%= p.id %>][focalY]" value="<%= fy %>" data-focal="y">
+            <a class="web-projects__frame" href="/admin/projects/<%= p.id %>#website" data-frame-picture data-src="/media/<%= p.thumbMediaId %>?size=thumb" data-project-name="<%= p.name %>" data-is-cover="<%= p.thumbIsCover ? '1' : '' %>">Framing<span class="visually-hidden">: <%= p.name %></span></a>
+<% } -%>
+<% } else { -%>
+            <span class="web-projects__thumb web-projects__thumb--none"></span>
+<% } -%>
+          </td>
           <th scope="row" id="proj-<%= p.id %>"><%= p.name %></th>
           <td>
             <input type="hidden" name="rows[<%= p.id %>][present]" value="1">
