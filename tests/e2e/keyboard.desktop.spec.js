@@ -220,31 +220,31 @@ test.describe('the four §21.4 admin tasks and a field post, with the keyboard a
         const fp = await phone.newPage();
         await signIn(fp, 'kbfield', { next: '/field/' });
         await openFieldApp(fp, { projects: 1 });
-        await tabTo(fp, fp.locator(`#screen-home [data-testid="home-project"][data-project-id="${projectId}"]`));
+        await tabTo(fp, fp.locator(`#screen-projects [data-testid="project-row"][data-project-id="${projectId}"]`));
         await fp.keyboard.press('Enter');
-        const screen = fp.locator('#screen-project');
-        await expect(screen.getByTestId('project-title')).toBeVisible();
-        // The project opens on its tasks; "Add another update" opens the editor.
-        await tabTo(fp, screen.getByTestId('new-update'));
+        await expect(fp.getByTestId('screen-project')).toBeVisible();
+        // Add entry opens the sheet; Entry opens the form (brief §1.4).
+        await tabTo(fp, fp.getByTestId('add-entry'));
         await fp.keyboard.press('Enter');
-        await expect(screen.getByTestId('post')).toBeVisible();
-        await tabTo(fp, screen.getByTestId('type-visit'));
-        await fp.keyboard.press('Space');
-        await expect(screen.getByTestId('type-visit')).toBeChecked();
-        await tabTo(fp, screen.getByTestId('write'));
+        await expect(fp.getByTestId('add-sheet')).toBeVisible();
+        await tabTo(fp, fp.getByTestId('choose-entry'));
         await fp.keyboard.press('Enter');
-        await expect(fp.getByTestId('write-sheet')).toBeVisible();
-        await expect(fp.getByTestId('write-text')).toBeFocused();
+        const screen = fp.getByTestId('screen-entry');
+        await expect(screen.getByTestId('send')).toBeVisible();
+        // The required numbers, typed (the − and + buttons are keyboard buttons too).
+        for (const box of await screen.locator('[data-testid="indicator"][data-required="1"] [data-testid="indicator-input"]').all()) {
+          await tabTo(fp, box);
+          await fp.keyboard.type('3');
+        }
+        await tabTo(fp, screen.getByTestId('notes'));
         await fp.keyboard.type('Posted with the keyboard alone.');
-        await tabTo(fp, fp.getByTestId('write-save'));
+        await tabTo(fp, screen.getByTestId('send'));
         await fp.keyboard.press('Enter');
-        await expect(fp.getByTestId('write-sheet')).toBeHidden();
-        await tabTo(fp, screen.getByTestId('post'));
-        await fp.keyboard.press('Enter');
-        await expect.poll(() => outboxCounts(fp), { timeout: 60_000, message: 'the post is sent' }).toEqual({ reports: 0, photos: 0, consents: 0 });
-        const item = screen.locator('[data-testid="post-item"]').first();
-        await expect(item).toHaveAttribute('data-status', 'pending_review');
-        reportId = await item.getAttribute('data-post-id');
+        await expect.poll(() => outboxCounts(fp), { timeout: 60_000, message: 'the post is sent' }).toEqual({ reports: 0, photos: 0, consents: 0, help: 0 });
+        await expect(fp.getByTestId('screen-project')).toBeVisible();
+        const item = fp.locator('#screen-project [data-testid="entry-card"]').first();
+        await expect(item).toHaveAttribute('data-status', 'waiting');
+        reportId = await item.getAttribute('data-entry-id');
       } finally {
         await phone.close();
       }

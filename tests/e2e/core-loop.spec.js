@@ -25,10 +25,10 @@ import { randomBytes } from 'node:crypto';
 import { test, expect } from '@playwright/test';
 import { signIn, testUser } from './helpers/auth.js';
 import { query, closeDb } from './helpers/db.js';
-import { openFieldApp, revealTask } from './helpers/field.js';
+import { openFieldApp, openMenuItem, currentScreen } from './helpers/field.js';
 import { addCheckin, addToFieldTeam, approveEntry, createProject, staffSession, withdrawConsent } from './helpers/admin.js';
 import { addDays, projectCard, projectCardsPath, readFigure, readProgress, siteDay } from './helpers/site.js';
-import { postAndSend, takePhoto } from './helpers/field-post.js';
+import { addPhoto, fillIndicator, postAndSend } from './helpers/field-post.js';
 import { cameraPhoto } from './fixtures/camera-photos.mjs';
 
 test.use({ geolocation: { latitude: -9.43, longitude: 159.95, accuracy: 12 }, permissions: ['geolocation'] });
@@ -105,27 +105,37 @@ test('an approved field entry updates the project card and Our impact with its d
     });
 
     let reportId;
-    await test.step('the field app posts a photo of a person who agreed, and the number', async () => {
+    await test.step('the field app sends an entry from To do: a photo and the number', async () => {
       await signIn(page, 'field2', { next: '/field/' });
       await openFieldApp(page);
-      const row = page.locator(`#screen-home [data-testid="next-update"][data-checkin-id="${checkinId}"]`);
-      await expect(row).toHaveAttribute('data-mark', 'todo');
-      await revealTask(page, row);
+      // To do (brief §1.5): the row opens the Entry form for that check-in.
+      await openMenuItem(page, 'todo');
+      const row = page.locator(`#screen-todo [data-testid="todo-row"][href$="/c/${checkinId}"]`);
       await row.click();
-      const screen = page.locator('#screen-project');
-      await expect(screen.getByTestId('project-title')).toHaveText(projectName);
-      await expect(screen.getByTestId(`tick-${checkinId}`)).toBeChecked();
-      await takePhoto(page, cameraPhoto(201), { person: consenter });
-      await screen.getByTestId(`metric-${metric.id}`).fill(String(REACHED));
+      await expect(currentScreen(page).getByTestId('form-for')).toContainText(projectName);
+      // No questions about the photo on the phone (brief §1.4): staff decide at review.
+      await addPhoto(page, cameraPhoto(201));
+      await fillIndicator(page, metric.id, REACHED);
       reportId = (await postAndSend(page, project.id)).id;
-      await expect(screen.locator(`[data-testid="post-item"][data-post-id="${reportId}"]`)).toHaveAttribute('data-status', 'pending_review');
+      await expect(page.locator(`#screen-todo [data-testid="todo-row"][href$="/c/${checkinId}"]`)).toHaveCount(0);
     });
 
     const [report] = await query('select status, visit_date from field_reports where id = $1', [reportId]);
     expect(report.status).toBe('pending_review');
     const [photo] = await query('select id, people_in_photo, review_status from media where report_id = $1', [reportId]);
-    expect(photo).toMatchObject({ people_in_photo: 'yes', review_status: 'pending' });
-    const [{ consent_record_id: consentId }] = await query('select consent_record_id from media_consents where media_id = $1', [photo.id]);
+    expect(photo).toMatchObject({ people_in_photo: 'unknown', review_status: 'pending' });
+    // The phone asks nothing about people in a photo any more (brief §1.4); the person's
+    // consent is recorded by staff at review (brief §2.3.6). Until the review screen of
+    // the redesign records it (projects lane, then 3B rewrites this step through it), the
+    // record the review would make is written here, so the rest of the loop still runs.
+    const [{ id: consentId }] = await query(
+      `insert into consent_records (consenter_name, relationship, subject_kind, allows_photo, method, obtained_by, obtained_at, report_id)
+       select $1, 'self', 'adult', true, 'verbal_recorded_by_staff', r.submitted_by, now(), r.id from field_reports r where r.id = $2
+       returning id`,
+      [consenter, reportId],
+    );
+    await query('insert into media_consents (media_id, consent_record_id) values ($1, $2)', [photo.id, consentId]);
+    await query("update media set people_in_photo = 'yes' where id = $1", [photo.id]);
     const thumbUrl = `/media/${photo.id}?size=thumb`;
 
     await test.step('while it waits for review, nothing of it is public', async () => {

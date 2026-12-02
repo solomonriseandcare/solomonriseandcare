@@ -4,7 +4,7 @@
 // inline handlers and style attributes, so listeners are attached here and dynamic
 // sizes use element.style.
 
-import { t, language } from './strings.js';
+import { t, intlLocale } from './strings.js';
 
 /**
  * Create an element.
@@ -151,16 +151,19 @@ export function formatSize(bytes) {
 }
 
 /** "4:12 PM" in the phone's own time and language. */
-export const formatTime = (ms) => new Intl.DateTimeFormat(language(), { hour: 'numeric', minute: '2-digit' }).format(new Date(ms));
+export const formatTime = (ms) => new Intl.DateTimeFormat(intlLocale(), { hour: 'numeric', minute: '2-digit' }).format(new Date(ms));
 
 /** "30 Nov" for a YYYY-MM-DD or ISO string. */
 export function formatDay(value) {
   const d = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? fromISODate(value) : new Date(value);
-  return new Intl.DateTimeFormat(language(), { day: 'numeric', month: 'short' }).format(d);
+  return new Intl.DateTimeFormat(intlLocale(), { day: 'numeric', month: 'short' }).format(d);
 }
 
 /** "Fri" */
-export const weekday = (isoDate) => new Intl.DateTimeFormat(language(), { weekday: 'short' }).format(fromISODate(isoDate));
+export const weekday = (isoDate) => new Intl.DateTimeFormat(intlLocale(), { weekday: 'short' }).format(fromISODate(isoDate));
+
+/** "1,240" in the phone's number style. */
+export const formatNumber = (n) => (typeof n === 'number' && Number.isFinite(n) ? new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 2 }).format(n) : String(n ?? ''));
 
 const pad = (n) => String(n).padStart(2, '0');
 

@@ -1,0 +1,194 @@
+// Contact us from the field app (brief §1.7): the message a field worker sends, with an
+// optional picture, arriving under Team → Field app help and emailed to the team inbox.
+// This file is the intake (POST /api/field/help); the admin side (list, reply, status,
+// badge) is services/field-help.js (MASTER_PLAN §3.17).
+//
+// Like field posts, a message is keyed by an id the phone made, so a resend from the
+// offline queue is recognised: the same user and id → 200 duplicate; someone else's id
+// → 409. Arriving messages are not audited (like arriving entries); the one change to
+// an account they can make, filling an empty users.phone with the number typed, is.
+// The email to staff never copies what the worker wrote (privacy; it links to the admin).
+
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import config from '../config.js';
+import db from '../db.js';
+import logger from '../logger.js';
+import { HttpError } from '../middleware/errors.js';
+import { audit } from './audit.js';
+import { LIMITS, insertMedia, sha256Hex, validateUpload } from './media.js';
+import { getSetting } from './settings.js';
+import { sendEmail } from './email.js';
+import { TEMPLATES_BY_KEY } from '../content/pages/emails.js';
+
+// Shared modules other packages provide (staff notifications, the admin link
+// builders). A tree without them yet uses the plain equivalents below.
+const optional = (path) =>
+  import(path).catch((err) => {
+    if (err?.code === 'ERR_MODULE_NOT_FOUND') return null;
+    throw err;
+  });
+const notify = await optional('./notify.js');
+const nav = await optional('../admin/nav.js');
+
+/** Same characters and length as users.phone (users_phone_check). */
+export const PHONE = /^[0-9+()./ -]{3,40}$/;
+const TEMPLATE = 'field_help_notification';
+
+export const helpMetaSchema = z.object({
+  id: z.uuid(),
+  message: z.string().trim().min(1, 'Write a message.').max(2000),
+  phone: z
+    .string()
+    .trim()
+    .max(40)
+    .nullish()
+    .transform((s) => s || null)
+    .refine((s) => s == null || PHONE.test(s), 'Use only numbers, spaces and + ( ) . / - in the phone number.'),
+  sha256: z
+    .string()
+    .regex(/^[0-9a-fA-F]{64}$/)
+    .transform((s) => s.toLowerCase())
+    .optional(),
+  deviceCreatedAt: z.iso.datetime({ offset: true }),
+  appVersion: z.string().trim().min(1).max(40),
+});
+
+/** The admin page of one message (Team → Field app help). */
+export function helpMessagePath(id) {
+  return nav?.adminLinks?.team?.helpMessage?.(id) ?? `/admin/team/help?message=${encodeURIComponent(id)}#message`;
+}
+
+function repeat(row, user, id) {
+  if (Number(row.user_id) === user.id) return { status: 200, body: { id, status: row.status, duplicate: true } };
+  throw new HttpError(409, 'id_conflict', 'This message could not be sent. Contact the office another way.');
+}
+
+class LostRace extends Error {}
+
+/**
+ * Store one Contact us message (MASTER_PLAN §3.16-3.17).
+ * @param {{id: number, displayName: string}} user
+ * @param {{ meta: unknown, picture?: {buffer: Buffer}, thumb?: {buffer: Buffer} }} parts
+ * @param {{ req?: object }} [opts] for the audit row when the phone number is filled in
+ * @returns {Promise<{status: 200|201, body: object}>}
+ *   201 {id, status: 'new'} · 200 {id, status, duplicate: true} · 409 id_conflict ·
+ *   422 unsupported_file | exif_present | unreadable_image | sha256_mismatch · 413 too_large
+ */
+export async function receiveHelpMessage(user, { meta: rawMeta, picture, thumb }, { req = null } = {}) {
+  const meta = helpMetaSchema.parse(rawMeta);
+  const existing = await db('field_help_messages').where({ id: meta.id }).first('user_id', 'status');
+  if (existing) return repeat(existing, user, meta.id);
+
+  let image = null;
+  if (picture?.buffer?.length) {
+    const info = validateUpload(picture.buffer, { allowed: ['image/jpeg'], maxBytes: LIMITS.fieldPhoto, label: 'picture' });
+    const thumbBytes = thumb?.buffer?.length ? thumb.buffer : null;
+    if (thumbBytes) validateUpload(thumbBytes, { allowed: ['image/jpeg'], maxBytes: LIMITS.fieldThumb, label: 'thumbnail' });
+    const sha256 = sha256Hex(picture.buffer);
+    if (meta.sha256 && meta.sha256 !== sha256) throw new HttpError(422, 'sha256_mismatch', 'The picture changed on the way. Send it again.');
+    image = { info, sha256, data: picture.buffer, thumb: thumbBytes };
+  }
+
+  let phoneFilled = false;
+  try {
+    await db.transaction(async (trx) => {
+      const mediaId = image ? randomUUID() : null;
+      if (image) {
+        // Private by construction (media_help_pictures_private): kept internal, never a
+        // report's, never reviewed for the website. Staff and the sender can open it
+        // (routes/media.js); visitors get 404.
+        await insertMedia(
+          trx,
+          {
+            id: mediaId,
+            kind: 'help_picture',
+            mime_type: image.info.mimeType,
+            width: image.info.width,
+            height: image.info.height,
+            byte_size: image.info.byteSize,
+            sha256: image.sha256,
+            keep_internal: true,
+            review_status: 'rejected',
+            report_id: null,
+            uploaded_by: user.id,
+          },
+          { data: image.data, thumb: image.thumb },
+        );
+      }
+      const inserted = await trx('field_help_messages')
+        .insert({
+          id: meta.id,
+          user_id: user.id,
+          message: meta.message,
+          phone: meta.phone,
+          media_id: mediaId,
+          status: 'new',
+          device_created_at: meta.deviceCreatedAt,
+          client_app_version: meta.appVersion,
+        })
+        .onConflict('id')
+        .ignore()
+        .returning('id');
+      // Another copy committed between the check above and this insert: undo the
+      // picture and answer as for a repeat.
+      if (!inserted.length) throw new LostRace();
+      if (meta.phone) {
+        const filled = await trx('users').where({ id: user.id }).whereNull('phone').update({ phone: meta.phone });
+        if (filled) {
+          phoneFilled = true;
+          await audit(
+            req,
+            { action: 'user.update', entityType: 'user', entityId: user.id, actorUserId: user.id, after: { changed: ['phone'] }, reason: 'From a field app help message' },
+            trx,
+          );
+        }
+      }
+    });
+  } catch (err) {
+    if (!(err instanceof LostRace)) throw err;
+    return repeat(await db('field_help_messages').where({ id: meta.id }).first('user_id', 'status'), user, meta.id);
+  }
+
+  await notifyHelp(meta.id, user);
+  return { status: 201, body: { id: meta.id, status: 'new', ...(phoneFilled ? { phoneSaved: true } : {}) } };
+}
+
+/**
+ * Tell staff (after commit; never throws): through the staff notifications service when
+ * the tree has it (the team inbox plus staff who chose field app help emails), else to
+ * the team inbox (Settings notification address), else to every active admin.
+ */
+export async function notifyHelp(id, user) {
+  const data = { name: user.displayName ?? 'A field worker', link: `${config.publicBaseUrl}${helpMessagePath(id)}` };
+  const related = { type: 'field_help', id };
+  try {
+    if (typeof notify?.notifyStaff === 'function') {
+      return await notify.notifyStaff('field_help', { data, related });
+    }
+    if (!TEMPLATES_BY_KEY.has(TEMPLATE)) {
+      logger.warn({ helpMessageId: id }, 'field help: no email template yet; the message waits in Team → Field app help');
+      return [];
+    }
+    const statuses = [];
+    for (const to of await teamInbox()) {
+      statuses.push((await sendEmail({ to, templateKey: TEMPLATE, data, related })).status);
+    }
+    return statuses;
+  } catch (err) {
+    logger.error({ err, helpMessageId: id }, 'field help: could not notify staff');
+    return [];
+  }
+}
+
+async function teamInbox() {
+  const configured = await getSetting('notification_email');
+  if (configured) return [configured];
+  const admins = await db('users as u')
+    .join('user_roles as ur', 'ur.user_id', 'u.id')
+    .join('roles as r', 'r.id', 'ur.role_id')
+    .where({ 'r.key': 'admin', 'u.status': 'active' })
+    .distinct('u.email')
+    .orderBy('u.email');
+  return admins.map((a) => a.email);
+}

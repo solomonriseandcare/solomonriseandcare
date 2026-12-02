@@ -12,19 +12,47 @@
 // Contract (camelCase JSON; errors are {"error":{"code","message","details"?}}):
 //
 // GET /bootstrap[?since=ISO]
-//   200 {serverTime, today, user {id, displayName, firstName, roles},
-//        settings {photoMaxPx, photoQuality, wifiOnlyDefault, upcomingDays},
-//        metricDefinitions [{id, key, label, unit, valueType}],
+//   200 {serverTime, today,
+//        user {id, displayName, firstName, roles, email, phone, initials,
+//              prefs {language: en|pis, textSize: small|normal|large, updatedAt|null}},
+//        settings {photoMaxPx, photoQuality, wifiOnlyDefault, upcomingDays,
+//                  mapTiles {url, attribution} | null},
+//        metricDefinitions [{id, key, label, unit, valueType, retired}],
 //        entryTypeDefaults {people_served: [ids], business_metrics: [ids]},
 //        projects [{id, name, kind: project|business, area, focus, focusName, pillar,
 //                   pillarName, publicLat, publicLon, coverThumbUrl, isExample,
 //                   progress {kind: completion|on_schedule, pct, pctWithSubmitted},
 //                   nextDue {id, name, dueDate, state} | null,
 //                   checkins [{id, name, dueDate, dueBy, state, entryType,
-//                              photosRequired, reportRequired, metricIds}]}],
-//        myReports [{id, status, reviewComment, version}]}
+//                              photosRequired, reportRequired, metricIds, schedule, every}],
+//                   exactLat, exactLon, address,            (numbers/string or null)
+//                   indicators [{metricId, label, unit, valueType, required}],
+//                   photoIds [uuid], olderEntries}],
+//        myReports [{id, status, reviewComment, version}],
+//        entries [{id, projectId, entryType, visitDate, status, version, receivedAt, mine,
+//                  by {name, initials}, note, aboutName? (mine only),
+//                  reviewComment? (mine and needs_changes only),
+//                  numbers [{metricId, label, unit, valueType, value}], photoIds [uuid]}],
+//        olderOwnEntries,
+//        todo [{kind: fix|late|upcoming, labelKey, label, ruleName?, when, dueBy?,
+//               projectId, checkinId|null, reportId|null, reviewComment?}]}
 //   with a strong ETag; If-None-Match with the same tag → 304 and no body.
-//   - checkins: overdue, due, or upcoming within the field_upcoming_days setting, the
+//   The answer is a SUPERSET of what shells before 2.0.0 read: every old key keeps its
+//   name and meaning (DECISIONS-OVERNIGHT "bootstrap superset").
+//   - settings: fixed in code (brief §2.11), still sent for older shells. mapTiles holds
+//     the provider key: staff only, so it reaches phones only through this answer.
+//   - exactLat/exactLon/address: the project's exact spot (staff and its field team only).
+//   - indicators: the project's numbers in the admin's order, retired ones left out;
+//     required ones must have a value in a new-app Entry (checked here too).
+//   - photoIds: the project's photo strip, the cover first, then the newest 24 field
+//     photos of its approved entries.
+//   - entries: the worker's own waiting and sent-back entries (all of them), their other
+//     own entries (newest 50) and each project's approved entries (newest 50). Others'
+//     entries carry no GPS, aboutName or reviewComment. olderEntries / olderOwnEntries:
+//     older ones were left out ("Older entries are not on this phone").
+//   - todo: the worker's sent-back entries, then per project its oldest late check-in,
+//     else its next one due within upcomingDays (brief §1.5).
+//   - checkins: overdue, due, or upcoming within upcomingDays (14), the
 //     tracked ones (v_checkins.is_tracked: the plan's, and past ones an edit kept on an
 //     earlier version of their rule) on active projects (a paused project lists, but
 //     asks for nothing). Each carries the requirements of the rule row it belongs to.
@@ -55,8 +83,21 @@
 //   (details.checkins[{checkinId, name, missing[{kind: photos|report|number, …}]}]) |
 //   empty_post | unknown_number | invalid_number | consent_not_found
 //
+//   New in 2.0.0 (both /reports and /revisions):
+//   form (optional): entry | photos | story. Without it the post takes the path above
+//   unchanged (older shells and their queued posts). With it the post is checked against
+//   the project's indicators instead of check-in rules, and the entry type must fit the
+//   form (entry: visit | business_metrics | people_served; photos: photos; story: story).
+//   aboutName (optional, stories only, ≤ 60): "Who is it about?", staff only.
+//   photoIds: up to 60. A new Entry with no checkinIds is linked to the project's
+//   earliest uncovered due or overdue check-in at or before its visit date, so To do
+//   clears. 422 form_mismatch | photos_needed | story_text_needed |
+//   indicators_missing (details.metrics[{metricId, label}]); an indicator made required
+//   after the plan the phone showed (planAsOf, else deviceCreatedAt) is forgiven.
+//
 // POST /reports/:id/revisions   body {revisionId, baseVersion, …the same fields as a
-//                   post (id, projectId and deviceCreatedAt optional)}
+//                   post (id, projectId and deviceCreatedAt optional; gps optional with
+//                   a form: left out, the stored location stays)}
 //   201 {id, revisionId, applied, conflict, version, status} · 200 the same plus
 //   duplicate: true · 404 report_not_found · 403 not_your_report | not_assigned ·
 //   409 id_conflict · 422 as for posts, or report_mismatch.
@@ -73,6 +114,21 @@
 //   (not a JPEG by its bytes) | exif_present | unreadable_image | sha256_mismatch |
 //   consent_required | consent_without_people (consentIds with peopleInPhoto other
 //   than yes) | consent_not_found
+//
+// POST /help   multipart (Contact us, brief §1.7): meta (text field or JSON part) {id: uuid
+//              made on the phone, message 1-2000, phone? (0-9 + ( ) . / space -, 3-40),
+//              sha256? of the picture, deviceCreatedAt, appVersion}, picture (JPEG,
+//              ≤ 3 MB, no metadata, optional), thumb (JPEG, ≤ 200 KB, optional)
+//   201 {id, status: "new"} · 200 {id, status, duplicate: true} (same user, same id) ·
+//   409 id_conflict · 413 too_large · 422 unsupported_file | exif_present |
+//   unreadable_image | sha256_mismatch. Sent even with "Wi-Fi only" on. Arrives under
+//   Team → Field app help and emails the team inbox (without the message text). A phone
+//   number fills the account's phone only while it is empty.
+//
+// PUT /prefs   body {language: en|pis, textSize: small|normal|large, changedAt?: ISO}
+//   200 {language, textSize, updatedAt, applied}. Language and text size follow the
+//   account to a new phone; last write wins on changedAt (applied false: a newer choice
+//   was already stored, and the answer carries it).
 
 import { Router } from 'express';
 import multer from 'multer';
@@ -80,7 +136,8 @@ import { z } from 'zod';
 import { requireCan, requireFieldClient } from '../../middleware/auth.js';
 import { fieldApi } from '../../middleware/rateLimits.js';
 import { HttpError } from '../../middleware/errors.js';
-import { createReport, createRevision, getBootstrap, storeFieldPhoto } from '../../services/sync.js';
+import { createReport, createRevision, getBootstrap, setFieldPrefs, storeFieldPhoto } from '../../services/sync.js';
+import { receiveHelpMessage } from '../../services/field-help-intake.js';
 import { recordConsents } from '../../services/consent.js';
 import { LIMITS } from '../../services/media.js';
 
@@ -135,13 +192,13 @@ const photoUpload = multer({
 ]);
 
 /** meta arrives as a text field, or as a JSON Blob part when the app appends one. */
-function readMeta(req) {
+function readMeta(req, what = 'photo') {
   const raw = req.files?.meta?.[0]?.buffer?.toString('utf8') ?? req.body?.meta;
-  if (typeof raw !== 'string' || raw.length > 16 * 1024) throw new HttpError(400, 'invalid_input', 'The photo details are missing.');
+  if (typeof raw !== 'string' || raw.length > 16 * 1024) throw new HttpError(400, 'invalid_input', `The ${what} details are missing.`);
   try {
     return JSON.parse(raw);
   } catch {
-    throw new HttpError(400, 'invalid_input', 'The photo details could not be read.');
+    throw new HttpError(400, 'invalid_input', `The ${what} details could not be read.`);
   }
 }
 
@@ -153,6 +210,29 @@ router.put('/photos/:id', photoUpload, async (req, res) => {
     thumb: req.files?.thumb?.[0],
   });
   res.status(status).json(body);
+});
+
+// Contact us: the same limits as a photo upload (one picture, its thumbnail, meta).
+const helpUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: LIMITS.fieldPhoto, files: 3, fields: 3, parts: 6, fieldSize: 16 * 1024 },
+}).fields([
+  { name: 'picture', maxCount: 1 },
+  { name: 'thumb', maxCount: 1 },
+  { name: 'meta', maxCount: 1 },
+]);
+
+router.post('/help', helpUpload, async (req, res) => {
+  const { status, body } = await receiveHelpMessage(
+    req.user,
+    { meta: readMeta(req, 'message'), picture: req.files?.picture?.[0], thumb: req.files?.thumb?.[0] },
+    { req },
+  );
+  res.status(status).json(body);
+});
+
+router.put('/prefs', async (req, res) => {
+  res.json(await setFieldPrefs(req.user, req.body));
 });
 
 export default router;

@@ -1,0 +1,78 @@
+<%#
+  The project's Location section body (brief §2.3.2): the satellite map with the exact
+  pin (public/js/admin/location-picker.js), Latitude / Longitude (6 decimals) and
+  Address. Staff only: the exact spot and address never reach the website, which shows
+  the point rounded to 2 decimals (the database derives it).
+  Locals:
+    location  locationView(project) (services/location.js), or the posted values
+              {exactLat, exactLon, address, publicLat, publicLon} after a validation error
+    mapTiles  mapTilesForClient() (null: the fallback map). Pass it explicitly from the
+              route; it holds the provider key, so never through app.locals.
+    canEdit   can(user, 'projects.edit')
+    errors    {exactLat?, exactLon?, address?} (optional)
+    asset     the layout's asset() helper
+  Form fields: exactLat, exactLon, address.
+%>
+<%
+  const loc = locals.location ?? {};
+  const errs = locals.errors ?? {};
+  const tiles = locals.mapTiles ?? null;
+  const editable = Boolean(locals.canEdit);
+  const shown = (v) => (v == null ? '' : String(v));
+  const fixed6 = (v) => {
+    if (v == null || v === '') return '';
+    const n = Number(v);
+    return Number.isFinite(n) && typeof v === 'number' ? n.toFixed(6) : String(v);
+  };
+  const latVal = fixed6(loc.exactLat);
+  const lonVal = fixed6(loc.exactLon);
+  const fixed2 = (v) => Number(v).toFixed(2);
+  let publicText;
+  if (latVal && lonVal && !errs.exactLat && !errs.exactLon && loc.publicLat != null && loc.publicLon != null) {
+    publicText = `The website shows only a rough point: ${fixed2(loc.publicLat)}, ${fixed2(loc.publicLon)}.`;
+  } else if (loc.publicLat != null && loc.publicLon != null) {
+    publicText = `The website shows a rough point: ${fixed2(loc.publicLat)}, ${fixed2(loc.publicLon)}. Set the exact spot to replace it.`;
+  } else {
+    publicText = 'Not on the website map until a spot is set.';
+  }
+  const describe = (id, hint) => [hint, errs[id] ? `${id}-error` : null].filter(Boolean).join(' ');
+%>
+<div class="locpick" data-location-picker data-readonly="<%= editable ? 'false' : 'true' %>"
+     data-described-by="loc-help<%= editable ? ' loc-keys' : '' %>"
+     data-public-lat="<%= shown(loc.publicLat) %>" data-public-lon="<%= shown(loc.publicLon) %>">
+  <p class="field__help" id="loc-help"><%= editable ? 'Click the map where the project is to move the pin. Field workers see this exact spot and the address. The website shows only a rough point (about 1 km).' : 'Field workers see this exact spot and the address. The website shows only a rough point (about 1 km).' %></p>
+  <div class="satmap satmap--picker" id="loc-map" data-satmap
+       data-satmap-tiles="<%= tiles?.url ?? '' %>" data-satmap-attribution="<%= tiles?.attribution ?? '' %>"></div>
+  <noscript><p class="field__help">The map needs JavaScript. Type the coordinates instead.</p></noscript>
+  <% if (editable) { %>
+  <p class="field__help" id="loc-keys">With the keyboard: select the map, then use the arrow keys to move the pin (hold Shift to move it further) and + or − to zoom.</p>
+  <% } %>
+  <p class="locpick__error" id="loc-error" aria-live="polite"></p>
+  <div class="locpick__coords">
+    <div class="field locpick__coord">
+      <label class="field__label" for="exactLat">Latitude</label>
+      <span class="field__help" id="exactLat-hint">For example −9.431234</span>
+      <input class="control" id="exactLat" name="exactLat" type="text" inputmode="decimal" autocomplete="off" spellcheck="false"
+             value="<%= latVal %>" aria-describedby="<%= describe('exactLat', 'exactLat-hint') %>"<% if (errs.exactLat) { %> aria-invalid="true"<% } %><% if (!editable) { %> readonly<% } %>>
+      <% if (errs.exactLat) { %><p class="field__error" id="exactLat-error"><%= errs.exactLat %></p><% } %>
+    </div>
+    <div class="field locpick__coord">
+      <label class="field__label" for="exactLon">Longitude</label>
+      <span class="field__help" id="exactLon-hint">For example 159.955678</span>
+      <input class="control" id="exactLon" name="exactLon" type="text" inputmode="decimal" autocomplete="off" spellcheck="false"
+             value="<%= lonVal %>" aria-describedby="<%= describe('exactLon', 'exactLon-hint') %>"<% if (errs.exactLon) { %> aria-invalid="true"<% } %><% if (!editable) { %> readonly<% } %>>
+      <% if (errs.exactLon) { %><p class="field__error" id="exactLon-error"><%= errs.exactLon %></p><% } %>
+    </div>
+  </div>
+  <p class="locpick__public" id="loc-public" aria-live="polite"><%= publicText %></p>
+  <div class="field">
+    <label class="field__label" for="address">Address</label>
+    <span class="field__help" id="address-hint">Village, street or landmark. Staff and field workers only; never shown on the website.</span>
+    <input class="control" id="address" name="address" type="text" maxlength="300" autocomplete="off"
+           value="<%= loc.address ?? '' %>" aria-describedby="<%= describe('address', 'address-hint') %>"<% if (errs.address) { %> aria-invalid="true"<% } %><% if (!editable) { %> readonly<% } %>>
+    <% if (errs.address) { %><p class="field__error" id="address-error"><%= errs.address %></p><% } %>
+  </div>
+  <p class="satmap-sr" data-location-live aria-live="polite"></p>
+</div>
+<link rel="stylesheet" href="<%= locals.asset ? locals.asset('/field/satmap.css') : '/field/satmap.css' %>">
+<script type="module" src="<%= locals.asset ? locals.asset('/js/admin/location-picker.js') : '/js/admin/location-picker.js' %>"></script>

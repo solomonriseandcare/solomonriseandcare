@@ -1,0 +1,242 @@
+// The field app's pure modules (no DOM, no IndexedDB), run in Node: the rules the
+// phone checks offline before anything is saved (form-rules.js), the entries the
+// screens show (entries.js), To do and the project tags (todo.js), and the words in
+// both languages (strings.json, strings.js). Brief §1.2-§1.8.
+
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { entryProblems, photosProblems, storyProblems, helpProblems, stepValue, parseValue, indicatorsOf, fromOldDraft, draftKey, fixDraftKey, entryTypeFor, formOfEntryType, MAX_PHOTOS } from '../../public/field/form-rules.js';
+import { mergeEntries, projectEntries, mineEntries, mineCounts, flaggedProjects, initialsOf, statusOf } from '../../public/field/entries.js';
+import { todoItems, projectTag, needsYou, localCoverage, whatOf } from '../../public/field/todo.js';
+import { t, setLanguage, isDraft, LANGUAGES, allStrings } from '../../public/field/strings.js';
+
+const FIELD_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'public', 'field');
+const TODAY = '2026-12-01';
+
+describe('form-rules.js: the Entry, Photos, Story and Contact us forms', () => {
+  const indicators = [
+    { metricId: 1, label: 'Children', valueType: 'integer', required: true },
+    { metricId: 2, label: 'Attendance', unit: '%', valueType: 'decimal', required: false },
+    { metricId: 3, label: 'Hours', valueType: 'decimal', required: false },
+  ];
+  test('a required indicator must be filled, offline (brief §1.4)', () => {
+    const { problems } = entryProblems({ visitDate: TODAY, today: TODAY, indicators, values: { 3: '2' }, note: '', photoCount: 0 });
+    assert.deepEqual(problems, [{ key: 'form.needsValue', vars: { label: 'Children' }, field: 'n-1' }]);
+    const ok = entryProblems({ visitDate: TODAY, today: TODAY, indicators, values: { 1: '12', 3: '2,5' }, note: '', photoCount: 0 });
+    assert.deepEqual(ok.problems, []);
+    assert.deepEqual(ok.metrics, { 1: 12, 3: 2.5 });
+  });
+  test('whole numbers, percentages, negatives and text are refused as the server would', () => {
+    const p = (values) => entryProblems({ visitDate: TODAY, today: TODAY, indicators, values, note: 'x', photoCount: 0 }).problems.map((x) => x.key);
+    assert.deepEqual(p({ 1: '2.5' }), ['form.wholeNumber']);
+    assert.deepEqual(p({ 1: '3', 2: '120' }), ['form.percent']);
+    assert.deepEqual(p({ 1: '-1' }), ['form.badNumber']);
+    assert.deepEqual(p({ 1: 'ten' }), ['form.badNumber']);
+    assert.deepEqual(p({ 1: '1e13' }), ['form.tooBig']);
+    assert.ok(Number.isNaN(parseValue('abc', {})));
+    assert.equal(parseValue('  ', {}), null);
+  });
+  test('the date: today or earlier, never a future day', () => {
+    const p = (visitDate) => entryProblems({ visitDate, today: TODAY, indicators: [], values: {}, note: 'x' }).problems.map((x) => x.key);
+    assert.deepEqual(p('2026-11-20'), []);
+    assert.deepEqual(p('2026-12-02'), ['form.dateFuture']);
+    assert.deepEqual(p(''), ['form.dateMissing']);
+  });
+  test('an Entry with nothing in it is refused; a note or a photo is enough', () => {
+    const p = (note, photoCount) => entryProblems({ visitDate: TODAY, today: TODAY, indicators: [], values: {}, note, photoCount }).problems.map((x) => x.key);
+    assert.deepEqual(p('', 0), ['form.empty']);
+    assert.deepEqual(p('A note', 0), []);
+    assert.deepEqual(p('', 1), []);
+    assert.deepEqual(p('', MAX_PHOTOS + 1), ['form.tooManyPhotos']);
+  });
+  test('Photos needs a photo; Story needs its text; Contact us needs a message', () => {
+    assert.deepEqual(photosProblems({ visitDate: TODAY, today: TODAY, photoCount: 0 }).map((x) => x.key), ['form.needPhotos']);
+    assert.deepEqual(photosProblems({ visitDate: TODAY, today: TODAY, photoCount: 60 }), []);
+    assert.deepEqual(storyProblems({ visitDate: TODAY, today: TODAY, text: '  ' }).map((x) => x.key), ['form.needStory']);
+    assert.deepEqual(storyProblems({ visitDate: TODAY, today: TODAY, text: 'It rained.' }), []);
+    assert.deepEqual(helpProblems({ message: '' }).map((x) => x.key), ['contact.needMessage']);
+    // The phone number follows the server's rule (users.phone), or the message would
+    // wait on the phone as "couldn't send" for ever.
+    assert.deepEqual(helpProblems({ message: 'Help', phone: '+677 749-1234' }), []);
+    assert.deepEqual(helpProblems({ message: 'Help', phone: '  ' }), []);
+    assert.deepEqual(helpProblems({ message: 'Help', phone: 'ask Mere' }).map((x) => [x.key, x.field]), [['contact.badPhone', 'contact-phone']]);
+    assert.deepEqual(helpProblems({ message: 'Help', phone: '12' }).map((x) => x.key), ['contact.badPhone']);
+    assert.equal(MAX_PHOTOS, 60);
+  });
+  test('the − and + buttons never go below 0 and keep decimals', () => {
+    assert.equal(stepValue('', -1), '0');
+    assert.equal(stepValue('', 1), '1');
+    assert.equal(stepValue('0', -1), '0');
+    assert.equal(stepValue('4', 1), '5');
+    assert.equal(stepValue('2.5', 1), '3.5');
+    assert.equal(stepValue('x', 1), '1');
+  });
+  test('entry types, forms and draft keys', () => {
+    assert.equal(entryTypeFor({ kind: 'business' }, 'entry'), 'business_metrics');
+    assert.equal(entryTypeFor({ kind: 'project' }, 'entry'), 'visit');
+    assert.equal(entryTypeFor({}, 'photos'), 'photos');
+    assert.equal(entryTypeFor({}, 'story'), 'story');
+    assert.equal(formOfEntryType('people_served'), 'entry');
+    assert.equal(formOfEntryType('photos'), 'photos');
+    assert.equal(draftKey(3, 7, 'entry'), '3:7:entry');
+    assert.equal(fixDraftKey(3, 'abc'), '3:fix:abc');
+  });
+  test('indicators: the project\'s own when the server sends them, else from the check-ins', () => {
+    const defs = [{ id: 1, label: 'Children', valueType: 'integer' }, { id: 2, label: 'Old', retired: true }, { id: 5, label: 'People served', valueType: 'integer' }];
+    assert.deepEqual(indicatorsOf({ indicators: [{ metricId: 1, required: true }, { metricId: 2, required: true }] }, defs).map((i) => [i.metricId, i.required]), [[1, true]]);
+    const old = indicatorsOf({ kind: 'project', checkins: [{ metricIds: [1] }] }, defs, { people_served: [5] });
+    assert.deepEqual(old.map((i) => [i.metricId, i.required]), [[1, true], [5, false]]);
+  });
+  test('a draft the old app left becomes a draft of the new forms', () => {
+    assert.equal(fromOldDraft({ key: '1:2', userId: 1, projectId: 2, note: '', metrics: {}, photos: [] }, TODAY), null);
+    const entry = fromOldDraft({ key: '1:2', userId: 1, projectId: 2, entryType: 'visit', note: 'Hello', metrics: { 4: 3 }, photos: [{ id: 'p' }], checkinIds: [9], consents: { c: {} } }, TODAY);
+    assert.equal(entry.key, '1:2:entry');
+    assert.equal(entry.form, 'entry');
+    assert.deepEqual(entry.metrics, { 4: '3' });
+    assert.deepEqual(entry.checkinIds, [9]);
+    assert.equal(entry.visitDate, TODAY);
+    const story = fromOldDraft({ key: '1:2', userId: 1, projectId: 2, entryType: 'story', note: 'A story', photos: [] }, TODAY);
+    assert.equal(story.form, 'story');
+    const fix = fromOldDraft({ key: '1:2', userId: 1, projectId: 2, entryType: 'visit', note: 'x', photos: [], revision: { reportId: 'r1', entryType: 'visit' } }, TODAY);
+    assert.equal(fix.key, '1:fix:r1');
+    assert.equal(fix.mode, 'fix');
+  });
+});
+
+describe('entries.js: what the project screens and Your entries show', () => {
+  const user = { id: 7, displayName: 'John Kiko' };
+  const server = [
+    { id: 'a', projectId: 1, entryType: 'visit', visitDate: '2026-11-21', status: 'approved', version: 1, mine: false, by: { name: 'Mary Tega', initials: 'MT' }, numbers: [] },
+    { id: 'b', projectId: 1, entryType: 'visit', visitDate: '2026-11-28', status: 'needs_changes', version: 1, mine: true, by: { name: 'John Kiko', initials: 'JK' }, reviewComment: 'Add the families.', numbers: [] },
+    { id: 'c', projectId: 1, entryType: 'visit', visitDate: '2026-11-30', status: 'pending_review', version: 1, mine: false, by: { name: 'Mary Tega', initials: 'MT' }, numbers: [] },
+    { id: 'd', projectId: 2, entryType: 'photos', visitDate: '2026-11-10', status: 'rejected', version: 1, mine: true, by: { name: 'John Kiko', initials: 'JK' }, numbers: [] },
+  ];
+  test('statuses and initials', () => {
+    assert.equal(statusOf('needs_changes'), 'sentBack');
+    assert.equal(statusOf('pending_review'), 'waiting');
+    assert.equal(statusOf('withdrawn'), 'notUsed');
+    assert.equal(initialsOf('Mary Tega'), 'MT');
+    assert.equal(initialsOf('John'), 'J');
+    assert.equal(initialsOf('Ana de la Cruz'), 'AC');
+  });
+  test('a project: approved of anyone and own waiting/sent back, sent back first (brief §1.3)', () => {
+    const list = mergeEntries({ server, user });
+    assert.deepEqual(projectEntries(list, 1).map((e) => e.id), ['b', 'a']);
+    assert.deepEqual([...flaggedProjects(list)], ['1']);
+  });
+  test('a Fix waiting in the outbox hides the "!" and shows the entry as on the phone', () => {
+    const reports = [{ id: 'r1', projectId: 1, createdAt: '2026-12-01T01:00:00Z', state: 'saved', payload: { form: 'entry', entryType: 'visit', visitDate: '2026-11-28', note: 'Fixed', metrics: { 4: 3 }, revisionOf: 'b' } }];
+    const list = mergeEntries({ server, reports, user, labelOf: () => ({ label: 'Families', unit: null }) });
+    const b = list.find((e) => e.id === 'b');
+    assert.equal(b.status, 'onPhone');
+    assert.equal(b.note, 'Fixed');
+    assert.deepEqual(b.numbers, [{ metricId: 4, value: 3, label: 'Families', unit: null }]);
+    assert.equal(flaggedProjects(list).size, 0);
+  });
+  test('a new entry still on the phone, one sent and not yet downloaded, and one refused', () => {
+    const reports = [
+      { id: 'n1', projectId: 2, createdAt: '2026-12-01T01:00:00Z', state: 'saved', payload: { form: 'photos', entryType: 'photos', visitDate: TODAY } },
+      { id: 'n2', projectId: 2, createdAt: '2026-12-01T02:00:00Z', state: 'error', lastError: 'invalid_input', payload: { form: 'entry', entryType: 'visit', visitDate: TODAY } },
+    ];
+    const history = [{ id: 'h1', userId: 7, projectId: 2, createdAt: '2026-11-30T00:00:00Z', serverStatus: 'pending_review', version: 1, payload: { entryType: 'story', visitDate: '2026-11-30', note: 'A story', aboutName: 'Mere' } }];
+    const list = mergeEntries({ server, reports, history, user });
+    const by = (id) => list.find((e) => e.id === id);
+    assert.equal(by('n1').status, 'onPhone');
+    assert.equal(by('n1').form, 'photos');
+    assert.equal(by('n2').status, 'error');
+    assert.equal(by('h1').status, 'waiting');
+    assert.equal(by('h1').aboutName, 'Mere');
+    const counts = mineCounts(list);
+    assert.deepEqual(counts, { all: 5, fix: 1, waiting: 2, approved: 0 });
+    assert.deepEqual(mineEntries(list, 'fix').map((e) => e.id), ['b']);
+    // Not used / Couldn't send only under All.
+    assert.ok(mineEntries(list, 'all').some((e) => e.id === 'd'));
+    assert.ok(!mineEntries(list, 'waiting').some((e) => e.id === 'n2'));
+  });
+});
+
+describe('todo.js: To do, the project tags and the Menu dot (brief §1.2, §1.5)', () => {
+  const projects = [
+    { id: 1, name: 'A', checkins: [{ id: 11, dueDate: '2026-11-10', state: 'overdue', schedule: 'monthly', every: 1 }, { id: 12, dueDate: '2026-11-20', state: 'overdue', schedule: 'monthly', every: 1 }] },
+    { id: 2, name: 'B', checkins: [{ id: 21, dueDate: '2026-12-05', state: 'upcoming', schedule: 'weekly', every: 2 }] },
+    { id: 3, name: 'C', checkins: [{ id: 31, dueDate: '2027-01-30', state: 'upcoming', schedule: 'yearly' }] },
+    { id: 4, name: 'D', checkins: [{ id: 41, dueDate: TODAY, state: 'due', name: 'Term report' }] },
+  ];
+  const entries = [{ id: 'x', projectId: 2, mine: true, status: 'sentBack', visitDate: '2026-11-28', reviewComment: 'Add the families.' }];
+  test('fix, then late, then upcoming within 14 days; one row per project, the oldest late wins', () => {
+    const rows = todoItems({ projects, entries, today: TODAY });
+    assert.deepEqual(rows.map((r) => [r.kind, r.projectId, r.checkinId ?? r.entryId]), [
+      ['fix', 2, 'x'],
+      ['late', 1, 11],
+      ['soon', 4, 41],
+      ['soon', 2, 21],
+    ]);
+    assert.equal(rows[0].reason, 'Add the families.');
+    assert.deepEqual(whatOf(projects[1].checkins[0]), { key: 'todo.twoWeekly' });
+    assert.deepEqual(whatOf(projects[3].checkins[0]), { text: 'Term report' });
+    assert.ok(needsYou(rows, TODAY));
+    assert.ok(!needsYou(rows.filter((r) => r.kind === 'soon' && r.date !== TODAY), TODAY));
+  });
+  test('tags: "Late", "Due 5 Dec", "Due today", none past 14 days', () => {
+    assert.deepEqual(projectTag(projects[0], { today: TODAY }), { kind: 'late', date: '2026-11-10' });
+    assert.deepEqual(projectTag(projects[1], { today: TODAY }), { kind: 'due', date: '2026-12-05', today: false });
+    assert.equal(projectTag(projects[2], { today: TODAY }), null);
+    assert.deepEqual(projectTag(projects[3], { today: TODAY }), { kind: 'due', date: TODAY, today: true });
+  });
+  test('an entry still on the phone covers the check-in it ticks, or the one the server will link', () => {
+    const ticked = localCoverage({ projects, today: TODAY, reports: [{ projectId: 1, createdAt: 'a', payload: { form: 'entry', checkinIds: [12], visitDate: TODAY } }] });
+    assert.deepEqual([...ticked], ['12']);
+    const auto = localCoverage({ projects, today: TODAY, reports: [{ projectId: 1, createdAt: 'a', payload: { form: 'entry', checkinIds: [], visitDate: TODAY } }] });
+    assert.deepEqual([...auto], ['11']);
+    // A Photos entry or a Fix covers nothing.
+    assert.equal(localCoverage({ projects, today: TODAY, reports: [{ projectId: 1, createdAt: 'a', payload: { form: 'photos', checkinIds: [] } }] }).size, 0);
+    const rows = todoItems({ projects, entries: [], today: TODAY, covered: auto });
+    assert.equal(rows.find((r) => r.projectId === 1).checkinId, 12);
+  });
+});
+
+describe('strings.json: English and the Pijin draft (brief §1.8)', () => {
+  const data = allStrings();
+  const tokens = (v) => JSON.stringify(v).match(/\{\w+\}/g)?.sort() ?? [];
+  test('both languages hold the same keys, the same {tokens} and the same plural shapes', () => {
+    assert.deepEqual(LANGUAGES, ['en', 'pis']);
+    assert.deepEqual(Object.keys(data.pis).sort(), Object.keys(data.en).sort());
+    for (const key of Object.keys(data.en)) {
+      assert.equal(typeof data.pis[key], typeof data.en[key], key);
+      if (typeof data.en[key] === 'object') assert.deepEqual(Object.keys(data.pis[key]).sort(), ['one', 'other'], key);
+      assert.deepEqual(tokens(data.pis[key]), tokens(data.en[key]), `${key}: the same {tokens}`);
+    }
+  });
+  test('the Pijin set is marked as a draft, with a comment saying how to change it', () => {
+    assert.equal(data.draft, true);
+    assert.match(data._comment, /DRAFT/);
+    assert.match(data._comment, /APP_VERSION/);
+    assert.equal(isDraft('pis'), true);
+    assert.equal(isDraft('en'), false);
+  });
+  test('every word the code asks for exists', () => {
+    const missing = [];
+    for (const file of readdirSync(FIELD_DIR).filter((f) => f.endsWith('.js') || f.endsWith('.html'))) {
+      const src = readFileSync(path.join(FIELD_DIR, file), 'utf8');
+      const keys = [...src.matchAll(/\bt\('([a-z][\w.]*)'/g), ...src.matchAll(/data-t(?:-aria|-alt|-placeholder)?="([a-z][\w.]*)"/g)].map((m) => m[1]);
+      for (const k of keys) if (!(k in data.en)) missing.push(`${file}: ${k}`);
+    }
+    assert.deepEqual(missing, []);
+  });
+  test('t() switches language, fills tokens and picks plurals', () => {
+    setLanguage('pis');
+    assert.equal(t('title.projects'), 'Olketa projek');
+    assert.equal(t('nav.contact'), 'Toktok wetem mifala');
+    assert.equal(t('sync.waiting', { count: 3 }), '3 olketa weitim fo go');
+    setLanguage('xx');
+    assert.equal(t('title.projects'), 'Olketa projek', 'an unknown code changes nothing');
+    setLanguage('en');
+    assert.equal(t('home.due', { date: '5 Dec' }), 'Due 5 Dec');
+    assert.equal(t('sync.waiting', { count: 1 }), '1 waiting to send');
+    assert.equal(t('no.such.key'), 'no.such.key');
+  });
+});

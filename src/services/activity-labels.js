@@ -60,6 +60,8 @@ export const ACTION_LABELS = Object.freeze({
   'user.role_revoke': 'Took a role away',
   'user.disable': 'Disabled an account',
   'user.enable': 'Enabled an account',
+  // Also written by the field app's Contact us when it fills an empty phone number.
+  'user.update': 'Changed account details',
   'user.sign_out_everywhere': 'Signed out all devices',
 
   // Website

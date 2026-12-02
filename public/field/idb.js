@@ -5,7 +5,7 @@
 // Shared by the page and the service worker (sync.js imports it), so it touches no DOM.
 
 const DB_NAME = 'srca-field';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 /** Store names, so a typo fails loudly at the call site instead of opening nothing. */
 export const S = Object.freeze({
@@ -20,12 +20,28 @@ export const S = Object.freeze({
   // and a photo held only in page memory would be lost with it. Keeping the draft here
   // means reopening the app brings it back. One record per person and project.
   drafts: 'drafts',
+  // Version 2 (the 2026-12 redesign): Contact us messages waiting to send, and the
+  // entries the project screens show (bootstrap `entries`, replaced on every pull).
+  help: 'outbox_help',
+  entries: 'entries',
 });
 
 let opening = null;
 
-function upgrade(db) {
-  // Version 1 is the first release (§0): there is nothing older to migrate.
+/**
+ * Build or upgrade the database. Every version-1 store and record shape is kept as it
+ * was, so posts, photos and consents queued by the old app send unchanged after the
+ * update; version 2 only adds stores.
+ */
+function upgrade(db, oldVersion) {
+  if (oldVersion < 1) createV1(db);
+  if (oldVersion < 2) {
+    db.createObjectStore(S.help, { keyPath: 'id' }).createIndex('userId', 'userId');
+    db.createObjectStore(S.entries, { keyPath: 'id' }).createIndex('projectId', 'projectId');
+  }
+}
+
+function createV1(db) {
   db.createObjectStore(S.meta);
   db.createObjectStore(S.projects, { keyPath: 'id' });
   const reports = db.createObjectStore(S.reports, { keyPath: 'id' });
@@ -46,7 +62,7 @@ export function openDb() {
   if (opening) return opening;
   opening = new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
-    req.onupgradeneeded = () => upgrade(req.result);
+    req.onupgradeneeded = (e) => upgrade(req.result, e.oldVersion);
     req.onsuccess = () => {
       const db = req.result;
       // A newer app version in another tab or the service worker wants to upgrade:

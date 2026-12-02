@@ -29,7 +29,8 @@ import { addToFieldTeam, staffSession } from './helpers/admin.js';
 import { scanLog, smallTargets, tabThrough, walkAdmin } from './helpers/axe.js';
 import { signIn, testUser } from './helpers/auth.js';
 import { closeDb } from './helpers/db.js';
-import { openFieldApp, openNewUpdate } from './helpers/field.js';
+import { openFieldApp, openForm, openMenuItem, openProject, currentScreen } from './helpers/field.js';
+import { addPhoto } from './helpers/field-post.js';
 
 test.afterAll(closeDb);
 
@@ -127,8 +128,8 @@ test.describe('the field app (§10)', () => {
     expect(problems).toEqual([]);
   });
 
-  test('every screen, sheet and banner of a post, online and offline', async ({ page, context, browser, baseURL }, testInfo) => {
-    test.setTimeout(4 * 60_000);
+  test('every screen, sheet and banner of the field app, online and offline, in English, Pijin and high contrast', async ({ page, context, browser, baseURL }, testInfo) => {
+    test.setTimeout(5 * 60_000);
     const log = scanLog(testInfo);
     const problems = [];
     const field = { min: 48 };
@@ -147,85 +148,100 @@ test.describe('the field app (§10)', () => {
 
     await signIn(page, 'a11yfield', { next: '/field/' });
     await openFieldApp(page, { projects: 1 });
-    await check('Home');
-
-    await page.getByTestId('tab-projects').click();
-    await expect(page.getByTestId('screen-projects')).toBeVisible();
+    await check('Projects');
     await page.getByTestId('project-search').fill('a');
     await check('Projects with a search');
+    await page.getByTestId('project-search').fill('');
 
-    await page.goto(`/field/#project/${projectId}`);
-    const screen = page.locator('#screen-project');
-    await expect(screen.getByTestId('project-title')).toBeVisible();
-    await check('a project, its tasks');
-    // "Add another update": the editor not tied to one check-in.
-    await openNewUpdate(page);
-    await check('a project, a new update');
-    for (const type of ['visit', 'people_served', 'business_metrics', 'story']) {
-      await screen.getByTestId(`type-${type}`).check();
-      await expect(screen.getByTestId(`type-${type}`)).toBeChecked();
-      await check(`the form for a ${type.replace('_', ' ')} update`);
-    }
-    await screen.getByTestId('type-visit').check();
-
-    await screen.getByTestId('write').click();
-    await expect(page.getByTestId('write-sheet')).toBeVisible();
-    await check('the Write sheet');
-    await page.getByTestId('write-text').fill('A visit to check the field app.');
-    await page.getByTestId('write-save').click();
-    await expect(page.getByTestId('write-sheet')).toBeHidden();
-
-    await page.getByTestId('tab-home').click();
-    await page.getByTestId('something-else').click();
-    await expect(page.getByTestId('picker-sheet')).toBeVisible();
-    await check('the Something else picker');
+    await openProject(page, projectId);
+    await check('a project: photos, location, entries');
+    await page.getByTestId('add-entry').click();
+    await expect(page.getByTestId('add-sheet')).toBeVisible();
+    await check('the Add entry sheet');
     await page.keyboard.press('Escape');
-    await expect(page.getByTestId('picker-sheet')).toBeHidden();
+    await expect(page.getByTestId('add-sheet')).toBeHidden();
 
-    // A photo with a person in it: the consent sheet for an adult, then a child (the
-    // parent or guardian answers), then Save refused with nothing ticked.
-    await page.goto(`/field/#project/${projectId}/update`);
-    await expect(screen.getByTestId('post')).toBeVisible();
-    await page.getByTestId('camera-input').setInputFiles(cameraPhoto(1));
-    const sheet = page.locator('#consent-sheet');
-    await expect(sheet).toBeVisible({ timeout: 15_000 });
-    await check('the photo consent sheet, first question');
-    await sheet.getByTestId('consent-yes').click();
-    await expect(sheet.getByTestId('consent-name')).toBeVisible();
-    await check('the photo consent sheet, an adult');
-    await sheet.getByTestId('consent-child').check();
-    await expect(sheet.getByTestId('consent-child')).toBeChecked();
-    await check('the photo consent sheet, a child with their guardian');
-    await sheet.getByTestId('consent-save').click();
-    await expect(sheet.locator('.field__error').first()).toBeVisible();
-    await check('the photo consent sheet, refused with nothing ticked');
-    await sheet.getByTestId('consent-adult').check();
-    await sheet.getByTestId('consent-name').fill('Example consent subject');
-    await sheet.getByTestId('consent-allowsPhoto').check();
-    await sheet.getByTestId('consent-told').check();
-    await sheet.getByTestId('consent-save').click();
-    await expect(sheet).toBeHidden();
+    const firstEntry = page.locator('#screen-project [data-testid="entry-open"]').first();
+    if (await firstEntry.count()) {
+      await firstEntry.click();
+      await expect(page.getByTestId('screen-detail')).toBeVisible();
+      await check('one entry in full');
+    }
 
-    // Offline: Post keeps it on the phone.
+    await openForm(page, projectId, 'entry');
+    await check('the Entry form');
+    await currentScreen(page).getByTestId('send').click();
+    await expect(currentScreen(page).getByTestId('form-problems')).not.toBeEmpty();
+    await check('the Entry form, refused with what is missing');
+    await addPhoto(page, cameraPhoto(1));
+    await check('the Entry form with a photo');
+
+    await openForm(page, projectId, 'photos');
+    await check('the Photos form');
+    await openForm(page, projectId, 'story');
+    await check('the Story form');
+
+    await page.getByTestId('menu-open').click();
+    await expect(page.getByTestId('menu')).toBeVisible();
+    await check('the Menu');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('menu')).toBeHidden();
+    await expect(page.getByTestId('menu-open')).toBeFocused();
+
+    for (const item of ['todo', 'mine', 'settings', 'contact']) {
+      await openMenuItem(page, item);
+      await check(`Menu → ${item}`);
+    }
+
+    // Pijin (brief §1.8): every word switches, and the draft note shows.
+    await openMenuItem(page, 'settings');
+    await page.getByTestId('lang-pis').check({ force: true });
+    await expect(page.locator('html')).toHaveAttribute('lang', 'pis');
+    await expect(page.getByTestId('pijin-draft-note')).toBeVisible();
+    await check('Settings in Pijin');
+    await openMenuItem(page, 'home');
+    await expect(page.getByTestId('title')).toHaveText('Olketa projek');
+    await check('Projects in Pijin');
+    await openForm(page, projectId, 'entry');
+    await check('the Entry form in Pijin');
+    await openMenuItem(page, 'settings');
+    await page.getByTestId('lang-en').check({ force: true });
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+
+    // High contrast and large text (brief §1.6).
+    await page.getByTestId('high-contrast').check();
+    await page.getByTestId('text-size-large').check({ force: true });
+    await expect(page.locator('html')).toHaveClass(/\bhc\b/);
+    await expect(page.locator('html')).toHaveClass(/\bfs-l\b/);
+    await check('Settings in high contrast, large text');
+    await openProject(page, projectId);
+    await check('a project in high contrast, large text');
+    await openForm(page, projectId, 'entry');
+    await check('the Entry form in high contrast, large text');
+    await openMenuItem(page, 'settings');
+    await page.getByTestId('high-contrast').uncheck();
+    await page.getByTestId('text-size-normal').check({ force: true });
+
+    // Offline: Send keeps it on the phone.
     await context.setOffline(true);
     await expect(page.getByTestId('sync-banner')).toHaveAttribute('data-state', 'offline');
-    await check('a project with a photo, offline');
-    await screen.getByTestId('post').click();
-    await expect(screen.locator('[data-testid="post-item"][data-status="saved"]').first()).toBeVisible();
-    await check('Saved on phone, with the offline banner');
-
-    await page.getByTestId('tab-home').click();
+    await openForm(page, projectId, 'photos');
+    await addPhoto(page, cameraPhoto(2));
+    await check('the Photos form with a photo, offline');
+    await currentScreen(page).getByTestId('send').click();
+    await expect(page.locator('#screen-project [data-testid="entry-card"][data-status="onPhone"]').first()).toBeVisible();
+    await check('a project with an entry on the phone, offline');
     await expect(page.getByTestId('sync-badge')).toBeVisible();
-    await check('Home with the queue badge, offline');
 
-    await page.getByTestId('sign-out').click();
+    await page.getByTestId('menu-open').click();
+    await page.getByTestId('menu').getByTestId('sign-out').click();
     await expect(page.getByTestId('signout-confirm')).toBeVisible();
     await check('the sign-out warning');
     await page.getByTestId('confirm-no').click();
     await expect(page.getByTestId('signout-confirm')).toBeHidden();
 
-    // Back online but no longer signed in on the server: the post waits, and the banner
-    // links to the sign-in page.
+    // Back online but no longer signed in on the server: the entry waits, and the
+    // banner links to the sign-in page.
     await context.clearCookies();
     await context.setOffline(false);
     await page.getByTestId('sync-now').click();
