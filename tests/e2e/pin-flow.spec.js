@@ -13,9 +13,9 @@
 //   3. an editor approves the entry and the photo (§9.7), so the project has an
 //      approved entry and a usable photo;
 //   4. a visitor opens Home (the pin isn't there);
-//   5. the editor, in Map & featured projects, features the project: the form says a
-//      location is missing until coordinates are typed, rounds them to 2 decimals
-//      (§9.5, §2.7), and "Published" puts it live;
+//   5. the project gets its location (rounded to 2 decimals, §2.7), and the editor, in
+//      Website → Projects on the website (brief §2.4), turns On the map on with the
+//      map card text and saves: live at once;
 //   6. the visitor's open page shows the new stop after its poll, numbered and linked
 //      like every other, with the approved photo on its card (§7.10 "Photo").
 // `field2` keeps the `field` account's projects untouched for the offline spec.
@@ -50,7 +50,6 @@ const AREA = 'Example area (test data)';
 // target size).
 const TYPED = { lat: '-11.6649', lon: '160.1951' };
 const ROUNDED = { lat: -11.66, lon: 160.2 };
-const SAVED_PUBLISHED = 'Saved. The public map will update for visitors within a minute.';
 
 test('an editor features a project with an approved entry, types its location and publishes it, and an open Home page shows the pin after its next poll', async ({ page, browser, baseURL, request }) => {
   test.setTimeout(5 * 60_000);
@@ -121,40 +120,22 @@ test('an editor features a project with an approved entry, types its location an
     const pageLoadedAt = await visitor.evaluate(() => performance.timeOrigin);
 
     let publishedAt;
-    await test.step('the editor features the project, types its location and publishes it', async () => {
+    await test.step('the editor puts the project on the map in Projects on the website', async () => {
+      // The project's location is set on its own page (Projects → Location); the
+      // public point is the rounded one (§2.7).
+      await query('update projects set public_lat = $2, public_lon = $3 where id = $1', [project.id, ROUNDED.lat, ROUNDED.lon]);
       const ed = editor.page;
-      await ed.goto('/admin/map');
-      await ed.getByRole('button', { name: 'Feature a project' }).click();
-      await expect(ed.locator('#f-h')).toHaveText('Feature a project');
-      // Only projects without a pin are offered (§9.5 "Feature a project").
-      await ed.getByLabel('Project or business').selectOption(String(project.id));
-      await ed.getByLabel('Card text').fill(cardText);
-      await expect(ed.getByLabel('Card title'), 'the title defaults to the project’s name').toHaveAttribute('placeholder', projectName);
-
-      // §9.5 validation, third in its order: no location yet.
-      await ed.getByRole('button', { name: 'Save', exact: true }).click();
-      await expect(ed.locator('#f-err')).toHaveText('Set a location inside the Solomon Islands.');
-
-      // §9.5 "Typed coordinates": the pin appears once both values are valid; on change
-      // the values are rounded to 2 decimals and the camera re-frames.
-      const lat = ed.getByLabel('Latitude', { exact: true });
-      const lon = ed.getByLabel('Longitude', { exact: true });
-      await lat.fill(TYPED.lat);
-      await lat.press('Tab');
-      await lon.fill(TYPED.lon);
-      await lon.press('Tab');
-      await expect(lat).toHaveValue(String(ROUNDED.lat));
-      await expect(lon).toHaveValue(String(ROUNDED.lon));
-      await expect(ed.locator('#apins .apin.sel'), 'the pin is on the editor’s map').toHaveCount(1);
-      await expect(ed.locator('#f-prev h2'), 'the live preview is the card').toHaveText(projectName);
-
-      await ed.getByLabel('Status').selectOption('published');
-      const created = ed.waitForResponse((r) => new URL(r.url()).pathname === '/api/admin/map-pins' && r.request().method() === 'POST');
-      await ed.getByRole('button', { name: 'Save', exact: true }).click();
-      expect((await created).status(), 'the pin is created').toBe(201);
+      await ed.goto('/admin/website?page=projects');
+      const row = ed.locator(`tr[data-project-row="${project.id}"]`);
+      await expect(row.locator('th')).toHaveText(projectName);
+      const onMap = row.getByRole('switch', { name: /On the map/ });
+      await expect(onMap).toBeEnabled();
+      await onMap.check();
+      await ed.locator(`#card-${project.id}`).fill(cardText);
+      await ed.locator('main').getByRole('button', { name: 'Save' }).last().click();
       publishedAt = Date.now();
-      await expect(ed.locator('#toast')).toHaveText(SAVED_PUBLISHED);
-      await expect(ed.locator('#alist .arow', { hasText: projectName })).toContainText(`Published · ${AREA}`);
+      await expect(ed.locator('.toast--success')).toContainText('Saved. The website shows it now.');
+      await expect(ed.locator('.web-order__stop', { hasText: projectName })).toHaveCount(1);
     });
 
     await test.step('the server stored the pin live and the project’s public location rounded', async () => {
