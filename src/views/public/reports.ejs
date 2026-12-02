@@ -1,0 +1,13 @@
+<%# Reports and documents (/about/reports; final polish R-DOCS, Julian's item 34).
+    Foundation stub (F9): the hero and the empty note only. The web/docs lane draws the
+    page: "Last updated", At a glance, the latest annual report, the jump list, the
+    sections by year and the "Asking for a document" part (words in
+    src/content/pages/reports.js; data from reportsPageData() in
+    src/services/public-documents.js). -%>
+<%- include("../partials/public/page-hero", { hero }) %>
+
+<section class="section">
+  <div class="wrap stack">
+    <%- cms.rich('reports.empty_note', { attrs: { class: 'prose' } }) %>
+  </div>
+</section>

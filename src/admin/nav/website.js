@@ -14,6 +14,12 @@ export const item = {
   group: 'main',
   capabilities: ['website.view'],
   guide: 'website',
+  // Final polish R-DOCS (Julian's item 34): two tabs, the pages editor and the
+  // Reports & documents screen the web/docs lane builds at /admin/website/documents.
+  tabs: [
+    { key: 'pages', label: 'Pages', href: '/admin/website', capabilities: ['website.view'] },
+    { key: 'documents', label: 'Reports & documents', href: '/admin/website/documents', capabilities: ['website.view'] },
+  ],
 };
 
 const view = (id) => `/admin/website?page=${encodeURIComponent(id)}`;
@@ -26,4 +32,6 @@ export const links = {
   block: (key) => `/admin/website?block=${encodeURIComponent(key)}`,
   projectsOnWebsite: () => view('projects'),
   accountability: () => view('accountability'),
+  /** Website → Reports & documents (R-DOCS); `id` lands on that document's row. */
+  documents: (id) => `/admin/website/documents${id != null ? `#doc-${id}` : ''}`,
 };

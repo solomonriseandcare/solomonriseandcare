@@ -249,6 +249,7 @@ describe('top bar (§6.1)', () => {
         '/about',
         '/about/impact',
         '/about/accountability',
+        '/about/reports', // final polish R-DOCS
         '/contact',
         // Get involved's menu starts with Get involved itself; Donate left the menu.
         '/get-involved',
@@ -325,6 +326,7 @@ describe('footer (§6.2)', () => {
         '/about',
         '/about/impact',
         '/about/accountability',
+        '/about/reports', // final polish R-DOCS
         '/privacy',
         '/accessibility',
       ],

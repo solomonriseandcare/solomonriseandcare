@@ -27,7 +27,7 @@ export const VIEW_GROUPS = Object.freeze([
 
 // Static part; the three Our work pages and the record pages are resolved in
 // websiteViews(). Order = the brief's list (Projects on the website, Home, About,
-// Our impact, Accountability, Get involved, Donate, Contact, University board, Privacy,
+// Our impact, Accountability, Reports and documents (R-DOCS), Get involved, Donate, Contact, University board, Privacy,
 // Accessibility, Header & footer), with the Our work pages after Our impact and the
 // words that are not on a page of their own at the end.
 export const WEBSITE_VIEWS = Object.freeze(
@@ -38,6 +38,7 @@ export const WEBSITE_VIEWS = Object.freeze(
     { id: 'impact', label: 'Our impact', group: 'pages', kind: 'page', path: '/about/impact', registryPages: ['Our impact', 'Project cards', FIGURES] },
     { pillars: true },
     { id: 'accountability', label: 'Accountability', group: 'pages', kind: 'page', path: '/about/accountability', registryPages: ['Accountability'] },
+    { id: 'reports', label: 'Reports and documents', group: 'pages', kind: 'page', path: '/about/reports', registryPages: ['Reports and documents'] },
     { id: 'get-involved', label: 'Get involved', group: 'pages', kind: 'page', path: '/get-involved', registryPages: ['Get involved', FORM] },
     { id: 'donate', label: 'Donate', group: 'pages', kind: 'page', path: '/get-involved/donate', registryPages: ['Donate', FORM] },
     { id: 'contact', label: 'Contact', group: 'pages', kind: 'page', path: '/contact', registryPages: ['Contact', FORM] },

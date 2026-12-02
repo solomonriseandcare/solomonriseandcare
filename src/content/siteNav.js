@@ -24,6 +24,8 @@ export const TOP_NAV = Object.freeze([
       Object.freeze({ key: 'about', href: '/about' }),
       Object.freeze({ key: 'impact', href: '/about/impact' }),
       Object.freeze({ key: 'accountability', href: '/about/accountability' }),
+      // Reports and documents (final polish R-DOCS, Julian's item 34).
+      Object.freeze({ key: 'reports', href: '/about/reports' }),
       Object.freeze({ key: 'contact', href: '/contact' }),
     ]),
   }),
@@ -47,6 +49,7 @@ export const FOOTER_LINKS = Object.freeze([
   Object.freeze(['about', '/about']),
   Object.freeze(['impact', '/about/impact']),
   Object.freeze(['accountability', '/about/accountability']),
+  Object.freeze(['reports', '/about/reports']),
   Object.freeze(['privacy', '/privacy']),
   Object.freeze(['accessibility', '/accessibility']),
 ]);

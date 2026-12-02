@@ -18,7 +18,6 @@ import logger from '../logger.js';
 import { HttpError } from '../middleware/errors.js';
 import { can } from '../middleware/roles.js';
 import { REGISTRY_BY_KEY } from '../content/registry.js';
-import { DOCUMENT_CATEGORIES } from '../content/pages/accountability.js';
 import { cmsMode, helpersFor, httpsHref } from '../services/cms.js';
 import { formatDay } from '../services/checkins.js';
 import { formatFigure } from '../services/metrics.js';
@@ -26,6 +25,7 @@ import { listPublicPins, strongEtag, toFeatureCollection } from '../services/pin
 import { listPublicStories } from '../services/stories.js';
 import { listApprovedUpdates } from '../services/public-safe.js';
 import { publicBoard } from '../services/portal.js';
+import { loadDocuments, reportsPageData } from '../services/public-documents.js';
 
 const router = Router();
 
@@ -72,6 +72,16 @@ const PAGES = [
     page: 'accountability',
     fallback: 'global.nav.accountability',
     load: (req) => accountabilityData(req),
+  },
+  // Reports and documents (final polish R-DOCS, Julian's item 34): the full grouped list
+  // of published public_documents. The foundation wired a stub page (hero and the empty
+  // note); the web/docs lane draws the sections.
+  {
+    path: '/about/reports',
+    view: 'public/reports',
+    page: 'reports',
+    fallback: 'global.nav.reports',
+    load: async (req) => ({ ...(await reportsPageData(req)), figures: await keyFigures() }),
   },
   // Contact is a plain message form: no kind of inquiry and nothing about money (user
   // request, 2026-12-01). "Help with this project" goes to Get involved instead.
@@ -880,46 +890,10 @@ async function aboutData() {
 }
 
 /**
- * Accountability's reports and documents (§6.3, §8.6): published public_documents
- * whose PDF is publicly usable (v_media_public_usable also applies the example rule),
- * grouped by category in DOCUMENT_CATEGORIES order, newest first within a group.
- * Empty groups are left out, so a heading never sits over nothing.
- * In the Website editor (edit mode), documents that are not on the website yet are
- * listed too, marked `isHidden`, so they can be found and published there
- * (DECISIONS "Website editor"); visitors and Preview never see them.
- * @param {{includeHidden?: boolean}} [opts]
+ * Accountability's reports and documents: loadDocuments moved verbatim to
+ * src/services/public-documents.js (final polish R-DOCS, F9 seam), where the web/docs
+ * lane builds the Reports and documents page's data (reportsPageData) beside it.
  */
-async function loadDocuments({ includeHidden = false } = {}) {
-  const published = await db('public_documents as d')
-    .join('v_media_public_usable as u', 'u.media_id', 'd.media_id')
-    .join('media as m', 'm.id', 'd.media_id')
-    .where('d.is_published', true)
-    .orderBy([
-      { column: 'd.published_at', order: 'desc' },
-      { column: 'd.id', order: 'desc' },
-    ])
-    .select('d.id', 'd.title', 'd.category', 'd.period_label', 'd.media_id', 'm.is_example');
-  const hidden = includeHidden
-    ? await db('public_documents as d')
-        .join('media as m', 'm.id', 'd.media_id')
-        .where('d.is_published', false)
-        .whereNull('m.deleted_at')
-        .orderBy([
-          { column: 'd.created_at', order: 'desc' },
-          { column: 'd.id', order: 'desc' },
-        ])
-        .select('d.id', 'd.title', 'd.category', 'd.period_label', 'd.media_id', 'm.is_example')
-    : [];
-  const rows = [...published.map((d) => ({ ...d, isHidden: false })), ...hidden.map((d) => ({ ...d, isHidden: true }))];
-  return DOCUMENT_CATEGORIES.map(({ category }) => ({
-    category,
-    headingKey: `accountability.documents.category_${category}`,
-    documents: rows
-      .filter((d) => d.category === category)
-      .map((d) => ({ id: d.id, title: d.title, period: d.period_label ?? null, href: `/media/${d.media_id}`, isExample: Boolean(d.is_example), isHidden: d.isHidden })),
-  })).filter((g) => g.documents.length > 0);
-}
-
 async function accountabilityData(req) {
   return { documentGroups: await loadDocuments({ includeHidden: cmsMode(req) === 'edit' }) };
 }
