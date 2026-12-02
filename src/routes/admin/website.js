@@ -22,6 +22,7 @@ import { destinationPages } from '../../services/approvals-website.js';
 import { VIEW_GROUPS, viewForName, viewForRegistryPage, websiteViews } from '../../services/website-editor.js';
 import { CARD_TEXT_MAX, WAITING_FOR_ENTRY_TEXT, listWebsiteProjects, saveProjectWebsite, setTourOrder } from '../../services/project-website.js';
 import { getSetting, setSetting } from '../../services/settings.js';
+import { chooseKeyFigure, indicatorChoices, keyFigureSlots, pillarChoices } from '../../services/key-figures.js';
 
 const router = Router();
 const canView = requireCan('website.view');
@@ -47,7 +48,9 @@ const viewUrl = (id) => `/admin/website?page=${encodeURIComponent(id)}`;
 
 async function render(req, res, current, views, { projects = null, errors = {}, values = {}, status = 200 } = {}) {
   const perms = permissions(req.user);
-  const showExampleProjects = current.kind === 'projects' ? Boolean(await getSetting('show_example_projects')) : false;
+  const onProjects = current.kind === 'projects';
+  const showExampleProjects = onProjects ? Boolean(await getSetting('show_example_projects')) : false;
+  const [keyFigures, indicators, pillars] = onProjects ? await Promise.all([keyFigureSlots(), indicatorChoices(), pillarChoices()]) : [null, null, null];
   const groups = VIEW_GROUPS.map((g) => ({ ...g, views: views.filter((v) => v.group === g.id) })).filter((g) => g.views.length);
   const editorData = {
     views: views.map((v) => ({ id: v.id, label: v.label, kind: v.kind, path: v.path, registryPages: v.registryPages })),
@@ -74,6 +77,9 @@ async function render(req, res, current, views, { projects = null, errors = {}, 
       cardTextMax: CARD_TEXT_MAX,
       waitingForEntryText: WAITING_FOR_ENTRY_TEXT,
       showExampleProjects,
+      keyFigures,
+      indicators,
+      pillars,
       plural,
       ...perms,
     },
@@ -211,6 +217,47 @@ router.post('/website/example-projects', requireCan('settings.manage'), async (r
     message: on ? 'Example projects now show on the website, each with its Example label.' : 'Example projects no longer show on the website.',
   };
   return res.redirect(303, viewUrl('projects'));
+});
+
+// ---------------------------------------------------------------------------------
+// The three impact figures (final polish R32, call 17). Admins (settings.manage) choose
+// each figure's indicator and area of work, audited settings.update; anyone who can open
+// the Website sees the choice read-only ("An admin chooses this figure"). The editor's
+// figure panel (editor.js) reads GET and posts JSON; Projects on the website has the
+// same choice as a form that works without JavaScript.
+
+router.get('/website/key-figures', canView, async (req, res) => {
+  const [slots, indicators, pillars] = await Promise.all([keyFigureSlots(), indicatorChoices(), pillarChoices()]);
+  res.set('Cache-Control', 'private, no-store');
+  res.json({ slots, indicators, pillars, canManage: can(req.user, 'settings.manage') });
+});
+
+const wantsJson = (req) => req.is('application/json') || /application\/json/.test(req.get('Accept') ?? '');
+// Back to the Website page the form was on: only a /admin/website address.
+const safeBack = (v) => (typeof v === 'string' && /^\/admin\/website(\?[\w=&%.-]*)?(#[\w-]*)?$/.test(v) ? v : `${viewUrl('projects')}#key-figures`);
+
+router.post('/website/key-figures', requireCan('settings.manage'), async (req, res) => {
+  const str = (v, max) => (typeof firstOf(v) === 'string' ? firstOf(v).trim().slice(0, max) : '');
+  const choice = { slot: str(req.body?.slot, 40), metric: str(req.body?.metric, 80), pillar: str(req.body?.pillar, 40) || null };
+  const back = safeBack(firstOf(req.body?.back));
+  let out;
+  try {
+    out = await chooseKeyFigure(choice, req.user, { req });
+  } catch (err) {
+    if (!(err instanceof HttpError) || err.status >= 500) throw err;
+    if (wantsJson(req)) return res.status(err.status).json({ error: { code: err.code, message: err.message } });
+    req.session.flash = { type: 'error', message: err.message };
+    return res.redirect(303, back);
+  }
+  // The words under the figure are their own block: when the indicator changes, say so.
+  const message = !out.changed
+    ? 'Nothing changed.'
+    : out.metricChanged
+      ? 'Saved. Home and Our impact show the new figure now. Check that the words under it still fit (Home → the figure’s words).'
+      : 'Saved. Home and Our impact show the new figure now.';
+  if (wantsJson(req)) return res.json({ ok: true, changed: out.changed, metricChanged: out.metricChanged, slot: out.slot, message });
+  req.session.flash = { type: 'success', message };
+  return res.redirect(303, back);
 });
 
 // ---------------------------------------------------------------------------------

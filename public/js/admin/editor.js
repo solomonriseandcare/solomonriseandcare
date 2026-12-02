@@ -1869,6 +1869,7 @@ class WebsiteEditor {
     const [type, ...rest] = String(source ?? '').split(':');
     const id = rest.join(':');
     fill(this.panel, h('p', { text: 'Loading…' }));
+    if (type === 'key_figure') return this.showKeyFigure(id);
     try {
       const { source: s } = await adminFetch(`${API}/sources/${enc(type)}/${enc(id)}`);
       const heading = SOURCE_FROM[s.from] ?? 'From projects';
@@ -1887,6 +1888,86 @@ class WebsiteEditor {
     } catch (err) {
       fill(this.panel, h('p', { class: 'field__error', text: err.message }));
     }
+  }
+
+  // ----- one of the three impact figures (final polish R32, call 17): which tracked
+  // indicator it shows and from which area of work. Admins choose (POST
+  // /admin/website/key-figures, settings.manage, live at once); everyone else reads it.
+
+  async showKeyFigure(id) {
+    let data;
+    try {
+      data = await adminFetch('/admin/website/key-figures');
+    } catch (err) {
+      fill(this.panel, h('p', { class: 'field__error', text: err.message }));
+      return;
+    }
+    const slot = data.slots.find((s) => s.id === id);
+    const title = h('h2', { class: 'web-panel__title', id: 'editor-panel-title', tabindex: -1, text: slot ? `${slot.slot} of three` : 'Impact figure' });
+    if (!slot) {
+      fill(this.panel, title, h('p', { text: 'This figure is no longer one of the three.' }), this.backToEverything());
+      title.focus();
+      return;
+    }
+    const where = slot.pillarName ? `from ${slot.pillarName}` : 'from all areas of work';
+    if (!data.canManage) {
+      fill(
+        this.panel,
+        title,
+        h('p', {}, 'This figure shows ', h('strong', { text: slot.label }), ` ${where}.`),
+        h('p', { class: 'field__help', text: 'An admin chooses this figure. Its words are the text under the number: click them to change them.' }),
+        this.backToEverything(),
+      );
+      title.focus();
+      return;
+    }
+    const uidBase = uid('kf');
+    const metric = h(
+      'select',
+      { class: 'control', id: `${uidBase}-m` },
+      data.indicators.map((i) =>
+        h('option', { value: i.key, selected: i.key === slot.metric, disabled: !i.isPublic && i.key !== slot.metric, text: i.isPublic ? i.label : `${i.label} (Not on the website yet)` }),
+      ),
+    );
+    const pillar = h(
+      'select',
+      { class: 'control', id: `${uidBase}-p` },
+      h('option', { value: '', selected: !slot.pillar, text: 'All areas of work' }),
+      data.pillars.map((p) => h('option', { value: p.key, selected: p.key === slot.pillar, text: p.name })),
+    );
+    const status = h('p', { class: 'field__help', role: 'status' });
+    const save = h('button', { type: 'submit', class: 'button button--primary', text: 'Save' });
+    const form = h(
+      'form',
+      { class: 'editor-control' },
+      h('div', { class: 'field' }, h('label', { class: 'field__label', for: metric.id, text: 'This figure shows' }), metric),
+      h('div', { class: 'field' }, h('label', { class: 'field__label', for: pillar.id, text: 'from' }), pillar),
+      h('p', { class: 'button-row' }, save),
+      status,
+    );
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      save.disabled = true;
+      status.textContent = 'Saving…';
+      try {
+        const out = await adminFetch('/admin/website/key-figures', { method: 'POST', body: { slot: slot.id, metric: metric.value, pillar: pillar.value } });
+        status.textContent = out.message;
+        if (out.changed) this.reloadFrame();
+      } catch (err) {
+        status.textContent = err.message;
+      } finally {
+        save.disabled = false;
+      }
+    });
+    fill(
+      this.panel,
+      title,
+      h('p', { class: 'field__help', text: 'One of the big numbers on Home and Our impact. It changes on the website as soon as you save.' }),
+      form,
+      h('p', { class: 'field__help', text: 'The words under the number are separate: click them to change them.' }),
+      this.backToEverything(),
+    );
+    title.focus();
   }
 
   /** Open the part a key belongs to (a publish problem's "Show me", "Other parts of…"). */

@@ -1,0 +1,49 @@
+<%#
+  The three impact figures (final polish R32, call 17): which tracked indicator each of
+  Home's and Our impact's three big numbers shows, counted over all of SRCA's work or one
+  area of work. Admins (settings.manage) change a figure here (one form per figure, works
+  without JavaScript; the Website editor's figure panel does the same); others see the
+  choice read-only. Indicators not approved for the website are listed but disabled.
+  Locals: keyFigures (keyFigureSlots()), indicators, pillars, canManageSettings, csrfToken.
+-%>
+<section class="web-figures" id="key-figures" aria-labelledby="web-figures-title">
+  <h2 id="web-figures-title" class="web-projects__title">The three impact figures</h2>
+  <p class="field__help">The big numbers on Home and Our impact. The words under each are on the Home page in the editor.</p>
+<% for (const f of keyFigures) { -%>
+<% if (canManageSettings) { -%>
+  <form method="post" action="/admin/website/key-figures" class="web-figures__form" aria-labelledby="web-figure-<%= f.id %>">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="slot" value="<%= f.id %>">
+    <input type="hidden" name="back" value="/admin/website?page=projects#key-figures">
+    <fieldset class="fieldset">
+      <legend class="fieldset__legend" id="web-figure-<%= f.id %>"><%= f.slot %></legend>
+      <div class="web-figures__row">
+        <div class="field">
+          <label class="field__label" for="figure-<%= f.id %>-metric">This figure shows</label>
+          <select class="control" id="figure-<%= f.id %>-metric" name="metric">
+<% for (const i of indicators) { -%>
+            <option value="<%= i.key %>"<% if (i.key === f.metric) { %> selected<% } %><% if (!i.isPublic && i.key !== f.metric) { %> disabled<% } %>><%= i.label %><%= i.isPublic ? '' : ' (Not on the website yet)' %></option>
+<% } -%>
+          </select>
+        </div>
+        <div class="field">
+          <label class="field__label" for="figure-<%= f.id %>-pillar">from</label>
+          <select class="control" id="figure-<%= f.id %>-pillar" name="pillar">
+            <option value=""<% if (!f.pillar) { %> selected<% } %>>All areas of work</option>
+<% for (const p of pillars) { -%>
+            <option value="<%= p.key %>"<% if (p.key === f.pillar) { %> selected<% } %>><%= p.name %></option>
+<% } -%>
+          </select>
+        </div>
+        <button type="submit" class="button button--small">Save <span class="visually-hidden"><%= f.slot %></span></button>
+      </div>
+    </fieldset>
+  </form>
+<% } else { -%>
+  <p><strong><%= f.slot %>:</strong> <%= f.label %>, <%= f.pillarName ? `from ${f.pillarName}` : 'from all areas of work' %>.</p>
+<% } -%>
+<% } -%>
+<% if (!canManageSettings) { -%>
+  <p class="field__help">An admin chooses these figures.</p>
+<% } -%>
+</section>

@@ -2413,6 +2413,18 @@ a.pill.impact-chip {
   color: var(--text);
 }
 
+/* "As of {date}" under each headline figure (final polish R32). */
+.impact-figure__asof {
+  font-size: 14px;
+  color: var(--text2);
+}
+
+@media (max-width: 640px) {
+  .impact-figure__asof {
+    flex-basis: 100%;
+  }
+}
+
 @media (max-width: 640px) {
   .impact-figures__list {
     grid-template-columns: 1fr;

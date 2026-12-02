@@ -27,6 +27,7 @@ import { listApprovedUpdates } from '../services/public-safe.js';
 import { publicBoard } from '../services/portal.js';
 import { loadDocuments, reportsPageData } from '../services/public-documents.js';
 import { exampleProjectVisible } from '../services/project-state.js';
+import { getSetting } from '../services/settings.js';
 
 const router = Router();
 
@@ -751,18 +752,16 @@ async function exampleDataShown() {
 
 // --- Our impact ----------------------------------------------------------------------
 
-// The three headline figures, one per area of work (user decision, 2026-12-01). Each is
-// an approved public result, so it shows only once SRCA approves the number for the
-// website and an entry behind it (§2.2); until then it reads 0.
+// The three headline figures (R32, call 17): admins choose each from the tracked public
+// indicators in Website (the key_figures setting, src/services/settings.js). Its default
+// is the three the site always showed, one per area of work:
 //   education  people served by education projects (v_pillar_results' share of
 //              people_served: the children in school through SRCA school fees)
-//   water      Wash stations built (wash_stations_built)
-//   jobs       local employees (employees)
-const KEY_FIGURES = Object.freeze([
-  { id: 'education', key: 'impact.figures.education', metric: 'people_served', pillar: 'education' },
-  { id: 'water', key: 'impact.figures.water', metric: 'wash_stations_built' },
-  { id: 'jobs', key: 'impact.figures.jobs', metric: 'employees' },
-]);
+//   water      Wash stations built (wash_stations_built), organisation-wide
+//   jobs       local employees (employees), organisation-wide
+// Each is an approved public result, so it shows only once SRCA approves the number for
+// the website and an entry behind it (§2.2); until then it reads 0. Totals views stay
+// real-only whatever the example switches say (D7).
 
 const impactQuerySchema = z.object({
   tag: z
@@ -792,34 +791,49 @@ async function tagsByProject(projectIds) {
 }
 
 /**
- * Our impact: the three headline figures (KEY_FIGURES, one per area of work; the
- * "Results so far" table was removed, 2026-12-01), every published project with its
- * tags (the filter chips are plain links, ?tag=…, so they work without JavaScript, and
- * public/js/site/impact.js then filters in place), and the newest stories.
- * @param {import('express').Request} req
- */
-/**
- * The three headline figures Our impact and Home show (KEY_FIGURES above).
+ * The three headline figures Our impact and Home show, from the key_figures setting
+ * (R32): a slot with a pillar is that pillar's figure (its own indicator, or its share of
+ * an indicator about all of SRCA's work, v_pillar_results); a slot without one is the
+ * organisation-wide figure (v_public_results). Each carries its as-of date (the latest
+ * approved entry behind it), drawn under the figure as the brand guide asks.
  * @param {{results?: Awaited<ReturnType<typeof publicResults>>}} [have] public results
  *   the caller already loaded, so they aren't read twice
  */
-async function keyFigures({ results } = {}) {
+export async function keyFigures({ results } = {}) {
+  const slots = await getSetting('key_figures');
   results ??= await publicResults();
   const pillars = new Map((await db('pillars').select('id', 'key')).map((p) => [p.key, p.id]));
+  const byPillar = new Map();
   return Promise.all(
-    KEY_FIGURES.map(async (f) => {
-      const pool = f.pillar ? (pillars.has(f.pillar) ? await pillarResults(pillars.get(f.pillar)) : []) : results;
+    slots.map(async (f) => {
+      let pool = results;
+      if (f.pillar) {
+        if (!byPillar.has(f.pillar)) byPillar.set(f.pillar, pillars.has(f.pillar) ? pillarResults(pillars.get(f.pillar)) : Promise.resolve([]));
+        pool = await byPillar.get(f.pillar);
+      }
       const r = pool.find((x) => x.key === f.metric) ?? null;
       return {
+        id: f.id,
         key: f.key,
+        metric: f.metric,
+        pillar: f.pillar ?? null,
         value: r ? r.display.number : '0',
-        source: r ? { type: 'metric', id: r.metricId } : { type: 'figure', id: f.id },
+        asOf: r?.asOf ?? null,
+        asOfText: r?.asOfText ?? null,
+        // The editor opens the figure's own panel (which indicator, from which area).
+        source: { type: 'key_figure', id: f.id },
         isExample: Boolean(r?.isExample),
       };
     }),
   );
 }
 
+/**
+ * Our impact: the three headline figures (keyFigures), every published project with its
+ * tags (the filter chips are plain links, ?tag=…, so they work without JavaScript, and
+ * public/js/site/impact.js then filters in place), and the newest stories.
+ * @param {import('express').Request} req
+ */
 async function impactData(req) {
   const [results, projects, stories] = await Promise.all([publicResults(), loadProjects(), loadStories({ limit: 3 })]);
   const [tags, figures] = await Promise.all([tagsByProject(projects.map((p) => p.id)), keyFigures({ results })]);
