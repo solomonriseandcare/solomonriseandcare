@@ -3,6 +3,8 @@
 // badge), Stories (stories badge) and Tags & indicators, and the link builders at the
 // addresses the projects lane built. The entry page (/admin/entries/:id) and a consent
 // record (/admin/consent/:id) keep their addresses and belong to Projects.
+// Final polish: Drafts (R19, projects.edit) after All projects and Recently deleted
+// (R18, admins: projects.delete) at the end, at the addresses the projects lane builds.
 
 /** @type {import('../nav.js').NavItem} */
 export const item = {
@@ -17,9 +19,11 @@ export const item = {
   guide: 'projects',
   tabs: [
     { key: 'all', label: 'All projects', href: '/admin/projects', capabilities: ['projects.view'] },
+    { key: 'drafts', label: 'Drafts', href: '/admin/projects/drafts', capabilities: ['projects.edit'] },
     { key: 'review', label: 'To review', href: '/admin/projects/review', capabilities: ['entries.view'], badge: 'entries' },
     { key: 'stories', label: 'Stories', href: '/admin/projects/stories', capabilities: ['projects.view'], badge: 'stories' },
     { key: 'tags', label: 'Tags & indicators', href: '/admin/projects/tags', capabilities: ['projects.view'] },
+    { key: 'deleted', label: 'Recently deleted', href: '/admin/projects/deleted', capabilities: ['projects.delete'] },
   ],
 };
 
@@ -32,6 +36,8 @@ const query = (params) => {
 export const links = {
   home: () => '/admin/projects',
   newProject: () => '/admin/projects/new',
+  drafts: () => '/admin/projects/drafts',
+  deleted: () => '/admin/projects/deleted',
   project: (id, section) => `/admin/projects/${id}${section ? `#${section}` : ''}`,
   // To review's filters: ?status=sent_back|approved (waiting is the default) and ?project=.
   review: ({ project, status } = {}) => `/admin/projects/review${query({ status: status && status !== 'waiting' ? status : undefined, project })}`,

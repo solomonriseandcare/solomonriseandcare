@@ -12,14 +12,16 @@ import { staffFormatter } from '../services/crm-model.js';
 export const INQUIRIES_GUIDE = 'answering-an-inquiry';
 
 /**
- * The three tabs (brief 2.5). `count` = messages not answered yet (the sidebar badge's
- * rule), in the sidebar's words (nav.js BADGE_TEXT).
+ * The tabs (brief 2.5; final polish R14 adds Quarterly reports for admins). `count` =
+ * messages not answered yet (the sidebar badge's rule), in the sidebar's words (nav.js
+ * BADGE_TEXT). `showReports`: the person may run the news report (news.manage).
  */
-export function inquiryTabs(current, count) {
+export function inquiryTabs(current, count, { showReports = false } = {}) {
   return [
     { key: 'messages', label: 'Messages', href: '/admin/inquiries', count: count || null, countText: count ? BADGE_TEXT.inquiries(count) : null, current: current === 'messages' },
     { key: 'contacts', label: 'Contacts', href: '/admin/inquiries/contacts', count: null, current: current === 'contacts' },
     { key: 'emails', label: 'Automatic emails', href: '/admin/inquiries/emails', count: null, current: current === 'emails' },
+    ...(showReports ? [{ key: 'reports', label: 'Quarterly reports', href: '/admin/inquiries/reports', count: null, current: current === 'reports' }] : []),
   ];
 }
 
@@ -34,7 +36,7 @@ export async function screenLocals(req, current) {
   // Like the sidebar badge, the count is only for people who can answer (crm.edit):
   // viewers see none (FA-14).
   return {
-    tabs: inquiryTabs(current, can(req.user, 'crm.edit') ? waiting : 0),
+    tabs: inquiryTabs(current, can(req.user, 'crm.edit') ? waiting : 0, { showReports: can(req.user, 'news.manage') }),
     currentTab: current,
     newCount: waiting,
     guideAnchor: INQUIRIES_GUIDE,
@@ -44,6 +46,7 @@ export async function screenLocals(req, current) {
       canManageSettings: can(req.user, 'settings.manage'),
       canPublish: can(req.user, 'website.publish'),
       canDelete: can(req.user, 'data.manage'),
+      canManageNews: can(req.user, 'news.manage'),
     },
   };
 }

@@ -51,20 +51,26 @@ export function firstMessage(err, fallback = 'That did not work. Please try agai
 
 /**
  * The Projects area tabs (brief 2.3: All projects, To review (count), Stories, Tags &
- * indicators), for page-header's `tabs` local or the views' own markup. countText is
- * the whole of what a screen reader hears for the (aria-hidden) count, as the shell's
- * page-header partial reads it, so it carries the number.
- * @param {{entries?: number, stories?: number}} counts
- * @param {{showReview?: boolean}} [opts]
+ * indicators; final polish: Drafts (n) after All projects for people who can edit
+ * projects, R19, and Recently deleted (n) at the end for admins, R18), for
+ * page-header's `tabs` local or the views' own markup. countText is the whole of what a
+ * screen reader hears for the (aria-hidden) count, as the shell's page-header partial
+ * reads it, so it carries the number.
+ * @param {{entries?: number, stories?: number, drafts?: number, deleted?: number}} counts
+ * @param {{showReview?: boolean, showDrafts?: boolean, showDeleted?: boolean}} [opts]
  */
-export function projectTabs(counts = {}, { showReview = true } = {}) {
+export function projectTabs(counts = {}, { showReview = true, showDrafts = false, showDeleted = false } = {}) {
   const entries = counts.entries || 0;
   const stories = counts.stories || 0;
+  const drafts = counts.drafts || 0;
+  const deleted = counts.deleted || 0;
   return [
     { key: 'all', label: 'All projects', href: '/admin/projects' },
+    ...(showDrafts ? [{ key: 'drafts', label: 'Drafts', href: '/admin/projects/drafts', count: drafts, countText: `${drafts} ${drafts === 1 ? 'draft' : 'drafts'}` }] : []),
     ...(showReview ? [{ key: 'review', label: 'To review', href: '/admin/projects/review', count: entries, countText: BADGE_TEXT.entries(entries) }] : []),
     { key: 'stories', label: 'Stories', href: '/admin/projects/stories', count: stories, countText: BADGE_TEXT.stories(stories) }, // the sidebar's words (FA-14)
     { key: 'tags', label: 'Tags & indicators', href: '/admin/projects/tags' },
+    ...(showDeleted ? [{ key: 'deleted', label: 'Recently deleted', href: '/admin/projects/deleted', count: deleted, countText: `${deleted} recently deleted` }] : []),
   ];
 }
 
@@ -72,11 +78,18 @@ export function projectTabs(counts = {}, { showReview = true } = {}) {
  * The tabs for this person: counts are the sidebar badge's (MASTER_PLAN §3.7: only
  * what they can act on; viewers see none). The shell's res.locals.adminBadges wins
  * once it is set; until then services/review.js projectsAttention (same predicates).
+ * Drafts and Recently deleted counts come from the projects lane: `extra`, or
+ * res.locals.projectTabCounts ({drafts, deleted}); none shows until one is given.
+ * @param {{drafts?: number, deleted?: number}} [extra]
  */
-export async function projectTabsFor(req, res) {
+export async function projectTabsFor(req, res, extra = {}) {
   const b = res.locals?.adminBadges;
   const counts = b && typeof b === 'object' ? { entries: b.entries ?? 0, stories: b.stories ?? 0 } : await projectsAttention(req.user);
-  return projectTabs(counts, { showReview: can(req.user, 'entries.view') });
+  const more = { ...(res.locals?.projectTabCounts ?? {}), ...extra };
+  return projectTabs(
+    { ...counts, drafts: more.drafts ?? 0, deleted: more.deleted ?? 0 },
+    { showReview: can(req.user, 'entries.view'), showDrafts: can(req.user, 'projects.edit'), showDeleted: can(req.user, 'projects.delete') },
+  );
 }
 
 /** What keeping a photo off the website did to the places that showed it. */

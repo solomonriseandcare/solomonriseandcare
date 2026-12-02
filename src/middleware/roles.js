@@ -92,6 +92,14 @@ export const CAPABILITIES = Object.freeze({
   'spending.view': [ADMIN, VIEWER],
   'spending.refresh': [ADMIN],
   'activity.website': [ADMIN, EDITOR],
+  // Final polish (2026-12; FINAL_POLISH_PROMPT D4). Added without narrowing anyone yet:
+  // the Dashboard as its own capability (admins and View only; the Website editor is
+  // narrowed to the Website by the team lane, which moves the Dashboard onto this), the
+  // Projects → Recently deleted bin (Delete, Restore, Delete for good: admins), and the
+  // quarterly news report (Inquiries → Quarterly reports: admins).
+  'dashboard.view': [ADMIN, VIEWER],
+  'projects.delete': [ADMIN],
+  'news.manage': [ADMIN],
 });
 
 /**

@@ -1,0 +1,237 @@
+/*
+ * Shared admin components of the final polish (FINAL_POLISH_PROMPT D1, D3; DS 7.1, 7.3),
+ * loaded by layouts/admin.ejs after admin.css, whose tokens, buttons and fields these
+ * reuse:
+ *   - Select more: the toggle, the checkbox column, ticked rows and the sticky bulk bar
+ *     (partials/admin/select-bar.ejs, public/js/admin/select-more.js), and the
+ *     confirmation page's list (partials/admin/bulk-confirm.ejs);
+ *   - the detail dialog (partials/admin/detail-dialog.ejs, public/js/admin/detail-dialog.js):
+ *     a full-screen pop-up (Field app help) or a centred card (People).
+ * Targets are 44 px (§9.1), text 16 px or more, focus never hidden under the bar
+ * (WCAG 2.4.11: the bar reserves scroll-padding-bottom while it shows).
+ */
+
+/* ---------------------------------------------------------------------------------
+ * Select more
+ */
+
+.select-toggle[aria-pressed='true'] {
+  border-color: var(--ink);
+  background: var(--note-bg);
+}
+
+/* The checkbox column: the box sits in a 44 px label, above a row link's cover. */
+.select-col {
+  position: relative;
+  z-index: 1;
+  width: 3rem;
+}
+.table th.select-col,
+.table td.select-col {
+  padding-right: 0;
+}
+.select-col[hidden],
+.select-box[hidden],
+.select-all[hidden],
+.bulk-bar[hidden] {
+  display: none;
+}
+.select-box {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+.select-box__input {
+  width: 1.375rem;
+  height: 1.375rem;
+  margin: 0;
+  accent-color: var(--ink);
+  cursor: pointer;
+}
+.select-all {
+  margin: 0 0 0.5rem;
+}
+.select-all__label {
+  justify-content: flex-start;
+  gap: 0.5rem;
+  font-weight: 600;
+}
+
+/* A ticked row is tinted; the tick itself is the cue (colour is never the only one). */
+.is-ticked > th,
+.is-ticked > td,
+li.is-ticked {
+  background: #f5f2ea;
+}
+
+/* The bar: sticky at the bottom of the list, like the project page's save bar. */
+html:has(.bulk-bar:not([hidden])) {
+  scroll-padding-bottom: 7.5rem;
+}
+.bulk-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-top: 0.5rem;
+  padding: 0.75rem 1rem;
+  background: var(--paper);
+  color: var(--ink);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -6px 12px rgb(4 30 38 / 0.06);
+}
+.bulk-bar__count {
+  margin: 0 auto 0 0;
+  font-weight: 700;
+}
+.bulk-bar__move {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.bulk-bar__move-label {
+  font-weight: 600;
+}
+.admin-main .bulk-bar__move select {
+  width: auto;
+  min-width: 9rem;
+}
+.bulk-bar .button[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.bulk-bar__done {
+  min-height: 2.75rem;
+}
+@media (max-width: 40rem) {
+  html:has(.bulk-bar:not([hidden])) {
+    scroll-padding-bottom: 12rem;
+  }
+  .bulk-bar__count {
+    flex-basis: 100%;
+  }
+}
+
+/* The confirmation page for an action that needs a fresh sign-in code. */
+.bulk-confirm {
+  max-width: var(--measure);
+}
+.bulk-confirm__message {
+  margin-top: 0;
+}
+.bulk-confirm__heading {
+  font-size: 1.125rem;
+}
+.bulk-confirm__list {
+  max-height: 20rem;
+  margin: 0 0 1rem;
+  padding-left: 1.25rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.bulk-confirm__buttons {
+  margin: 1.5rem 0 0;
+}
+
+/* ---------------------------------------------------------------------------------
+ * Detail dialog
+ */
+
+body:has(dialog.detail-dialog[open]) {
+  overflow: hidden;
+}
+.detail-dialog {
+  width: min(44rem, calc(100vw - 2rem));
+  max-width: none;
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r);
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 24px 60px rgb(4 30 38 / 0.35);
+}
+.detail-dialog::backdrop {
+  background: rgb(4 30 38 / 0.6);
+}
+/* Field app help: the whole window (a little margin on large screens, none on phones). */
+.detail-dialog--full {
+  width: calc(100vw - 2rem);
+  height: calc(100dvh - 2rem);
+  max-height: none;
+}
+@media (max-width: 40rem) {
+  .detail-dialog,
+  .detail-dialog--full {
+    width: 100vw;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    border-radius: 0;
+  }
+}
+.detail-dialog__frame {
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+  height: 100%;
+}
+.detail-dialog--card .detail-dialog__frame {
+  max-height: calc(100dvh - 2rem);
+}
+.detail-dialog__head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1.25rem;
+  background: var(--white);
+  color: var(--ink);
+  border-bottom: 1px solid var(--line);
+}
+.detail-dialog__label {
+  flex: 1;
+  margin: 0;
+  color: var(--muted);
+  font-weight: 700;
+}
+.detail-dialog__close {
+  flex: none;
+}
+.detail-dialog__status {
+  flex: none;
+  padding: 0 1.25rem;
+}
+.detail-dialog__status:not(:empty) {
+  padding-top: 0.75rem;
+  font-weight: 600;
+}
+.detail-dialog__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 1.25rem;
+  overflow: auto;
+}
+.detail-dialog__body > h2:first-child {
+  margin-top: 0;
+}
+.detail-dialog__body h2:focus {
+  outline: none;
+}
+.detail-dialog__body h2:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
