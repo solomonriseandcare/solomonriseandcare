@@ -62,7 +62,9 @@ Controls:
   admins get an email (category `account`, never suppressed, at most 3 an hour per account)
   on any lockout and on a wrong code after a right password, so a stolen password is
   noticed; an admin's **Unlock now** (fresh code, audited `auth.unlock`) clears the database
-  locks and that app server's per-address locks. <!-- verify at integration -->
+  locks and that app server's per-address locks (a lock another app server holds for
+  wrong passwords from one place ends by itself within its lock time). The escalation is
+  counted from the lockout rows, so it holds across app servers.
 - **Password hashing off the main thread:** bcrypt runs on worker threads
   (`src/services/passwordHash.js`), at most 32 checks waiting, so a flood of sign-ins
   answers 503 "busy" instead of stalling every page (`tests/api/password-hashing.test.js`).
@@ -97,8 +99,10 @@ Controls:
   API route answers 403, the sidebar draws the rest locked, and
   `tests/api/editor-guards.test.js` walks every mounted route as an editor. A stolen
   Website editor password can change the public site (which Activity history can undo) but
-  cannot read the CRM, entries, consent records, exact locations or unapproved photos.
-  <!-- verify at integration -->
+  cannot read the CRM, entries, consent records, exact locations or unapproved photos
+  (`/media/:id` refuses a field photo that is not approved to anyone without
+  `entries.view`), and the content API refuses it the email wording (`emails.*`), so it
+  cannot reword an invite, a sign-in alert or an unsubscribe line.
 - Roles and status are read from the database on every request, so disabling a person
   or removing a role takes effect on their next click; **Sign out all devices**, **Reset
   sign-in codes** and **Disable account** are on Team (`tests/api/team.test.js`,
@@ -264,7 +268,9 @@ Controls (`src/services/spam.js`, `src/routes/site/inquiries.js`,
   live, published, non-example projects; a follow is recorded only when the box is ticked
   on a message that is not spam. Project update emails are capped at 3 a day per address
   and 200 an hour, the quarterly report at its own throttle with a daily ceiling that
-  leaves half of SES's quota for account mail. <!-- verify at integration -->
+  leaves half of SES's quota for account mail (2 a day per address, 3,600 an hour, 25,000 a
+  day). The 3-a-day follow limit is counted from the address's `project.follow` rows, so it
+  holds across app servers.
 - A script sees the same "thank you" as a person, so it learns nothing from the answer.
 - Tests: `tests/api/forms.test.js` (§21.1 #11: honeypot, time stamp, links, repeats, rate
   limits, consent and conditional fields), `tests/api/portal.test.js` (application form
@@ -620,20 +626,22 @@ choices, floods the endpoint, or uses it to learn who is on SRCA's lists.
   or foreign token fails the same way as garbage. A token can only stop the emails it was
   made for; a staff alert's token turns off one preference and can never touch account
   mail. There is no follow token: following is a tick on a form, and stopping a project's
-  updates uses that project's unsubscribe token. <!-- verify at integration -->
+  updates uses that project's unsubscribe token. Every broken link gets the same 410 page.
 - **GET changes nothing.** `GET /unsubscribe/:token` shows a page (`noindex`, CMS words)
   with two buttons, so link scanners and prefetchers change nothing.
 - **The single CSRF exemption.** Mailbox providers' one-click unsubscribe (RFC 8058) posts
   `List-Unsubscribe=One-Click` without a form token. The token and Origin checks are
   skipped only for `POST /unsubscribe/:token` whose body is exactly that, and the request
-  applies only the token's own scope; the page's own buttons post with the visitor token
-  and the normal Origin check. `tests/api/csrf.test.js` asserts both halves.
+  applies only the token's own scope (RFC 8058's multipart form of that one field is
+  accepted too, read only on that route and at most 2 KB); anything else there gets the
+  normal checks, and the page's own buttons post with the visitor token and the normal
+  Origin check. `tests/api/csrf.test.js` asserts both halves.
 - **Rate limit on failures only.** One-click posts arrive from a few mailbox-provider
   servers, so many real unsubscribes share an address. Tokens are length-checked and
-  verified first in constant time; invalid tokens are throttled per address (about 20 in
-  15 minutes), valid ones are not (at most 10 an hour per token), and a repeated valid
-  one-click answers 200. Below the limit, valid and invalid tokens get the same answer.
-  <!-- verify at integration -->
+  verified first in constant time; a one-click POST answers 200 whether its token was good
+  or bad while the address is under the failure limit, so the answer tells a guesser
+  nothing; past 20 bad links in 15 minutes from one address, bad links get 429 while good
+  ones keep working (at most 10 actions an hour per token; a repeat still answers 200).
 - **The suppression list is pseudonymous**: the SHA-256 of the trimmed, lower-cased
   address, unkeyed so it survives secret rotation and the privacy delete of a contact.
   Someone with database access could confirm a guessed address is on it; the privacy page
@@ -673,7 +681,7 @@ Residual risk:
   action's own capability before any item runs (403); each item goes through the same
   service as a one-row action. Destructive bulk actions ask for a fresh sign-in code on a
   GET confirmation page, and **the POST enforces the same check**, so a direct POST with a
-  stale code changes nothing. <!-- verify at integration -->
+  stale code changes nothing (`tests/api/bulk.test.js` and each list's own tests).
 - **New public endpoints** (final polish): `/unsubscribe/:token` (above), `/share` (a plain
   page with no form and no cookie), `/share/go/:platform` if the share counter is built
   (a fixed list of platforms, a fixed redirect target, a per-IP limit, no cookie, no

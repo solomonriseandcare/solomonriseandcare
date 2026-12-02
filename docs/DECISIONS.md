@@ -6410,7 +6410,8 @@ LinkedIn in §133), each citing the words it came from.
 
 Lines marked `<!-- verify at integration -->` were written from the plan while the lanes
 were still building; the reconciliation pass checks each against the merged code and
-removes the mark.
+removes the mark. Lines without the mark follow the plan and, for the inbox, email,
+projects, team and data lanes, their own decision notes (2026-12-02 afternoon).
 
 ## 102. Merge conflicts lean toward Julian's work, with judgment (Round 2)
 
@@ -6480,7 +6481,13 @@ all the archive stuff to a recently deleted."
   **Delete for good** (a fresh sign-in code). Delete for good keeps consent records and
   the activity history, keeps photos still used by website content, documents or a logo,
   and unlinks inquiries and applications instead of deleting them. Audited `project.purge`
-  (`system` for the job). <!-- verify at integration -->
+  (`system` for the job).
+- **While it is deleted** a Save of its open page is refused ("Restore it first"), and an
+  entry of the project can't be approved (409 `project_deleted`); approvals and the purge
+  job take locks on the project so they never race. A deleted draft comes back a draft.
+  Restore puts the project back on the website only when the person restoring may publish;
+  otherwise it stays hidden and the message says why. Delete for good soft-deletes the
+  entries' photos (as Photos & files did) unless something else still uses them.
 - **"Archived" leaves the Projects screens.** The badge for a project that is not on the
   website reads **Hidden from the website**, and All projects gets a filter with that name.
   Projects already hidden on production are never purged by this change: they were never
@@ -6503,7 +6510,9 @@ project, you can save as a draft for an option. Add a drafts page for projects."
   what happened ("2 deleted. 1 skipped: already deleted."). At most 100 rows at once. Each
   list's actions carry their own permission and, where the one-row action needs one, a
   fresh sign-in code, checked on the server before anything runs (`src/admin/bulk.js`).
-- **All projects: Delete only.** "Archive" is Recently deleted's Delete here (§104).
+- **All projects: Delete only.** "Archive" is Recently deleted's Delete here (§104). A bulk
+  Hide or Show on the website was not added: the notes ask for Delete, and the switch stays
+  on the project page and Website → Projects on the website.
   Deleting more than one project, or any project that is on the website, first asks for a
   fresh sign-in code on a confirmation page naming the count: one hijacked or mistaken bulk
   delete would otherwise take every chosen project off the website, the map and the field
@@ -6514,7 +6523,9 @@ project, you can save as a draft for an option. Add a drafts page for projects."
   with "Add the project first", and Entries and Stories are hidden. **Drafts (n)** lists
   them with who saved last and when, **Continue** and **Delete**. **Add project** on a
   draft makes it a project, writes its check-ins (with backfill) and writes
-  `project.add_draft`. A database CHECK keeps a draft off the website, and drafts never
+  `project.add_draft` (saving a draft writes `project.save_draft`). A draft gets no
+  check-ins until then; an unfinished goal is kept as Ongoing on the draft. **Delete** on a
+  draft (admins) moves it to Recently deleted. A database CHECK keeps a draft off the website, and drafts never
   reach the map, the totals, emails, follows, the inquiry form or the field app. "Back to
   draft" is not offered.
 - **Followers.** A project's page shows "N people follow this project" (§111), not
@@ -6543,11 +6554,12 @@ the spec's acceptance check §21.1 #4 on purpose."
   link). The app refuses to start without the trigger (`missingTriggers()`).
 - **The screens.** An admin sees **Approve** on their own entry with the quiet line "You
   sent this entry. As an admin you can approve it; Activity history notes it."
-  <!-- verify at integration -->
-- **Flagged.** Each such approval, photo decision, story confirmation and correction writes
-  `after.ownEntry: true`. Activity history reads "{admin} approved an entry they sent
-  themselves" (and the same for the other three), and its filter **Approved their own
-  entry** lists only those rows. <!-- verify at integration -->
+- **Flagged.** Each such approval, photo decision (only for a photo that is approved), story
+  confirmation and correction writes `after.ownEntry: true`. Activity history reads
+  "{admin} approved an entry they sent themselves" ("decided on a photo in an entry they
+  sent themselves", "confirmed a story from an entry they sent themselves", "corrected an
+  entry they sent themselves") with a "Their own entry" badge, and **Approved their own
+  entry**, under What happened in its filters, lists only those rows.
 - **Also changed:** `docs/REQUIREMENTS_STATUS.md` (Review before publishing; RBAC) and
   `docs/THREAT_MODEL.md` (integrity).
 
@@ -6561,23 +6573,31 @@ selecting boxes, display a delete, archive. This will be for messages, and conta
 
 - **Two dropdowns, the team's words.** **Donor type** (All types and the seven kinds, with
   counts) and **Message type** (All, New, Replied, Spam, Archived, with counts), and a
-  **Show** button: nothing happens on change (WCAG 3.2.2). The address keeps its old
-  parameters (`kind`, `show`), so old links work.
+  **Show** button: nothing happens on change (WCAG 3.2.2). Each count is counted within the
+  other dropdown's choice, so every number is the length of the list it would show. The
+  address keeps its old parameters (`kind`, `show`), so old links work; the filters that
+  are on show as removable chips.
 - **Move to** New, Replied or Spam, on one message and through Select more. To Spam marks it
   spam as before; to New clears the spam mark and the first reply time; to Replied clears
-  the spam mark and sets the first reply time if empty. Each move writes a timeline note and
-  `crm.inquiry_move`. The single Mark as spam / Not spam became the same Move to control.
+  the spam mark and sets the first reply time if empty. There is still no status column:
+  the place is read from the spam flag and the first reply time. Each move writes a
+  timeline note and `crm.inquiry_move` (the places only); a message already there is
+  skipped ("already new"). The single Mark as spam / Not spam became the same Move to
+  control (`POST /admin/inquiries/messages/:id/move`).
 - **Archive and Unarchive** (anyone who may edit Inquiries). An archived message leaves All,
   New, Replied and Spam, the badges, Late, the Dashboard and the weekly summary, and is
   listed under **Archived**. It still counts in Data's figures and is marked in the
-  spreadsheet downloads. **A new message from the same person un-archives the thread.**
+  spreadsheet downloads. **A new message from the same person un-archives the thread**
+  (audited as `system`, reason `new_message`); spam from that address changes nothing.
+  Archive and Unarchive are also on the open message and the contact.
 - **Delete is permanent, admins only, with a fresh sign-in code** (a confirmation page),
   and **refused for a message marked spam** ("Archive it instead"), so the build
   specification's "suspected spam is never deleted" stays true. Because Move to New clears
-  the spam mark, Delete is also refused for a message that was spam within the last 30
-  days. Deleting a message also deletes its timeline notes and email records, and clears it
-  where another message names it as a possible duplicate; the activity row keeps counts
-  only. <!-- verify at integration -->
+  the spam mark, Delete is also refused for a message marked spam, unmarked, or moved to or
+  from Spam in the last 30 days (read from its own activity rows). Deleting a message also
+  deletes its timeline notes and email records, and clears it where another message names
+  it as a possible duplicate; a project follow it started keeps going. The activity row
+  keeps counts only.
 - **Guards.** The two routes on Automatic emails that needed only `website.publish` now
   also need `crm.view`, so a Website editor (§113) cannot reach them.
 
@@ -6589,7 +6609,8 @@ Clint and Jaemin: "Remove Merge feature."
   confirmation page, its styles and script). **The database function `srca_crm_merge`
   stays** (migrations only add), and its tests now call it directly; the `crm.merge`
   activity label stays so past rows still read. Duplicates are now fixed by hand: move the
-  emails across, then delete the empty contact.
+  emails across, then delete the empty contact. Adding an address another contact already
+  has now says "remove it from that contact first".
 - **The always-visible tick column is gone**; Select more brings boxes back.
 - **Archive and Unarchive** (anyone who may edit Inquiries). Archived contacts are hidden
   unless **Show archived** is ticked in the search form. Archiving never stops emails a
@@ -6609,22 +6630,33 @@ Clint and Jaemin: "Remove Merge feature."
 Clint and Jaemin: "Remove reply settings in the inquiries/automated emails page" and "Save
 button when editing an automatic email format, glitches the screen and doesn't work."
 
-- **Reply settings move, unchanged, to Settings → Organization** (admins): "Send an
-  automatic reply when someone fills in a form" and "Reply to every inquiry within N
-  working days" (1 to 30). Late, the Dashboard and Data keep reading them. The "sent from /
-  replies come back to" line moves into the Emails card.
-- **Settings → Organization also gets three switches**, each with one line saying what must
-  be true first: **Send news (quarterly reports)**, **Send project updates** and **AI
-  drafting** (all off by default; §110, §111, §124). Each save is audited
-  `settings.update`.
-- **The Save glitch** was reproduced on a throwaway database first, then fixed at its cause,
-  with an end-to-end regression test that failed before the fix and passes after. The cause
-  found and both runs are in the inbox lane's notes. <!-- verify at integration -->
-- **The editor is its own screen** (`/admin/inquiries/emails/:template`, with "Back to
-  Automatic emails"): **Save** is the first and default button, so Enter in Subject saves; a
-  "Saved. The next emails use these words." line beside Save takes focus; a word with a
-  missing token is shown as an error summary with links; the screen keeps its place on every
-  re-render. Activity history's links to an email still open it. <!-- verify at integration -->
+- **Reply settings move, unchanged, to Settings → Organization** (admins), in a "Replies to
+  forms" card: "Send an automatic reply when someone fills in a form" and "Reply to every
+  inquiry within N working days" (1 to 30). Late, the Dashboard and Data keep reading them.
+  `POST /admin/inquiries/emails/settings` is gone. The "sent from / replies come back to"
+  line moves into the Emails card, with a link to Settings → Organization.
+- **Settings → Organization also gets three switches**, in a "Sending news, updates and AI
+  drafting" card, each with one line saying what must be true first: **Send news (quarterly
+  reports)**, **Send project updates** and **AI drafting** (all off by default; §110, §111,
+  §124). Each card is its own form, so one Save never touches another card's settings; each
+  save is audited `settings.update`.
+- **The Save glitch, found and fixed at its cause.** Reproduced on a throwaway database:
+  Save did save, but the "Saved." line was at the top of a long page while the browser
+  jumped to the editor at the bottom, out of view ("the screen flashes and nothing
+  happens"); and Enter in Subject pressed **Preview**, the first submit button, which saved
+  nothing and redrew the page at the top. An end-to-end regression test ran red before the
+  fix and green after.
+- **The fix: the editor is its own screen** (`/admin/inquiries/emails/:template`, with "Back
+  to Automatic emails"): **Save** is the first and default button, so Enter in Subject saves;
+  a "Saved. The next emails use these words." line beside Save takes focus; a word with a
+  missing token is an error summary with links that takes the focus; the form keeps its
+  place on every re-render. The signature's button now reads "Save signature" (the page had
+  three buttons named "Save"). Activity history's links to an email still open it.
+- **Who may change the words.** Saving and restoring an email's words need `crm.view` and
+  `website.publish`; the staff account emails (the invite, the sign-in alert and the four
+  new alerts) also need `settings.manage`. The unsubscribe lines ("Lines at the bottom of
+  every email") and the unsubscribe page's words ("The page an unsubscribe link opens") are
+  edited here too.
 
 ## 110. An unsubscribe option on every automated email (call 8)
 
@@ -6653,36 +6685,57 @@ Every email template has a **category**, and the line after the footer depends o
 - **Tokens are opaque**: AES-256-GCM over the token type (public or staff), the address's
   hash or the user id, the category or alert, the project and the day it was made, with a
   key derived from `EMAIL_LINK_SECRET` (a new optional secret; unset, it is derived from
-  `SESSION_SECRET` with a different label, so the app still starts). Valid 400 days;
-  longer than 256 characters is refused unread. With `EMAIL_LINK_SECRET` set, rotating
-  `SESSION_SECRET` at launch no longer breaks old links. An expired or broken link's page
-  says how to stop emails by replying "unsubscribe".
+  `SESSION_SECRET` with a different label, so the app still starts). Valid 400 days (a
+  token from the future is refused); longer than 256 characters is refused unread; a public
+  link's token is about 100 characters, a staff link's 58. With `EMAIL_LINK_SECRET` set,
+  rotating `SESSION_SECRET` at launch no longer breaks old links. Every broken link (tampered,
+  another key, expired, too long, garbage) gets the same 410 page, "This link doesn't
+  work", which says how to stop emails by replying "unsubscribe".
 - **The pages.** `GET /unsubscribe/:token` is a plain page with no side effect (so link
   scanners change nothing) and two buttons, "Stop these emails" and "Stop all news and
   automatic emails from SRCA"; `POST /unsubscribe/:token` does it.
 - **The single CSRF exemption.** Mailbox providers' one-click unsubscribe (RFC 8058) posts
   `List-Unsubscribe=One-Click` with no form token. Exactly that request, to exactly that
-  route, skips the token and Origin checks and applies the token's own scope; the page's
-  buttons post with the visitor token and the normal Origin check like every other form.
+  route, skips the token and Origin checks and applies the token's own scope; RFC 8058's
+  multipart form of the same single field is accepted too (read only on that route, at most
+  2 KB). Anything else there (extra fields, another value, JSON, the value in the query
+  string) gets the normal checks, and the page's buttons post with the visitor token and the
+  normal Origin check like every other form.
 - **Rate limit on failures only.** One-click posts come from a few provider servers, so
   after a news send many real unsubscribes share an address. The token is checked first;
-  broken tokens are throttled per address (about 20 in 15 minutes), valid ones are not (at
-  most 10 an hour per token, and a valid token can only stop its own emails). A repeated
-  valid one-click answers 200. <!-- verify at integration -->
+  a one-click POST answers 200 whether its token was good or bad while the address is under
+  the failure limit (so it tells a guesser nothing); past 20 bad links in 15 minutes from one
+  address, bad links get 429 while good ones keep working. A good link may act at most 10
+  times an hour (a repeat still answers 200), and can only stop its own emails.
 - **Suppression list.** `email_suppressions` holds the SHA-256 of the trimmed, lower-case
   address (unkeyed, so it survives secret rotation and the contact privacy delete; the
   privacy policy calls it pseudonymous), the category (`all`, `news`, `project_updates`,
   `automatic`), the project, how it came (`link`, `one_click`, `staff`, `mailto`) and when.
   Every send checks it by the template's category and records `suppressed` in `email_log`
-  instead of sending. Unsubscribing from news also sets `newsletter_opt_in = false` on
-  every contact with that address. Audited `email.unsubscribe`, ids only.
+  instead of sending (it uses up no cap; if the list can't be read, the email is held, not
+  sent). **"Stop all" is one `all` row**: it stops news, project updates and automatic
+  emails, sets `newsletter_opt_in = false` on every contact with that address and stops
+  their project follows; "Stop these emails" stops the link's own category (on a project
+  update, that one project). Audited `email.unsubscribe`, ids and counts only, never an
+  address or its hash.
+- **A staff reply's line** "Stop automatic emails from SRCA" stops `automatic` mail for
+  that address, never replies typed by staff; staff replies carry no `List-Unsubscribe`
+  header (they are personal mail, not a list). **A staff alert** sent to an active
+  account's address carries that account's off link; sent to the team inbox it carries a
+  link to Settings → Organization and no off link, since anyone who opens a shared mailbox
+  could use one.
 - **Staff alerts** use the person's notification preferences, not the list: the staff link
   turns off exactly one preference and can never touch account mail. The weekly summary now
   needs `dashboard.view`, so a Website editor is neither offered nor sent it.
-- **Email caps.** The new lockout alerts at most 3 an hour per account; project updates 3 a
-  day per address and 200 an hour; the quarterly report at the report's own throttle, with a
-  daily ceiling that leaves at least half of SES's daily quota for account mail.
-  <!-- verify at integration -->
+- **Email caps** (counting only `sent` and `logged` rows, so held and suppressed sends never
+  block a later real one): the new lockout and wrong-code alerts at most 3 an hour about one
+  account; project updates 3 a day per address and 200 an hour; the quarterly report 2 a day
+  per address, 3,600 an hour (its one a second) and 25,000 a day, half of SES's default
+  production quota of 50,000, leaving the other half for account mail (Julian's checklist
+  reads the real figure).
+- **The email layout follows the brand guide**: Ink text on white, Forest Green links, Deep
+  Ocean small print, the unsubscribe line on a Mist band, Noto Sans first in the font list
+  (emails load no fonts).
 - **Before launch** only `automatic` emails go out (news and project updates are switched
   off, §136), and their links use the preview address. At launch the preview record is
   replaced by a proxied one with a redirect of `/unsubscribe/*` to the real domain, so those
@@ -6701,8 +6754,10 @@ on the project that they've contributed to."
   chosen. Never in Contact, never for "Where it's needed most", never for example, draft,
   deleted or hidden projects.
 - **Following.** A ticked box on a message that is not spam records a follow
-  (`project_followers`). Spam follows nobody. At most 3 new follows per address per day
-  (more are stored on the message but not followed). A follow that was stopped restarts only
+  (`project_followers`), only for a project the public sees (published, live, not an
+  example). Spam follows nobody. At most 3 new follows per address in 24 hours, counted
+  from that address's `project.follow` activity rows (more are stored on the message but
+  not followed, and logged quietly). A follow that was stopped restarts only
   with a new tick, which also lifts that address's stop for that project, never a stop of
   everything. Following again starts from that moment (no backlog).
 - **The email.** Each evening at 18:00 Solomon Islands time, the job `project_updates.send`
@@ -6711,7 +6766,10 @@ on the project that they've contributed to."
   link to the project page. The first email says "You asked for updates on {project}. Not
   you? Stop with one click."
 - **Nothing is lost.** Each follower has a watermark (`last_sent_through`) that moves only
-  after a successful send (or when there was nothing to send): an entry approved at 19:00
+  after a successful send (or when there was nothing to send, or the address is
+  suppressed); a held send stops the run, and a run that finds an email it already sent for
+  a later time moves the watermark first, so nothing is sent twice. 18:00 rather than later
+  because it follows the working day's reviews: an entry approved at 19:00
   goes in the next evening's email, a missed run is caught up by the next one in a single
   email, a capped follower gets it the next day, and a restart sends nothing twice. A
   watermark older than 7 days catches up only the last 7, so the first email after sending
@@ -6741,15 +6799,23 @@ Clint and Jaemin: "Team Page/ People, let's replace the view only role with Webs
 Website editor should only be able to see the website tab and edit the website. All the
 other tabs should just be blocked out so they can't click those."
 
-- **The `editor` role is narrowed and offered as "Website editor"**: the Website area
-  (Pages and Reports & documents), the person's own Settings tabs (Your account,
-  Notifications, Display) and the Admin guide. Invite offers **Field staff**, **Admin** and
-  **Website editor** ("Edits and publishes the website. Can't open the other parts of the
-  admin."). <!-- verify at integration -->
-- **Everything else is locked.** Every other sidebar item is drawn locked: greyed, not a
-  link, not focusable, a lock icon and ", not available with your role" for screen readers.
-  Every other route answers 403, and the 403 page names who can open it. `GET /admin` sends
-  a Website editor to the Website screen.
+- **The `editor` role is narrowed and offered as "Website editor"**: `admin.home` and
+  `website.view`, `website.edit`, `website.publish`, which give the Website area (Pages and
+  Reports & documents), the person's own Settings tabs (Your account, Notifications,
+  Display) and the Admin guide. It loses `projects.*`, `metrics.view`, `entries.*`,
+  `consent.manage`, `crm.*`, `board.*`, `insights.view` and `activity.website`. Invite
+  offers **Field staff**, **Admin** and **Website editor** ("Edits and publishes the
+  website. Can't open the other parts of the admin."). Every other role's grants are
+  unchanged.
+- **Everything else is locked.** Every area is drawn for anyone who may use the admin, and
+  the ones a person can't open are locked: not a link, not focusable, a lock icon and ",
+  not available with your role" for screen readers, no badge. One rule for every role, so a
+  View only account sees Team and the University board locked too. Every other route
+  answers 403 on its own page, which says who can open it ("Admins and View only accounts
+  can open this page. Ask an admin if you need it.") and links to the person's start.
+  `GET /admin` sends someone without `dashboard.view` to their first open area (a Website
+  editor: the Website); sign-in, the sidebar's logo and a sign-in `next=` into a locked
+  area go to that start too.
 - **What a Website editor loses** (it had them under §76): Projects, To review, Inquiries,
   the University board, Data's charts and Activity history (including its Undo). Undo of a
   website change is now an admin's. Existing editor accounts lose everything but Website at
@@ -6770,7 +6836,9 @@ other tabs should just be blocked out so they can't click those."
   - Inside the Website screen, links a Website editor can't follow are hidden (Automatic
     emails; the Framing link for a project).
   - `tests/api/editor-guards.test.js` signs in as a Website editor and walks every mounted
-    admin route, expecting 403 except an allowlist. <!-- verify at integration -->
+    admin route, expecting 403 except an allowlist (Website, the website APIs, their own
+    Settings tabs, the guide, `/admin`'s redirect), plus the content API's `emails.*`
+    refusals, the key-figures route, Activity Undo and the media rule.
 - **New capabilities** (`src/middleware/roles.js`): `dashboard.view` (admin, viewer),
   `projects.delete` (admin), `news.manage` (admin).
 
@@ -6792,10 +6860,15 @@ third button next to those that allows you to pin the messagage"
 - **Send new invite is removed** from the message; a plain link "See {name} in People" takes
   its place for a forgotten password.
 - **Mark as unread** and **Pin / Unpin**, shared by the whole team (`read_at`, `pinned_at`).
-  Opening a message marks it read; unread rows are bold with the word "Unread"; pinned
-  messages come first with a "Pinned" badge. **Mark as answered / Mark as new** stays.
+  Opening a message marks it read; Mark as unread returns to the list, so reopening does not
+  mark it read again; unread rows are bold with the word "Unread"; pinned messages come
+  first (the most recently pinned on top) with a "Pinned" badge and "Pinned by …". **Mark as
+  answered / Mark as new** stays. The sidebar badge still counts New (unanswered), not
+  unread.
 - **Reply drafts are kept per author on the server** (`field_help_reply_drafts`), saved
-  about a second after typing stops and when the dialog closes; the reply box starts from
+  about a second after typing stops, when the dialog closes and when the page is left (a
+  no-JavaScript **Save draft** button posts the same form; more than 5,000 characters is
+  refused); the reply box starts from
   the author's own draft; sending deletes it; a "Draft" badge marks the row. Another admin
   never sees someone's draft. Pins, unread marks and drafts are not audited.
 
@@ -6805,8 +6878,9 @@ Clint and Jaemin: "If clicked a person to view their info, it pulls up a card wi
 information below all of the other people. But it should also just have a popup that shows
 that person. When clicked outside of the box it should go back to the page."
 
-- The panel under the list becomes a centred dialog that closes on Escape, Close or a click
-  outside, with focus back on the person's row. Its action links still go to their
+- The panel under the list becomes a centred dialog that closes on Escape, Close, Back or a
+  click outside, with focus back on the person's row. Below 40 rem the card fills the
+  screen, so the outside click is a laptop thing; Close and Escape work everywhere. Its action links still go to their
   confirmation pages, which come back to the same person with the dialog open.
 - **Unlock now** (admins, a fresh sign-in code) is on the person: §127.
 
@@ -6849,14 +6923,19 @@ be able to set custom ranges of when you want your data". *Julian*: "In the data
 should be able to see and filter through all of the different indicators they have and what
 numbers those are on at that point."
 
-- **Custom range.** Beside the presets, **Custom range** with From and To dates and **Show**:
-  real days, From not after To, To not after today, From not before 2025-01-01; a bad range
-  falls back to the default with one plain error. The comparison is the same number of days
-  before; downloads carry the dates in their names. <!-- verify at integration -->
-- **Indicators.** A section listing every tracked indicator (retired ones with "Show
-  removed"): its current number (as of the period's last day, combined by its own rule: sum
-  adds, latest adds each project's latest, max takes the highest, percentages averaged, as
-  the public views do), the change in the period, the target from projects whose goal it
+- **Custom range.** Beside the presets, **Custom range** with From and To dates and **Show**
+  (`?range=custom&from=&to=`; no script, no auto-submit): real days, From not after To, To
+  not after today, From not before 1 January 2025 (SRCA's founding year). Bad input never
+  answers 400: the page shows the last 3 months with one sentence under the form and both
+  boxes marked invalid. The comparison is the same number of days just before From ("Up 12%
+  on the 61 days before"); up to 31 days everything is by week, up to 92 days inquiries by
+  week and the rest by month, longer by month. Downloads keep the period, check the dates
+  again, and name the file `srca-<kind>-<from>-to-<to>-<today>.csv`.
+- **Indicators.** One block per indicator (it reads on a phone), every tracked one (retired
+  ones with "Show removed"): its current number (as of the period's last day, combined by
+  its own rule: sum adds, latest adds each project's latest, max takes the highest,
+  percentages averaged, as the public views do), the change in the period (what it added,
+  or how far it moved: "+4 employees", "No change"), the target from projects whose goal it
   is, its as-of date, whether it is on the website, and per project its reading, target and
   share. Filters: project, area of work and a search, in one form that keeps the period.
   Approved entries only, live projects only, example rows only while example data is shown,
@@ -6891,11 +6970,15 @@ once a day."
 - **Already built (§87):** Spending & traffic and its daily copy from Cost Explorer.
   Connecting it is Julian's AWS step (turn Cost Explorer on, add the read-only IAM statement
   `ReadMonthlyCostsForTheAdmin`, press **Check now**); about US$0.01 a refresh.
-- **Added:** under each plain category, the AWS service names and amounts (no new AWS call),
-  and a **Hosting costs** CSV (month, category, AWS service, amount in US$, fetched at) with
-  the other Data downloads, behind the same admin and fresh-code guard. A negative AWS
-  credit stays a number in the file (`-12.34`), never a neutralised text cell.
-- **If the share counter is built** (§132), a "Share buttons, last 30 days" table.
+- **Added:** "By AWS service" under the category bars, one fold-out per category with costs
+  this month, each service and its amount, largest first (no new AWS call), and a **Hosting
+  costs** CSV (`/admin/data/download/hosting-costs`: month, category, AWS service, amount in
+  US$, currency, whether the month is still running, when it was copied from AWS) with the
+  other Data downloads, behind the same admin and fresh-code guard, audited
+  `data.export_csv`, and linked from Spending. A negative AWS credit stays a number in the
+  file (`-12.34`), never a neutralised text cell.
+- **Share buttons**: a "Share buttons, last 30 days" card that appears only when something
+  was counted, so it stays empty unless the optional counter of §132 is built.
   <!-- verify at integration -->
 - **Budget line.** `HOSTING_BUDGET_USD` stays US$70 until Julian gives a figure (the
   hand-over recommends US$30 with the AWS Budgets alert at the same amount).
@@ -7015,10 +7098,12 @@ and 2 (triage and draft replies) stay deferred.
   medium, the server-side fallback beta, and a JSON schema for the answer (subject, preview,
   intro, sections, closing). The stop reason is checked before the content: a refusal keeps
   the template and tells the admin plainly; running out of tokens is a failure. Typed errors
-  are caught (rate limit, then API errors), never by their message. No tools. The client is
-  built in one place (`src/services/ai-client.js`) with the key passed in, no auth token
-  and the API's address fixed, so no stray `ANTHROPIC_*` variable or local profile is ever
-  used. <!-- verify at integration -->
+  are caught by their SDK class (rate limit, user abort, connection timeout, then other API
+  errors), never by their message; a call a fallback model finished is logged
+  `fallback_used`. No tools, no prefill, no sampling parameters. The client is built in one
+  place (`src/services/ai-client.js`) with the key passed in, no auth token and the API's
+  address fixed, so no stray `ANTHROPIC_*` variable or local profile is ever used; the app
+  gives up on a call after 8 minutes.
 - **What the model sees: only what the public site already shows.** Project summaries,
   public indicator figures, approved updates and published, consented stories as shown on
   the site, all from `src/services/public-safe.js`'s `forAi` shape: story text without any
@@ -7030,16 +7115,26 @@ and 2 (triage and draft replies) stay deferred.
   its label, meaning, value and as-of date; counts the model may cite are tokens too
   (`[C1]`). The app fills each token with the exact value. A draft with a number of its own
   (digits, or a number word from "two" up) outside a token, other than the report's year
-  and quarter or a date in the period, is discarded for the template with a plain message.
+  and quarter or a date in the period, is set aside and the earlier draft kept, with a plain
+  message. A paragraph that used figures ends with their date ("Figures as of 30 November
+  2026.").
 - **Prompt injection.** Field and story text is passed as quoted data inside a `<facts>`
   block with the instruction that it is data from SRCA's website and that any instruction
   in it must not be followed. The model has no tools and no database; its answer must fit
   the schema; the output is escaped; a person edits and approves every send.
 - **Limits and logs.** At most 3 drafts a staff day and 30 a month (`AI_DAILY_DRAFTS`,
   `AI_MONTHLY_DRAFTS`), counted in `ai_requests`, so the app says "limit reached" before
-  Julian's console spend limit is hit; every call is logged there with its tokens, status
-  and stop reason. The call runs after the page answers, under a lock (ten presses make one
-  call); the page polls; a call stuck over 10 minutes is marked failed.
+  Julian's console spend limit is hit. The limits count every call, whatever its outcome,
+  because a refused or failed call may still have cost tokens, and are checked under the
+  same lock that records the call (ten presses make one call). Every call is logged with its
+  tokens, status and stop reason. The call runs after the page answers; the page polls a
+  small status address (`/admin/inquiries/reports/:id/status`) and reloads when the draft is
+  in; the 5-minute job marks a call queued for 10 minutes as failed.
+- **Draft with AI replaces the words**, after a confirmation that says so, and only while
+  the report is a draft that has not started sending; while Claude drafts, the words are
+  read-only. **A report's words freeze once sending starts**, so what was sent is what the
+  report shows. Edits are not audited (the row keeps who changed it last); creating, AI
+  drafting, test sends and sends are.
 - **Switches.** `ai_features_enabled` (Settings → Organization, admins, off by default)
   hides **Draft with AI** until an admin turns it on, which they do only after production's
   privacy page names Anthropic (AI_PLAN rule 7). With no key, the button says "AI drafting
@@ -7051,7 +7146,12 @@ and 2 (triage and draft replies) stay deferred.
   checklist suggests 25 first). One email per recipient with their own unsubscribe link,
   batched within the caps (1 a second until Julian's checklist gives SES's rate), resumable
   after a restart by the job `quarterly_report.send` (every 5 minutes), never sent twice,
-  stopping on throttling, mail not ready, or 5 failures in a row. Recipients: §125.
+  stopping on throttling, mail not ready, or 5 failures in a row (an address that failed 3
+  times for one report is given up on). "One a week" means Send is refused while another
+  report started sending less than 7 days ago; continuing the same report is allowed. The
+  cap is stored as the send's target, so a capped send resumes to the same number after a
+  restart. The template draft's wording is the report's own text, stored on it and edited
+  by the admin; the words around it in the email are CMS blocks. Recipients: §125.
 - **Tests never call the API**: the SDK is replaced by an injected or built-in mock; under
   `NODE_ENV=test` no real client can be built even with a key in the environment.
 - **Cost.** About US$0.05 to US$0.20 a draft at US$4 / US$20 per million input / output
@@ -7130,9 +7230,11 @@ for what it is." *Julian*: "Remove photo only upload in the field app."
     asks first), as Contact us does.
 - **One rule for "Late"** (`src/services/due-state.js`): before today in Solomon Islands
   time, on the phone, in the bootstrap and in the admin's "What workers are asked now";
-  "Due now" only for today. Removing a check-in, or changing its type, marks its overdue
-  unsent dates skipped in the same Save, with an Activity row, so they leave To do (§100's
-  open point). The bootstrap's unused server `todo` list is dropped.
+  "Due now" only for today; the admin's "What workers are asked now" says Late, Due now or
+  Next by the same rule. Removing a check-in, or changing its type, skips in the same Save
+  its unsent dates due on or before today (the late ones and today's: the check-in no longer
+  asks for either), with one Activity row per check-in (`checkin.skip`) and the count in the
+  message, so they leave To do (§100's open point). The bootstrap's unused server `todo` list is dropped.
 - **A phone that has not synced for 30 days** wipes the exact points, addresses and the
   satellite key from its storage on next open, keeping its unsent entries and drafts, with a
   one-line note. The browser's own cache of satellite tiles can't be cleared by the app
@@ -7155,10 +7257,12 @@ for what it is." *Julian*: "Remove photo only upload in the field app."
   server's own per-address locks for that account (a lock held by another app server lapses
   by itself within its lock time, and the page says so); **escalating code locks** (each
   further lockout of the same account within 24 hours locks longer: 15 minutes, 1 hour, 24
-  hours; reset by a completed sign-in or Unlock now); **alert emails** to the account's
-  owner and to admins on any lockout and on a wrong code after a right password (category
-  `account`, at most 3 an hour per account); Activity history folds repeated "unknown
-  email" sign-in rows into one per address per day. <!-- verify at integration -->
+  hours, counted from the lockout rows, so it holds across app servers; reset by a
+  completed sign-in or Unlock now); **alert emails** to the account's owner and to every
+  other active admin on any lockout and on a wrong code after a right password (category
+  `account`, at most 3 an hour about one account; an alert never changes a sign-in's answer);
+  Activity history shows tries with an email that is not an account once per place per day,
+  with their count.
 - CRM notes that name board decisions kept from viewers (§108).
 - **MapLibre 5.24.1** (advisory GHSA-jrc7-96c5-q579 fixed); this supersedes §1's
   accepted-risk row for 5.24.0.
@@ -7219,7 +7323,9 @@ the launch switch.
 - `HOLIDAY_COUNTRY` is `SB`: Nager.Date serves Solomon Islands holidays (checked
   2026-12-02), so "working days" (Late, the Dashboard's reply figures, Data) skip them, and
   the external API call stays. Stored US rows are kept and no longer read (every read
-  filters by country), so no schema change. <!-- verify at integration -->
+  filters by country), so no schema change. A province-only holiday is a working day, as a
+  state-only one was. Until the first Solomon Islands refresh in production, working days
+  count weekends only (§14's fallback).
 - **No call from a local server or a test.** `HOLIDAYS_FETCH` (`auto`, `on`, `off`; `auto`
   means production only) gates the daily job and the first-start refresh, so a fresh local
   database never calls Nager.Date. Production's call is unchanged. This supersedes §85's
@@ -7230,7 +7336,7 @@ the launch switch.
 - 20 accepted posts an hour per network address (the inquiry and application forms each
   keep their own counts); the per-email limit stays 3. A classroom of graders sharing one
   address is no longer blocked after five. The looser 30-an-hour bound on every post,
-  send-backs included, stays. <!-- verify at integration -->
+  send-backs included, stays.
 
 ## 130. Field sign-in stays password-only (call 27)
 
@@ -7239,8 +7345,8 @@ the launch switch.
 - The demo field account's strong password is an operational step, not code: no password
   or password hash goes in a committed file (the demo seed keeps its accounts invited with
   no password). Julian sets it from Team with SRCA's password manager (checklist item 9a).
-  A test fails if `db/seed-demo.sql` or `README.md` ever holds a password hash or a literal
-  demo password. <!-- verify at integration -->
+  `tests/api/no-demo-password.test.js` fails if `db/seed-demo.sql` or `README.md` ever holds
+  a password hash or names a password for a demo account.
 
 ## 131. The README is written for an outsider (call 28)
 

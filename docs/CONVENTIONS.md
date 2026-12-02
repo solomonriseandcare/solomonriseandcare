@@ -181,7 +181,7 @@ link to the terminal (never to the log).
 website.publish, website.approve, projects.view, projects.edit, metrics.view,
 metrics.edit, metrics.approve, entries.view, entries.review, consent.manage, crm.view,
 crm.edit, crm.export, board.view, board.manage, board.score, team.manage, data.manage,
-audit.view, settings.manage`. Data-level rules (assigned projects, no self-approval,
+audit.view, settings.manage`. Data-level rules (assigned projects, no self-approval except by an admin (DECISIONS §106),
 conflicts of interest) are checked in services, not here.
 
 ### CSRF — `src/middleware/csrf.js` exports `csrf`
@@ -526,8 +526,9 @@ phone version as discarded (audit `after.phoneVersionsNotUsed`); `setPhotoDecisi
 `approveEntry` call `fallBackFromMedia` when a public photo is kept internal. A field
 photo with any consent linked obeys it whatever `people_in_photo` says (the field API
 refuses consents with "no people", 422 `consent_without_people`). Every decision audits
-`report.<verb>`. Nobody
-approves their own entry (403 `own_entry`); approving is refused while two versions
+`report.<verb>`. Nobody but
+an admin approves their own entry (403 `own_entry`; since the final polish an admin may,
+and the audit row gets `after.ownEntry: true`, DECISIONS §106); approving is refused while two versions
 wait (409 `conflict_open`) or on a stale form (409 `stale_entry`). Approving a story
 entry calls `stories.createStoryFromEntry` in the same transaction. "Keep internal
 only" sets `media.review_status = 'rejected'`; `media.keep_internal` stays the field
@@ -787,8 +788,9 @@ description before its file.
 
 ### Business days — `src/services/holidays.js` (§9.4, §12, §14)
 The one clock for "waiting too long". Business days are Settings → Business days in
-the staff time zone, minus US public holidays stored in `holidays` (never read from the
-API during a request). `getBusinessCalendar()` → a calendar with synchronous `dayOf`,
+the staff time zone, minus the Solomon Islands public holidays stored in `holidays`
+(`HOLIDAY_COUNTRY = 'SB'` since the final polish, DECISIONS §128; never read from the API
+during a request). `getBusinessCalendar()` → a calendar with synchronous `dayOf`,
 `today(now)`, `isBusinessDay`, `addBusinessDays(day, n)`, `businessDaysBetween(from,
 to)` (counts (from, to]: same day 0, Friday → Monday 1), `responseDueDate(submittedAt,
 days)`, `isResponseOverdue(submittedAt, days, now)` and `responseOverdueCutoff(days,

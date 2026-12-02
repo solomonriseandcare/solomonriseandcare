@@ -6,7 +6,7 @@ This guide is for the people who run the SRCA website, the admin and the field a
 
 The menu on the left has every part of the admin, in this order: **Dashboard**, **Inquiries**, **Projects**, **Website**, **University board**, **Team**, then, below a line, **Activity history**, **Data**, **Spending & traffic**, **Settings** and **Admin guide**. At the bottom are **View the website** and **Open the field app** (for people who use it), then your name (choose it to open your account) and **Sign out**. Always sign out when you finish on a shared computer.
 
-- **What you see depends on your role.** Parts your role can't open are shown greyed with a lock and can't be chosen.
+- **What you see depends on your role.** Parts your role can't open are shown greyed with a lock and can't be chosen. If you follow an old link to one, a page says who can open it, with a link back to your start.
 - **A number beside a part of the menu** means something there needs you: new or late inquiries (Inquiries), field entries to review and field stories waiting for consent (Projects) and unanswered field app help (Team). It goes away when the work is done. People who can only view see no numbers.
 - **On a tablet or phone** the menu is behind the **Menu** button at the top. **Close**, the Escape key or a tap beside the menu closes it.
 - Many parts have **tabs** under the page title (for example Projects has **All projects**, **Drafts**, **To review**, **Stories**, **Tags & indicators** and **Recently deleted**). A tab with a number has work waiting.
@@ -85,10 +85,10 @@ Every form sent on the website (Get involved, Donate, Contact) arrives here as a
 - **Deleting a contact** (admins only, for someone who asks SRCA to delete their details): open the contact and choose **Delete this contact…**, or tick several with **Select more** and choose **Delete**. You are asked for a fresh code. The page lists everything that will go: the contact, their messages, replies and notes, and the record of emails sent to them. Give a reason if you like, but don't name the person (the reason is kept for good), then **Delete for good**. This can't be undone. A contact with university applications can't be deleted here.
 - Partners shown on the website's About page are not chosen here: add them in **Website → About** (see **Partners, documents and Give online**).
 
-**News and project updates.** Each contact shows whether they get SRCA's news and which projects they follow:
+**Emails they get.** Each contact shows whether they get SRCA's news and which projects they follow:
 
 - **Gets news**: **Yes (ticked the box on** a date**)**, **Yes (spoken yes recorded by** a staff member **on** a date**)** or **No**.
-- **Record a spoken yes**: when someone tells you, on the phone or in person, that they want SRCA's news. Only record a yes the person actually gave.
+- **Record a spoken yes**: when someone tells you, on the phone or in person, that they want SRCA's news. Only record a yes the person actually gave. If they had stopped emails before, tick **They asked for news again** to confirm.
 - **Stop news**: they no longer get the quarterly report.
 - **Record an unsubscribe request**: they asked, for example by replying "unsubscribe", to get no more news or automatic emails from SRCA.
 - **Follows** a project **since** a date, with **Stop**: they get an email when new updates on that project are approved.
@@ -99,7 +99,8 @@ Every form sent on the website (Get involved, Donate, Contact) arrives here as a
 
 - **Emails**: every email the website sends, the main four first (the thank-you reply, the new inquiry email for staff, the team invite and the weekly summary), then the others. Open one to change its words on its own screen. Words in curly brackets, such as {name}, are filled in for each person, so keep them. Choose **Save**: "Saved. The next emails use these words." appears beside the button. **Back to Automatic emails** returns to the list.
 - **The unsubscribe line**: every email ends with a line that lets the person stop it, or says why it can't be stopped (a security email for staff, or an email about their own university application). You can change the words around the link, but the link itself is always added.
-- **Email signature**: added to the end of every email. Type it in **Signature** (plain text, up to 10 lines; web and email addresses become links) and tick **Show the SRCA logo** if you want the logo. **{name}** becomes the name of the person who sends a reply; on automatic emails it says "The SRCA team". The **Preview** shows both. Choose **Save**.
+- **The unsubscribe words**: **Lines at the bottom of every email** holds the words of those lines, and **The page an unsubscribe link opens** the words of that page.
+- **Email signature**: added to the end of every email. Type it in **Signature** (plain text, up to 10 lines; web and email addresses become links) and tick **Show the SRCA logo** if you want the logo. **{name}** becomes the name of the person who sends a reply; on automatic emails it says "The SRCA team". The **Preview** shows both. Choose **Save signature**.
 
 Every email is sent from contact@solomonriseandcare.org, and replies come back to that mailbox. The automatic reply and the reply limit are in **Settings → Organization**.
 
@@ -109,9 +110,9 @@ Where to find it: **Inquiries → Quarterly reports** (admins only). A short ema
 
 1. The first time you open it, an example report for **Q4 2026 (October to December)** is already there as a draft, written from the figures on the website that day. Open it, or choose **New report** and a quarter.
 2. The report has a **Subject**, a **Preview line** (what inboxes show after the subject), an **Introduction**, **Sections** (a heading and text each, usually one per project) and a **Closing**. Change any of them. **Preview** shows the email as people will see it.
-3. **Draft with AI** (when an admin has switched AI drafting on in **Settings → Organization**) writes a new draft for you from what the website already shows: each project's summary, its public figures, its approved updates and its published stories, without anyone's name and without photos. It takes a minute; the page says when it is ready. Every number in an AI draft comes from SRCA's figures, never from the AI. Read every word and change what isn't right: the draft is only a start. You can make 3 AI drafts a day and 30 a month. If AI drafting isn't set up, or the draft can't be made, the report is drafted from the figures without AI instead, and the page says why.
+3. **Draft with AI** (when an admin has switched AI drafting on in **Settings → Organization**) replaces the words with a new draft (it asks first, since your changes go too) from what the website already shows: each project's summary, its public figures, its approved updates and its published stories, without anyone's name and without photos. It takes a minute; the page says when it is ready. Every number in an AI draft comes from SRCA's figures, never from the AI. Read every word and change what isn't right: the draft is only a start. You can make 3 AI drafts a day and 30 a month. If AI drafting isn't set up, or the draft can't be made, the report is drafted from the figures without AI instead, and the page says why.
 4. **Send a test to me** emails the report to you, with "[Test]" in the subject. Check it in your inbox.
-5. **Send to N people** sends it to everyone who asked for SRCA's news, each with their own unsubscribe link. It needs a test sent after your last change, the **Send news** switch on in **Settings → Organization**, and a fresh code. The confirmation page names the exact number of people; you can send to the first few (for example 25) and the rest later. One report can be sent every 7 days. The list shows how many have been sent; sending carries on by itself if it is interrupted, and nobody gets it twice.
+5. **Send to N people** sends it to everyone who asked for SRCA's news, each with their own unsubscribe link. Once sending starts, the report's words can't be changed, so the report always shows what was sent. It needs a test sent after your last change, the **Send news** switch on in **Settings → Organization**, and a fresh code. The confirmation page names the exact number of people; you can send to the first few (for example 25) and the rest later. One report can be sent every 7 days. The list shows how many have been sent; sending carries on by itself if it is interrupted, and nobody gets it twice.
 
 Who gets it: only people who ticked "occasional news" on a website form, or whose spoken yes was recorded on their contact, at their own address, once each, and never anyone who stopped news.
 
@@ -153,7 +154,7 @@ Not ready yet? Choose **Save as draft** instead. A draft needs only the name, ki
 **Projects → Drafts** lists projects saved as drafts, with who saved each last and when. A draft is never on the website, the map, the totals, emails or the field app.
 
 - **Continue** opens it. Fill in what is missing and choose **Add project**: it becomes a normal project, and its check-ins start.
-- **Delete** removes a draft you don't need.
+- **Delete** (admins) moves a draft you don't need to **Recently deleted**.
 
 ### Deleting a project and Recently deleted
 
@@ -163,10 +164,10 @@ Not ready yet? Choose **Save as draft** instead. A draft needs only the name, ki
 
 - "Deleted for good on" a date: 30 days after it was deleted, it is removed for good automatically.
 - "Kept for the record: it has approved field entries": a project with approved entries is never removed automatically. An admin chooses **Delete for good** when SRCA no longer needs it.
-- **Restore** puts it back as it was: on the website and the map again if it was there before (if something is now missing for the website, the page says what), with its field team, check-ins, entries and stories.
+- **Restore** puts it back as it was: on the website and the map again if it was there before (if something is now missing for the website, the page says what), with its field team, check-ins, entries and stories; check-ins missed while it was deleted are added, and the message says how many. A deleted draft comes back as a draft.
 - **Delete for good** (a fresh code) removes it now and can't be undone. Consent records and the activity history are kept; photos used elsewhere on the website stay.
 
-**Select more** restores or deletes for good several at once. A deleted project's page opens read-only, with a link to restore it.
+**Select more** restores or deletes for good several at once. A deleted project's page opens read-only, with a link to restore it; its entries can't be approved until it is restored.
 
 ### Location and address
 
@@ -407,7 +408,7 @@ If someone forgets their password, choose **Send new invite** on their name: the
 
 ### Unlocking an account
 
-When someone is locked out after too many wrong codes or passwords, open them in **Team → People** and choose **Unlock now** (you are asked for a fresh code). They can try again straight away. A lock held by one of the website's other servers ends by itself within its lock time (at most 24 hours), and the page says so. If you didn't expect the lock, ask them whether it was them first: someone else may be guessing.
+When someone is locked out after too many wrong codes or passwords, open them in **Team → People**: **Unlock now** is offered while the account is locked (you are asked for a fresh code). They can try again straight away. A lock held by one of the website's other servers ends by itself within its lock time (at most 24 hours), and the page says so. If you didn't expect the lock, ask them whether it was them first: someone else may be guessing.
 
 ### Signing out a lost phone
 
@@ -427,7 +428,7 @@ When field staff use **Contact us** in the field app, their message arrives in *
 1. Choose anywhere on the message's row. It opens over the whole screen: who sent it, their phone, when, the message and any picture.
 2. **Reply by email**: type your answer and **Send reply**. It is signed with your name and the message becomes **Answered**. If you stop before sending, your words are kept as a draft (only you see it; the row shows **Draft**) and are there when you open the message again.
 3. For a forgotten password or a phone that can't sign in, choose **See** their name **in People** and send them a new invite there.
-4. **Mark as unread** puts the message back as unread for the whole team. **Pin** keeps it at the top for everyone (**Unpin** to undo). **Mark as answered** or **Mark as new** changes the status by hand.
+4. **Mark as unread** puts the message back as unread for the whole team and returns to the list. **Pin** keeps it at the top for everyone, with who pinned it (**Unpin** to undo). The number in the menu still counts messages not yet answered. **Mark as answered** or **Mark as new** changes the status by hand.
 5. **Close**, the Escape key or your browser's Back button returns to the list.
 
 ## Activity history
@@ -438,7 +439,7 @@ Everything staff and the system changed, newest first: website changes, projects
 
 - Choose an item to see what happened beside the list: a website change as **before** and **after** (with **Undo**), the reply that was sent, the entry that was approved, the invite that was sent.
 - **Undo** (website changes only) puts back what the website showed before that change and publishes it.
-- **Admins approving their own entries**: when an admin approves, decides a photo on, confirms the story of or corrects an entry they sent themselves, the row says "approved an entry they sent themselves". **Approved their own entry**, in the filters, lists only those.
+- **Admins approving their own entries**: when an admin approves, decides a photo on, confirms the story of or corrects an entry they sent themselves, the row says so ("approved an entry they sent themselves") with a **Their own entry** badge. In **More filters**, **What happened** → **Approved their own entry** lists only those.
 - Not everything is recorded: drafts before they are published (see a part's earlier versions), new messages from the website (see Inquiries), entries as they arrive (see To review), personal choices such as notifications and display, pins, unread marks and reply drafts in Field app help, and the emails sent.
 - Nobody can change or delete the activity history, here or anywhere else. Personal details of contacts are never copied into it.
 
@@ -446,7 +447,7 @@ Everything staff and the system changed, newest first: website changes, projects
 
 Where to find it: **Data**. How SRCA's work is going, in numbers.
 
-Choose a period at the top (**Last 30 days**, **Last 3 months**, **This year**, **All time**; it starts on the last 3 months), or **Custom range**: type the **From** and **To** days and choose **Show**. The cards show inquiries by week (by month for long periods) and by kind, where they came from, how fast the team replies, field entries per month (per week for short periods; approved and sent back), each field worker's entries with how many were on time and sent back, each project's progress, website page views and the most-viewed projects. Each card says how its numbers are counted, and **Show the numbers** gives the figures as a table. Each card compares with the same number of days before.
+Choose a period at the top (**Last 30 days**, **Last 3 months**, **This year**, **All time**; it starts on the last 3 months), or **Custom range**: type the **From** and **To** days (from 1 January 2025 to today) and choose **Show**. If a day can't be used, the page shows the last 3 months and says why. The cards show inquiries by week (by month for long periods) and by kind, where they came from, how fast the team replies, field entries per month (per week for short periods; approved and sent back), each field worker's entries with how many were on time and sent back, each project's progress, website page views and the most-viewed projects. Each card says how its numbers are counted, and **Show the numbers** gives the figures as a table. Each card compares with the same number of days before.
 
 **Indicators** lists every number SRCA tracks: its current figure, how much it changed in the period, the target set on projects, the date of its newest approved entry, whether it is on the website, and each project's figure (open an indicator to see them). Narrow the list by **project**, **area of work** or a word from its name. **Show removed** adds retired indicators. Only approved entries count.
 
@@ -481,8 +482,8 @@ The other screens come first: they are the everyday way to work. **Tables** list
 
 Where to find it: **Spending & traffic** (admins and View only accounts).
 
-- **Hosting cost this month (AWS)**: what SRCA's AWS account has spent so far this month, the estimate for the whole month, the budget alert line, and the cost by category (web servers, database, load balancer, file storage, email, monitoring, other). Open a category to see the AWS services and amounts in it. The figures are copied from AWS once a day.
-- **Cost by month**: the last six months. The monthly figures can be downloaded as a spreadsheet in **Data → Download a spreadsheet** (**hosting costs**).
+- **Hosting cost this month (AWS)**: what SRCA's AWS account has spent so far this month, the estimate for the whole month, the budget alert line, and the cost by category (web servers, database, load balancer, file storage, email, monitoring, other). Open a category under **By AWS service** to see the services and amounts in it. The figures are copied from AWS once a day.
+- **Cost by month**: the last six months. **Download hosting costs** (admins, once costs are copied) gives the monthly figures by service as a spreadsheet, the same file as **hosting costs** in **Data → Download a spreadsheet**.
 - The domain's DNS is on Cloudflare's free plan, so it costs nothing.
 - **Website page views, last 30 days** and **Most-viewed pages, last 30 days**. The website counts its own page views: no cookies and nothing about who visited. Search engines and signed-in staff aren't counted, so the figures are approximate.
 - **Share buttons, last 30 days**, when counting is on: how many times each share button was used. Nothing about who used it is kept. <!-- verify at integration -->
@@ -511,9 +512,9 @@ Where to find it: **Settings**. Tabs: **Your account**, **Notifications**, **Dis
 Admins only.
 
 - **Team inbox**: the address that team alerts go to (new inquiries, field app help messages and university applications), contact@solomonriseandcare.org. Each person also chooses their own in Notifications. Leave it empty for no team inbox.
-- **Send an automatic reply when someone fills in a form**, and **Reply to every inquiry within** a number of working days (1 to 30). Messages waiting longer are marked Late.
-- **Send news (quarterly reports)** and **Send project updates**: both start off. Turn them on only once the contact@ mailbox works and a real test email has arrived properly; until then nothing is sent, and the screens say why.
-- **AI drafting**: shows **Draft with AI** on quarterly reports. Turn it on only once the website's privacy page says that drafts are written with Anthropic's Claude.
+- **Replies to forms**: **Send an automatic reply when someone fills in a form**, and **Reply to every inquiry within** a number of working days (1 to 30). Messages waiting longer are marked Late.
+- **Sending news, updates and AI drafting**: **Send news (quarterly reports)** and **Send project updates** both start off. Turn them on only once the contact@ mailbox works and a real test email has arrived properly; until then nothing is sent, and the screens say why.
+- **AI drafting** (in the same card): shows **Draft with AI** on quarterly reports. Turn it on only once the website's privacy page says that drafts are written with Anthropic's Claude.
 - The email signature is in **Inquiries → Automatic emails**. The Give online link is on the **Donate** page, in **Website**.
 - Times in the admin are Solomon Islands time, and working days are Monday to Friday, not counting Solomon Islands public holidays. Example data is off and nothing waits for approval. These are not settings.
 

@@ -158,7 +158,7 @@ Costs outside AWS, as recorded in `docs/infrastructure.md`:
 | Google Play Console | US$25 once | Only if SRCA publishes the Android app on Google Play. The demo uses a sideloaded APK instead (2026-12-01). Moving the app to an organisation account later means a second US$25 registration |
 | Domain registration: `solomonriseandcare.org` and `solomonriseandcareassociation.org` | [TEAM RESEARCH: registrar, yearly renewal price of each domain, renewal dates] | |
 | Cloudflare | [TEAM RESEARCH: the zone's plan and its price. The AWS figures above assume the free plan for DNS; confirm that the placeholder Worker and the `field` redirect rule are within it] | |
-| AI features | None: deferred | `docs/AI_PLAN.md` gives the formula for their cost |
+| Claude API (Anthropic), for quarterly report drafts | About US$0.05 to US$0.20 a draft (US$4 per million input tokens, US$20 per million output tokens, `claude-opus-5-5`); at most 3 drafts a day and 30 a month (`AI_DAILY_DRAFTS`, `AI_MONTHLY_DRAFTS`), so a few US dollars a month at most, usually cents a quarter | Prepaid credit with auto-reload off (suggested US$10) and a monthly spend limit, set by Julian in the Claude Console, are the hard cap; every call's tokens are in `ai_requests`. Nothing is spent while the key is unset (DECISIONS §124, §135; `docs/AI_PLAN.md`). Triage and draft replies stay deferred |
 
 **Total per month,** AWS plus Google Workspace: about **US$68 to US$112** (US$68 to
 US$105 with Google for Nonprofits), plus the domains and Cloudflare once the team has

@@ -264,7 +264,7 @@ What the removed screens did, and where that work is done now.
 | Needs review → Also needs attention: sections that need SRCA content | The Website editor's **Needs SRCA content** marks on each page |
 | CRM records → Replies panel: replies overdue, not answered yet | Inquiries → Messages, **Late** and **New** |
 | CRM records → Replies panel: how fast we answer (the IS 403 key metric) | The Dashboard's **Key figures** (the median over the last 30 days and the share within 5 working days); Data → **How fast the team replies** shows the average for any period |
-| CRM records list, record page, owner, contacts, partner listing | Inquiries → Contacts (several emails and phones, Make main, merge); owners retired; partners are a list on About (Website) |
+| CRM records list, record page, owner, contacts, partner listing | Inquiries → Contacts (several emails and phones, Make main; merge removed in the final polish, §108); owners retired; partners are a list on About (Website) |
 | CRM CSV exports | Data → **Download a spreadsheet** |
 | The 08:00 daily digest | The **weekly summary**, Mondays 08:00 staff time (`STAFF_TZ`, Solomon Islands time in production) |
 | People & consent: list, add from a paper form | Consents are recorded on review cards and stories (**+ Record new consent**) |
