@@ -27,7 +27,7 @@ import { randomBytes } from 'node:crypto';
 import { test, expect } from '@playwright/test';
 import { signIn, testUser } from './helpers/auth.js';
 import { query, closeDb } from './helpers/db.js';
-import { openFieldApp, readStore } from './helpers/field.js';
+import { openFieldApp, readStore, revealTask } from './helpers/field.js';
 import { addCheckin, addToFieldTeam, approveEntry, createProject, planCard, staffSession } from './helpers/admin.js';
 import { addDays, projectCard, projectCardsPath, readProgress } from './helpers/site.js';
 import { postAndSend, takePhoto } from './helpers/field-post.js';
@@ -117,15 +117,18 @@ test('a school check-in plan set in the admin reaches the phone, and its approva
       // Home: "Monthly photo and attendance (project)" with 📷 ×1 · 🔢 Attendance.
       const row = page.locator(`#screen-home [data-testid="next-update"][data-checkin-id="${checkinId}"]`);
       await expect(row).toHaveAttribute('data-mark', 'todo');
-      await expect(row).toContainText(`${RULE_NAME} (${projectName})`);
-      await expect(row).toContainText('📷 ×1');
+      await expect(row).toContainText(RULE_NAME);
+      await expect(row).toContainText(projectName);
+      await expect(row).toContainText('Take 1 photo');
       await expect(row).toContainText('Attendance');
 
       await page.getByTestId('tab-projects').click();
-      const bar = page.locator(`#screen-projects [data-testid="project-row"][data-project-id="${project.id}"] [role="progressbar"]`);
-      await expect(bar).toHaveAttribute('aria-valuenow', '0');
+      const projectRow = page.locator(`#screen-projects [data-testid="project-row"][data-project-id="${project.id}"]`);
+      await expect(projectRow.getByRole('progressbar')).toHaveCount(0);
+      await expect(projectRow.getByTestId('task-count')).toContainText('task');
 
       await page.getByTestId('tab-home').click();
+      await revealTask(page, row);
       await row.click();
       const screen = page.locator('#screen-project');
       await expect(screen.getByTestId('project-title')).toHaveText(projectName);
@@ -211,7 +214,8 @@ test('a school check-in plan set in the admin reaches the phone, and its approva
       const row = page.locator(`#screen-home [data-testid="next-update"][data-checkin-id="${checkinId}"]`);
       await expect(row).toHaveAttribute('data-mark', 'done', { timeout: 30_000 });
       await page.getByTestId('tab-projects').click();
-      await expect(page.locator(`#screen-projects [data-testid="project-row"][data-project-id="${project.id}"] [role="progressbar"]`)).toHaveAttribute('aria-valuenow', String(approvedPct));
+      await page.locator(`#screen-projects [data-testid="project-row"][data-project-id="${project.id}"]`).click();
+      await expect(page.locator(`[data-testid="checkin"][data-checkin-id="${checkinId}"]`)).toHaveAttribute('data-mark', 'done');
     });
   } finally {
     await admin.close();

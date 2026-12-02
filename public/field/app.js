@@ -28,6 +28,7 @@ import { drawMiniMap, distanceKm } from './minimap.js';
 import { t } from './strings.js';
 import { h, fill, $, toast, openSheet, ask, blobUrl, releaseBlob, formatSize, formatTime, formatDay, weekday, todayISO, daysBetween, waitText } from './ui.js';
 import { APP_VERSION } from './version.js';
+import { TASK_GROUPS, taskGroup, taskTitle, draftKey, taskProgress, recentProjects } from './tasks.js';
 
 const LOGIN_URL = '/login?next=%2Ffield%2F';
 const TIMER_MS = 2 * 60 * 1000; // §10.7 rule 1: every 2 minutes while something waits
@@ -63,6 +64,9 @@ const state = {
   search: '',
   preparingPhoto: false,
   problems: [],
+  drafts: [],
+  projectVisits: {},
+  taskGroupsOpen: {},
 };
 
 const metricDef = (id) => state.boot.metricDefinitions.find((m) => String(m.id) === String(id));
@@ -83,7 +87,7 @@ function applyStrings() {
 // Loading state from the phone
 
 async function load() {
-  const m = await meta.getMany(['user', 'authState', 'bootstrap', 'wifiOnly', 'lastSyncedAt', 'nextRetryAt']);
+  const m = await meta.getMany(['user', 'authState', 'bootstrap', 'wifiOnly', 'lastSyncedAt', 'nextRetryAt', 'projectVisits']);
   state.user = m.user ?? null;
   state.authState = m.authState ?? 'ok';
   if (m.bootstrap) state.boot = { ...state.boot, ...m.bootstrap, settings: { ...state.boot.settings, ...m.bootstrap.settings } };
@@ -91,12 +95,14 @@ async function load() {
   state.lastSyncedAt = m.lastSyncedAt ?? 0;
   state.nextRetryAt = m.nextRetryAt ?? 0;
   if (!state.user) {
-    Object.assign(state, { projects: [], history: [], outbox: { reports: [], photos: [] } });
+    Object.assign(state, { projects: [], history: [], drafts: [], projectVisits: {}, outbox: { reports: [], photos: [] } });
     state.summary = await queueSummary(null);
     return;
   }
-  const [projects, history, outbox, summary] = await Promise.all([getAll(S.projects), getAll(S.history), outboxFor(state.user.id), queueSummary(state.user.id)]);
-  state.projects = projects.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  const [projects, history, drafts, outbox, summary] = await Promise.all([getAll(S.projects), getAll(S.history), getAll(S.drafts), outboxFor(state.user.id), queueSummary(state.user.id)]);
+  state.projectVisits = m.projectVisits?.userId === state.user.id ? m.projectVisits.projects : {};
+  state.projects = recentProjects(projects, state.projectVisits);
+  state.drafts = drafts.filter((d) => d.userId === state.user.id);
   state.history = history.filter((x) => x.userId === state.user.id);
   state.outbox = outbox;
   state.summary = summary;
@@ -118,7 +124,7 @@ function reload() {
     }
     // A new person, or a project that only now arrived (the first bootstrap after
     // sign-in), needs the project screen built rather than refreshed.
-    if (state.route.name === 'project' && (before !== state.user?.id || (!$('#p-progress') && projectById(state.route.projectId)))) {
+    if (state.route.name === 'project' && (before !== state.user?.id || (!$('#project-content') && projectById(state.route.projectId)))) {
       await openProjectDraft();
       renderProject();
     }
@@ -204,7 +210,7 @@ function upcomingCheckins(project) {
 function nextOf(project) {
   const cov = localCoverage();
   const c = upcomingCheckins(project).find((x) => checkinMark(x, cov) === 'todo');
-  if (c) return t('projects.next', { name: c.name, due: dueChip(c).text });
+  if (c) return t('projects.next', { name: taskTitle(c), due: dueChip(c).text });
   // The bootstrap's nextDue is the earliest open check-in even beyond the window
   // (§11.2), so a monthly or yearly plan still says when it is next due. One this
   // person has already posted isn't "next".
@@ -242,35 +248,63 @@ function areaLine(area) {
   return h('span', { class: 'area' }, icon('pin'), h('span', { class: 'sr-only', text: t('project.area', { area: '' }).trim() + ' ' }), area || '');
 }
 
-function progressBar(progress) {
-  if (!progress) return null;
-  // No percentage means nothing done, sent or overdue in the last 12 months (§5.3),
-  // not 0 %: an empty bar would tell field staff the project is badly behind. The
-  // on-schedule wording avoids "nothing due", which a "Next: … Due since Fri" line
-  // right below it can contradict (a check-in still inside its window isn't counted).
-  if (progress.pct == null) {
-    return h('div', { class: 'progress progress--none', data: { testid: 'progress', pct: 'none' } }, h('span', { class: 'progress__label', text: t(progress.kind === 'completion' ? 'progress.noneCompletion' : 'progress.noneOnSchedule') }));
-  }
-  const clamp = (n) => Math.max(0, Math.min(100, Math.round(Number(n) || 0)));
-  const pct = clamp(progress.pct);
-  const withSubmitted = Math.max(pct, clamp(progress.pctWithSubmitted ?? pct));
-  const label = progress.kind === 'completion' ? t('progress.completion', { pct }) : t('progress.onSchedule', { pct });
-  const done = h('span', { class: 'bar__done' });
-  const waiting = h('span', { class: 'bar__waiting' });
-  done.style.width = `${pct}%`;
-  waiting.style.width = `${withSubmitted - pct}%`;
-  return h(
-    'div',
-    { class: 'progress', data: { testid: 'progress' } },
-    h('div', { class: 'bar', role: 'progressbar', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct, 'aria-valuetext': withSubmitted > pct ? t('progress.aria', { label, waiting: withSubmitted - pct }) : label }, done, waiting),
-    h('span', { class: 'progress__label', 'aria-hidden': 'true', text: label }),
-  );
+function pendingTaskCount(p) {
+  const cov = localCoverage();
+  return upcomingCheckins(p).filter((c) => checkinMark(c, cov) === 'todo').length;
+}
+
+function taskCount(p) {
+  const count = pendingTaskCount(p);
+  return h('span', { class: ['task-count', !count && 'task-count--empty'], data: { testid: 'task-count', count }, text: t(count ? 'task.count' : 'task.none', { count }) });
+}
+
+function taskDraft(p, c) {
+  const key = draftKey(state.user.id, p.id, c.id);
+  return state.draft?.key === key ? state.draft : state.drafts.find((d) => d.key === key);
+}
+
+function stepLabel(step) {
+  if (step.kind === 'photos') return t('task.photoStep', { count: step.total });
+  if (step.kind === 'number') return t('task.numberStep', { label: step.label });
+  return t(step.kind === 'note' ? 'task.noteStep' : 'task.visitStep');
+}
+
+function taskProgressView(c, draft) {
+  const { done, total, pct, steps } = taskProgress(c, draft, state.boot.metricDefinitions);
+  const label = t('task.progress', { done, total });
+  const bar = h('span', { class: 'bar__done' });
+  bar.style.width = `${pct}%`;
+  return h('div', { class: 'task-progress', data: { testid: 'task-progress', checkinId: c.id } },
+    h('div', { class: 'progress' }, h('div', { class: 'bar', role: 'progressbar', 'aria-label': taskTitle(c), 'aria-valuemin': 0, 'aria-valuemax': total, 'aria-valuenow': done, 'aria-valuetext': label }, bar), h('span', { class: 'progress__label', text: label })),
+    h('ul', { class: 'task-steps' }, steps.map((s) => h('li', { class: ['task-step', s.done === s.total && 'is-ready'] },
+      reqMark(s.done === s.total), h('span', { text: stepLabel(s) }), s.kind === 'photos' ? h('span', { class: 'small', text: `${s.done}/${s.total}` }) : null))),
+    done === total ? h('p', { class: 'small task-ready', text: t('task.ready') }) : null);
+}
+
+function groupedTasks(items, row, { approved = true } = {}) {
+  const cov = localCoverage();
+  return TASK_GROUPS.filter((g) => approved || g !== 'done').flatMap((group) => {
+    const own = items.filter(({ c }) => taskGroup(c, checkinMark(c, cov)) === group)
+      .sort((a, b) => String(a.c.dueDate).localeCompare(String(b.c.dueDate)) || String(a.c.id).localeCompare(String(b.c.id)));
+    if (!own.length) return [];
+    const late = group.startsWith('late');
+    const key = `${state.route.name}:${state.route.projectId ?? ''}:${group}`;
+    return [h('details', {
+      class: ['task-group', late && 'task-group--late'],
+      open: state.taskGroupsOpen[key] ?? !late,
+      data: { taskGroup: group },
+      on: { toggle: (e) => { state.taskGroupsOpen[key] = e.currentTarget.open; } },
+    }, h('summary', { class: 'task-group__summary' },
+      h('h3', { class: 'task-group__title', text: t(`task.group.${group}`) }),
+      h('span', { class: 'task-group__count', text: t('task.groupCount', { count: own.length }) })),
+    h('ul', { class: 'list' }, own.map(row)))];
+  });
 }
 
 function reqIcons(c) {
   const parts = [];
-  if (c.photosRequired > 0) parts.push(t('req.photoIcon', { count: c.photosRequired }));
-  for (const id of c.metricIds ?? []) parts.push(t('req.numberIcon', { label: metricDef(id)?.label ?? '' }));
+  if (c.photosRequired > 0) parts.push(t('task.photoStep', { count: c.photosRequired }));
+  for (const id of c.metricIds ?? []) parts.push(t('task.numberStep', { label: metricDef(id)?.label ?? '' }));
   if (c.reportRequired) parts.push(t('req.reportIcon'));
   return parts.length ? h('span', { class: 'reqs-inline', text: parts.join(' · ') }) : null;
 }
@@ -402,7 +436,9 @@ function screenKey(extra) {
   const cov = localCoverage();
   return JSON.stringify([
     state.user?.firstName,
-    state.projects.map((p) => [p.id, p.name, p.area, p.coverThumbUrl, Boolean(p.coverThumb), p.progress, p.nextDue, (p.checkins ?? []).map((c) => [c.id, c.state, c.dueDate])]),
+    state.projects.map((p) => [p.id, p.name, p.area, p.coverThumbUrl, Boolean(p.coverThumb), p.nextDue, p.checkins]),
+    state.boot.metricDefinitions,
+    state.projectVisits,
     [...cov.waiting],
     [...cov.done],
     state.outbox.reports.map((r) => r.id),
@@ -425,13 +461,14 @@ function renderHome() {
     h(
       'li',
       {},
-      h('a', { class: 'row row--project', href: `#project/${encodeURIComponent(p.id)}`, data: { testid: 'home-project', projectId: p.id } }, h('span', { class: 'row__main' }, h('span', { class: 'row__title', text: p.name }), areaLine(p.area)), thumb(p.coverThumb, `cover:${p.id}:${p.coverThumbUrl}`)),
+      h('a', { class: 'row row--project', href: `#project/${encodeURIComponent(p.id)}`, data: { testid: 'home-project', projectId: p.id } }, h('span', { class: 'row__main' }, h('span', { class: 'row__title', text: p.name }), areaLine(p.area), taskCount(p)), thumb(p.coverThumb, `cover:${p.id}:${p.coverThumbUrl}`)),
     ),
   );
   const projects = h(
     'details',
     { class: 'card', open: state.projectsOpen, data: { testid: 'your-projects' }, on: { toggle: (e) => (state.projectsOpen = e.currentTarget.open) } },
     h('summary', { class: 'card__summary' }, h('h2', { class: 'card__title', text: t('home.yourProjects') })),
+    h('p', { class: 'muted small', text: t('home.projectOrder') }),
     // Before the first sync "no projects" would be wrong: they simply haven't arrived.
     state.projects.length ? h('ul', { class: 'list' }, projectRows) : h('p', { class: 'muted', text: t(state.lastSyncedAt ? 'home.noProjects' : 'app.opening') }),
   );
@@ -439,7 +476,7 @@ function renderHome() {
   const due = state.projects
     .flatMap((p) => upcomingCheckins(p).map((c) => ({ c, p })))
     .sort((a, b) => (a.c.state === 'overdue' ? 0 : 1) - (b.c.state === 'overdue' ? 0 : 1) || (a.c.dueDate < b.c.dueDate ? -1 : a.c.dueDate > b.c.dueDate ? 1 : 0));
-  const dueRows = due.map(({ c, p }) => {
+  const dueRow = ({ c, p }) => {
     const mark = checkinMark(c, cov);
     const chip = dueChip(c, mark);
     return h(
@@ -449,12 +486,11 @@ function renderHome() {
         'a',
         { class: 'row row--checkin', href: `#project/${encodeURIComponent(p.id)}/checkin/${encodeURIComponent(c.id)}`, data: { testid: 'next-update', checkinId: c.id, mark } },
         markBox(mark),
-        h('span', { class: 'row__main' }, h('span', { class: 'row__title', text: t('checkin.inProject', { checkin: c.name, project: p.name }) }), reqIcons(c)),
+        h('span', { class: 'row__main' }, h('span', { class: 'row__title', text: taskTitle(c) }), h('span', { text: p.name }), h('span', { class: 'muted small', text: t('task.planName', { name: c.name }) }), reqIcons(c)),
         h('span', { class: 'row__side' }, h('span', { class: `due due--${chip.tone}`, text: chip.text }), markLabel(mark)),
       ),
     );
-  });
-  dueRows.push(h('li', {}, h('button', { type: 'button', class: 'row row--more', data: { testid: 'something-else' }, on: { click: openPicker } }, t('home.somethingElse'))));
+  };
 
   const notices = [];
   if (state.storage !== 'ok') notices.push(h('p', { class: `notice notice--${state.storage}`, role: 'alert', data: { testid: 'storage-notice' }, text: t(state.storage === 'full' ? 'storage.full' : 'storage.low') }));
@@ -473,7 +509,9 @@ function renderHome() {
     h('h1', { class: 'screen-title', tabindex: '-1', data: { testid: 'welcome' }, text: name ? t('home.title', { name }) : t('home.titleNoName') }),
     notices,
     projects,
-    h('section', { class: 'card', 'aria-labelledby': 'next-updates-title' }, h('h2', { id: 'next-updates-title', class: 'card__title', text: t('home.nextUpdates') }), due.length ? null : h('p', { class: 'muted', text: t('home.nothingDue', { days: settings().upcomingDays }) }), h('ul', { class: 'list', data: { testid: 'next-updates' } }, dueRows)),
+    h('section', { class: 'card', 'aria-labelledby': 'next-updates-title' }, h('h2', { id: 'next-updates-title', class: 'card__title', text: t('home.nextUpdates') }), due.some(({ c }) => checkinMark(c, cov) === 'todo') ? null : h('p', { class: 'muted', text: t('home.nothingDue', { days: settings().upcomingDays }) }),
+      h('div', { data: { testid: 'next-updates' } }, groupedTasks(due, dueRow)),
+      h('button', { type: 'button', class: 'row row--more', data: { testid: 'something-else' }, on: { click: openPicker } }, t('home.somethingElse'))),
     h(
       'div',
       { class: 'card card--settings' },
@@ -531,7 +569,7 @@ function projectList() {
         h(
           'a',
           { class: 'row row--project row--tall', href: `#project/${encodeURIComponent(p.id)}`, data: { testid: 'project-row', projectId: p.id } },
-          h('span', { class: 'row__main' }, h('span', { class: 'row__title', text: p.name }), areaLine(p.area), progressBar(p.progress), h('span', { class: 'row__next', text: nextOf(p) })),
+          h('span', { class: 'row__main' }, h('span', { class: 'row__title', text: p.name }), areaLine(p.area), taskCount(p), h('span', { class: 'row__next', text: nextOf(p) })),
           thumb(p.coverThumb, `cover:${p.id}:${p.coverThumbUrl}`),
         ),
       ),
@@ -558,10 +596,10 @@ function renderProjects() {
 // ---------------------------------------------------------------------------------
 // Drafts (the post being written)
 
-function emptyDraft(projectId) {
+function emptyDraft(projectId, checkinId = state.route.checkinId) {
   const p = projectById(projectId);
   return {
-    key: `${state.user.id}:${projectId}`,
+    key: draftKey(state.user.id, projectId, checkinId),
     userId: state.user.id,
     projectId: p ? p.id : projectId,
     entryType: 'visit',
@@ -605,7 +643,11 @@ let pendingWrite = null;
 function saveDraft({ now = false, draft = state.draft } = {}) {
   const d = draft;
   if (!d) return Promise.resolve();
-  const write = () => (draftHasContent(d) ? tx(S.drafts, 'readwrite', (s) => s[S.drafts].put(d)) : del(S.drafts, d.key));
+  const write = async () => {
+    await (draftHasContent(d) ? tx(S.drafts, 'readwrite', (s) => s[S.drafts].put(d)) : del(S.drafts, d.key));
+    state.drafts = state.drafts.filter((x) => x.key !== d.key);
+    if (draftHasContent(d)) state.drafts.push(d);
+  };
   if (now) return write();
   clearTimeout(saveTimer);
   pendingWrite = write;
@@ -625,13 +667,17 @@ function flushDraft() {
 
 async function openProjectDraft() {
   if (!state.user || state.route.name !== 'project') return;
-  const key = `${state.user.id}:${state.route.projectId}`;
+  if (!state.route.checkinId && !state.route.update) {
+    state.draft = null;
+    return;
+  }
+  const key = draftKey(state.user.id, state.route.projectId, state.route.checkinId);
   if (state.draft?.key !== key) state.draft = (await get(S.drafts, key)) ?? emptyDraft(state.route.projectId);
   const p = projectById(state.route.projectId);
   const cid = state.route.checkinId;
   if (p && cid) {
     const c = knownCheckins(p).find((x) => String(x.id) === String(cid));
-    if (c && !state.draft.checkinIds.some((x) => String(x) === String(c.id))) {
+    if (c && checkinMark(c) === 'todo' && !state.draft.checkinIds.some((x) => String(x) === String(c.id))) {
       state.draft.checkinIds.push(c.id);
       if (!state.draft.typeChosen && ENTRY_TYPES.includes(c.entryType)) state.draft.entryType = c.entryType;
       saveDraft();
@@ -701,19 +747,32 @@ function missingFor(c) {
 function renderProject() {
   const root = $('#screen-project');
   const p = projectById(state.route.projectId);
+  if (p && !state.route.checkinId && !state.route.update && !state.draft?.revision) return renderProjectTasks(p);
   if (!p || !state.draft) {
     fill(root, h('h1', { class: 'screen-title', tabindex: '-1', text: t('project.missing') }), h('a', { class: 'btn', href: '#home', text: t('project.toHome') }));
     return;
   }
-  const photoBtn = h('button', { type: 'button', class: 'btn btn--action', id: 'add-photo', data: { testid: 'add-photo' }, on: { click: addPhoto } }, icon('camera'), h('span', { id: 'add-photo-label', text: t('project.addPhoto') }));
+  const task = knownCheckins(p).find((c) => String(c.id) === String(state.route.checkinId));
+  if (state.route.checkinId && (!task || (checkinMark(task) !== 'todo' && !state.draft.revision))) {
+    fill(root, h('div', { id: 'project-content' },
+      h('a', { class: 'btn', href: `#project/${encodeURIComponent(p.id)}`, text: t('task.back') }),
+      h('h1', { class: 'screen-title', tabindex: '-1', data: { testid: 'project-title' }, text: p.name }),
+      h('p', { class: 'notice', text: t(task ? 'task.sent' : 'task.missing') }),
+      task ? h('ul', { class: 'list' }, taskCard(p, task)) : null,
+      h('div', { id: 'p-problems', data: { testid: 'post-problems' } }),
+      h('section', { class: 'card' }, h('h2', { id: 'recent-title', class: 'card__title', text: t('recent.title') }), h('ul', { id: 'p-posts', class: 'list', data: { testid: 'recent-posts' } }))));
+    renderPosts();
+    return;
+  }
+  const photoBtn = h('button', { type: 'button', class: 'btn btn--action', id: 'add-photo', data: { testid: 'add-photo', photoAction: true }, on: { click: addPhoto } }, icon('camera'), h('span', { id: 'add-photo-label', data: { photoActionLabel: true }, text: t('project.addPhoto') }));
   const writeBtn = h('button', { type: 'button', class: 'btn btn--action', data: { testid: 'write' }, on: { click: () => openWrite() } }, icon('pencil'), h('span', { text: t('project.write') }));
 
   fill(
     root,
+    h('span', { id: 'project-content', hidden: true }),
+    h('a', { class: 'btn btn--small task-back', href: `#project/${encodeURIComponent(p.id)}`, text: t('task.back') }),
     h('div', { class: 'p-head' }, h('h1', { class: 'screen-title', tabindex: '-1', data: { testid: 'project-title' }, text: p.name }), h('div', { class: 'p-head__actions' }, photoBtn, writeBtn)),
-    h('figure', { class: 'minimap' }, h('canvas', { id: 'minimap', class: 'minimap__canvas', role: 'img', 'aria-label': t('map.label') }), h('figcaption', { id: 'distance', class: 'minimap__caption', data: { testid: 'distance' } })),
-    h('div', { id: 'p-progress' }),
-    h('section', { class: 'card', 'aria-labelledby': 'nextup-title' }, h('h2', { id: 'nextup-title', class: 'card__title', text: t('project.nextUp') }), h('ul', { id: 'p-checkins', class: 'list list--checkins', data: { testid: 'next-up' } })),
+    h('section', { class: 'card', 'aria-labelledby': 'nextup-title' }, h('h2', { id: 'nextup-title', class: 'card__title', text: t(task ? 'task.projectHeading' : 'project.nextUp') }), h('ul', { id: 'p-checkins', class: 'list list--checkins', data: { testid: 'next-up' } })),
     h('fieldset', { class: 'types', data: { testid: 'entry-types' } }, h('legend', { class: 'types__legend', text: t('project.entryType') }), h('div', { class: 'types__chips', id: 'p-types' }), h('p', { class: 'muted small', text: t('project.pillar', { name: pillarName(p) }) })),
     h('div', { id: 'p-numbers' }),
     h('section', { class: 'card draft', 'aria-labelledby': 'draft-title', data: { testid: 'draft' } }, h('h2', { id: 'draft-title', class: 'card__title', text: t('draft.title') }), h('div', { id: 'p-draft' })),
@@ -730,14 +789,61 @@ function renderProject() {
   refreshProject();
 }
 
+function taskCard(p, c) {
+  const mark = checkinMark(c);
+  const chip = dueChip(c, mark);
+  const draft = taskDraft(p, c);
+  return h('li', { class: 'task-card', data: { testid: 'checkin', checkinId: c.id, mark } },
+    h('div', { class: 'task-card__heading' }, h('h3', { text: taskTitle(c) }), h('span', { class: `due due--${chip.tone}`, text: chip.text })),
+    h('p', { class: 'muted small', text: t('task.planName', { name: c.name }) }),
+    mark === 'todo' ? taskProgressView(c, draft) : h('p', { class: 'mark__label', text: t(`checkin.${mark}`) }),
+    mark === 'todo' ? h('a', { class: 'btn btn--primary', href: `#project/${encodeURIComponent(p.id)}/checkin/${encodeURIComponent(c.id)}`, data: { testid: 'open-task', checkinId: c.id }, text: t(draftHasContent(draft) ? 'task.continue' : 'task.open') }) : null);
+}
+
+function renderProjectTasks(p) {
+  const root = $('#screen-project');
+  fill(root,
+    h('div', { id: 'project-content' },
+      h('h1', { class: 'screen-title', tabindex: '-1', data: { testid: 'project-title' }, text: p.name }), areaLine(p.area),
+      h('p', { text: t('task.choose') }),
+      h('h2', { class: 'card__title', text: t('task.projectHeading') }),
+      h('div', { id: 'project-tasks', data: { testid: 'project-tasks' } }),
+      h('a', { class: 'btn task-other', href: `#project/${encodeURIComponent(p.id)}/update`, data: { testid: 'new-update' }, text: t('task.other') }),
+      h('figure', { class: 'minimap' }, h('canvas', { id: 'minimap', class: 'minimap__canvas', role: 'img', 'aria-label': t('map.label') }), h('figcaption', { id: 'distance', class: 'minimap__caption', data: { testid: 'distance' } })),
+      h('section', { class: 'card' }, h('h2', { id: 'recent-title', class: 'card__title', text: t('recent.title') }), h('ul', { id: 'p-posts', class: 'list', data: { testid: 'recent-posts' } }))));
+  renderTaskCards(p);
+  renderPosts();
+  drawMap();
+}
+
+function renderTaskCards(p) {
+  const box = $('#project-tasks');
+  if (!box) return;
+  const items = upcomingCheckins(p).map((c) => ({ p, c }));
+  fill(box, items.length ? groupedTasks(items, ({ c }) => taskCard(p, c)) : h('p', { class: 'muted', text: t('project.nothingDue') }));
+}
+
 /** Redraw what sync can change without touching anything the person is typing in. */
 const drawnParts = { checkins: null, posts: null };
 function refreshProject() {
   const p = projectById(state.route.projectId);
-  if (!$('#p-progress')) return;
+  if (!$('#project-content')) return;
+  if ($('#project-tasks')) {
+    if (!p) return renderProject();
+    const key = screenKey(state.drafts.map((d) => [d.key, d.note, d.metrics, d.photos.map((ph) => [ph.id, ph.peopleInPhoto])]));
+    if (drawnParts.checkins !== key) {
+      drawnParts.checkins = key;
+      renderTaskCards(p);
+      renderPosts();
+    }
+    return;
+  }
+  if (!$('#p-checkins')) {
+    renderPosts();
+    return;
+  }
   // Unassigned while open: say so instead of showing a project that can't take posts.
   if (!p || !state.draft) return renderProject();
-  fill($('#p-progress'), progressBar(p.progress));
   // Like the list screens, these redraw only when what they show changed, so a burst
   // of sync events doesn't steal focus from a checkbox or a "Fix and resend" button.
   const key = screenKey([p.id, state.draft.checkinIds]);
@@ -806,8 +912,11 @@ function renderCheckins() {
   const cov = localCoverage();
   const ticked = new Set(d.checkinIds.map(String));
   const shownMetrics = new Set();
-  const items = upcomingCheckins(p);
-  // Ticked check-ins that fell out of the window (posted from a Home link yesterday) stay visible.
+  const items = state.route.checkinId
+    ? knownCheckins(p).filter((c) => String(c.id) === String(state.route.checkinId))
+    : [];
+  // Existing project drafts may cover more than one task. Keep their evidence and
+  // requirements visible when resumed through "Add another update".
   const listed = new Set(items.map((c) => String(c.id)));
   for (const c of tickedCheckins(p)) if (!listed.has(String(c.id))) items.push(c);
 
@@ -835,9 +944,10 @@ function renderCheckins() {
       h(
         'div',
         { class: 'checkin__row' },
-        h('input', { type: 'checkbox', id, class: 'checkin__box', checked: on, disabled: mark === 'done', data: { testid: `tick-${c.id}` }, on: { change: (e) => toggleCheckin(c, e.currentTarget.checked) } }),
-        h('label', { for: id, class: 'checkin__label' }, h('span', { class: 'row__title', text: c.name }), h('span', { class: 'checkin__meta' }, h('span', { class: `due due--${chip.tone}`, text: chip.text }), mark !== 'todo' ? [markBox(mark), markLabel(mark)] : null)),
+        h('input', { type: 'checkbox', id, class: 'checkin__box', checked: on, disabled: Boolean(state.route.checkinId) || mark !== 'todo', data: { testid: `tick-${c.id}` }, on: { change: (e) => toggleCheckin(c, e.currentTarget.checked) } }),
+        h('label', { for: id, class: 'checkin__label' }, h('span', { class: 'row__title', text: taskTitle(c) }), h('span', { class: 'muted small', text: t('task.planName', { name: c.name }) }), h('span', { class: 'checkin__meta' }, h('span', { class: `due due--${chip.tone}`, text: chip.text }), mark !== 'todo' ? [markBox(mark), markLabel(mark)] : null)),
       ),
+      on ? h('div', { data: { taskProgressFor: c.id } }) : null,
       reqs.length ? h('ul', { class: 'reqs' }, reqs) : null,
     );
   });
@@ -869,6 +979,10 @@ function toggleCheckin(c, on) {
 }
 
 function somethingElse() {
+  if (state.route.checkinId) {
+    location.hash = `project/${encodeURIComponent(state.route.projectId)}/update`;
+    return;
+  }
   const d = state.draft;
   d.checkinIds = [];
   if (!d.typeChosen) d.entryType = 'visit';
@@ -885,6 +999,10 @@ function updateMarks() {
   if (!d) return;
   const photos = d.photos.length + (d.revision?.photoIds?.length ?? 0);
   const p = projectById(d.projectId);
+  for (const box of document.querySelectorAll('[data-task-progress-for]')) {
+    const c = p && knownCheckins(p).find((x) => String(x.id) === box.dataset.taskProgressFor);
+    if (c) fill(box, taskProgressView(c, d));
+  }
   for (const li of document.querySelectorAll('#p-checkins [data-req]')) {
     const kind = li.dataset.req;
     if (kind === 'photos') {
@@ -959,6 +1077,7 @@ function renderDraft() {
   const d = state.draft;
   const story = d.entryType === 'story';
   const parts = [];
+  const content = [];
 
   if (d.revision) {
     parts.push(
@@ -973,7 +1092,7 @@ function renderDraft() {
 
   const thumbs = [...(d.revision?.thumbs ?? []).map((b) => ({ old: true, thumb: b })), ...d.photos.map((p) => ({ old: false, p }))];
   if (thumbs.length) {
-    parts.push(
+    content.push(
       h(
         'ul',
         { class: 'photos', 'aria-label': t('draft.photos'), data: { testid: 'draft-photos' } },
@@ -993,7 +1112,7 @@ function renderDraft() {
     );
   }
 
-  parts.push(
+  content.push(
     h(
       'div',
       { class: 'note', data: { testid: 'draft-note' } },
@@ -1004,6 +1123,16 @@ function renderDraft() {
         : null,
     ),
   );
+
+  parts.push(h('article', { class: 'update-card', 'aria-label': t('draft.cardLabel'), data: { testid: 'update-card' } },
+    content,
+    h('div', { class: 'update-card__actions' },
+      h('button', { type: 'button', class: 'btn btn--small', data: { testid: 'card-write' },
+        on: { click: () => openWrite() } }, icon('pencil'), t(d.note.trim() ? 'draft.editText' : 'project.write')),
+      h('button', { type: 'button', class: 'btn btn--small', disabled: state.preparingPhoto,
+        data: { testid: 'card-add-photo', photoAction: true }, on: { click: addPhoto } },
+        icon('camera'), h('span', { data: { photoActionLabel: true }, text: t(state.preparingPhoto ? 'photo.preparing' : 'project.addPhoto') }))),
+    h('p', { class: 'small muted update-card__hint', text: t('draft.cardHint') })));
 
   parts.push(h('p', { id: 'p-location', class: 'location', data: { testid: 'location' } }));
 
@@ -1041,6 +1170,14 @@ function renderLocation() {
   const g = state.gps;
   el.textContent = g.status === 'captured' ? t('location.saved', { m: Math.max(1, Math.round(g.accuracy)) }) : g.status === 'pending' || g.status === 'idle' ? t('location.finding') : t('location.none');
   el.dataset.status = g.status;
+}
+
+function showUpdateCard() {
+  requestAnimationFrame(() => {
+    const card = $('[data-testid="update-card"]');
+    card?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    card?.querySelector('[data-testid="card-write"]')?.focus({ preventScroll: true });
+  });
 }
 
 function renderProblems() {
@@ -1254,13 +1391,17 @@ async function checkStorage() {
   return state.storage;
 }
 
-async function addPhoto() {
+let cameraDraft = null;
+function addPhoto() {
   if (state.preparingPhoto) return;
-  if ((await checkStorage()) === 'full') {
+  if (state.storage === 'full') {
     toast(t('storage.full'));
     if (state.route.name === 'home') renderHome();
     return;
   }
+  // Keep the picker in the original tap's user activation. Waiting for
+  // storage.estimate() here makes mobile browsers silently refuse the picker.
+  cameraDraft = state.draft;
   $('#camera').click();
 }
 
@@ -1270,8 +1411,10 @@ async function onCameraChange(e) {
   input.value = '';
   if (!file) return;
   if (file.size > MAX_INPUT_BYTES) return toast(t('photo.tooBig'));
-  const d = state.draft;
+  const d = cameraDraft ?? state.draft;
+  cameraDraft = null;
   if (!d) return;
+  if ((await checkStorage()) === 'full') return toast(t('storage.full'));
   setPreparing(true);
   try {
     const out = await preparePhoto(file, { maxPx: settings().photoMaxPx, quality: settings().photoQuality });
@@ -1299,11 +1442,12 @@ async function onCameraChange(e) {
 
 function setPreparing(on) {
   state.preparingPhoto = on;
-  const btn = $('#add-photo');
-  if (!btn) return;
-  btn.setAttribute('aria-busy', on ? 'true' : 'false');
-  btn.disabled = on;
-  $('#add-photo-label').textContent = t(on ? 'photo.preparing' : 'project.addPhoto');
+  for (const btn of document.querySelectorAll('[data-photo-action]')) {
+    btn.setAttribute('aria-busy', on ? 'true' : 'false');
+    btn.disabled = on;
+    const label = btn.querySelector('[data-photo-action-label]');
+    if (label) label.textContent = t(on ? 'photo.preparing' : 'project.addPhoto');
+  }
 }
 
 function removePhoto(id) {
@@ -1361,6 +1505,7 @@ function openConsent(target) {
     dialog.close();
     renderDraft();
     updateMarks();
+    if (photo) showUpdateCard();
   };
 
   const noPeople = () =>
@@ -1545,7 +1690,8 @@ function openWrite() {
   let saved = false;
   fill(
     dialog,
-    h('h2', { class: 'sheet__title', id: 'write-title', text: t(story ? 'write.storyTitle' : 'write.noteTitle') }),
+    h('h2', { class: 'sheet__title', id: 'write-title', text: t(d.note.trim() ? 'draft.editCard' : 'draft.writeCard') }),
+    h('p', { class: 'muted small', text: t('draft.cardHint') }),
     h('label', { for: 'write-text', class: 'field__label', text: t(story ? 'write.storyLabel' : 'write.noteLabel') }),
     area,
     count,
@@ -1579,6 +1725,7 @@ function openWrite() {
       if (!saved) return;
       renderDraft();
       updateMarks();
+      showUpdateCard();
       // A story asks for its subject's consent next, with the same per-person form (§10.3).
       askStoryConsentIfNeeded();
     },
@@ -1724,8 +1871,8 @@ async function savePost() {
 
 function parseRoute() {
   const hash = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
-  const m = /^project\/([^/]+)(?:\/checkin\/([^/]+))?$/.exec(hash);
-  if (m) return { name: 'project', projectId: m[1], checkinId: m[2] ?? null };
+  const m = /^project\/([^/]+)(?:\/checkin\/([^/]+)|\/(update))?$/.exec(hash);
+  if (m) return { name: 'project', projectId: m[1], checkinId: m[2] ?? null, update: Boolean(m[3]) };
   if (hash === 'projects') return { name: 'projects' };
   return { name: 'home' };
 }
@@ -1737,6 +1884,11 @@ async function route({ focus = true } = {}) {
   state.route = parseRoute();
   state.problems = [];
   if (state.route.name === 'project') {
+    if (prev.name !== 'project' || prev.projectId !== state.route.projectId) {
+      state.projectVisits[state.route.projectId] = Date.now();
+      await meta.set('projectVisits', { userId: state.user.id, projects: state.projectVisits });
+      state.projects = recentProjects(state.projects, state.projectVisits);
+    }
     await openProjectDraft();
     renderProject();
     if (prev.name !== 'project' || prev.projectId !== state.route.projectId) locate();

@@ -110,6 +110,8 @@ test('an approved field entry updates the project card and Our impact with its d
       await openFieldApp(page);
       const row = page.locator(`#screen-home [data-testid="next-update"][data-checkin-id="${checkinId}"]`);
       await expect(row).toHaveAttribute('data-mark', 'todo');
+      const collapsed = page.locator('details.task-group').filter({ has: row });
+      if (await collapsed.count() && await collapsed.getAttribute('open') === null) await collapsed.locator('summary').click();
       await row.click();
       const screen = page.locator('#screen-project');
       await expect(screen.getByTestId('project-title')).toHaveText(projectName);
