@@ -184,3 +184,29 @@ describe('icons and styles', () => {
     assert.match(css, /\.select-box \{[^}]*min-width: 2\.75rem;[^}]*min-height: 2\.75rem/, '44 px targets');
   });
 });
+
+describe('tabs declared before their screens (final polish F9)', () => {
+  test('a pending tab is hidden from the area tabs and the screen helpers until its lane drops the flag', async () => {
+    const { tabsFor, tabPending } = await import('../../src/admin/nav.js');
+    const projects = await import('../../src/admin/nav/projects.js');
+    const inquiries = await import('../../src/admin/nav/inquiries.js');
+    const { projectTabs } = await import('../../src/admin/review-helpers.js');
+    const { inquiryTabs } = await import('../../src/admin/inquiries-screen.js');
+    const admin = { id: 1, roles: ['admin'] };
+    // While pending (the projects and email/report lanes build these screens).
+    for (const [area, key] of [
+      [projects.item, 'drafts'],
+      [projects.item, 'deleted'],
+      [inquiries.item, 'reports'],
+    ]) {
+      if (!tabPending(area, key)) continue; // the lane built it: nothing to hide any more
+      const shown = tabsFor(admin, { ...area, tabs: area.tabs.map((t) => ({ ...t, capabilities: [...t.capabilities] })) }, area.href).map((t) => t.key);
+      assert.ok(!shown.includes(key), `${key} is hidden while pending`);
+    }
+    // Without the flag the same tab shows (what the lane gets by deleting it).
+    const ready = { ...projects.item, tabs: projects.item.tabs.map((t) => ({ ...t, pending: false })) };
+    assert.ok(tabsFor(admin, ready, '/admin/projects').some((t) => t.key === 'drafts'));
+    assert.ok(projectTabs({}, { showDrafts: true, showDeleted: true }).some((t) => t.key === 'deleted'));
+    assert.ok(inquiryTabs('all', 0, { showReports: true }).some((t) => t.key === 'reports'));
+  });
+});

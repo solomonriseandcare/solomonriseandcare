@@ -6,7 +6,8 @@ import { ZodError } from 'zod';
 import { HttpError } from '../middleware/errors.js';
 import { can } from '../middleware/roles.js';
 import { projectsAttention } from '../services/review.js';
-import { BADGE_TEXT } from './nav.js';
+import { BADGE_TEXT, tabPending } from './nav.js';
+import { item as projectsArea } from './nav/projects.js';
 
 export function flash(req, type, message) {
   req.session.flash = { type, message };
@@ -88,7 +89,12 @@ export async function projectTabsFor(req, res, extra = {}) {
   const more = { ...(res.locals?.projectTabCounts ?? {}), ...extra };
   return projectTabs(
     { ...counts, drafts: more.drafts ?? 0, deleted: more.deleted ?? 0 },
-    { showReview: can(req.user, 'entries.view'), showDrafts: can(req.user, 'projects.edit'), showDeleted: can(req.user, 'projects.delete') },
+    {
+      showReview: can(req.user, 'entries.view'),
+      // A tab whose screen is not built yet stays hidden (nav/projects.js `pending`).
+      showDrafts: can(req.user, 'projects.edit') && !tabPending(projectsArea, 'drafts'),
+      showDeleted: can(req.user, 'projects.delete') && !tabPending(projectsArea, 'deleted'),
+    },
   );
 }
 

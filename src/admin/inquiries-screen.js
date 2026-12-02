@@ -5,7 +5,8 @@
 import { ZodError } from 'zod';
 import { HttpError } from '../middleware/errors.js';
 import { can } from '../middleware/roles.js';
-import { BADGE_TEXT } from './nav.js';
+import { BADGE_TEXT, tabPending } from './nav.js';
+import { item as inquiriesArea } from './nav/inquiries.js';
 import { inquiryCounts } from '../services/crm.js';
 import { staffFormatter } from '../services/crm-model.js';
 
@@ -36,7 +37,7 @@ export async function screenLocals(req, current) {
   // Like the sidebar badge, the count is only for people who can answer (crm.edit):
   // viewers see none (FA-14).
   return {
-    tabs: inquiryTabs(current, can(req.user, 'crm.edit') ? waiting : 0, { showReports: can(req.user, 'news.manage') }),
+    tabs: inquiryTabs(current, can(req.user, 'crm.edit') ? waiting : 0, { showReports: can(req.user, 'news.manage') && !tabPending(inquiriesArea, 'reports') }),
     currentTab: current,
     newCount: waiting,
     guideAnchor: INQUIRIES_GUIDE,

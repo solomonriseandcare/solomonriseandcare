@@ -38,7 +38,9 @@ import * as guide from './nav/guide.js';
  * @property {string[]} [aliases]    other live prefixes that belong to this area
  * @property {BadgeKey[]} [badges]   summed into the sidebar badge
  * @property {string|null} guide     heading id in docs/ADMIN_GUIDE.md
- * @property {NavTab[]} [tabs]
+ * @property {NavTab[]} [tabs]       a tab with `pending: true` is declared but not shown yet
+ *   (final polish: its screen is built by a lane; the lane, or integration at its merge,
+ *   removes the flag when the route answers)
  */
 
 const MODULES = [dashboard, inquiries, projects, website, board, team, activity, data, spending, settings, guide];
@@ -52,6 +54,11 @@ const freezeItem = (i) =>
     tabs: Object.freeze((i.tabs ?? []).map((t) => Object.freeze({ ...t, capabilities: Object.freeze([...t.capabilities]) }))),
     guide: i.guide ?? null,
   });
+
+/** Whether an area's tab is declared but its screen is not built yet (`pending: true`). */
+export function tabPending(item, key) {
+  return Boolean(item?.tabs?.find((t) => t.key === key)?.pending);
+}
 
 /** The sidebar, in the brief's order. @type {ReadonlyArray<Readonly<NavItem>>} */
 export const ADMIN_NAV = Object.freeze(MODULES.map((m) => freezeItem(m.item)));
@@ -119,7 +126,7 @@ export function areaForPath(urlPath) {
  * @returns {Array<{key: string, label: string, href: string, current: boolean, badge: BadgeKey|null}>}
  */
 export function tabsFor(user, item, urlPath) {
-  const visible = item.tabs.filter((t) => t.capabilities.some((c) => can(user, c)));
+  const visible = item.tabs.filter((t) => !t.pending && t.capabilities.some((c) => can(user, c)));
   if (visible.length < 2) return [];
   const p = trimPath(urlPath);
   let current = null;
