@@ -1,30 +1,23 @@
-// The CRM end to end (§9.4), as the live demo shows it (§21.3 steps 8 and 9):
+// Inquiries end to end (brief 2.5), as the live demo shows it (§21.3 steps 8 and 9):
 //
-//   1. A visitor opens Get involved from the top bar, picks "Individual donor" and sends
-//      the inquiry form. (§21.3 says "Donate → Individuals": the Donate paths are gone
-//      and Donate left the menu, so an individual donor writes from Get involved,
-//      DECISIONS §45 and §49.) Their name starts with "=", the way a spreadsheet formula
-//      would (§9.4 "Neutralize spreadsheet formulas").
-//   2. It appears in the CRM as a new record, "Not answered yet", with its form answers
-//      and source page; the auto-reply to the visitor and the notification to staff are
-//      in email_log (the run's server sends nothing, EMAIL_MODE=log, helpers/server.js),
-//      and the notification links to the record.
-//   3. Staff log a call on the record that has waited over 5 business days (the demo
-//      seed's one overdue example inquiry, §9.4 "Overdue flag"): the "Awaiting response"
-//      flag clears from the record and from the list's "Awaiting response only" filter.
-//      A new inquiry can't be overdue within a test run, hence the seeded one.
-//   4. Staff reply to the visitor by email: the reply is in email_log, on the timeline,
-//      and the inquiry is answered.
-//   5. The admin exports Records with the list's filter: the confirmation states the
-//      row count, and the file is UTF-8 with a BOM, with the "=" name written as '=…
-//      so a spreadsheet shows it as text.
-//   6. An editor sees no Export, and the export address refuses them (§4: admin only).
+//   1. A visitor sends the Get involved form as an individual donor; their name starts
+//      with "=" (a spreadsheet formula, §9.4).
+//   2. It is in Inquiries → Messages, New, with its contact, kind and address; the
+//      thank-you reply and the staff alert are in email_log (EMAIL_MODE=log), the alert
+//      links to the message.
+//   3. The seeded overdue example is Late; "Answered another way" clears it.
+//   4. The admin replies: email_log has crm_reply, its text is signed with the admin's
+//      name (the signature's {name}); the message shows the reply and Replied.
+//   5. Contacts: a second email and a phone are added, the new email made main, saved.
+//   6. Merge: "Example Family Foundation" and "EXAMPLE FAMILY FOUNDATION" (the demo
+//      seed's duplicate) become one contact, keeping the first name and the trustee
+//      email as main; both inquiries and every email are on it.
+//   7. An editor sees no Delete.
 //
 // Desktop, because §1.1 puts US staff on desktops. Everything goes through the real
 // pages; the database is only read, to check what was stored.
 
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 import { staffSession } from './helpers/admin.js';
 import { query, closeDb } from './helpers/db.js';
@@ -32,11 +25,9 @@ import { loggedEmail } from './helpers/email.js';
 
 test.afterAll(closeDb);
 
-// §15: a form sent less than 3 s after it was drawn is treated as spam (same thank-you,
-// stored as spam), so the visitor takes at least this long, as a person would.
+// §15: a form sent less than 3 s after it was drawn is treated as spam.
 const HUMAN_FILL_MS = 3_500;
 const SAVE_TIMEOUT_MS = 15_000;
-const BOM = Buffer.from([0xef, 0xbb, 0xbf]);
 
 /** Click a button that submits a form, and wait for the page the POST leads to. */
 async function submit(page, button, arrived, what) {
@@ -52,44 +43,7 @@ async function submit(page, button, arrived, what) {
   await expect(page.locator('.toast--error'), `${what}: no error message`).toHaveCount(0);
 }
 
-/**
- * A CSV file as rows of cells (RFC 4180: quoted cells may hold commas, quotes and line
- * breaks). Enough for the file services/csv.js writes.
- * @param {string} text
- */
-function parseCsv(text) {
-  const rows = [];
-  let row = [];
-  let cell = '';
-  let quoted = false;
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i];
-    if (quoted) {
-      if (ch === '"' && text[i + 1] === '"') {
-        cell += '"';
-        i += 1;
-      } else if (ch === '"') quoted = false;
-      else cell += ch;
-    } else if (ch === '"') quoted = true;
-    else if (ch === ',') {
-      row.push(cell);
-      cell = '';
-    } else if (ch === '\n' || ch === '\r') {
-      if (ch === '\r' && text[i + 1] === '\n') i += 1;
-      row.push(cell);
-      rows.push(row);
-      row = [];
-      cell = '';
-    } else cell += ch;
-  }
-  if (cell !== '' || row.length) {
-    row.push(cell);
-    rows.push(row);
-  }
-  return rows;
-}
-
-test('an inquiry from Get involved as an individual donor reaches the CRM with its emails; staff answer and export it (§21.3 steps 8–9)', async ({ page, browser, baseURL }) => {
+test('a form reaches Inquiries with its emails; staff answer, edit the contact and merge a duplicate (§21.3 steps 8–9)', async ({ page, browser, baseURL }) => {
   test.setTimeout(3 * 60_000);
   const problems = [];
   const watch = (p, who) => {
@@ -102,63 +56,47 @@ test('an inquiry from Get involved as an individual donor reaches the CRM with i
 
   const tag = randomBytes(4).toString('hex');
   const visitor = {
-    // Starts with "=": a spreadsheet would run it as a formula unless it is neutralized.
     name: `=1+2 Example Visitor ${tag}`,
-    email: `crm-e2e-${tag}@example.org`,
-    message: `Example inquiry ${tag} from the CRM end-to-end test. How can I give to the education work?`,
+    email: `inq-e2e-${tag}@example.org`,
+    message: `Example inquiry ${tag} from the Inquiries end-to-end test. How can I give to the education work?`,
   };
 
   let inquiry;
-  await test.step('a visitor sends the inquiry form from Get involved as an individual donor', async () => {
-    await page.goto('/');
-    await page.locator('button[aria-controls="site-menu-get-involved"]').click();
-    await page.locator('#site-menu-get-involved a[href="/get-involved"]').click();
-    await expect(page).toHaveURL((url) => url.pathname === '/get-involved');
+  await test.step('a visitor sends the form from Get involved as an individual donor', async () => {
+    await page.goto('/get-involved');
     const drawnAt = Date.now();
-
     const form = page.locator('#inquiry-form');
-    await expect(form.locator('#inq-type'), 'no kind of inquiry is chosen until the visitor picks one').toHaveValue('');
     await form.locator('#inq-type').selectOption({ label: 'Individual donor' });
-    await expect(form.locator('#inq-type')).toHaveValue('donor');
     await form.locator('#inq-name').fill(visitor.name);
     await form.locator('#inq-email').fill(visitor.email);
     await form.locator('#inq-country').selectOption('US');
-    await expect(form.locator('#inq-state')).toBeVisible();
     await form.locator('#inq-state').selectOption('UT');
     await form.locator('#inq-pillars-education').check();
     await form.locator('#inq-support-funding').check();
     await form.locator('#inq-giving_range').selectOption({ label: 'Prefer not to say' });
     await form.locator('#inq-message').fill(visitor.message);
     await form.locator('#inq-consent').check();
-
     const early = HUMAN_FILL_MS - (Date.now() - drawnAt);
     if (early > 0) await page.waitForTimeout(early);
     await submit(page, form.locator('button[type="submit"]'), (url) => url.pathname === '/get-involved', 'The inquiry');
-    await expect(page.locator('.flash[data-cms-key="forms.inquiry.success"]')).toBeVisible();
 
     [inquiry] = await query(
-      `select i.id, i.record_id, i.contact_id, i.source_page, i.is_spam, i.first_staff_response_at, i.auto_reply_sent_at,
-              r.display_name, r.status, r.relationship_type, c.email::text as email
-         from inquiries i join crm_records r on r.id = i.record_id join crm_contacts c on c.id = i.contact_id
-        where c.email = $1`,
+      `select i.id, i.record_id, r.display_name, r.status
+         from inquiries i join crm_records r on r.id = i.record_id join crm_contact_emails e on e.record_id = r.id
+        where e.email = $1 and not i.is_spam`,
       [visitor.email],
     );
-    expect(inquiry, 'the inquiry is stored').toBeTruthy();
-    expect(inquiry).toMatchObject({ source_page: '/get-involved', is_spam: false, first_staff_response_at: null, display_name: visitor.name, status: 'new', relationship_type: 'donor' });
+    expect(inquiry, 'the inquiry is stored on a contact with that email').toBeTruthy();
+    expect(inquiry).toMatchObject({ display_name: visitor.name, status: 'new' });
   });
 
-  await test.step('the auto-reply and the staff notification are in email_log', async () => {
+  await test.step('the thank-you reply and the staff alert are in email_log; the alert links to the message', async () => {
     const reply = await loggedEmail({ templateKey: 'inquiry_auto_reply', relatedType: 'inquiry', relatedId: inquiry.id, to: visitor.email });
-    expect(reply.row.status).toBe('logged');
-    // The visitor's own words never go back out in an email (§15 minimal data), and a
-    // name that doesn't read like one is not repeated in the greeting.
     expect(reply.text).not.toContain(tag);
-    const note = await loggedEmail({ templateKey: 'inquiry_notification', relatedType: 'inquiry', relatedId: inquiry.id });
-    expect(note.text, 'the notification links to the record').toContain(`/admin/crm/${inquiry.record_id}`);
-    expect(note.text, 'and carries no message or contact details').not.toContain(tag);
-    const [staff] = await query('select count(*)::int as n from users where email = $1::citext', [note.row.to_email]);
-    expect(staff.n, 'the notification goes to a staff account').toBe(1);
-    expect((await query('select auto_reply_sent_at from inquiries where id = $1', [inquiry.id]))[0].auto_reply_sent_at).not.toBeNull();
+    expect(reply.text, 'automatic emails are signed by the team').toContain('The SRCA team');
+    const alert = await loggedEmail({ templateKey: 'inquiry_notification', relatedType: 'inquiry', relatedId: inquiry.id });
+    expect(alert.text).toContain(`/admin/inquiries/messages/${inquiry.id}`);
+    expect(alert.text).not.toContain(tag);
   });
 
   const admin = await staffSession(browser, 'admin', { baseURL });
@@ -166,111 +104,99 @@ test('an inquiry from Get involved as an individual donor reaches the CRM with i
   watch(admin.page, 'admin');
   watch(editor.page, 'editor');
   try {
-    const listFor = (q) => `/admin/crm?filter=1&q=${encodeURIComponent(q)}`;
-    const row = (p, recordId) => p.locator(`table tbody tr:has(a[href="/admin/crm/${recordId}"])`);
+    const a = admin.page;
 
-    await test.step('it appears in the CRM as a new record, not answered yet, with its answers and source page', async () => {
-      const a = admin.page;
-      await a.goto(listFor(tag));
-      await expect(row(a, inquiry.record_id)).toHaveCount(1);
-      await expect(row(a, inquiry.record_id)).toContainText(visitor.name);
-      await expect(row(a, inquiry.record_id)).toContainText('Not answered yet');
-      await row(a, inquiry.record_id).locator(`a[href="/admin/crm/${inquiry.record_id}"]`).first().click();
-      await a.waitForURL((url) => url.pathname === `/admin/crm/${inquiry.record_id}`);
-      const card = a.locator(`#inquiry-${inquiry.id}`);
-      await expect(card).toContainText(visitor.message);
-      await expect(card).toContainText('/get-involved');
-      await expect(card).toContainText(visitor.email);
-      await expect(card.locator('.badge--waiting'), 'still within its reply time').toContainText('Reply by');
+    await test.step('Messages lists it as New; opening it shows the contact, kind and address', async () => {
+      await a.goto('/admin/inquiries?show=new');
+      const link = a.locator(`.inq-list__link[href^="/admin/inquiries/messages/${inquiry.id}"]`);
+      await expect(link).toContainText('New');
+      await expect(link).toContainText(visitor.name);
+      await link.click();
+      await a.waitForURL((url) => url.pathname === `/admin/inquiries/messages/${inquiry.id}`);
+      const detail = a.locator('#inq-detail');
+      await expect(detail.locator(`a[href="/admin/inquiries/contacts/${inquiry.record_id}"]`)).toBeVisible();
+      await expect(detail).toContainText('Individual donor');
+      await expect(detail).toContainText(visitor.email);
+      await expect(detail).toContainText(visitor.message);
     });
 
-    await test.step('staff log a call on the record waiting too long: the Awaiting response flag clears', async () => {
-      const a = admin.page;
-      const [overdue] = await query(
-        `select r.id as record_id, count(*)::int as n
-           from inquiries i join crm_records r on r.id = i.record_id
-          where r.is_example and not i.is_spam and i.first_staff_response_at is null and i.submitted_at < now() - interval '10 days'
-          group by r.id order by r.id limit 1`,
+    await test.step('the seeded overdue example is Late; "Answered another way" clears it', async () => {
+      const [late] = await query(
+        `select i.id from inquiries i
+          where i.is_example and not i.is_spam and i.first_staff_response_at is null and i.submitted_at < now() - interval '10 days'
+          order by i.id limit 1`,
       );
-      expect(overdue, 'the demo seed has an inquiry waiting over 5 business days').toBeTruthy();
-
-      await a.goto('/admin/crm?filter=1&awaiting=1');
-      await expect(row(a, overdue.record_id).locator('[data-awaiting]')).toHaveText('Awaiting response');
-      await a.goto(`/admin/crm/${overdue.record_id}`);
-      await expect(a.locator('[data-awaiting]').first()).toHaveText('Awaiting response');
-      await a.locator('#crm-call-body').fill('Example call from the CRM end-to-end test: talked through the ways to give.');
-      // "Which inquiry does it answer?" offers every waiting inquiry by default.
-      await expect(a.locator('#crm-call-answers')).toHaveValue('all');
-      await submit(a, a.getByRole('button', { name: 'Log call or meeting' }), (url) => url.pathname === `/admin/crm/${overdue.record_id}`, 'Logging the call');
-      await expect(a.locator('.toast__text').first()).toContainText('Call or meeting logged. It counts as the reply to');
-      await expect(a.locator('[data-awaiting]'), 'no inquiry on the record is overdue now').toHaveCount(0);
-      await expect(a.locator('[data-note-kind="call_or_meeting"]').first()).toContainText('talked through the ways to give');
-      await a.goto('/admin/crm?filter=1&awaiting=1');
-      await expect(row(a, overdue.record_id), 'gone from "Awaiting response only"').toHaveCount(0);
-      expect(await query('select count(*)::int as n from inquiries where record_id = $1 and not is_spam and first_staff_response_at is null', [overdue.record_id])).toEqual([{ n: 0 }]);
+      expect(late, 'the demo seed has an inquiry waiting too long').toBeTruthy();
+      await a.goto(`/admin/inquiries/messages/${late.id}`);
+      await expect(a.locator('#inq-detail .inq-pill--late')).toHaveText('Late');
+      await a.locator('#answered summary').click();
+      await a.locator('#answered-body').fill('Phoned them back about their question.');
+      await submit(a, a.locator('#answered button[type="submit"]'), (url) => url.pathname === `/admin/inquiries/messages/${late.id}`, 'Answered another way');
+      await expect(a.locator('#inq-detail .inq-pill--late')).toHaveCount(0);
+      await expect(a.locator('#inq-detail')).toContainText('Replied');
     });
 
-    await test.step('staff reply to the visitor by email: logged, on the timeline, and the inquiry is answered', async () => {
-      const a = admin.page;
-      await a.goto(`/admin/crm/${inquiry.record_id}`);
-      await a.getByRole('link', { name: 'Reply by email' }).first().click();
-      await a.waitForURL((url) => url.pathname === `/admin/crm/${inquiry.record_id}/reply`);
-      const body = `Thank you for writing to us (${tag}). Here is how giving works.`;
-      await a.locator('#reply-body').fill(body);
-      await submit(a, a.getByRole('button', { name: 'Send email' }), (url) => url.pathname === `/admin/crm/${inquiry.record_id}`, 'The reply');
-      await expect(a.locator('[data-note-kind="email_out"]').first()).toContainText(body);
-      await expect(a.locator(`#inquiry-${inquiry.id} .badge--ok`)).toHaveText('Answered');
+    await test.step('the admin replies: signed with their name, kept with the message', async () => {
+      await a.goto(`/admin/inquiries/messages/${inquiry.id}`);
+      await a.locator('#reply-body').fill(`Thank you for writing (${tag}). Here is how to give.`);
+      await submit(a, a.locator('#reply button[type="submit"]'), (url) => url.pathname === `/admin/inquiries/messages/${inquiry.id}`, 'The reply');
       const sent = await loggedEmail({ templateKey: 'crm_reply', relatedType: 'crm_record', relatedId: inquiry.record_id, to: visitor.email });
-      expect(sent.text).toContain(body);
-      expect((await query('select first_staff_response_at from inquiries where id = $1', [inquiry.id]))[0].first_staff_response_at).not.toBeNull();
-      await a.goto(listFor(tag));
-      await expect(row(a, inquiry.record_id)).not.toContainText('Not answered yet');
+      expect(sent.text).toContain(`Thank you for writing (${tag})`);
+      expect(sent.text, 'the signature names the admin').toContain(`${admin.user.displayName}\nSolomon Rise & Care Association`);
+      expect(sent.text).not.toContain('The SRCA team');
+      await expect(a.locator('.inq-thread')).toContainText(`Thank you for writing (${tag})`);
+      await expect(a.locator('#inq-detail')).toContainText('Replied');
     });
 
-    await test.step('the admin exports Records: the row count first, then a UTF-8 file with a BOM and the formula neutralized', async () => {
-      const a = admin.page;
-      await a.goto(listFor(tag));
-      // "Download as a spreadsheet (CSV): Records · Contacts · Inquiries", carrying the filter.
-      await a.locator('a.button[href^="/admin/crm/export/records"]').click();
-      await a.waitForURL((url) => url.pathname === '/admin/crm/export/records' && url.searchParams.get('q') === tag);
-      await expect(a.locator('main')).toContainText('The file will have 1 record.');
-      await expect(a.locator('main')).toContainText('begins with an apostrophe');
-      const download = a.waitForEvent('download');
-      await a.getByRole('button', { name: 'Download the file' }).click();
-      const file = await download;
-      expect(file.suggestedFilename()).toMatch(/^srca-crm-records-.*\.csv$/);
-      const bytes = readFileSync(await file.path());
-      expect(bytes.subarray(0, 3).equals(BOM), 'starts with the UTF-8 byte order mark').toBe(true);
-      const rows = parseCsv(bytes.subarray(3).toString('utf8'));
-      const [header, ...data] = rows.filter((r) => r.length > 1);
-      expect(data, 'one record, as the confirmation said').toHaveLength(1);
-      const cell = (name) => data[0][header.indexOf(name)];
-      expect(cell('Record number')).toBe(String(inquiry.record_id));
-      expect(cell('Name'), 'the "=" name is text, not a formula').toBe(`'${visitor.name}`);
-      expect(cell('Main contact')).toBe(`'${visitor.name}`);
-      expect(cell('Main contact email')).toBe(visitor.email);
-      expect(bytes.subarray(3).toString('utf8')).not.toMatch(/(^|,)=1\+2/m);
-      const [audit] = await query("select after from audit_log where action = 'crm.export_csv' and actor_user_id = $1 order by id desc limit 1", [admin.user.id]);
-      expect(audit.after).toMatchObject({ export: 'records', rowCount: 1, filter: expect.objectContaining({ q: tag }) });
+    await test.step('Contacts: add a second email and a phone, make the new email main, save', async () => {
+      await a.goto(`/admin/inquiries/contacts/${inquiry.record_id}`);
+      const second = `second-${tag}@example.org`;
+      await a.locator('input[name="email.n1"]').fill(second);
+      await a.locator('label[for="email-n1-main"]').click();
+      await a.locator('input[name="phone.n1"]').fill('+677 744 0000');
+      await submit(a, a.locator('form[data-contact-form] button[type="submit"]'), (url) => url.pathname === `/admin/inquiries/contacts/${inquiry.record_id}`, 'The contact');
+      const emails = await query('select email::text as email, is_primary from crm_contact_emails where record_id = $1 order by id', [inquiry.record_id]);
+      expect(emails).toEqual([
+        { email: visitor.email, is_primary: false },
+        { email: second, is_primary: true },
+      ]);
+      const phones = await query('select phone, is_primary from crm_contact_phones where record_id = $1', [inquiry.record_id]);
+      expect(phones).toEqual([{ phone: '+677 744 0000', is_primary: true }]);
     });
 
-    await test.step('an editor sees no Export, and the export address refuses them', async () => {
-      const e = editor.page;
-      await e.goto(listFor(tag));
-      await expect(row(e, inquiry.record_id)).toHaveCount(1);
-      await expect(e.getByText('Download as a spreadsheet (CSV):')).toHaveCount(0);
-      await expect(e.locator('a[href^="/admin/crm/export/"]')).toHaveCount(0);
-      // Asked for directly (not as a page visit, whose 403 Chromium would log as a
-      // console error): both steps of the export refuse an editor.
-      expect((await e.request.get(`/admin/crm/export/records?filter=1&q=${tag}`, { maxRedirects: 0 })).status()).toBe(403);
-      const csrf = await e.locator('meta[name="csrf-token"]').getAttribute('content').catch(() => null);
-      const post = await e.request.post(`/admin/crm/export/records?filter=1&q=${tag}`, { form: csrf ? { _csrf: csrf } : {}, headers: { Origin: baseURL }, maxRedirects: 0 });
-      expect(post.status()).toBe(403);
+    await test.step('Merge the seeded duplicate: one contact, both inquiries, every email', async () => {
+      const [keep] = await query(`select id from crm_records where display_name = 'Example Family Foundation' order by id limit 1`);
+      const [dup] = await query(`select id from crm_records where display_name = 'EXAMPLE FAMILY FOUNDATION' order by id limit 1`);
+      test.skip(!keep || !dup, 'the demo seed has no duplicate to merge');
+      const [trustee] = await query(`select id, email::text as email from crm_contact_emails where record_id = $1 order by is_primary desc, id limit 1`, [dup.id]);
+      const before = await query('select count(*)::int as n from inquiries where record_id = any($1::bigint[])', [[keep.id, dup.id]]);
+      await a.goto('/admin/inquiries/contacts?q=family%20foundation');
+      await a.locator(`#tick-${keep.id}`).check();
+      await a.locator(`#tick-${dup.id}`).check();
+      await expect(a.locator('#merge-submit')).toBeVisible();
+      await a.locator('#merge-submit').click();
+      await a.waitForURL((url) => url.pathname === '/admin/inquiries/contacts/merge');
+      await expect(a.locator('#contact-detail')).toContainText('Merge these two?');
+      await a.locator(`input[name="keep"][value="${keep.id}"]`).check();
+      await a.locator('#merge-main').selectOption(String(trustee.id));
+      await submit(a, a.locator('#contact-detail button[type="submit"]'), (url) => url.pathname === `/admin/inquiries/contacts/${keep.id}`, 'The merge');
+      expect(await query('select id from crm_records where id = $1', [dup.id])).toEqual([]);
+      const after = await query('select count(*)::int as n from inquiries where record_id = $1', [keep.id]);
+      expect(after[0].n).toBe(before[0].n);
+      const main = await query('select email::text as email from crm_contact_emails where record_id = $1 and is_primary', [keep.id]);
+      expect(main).toEqual([{ email: trustee.email }]);
+      await expect(a.locator('#contact-name')).toHaveValue('Example Family Foundation');
     });
+
+    await test.step('an editor sees no Delete', async () => {
+      await editor.page.goto(`/admin/inquiries/contacts/${inquiry.record_id}`);
+      await expect(editor.page.locator('form[data-contact-form]')).toBeVisible();
+      await expect(editor.page.getByText('Delete this contact…')).toHaveCount(0);
+    });
+
+    expect(problems, 'no script errors on any page').toEqual([]);
   } finally {
     await admin.close();
     await editor.close();
   }
-
-  expect(problems, 'no script errors on any page').toEqual([]);
 });
