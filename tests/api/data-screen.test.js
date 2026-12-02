@@ -183,6 +183,17 @@ before(async () => {
   fx.invite = (await users.createInvite({ email: `invitee-${randomBytes(3).toString('hex')}@example.org`, roles: ['viewer'] }, null)).inviteId;
   fx.inviteRole = await db('invite_roles').first('invite_id', 'role_id');
   fx.audit = (await db('audit_log').orderBy('id').first('id')).id;
+  // The redesign's tables (2026-12-02): rows the system or the field app writes.
+  const helpRow = (n) => ({ id: randomUUID(), user_id: fx.field1, message: `Help message ${n}`, device_created_at: new Date(), client_app_version: 'test' });
+  const [help1] = await db('field_help_messages').insert(helpRow(1)).returning('id');
+  fx.helpMessage = help1.id;
+  const [help2] = await db('field_help_messages').insert(helpRow(2)).returning('id');
+  const [reply] = await db('field_help_replies').insert({ message_id: help2.id, author_id: admin.id, body: 'We sent a new link.' }).returning('id');
+  fx.helpReply = reply.id;
+  await db('page_view_counts').insert({ path: '/about', day: '2026-11-30', views: 3 });
+  await db('aws_cost_cache').insert({ month: '2026-11-01', service: 'Amazon RDS', amount: '12.3400', fetched_at: new Date() });
+  const [fetch] = await db('aws_cost_fetches').insert({ kind: 'scheduled', outcome: 'not_connected' }).returning('id');
+  fx.costFetch = fetch.id;
 });
 
 // ---------------------------------------------------------------------------------
@@ -192,6 +203,7 @@ before(async () => {
 
 const CASES = {
   users: () => ({ existing: String(fx.person), update: { display_name: 'Renamed person' }, soft: true }),
+  user_preferences: () => ({ create: { user_id: fx.person, field_language: 'pis' }, update: { admin_text_size: 'large' } }),
   roles: () => ({ existing: String(fx.roles.viewer), update: { label: 'Viewer (read only)' } }),
   user_roles: () => ({ create: { user_id: fx.person2, role_id: fx.roles.editor }, update: { role_id: fx.roles.field } }),
   // Only ending a link sooner is offered (a later time would reopen it).
@@ -234,6 +246,7 @@ const CASES = {
   checkin_template_rule_metrics: () => ({ create: { rule_id: fx.templateRule, metric_definition_id: fx.metrics.attendance }, update: { metric_definition_id: fx.metrics.hours_worked } }),
   project_checkin_rules: () => ({ create: { project_id: fx.projA, name: 'Data rule', entry_type: 'visit', schedule: 'once' }, update: { name: 'Data rule, renamed' } }),
   project_checkin_rule_metrics: () => ({ create: { rule_id: fx.rule2, metric_definition_id: fx.metrics.attendance }, update: { metric_definition_id: fx.metrics.hours_worked } }),
+  project_indicators: () => ({ create: { project_id: fx.projA, metric_definition_id: fx.metrics.attendance, required: true, sort_order: 10 }, update: { sort_order: 20 } }),
   checkins: () => ({ create: { rule_id: fx.rule, due_date: '2027-05-01' }, update: { skipped_reason: 'School holiday' } }),
   metric_definitions: () => ({
     create: { unit: 'trees', value_type: 'integer', aggregation: 'sum', period: 'all_time', version: { label: 'Trees planted', definition_text: 'Each tree planted.' } },
@@ -255,6 +268,12 @@ const CASES = {
     reason: 'The other entry covers it',
   }),
   field_metric_values: () => ({ create: { report_id: fx.report1, metric_definition_id: fx.metrics.attendance, value: '12' }, update: { value: '15' } }),
+  field_help_messages: () => ({
+    create: { user_id: fx.field1, message: 'Made up', device_created_at: '2026-11-02T01:00:00Z', client_app_version: 'test' },
+    existing: fx.helpMessage,
+    update: { status: 'answered', answered_at: new Date().toISOString() },
+  }),
+  field_help_replies: () => ({ existing: String(fx.helpReply), update: { body: 'Changed' } }),
   field_report_revisions: async () => ({ existing: String((await db('field_report_revisions').orderBy('id').first('id')).id) }),
   consent_records: () => ({
     create: { consenter_name: 'Mere Example', relationship: 'self', subject_kind: 'adult', allows_photo: true, method: 'signed_paper', obtained_at: '2026-11-01T10:00' },
@@ -277,6 +296,8 @@ const CASES = {
   map_pin_versions: () => ({ create: { map_pin_id: fx.pin, card_text: 'Card text', art_key: 'tank' } }),
   crm_records: () => ({ create: { display_name: 'Data Org', record_kind: 'organization', relationship_type: 'funder', country_code: 'US' }, update: { status: 'contacted' } }),
   crm_contacts: () => ({ create: { record_id: fx.record, name: 'Ann Example', email: 'ann.data@example.org' }, update: { phone: '+1 555 0100' } }),
+  crm_contact_emails: () => ({ create: { record_id: fx.record, email: 'second.data@example.org' }, update: { is_primary: true } }),
+  crm_contact_phones: () => ({ create: { record_id: fx.record, phone: '+677 555 0101' }, update: { is_primary: true } }),
   inquiries: () => ({
     create: { record_id: fx.record, contact_id: fx.contact, inquiry_type_id: fx.inquiryType, country_code: 'US', message: 'We would like to help.', consent_to_contact: true, source_page: '/contact' },
     update: { newsletter_opt_in: true },
@@ -295,6 +316,9 @@ const CASES = {
   progress_report_files: () => ({ create: { progress_report_id: fx.progressReport, media_id: fx.file1 }, update: { media_id: fx.file2 } }),
   audit_log: () => ({ existing: String(fx.audit) }),
   email_log: () => ({ existing: String(fx.email) }),
+  page_view_counts: () => ({ existing: '/about,2026-11-30' }),
+  aws_cost_cache: () => ({ existing: '2026-11-01,Amazon RDS' }),
+  aws_cost_fetches: () => ({ existing: String(fx.costFetch) }),
 };
 
 async function audited(action, table, key) {
@@ -949,6 +973,34 @@ describe('what the Data screen leaves to the main screens (review findings)', ()
     const provUpdate = await db('audit_log').where({ action: 'data.update', entity_type: 'provinces', entity_id: String(prov.body.key) }).first('before', 'after');
     assert.deepEqual(provUpdate.after.name, `Audit province ${tag} renamed`);
     assert.equal(provUpdate.after.changed, undefined);
+  });
+
+  test('a project’s exact spot and address, a phone and a help message are named in the activity history, never stored there (redesign I-5)', async () => {
+    const proj = await insertProject('Safe house');
+    const address = 'Behind the blue church, Lot 17';
+    const res = await api(admin, 'patch', `/api/admin/data/projects/${proj}`).send({ address, exact_lat: '-9.435', exact_lon: '159.955' });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const p = await db('projects').where({ id: proj }).first('public_lat', 'public_lon', 'address');
+    assert.equal(p.address, address);
+    assert.deepEqual([Number(p.public_lat), Number(p.public_lon)], [-9.44, 159.96], 'the public point follows the exact spot, rounded');
+    const row = await db('audit_log').where({ action: 'data.update', entity_type: 'projects', entity_id: String(proj) }).orderBy('id', 'desc').first('before', 'after');
+    for (const col of ['address', 'exact_lat', 'exact_lon']) assert.ok(row.after.changed.includes(col), `${col} is named`);
+    const stored = JSON.stringify(row);
+    assert.doesNotMatch(stored, /blue church|9\.435|159\.955/, 'no address or exact spot in audit_log');
+
+    const phone = '+677 7123 456';
+    await api(admin, 'patch', `/api/admin/data/users/${fx.field2}`).send({ phone }).expect(200);
+    const u = await db('audit_log').where({ action: 'data.update', entity_type: 'users', entity_id: String(fx.field2) }).orderBy('id', 'desc').first('before', 'after');
+    assert.ok(u.after.changed.includes('phone'));
+    assert.doesNotMatch(JSON.stringify(u), /7123/);
+
+    const [m] = await db('field_help_messages')
+      .insert({ id: randomUUID(), user_id: fx.field1, message: 'Secret trouble at home', phone: '+677 999', device_created_at: new Date(), client_app_version: 'test' })
+      .returning('id');
+    await api(admin, 'delete', `/api/admin/data/field_help_messages/${m.id}`).send({}).expect(200);
+    const d = await db('audit_log').where({ action: 'data.delete', entity_type: 'field_help_messages', entity_id: m.id }).first('before');
+    assert.ok(d, 'the delete is in the activity history');
+    assert.doesNotMatch(JSON.stringify(d), /Secret trouble|999/);
   });
 
   test('public text is saved through its own editor’s rules (§9.14)', async () => {

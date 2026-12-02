@@ -1111,7 +1111,7 @@ T.push({
     ref('media_id', 'Picture sent with it', 'media', { readOnly: true }),
     choice('status', 'Status', [['new', 'New'], ['answered', 'Answered']], { help: 'Answered needs the time it was answered.' }),
     ref('answered_by', 'Answered by', 'users', { readOnly: true }),
-    when('answered_at', 'Answered', { readOnly: true }),
+    when('answered_at', 'Answered', { help: 'Needed when the status is Answered, empty when it is New.' }),
     when('device_created_at', 'Written on the phone', { required: true, fixed: true }),
     when('received_at', 'Received', { readOnly: true }),
     text('client_app_version', 'Field app version', 40, { required: true, fixed: true }),
@@ -1629,11 +1629,11 @@ T.push({
   title: ['path', 'day'],
   mainScreen: { label: 'Data', href: '/admin/data' },
   actions: {
+    view: 'The counts are read in this list and on Data → Spending & traffic; a single day’s count has no page of its own.',
     create: 'The website counts its own page views.',
     update: 'The website counts its own page views, so the counts can’t be changed.',
-    delete: true,
+    delete: 'The counts hold no personal details, so there is nothing to delete for privacy; old days are simply not shown.',
   },
-  deleteHow: 'This day’s count for the page is deleted for good.',
   columns: [
     text('path', 'Page', 200, { readOnly: true }),
     date('day', 'Day', { readOnly: true }),
@@ -1652,11 +1652,11 @@ T.push({
   title: ['month', 'service'],
   mainScreen: { label: 'Data', href: '/admin/data' },
   actions: {
+    view: 'The costs are read in this list and on Data → Spending & traffic; a single cost has no page of its own.',
     create: 'The costs are copied from Amazon Web Services once a day.',
     update: 'The costs are copied from Amazon Web Services, so they can’t be changed here.',
-    delete: true,
+    delete: 'The costs are copied from Amazon Web Services every day, so a deleted one would come straight back.',
   },
-  deleteHow: 'This cost is deleted here; the next daily copy brings it back.',
   columns: [
     date('month', 'Month', { readOnly: true }),
     text('service', 'Service', 200, { readOnly: true }),

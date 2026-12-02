@@ -1260,6 +1260,9 @@ const HOOKS = {
       return { id: out.project.id };
     },
     update: {
+      // The columns the project service saves; the redesign's columns (exact spot,
+      // address, progress and goal) are written directly, in the same audited change.
+      columns: ['name', 'project_type_id', 'focus_area_id', 'province_id', 'area_label', 'public_lat', 'public_lon', 'status', 'start_date', 'end_date', 'is_published', 'is_example'],
       // The project form's own rules (map point inside the islands, end after start),
       // checked before the text is saved, so a refused detail leaves the text as it was.
       check(changes, ctx) {
