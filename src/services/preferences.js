@@ -38,8 +38,17 @@ export const NOTIFY_KINDS = Object.freeze({
 export const DEFAULT_DISPLAY = Object.freeze({ textSize: 'normal', highContrast: false, reduceMotion: false });
 const DEFAULT_FIELD = Object.freeze({ language: 'en', textSize: 'normal', updatedAt: null });
 
+/**
+ * The kind's entry, or null. An own key only: request data such as "constructor" or
+ * "__proto__" would otherwise find Object.prototype's members.
+ * @param {string} kind
+ */
+export function notifyKind(kind) {
+  return typeof kind === 'string' && Object.hasOwn(NOTIFY_KINDS, kind) ? NOTIFY_KINDS[kind] : null;
+}
+
 const kindOf = (kind) => {
-  const k = NOTIFY_KINDS[kind];
+  const k = notifyKind(kind);
   if (!k) throw new Error(`Unknown notification kind "${kind}" (see src/services/preferences.js)`);
   return k;
 };
@@ -136,7 +145,7 @@ export async function setNotificationPreferences(user, patch, { trx } = {}) {
   if (!parsed.success) throw new HttpError(400, 'invalid_preferences', 'Choose on or off for each email.');
   const columns = {};
   for (const [kind, value] of Object.entries(parsed.data)) {
-    const k = NOTIFY_KINDS[kind];
+    const k = notifyKind(kind);
     if (!k || !can(user, k.capability)) {
       throw new HttpError(400, 'unknown_notification', 'That email is not one you can get.', { kind });
     }
@@ -188,7 +197,15 @@ const fieldSchema = z
   .object({
     language: z.enum(FIELD_LANGUAGES, { error: 'Choose English or Pijin.' }).optional(),
     textSize: z.enum(TEXT_SIZES, { error: 'Choose small, normal or large text.' }).optional(),
-    changedAt: z.coerce.date({ error: 'changedAt must be a date.' }).optional(),
+    // A date, an ISO string or epoch milliseconds. null or '' (a phone that has no
+    // moment to send) means now; true/false or an object is refused, never 1970.
+    changedAt: z.preprocess(
+      (v) => (v === null || v === '' ? undefined : v),
+      z
+        .union([z.date(), z.string().max(64), z.number()], { error: 'changedAt must be a date.' })
+        .pipe(z.coerce.date({ error: 'changedAt must be a date.' }))
+        .optional(),
+    ),
   })
   .strict();
 

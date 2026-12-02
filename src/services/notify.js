@@ -14,7 +14,7 @@
 import db from '../db.js';
 import logger from '../logger.js';
 import { can } from '../middleware/roles.js';
-import { NOTIFY_KINDS, notifyDefault } from './preferences.js';
+import { NOTIFY_KINDS, notifyDefault, notifyKind } from './preferences.js';
 import { getSetting } from './settings.js';
 import { sendEmail } from './email.js';
 
@@ -36,7 +36,7 @@ export const NOTIFY_TEMPLATES = Object.freeze({
  * @returns {Promise<Array<{to: string, name: string|null, userId: number|null, roles: string[]}>>}
  */
 export async function staffRecipients(kind, { trx } = {}) {
-  const k = NOTIFY_KINDS[kind];
+  const k = notifyKind(kind);
   if (!k) throw new Error(`Unknown notification kind "${kind}" (see src/services/preferences.js)`);
   const conn = trx ?? db;
   // k.column is one of the code-owned column names above, never request data.

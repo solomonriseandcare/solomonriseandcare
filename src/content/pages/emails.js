@@ -68,14 +68,14 @@ export const templates = [
     ].join('\n\n'),
   },
   {
-    // Sent by the 08:00 job (services/email.js sendOverdueDigest, §12). {summary} is
+    // Sent by the Monday 08:00 job (services/email.js sendOverdueDigest, §12). {summary} is
     // assembled by the app because it repeats per item (inquiry numbers, project names,
     // dates), but its wording is the owner's: see DIGEST_LINES below. The counts are
     // separate tokens so the subject can mention them.
     key: 'overdue_digest',
-    label: 'Daily summary of overdue work (to staff)',
+    label: 'Weekly summary of overdue work (to staff)',
     sentTo:
-      'the staff member who looks after each inquiry still waiting for a reply, and for overdue check-ins the notification email or every admin (each morning, only when something is overdue)',
+      'the staff member who looks after each inquiry still waiting for a reply, and for overdue check-ins the notification email or every admin (on Monday mornings, only when something is overdue)',
     tokens: {
       name: { label: 'their name' },
       summary: { label: 'the list of overdue items', multiline: true },
