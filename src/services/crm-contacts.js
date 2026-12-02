@@ -549,9 +549,20 @@ async function saveEmails(trx, rid, v, changed) {
     await trx('crm_contact_emails').where({ id: r.id }).delete();
     await trx('crm_contacts').where({ record_id: rid, email: r.email }).update({ email: null, updated_at: trx.fn.now() });
   }
+  // Addresses may move between this contact's rows in one Save (two rows swapped, or
+  // a→b while b→c). The unique index is checked row by row, so with more than one edit
+  // every edited row first takes a placeholder address of its own, then its new one.
+  if (edits.length > 1) {
+    for (const e of edits) {
+      const parked = `moving-${e.row.id}@address.invalid`;
+      await trx('crm_contact_emails').where({ id: e.row.id }).update({ email: parked });
+      await trx('crm_contacts').where({ record_id: rid, email: e.row.email }).update({ email: parked });
+      e.from = parked;
+    }
+  }
   for (const e of edits) {
     await trx('crm_contact_emails').where({ id: e.row.id }).update({ email: e.email });
-    await trx('crm_contacts').where({ record_id: rid, email: e.row.email }).update({ email: e.email, updated_at: trx.fn.now() });
+    await trx('crm_contacts').where({ record_id: rid, email: e.from ?? e.row.email }).update({ email: e.email, updated_at: trx.fn.now() });
   }
   const keyToId = new Map(existing.map((e) => [String(e.id), e.id]));
   for (const a of additions) {

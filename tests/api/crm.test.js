@@ -149,6 +149,25 @@ describe('intake: every form creates a contact or adds to the one its address be
     assert.deepEqual((await emailsOf(b.recordId)).map((e) => e.email), [email]);
   });
 
+  test('two addresses swapped between a contact’s rows in one Save are kept, not a 500 (unique index)', async () => {
+    const one = `${unique('swap-one')}@example.org`;
+    const two = `${unique('swap-two')}@example.org`;
+    const a = await crm.receiveInquiry(inquiry({ email: one }));
+    await contacts.updateContact(a.recordId, await contactFormInput(a.recordId, { add: two }), { user: { id: admin.id } });
+    const before = await emailsOf(a.recordId);
+    const input = await contactFormInput(a.recordId);
+    input.emails = before.map((e) => ({ key: String(e.id), value: e.email === one ? two : one, remove: false }));
+    const out = await contacts.updateContact(a.recordId, input, { user: { id: admin.id } });
+    assert.ok(out.changed.includes('emails'));
+    const after = await emailsOf(a.recordId);
+    assert.deepEqual(
+      after.map((e) => [e.id, e.email]).sort(),
+      before.map((e) => [e.id, e.email === one ? two : one]).sort(),
+      'each row now holds the other address',
+    );
+    assert.equal((await db('crm_contacts').where({ id: a.contactId }).first()).email, two, 'the person row follows its address');
+  });
+
   test('a person row the previous app wrote (no email row) is adopted', async () => {
     const email = `${unique('legacy')}@example.org`;
     const [rec] = await db('crm_records').insert({ display_name: 'Legacy Org', record_kind: 'organization', relationship_type: 'funder', status: 'new', country_code: 'US' }).returning(['id']);
