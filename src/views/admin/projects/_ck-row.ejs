@@ -77,7 +77,7 @@
     <p class="field__help proj-ck__note" id="<%= noteId %>"><%
       if (blank) { %>Type a name to add it.<% }
       else if (r.finished) { %>Field staff sent it, so only its name can change.<% }
-      if (r.extras) { %> <%= r.extras %> Changing its type clears this.<% } %></p>
+      if (r.extras) { %> <%= r.extras %><% if (!r.finished) { %> Changing its type clears this.<% } %><% } %></p>
     <% } %>
     <% if (!r.isNew && !ro) { %><p class="field__help proj-ck__removed-note" data-ck-removed-note<%= r.remove ? '' : ' hidden' %>>Removed when you save. Its past check-ins are kept.</p><% } %>
   </fieldset>
