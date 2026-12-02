@@ -17,13 +17,14 @@ import db from '../db.js';
 import logger from '../logger.js';
 import { HttpError } from '../middleware/errors.js';
 import { can } from '../middleware/roles.js';
-import { REGISTRY, REGISTRY_BY_KEY } from '../content/registry.js';
+import { REGISTRY_BY_KEY } from '../content/registry.js';
 import { DOCUMENT_CATEGORIES } from '../content/pages/accountability.js';
 import { cmsMode, helpersFor, httpsHref } from '../services/cms.js';
 import { formatDay } from '../services/checkins.js';
 import { formatFigure } from '../services/metrics.js';
 import { listPublicPins, strongEtag, toFeatureCollection } from '../services/pins.js';
 import { listPublicStories } from '../services/stories.js';
+import { listApprovedUpdates } from '../services/public-safe.js';
 import { publicBoard } from '../services/portal.js';
 
 const router = Router();
@@ -591,77 +592,27 @@ async function loadPhotos(projectId, { coverId = null, limit = 12 } = {}) {
 
 // --- Field updates (the project dashboard's carousel) ---------------------------------
 
-// The entry kinds the carousel can name: each has a project.updates.type.<kind> block
-// (src/content/pages/project.js). Read from the registry, so a kind gets its card as
-// soon as its block is declared.
-const UPDATE_TYPE_PREFIX = 'project.updates.type.';
-const UPDATE_TYPES = REGISTRY.filter((d) => d.key.startsWith(UPDATE_TYPE_PREFIX)).map((d) => d.key.slice(UPDATE_TYPE_PREFIX.length));
-
 /**
  * A project's approved field updates, newest first, for the carousel at the foot of its
  * page (user request, 2026-12-01): when each was made, what kind it was, the numbers it
  * recorded for figures the site publishes, and its photos the website may show. The
  * field worker's note is not shown: nobody reviews it for the public and it can name
- * people. Story entries are left out (stories have their own consent and pages).
+ * people. The query lives in the public-safe projection (src/services/public-safe.js,
+ * D6), shared with project update emails; { site: true } keeps this page's own example
+ * rule. Here it only becomes the page's view model.
  * @param {number} projectId
  * @param {{limit?: number}} [opts]
  */
 async function loadUpdates(projectId, { limit = 24 } = {}) {
-  const reports = await db('field_reports as r')
-    .where({ 'r.project_id': projectId, 'r.status': 'approved' })
-    // Kinds with a public name (project.updates.type.<kind>) only: an entry of any
-    // other kind is left out rather than breaking the page, and stories (no such
-    // block) have their own consent and pages.
-    .whereIn('r.entry_type', UPDATE_TYPES)
-    // A photos-only entry is worth a card only with a photo the website may show.
-    .where((q) =>
-      q.whereNot('r.entry_type', 'photos').orWhereExists(
-        db('media as m').join('v_media_public_usable as u', 'u.media_id', 'm.id').whereRaw('m.report_id = r.id').andWhere('m.kind', 'field_photo'),
-      ),
-    )
-    .andWhere(exampleVisible('r.is_example'))
-    .orderBy([{ column: 'r.visit_date', order: 'desc' }, { column: 'r.reviewed_at', order: 'desc' }])
-    .limit(limit)
-    .select('r.id', 'r.entry_type', 'r.visit_date', 'r.is_example');
-  if (!reports.length) return [];
-  const ids = reports.map((r) => r.id);
-  const [values, media] = await Promise.all([
-    // Through v_public_metrics, like every other public number: public, approved, and
-    // hidden with the rest of the example data when it is off (§2.3). metric_definitions
-    // only supplies the order.
-    db('field_metric_values as v')
-      .join('v_public_metrics as pm', 'pm.id', 'v.metric_definition_id')
-      .join('metric_definitions as md', 'md.id', 'pm.id')
-      .whereIn('v.report_id', ids)
-      .orderByRaw('md.public_order, md.id')
-      .select('v.report_id', 'v.value', 'pm.id as metric_id', 'pm.unit', 'pm.value_type', 'pm.label', 'pm.is_example'),
-    db('media as m')
-      .join('v_media_public_usable as u', 'u.media_id', 'm.id')
-      .whereIn('m.report_id', ids)
-      .andWhere('m.kind', 'field_photo')
-      .orderByRaw('coalesce(m.taken_at, m.created_at), m.id')
-      .select('m.id', 'm.report_id', 'm.width', 'm.height', 'm.alt_text', 'm.caption', 'm.is_example'),
-  ]);
-  return (
-    reports
-      .map((r) => ({
-        id: r.id,
-        type: r.entry_type,
-        dateText: fmtDate(r.visit_date),
-        isExample: Boolean(r.is_example),
-        figures: values
-          .filter((v) => v.report_id === r.id)
-          .map((v) => ({ metricId: v.metric_id, label: v.label, isExample: Boolean(v.is_example), display: formatFigure(v.value, { unit: v.unit, valueType: v.value_type }) })),
-        photos: media
-          .filter((m) => m.report_id === r.id)
-          .map((m) => photoView({ id: m.id, width: m.width, height: m.height, alt: m.alt_text, caption: m.caption, isExample: m.is_example })),
-      }))
-      // The photos-only rule above, for every kind (final sweep DP-7): an update is worth
-      // a card only with a photo the website may show or a public figure. An entry whose
-      // numbers are all private would otherwise be a tall empty card whose label
-      // ("Business numbers") promises numbers.
-      .filter((u) => u.photos.length > 0 || u.figures.length > 0)
-  );
+  const updates = await listApprovedUpdates(projectId, { limit, site: true });
+  return updates.map((u) => ({
+    id: u.id,
+    type: u.type,
+    dateText: fmtDate(u.visitDate),
+    isExample: u.isExample,
+    figures: u.figures.map((v) => ({ metricId: v.metricId, label: v.label, isExample: v.isExample, display: formatFigure(v.value, { unit: v.unit, valueType: v.valueType }) })),
+    photos: u.photos.map((m) => photoView({ id: m.id, width: m.width, height: m.height, alt: m.alt, caption: m.caption, isExample: m.isExample })),
+  }));
 }
 
 // --- Businesses ---------------------------------------------------------------------

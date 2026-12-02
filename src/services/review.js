@@ -18,19 +18,21 @@ import { z } from 'zod';
 import db from '../db.js';
 import { can } from '../middleware/roles.js';
 import { HttpError } from '../middleware/errors.js';
-import { PHOTOS_TO_REVIEW_SQL, STATUS_LABELS, approveEntry, baseSelect, decorateAll, reviewPendingPhotos } from './reports.js';
-import { REPORT_EXAMPLE_RULE_SQL, STORIES_TO_CONFIRM_SQL, shortenForStory, storyConsentOptions } from './stories.js';
+import { ENTRIES_WAITING_WHERE, STORIES_WAITING_WHERE } from './badges.js';
+import { STATUS_LABELS, approveEntry, baseSelect, decorateAll, reviewPendingPhotos } from './reports.js';
+import { REPORT_EXAMPLE_RULE_SQL, shortenForStory, storyConsentOptions } from './stories.js';
 import { consentChoiceLabel, staffTimeZoneSetting } from './consent.js';
 
 export const REVIEW_STATUSES = Object.freeze({ waiting: 'Waiting', sent_back: 'Sent back', approved: 'Approved' });
 export const EXAMPLE_RULE_SQL = REPORT_EXAMPLE_RULE_SQL;
 
-/** Entries waiting on a reviewer (the Projects badge's "entries" half). On `field_reports as fr`. */
-export const ENTRIES_TO_REVIEW_SQL = `((fr.status = 'pending_review' and fr.entry_type <> 'story') or ${PHOTOS_TO_REVIEW_SQL}) and ${EXAMPLE_RULE_SQL}`;
+/** Entries waiting on a reviewer: the Projects badge's "entries" rule itself (badges.js, LE C.1 #10). On `field_reports as fr`. */
+export const ENTRIES_TO_REVIEW_SQL = ENTRIES_WAITING_WHERE;
 const SENT_BACK_SQL = `fr.status = 'needs_changes' and fr.entry_type <> 'story' and ${EXAMPLE_RULE_SQL}`;
 const APPROVED_SQL = `fr.status = 'approved' and fr.entry_type <> 'story' and ${EXAMPLE_RULE_SQL}`;
 const WHERE = { waiting: ENTRIES_TO_REVIEW_SQL, sent_back: SENT_BACK_SQL, approved: APPROVED_SQL };
-export { STORIES_TO_CONFIRM_SQL };
+/** Field stories waiting for consent: the Projects badge's "stories" rule (badges.js). */
+export const STORIES_TO_CONFIRM_SQL = STORIES_WAITING_WHERE;
 
 export const REVIEW_PAGE_SIZE = 20;
 

@@ -88,6 +88,52 @@ function mapTilesFrom(e, isProd) {
   return Object.freeze({ template, origin: url.origin, attribution });
 }
 
+/**
+ * The Claude API key (ANTHROPIC_API_KEY, optional; call 31). Validated the way
+ * MAP_TILES_URL is: a value that cannot be a key stops the app at boot with a message
+ * that names the problem but never the value. Unset = no AI drafting (the template
+ * draft still works).
+ * @returns {string|null}
+ */
+function anthropicKeyFrom(e) {
+  const key = e.ANTHROPIC_API_KEY;
+  if (!key) return null;
+  const problems = [];
+  if (!key.startsWith('sk-ant-')) problems.push('must start with sk-ant-');
+  if (/\s/.test(key)) problems.push('must not contain spaces or line breaks');
+  else if (!/^[A-Za-z0-9_-]+$/.test(key)) problems.push('may contain only letters, digits, - and _');
+  if (key.length < 40 || key.length > 300) problems.push('has an implausible length (expected 40 to 300 characters)');
+  if (problems.length) {
+    console.error(`Invalid configuration:\n  ANTHROPIC_API_KEY: ${problems.join('; ')}`);
+    process.exit(1);
+  }
+  return key;
+}
+
+/**
+ * How the AI drafting of the quarterly report runs (house rule 13, R14):
+ *   off   no model is called; the template draft is used (default outside production)
+ *   mock  the built-in fake client (src/services/ai-client.js) for e2e runs, lane
+ *         servers and the attacker: never leaves the machine
+ *   live  the real Claude API: only in production, or with AI_LIVE=on outside tests
+ * Unset: live in production when the key is set, off everywhere else. Under
+ * NODE_ENV=test nothing can make it live, so no test can build a real client.
+ * @returns {'off'|'mock'|'live'}
+ */
+function aiModeFrom(e, isProd, key) {
+  const liveAllowed = isProd || (e.AI_LIVE === 'on' && e.NODE_ENV !== 'test');
+  const mode = e.AI_MODE ?? (key && liveAllowed ? 'live' : 'off');
+  const problems = [];
+  if (mode === 'live' && !liveAllowed) problems.push('live is allowed only in production (or with AI_LIVE=on outside tests)');
+  if (mode === 'live' && !key) problems.push('live needs ANTHROPIC_API_KEY');
+  if (mode === 'mock' && isProd) problems.push('mock is not allowed in production');
+  if (problems.length) {
+    console.error(`Invalid configuration:\n  AI_MODE: ${problems.join('; ')}`);
+    process.exit(1);
+  }
+  return mode;
+}
+
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(8080),
@@ -109,7 +155,12 @@ const schema = z.object({
   IP_HASH_SALT: z.string().min(16, 'must be at least 16 characters').optional(),
 
   AWS_REGION: z.string().default('ap-southeast-2'),
+  // ses only in production (house rule 13): tests reach the SES path through
+  // setEmailTransportForTests, local servers log.
   EMAIL_MODE: z.enum(['log', 'ses']).default('log'),
+  // Optional key for unsubscribe and alert links in emails (D5). Unset: derived from
+  // SESSION_SECRET under a different label, so the app still starts.
+  EMAIL_LINK_SECRET: z.string().min(32, 'must be at least 32 characters').optional(),
   // Brief: all email is sent from contact@solomonriseandcare.org. On Beanstalk it is the
   // bare address (property values may not contain < > &); MAIL_FROM_NAME adds the name.
   MAIL_FROM: z.string().max(200).default('SRCA <contact@solomonriseandcare.org>'),
@@ -122,6 +173,18 @@ const schema = z.object({
   // AWS Cost Explorer for Spending & traffic (each call costs US$0.01): auto = on in
   // production only, so development and tests never call AWS unless asked to.
   COST_EXPLORER: z.enum(['auto', 'on', 'off']).default('auto'),
+  // The public holidays refresh (Nager.Date): auto = production only, so a local server
+  // on a fresh database never calls it (src/jobs/holidays.js).
+  HOLIDAYS_FETCH: z.enum(['auto', 'on', 'off']).default('auto'),
+  // The Claude API (R14, call 31). The key is checked by anthropicKeyFrom below.
+  ANTHROPIC_API_KEY: z.string().max(400, 'is too long').optional(),
+  AI_MODE: z.enum(['off', 'mock', 'live']).optional(),
+  AI_LIVE: z.enum(['on', 'off']).default('off'),
+  // What the mock client does (AI_MODE=mock): lane browser checks and e2e specs pick one.
+  AI_MOCK_SCENARIO: z.enum(['success', 'refusal', 'max_tokens', 'rate_limit', 'hang']).default('success'),
+  // Draft limits, counted in ai_requests (R14).
+  AI_DAILY_DRAFTS: z.coerce.number().int().min(0).max(100).default(3),
+  AI_MONTHLY_DRAFTS: z.coerce.number().int().min(0).max(1000).default(30),
   // Satellite map tiles (field app and admin). See mapTilesFrom below.
   MAP_TILES_URL: z.string().max(2000).optional(),
   MAP_TILES_ATTRIBUTION: z.string().max(300).optional(),
@@ -176,6 +239,26 @@ if (isProd) {
 
 const mapTiles = mapTilesFrom(e, isProd);
 
+// House rule 13: nothing local sends real email. Tests use setEmailTransportForTests.
+if (e.EMAIL_MODE === 'ses' && !isProd) {
+  console.error('Invalid configuration:\n  EMAIL_MODE: ses is allowed only in production (use log)');
+  process.exit(1);
+}
+
+const anthropicKey = anthropicKeyFrom(e);
+const aiMode = aiModeFrom(e, isProd, anthropicKey);
+
+/** The Claude settings. apiKey is not enumerable, so logging or serialising config never prints it. */
+const ai = {
+  mode: aiMode,
+  keySet: Boolean(anthropicKey),
+  model: 'claude-opus-5-5',
+  mockScenario: e.AI_MOCK_SCENARIO,
+  dailyDrafts: e.AI_DAILY_DRAFTS,
+  monthlyDrafts: e.AI_MONTHLY_DRAFTS,
+};
+Object.defineProperty(ai, 'apiKey', { value: anthropicKey, enumerable: false });
+
 const publicBaseUrl = (e.PUBLIC_BASE_URL ?? `http://localhost:${e.PORT}`).replace(/\/+$/, '');
 const publicUrl = new URL(publicBaseUrl);
 
@@ -198,6 +281,11 @@ const pkg = JSON.parse(readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8')
  * @property {{template:string, origin:string, attribution:string}|null} mapTiles  satellite
  *   tiles; null = none configured. Never put it in app.locals: the template holds the key.
  * @property {{enabled:boolean, setting:'auto'|'on'|'off'}} costExplorer
+ * @property {{enabled:boolean, setting:'auto'|'on'|'off'}} holidaysFetch  the Nager.Date refresh
+ * @property {{mode:'off'|'mock'|'live', keySet:boolean, apiKey:string|null, model:string,
+ *   mockScenario:'success'|'refusal'|'max_tokens'|'rate_limit'|'hang', dailyDrafts:number,
+ *   monthlyDrafts:number}} ai  Claude drafting (apiKey is not enumerable: never log it)
+ * @property {string|null} emailLinkSecret  EMAIL_LINK_SECRET, or null (derive from sessionSecret)
  * @property {string} publicBaseUrl    origin without trailing slash, e.g. https://solomonriseandcare.org
  * @property {string} publicOrigin     same as publicBaseUrl's origin, for Origin/Referer checks
  * @property {boolean} hsts            send Strict-Transport-Security
@@ -239,6 +327,12 @@ const config = Object.freeze({
     enabled: e.COST_EXPLORER === 'on' || (e.COST_EXPLORER === 'auto' && isProd),
     setting: e.COST_EXPLORER,
   }),
+  holidaysFetch: Object.freeze({
+    enabled: e.HOLIDAYS_FETCH === 'on' || (e.HOLIDAYS_FETCH === 'auto' && isProd),
+    setting: e.HOLIDAYS_FETCH,
+  }),
+  ai: Object.freeze(ai),
+  emailLinkSecret: e.EMAIL_LINK_SECRET ?? null,
   publicBaseUrl,
   publicOrigin: publicUrl.origin,
   // §15: HSTS only "once the custom domain works". The signal is a production

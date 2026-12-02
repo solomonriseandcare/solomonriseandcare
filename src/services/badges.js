@@ -17,6 +17,22 @@ import db from '../db.js';
 import logger from '../logger.js';
 import { can } from '../middleware/roles.js';
 
+/**
+ * Field entries waiting on a reviewer (LE C.1 #10, LC-2): new entries, and approved
+ * ones whose photos nobody has decided yet; never stories (they wait for consent, below),
+ * with the example rule. A condition on `field_reports as fr`. The Projects badge, To
+ * review, All projects and the entries email all count with exactly this text.
+ */
+export const ENTRIES_WAITING_WHERE =
+  "(srca_show_example_data() or not fr.is_example) and fr.entry_type <> 'story' and ((fr.status = 'pending_review') or (fr.status = 'approved' and exists (select 1 from media m where m.report_id = fr.id and m.kind = 'field_photo' and m.deleted_at is null and m.review_status = 'pending')))";
+
+/**
+ * Field stories waiting for consent (Stories → Confirm): a story entry not yet confirmed
+ * as a story, with the example rule. A condition on `field_reports as fr`.
+ */
+export const STORIES_WAITING_WHERE =
+  "fr.entry_type = 'story' and fr.status = 'pending_review' and not exists (select 1 from stories s where s.report_id = fr.id) and (srca_show_example_data() or not fr.is_example)";
+
 /** @typedef {'inquiries'|'entries'|'stories'|'applications'|'help'} BadgeKey */
 
 export const BADGE_KEYS = Object.freeze(['inquiries', 'entries', 'stories', 'applications', 'help']);
@@ -34,12 +50,12 @@ export const BADGE_SOURCES = {
   entries: {
     capability: 'entries.review',
     sql: () =>
-      `(select count(*)::int from field_reports fr where (srca_show_example_data() or not fr.is_example) and fr.entry_type <> 'story' and ((fr.status = 'pending_review') or (fr.status = 'approved' and exists (select 1 from media m where m.report_id = fr.id and m.kind = 'field_photo' and m.deleted_at is null and m.review_status = 'pending'))))`,
+      `(select count(*)::int from field_reports fr where ${ENTRIES_WAITING_WHERE})`,
   },
   stories: {
     capability: 'consent.manage',
     sql: () =>
-      `(select count(*)::int from field_reports fr where fr.entry_type = 'story' and fr.status = 'pending_review' and not exists (select 1 from stories s where s.report_id = fr.id) and (srca_show_example_data() or not fr.is_example))`,
+      `(select count(*)::int from field_reports fr where ${STORIES_WAITING_WHERE})`,
   },
   applications: {
     capability: 'board.score',
