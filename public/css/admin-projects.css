@@ -826,3 +826,14 @@ html.reduce-motion .proj-page input.switch::after {
     width: auto;
   }
 }
+
+/* [hidden] wins over this area's display rules (the scripts hide and show these). */
+.proj-page [hidden],
+.proj-table [hidden],
+.proj-search [hidden] {
+  display: none !important;
+}
+.proj-table__name,
+.proj-table td[data-label='Project'] {
+  min-width: 12rem;
+}
