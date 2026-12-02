@@ -597,7 +597,7 @@ export async function contactSuggestionFor(inquiryId) {
 }
 
 // =================================================================================
-// Staff half (phase 6): Admin → CRM and admin Home
+// Staff half (phase 6): Admin → CRM, with the Replies panel that was admin Home's
 // =================================================================================
 //
 // Routes check the role (crm.view to read, crm.edit to change, §4); these functions
@@ -612,14 +612,14 @@ export async function contactSuggestionFor(inquiryId) {
 //
 // "Overdue" (the 5-business-day flag, §9.4) has one definition, services/holidays.js
 // responseOverdueCutoff(): an unanswered, non-spam inquiry is overdue exactly when it
-// was submitted before the cut-off instant. The CRM list, the record page, admin Home
-// and the 08:00 digest all use it, so they always flag the same inquiries.
+// was submitted before the cut-off instant. The CRM list, the record page, its Replies
+// panel and the 08:00 digest all use it, so they always flag the same inquiries.
 //
 // Example data (§2.3) follows one staff-side rule: figures that ask for attention
-// (admin Home's cards and key metric, the digest) leave example inquiries out while
-// show_example_data is off; the list, the record page and the exports keep showing
-// them, labelled "Example", so staff can still find and tidy them, and Home's cards say
-// how many the list shows beyond their count.
+// (the Replies panel's counts and key metric, the digest) leave example inquiries out
+// while show_example_data is off; the list, the record page and the exports keep
+// showing them, labelled "Example", so staff can still find and tidy them, and the
+// Replies panel says how many the list shows beyond its counts.
 
 /** Statuses in their order (§5.2) and the words staff see (§9.4). */
 export const RECORD_STATUSES = Object.freeze(['new', 'contacted', 'in_conversation', 'partner_donor', 'closed']);
@@ -778,7 +778,7 @@ const filterSchema = z.object({
   owner: lenient(z.union([z.enum(['me', 'none']), z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER)])),
   // §9.4 "awaiting response only": an inquiry past the response limit.
   awaiting: flag,
-  // Not answered yet, overdue or not: what admin Home's "New inquiries" card counts.
+  // Not answered yet, overdue or not: what the Replies panel's "Not answered yet" counts.
   waiting: flag,
   // The Spam filter (§15).
   spam: flag,

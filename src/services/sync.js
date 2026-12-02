@@ -651,7 +651,8 @@ export async function getBootstrap(user, query = {}) {
       // record, and field staff should not be asked for updates on paused work.
       // is_tracked rather than rule_is_active: an edit moves the past check-ins onto an
       // inactive earlier version of the rule, and a missed one there is still owed (it
-      // counts as overdue in progress and on admin Home), so the phone must list it too.
+      // counts as overdue in progress and in Projects → Check-ins), so the phone must
+      // list it too.
       const checkins = await trx.raw(
         `select c.id, c.project_id, c.rule_name, c.due_date, c.due_by, c.state, c.entry_type,
                 c.photos_required, c.report_required, c.metric_definition_ids, c.today,

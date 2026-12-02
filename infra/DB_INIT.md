@@ -431,6 +431,16 @@ to `db/schema.sql` (or to the reference rows of `db/seed.sql`) ships as a file i
 Each migration says in its header which commit it starts from. Apply them in date
 order, each once.
 
+**Two copies of the image framing file.** GitHub `main` as PR #8 left it (commit
+`626b4fe`) has a copy of `2026-12-01-website-image-framing.sql` whose SHA-256 starts
+`699c42c4`; the unified tree's copy starts `7df93a93`. The SQL is the same: only the
+header comment differs (the decision number, §52 → §62, and the file to apply it after;
+DECISIONS §63). Apply it from the bundle of the commit being released (`npm run
+bundle:db` on the unified tree), never from main's older copy. If it was applied from
+main's copy anyway, `schema_migrations` records `699c42c4…`, and a later `--migrate` of
+the file is refused with "The file has changed since then": the database is the same
+either way, so leave the record as it is and don't apply the file again.
+
 ### When
 
 Apply a migration **before** deploying the app version that needs it

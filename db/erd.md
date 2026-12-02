@@ -5,8 +5,8 @@ key markers, and every relationship with its cardinality and optionality.
 
 The diagrams were generated from the live catalog of a database built by
 `npm run db:reset` from `db/schema.sql` (not typed from the spec), so they match what the
-SQL actually creates: **63 tables, 613 columns and
-138 foreign keys**. When `db/schema.sql` changes, this file must change with
+SQL actually creates: **65 tables, 631 columns and
+141 foreign keys**. When `db/schema.sql` changes, this file must change with
 it. The normalization reasoning for the same tables is in
 [`normalization.md`](normalization.md).
 
@@ -94,8 +94,8 @@ submitted by exactly one user; each user has submitted zero or more field report
 
 ## 2. Full diagram
 
-All 63 tables with all 613 columns, and all
-138 foreign keys drawn as 134 lines (the four composite consistency keys,
+All 65 tables with all 631 columns, and all
+141 foreign keys drawn as 137 lines (the four composite consistency keys,
 two "contact belongs to the record", "story's entry is on its project" and "note's inquiry
 is on its record", each share a line with the plain key between the same tables; see
 section 6).
@@ -354,6 +354,7 @@ erDiagram
     text period
     smallint pillar_id FK "to pillars; nullable"
     boolean is_public
+    smallint public_order
     bigint approved_by FK "to users; nullable"
     timestamptz approved_at "nullable"
     boolean is_example
@@ -490,6 +491,8 @@ erDiagram
     text alt_text "nullable"
     text caption "nullable"
     text credit "nullable"
+    smallint focal_x "nullable"
+    smallint focal_y "nullable"
     text people_in_photo
     boolean keep_internal
     uuid report_id FK "to field_reports; nullable"
@@ -545,6 +548,8 @@ erDiagram
     text alt_text "nullable"
     boolean decorative
     text href "nullable"
+    smallint focal_x "nullable"
+    smallint focal_y "nullable"
     bigint created_by FK "to users; nullable"
     text change_note "nullable"
     timestamptz created_at
@@ -682,6 +687,7 @@ erDiagram
     text organization_and_role "nullable"
     text university_program "nullable"
     smallint giving_range_id FK "to giving_ranges; nullable"
+    text ways_to_give "nullable"
     char_2 country_code FK "to countries"
     text region "nullable"
     text message
@@ -758,17 +764,19 @@ erDiagram
   applications {
     bigint id PK
     bigint problem_id FK "to open_problems"
+    text kind
     bigint record_id FK "to crm_contacts, crm_records"
     bigint contact_id FK "to crm_contacts"
     text team_name
     text university_name
     text program
     text faculty_advisor "nullable"
-    smallint team_size
+    smallint team_size "nullable"
     text proposal_summary
-    numeric_12_2 requested_amount_usd
-    date proposed_start
-    date proposed_end
+    text work_link "nullable"
+    numeric_12_2 requested_amount_usd "nullable"
+    date proposed_start "nullable"
+    date proposed_end "nullable"
     text status
     timestamptz submitted_at
     bigint decided_by FK "to users; nullable"
@@ -1344,6 +1352,7 @@ erDiagram
     text period
     smallint pillar_id FK "to pillars; nullable"
     boolean is_public
+    smallint public_order
     bigint approved_by FK "to users; nullable"
     timestamptz approved_at "nullable"
     boolean is_example
@@ -1548,6 +1557,8 @@ erDiagram
     text alt_text "nullable"
     text caption "nullable"
     text credit "nullable"
+    smallint focal_x "nullable"
+    smallint focal_y "nullable"
     text people_in_photo
     boolean keep_internal
     uuid report_id FK "to field_reports; nullable"
@@ -1623,6 +1634,8 @@ erDiagram
     text alt_text "nullable"
     boolean decorative
     text href "nullable"
+    smallint focal_x "nullable"
+    smallint focal_y "nullable"
     bigint created_by FK "to users; nullable"
     text change_note "nullable"
     timestamptz created_at
@@ -1800,6 +1813,7 @@ erDiagram
     text organization_and_role "nullable"
     text university_program "nullable"
     smallint giving_range_id FK "to giving_ranges; nullable"
+    text ways_to_give "nullable"
     char_2 country_code FK "to countries"
     text region "nullable"
     text message
@@ -1920,17 +1934,19 @@ erDiagram
   applications {
     bigint id PK
     bigint problem_id FK "to open_problems"
+    text kind
     bigint record_id FK "to crm_contacts, crm_records"
     bigint contact_id FK "to crm_contacts"
     text team_name
     text university_name
     text program
     text faculty_advisor "nullable"
-    smallint team_size
+    smallint team_size "nullable"
     text proposal_summary
-    numeric_12_2 requested_amount_usd
-    date proposed_start
-    date proposed_end
+    text work_link "nullable"
+    numeric_12_2 requested_amount_usd "nullable"
+    date proposed_start "nullable"
+    date proposed_end "nullable"
     text status
     timestamptz submitted_at
     bigint decided_by FK "to users; nullable"
@@ -2118,125 +2134,128 @@ say what still uses it.
 | 17 | `project_versions.project_id` | `projects.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
 | 18 | `project_versions.cover_media_id` | `media.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
 | 19 | `project_versions.created_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 20 | `project_assignments.project_id` | `projects.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
-| 21 | `project_assignments.user_id` | `users.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
-| 22 | `business_profiles.project_id` | `projects.id` | `\|\|` | `o\|` | 1 | 0..1 | non-identifying | no action |
-| 23 | `business_profiles.id, published_version_id` | `business_profile_versions.business_profile_id, id` | `\|o` | `o\|` | 0..1 | 0..1 | non-identifying | no action |
-| 24 | `business_profiles.id, draft_version_id` | `business_profile_versions.business_profile_id, id` | `\|o` | `o\|` | 0..1 | 0..1 | non-identifying | no action |
-| 25 | `business_profiles.published_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 26 | `business_profiles.approval_requested_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 27 | `business_profile_versions.business_profile_id` | `business_profiles.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
-| 28 | `business_profile_versions.photo_media_id` | `media.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 29 | `business_profile_versions.created_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 30 | `checkin_template_rules.project_type_id` | `project_types.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
-| 31 | `checkin_template_rule_metrics.rule_id` | `checkin_template_rules.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
-| 32 | `checkin_template_rule_metrics.metric_definition_id` | `metric_definitions.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
-| 33 | `project_checkin_rules.project_id` | `projects.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
-| 34 | `project_checkin_rules.from_template_rule_id` | `checkin_template_rules.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | set null |
-| 35 | `project_checkin_rule_metrics.rule_id` | `project_checkin_rules.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
-| 36 | `project_checkin_rule_metrics.metric_definition_id` | `metric_definitions.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
-| 37 | `checkins.rule_id` | `project_checkin_rules.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
-| 38 | `checkins.skipped_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 39 | `metric_definitions.pillar_id` | `pillars.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 40 | `metric_definitions.approved_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 41 | `metric_definitions.id, published_version_id` | `metric_definition_versions.metric_definition_id, id` | `\|o` | `o\|` | 0..1 | 0..1 | non-identifying | no action |
-| 42 | `metric_definitions.id, draft_version_id` | `metric_definition_versions.metric_definition_id, id` | `\|o` | `o\|` | 0..1 | 0..1 | non-identifying | no action |
-| 43 | `metric_definitions.published_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 44 | `metric_definitions.approval_requested_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 45 | `metric_definition_versions.metric_definition_id` | `metric_definitions.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
-| 46 | `metric_definition_versions.created_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 47 | `field_reports.project_id` | `projects.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
-| 48 | `field_reports.submitted_by` | `users.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
-| 49 | `field_reports.reviewed_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 50 | `field_report_checkins.report_id` | `field_reports.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
-| 51 | `field_report_checkins.checkin_id` | `checkins.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
-| 52 | `field_metric_values.report_id` | `field_reports.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
-| 53 | `field_metric_values.metric_definition_id` | `metric_definitions.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
-| 54 | `field_report_revisions.report_id` | `field_reports.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
-| 55 | `field_report_revisions.created_by` | `users.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
-| 56 | `field_report_revisions.resolved_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 57 | `consent_records.obtained_by` | `users.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
-| 58 | `consent_records.report_id` | `field_reports.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 59 | `consent_records.withdrawn_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 60 | `stories.project_id` | `projects.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
-| 61 | `stories.project_id, report_id` | `field_reports.project_id, id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying (shares the `report_id` line) | no action |
-| 62 | `stories.report_id` | `field_reports.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 63 | `stories.consent_record_id` | `consent_records.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
-| 64 | `stories.id, published_version_id` | `story_versions.story_id, id` | `\|o` | `o\|` | 0..1 | 0..1 | non-identifying | no action |
-| 65 | `stories.id, draft_version_id` | `story_versions.story_id, id` | `\|o` | `o\|` | 0..1 | 0..1 | non-identifying | no action |
-| 66 | `stories.published_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 67 | `stories.approval_requested_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 68 | `story_versions.story_id` | `stories.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
-| 69 | `story_versions.created_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 70 | `media.report_id` | `field_reports.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 71 | `media.uploaded_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 72 | `media_blobs.media_id` | `media.id` | `\|\|` | `o\|` | 1 | 0..1 | identifying | cascade |
-| 73 | `media_consents.media_id` | `media.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
-| 74 | `media_consents.consent_record_id` | `consent_records.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
-| 75 | `content_blocks.id, published_version_id` | `content_versions.block_id, id` | `\|o` | `o\|` | 0..1 | 0..1 | non-identifying | no action |
-| 76 | `content_blocks.id, draft_version_id` | `content_versions.block_id, id` | `\|o` | `o\|` | 0..1 | 0..1 | non-identifying | no action |
-| 77 | `content_blocks.published_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 78 | `content_blocks.approval_requested_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 79 | `content_versions.block_id` | `content_blocks.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
-| 80 | `content_versions.media_id` | `media.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 81 | `content_versions.created_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 82 | `content_list_items.list_id` | `content_lists.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
-| 83 | `content_list_items.created_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 84 | `public_documents.media_id` | `media.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
-| 85 | `public_documents.published_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 86 | `settings.updated_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 87 | `map_pins.project_id` | `projects.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
-| 88 | `map_pins.published_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 89 | `map_pins.id, published_version_id` | `map_pin_versions.map_pin_id, id` | `\|o` | `o\|` | 0..1 | 0..1 | non-identifying | no action |
-| 90 | `map_pins.id, draft_version_id` | `map_pin_versions.map_pin_id, id` | `\|o` | `o\|` | 0..1 | 0..1 | non-identifying | no action |
-| 91 | `map_pins.approval_requested_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 92 | `map_pin_versions.map_pin_id` | `map_pins.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
-| 93 | `map_pin_versions.photo_media_id` | `media.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 94 | `map_pin_versions.created_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 95 | `crm_records.owner_id` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 96 | `crm_records.country_code` | `countries.code` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
-| 97 | `crm_records.public_logo_media_id` | `media.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 98 | `crm_contacts.record_id` | `crm_records.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
-| 99 | `inquiry_types.default_owner_id` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 100 | `inquiries.record_id, contact_id` | `crm_contacts.record_id, id` | `\|\|` | `o{` | 1 | 0..* | non-identifying (shares the `contact_id` line) | no action |
-| 101 | `inquiries.record_id` | `crm_records.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
-| 102 | `inquiries.contact_id` | `crm_contacts.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
-| 103 | `inquiries.inquiry_type_id` | `inquiry_types.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
-| 104 | `inquiries.project_id` | `projects.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 105 | `inquiries.giving_range_id` | `giving_ranges.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 106 | `inquiries.country_code` | `countries.code` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
-| 107 | `inquiries.possible_duplicate_of` | `inquiries.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 108 | `inquiries.possible_duplicate_record_id` | `crm_records.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | set null |
-| 109 | `inquiry_pillars.inquiry_id` | `inquiries.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
-| 110 | `inquiry_pillars.pillar_id` | `pillars.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
-| 111 | `inquiry_support_types.inquiry_id` | `inquiries.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
-| 112 | `inquiry_support_types.support_type_id` | `support_types.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
-| 113 | `crm_notes.record_id, inquiry_id` | `inquiries.record_id, id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying (shares the `inquiry_id` line) | no action |
-| 114 | `crm_notes.record_id` | `crm_records.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
-| 115 | `crm_notes.inquiry_id` | `inquiries.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 116 | `crm_notes.author_id` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 117 | `holidays.country_code` | `countries.code` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
-| 118 | `open_problems.pillar_id` | `pillars.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
-| 119 | `rubric_criteria.problem_id` | `open_problems.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
-| 120 | `applications.problem_id` | `open_problems.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
-| 121 | `applications.record_id, contact_id` | `crm_contacts.record_id, id` | `\|\|` | `o{` | 1 | 0..* | non-identifying (shares the `contact_id` line) | no action |
-| 122 | `applications.record_id` | `crm_records.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
-| 123 | `applications.contact_id` | `crm_contacts.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
-| 124 | `applications.decided_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 125 | `applications.project_id` | `projects.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 126 | `application_files.application_id` | `applications.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
-| 127 | `application_files.media_id` | `media.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
-| 128 | `application_reviews.application_id` | `applications.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
-| 129 | `application_reviews.reviewer_id` | `users.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
-| 130 | `review_scores.review_id` | `application_reviews.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
-| 131 | `review_scores.criterion_id` | `rubric_criteria.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
-| 132 | `milestones.application_id` | `applications.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
-| 133 | `milestones.approved_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 134 | `progress_reports.milestone_id` | `milestones.id` | `\|\|` | `o\|` | 1 | 0..1 | non-identifying | cascade |
-| 135 | `progress_reports.reviewer_id` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
-| 136 | `progress_report_files.progress_report_id` | `progress_reports.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
-| 137 | `progress_report_files.media_id` | `media.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
-| 138 | `audit_log.actor_user_id` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 20 | `project_tags.pillar_id` | `pillars.id` | `\|o` | `o\|` | 0..1 | 0..1 | non-identifying | set null |
+| 21 | `project_tag_links.project_id` | `projects.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
+| 22 | `project_tag_links.tag_id` | `project_tags.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
+| 23 | `project_assignments.project_id` | `projects.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
+| 24 | `project_assignments.user_id` | `users.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
+| 25 | `business_profiles.project_id` | `projects.id` | `\|\|` | `o\|` | 1 | 0..1 | non-identifying | no action |
+| 26 | `business_profiles.id, published_version_id` | `business_profile_versions.business_profile_id, id` | `\|o` | `o\|` | 0..1 | 0..1 | non-identifying | no action |
+| 27 | `business_profiles.id, draft_version_id` | `business_profile_versions.business_profile_id, id` | `\|o` | `o\|` | 0..1 | 0..1 | non-identifying | no action |
+| 28 | `business_profiles.published_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 29 | `business_profiles.approval_requested_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 30 | `business_profile_versions.business_profile_id` | `business_profiles.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
+| 31 | `business_profile_versions.photo_media_id` | `media.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 32 | `business_profile_versions.created_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 33 | `checkin_template_rules.project_type_id` | `project_types.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
+| 34 | `checkin_template_rule_metrics.rule_id` | `checkin_template_rules.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
+| 35 | `checkin_template_rule_metrics.metric_definition_id` | `metric_definitions.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
+| 36 | `project_checkin_rules.project_id` | `projects.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
+| 37 | `project_checkin_rules.from_template_rule_id` | `checkin_template_rules.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | set null |
+| 38 | `project_checkin_rule_metrics.rule_id` | `project_checkin_rules.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
+| 39 | `project_checkin_rule_metrics.metric_definition_id` | `metric_definitions.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
+| 40 | `checkins.rule_id` | `project_checkin_rules.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
+| 41 | `checkins.skipped_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 42 | `metric_definitions.pillar_id` | `pillars.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 43 | `metric_definitions.approved_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 44 | `metric_definitions.id, published_version_id` | `metric_definition_versions.metric_definition_id, id` | `\|o` | `o\|` | 0..1 | 0..1 | non-identifying | no action |
+| 45 | `metric_definitions.id, draft_version_id` | `metric_definition_versions.metric_definition_id, id` | `\|o` | `o\|` | 0..1 | 0..1 | non-identifying | no action |
+| 46 | `metric_definitions.published_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 47 | `metric_definitions.approval_requested_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 48 | `metric_definition_versions.metric_definition_id` | `metric_definitions.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
+| 49 | `metric_definition_versions.created_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 50 | `field_reports.project_id` | `projects.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
+| 51 | `field_reports.submitted_by` | `users.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
+| 52 | `field_reports.reviewed_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 53 | `field_report_checkins.report_id` | `field_reports.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
+| 54 | `field_report_checkins.checkin_id` | `checkins.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
+| 55 | `field_metric_values.report_id` | `field_reports.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
+| 56 | `field_metric_values.metric_definition_id` | `metric_definitions.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
+| 57 | `field_report_revisions.report_id` | `field_reports.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
+| 58 | `field_report_revisions.created_by` | `users.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
+| 59 | `field_report_revisions.resolved_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 60 | `consent_records.obtained_by` | `users.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
+| 61 | `consent_records.report_id` | `field_reports.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 62 | `consent_records.withdrawn_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 63 | `stories.project_id` | `projects.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
+| 64 | `stories.project_id, report_id` | `field_reports.project_id, id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying (shares the `report_id` line) | no action |
+| 65 | `stories.report_id` | `field_reports.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 66 | `stories.consent_record_id` | `consent_records.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
+| 67 | `stories.id, published_version_id` | `story_versions.story_id, id` | `\|o` | `o\|` | 0..1 | 0..1 | non-identifying | no action |
+| 68 | `stories.id, draft_version_id` | `story_versions.story_id, id` | `\|o` | `o\|` | 0..1 | 0..1 | non-identifying | no action |
+| 69 | `stories.published_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 70 | `stories.approval_requested_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 71 | `story_versions.story_id` | `stories.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
+| 72 | `story_versions.created_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 73 | `media.report_id` | `field_reports.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 74 | `media.uploaded_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 75 | `media_blobs.media_id` | `media.id` | `\|\|` | `o\|` | 1 | 0..1 | identifying | cascade |
+| 76 | `media_consents.media_id` | `media.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
+| 77 | `media_consents.consent_record_id` | `consent_records.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
+| 78 | `content_blocks.id, published_version_id` | `content_versions.block_id, id` | `\|o` | `o\|` | 0..1 | 0..1 | non-identifying | no action |
+| 79 | `content_blocks.id, draft_version_id` | `content_versions.block_id, id` | `\|o` | `o\|` | 0..1 | 0..1 | non-identifying | no action |
+| 80 | `content_blocks.published_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 81 | `content_blocks.approval_requested_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 82 | `content_versions.block_id` | `content_blocks.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
+| 83 | `content_versions.media_id` | `media.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 84 | `content_versions.created_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 85 | `content_list_items.list_id` | `content_lists.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
+| 86 | `content_list_items.created_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 87 | `public_documents.media_id` | `media.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
+| 88 | `public_documents.published_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 89 | `settings.updated_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 90 | `map_pins.project_id` | `projects.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
+| 91 | `map_pins.published_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 92 | `map_pins.id, published_version_id` | `map_pin_versions.map_pin_id, id` | `\|o` | `o\|` | 0..1 | 0..1 | non-identifying | no action |
+| 93 | `map_pins.id, draft_version_id` | `map_pin_versions.map_pin_id, id` | `\|o` | `o\|` | 0..1 | 0..1 | non-identifying | no action |
+| 94 | `map_pins.approval_requested_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 95 | `map_pin_versions.map_pin_id` | `map_pins.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
+| 96 | `map_pin_versions.photo_media_id` | `media.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 97 | `map_pin_versions.created_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 98 | `crm_records.owner_id` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 99 | `crm_records.country_code` | `countries.code` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
+| 100 | `crm_records.public_logo_media_id` | `media.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 101 | `crm_contacts.record_id` | `crm_records.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
+| 102 | `inquiry_types.default_owner_id` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 103 | `inquiries.record_id, contact_id` | `crm_contacts.record_id, id` | `\|\|` | `o{` | 1 | 0..* | non-identifying (shares the `contact_id` line) | no action |
+| 104 | `inquiries.record_id` | `crm_records.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
+| 105 | `inquiries.contact_id` | `crm_contacts.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
+| 106 | `inquiries.inquiry_type_id` | `inquiry_types.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
+| 107 | `inquiries.project_id` | `projects.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 108 | `inquiries.giving_range_id` | `giving_ranges.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 109 | `inquiries.country_code` | `countries.code` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
+| 110 | `inquiries.possible_duplicate_of` | `inquiries.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 111 | `inquiries.possible_duplicate_record_id` | `crm_records.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | set null |
+| 112 | `inquiry_pillars.inquiry_id` | `inquiries.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
+| 113 | `inquiry_pillars.pillar_id` | `pillars.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
+| 114 | `inquiry_support_types.inquiry_id` | `inquiries.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
+| 115 | `inquiry_support_types.support_type_id` | `support_types.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
+| 116 | `crm_notes.record_id, inquiry_id` | `inquiries.record_id, id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying (shares the `inquiry_id` line) | no action |
+| 117 | `crm_notes.record_id` | `crm_records.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
+| 118 | `crm_notes.inquiry_id` | `inquiries.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 119 | `crm_notes.author_id` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 120 | `holidays.country_code` | `countries.code` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
+| 121 | `open_problems.pillar_id` | `pillars.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
+| 122 | `rubric_criteria.problem_id` | `open_problems.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
+| 123 | `applications.problem_id` | `open_problems.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
+| 124 | `applications.record_id, contact_id` | `crm_contacts.record_id, id` | `\|\|` | `o{` | 1 | 0..* | non-identifying (shares the `contact_id` line) | no action |
+| 125 | `applications.record_id` | `crm_records.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
+| 126 | `applications.contact_id` | `crm_contacts.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
+| 127 | `applications.decided_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 128 | `applications.project_id` | `projects.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 129 | `application_files.application_id` | `applications.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
+| 130 | `application_files.media_id` | `media.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
+| 131 | `application_reviews.application_id` | `applications.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
+| 132 | `application_reviews.reviewer_id` | `users.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | no action |
+| 133 | `review_scores.review_id` | `application_reviews.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
+| 134 | `review_scores.criterion_id` | `rubric_criteria.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
+| 135 | `milestones.application_id` | `applications.id` | `\|\|` | `o{` | 1 | 0..* | non-identifying | cascade |
+| 136 | `milestones.approved_by` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 137 | `progress_reports.milestone_id` | `milestones.id` | `\|\|` | `o\|` | 1 | 0..1 | non-identifying | cascade |
+| 138 | `progress_reports.reviewer_id` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
+| 139 | `progress_report_files.progress_report_id` | `progress_reports.id` | `\|\|` | `o{` | 1 | 0..* | identifying | cascade |
+| 140 | `progress_report_files.media_id` | `media.id` | `\|\|` | `o{` | 1 | 0..* | identifying | no action |
+| 141 | `audit_log.actor_user_id` | `users.id` | `\|o` | `o{` | 0..1 | 0..* | non-identifying | no action |
 
 ---
 
@@ -2311,7 +2330,7 @@ to point at; the check `inquiries_one_duplicate_pointer` allows at most one of t
 the suggested record is never stored twice.
 
 **Many-to-many link tables** (solid lines, composite primary keys): `user_roles`,
-`invite_roles`, `project_assignments`, `checkin_template_rule_metrics`,
+`invite_roles`, `project_tag_links`, `project_assignments`, `checkin_template_rule_metrics`,
 `project_checkin_rule_metrics`, `field_report_checkins`, `field_metric_values` (carries a
 value), `media_consents`, `inquiry_pillars`, `inquiry_support_types`, `application_files`,
 `review_scores` (carries a score) and `progress_report_files`.

@@ -23,7 +23,7 @@
 //   live pin sent for approval keeps status 'published' and its live version until an
 //   admin approves, as stories do (services/stories.js), so asking for approval never
 //   takes a pin off the map. Requests are recorded in approval_requested_* like every
-//   publishable kind, which is what Approvals and admin Home count.
+//   publishable kind, which is what Needs review counts.
 // * Versions (§5.1): the card fields go through services/versions.js (kind
 //   'map_pin'); the status, order and deletion columns are this module's, changed in
 //   the same transaction as the version write.

@@ -177,8 +177,7 @@ const nameSql = (alias) => db.raw(`coalesce(nullif(${alias}.display_name, ''), $
 // Field entries waiting for a reviewer (the queue's "Waiting for review": new entries and
 // approved ones whose photos arrived late), plus any entry with a phone version and a
 // current version to choose between (§9.7). The conditions live in services/reports.js,
-// so this section, the queue and admin Home's card count the same entries. Oldest first,
-// like the queue.
+// so this section and the queue count the same entries. Oldest first, like the queue.
 const WAITING_ENTRY_SQL = `(${WAITING_SQL} or ${OPEN_CONFLICT_SQL})`;
 
 /**

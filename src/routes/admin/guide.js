@@ -1,6 +1,6 @@
 // /admin/guide: docs/ADMIN_GUIDE.md shown inside the admin (§9.1), so the owner reads
-// the same guide the team maintains in the repository and the "?" tips can link to
-// its headings.
+// the same guide the team maintains in the repository and each screen's "Help with this
+// screen" link (DECISIONS §62) can open its own heading.
 //
 // The renderer is deliberately tiny (headings, paragraphs, flat lists, bold, links):
 // the guide is plain-language prose, and a full Markdown library would be a new
@@ -20,7 +20,10 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }
 
-/** Heading id used by the "?" tips: "Approving a field entry" → "approving-a-field-entry". */
+/**
+ * Heading id that a screen's "Help with this screen" link opens:
+ * "Approving a field entry" → "approving-a-field-entry".
+ */
 export function slugify(text) {
   return (
     String(text)

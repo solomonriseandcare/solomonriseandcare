@@ -2,8 +2,8 @@
 // progress reports"), orders 50 and 51.
 //
 // Applications use the board's one "waiting for you" rule (services/board.js
-// waitingCondition), so this section, the board's "Waiting for you" filter and admin
-// Home's card always list the same applications: an admin sees every undecided one (each
+// waitingCondition), so this section, the board's "Waiting for you" filter and its
+// waiting count always list the same applications: an admin sees every undecided one (each
 // needs their decision); an editor sees the ones they have not yet reviewed or declared
 // a conflict on, so the section empties as they do their part. Progress reports wait on
 // an admin only, because accepting one approves a milestone (§4: milestones are admin-only).

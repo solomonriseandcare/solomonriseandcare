@@ -1,9 +1,9 @@
 <%#
   Admin → University board, the applications list (§9.10): filters by problem and
-  status, plus "Waiting for you" (the rule admin Home's card and Approvals share,
-  services/board.js waitingCondition). Undecided applications come first, oldest first;
-  decided ones after, newest first. The money line is committed vs released across
-  funded teams (§9.10 "Show totals").
+  status, plus "Waiting for you" (the rule the waiting count above the list and Needs
+  review share, services/board.js waitingCondition). Undecided applications come
+  first, oldest first; decided ones after, newest first. The money line is committed
+  vs released across funded teams (§9.10 "Show totals").
   Locals: filters, summary[], anyFilter, problems, statuses, rows, total, page,
   pageCount, prevHref, nextHref, totals {committedText, releasedText}, canManage.
 %><%

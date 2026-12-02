@@ -621,8 +621,8 @@ export async function weightedScoresFor(applicationIds) {
 // Applications: what waits on whom
 
 /**
- * The one rule for "waiting for you" (the list's filter, admin Home's card and the
- * Approvals section): an application nobody has decided yet, and
+ * The one rule for "waiting for you" (the list's filter, the waiting count above it and
+ * the Needs review section): an application nobody has decided yet, and
  *   - for an admin, every one of them, because each needs their decision;
  *   - for an editor, the ones they have neither submitted a review for nor declared a
  *     conflict on, so the list empties as they do their part.

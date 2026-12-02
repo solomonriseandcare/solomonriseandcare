@@ -128,8 +128,9 @@ export function blockAnchor(key) {
 }
 
 /**
- * The screen that edits a CMS key, for links from elsewhere (admin Home's "needs
- * content" list), or null when the key belongs to the page editor.
+ * The screen that edits a CMS key, for links from elsewhere (the "needs SRCA content"
+ * checklist on Website → Live pages, admin/attention.js), or null when the key belongs
+ * to the page editor.
  * @param {string} key
  * @returns {string|null}
  */

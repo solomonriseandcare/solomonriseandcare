@@ -1,14 +1,14 @@
 # Normalization to third normal form (3NF)
 
 IS 402 deliverable (build prompt §5.1, §18). It shows, one table at a time, how each of
-the 63 tables in `db/schema.sql` was reached from unnormalized data in four
+the 65 tables in `db/schema.sql` was reached from unnormalized data in four
 steps (UNF → 1NF → 2NF → 3NF), then lists every surrogate key and why it exists, the
 intentional `jsonb` exceptions, why computed states live in views, and the stored values
 that look derived. The diagram of the same tables is [`erd.md`](erd.md).
 
 Every final relation below (the last line of each "3NF" subsection) was generated from
 the live catalog of a database built by `npm run db:reset`, so it names exactly the
-611 columns that `db/schema.sql` creates.
+631 columns that `db/schema.sql` creates.
 
 **Building the Excel workbook.** Every table has four subsections named
 `<table> · UNF`, `<table> · 1NF`, `<table> · 2NF` and `<table> · 3NF`. Paste every
@@ -789,13 +789,13 @@ Publishable: the label and explanations live in `metric_definition_versions`.
 ##### metric_definitions · UNF
 
 From D8:
-`METRIC_DEFINITION (key, unit, value type, currency, aggregation, period, pillar name, public, approved by name, approved at, example, published version, draft version, published by name, published at, approval requested by name, approval requested at, approval note, {text version: version no, label, what this number means, how we avoid counting twice, saved by name, saved at, change note})`
+`METRIC_DEFINITION (key, unit, value type, currency, aggregation, period, pillar name, public, public order, approved by name, approved at, example, published version, draft version, published by name, published at, approval requested by name, approval requested at, approval note, {text version: version no, label, what this number means, how we avoid counting twice, saved by name, saved at, change note})`
 
 ##### metric_definitions · 1NF
 
 - The version group → `metric_definition_versions`.
 - Primary key: surrogate `id`; `key` stays unique.
-  `metric_definitions (id, key, unit, value_type, currency, aggregation, period, pillar_id, pillar_name, is_public, approved_by, approved_by_name, approved_at, is_example, published_version_id, draft_version_id, published_by, published_at, approval_requested_by, approval_requested_at, approval_note)`
+  `metric_definitions (id, key, unit, value_type, currency, aggregation, period, pillar_id, pillar_name, is_public, public_order, approved_by, approved_by_name, approved_at, is_example, published_version_id, draft_version_id, published_by, published_at, approval_requested_by, approval_requested_at, approval_note)`
 
 ##### metric_definitions · 2NF
 
@@ -810,7 +810,7 @@ Single-column candidate keys (`id`, `key`). In 2NF.
   chosen per metric and isn't computed from `value_type` or `currency`.
 - BCNF.
 
-**metric_definitions** (id PK, key UK, unit, value_type, currency, aggregation, period, pillar_id FK→pillars, is_public, approved_by FK→users, approved_at, is_example, published_version_id FK→metric_definition_versions, draft_version_id FK→metric_definition_versions, published_by FK→users, published_at, approval_requested_by FK→users, approval_requested_at, approval_note, created_at, updated_at)
+**metric_definitions** (id PK, key UK, unit, value_type, currency, aggregation, period, pillar_id FK→pillars, is_public, public_order, approved_by FK→users, approved_at, is_example, published_version_id FK→metric_definition_versions, draft_version_id FK→metric_definition_versions, published_by FK→users, published_at, approval_requested_by FK→users, approval_requested_at, approval_note, created_at, updated_at)
 
 #### `metric_definition_versions`
 
@@ -1055,7 +1055,7 @@ An image or PDF: a field photo, a website image or a document (§5.2, §8.4, §1
 ##### media · UNF
 
 From D11:
-`PHOTO_OR_FILE (media id, kind, file type, width, height, size, SHA-256, description, caption, credit, people in photo, keep internal, entry, taken at, GPS latitude, GPS longitude, review status, uploaded by name, deleted at, example, image bytes, thumbnail bytes, {person shown: consent})`
+`PHOTO_OR_FILE (media id, kind, file type, width, height, size, SHA-256, description, caption, credit, framing across, framing down, people in photo, keep internal, entry, taken at, GPS latitude, GPS longitude, review status, uploaded by name, deleted at, example, image bytes, thumbnail bytes, {person shown: consent})`
 
 ##### media · 1NF
 
@@ -1065,7 +1065,7 @@ From D11:
   This is a performance split, not a normalization step.
 - Primary key: `uuid`, made on the phone for field photos and used in public
   `/media/:id` URLs (section 4).
-  `media (id, kind, mime_type, width, height, byte_size, sha256, alt_text, caption, credit, people_in_photo, keep_internal, report_id, taken_at, gps_lat, gps_lon, review_status, uploaded_by, uploaded_by_name, deleted_at, is_example)`
+  `media (id, kind, mime_type, width, height, byte_size, sha256, alt_text, caption, credit, focal_x, focal_y, people_in_photo, keep_internal, report_id, taken_at, gps_lat, gps_lon, review_status, uploaded_by, uploaded_by_name, deleted_at, is_example)`
 
 ##### media · 2NF
 
@@ -1086,8 +1086,12 @@ Single-column key. In 2NF.
   section 7.
 - Exact `gps_lat` / `gps_lon` are the photo's own position (staff-only, §2.7), not the
   entry's.
+- `focal_x` / `focal_y` are the picture's own framing: the point kept in view wherever it
+  is cropped (DECISIONS §62). They describe this upload, not the bytes, so they are not
+  part of the `sha256` exception above. "Both or neither" is a CHECK
+  (`media_focal_pair_check`), a coupling rule, not a dependency.
 
-**media** (id PK, kind, mime_type, width, height, byte_size, sha256, alt_text, caption, credit, people_in_photo, keep_internal, report_id FK→field_reports, taken_at, gps_lat, gps_lon, review_status, uploaded_by FK→users, deleted_at, is_example, created_at, updated_at)
+**media** (id PK, kind, mime_type, width, height, byte_size, sha256, alt_text, caption, credit, focal_x, focal_y, people_in_photo, keep_internal, report_id FK→field_reports, taken_at, gps_lat, gps_lon, review_status, uploaded_by FK→users, deleted_at, is_example, created_at, updated_at)
 
 #### `media_blobs`
 
@@ -1192,12 +1196,12 @@ Every saved version of a block's value.
 
 ##### content_versions · UNF
 
-The repeating group `{version no, text, image, image description, decorative, link, saved by name, saved at, change note}`
+The repeating group `{version no, text, image, image description, decorative, link, framing across, framing down, saved by name, saved at, change note}`
 inside each block of `WEBSITE_PAGE` (D13).
 
 ##### content_versions · 1NF
 
-`content_versions (block_id, version_no, text_value, media_id, alt_text, decorative, href, created_by, created_by_name, created_at, change_note)`,
+`content_versions (block_id, version_no, text_value, media_id, alt_text, decorative, href, focal_x, focal_y, created_by, created_by_name, created_at, change_note)`,
 key (`block_id`, `version_no`); surrogate `id` added for the pointers.
 
 ##### content_versions · 2NF
@@ -1210,11 +1214,15 @@ Every attribute describes one saved version of one block. In 2NF.
 - `alt_text` is the description *for this use* of the image (§8.7: an image needs a
   description unless it is decorative). `media.alt_text` is the library's default
   description. Different facts, so not a copy.
+- `focal_x` / `focal_y` are the framing *for this use* of the image (DECISIONS §62), in
+  the same way: `media.focal_x` / `focal_y` is the picture's own framing, which this
+  overrides on that one page. "Both or neither" is a CHECK
+  (`content_versions_focal_pair_check`), a coupling rule, not a dependency.
 - The block type decides which value columns apply (text for text blocks, `media_id` for
   images, `href` for links), leaving the others null. That is a coupling rule, not a
   dependency between stored values. BCNF.
 
-**content_versions** (id PK, block_id FK→content_blocks, version_no, text_value, media_id FK→media, alt_text, decorative, href, created_by FK→users, change_note, created_at); unique (block_id, version_no)
+**content_versions** (id PK, block_id FK→content_blocks, version_no, text_value, media_id FK→media, alt_text, decorative, href, focal_x, focal_y, created_by FK→users, change_note, created_at); unique (block_id, version_no)
 
 #### `content_lists`
 
@@ -1531,13 +1539,13 @@ One submission of the shared inquiry form, with its staff tracking (§6.3, §9.4
 ##### inquiries · UNF
 
 From D18:
-`INQUIRY_SUBMISSION (name, email, phone, organization and role, inquiry type label, {pillar name}, {support type label}, giving range label, university program, country, region, message, consent to contact, newsletter opt-in, source page, project name, submitted at, first staff response at, spam, spam reason, IP hash, auto-reply sent at, possible duplicate of, possibly the same organization as, example, record)`
+`INQUIRY_SUBMISSION (name, email, phone, organization and role, inquiry type label, {pillar name}, {support type label}, giving range label, ways to give, university program, country, region, message, consent to contact, newsletter opt-in, source page, project name, submitted at, first staff response at, spam, spam reason, IP hash, auto-reply sent at, possible duplicate of, possibly the same organization as, example, record)`
 
 ##### inquiries · 1NF
 
 - The pillar and support-type groups → `inquiry_pillars`, `inquiry_support_types`.
 - Primary key: surrogate `id` (submissions have no natural key).
-  `inquiries (id, record_id, contact_name, contact_email, contact_phone, inquiry_type_label, organization_and_role, university_program, giving_range_label, country_code, region, message, consent_to_contact, newsletter_opt_in, source_page, project_name, submitted_at, first_staff_response_at, is_spam, spam_reason, ip_hash, auto_reply_sent_at, possible_duplicate_of, possible_duplicate_record_id, is_example)`
+  `inquiries (id, record_id, contact_name, contact_email, contact_phone, inquiry_type_label, organization_and_role, university_program, giving_range_label, ways_to_give, country_code, region, message, consent_to_contact, newsletter_opt_in, source_page, project_name, submitted_at, first_staff_response_at, is_spam, spam_reason, ip_hash, auto_reply_sent_at, possible_duplicate_of, possible_duplicate_record_id, is_example)`
 
 ##### inquiries · 2NF
 
@@ -1566,7 +1574,7 @@ Single-column key. In 2NF.
   dependency; the check `inquiries_one_duplicate_pointer` allows at most one, so each
   row names the suggested record exactly once.
 
-**inquiries** (id PK, record_id FK→crm_contacts FK→crm_records, contact_id FK→crm_contacts, inquiry_type_id FK→inquiry_types, project_id FK→projects, organization_and_role, university_program, giving_range_id FK→giving_ranges, country_code FK→countries, region, message, consent_to_contact, newsletter_opt_in, source_page, submitted_at, first_staff_response_at, is_spam, spam_reason, ip_hash, auto_reply_sent_at, possible_duplicate_of FK→inquiries, possible_duplicate_record_id FK→crm_records, is_example, created_at, updated_at)
+**inquiries** (id PK, record_id FK→crm_contacts FK→crm_records, contact_id FK→crm_contacts, inquiry_type_id FK→inquiry_types, project_id FK→projects, organization_and_role, university_program, giving_range_id FK→giving_ranges, ways_to_give, country_code FK→countries, region, message, consent_to_contact, newsletter_opt_in, source_page, submitted_at, first_staff_response_at, is_spam, spam_reason, ip_hash, auto_reply_sent_at, possible_duplicate_of FK→inquiries, possible_duplicate_record_id FK→crm_records, is_example, created_at, updated_at)
 
 #### `inquiry_pillars`
 
@@ -1732,7 +1740,7 @@ A university team's application to a problem, through to decision and portal acc
 ##### applications · UNF
 
 From D21:
-`APPLICATION (problem title, lead contact name, lead email, team name, university, program, faculty advisor, team size, proposal summary, requested amount, proposed start, proposed end, status, submitted at, decided by name, decided at, decision note, portal token hash, token expires, linked project, shown on site, example, record, {proposal file}, {review …}, {milestone …})`
+`APPLICATION (problem title, application or submission, lead contact name, lead email, team name, university, program, faculty advisor, team size, proposal summary, work link, requested amount, proposed start, proposed end, status, submitted at, decided by name, decided at, decision note, portal token hash, token expires, linked project, shown on site, example, record, {proposal file}, {review …}, {milestone …})`
 
 ##### applications · 1NF
 
@@ -1740,7 +1748,7 @@ From D21:
   milestones → `milestones`.
 - Primary key: surrogate `id`. `access_token_hash` is unique, but "Email me a new link"
   issues a new token (§9.10), so it changes and can't be the key.
-  `applications (id, problem_id, problem_title, record_id, contact_name, contact_email, team_name, university_name, program, faculty_advisor, team_size, proposal_summary, requested_amount_usd, proposed_start, proposed_end, status, submitted_at, decided_by, decided_by_name, decided_at, decision_note, access_token_hash, access_token_expires_at, project_id, is_published, is_example)`
+  `applications (id, problem_id, problem_title, kind, record_id, contact_name, contact_email, team_name, university_name, program, faculty_advisor, team_size, proposal_summary, work_link, requested_amount_usd, proposed_start, proposed_end, status, submitted_at, decided_by, decided_by_name, decided_at, decision_note, access_token_hash, access_token_expires_at, project_id, is_published, is_example)`
 
 ##### applications · 2NF
 
@@ -1758,7 +1766,7 @@ Single-column candidate keys (`id`, `access_token_hash`). In 2NF.
   references to the CRM record's name.
 - Both candidate keys (`id`, `access_token_hash`) determine everything else.
 
-**applications** (id PK, problem_id FK→open_problems, record_id FK→crm_contacts FK→crm_records, contact_id FK→crm_contacts, team_name, university_name, program, faculty_advisor, team_size, proposal_summary, requested_amount_usd, proposed_start, proposed_end, status, submitted_at, decided_by FK→users, decided_at, decision_note, access_token_hash UK, access_token_expires_at, project_id FK→projects, is_published, is_example, created_at, updated_at)
+**applications** (id PK, problem_id FK→open_problems, kind, record_id FK→crm_contacts FK→crm_records, contact_id FK→crm_contacts, team_name, university_name, program, faculty_advisor, team_size, proposal_summary, work_link, requested_amount_usd, proposed_start, proposed_end, status, submitted_at, decided_by FK→users, decided_at, decision_note, access_token_hash UK, access_token_expires_at, project_id FK→projects, is_published, is_example, created_at, updated_at)
 
 #### `application_files`
 

@@ -4022,6 +4022,10 @@ is on one version again. Everything from both sides is kept; where they met:
   `db/migrations/2026-12-01-website-image-framing.sql`). "§52" means phase 9's
   accessibility checks everywhere. Changing the migration's comment changed the file's
   SHA-256; it has not been applied to production, so no recorded checksum is affected.
+  GitHub main's pre-merge copy (SHA-256 starting `699c42c4`) runs the same SQL. The
+  file is applied from the unified tree's bundle, never main's copy, and
+  `infra/DB_INIT.md` ("Two copies of the image framing file") says what a record of
+  main's checksum would mean.
 - **The status line keeps phase 9's accessibility behaviour.** PR #8's design stays (a
   quiet line inside the page, one routine message at a time, cleared after 15 s), with:
   - **announced**: the two regions keep `role="status"` / `aria-live="polite"` and
@@ -4072,3 +4076,19 @@ is on one version again. Everything from both sides is kept; where they met:
   - The map editor's status line was `display: none` between messages, the same
     live-region problem as the admin's; it is now hidden visually only, so screen
     readers still announce each message (`pin-editor.css`).
+  - The map editor's own status line also cleared errors after 15 s (both sides had
+    that: phase 9 after 3.2 s). A failed reorder, removal, restore or load now goes in
+    an alert region beside the line, is announced at once and stays until its ✕ is
+    chosen; closing it with the keyboard puts focus on the panel's heading. "That pin
+    was removed elsewhere" stays a routine message, as it is elsewhere in the editor
+    (`pins.js`, `map/index.ejs`, `pin-editor.css`; checked by
+    `tests/e2e/pin-errors.desktop.spec.js`).
+  - `db/erd.md` and `db/normalization.md` lacked PR #8's four columns (and their pair
+    CHECKs), and, from earlier, the four columns `2026-12-01-after-4af5c83.sql` added,
+    the optional funding columns of `applications` and the three foreign keys of the
+    project tags. Both now match a fresh build of the merged schema column for column:
+    65 tables, 631 columns, 141 foreign keys.
+  - Comments that still described admin Home, the "?" tips or seven areas as current
+    were brought up to date; the README, `docs/REQUIREMENTS_STATUS.md` and the runbook's
+    launch checklist now say in every place that production has the three earlier
+    migrations, so the image framing file is the one left to apply.

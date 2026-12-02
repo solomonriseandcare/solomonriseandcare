@@ -30,9 +30,9 @@
 //     inquiries in Inquiries.
 // Example rows are included and marked in an "Example" column, as the list shows them:
 // staff lists and exports keep example rows whatever show_example_data says, so they
-// can be found and tidied; only the figures that ask for attention (admin Home, the
-// 08:00 digest) drop them while example data is hidden (docs/CONVENTIONS.md, Business
-// days).
+// can be found and tidied; only the figures that ask for attention (the CRM's Replies
+// panel, the 08:00 digest) drop them while example data is hidden (docs/CONVENTIONS.md,
+// Business days).
 
 import { Router } from 'express';
 import { z } from 'zod';

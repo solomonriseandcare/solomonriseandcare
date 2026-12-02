@@ -292,13 +292,12 @@ together, at a quiet hour.
 - [ ] **Deploy the release build** (`infra/README.md` step (k)) and run the post-deploy
       check above on the preview address.
 - [x] **Remove two leftover database grants** (done: production applied the migration on
-      2026-12-01). The production database was built before
-      the phase 9 fix to `db/schema.sql`, so `srca_app` still holds `INSERT, UPDATE,
-      DELETE` on the views `v_pillar_metric_entries` and `v_pillar_results` (harmless,
-      because neither view can be written through, but against the rule in
-      `docs/DB_ROLES.md`). The migration `db/migrations/2026-12-01-p9-view-grants.sql`
-      revokes them: apply it with `db-init --migrate` (`infra/README.md` step (k)0)
-      before or with the release build. Then run the three queries in
+      2026-12-01). The production database was built before the phase 9 fix to
+      `db/schema.sql`, so `srca_app` held `INSERT, UPDATE, DELETE` on the views
+      `v_pillar_metric_entries` and `v_pillar_results` (harmless, because neither view
+      can be written through, but against the rule in `docs/DB_ROLES.md`). The migration
+      `db/migrations/2026-12-01-p9-view-grants.sql` revoked them with `db-init --migrate`
+      (`infra/README.md` step (k)0). To check it at any time, run the three queries in
       `docs/DB_ROLES.md`, "Checking a live database": the first two return no rows.
 - [ ] **Add the image framing columns.** The admin decluttering release (PR #8,
       DECISIONS §62) reads four new nullable columns. Apply

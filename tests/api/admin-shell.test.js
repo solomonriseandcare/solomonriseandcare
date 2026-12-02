@@ -377,10 +377,10 @@ describe('the landing screen, and where Home\'s content went (DECISIONS §62)', 
   });
 });
 
-// The navigation redesign (DECISIONS §59, §60) moved screens into seven areas. Nothing
-// may become unreachable: every area a person may open must be one click from the
-// top bar (its link, or the contextual menu of the screen it opens), and nothing
-// those menus offer may answer 403.
+// The navigation redesign (DECISIONS §59, §60) moved screens into seven areas, six
+// since DECISIONS §62 retired Home. Nothing may become unreachable: every area a person
+// may open must be one click from the top bar (its link, or the contextual menu of the
+// screen it opens), and nothing those menus offer may answer 403.
 describe('every screen stays reachable (DECISIONS §59, §60)', () => {
   const menuHrefs = (html) => {
     const nav = /<nav id="context-nav"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '';
@@ -445,7 +445,7 @@ describe('every screen stays reachable (DECISIONS §59, §60)', () => {
 
   test('the top bar and the contextual menu (DECISIONS §60)', async () => {
     const html = (await people.editor.get('/admin/projects').expect(200)).text;
-    // The seven areas sit in the top bar's own nav, not in a sidebar.
+    // The six areas sit in the top bar's own nav, not in a sidebar.
     assert.match(html, /<header class="admin-topbar">[\s\S]*<nav id="admin-nav" class="admin-nav" aria-label="Admin areas"[\s\S]*<\/header>/);
     assert.doesNotMatch(html, /admin-sidebar|section-menu/);
     // The contextual menu is named after its area and grouped, and its buttons (hide,
