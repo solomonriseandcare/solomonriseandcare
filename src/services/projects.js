@@ -28,6 +28,7 @@ import {
   CHECKIN_TYPES,
   SCHEDULE_CHOICES,
   defaultCheckinRow,
+  followProjectStart,
   formatDay,
   generateForProject,
   isoDate,
@@ -453,9 +454,10 @@ export async function updateProject(projectId, input, opts = {}) {
 
     // A plan's "N days after the project starts" counts from the project's start, and
     // rules that stopped with the project keep stopping with it. Active rules only: an
-    // earlier version of a rule (is_active false) keeps the dates its past check-ins had.
+    // earlier version of a rule (is_active false) keeps the dates its past check-ins had,
+    // and a sent one-time check-in keeps the day it was due (followProjectStart).
     if (after.start_date !== before.start_date) {
-      await trx('project_checkin_rules').where({ project_id: id, is_active: true }).update({ start_date: after.start_date });
+      await followProjectStart(trx, id, after.start_date);
     }
     if (after.end_date && before.end_date && after.end_date !== before.end_date) {
       await trx('project_checkin_rules').where({ project_id: id, is_active: true, end_date: before.end_date }).update({ end_date: after.end_date });
@@ -1437,10 +1439,8 @@ export async function saveProjectPage(projectId, input, opts = {}) {
             { field: row ? `ckRemove-${row.n}` : 'startDate' },
           );
         }
-        await trx('project_checkin_rules')
-          .where({ project_id: id, is_active: true })
-          .where((w) => w.whereNull('end_date').orWhere('end_date', '>=', data.startDate))
-          .update({ start_date: data.startDate });
+        // A sent one-time check-in keeps the day it was due (followProjectStart).
+        await followProjectStart(trx, id, data.startDate);
       }
       [after] = await trx('projects').where({ id }).update(columns).returning('*');
       if (after.end_date && before.end_date && after.end_date !== before.end_date) {
@@ -1540,7 +1540,7 @@ export async function saveProjectPage(projectId, input, opts = {}) {
       for (const r of checkinsOut.removed) notes.push(`“${r.name}” was removed; its past check-ins are kept.`);
     }
     if (!isNew && data.startDate !== before.start_date) {
-      await trx('project_checkin_rules').where({ project_id: id, is_active: true }).update({ start_date: data.startDate });
+      await followProjectStart(trx, id, data.startDate);
     }
     if (isNew) {
       await generateForProject(id, { trx, backfill: true });
