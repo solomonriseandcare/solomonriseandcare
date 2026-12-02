@@ -13,6 +13,10 @@ import { entryProblems, photosProblems, storyProblems, helpProblems, stepValue, 
 import { mergeEntries, projectEntries, mineEntries, mineCounts, flaggedProjects, initialsOf, statusOf, unitSuffix } from '../../public/field/entries.js';
 import { todoItems, projectTag, projectRows, needsYou, localCoverage, whatOf, formOf, checkinHref } from '../../public/field/todo.js';
 import { t, setLanguage, isDraft, LANGUAGES, allStrings } from '../../public/field/strings.js';
+// Namespaces for what field app 2.1.1 added, so each of those tests fails on its own
+// against an older module instead of the whole file failing to load.
+import * as formRules from '../../public/field/form-rules.js';
+import * as todo from '../../public/field/todo.js';
 
 const FIELD_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'public', 'field');
 const TODAY = '2026-12-01';
@@ -263,6 +267,67 @@ describe('todo.js: To do, the project tags and the Menu dot (brief §1.2, §1.5)
     // Linked to the Photos one: the Entry rows stay; the Photos row goes.
     const linked = localCoverage({ projects: [mixed], today: TODAY, reports: [{ projectId: 7, createdAt: 'a', payload: { form: 'photos', checkinIds: [73] } }] });
     assert.deepEqual(todoItems({ projects: [mixed], today: TODAY, covered: linked }).map((r) => r.checkinId), [71, 74]);
+  });
+});
+
+describe('field app 2.1.1: the form\'s × and refused posts', () => {
+  // A project with an Entry check-in that asks for a number which is not one of the
+  // project's indicators (8), a Photos check-in and a Story one.
+  const project = {
+    id: 9,
+    name: 'P',
+    indicators: [{ metricId: 1, required: false }],
+    checkins: [
+      { id: 91, ruleName: 'Monthly check-in', form: 'entry', entryType: 'visit', metricIds: [8], dueDate: '2026-11-01', state: 'overdue' },
+      { id: 92, ruleName: 'Before photos', form: 'photos', entryType: 'visit', photosRequired: 2, metricIds: [], dueDate: '2026-11-20', state: 'overdue' },
+      { id: 93, ruleName: 'Final story', form: 'story', entryType: 'story', metricIds: [], dueDate: '2026-11-25', state: 'overdue' },
+    ],
+  };
+  const entryPost = (payload, extra = {}) => ({ projectId: 9, createdAt: 'a', state: 'saved', payload: { form: 'entry', entryType: 'visit', visitDate: TODAY, checkinIds: [], ...payload }, ...extra });
+
+  test('after the ×, the number boxes only the check-in asked for go, with what was typed in them', () => {
+    const boxes = [
+      { metricId: 1, label: 'Children', required: false },
+      { metricId: 8, label: 'Attendance', required: false, forCheckin: true },
+    ];
+    const { indicators, metrics, removed } = formRules.withoutCheckinNumbers(boxes, { 1: '4', 8: '7' });
+    assert.deepEqual(indicators.map((i) => i.metricId), [1]);
+    assert.deepEqual(metrics, { 1: '4' });
+    assert.deepEqual(removed.map((i) => i.metricId), [8]);
+    // So the post carries only the project's own number (the server refuses 8 for good).
+    const sent = entryProblems({ visitDate: TODAY, today: TODAY, indicators, values: { 1: '4', 8: '7' }, note: 'Visit' });
+    assert.deepEqual(sent.metrics, { 1: 4 });
+    // Without a check-in's own box nothing changes.
+    assert.deepEqual(formRules.withoutCheckinNumbers([boxes[0]], { 1: '4' }).removed, []);
+  });
+
+  test('what a post says about its check-in: linked, after the ×, from the three choices', () => {
+    assert.deepEqual(todo.postLinks(project, { checkinIds: [91] }, 'entry'), { checkinIds: [91], noAutoLink: false });
+    // A link to a check-in of another type is ignored, as before.
+    assert.equal(todo.linkedCheckin(project, { checkinIds: [92] }, 'entry'), null);
+    assert.deepEqual(todo.postLinks(project, { checkinIds: [92] }, 'entry'), { checkinIds: [], noAutoLink: false });
+    // The × (draft.noAutoLink): no check-in, and it says so.
+    assert.deepEqual(todo.postLinks(project, { checkinIds: [], noAutoLink: true }, 'entry'), { checkinIds: [], noAutoLink: true });
+    assert.deepEqual(todo.postLinks(project, { checkinIds: [] }, 'photos'), { checkinIds: [], noAutoLink: false });
+  });
+
+  test('a post sent after the × covers no check-in on the phone; one linked still covers its own', () => {
+    assert.deepEqual([...localCoverage({ projects: [project], today: TODAY, reports: [entryPost({})] })], ['91'], 'from the three choices: the earliest due Entry one');
+    assert.equal(localCoverage({ projects: [project], today: TODAY, reports: [entryPost({ noAutoLink: true })] }).size, 0);
+    assert.equal(localCoverage({ projects: [project], today: TODAY, history: [{ ...entryPost({ noAutoLink: true }), sentAt: 'b' }] }).size, 0, 'sent, not downloaded yet');
+    assert.deepEqual([...localCoverage({ projects: [project], today: TODAY, reports: [entryPost({ checkinIds: [92], noAutoLink: true })] })], ['92']);
+    // So To do keeps the row the worker said the post was not for.
+    const covered = localCoverage({ projects: [project], today: TODAY, reports: [entryPost({ noAutoLink: true })] });
+    assert.deepEqual(todoItems({ projects: [project], today: TODAY, covered }).map((r) => r.checkinId), [91, 92, 93]);
+  });
+
+  test('a post SRCA refused ("Couldn\'t send") covers nothing: its To do row stays', () => {
+    const refused = { state: 'error', lastError: 'indicator_not_on_project' };
+    assert.equal(localCoverage({ projects: [project], today: TODAY, reports: [entryPost({ checkinIds: [91] }, refused)] }).size, 0);
+    assert.equal(localCoverage({ projects: [project], today: TODAY, reports: [entryPost({}, refused)] }).size, 0);
+    assert.equal(localCoverage({ projects: [project], today: TODAY, reports: [{ projectId: 9, createdAt: 'a', ...refused, payload: { form: 'photos', entryType: 'photos', checkinIds: [], visitDate: TODAY } }] }).size, 0);
+    // Waiting, sending and sent (photos still going) ones still cover theirs.
+    for (const state of ['saved', 'sending', 'sent']) assert.deepEqual([...localCoverage({ projects: [project], today: TODAY, reports: [entryPost({ checkinIds: [91] }, { state })] })], ['91'], state);
   });
 });
 

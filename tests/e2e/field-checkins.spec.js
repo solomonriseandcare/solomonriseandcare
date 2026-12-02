@@ -9,7 +9,9 @@
 //   - the Photos row opens the Photos form "for" that check-in; sending it links the
 //     post to it, so after the next download its row is gone and the other one stays;
 //   - an Entry for a check-in that asks for a photo is refused on the phone without
-//     one; the × posts a form without its check-in.
+//     one; the × posts a form without its check-in, and without the number boxes only
+//     that check-in asked for, and the post then counts for no check-in (field app
+//     2.1.1: noAutoLink).
 //
 // The check-ins are written into the database (helpers/field-checkins.js, stored as the
 // project page stores each type) on a demo project, for an account of this spec's own
@@ -22,7 +24,7 @@ import { signIn, testUser } from './helpers/auth.js';
 import { query, closeDb } from './helpers/db.js';
 import { currentScreen, openFieldApp, openMenuItem, openProject, outboxCounts, readStore, waitForSyncIdle } from './helpers/field.js';
 import { addCheckin, removeCheckins } from './helpers/field-checkins.js';
-import { addPhoto, postAndSend } from './helpers/field-post.js';
+import { addPhoto, fillIndicator, fillRequired, postAndSend } from './helpers/field-post.js';
 
 test.use({ geolocation: { latitude: -9.43, longitude: 159.95, accuracy: 12 }, permissions: ['geolocation'] });
 
@@ -44,9 +46,14 @@ test('two check-ins of different types: two To do rows, "Due now", and the Photo
   const projectId = testUser('field').projectIds[1] ?? testUser('field').projectIds[0];
   await query('insert into project_assignments (project_id, user_id) values ($1, $2) on conflict do nothing', [projectId, worker.id]);
   const [{ today, soon }] = await query("select srca_today()::text as today, (srca_today() + 3)::text as soon");
-  // An Entry check-in from an older plan, which also asks for a photo and a note, due
-  // today; and a one-time Photos check-in in three days.
-  const monthly = await addCheckin(projectId, { name: 'Monthly update (test)', form: 'entry', schedule: 'monthly', dueDates: [today], photosRequired: 1, reportRequired: true });
+  // A number that is not one of the project's indicators.
+  const [own] = await query(
+    'select id from metric_definitions where retired_at is null and id not in (select metric_definition_id from project_indicators where project_id = $1) order by id limit 1',
+    [projectId],
+  );
+  // An Entry check-in from an older plan, which also asks for a photo, a note and that
+  // number of its own, due today; and a one-time Photos check-in in three days.
+  const monthly = await addCheckin(projectId, { name: 'Monthly update (test)', form: 'entry', schedule: 'monthly', dueDates: [today], photosRequired: 1, reportRequired: true, metricIds: [own.id] });
   const photos = await addCheckin(projectId, { name: 'Quarterly photos (test)', form: 'photos', schedule: 'once', dueDates: [soon] });
   ruleIds.push(monthly.ruleId, photos.ruleId);
   const entryId = monthly.checkinIds[0];
@@ -85,25 +92,42 @@ test('two check-ins of different types: two To do rows, "Due now", and the Photo
     await expect(currentScreen(page).getByTestId('form-checkin')).toHaveAttribute('data-checkin-id', String(entryId));
   });
 
-  await test.step('an Entry for a check-in that asks for a photo is refused on the phone without one; × unlinks it', async () => {
+  await test.step('an Entry for a check-in that asks for a photo is refused on the phone without one; × unlinks it, with its own number', async () => {
     const form = currentScreen(page);
     await expect(form.getByTestId('form-checkin-text')).toHaveText('Monthly update (test) · Due today');
     await expect(form.getByTestId('form-checkin-photos')).toHaveText('Needs a photo');
+    // The check-in's own number has a box while the form is linked to it.
+    const ownBox = form.locator(`[data-testid="indicator"][data-metric-id="${own.id}"]`);
+    await expect(ownBox).toHaveAttribute('data-required', '0');
+    await fillIndicator(page, own.id, 7);
+    await fillRequired(page, 3);
     await form.getByTestId('notes').fill('Example entry for a check-in that needs a photo (test).');
     await form.getByTestId('send').click();
     await expect(form.getByTestId('form-problems')).toContainText('Monthly update (test) needs a photo.');
     expect((await outboxCounts(page)).reports, 'nothing saved while the photo is missing').toBe(0);
-    // × takes the check-in off: the address forgets it too, and the photo is no longer asked for.
+    // × takes the check-in off: the address forgets it too, the photo is no longer asked
+    // for, and the number box only it asked for goes with what was typed in it.
     await form.getByTestId('form-unlink').click();
     await expect(form.getByTestId('form-checkin')).toHaveCount(0);
+    await expect(ownBox).toHaveCount(0);
     await expect(page).toHaveURL(new RegExp(`#p/${projectId}/entry$`));
-    await expect(page.getByTestId('toast')).toHaveText('Not for Monthly update (test) now.');
+    await expect(page.getByTestId('toast')).toHaveText('Not for Monthly update (test) now. Its numbers are off the form.');
     await expect(page.getByTestId('title')).toBeFocused();
-    // The draft is kept on the phone, unlinked; not sent here (it would take one of the
-    // project's own due check-ins).
     const [draft] = (await readStore(page, 'drafts')).filter((d) => String(d.projectId) === String(projectId) && d.form === 'entry');
     expect(draft.checkinIds).toEqual([]);
-    await page.getByTestId('back').click();
+    expect(draft.noAutoLink).toBe(true);
+    expect(draft.metrics[String(own.id)]).toBeUndefined();
+  });
+
+  await test.step('sent after the ×, it counts for no check-in: SRCA links none and To do keeps the row', async () => {
+    const declined = await postAndSend(page, projectId);
+    expect(declined.payload.checkinIds).toEqual([]);
+    expect(declined.payload.noAutoLink).toBe(true);
+    expect(Object.keys(declined.payload.metrics)).not.toContain(String(own.id));
+    expect(await query('select checkin_id from field_report_checkins where report_id = $1', [declined.id])).toEqual([]);
+    expect(await query('select metric_definition_id from field_metric_values where report_id = $1 and metric_definition_id = $2', [declined.id, own.id])).toEqual([]);
+    await openMenuItem(page, 'todo');
+    await expect(todoRow(entryId)).toBeVisible();
   });
 
   let sent;

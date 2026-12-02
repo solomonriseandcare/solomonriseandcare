@@ -39,22 +39,49 @@ export const nameOf = (c) => String(c?.ruleName ?? c?.name ?? '').trim();
 export const checkinHref = (row) => `#p/${row.projectId}/${row.form}/c/${row.checkinId}`;
 
 /**
+ * The check-in a new post's form is for: the first one its draft ticks that the phone
+ * still lists as open and that this form answers (a link to a check-in of another type
+ * is ignored). null when none.
+ */
+export function linkedCheckin(project, draft, form) {
+  const ticked = new Set((draft?.checkinIds ?? []).map(String));
+  return (project?.checkins ?? []).find((c) => ticked.has(String(c.id)) && formOf(c) === form) ?? null;
+}
+
+/**
+ * What a new post says about its check-ins: {checkinIds, noAutoLink}.
+ *   - linked (linkedCheckin): that one check-in;
+ *   - after the form's × (`draft.noAutoLink`): none, and noAutoLink, so neither the
+ *     server nor localCoverage links it to another (field app 2.1.1: the × says "Not
+ *     for Monthly update", and the earliest due one is usually that very check-in);
+ *   - otherwise none: the server links it to the earliest due one of its form.
+ * @returns {{checkinIds: Array<number|string>, noAutoLink: boolean}}
+ */
+export function postLinks(project, draft, form) {
+  const c = linkedCheckin(project, draft, form);
+  if (c) return { checkinIds: [c.id], noAutoLink: false };
+  return { checkinIds: [], noAutoLink: draft?.noAutoLink === true };
+}
+
+/**
  * Check-ins this phone already covers but the server does not know yet: those a post
  * still in the outbox (or sent since the last download) is linked to, and the one a new
  * post without a link will take on the server: the earliest due or late check-in of
  * the same type (Entry, Photos or Story) at or before its date (DECISIONS overnight
- * "auto-link", extended to every type on 2026-12-02).
+ * "auto-link", extended to every type on 2026-12-02). A post the server refused (state
+ * 'error', "Couldn't send") covers nothing: it never reached SRCA. One sent with
+ * `noAutoLink` (the form's ×) covers only what it is linked to.
  * @param {{projects: object[], reports: object[], history?: object[], lastSyncAt?: string|null, today: string}} input
  * @returns {Set<string>} check-in ids
  */
 export function localCoverage({ projects = [], reports = [], history = [], lastSyncAt = null, today }) {
   const covered = new Set();
   const pending = [
-    ...reports.map((r) => ({ projectId: r.projectId, payload: r.payload ?? {}, at: r.createdAt })),
+    ...reports.filter((r) => r.state !== 'error').map((r) => ({ projectId: r.projectId, payload: r.payload ?? {}, at: r.createdAt })),
     ...history.filter((h) => !lastSyncAt || (h.sentAt ?? h.createdAt) > lastSyncAt).map((h) => ({ projectId: h.projectId, payload: h.payload ?? {}, at: h.createdAt })),
   ];
   for (const x of pending) for (const id of x.payload.checkinIds ?? []) covered.add(String(id));
-  const autos = pending.filter((x) => !(x.payload.checkinIds ?? []).length && !x.payload.revisionOf);
+  const autos = pending.filter((x) => !(x.payload.checkinIds ?? []).length && !x.payload.revisionOf && x.payload.noAutoLink !== true);
   autos.sort((a, b) => (a.at < b.at ? -1 : 1));
   for (const x of autos) {
     const p = projects.find((q) => String(q.id) === String(x.projectId));

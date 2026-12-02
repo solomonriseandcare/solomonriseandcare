@@ -198,6 +198,26 @@ export function draftHasContent(d) {
 }
 
 /**
+ * The Entry form once its check-in is taken off with the × (field app 2.1.1): the number
+ * boxes it showed only for that check-in (`forCheckin`: ones the check-in asks for that
+ * are not the project's indicators, screens-forms.js renderForm) go, with what was typed
+ * in them, so the post carries no number its project does not count (the server refuses
+ * one for good, 422 indicator_not_on_project).
+ * @param {Array<{metricId:number|string, forCheckin?:boolean}>} indicators the form's boxes
+ * @param {Record<string,string>} metrics the draft's typed values
+ * @returns {{indicators: object[], metrics: Record<string,string>, removed: object[]}}
+ */
+export function withoutCheckinNumbers(indicators = [], metrics = {}) {
+  const removed = indicators.filter((i) => i.forCheckin);
+  const gone = new Set(removed.map((i) => String(i.metricId)));
+  return {
+    indicators: indicators.filter((i) => !i.forCheckin),
+    metrics: Object.fromEntries(Object.entries(metrics ?? {}).filter(([k]) => !gone.has(String(k)))),
+    removed,
+  };
+}
+
+/**
  * A version-1 draft (the old app's "u:p" / "u:p:checkin:c" records) as a version-2
  * draft, or null when it holds nothing. Its people's consents travel with it, so a
  * post started on the old app keeps them when it is sent from the new one.
