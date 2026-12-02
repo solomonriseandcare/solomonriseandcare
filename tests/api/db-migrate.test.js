@@ -144,6 +144,38 @@ describe('db-init --migrate', () => {
     assert.equal(rows[0].n, NEWEST_DAY.length);
   });
 
+  // 2026-12-01-website-image-framing.sql sets no lock_timeout of its own. While another
+  // session holds even a read lock on media, its ALTER TABLE media would wait without end
+  // (and every later read of media behind it): the runner's own 5 s limit ends it. The
+  // notices of the statements before it (content_versions' columns are already there)
+  // are printed. Nothing is recorded, so the db:migrate test below still finds it pending.
+  test('waits at most 5 s for a lock, changes and records nothing then, and prints the file\'s notices', async (t) => {
+    if (!loopback) return t.skip('DB_ADMIN_URL is not on this machine');
+    const FILE = '2026-12-01-website-image-framing.sql';
+    assert.doesNotMatch(read(FILE), /lock_timeout/, `${FILE} sets no lock_timeout of its own (else this test proves nothing)`);
+    const before = await catalog();
+    await client.query('begin');
+    let res;
+    let secs;
+    try {
+      await client.query('lock table media in access share mode');
+      const started = Date.now();
+      res = run('--migrate', `db/migrations/${FILE}`);
+      secs = (Date.now() - started) / 1000;
+    } finally {
+      await client.query('rollback');
+    }
+    assert.equal(res.status, 1, `exit 1, not stuck until the test's timeout: ${res.stderr || res.stdout}`);
+    assert.ok(secs >= 4 && secs < 30, `gave up after about 5 s (${secs} s)`);
+    assert.match(res.stderr, /lock timeout/);
+    assert.match(res.stderr, /idle in transaction/);
+    assert.match(res.stderr, /Nothing was changed in the database/);
+    assert.match(res.stdout, /NOTICE: column "focal_x" of relation "content_versions" already exists, skipping/);
+    const { rows } = await client.query('select count(*)::int as n from schema_migrations where name = $1', [FILE]);
+    assert.equal(rows[0].n, 0, 'not recorded');
+    assert.deepEqual(await catalog(), before);
+  });
+
   // npm run db:migrate (scripts/db-migrate.mjs): the local way to bring a database up
   // to date. Every file must be safe on a database that already has its changes, so on
   // this current build each pending file is applied, changes nothing, and is recorded.
