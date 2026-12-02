@@ -425,6 +425,10 @@
   border-style: dashed;
   display: inline-flex;
 }
+.proj-newtag__toggle:focus-visible {
+  outline: 3px solid var(--deep);
+  outline-offset: 2px;
+}
 .proj-newtag__toggle::-webkit-details-marker {
   display: none;
 }
