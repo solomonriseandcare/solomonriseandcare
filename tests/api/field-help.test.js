@@ -85,7 +85,7 @@ describe('the list and a message', () => {
     const res = await admin.a.get('/admin/team/help').expect(200);
     const order = [...res.text.matchAll(/data-help-id="([0-9a-f-]{36})"/g)].map((m) => m[1]).filter((id) => [answered, older, newest].includes(id));
     assert.deepEqual(order, [newest, older, answered]);
-    assert.match(res.text, /class="tabs__tab" href="\/admin\/team\/help" aria-current="page">Field app help <span class="tabs__count" aria-hidden="true">\d+<\/span>/);
+    assert.match(res.text, /class="tabs__tab" href="\/admin\/team\/help" aria-current="page">Field app help ?<span class="tabs__count" aria-hidden="true">\d+<\/span>/);
     assert.match(res.text, /“I forgot my password\./);
     assert.match(res.text, /\+677 745 1123/);
 

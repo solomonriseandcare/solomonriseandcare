@@ -21,7 +21,7 @@
   const allKinds = [...items.kinds, ...items.tables, ...items.others];
   const refused = Object.keys(errors).length > 0;
 %>
-<%- include('../_header', { title: 'Activity history', tabs: false, lede: scope === 'website' ? 'Website changes, newest first. Choose one to see it before and after, and undo it if you need to.' : 'Everything staff and the system changed, newest first. Entries can’t be changed or deleted.', help: 'activity-history' }) %>
+<%- include('../_header', { title: 'Activity history', tabs: false, lede: scope === 'website' ? 'Website changes, newest first. Choose one to see it before and after, and undo it if you need to.' : 'Everything staff and the system changed, newest first. Entries can’t be changed or deleted.' }) %>
 
 <% if (scope === 'all') { %>
 <nav class="chips act-chips" aria-label="Show">

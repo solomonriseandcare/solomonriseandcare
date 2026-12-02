@@ -10,7 +10,7 @@
   const tone = { open: 'badge--ok', draft: 'badge--waiting', closed: 'badge--off', archived: 'badge--off' };
   const shortStatus = { open: 'Open', draft: 'Draft', closed: 'Closed', archived: 'Archived' };
 %>
-<%- include('../_header', { title: 'University board', tabs, lede: 'Problems university teams can apply to work on. An open problem shows on Get involved → Universities until its closing day.', actions: canManage ? [{ label: 'New problem', href: '/admin/board/problems/new', kind: 'primary', icon: 'plus' }] : [], help: 'running-the-university-board' }) %>
+<%- include('../_header', { title: 'University board', tabs, lede: 'Problems university teams can apply to work on. An open problem shows on Get involved → Universities until its closing day.', actions: canManage ? [{ label: 'New problem', href: '/admin/board/problems/new', kind: 'primary', icon: 'plus' }] : [] }) %>
 
 <section class="admin-section" aria-labelledby="problems-title">
   <h2 id="problems-title">Open problems (<%= problems.length %>)</h2>

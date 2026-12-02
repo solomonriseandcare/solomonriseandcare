@@ -199,7 +199,7 @@ describe('the board’s count (sidebar badge and Applications tab)', () => {
       await setSetting('show_example_data', true, null);
     }
     const tab = await page(editor, '/admin/board').expect(200);
-    assert.match(tab.text, /class="tabs__tab" href="\/admin\/board" aria-current="page">Applications <span class="tabs__count" aria-hidden="true">2<\/span>/);
+    assert.match(tab.text, /class="tabs__tab" href="\/admin\/board" aria-current="page">Applications ?<span class="tabs__count" aria-hidden="true">2<\/span>/);
   });
 });
 

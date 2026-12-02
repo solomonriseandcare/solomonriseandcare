@@ -14,7 +14,7 @@
 %><%
   const sel = (a, b) => (String(a ?? '') === String(b) ? ' selected' : '');
 %>
-<%- include('../_header', { title: 'University board', tabs, actions: canManage ? [{ label: 'New problem', href: '/admin/board/problems/new', kind: 'primary', icon: 'plus' }] : [], help: 'running-the-university-board' }) %>
+<%- include('../_header', { title: 'University board', tabs, actions: canManage ? [{ label: 'New problem', href: '/admin/board/problems/new', kind: 'primary', icon: 'plus' }] : [] }) %>
 
 <nav class="chips board-chips" aria-label="Show applications">
   <% for (const s of stages) { %><a class="chip" href="<%= s.href %>"<% if (s.current) { %> aria-current="true"<% } %>><%= s.label %></a><% } %>
