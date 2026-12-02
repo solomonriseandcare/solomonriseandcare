@@ -56,7 +56,8 @@ function fixButton(e, testid = 'fix') {
 /** The title line of a card: the person (on a project) or the project (Your entries). */
 function cardTitle(e, showProject) {
   if (showProject) return projectById(e.projectId)?.name ?? '';
-  return e.by?.name || (e.mine ? t('entry.you') : '');
+  // An account that never set its name (an invited one, in demo data) still gets a word.
+  return e.by?.name || (e.mine ? t('entry.you') : t('entry.someone'));
 }
 
 /** One entry as a card (prototype .entry). The whole card opens it; Fix sits above. */
