@@ -499,7 +499,7 @@ create table project_checkin_rules (
   id                        bigint generated always as identity primary key,
   project_id                bigint not null references projects (id) on delete cascade,
   name                      text not null check (char_length(name) between 1 and 80),
-  entry_type                text not null check (entry_type in ('visit', 'people_served', 'business_metrics', 'story')),
+  entry_type                text not null check (entry_type in ('visit', 'people_served', 'business_metrics', 'story', 'photos')),
   schedule                  text not null check (schedule in ('once', 'weekly', 'monthly', 'quarterly', 'yearly')),
   interval_count            smallint not null default 1 check (interval_count between 1 and 99),
   first_due_offset_days     integer not null default 0 check (first_due_offset_days between 0 and 3650),
