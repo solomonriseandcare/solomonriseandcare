@@ -78,7 +78,7 @@
 .loc__addr-text { flex: 1 1 calc(100% - 40px); font-size: 1.02rem; color: var(--ink, #0b2f38); }
 .loc__addr-text--none { color: var(--muted, #557079); font-weight: 600; }
 .loc__btn {
-  flex: none; min-height: var(--tap, 48px); border-radius: 12px; border: 2px solid var(--line, #d5e2df);
+  flex: none; min-height: var(--tap, 48px); border-radius: 14px; border: 2px solid var(--input-border, #6b8288);
   background: #fff; font: inherit; font-weight: 800; color: var(--ink, #0b2f38); padding: 0 12px;
   display: inline-flex; align-items: center; gap: 6px; cursor: pointer; text-decoration: none;
 }

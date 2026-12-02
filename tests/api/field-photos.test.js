@@ -424,3 +424,46 @@ describe('the post a photo belongs to', () => {
     await me.put('not-a-uuid', { meta: metaFor(reportId) }).expect(400);
   });
 });
+
+describe('final sweep: a daily allowance per account (SC-2, BB-2)', () => {
+  // One account (or a lost phone still signed in) could otherwise store about 7 GB an
+  // hour under the request limit alone. A fake row stands for a day's uploads.
+  test('over the day\'s bytes: 429 upload_quota with Retry-After, nothing stored; a photo already held still gets its 200', async () => {
+    const { FIELD_QUOTA } = await import('../../src/services/field-quota.js');
+    const heavy = await signedInCookie(['field']);
+    const mine = field(heavy.cookie);
+    const report = await mine.postReport(await projectFor(heavy));
+    const held = randomUUID();
+    await mine.put(held, { meta: metaFor(report) }).expect(201);
+    await db('media').insert({
+      kind: 'field_photo', mime_type: 'image/jpeg', width: 1, height: 1, byte_size: FIELD_QUOTA.uploadBytes,
+      sha256: 'f'.repeat(64), uploaded_by: heavy.id, review_status: 'pending',
+    });
+    const id = randomUUID();
+    const res = await mine.put(id, { meta: metaFor(report) }).expect(429);
+    assert.equal(res.body.error.code, 'upload_quota');
+    assert.equal(res.headers['retry-after'], String(FIELD_QUOTA.retryAfterSeconds));
+    assert.equal(await count('media', { id }), 0);
+    // The phone's resend of one that did arrive is still acknowledged.
+    await mine.put(held, { meta: metaFor(report) }).expect(200);
+    // Another account is not affected.
+    await me.put(randomUUID(), { meta: metaFor(reportId) }).expect(201);
+  });
+
+  test('over the day\'s number of photos: 429 too', async () => {
+    const { FIELD_QUOTA } = await import('../../src/services/field-quota.js');
+    const busy = await signedInCookie(['field']);
+    const report = await field(busy.cookie).postReport(await projectFor(busy));
+    await db('media').insert(
+      Array.from({ length: FIELD_QUOTA.uploads }, (_, i) => ({
+        kind: 'field_photo', mime_type: 'image/jpeg', width: 1, height: 1, byte_size: 10,
+        sha256: String(i).padStart(64, '0'), uploaded_by: busy.id, review_status: 'pending',
+      })),
+    );
+    const res = await field(busy.cookie).put(randomUUID(), { meta: metaFor(report) }).expect(429);
+    assert.equal(res.body.error.code, 'upload_quota');
+    // Uploads older than the window no longer count.
+    await db('media').where({ uploaded_by: busy.id }).update({ created_at: db.raw(`now() - interval '25 hours'`) });
+    await field(busy.cookie).put(randomUUID(), { meta: metaFor(report) }).expect(201);
+  });
+});

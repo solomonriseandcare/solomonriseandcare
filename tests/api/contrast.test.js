@@ -1419,7 +1419,7 @@ test('the field app shell, with the words app.js puts in it: every colour pair m
     ['none', null],
     ['offline', { text: say('banner.offline') }],
     ['wifi', { text: say('banner.wifi', { count: 2 }), action: say('banner.sendNow') }],
-    ['retrying', { text: say('banner.retryingSoon'), action: say('banner.syncNow') }],
+    ['retrying', { text: say('banner.retrying', { wait: say('wait.minutes', { count: 2 }) }), action: say('banner.syncNow') }],
     ['error', { text: say('banner.errors', { count: 1 }), link: '#contact', linkText: say('banner.contact') }],
     ['signed-out', { text: say('banner.signedOut'), link: '/login', linkText: say('banner.signIn') }],
     ['forbidden', { text: say('banner.forbidden') }],

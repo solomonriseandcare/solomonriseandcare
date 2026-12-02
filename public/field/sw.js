@@ -54,6 +54,8 @@ const SHELL = [
   '/field/icons/icon-512.png',
   '/field/icons/icon-512-maskable.png',
   '/js/map/coastline.js',
+  // The top bar logo: the one-colour white mark of the admin dark bars (final sweep F23).
+  '/brand/v1/logo-icon-white.svg',
 ];
 const SHELL_PATHS = new Set(SHELL);
 

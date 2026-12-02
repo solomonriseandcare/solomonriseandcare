@@ -105,6 +105,29 @@ async function errorCode(res) {
   return body?.error?.code ?? `http_${res.status}`;
 }
 
+/**
+ * The server's daily caps per account (services/field-quota.js): 429 with one of these
+ * codes is not "can't reach SRCA" but "not today". The item stays queued, that kind
+ * waits until Retry-After, and the rest of the run (posts, the download) carries on.
+ * Any other 429 (the request limit) still stops the run, as before.
+ */
+const QUOTA_HOLDS = { upload_quota: 'photoHoldUntil', too_many_messages: 'helpHoldUntil' };
+const HOLD_MAX_S = 24 * 60 * 60;
+
+/** For a quota 429: the meta key to set and until when; otherwise null (the body is read only for a 429). */
+async function quotaHold(res) {
+  if (res.status !== 429) return null;
+  const key = QUOTA_HOLDS[await errorCode(res)];
+  if (!key) return null;
+  const s = Number(res.headers.get('Retry-After'));
+  return { key, until: Date.now() + (Number.isFinite(s) && s > 0 ? Math.min(s, HOLD_MAX_S) : 3600) * 1000 };
+}
+
+/** True while the server asked this phone to hold back a kind of item (quotaHold). */
+async function holding(key) {
+  return ((await meta.get(key)) || 0) > Date.now();
+}
+
 async function ping() {
   const res = await request('/api/health', { timeoutMs: PING_MS });
   const body = res.ok ? await readJson(res) : null;
@@ -152,7 +175,7 @@ export async function clearCachedData() {
     s[S.projects].clear();
     s[S.history].clear();
     s[S.entries].clear();
-    for (const k of ['user', 'bootstrap', 'bootstrapEtag', 'lastSyncAt', 'lastSyncedAt', 'syncFailures', 'nextRetryAt', 'projectVisits', 'prefsPending', 'lastHelpPhone']) s[S.meta].delete(k);
+    for (const k of ['user', 'bootstrap', 'bootstrapEtag', 'lastSyncAt', 'lastSyncedAt', 'syncFailures', 'nextRetryAt', 'projectVisits', 'prefsPending', 'lastHelpPhone', 'photoHoldUntil', 'helpHoldUntil']) s[S.meta].delete(k);
   });
   await globalThis.caches?.delete(THUMB_CACHE).catch(() => {});
 }
@@ -225,23 +248,6 @@ export async function queueSummary(userId) {
     heldBytes: held.reduce((n, p) => n + (p.bytes || 0), 0),
     errors: reports.filter((r) => r.state === 'error').length + photos.filter((p) => p.state === 'error').length + help.filter((h) => h.state === 'error').length,
   };
-}
-
-/** "Try again" on a post that stopped with an error: everything in it goes back in the queue. */
-export async function retryPost(reportId) {
-  const photos = await getAllBy(S.photos, 'reportId', reportId);
-  const report = await update(S.reports, reportId, (r) => (r ? { ...r, state: r.state === 'error' ? 'saved' : r.state, lastError: null } : r));
-  if (!report) return;
-  await tx([S.photos, S.consents], 'readwrite', (s) => {
-    for (const p of photos) if (p.state === 'error') s[S.photos].put({ ...p, state: 'waiting', lastError: null });
-    for (const id of report.payload.consentIds ?? []) {
-      const r = s[S.consents].get(id);
-      r.onsuccess = () => {
-        if (r.result?.state === 'error') s[S.consents].put({ ...r.result, state: 'saved', lastError: null });
-      };
-    }
-  });
-  emit('outbox-changed');
 }
 
 // ---------------------------------------------------------------------------------
@@ -380,6 +386,21 @@ export function onWifi() {
   return globalThis.navigator?.connection?.type === 'wifi';
 }
 
+/**
+ * True when this phone can say whether it is on Wi-Fi (Chrome on Android). An iPhone
+ * (no navigator.connection) or a desktop browser (no connection.type) can't, and there
+ * "Wi-Fi only" would hold every photo for good, so it is hidden in Settings and
+ * ignored (final sweep FP-3).
+ */
+export function canTellWifi() {
+  return typeof globalThis.navigator?.connection?.type === 'string';
+}
+
+/** "Wi-Fi only" as it applies on this phone. */
+async function wifiOnlyHere() {
+  return (await meta.get('wifiOnly')) === true && canTellWifi();
+}
+
 async function sendPhotos(userId, { allowMobileData }) {
   const { reports, photos } = await outboxFor(userId);
   const order = new Map(reports.map((r, i) => [r.id, i]));
@@ -388,9 +409,10 @@ async function sendPhotos(userId, { allowMobileData }) {
     .filter((p) => ['waiting', 'uploading', 'held_wifi'].includes(p.state) && sentReports.has(p.reportId))
     .sort((a, b) => order.get(a.reportId) - order.get(b.reportId) || (a.takenAt < b.takenAt ? -1 : a.takenAt > b.takenAt ? 1 : 0));
   if (!queue.length) return;
+  // Over the account's daily allowance: the photos wait on the phone (quotaHold).
+  if (await holding('photoHoldUntil')) return;
 
-  const wifiOnly = (await meta.get('wifiOnly')) === true;
-  if (wifiOnly && !allowMobileData && !onWifi()) {
+  if ((await wifiOnlyHere()) && !allowMobileData && !onWifi()) {
     // Reports already went (they are tiny); photos wait for Wi-Fi or for "Send now".
     await tx(S.photos, 'readwrite', (s) => {
       for (const p of queue) if (p.state !== 'held_wifi') s[S.photos].put({ ...p, state: 'held_wifi' });
@@ -427,6 +449,13 @@ async function sendPhotos(userId, { allowMobileData }) {
     let result;
     try {
       res = await request(`/api/field/photos/${encodeURIComponent(p.id)}`, { method: 'PUT', form, headers: FIELD_HEADERS, timeoutMs: PHOTO_MS });
+      const hold = await quotaHold(res);
+      if (hold) {
+        await setFields(S.photos, p.id, { state: 'waiting', attempts: (p.attempts || 0) + 1, lastError: 'upload_quota' });
+        await meta.set(hold.key, hold.until);
+        emit('outbox-changed');
+        return;
+      }
       result = outcome(res);
     } catch (err) {
       // Only this photo starts over next time (§10.7 rule 5.3); the ones before it are done.
@@ -456,6 +485,7 @@ async function sendPhotos(userId, { allowMobileData }) {
  */
 async function sendHelp(userId) {
   const items = (await getAllBy(S.help, 'userId', userId)).filter((h) => h.state === 'saved' || h.state === 'sending').sort(byCreated);
+  if (!items.length || (await holding('helpHoldUntil'))) return;
   for (const h of items) {
     await setFields(S.help, h.id, { state: 'sending' });
     const form = new FormData();
@@ -476,6 +506,13 @@ async function sendHelp(userId) {
     let result;
     try {
       res = await request('/api/field/help', { method: 'POST', form, headers: FIELD_HEADERS, timeoutMs: PHOTO_MS });
+      const hold = await quotaHold(res);
+      if (hold) {
+        await setFields(S.help, h.id, { state: 'saved', attempts: (h.attempts || 0) + 1, lastError: 'too_many_messages' });
+        await meta.set(hold.key, hold.until);
+        emit('outbox-changed');
+        return;
+      }
       result = outcome(res);
     } catch (err) {
       await setFields(S.help, h.id, { state: 'saved', attempts: (h.attempts || 0) + 1, lastError: err.kind ?? 'unreachable' });
@@ -488,7 +525,8 @@ async function sendHelp(userId) {
         throw new SyncStop('unreachable');
       }
       await tx(S.help, 'readwrite', (s) => s[S.help].delete(h.id));
-      emit('help-sent', { id: h.id });
+      // pictureSkipped: the account sent its day's photos; the words arrived without it.
+      emit('help-sent', { id: h.id, pictureSkipped: body.pictureSkipped === true });
     } else {
       const code = result === 'conflict' ? 'conflict' : await errorCode(res);
       await setFields(S.help, h.id, { state: 'error', attempts: (h.attempts || 0) + 1, lastError: code });
@@ -682,7 +720,7 @@ async function warmThumbs() {
   warming = true;
   try {
     if (!globalThis.caches || globalThis.navigator?.connection?.saveData) return;
-    if ((await meta.get('wifiOnly')) === true && !onWifi()) return;
+    if ((await wifiOnlyHere()) && !onWifi()) return;
     const [projects, entries] = await Promise.all([tx(S.projects, 'readonly', (s) => s[S.projects].getAll()), tx(S.entries, 'readonly', (s) => s[S.entries].getAll())]);
     const since = new Date(Date.now() - WARM_DAYS * 86_400_000).toISOString().slice(0, 10);
     const ids = [];
@@ -789,26 +827,31 @@ let localRun = null;
  */
 const FOLLOW_UP_TRIGGERS = new Set(['post', 'prefs', 'sync-now']);
 let queued = null;
+/** @returns {Promise<{status: string}>} the queued run's result */
 function followUp(opts) {
-  if (queued) return;
+  if (queued) return queued;
   queued = navigator.locks
     .request(LOCK_NAME, () => syncOnce({ ...opts, trigger: `${opts.trigger}-follow-up` }))
     .then((result) => {
       if (result?.status === 'ok') warmThumbs();
+      return result;
     })
-    .catch(() => {})
+    .catch(() => ({ status: 'failed' }))
     .finally(() => {
       queued = null;
     });
+  return queued;
 }
 
 /**
  * Run the outbox once (§10.7). Only one run at a time across the page and the service
  * worker; a second caller gets `{status:'busy'}` and the running one carries on.
- * @param {{trigger?: string, allowMobileData?: boolean, ignoreBackoff?: boolean}} [opts]
+ * @param {{trigger?: string, allowMobileData?: boolean, ignoreBackoff?: boolean, wait?: boolean}} [opts]
  *   allowMobileData: the person said yes to "Send N photos using mobile data?".
  *   ignoreBackoff: "Sync now", app open, `online` and Background Sync go now (§10.7 rule 4
  *   lets "Sync now" reset the wait); timers wait for it.
+ *   wait: when another run holds the lock, answer with the follow-up run's result
+ *   instead of 'busy' (Send uses it to say "Sent" or "Saved").
  * @returns {Promise<{status: 'ok'|'busy'|'backoff'|'failed'|'signed_out'|'forbidden', nextRetryAt?: number}>}
  */
 export async function runSync(opts = {}) {
@@ -818,7 +861,10 @@ export async function runSync(opts = {}) {
     // Thumbnails for offline project screens, outside the lock so they never hold up
     // the outbox, and only from the open app (the worker's runs are for the outbox).
     if (result.status === 'ok' && !inWorker) warmThumbs();
-    if (result.status === 'busy' && !inWorker && FOLLOW_UP_TRIGGERS.has(opts.trigger)) followUp(opts);
+    if (result.status === 'busy' && !inWorker && FOLLOW_UP_TRIGGERS.has(opts.trigger)) {
+      const later = followUp(opts);
+      if (opts.wait) return later;
+    }
     return result;
   }
   // No Web Locks (very old browsers): at least never overlap within this context.

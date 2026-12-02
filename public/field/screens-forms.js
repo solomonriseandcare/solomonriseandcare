@@ -1,6 +1,7 @@
 // Add entry (brief §1.4): the sheet with three choices, and the Entry, Photos and Story
 // forms, plus Fix (the Entry form filled in with a sent-back entry, the reason on top;
-// sending it replaces that entry). Everything is checked on the phone (offline too) and
+// sending it replaces that entry, photos included: one taken off with its × leaves the
+// entry, final sweep FP-4). Everything is checked on the phone (offline too) and
 // saved to the phone first: the draft as it is typed (IndexedDB `drafts`, so a camera
 // app that kills the browser loses nothing), then on Send one transaction moves it
 // into the outbox, and sync.js sends it when there is signal.
@@ -9,9 +10,10 @@ import { S, tx, get, del, getAll, meta, update } from './idb.js';
 import { runSync, registerBackgroundSync } from './sync.js';
 import { preparePhoto, PhotoError, MAX_INPUT_BYTES } from './photo.js';
 import { t } from './strings.js';
-import { h, fill, $, toast, openSheet, ask, blobUrl, releaseBlob, formatDay, todayISO } from './ui.js';
+import { h, fill, $, toast, openSheet, ask, blobUrl, releaseBlob, requiredMark, todayISO } from './ui.js';
 import { icon } from './icons.js';
 import { state, hooks, projectById, entryById, indicatorsFor, metricDef, load } from './state.js';
+import { unitSuffix } from './entries.js';
 import {
   MAX_PHOTOS,
   NOTE_MAX,
@@ -198,6 +200,8 @@ function fixDraft(entry) {
     note: entry.note ?? '',
     aboutName: entry.aboutName ?? '',
     photos: [],
+    // The photos the entry keeps (FP-4): its photos on the server, less any taken off.
+    existing: [...(entry.photoIds ?? [])],
     checkinIds: [],
     consents: {},
     updatedAt: Date.now(),
@@ -209,10 +213,6 @@ function fixDraft(entry) {
 
 function label(forId, text, extra) {
   return h('label', { class: 'f', for: forId }, text, extra ?? null);
-}
-
-function requiredMark() {
-  return [h('span', { class: 'req', 'aria-hidden': 'true', text: ' *' }), h('span', { class: 'sr-only', text: ` (${t('form.required')})` })];
 }
 
 function dateField(d) {
@@ -271,19 +271,57 @@ function indicatorField(d, ind) {
   return h(
     'div',
     { class: 'indicator', data: { testid: 'indicator', metricId: ind.metricId, required: ind.required ? '1' : '0' } },
-    label(id, ind.label, [ind.unit ? h('span', { class: 'unit', text: ` (${ind.unit})` }) : null, ind.required ? requiredMark() : null]),
+    label(id, ind.label, [unitLabel(ind), ind.required ? requiredMark() : null]),
     h('div', { class: 'stepper' }, stepBtn(-1), input, stepBtn(1)),
     h('p', { class: 'field__error', id: `${id}-err`, hidden: true }),
   );
 }
 
-function photoGrid(d, { one = false, existing = [] } = {}) {
+/** The unit after an indicator's label on the form: " (litres)", " (%)" or nothing (F13). */
+function unitLabel(ind) {
+  const suffix = unitSuffix(ind.label, ind.unit);
+  if (!suffix) return null;
+  return h('span', { class: 'unit', text: suffix === '%' ? ' (%)' : suffix });
+}
+
+/**
+ * The photo slots of a form. A Fix shows the entry's photos first (d.existing), each
+ * with its × unless staff already approved it (`locked`), then the new ones.
+ */
+function photoGrid(d, { one = false, locked = new Set() } = {}) {
   const grid = h('div', { class: 'add-photos', id: 'photos', data: { testid: 'draft-photos' } });
   const draw = () => {
+    const existing = d.existing ?? [];
     const total = existing.length + d.photos.length;
     fill(
       grid,
-      existing.map((id, i) => h('img', { class: 'add-photos__img', src: `/media/${encodeURIComponent(id)}?size=thumb`, alt: t('form.photoN', { n: i + 1 }), data: { testid: 'existing-photo' } })),
+      existing.map((id, i) =>
+        h(
+          'span',
+          { class: 'add-photos__item', data: { testid: 'existing-photo-item', photoId: id } },
+          h('img', { class: 'add-photos__img', src: `/media/${encodeURIComponent(id)}?size=thumb`, alt: t('form.photoN', { n: i + 1 }), data: { testid: 'existing-photo' } }),
+          locked.has(id)
+            ? null
+            : h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'add-photos__remove',
+                  'aria-label': t('form.removePhoto', { n: i + 1 }),
+                  data: { testid: 'remove-existing-photo' },
+                  on: {
+                    click: () => {
+                      d.existing = (d.existing ?? []).filter((x) => x !== id);
+                      saveDraft({ now: true, draft: d });
+                      draw();
+                      $('#add-photo')?.focus();
+                    },
+                  },
+                },
+                icon('close'),
+              ),
+        ),
+      ),
       d.photos.map((ph, i) =>
         h(
           'span',
@@ -300,7 +338,7 @@ function photoGrid(d, { one = false, existing = [] } = {}) {
                 click: () => {
                   releaseBlob(`photo:${ph.id}`);
                   d.photos = d.photos.filter((x) => x.id !== ph.id);
-                  saveDraft({ now: true });
+                  saveDraft({ now: true, draft: d });
                   draw();
                   $('#add-photo')?.focus();
                 },
@@ -420,6 +458,14 @@ export async function renderForm(el, route) {
   let draft = (await get(S.drafts, key)) ?? (entry ? fixDraft(entry) : newDraft(project, form, null));
   draft.photos ??= [];
   draft.metrics ??= {};
+  // A Fix keeps the entry's photos it still has on the server (staff may have rejected
+  // one since the draft was saved; a draft from before FP-4 has no list yet), and
+  // always the ones staff approved, which the server never takes off.
+  const locked = new Set(entry?.approvedPhotoIds ?? []);
+  if (entry) {
+    const onServer = entry.photoIds ?? [];
+    draft.existing = [...new Set([...(draft.existing ?? onServer).filter((id) => onServer.includes(id)), ...locked])];
+  }
   // A To do row passes its check-in: the entry covers it (DECISIONS overnight).
   if (route.checkinId && !entry) {
     const c = (project.checkins ?? []).find((x) => String(x.id) === String(route.checkinId));
@@ -444,11 +490,13 @@ export async function renderForm(el, route) {
     indicators.push({ metricId: n.metricId, label: n.label || def?.label || def?.key || '', unit: n.unit ?? def?.unit ?? null, valueType: def?.valueType ?? n.valueType ?? 'number', required: false });
   }
   open = { draft, project, entry, form, el, indicators };
-  const existing = entry ? (entry.photoIds ?? []) : [];
-  const grid = photoGrid(draft, { one: form === 'story', existing });
+  const grid = photoGrid(draft, { one: form === 'story', locked });
   setPhotoTarget({
     photos: draft.photos,
-    existing: existing.length,
+    // A getter: taking off one of a Fix's photos frees its place (a Story has one).
+    get existing() {
+      return (draft.existing ?? []).length;
+    },
     max: form === 'story' ? 1 : MAX_PHOTOS,
     opts: { maxPx: state.boot.settings.photoMaxPx || 1600, quality: state.boot.settings.photoQuality || 0.7 },
     save: () => saveDraft({ now: true, draft }),
@@ -485,9 +533,10 @@ export async function renderForm(el, route) {
       }),
       label('add-photo', t('form.photos')),
       grid,
+      photoError(),
     );
   } else if (form === 'photos') {
-    parts.push(h('p', { class: 'f', id: 'photos-label', text: t('form.photos') }), grid);
+    parts.push(h('p', { class: 'f', id: 'photos-label', text: t('form.photos') }), grid, photoError());
   } else {
     parts.push(
       label('story-who', t('form.storyWho')),
@@ -527,6 +576,7 @@ export async function renderForm(el, route) {
       h('p', { class: 'field__error', id: 'story-err', hidden: true }),
       label('add-photo', t('form.photo')),
       grid,
+      photoError(),
     );
   }
   parts.push(h('button', { type: 'button', class: 'btn btn--send', data: { testid: 'send' }, on: { click: () => send() } }, icon('send'), h('span', { text: t('form.send') })));
@@ -537,9 +587,12 @@ export async function renderForm(el, route) {
   if (!entry) locate();
 }
 
+/** The photo slots' error line (F17), outside the grid so a redraw keeps it. */
+const photoError = () => h('p', { class: 'field__error', id: 'add-photo-err', hidden: true });
+
 async function deleteDraft() {
   if (!open) return;
-  const ok = await ask({ title: t('form.deleteTitle'), message: '', yes: t('form.deleteYes'), no: t('form.deleteNo'), testid: 'delete-confirm' });
+  const ok = await ask({ title: t('form.deleteTitle'), message: '', yes: t('form.deleteYes'), no: t('form.deleteNo'), testid: 'delete-confirm', danger: true });
   if (!ok || !open) return;
   clearTimeout(saveTimer);
   pendingWrite = null;
@@ -558,6 +611,7 @@ function showProblems(problems) {
     el.hidden = true;
     el.textContent = '';
   }
+  for (const el of document.querySelectorAll('#main .add-photos__slot.is-invalid')) el.classList.remove('is-invalid');
   if (!problems.length) {
     fill(box);
     return;
@@ -582,6 +636,8 @@ function showProblems(problems) {
     const input = document.getElementById(fieldId(p.field));
     const err = document.getElementById(`${fieldId(p.field)}-err`);
     if (input && input.tagName !== 'BUTTON') input.setAttribute('aria-invalid', 'true');
+    // The photo slot is a button: its error shows as a red dashed edge instead (F17).
+    if (input?.classList.contains('add-photos__slot')) input.classList.add('is-invalid');
     if (err) {
       err.hidden = false;
       err.textContent = t(p.key, p.vars);
@@ -605,7 +661,8 @@ async function send() {
 async function savePost() {
   const { draft: d, project: p, entry, form, indicators } = open;
   const today = todayISO();
-  const existing = entry ? (entry.photoIds ?? []).length : 0;
+  const kept = entry ? (d.existing ?? entry.photoIds ?? []) : [];
+  const existing = kept.length;
   let problems;
   let metrics = {};
   if (form === 'entry') ({ metrics, problems } = entryProblems({ visitDate: d.visitDate, today, indicators, values: d.metrics, note: d.note, photoCount: d.photos.length + existing }));
@@ -638,7 +695,8 @@ async function savePost() {
     metrics: form === 'entry' ? metrics : {},
     gps: entry ? null : gpsPayload(),
     consentIds: consents.map((c) => c.id),
-    photoIds: [...(entry?.photoIds ?? []), ...newPhotoIds],
+    // A Fix lists every photo the entry keeps: one left out is taken off (FP-4).
+    photoIds: [...kept, ...newPhotoIds],
     planAsOf,
   };
   if (entry) Object.assign(payload, { revisionOf: entry.id, revisionId: id, baseVersion: entry.version ?? 1 });
@@ -682,11 +740,45 @@ async function savePost() {
   // without (§10.5); a Fix keeps the original visit's.
   if (!entry) locate((fix) => update(S.reports, id, (r) => (r && r.state === 'saved' && r.payload.gps && r.payload.gps.status !== 'captured' ? { ...r, payload: { ...r.payload, gps: gpsPayload(fix) } } : r)));
   open = null;
-  toast(t('form.saved'));
   await load();
   hooks.afterSend(p.id);
   registerBackgroundSync();
-  if (navigator.onLine) runSync({ trigger: 'post', ignoreBackoff: true });
+  sendAndSay(id, entry ? entry.id : id).catch(() => toast(t('form.saved')));
+}
+
+/**
+ * After Send (final sweep R-6, the prototype's "Sent"): with no signal, "Saved. It
+ * sends when there is signal." at once; with signal, the entry goes now and the toast
+ * says "Sent" once SRCA has it (its photos follow), or "Saved…" when it could not go.
+ */
+async function sendAndSay(reportId, historyId) {
+  if (!navigator.onLine) {
+    toast(t('form.saved'));
+    return;
+  }
+  const run = runSync({ trigger: 'post', ignoreBackoff: true, wait: true });
+  toast(t((await reached(reportId, historyId, run)) ? 'form.sent' : 'form.saved'));
+}
+
+/**
+ * True once the server has the post: its outbox row is 'sent' (the report goes before
+ * any photo, sync.js), or the row moved to history. False when the run ends without it.
+ */
+async function reached(reportId, historyId, run) {
+  let done = false;
+  run.then(
+    () => (done = true),
+    () => (done = true),
+  );
+  const giveUpAt = Date.now() + 30_000;
+  for (;;) {
+    const finished = done;
+    const r = await get(S.reports, reportId);
+    if (!r) return Boolean(await get(S.history, historyId));
+    if (r.state === 'sent') return true;
+    if (r.state === 'error' || finished || Date.now() > giveUpAt) return false;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
 }
 
 /** True while a form is on screen (sync events must not redraw it). */

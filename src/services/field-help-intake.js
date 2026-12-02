@@ -17,6 +17,7 @@ import logger from '../logger.js';
 import { HttpError } from '../middleware/errors.js';
 import { audit } from './audit.js';
 import { LIMITS, insertMedia, sha256Hex, validateUpload } from './media.js';
+import { assertHelpQuota, logQuota, overUploadQuota } from './field-quota.js';
 import { getSetting } from './settings.js';
 import { sendEmail } from './email.js';
 import { TEMPLATES_BY_KEY } from '../content/pages/emails.js';
@@ -72,16 +73,27 @@ class LostRace extends Error {}
  * @param {{ meta: unknown, picture?: {buffer: Buffer}, thumb?: {buffer: Buffer} }} parts
  * @param {{ req?: object }} [opts] for the audit row when the phone number is filled in
  * @returns {Promise<{status: 200|201, body: object}>}
- *   201 {id, status: 'new'} · 200 {id, status, duplicate: true} · 409 id_conflict ·
- *   422 unsupported_file | exif_present | unreadable_image | sha256_mismatch · 413 too_large
+ *   201 {id, status: 'new', pictureSkipped?} · 200 {id, status, duplicate: true} · 409 id_conflict ·
+ *   422 unsupported_file | exif_present | unreadable_image | sha256_mismatch · 413 too_large ·
+ *   429 too_many_messages
  */
 export async function receiveHelpMessage(user, { meta: rawMeta, picture, thumb }, { req = null } = {}) {
   const meta = helpMetaSchema.parse(rawMeta);
   const existing = await db('field_help_messages').where({ id: meta.id }).first('user_id', 'status');
   if (existing) return repeat(existing, user, meta.id);
+  // Daily caps (services/field-quota.js), after the repeat check so a resend after a
+  // lost answer is still acknowledged: 20 messages (429 too_many_messages, the phone
+  // keeps it and tries later), and the photo allowance. Over that one the words still
+  // matter more than the picture, so the message is kept without it.
+  await assertHelpQuota(user.id);
+  let pictureSkipped = false;
+  if (picture?.buffer?.length && (await overUploadQuota(user.id))) {
+    logQuota(user.id, 'uploads (help picture left out)');
+    pictureSkipped = true;
+  }
 
   let image = null;
-  if (picture?.buffer?.length) {
+  if (picture?.buffer?.length && !pictureSkipped) {
     const info = validateUpload(picture.buffer, { allowed: ['image/jpeg'], maxBytes: LIMITS.fieldPhoto, label: 'picture' });
     const thumbBytes = thumb?.buffer?.length ? thumb.buffer : null;
     if (thumbBytes) validateUpload(thumbBytes, { allowed: ['image/jpeg'], maxBytes: LIMITS.fieldThumb, label: 'thumbnail' });
@@ -151,7 +163,7 @@ export async function receiveHelpMessage(user, { meta: rawMeta, picture, thumb }
   }
 
   await notifyHelp(meta.id, user);
-  return { status: 201, body: { id: meta.id, status: 'new', ...(phoneFilled ? { phoneSaved: true } : {}) } };
+  return { status: 201, body: { id: meta.id, status: 'new', ...(phoneFilled ? { phoneSaved: true } : {}), ...(pictureSkipped ? { pictureSkipped: true } : {}) } };
 }
 
 /**

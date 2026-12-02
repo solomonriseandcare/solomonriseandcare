@@ -16,6 +16,8 @@
   --lagoon: #5fd3c6;
   --coral: #ff6b57;
   --on-coral: #2b0d07;
+  /* Coral as a line on white (icons): the Add entry choices and the address pin. */
+  --coral-ink: #b4321f;
   --sand: #efe6d3;
   --paper: #fbfcfa;
   --card: #ffffff;
@@ -25,6 +27,9 @@
   --text2: #a7c3c1;
   --line: #d3e0dd;
   --input-border: #6b8288;
+  /* Placeholder words (final sweep A-14): 5.28:1 on white. Not --muted, which High
+     contrast turns near-black, so a hint would read like a typed value. */
+  --placeholder: #557079;
   --note-bg: #eef6f4;
   --error: #b3261e;
   --ok: #1e6b3c;
@@ -158,9 +163,14 @@ input[type='date']:focus-within {
   font-size: 1.15rem;
   font-weight: 700;
   line-height: 1.25;
-  white-space: nowrap;
+  /* Up to two lines (final sweep F5): a project's name shows only here, and one line
+     cut it to a few letters at Large text. app.js keeps scroll-padding at the bar's
+     real height. */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .topbar__title:focus {
   outline: none;
@@ -369,6 +379,12 @@ input[type='date']:focus-within {
   color: var(--muted);
   pointer-events: none;
 }
+.search__input::-webkit-search-cancel-button {
+  /* The browser's own blue × (final sweep F21): clearing is a long-press or the
+     keyboard's own key; nothing else in the app is blue. */
+  -webkit-appearance: none;
+  appearance: none;
+}
 .search__input {
   display: block;
   width: 100%;
@@ -512,6 +528,10 @@ input[type='date']:focus-within {
   width: 78%;
   scroll-snap-align: start;
 }
+/* One picture (most projects have only a cover) takes the width (final sweep F20). */
+.gallery__list > li:only-child {
+  width: 100%;
+}
 .gallery__btn,
 .det-photos__btn {
   display: block;
@@ -592,6 +612,11 @@ input[type='date']:focus-within {
   color: #ffffff;
   font-size: 0.85rem;
   font-weight: 700;
+}
+.who svg {
+  /* An entry by an account with no name shows a person, not "?" (final sweep F16). */
+  width: 62%;
+  height: 62%;
 }
 .who--big {
   width: 3.25rem;
@@ -764,6 +789,11 @@ input[type='date']:focus-within {
   background: var(--card);
   color: var(--ink);
 }
+/* Delete, and Sign out with unsent items (final sweep F10): red, never coral (6.5:1). */
+.btn--danger {
+  background: var(--bad);
+  color: #ffffff;
+}
 .btn--fix {
   min-height: 3.25rem;
   margin-top: 0.625rem;
@@ -913,6 +943,10 @@ input[type='date']:focus-within {
 .problems:empty {
   display: none;
 }
+.problems:not(:empty) {
+  /* Room between the box and the words under it (final sweep F17). */
+  margin-bottom: 0.75rem;
+}
 .problems__title {
   margin: 0;
   font-weight: 800;
@@ -973,6 +1007,12 @@ textarea.t {
 }
 .t[readonly] {
   background: var(--sand);
+}
+::placeholder {
+  /* Every placeholder (final sweep A-14): WebKit's darkGray and Firefox's 54 % opacity
+     fall below 4.5:1. */
+  color: var(--placeholder);
+  opacity: 1;
 }
 .t[aria-invalid='true'],
 .stepper__input[aria-invalid='true'] {
@@ -1066,6 +1106,10 @@ textarea.t {
   width: 2.125rem;
   height: 2.125rem;
 }
+/* The slot while its error line shows (final sweep F17), like a refused box. */
+.add-photos__slot.is-invalid {
+  border: 2px dashed var(--bad);
+}
 .add-photos__busy {
   flex-basis: 100%;
   margin: 0;
@@ -1087,6 +1131,14 @@ textarea.t {
 .todo__img {
   width: 3.75rem;
   height: 3.75rem;
+}
+/* At 360 px with Large text the "when" pill takes its own line instead of squeezing the
+   project's name to one word a line and pushing the card off the screen (F3). */
+.todo {
+  flex-wrap: wrap;
+}
+.todo__body {
+  flex: 1 1 8rem;
 }
 .todo__img--icon svg {
   width: 1.875rem;
@@ -1130,10 +1182,11 @@ textarea.t {
 
 /* Your entries' filters (prototype .chips) */
 .chips {
+  /* Wrap rather than scroll (final sweep F4): at 360 px "Approved" was off screen with
+     no sign that the row scrolled. */
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
-  overflow-x: auto;
-  scrollbar-width: none;
   padding: 0.25rem 0.125rem;
 }
 .chip {
@@ -1340,8 +1393,12 @@ textarea.t {
   display: block;
 }
 .drawer__head .drawer__id span {
-  font-size: 0.9rem;
+  font-size: 0.85rem;
   color: var(--text);
+}
+/* Large text: a wider menu, so the email breaks less (final sweep F8). */
+html.fs-l .drawer {
+  width: min(90%, 24rem);
 }
 .drawer__close {
   background: #1a3640;
@@ -1475,7 +1532,7 @@ textarea.t {
 .choice svg {
   width: 3.25rem;
   height: 3.25rem;
-  color: #c2412f;
+  color: var(--coral-ink);
 }
 
 .viewer {
@@ -1524,6 +1581,9 @@ textarea.t {
   left: 50%;
   bottom: 6.5rem;
   z-index: 30;
+  /* Its own width up to the cap (final sweep F1): a fixed box with left: 50% would
+     otherwise shrink to half the screen and wrap a short toast over three lines. */
+  width: max-content;
   max-width: min(35rem, calc(100% - 1.5rem));
   padding: 0.75rem 1.125rem;
   border-radius: 14px;
@@ -1603,6 +1663,12 @@ html.hc .problems {
 html.hc .num {
   background: #ffffff;
   border: 1px solid #000000;
+}
+/* The black outlines above must not hide a refused box or a sent-back card (F6). */
+html.hc .t[aria-invalid='true'],
+html.hc .stepper__input[aria-invalid='true'],
+html.hc .entry--bad {
+  border: 3px solid var(--bad);
 }
 
 /* ---- Motion ------------------------------------------------------------------- */

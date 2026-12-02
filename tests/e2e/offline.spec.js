@@ -30,6 +30,7 @@ import { openFieldApp, openMenuItem, outboxCounts, readStore, slowNetwork, waitF
 import { addPhoto, fillRequired } from './helpers/field-post.js';
 import { hasExif, jpegSize } from './helpers/jpeg.js';
 import { cameraPhoto, CAMERA_SIZE, EXIF_GPS } from './fixtures/camera-photos.mjs';
+import { APP_VERSION } from '../../public/field/version.js';
 
 const POSTS = 10;
 // Where the test phone says it is (Geolocation API). The camera files' EXIF says
@@ -308,7 +309,7 @@ test('ten posts made in airplane mode arrive exactly once over a slow connection
     for (const r of reports) {
       expect(r.status).toBe('pending_review');
       expect(r.version).toBe(1);
-      expect(r.client_app_version).toBe('2.0.0');
+      expect(r.client_app_version).toBe(APP_VERSION);
       // The position comes from the Geolocation API, never from the photos' EXIF (§10.4).
       expect(r.gps_status).toBe('captured');
       expect(Number(r.gps_lat)).toBeCloseTo(PHONE_AT.latitude, 4);

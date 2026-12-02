@@ -32,7 +32,8 @@
 //        entries [{id, projectId, entryType, visitDate, status, version, receivedAt, mine,
 //                  by {name, initials}, note, aboutName? (mine only),
 //                  reviewComment? (mine and needs_changes only),
-//                  numbers [{metricId, label, unit, valueType, value}], photoIds [uuid]}],
+//                  numbers [{metricId, label, unit, valueType, value}], photoIds [uuid],
+//                  approvedPhotoIds [uuid] (mine only)}],
 //        olderOwnEntries,
 //        todo [{kind: fix|late|upcoming, labelKey, label, ruleName?, when, dueBy?,
 //               projectId, checkinId|null, reportId|null, reviewComment?}]}
@@ -49,7 +50,8 @@
 //   - entries: the worker's own waiting and sent-back entries (all of them), their other
 //     own entries (newest 50) and each project's approved entries (newest 50). Others'
 //     entries carry no GPS, aboutName or reviewComment. olderEntries / olderOwnEntries:
-//     older ones were left out ("Older entries are not on this phone").
+//     older ones were left out ("Older entries are not on this phone"). An entry's
+//     photoIds leave out photos staff rejected; approvedPhotoIds are the ones a Fix keeps.
 //   - todo: the worker's sent-back entries, then per project its oldest late check-in,
 //     else its next one due within upcomingDays (brief §1.5).
 //   - checkins: overdue, due, or upcoming within upcomingDays (14), the
@@ -92,8 +94,12 @@
 //   photoIds: up to 60. A new Entry with no checkinIds is linked to the project's
 //   earliest uncovered due or overdue check-in at or before its visit date, so To do
 //   clears. 422 form_mismatch | photos_needed | story_text_needed |
-//   indicators_missing (details.metrics[{metricId, label}]); an indicator made required
-//   after the plan the phone showed (planAsOf, else deviceCreatedAt) is forgiven.
+//   indicators_missing (details.metrics[{metricId, label}]) | indicator_not_on_project
+//   (details.metricIds: a number that is not one of the project's indicators, a ticked
+//   check-in's or, on a Fix, the entry's own); an indicator made required, or taken off
+//   the project, after the plan the phone showed (planAsOf, else deviceCreatedAt) is
+//   forgiven. A Fix with a form lists every photo the entry keeps in photoIds: the
+//   worker's own photos still waiting for review that it leaves out are taken off.
 //
 // POST /reports/:id/revisions   body {revisionId, baseVersion, …the same fields as a
 //                   post (id, projectId and deviceCreatedAt optional; gps optional with
@@ -113,7 +119,8 @@
 //   report_not_found · 403 not_your_report · 413 too_large · 422 unsupported_file
 //   (not a JPEG by its bytes) | exif_present | unreadable_image | sha256_mismatch |
 //   consent_required | consent_without_people (consentIds with peopleInPhoto other
-//   than yes) | consent_not_found
+//   than yes) | consent_not_found · 429 upload_quota with Retry-After (the account's daily
+//   allowance, services/field-quota.js; the phone keeps the photo and tries later)
 //
 // POST /help   multipart (Contact us, brief §1.7): meta (text field or JSON part) {id: uuid
 //              made on the phone, message 1-2000, phone? (0-9 + ( ) . / space -, 3-40),
@@ -121,7 +128,9 @@
 //              ≤ 3 MB, no metadata, optional), thumb (JPEG, ≤ 200 KB, optional)
 //   201 {id, status: "new"} · 200 {id, status, duplicate: true} (same user, same id) ·
 //   409 id_conflict · 413 too_large · 422 unsupported_file | exif_present |
-//   unreadable_image | sha256_mismatch. Sent even with "Wi-Fi only" on. Arrives under
+//   unreadable_image | sha256_mismatch · 429 too_many_messages with Retry-After (20 a
+//   day per account). Over the daily photo allowance the message is stored without its
+//   picture and the answer says pictureSkipped: true. Sent even with "Wi-Fi only" on. Arrives under
 //   Team → Field app help and emails the team inbox (without the message text). A phone
 //   number fills the account's phone only while it is empty.
 //
@@ -138,6 +147,7 @@ import { fieldApi } from '../../middleware/rateLimits.js';
 import { HttpError } from '../../middleware/errors.js';
 import { createReport, createRevision, getBootstrap, setFieldPrefs, storeFieldPhoto } from '../../services/sync.js';
 import { receiveHelpMessage } from '../../services/field-help-intake.js';
+import { assertPhotoQuota } from '../../services/field-quota.js';
 import { recordConsents } from '../../services/consent.js';
 import { LIMITS } from '../../services/media.js';
 
@@ -202,7 +212,17 @@ function readMeta(req, what = 'photo') {
   }
 }
 
-router.put('/photos/:id', photoUpload, async (req, res) => {
+/**
+ * The account's daily photo allowance (services/field-quota.js), checked before multer
+ * reads up to 3 MB into memory: 429 upload_quota with Retry-After. A photo the server
+ * already holds is let through, so its resend still gets 200 duplicate.
+ */
+async function photoQuota(req, res, next) {
+  await assertPhotoQuota(req.user.id, idParam.parse(req.params.id));
+  next();
+}
+
+router.put('/photos/:id', photoQuota, photoUpload, async (req, res) => {
   const id = idParam.parse(req.params.id);
   const { status, body } = await storeFieldPhoto(req.user, id, {
     meta: readMeta(req),

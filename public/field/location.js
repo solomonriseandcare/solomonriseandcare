@@ -7,7 +7,8 @@
 //   locationBlock(project, { tiles, me, t, toast }) → { el, destroy() }
 //   mapScreen(project, { tiles, t, toast })         → { el, destroy() }
 // project: a bootstrap project (id, name, exactLat, exactLon, address).
-// tiles: bootstrap settings.mapTiles. t: the app's string function (map.* keys).
+// tiles: bootstrap settings.mapTiles. t: the app's string function (strings.js; the
+// map.* keys are in strings.json in both languages, so no fallback words are needed).
 // toast: the app's toast(text) (optional; without it the copy result is announced in a
 // live region inside the block).
 
@@ -15,30 +16,6 @@ import { mountSatMap } from './satmap.js';
 import { directionsUrl, formatCoord, platformOf } from './tilemath.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-
-const FALLBACK_WORDS = {
-  'map.title': 'Location',
-  'map.open': 'Open map',
-  'map.label': 'Satellite map. The pin shows the spot.',
-  'map.zoomIn': 'Zoom in',
-  'map.zoomOut': 'Zoom out',
-  'map.offline': 'No internet. Simple map only.',
-  'map.notSet': 'Location not set yet',
-  'map.noAddress': 'No address yet',
-  'map.officeOnly': 'Only the office can change this location.',
-  'map.copy': 'Copy',
-  'map.copied': 'Copied',
-  'map.copyFailed': 'Could not copy',
-  'map.directions': 'Directions',
-  'map.coords': 'Coordinates',
-};
-
-function wordsOf(t) {
-  return (key) => {
-    const v = typeof t === 'function' ? t(key) : null;
-    return v && v !== key ? v : FALLBACK_WORDS[key] ?? key;
-  };
-}
 
 function icon(d, width = '2') {
   const svg = document.createElementNS(SVG_NS, 'svg');
@@ -93,10 +70,10 @@ async function copyToClipboard(text) {
 }
 
 /** The address row: pin, address (or "No address yet"), Copy, Directions (with a point). */
-function addressRow(project, w, announce) {
+function addressRow(project, t, announce) {
   const row = el('div', 'loc__addr');
   row.append(icon(PIN, '2.2'));
-  const text = el('b', 'loc__addr-text', project.address || w('map.noAddress'));
+  const text = el('b', 'loc__addr-text', project.address || t('map.noAddress'));
   text.dataset.testid = 'map-address';
   if (!project.address) text.classList.add('loc__addr-text--none');
   row.append(text);
@@ -107,9 +84,9 @@ function addressRow(project, w, announce) {
     const copy = el('button', 'loc__btn');
     copy.type = 'button';
     copy.dataset.testid = 'map-copy';
-    copy.append(icon(COPY), el('span', null, w('map.copy')));
+    copy.append(icon(COPY), el('span', null, t('map.copy')));
     copy.addEventListener('click', async () => {
-      announce((await copyToClipboard(copyValue)) ? w('map.copied') : w('map.copyFailed'));
+      announce((await copyToClipboard(copyValue)) ? t('map.copied') : t('map.copyFailed'));
     });
     row.append(copy);
   }
@@ -124,16 +101,16 @@ function addressRow(project, w, announce) {
       go.target = '_blank';
       go.rel = 'noopener';
     }
-    go.append(icon(GO), el('span', null, w('map.directions')));
+    go.append(icon(GO), el('span', null, t('map.directions')));
     row.append(go);
   }
   return row;
 }
 
-function coordsLine(project, w) {
+function coordsLine(project, t) {
   const p = el('p', 'loc__coords');
   p.dataset.testid = 'map-coords';
-  p.append(el('span', 'satmap-sr', `${w('map.coords')}: `), document.createTextNode(`${formatCoord(project.exactLat)}, ${formatCoord(project.exactLon)}`));
+  p.append(el('span', 'satmap-sr', `${t('map.coords')}: `), document.createTextNode(`${formatCoord(project.exactLat)}, ${formatCoord(project.exactLon)}`));
   return p;
 }
 
@@ -147,13 +124,12 @@ function announcer(section, toast) {
   };
 }
 
-function labelsOf(w) {
-  return { map: w('map.label'), open: w('map.open'), zoomIn: w('map.zoomIn'), zoomOut: w('map.zoomOut'), offline: w('map.offline') };
+function labelsOf(t) {
+  return { map: t('map.label'), open: t('map.open'), zoomIn: t('map.zoomIn'), zoomOut: t('map.zoomOut'), offline: t('map.offline') };
 }
 
 /** The project screen's Location section. */
 export function locationBlock(project, { tiles = null, me = null, t, toast } = {}) {
-  const w = wordsOf(t);
   const section = el('section', 'loc');
   section.dataset.testid = 'project-location';
   const announce = announcer(section, toast);
@@ -170,15 +146,15 @@ export function locationBlock(project, { tiles = null, me = null, t, toast } = {
       mode: 'link',
       href: `#p/${project.id}/map`,
       saveData: globalThis.navigator?.connection?.saveData === true,
-      labels: labelsOf(w),
+      labels: labelsOf(t),
       me,
     });
-    section.append(addressRow(project, w, announce), coordsLine(project, w));
+    section.append(addressRow(project, t, announce), coordsLine(project, t));
   } else {
-    const unset = el('p', 'loc__unset', w('map.notSet'));
+    const unset = el('p', 'loc__unset', t('map.notSet'));
     unset.dataset.testid = 'map-not-set';
     section.append(unset);
-    if (project.address) section.append(addressRow(project, w, announce));
+    if (project.address) section.append(addressRow(project, t, announce));
   }
   return {
     el: section,
@@ -192,7 +168,6 @@ export function locationBlock(project, { tiles = null, me = null, t, toast } = {
 
 /** The full-screen map (route #p/:id/map). */
 export function mapScreen(project, { tiles = null, t, toast } = {}) {
-  const w = wordsOf(t);
   const section = el('section', 'loc loc--full');
   const announce = announcer(section, toast);
   let map = null;
@@ -209,16 +184,16 @@ export function mapScreen(project, { tiles = null, t, toast } = {}) {
       maxZoom: 19,
       mode: 'view',
       controls: true,
-      labels: labelsOf(w),
+      labels: labelsOf(t),
     });
-    section.append(addressRow(project, w, announce), coordsLine(project, w));
+    section.append(addressRow(project, t, announce), coordsLine(project, t));
   } else {
-    const unset = el('p', 'loc__unset', w('map.notSet'));
+    const unset = el('p', 'loc__unset', t('map.notSet'));
     unset.dataset.testid = 'map-not-set';
     section.append(unset);
-    if (project.address) section.append(addressRow(project, w, announce));
+    if (project.address) section.append(addressRow(project, t, announce));
   }
-  section.append(el('p', 'loc__note', w('map.officeOnly')));
+  section.append(el('p', 'loc__note', t('map.officeOnly')));
   return {
     el: section,
     destroy() {

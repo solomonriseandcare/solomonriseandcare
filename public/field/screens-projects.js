@@ -7,7 +7,7 @@ import { t } from './strings.js';
 import { h, fill, $, toast, openSheet, blobUrl, formatDay, formatNumber } from './ui.js';
 import { icon, focusIcon, STATUS_ICON, STATUS_CLASS } from './icons.js';
 import { state, hooks, projectById, entryById, today, settings } from './state.js';
-import { projectEntries, flaggedProjects } from './entries.js';
+import { projectEntries, flaggedProjects, unitSuffix } from './entries.js';
 import { projectTag } from './todo.js';
 import { locationBlock, mapScreen } from './location.js';
 
@@ -32,6 +32,22 @@ export function photoUrl(id) {
 /** Thumbnails of an entry: its photos on the server, then those still on this phone. */
 function entryThumbs(e) {
   return [...(e.photoIds ?? []).map((id) => ({ key: id, src: thumbUrl(id) })), ...(e.localPhotos ?? []).map((ph) => ({ key: ph.id, src: blobUrl(ph.thumb, `photo:${ph.id}`) }))];
+}
+
+/**
+ * The person mark of an entry: their initials, or a person icon for an account with no
+ * name (example entries; final sweep F16), never a "?".
+ */
+function whoMark(e, cls) {
+  const initials = e.by?.initials && e.by.initials !== '?' ? e.by.initials : '';
+  return h('span', { class: cls, 'aria-hidden': 'true' }, initials || icon('person'));
+}
+
+/** "12 People served", "31% Progress…", "5 Water used (litres)" (F13). */
+function numberParts(n) {
+  const suffix = unitSuffix(n.label, n.unit);
+  const value = `${formatNumber(n.value)}${suffix === '%' ? '%' : ''}`;
+  return { value, label: suffix === '%' ? n.label : `${n.label}${suffix}` };
 }
 
 function statusMark(status, cls = 'st') {
@@ -71,12 +87,19 @@ export function entryCard(e, { showProject = false } = {}) {
     h(
       'div',
       { class: 'entry__head' },
-      h('span', { class: 'who', 'aria-hidden': 'true', text: e.by?.initials || '?' }),
+      whoMark(e, 'who'),
       h('span', { class: 'entry__who' }, h('b', { text: cardTitle(e, showProject) }), h('span', { class: 'entry__date', text: [formatDay(e.visitDate), kind].filter(Boolean).join(' · ') })),
       statusMark(e.status),
     ),
     e.numbers?.length
-      ? h('div', { class: 'nums' }, e.numbers.map((n) => h('span', { class: 'num', data: { testid: 'entry-number' } }, h('b', { text: formatNumber(n.value) }), ' ', n.label, n.unit ? ` (${n.unit})` : '')))
+      ? h(
+          'div',
+          { class: 'nums' },
+          e.numbers.map((n) => {
+            const part = numberParts(n);
+            return h('span', { class: 'num', data: { testid: 'entry-number' } }, h('b', { text: part.value }), ' ', part.label);
+          }),
+        )
       : null,
     e.aboutName && e.mine ? h('p', { class: 'note note--about', text: t('entry.about', { name: e.aboutName }) }) : null,
     e.note ? h('p', { class: 'note note--clamp', text: e.note }) : null,
@@ -260,7 +283,7 @@ export function renderDetail(el, id) {
     h(
       'div',
       { class: 'det-head' },
-      h('span', { class: 'who who--big', 'aria-hidden': 'true', text: e.by?.initials || '?' }),
+      whoMark(e, 'who who--big'),
       h('span', {}, h('b', { data: { testid: 'detail-project' }, text: p?.name ?? '' }), h('span', { class: 'det-head__line', text: [formatDay(e.visitDate), e.by?.name ? t('entry.sentBy', { name: e.by.name }) : null].filter(Boolean).join(' · ') })),
     ),
     h('p', { class: ['status-line', `status-line--${STATUS_CLASS[e.status] ?? 'wait'}`], data: { testid: 'detail-status', status: e.status } }, statusMark(e.status), h('span', { text: t(`entry.status.${e.status}`) })),
@@ -269,11 +292,15 @@ export function renderDetail(el, id) {
       ? h(
           'div',
           { class: 'big-nums' },
-          e.numbers.map((n) => h('div', { class: 'big-num', data: { testid: 'detail-number', metricId: n.metricId } }, h('b', { text: formatNumber(n.value) }), h('span', { text: n.unit ? `${n.label} (${n.unit})` : n.label }))),
+          e.numbers.map((n) => {
+            const part = numberParts(n);
+            return h('div', { class: 'big-num', data: { testid: 'detail-number', metricId: n.metricId } }, h('b', { text: part.value }), h('span', { text: part.label }));
+          }),
         )
       : null,
     e.aboutName && e.mine ? h('p', { class: 'note note--big', text: t('entry.about', { name: e.aboutName }) }) : null,
-    e.note ? [h('h2', { class: 'section-h', text: t('entry.notes') }), h('p', { class: 'note note--big', data: { testid: 'detail-note' }, text: e.note })] : null,
+    // A Story's words are its story, not notes (final sweep F14).
+    e.note ? [h('h2', { class: 'section-h', text: e.form === 'story' ? t('form.storyText') : t('entry.notes') }), h('p', { class: 'note note--big', data: { testid: 'detail-note' }, text: e.note })] : null,
     photos.length
       ? [
           h('h2', { class: 'section-h', text: t('entry.photos') }),

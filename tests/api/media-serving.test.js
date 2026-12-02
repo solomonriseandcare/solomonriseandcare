@@ -246,6 +246,21 @@ describe('items the public may not see', () => {
     for (const who of [editor, viewer, otherField]) await request.get(`/media/${m.id}`).set('Cookie', who.cookie).expect(404);
   });
 
+  test('a photo staff deleted: its uploader and teammates get 404, admins and editors still see it (final sweep BB-7)', async () => {
+    const m = await makeMedia({ kind: 'field_photo', review: 'pending', uploadedBy: otherField.id, reportId: await makeReport(assignedProject, otherField.id) });
+    await request.get(`/media/${m.id}`).set('Cookie', otherField.cookie).expect(200);
+    await request.get(`/media/${m.id}?size=thumb`).set('Cookie', field.cookie).expect(200);
+    await db('media').where({ id: m.id }).update({ deleted_at: new Date() });
+    await request.get(`/media/${m.id}`).set('Cookie', otherField.cookie).expect(404);
+    await request.get(`/media/${m.id}?size=thumb`).set('Cookie', field.cookie).expect(404);
+    await request.get(`/media/${m.id}`).set('Cookie', admin.cookie).expect(200);
+    await request.get(`/media/${m.id}`).set('Cookie', editor.cookie).expect(200);
+    // A deleted help picture: Team → Field app help still opens it, its sender no longer.
+    const help = await makeMedia({ kind: 'help_picture', review: 'rejected', keepInternal: true, uploadedBy: field.id, deleted: true });
+    await request.get(`/media/${help.id}`).set('Cookie', field.cookie).expect(404);
+    await request.get(`/media/${help.id}`).set('Cookie', admin.cookie).expect(200);
+  });
+
   test('example media disappears publicly when example data is switched off (§2.3)', async () => {
     const m = await makeMedia({ isExample: true });
     await request.get(`/media/${m.id}`).expect(200);
