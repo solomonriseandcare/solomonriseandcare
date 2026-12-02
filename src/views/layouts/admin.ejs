@@ -11,8 +11,9 @@
     guideAnchor   optional: a screen's own topic in docs/ADMIN_GUIDE.md.
 
   Screens draw their title with partials/admin/page-header (which carries the "Help
-  with this screen" link and the area's tabs). A screen not converted yet gets the help
-  link from here, so the guide topic stays one click away everywhere.
+  with this screen" link and the area's tabs). A page without it (a few Projects pages
+  still draw their own header) gets the help link from here, so the guide topic stays
+  one click away everywhere.
 
   If adminShell is missing (an error raised before that middleware), the page is drawn
   with the brand and Sign out only: showing less is the safe failure.

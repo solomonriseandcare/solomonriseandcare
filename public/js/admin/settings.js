@@ -1,7 +1,7 @@
-// Settings, Website → Brand and Website → Emails (§9.13, §6.4, §8.6).
+// Website → Brand's accent colour and logo, and the email token check (§6.4, §8.6).
 //
-// This module is also imported by the server (src/routes/site/brand-css.js and
-// src/routes/admin/website-settings.js): the accent contrast rule and the email token
+// This module is also imported by the server (services/cms.js, approvals-website.js and
+// src/routes/site/brand-css.js): the accent contrast rule and the email token
 // check are written once, here, so the live check an editor sees while typing and the
 // server's refusal can never disagree. Everything above the "Page wiring" line is pure
 // (no DOM, no globals); the wiring at the bottom runs only in a browser.
@@ -9,7 +9,7 @@
 // Every screen works without this file: the server re-checks each rule, shows the same
 // messages, and the "turn off sign-in codes" confirmation is always on the page. The
 // script only adds live feedback, a colour picker, the token chips' insert action and
-// the Brand screen's logo upload (without it, a logo is uploaded in Photos & files).
+// the Brand screen's logo upload (without it, a logo is chosen from those uploaded).
 
 // ---------------------------------------------------------------------------------
 // Accent colour (§6.4)
@@ -248,7 +248,7 @@ function wireLogoThumbs(root) {
   if (note && thumbs.length) note.hidden = false;
 }
 
-/** The same 200 × 64 box the server draws logo thumbnails in (website-settings.js thumbSize). */
+/** The same 200 × 64 box the server draws logo thumbnails in. */
 function logoThumbSize({ width, height }) {
   if (!width || !height) return { w: 64, h: 64 };
   const k = Math.min(200 / width, 64 / height, 1);
@@ -257,11 +257,11 @@ function logoThumbSize({ width, height }) {
 
 /**
  * Brand: upload a new logo without leaving the screen (§6.4 "logo upload"). The file
- * takes the library's own upload path (resize.js: shrunk, camera details removed, sent
- * to Photos & files as a website image), then joins the list above as the chosen
+ * takes the library's own upload path (resize.js: shrunk, camera details removed, kept
+ * as a website image), then joins the list above as the chosen
  * option. Nothing about the logo is saved until the form is: the picture's id is then
  * checked by the server and the §8.7 guardrails like any other choice, so an upload
- * that is never saved leaves only an unused picture in Photos & files.
+ * that is never saved leaves only an unused website image.
  */
 function wireLogoUpload(root) {
   const box = root.querySelector('[data-logo-upload]');
@@ -331,7 +331,7 @@ function wireLogoUpload(root) {
       // may be one the public can't see (consent withdrawn, kept internal); the server
       // would refuse it as the logo, so it is not offered.
       if (item.kind !== 'site_image' || !item.usable) {
-        status.textContent = 'This picture is already in Photos & files, but it can’t be shown publicly, so it can’t be the logo. Choose another picture.';
+        status.textContent = 'This picture was uploaded before, but it can’t be shown publicly, so it can’t be the logo. Choose another picture.';
         return;
       }
       focusAfter = choose(item, file.name);
@@ -339,7 +339,7 @@ function wireLogoUpload(root) {
       // required (_publish.ejs), so its own words are quoted.
       const publish = document.querySelector('button[name="action"][value="publish"]')?.textContent.trim();
       const keep = publish ? `Press “Save draft” or “${publish}” at the bottom of the page to keep it.` : 'Press “Save draft” at the bottom of the page to keep it.';
-      status.textContent = `${duplicate ? 'This picture was already in Photos & files, and it' : 'Uploaded. It'} is now chosen as the logo. ${keep}`;
+      status.textContent = `${duplicate ? 'This picture was uploaded before, and it' : 'Uploaded. It'} is now chosen as the logo. ${keep}`;
     } catch (err) {
       status.textContent = `Not uploaded: ${err.message}`;
     } finally {

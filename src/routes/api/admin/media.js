@@ -1,6 +1,7 @@
-// /api/admin/media (§11.3): the media library's JSON API, used by Photos & files
-// (public/js/admin/media.js), the picker dialog every editing screen embeds
-// (public/js/admin/media-picker.js) and the P5 pin editor's "upload a photo".
+// /api/admin/media (§11.3): the media library's JSON API, used by the picker dialog
+// every editing screen embeds (public/js/admin/media-picker.js), the website editor's
+// image blocks and Website → Brand's logo upload (Photos & files itself is gone, brief
+// §2.13).
 //
 //   GET    /media?filter=all|website|field|documents|picker&q=&page=   list (website.view)
 //   GET    /media/:id                                                   one item, with

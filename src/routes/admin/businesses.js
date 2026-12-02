@@ -1,10 +1,10 @@
-// Admin → Projects & check-ins → a project → Business profile (§9.6 "Business profile:
+// Admin → Projects → a project → Business profile (§9.6 "Business profile:
 // job-creation projects only"; §5.2; §8.5). One page per business: its figures from
 // approved entries (read-only), its stage and start date, and its public text with the
 // shared Save draft → Publish → See earlier versions controls.
 //
 // The pages live under the project's own address (/admin/projects/:id/business), so
-// the sidebar marks Projects & check-ins and the project's section links lead here.
+// the sidebar marks Projects and the project's page links here.
 // This file loads before projects.js (routers load alphabetically) but declares only
 // sub-paths projects.js does not use, so the order doesn't matter.
 //

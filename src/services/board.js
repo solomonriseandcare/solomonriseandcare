@@ -657,7 +657,7 @@ export async function weightedScoresFor(applicationIds) {
 
 /**
  * The one rule for "waiting for you" (the list's filter, the waiting count above it and
- * the Needs review section): an application nobody has decided yet, and
+ * the Dashboard's card): an application nobody has decided yet, and
  *   - for an admin, every one of them, because each needs their decision;
  *   - for an editor, the ones they have neither submitted a review for nor declared a
  *     conflict on, so the list empties as they do their part.
@@ -677,8 +677,8 @@ export function waitingCondition(user) {
 }
 
 /**
- * The waiting count at the top of University board → Applications (admin Home's card,
- * §9.2, until DECISIONS §62): applications waiting for this person. Example applications drop
+ * The waiting count at the top of University board → Applications (and the Dashboard's
+ * card): applications waiting for this person. Example applications drop
  * out of the count once example data is hidden (§2.3, the staff-side rule in
  * docs/CONVENTIONS.md); the list still shows them, and `examplesLeftOut` says how many.
  * Admins also get the progress reports waiting for their review.

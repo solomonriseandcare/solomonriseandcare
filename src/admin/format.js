@@ -75,8 +75,7 @@ export function adminFormat({ tz = 'Pacific/Guadalcanal', now = new Date() } = {
 
 /**
  * Active projects in order of their latest change: a project counts as updated when its
- * own record changes or one of its field entries does. (Was src/admin/attention.js;
- * same signature.)
+ * own record changes or one of its field entries does.
  * @returns {Promise<Map<number, number>>} project id → its rank (0 = most recent)
  */
 export async function recentRank() {

@@ -245,7 +245,7 @@ out of that window.
    fallback. The 1400 px copies total 2,026 kB against 3,014 kB of JPEG (About's
    185 → 130 kB; on a 360 px phone the 640 or 960 px copy, 11–109 kB). Pages with a
    banner photo now transfer 107–307 kB (107–349 kB before). A photo the owner picks
-   from Photos & files keeps `/media/:id?size=full`.
+   from the media library keeps `/media/:id?size=full`.
 3. **No page preloads the body font** (`src/views/layouts/public.ejs`; Home already
    didn't). The 12 kB preload shared the window with the CSS; `font-display: swap`
    shows the text at once in the fallback face, and the font is fetched when the CSS
@@ -365,7 +365,7 @@ the modules `tour.js` imports. Totals it printed on 2026-12-01: 109.0 kB (`/logi
   `loading="eager"` (`src/views/partials/public/tour-stage.ejs`), so it would share the
   window with the CSS as the banner photos did. With the demo seed's 17.5 kB picture set
   as Home's hero picture, Home's title painted at 4.90–4.92 s instead of 4.68 s over
-  HTTP/2; a photo from Photos & files (up to 1600 px) is larger and would cost more.
+  HTTP/2; a photo from the media library (up to 1600 px) is larger and would cost more.
   Without `loading="eager"` (`cms.img` makes it lazy) it would load after the CSS, as
   the banner photos now do.
 - **The sign-in pages and the pin editor link the plain `/brand.css`** (`max-age=60`):

@@ -5236,3 +5236,42 @@ was unavailable (2026-12-01 night), to be confirmed*.
   the cost page when Cost Explorer isn't connected, staff-only data never public
   (`public-privacy-guard.test.js`), and axe and contrast checks on every new screen at
   phone and desktop sizes.
+
+## 92. Contact us in the field app: one email per sender per 15 minutes, and Send again or Delete for a refused message
+
+*Claude's default while Julian was unavailable, 2026-12-02; to be confirmed by Julian.*
+
+- **One staff email per sender per 15 minutes** (`HELP_EMAIL_GAP_MINUTES` in
+  `src/services/field-help-intake.js`). Every Contact us message is stored and counted in
+  Team → Field app help's badge at once; only the email to staff waits: a second message
+  from the same worker inside the 15 minutes is not emailed, and the next one after them
+  is. This stops one worker's queue of offline messages, or a stolen field session, from
+  flooding the team inbox, and the staff alert cap (30 an hour per person,
+  `src/services/emailCaps.js`) still applies on top.
+- **A refused message is listed on Contact us** with **Send again** (a copy with a new id,
+  so the server never treats it as the refused one) and **Delete** (asks first). New draft
+  Pijin strings: `contact.notSent`, `contact.sendAgain`, `contact.deleteTitle`
+  (`public/field/strings.json`), to be checked by a Pijin speaker.
+
+## 93. The final sweep's admin defaults (2026-12-02)
+
+*Claude's defaults from the final sweep, to be confirmed by Julian.*
+
+- **Staff replies are capped** (`crm_reply` in `src/services/emailCaps.js`): 20 a day to
+  one address and 60 an hour in all, far above a real day's replies. Signed-in staff have
+  no other rate limit, so without it a stolen editor session could send unlimited
+  SRCA-signed email to any address. A capped reply is refused (429) with nothing saved.
+- **University board lines in a contact's history are for people who may open the
+  board** (`board.view`): a viewer no longer sees applications, decisions or progress-report
+  notes there. The board's notes are recognised by their fixed wording
+  (`crm-model.js isBoardNote`), which also matches every note already stored, so no
+  migration was needed; `tests/api/crm.test.js` checks each writer's text.
+- **Deactivate, Reactivate and Data → Tables → Settings ask for a sign-in code from the
+  last 15 minutes**, as role changes already did; Sign out everywhere and withdrawing an
+  invite (which only take access away) do not.
+- **One 12-hour clock** in the admin ("Dec 2, 2026, 8:07 PM"; "Today, 8:07 PM"), from
+  `src/admin/format.js`, and one word per state: **New**, **Late** (the Dashboard said
+  "Overdue"), **Indicator**.
+- **Lists beside a detail panel** (Team, University board, Activity, Contacts) use two
+  columns from 80rem instead of 64rem; below it the chosen item shows under the list
+  (Contacts: in place of it, with All contacts to go back).

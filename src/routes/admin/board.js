@@ -191,7 +191,7 @@ function boardTabs(current, count) {
 
 router.get('/board', canView, async (req, res) => {
   const filters = parseApplicationFilters(req.query);
-  // DECISIONS §62: admin Home's "University applications to review" card lives here
+  // DECISIONS §62: the old admin Home's "University applications to review" card lives here
   // now (services/board.js waitingCounts: the same rule as the waiting list,
   // leaving example applications out while example data is hidden).
   const [list, problems, totals, fmt, waiting, badge] = await Promise.all([

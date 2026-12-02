@@ -1,6 +1,6 @@
 // /api/admin: the admin JSON APIs (§11.3), assembled from one file per area in
-// src/routes/api/admin/*.js (content.js, media.js, map-pins.js, …). Each file default-
-// exports a Router that declares its full sub-paths (router.get('/map-pins', …)), so
+// src/routes/api/admin/*.js (content.js, data.js, documents.js, media.js). Each file
+// default-exports a Router that declares its full sub-paths (router.get('/media', …)), so
 // a later phase adds an API by adding a file, without editing this one or app.js.
 //
 // Deny by default (§4): nothing here is reachable without an admin-site role, and each

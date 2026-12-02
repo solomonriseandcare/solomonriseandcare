@@ -9,7 +9,8 @@
 // every EXIF, XMP and IPTC block, so a photo's GPS location never leaves the
 // computer; the server still refuses any file that kept one (services/media.js).
 //
-// Shared by Photos & files (media.js) and the picker dialog (media-picker.js).
+// Shared by the picker dialog (media-picker.js), the website editor and Website → Brand's
+// logo upload (settings.js).
 // XMLHttpRequest rather than fetch, because fetch reports no upload progress.
 
 import { csrfToken, plainMessage } from './shell.js';

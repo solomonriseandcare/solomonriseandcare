@@ -65,8 +65,8 @@ const GPS_LABELS = {
   skipped: 'No location: none was taken for this entry.',
 };
 
-// Conditions on `field_reports as fr`, shared by the queue, admin Home and the
-// Approvals inbox (services/approvals.js) so the three always count the same entries.
+// Conditions on `field_reports as fr`, shared by Projects → To review, the Dashboard and
+// the sidebar badge so they always count the same entries.
 
 /** A phone version and a current version still waiting for "Keep this version" (§9.7). */
 export const OPEN_CONFLICT_SQL = 'exists (select 1 from field_report_revisions x where x.report_id = fr.id and x.is_conflict and x.resolution is null)';
@@ -512,7 +512,7 @@ export async function listEntries(query = {}) {
   return { filters: { ...f, page }, rows: await decorateAll(db, rows), total, pages };
 }
 
-/** The queue's default list: entries waiting for a decision (admin Home's card). */
+/** The queue's default list: entries waiting for a decision (Projects → To review, the Dashboard's card). */
 export async function countWaiting() {
   const { n } = await db('field_reports as fr').whereRaw(WAITING_SQL).count({ n: '*' }).first();
   return n;

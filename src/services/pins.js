@@ -23,7 +23,7 @@
 //   live pin sent for approval keeps status 'published' and its live version until an
 //   admin approves, as stories do (services/stories.js), so asking for approval never
 //   takes a pin off the map. Requests are recorded in approval_requested_* like every
-//   publishable kind, which is what Needs review counts.
+//   publishable kind (map pins are kept from before the redesign; nothing counts them now).
 // * Versions (§5.1): the card fields go through services/versions.js (kind
 //   'map_pin'); the status, order and deletion columns are this module's, changed in
 //   the same transaction as the version write.
@@ -836,9 +836,8 @@ export async function removePin(pinId, input = {}, opts = {}) {
     const pin = await lockPin(trx, id);
     checkExpected(pin, data);
     if (pin.status === 'published') requireCapability(user, 'website.publish', 'You don’t have permission to take pins off the map.');
-    // The approval request goes too, so nothing that counts approval_requested_at (as
-    // admin Home's card did on every publishable table, deleted pins included, until
-    // DECISIONS §62) can count a removed pin.
+    // The approval request goes too, so nothing that counts approval_requested_at can
+    // count a removed pin.
     await trx('map_pins').where({ id }).update({ deleted_at: trx.fn.now(), approval_requested_by: null, approval_requested_at: null, approval_note: null });
     await audit(
       auditRequest(opts.req, user),

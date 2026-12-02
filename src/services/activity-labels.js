@@ -159,7 +159,7 @@ export const ACTION_LABELS = Object.freeze({
   'report.resolve_conflict': 'Chose between two versions of a field entry',
   'entry.baseline': 'Recorded a program’s starting figures from SRCA’s records',
 
-  // Photos and files
+  // Photos and documents (the files themselves; Photos & files the screen is gone)
   'media.upload': 'Uploaded a photo or file',
   'media.update': 'Changed the details of a photo or file',
   'media.replace': 'Replaced a photo or file',
@@ -530,7 +530,8 @@ const VALUE_LABELS = Object.freeze({
   // db/seed.sql's role labels, as the Team screen shows them.
   role: ROLE_VALUES,
   roles: ROLE_VALUES,
-  // The three CRM downloads (src/routes/admin/crm-export.js).
+  // The spreadsheet downloads (Data → Download a spreadsheet, src/routes/admin/data.js;
+  // records is the old CRM download's name, kept for its rows).
   export: { records: 'Records', contacts: 'Contacts', inquiries: 'Inquiries', entries: 'Field entries', projects: 'Projects' },
   method: {
     password: 'Password',
