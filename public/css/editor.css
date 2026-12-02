@@ -773,6 +773,7 @@ html.cms-editing .page-hero__intro:empty::before {
 }
 .web-section textarea,
 .web-section input[type='text'],
+.web-section input[type='url'],
 .web-section [contenteditable='true'] {
   width: 100%;
 }

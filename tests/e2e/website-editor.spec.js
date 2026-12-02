@@ -135,7 +135,7 @@ test('About’s partners: add one in its list, publish, and visitors see it', as
     const item = panel.locator('.list-editor__item').last();
     await item.locator('[data-item-field="name"]').getByLabel('Text', { exact: true }).fill('Test Partner Trust');
     await expect(item.locator('[data-item-field="name"] .editor-status')).toHaveText('Saved as a draft');
-    await item.locator('[data-item-field="website"]').getByLabel('Text', { exact: true }).fill('https://partner.example.org');
+    await item.locator('[data-item-field="website"]').getByLabel('Web address', { exact: true }).fill('https://partner.example.org');
     await expect(item.locator('[data-item-field="website"] .editor-status')).toHaveText('Saved as a draft');
     await expect(page.locator('[data-editor-unpublished]')).toHaveText('1 unpublished change');
     await publish(page);
@@ -160,7 +160,7 @@ test('Donate’s Give online: set the address, publish, the button appears; empt
     await frame.locator('.giving-note .cms-badge--hidden').click();
     const panel = page.locator('[data-editor-panel]');
     await expect(panel.locator('h2.web-panel__title')).toHaveText('Address the “Give online” button opens');
-    const address = panel.locator('[data-field="donate.give_online.link"]').getByLabel('Text', { exact: true });
+    const address = panel.locator('[data-field="donate.give_online.link"]').getByLabel('Web address', { exact: true });
     await address.fill('http://not-secure.example.org');
     await expect(panel.locator('[data-field="donate.give_online.link"] .editor-status')).toContainText('https://');
     await address.fill('https://give.example.org/srca');
@@ -234,6 +234,23 @@ test('with the keyboard: each part is one Tab stop and Enter opens it', async ({
     await expect(panel.locator('h2.web-panel__title')).toHaveText('Our mission');
     await expect(panel.locator('[data-field="about.mission.body"] [contenteditable="true"]')).toBeFocused();
     await expect(frame.locator('.cms-part-box--selected')).toBeVisible();
+  } finally {
+    await admin.close();
+  }
+});
+
+test('Accountability: from the documents heading, one button opens the documents (even before there are any)', async ({ browser, baseURL }) => {
+  const admin = await staffSession(browser, 'admin', { baseURL });
+  const { page } = admin;
+  try {
+    await page.goto('/admin/website?page=accountability');
+    const frame = await editorFrame(page);
+    await frame.locator('[data-cms-key="accountability.documents.heading"]').first().click();
+    const panel = page.locator('[data-editor-panel]');
+    await expect(panel.locator('[data-field="accountability.documents.heading"]')).toHaveCount(1);
+    await panel.getByRole('button', { name: 'Add or change the documents' }).click();
+    await expect(panel.locator('h2.web-panel__title')).toHaveText('Reports and documents');
+    await expect(panel.locator('[data-doc-add]')).toBeVisible();
   } finally {
     await admin.close();
   }

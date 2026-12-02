@@ -428,6 +428,8 @@ function toBlock(row, media, items) {
     section: decl?.section ?? row.section,
     label: decl?.label ?? row.label,
     help: decl?.help ?? null,
+    // 'url' | 'https_url' for a text that is a web address (the editor shows one line).
+    format: decl?.format ?? null,
     type: row.block_type,
     maxLength: row.max_length,
     required: row.required,

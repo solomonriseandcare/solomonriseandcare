@@ -705,8 +705,12 @@ class BlockEditor {
     const id = uid('text');
     const countId = `${id}-count`;
     const max = this.block.maxLength;
-    const multiline = !max || max > 120 || /\n/.test(this.value.textValue ?? '');
-    const input = h('textarea', { id, rows: multiline ? (max && max <= 400 ? 4 : 8) : 2, 'aria-describedby': `${this.headingId} ${countId}`, readonly: this.readOnly });
+    // A web address (a partner's website, Donate's Give online link) is one line.
+    const isAddress = this.block.format === 'url' || this.block.format === 'https_url';
+    const multiline = !isAddress && (!max || max > 120 || /\n/.test(this.value.textValue ?? ''));
+    const input = isAddress
+      ? h('input', { id, type: 'url', inputmode: 'url', autocomplete: 'off', spellcheck: 'false', placeholder: 'https://', 'aria-describedby': `${this.headingId} ${countId}`, readonly: this.readOnly })
+      : h('textarea', { id, rows: multiline ? (max && max <= 400 ? 4 : 8) : 2, 'aria-describedby': `${this.headingId} ${countId}`, readonly: this.readOnly });
     input.value = this.value.textValue ?? '';
     // A short text (a heading, a button word) is shown on one line, where a line break
     // would silently become a space; only longer texts take Enter.
@@ -731,7 +735,7 @@ class BlockEditor {
     return h(
       'div',
       { class: 'editor-control' },
-      h('label', { class: 'field__label', for: id, text: 'Text' }),
+      h('label', { class: 'field__label', for: id, text: isAddress ? 'Web address' : 'Text' }),
       input,
       counter,
       this.block.tokens?.length ? h('div', { class: 'editor-preview-wrap' }, h('p', { class: 'field__help', text: 'How it reads:' }), live) : null,
@@ -1557,14 +1561,20 @@ class SectionEditor {
           this.opts.overlay && !this.opts.overlay.isShown(b.key) ? h('span', { class: 'field__help section-others__note', text: 'not shown on the page' }) : null,
         ),
       ),
-      ...(isDocsSection && !showDocs ? [h('li', {}, h('button', { type: 'button', class: 'button button--link', onclick: () => this.opts.onOpenDocuments?.() }, 'The documents'))] : []),
     ];
+    // Accountability's documents are records, not words: from any part of their section
+    // (even before there is a document to click on the page) one button opens them.
+    const docsButton =
+      isDocsSection && !showDocs
+        ? h('p', { class: 'section-documents__open' }, h('button', { type: 'button', class: 'button', onclick: () => this.opts.onOpenDocuments?.() }, 'Add or change the documents'))
+        : null;
     fill(this.host,
       this.title,
       h('p', { class: 'web-panel__where' }, `Part of “${section}”`, h('span', { class: 'web-panel__where-sep', 'aria-hidden': 'true', text: ' · ' }), h('span', { class: 'visually-hidden', text: ', ' }), this.where(data)),
       block && DATA.canEdit ? h('p', { class: 'field__help', text: 'The page updates as you type. It fits phones and computers automatically.' }) : null,
       holder,
       docsHost,
+      docsButton,
       otherButtons.length
         ? h(
             'details',
