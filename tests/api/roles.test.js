@@ -98,6 +98,18 @@ describe('capability map (§4 table)', () => {
     assert.deepEqual(holders('activity.website'), ['admin', 'editor']);
   });
 
+  test('the final-polish capabilities (D4): Dashboard, deleting projects, the news report', () => {
+    const holders = (cap) => ['admin', 'editor', 'viewer', 'field'].filter((r) => can(u(r), cap));
+    assert.deepEqual(holders('dashboard.view'), ['admin', 'viewer']);
+    assert.deepEqual(holders('projects.delete'), ['admin']);
+    assert.deepEqual(holders('news.manage'), ['admin']);
+    // Added, not yet narrowing: a Website editor keeps everything the redesign gave it
+    // until the team lane narrows the role (admin.home still opens the Dashboard).
+    for (const cap of ['admin.home', 'projects.edit', 'crm.edit', 'entries.review', 'board.view', 'insights.view', 'activity.website']) {
+      assert.equal(can(u('editor'), cap), true, cap);
+    }
+  });
+
   test('no permission that existed before the redesign changed', () => {
     // The §4 table as it stood on 2026-12-01 (DECISIONS: "Roles: no permission changes").
     const before = {

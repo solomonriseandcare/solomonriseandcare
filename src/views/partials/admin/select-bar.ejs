@@ -1,0 +1,60 @@
+<%#
+  "Select more" (FINAL_POLISH_PROMPT D1; DS 7.1): the pieces a list draws, one `part`
+  per include. `bulk` is src/admin/bulk.js bulkBarLocals(req, '<list>', {post, actions}).
+
+    part: 'toggle'  the list head's Select more / Done. Without JavaScript a link to
+                    ?select=1 (the list's filters kept) that draws the boxes;
+                    select-more.js turns it into a button with aria-pressed.
+    part: 'head'    a table's first header cell: "Select all on this page".
+    part: 'cell'    a table row's first cell: the row's box. Locals: id, name.
+    part: 'all'     "Select all on this page" for a list that is not a table.
+    part: 'box'     a list item's box (beside, never inside, the row's link). Locals: id, name.
+    part: 'bar'     (default) the sticky bar: the one <form id="bulk-form"> every box
+                    joins through its `form` attribute (no form nests), "N selected",
+                    the actions and Done. Put it after the list.
+
+  The boxes, the header cell and the bar are always drawn, `hidden` while selection is
+  off, so select-more.js can switch it on without a reload. Destructive actions without
+  a confirmation page ask first through shell.js's dialog (data-confirm, the count
+  filled in by select-more.js); actions that need a fresh sign-in code go through the
+  list's GET confirmation page (partials/admin/bulk-confirm.ejs). No inline style or
+  script (CSP).
+%><%
+  const b = bulk;
+  const part = locals.part ?? 'bar';
+  const formId = locals.formId ?? 'bulk-form';
+  const on = Boolean(b.selecting);
+  const many = b.noun.many;
+  const genericCount = `the chosen ${many}`;
+  const confirmText = (t) => (t ? t.replaceAll('{count}', genericCount) : null);
+%><% if (!b.usable) { %><% } else if (part === 'toggle') { %>
+<a class="button select-toggle" href="<%= on ? b.offHref : b.onHref %>" data-select-toggle="<%= formId %>" data-on-href="<%= b.onHref %>" data-off-href="<%= b.offHref %>"><svg class="button__icon" aria-hidden="true" focusable="false"><use href="#i-select"></use></svg><span data-select-toggle-text><%= on ? 'Done' : 'Select more' %></span></a>
+<% } else if (part === 'head') { %>
+<th scope="col" class="select-col" data-select-cell="<%= formId %>"<%= on ? '' : ' hidden' %>><label class="select-box select-box--all" data-select-all-label hidden><input type="checkbox" class="select-box__input" data-select-all="<%= formId %>"><span class="visually-hidden">Select all on this page</span></label><span class="visually-hidden" data-select-head-words>Choose</span></th>
+<% } else if (part === 'cell') { %>
+<td class="select-col" data-select-cell="<%= formId %>"<%= on ? '' : ' hidden' %>><label class="select-box"><input type="checkbox" class="select-box__input" name="ids" value="<%= id %>" form="<%= formId %>" data-select-item><span class="visually-hidden">Choose <%= name %></span></label></td>
+<% } else if (part === 'all') { %>
+<p class="select-all" data-select-cell="<%= formId %>"<%= on ? '' : ' hidden' %>><label class="select-box select-box--all select-all__label" data-select-all-label hidden><input type="checkbox" class="select-box__input" data-select-all="<%= formId %>"><span>Select all on this page</span></label></p>
+<% } else if (part === 'box') { %>
+<label class="select-box" data-select-cell="<%= formId %>"<%= on ? '' : ' hidden' %>><input type="checkbox" class="select-box__input" name="ids" value="<%= id %>" form="<%= formId %>" data-select-item><span class="visually-hidden">Choose <%= name %></span></label>
+<% } else { %>
+<form class="bulk-bar" id="<%= formId %>" method="post" action="<%= b.post %>" aria-label="Chosen <%= many %>" data-bulk-bar data-noun-one="<%= b.noun.one %>" data-noun-many="<%= many %>"<%= on ? '' : ' hidden' %>>
+  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+  <input type="hidden" name="back" value="<%= b.back %>">
+  <p class="bulk-bar__count" role="status" data-bulk-count>Tick the <%= many %> you want, then choose what to do.</p>
+  <p class="visually-hidden" id="<%= formId %>-reason" data-bulk-reason>Choose at least one <%= b.noun.one %> first.</p>
+  <% if (b.move) { %>
+  <span class="bulk-bar__move">
+    <label class="bulk-bar__move-label" for="<%= formId %>-to">Move to</label>
+    <select class="control" id="<%= formId %>-to" name="to">
+      <% for (const o of b.move.options) { %><option value="<%= o.value %>"><%= o.label %></option><% } %>
+    </select>
+    <button type="submit" class="button" name="action" value="<%= b.move.value %>" data-bulk-action><%= b.move.label %></button>
+  </span>
+  <% } %>
+  <% for (const a of b.actions) { %>
+  <button type="submit" class="button<%= a.kind === 'danger' ? ' button--danger' : '' %>" name="action" value="<%= a.value %>" data-bulk-action<% if (a.confirm) { %> data-confirm="<%= confirmText(a.confirm) %>" data-confirm-template="<%= a.confirm %>" data-confirm-title="<%= a.label %>?" data-confirm-label="<%= a.label %>"<% } %>><% if (a.icon) { %><svg class="button__icon" aria-hidden="true" focusable="false"><use href="#<%= a.icon %>"></use></svg><% } %><%= a.label %></button>
+  <% } %>
+  <a class="button button--link bulk-bar__done" href="<%= b.offHref %>" data-select-done>Done</a>
+</form>
+<% } %>

@@ -1,0 +1,30 @@
+<%#
+  The pop-up for one item of a list (FINAL_POLISH_PROMPT D3; DS 7.3), filled and opened
+  by public/js/admin/detail-dialog.js. Include it once after the list; without
+  JavaScript it stays closed and the server-drawn panel is used.
+
+  Locals: id        the dialog's id (rows link to it with data-dialog-link="<id>")
+          param     the address parameter that names the open item ('message', 'person')
+          srcTemplate  the panel address with {id} ('/admin/team/help/{id}/panel'),
+                    for opening an item again with the browser's Forward button
+          listHref  the list's own address (where closing goes after a form was drawn
+                    again at its POST address)
+          variant   'full' (Field app help: the whole screen) or 'card' (People)
+          label     what the dialog is called until its item's heading is in ('Message')
+
+  The panel beside the list gets data-dialog-panel="<id>": the script hides it and, when
+  it already holds an item, opens that item here.
+%><%
+  const variant = locals.variant === 'full' ? 'full' : 'card';
+  const labelId = `${id}-label`;
+%>
+<dialog class="detail-dialog detail-dialog--<%= variant %>" id="<%= id %>" aria-labelledby="<%= labelId %>" data-detail-dialog data-param="<%= param %>"<% if (locals.srcTemplate) { %> data-src-template="<%= srcTemplate %>"<% } %><% if (locals.listHref) { %> data-list-href="<%= listHref %>"<% } %>>
+  <div class="detail-dialog__frame">
+    <div class="detail-dialog__head">
+      <p class="detail-dialog__label" id="<%= labelId %>"><%= locals.label ?? 'Details' %></p>
+      <button type="button" class="button detail-dialog__close" data-dialog-close><svg class="button__icon" aria-hidden="true" focusable="false"><use href="#i-close"></use></svg>Close</button>
+    </div>
+    <div class="detail-dialog__status" role="status" aria-live="polite" data-dialog-status></div>
+    <div class="detail-dialog__body" data-dialog-body></div>
+  </div>
+</dialog>
