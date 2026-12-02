@@ -1718,8 +1718,13 @@ function ruleDay(rule) {
 
 /**
  * A project's check-ins as its page shows them, and what workers are asked now.
+ * `neverAsked`: a one-time check-in whose day passed before workers were asked, so it
+ * has no check-in at all and never will (the generator writes upcoming days only); its
+ * row says so. Not on a planned project whose past days are still written when it
+ * starts (backfill), nor on a completed one.
  * @returns {Promise<{rows: Array<{id: number, name: string, type: string, every: string, currentText: string|null,
- *   startOn: string, startLabel: string, finished: boolean, extras: string|null}>, asked: object[], projectStatus: string, today: string}>}
+ *   startOn: string, startLabel: string, finished: boolean, neverAsked: boolean, extras: string|null}>, asked: object[],
+ *   projectStatus: string, today: string}>}
  */
 export async function projectCheckins(projectId, { trx } = {}) {
   const q = trx ?? db;
@@ -1730,31 +1735,37 @@ export async function projectCheckins(projectId, { trx } = {}) {
   const metrics = await metricIdsByRule(q, 'project_checkin_rule_metrics', rows.map((r) => r.id));
   const rules = rows.map((r) => ruleFromDb(r, metrics.get(r.id)));
   const catalog = await metricCatalog({ trx });
+  const today = await staffToday({ trx });
   const onceIds = rules.filter((r) => r.schedule === 'once').map((r) => r.id);
-  const finished = new Set(
-    onceIds.length
-      ? (await q.raw(`select distinct c.rule_id from checkins c where c.rule_id = any(?::bigint[]) and ${reportedSql('c')}`, [onceIds])).rows.map((r) => Number(r.rule_id))
-      : [],
-  );
+  const onceRows = onceIds.length
+    ? (await q.raw(`select c.rule_id, bool_or(${reportedSql('c')}) as sent from checkins c where c.rule_id = any(?::bigint[]) group by c.rule_id`, [onceIds])).rows
+    : [];
+  const finished = new Set(onceRows.filter((r) => r.sent).map((r) => Number(r.rule_id)));
+  const written = new Set(onceRows.map((r) => Number(r.rule_id)));
+  const mayAsk =
+    onceIds.length > 0 &&
+    (project.status === 'active' || project.status === 'paused' || (project.status === 'planned' && !(await backfillWritesPast(q, project.id))));
   return {
     rows: rules.map((rule) => {
       const type = checkinFormOf(rule);
       const every = scheduleChoiceOf(rule);
+      const day = ruleDay(rule);
       return {
         id: rule.id,
         name: rule.name,
         type,
         every,
         currentText: every === 'current' ? scheduleText(rule) : null,
-        startOn: ruleDay(rule),
-        startLabel: formatDay(ruleDay(rule)),
+        startOn: day,
+        startLabel: formatDay(day),
         finished: finished.has(Number(rule.id)),
+        neverAsked: mayAsk && rule.schedule === 'once' && day < today && !written.has(Number(rule.id)),
         extras: extrasOf(rule, type, catalog),
       };
     }),
     asked: await askedNow(project, rules, { trx }),
     projectStatus: project.status,
-    today: await staffToday({ trx }),
+    today,
   };
 }
 

@@ -437,3 +437,57 @@ describe('two identical check-ins', () => {
     assert.equal((await activeRules(id)).length, 1);
   });
 });
+
+describe('a one-time check-in never asked', () => {
+  test('its row says so, and how to ask it; the date field points to the note', async () => {
+    const id = await addViaPage(people.editor, [
+      { name: 'Monthly update', type: 'entry', every: 'month', startOn: daysFrom(today, -70) },
+      { name: 'Before photos', type: 'photos', every: 'once', startOn: daysFrom(today, -65) },
+    ]);
+    await createProjectRule(id, { name: 'Installation photos', entryType: 'visit', schedule: 'once', firstDueOffsetDays: 10, photosRequired: 2 }, { user: people.adminUser });
+    const { rows } = await projectCheckins(id);
+    assert.deepEqual(rows.map((r) => [r.name, r.neverAsked]), [
+      ['Monthly update', false],
+      ['Before photos', false],
+      ['Installation photos', true],
+    ]);
+    const shown = await page(people.editor, `/admin/projects/${id}`).expect(200);
+    const row3 = shown.text.match(/<li class="proj-ck"[^>]*data-n="3"[\s\S]*?<\/li>/)[0];
+    assert.match(row3, NEVER_ASKED);
+    assert.match(row3, /<p class="field__help proj-ck__note" id="ckNote-3">/);
+    assert.match(row3, /id="ckStart-3" name="ckStart-3" type="date" value="[^"]*" data-ck-start aria-describedby="ckNote-3"/);
+    assert.match(row3, /Asks for 2 photos\./, 'with what it asks for');
+    const row2 = shown.text.match(/<li class="proj-ck"[^>]*data-n="2"[\s\S]*?<\/li>/)[0];
+    assert.doesNotMatch(row2, NEVER_ASKED, 'one with its check-in (late) has no note');
+    // A viewer reads why, without the advice to move it.
+    const read = await page(people.viewer, `/admin/projects/${id}`).expect(200);
+    assert.match(read.text, /Workers were never asked for this: its day had already passed\. Asks for 2 photos\./);
+    // Moved to today, it is asked and the note goes.
+    const saved = await savedRows(id);
+    saved[2].startOn = today;
+    assert.equal((await saveViaPage(people.editor, id, saved)).status, 303);
+    const after = await page(people.editor, `/admin/projects/${id}`).expect(200);
+    assert.doesNotMatch(after.text, NEVER_ASKED);
+  });
+
+  test('a sent one, a coming one and a planned project\'s (written when it starts) have no note', async () => {
+    const id = await addViaPage(people.editor, [
+      { name: 'Opening', type: 'entry', every: 'once', startOn: daysFrom(today, -60) },
+      { name: 'Closing', type: 'entry', every: 'once', startOn: daysFrom(today, 90) },
+    ]);
+    const [c] = await checkinsOf((await ruleNamed(id, 'Opening')).id);
+    await sendEntry(id, c.id);
+    assert.deepEqual((await projectCheckins(id)).rows.map((r) => r.neverAsked), [false, false]);
+    const planned = await addViaPage(people.editor, [{ name: 'Opening', type: 'entry', every: 'once', startOn: daysFrom(today, -60) }], { status: 'planned' });
+    assert.deepEqual((await projectCheckins(planned)).rows.map((r) => r.neverAsked), [false]);
+    const shown = await page(people.editor, `/admin/projects/${planned}`).expect(200);
+    assert.doesNotMatch(shown.text, NEVER_ASKED);
+  });
+
+  test('a paused project\'s one whose day passed while paused says so', async () => {
+    const id = await addViaPage(people.editor, [{ name: 'Weekly visit', type: 'entry', every: 'week', startOn: daysFrom(today, -70) }]);
+    await createProjectRule(id, { name: 'Handover', entryType: 'visit', schedule: 'once', firstDueOffsetDays: 5 }, { user: people.adminUser });
+    await dataEdit(id, { status: 'paused' });
+    assert.deepEqual((await projectCheckins(id)).rows.map((r) => r.neverAsked), [false, true]);
+  });
+});
