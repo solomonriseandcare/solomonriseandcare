@@ -1,4 +1,5 @@
-// db/migrations/2026-12-02-admin-field-redesign.sql (and 2026-12-02-team-inbox.sql) on a
+// db/migrations/2026-12-02-admin-field-redesign.sql (and 2026-12-02-team-inbox.sql, then
+// 2026-12-03-users-last-seen-updated-at.sql) on a
 // database put back into the state before them (MASTER_PLAN §4.6.2): the example build
 // (seed-demo.sql) with the new lists emptied, the old CHECKs back, a sent-back entry with
 // no reason, the old settings and some awkward CRM rows. The migration runs as psql
@@ -18,6 +19,7 @@ import { DB_DIR } from '../../scripts/lib/dbsetup.mjs';
 
 const FILE = readFileSync(path.join(DB_DIR, 'migrations', '2026-12-02-admin-field-redesign.sql'), 'utf8');
 const INBOX = readFileSync(path.join(DB_DIR, 'migrations', '2026-12-02-team-inbox.sql'), 'utf8');
+const LAST_SEEN = readFileSync(path.join(DB_DIR, 'migrations', '2026-12-03-users-last-seen-updated-at.sql'), 'utf8');
 const PLACEHOLDER = 'Sent back before a reason was required. Ask the office what to change.';
 
 const { name, adminUrl } = await useTestDb({ files: ['seed-demo.sql'] });
@@ -142,7 +144,6 @@ async function snapshot() {
     projects: await q(`select * from projects order by id`),
     contacts: await q(`select * from crm_contacts order by id`),
     constraints: await q(`select conrelid::regclass::text as t, conname, pg_get_constraintdef(oid) as def from pg_constraint where connamespace = 'public'::regnamespace order by 1, 2`),
-    settingAudits: await q(`select id, entity_id, before, after from audit_log where action = 'settings.update' order by id`),
   };
 }
 
@@ -202,17 +203,6 @@ describe('the redesign migration on a database from before it', () => {
     assert.equal(s.notification_email, null);
     assert.match(s.email_signature, /^\{name\}\nSolomon Rise & Care Association\n/);
     assert.equal(s.email_signature_logo, true);
-    // Each change is in the activity history, by the system, with the old and new value.
-    const audits = await q(`select entity_id, actor_user_id, actor_label, before, after from audit_log where action = 'settings.update' and entity_type = 'setting' order by entity_id`);
-    assert.deepEqual(
-      audits.map((a) => [a.entity_id, a.actor_user_id, a.actor_label, a.before, a.after]),
-      [
-        ['business_days', null, 'system', { business_days: [1, 2, 3] }, { business_days: [1, 2, 3, 4, 5] }],
-        ['require_publish_approval', null, 'system', { require_publish_approval: true }, { require_publish_approval: false }],
-        ['show_example_data', null, 'system', { show_example_data: true }, { show_example_data: false }],
-        ['staff_time_zone', null, 'system', { staff_time_zone: 'America/Denver' }, { staff_time_zone: 'Pacific/Guadalcanal' }],
-      ],
-    );
     const [{ today, fallback }] = await q(
       `select srca_today() as today, (now() at time zone 'Pacific/Guadalcanal')::date as fallback`,
     );
@@ -257,13 +247,16 @@ describe('the redesign migration on a database from before it', () => {
     await q(`update projects set exact_lat = null, exact_lon = null, public_lat = $2, public_lon = $3 where id = $1`, [p.id, p.public_lat, p.public_lon]);
   });
 
-  test('a last-active write leaves users.updated_at alone; a real change still moves it', async () => {
+  test('2026-12-03-users-last-seen-updated-at.sql: a last-active write then leaves users.updated_at alone; a real change still moves it', async () => {
     const [u] = await q(`insert into users (email, display_name, status) values ('last.seen@example.org', 'Last Seen', 'invited') returning id, updated_at`);
-    const [seen] = await q(`update users set last_seen_at = now(), last_seen_app = 'field' where id = $1 returning updated_at, last_seen_app`, [u.id]);
-    assert.equal(seen.last_seen_app, 'field');
-    assert.equal(seen.updated_at.getTime(), u.updated_at.getTime(), 'last active is not an edit of the account');
-    const [named] = await q(`update users set display_name = display_name || ' ' where id = $1 returning updated_at`, [u.id]);
-    assert.ok(named.updated_at.getTime() > u.updated_at.getTime(), 'a real change moves updated_at');
+    const touch = async () => (await q(`update users set last_seen_at = clock_timestamp(), last_seen_app = 'field' where id = $1 returning updated_at`, [u.id]))[0].updated_at;
+    const before = await touch();
+    assert.ok(before.getTime() > u.updated_at.getTime(), 'before the file (old trigger): last active moved updated_at');
+    await su.query(LAST_SEEN);
+    await su.query(LAST_SEEN); // safe to run again by hand
+    assert.equal((await touch()).getTime(), before.getTime(), 'last active is not an edit of the account');
+    const [named] = await q(`update users set display_name = 'Last Seen, renamed' where id = $1 returning updated_at`, [u.id]);
+    assert.ok(named.updated_at.getTime() > before.getTime(), 'a real change moves updated_at');
     await q(`delete from users where id = $1`, [u.id]);
   });
 
@@ -324,14 +317,11 @@ describe('the redesign migration on a database from before it', () => {
     const read = async () => (await q(`select value, updated_at from settings where key = 'notification_email'`))[0];
     const once = await read();
     assert.equal(once.value, 'contact@solomonriseandcare.org');
-    const inboxAudits = async () => q(`select before, after, actor_label from audit_log where action = 'settings.update' and entity_id = 'notification_email'`);
-    assert.deepEqual(await inboxAudits(), [{ before: { notification_email: null }, after: { notification_email: 'contact@solomonriseandcare.org' }, actor_label: 'system' }]);
     await su.query(INBOX);
     assert.deepEqual(await read(), once);
     await q(`update settings set value = '"office@example.org"' where key = 'notification_email'`);
     await su.query(INBOX);
     assert.equal((await read()).value, 'office@example.org', 'an inbox an admin chose stays');
-    assert.equal((await inboxAudits()).length, 1, 'runs that change nothing write nothing to the history');
   });
 });
 

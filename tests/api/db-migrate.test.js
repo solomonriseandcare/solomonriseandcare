@@ -6,8 +6,8 @@
 //
 // The test database is built from the current db/schema.sql, which already contains
 // everything the newest migrations add, so on it they must change nothing. "Newest" is
-// every file with the newest date, in name order (2026-12-02 has two: the redesign, and
-// the team inbox that is applied only once the mailbox exists). The comparison covers
+// every file with the newest date, in name order (2026-12-02, for example, has two: the
+// redesign, and the team inbox that is applied only once the mailbox exists). The comparison covers
 // columns, constraints, indexes, triggers, view and function definitions and every grant,
 // so a difference between a migration and db/schema.sql in any of them fails here.
 // That catches a migration whose change never made it into schema.sql (or the other

@@ -1807,7 +1807,7 @@ $$;
 -- users: "last active" (last_seen_at and last_seen_app, written every few minutes while
 -- someone works) is not a change to the account, so it does not move updated_at: the
 -- Data screen's "Last changed" and its optimistic lock stay about real edits (added in
--- the 2026-12 redesign; 2026-12-02-admin-field-redesign.sql item 2).
+-- the 2026-12 redesign: 2026-12-03-users-last-seen-updated-at.sql).
 drop trigger users_set_updated_at on users;
 create trigger users_set_updated_at before update on users for each row
   when ((to_jsonb(old) - 'last_seen_at' - 'last_seen_app') is distinct from (to_jsonb(new) - 'last_seen_at' - 'last_seen_app'))

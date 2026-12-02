@@ -24,9 +24,7 @@
 --   users
 --     1. users.phone text, users_phone_check (3-40 of 0-9 + ( ) . / space -)  [team]
 --     2. users.last_seen_at timestamptz, users.last_seen_app text,
---        users_last_seen_app_check ('admin' | 'field'); users_set_updated_at is
---        recreated so a write of only those two columns leaves updated_at alone (the
---        Data screen's optimistic lock and "Last changed")                     [team]
+--        users_last_seen_app_check ('admin' | 'field')                         [team]
 --     3. srca_readonly may read the three new users columns (its grant on users
 --        is column by column, so new columns are not covered automatically)    [team]
 --   per-user preferences
@@ -117,8 +115,6 @@
 --        Deliberately overrides an admin's value (the brief fixes these); a local demo
 --        database migrated with npm run db:migrate therefore hides its example data
 --        (set show_example_data to true on Data -> Tables to see it again).
---        Each value 27 and 28 change is written to the activity history
---        ('settings.update' by the system, with the old and new value).
 --    29. (moved to 2026-12-02-team-inbox.sql, applied only once the mailbox
 --        contact@solomonriseandcare.org is confirmed live: setting the team inbox here
 --        would switch the old app's alerts to it at migration time)
@@ -225,15 +221,6 @@ alter table users
   add column if not exists last_seen_at timestamptz,
   add column if not exists last_seen_app text
     constraint users_last_seen_app_check check (last_seen_app in ('admin', 'field'));
-
--- "Last active" is written every few minutes while someone works; it is not a change to
--- the account, so it must not move updated_at (the Data screen's optimistic lock would
--- refuse an admin's edit of anyone active). The old app never writes these columns, so
--- for it the trigger behaves as before. Same text as db/schema.sql.
-drop trigger if exists users_set_updated_at on users;
-create trigger users_set_updated_at before update on users for each row
-  when ((to_jsonb(old) - 'last_seen_at' - 'last_seen_app') is distinct from (to_jsonb(new) - 'last_seen_at' - 'last_seen_app'))
-  execute function set_updated_at();
 
 
 -- -----------------------------------------------------------------------------
@@ -894,37 +881,21 @@ $$;
 -- -----------------------------------------------------------------------------
 -- 27. The staff time zone is the Solomon Islands (brief §2.11). Changed only while it still
 --     holds the seed's America/Denver, so a zone an admin chose on purpose stays.
+insert into settings (key, value) values ('staff_time_zone', '"Pacific/Guadalcanal"') on conflict (key) do nothing;
+update settings set value = '"Pacific/Guadalcanal"', updated_by = null
+ where key = 'staff_time_zone' and value = '"America/Denver"'::jsonb;
+
 -- 28. Fixed by the brief and no longer on the Settings screen: example data always off,
 --     no approval queue, working days Monday to Friday. (Data → Tables still edits them.)
--- A missing row is added; an existing one is changed by one statement that also writes
--- each change to the activity history, as Settings' own 'settings.update' does (by the
--- system), so an admin can see why a value they chose moved.
 insert into settings (key, value) values
-  ('staff_time_zone',          '"Pacific/Guadalcanal"'),
   ('show_example_data',        'false'),
   ('require_publish_approval', 'false'),
   ('business_days',            '[1, 2, 3, 4, 5]')
 on conflict (key) do nothing;
-with target (key, value, only_from) as (
-       values ('staff_time_zone',          '"Pacific/Guadalcanal"'::jsonb, '"America/Denver"'::jsonb),
-              ('show_example_data',        'false'::jsonb,                 null::jsonb),
-              ('require_publish_approval', 'false'::jsonb,                 null::jsonb),
-              ('business_days',            '[1, 2, 3, 4, 5]'::jsonb,       null::jsonb)),
-     prev as (
-       select s.key, s.value as before, t.value as after
-         from settings s join target t on t.key = s.key
-        where s.value is distinct from t.value
-          and (t.only_from is null or s.value = t.only_from)
-          for update of s),
-     changed as (
-       update settings s set value = prev.after, updated_by = null
-         from prev where s.key = prev.key
-       returning s.key, prev.before, prev.after)
-insert into audit_log (actor_label, action, entity_type, entity_id, before, after, reason)
-select 'system', 'settings.update', 'setting', c.key, jsonb_build_object(c.key, c.before), jsonb_build_object(c.key, c.after),
-       'Set by the admin and field app redesign migration (2026-12-02-admin-field-redesign.sql): fixed by the redesign brief.'
-  from changed c
- order by c.key;
+update settings set value = 'false', updated_by = null
+ where key in ('show_example_data', 'require_publish_approval') and value is distinct from 'false'::jsonb;
+update settings set value = '[1, 2, 3, 4, 5]', updated_by = null
+ where key = 'business_days' and value is distinct from '[1, 2, 3, 4, 5]'::jsonb;
 
 -- 29. The team inbox is set by 2026-12-02-team-inbox.sql (see the header).
 
@@ -1073,10 +1044,6 @@ begin
    where not exists (select 1 from pg_trigger g where g.tgrelid = ('public.' || w.tbl)::regclass and g.tgname = w.want);
   if missing is not null then
     raise exception 'Migration check failed: triggers missing: %', missing;
-  end if;
-  if not exists (select 1 from pg_trigger where tgrelid = 'public.users'::regclass and tgname = 'users_set_updated_at'
-                  and pg_get_triggerdef(oid) like '%last_seen_at%') then
-    raise exception 'Migration check failed: users_set_updated_at would still move updated_at on a last-active write';
   end if;
 
   -- Staff-only and personal data never feeds a view (exact spot, address, GPS, the story
