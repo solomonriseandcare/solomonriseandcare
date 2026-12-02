@@ -17,7 +17,6 @@
 // new sign-up links and details changes re-check MFA when the last check is older than
 // 15 minutes (§15).
 
-import { existsSync } from 'node:fs';
 import { Router } from 'express';
 import { pageHeaderLocals } from '../../admin/page-header-local.js';
 import { z } from 'zod';
@@ -654,11 +653,7 @@ for (const [name, act] of Object.entries(ACTIONS)) {
   });
 }
 
-// Old addresses (301). The admin shell's redirect table (src/admin/redirects.js with
-// src/admin/redirects/team.js, MASTER_PLAN §3.2) answers them; in a tree without that
-// table they are answered here, so a bookmark never breaks.
-if (!existsSync(new URL('../../admin/redirects.js', import.meta.url))) {
-  router.get('/team/invite', canManage, (req, res) => res.redirect(301, '/admin/team#invite'));
-}
+// Old addresses (301) are answered by the admin shell's redirect table
+// (src/admin/redirects/team.js, MASTER_PLAN §3.2).
 
 export default router;

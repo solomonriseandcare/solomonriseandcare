@@ -46,7 +46,7 @@ const canEdit = requireCan('projects.edit');
 const canConsent = requireCan('consent.manage');
 const canPublish = requireCan('website.publish');
 
-// A project's old story list answers 301 from _projects-redirects.js (brief 2.13); the
+// A project's old story list answers 301 from the central redirect table (brief 2.13); the
 // old unpublish question page just below.
 
 /** The project head the story pages share: name and the way back to its page. */

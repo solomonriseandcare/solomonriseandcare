@@ -27,7 +27,7 @@ const router = Router();
 const canView = requireCan('entries.view');
 const canReview = requireCan('entries.review');
 
-// The old Field entries addresses answer 301 from _projects-redirects.js (brief 2.13).
+// The old Field entries addresses answer 301 from the central redirect table (brief 2.13).
 
 function render(res, view, locals) {
   return res.renderPage(`admin/entries/${view}`, locals, { layout: 'admin' });

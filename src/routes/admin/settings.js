@@ -18,7 +18,6 @@
 // Every form works without JavaScript (POST + 303 + status line); preferences.js
 // autosaves Notifications and Display through the same POST addresses with JSON.
 
-import { existsSync } from 'node:fs';
 import { Router } from 'express';
 import { pageHeaderLocals } from '../../admin/page-header-local.js';
 import { ZodError } from 'zod';
@@ -353,17 +352,7 @@ router.post('/settings/organization', canManage, async (req, res) => {
 });
 
 // ---------------------------------------------------------------------------------
-// Old addresses (301). The admin shell's redirect table (src/admin/redirects.js with
-// src/admin/redirects/settings.js, MASTER_PLAN §3.2) answers them; in a tree without
-// that table they are answered here, so a bookmark never breaks.
-if (!existsSync(new URL('../../admin/redirects.js', import.meta.url))) {
-  for (const [from, to] of [
-    ['/account', '/admin/settings'],
-    ['/account/recovery-codes', '/admin/settings/account/recovery-codes'],
-    ['/account/sign-out-everywhere', '/admin/settings'],
-  ]) {
-    router.get(from, canUse, (req, res) => res.redirect(301, to));
-  }
-}
+// Old addresses (301) are answered by the admin shell's redirect table
+// (src/admin/redirects/settings.js, MASTER_PLAN §3.2).
 
 export default router;

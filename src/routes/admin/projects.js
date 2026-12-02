@@ -10,7 +10,7 @@
 // The removed screens (Check-in plans, Check-ins due and overdue, plan templates,
 // Progress, a project's Details/Public text/Plan/Team/Progress pages, Map & featured
 // projects) answer 301 to their new place (src/admin/redirects/projects.js, served by
-// _projects-redirects.js until the shell's central redirect router is in the tree).
+// the shell's central redirect router, src/routes/admin/_redirects.js).
 //
 // Every screen works without JavaScript: the page is one plain form that posts here
 // and redirects (303) with a flash; a refused Save draws the page again with the

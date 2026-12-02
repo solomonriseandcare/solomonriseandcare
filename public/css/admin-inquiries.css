@@ -8,41 +8,6 @@
  * never colour alone.
  */
 
-/* The tabs, for the old admin layout only (no sidebar): the new layout's admin.css draws
-   .tabs itself (MASTER_PLAN §3.5). Delete this block once the shell is merged. */
-body.admin:not(:has(.admin-sidebar)) .tabs__list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.375rem;
-  margin: 0 0 1.25rem;
-  padding: 0;
-  list-style: none;
-  border-bottom: 1px solid var(--line, #d3e0dd);
-}
-body.admin:not(:has(.admin-sidebar)) .tabs__tab {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: 2.75rem;
-  padding: 0 0.875rem;
-  border-bottom: 3px solid transparent;
-  color: var(--ink, #0b2f38);
-  font-weight: 700;
-  text-decoration: none;
-}
-body.admin:not(:has(.admin-sidebar)) .tabs__tab[aria-current='page'] {
-  border-bottom-color: var(--coral, #ff6b57);
-}
-body.admin:not(:has(.admin-sidebar)) .tabs__count {
-  display: inline-grid;
-  place-items: center;
-  min-width: 1.75rem;
-  padding: 0 0.4375rem;
-  border-radius: 999px;
-  background: var(--coral, #ff6b57);
-  color: var(--on-accent, #2b0d07);
-  font-weight: 800;
-}
 .inq-chips {
   margin-top: 1rem;
 }

@@ -10,9 +10,7 @@
 // stories.js), next to the page they belong to, not here.
 //
 // The central table (src/admin/redirects.js + src/routes/admin/_redirects.js, admin
-// shell) imports this file as the Projects area's rows. Until it is in the tree,
-// src/routes/admin/_projects-redirects.js serves these rows itself (and steps aside
-// once the central router exists).
+// shell) imports this file as the Projects area's rows and serves them.
 
 const numeric = (name) => (req) => /^\d{1,15}$/.test(String(req.params?.[name] ?? ''));
 
@@ -49,27 +47,3 @@ export default [
   { from: '/admin/consent/:id/photos{/*rest}', to: '/admin/consent/:id', why: 'Photos are linked to consents on the review card (brief 2.3.6).' },
   { from: '/admin/map', to: '/admin/website?page=projects', why: 'Map & featured projects removed (brief 2.13): Featured is in each project’s Website section and the tour order in Website → Projects on the website.' },
 ];
-
-/**
- * Where a row sends this request: `:param`s substituted (URL-encoded), its own query
- * and hash kept, and the request's query carried over for `keepQuery` keys. The same
- * result as the central table's legacyLocation (src/admin/redirects.js).
- * @param {{to: string|Function, keepQuery?: true|string[]}} row
- * @param {import('express').Request} req
- */
-export function projectsLegacyLocation(row, req) {
-  const raw = typeof row.to === 'function' ? row.to(req) : row.to;
-  const [beforeHash, hash = ''] = raw.split('#');
-  const [path, query = ''] = beforeHash.split('?');
-  const target = path.replace(/:(\w+)/g, (m, name) => encodeURIComponent(req.params?.[name] ?? ''));
-  const params = new URLSearchParams(query);
-  if (row.keepQuery) {
-    const keys = row.keepQuery === true ? Object.keys(req.query ?? {}) : row.keepQuery;
-    for (const k of keys) {
-      const v = req.query?.[k];
-      if (typeof v === 'string' && v !== '' && !params.has(k)) params.set(k, v);
-    }
-  }
-  const qs = params.toString();
-  return `${target}${qs ? `?${qs}` : ''}${hash ? `#${hash}` : ''}`;
-}

@@ -22,7 +22,7 @@ import { getConsent, withdrawConsent } from '../../services/consent.js';
 const router = Router();
 const canManage = requireCan('consent.manage');
 
-// The old People & consent addresses answer 301 from _projects-redirects.js, which
+// The old People & consent addresses answer 301 from the central redirect router, which
 // loads before this router, so /consent/:id never takes "new" (brief 2.13).
 
 // Plain-language words for the stored values (§2.9).
