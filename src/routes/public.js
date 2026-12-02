@@ -544,14 +544,15 @@ async function loadUpdates(projectId, { limit = 24 } = {}) {
   if (!reports.length) return [];
   const ids = reports.map((r) => r.id);
   const [values, media] = await Promise.all([
+    // Through v_public_metrics, like every other public number: public, approved, and
+    // hidden with the rest of the example data when it is off (§2.3). metric_definitions
+    // only supplies the order.
     db('field_metric_values as v')
-      .join('metric_definitions as md', 'md.id', 'v.metric_definition_id')
-      .join('metric_definition_versions as mv', 'mv.id', 'md.published_version_id')
+      .join('v_public_metrics as pm', 'pm.id', 'v.metric_definition_id')
+      .join('metric_definitions as md', 'md.id', 'pm.id')
       .whereIn('v.report_id', ids)
-      .andWhere('md.is_public', true)
-      .whereNotNull('md.approved_at')
       .orderByRaw('md.public_order, md.id')
-      .select('v.report_id', 'v.value', 'md.id as metric_id', 'md.unit', 'md.value_type', 'mv.label'),
+      .select('v.report_id', 'v.value', 'pm.id as metric_id', 'pm.unit', 'pm.value_type', 'pm.label', 'pm.is_example'),
     db('media as m')
       .join('v_media_public_usable as u', 'u.media_id', 'm.id')
       .whereIn('m.report_id', ids)
@@ -566,7 +567,7 @@ async function loadUpdates(projectId, { limit = 24 } = {}) {
     isExample: Boolean(r.is_example),
     figures: values
       .filter((v) => v.report_id === r.id)
-      .map((v) => ({ metricId: v.metric_id, label: v.label, display: formatFigure(v.value, { unit: v.unit, valueType: v.value_type }) })),
+      .map((v) => ({ metricId: v.metric_id, label: v.label, isExample: Boolean(v.is_example), display: formatFigure(v.value, { unit: v.unit, valueType: v.value_type }) })),
     photos: media
       .filter((m) => m.report_id === r.id)
       .map((m) => photoView({ id: m.id, width: m.width, height: m.height, alt: m.alt_text, caption: m.caption, isExample: m.is_example })),

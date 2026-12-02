@@ -535,7 +535,7 @@ entries waiting for review, and hidden example entries, did not exist (§2.2, §
 whereas §5.3's `on_schedule_pct` counts sent check-ins, which staff and the phone see.
 The P5 map uses the same columns. `v_checkins.public_state` is what a public
 view of check-ins would read (the project page no longer lists them, DECISIONS §49). `formatFigure(value, {unit, valueType})`
-(`src/services/metrics.js`) formats numbers. Partials: `figure` (label, number, "As of", "How we count this",
+(`src/services/metrics.js`) formats numbers. Partials: `figure` (label, number and "As of"; "How we count this" left the public pages, DECISIONS §49;
 and for signed-in staff the "Where does this number come from?" link, from
 `res.locals.showSources`), `project-card`, `progress`, `story`, `business-figures`,
 `photos`. Shared figure words are CMS keys `impact.results.{as_of, how_we_count,

@@ -14,5 +14,9 @@ for (const box of document.querySelectorAll("[data-show-password]")) {
   for (const f of fields) { f.spellcheck = false; f.setAttribute("autocapitalize", "off"); f.setAttribute("autocorrect", "off"); }
   const set = (show) => { for (const f of fields) f.type = show ? "text" : "password"; };
   toggle.addEventListener("change", () => set(toggle.checked));
-  form.addEventListener("submit", () => { set(false); toggle.checked = false; });
+  const hide = () => { set(false); toggle.checked = false; };
+  form.addEventListener("submit", hide);
+  // Phones are shared (§10.10): leaving the page any other way (a link, Back, closing
+  // the tab) also puts the password out of sight, including in the back/forward cache.
+  addEventListener("pagehide", hide);
 }

@@ -11,7 +11,7 @@
 </div>
 <div class="field">
   <label class="field__label" for="<%= idPrefix %>-definition">What this number means</label>
-  <span class="field__help" id="<%= idPrefix %>-definition-help">Who or what is counted, and when. Shown next to the number on the website. Up to 2000 characters.</span>
+  <span class="field__help" id="<%= idPrefix %>-definition-help">Who or what is counted, and when. Kept for the team and shown in Numbers we count; the public site shows the number and its name only (DECISIONS §49). Up to 2000 characters.</span>
   <textarea class="control" id="<%= idPrefix %>-definition" name="definitionText" maxlength="2000" aria-describedby="<%= idPrefix %>-definition-help<%= errors.definitionText ? ` ${idPrefix}-definition-error` : '' %>"<% if (errors.definitionText) { %> aria-invalid="true"<% } %>><%= values.definitionText %></textarea>
   <% if (errors.definitionText) { %><p class="field__error" id="<%= idPrefix %>-definition-error"><%= errors.definitionText %></p><% } %>
 </div>
