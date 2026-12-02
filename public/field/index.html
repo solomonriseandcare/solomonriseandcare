@@ -1,14 +1,4 @@
 <!doctype html>
-<!--
-  SRCA Field app shell (brief §1, field-app-prototype.html). Static on purpose: the
-  service worker serves this file from its cache with no signal, and the CSP allows no
-  inline script or style, so app.js fills in every word from strings.json (data-t*
-  attributes) and draws the screens with createElement.
-
-  First load on a slow link: the "Opening…" line ships in the HTML, and every module
-  app.js needs is preloaded here, so the browser fetches them all at once rather than
-  one import level at a time (each level is a full round trip on 3G).
--->
 <html lang="en">
 <head>
 <meta charset="utf-8">

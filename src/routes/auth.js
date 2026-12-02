@@ -67,13 +67,23 @@ export function safeNext(raw) {
   return out;
 }
 
-/** §6.3: field-only users go to /field/, everyone else to /admin, unless a safe next= says otherwise. */
-function destinationFor(user, next) {
+/**
+ * §6.3: field-only users go to /field/, everyone else to /admin, unless a safe next= says
+ * otherwise. An account without the field app that asked for it (an editor who opened
+ * /field/ signed out) still goes home, and with `req` the home page says why (final
+ * sweep R-1), rather than the person landing in the admin without a word.
+ */
+function destinationFor(user, next, req) {
   const fieldOnly = users.isFieldOnly(user);
   const home = fieldOnly ? '/field/' : '/admin';
   const path = safeNext(next);
   if (!path) return home;
-  if (path === '/field' || path.startsWith('/field/')) return can(user, 'field.use') ? path : home;
+  if (path === '/field' || path.startsWith('/field/')) {
+    if (can(user, 'field.use')) return path;
+    const cms = req?.res?.locals?.cms;
+    if (cms && req.session) req.session.flash = { type: 'info', key: 'auth.login.no_field_notice', message: cms.value('auth.login.no_field_notice') };
+    return home;
+  }
   // A field-only account can open nothing else that needs signing in.
   return fieldOnly ? home : path;
 }
@@ -122,8 +132,9 @@ async function completeSignIn(req, user, method, { mfa, next }) {
   if (mfa) req.session.mfaAt = Date.now();
   applySessionLifetime(req, user);
   await users.recordLogin(user.id, req, method);
+  const destination = destinationFor(user, next, req);
   await save(req);
-  return destinationFor(user, next);
+  return destination;
 }
 
 function pendingOf(req) {
@@ -217,7 +228,11 @@ const loginSchema = z.object({
 });
 
 router.get('/login', async (req, res) => {
-  if (req.user) return res.redirect(303, destinationFor(req.user, req.query.next));
+  if (req.user) {
+    const destination = destinationFor(req.user, req.query.next, req);
+    if (req.session?.flash) await save(req);
+    return res.redirect(303, destination);
+  }
   return renderLogin(res, { next: safeNext(req.query.next) ?? '', signedOut: req.query.signed_out === '1' });
 });
 
@@ -286,8 +301,9 @@ router.post('/mfa', signInLimit, async (req, res) => {
     users.clearRecheck(req);
     await users.clearFailures(ctx.user.id);
     req.session.mfaAt = Date.now();
+    const destination = destinationFor(ctx.user, ctx.next, req);
     await save(req);
-    return res.redirect(303, destinationFor(ctx.user, ctx.next));
+    return res.redirect(303, destination);
   }
 
   // The try is counted before the code is checked (services/users.js startAttempt), so

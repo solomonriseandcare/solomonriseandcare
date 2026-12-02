@@ -116,7 +116,7 @@
 <% } -%>
 <% if (r.files.length) { -%>
             <p><%- cms.text('universities.portal.report.files') %></p>
-            <ul>
+            <ul class="portal-files">
 <% for (const file of r.files) { -%>
               <li<%- cms.source('media', file.id) %>><%= file.name || '' %></li>
 <% } -%>

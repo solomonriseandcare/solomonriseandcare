@@ -48,6 +48,14 @@
 <% } -%>
         </div>
         <div class="content-card__body">
+<%# The same order as the Our work card (partials/public/data/project-card.ejs, final
+    sweep DP-4): badges above the name, the tags under it, then the area. -%>
+<% if (p.isExample || p.photo?.isExample || p.dataIsExample) { -%>
+          <p class="content-card__meta project-card__badges">
+            <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
+          </p>
+<% } -%>
+          <h3 class="content-card__title"><a class="impact-card__link" href="<%= p.href %>"><%= p.name %></a></h3>
 <% if (p.tags.length) { -%>
           <ul class="pill-row impact-card__tags">
 <% for (const t of p.tags) { -%>
@@ -55,12 +63,7 @@
 <% } -%>
           </ul>
 <% } -%>
-          <h3 class="content-card__title"><a class="impact-card__link" href="<%= p.href %>"><%= p.name %></a></h3>
-          <p class="content-card__meta"><%= p.area %>
-<% if (p.isExample || p.photo?.isExample || p.dataIsExample) { -%>
-            <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
-<% } -%>
-          </p>
+          <p class="content-card__meta"><%= p.area %></p>
 <%# Its progress (brief §3, 2.3.5): a goal with its bar, or "Ongoing since {year}" and
     the latest approved update's date. -%>
           <%- include('../partials/public/data/progress', { progress: p.progress, id: `impact-progress-${p.id}`, lastUpdateText: p.lastUpdateText }) %>

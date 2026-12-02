@@ -642,18 +642,26 @@ async function loadUpdates(projectId, { limit = 24 } = {}) {
       .orderByRaw('coalesce(m.taken_at, m.created_at), m.id')
       .select('m.id', 'm.report_id', 'm.width', 'm.height', 'm.alt_text', 'm.caption', 'm.is_example'),
   ]);
-  return reports.map((r) => ({
-    id: r.id,
-    type: r.entry_type,
-    dateText: fmtDate(r.visit_date),
-    isExample: Boolean(r.is_example),
-    figures: values
-      .filter((v) => v.report_id === r.id)
-      .map((v) => ({ metricId: v.metric_id, label: v.label, isExample: Boolean(v.is_example), display: formatFigure(v.value, { unit: v.unit, valueType: v.value_type }) })),
-    photos: media
-      .filter((m) => m.report_id === r.id)
-      .map((m) => photoView({ id: m.id, width: m.width, height: m.height, alt: m.alt_text, caption: m.caption, isExample: m.is_example })),
-  }));
+  return (
+    reports
+      .map((r) => ({
+        id: r.id,
+        type: r.entry_type,
+        dateText: fmtDate(r.visit_date),
+        isExample: Boolean(r.is_example),
+        figures: values
+          .filter((v) => v.report_id === r.id)
+          .map((v) => ({ metricId: v.metric_id, label: v.label, isExample: Boolean(v.is_example), display: formatFigure(v.value, { unit: v.unit, valueType: v.value_type }) })),
+        photos: media
+          .filter((m) => m.report_id === r.id)
+          .map((m) => photoView({ id: m.id, width: m.width, height: m.height, alt: m.alt_text, caption: m.caption, isExample: m.is_example })),
+      }))
+      // The photos-only rule above, for every kind (final sweep DP-7): an update is worth
+      // a card only with a photo the website may show or a public figure. An entry whose
+      // numbers are all private would otherwise be a tall empty card whose label
+      // ("Business numbers") promises numbers.
+      .filter((u) => u.photos.length > 0 || u.figures.length > 0)
+  );
 }
 
 // --- Businesses ---------------------------------------------------------------------

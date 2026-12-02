@@ -7,13 +7,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
-  <title><%= locals.title ?? '' %></title>
+  <%# The site's tab-title pattern, as on every public page (layouts/public.ejs). -%>
+  <title><%= locals.title ? cms.value('global.meta.title_pattern', { vars: { name: locals.title } }) : cms.value('global.brand.full_name') %></title>
   <link rel="icon" href="/brand/v1/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/brand/v1/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="/brand/v1/apple-touch-icon.png">
   <link rel="stylesheet" href="<%= asset('/css/site.css') %>">
   <%# Sign-in and portal buttons follow the brand's accent too (§6.4). %>
-  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="<%= cms.brandCssHref() %>">
 </head>
 <body class="bare">
   <%# The same first Tab stop as every other page (docs/ACCESSIBILITY.md checklist item 1),

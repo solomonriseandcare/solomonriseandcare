@@ -20,5 +20,6 @@
   <div class="auth__aside">
     <p><%- cms.link('auth.mfa.recovery_link', { attrs: { href: next ? '/mfa/recovery?next=' + encodeURIComponent(next) : '/mfa/recovery' } }) %></p>
     <% if (mode === 'signin') { %><p><%- cms.link('auth.mfa.cancel_link') %></p><% } %>
+    <% if (mode === 'recheck') { %><p><%- cms.link('auth.mfa.recheck_cancel_link') %></p><% } %>
   </div>
 </section>

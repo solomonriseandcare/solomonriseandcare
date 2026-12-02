@@ -41,6 +41,20 @@ describe('admin requests (§21.1 #10)', () => {
     await adminAgent.post('/api/admin/anything').set('X-CSRF-Token', csrfToken).set('Origin', 'null').send({}).expect(403);
   });
 
+  test('every refusal is the same answer: no reason for a client to learn from (BB-12)', async () => {
+    const answers = [
+      await adminAgent.post('/api/admin/anything').send({ a: 1 }),
+      await adminAgent.post('/api/admin/anything').set('X-CSRF-Token', `${csrfToken}x`).send({}),
+      await adminAgent.post('/api/admin/anything').set('X-CSRF-Token', csrfToken).set('Origin', 'https://evil.example').send({}),
+      await request.post('/api/admin/anything').set('X-CSRF-Token', 'x').send({}),
+    ];
+    for (const res of answers) {
+      assert.equal(res.status, 403);
+      assert.deepEqual(Object.keys(res.body.error).sort(), ['code', 'message'], JSON.stringify(res.body));
+      assert.equal(res.body.error.message, answers[0].body.error.message);
+    }
+  });
+
   test('a cross-origin Referer (with no Origin) is refused', async () => {
     await adminAgent
       .post('/api/admin/anything')
@@ -115,9 +129,9 @@ describe('anonymous forms', () => {
     assert.doesNotMatch(noReferer.text, /errors\.form_expired\.back/);
   });
 
-  test('the JSON answer for a refused token is unchanged', async () => {
+  test('the JSON answer for a refused token is the error shape, with no details (BB-12)', async () => {
     const res = await request.post('/api/admin/anything').send({}).expect(403);
-    assert.deepEqual(Object.keys(res.body.error).sort(), ['code', 'details', 'message']);
+    assert.deepEqual(Object.keys(res.body.error).sort(), ['code', 'message']);
     assert.equal(res.body.error.code, 'csrf_failed');
   });
 

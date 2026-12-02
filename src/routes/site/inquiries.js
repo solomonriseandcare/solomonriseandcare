@@ -35,7 +35,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import config from '../../config.js';
-import { forms } from '../../middleware/rateLimits.js';
+import { inquiryForm } from '../../middleware/rateLimits.js';
 import { shortCache } from '../../services/shortCache.js';
 import { hashIp } from '../../services/audit.js';
 import {
@@ -342,7 +342,7 @@ router.use(async (req, res, next) => {
 // ---------------------------------------------------------------------------------
 // POST
 
-router.post('/inquiries', forms, async (req, res) => {
+router.post('/inquiries', inquiryForm, async (req, res) => {
   const body = req.body ?? {};
   const sourcePage = sourcePageOf(body.source_page);
   const mode = modeOf(body.form_mode);
@@ -363,6 +363,8 @@ router.post('/inquiries', forms, async (req, res) => {
     const stamp = stampCheck === null || stampCheck === 'too_fast' ? submittedStamp : undefined;
     req.session.inquiryForm = { path: sourcePage, values: stickyValues(body), errors, stamp, at: Date.now() };
     await saveSession(req);
+    // Stored nothing: the 5-an-hour and 3-an-hour form limits hand this post back.
+    res.locals.formSentBack = true;
     return res.redirect(303, `${sourcePage}#inquiry-errors`);
   };
 

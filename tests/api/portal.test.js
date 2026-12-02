@@ -337,6 +337,8 @@ describe('the private page (§9.10 applicant portal)', () => {
       assert.equal(res.headers['cache-control'], 'private, no-store');
       assert.match(res.text, /data-cms-key="universities\.portal\.invalid\.title"/);
       assert.match(res.text, /data-cms-key="universities\.portal\.new_link\.submit"/);
+      // The page's one action is a primary button, like every other form's submit (DP-19).
+      assert.match(res.text, /<button[^>]*class="button button--primary"[^>]*data-cms-key="universities\.portal\.new_link\.submit"|<button[^>]*data-cms-key="universities\.portal\.new_link\.submit"[^>]*class="button button--primary"/);
       assert.ok(!res.text.includes(problem.title), 'nothing about the application');
     }
   });
@@ -617,7 +619,7 @@ describe('the application form (§9.10)', () => {
     assert.match(inquiry.spam_reason, /^repeated_message/);
   });
 
-  test('rate limits: 3 an hour per email (shared with the inquiry form)', async () => {
+  test('rate limits: 3 an hour per email; the 429 says when to come back', async () => {
     const problem = await makeProblem();
     const address = uniqueEmail('limited');
     await resetRateLimits();
@@ -627,7 +629,40 @@ describe('the application form (§9.10)', () => {
     }
     const { res } = await apply(problem, { email: address, proposal_summary: 'A fourth' }, { keepLimits: true });
     assert.equal(res.status, 429);
+    assert.ok(Number(res.headers['retry-after']) > 0, 'Retry-After, though the per-email limit sends no RateLimit headers');
+    assert.doesNotMatch(String(res.headers['ratelimit-policy'] ?? ''), /q=3;/, 'the per-email budget is not advertised');
     assert.equal((await applicationsFor(address)).length, 3);
+  });
+
+  test('rate limits: send-backs are handed back, so nobody can block an applicant with invalid posts (BB-3, BB-4, FP-1)', async () => {
+    const problem = await makeProblem();
+    const address = uniqueEmail('bounced');
+    await resetRateLimits();
+    // Six posts naming the address, each sent back for fixing (no team name): none of
+    // them is counted against the address's 3 or the client's 5.
+    for (let i = 0; i < 6; i += 1) {
+      const { res } = await apply(problem, { email: address, team_name: '' }, { keepLimits: true });
+      assert.equal(res.status, 303);
+      assert.match(res.headers.location, /#apply-errors$/);
+    }
+    for (let i = 0; i < 3; i += 1) {
+      const { res } = await apply(problem, { email: address, proposal_summary: `Fixed proposal ${i}` }, { keepLimits: true });
+      assert.equal(res.headers.location, BOARD, `accepted post ${i}`);
+    }
+    assert.equal((await applicationsFor(address)).length, 3);
+  });
+
+  test('rate limits: the inquiry form keeps its own counts (BB-3)', async () => {
+    const problem = await makeProblem();
+    await resetRateLimits();
+    const v = await visitor();
+    // 31 inquiry posts from this client: past the inquiry form's 30-an-hour cap.
+    const inquiry = () => v.a.post('/inquiries').type('form').send({ _csrf: v.csrf, form_mode: 'contact', source_page: '/contact', name: 'Lena' });
+    for (let i = 0; i < 30; i += 1) assert.equal((await inquiry()).status, 303);
+    assert.equal((await inquiry()).status, 429);
+    const { res, sent } = await apply(problem, {}, { who: v, keepLimits: true });
+    assert.equal(res.headers.location, BOARD, 'the same client can still apply');
+    assert.equal((await applicationsFor(sent.email)).length, 1);
   });
 
   test('rate limits: 5 an hour per client, refused before the upload is read', async () => {
@@ -645,6 +680,9 @@ describe('the application form (§9.10)', () => {
       .set('Content-Type', 'multipart/form-data; boundary=----srca')
       .send('------srca\r\nContent-Disposition: form-data; name="proposal"; filename="p.pdf"\r\n\r\n%PDF-1.4 cut off');
     assert.equal(res.status, 429);
+    // The inquiry form's counts are its own: the same client's contact form is answered.
+    const contact = await v.a.post('/inquiries').type('form').send({ _csrf: v.csrf, form_mode: 'contact', source_page: '/contact', name: 'Lena' });
+    assert.equal(contact.status, 303);
   });
 
   test('a closed, draft or unknown problem takes no application', async () => {

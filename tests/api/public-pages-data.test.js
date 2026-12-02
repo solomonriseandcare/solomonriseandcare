@@ -524,6 +524,7 @@ describe('Project cards on the Our work pages (§6.3)', () => {
     assert.ok(!text(card).includes('x'.repeat(300)), 'long summaries are shortened on cards');
     const help = card.querySelector('[data-cms-key="project_card.help"]');
     assert.equal(help.getAttribute('href'), '/get-involved?project=pages-school');
+    assert.equal(help.getAttribute('class'), 'button button--primary', 'the same primary button as the project page (DP-3)');
     // An active project without a goal (brief 2.3.5): "Ongoing since" its start year,
     // and no bar.
     assert.equal(text(card.querySelector('.progress__label')), 'Ongoing since 2026');
@@ -645,6 +646,8 @@ describe('example data, photos and stories (§2.3, §2.5)', () => {
     assert.equal(withUpdates.querySelector(`[data-cms-source="field_report:${pending}"]`), null, 'not the waiting one');
     assert.equal(text(update.querySelector('[data-cms-key="project.updates.date"]')), 'Mar 1, 2026');
     assert.equal(text(update.querySelector('[data-cms-key="project.updates.type.business_metrics"]')), 'Business numbers');
+    // A record type, so the neutral badge, not the focus-area pill (DP-17).
+    assert.equal(update.querySelector('[data-cms-key="project.updates.type.business_metrics"]').getAttribute('class'), 'badge');
     assert.ok(shown.includes(update.querySelector('figure').getAttribute('data-cms-source').slice(6)), 'one of its usable photos');
     assert.ok(!withUpdates.text.includes('Private note'), 'no note');
     // The slider sits below the hero, so every photo loads lazily (§16 budgets,

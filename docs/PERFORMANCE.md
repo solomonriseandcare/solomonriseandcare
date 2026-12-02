@@ -183,6 +183,14 @@ phase 9; `tests/api/budgets.test.js`; the precache list is `SHELL` in `public/fi
 What the page itself fetches is 65.7 kB over HTTP/2 (after it has loaded, it sends a
 signed-out visitor to `/login`; the figures below stop there).
 
+The shell (`public/field/index.html`) is static on purpose: the service worker serves it
+from its cache, and the CSP allows no inline script or style, so `app.js` fills in every
+word from `strings.json` (`data-t*` attributes). The "Opening…" line ships in the HTML,
+and every module `app.js` needs is preloaded (`modulepreload`) in its `<head>`, so a slow
+link fetches them all at once rather than one import level at a time. (This note used
+to be an HTML comment at the top of the shell; it moved here so the page itself carries
+no developer notes, final sweep BB-12.)
+
 | Build | Where | First paint ("Opening…", `p#opening`) | Modules run (DOMContentLoaded) | Transferred by the page |
 |---|---|---:|---:|---:|
 | `1.0.0-p9.1` (commit `ab41d67`) | local, HTTP/1.1 | 4.61 s | 7.39 s | 76.1 kB |
