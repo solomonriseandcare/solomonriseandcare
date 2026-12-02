@@ -398,6 +398,7 @@ async function loadProjects({ pillarId, slug } = {}) {
       'gp.goal_target',
       'gp.goal_date',
       'gp.goal_value_type',
+      'gp.goal_unit',
       'cm.id as cover_id',
       'cm.width as cover_width',
       'cm.height as cover_height',
@@ -461,7 +462,9 @@ export function publicProgress(r) {
   const target = Number(r.goal_target);
   if (r.public_goal_shown && Number.isFinite(target) && target > 0) {
     const total = Number(r.public_goal_total ?? 0);
-    const fmt = (v) => formatFigure(v, { unit: null, valueType: r.goal_value_type }).number;
+    // The unit is passed only for its percent sign ("85% of 90% school attendance");
+    // any other unit is left to {what}, the indicator's own name.
+    const fmt = (v) => formatFigure(v, { unit: r.goal_unit, valueType: r.goal_value_type }).number;
     const month = r.goal_date ? fmtMonth(String(r.goal_date).slice(0, 10)) : null;
     return {
       kind: 'goal',

@@ -213,6 +213,16 @@ describe('a project working toward a goal', () => {
     assert.deepEqual(bar(card), { value: '25', max: '80' });
   });
 
+  test('a percentage goal keeps its percent signs', async () => {
+    const project = await makeProject();
+    const metric = await makeMetric({ unit: 'percent', aggregation: 'latest', period: 'month', label: 'School attendance' });
+    await setGoal(project.id, metric.id, 90);
+    await entry({ projectId: project.id, status: 'approved', values: { [metric.id]: 85 } });
+    const { card } = await places(project);
+    assert.equal(text(card.querySelector('.progress__label')), '85% of 90% school attendance');
+    assert.deepEqual(bar(card), { value: '85', max: '90' });
+  });
+
   test('setting a goal is the public statement: the bar shows even for an indicator not on the website', async () => {
     const project = await makeProject();
     const metric = await makeMetric({ isPublic: false, label: 'Meals served' });
@@ -357,6 +367,21 @@ describe('tags and field updates', () => {
     assert.equal((await get(`/projects/${project.slug}`)).querySelector(pill), null, 'project page');
     const chips = (await get('/about/impact')).querySelectorAll(`.impact-chip[data-tag="${tag.slug}"]`);
     assert.equal(chips.length, 0, 'no filter chip');
+  });
+
+  test('every kind of entry the database allows, except stories, has a public name in the carousel', async () => {
+    // The carousel shows only kinds with a project.updates.type.<kind> block, so a kind
+    // added to field_reports without one would quietly never appear on the website.
+    const { rows } = await db.raw(
+      `select pg_get_constraintdef(c.oid) as def
+         from pg_constraint c
+        where c.conrelid = 'field_reports'::regclass and c.contype = 'c'
+          and pg_get_constraintdef(c.oid) like '%entry_type%'`,
+    );
+    const kinds = rows.flatMap((r) => [...r.def.matchAll(/'([a-z_]+)'::text/g)].map((m) => m[1]));
+    assert.ok(kinds.includes('visit') && kinds.includes('photos'), `the entry kinds are read (${kinds.join(', ')})`);
+    for (const kind of kinds.filter((k) => k !== 'story')) assert.ok(REGISTRY_BY_KEY.has(`project.updates.type.${kind}`), `${kind} has a public name`);
+    assert.ok(!REGISTRY_BY_KEY.has('project.updates.type.story'), 'stories have their own consent and pages');
   });
 
   test('a photos-only entry is an update only with a photo the website may use; story entries never are', async () => {
