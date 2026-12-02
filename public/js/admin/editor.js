@@ -453,10 +453,11 @@ class BlockEditor {
     return Boolean(this.pending || this.inflight);
   }
 
+  /** Send what is waiting. Resolves false when the server refused it (the status says why). */
   async flush() {
     clearTimeout(this.timer);
     if (this.inflight) await this.inflight.catch(() => {});
-    if (!this.pending) return;
+    if (!this.pending) return true;
     const patch = this.pending;
     this.pending = null;
     this.setStatus('Saving…', 'busy');
@@ -470,9 +471,11 @@ class BlockEditor {
       this.setStatus(block.hasDraft ? 'Saved as a draft' : 'Saved: the same as the website', 'ok');
       this.refreshMeta();
       this.opts.onSaved?.(block);
+      return true;
     } catch (err) {
       this.setStatus(err.message, 'error', err.code === 'stale_update');
       // A refused value stays in the box for the owner to fix; nothing was saved.
+      return false;
     } finally {
       this.inflight = null;
     }
@@ -982,7 +985,9 @@ class BlockEditor {
       const patch = { mediaId: media.id, focalX: null, focalY: null };
       if (!alt.value.trim() && media.altText) patch.altText = media.altText;
       this.pending = { ...(this.pending ?? {}), ...patch };
-      await this.flush();
+      // Refused (someone else changed this part, or the connection dropped): the status
+      // keeps saying why, with "Load their version"; the picture on the page stays.
+      if (!(await this.flush())) return;
       showNewPicture('Picture changed');
     };
     let tools = null;
@@ -1044,8 +1049,7 @@ class BlockEditor {
                 text: 'Use the original illustration',
                 onclick: async () => {
                   this.pending = { ...(this.pending ?? {}), mediaId: null, altText: this.block.defaultImage.alt || null, focalX: null, focalY: null };
-                  await this.flush();
-                  showNewPicture('Back to the original illustration');
+                  if (await this.flush()) showNewPicture('Back to the original illustration');
                 },
               })
             : null,
