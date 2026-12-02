@@ -26,7 +26,8 @@ export function toStaffDay(value, tz = config.staffTz) {
     return dayIn(tz, value);
   }
   if (typeof value === 'string' && ISO_DAY.test(value)) return value;
-  if (typeof value === 'string') {
+  // An ISO instant (a timestamptz as JSON); never a locale string such as 02/12/2026.
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value)) {
     const d = new Date(value);
     if (!Number.isNaN(d.getTime())) return dayIn(tz, d);
   }
