@@ -103,9 +103,9 @@ test('a school check-in plan set in the admin reaches the phone, and its approva
       await projectCard(page, project.id).getByRole('link', { name: projectName }).click();
       await page.waitForURL((url) => url.pathname.startsWith('/projects/'));
       expect(await readProgress(page.locator('section[aria-labelledby="project-progress-heading"]'))).toEqual({ label: '0% complete', pct: 0 });
-      const planLine = page.locator(`li[data-cms-source="checkin_rule:${ruleId}"]`);
-      await expect(planLine.locator('strong')).toHaveText(RULE_NAME);
-      expect(normalize(await planLine.locator('.plan-list__sentence').innerText())).toBe('Checks in monthly with a photo and attendance.');
+      // The project page is a dashboard now (user request, 2026-12-01, DECISIONS §49):
+      // the plan in words is the admin's, not shown to visitors.
+      await expect(page.locator(`li[data-cms-source="checkin_rule:${ruleId}"]`)).toHaveCount(0);
     });
 
     let reportId;
@@ -198,10 +198,7 @@ test('a school check-in plan set in the admin reaches the phone, and its approva
       await projectCard(page, project.id).getByRole('link', { name: projectName }).click();
       await page.waitForURL((url) => url.pathname.startsWith('/projects/'));
       expect(await readProgress(page.locator('section[aria-labelledby="project-progress-heading"]'))).toEqual({ label: `${approvedPct}% complete`, pct: approvedPct });
-      // "Recent check-ins as done or overdue (no names)" (§6.3).
-      const recent = page.locator(`.checkin-list li[data-cms-source="checkin:${checkinId}"]`);
-      await expect(recent).toContainText(RULE_NAME);
-      await expect(recent.locator('.badge--done')).toHaveText('Done');
+      // Recent check-ins are no longer listed on the dashboard; the bar is what moves.
     });
 
     await test.step('the phone shows it done after its next sync, with the bar moved', async () => {

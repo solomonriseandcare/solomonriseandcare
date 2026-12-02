@@ -50,8 +50,10 @@ let found = null;
 async function publicPages(request) {
   if (found) return found;
   const { pages } = await discoverPages({
-    // Nothing links to the Our work pages or Donate any more, so the crawl starts there too.
-    start: ['/', '/login', '/invite', '/our-work/education', '/our-work/basic-needs', '/our-work/job-creation', '/get-involved/donate'],
+    // Nothing links to the Our work pages or Donate any more, and business pages are
+    // linked only from the map's cards (drawn by script), so the crawl starts there too:
+    // the demo seed's business, bakery-training-kitchen.
+    start: ['/', '/login', '/invite', '/our-work/education', '/our-work/basic-needs', '/our-work/job-creation', '/get-involved/donate', '/our-businesses/bakery-training-kitchen'],
     get: async (path) => {
       const res = await request.get(path);
       const html = (res.headers()['content-type'] ?? '').includes('text/html') && res.ok() ? await res.text() : null;

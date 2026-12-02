@@ -172,7 +172,7 @@ Where to find it: **Projects & check-ins** in the menu.
 2. Fill in the project name, the kind of project (for example School / education or Small business), the focus area, the province and area, the status and the start date. The end date is optional.
 3. **Public location** is optional. It is the point the public map will show, rounded to about 1 km so it marks an area and never a home.
 4. Choose **Add project**. The project starts with the check-in plan for its kind (you can change it afterwards), and a small business also gets its business profile.
-5. Each project has its own pages along the top: **Details**, **Public text** (the summary, goals and cover image visitors will read), **Check-in plan**, **Field team** and **Progress**.
+5. Each project has its own pages along the top: **Details**, **Public text** (the summary and cover image visitors see; goals are kept for the team and not shown on the website, DECISIONS §49), **Check-in plan**, **Field team** and **Progress**.
 
 **Show this project on the public website** (in Details) is only for people who may publish. When "Require approval before publishing" is on, an editor's **Publish** on the Public text page becomes **Send for approval**, and an admin publishes it. Results on the website always come from approved field entries, never from text typed here.
 

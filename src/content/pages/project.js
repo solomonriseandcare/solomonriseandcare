@@ -96,6 +96,11 @@ export const blocks = [
     maxLength: 120,
     help: '{project} is replaced by the project name. Better: describe each photo in Photos & files.',
   }),
+  // The photo slider on the project dashboard (user request, 2026-12-01).
+  text('project.photos.previous', 'Photos', 'Button to show the previous photo', 'Previous photo', { maxLength: 40 }),
+  text('project.photos.next', 'Photos', 'Button to show the next photo', 'Next photo', { maxLength: 40 }),
+  text('project.photos.count', 'Photos', 'Which photo is showing', '{n} of {total}', { maxLength: 40, help: '{n} is the photo showing and {total} how many there are.' }),
+  heading({ key: 'project.location.heading', page: PAGE, section: 'Location', text: 'Location' }),
   heading({ key: 'project.stories.heading', page: PAGE, section: 'Stories', text: 'Stories' }),
   // Used by every story on every page: the person is named only when their consent
   // allows it (§5.2); otherwise this line is left out.

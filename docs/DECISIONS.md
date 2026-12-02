@@ -3238,6 +3238,18 @@ The user asked for these changes on 2026-12-01, one at a time, after §48.
 - **"Help with this project" also ticks the project's area of interest** on Get
   involved (from `?project=`), unless the form was sent back for fixing.
 - **Donate's project choices are in alphabetical order**, like the forms' project list.
+- **A project's page is a dashboard** (user request, 2026-12-01: "way too much going
+  on"). Under the hero (name, summary, the project's tags and "Help with this project";
+  no status or "Featured on the map" badge and no area pill) one section holds a photo
+  slider (scroll snapping without JavaScript; `public/js/site/photo-slider.js` adds the
+  arrows and "{n} of {total}", with the full-size file in a srcset), a Results card with
+  the project's key numbers ("As of" and "How we count this" kept, §2.2), the Progress
+  card and a Location card with the static map. Two columns on wide screens, one on
+  phones. The goals, the check-in plan in words, recent check-ins, stories and the
+  business section are no longer shown, so the route no longer loads them; §6.3 asked
+  for the plan and recent check-ins, and the user's decision replaces that. Their
+  blocks stay in the registry, unused. A business page is now reached from its map card,
+  so the crawls take a sample (content-coverage) or start there (a11y).
 - **Sign-in screens** (the bare layout): SRCA's full logo above a white card with an
   accent stripe, on the deep brand background. The logo is a CSS background
   (decorative, so the screen's words stay all CMS text); the stylesheet test now

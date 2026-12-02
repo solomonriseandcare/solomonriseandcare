@@ -2535,3 +2535,224 @@ body.bare:has(.auth) .skip-link:focus-visible {
   margin: 0;
   font-size: 18px;
 }
+
+/* ---------------------------------------------------------------------------------
+   Project page dashboard (user request, 2026-12-01): the photos to slide through on
+   the left, the results, progress and location cards beside them; one column on
+   narrow screens. The photo card stretches to the height of the cards beside it.
+   --------------------------------------------------------------------------------- */
+.project-dash-section {
+  padding-block: clamp(28px, 4vw, 48px);
+}
+
+.project-dash {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  grid-template-areas:
+    "photos results"
+    "photos progress"
+    "photos map";
+  gap: 20px;
+  align-items: start;
+}
+
+.project-dash--no-photos {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-areas: "results progress map";
+}
+
+.project-dash__photos { grid-area: photos; align-self: stretch; }
+.project-dash__results { grid-area: results; }
+.project-dash__progress { grid-area: progress; }
+.project-dash__map { grid-area: map; }
+
+@media (max-width: 880px) {
+  .project-dash,
+  .project-dash--no-photos {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "photos" "results" "progress" "map";
+  }
+}
+
+.dash-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 18px 20px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: #fff;
+  color: var(--ink);
+}
+
+.dash-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.dash-card__title {
+  margin: 0;
+  font-size: 20px;
+}
+
+.dash-card__empty {
+  margin: 0;
+  color: var(--muted);
+}
+
+.dash-card .progress__label,
+.dash-card .as-of {
+  margin: 0;
+}
+
+/* Key numbers: a large figure, its label, "As of". */
+.dash-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 16px 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dash-figure p {
+  margin: 0;
+}
+
+.dash-figure__number {
+  font-size: clamp(36px, 4vw, 48px);
+  line-height: 1;
+}
+
+.dash-figure__unit {
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.dash-figure__label {
+  margin-top: 4px !important;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.dash-figure__how {
+  margin-top: 6px;
+  padding-top: 6px;
+  font-size: 14px;
+}
+
+.dash-figure__how h3 {
+  margin: 10px 0 2px;
+  font-size: 14px;
+}
+
+.dash-figure__how p {
+  margin: 0 0 4px;
+}
+
+/* The photo slider: one photo per view, snapping, swipeable without JavaScript. */
+.slider__controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.slider__controls[hidden] {
+  display: none;
+}
+
+.slider__count {
+  margin-right: 4px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.slider__btn {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: #fff;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.slider__btn:hover { background: #eef6f4; }
+.slider__btn:disabled,
+.slider__btn[aria-disabled="true"] { opacity: 0.35; cursor: default; }
+.slider__btn svg { width: 18px; height: 18px; }
+
+.slider__track {
+  display: flex;
+  flex: 1;
+  min-height: 300px;
+  margin: 0;
+  padding: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  list-style: none;
+  border-radius: calc(var(--r) - 6px);
+}
+
+/* The scrollbar hides only once photo-slider.js has added the arrows and count; without
+   the script it stays, so a mouse can still reach every photo. */
+.slider--ready .slider__track { scrollbar-width: none; }
+.slider--ready .slider__track::-webkit-scrollbar { display: none; }
+
+.slider__track:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.slider__slide {
+  flex: 0 0 100%;
+  min-width: 0;
+  scroll-snap-align: start;
+}
+
+.slider__slide figure {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  margin: 0;
+}
+
+.slider__slide img {
+  display: block;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  height: 100%;
+  object-fit: cover;
+  border-radius: calc(var(--r) - 6px);
+  background: var(--sand, #efe6d4);
+}
+
+.slider__slide figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 8px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.dash-map {
+  display: grid;
+  gap: 8px;
+}
+
+.dash-map canvas {
+  border-radius: calc(var(--r) - 6px) !important;
+}
+
+.dash-map .where {
+  margin: 0;
+}

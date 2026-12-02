@@ -647,7 +647,7 @@ router.post('/projects/:id/text', canEdit, async (req, res) => {
       // The save above already checked the form was not stale; it moved updated_at.
       const out = await publishProjectText(projectId, { req });
       if (out.sentForApproval) flash(req, 'success', 'Sent for approval. An admin will publish it; until then the website keeps the published text.');
-      else if (out.published) flash(req, 'success', 'Published. The project page now shows this text.');
+      else if (out.published) flash(req, 'success', 'Published. The project page now shows the summary and cover image.');
       else flash(req, 'info', 'Nothing new to publish: the website already shows this text.');
     } else {
       flash(req, saved.created ? 'success' : 'info', saved.created ? 'Draft saved. The website keeps showing the published text until you publish.' : 'No changes to save.');

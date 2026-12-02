@@ -76,7 +76,7 @@ export const blocks = [
   stage('community_run', 'Run by the community'),
   heading({ key: 'businesses.profile.photos_heading', page: PROFILE, section: 'Photos', text: 'Photos' }),
   heading({ key: 'businesses.profile.stories_heading', page: PROFILE, section: 'Stories', text: 'Stories' }),
-  { key: 'businesses.profile.project_link', page: PROFILE, section: 'Links', label: 'Link to the business’s project page (progress and check-ins)', type: 'text', default: 'See progress and check-ins', maxLength: 40, required: true },
+  { key: 'businesses.profile.project_link', page: PROFILE, section: 'Links', label: 'Link to the business’s project page', type: 'text', default: 'See the project’s progress', maxLength: 40, required: true },
   { key: 'businesses.profile.help', page: PROFILE, section: 'Links', label: 'Button to offer help with a business', type: 'text', default: 'Help with this business', maxLength: 40, required: true },
 ];
 

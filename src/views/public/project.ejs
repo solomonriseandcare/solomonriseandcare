@@ -1,185 +1,145 @@
-<%# One published project (§6.3): hero with summary, focus, area and status; progress;
-    goals; the check-in plan in plain words with recent check-ins done or overdue (no
-    names); approved figures with as-of dates; consented photos; stories; the business
-    for job-creation projects; "Help with this project". The project's own text (name,
-    summary, goals) is its published version and carries data-cms-source "project";
-    every fixed word is a CMS block (src/content/pages/project.js). -%>
+<%# One published project (§6.3), as a dashboard (user request, 2026-12-01): the hero
+    with the name, the summary, the project's tags and "Help with this project"; then,
+    on one screen where there is room, its photos to slide through, a results card with
+    its key numbers, its progress bar and its place on the map. The status and
+    "Featured on the map" badges, the area pill, the goals, the check-in plan and recent
+    check-ins, stories and the business section are no longer shown (DECISIONS §49).
+
+    The project's own text (name, summary) is its published version and carries
+    data-cms-source "project"; every fixed word is a CMS block
+    (src/content/pages/project.js). Without JavaScript the photos scroll sideways and
+    the map is left blank; public/js/site/photo-slider.js adds the arrows and the count,
+    public/js/site/static-map.js draws the map. -%>
 <%
   const p = project;
-  // "Checks in monthly with a photo, attendance and a written report": the joiners
-  // between parts are CMS words too, so the owner can reword the whole sentence.
-  const joiner = (i, n) => (i === 0 ? '' : i === n - 1 ? ` ${cms.text('project.plan.and')} ` : ', ');
+  const hasMap = p.publicLat != null && p.publicLon != null;
+  const editing = cms.mode === 'edit';
 -%>
 <section class="page-hero surface-dark<%= bannerPhoto || bannerImageKey ? ' page-hero--photo' : '' %>">
   <%- include('../partials/public/page-hero-bg', { imageKey: bannerImageKey, photo: bannerPhoto }) %>
   <div class="wrap">
-    <p class="page-hero__meta">
 <% if (p.isExample) { -%>
-      <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
+    <p class="page-hero__meta"><%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %></p>
 <% } -%>
-      <%- cms.text(`project_card.status.${p.status}`, { attrs: { class: `badge badge--${p.status}` } }) %>
-<% if (p.featured) { -%>
-      <span class="badge project-card__featured"><%- cms.text('project_card.featured') %></span>
-<% } -%>
-    </p>
     <h1 class="page-hero__title"<%- cms.source('project', p.id) %>><%= p.name %></h1>
 <% if (p.summary) { -%>
     <p class="page-hero__intro"<%- cms.source('project', p.id) %>><%= p.summary %></p>
 <% } -%>
+<% if ((p.tags ?? []).length) { -%>
     <ul class="pill-row page-hero__pills">
-<% for (const t of p.tags ?? []) { -%>
+<% for (const t of p.tags) { -%>
       <li><span class="pill"<%- cms.source('project_tag', t.id) %>><%= t.name %></span></li>
 <% } -%>
-      <li><span class="pill"<%- cms.source('project', p.id) %>><%= p.area %></span></li>
     </ul>
+<% } -%>
     <p class="page-hero__pills button-row"><%- cms.text('project.help.label', { tag: 'a', attrs: { href: p.helpHref, class: 'button button--primary' } }) %></p>
   </div>
 </section>
 
-<section class="section" aria-labelledby="project-progress-heading">
-  <div class="wrap stack">
-    <%- cms.text('project.progress.heading', { tag: 'h2', attrs: { id: 'project-progress-heading' } }) %>
-<%# A real project whose progress rests on sample entries says so here, where the
-    hero's badge (example projects only) doesn't reach (§2.3). -%>
-<% if (p.dataIsExample) { -%>
-    <p><%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %></p>
-<% } -%>
-    <%- include('../partials/public/data/progress', { progress: p.progress, id: `progress-${p.id}` }) %>
-<% if (p.nextDueText) { -%>
-    <%- cms.text('project_card.next_due', { tag: 'p', attrs: { class: 'as-of' }, vars: { month: p.nextDueText } }) %>
-<% } -%>
-<% if (p.lastUpdateText) { -%>
-    <%- cms.text('project_card.last_update', { tag: 'p', attrs: { class: 'as-of' }, vars: { date: p.lastUpdateText } }) %>
-<% } -%>
-  </div>
-</section>
-
-<section class="section section--sand" aria-labelledby="project-goals-heading">
-  <div class="wrap">
-    <%- cms.text('project.goals.heading', { tag: 'h2', attrs: { id: 'project-goals-heading' } }) %>
-<% if (p.goals) { -%>
-    <div class="prose"<%- cms.source('project', p.id) %>>
-<% for (const paragraph of p.goals.split(/\n\s*\n/).map((t) => t.trim()).filter(Boolean)) { -%>
-      <p><%= paragraph %></p>
-<% } -%>
-    </div>
-<% } else { -%>
-    <%- cms.text('project.goals.empty', { tag: 'p' }) %>
-<% } -%>
-  </div>
-</section>
-
-<section class="section" aria-labelledby="project-plan-heading">
-  <div class="wrap stack">
-    <%- cms.text('project.plan.heading', { tag: 'h2', attrs: { id: 'project-plan-heading' } }) %>
-    <%- cms.text('project.plan.intro', { tag: 'p', attrs: { class: 'lede' } }) %>
-<% if (plan.length) { -%>
-    <ul class="plan-list">
-<% for (const rule of plan) { -%>
-      <li<%- cms.source('checkin_rule', rule.id) %>>
-        <strong><%= rule.name %></strong>
-        <span class="plan-list__sentence"><%- cms.text(rule.phrase.key, { vars: { count: rule.phrase.count ?? '' } }) %><% if (rule.parts.length) { %><%= rule.commaBeforeWith ? ',' : '' %> <%- cms.text('project.plan.with') %> <% rule.parts.forEach((part, i) => { %><%- joiner(i, rule.parts.length) %><% if (part.key) { %><%- cms.text(part.key, { vars: { count: part.count ?? '' } }) %><% } else { %><span<%- cms.source('metric', part.metricId) %>><%= part.label %></span><% } %><% }) %><% } %>.</span>
-      </li>
-<% } -%>
-    </ul>
-<% } else { -%>
-    <%- cms.text('project.plan.empty', { tag: 'p' }) %>
-<% } -%>
-    <%- cms.text('project.checkins.heading', { tag: 'h3', attrs: { id: 'project-checkins-heading' } }) %>
-<% if (checkins.length) { -%>
-    <ul class="checkin-list" aria-labelledby="project-checkins-heading">
-<% for (const c of checkins) { -%>
-      <li<%- cms.source('checkin', c.id) %>>
-        <span><%= c.name %></span>
-        <%- cms.text('project.checkins.due', { attrs: { class: 'as-of' }, vars: { date: c.dueText } }) %>
-        <%- cms.text(`project.checkins.${c.state}`, { attrs: { class: `badge badge--${c.state}` } }) %>
-<% if (c.isExample && !p.isExample) { -%>
-        <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
-<% } -%>
-      </li>
-<% } -%>
-    </ul>
-<% } else { -%>
-    <%- cms.text('project.checkins.empty', { tag: 'p' }) %>
-<% } -%>
-  </div>
-</section>
-
-<%# Results show once the project has approved figures; until then the section is left
-    out (the site editor still shows it, so its empty-state text can be edited). -%>
-<% if (results.length || cms.mode === 'edit') { -%>
-<section class="section section--sand" aria-labelledby="project-results-heading">
-  <div class="wrap">
-    <%- cms.text('project.results.heading', { tag: 'h2', attrs: { id: 'project-results-heading' } }) %>
-<% if (results.length) { -%>
-    <div class="card-grid figure-list">
-<% for (const result of results) { -%>
-      <%- include('../partials/public/data/figure', { result }) %>
-<% } -%>
-    </div>
-<% } else { -%>
-    <%- cms.text('project.results.empty', { tag: 'p' }) %>
-<% } -%>
-  </div>
-</section>
-<% } -%>
+<section class="section section--sand project-dash-section">
+  <div class="wrap project-dash<%= photos.length ? '' : ' project-dash--no-photos' %>">
 
 <% if (photos.length) { -%>
-<section class="section" aria-labelledby="project-photos-heading">
-  <div class="wrap">
-    <%- cms.text('project.photos.heading', { tag: 'h2', attrs: { id: 'project-photos-heading' } }) %>
-    <%- include('../partials/public/data/photos', { photos, name: p.name }) %>
-  </div>
-</section>
+    <section class="dash-card project-dash__photos" aria-labelledby="project-photos-heading" data-slider>
+      <div class="dash-card__head">
+        <%- cms.text('project.photos.heading', { tag: 'h2', attrs: { id: 'project-photos-heading', class: 'dash-card__title' } }) %>
+<% if (photos.length > 1) { -%>
+        <div class="slider__controls" data-slider-controls hidden>
+          <%- cms.text('project.photos.count', { tag: 'span', attrs: { class: 'slider__count', 'data-slider-count': true, 'data-template': cms.value('project.photos.count'), 'aria-live': 'polite' }, vars: { n: 1, total: photos.length } }) %>
+          <button type="button" class="slider__btn" data-slider-prev aria-label="<%= cms.value('project.photos.previous') %>" data-cms-key="project.photos.previous" aria-disabled="true"><%- include('../partials/public/tour-icon', { name: 'arrow-left' }).trim() %></button>
+          <button type="button" class="slider__btn" data-slider-next aria-label="<%= cms.value('project.photos.next') %>" data-cms-key="project.photos.next"><%- include('../partials/public/tour-icon', { name: 'arrow-right' }).trim() %></button>
+        </div>
+<% } -%>
+      </div>
+      <ul class="slider__track" data-slider-track tabindex="0" aria-labelledby="project-photos-heading">
+<% photos.forEach((photo, i) => { -%>
+        <li class="slider__slide">
+          <figure<%- cms.source('media', photo.id) %>>
+            <img src="<%= photo.src %>"<% if (photo.fullWidth && photo.width && photo.fullWidth > photo.width) { %> srcset="<%= photo.src %> <%= photo.width %>w, <%= photo.fullSrc %> <%= photo.fullWidth %>w" sizes="(max-width: 880px) 92vw, 60vw"<% } %> alt="<%= photo.alt ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="<%= i === 0 ? 'eager' : 'lazy' %>" decoding="async">
+<% if (photo.caption || photo.isExample) { -%>
+            <figcaption>
+<% if (photo.isExample) { -%>
+              <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
+<% } -%>
+<% if (photo.caption) { -%>
+              <span><%= photo.caption %></span>
+<% } -%>
+            </figcaption>
+<% } -%>
+          </figure>
+        </li>
+<% }) -%>
+      </ul>
+    </section>
 <% } -%>
 
-<% if (stories.length) { -%>
-<section class="section section--sand" aria-labelledby="project-stories-heading">
-  <div class="wrap">
-    <%- cms.text('project.stories.heading', { tag: 'h2', attrs: { id: 'project-stories-heading' } }) %>
-    <div class="card-grid">
-<% for (const story of stories) { -%>
-      <%- include('../partials/public/data/story', { story }) %>
+    <section class="dash-card project-dash__results" aria-labelledby="project-results-heading">
+      <%- cms.text('project.results.heading', { tag: 'h2', attrs: { id: 'project-results-heading', class: 'dash-card__title' } }) %>
+<% if (results.length) { -%>
+      <ul class="dash-figures">
+<% for (const r of results) { -%>
+        <li class="dash-figure figure"<%- cms.source('metric', r.metricId) %>>
+          <p class="dash-figure__value"><span class="display dash-figure__number figure__number"><%= r.display.number %></span><% if (r.display.unit) { %> <span class="dash-figure__unit"><%= r.display.unit %></span><% } %></p>
+          <p class="dash-figure__label figure__label"><%= r.label %><% if (r.isExample) { %> <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %><% } %></p>
+          <%- cms.text('impact.results.as_of', { tag: 'p', attrs: { class: 'as-of' }, vars: { date: r.asOfText } }) %>
+<%# "How we count this" (§2.2), as on every other figure: what the number means, how
+    double counting is avoided and how many reviewed entries it comes from. -%>
+          <details class="figure__how dash-figure__how">
+            <%- cms.text('impact.results.how_we_count', { tag: 'summary' }) %>
+<% if (r.definition) { -%>
+            <%- cms.text('impact.results.definition_label', { tag: 'h3' }) %>
+            <p><%= r.definition %></p>
 <% } -%>
-    </div>
-  </div>
-</section>
+<% if (r.countingRule) { -%>
+            <%- cms.text('impact.results.counting_rule_label', { tag: 'h3' }) %>
+            <p><%= r.countingRule %></p>
 <% } -%>
+            <%- cms.text(r.sourceCount === 1 ? 'impact.results.based_on_one' : 'impact.results.based_on', { tag: 'p', attrs: { class: 'as-of' }, vars: { n: r.sourceCount } }) %>
+          </details>
+<% if (locals.showSources && r.sourceHref) { -%>
+          <p class="figure__source"><%- cms.text('impact.results.source_link', { tag: 'a', attrs: { href: r.sourceHref } }) %></p>
+<% } -%>
+        </li>
+<% } -%>
+      </ul>
+<% } else { -%>
+      <%- cms.text('project.results.empty', { tag: 'p', attrs: { class: 'dash-card__empty' } }) %>
+<% } -%>
+    </section>
 
-<% if (business) { -%>
-<section class="section" aria-labelledby="project-business-heading">
-  <div class="wrap stack">
-    <%- cms.text('project.business.heading', { tag: 'h2', attrs: { id: 'project-business-heading' } }) %>
-    <h3<%- cms.source('business', business.id) %>><%= business.name %></h3>
-<% if (business.whatItDoes) { -%>
-    <p<%- cms.source('business', business.id) %>><%= business.whatItDoes %></p>
+    <section class="dash-card project-dash__progress" aria-labelledby="project-progress-heading">
+      <%- cms.text('project.progress.heading', { tag: 'h2', attrs: { id: 'project-progress-heading', class: 'dash-card__title' } }) %>
+<%# A real project whose progress rests on sample entries says so here (§2.3). -%>
+<% if (p.dataIsExample) { -%>
+      <p><%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %></p>
 <% } -%>
-    <%- include('../partials/public/data/business-figures', { business }) %>
-    <p><%- cms.text('project.business.link', { tag: 'a', attrs: { href: `/our-businesses/${business.slug}` } }) %></p>
-  </div>
-</section>
+      <%- include('../partials/public/data/progress', { progress: p.progress, id: `progress-${p.id}` }) %>
+<% if (p.nextDueText) { -%>
+      <%- cms.text('project_card.next_due', { tag: 'p', attrs: { class: 'as-of' }, vars: { month: p.nextDueText } }) %>
 <% } -%>
+<% if (p.lastUpdateText) { -%>
+      <%- cms.text('project_card.last_update', { tag: 'p', attrs: { class: 'as-of' }, vars: { date: p.lastUpdateText } }) %>
+<% } -%>
+    </section>
 
-<%# The small static map (§6.3, the canvas renderer of §7.6): the tour's basemap
-    framed on the project's public location, which is rounded to about 1 km (§2.7).
-    public/js/site/static-map.js draws it; the canvas's width and height give it its
-    shape before then, and it is decorative, because the caption under it names the
-    area in words. A project without a public location keeps the empty, hidden slot. -%>
-<% const hasMap = p.publicLat != null && p.publicLon != null; -%>
-<div class="project-map" data-project-map="<%= p.slug %>"<% if (!hasMap) { %> hidden<% } %>>
+<%# The small static map (§6.3, the canvas renderer of §7.6): the tour's basemap framed
+    on the project's public location, rounded to about 1 km (§2.7). It is decorative;
+    the line under it names the area in words. A project without a public location still
+    has the card with its area in words, since the hero no longer shows the area. -%>
+    <section class="dash-card project-dash__map" aria-labelledby="project-location-heading" data-project-map="<%= p.slug %>">
+      <%- cms.text('project.location.heading', { tag: 'h2', attrs: { id: 'project-location-heading', class: 'dash-card__title' } }) %>
+      <div class="dash-map"<%- cms.source('project', p.id) %>>
 <% if (hasMap) { -%>
-  <section class="section section--tight">
-    <div class="wrap"<%- cms.source('project', p.id) %>>
-      <canvas width="640" height="360" data-static-map data-lat="<%= p.publicLat %>" data-lon="<%= p.publicLon %>" aria-hidden="true"></canvas>
-      <p class="where"><%- include('../partials/public/tour-icon', { name: 'pin' }).trim() %><%= p.area %></p>
-    </div>
-  </section>
-  <script type="module" src="<%= asset('/js/site/static-map.js') %>"></script>
+        <canvas width="640" height="360" data-static-map data-lat="<%= p.publicLat %>" data-lon="<%= p.publicLon %>" aria-hidden="true"></canvas>
 <% } -%>
-</div>
-
-<section class="section section--tight section--sand">
-  <div class="wrap button-row">
-    <%- cms.text('project.help.label', { tag: 'a', attrs: { href: p.helpHref, class: 'button button--primary button--large' } }) %>
+        <p class="where"><%- include('../partials/public/tour-icon', { name: 'pin' }).trim() %><%= p.area %></p>
+      </div>
+    </section>
   </div>
 </section>
+<% if (hasMap) { -%>
+<script type="module" src="<%= asset('/js/site/static-map.js') %>"></script>
+<% } -%>
+<% if (photos.length > 1) { -%>
+<script type="module" src="<%= asset('/js/site/photo-slider.js') %>"></script>
+<% } -%>

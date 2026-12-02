@@ -533,8 +533,8 @@ approved update and the "has an approved entry" gate (`public_progress_pct`,
 `public_last_update_is_example`, `public_approved_report_count`): worked out as if
 entries waiting for review, and hidden example entries, did not exist (§2.2, §2.3),
 whereas §5.3's `on_schedule_pct` counts sent check-ins, which staff and the phone see.
-The P5 map uses the same columns. Recent check-ins on a project page read
-`v_checkins.public_state`. `formatFigure(value, {unit, valueType})`
+The P5 map uses the same columns. `v_checkins.public_state` is what a public
+view of check-ins would read (the project page no longer lists them, DECISIONS §49). `formatFigure(value, {unit, valueType})`
 (`src/services/metrics.js`) formats numbers. Partials: `figure` (label, number, "As of", "How we count this",
 and for signed-in staff the "Where does this number come from?" link, from
 `res.locals.showSources`), `project-card`, `progress`, `story`, `business-figures`,

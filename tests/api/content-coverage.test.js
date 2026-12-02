@@ -408,6 +408,9 @@ before(async () => {
     '/invite/:token': ['/invite/this-link-does-not-exist'],
     '/get-involved/universities/my/:token': ['/get-involved/universities/my/this-link-does-not-exist'],
     '/our-work/:pillar': ['/our-work/education', '/our-work/basic-needs', '/our-work/job-creation'],
+    // A business's page is reached from its map card (drawn by the tour's script, which
+    // the crawl doesn't run) since the project page stopped linking to it.
+    '/our-businesses/:slug': (await db('business_profiles').where({ is_published: true }).orderBy('id').pluck('slug')).slice(0, 1).map((s) => `/our-businesses/${s}`),
   };
   const found = await discoverPages({
     routes,
