@@ -10,6 +10,12 @@ import { helpersFor } from '../services/cms.js';
 import { ADMIN_SITE_ROLES, ROLE_LABELS, can } from './roles.js';
 import { ADMIN_NAV, adminHomeFor, whoCanOpen } from '../admin/nav.js';
 
+/** "the Dashboard", "Website": how the "Go to …" link names a person's admin start. */
+function homeLabel(href) {
+  const item = ADMIN_NAV.find((i) => i.href === href);
+  return item?.key === 'dashboard' ? 'the Dashboard' : (item?.label ?? 'the admin');
+}
+
 /** requireRole's roles in words for the 403 page ("Admins, Website editor accounts …"). */
 function whoHasRole(roles) {
   const list = ADMIN_SITE_ROLES.filter((r) => roles.includes(r)).map((r) => (r === 'admin' ? 'admins' : `${ROLE_LABELS[r]} accounts`));
@@ -219,15 +225,17 @@ export function errorHandler(err, req, res, next) {
         const needs = err?.needs ?? null;
         const who = needs?.capabilities?.length ? whoCanOpen(needs.capabilities) : needs?.roles?.length ? whoHasRole(needs.roles) : null;
         const home = adminHomeFor(req.user);
-        const homeItem = ADMIN_NAV.find((i) => i.href === home);
-        return res.renderPage(
-          'admin/forbidden',
-          { status, kind, title, requestId: req.id, who, home: { href: home, label: homeItem?.key === 'dashboard' ? 'the Dashboard' : (homeItem?.label ?? 'the admin') } },
-          { layout, onError: plain },
-        );
+        return res.renderPage('admin/forbidden', { status, kind, title, requestId: req.id, who, home: { href: home, label: homeLabel(home) } }, { layout, onError: plain });
       }
       // Staff inside the admin get a way back to the Dashboard, not the public Home (F-12).
-      return res.renderPage('public/error', { status, kind, title, requestId: req.id, backHref, isAdmin: layout === 'admin' }, { layout, onError: plain });
+      // adminHome: the person's own start (a Website editor's is the Website, R23), for
+      // the view's "Go to …" link (web lane: public/error.ejs reads it when it is there).
+      const adminHome = layout === 'admin' && can(req.user, 'admin.home') ? adminHomeFor(req.user) : null;
+      return res.renderPage(
+        'public/error',
+        { status, kind, title, requestId: req.id, backHref, isAdmin: layout === 'admin', adminHome: adminHome ? { href: adminHome, label: homeLabel(adminHome) } : null },
+        { layout, onError: plain },
+      );
     } catch {
       return plain();
     }

@@ -102,7 +102,9 @@ describe('what happened', () => {
     assert.match(panel.text, /data-undo-reason>Undo is not available for this change right now/);
 
     activity.setWebsiteUndoForTests({ undoInfo: () => ({ undoable: true, reason: null }), undoWebsiteChange: async () => ({ message: 'Undone: About is back to the earlier version, live now.' }) });
-    const offered = await people.editor.get(`/admin/activity/${ids.website}/panel`).expect(200);
+    const offered = await people.admin.get(`/admin/activity/${ids.website}/panel`).expect(200);
+    // A Website editor no longer opens Activity (final polish D4: activity.website is the admins').
+    await people.editor.get(`/admin/activity/${ids.website}/panel`).expect(403);
     assert.match(offered.text, new RegExp(`action="/admin/activity/${ids.website}/undo"[^>]*data-confirm=`));
     assert.match(offered.text, />Undo this change</);
 
@@ -144,7 +146,7 @@ describe('what happened', () => {
 });
 
 describe('Undo', () => {
-  test('editors may undo website changes; viewers can’t; other entries can’t be undone; CSRF holds', async () => {
+  test('admins undo website changes; Website editors and viewers can’t (final polish D4); other entries can’t be undone; CSRF holds', async () => {
     const calls = [];
     activity.setWebsiteUndoForTests({
       undoInfo: (row) => ({ undoable: row.action === 'content.publish', reason: null }),
@@ -153,15 +155,17 @@ describe('Undo', () => {
         return { message: 'Undone: the earlier version is live again.' };
       },
     });
-    const res = await people.editor.post(`/admin/activity/${ids.website}/undo`).expect(303);
+    await people.editor.post(`/admin/activity/${ids.website}/undo`).expect(403);
+    assert.equal(calls.length, 0, 'a Website editor cannot undo');
+    const res = await people.admin.post(`/admin/activity/${ids.website}/undo`).expect(303);
     assert.equal(res.headers.location, `/admin/activity?entry=${ids.website}#entry`);
-    assert.deepEqual(calls, [{ auditId: ids.website, userId: people.editor.id }]);
-    const after = await people.editor.get(`/admin/activity?entry=${ids.website}`).expect(200);
+    assert.deepEqual(calls, [{ auditId: ids.website, userId: people.admin.id }]);
+    const after = await people.admin.get(`/admin/activity?entry=${ids.website}`).expect(200);
     assert.match(after.text, /Undone: the earlier version is live again\./);
 
     await people.viewer.post(`/admin/activity/${ids.website}/undo`).expect(403);
-    await people.editor.post(`/admin/activity/${ids.crm}/undo`).expect(404);
-    await request.post(`/admin/activity/${ids.website}/undo`).set('Cookie', people.editor.cookie).type('form').send({}).expect(403);
+    await people.admin.post(`/admin/activity/${ids.crm}/undo`).expect(303);
+    await request.post(`/admin/activity/${ids.website}/undo`).set('Cookie', people.admin.cookie).type('form').send({}).expect(403);
     assert.equal(calls.length, 1);
 
     // A refusal from the service comes back as a plain message.
@@ -174,8 +178,8 @@ describe('Undo', () => {
     // The website editor's own name for it: undoChange(auditId, actor, {req}).
     const viaChange = [];
     activity.setWebsiteUndoForTests({ undoInfo: () => ({ undoable: true }), undoChange: async (auditId, actor) => (viaChange.push([auditId, actor.id]), { message: 'Undone through undoChange.' }) });
-    await people.editor.post(`/admin/activity/${ids.website}/undo`).expect(303);
-    assert.deepEqual(viaChange, [[ids.website, people.editor.id]]);
+    await people.admin.post(`/admin/activity/${ids.website}/undo`).expect(303);
+    assert.deepEqual(viaChange, [[ids.website, people.admin.id]]);
 
     // Not undoable: nothing is called.
     activity.setWebsiteUndoForTests({ undoInfo: () => ({ undoable: false, reason: 'Nothing earlier.' }), undoWebsiteChange: async () => assert.fail('must not be called') });

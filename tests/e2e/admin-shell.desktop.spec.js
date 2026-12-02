@@ -19,7 +19,8 @@ test('the sidebar, its Tab order and targets, and axe on three screens', async (
   await expect(page.locator('.side-link__label')).toHaveText(SIDEBAR);
   await expect(page.locator('[data-admin-area="dashboard"]')).toHaveAttribute('aria-current', 'page');
 
-  // Tab order: skip link, brand, the eleven items, the person, Sign out, the links.
+  // Tab order: skip link, brand, the eleven items, the links, the person, Sign out
+  // (final polish R26: View the website and Open the field app above the profile).
   await page.keyboard.press('Tab');
   await expect(page.locator('a.skip-link')).toBeFocused();
   await page.keyboard.press('Tab');
@@ -28,6 +29,10 @@ test('the sidebar, its Tab order and targets, and axe on three screens', async (
   for (const label of SIDEBAR) {
     await page.keyboard.press('Tab');
     await expect(page.locator(':focus .side-link__label')).toHaveText(label);
+  }
+  for (const label of ['View the website', 'Open the field app']) {
+    await page.keyboard.press('Tab');
+    await expect(page.locator(':focus')).toHaveText(label);
   }
   await page.keyboard.press('Tab');
   await expect(page.locator('a.side-me__who')).toBeFocused();
@@ -51,4 +56,36 @@ test('the sidebar, its Tab order and targets, and axe on three screens', async (
     await expect(page.locator('main#main h1')).toBeVisible();
     expect(await seriousViolations(page), path).toEqual([]);
   }
+});
+
+// Final polish R23 (Clint and Jaemin: "Website editor should only be able to see the
+// website tab and edit the website. All the other tabs should just be blocked out so they
+// can't click those").
+test('a Website editor: the other areas are locked and skipped by Tab, the Website works, Inquiries is 403', async ({ page }) => {
+  await signIn(page, 'editor');
+  await expect(page).toHaveURL(/\/admin\/website$/);
+  await expect(page.locator('.side-link__label')).toHaveText(SIDEBAR.map((l) => new RegExp(`^${l}`)));
+  const locked = page.locator('.side-link--locked');
+  await expect(locked).toHaveCount(8);
+  await expect(locked.first()).toContainText('not available with your role');
+  expect(await locked.evaluateAll((els) => els.every((el) => el.tagName === 'SPAN' && !el.closest('a') && el.tabIndex < 0))).toBe(true);
+
+  // Tab goes from the brand to the three open areas, then the website link, the person.
+  await page.locator('a.side-brand').focus();
+  for (const label of ['Website', 'Settings', 'Admin guide']) {
+    await page.keyboard.press('Tab');
+    await expect(page.locator(':focus .side-link__label')).toHaveText(label);
+  }
+  await page.keyboard.press('Tab');
+  await expect(page.locator(':focus')).toHaveText('View the website');
+  await expect(page.locator('a.side-brand')).toHaveAttribute('href', '/admin/website');
+  expect(await seriousViolations(page)).toEqual([]);
+
+  // The Website works: its page list answers.
+  await expect(page.locator('main#main h1')).toHaveText('Website');
+  const res = await page.goto('/admin/inquiries');
+  expect(res.status()).toBe(403);
+  await expect(page.locator('main#main')).toContainText('Admins and View only accounts can open this page.');
+  await expect(page.getByRole('link', { name: 'Go to Website' })).toHaveAttribute('href', '/admin/website');
+  expect(await seriousViolations(page)).toEqual([]);
 });

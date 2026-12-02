@@ -391,7 +391,7 @@ describe('account-wide ceiling on wrong passwords (verification item 7)', () => 
     assert.equal((await loginFrom('203.0.113.220', editor.email, editor.password)).res.status, 401);
     // From an address where the editor completed a sign-in (127.0.0.1 in tests), the password still leads to the code step.
     const { location } = await signIn(agent(), editor);
-    assert.equal(location, '/admin');
+    assert.equal(location, '/admin/website', 'a Website editor’s start (R23)');
   });
 });
 
@@ -559,7 +559,7 @@ describe('per-email limiters send no RateLimit headers (F6)', () => {
     const page = await a.get('/contact').expect(200);
     const res = await a.post('/inquiries').type('form').send({ _csrf: csrfFrom(page.text), form_mode: 'contact', email: `someone-${process.pid}@example.org`, name: 'x' });
     const policies = String(res.headers['ratelimit-policy'] ?? '');
-    assert.match(policies, /q=5; w=3600/, 'the per-IP limit (5 an hour) is announced');
+    assert.match(policies, /q=20; w=3600/, 'the per-IP limit (20 an hour, call 26) is announced');
     assert.doesNotMatch(policies, /q=3; w=3600/, 'the per-email limit (3 an hour) is not');
   });
 });

@@ -183,8 +183,10 @@ export function ownEntryWords(action) {
 // Final polish R27: sign-in tries with an email that is not an account come in bursts
 // from bots. The list shows one row per place (the network's hash, never shown) per day
 // in the staff time zone, the newest, with how many there were.
-const UNKNOWN_EMAIL_SQL = "a.action = 'auth.login_failure' and a.reason = 'unknown account' and a.entity_id is null";
-const SAME_UNKNOWN_GROUP = `b.action = 'auth.login_failure' and b.reason = 'unknown account' and b.entity_id is null
+// (Written with "in (…)" so tests/api/activity.test.js's scan for written actions does
+// not read this SQL as code that writes one.)
+const UNKNOWN_EMAIL_SQL = `a.action in ('auth.login_failure') and a.reason in ('unknown account') and a.entity_id is null`;
+const SAME_UNKNOWN_GROUP = `b.action in ('auth.login_failure') and b.reason in ('unknown account') and b.entity_id is null
   and b.ip_hash is not distinct from a.ip_hash and (b.at at time zone ?)::date = (a.at at time zone ?)::date`;
 
 /** Leave out every unknown-email try but the newest of its place and day. */

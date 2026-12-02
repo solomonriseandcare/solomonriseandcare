@@ -301,7 +301,7 @@ describe('(b) admins see everything; editors only website changes; viewers nothi
     await people.adminField.get('/admin/activity').expect(200);
   });
 
-  test('a viewer is refused; an editor sees website changes only', async () => {
+  test('a viewer and a Website editor are refused (final polish D4: activity.website is the admins’)', async () => {
     for (const url of ['/admin/activity', `/admin/activity/${ids.status}`, '/admin/activity?what=area:crm']) {
       const res = await people.viewer.get(url).expect(403);
       assert.doesNotMatch(res.text, /data-activity-id=/, url);
@@ -315,18 +315,10 @@ describe('(b) admins see everything; editors only website changes; viewers nothi
 
     await audit(reqAs(people.admin.id), { action: 'content.publish', entityType: 'content_block', entityId: 999999, before: { versionId: 1, textValue: 'Old words' }, after: { versionId: 2, textValue: 'New words' } });
     const website = await lastId();
-    for (const url of ['/admin/activity', '/admin/activity?what=area:crm', '/admin/activity?group=team']) {
-      const res = await people.editor.get(url).expect(200);
-      const shown = shownIds(res.text);
-      assert.ok(shown.includes(website), `${url} shows the website change`);
-      for (const id of ids.mine) assert.ok(!shown.includes(id), `${url} hides entry ${id}`);
-      assert.doesNotMatch(res.text, /Gone Person|Fixing a typo|More filters/);
-      assert.match(res.text, /Website changes/);
+    for (const url of ['/admin/activity', '/admin/activity?what=area:crm', '/admin/activity?group=team', `/admin/activity/${website}`, `/admin/activity/${website}/panel`, `/admin/activity/${ids.status}`]) {
+      const res = await people.editor.get(url).expect(403);
+      assert.doesNotMatch(res.text, /data-activity-id=|Old words|New words|Gone Person|Fixing a typo/, url);
     }
-    await people.editor.get(`/admin/activity/${website}`).expect(200);
-    await people.editor.get(`/admin/activity/${website}/panel`).expect(200);
-    await people.editor.get(`/admin/activity/${ids.status}`).expect(404);
-    await people.editor.get(`/admin/activity/${ids.status}/panel`).expect(404);
   });
 
   test('a field-only account is stopped at the /admin gate', async () => {
