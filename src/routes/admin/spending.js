@@ -16,7 +16,7 @@ import { audit } from '../../services/audit.js';
 import { costPage, checkNow, refreshAwsCosts, COST_CATEGORIES } from '../../services/costs.js';
 import { dailyViews, topPages, pageViewDay, addDays, firstCountedDay } from '../../services/pageViews.js';
 import { crmClock } from '../../services/crm.js';
-import { columnChart, barList, money, dayLabel } from '../../admin/charts.js';
+import { columnChart, barList, money, moneyTick, dayLabel } from '../../admin/charts.js';
 
 const router = Router();
 const canView = requireCan('spending.view');
@@ -53,6 +53,7 @@ router.get('/spending', canView, async (req, res) => {
     tipLabels: costs.months.map((m) => m.longLabel),
     series: [{ key: 'cost', label: 'Cost', values: costs.months.map((m) => m.amount), className: 'chart__s1' }],
     valueFormat: money,
+    tickFormat: moneyTick,
     firstHead: 'Month',
     labelEvery: 1,
   });

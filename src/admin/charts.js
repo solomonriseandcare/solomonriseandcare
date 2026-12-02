@@ -15,6 +15,9 @@ const fmtInt = (n) => Math.round(Number(n) || 0).toLocaleString('en-US');
 /** Dollars, "$48.20". */
 export const money = (n) => Number(n || 0).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 
+/** Dollars for an axis: no cents on whole amounts ("$100", "$2.50"), so labels stay short. */
+export const moneyTick = (n) => money(n).replace(/\.00$/, '');
+
 /**
  * The smallest of 1, 2, 2.5, 5 × 10^k at or above n (0 → 1): a round top for an axis.
  * @param {number} n
@@ -61,7 +64,9 @@ const GAP = 2; // the surface gap between stacked segments
  * A vertical column chart: one series, stacked series, or grouped series.
  * @param {{ id: string, title: string, labels: string[], series: Array<{ key: string, label: string, values: number[], className?: string }>,
  *   mode?: 'single'|'stacked'|'grouped', width?: number, height?: number, valueFormat?: (n:number)=>string,
- *   unitWord?: string, firstHead?: string, labelEvery?: number, tipLabels?: string[], prep?: string }} opts
+ *   unitWord?: string, firstHead?: string, labelEvery?: number, tipLabels?: string[], prep?: string,
+ *   tickFormat?: (n:number)=>string }} opts
+ *   `tickFormat` (optional) writes the y-axis labels, e.g. whole dollars without cents.
  *   `prep` joins a value to its period in the summary: 'in' (a week, a month) or 'on' (a day).
  *   `labels` are the short x-axis labels; `tipLabels` (optional) the longer names used in
  *   the tooltips, the summary and the table ("Week of Nov 3").
@@ -80,6 +85,7 @@ export function columnChart({
   labelEvery,
   tipLabels,
   prep = 'in',
+  tickFormat,
 }) {
   const kind = mode ?? (series.length > 1 ? 'stacked' : 'single');
   const n = labels.length;
@@ -140,7 +146,7 @@ export function columnChart({
   });
 
   // A half-way tick of 2.5 must not read "3": whole-number formats keep one decimal there.
-  const tickText = (v) => (valueFormat === fmtInt && !Number.isInteger(v) ? v.toLocaleString('en-US', { maximumFractionDigits: 1 }) : valueFormat(v));
+  const tickText = tickFormat ?? ((v) => (valueFormat === fmtInt && !Number.isInteger(v) ? v.toLocaleString('en-US', { maximumFractionDigits: 1 }) : valueFormat(v)));
   const yTicks = [0, max / 2, max].map((v) => ({ y: r2(base - (v / max) * plot.h), label: tickText(v) }));
 
   let summary;

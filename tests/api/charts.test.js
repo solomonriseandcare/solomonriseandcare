@@ -4,7 +4,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { niceMax, barPath, columnChart, barList, money, SERIES_CLASSES, dayLabel, monthLabel } from '../../src/admin/charts.js';
+import { niceMax, barPath, columnChart, barList, money, moneyTick, SERIES_CLASSES, dayLabel, monthLabel } from '../../src/admin/charts.js';
 
 describe('niceMax', () => {
   test('rounds up to 1, 2, 2.5 or 5 × 10^k', () => {
@@ -114,6 +114,11 @@ describe('barList and formatters', () => {
   });
   test('money, day and month labels', () => {
     assert.equal(money(48.2), '$48.20');
+    assert.equal(moneyTick(100), '$100');
+    assert.equal(moneyTick(2.5), '$2.50');
+    const c = columnChart({ id: 'c', title: 'Cost', labels: ['Jul', 'Aug'], series: [{ key: 'c', label: 'Cost', values: [55.5, 41.6] }], valueFormat: money, tickFormat: moneyTick });
+    assert.deepEqual(c.yTicks.map((t) => t.label), ['$0', '$50', '$100']);
+    assert.equal(c.table.rows[0][1], '$55.50', 'the table keeps the cents');
     assert.equal(dayLabel('2026-11-28'), 'Nov 28');
     assert.equal(monthLabel('2026-12-01'), 'Dec');
     assert.equal(monthLabel('2025-12-01', true), 'Dec 2025');
