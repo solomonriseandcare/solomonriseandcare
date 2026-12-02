@@ -407,11 +407,11 @@ async function readSnapshot() {
     .join('content_lists as l', 'l.id', 'i.list_id')
     .whereNot('i.status', 'removed')
     .orderBy([{ column: 'l.key' }, { column: 'i.sort_order' }, { column: 'i.id' }])
-    .select('l.key as listKey', 'i.id', 'i.status', 'i.sort_order as sortOrder');
+    .select('l.key as listKey', 'i.id', 'i.status', 'i.sort_order as sortOrder', 'i.pending_remove as pendingRemove', 'i.pending_sort_order as pendingSortOrder');
   const lists = new Map();
   for (const it of items) {
     if (!lists.has(it.listKey)) lists.set(it.listKey, []);
-    lists.get(it.listKey).push({ id: it.id, status: it.status, sortOrder: it.sortOrder });
+    lists.get(it.listKey).push({ id: it.id, status: it.status, sortOrder: it.sortOrder, pendingRemove: Boolean(it.pendingRemove), pendingSortOrder: it.pendingSortOrder ?? null });
   }
 
   // Pictures with their own framing (DECISIONS §62, Photos & files): only the framed
@@ -850,8 +850,18 @@ export function helpersFor(req) {
     list(key) {
       const decl = LISTS_BY_KEY.get(key);
       if (!decl) throw new Error(`CMS list "${key}" is not declared in src/content/pages/*.js`);
-      return (snap.lists.get(key) ?? [])
-        .filter((i) => i.status === 'published' || (showDrafts && i.status === 'draft'))
+      // Staged list changes (DECISIONS "Website editor"): in edit and preview, an item
+      // waiting to be removed is already gone and a new order already applies, so the
+      // page looks as it will once published; visitors see the live list until then.
+      let rows = (snap.lists.get(key) ?? []).filter((i) => i.status === 'published' || (showDrafts && i.status === 'draft'));
+      if (showDrafts) {
+        rows = rows.filter((i) => !i.pendingRemove);
+        if (rows.some((i) => i.pendingSortOrder != null)) {
+          rows = [...rows].sort((a, b) => (a.pendingSortOrder ?? a.sortOrder) - (b.pendingSortOrder ?? b.sortOrder) || a.id - b.id);
+        }
+        if ((snap.lists.get(key) ?? []).some((i) => i.pendingRemove || i.pendingSortOrder != null)) draftsShown += 1;
+      }
+      return rows
         .map((i) => {
           const itemKey = `${key}.${i.id}`;
           const fields = {};

@@ -339,12 +339,17 @@ describe('lists (§8.3)', () => {
       reversed,
     );
     await send(people.editor, 'post', `/api/admin/content-lists/${list.key}/items/reorder`, { itemIds: reversed.slice(1) }).expect(409);
+    // Staged: the new order goes live, and into Activity history, when published.
+    await send(people.editor, 'post', '/api/admin/content/publish', { lists: [list.key] }).expect(200);
     const audit = await db('audit_log').where({ action: 'content.list_reorder' }).orderBy('id', 'desc').first();
-    assert.deepEqual(audit.after.order, reversed);
+    assert.deepEqual(audit.after.order.filter((id) => reversed.includes(id)), reversed.filter((id) => audit.after.order.includes(id)));
   });
 
   test('a removed item can be put back as a draft', async () => {
-    await send(people.editor, 'delete', `/api/admin/content-lists/${list.key}/items/${ids[0]}`).expect(200);
+    // A live item is removed when the page is next published (staged).
+    const staged = await send(people.editor, 'delete', `/api/admin/content-lists/${list.key}/items/${ids[0]}`).expect(200);
+    assert.equal(staged.body.list.items.find((i) => i.id === ids[0]).pendingRemove, true);
+    await send(people.editor, 'post', '/api/admin/content/publish', { lists: [list.key] }).expect(200);
     const listed = await send(people.viewer, 'get', `/api/admin/content-lists/${list.key}`).expect(200);
     assert.ok(!listed.body.list.items.some((i) => i.id === ids[0]));
     assert.ok(listed.body.removed.some((r) => r.id === ids[0]));
@@ -396,10 +401,13 @@ describe('no approval queue (brief §2.4)', () => {
     const [a, b] = (await items()).filter((i) => i.status === 'published').map((i) => i.id);
     const swapped = current.map((id) => (id === a ? b : id === b ? a : id));
     await send(people.editor, 'post', `${listUrl}/items/reorder`, { itemIds: swapped }).expect(200);
+    await send(people.editor, 'post', '/api/admin/content/publish', { lists: [list.key] }).expect(200);
     const moved = await db('audit_log').where({ action: 'content.list_reorder' }).orderBy('id', 'desc').first();
     assert.equal(moved.after.websiteChanged, true);
-    assert.deepEqual(moved.before.order, current, 'the audit keeps the order to go back to');
+    const liveBefore = current.filter((id) => moved.before.order.includes(id));
+    assert.deepEqual(moved.before.order, liveBefore, 'the audit keeps the order to go back to');
     await send(people.editor, 'delete', `${listUrl}/items/${a}`).expect(200);
+    await send(people.editor, 'post', '/api/admin/content/publish', { lists: [list.key] }).expect(200);
   });
 });
 

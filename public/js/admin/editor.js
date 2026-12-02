@@ -1126,8 +1126,10 @@ class ListEditor {
   // is a publish: while approval is required an editor may only move new items, and
   // the server refuses the rest. The controls follow the same rule so nobody is offered
   // a move that would be refused.
+  // Lists are staged (DECISIONS "Website editor"): a new order or a removal waits for
+  // Publish like any change, so anyone who edits may move items.
   get orderLocked() {
-    return !DATA.canPublish;
+    return false;
   }
 
   /** Would this order change what visitors see? (Only published items are shown.) */
@@ -1153,6 +1155,14 @@ class ListEditor {
       !this.readOnly && this.orderLocked && liveCount > 1
         ? h('p', { class: 'notice notice--warning', text: 'Only people who can publish change the order of items that are on the website. You can still move new items.' })
         : null,
+      l.orderPending
+        ? h(
+            'p',
+            { class: 'notice notice--warning list-editor__pending' },
+            'New order, not published yet. ',
+            this.readOnly ? null : h('button', { type: 'button', class: 'button button--link', 'data-list-order-discard': '', text: 'Put the old order back', onclick: () => this.discardOrder() }),
+          )
+        : null,
       this.itemsEl,
       this.readOnly
         ? null
@@ -1160,7 +1170,7 @@ class ListEditor {
             'div',
             { class: 'button-row' },
             h('button', { type: 'button', class: 'button button--primary', text: 'Add an item', disabled: Boolean(full), onclick: () => this.add() }),
-            canUndo ? h('button', { type: 'button', class: 'button', 'data-list-undo': '', text: 'Undo the new order', onclick: () => this.undoMove() }) : null,
+            canUndo && !l.orderPending ? h('button', { type: 'button', class: 'button', 'data-list-undo': '', text: 'Undo the new order', onclick: () => this.undoMove() }) : null,
             full ? h('span', { class: 'field__help', text: `This list is full (${l.maxItems} items).` }) : null,
           ),
       this.removed?.length && !this.readOnly ? this.removedSection() : null,
@@ -1190,8 +1200,9 @@ class ListEditor {
         'div',
         { class: 'list-editor__row' },
         this.readOnly ? null : h('span', { class: 'list-editor__handle', 'aria-hidden': 'true', title: 'Drag to move', draggable: 'true', text: '⋮⋮' }),
-        h('span', { class: 'list-editor__title', text: title }),
+        h('span', { class: `list-editor__title${item.pendingRemove ? ' list-editor__title--removing' : ''}`, text: title }),
         item.isDraft ? h('span', { class: 'badge badge--waiting', text: 'New, not published' }) : null,
+        item.pendingRemove ? h('span', { class: 'badge badge--waiting', text: 'Will be removed when you publish' }) : null,
         h(
           'span',
           { class: 'button-row list-editor__buttons' },
@@ -1201,7 +1212,9 @@ class ListEditor {
             : [
                 h('button', { type: 'button', class: 'button', disabled: index === 0 || lockedWith(l.items[index - 1]), 'data-item-up': item.id, onclick: () => this.move(item.id, -1) }, 'Move up', h('span', { class: 'visually-hidden', text: `: ${title}` })),
                 h('button', { type: 'button', class: 'button', disabled: index === l.items.length - 1 || lockedWith(l.items[index + 1]), 'data-item-down': item.id, onclick: () => this.move(item.id, 1) }, 'Move down', h('span', { class: 'visually-hidden', text: `: ${title}` })),
-                h('button', { type: 'button', class: 'button button--danger', onclick: () => this.remove(item, title) }, 'Remove', h('span', { class: 'visually-hidden', text: `: ${title}` })),
+                item.pendingRemove
+                  ? h('button', { type: 'button', class: 'button', 'data-item-keep': item.id, onclick: () => this.keep(item, title) }, 'Keep it', h('span', { class: 'visually-hidden', text: `: ${title}` }))
+                  : h('button', { type: 'button', class: 'button button--danger', onclick: () => this.remove(item, title) }, 'Remove', h('span', { class: 'visually-hidden', text: `: ${title}` })),
               ],
         ),
       ),
@@ -1284,7 +1297,7 @@ class ListEditor {
       const item = list.items.find((i) => i.id === Number(movedId));
       if (undo) this.announce.textContent = 'The earlier order is back.';
       else this.announce.textContent = item ? `Moved “${this.titleOf(item)}” to position ${pos} of ${ids.length}.` : 'Order saved.';
-      toast(`${undo ? 'Earlier order put back.' : 'New order saved.'}${live ? ' The website shows it now.' : ''}`);
+      toast(`${undo ? 'Earlier order put back.' : 'New order saved.'}${live ? ' It goes live when you publish.' : ''}`);
       this.opts.onChange?.();
     } catch (err) {
       toast(err.message, { type: 'error' });
@@ -1329,7 +1342,7 @@ class ListEditor {
       title: 'Remove this item?',
       message: item.isDraft
         ? `Remove “${title}” from the list? It was never published. You can put it back later.`
-        : `Remove “${title}” from the list? It disappears from the website now. You can put it back later.`,
+        : `Remove “${title}” from the list? It leaves the website when you publish. Until then you can keep it.`,
       confirmLabel: 'Remove',
     });
     if (!ok) return;
@@ -1340,7 +1353,32 @@ class ListEditor {
       this.undoOrder = null;
       this.open.delete(item.id);
       await this.load('.editor-block__title');
-      toast(item.isDraft ? 'Item removed.' : 'Item removed from the website.');
+      toast(item.isDraft ? 'Item removed.' : 'Item will be removed when you publish.');
+      this.opts.onChange?.();
+    } catch (err) {
+      toast(err.message, { type: 'error' });
+    }
+  }
+
+  async keep(item, title) {
+    try {
+      const { list } = await write(this.host, `${LISTS_API}/${enc(this.key)}/items/${item.id}/keep`, { method: 'POST', body: {} });
+      this.list = list;
+      this.render(`[data-item-edit="${item.id}"]`);
+      this.announce.textContent = `“${title}” stays in the list.`;
+      this.opts.onChange?.();
+    } catch (err) {
+      toast(err.message, { type: 'error' });
+    }
+  }
+
+  async discardOrder() {
+    try {
+      const { list } = await write(this.host, `${LISTS_API}/${enc(this.key)}/order/discard`, { method: 'POST', body: {} });
+      this.list = list;
+      this.undoOrder = null;
+      this.render('.editor-block__title');
+      this.announce.textContent = 'The order on the website is back.';
       this.opts.onChange?.();
     } catch (err) {
       toast(err.message, { type: 'error' });

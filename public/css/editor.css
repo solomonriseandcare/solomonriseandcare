@@ -1521,3 +1521,9 @@ html.cms-chrome-only main#main {
   font-size: 0.875rem;
   font-weight: 700;
 }
+.list-editor__title--removing {
+  text-decoration: line-through;
+}
+.list-editor__pending {
+  margin: 0.5rem 0;
+}

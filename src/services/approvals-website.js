@@ -611,8 +611,8 @@ async function listsWithItems(conn, decls) {
       decls.map((d) => d.key),
     )
     .whereNot('i.status', 'removed')
-    .orderBy([{ column: 'i.sort_order' }, { column: 'i.id' }])
-    .select('l.key as list_key', 'i.id', 'i.status', 'i.sort_order', 'i.updated_at');
+    .orderByRaw('coalesce(i.pending_sort_order, i.sort_order), i.id')
+    .select('l.key as list_key', 'i.id', 'i.status', 'i.sort_order', 'i.updated_at', 'i.pending_remove', 'i.pending_sort_order');
   const fieldKeys = items.flatMap((it) => LISTS_BY_KEY.get(it.list_key).fields.map((f) => `${it.list_key}.${it.id}.${f.name}`));
   const rows = fieldKeys.length ? await selectBlocks(conn).whereIn('b.key', fieldKeys) : [];
   const media = await mediaInfo(conn, rows);
@@ -636,6 +636,8 @@ async function listsWithItems(conn, decls) {
     emptyKey: d.emptyKey,
     fields: d.fields.map((f) => ({ name: f.name, label: f.label, type: f.type, maxLength: f.maxLength, required: f.required, help: f.help })),
     removedCount: removedBy.get(d.key) ?? 0,
+    // A new order waiting for Publish (DECISIONS "Website editor": lists are staged).
+    orderPending: items.some((it) => it.list_key === d.key && it.pending_sort_order != null),
     items: items
       .filter((it) => it.list_key === d.key)
       .map((it) => ({
@@ -643,6 +645,7 @@ async function listsWithItems(conn, decls) {
         key: `${d.key}.${it.id}`,
         status: it.status,
         isDraft: it.status === 'draft',
+        pendingRemove: Boolean(it.pending_remove),
         fields: Object.fromEntries(d.fields.map((f) => [f.name, blocks.get(`${d.key}.${it.id}.${f.name}`) ?? null])),
       })),
   }));
@@ -913,7 +916,36 @@ async function collectTargets(conn, target, { requestedOnly = false } = {}) {
   }
   const media = await mediaInfo(conn, blocks);
   const usable = new Set([...media.values()].filter((m) => m.usable).map((m) => m.id));
-  return { rows: blocks.sort((a, b) => a.id - b.id), items, media, usable };
+  // Staged list changes of the chosen lists (and of lists whose item fields are named):
+  // live items waiting to be removed, and a new order.
+  const opLists = new Set([...listKeys, ...[...wanted].map(itemKeyParts).filter(Boolean).map((p) => p.listKey)]);
+  const removals = [];
+  const orders = [];
+  if (!requestedOnly && opLists.size) {
+    const rowsOf = await conn('content_list_items as i')
+      .join('content_lists as l', 'l.id', 'i.list_id')
+      .whereIn('l.key', [...opLists])
+      .whereNot('i.status', 'removed')
+      .select('i.id', 'i.status', 'i.sort_order', 'i.pending_remove', 'i.pending_sort_order', 'l.id as list_id', 'l.key as list_key');
+    for (const key of opLists) {
+      if (!LISTS_BY_KEY.has(key)) continue;
+      const of = rowsOf.filter((r) => r.list_key === key);
+      const titleField = LISTS_BY_KEY.get(key).fields.find((f) => f.type === 'text');
+      for (const r of of) {
+        if (r.status !== 'published' || !r.pending_remove) continue;
+        const t = titleField
+          ? await conn('content_blocks as b').join('content_versions as v', 'v.id', 'b.published_version_id').where('b.key', `${key}.${r.id}.${titleField.name}`).first('v.text_value')
+          : null;
+        removals.push({ id: r.id, list_key: key, title: t?.text_value || 'an item' });
+      }
+      if (of.some((r) => r.pending_sort_order != null)) {
+        const live = of.filter((r) => r.status === 'published' && !r.pending_remove);
+        const by = (k) => [...live].sort((a, b) => (a[k] ?? a.sort_order) - (b[k] ?? b.sort_order) || a.id - b.id).map((r) => r.id);
+        orders.push({ list_id: of[0].list_id, list_key: key, changes: by('sort_order').join() !== by('pending_sort_order').join(), before: by('sort_order'), after: by('pending_sort_order') });
+      }
+    }
+  }
+  return { rows: blocks.sort((a, b) => a.id - b.id), items, media, usable, removals, orders };
 }
 
 /**
@@ -1056,6 +1088,15 @@ function describeTargets(targets, known) {
       after: titleRow ? excerpt('text', { textValue: fieldsOfDraft(titleRow).textValue }) : '',
     });
   }
+  for (const r of targets.removals ?? []) {
+    const decl = LISTS_BY_KEY.get(r.list_key);
+    changes.push({ key: `${r.list_key}.${r.id}`, kind: 'remove_item', label: `Remove “${r.title}”`, page: decl.page, section: decl.label, before: '', after: '' });
+  }
+  for (const o of targets.orders ?? []) {
+    if (!o.changes) continue;
+    const decl = LISTS_BY_KEY.get(o.list_key);
+    changes.push({ key: o.list_key, kind: 'new_order', label: 'New order', page: decl.page, section: decl.label, before: '', after: '' });
+  }
   const pages = [...new Set(changes.map((c) => c.page))];
   return { count: changes.length, pages, changes, problems, warnings };
 }
@@ -1096,6 +1137,26 @@ async function applyPublish(trx, targets, { req, user }) {
       await audit(
         auditRequest(req, user),
         { action: 'content.list_item_publish', entityType: 'content_list_item', entityId: it.id, before: { status: 'draft' }, after: { status: 'published', list: it.list_key } },
+        trx,
+      );
+    }
+  }
+  for (const r of targets.removals ?? []) {
+    const [gone] = await trx('content_list_items').where({ id: r.id, status: 'published', pending_remove: true }).update({ status: 'removed', pending_remove: false }).returning('id');
+    if (gone) {
+      await audit(
+        auditRequest(req, user),
+        { action: 'content.list_item_remove', entityType: 'content_list_item', entityId: r.id, before: { status: 'published' }, after: { status: 'removed', list: r.list_key } },
+        trx,
+      );
+    }
+  }
+  for (const o of targets.orders ?? []) {
+    await trx('content_list_items').where({ list_id: o.list_id }).whereNotNull('pending_sort_order').update({ sort_order: trx.raw('pending_sort_order'), pending_sort_order: null });
+    if (o.changes) {
+      await audit(
+        auditRequest(req, user),
+        { action: 'content.list_reorder', entityType: 'content_list', entityId: o.list_id, before: { order: o.before }, after: { order: o.after, list: o.list_key, websiteChanged: true } },
         trx,
       );
     }
@@ -1329,44 +1390,70 @@ export async function updateItem(listKey, itemId, fields, { req, user } = {}) {
 }
 
 /**
- * New order for a list (drag, or Move up / Move down). The order has no draft of its
- * own in the schema (content_list_items.sort_order), so it applies at once; it changes
- * no words or pictures, and the audit keeps the order before and after (the editor
- * offers "Undo the new order" from it, §8.7).
- *
- * Applying at once is a publish whenever the items visitors see change places, so that
- * case follows removeItem's rule: it needs website.publish, and while approval is
- * required only an admin may do it (§4 note 1, §8.5). Moving new (draft) items around,
- * or a draft past a live one, leaves the website as it is and stays open to editors.
+ * New order for a list (drag, or Move up / Move down). Staged (DECISIONS "Website
+ * editor": edits are drafts): when the items visitors see keep their relative order
+ * (only new items moved), the order applies at once and nothing changes publicly;
+ * otherwise every item's new place waits in pending_sort_order until Publish, which
+ * applies it and records it in Activity history (content.list_reorder).
  */
 export async function reorderItems(listKey, itemIds, { req, user } = {}) {
   listDecl(listKey);
   const ids = z.array(itemIdSchema).min(1).max(500).parse(itemIds);
   const actor = user ?? req?.user;
-  const liveChanged = await db.transaction(async (trx) => {
+  await db.transaction(async (trx) => {
     const list = await trx('content_lists').where({ key: listKey }).forUpdate().first('id');
     if (!list) throw new HttpError(404, 'not_found', 'That list is not on the website any more. Reload the page.');
-    const rows = await trx('content_list_items').where({ list_id: list.id }).whereNot('status', 'removed').orderBy(['sort_order', 'id']).select('id', 'status');
-    const current = rows.map((r) => r.id);
+    const rows = await trx('content_list_items').where({ list_id: list.id }).whereNot('status', 'removed').select('id', 'status', 'sort_order', 'pending_remove', 'pending_sort_order');
+    const current = [...rows].sort((a, b) => (a.pending_sort_order ?? a.sort_order) - (b.pending_sort_order ?? b.sort_order) || a.id - b.id).map((r) => r.id);
     const same = current.length === ids.length && new Set(ids).size === ids.length && ids.every((id) => current.includes(id));
     if (!same) throw new HttpError(409, 'stale_update', 'This list changed while you were working. Reload the page to see it.');
     const live = new Set(rows.filter((r) => r.status === 'published').map((r) => r.id));
-    const changesWebsite = current.filter((id) => live.has(id)).join() !== ids.filter((id) => live.has(id)).join();
+    const liveNow = [...rows].filter((r) => live.has(r.id)).sort((a, b) => a.sort_order - b.sort_order || a.id - b.id).map((r) => r.id);
+    const changesWebsite = liveNow.join() !== ids.filter((id) => live.has(id)).join();
     if (changesWebsite) {
-      if (!can(actor, 'website.publish')) throw new HttpError(403, 'forbidden', 'You do not have permission to change what is on the website.');
-      if (await mustSendForApproval(actor)) {
-        throw new HttpError(403, 'approval_required', 'While approval is required, an admin changes the order of items that are on the website. Ask an admin to change the order.');
-      }
+      for (const [i, id] of ids.entries()) await trx('content_list_items').where({ id }).update({ pending_sort_order: i + 1 });
+    } else {
+      for (const [i, id] of ids.entries()) await trx('content_list_items').where({ id }).update({ sort_order: i + 1, pending_sort_order: null });
+      await audit(
+        auditRequest(req, actor),
+        { action: 'content.list_reorder', entityType: 'content_list', entityId: list.id, before: { order: current }, after: { order: ids, list: listKey, websiteChanged: false } },
+        trx,
+      );
     }
-    for (const [i, id] of ids.entries()) await trx('content_list_items').where({ id }).update({ sort_order: i + 1 });
-    await audit(
-      auditRequest(req, actor),
-      { action: 'content.list_reorder', entityType: 'content_list', entityId: list.id, before: { order: current }, after: { order: ids, list: listKey, websiteChanged: changesWebsite } },
-      trx,
-    );
-    return changesWebsite;
   });
-  if (liveChanged) clearCache();
+  return getList(listKey);
+}
+
+/** "Put the old order back": forget a new order that is waiting for Publish. */
+export async function discardListOrder(listKey, { req, user } = {}) {
+  listDecl(listKey);
+  await db('content_list_items as i')
+    .whereIn('i.list_id', db('content_lists').where({ key: listKey }).select('id'))
+    .whereNotNull('i.pending_sort_order')
+    .update({ pending_sort_order: null });
+  return getList(listKey);
+}
+
+/**
+ * "Remove" in the Website editor (staged): a new item that was never published leaves
+ * at once (it can be put back); an item on the website is marked to be removed when
+ * the page is next published, and stays on the website until then.
+ */
+export async function stageItemRemoval(listKey, itemId, { req, user } = {}) {
+  listDecl(listKey);
+  const item = await db.transaction(async (trx) => lockItem(trx, listKey, itemId));
+  if (item.status === 'published') {
+    await db('content_list_items').where({ id: item.id }).update({ pending_remove: true });
+    return getList(listKey);
+  }
+  return removeItem(listKey, itemId, { req, user });
+}
+
+/** "Keep it": an item marked for removal stays. */
+export async function keepItem(listKey, itemId) {
+  listDecl(listKey);
+  const item = await db.transaction(async (trx) => lockItem(trx, listKey, itemId));
+  await db('content_list_items').where({ id: item.id }).update({ pending_remove: false });
   return getList(listKey);
 }
 
@@ -1387,7 +1474,7 @@ export async function removeItem(listKey, itemId, { req, user } = {}) {
         throw new HttpError(403, 'approval_required', 'While approval is required, an admin removes items that are on the website. Ask an admin to remove it.');
       }
     }
-    await trx('content_list_items').where({ id: item.id }).update({ status: 'removed' });
+    await trx('content_list_items').where({ id: item.id }).update({ status: 'removed', pending_remove: false });
     await trx('content_blocks')
       .whereIn(
         'key',

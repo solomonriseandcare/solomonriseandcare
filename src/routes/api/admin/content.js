@@ -22,7 +22,9 @@
 //   POST   /content-lists/:key/items         add an item (a draft)
 //   PATCH  /content-lists/:key/items/:id     edit an item's fields
 //   POST   /content-lists/:key/items/reorder {itemIds}
-//   DELETE /content-lists/:key/items/:id     remove (can be put back)
+//   DELETE /content-lists/:key/items/:id     remove: a live item when published (can be put back)
+//   POST   /content-lists/:key/items/:id/keep   keep an item marked for removal
+//   POST   /content-lists/:key/order/discard    put the live order back
 //   POST   /content-lists/:key/items/:id/restore
 
 import { Router } from 'express';
@@ -44,8 +46,10 @@ import {
   publishChanges,
   publishSummary,
   removedItems,
-  removeItem,
   reorderItems,
+  discardListOrder,
+  keepItem,
+  stageItemRemoval,
   restoreBlock,
   restoreItem,
   saveBlock,
@@ -173,8 +177,18 @@ router.patch('/content-lists/:key/items/:id', canEdit, async (req, res) => {
   res.json({ list: await updateItem(listKey.parse(req.params.key), req.params.id, fields, { req }) });
 });
 
+// Staged (DECISIONS "Website editor"): a live item is removed when the page is next
+// published; a new item that was never published leaves at once.
 router.delete('/content-lists/:key/items/:id', canEdit, async (req, res) => {
-  res.json({ list: await removeItem(listKey.parse(req.params.key), req.params.id, { req }) });
+  res.json({ list: await stageItemRemoval(listKey.parse(req.params.key), req.params.id, { req }) });
+});
+
+router.post('/content-lists/:key/items/:id/keep', canEdit, async (req, res) => {
+  res.json({ list: await keepItem(listKey.parse(req.params.key), req.params.id, { req }) });
+});
+
+router.post('/content-lists/:key/order/discard', canEdit, async (req, res) => {
+  res.json({ list: await discardListOrder(listKey.parse(req.params.key), { req }) });
 });
 
 router.post('/content-lists/:key/items/:id/restore', canEdit, async (req, res) => {

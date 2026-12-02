@@ -98,6 +98,7 @@ describe('undo list and document changes', () => {
     const list = await website.getList('donate.ways.items');
     const ids = list.items.map((i) => i.id);
     await website.reorderItems('donate.ways.items', [...ids].reverse(), { user: users.editor });
+    await website.publishChanges({ lists: ['donate.ways.items'] }, { user: users.editor });
     const reorder = await lastAudit('content.list_reorder');
     await undoWebsiteChange(reorder.id, { user: users.editor });
     assert.deepEqual((await website.getList('donate.ways.items')).items.map((i) => i.id), ids);

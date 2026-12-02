@@ -112,7 +112,7 @@ export async function changeCounts() {
     db('content_blocks')
       .whereRaw('draft_version_id is not null and draft_version_id is distinct from published_version_id')
       .select('key', 'page'),
-    db('content_list_items as i').join('content_lists as l', 'l.id', 'i.list_id').select('i.id', 'i.status', 'l.key as list_key'),
+    db('content_list_items as i').join('content_lists as l', 'l.id', 'i.list_id').select('i.id', 'i.status', 'i.pending_remove', 'i.pending_sort_order', 'l.key as list_key'),
   ]);
   const status = new Map(items.map((i) => [i.id, i]));
   const counts = new Map();
@@ -128,6 +128,9 @@ export async function changeCounts() {
     add(registryPageOf(r.key, r.page));
   }
   for (const it of items) if (it.status === 'draft' && LISTS_BY_KEY.has(it.list_key)) add(LISTS_BY_KEY.get(it.list_key).page);
+  // Staged list changes: a live item waiting to be removed, a new order.
+  for (const it of items) if (it.status === 'published' && it.pending_remove && LISTS_BY_KEY.has(it.list_key)) add(LISTS_BY_KEY.get(it.list_key).page);
+  for (const key of new Set(items.filter((it) => it.pending_sort_order != null).map((it) => it.list_key))) if (LISTS_BY_KEY.has(key)) add(LISTS_BY_KEY.get(key).page);
   return counts;
 }
 
