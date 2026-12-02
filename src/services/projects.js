@@ -46,6 +46,10 @@ import { createIndicator } from './metrics.js';
 import { dayInZone, staffTimeZoneSetting } from './consent.js';
 import { clearCache as clearCmsCache } from './cms.js';
 import { ENTRIES_WAITING_WHERE, STORIES_WAITING_WHERE } from './badges.js';
+import { LIVE_PROJECT_SQL } from './project-state.js';
+import { countFollowers } from './project-follow.js';
+import { mediaUses } from './media.js';
+import logger from '../logger.js';
 
 export const PROJECT_STATUSES = Object.freeze(['planned', 'active', 'completed', 'paused']);
 
@@ -180,6 +184,8 @@ function toProject(row) {
     endDate: row.end_date,
     isPublished: row.is_published,
     isExample: row.is_example,
+    isDraft: Boolean(row.is_draft),
+    deletedAt: row.deleted_at ?? null,
     hasUnpublishedText: hasPendingDraft(row),
     approvalRequestedAt: row.approval_requested_at ?? null,
     updatedAt: row.updated_at,
@@ -698,6 +704,10 @@ const checkinRowSchema = z.object({
   remove: z.boolean(),
   // A one-time check-in field staff already sent: only its name is taken.
   done: z.boolean().default(false),
+  // R21: Photos needed on an Entry check-in (null: the page did not send it, keep the
+  // saved number); legacyPhotos: a page from before R21 posted ckType=photos.
+  photosNeeded: z.number().nullable().default(null),
+  legacyPhotos: z.boolean().default(false),
 });
 
 /** The project page's fields after parseProjectPageForm, camelCase. */
@@ -761,12 +771,17 @@ export const projectPageSchema = z
     // The picture the framing fields were drawn for (the page's script follows the
     // picture chosen); the framing is saved only onto that picture.
     coverFramingFor: z.preprocess((v) => (v === '' || v == null ? undefined : v), z.guid('Choose a picture from the list.').optional()),
+    // R19: which button saved the page: Save as draft / Save draft ('draft'), Add
+    // project on a draft ('add'), or the usual Add project / Save ('live').
+    saveAs: z.preprocess((v) => (v === '' || v == null ? 'live' : Array.isArray(v) ? v.at(-1) : v), z.enum(['live', 'draft', 'add']).catch('live')),
   })
   .superRefine((v, ctx) => {
     const issue = (path, message) => ctx.addIssue({ code: 'custom', path: [path], message });
+    // A draft keeps only the database's rules (R19): the page-only ones wait for Add project.
+    const draft = v.saveAs === 'draft';
     if (v.endDate && v.endDate < v.startDate) issue('endDate', 'The end date must be on or after the start date.');
     if ((v.exactLat == null) !== (v.exactLon == null)) issue(v.exactLat == null ? 'exactLat' : 'exactLon', 'Enter both latitude and longitude, or leave both empty.');
-    if (v.progressMode === 'goal') {
+    if (v.progressMode === 'goal' && !draft) {
       if (v.goalMetricId == null) issue('goalMetricId', 'Choose the indicator the goal counts.');
       if (v.goalTarget == null) issue('goalTarget', 'Enter the target, a number above 0.');
       if (v.goalMetricId != null && v.indicatorsSent && !v.indicatorIds.includes(v.goalMetricId)) {
@@ -779,12 +794,15 @@ export const projectPageSchema = z
       if (r.remove) continue;
       if (r.name.length > 80) issue(`ckName-${r.n}`, 'Use at most 80 characters for the name.');
       if (r.done && r.id) continue;
-      if (!CHECKIN_TYPES.includes(r.type)) issue(`ckType-${r.n}`, 'Choose Entry, Photos or Story.');
+      if (!CHECKIN_TYPES.includes(r.type)) issue(`ckType-${r.n}`, 'Choose Entry or Story.');
+      if (r.type === 'entry' && r.photosNeeded != null && !(Number.isInteger(r.photosNeeded) && r.photosNeeded >= 0 && r.photosNeeded <= 20)) {
+        issue(`ckPhotos-${r.n}`, 'Photos needed: enter a whole number from 0 to 20.');
+      }
       if (!CHECKIN_EVERY.includes(r.every)) issue(`ckEvery-${r.n}`, 'Choose how often.');
       if (!isoDate.safeParse(r.startOn).success) issue(`ckStart-${r.n}`, 'Choose a day, like 2026-12-05.');
       else if (r.startOn < v.startDate) issue(`ckStart-${r.n}`, `Choose a day on or after the project's start, ${formatDay(v.startDate)}.`);
     }
-    if (v.websiteSent && v.featured && !v.cardText) issue('cardText', 'Write one short sentence for the map card.');
+    if (v.websiteSent && v.featured && !v.cardText && !draft) issue('cardText', 'Write one short sentence for the map card.');
     const seen = new Set();
     v.newIndicators.forEach((n, i) => {
       const key = n.label.toLowerCase();
@@ -852,6 +870,7 @@ export function parseProjectPageForm(body = {}) {
     coverFocalY: b.coverFramingUsual === '1' ? '' : b.coverFocalY,
     coverFramingSent: b.coverFramingSent,
     coverFramingFor: b.coverFramingFor,
+    saveAs: b.saveAs,
   };
 }
 
@@ -869,11 +888,18 @@ function checkinRows(b) {
     const id = str(b[`ckId-${n}`]).trim() || null;
     const name = str(b[`ckName-${n}`]).trim().replace(/\s+/g, ' ');
     if (!id && str(b[`ckAdd-${n}`]) !== '1' && !name) continue;
+    // R21: a page loaded before the deploy may post the old Photos type: an Entry that
+    // asks for at least one photo.
+    const rawType = str(b[`ckType-${n}`]).trim();
+    const legacyPhotos = rawType === 'photos';
+    const photosText = str(b[`ckPhotos-${n}`]).trim();
     rows.push({
       n,
       id,
       name,
-      type: str(b[`ckType-${n}`]).trim(),
+      type: legacyPhotos ? 'entry' : rawType,
+      photosNeeded: photosText === '' ? null : /^\d{1,3}$/.test(photosText) ? Number(photosText) : -1,
+      legacyPhotos,
       every: str(b[`ckEvery-${n}`]).trim(),
       startOn: str(b[`ckStart-${n}`]).trim(),
       remove: str(b[`ckRemove-${n}`]) === '1',
@@ -1101,17 +1127,30 @@ export async function waitingByProject(projectIds = null, { trx } = {}) {
 
 const escapeLike = (s) => s.replace(/[\\%_]/g, '\\$&');
 
+/** Today in the staff time zone, 'YYYY-MM-DD' (srca_today()). */
+async function staffDay(conn = db) {
+  const { rows } = await conn.raw('select srca_today()::text as d');
+  return rows[0].d;
+}
+
+/** All projects' website filter (R17, call 2): All / On the website / Hidden from the website. */
+export const WEBSITE_FILTERS = Object.freeze({ all: 'All', on: 'On the website', hidden: 'Hidden from the website' });
+
 /**
- * The All projects table.
- * @param {{q?: string|null}} [filters]
+ * The All projects table: live projects only (D8; drafts have their own tab, deleted
+ * ones are in Recently deleted).
+ * @param {{q?: string|null, website?: 'all'|'on'|'hidden'}} [filters]
  */
-export async function listProjectsTable({ q = null } = {}) {
+export async function listProjectsTable({ q = null, website = 'all' } = {}) {
   const term = typeof q === 'string' ? q.trim().slice(0, 100) : '';
   const rows = await db('projects as p')
     .join('focus_areas as f', 'f.id', 'p.focus_area_id')
     .leftJoin('project_versions as wv', 'wv.id', db.raw('coalesce(p.draft_version_id, p.published_version_id)'))
     .leftJoin('v_project_latest_photo as lp', 'lp.project_id', 'p.id')
+    .whereRaw(LIVE_PROJECT_SQL)
     .modify((qb) => {
+      if (website === 'on') qb.where('p.is_published', true);
+      else if (website === 'hidden') qb.where('p.is_published', false);
       if (term) {
         const like = `%${escapeLike(term)}%`;
         qb.where((w) => w.whereILike('p.name', like).orWhereILike('p.area_label', like).orWhereILike('p.address', like));
@@ -1251,8 +1290,10 @@ export async function getProjectPage(projectId, { user } = {}) {
     .where('p.id', id)
     .first('p.*', 'b.id as business_profile_id', 'f.key as focus_key');
   if (!row) throw new HttpError(404, 'not_found', 'That project was not found.');
+  // R18: a project in Recently deleted opens read-only for admins only; 404 for others.
+  if (row.deleted_at && !can(user, 'projects.delete')) throw new HttpError(404, 'not_found', 'That project was not found.');
   const pins = await pinsModule();
-  const [refs, tags, linkedTags, indicators, chosen, team, candidates, goals, checkins, text, pin, waiting] = await Promise.all([
+  const [refs, tags, linkedTags, indicators, chosen, team, candidates, goals, checkins, text, pin, waiting, followers, deletedBy] = await Promise.all([
     referenceLists(),
     liveTags(db),
     db('project_tag_links').where({ project_id: id }).pluck('tag_id'),
@@ -1269,6 +1310,8 @@ export async function getProjectPage(projectId, { user } = {}) {
     getProjectText(id),
     pins.projectPin(id),
     waitingByProject([id]),
+    countFollowers(id),
+    row.deleted_by ? db('users').where({ id: row.deleted_by }).first('display_name', 'email') : null,
   ]);
   const roles = await rolesByUser(db, [...new Set([...team.map((t) => t.id), ...candidates.map((c) => c.id)])]);
   const onTeam = new Set(team.map((t) => Number(t.id)));
@@ -1319,6 +1362,17 @@ export async function getProjectPage(projectId, { user } = {}) {
     // The tile template may carry the provider's key: staff pages only, never app.locals.
     mapTiles: mapTilesForClient(),
     can: canFlags(user),
+    // R17: "N people follow this project" (stopped followers not counted).
+    followers,
+    // R19 and R18: a draft, or a project in Recently deleted (read-only).
+    isDraft: Boolean(row.is_draft),
+    deleted: row.deleted_at
+      ? {
+          at: row.deleted_at,
+          byName: deletedBy ? (deletedBy.display_name ?? deletedBy.email) : 'Someone',
+          wasPublished: Boolean(row.deleted_was_published),
+        }
+      : null,
   };
 }
 
@@ -1346,7 +1400,14 @@ function sameValue(a, b) {
  */
 export async function saveProjectPage(projectId, input, opts = {}) {
   const user = actor(opts);
-  const parsed = projectPageSchema.safeParse(input ?? {});
+  // R19: a draft needs only the database's fields; the status starts as Planned and the
+  // start date as today when the page sent none.
+  const raw = { ...(input ?? {}) };
+  if ((Array.isArray(raw.saveAs) ? raw.saveAs.at(-1) : raw.saveAs) === 'draft') {
+    if (raw.status == null || raw.status === '') raw.status = 'planned';
+    if (raw.startDate == null || raw.startDate === '') raw.startDate = await staffDay();
+  }
+  const parsed = projectPageSchema.safeParse(raw);
   if (!parsed.success) throw parsed.error;
   const data = parsed.data;
   let framingChanged = false;
@@ -1365,15 +1426,26 @@ export async function saveProjectPage(projectId, input, opts = {}) {
     let id = id0;
     if (!isNew) {
       before = await lockProject(trx, id);
+      if (before.deleted_at) throw new HttpError(409, 'project_deleted', 'This project is in Recently deleted, so it can’t be changed. Restore it first.');
       checkExpected(before, opts.expectedUpdatedAt);
     }
     if (data.status === 'paused' && before?.status !== 'paused') {
       throw new HttpError(422, 'invalid_input', 'Choose Planned, Active or Finished.', { field: 'status' });
     }
-    const isPublished = data.websiteSent ? data.isPublished : Boolean(before?.is_published);
-    if (data.websiteSent && isPublished !== Boolean(before?.is_published) && !can(user, 'website.publish')) {
+    // R19: a draft stays a draft until Add project ("Back to draft" is not offered).
+    const wasDraft = Boolean(before?.is_draft);
+    const isDraft = isNew ? data.saveAs === 'draft' : wasDraft && data.saveAs !== 'add';
+    const addingDraft = wasDraft && !isDraft;
+    // A draft is never on the website (the CHECK projects_draft_not_published): its
+    // Website switches wait for Add project.
+    const isPublished = isDraft ? false : data.websiteSent ? data.isPublished : Boolean(before?.is_published);
+    if (!isDraft && data.websiteSent && isPublished !== Boolean(before?.is_published) && !can(user, 'website.publish')) {
       throw new HttpError(403, 'forbidden', 'You do not have permission to change what the website shows.', { field: 'isPublished' });
     }
+    // A draft keeps an unfinished goal as Ongoing until it is added (the database needs
+    // both the indicator and the target for a goal).
+    const goalReady = data.goalMetricId != null && data.goalTarget != null;
+    const progressMode = isDraft && data.progressMode === 'goal' && !goalReady ? 'ongoing' : data.progressMode;
 
     // Tags and indicators typed on the page exist before the project row needs them.
     const tagIds = [...data.tagIds];
@@ -1401,13 +1473,14 @@ export async function saveProjectPage(projectId, input, opts = {}) {
       start_date: data.startDate,
       end_date: data.endDate,
       is_published: isPublished,
+      is_draft: isDraft,
       exact_lat: data.exactLat,
       exact_lon: data.exactLon,
       address: data.address,
-      progress_mode: data.progressMode,
+      progress_mode: progressMode,
       // "Ongoing" keeps the goal stored, so switching back restores it.
-      goal_metric_id: data.progressMode === 'goal' ? data.goalMetricId : (before?.goal_metric_id ?? null),
-      goal_target: data.progressMode === 'goal' ? data.goalTarget : (before?.goal_target ?? null),
+      goal_metric_id: data.progressMode === 'goal' ? (data.goalMetricId ?? before?.goal_metric_id ?? null) : (before?.goal_metric_id ?? null),
+      goal_target: data.progressMode === 'goal' ? (data.goalTarget ?? before?.goal_target ?? null) : (before?.goal_target ?? null),
       goal_date: data.progressMode === 'goal' ? data.goalDate : (before?.goal_date ?? null),
     };
 
@@ -1498,7 +1571,7 @@ export async function saveProjectPage(projectId, input, opts = {}) {
         if (before) changed.push('indicators');
       }
     }
-    if (data.progressMode === 'goal') {
+    if (progressMode === 'goal' && !(isDraft && !data.indicatorIds.includes(data.goalMetricId))) {
       const usable = await trx('project_indicators as pi')
         .join('metric_definitions as md', 'md.id', 'pi.metric_definition_id')
         .where({ 'pi.project_id': id, 'pi.metric_definition_id': data.goalMetricId })
@@ -1535,15 +1608,19 @@ export async function saveProjectPage(projectId, input, opts = {}) {
       const rows = data.checkinsSent ? data.checkins : [defaultCheckinRow(data.startDate)];
       // A new project, or a planned one starting now, writes its plan's past days below
       // (backfill), so a new one-time check-in may be on a day already past.
-      const backfill = isNew || (before.status === 'planned' && after.status === 'active');
+      // A draft writes no check-ins until Add project, which backfills (R19).
+      const backfill = isNew || isDraft || addingDraft || (before.status === 'planned' && after.status === 'active');
       checkinsOut = await saveProjectCheckins(trx, id, rows, { req: opts.req, user, backfill });
       if (checkinsOut.changed && before) changed.push('checkins');
       for (const r of checkinsOut.removed) notes.push(`“${r.name}” was removed; its past check-ins are kept.`);
+      if (checkinsOut.skippedLate) notes.push(`${checkinsOut.skippedLate === 1 ? 'Its late check-in nobody sent was' : `${checkinsOut.skippedLate} late check-ins nobody sent were`} skipped, so workers are no longer asked for ${checkinsOut.skippedLate === 1 ? 'it' : 'them'}.`);
     }
     if (!isNew && data.startDate !== before.start_date) {
       await trx('project_checkin_rules').where({ project_id: id, is_active: true }).update({ start_date: data.startDate });
     }
-    if (isNew) {
+    if (isNew || addingDraft) {
+      // Drafts get no check-ins (generateForProject skips them); Add project writes the
+      // plan's past and upcoming days (R19).
       await generateForProject(id, { trx, backfill: true });
     } else if (after.start_date !== before.start_date || after.end_date !== before.end_date || after.status !== before.status) {
       await rescheduleProject(trx, id, { backfill: before.status === 'planned' && after.status === 'active' });
@@ -1578,8 +1655,8 @@ export async function saveProjectPage(projectId, input, opts = {}) {
       }
     }
 
-    // Featured on the home page map.
-    if (data.websiteSent) {
+    // Featured on the home page map (never for a draft: its Website switches wait).
+    if (data.websiteSent && !isDraft) {
       const pins = await pinsModule();
       const hasPin = await trx('map_pins').where({ project_id: id }).whereNull('deleted_at').first('id');
       if (data.featured || hasPin) {
@@ -1609,12 +1686,19 @@ export async function saveProjectPage(projectId, input, opts = {}) {
       ...(checkinsOut?.removed.length ? { checkinsRemoved: checkinsOut.removed.map((r) => r.id) } : {}),
       ...(businessProfileId ? { businessProfileId } : {}),
     };
-    if (isNew) {
+    if (isNew && isDraft) {
+      await audit(auditRequest(opts.req, user), { action: 'project.save_draft', entityType: 'project', entityId: id, after: { slug: after.slug, ...auditAfter } }, trx);
+    } else if (isNew) {
       await audit(auditRequest(opts.req, user), { action: 'project.create', entityType: 'project', entityId: id, after: { slug: after.slug, ...auditAfter } }, trx);
+    } else if (addingDraft) {
+      await audit(auditRequest(opts.req, user), { action: 'project.add_draft', entityType: 'project', entityId: id, before: { is_draft: true, ...changedBefore }, after: { is_draft: false, ...auditAfter }, reason: 'Added from Drafts' }, trx);
+    } else if (changed.length && isDraft) {
+      await audit(auditRequest(opts.req, user), { action: 'project.save_draft', entityType: 'project', entityId: id, before: changedBefore, after: auditAfter }, trx);
     } else if (changed.length) {
       await audit(auditRequest(opts.req, user), { action: 'project.update', entityType: 'project', entityId: id, before: changedBefore, after: auditAfter, reason: 'Saved on the project page' }, trx);
     }
-    return { project: toProject(latest), created: isNew, changed: [...new Set(changed)] };
+    if (addingDraft) changed.push('added');
+    return { project: toProject(latest), created: isNew, changed: [...new Set(changed)], isDraft, added: addingDraft };
   });
   // The public pages read pictures' own framing from the CMS snapshot (cms.framed).
   if (framingChanged) clearCmsCache();
@@ -1667,4 +1751,284 @@ export async function setProjectShown(projectId, on, opts = {}) {
     await audit(auditRequest(opts.req, user), { action: 'project.update', entityType: 'project', entityId: id, before: { is_published: before.is_published }, after: { is_published: Boolean(on) } }, trx);
     return { changed: true };
   });
+}
+
+
+// =================================================================================
+// Final polish: Drafts (R19), Delete, Recently deleted, Restore and Delete for good
+// (R17, R18). Delete is projects.delete (admins). A deleted project leaves every reader
+// (D8: LIVE_PROJECT_SQL), its approved figures leave the public totals (the D7 views),
+// it is unpublished and its map pin removed; what Delete took is recorded
+// (deleted_was_published, deleted_pin_id) so Restore can put it back. After 30 days
+// the deleted.purge job (src/jobs/deleted.js) deletes it for good, except a project
+// with approved field entries, which is "kept for the record" until an admin deletes
+// it for good.
+// =================================================================================
+
+/** Days a deleted project stays in Recently deleted before the purge job (R18). */
+export const DELETED_KEEP_DAYS = 30;
+
+const APPROVED_ENTRIES_SQL = `exists (select 1 from field_reports fr where fr.project_id = p.id and fr.status = 'approved')`;
+
+const personName = (r, prefix) => r[`${prefix}_name`] ?? r[`${prefix}_email`] ?? null;
+
+/** How many drafts and deleted projects there are (the Projects tabs' counts). */
+export async function projectStateCounts({ trx } = {}) {
+  const { rows } = await (trx ?? db).raw(
+    `select count(*) filter (where is_draft and deleted_at is null)::int as drafts,
+            count(*) filter (where deleted_at is not null)::int as deleted
+       from projects`,
+  );
+  return { drafts: rows[0].drafts, deleted: rows[0].deleted };
+}
+
+/**
+ * Projects → Drafts (R19): name, kind, last saved by and when (the latest audit row on
+ * the project; the project row records no editor), newest first.
+ */
+export async function listDrafts() {
+  const rows = await db('projects as p')
+    .join('project_types as t', 't.id', 'p.project_type_id')
+    .where('p.is_draft', true)
+    .whereNull('p.deleted_at')
+    .orderBy([{ column: 'p.updated_at', order: 'desc' }, { column: 'p.id' }])
+    .limit(500)
+    .select(
+      'p.id',
+      'p.name',
+      'p.updated_at',
+      't.name as kind',
+      db.raw(`(select coalesce(u.display_name, u.email::text) from audit_log a join users u on u.id = a.actor_user_id
+                where a.entity_type = 'project' and a.entity_id = p.id::text order by a.id desc limit 1) as saved_by`),
+    );
+  return rows.map((r) => ({ id: Number(r.id), name: r.name, kind: r.kind, savedBy: r.saved_by ?? null, savedAt: r.updated_at }));
+}
+
+/**
+ * Projects → Recently deleted (R18): who deleted each and when, and when it goes for
+ * good ("Deleted for good on {date}"), or that it is kept for the record because it has
+ * approved field entries.
+ */
+export async function listDeleted() {
+  const rows = await db('projects as p')
+    .leftJoin('users as u', 'u.id', 'p.deleted_by')
+    .whereNotNull('p.deleted_at')
+    .orderBy([{ column: 'p.deleted_at', order: 'desc' }, { column: 'p.id' }])
+    .limit(500)
+    .select(
+      'p.id',
+      'p.name',
+      'p.is_draft',
+      'p.deleted_at',
+      'p.deleted_was_published',
+      'u.display_name as by_name',
+      'u.email as by_email',
+      db.raw(`${APPROVED_ENTRIES_SQL} as kept_for_record`),
+    );
+  return rows.map((r) => ({
+    id: Number(r.id),
+    name: r.name,
+    isDraft: r.is_draft,
+    deletedAt: r.deleted_at,
+    deletedBy: personName(r, 'by') ?? 'Someone',
+    wasPublished: Boolean(r.deleted_was_published),
+    keptForRecord: Boolean(r.kept_for_record),
+    purgeOn: new Date(new Date(r.deleted_at).getTime() + DELETED_KEEP_DAYS * 86400e3),
+  }));
+}
+
+/** The names of some projects, in the order given (the bulk confirmation page). */
+export async function projectNames(ids) {
+  const nums = ids.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0);
+  if (!nums.length) return [];
+  const rows = await db('projects').whereIn('id', nums).select('id', 'name');
+  const by = new Map(rows.map((r) => [Number(r.id), r.name]));
+  return nums.map((n) => by.get(n)).filter(Boolean);
+}
+
+/** Whether any of these projects is on the website (bulk Delete's fresh-code rule, R17). */
+export async function anyPublished(ids) {
+  const nums = ids.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0);
+  if (!nums.length) return false;
+  return Boolean(await db('projects').whereIn('id', nums).where('is_published', true).first('id'));
+}
+
+function requireDeleter(user) {
+  if (!can(user, 'projects.delete')) throw new HttpError(403, 'forbidden', 'Only an admin can delete, restore or delete projects for good.');
+}
+
+/**
+ * Delete a project (R18): to Recently deleted. Records what Restore puts back, takes
+ * it off the website and the map. A refusal names its reason (bulk: "already deleted").
+ * @returns {Promise<{wasPublished: boolean, pinId: number|null}>}
+ */
+export async function deleteProject(projectId, opts = {}) {
+  const id = parseProjectId(projectId);
+  const user = actor(opts);
+  requireDeleter(user);
+  return db.transaction(async (trx) => {
+    const before = await lockProject(trx, id);
+    if (before.deleted_at) throw new HttpError(409, 'already_deleted', 'This project is already in Recently deleted.', { reason: 'already deleted' });
+    const pinId = await (await pinsModule()).removeProjectPin(trx, id);
+    await trx('projects')
+      .where({ id })
+      .update({ deleted_at: trx.fn.now(), deleted_by: user.id, deleted_was_published: Boolean(before.is_published), deleted_pin_id: pinId, is_published: false });
+    await audit(
+      auditRequest(opts.req, user),
+      {
+        action: 'project.delete',
+        entityType: 'project',
+        entityId: id,
+        before: { is_published: before.is_published, is_draft: before.is_draft, status: before.status, pinId },
+        after: { deleted: true, is_published: false },
+      },
+      trx,
+    );
+    return { wasPublished: Boolean(before.is_published), pinId };
+  }).finally(() => clearCmsCache());
+}
+
+/**
+ * Restore a deleted project (R18): it comes back as it was. Republished when it was on
+ * the website and the person may publish (otherwise it stays hidden and `hiddenWhy`
+ * says why), its map pin put back when it had one and has no other, and the check-ins
+ * missed meanwhile written again (generateForProject).
+ * @returns {Promise<{republished: boolean, hiddenWhy: string|null, pinRestored: boolean, checkinsAdded: number, name: string}>}
+ */
+export async function restoreProject(projectId, opts = {}) {
+  const id = parseProjectId(projectId);
+  const user = actor(opts);
+  requireDeleter(user);
+  return db.transaction(async (trx) => {
+    const before = await lockProject(trx, id);
+    if (!before.deleted_at) throw new HttpError(409, 'not_deleted', 'This project is not in Recently deleted.', { reason: 'not in Recently deleted' });
+    let republish = false;
+    let hiddenWhy = null;
+    if (before.deleted_was_published) {
+      if (before.is_draft) hiddenWhy = 'It is a draft, so it stays off the website until it is added.';
+      else if (!can(user, 'website.publish')) hiddenWhy = 'You can’t show projects on the website, so it stays hidden until someone who can turns it on.';
+      else republish = true;
+    }
+    await trx('projects')
+      .where({ id })
+      .update({ deleted_at: null, deleted_by: null, deleted_was_published: null, deleted_pin_id: null, is_published: republish });
+    const pinRestored = before.deleted_pin_id ? (await (await pinsModule()).restoreProjectPin(trx, before.deleted_pin_id)) != null : false;
+    const checkinsAdded = before.is_draft ? 0 : await generateForProject(id, { trx });
+    await audit(
+      auditRequest(opts.req, user),
+      {
+        action: 'project.restore',
+        entityType: 'project',
+        entityId: id,
+        before: { deletedAt: before.deleted_at, deletedBy: before.deleted_by, wasPublished: before.deleted_was_published, pinId: before.deleted_pin_id },
+        after: { is_published: republish, pinRestored, checkinsAdded },
+      },
+      trx,
+    );
+    return { republished: republish, hiddenWhy, pinRestored, checkinsAdded, name: before.name };
+  }).finally(() => clearCmsCache());
+}
+
+/**
+ * Delete a project for good, inside the caller's transaction with the project row
+ * locked (PR §7.4's order): its entries' photos that nothing else uses are deleted (a
+ * photo used elsewhere is kept, unlinked); consent records are kept (their report_id is
+ * cleared); its stories, map pins and business profile (with their versions) go;
+ * inquiries and university applications keep their records without the link; then
+ * the project, whose tags, team, check-ins, indicators, versions and followers go
+ * with it. The audit log keeps everything (project.purge).
+ */
+async function purgeIn(trx, project, { req, user, system = false } = {}) {
+  const id = Number(project.id);
+  const reportIds = await trx('field_reports').where({ project_id: id }).pluck('id');
+  const photoIds = reportIds.length ? await trx('media').whereIn('report_id', reportIds).pluck('id') : [];
+  let consentsKept = 0;
+  if (reportIds.length) {
+    consentsKept = await trx('consent_records').whereIn('report_id', reportIds).update({ report_id: null });
+    await trx('media').whereIn('report_id', reportIds).update({ report_id: null });
+  }
+  const stories = await trx('stories').where({ project_id: id }).del();
+  const entries = reportIds.length ? await trx('field_reports').whereIn('id', reportIds).del() : 0;
+  await trx('projects').where({ id }).update({ deleted_pin_id: null });
+  const pins = await trx('map_pins').where({ project_id: id }).del();
+  const businessProfiles = await trx('business_profiles').where({ project_id: id }).del();
+  const inquiries = await trx('inquiries').where({ project_id: id }).update({ project_id: null });
+  const applications = await trx('applications').where({ project_id: id }).update({ project_id: null });
+  await trx('projects').where({ id }).del();
+  // The entries' photos: deleted (as Photos & files deletes) unless something else uses them.
+  let photosDeleted = 0;
+  for (const mid of photoIds) {
+    if ((await mediaUses(trx, mid)).length) continue;
+    photosDeleted += await trx('media').where({ id: mid }).whereNull('deleted_at').update({ deleted_at: trx.fn.now() });
+  }
+  const counts = { entries, stories, pins, businessProfiles, inquiriesUnlinked: inquiries, applicationsUnlinked: applications, photosDeleted, photosKept: photoIds.length - photosDeleted, consentsKept };
+  await audit(
+    system ? null : auditRequest(req, user),
+    { ...(system ? { actorLabel: 'system' } : {}), action: 'project.purge', entityType: 'project', entityId: id, before: { name: project.name, deletedAt: project.deleted_at }, after: counts, reason: system ? `In Recently deleted for more than ${DELETED_KEEP_DAYS} days` : 'Deleted for good' },
+    trx,
+  );
+  return counts;
+}
+
+/**
+ * Delete for good (R18, admin, a fresh sign-in code at the route): a project in
+ * Recently deleted, entries and all (see purgeIn).
+ */
+export async function purgeProject(projectId, opts = {}) {
+  const id = parseProjectId(projectId);
+  const user = actor(opts);
+  requireDeleter(user);
+  const out = await db.transaction(async (trx) => {
+    const row = await trx('projects').where({ id }).forUpdate().first('id', 'name', 'deleted_at');
+    if (!row) throw new HttpError(404, 'not_found', 'That project was not found.', { reason: 'already deleted for good' });
+    if (!row.deleted_at) throw new HttpError(409, 'not_deleted', 'Only a project in Recently deleted can be deleted for good.', { reason: 'not in Recently deleted' });
+    return purgeIn(trx, row, { req: opts.req, user });
+  });
+  clearCmsCache();
+  return out;
+}
+
+/**
+ * The deleted.purge job (R18): projects deleted more than 30 days ago, a batch at a
+ * time, one transaction each. Selected by exactly `deleted_at is not null and
+ * deleted_at < now - 30 days`; each is locked (FOR UPDATE) and checked again with the
+ * same predicates plus "no approved field entries", so a Restore or an approval that
+ * gets there first wins. Projects never deleted (drafts and hidden ones included) are
+ * never touched, however old.
+ * @param {{now?: Date, batch?: number}} [opts] now: the clock (tests inject it)
+ * @returns {Promise<{purged: number, kept: number, failed: number}>}
+ */
+export async function purgeDeletedProjects({ now = new Date(), batch = 50 } = {}) {
+  const cutoff = new Date(now.getTime() - DELETED_KEEP_DAYS * 86400e3);
+  const ids = await db('projects').whereNotNull('deleted_at').where('deleted_at', '<', cutoff).orderBy('id').limit(batch).pluck('id');
+  let purged = 0;
+  let kept = 0;
+  let failed = 0;
+  for (const id of ids) {
+    try {
+      const done = await db.transaction(async (trx) => {
+        const row = await trx('projects as p')
+          .where('p.id', id)
+          .whereNotNull('p.deleted_at')
+          .where('p.deleted_at', '<', cutoff)
+          .whereRaw(`not ${APPROVED_ENTRIES_SQL}`)
+          .forUpdate()
+          .first('p.id', 'p.name', 'p.deleted_at');
+        if (!row) return false;
+        // Checked again under the lock: an approval that committed while we waited.
+        const approved = await trx('field_reports').where({ project_id: id, status: 'approved' }).first('id');
+        if (approved) return false;
+        await purgeIn(trx, row, { system: true });
+        return true;
+      });
+      if (done) purged += 1;
+      else kept += 1;
+    } catch (err) {
+      failed += 1;
+      logger.error({ err, projectId: id }, 'deleted.purge: a project could not be deleted for good');
+    }
+  }
+  if (purged || failed) clearCmsCache();
+  if (failed) throw new Error(`deleted.purge failed for ${failed} of ${ids.length} projects (see the log).`);
+  return { purged, kept, failed };
 }

@@ -378,34 +378,54 @@ describe('approve (§9.7)', () => {
   });
 });
 
-describe('nobody approves their own entry (§4 note 2, §21.1 #4)', () => {
-  test('the form refuses with a plain message and the entry keeps waiting', async () => {
+// Final polish R20 (Julian, Round 2: "admins only"): an admin may approve their own
+// entry, flagged in Activity history (after.ownEntry); everyone else is refused by the
+// service (403 own_entry) and by the database trigger field_reports_self_approval_admin_only.
+// This changes the spec's acceptance check §21.1 #4 on purpose (§4 note 2).
+describe('self-approval is for admins only (R20; was §4 note 2, §21.1 #4)', () => {
+  test('an admin approves their own entry from the card, and the audit row says so', async () => {
     const entry = await postEntry(adminInField, school.id);
     const show = await page(adminInField, `/admin/entries/${entry.id}`).expect(200);
-    assert.match(show.text, /You sent this entry yourself, so someone else needs to approve it/);
-    assert.doesNotMatch(show.text, /data-approve/);
-    const res = await form(adminInField, `/admin/projects/review/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
-    assert.equal(res.headers.location, `/admin/projects/review#entry-${entry.id}`);
-    assert.equal((await reportRow(entry.id)).status, 'pending_review');
-    assert.match(await flashOf(adminInField), /You sent this entry yourself/);
+    assert.match(show.text, /You sent this entry\. As an admin you can approve it; Activity history notes it\./);
+    assert.doesNotMatch(show.text, /so someone else needs to approve it/);
+    await form(adminInField, `/admin/projects/review/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
+    const row = await reportRow(entry.id);
+    assert.equal(row.status, 'approved');
+    assert.equal(Number(row.reviewed_by), adminInField.id);
+    const [a] = await auditRows('report.approve', entry.id);
+    assert.equal(a.after.ownEntry, true);
+    assert.equal(Number(a.actor_user_id), adminInField.id);
   });
 
-  // Final polish R20 (Julian, Round 2: admins only): the database's CHECK became the
-  // trigger field_reports_self_approval_admin_only, which lets an admin approve their own
-  // entry and still refuses everyone else. The service's own refusal is the projects
-  // lane's to change (R20); until then it still answers own_entry.
-  test('the service answers 403 own_entry; the database refuses a non-admin and allows an admin (R20)', async () => {
+  test('someone else approving: no ownEntry flag', async () => {
+    const entry = await postEntry(worker, school.id);
+    await form(admin, `/admin/projects/review/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
+    const [a] = await auditRows('report.approve', entry.id);
+    assert.equal(a.after.ownEntry, undefined);
+  });
+
+  test('a Website editor who also sends entries is refused: 403 from the service and from the trigger', async () => {
     const { approveEntry } = await import('../../src/services/reports.js');
-    const entry = await postEntry(adminInField, school.id);
-    await assert.rejects(approveEntry(entry.id, {}, { user: { id: adminInField.id, roles: ['admin', 'field'] } }), (err) => err.status === 403 && err.code === 'own_entry');
+    const editorInField = await session(['editor', 'field']);
+    await db('project_assignments').insert({ project_id: school.id, user_id: editorInField.id }).onConflict().ignore();
+    const entry = await postEntry(editorInField, school.id);
+    await assert.rejects(approveEntry(entry.id, {}, { user: { id: editorInField.id, roles: ['editor', 'field'] } }), (err) => err.status === 403 && err.code === 'own_entry');
+    const show = await page(editorInField, `/admin/entries/${entry.id}`).expect(200);
+    assert.match(show.text, /You sent this entry yourself, so someone else needs to approve it/);
+    await form(editorInField, `/admin/projects/review/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
+    assert.equal((await reportRow(entry.id)).status, 'pending_review');
+    assert.match(await flashOf(editorInField), /You sent this entry yourself/);
+    // Forced through SQL: the database refuses a non-admin's self-approval.
+    await assert.rejects(
+      db('field_reports').where({ id: entry.id }).update({ status: 'approved', reviewed_by: editorInField.id, reviewed_at: db.fn.now() }),
+      (err) => err.code === '23514' && err.constraint === 'field_reports_self_approval_admin_only',
+    );
     const own = await postEntry(worker, school.id);
     await assert.rejects(
       db('field_reports').where({ id: own.id }).update({ status: 'approved', reviewed_by: worker.id, reviewed_at: db.fn.now() }),
       (err) => err.code === '23514' && err.constraint === 'field_reports_self_approval_admin_only',
     );
     assert.equal((await reportRow(own.id)).status, 'pending_review');
-    await db('field_reports').where({ id: entry.id }).update({ status: 'approved', reviewed_by: adminInField.id, reviewed_at: db.fn.now() });
-    assert.equal((await reportRow(entry.id)).status, 'approved');
   });
 });
 

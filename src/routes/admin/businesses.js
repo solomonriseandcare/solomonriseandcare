@@ -203,7 +203,8 @@ router.post('/projects/:id/business', canEdit, async (req, res) => {
 // The question before "Take off the website", as its own page so it is asked without
 // JavaScript too (views/admin/businesses/confirm.ejs). A profile that is not live has
 // nothing to take off: back to the page.
-router.get('/projects/:id/business/unpublish', canPublish, async (req, res) => {
+// D4: the area's own capability in front of website.publish.
+router.get('/projects/:id/business/unpublish', canEdit, canPublish, async (req, res) => {
   const projectId = parseIdParam(req.params.id, 'That project was not found.');
   const [locals, business] = await Promise.all([projectSectionLocals(req, projectId), profileFor(projectId)]);
   const base = `/admin/projects/${projectId}/business`;
@@ -226,7 +227,7 @@ router.get('/projects/:id/business/unpublish', canPublish, async (req, res) => {
   );
 });
 
-router.post('/projects/:id/business/unpublish', canPublish, async (req, res) => {
+router.post('/projects/:id/business/unpublish', canEdit, canPublish, async (req, res) => {
   const projectId = parseIdParam(req.params.id, 'That project was not found.');
   const business = await profileFor(projectId);
   const out = await unpublishBusinessProfile(business.id, { req, projectId });

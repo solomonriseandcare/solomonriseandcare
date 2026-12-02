@@ -177,12 +177,20 @@ describe('confirming consent (the story consent gate, §2.5)', () => {
     await assert.rejects(reports.confirmFieldStory(r, { expectedVersion: 1, consentRecordId: withdrawn, title: 't', body: 'b' }, { user: editorUser }), { status: 422, code: 'consent_withdrawn' });
   });
 
-  test('nobody confirms their own story', async () => {
+  // R20 (Julian, Round 2): only an admin may confirm their own story (flagged ownEntry).
+  test('a Website editor does not confirm their own story; an admin may, flagged', async () => {
     const own = await fieldStory({ by: editor.id });
     const c = await consent();
     await assert.rejects(reports.confirmFieldStory(own, { expectedVersion: 1, consentRecordId: c, title: 't', body: 'b' }, { user: editorUser }), { status: 403 });
     const pageText = (await page(editor, `/admin/projects/stories/confirm/${own}`).expect(200)).text;
     assert.match(pageText, /You sent this story, so someone else confirms it/);
+    const adminInField = await session(['admin', 'field']);
+    const adminOwn = await fieldStory({ by: adminInField.id });
+    const c2 = await consent();
+    await reports.confirmFieldStory(adminOwn, { expectedVersion: 1, consentRecordId: c2, title: 't', body: 'b' }, { user: { id: adminInField.id, roles: ['admin', 'field'] } });
+    assert.equal((await db('field_reports').where({ id: adminOwn }).first()).status, 'approved');
+    const audit = await db('audit_log').where({ action: 'report.approve', entity_id: String(adminOwn) }).first();
+    assert.equal(audit.after.ownEntry, true);
   });
 
   test('sent back with a reason: listed as Sent back, no longer counted', async () => {

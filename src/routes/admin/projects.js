@@ -19,16 +19,27 @@
 
 import { Router } from 'express';
 import { ZodError } from 'zod';
-import { requireCan } from '../../middleware/auth.js';
+import { requireCan, requireRecentMfa } from '../../middleware/auth.js';
 import { can } from '../../middleware/roles.js';
 import { HttpError } from '../../middleware/errors.js';
 import {
+  WEBSITE_FILTERS,
+  anyPublished,
+  deleteProject,
   getProjectPage,
+  listDeleted,
+  listDrafts,
   listProjectsTable,
   newProjectDefaults,
   parseProjectPageForm,
+  projectNames,
+  projectStateCounts,
+  purgeProject,
+  restoreProject,
   saveProjectPage,
 } from '../../services/projects.js';
+import { FRESH_CODE_MINUTES, bulkBarLocals, bulkConfirmChoice, bulkRequest, bulkSummary, finishBulk, freshCodeOk, needsFreshCode, runBulk } from '../../admin/bulk.js';
+import { safeBack } from '../../admin/review-helpers.js';
 import { CHECKIN_DEFAULT_NAMES, CHECKIN_TYPE_LABELS, CHECKIN_TYPES, SCHEDULE_CHOICES, defaultCheckinName } from '../../services/checkins.js';
 import { projectTabsFor } from '../../admin/review-helpers.js';
 import { loadProjectSections } from './projects-review.js';
@@ -36,6 +47,8 @@ import { loadProjectSections } from './projects-review.js';
 const router = Router();
 const canView = requireCan('projects.view');
 const canEdit = requireCan('projects.edit');
+const canDelete = requireCan('projects.delete');
+const freshCode = requireRecentMfa(FRESH_CODE_MINUTES);
 
 // ---------------------------------------------------------------------------------
 // Helpers
@@ -68,18 +81,124 @@ const isProjectId = (v) => /^\d{1,15}$/.test(String(v ?? ''));
 // ---------------------------------------------------------------------------------
 // All projects
 
+/** The Projects tabs with the Drafts and Recently deleted counts (R18, R19). */
+async function tabsWithCounts(req, res) {
+  return projectTabsFor(req, res, can(req.user, 'projects.edit') ? await projectStateCounts() : {});
+}
+
 router.get('/projects', canView, async (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
-  const [rows, tabs] = await Promise.all([listProjectsTable({ q }), projectTabsFor(req, res)]);
+  // R17 (call 2): All / On the website / Hidden from the website.
+  const website = Object.hasOwn(WEBSITE_FILTERS, req.query.website) ? req.query.website : 'all';
+  const [rows, tabs] = await Promise.all([listProjectsTable({ q, website }), tabsWithCounts(req, res)]);
   return render(res, 'index', {
     title: 'Projects',
     projects: rows,
     q,
+    website,
+    websiteFilters: WEBSITE_FILTERS,
     tabs,
     currentTab: 'all',
     canEdit: can(req.user, 'projects.edit'),
+    // Select more (D1, R17): Delete, for admins.
+    bulk: bulkBarLocals(req, 'projects', { post: '/admin/projects/bulk' }),
     guideAnchor: 'adding-a-project',
   });
+});
+
+// ---------------------------------------------------------------------------------
+// Select more on All projects (R17): Delete. More than one project, or any project on
+// the website, needs a sign-in code from the last 15 minutes, asked on a confirmation
+// page (D1); the POST checks it again. Each project goes through deleteProject.
+
+function renderConfirm(req, res, { choice, post, names, message }) {
+  return render(res, 'bulk-confirm', { title: choice.words.title, tabs: false, choice, post, names, message, guideAnchor: 'adding-a-project' });
+}
+
+router.get('/projects/bulk/confirm', canView, freshCode, async (req, res) => {
+  const choice = bulkConfirmChoice(req, 'projects');
+  return renderConfirm(req, res, { choice, post: '/admin/projects/bulk', names: await projectNames(choice.ids) });
+});
+
+router.post('/projects/bulk', bulkRequest('projects'), async (req, res) => {
+  const { ids } = req.bulk;
+  const needed = needsFreshCode(req.bulk.policy, { count: ids.length, anyPublished: await anyPublished(ids) });
+  if (!freshCodeOk(req, res, { needed })) return undefined;
+  const results = await runBulk(ids, (id) => deleteProject(id, { req }), { log: req.log });
+  return finishBulk(req, res, results);
+});
+
+// One unpublished project from its own row (Drafts' Delete): the confirm dialog asks
+// first. A project on the website goes through the confirmation page (fresh code).
+router.post('/projects/:id/delete', canDelete, async (req, res, next) => {
+  if (!isProjectId(req.params.id)) return next();
+  const id = req.params.id;
+  const back = safeBack(req.body?.back, '/admin/projects');
+  if (await anyPublished([id])) return res.redirect(303, `/admin/projects/bulk/confirm?action=delete&ids=${id}`);
+  try {
+    await deleteProject(id, { req });
+    flash(req, 'success', 'Deleted. It is in Recently deleted for 30 days, where an admin can restore it.');
+  } catch (err) {
+    if (!(err instanceof HttpError) || err.status >= 500) throw err;
+    flash(req, 'error', err.message);
+  }
+  return res.redirect(303, back);
+});
+
+// ---------------------------------------------------------------------------------
+// Drafts (R19): projects saved with "Save as draft", until Add project.
+
+router.get('/projects/drafts', canEdit, async (req, res) => {
+  const [drafts, tabs] = await Promise.all([listDrafts(), tabsWithCounts(req, res)]);
+  return render(res, 'drafts', {
+    title: 'Drafts',
+    drafts,
+    tabs,
+    currentTab: 'drafts',
+    canEdit: true,
+    canDelete: can(req.user, 'projects.delete'),
+    guideAnchor: 'adding-a-project',
+  });
+});
+
+// ---------------------------------------------------------------------------------
+// Recently deleted (R18, admins): Restore, and Delete for good with a fresh code.
+
+router.get('/projects/deleted', canDelete, async (req, res) => {
+  const [rows, tabs] = await Promise.all([listDeleted(), tabsWithCounts(req, res)]);
+  return render(res, 'deleted', {
+    title: 'Recently deleted',
+    rows,
+    tabs,
+    currentTab: 'deleted',
+    bulk: bulkBarLocals(req, 'deleted-projects', { post: '/admin/projects/deleted/bulk' }),
+    guideAnchor: 'adding-a-project',
+  });
+});
+
+router.get('/projects/deleted/bulk/confirm', canDelete, freshCode, async (req, res) => {
+  const choice = bulkConfirmChoice(req, 'deleted-projects');
+  return renderConfirm(req, res, { choice, post: '/admin/projects/deleted/bulk', names: await projectNames(choice.ids) });
+});
+
+router.post('/projects/deleted/bulk', bulkRequest('deleted-projects'), async (req, res) => {
+  const { ids, action } = req.bulk;
+  if (!freshCodeOk(req, res, { needed: needsFreshCode(req.bulk.policy, { count: ids.length }) })) return undefined;
+  const notes = [];
+  const results = await runBulk(
+    ids,
+    async (id) => {
+      if (action === 'purge') return void (await purgeProject(id, { req }));
+      const out = await restoreProject(id, { req });
+      if (out.hiddenWhy) notes.push(`“${out.name}” stays hidden from the website: ${out.hiddenWhy}`);
+      if (out.checkinsAdded) notes.push(`“${out.name}”: ${out.checkinsAdded === 1 ? '1 check-in' : `${out.checkinsAdded} check-ins`} written for the days it was deleted.`);
+      return undefined;
+    },
+    { log: req.log },
+  );
+  const summary = bulkSummary(results, req.bulk.policy, req.bulk.params);
+  req.session.flash = { ...summary, message: [summary.message, ...notes].join(' ') };
+  return res.redirect(303, req.bulk.back);
 });
 
 // ---------------------------------------------------------------------------------
@@ -93,7 +212,7 @@ router.get('/projects', canView, async (req, res) => {
 function checkinValues(page, posted, startDate) {
   const saved = new Map(page.checkins.rows.map((r) => [String(r.id), r]));
   if (!posted) {
-    if (page.isNew) return [{ n: 1, id: null, isNew: true, name: defaultCheckinName('entry', 'month'), type: 'entry', every: 'month', startOn: startDate, remove: false }];
+    if (page.isNew) return [{ n: 1, id: null, isNew: true, name: defaultCheckinName('entry', 'month'), type: 'entry', every: 'month', startOn: startDate, photosNeeded: 0, remove: false }];
     return page.checkins.rows.map((r, i) => ({ ...r, n: i + 1, isNew: false, remove: false }));
   }
   return posted.map((r) => {
@@ -185,7 +304,8 @@ async function renderPage(req, res, { projectId = null, body = null, errors = {}
     page.candidates = [...everyone.values()].filter((p) => !wanted.has(p.id) && !p.disabled);
   }
   const isNew = page.isNew;
-  const [tabs, sections] = await Promise.all([projectTabsFor(req, res), isNew ? {} : loadProjectSections(req, page.project.id)]);
+  // A draft has no entries or stories yet (R19); a deleted project shows them read-only.
+  const [tabs, sections] = await Promise.all([projectTabsFor(req, res), isNew || page.isDraft ? {} : loadProjectSections(req, page.project.id)]);
   return render(res, isNew ? 'new' : 'show', {
     ...sections,
     title: isNew ? 'New project' : page.project.name,
@@ -200,7 +320,9 @@ async function renderPage(req, res, { projectId = null, body = null, errors = {}
     },
     expectedUpdatedAt: body?.expectedUpdatedAt ?? page.project.updatedAt?.toISOString?.() ?? '',
     tabs,
-    readOnly: !page.can.edit,
+    // R18: a project in Recently deleted opens read-only (admins only; others get 404).
+    readOnly: !page.can.edit || Boolean(page.deleted),
+    canRestore: Boolean(page.deleted) && can(req.user, 'projects.delete'),
     guideAnchor: 'adding-a-project',
   });
 }
@@ -210,7 +332,8 @@ router.get('/projects/new', canEdit, (req, res) => renderPage(req, res));
 router.post('/projects', canEdit, async (req, res) => {
   try {
     const out = await saveProjectPage(null, parseProjectPageForm(req.body), { req });
-    flash(req, 'success', ['Project added.', ...out.notes].join(' '));
+    const said = out.isDraft ? 'Saved as a draft. It is in Drafts until you add it; workers, the website and the map see nothing yet.' : 'Project added.';
+    flash(req, 'success', [said, ...out.notes].join(' '));
     return res.redirect(303, `/admin/projects/${out.project.id}`);
   } catch (err) {
     const errors = formErrors(err);
@@ -229,7 +352,12 @@ router.post('/projects/:id', canEdit, async (req, res, next) => {
   const projectId = Number(req.params.id);
   try {
     const out = await saveProjectPage(projectId, parseProjectPageForm(req.body), { req, expectedUpdatedAt: req.body.expectedUpdatedAt });
-    flash(req, 'success', [out.changed.length ? 'Saved.' : 'No changes: everything was already saved.', ...out.notes].join(' '));
+    const said = out.added
+      ? 'Project added. Its field team sees it on their next sync, and its check-ins are written.'
+      : out.isDraft
+        ? out.changed.length ? 'Draft saved.' : 'No changes: the draft was already saved.'
+        : out.changed.length ? 'Saved.' : 'No changes: everything was already saved.';
+    flash(req, 'success', [said, ...out.notes].join(' '));
     return res.redirect(303, `/admin/projects/${projectId}`);
   } catch (err) {
     if (err instanceof HttpError && err.status === 409 && err.code === 'stale_update') {

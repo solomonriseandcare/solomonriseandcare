@@ -19,13 +19,11 @@ export const item = {
   guide: 'projects',
   tabs: [
     { key: 'all', label: 'All projects', href: '/admin/projects', capabilities: ['projects.view'] },
-    // pending: hidden until the projects lane mounts the screen (R19), then it deletes the flag.
-    { key: 'drafts', label: 'Drafts', href: '/admin/projects/drafts', capabilities: ['projects.edit'], pending: true },
+    { key: 'drafts', label: 'Drafts', href: '/admin/projects/drafts', capabilities: ['projects.edit'] },
     { key: 'review', label: 'To review', href: '/admin/projects/review', capabilities: ['entries.view'], badge: 'entries' },
     { key: 'stories', label: 'Stories', href: '/admin/projects/stories', capabilities: ['projects.view'], badge: 'stories' },
     { key: 'tags', label: 'Tags & indicators', href: '/admin/projects/tags', capabilities: ['projects.view'] },
-    // pending: hidden until the projects lane mounts the screen (R18), then it deletes the flag.
-    { key: 'deleted', label: 'Recently deleted', href: '/admin/projects/deleted', capabilities: ['projects.delete'], pending: true },
+    { key: 'deleted', label: 'Recently deleted', href: '/admin/projects/deleted', capabilities: ['projects.delete'] },
   ],
 };
 

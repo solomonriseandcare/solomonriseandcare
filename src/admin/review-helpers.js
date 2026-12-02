@@ -8,6 +8,17 @@ import { can } from '../middleware/roles.js';
 import { projectsAttention } from '../services/review.js';
 import { BADGE_TEXT, tabPending } from './nav.js';
 import { item as projectsArea } from './nav/projects.js';
+import db from '../db.js';
+
+/** How many drafts and deleted projects there are (the tabs' counts, R18-R19). */
+async function stateCounts() {
+  const { rows } = await db.raw(
+    `select count(*) filter (where is_draft and deleted_at is null)::int as drafts,
+            count(*) filter (where deleted_at is not null)::int as deleted
+       from projects`,
+  );
+  return rows[0];
+}
 
 export function flash(req, type, message) {
   req.session.flash = { type, message };
@@ -86,16 +97,12 @@ export function projectTabs(counts = {}, { showReview = true, showDrafts = false
 export async function projectTabsFor(req, res, extra = {}) {
   const b = res.locals?.adminBadges;
   const counts = b && typeof b === 'object' ? { entries: b.entries ?? 0, stories: b.stories ?? 0 } : await projectsAttention(req.user);
-  const more = { ...(res.locals?.projectTabCounts ?? {}), ...extra };
-  return projectTabs(
-    { ...counts, drafts: more.drafts ?? 0, deleted: more.deleted ?? 0 },
-    {
-      showReview: can(req.user, 'entries.view'),
-      // A tab whose screen is not built yet stays hidden (nav/projects.js `pending`).
-      showDrafts: can(req.user, 'projects.edit') && !tabPending(projectsArea, 'drafts'),
-      showDeleted: can(req.user, 'projects.delete') && !tabPending(projectsArea, 'deleted'),
-    },
-  );
+  let more = { ...(res.locals?.projectTabCounts ?? {}), ...extra };
+  // A tab whose screen is not built yet stays hidden (nav/projects.js `pending`).
+  const showDrafts = can(req.user, 'projects.edit') && !tabPending(projectsArea, 'drafts');
+  const showDeleted = can(req.user, 'projects.delete') && !tabPending(projectsArea, 'deleted');
+  if ((showDrafts && more.drafts == null) || (showDeleted && more.deleted == null)) more = { ...(await stateCounts()), ...more };
+  return projectTabs({ ...counts, drafts: more.drafts ?? 0, deleted: more.deleted ?? 0 }, { showReview: can(req.user, 'entries.view'), showDrafts, showDeleted });
 }
 
 /** What keeping a photo off the website did to the places that showed it. */

@@ -163,3 +163,10 @@ html.reduce-motion .rev-switch__track::after { transition: none; }
 
 /* "Put it on the website now": admin.css input.switch; the label widens the target. */
 .rev-switch-row label { display: inline-flex; align-items: center; min-height: max(44px, 2.75rem); font-weight: 700; cursor: pointer; }
+
+/* R20: the quiet line on an admin's own entry ("You sent this entry. As an admin you
+   can approve it; Activity history notes it."). */
+.rev-card__own {
+  margin: 0.75rem 0 0;
+  font-size: 0.9375rem;
+}
