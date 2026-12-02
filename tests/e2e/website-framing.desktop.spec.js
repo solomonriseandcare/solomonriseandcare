@@ -13,6 +13,9 @@
 //      different cover, frame it at once, Save, and the banner shows the new cover with
 //      that framing.
 //
+// Centre, pressed from the keyboard, leaves focus on the picture (both places). On a
+// phone, a swipe over the picture scrolls: tests/e2e/website-framing.spec.js.
+//
 // The public side is read by a visitor in a context of its own.
 
 import { test, expect } from '@playwright/test';
@@ -97,6 +100,14 @@ test('the Website editor: change a picture, choose what stays in view, Preview, 
     const box = await pad.boundingBox();
     await page.mouse.click(box.x + box.width * 0.15, box.y + box.height * 0.85);
     await expect(words).toContainText('towards the left, towards the bottom');
+    // Centre with the keyboard: it hides once the point is centred, and focus goes to
+    // the picture, not to the page.
+    const centre = field.getByRole('button', { name: 'Centre' });
+    await centre.focus();
+    await page.keyboard.press('Enter');
+    await expect(words).toContainText('on the centre: 50% across, 50% down');
+    await expect(centre).toBeHidden();
+    await expect(pad).toBeFocused();
     // The keyboard: Home centres it, arrows move it by 1 (Shift: by 10).
     await pad.press('Home');
     await pad.press('ArrowRight');
@@ -190,6 +201,12 @@ test('project pictures: Framing in Projects on the website, and a new cover fram
     // Its card, its map card and its banner, the shapes the website crops it to.
     await expect(dialog.locator('.editor-framing__crop figcaption')).toHaveText(['Project card', 'Map card on a phone', 'Banner on a computer', 'Banner on a phone']);
     const pad = dialog.locator('.editor-framing__pad');
+    await expect(pad).toBeFocused();
+    // Centre in the dialog keeps focus in it, on the picture.
+    await pad.press('Shift+ArrowLeft');
+    await dialog.getByRole('button', { name: 'Centre' }).focus();
+    await page.keyboard.press('Space');
+    await expect(dialog.locator('.editor-framing__words')).toContainText('50% across, 50% down');
     await expect(pad).toBeFocused();
     await pad.press('Home');
     for (let i = 0; i < 3; i += 1) await pad.press('Shift+ArrowLeft');
