@@ -1702,6 +1702,17 @@ body.bare:has(.auth) .auth {
   min-height: 48px;
 }
 
+/* Show password: field staff sign in here on a phone, so the box and its label make
+   one 48 px target like the rest of the page (§10.12; a11y-staff.spec.js). */
+.auth .check {
+  align-items: center;
+  min-height: 48px;
+}
+
+.auth .check input {
+  margin-top: 0;
+}
+
 .auth p > a:only-child {
   display: inline-flex;
   align-items: center;
