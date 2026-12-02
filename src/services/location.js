@@ -39,7 +39,8 @@ function coordinate(which) {
       ? [SOLOMONS_BOUNDS.latMin, SOLOMONS_BOUNDS.latMax, '-9.431234', 'latitude']
       : [SOLOMONS_BOUNDS.lonMin, SOLOMONS_BOUNDS.lonMax, '159.955678', 'longitude'];
   return z
-    .union([z.string(), z.number(), z.null(), z.undefined()])
+    .union([z.string(), z.number(), z.null()])
+    .optional()
     .transform((v, ctx) => {
       if (v == null) return null;
       const text = typeof v === 'number' ? String(v) : v.trim().replace(/−/g, '-');
@@ -63,7 +64,8 @@ function coordinate(which) {
 }
 
 const address = z
-  .union([z.string(), z.null(), z.undefined()])
+  .union([z.string(), z.null()])
+  .optional()
   .transform((v) => (v == null ? null : v.replace(/[\r\n\t]+/g, ' ').trim() || null))
   .refine((v) => v == null || v.length <= ADDRESS_MAX, `Use at most ${ADDRESS_MAX} characters for the address.`);
 
