@@ -14,8 +14,8 @@
 <% if (d && d.kind === 'website') { %>
 <div class="act-detail act-detail--website" data-detail="website">
   <% if (d.page || d.part) { %><p class="muted"><%= [d.page, d.part].filter(Boolean).join(' · ') %></p><% } %>
-  <% for (const [side, label, cls] of [[d.before, 'Before', 'diff-before'], [d.after, 'After', 'diff-after']]) { %>
-  <div class="<%= cls %> act-diff">
+  <% for (const [side, label, cls] of [[d.before, 'Before', 'act-diff--before'], [d.after, 'After', 'act-diff--after']]) { %>
+  <div class="act-diff <%= cls %>">
     <p class="act-diff__label"><strong><%= label %></strong><% if (side?.versionNo) { %> <span class="muted">(version <%= side.versionNo %>)</span><% } %></p>
     <% if (!side) { %>
     <p class="muted">Nothing: this was the first version.</p>

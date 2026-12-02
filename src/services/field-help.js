@@ -14,6 +14,7 @@ import db from '../db.js';
 import { HttpError } from '../middleware/errors.js';
 import { audit } from './audit.js';
 import { sendEmail } from './email.js';
+import { initialsOf } from './team.js';
 
 export const HELP_STATUSES = Object.freeze(['new', 'answered']);
 export const HELP_PAGE_SIZE = 50;
@@ -37,6 +38,7 @@ function toListRow(r) {
     id: r.id,
     userId: Number(r.user_id),
     name: nameOf(r),
+    initials: initialsOf(r.display_name, r.email),
     email: r.email,
     status: r.status,
     excerpt: r.message.length > 140 ? `${r.message.slice(0, 139).trimEnd()}…` : r.message,

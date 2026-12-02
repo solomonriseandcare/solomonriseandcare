@@ -345,7 +345,8 @@ describe('(c) each filter narrows the list', () => {
     assert.match(res.text, /University applicant #12/);
     assert.match(res.text, /Other change[\s\S]*?Stored as legacy\.thing_done/);
     assert.match(res.text, /Gone Person \(account disabled\)/);
-    assert.match(res.text, new RegExp(`CRM record ${ids.record}`));
+    // Items read by their own name where one query per kind can find it.
+    assert.match(res.text, /Changed a CRM record’s status: Example Org for activity/);
   });
 
   test('who: a staff account (even a disabled one), System, or an applicant', async () => {

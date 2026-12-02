@@ -34,10 +34,11 @@
   <dt>Entries sent</dt><dd><%= p.entriesText %></dd>
   <% if (p.inviteText) { %><dt>Invite</dt><dd><%= p.inviteText %></dd><% } %>
 </dl>
-<% if (!p.isSelf && (p.canEditDetails || p.otherActions.length)) { %>
+<% const editHere = p.canEditDetails && p.status !== 'invited'; %>
+<% if (!p.isSelf && (editHere || p.otherActions.length)) { %>
 <h3 class="team-person__more">Other actions</h3>
 <ul class="action-list">
-  <% if (p.canEditDetails && p.status !== 'invited') { %><li><a href="/admin/team/<%= p.id %>/details">Edit name, email or phone</a></li><% } %>
+  <% if (editHere) { %><li><a href="/admin/team/<%= p.id %>/details">Edit name, email or phone</a></li><% } %>
   <% for (const a of p.otherActions) { %><li><a href="<%= a.href %>"<% if (a.danger) { %> class="action-list__danger"<% } %>><%= a.label %></a></li><% } %>
 </ul>
 <% } %>

@@ -134,7 +134,7 @@
     <li class="activity-list__item<%= r.selected ? ' is-selected' : '' %>" data-activity-id="<%= r.id %>">
       <span class="avatar<%= r.actor.userId ? '' : ' avatar--team' %>" aria-hidden="true"><%= r.initials %></span>
       <div class="activity-list__main">
-        <a class="activity-list__title" href="<%= r.panelHref %>" data-panel-link data-panel-src="/admin/activity/<%= r.id %>/panel"<% if (r.selected) { %> aria-current="true"<% } %>><%= r.what %><% if (r.item) { %>: <%= r.item %><% } %></a>
+        <a class="activity-list__title" href="<%= r.panelHref %>" data-panel-link data-panel-src="/admin/activity/<%= r.id %>/panel"<% if (r.selected) { %> aria-current="true"<% } %>><%= r.what %><% if (r.title || r.item) { %>: <%= r.title ?? r.item %><% } %></a>
         <span class="activity-list__meta muted"><%= r.actor.text %><% if (r.actor.note) { %> (<%= r.actor.note %>)<% } %><% if (r.groupLabel) { %> · <%= r.groupLabel %><% } %> · <%= r.whenText %></span>
         <% if (!r.known) { %><span class="activity-list__meta muted">Stored as <%= r.action %></span><% } %>
         <% if (r.reason) { %><span class="activity-list__meta muted">Reason: <%= r.reason %></span><% } %>

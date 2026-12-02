@@ -540,9 +540,11 @@ async function listRows(qb, limit, offset) {
       'u.email as actor_email',
       'u.status as actor_status',
     );
+  const titles = await itemTitles(rows);
   return rows.map((r) => {
     const what = actionLabel(r.action);
     const actor = actorOf(r);
+    const title = titles.get(`${kindForType(r.entity_type) ?? r.entity_type}\u0000${r.entity_id}`) ?? null;
     const group = groupOfAction(r.action);
     return {
       id: r.id,
@@ -554,11 +556,65 @@ async function listRows(qb, limit, offset) {
       what: what.label,
       known: what.known,
       item: itemText(r.entity_type, r.entity_id),
+      // The item's own name where one query per kind can read it ("About · Our mission").
+      title,
       itemHref: directItemHref(r.entity_type, r.entity_id),
       historyHref: itemHistoryHref(r.entity_type, r.entity_id),
       reason: r.reason ? clip(r.reason, REASON_CLIP_AT) : null,
     };
   });
+}
+
+/**
+ * Names for the items of a page of rows, one query per kind (at most a handful): a
+ * website part is "page · part", a person their name, a CRM record its name, an
+ * application its team, a field entry its project, a problem or project its title.
+ * Kinds not listed keep their plain "Kind 12".
+ * @returns {Promise<Map<string, string>>} keyed "kind\u0000id"
+ */
+const TITLE_SOURCES = {
+  content_block: { table: 'content_blocks', key: 'id', numeric: true, cols: ['page', 'label'], text: (r) => `${r.page} · ${r.label}` },
+  user: { table: 'users', key: 'id', numeric: true, cols: ['display_name', 'email'], text: (r) => r.display_name?.trim() || r.email },
+  crm_record: { table: 'crm_records', key: 'id', numeric: true, cols: ['display_name'], text: (r) => r.display_name },
+  application: { table: 'applications', key: 'id', numeric: true, cols: ['team_name'], text: (r) => r.team_name },
+  project: { table: 'projects', key: 'id', numeric: true, cols: ['name'], text: (r) => r.name },
+  open_problem: { table: 'open_problems', key: 'id', numeric: true, cols: ['title'], text: (r) => r.title },
+  field_report: {
+    table: 'field_reports',
+    key: 'id',
+    numeric: false,
+    query: (ids) => db('field_reports as fr').join('projects as p', 'p.id', 'fr.project_id').whereIn('fr.id', ids).select('fr.id', 'p.name', db.raw("to_char(fr.visit_date, 'Mon FMDD') as day")),
+    text: (r) => `${r.name}, ${r.day}`,
+  },
+};
+
+export async function itemTitles(rows) {
+  const byKind = new Map();
+  for (const r of rows) {
+    const kind = kindForType(r.entity_type) ?? r.entity_type;
+    const src = TITLE_SOURCES[kind];
+    if (!src || r.entity_id == null) continue;
+    const id = String(r.entity_id);
+    if (src.numeric ? !/^\d{1,15}$/.test(id) : !UUID.test(id)) continue;
+    if (!byKind.has(kind)) byKind.set(kind, new Set());
+    byKind.get(kind).add(src.numeric ? Number(id) : id.toLowerCase());
+  }
+  const out = new Map();
+  await Promise.all(
+    [...byKind].map(async ([kind, ids]) => {
+      const src = TITLE_SOURCES[kind];
+      try {
+        const found = src.query ? await src.query([...ids]) : await db(src.table).whereIn(src.key, [...ids]).select(src.key, ...src.cols);
+        for (const r of found) {
+          const text = src.text(r);
+          if (text) out.set(`${kind}\u0000${r[src.key] ?? r.id}`, text);
+        }
+      } catch (err) {
+        logger.warn({ err: { code: err?.code, message: err?.message }, kind }, 'activity item names not read');
+      }
+    }),
+  );
+  return out;
 }
 
 /** How much of a reason a list row shows; the entry page shows all of it. */

@@ -142,6 +142,9 @@ li.is-selected {
 .team-help__status {
   margin: 0;
 }
+.team-help__reply {
+  margin-top: 1.25rem;
+}
 .team-help__replies {
   padding-left: 1.25rem;
 }
@@ -211,6 +214,15 @@ li.is-selected {
 }
 
 /* --- Activity history ------------------------------------------------------------- */
+.act-split {
+  margin-bottom: 1rem;
+}
+.board-panel__title .badge,
+.team-help__title .badge,
+.act-panel__title .badge {
+  font-size: 1rem;
+  vertical-align: middle;
+}
 .act-routine {
   margin: 0 0 0.75rem;
 }
@@ -274,9 +286,16 @@ li.is-selected {
   height: auto;
   border-radius: 8px;
 }
-/* The before box keeps its words readable: no line-through over a whole paragraph. */
-.act-diff.diff-before .act-diff__text {
-  text-decoration: none;
+/* Before and after in words (the labels say which), readable: no line-through. */
+.act-diff--before {
+  background: var(--bad-bg, #ffe8e2);
+  color: var(--ink);
+  border-left: 4px solid var(--bad, #a8392a);
+}
+.act-diff--after {
+  background: var(--ok-bg, #e3f3ea);
+  color: var(--ink);
+  border-left: 4px solid var(--ok, #176c47);
 }
 .act-note {
   margin: 0.5rem 0;

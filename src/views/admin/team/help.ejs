@@ -16,7 +16,7 @@
     <ul class="item-list">
       <% for (const m of list.rows) { %>
       <li class="item-list__item<%= m.selected ? ' is-selected' : '' %>" data-help-id="<%= m.id %>">
-        <span class="avatar avatar--team" aria-hidden="true"><%= (m.name || '?').split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join('').toUpperCase() %></span>
+        <span class="avatar avatar--team" aria-hidden="true"><%= m.initials %></span>
         <div class="item-list__main">
           <span class="item-list__title"><a href="<%= m.panelHref %>" data-panel-link data-panel-src="/admin/team/help/<%= m.id %>/panel"<% if (m.selected) { %> aria-current="true"<% } %>><%= m.name %></a> <span class="badge <%= m.status === 'new' ? 'badge--new' : 'badge--ok' %>"><%= m.status === 'new' ? 'New' : 'Answered' %></span><% if (m.isExample) { %> <span class="badge badge--example">Example</span><% } %></span>
           <span class="item-list__meta muted">“<%= m.excerpt %>”<% if (m.hasPicture) { %> · picture attached<% } %> · <%= m.whenText %><% if (m.phone) { %> · <%= m.phone %><% } %></span>
