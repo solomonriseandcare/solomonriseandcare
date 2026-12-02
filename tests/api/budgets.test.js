@@ -87,17 +87,12 @@ async function firstLink(page, pattern) {
 }
 
 /**
- * A business page. The Our businesses list is gone (it redirects to Our impact,
- * DECISIONS §49); each business page is linked from its project, so the first job
- * creation project that links to one gives it.
+ * A business page. The Our businesses list redirects to Our impact, and since the
+ * project dashboard (DECISIONS §49) a business page is linked only from the map cards,
+ * which a script draws, so no server-rendered page links to one. Use the demo seed's
+ * business, as the a11y crawl and content-coverage do.
  */
-async function businessPage() {
-  for (const project of await links('/our-work/job-creation', /^\/projects\/[a-z0-9-]+$/)) {
-    const [href] = await links(project, /^\/our-businesses\/[a-z0-9-]+$/);
-    if (href) return href;
-  }
-  assert.fail('a business page linked from a job creation project');
-}
+const BUSINESS_PAGE = '/our-businesses/bakery-training-kitchen';
 
 const PAGES = [
   ...PUBLIC_PAGE_PATHS,
@@ -107,7 +102,7 @@ const PAGES = [
   // An Our work page lists its area's projects (the project board is not on every
   // version of the site).
   await firstLink('/our-work/education', /^\/projects\/[a-z0-9-]+$/),
-  await businessPage(),
+  BUSINESS_PAGE,
   await firstLink('/get-involved/universities', /^\/get-involved\/universities\/apply\/[a-z0-9-]+$/),
   '/login',
   '/this-page-does-not-exist',

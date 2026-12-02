@@ -72,8 +72,10 @@ async function pageList(browser) {
   for (const slug of PILLAR_SLUGS) pages.push({ path: `/our-work/${slug}`, kind: 'public' });
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true });
   const project = await firstLink(ctx.request, '/our-work/education', /^\/projects\/[a-z0-9-]+$/);
-  // The Our businesses list redirects to Our impact (DECISIONS §49); a business page is
-  // linked from its project, so look through the job creation projects for one.
+  // The Our businesses list redirects to Our impact (DECISIONS §49) and, since the project
+  // dashboard, business pages are linked only from the map cards a script draws, so this
+  // usually finds none and skips them (a site with the demo seed has
+  // /our-businesses/bakery-training-kitchen).
   let business = null;
   for (const slug of await allLinks(ctx.request, '/our-work/job-creation', /^\/projects\/[a-z0-9-]+$/)) {
     business = await firstLink(ctx.request, slug, /^\/our-businesses\/[a-z0-9-]+$/);

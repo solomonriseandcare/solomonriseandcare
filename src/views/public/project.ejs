@@ -55,7 +55,7 @@
 <% photos.forEach((photo, i) => { -%>
         <li class="slider__slide">
           <figure<%- cms.source('media', photo.id) %>>
-            <img src="<%= photo.src %>"<% if (photo.fullWidth && photo.width && photo.fullWidth > photo.width) { %> srcset="<%= photo.src %> <%= photo.width %>w, <%= photo.fullSrc %> <%= photo.fullWidth %>w" sizes="(max-width: 880px) 92vw, 60vw"<% } %> alt="<%= photo.alt ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="<%= i === 0 ? 'eager' : 'lazy' %>" decoding="async">
+            <img src="<%= photo.src %>"<% if (photo.fullWidth && photo.width && photo.fullWidth > photo.width) { %> srcset="<%= photo.src %> <%= photo.width %>w, <%= photo.fullSrc %> <%= photo.fullWidth %>w" sizes="(max-width: 880px) 92vw, 60vw"<% } %> alt="<%= photo.alt ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="lazy" decoding="async">
 <% if (photo.caption || photo.isExample) { -%>
             <figcaption>
 <% if (photo.isExample) { -%>
