@@ -91,6 +91,24 @@ production the app runs on Elastic Beanstalk behind an Application
 Load Balancer in `ap-southeast-2`, with Amazon RDS, SES for email and Secrets Manager
 for secrets (see Deploy below).
 
+## External API (IS 403)
+
+The course requires the app to call at least one external API. Ours is the
+**Nager.Date public holidays API** (free, no key):
+
+| | |
+|---|---|
+| Endpoint | `GET https://nagerholidays.com/api/v4/Holidays/US/{year}`; fallback `GET https://date.nager.at/api/v3/PublicHolidays/{year}/US` (the legacy address) |
+| Code | `src/services/holidays.js` (`refreshHolidays`), with a comment at the call explaining the decision |
+| When it runs | The `holidays.refresh` job, daily at 03:00 UTC, and once at boot while the `holidays` table is empty. It fetches this year and next. It is **never** called during a page request |
+| Why we need it | SRCA promises inquirers a reply within 5 *business* days. US staff don't work on federal holidays, so the CRM's overdue flag, admin Home, the CSV exports and the 08:00 digest skip them, without anyone typing in a holiday list each year |
+| Where the data goes | Upserted into the `holidays` table (insert and rename only, never delete), then read from the database |
+| If it fails | 5-second timeout per call, then the fallback address. On failure the stored holidays are kept; with none stored, business days count weekends only. A request never waits on, or fails because of, the API |
+| Tests | `tests/api/holidays.test.js` and `tests/api/crm.test.js` (API mocked) |
+
+Amazon SES, which sends the app's email in production (`EMAIL_MODE=ses`), is a second
+external API call.
+
 ## What works now (feature status)
 
 Statuses: **Built, tested** (automated tests cover it) · **Partial** (part of it
