@@ -1,0 +1,63 @@
+<%# The unsubscribe page (final polish D5, R11; src/routes/site/unsubscribe.js), in the
+    bare layout (noindex, no site chrome). Every word is a CMS block on the Emails page
+    (src/content/pages/unsubscribe.js), so only staff who may change the emails can
+    change what this page promises.
+    Locals: state 'ask' | 'done' | 'invalid'; words (the key prefix); about {kind, alert,
+    project, canStopAll} for a good link; action (the form's address); scope ('this' |
+    'all') once done; replyTo (true when replies reach SRCA). -%>
+<%
+  const w = (k) => `${words}.${k}`;
+  const about = locals.about ?? null;
+  const vars = { project: about?.project ?? '', alert: about?.alert ?? '', email: cms.value('global.footer.email') };
+-%>
+<section class="auth unsubscribe" aria-labelledby="auth-title">
+<% if (state === 'invalid') { -%>
+  <%- cms.text(w('invalid_heading'), { tag: 'h1', attrs: { id: 'auth-title', class: 'auth__title' } }) %>
+  <%- cms.text(w(replyTo ? 'invalid_reply' : 'invalid_write'), { tag: 'p', vars }) %>
+  <p><a class="button" href="/"><%- cms.text(w('home_link')) %></a></p>
+<% } else if (state === 'done') { -%>
+  <%- cms.text(w('done_heading'), { tag: 'h1', attrs: { id: 'auth-title', class: 'auth__title' } }) %>
+  <div class="notice" role="status">
+<% if (about.kind === 'staff') { -%>
+    <%- cms.text(w('done_staff'), { tag: 'p' }) %>
+<% } else if (scope === 'all') { -%>
+    <%- cms.text(w('done_all'), { tag: 'p' }) %>
+<% } else if (about.kind === 'project_updates' && about.project) { -%>
+    <%- cms.text(w('done_project'), { tag: 'p', vars }) %>
+<% } else { -%>
+    <%- cms.text(w('done_this'), { tag: 'p' }) %>
+<% } -%>
+  </div>
+<% if (about.kind !== 'staff') { -%>
+  <%- cms.text(w('changed_mind'), { tag: 'p', vars }) %>
+<% } -%>
+  <p><a class="button" href="/"><%- cms.text(w('home_link')) %></a></p>
+<% } else { -%>
+  <%- cms.text(w('heading'), { tag: 'h1', attrs: { id: 'auth-title', class: 'auth__title' } }) %>
+<% if (about.kind === 'project_updates' && about.project) { -%>
+  <%- cms.text(w('intro_project_updates'), { tag: 'p', attrs: { class: 'auth__intro' }, vars }) %>
+<% } else if (about.kind === 'project_updates') { -%>
+  <%- cms.text(w('intro_automatic'), { tag: 'p', attrs: { class: 'auth__intro' } }) %>
+<% } else { -%>
+  <%- cms.text(w(`intro_${about.kind}`), { tag: 'p', attrs: { class: 'auth__intro' }, vars }) %>
+<% } -%>
+  <form class="form auth__form" method="post" action="<%= action %>">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="button-row unsubscribe__buttons">
+<% if (about.kind === 'staff') { -%>
+      <button class="button button--primary" type="submit" name="scope" value="this"><%- cms.text(w('stop_alert')) %></button>
+<% } else if (about.kind === 'project_updates' && about.project) { -%>
+      <button class="button button--primary" type="submit" name="scope" value="this"><%- cms.text(w('stop_project'), { vars }) %></button>
+<% } else { -%>
+      <button class="button button--primary" type="submit" name="scope" value="this"><%- cms.text(w('stop_this')) %></button>
+<% } -%>
+<% if (about.canStopAll) { -%>
+      <button class="button" type="submit" name="scope" value="all"><%- cms.text(w('stop_all')) %></button>
+<% } -%>
+    </div>
+  </form>
+<% if (about.canStopAll) { -%>
+  <%- cms.text(w('still_sent'), { tag: 'p', attrs: { class: 'field__help' } }) %>
+<% } -%>
+<% } -%>
+</section>

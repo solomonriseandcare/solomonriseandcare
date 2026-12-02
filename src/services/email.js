@@ -17,6 +17,18 @@
 // The digest of overdue work (§12) is assembled here too, at the bottom of this file,
 // because it is nothing but an email built from data other areas own.
 //
+// Final polish D5 (R11): every email ends with a line after the footer chosen by its
+// template's category (src/content/pages/emails.js): a one-click unsubscribe link plus
+// List-Unsubscribe headers (news, project updates, automatic emails), a link that turns
+// off one staff alert, "Stop automatic emails" under a staff reply, or why it cannot be
+// stopped (University board application emails, account emails). The CMS holds only
+// the words around the link; the link itself is built here and added back when an edited
+// line lost its {unsubscribe_link}, so no wording change can remove it. Before sending,
+// the suppression list (services/email-suppress.js) is checked by category; and when
+// mail is not ready (MAIL_FROM blank, or SES refusing the sender: MessageRejected,
+// sandbox, sending paused), the email is held (email_log.status 'held') instead of
+// failing, so jobs retry it later and nobody sees an error (house rule 19).
+//
 // Email is a side effect of a request (an invite, an inquiry), never its purpose, so
 // delivery problems are recorded and returned, never thrown: a slow or failing SES must
 // not turn "invite saved" into an error page. Only programming mistakes (an unknown
@@ -33,7 +45,17 @@ import { REGISTRY_BY_KEY } from '../content/registry.js';
 import { loadContent } from './cms.js';
 import { getSetting } from './settings.js';
 import { emailCapReached } from './emailCaps.js';
-import { templates, TEMPLATES_BY_KEY, DIGEST_LINES, DIGEST_MAX_LINES } from '../content/pages/emails.js';
+import { makePublicToken, makeStaffToken, unsubscribeUrl } from './email-links.js';
+import { isSuppressed, SUPPRESSIBLE_CATEGORIES } from './email-suppress.js';
+import { KIND_BY_TEMPLATE } from './preferences.js';
+import {
+  templates,
+  TEMPLATES_BY_KEY,
+  DIGEST_LINES,
+  DIGEST_MAX_LINES,
+  ONE_CLICK_CATEGORIES,
+  UNSUBSCRIBE_LINES,
+} from '../content/pages/emails.js';
 
 export { templates as EMAIL_TEMPLATES };
 
@@ -66,6 +88,18 @@ const sendSchema = z
     // Who signs a reply ({name} in the signature): the signed-in person's display name.
     // Absent on automatic emails, which are signed "The SRCA team".
     signer: z.string().trim().max(120).nullable().optional(),
+    // What the line after the footer stops (final polish D5). All optional:
+    //   projectId  a project update: its link can stop this project (or everything)
+    //   userId     a staff alert's account (otherwise found from the address)
+    //   teamInbox  a staff alert to the shared team inbox: no off link, Settings instead
+    unsubscribe: z
+      .object({
+        projectId: z.number().int().positive().nullish(),
+        userId: z.number().int().positive().nullish(),
+        teamInbox: z.boolean().optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -83,10 +117,15 @@ const sendSchema = z
  * @param {string} templateKey
  * @returns {Promise<{subject: string, body: string, footer: string}>}
  */
-export async function getTemplateText(templateKey) {
-  const keys = [`emails.${templateKey}.subject`, `emails.${templateKey}.body`, FOOTER_KEY];
+export async function getTemplateText(templateKey, { lineKey } = {}) {
+  const keys = [`emails.${templateKey}.subject`, `emails.${templateKey}.body`, FOOTER_KEY, lineKey ?? lineKeyFor(TEMPLATES_BY_KEY.get(templateKey))];
   const words = await liveTexts(keys, templateKey);
-  return { subject: words.get(keys[0]), body: words.get(keys[1]), footer: words.get(keys[2]) };
+  return { subject: words.get(keys[0]), body: words.get(keys[1]), footer: words.get(keys[2]), line: words.get(keys[3]) };
+}
+
+/** The CMS key of a template's line after the footer (its category's; D5). */
+function lineKeyFor(tpl) {
+  return UNSUBSCRIBE_LINES[tpl?.category] ?? UNSUBSCRIBE_LINES.automatic;
 }
 
 /**
@@ -172,6 +211,69 @@ function literalNodes(text) {
 }
 
 // ---------------------------------------------------------------------------------
+// The line after the footer (final polish D5)
+
+const LINE_TOKEN = /\{(unsubscribe_link|settings_link|project)\}/g;
+/** In the Emails screen's preview, where no real link exists, the links show as words. */
+export const PREVIEW_LINK_WORDS = Object.freeze({ unsubscribe_link: '(the link to stop these emails)', settings_link: '(the link to Settings)' });
+/** The links each kind of line must carry, whatever its words say (D5). */
+const REQUIRED_LINKS = Object.freeze({
+  news: ['unsubscribe_link'],
+  project_updates: ['unsubscribe_link'],
+  automatic: ['unsubscribe_link'],
+  personal: ['unsubscribe_link'],
+  staff: ['unsubscribe_link'],
+  team_inbox: ['settings_link'],
+  service: [],
+  account: [],
+});
+
+/**
+ * The line after the footer, as plain text and HTML nodes. `links` holds the real
+ * addresses (sendEmail); null shows them as words (the preview). A link the edited
+ * words lost is added at the end, so a wording change can never remove it; a link the
+ * email does not have (a {settings_link} typed into a public line) is left out.
+ * @param {string} words
+ * @param {{kind: string, links: Record<string, string>|null, project?: string}} opts
+ * @returns {{text: string, nodes: Array<{t: string, v?: string, href?: string}>}}
+ */
+function footerLine(words, { kind, links, project = '' }) {
+  const has = (name) => (links ? Boolean(links[name]) : true);
+  let text = String(words ?? '').replace(/\r\n?/g, '\n').trim();
+  for (const name of REQUIRED_LINKS[kind] ?? []) {
+    if (has(name) && !text.includes(`{${name}}`)) text = `${text}${text ? ' ' : ''}{${name}}`;
+  }
+  const plain = [];
+  const nodes = [];
+  const literal = (lit) => {
+    if (!lit) return;
+    plain.push(lit);
+    nodes.push(...literalNodes(lit));
+  };
+  let last = 0;
+  for (const m of text.matchAll(LINE_TOKEN)) {
+    literal(text.slice(last, m.index));
+    const name = m[1];
+    if (name === 'project') {
+      const v = oneLine(project);
+      if (v) {
+        plain.push(v);
+        nodes.push({ t: 'text', v });
+      }
+    } else if (links?.[name]) {
+      plain.push(links[name]);
+      nodes.push({ t: 'a', href: links[name], v: links[name] });
+    } else if (!links) {
+      plain.push(PREVIEW_LINK_WORDS[name]);
+      nodes.push({ t: 'text', v: PREVIEW_LINK_WORDS[name] });
+    }
+    last = m.index + m[0].length;
+  }
+  literal(text.slice(last));
+  return { text: plain.join('').replace(/[ \t]+\n/g, '\n').trim(), nodes };
+}
+
+// ---------------------------------------------------------------------------------
 // The signature (brief 2.5)
 
 /** A setting, or its fallback when this build's settings do not know the key yet. */
@@ -238,17 +340,20 @@ export async function signatureFor(signer, { text, logo } = {}) {
  * Exported for tests and for the preview on the Emails screen (§8.6).
  * @param {string} templateKey
  * @param {Record<string, string|number|null|undefined>} [data] token values
- * @param {{subject?: string, body?: string, footer?: string}} [text] words to use
+ * @param {{subject?: string, body?: string, footer?: string, line?: string}} [text] words to use
  *   instead of the published ones (the Emails screen previews a draft this way)
- * @param {{signer?: string|null, signature?: {text?: string, logo?: boolean}}} [opts]
+ * @param {{signer?: string|null, signature?: {text?: string, logo?: boolean},
+ *   footerLine?: {kind?: string, links?: Record<string, string>|null}}} [opts]
  *   signer: who signs a reply ({name} in the signature); signature: unsaved signature
- *   settings, for the preview
- * @returns {Promise<{subject: string, text: string, html: string, logo: boolean, signatureLines: string[]}>}
+ *   settings, for the preview; footerLine: which line follows the footer (default: the
+ *   template's category) and its real links (default: none, the preview's words)
+ * @returns {Promise<{subject: string, text: string, html: string, logo: boolean, signatureLines: string[], line: string}>}
  */
-export async function renderEmail(templateKey, data = {}, text, { signer = null, signature } = {}) {
+export async function renderEmail(templateKey, data = {}, text, { signer = null, signature, footerLine: lineOpts = {} } = {}) {
   const tpl = TEMPLATES_BY_KEY.get(templateKey);
   if (!tpl) throw new Error(`Unknown email template "${templateKey}" (see src/content/pages/emails.js)`);
-  const words = { ...(await getTemplateText(templateKey)), ...(text ?? {}) };
+  const lineKind = lineOpts.kind ?? tpl.category;
+  const words = { ...(await getTemplateText(templateKey, { lineKey: UNSUBSCRIBE_LINES[lineKind] })), ...(text ?? {}) };
 
   const missing = Object.keys(tpl.tokens).filter(
     (name) => (words.subject + words.body).includes(`{${name}}`) && (data[name] === undefined || data[name] === null),
@@ -261,8 +366,9 @@ export async function renderEmail(templateKey, data = {}, text, { signer = null,
   const subject = oneLine(fillPlain(words.subject)).slice(0, 200);
   const body = fillPlain(words.body.replace(/\r\n?/g, '\n')).trim();
   const footer = oneLine(words.footer);
+  const line = footerLine(words.line, { kind: lineKind, links: lineOpts.links ?? null, project: data.project ?? '' });
   const sig = await signatureFor(signer, signature ?? {});
-  const plain = `${body}\n\n${sig.lines.length ? `${sig.lines.join('\n')}\n\n` : ''}--\n${footer}\n`;
+  const plain = `${body}\n\n${sig.lines.length ? `${sig.lines.join('\n')}\n\n` : ''}--\n${footer}\n${line.text ? `${line.text}\n` : ''}`;
 
   // HTML: blank lines in the template separate paragraphs; inside a paragraph a line
   // break is <br>. Only the template's own text and `url` tokens can become links.
@@ -281,8 +387,8 @@ export async function renderEmail(templateKey, data = {}, text, { signer = null,
     .filter((nodes) => nodes.length);
 
   const signatureBlock = sig.lines.length ? { lines: sig.html, logo: sig.logo, contentId: LOGO_CONTENT_ID } : null;
-  const html = await ejs.renderFile(LAYOUT, { subject, paragraphs, signature: signatureBlock, footer, lang: 'en' });
-  return { subject, text: plain, html, logo: Boolean(signatureBlock?.logo), signatureLines: sig.lines };
+  const html = await ejs.renderFile(LAYOUT, { subject, paragraphs, signature: signatureBlock, footer, line: line.nodes, lang: 'en' });
+  return { subject, text: plain, html, logo: Boolean(signatureBlock?.logo), signatureLines: sig.lines, line: line.text };
 }
 
 // ---------------------------------------------------------------------------------
@@ -294,17 +400,42 @@ let testOverride = null;
 /**
  * Test seam: deliver with a stand-in SES client and/or a different mode, so the SES
  * path is exercised without AWS. Only allowed under NODE_ENV=test. Pass nothing to
- * restore the configured behaviour.
- * @param {{mode?: 'log'|'ses', sesClient?: {send: Function}}} [override]
+ * restore the configured behaviour. `from` and `replyTo` stand in for MAIL_FROM and
+ * MAIL_REPLY_TO (a blank `from` is "mail not ready"; `replyTo: null` unsets it).
+ * @param {{mode?: 'log'|'ses', sesClient?: {send: Function}, from?: string, replyTo?: string|null}} [override]
  */
 export function setEmailTransportForTests(override) {
   if (!config.isTest) throw new Error('setEmailTransportForTests is only available in tests');
   testOverride = override ?? null;
 }
 
+const mailFrom = () => (testOverride && 'from' in testOverride ? testOverride.from : config.email.from);
+const replyTo = () => (testOverride && 'replyTo' in testOverride ? testOverride.replyTo : config.email.replyTo);
+
+/**
+ * Is mail ready to go out at all? Not while MAIL_FROM is blank (house rule 19, call 32):
+ * every email is then held, never failed, and the jobs send it once mail is ready.
+ */
+export function mailFromReady() {
+  return Boolean(String(mailFrom() ?? '').trim());
+}
+
+/**
+ * SES errors that mean "mail is not ready" rather than "this email is bad": the sender
+ * is not verified or the account is still in the sandbox (MessageRejected), sending is
+ * paused or suspended, or the MAIL FROM domain is not verified. Such a send is held.
+ */
+export const MAIL_NOT_READY_ERRORS = Object.freeze([
+  'MessageRejected',
+  'AccountSendingPausedException',
+  'SendingPausedException',
+  'AccountSuspendedException',
+  'MailFromDomainNotVerifiedException',
+]);
+
 /** MAIL_FROM, with MAIL_FROM_NAME as the display name when MAIL_FROM is a bare address. */
 export function fromAddress() {
-  const from = config.email.from;
+  const from = mailFrom();
   const name = config.email.fromName ?? null;
   return name && !/[<>]/.test(from) ? `"${name}" <${from}>` : from;
 }
@@ -351,6 +482,60 @@ export function loggableError(err) {
   };
 }
 
+// ---------------------------------------------------------------------------------
+// Who the line after the footer is for (final polish D5)
+
+const SETTINGS_NOTIFICATIONS = '/admin/settings/notifications';
+const SETTINGS_ORGANIZATION = '/admin/settings/organization';
+
+/** The active account with this address, or null (a staff alert's off link). */
+async function activeUserIdByEmail(to) {
+  try {
+    const row = await db('users').where({ email: to, status: 'active' }).first('id');
+    return row ? Number(row.id) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The line after the footer and the headers for one email to one address.
+ * @param {object} tpl the template declaration
+ * @param {string} to
+ * @param {{projectId?: number|null, userId?: number|null, teamInbox?: boolean}} [unsubscribe]
+ * @returns {Promise<{kind: string, links: Record<string, string>, headers: Array<{Name: string, Value: string}>}>}
+ */
+export async function unsubscribeFor(tpl, to, unsubscribe = {}) {
+  const category = tpl.category;
+  if (ONE_CLICK_CATEGORIES.includes(category) || category === 'personal') {
+    const linkCategory = category === 'personal' ? 'automatic' : category;
+    const projectId = linkCategory === 'project_updates' ? (unsubscribe.projectId ?? null) : null;
+    const url = unsubscribeUrl(makePublicToken({ email: to, category: linkCategory, projectId }));
+    const headers = [];
+    if (ONE_CLICK_CATEGORIES.includes(category)) {
+      const reply = replyTo();
+      const targets = [`<${url}>`, ...(reply ? [`<mailto:${reply}?subject=unsubscribe>`] : [])];
+      headers.push({ Name: 'List-Unsubscribe', Value: targets.join(', ') }, { Name: 'List-Unsubscribe-Post', Value: 'List-Unsubscribe=One-Click' });
+    }
+    return { kind: category, links: { unsubscribe_link: url }, headers };
+  }
+  if (category === 'staff') {
+    const kind = KIND_BY_TEMPLATE[tpl.key];
+    const userId = unsubscribe.teamInbox ? null : (unsubscribe.userId ?? (await activeUserIdByEmail(to)));
+    if (kind && userId) {
+      return {
+        kind: 'staff',
+        links: { unsubscribe_link: unsubscribeUrl(makeStaffToken({ userId, kind })), settings_link: `${config.publicBaseUrl}${SETTINGS_NOTIFICATIONS}` },
+        headers: [],
+      };
+    }
+    // The shared team inbox (or an address that is no account): no off link, which
+    // anyone opening a shared mailbox could use; Settings → Organization instead.
+    return { kind: 'team_inbox', links: { settings_link: `${config.publicBaseUrl}${SETTINGS_ORGANIZATION}` }, headers: [] };
+  }
+  return { kind: category, links: {}, headers: [] };
+}
+
 /**
  * Send one email built from a template.
  *
@@ -358,40 +543,80 @@ export function loggableError(err) {
  * keeps the record. Call it after the transaction that created what the email is
  * about has committed, so nobody is emailed a link to something that was rolled back.
  *
+ * The contract other areas rely on (the quarterly report, the project update job):
+ *   - the template's category decides the line after the footer and the
+ *     List-Unsubscribe headers; callers never pass links or headers;
+ *   - 'suppressed': the address asked to stop this category (email_suppressions); an
+ *     email_log row records it and nothing is sent (never for service, account, staff
+ *     or personal mail);
+ *   - 'capped': over its cap (services/emailCaps.js); no email_log row;
+ *   - 'held': mail is not ready (MAIL_FROM blank; SES MessageRejected, sandbox, sending
+ *     paused); an email_log row records it; retry later;
+ *   - only 'sent' and 'logged' mean done.
+ *
  * @param {object} msg
  * @param {string} msg.to                 recipient address
  * @param {string} msg.templateKey        a key from src/content/pages/emails.js
  * @param {Record<string, string|number|null|undefined>} [msg.data] token values
  * @param {{type: string, id: string|number}} [msg.related] what the email is about
  * @param {string|null} [msg.signer]      who signs a reply ({name} in the signature)
- * @returns {Promise<{id: number|null, status: 'logged'|'sent'|'failed'|'capped', providerMessageId: string|null, error: string|null}>}
- *   'capped': not sent and not logged, because a public form's email went over its cap
- *   (services/emailCaps.js)
+ * @param {{projectId?: number|null, userId?: number|null, teamInbox?: boolean}} [msg.unsubscribe]
+ * @returns {Promise<{id: number|null, status: 'logged'|'sent'|'failed'|'capped'|'suppressed'|'held', providerMessageId: string|null, error: string|null}>}
  */
 export async function sendEmail(msg) {
-  const { to, templateKey, data, related, signer } = sendSchema.parse(msg);
+  const { to, templateKey, data, related, signer, unsubscribe } = sendSchema.parse(msg);
   const mode = testOverride?.mode ?? config.email.mode;
+  const tpl = TEMPLATES_BY_KEY.get(templateKey);
+
+  let status;
+  let error = null;
+  let rendered;
+  let headers = [];
+  let line = null;
+  let providerMessageId = null;
+  let sesError = null;
+
+  // The suppression list (D5): only news, project updates and automatic emails.
+  if (SUPPRESSIBLE_CATEGORIES.includes(tpl.category)) {
+    try {
+      if (await isSuppressed({ email: to, category: tpl.category, projectId: unsubscribe?.projectId ?? null })) {
+        status = 'suppressed';
+        error = 'Not sent: this address asked to stop these emails.';
+      }
+    } catch (err) {
+      // A guard that cannot be read must not send to someone who asked to stop.
+      logger.error({ error: loggableError(err), templateKey }, 'email: could not read the suppression list; holding the email');
+      status = 'held';
+      error = 'Held: the list of people who asked to stop emails could not be read.';
+    }
+  }
 
   // Emails a public form can trigger are capped per address and overall (harden notes
   // SB-6, F5). The log line names the template and what it was about, never the address.
-  const cap = await emailCapReached(templateKey, to);
-  if (cap) {
-    logger.warn({ templateKey, cap, related }, 'email: not sent, over its sending cap');
-    return { id: null, status: 'capped', providerMessageId: null, error: null };
+  if (!status) {
+    const cap = await emailCapReached(templateKey, to, { related });
+    if (cap) {
+      logger.warn({ templateKey, cap, related }, 'email: not sent, over its sending cap');
+      return { id: null, status: 'capped', providerMessageId: null, error: null };
+    }
   }
 
-  let rendered;
-  let status;
-  let providerMessageId = null;
-  let error = null;
-  let sesError = null;
   try {
-    rendered = await renderEmail(templateKey, data, undefined, { signer: signer ?? null });
+    line = await unsubscribeFor(tpl, to, unsubscribe ?? {});
+    headers = line.headers;
+    rendered = await renderEmail(templateKey, data, undefined, { signer: signer ?? null, footerLine: { kind: line.kind, links: line.links } });
   } catch (err) {
     logger.error({ err, templateKey }, 'email: could not render');
     rendered = { subject: `(${templateKey})`, text: '', html: '' };
-    status = 'failed';
-    error = 'The email could not be prepared.';
+    status ??= 'failed';
+    error ??= 'The email could not be prepared.';
+  }
+
+  // Mail not ready (house rule 19): hold, never fail, in either mode.
+  if (!status && !mailFromReady()) {
+    status = 'held';
+    error = 'Held: MAIL_FROM is not set, so no email can be sent yet.';
+    logger.warn({ templateKey, related }, 'email: held, mail is not ready (MAIL_FROM is blank)');
   }
 
   if (!status && (mode === 'log' || RESERVED.test(to))) {
@@ -407,6 +632,7 @@ export async function sendEmail(msg) {
           templateKey,
           subject: rendered.subject,
           logo: Boolean(rendered.logo),
+          headers: headers.map((h) => h.Name),
           ...(config.isProd ? {} : { text: rendered.text }),
         },
       },
@@ -419,10 +645,11 @@ export async function sendEmail(msg) {
     // verified, throttling, network) is recorded below and the caller carries on.
     try {
       const { client, SendEmailCommand } = await getSes();
+      const reply = replyTo();
       const command = async (r, withLogo) =>
         new SendEmailCommand({
           FromEmailAddress: fromAddress(),
-          ...(config.email.replyTo ? { ReplyToAddresses: [config.email.replyTo] } : {}),
+          ...(reply ? { ReplyToAddresses: [reply] } : {}),
           Destination: { ToAddresses: [to] },
           Content: {
             Simple: {
@@ -431,6 +658,8 @@ export async function sendEmail(msg) {
                 Text: { Data: r.text, Charset: 'UTF-8' },
                 Html: { Data: r.html, Charset: 'UTF-8' },
               },
+              // D5: List-Unsubscribe and List-Unsubscribe-Post (RFC 2369, RFC 8058).
+              ...(headers.length ? { Headers: headers } : {}),
               ...(withLogo
                 ? {
                     Attachments: [
@@ -454,18 +683,24 @@ export async function sendEmail(msg) {
       } catch (err) {
         const code = err?.$metadata?.httpStatusCode;
         // SES refused an email with the inline logo (an account that rejects attachments):
-        // send it once more without, so the email still arrives.
-        if (!rendered.logo || !(code >= 400 && code < 500)) throw err;
-        const plain = await renderEmail(templateKey, data, undefined, { signer: signer ?? null, signature: { logo: false } });
+        // send it once more without, so the email still arrives. Not for "mail not ready".
+        if (!rendered.logo || !(code >= 400 && code < 500) || MAIL_NOT_READY_ERRORS.includes(err?.name)) throw err;
+        const plain = await renderEmail(templateKey, data, undefined, { signer: signer ?? null, signature: { logo: false }, footerLine: { kind: line.kind, links: line.links } });
         out = await client.send(await command(plain, false), { abortSignal: AbortSignal.timeout(SES_TIMEOUT_MS) });
         error = 'Sent without the logo: Amazon SES refused the attachment.';
       }
       status = 'sent';
       providerMessageId = out?.MessageId ?? null;
     } catch (err) {
-      status = 'failed';
-      error = `${err?.name ?? 'Error'}: ${err?.message ?? 'unknown error'}`.slice(0, 500);
-      sesError = err;
+      if (MAIL_NOT_READY_ERRORS.includes(err?.name)) {
+        status = 'held';
+        error = `Held: ${err.name}: ${err?.message ?? ''}`.slice(0, 500);
+        logger.warn({ error: loggableError(err), templateKey, related }, 'email: held, Amazon SES is not ready to send');
+      } else {
+        status = 'failed';
+        error = `${err?.name ?? 'Error'}: ${err?.message ?? 'unknown error'}`.slice(0, 500);
+        sesError = err;
+      }
     }
   }
 

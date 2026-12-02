@@ -33,6 +33,20 @@ const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
  */
 const ADMIN_ALLOWLIST = [];
 
+/**
+ * Writes outside /api/field that may skip the CSRF token, and only for the exact body
+ * given. Each entry needs a reason and must match a real route (a stale entry fails).
+ */
+const CSRF_BODY_ALLOWLIST = [
+  {
+    method: 'POST',
+    path: '/unsubscribe/:token',
+    body: 'List-Unsubscribe=One-Click',
+    reason:
+      'RFC 8058 one-click unsubscribe (final polish D5): mail programs post this exact body from their own servers with no cookie or form; the opaque link token is the authorisation and can only stop its own emails',
+  },
+];
+
 const CROSS_SITE = 'https://evil.example';
 
 // ---------------------------------------------------------------------------------
@@ -114,7 +128,7 @@ describe('the inventory', () => {
   });
 
   test('every allowlist entry is a real route with a reason', () => {
-    for (const a of ADMIN_ALLOWLIST) {
+    for (const a of [...ADMIN_ALLOWLIST, ...CSRF_BODY_ALLOWLIST]) {
       assert.ok(a.reason && a.reason.length > 10, `${a.method} ${a.path} needs a reason`);
       assert.ok(routes.some((r) => r.method === a.method && r.path === a.path), `${a.method} ${a.path} is not a route any more`);
     }
@@ -220,6 +234,17 @@ describe('CSRF on every write outside /api/field (§15, §21.1 #10)', () => {
     const failures = await each(writesOutsideField, async (r) =>
       refused(r, await send(admin.client, r, { body: isApi(r) ? 'json' : 'form', token: admin.token, headers: { Origin: CROSS_SITE } })),
     );
+    assert.deepEqual(failures, []);
+  });
+
+  test('the one-click unsubscribe body gets past CSRF only on its allowlisted route', async () => {
+    const [entry] = CSRF_BODY_ALLOWLIST;
+    const failures = await each(writesOutsideField, async (r) => {
+      const res = await request[r.method.toLowerCase()](sample(r.path)).type('form').send(entry.body);
+      const exempt = CSRF_BODY_ALLOWLIST.some((a) => a.method === r.method && a.path === r.path);
+      if (exempt) return res.status === 200 ? null : `${label(r)} (exempt) → ${res.status}`;
+      return res.status === 403 ? null : `${label(r)} → ${res.status}`;
+    });
     assert.deepEqual(failures, []);
   });
 
