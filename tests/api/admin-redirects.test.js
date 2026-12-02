@@ -179,8 +179,11 @@ describe('in the app', () => {
     const found = [];
     for (const file of files) {
       if (skip.has(file) || file.startsWith(join(ROOT_DIR, 'src/admin/redirects/'))) continue;
-      const text = readFileSync(file, 'utf8');
-      for (const m of text.matchAll(/["'`](\/admin\/[^"'`\s<>]*)/g)) {
+      // A nav module's `aliases` are path prefixes the area claims (an entry's page under
+      // /admin/entries/:id), not links, so they are left out.
+      const text = readFileSync(file, 'utf8').replace(/aliases:\s*\[[^\]]*\]/g, '');
+      // An EJS tag inside an address (/admin/entries/<%= id %>) is part of it.
+      for (const m of text.matchAll(/["'`](\/admin\/(?:[^"'`\s<>]|<%[\s\S]*?%>)*)/g)) {
         const path = m[1].replace(/\$\{[^}]*\}/g, '1').replace(/<%[\s\S]*?%>/g, '1').split(/[?#]/)[0];
         const row = matchLegacy(path);
         if (row && active.has(row)) found.push(`${file.slice(ROOT_DIR.length + 1)}: ${m[1]} → ${row.from}`);
