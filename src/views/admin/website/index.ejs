@@ -51,7 +51,7 @@
       <button type="submit" form="projects-form" class="button button--primary">Save</button>
 <% } -%>
 <% } else { -%>
-      <p class="web-toolbar__hint"><%= canEdit ? 'Click any text or picture to change it. Nothing goes live until you publish.' : 'Click any part to see where it comes from. Only editors and admins can change the website.' %></p>
+      <p class="web-toolbar__hint"><%= !canEdit ? 'Click any part to see where it comes from. Only editors and admins can change the website.' : current.kind === 'words' ? 'Choose a group of words to change it. Nothing goes live until you publish.' : 'Click any text or picture to change it. Nothing goes live until you publish.' %></p>
 <% if (current.kind !== 'words') { -%>
       <div class="web-seg" role="group" aria-label="Show the page">
         <button type="button" class="web-seg__button" data-editor-view="draft" aria-pressed="true">Draft</button>

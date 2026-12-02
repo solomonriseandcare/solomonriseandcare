@@ -185,15 +185,27 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
     layer.append(b);
     return b;
   });
+  // Only on blocks big enough to carry one, and never two badges on top of each other
+  // (a banner picture and the project name over it are both "From projects").
   function placeBadges() {
+    const placed = [];
     badges.forEach(({ el }, i) => {
       const b = badgeEls[i];
       const r = el.getBoundingClientRect();
-      const show = r.width >= 120 && r.height >= 48 && visible(el);
+      let show = r.width >= 160 && r.height >= 80 && visible(el);
+      if (show) {
+        b.hidden = false;
+        const top = r.top + win.scrollY + 6;
+        const left = r.right + win.scrollX - b.offsetWidth - 6;
+        const box = { top, left, bottom: top + b.offsetHeight, right: left + b.offsetWidth };
+        show = !placed.some((o) => box.left < o.right + 8 && box.right > o.left - 8 && box.top < o.bottom + 40 && box.bottom > o.top - 40);
+        if (show) {
+          placed.push(box);
+          b.style.top = `${top}px`;
+          b.style.left = `${left}px`;
+        }
+      }
       b.hidden = !show;
-      if (!show) return;
-      b.style.top = `${r.top + win.scrollY + 6}px`;
-      b.style.left = `${r.right + win.scrollX - b.offsetWidth - 6}px`;
     });
   }
 
