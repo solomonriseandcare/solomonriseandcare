@@ -378,7 +378,8 @@ export async function createProject(input, opts = {}) {
       trx,
       row.id,
       [{ ...defaultCheckinRow(input?.scheduleStart ?? row.start_date, { every: input?.scheduleEvery ?? 'month' }) }],
-      { req: opts.req, user },
+      // The plan is new: its past days are written below (backfill).
+      { req: opts.req, user, backfill: true },
     );
     const scheduleRuleId = first.created[0] ?? null;
     const businessProfileId = type.isBusiness ? await ensureBusinessProfile(trx, row, user) : null;
@@ -1525,7 +1526,10 @@ export async function saveProjectPage(projectId, input, opts = {}) {
     let checkinsOut = null;
     if (data.checkinsSent || isNew) {
       const rows = data.checkinsSent ? data.checkins : [defaultCheckinRow(data.startDate)];
-      checkinsOut = await saveProjectCheckins(trx, id, rows, { req: opts.req, user });
+      // A new project, or a planned one starting now, writes its plan's past days below
+      // (backfill), so a new one-time check-in may be on a day already past.
+      const backfill = isNew || (before.status === 'planned' && after.status === 'active');
+      checkinsOut = await saveProjectCheckins(trx, id, rows, { req: opts.req, user, backfill });
       if (checkinsOut.changed && before) changed.push('checkins');
       for (const r of checkinsOut.removed) notes.push(`“${r.name}” was removed; its past check-ins are kept.`);
     }

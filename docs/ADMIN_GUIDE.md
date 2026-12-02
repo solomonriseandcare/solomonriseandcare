@@ -132,7 +132,7 @@ Each project asks its field team for updates on a schedule. In **Check-ins**, ea
 - **Name**: what workers see on their To do list, for example "Monthly update" or "Quarterly photos". It fills itself in from the type and how often until you type your own.
 - **Type**: **Entry** (the numbers ticked in What workers report, a note and photos), **Photos** (photos only) or **Story**.
 - **How often**: once on a date, every week, every 2 weeks, every month or every 3 months.
-- **Starting**: the day of the first one (**On** for a one-time check-in). It can't be before the project starts.
+- **Starting**: the day of the first one (**On** for a one-time check-in). It can't be before the project starts. A one-time check-in added to an active project is today or later: workers are asked from its day on.
 
 Choose **+ Add a check-in** for another, or **Remove** to stop one. Then **Save**: every check-in is saved together.
 

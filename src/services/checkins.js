@@ -1696,9 +1696,10 @@ function rowError(field, message, status = 422) {
 /**
  * The rule fields one row of the page asks for. `rule` is the saved rule (camelCase,
  * with its own metricIds) or null for a new row; `project` the locked project row,
- * whose start the day counts from.
+ * whose start the day counts from. `today` and `backfill` (see saveProjectCheckins)
+ * decide whether a one-time day in the past can still be asked.
  */
-function rowFields(row, rule, project) {
+function rowFields(row, rule, project, { today = null, backfill = false } = {}) {
   const offset = daysBetween(project.start_date, row.startOn);
   if (!Number.isFinite(offset)) throw rowError(`ckStart-${row.n}`, 'Choose a day, like 2026-12-05.');
   if (offset < 0) throw rowError(`ckStart-${row.n}`, `Choose a day on or after the project's start, ${formatDay(project.start_date)}.`);
@@ -1711,6 +1712,14 @@ function rowFields(row, rule, project) {
     const c = SCHEDULE_CHOICES[row.every];
     if (!c) throw rowError(`ckEvery-${row.n}`, 'Choose how often.');
     when = { schedule: c.schedule, intervalCount: c.intervalCount };
+  }
+  // The generator writes upcoming days only (this file's header), so a one-time
+  // check-in added to an active project on a day already past would never be asked:
+  // saved, but silent. Only a plan set up for the first time (a new project, a planned
+  // one starting now: backfill) writes its past days; a one-time check-in that already
+  // has its open day moves it (redateOnceCheckins).
+  if (when.schedule === 'once' && !backfill && today && project.status === 'active' && row.startOn < today && (!rule || rule.schedule !== 'once')) {
+    throw rowError(`ckStart-${row.n}`, `Choose today (${formatDay(today)}) or a later day. Workers are asked for a new one-time check-in from its day on.`);
   }
   if (!CHECKIN_TYPES.includes(row.type)) throw rowError(`ckType-${row.n}`, 'Choose Entry, Photos or Story.');
   const keep = rule && checkinFormOf(rule) === row.type;
@@ -1769,12 +1778,15 @@ function onRow(err, row) {
  * every, startOn, remove, done (a sent one-time check-in: its name only) }. A saved rule the rows do not mention stays as it is; Remove
  * takes it out of the plan (its past check-ins stay); a row without an id adds one.
  * Refusals name the row's field (ckName-2, ckStart-2 …): 422, or 409 `stale_update`
- * when a row's check-in is no longer in the plan.
+ * when a row's check-in is no longer in the plan. `backfill`: the caller writes the
+ * plan's past days after this (a new project, a planned one switched to active), so a
+ * new one-time check-in may be on a day already past.
  * @returns {Promise<{changed: boolean, created: number[], updated: number[], removed: Array<{id: number, name: string}>}>}
  */
-export async function saveProjectCheckins(trx, projectId, rows, { req, user } = {}) {
+export async function saveProjectCheckins(trx, projectId, rows, { req, user, backfill = false } = {}) {
   const id = parseId(projectId, 'That project was not found.');
   const project = await lockProject(trx, id);
+  const ctx = { today: await staffToday({ trx }), backfill };
   const active = await trx('project_checkin_rules').where({ project_id: id, is_active: true }).orderBy(['sort_order', 'id']).select('*');
   const metrics = await metricIdsByRule(trx, 'project_checkin_rule_metrics', active.map((r) => r.id));
   const byId = new Map(active.map((r) => [Number(r.id), ruleFromDb(r, metrics.get(r.id))]));
@@ -1805,7 +1817,7 @@ export async function saveProjectCheckins(trx, projectId, rows, { req, user } = 
       out.updated.push(rule.id);
       continue;
     }
-    const fields = rowFields(row, rule, project);
+    const fields = rowFields(row, rule, project, ctx);
     if (sameRule(rule, fields)) continue;
     try {
       await updateProjectRule(rule.id, fields, { trx, req, user });
@@ -1815,7 +1827,7 @@ export async function saveProjectCheckins(trx, projectId, rows, { req, user } = 
     out.updated.push(rule.id);
   }
   for (const row of rows.filter((r) => r.id == null && !r.remove)) {
-    const fields = rowFields(row, null, project);
+    const fields = rowFields(row, null, project, ctx);
     try {
       const created = await createProjectRule(id, fields, { trx, req, user });
       out.created.push(created.rule.id);

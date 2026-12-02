@@ -412,6 +412,32 @@ describe('refusals', () => {
     assert.equal((await activeRules(id)).length, 1, 'nothing was added');
   });
 
+  test('a new one-time check-in on a day already past, on an active project: 422 on its row (it would never be asked)', async () => {
+    const id = await addViaPage(people.editor, [{ name: 'Weekly visit', type: 'entry', every: 'week', startOn: daysFrom(today, -70) }]);
+    const rows = await savedRows(id);
+    const past = await saveViaPage(people.editor, id, [...rows, { name: 'Before photos', type: 'photos', every: 'once', startOn: daysFrom(today, -3) }]);
+    assert.equal(past.status, 422);
+    assert.match(past.text, /href="#ckStart-2">Choose today \([^)]*\) or a later day/);
+    assert.equal((await activeRules(id)).length, 1, 'nothing was added');
+    // A repeating check-in made one-time on a past day: the same.
+    const made = await saveViaPage(people.editor, id, [{ ...rows[0], every: 'once', startOn: daysFrom(today, -3) }]);
+    assert.equal(made.status, 422);
+    assert.match(made.text, /href="#ckStart-1">Choose today/);
+    assert.equal((await activeRules(id))[0].schedule, 'weekly');
+    // Today is asked today.
+    const ok = await saveViaPage(people.editor, id, [...rows, { name: 'Before photos', type: 'photos', every: 'once', startOn: today }]);
+    assert.equal(ok.status, 303);
+    const added = (await activeRules(id)).find((r) => r.name === 'Before photos');
+    assert.deepEqual(await db('checkins').where({ rule_id: added.id }).pluck('due_date'), [today]);
+    // A planned project asks nothing yet: its past one-time days are written when it starts.
+    const planned = await addViaPage(people.editor, [{ name: 'Opening', type: 'entry', every: 'once', startOn: daysFrom(today, -70) }], { status: 'planned' });
+    const rowsP = await savedRows(planned);
+    const started = await saveViaPage(people.editor, planned, [...rowsP, { name: 'Before photos', type: 'photos', every: 'once', startOn: daysFrom(today, -3) }], { status: 'active' });
+    assert.equal(started.status, 303, started.text?.match(/<div class="notice notice--error[\s\S]*?<\/div>/)?.[0]);
+    const before = (await activeRules(planned)).find((r) => r.name === 'Before photos');
+    assert.deepEqual(await db('checkins').where({ rule_id: before.id }).pluck('due_date'), [daysFrom(today, -3)], 'written when the project started');
+  });
+
   test('a check-in removed meanwhile (someone else): 409, reload', async () => {
     const id = await addViaPage(people.editor, [{ type: 'entry', every: 'month', startOn: daysFrom(today, -70) }]);
     const rows = await savedRows(id);
