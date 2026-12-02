@@ -84,6 +84,9 @@ async function renderShow(req, res, id, { status = 200 } = {}) {
 
 router.get('/entries/:id', canView, (req, res) => renderShow(req, res, req.params.id));
 
+// The old "needs changes" page (brief 2.13): Send back is on the entry's review card.
+router.get('/entries/:id/needs-changes', canView, (req, res) => res.redirect(301, entryHref(encodeURIComponent(req.params.id))));
+
 // ---------------------------------------------------------------------------------
 // Reject and Withdraw: a written reason on a page of its own
 

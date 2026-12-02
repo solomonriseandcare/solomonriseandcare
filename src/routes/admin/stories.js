@@ -46,8 +46,8 @@ const canEdit = requireCan('projects.edit');
 const canConsent = requireCan('consent.manage');
 const canPublish = requireCan('website.publish');
 
-// Old addresses (a project's story list, the unpublish question page) answer 301 from
-// _projects-redirects.js (brief 2.13).
+// A project's old story list answers 301 from _projects-redirects.js (brief 2.13); the
+// old unpublish question page just below.
 
 /** The project head the story pages share: name and the way back to its page. */
 async function projectLocals(req, projectId) {
@@ -114,6 +114,12 @@ async function renderNew(req, res, projectId, { values, errors: given = {} } = {
     bodyMax: BODY_MAX,
   });
 }
+
+// The old "take it off the website?" page (brief 2.13): it is a switch on the story now.
+router.get('/projects/:id/stories/:storyId/unpublish', canView, (req, res, next) => {
+  if (!/^\d{1,15}$/.test(req.params.id)) return next();
+  return res.redirect(301, `/admin/projects/${req.params.id}/stories/${encodeURIComponent(req.params.storyId)}`);
+});
 
 router.get('/projects/:id/stories/new', canEdit, canConsent, (req, res) => renderNew(req, res, parseIdParam(req.params.id, 'That project was not found.')));
 
