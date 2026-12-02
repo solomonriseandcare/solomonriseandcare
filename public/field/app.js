@@ -111,6 +111,9 @@ async function doRoute({ focus = true, force = false } = {}) {
   for (const id of ['menu', 'add-sheet', 'photo-viewer']) if ($(`#${id}`).open) $(`#${id}`).close();
   closeForm();
   destroyMaps();
+  // Forms and Contact us share element ids (form-problems, add-photo…): only the one
+  // on screen may hold its fields.
+  for (const id of ['entry', 'photos', 'story', 'contact']) if (id !== next.name) fill($(`#screen-${id}`));
   state.route = next;
   drawn.key = null;
   await drawScreen();
@@ -162,7 +165,12 @@ async function drawScreen({ fromSync = false } = {}) {
   else if (r.name === 'mine') renderMine(el);
   else if (r.name === 'settings') renderSettings(el);
   else if (r.name === 'contact') renderContact(el);
-  else await renderForm(el, r);
+  else {
+    // A form reads its draft from IndexedDB first: never show the last form's fields
+    // (a Fix and a new Entry share the section) while it loads.
+    fill(el);
+    await renderForm(el, r);
+  }
 }
 
 // ---------------------------------------------------------------------------------

@@ -2,8 +2,9 @@
 //
 //   1. An admin sets a school project's plan in the admin: "every month, 1 photo +
 //      attendance", with the sentence builder and its live preview (§9.6).
-//   2. The field app shows that check-in with its requirements, refuses a post that
-//      lacks them, and posts it once they are met (§10.2, §10.3).
+//   2. The field app lists it in To do (brief §1.5) and on the project row ("Due" /
+//      "Late"), the Entry form it opens refuses an empty entry, and sends it once the
+//      number and the photo are in (brief §1.4); the entry covers the check-in.
 //   3. An editor, not the person who posted it, approves it (§9.7).
 //   4. The check-in shows done (field app, admin, project page) and the project's
 //      progress bar moves on its Our work page and the project page (§5.3, §6.3), and
@@ -27,10 +28,10 @@ import { randomBytes } from 'node:crypto';
 import { test, expect } from '@playwright/test';
 import { signIn, testUser } from './helpers/auth.js';
 import { query, closeDb } from './helpers/db.js';
-import { openFieldApp, readStore, revealTask } from './helpers/field.js';
+import { openFieldApp, readStore, openMenuItem, openProject, currentScreen } from './helpers/field.js';
 import { addCheckin, addToFieldTeam, approveEntry, createProject, planCard, staffSession } from './helpers/admin.js';
 import { addDays, projectCard, projectCardsPath, readProgress } from './helpers/site.js';
-import { postAndSend, takePhoto } from './helpers/field-post.js';
+import { addPhoto, fillIndicator, postAndSend } from './helpers/field-post.js';
 import { cameraPhoto } from './fixtures/camera-photos.mjs';
 
 // Where the test phone says it is (an example area point, §7.14), so the post carries a
@@ -109,57 +110,30 @@ test('a school check-in plan set in the admin reaches the phone, and its approva
     });
 
     let reportId;
-    await test.step('the field app shows the check-in with its requirements and posts it', async () => {
+    await test.step('the field app lists the check-in in To do and sends the entry it opens', async () => {
       await signIn(page, 'field2', { next: '/field/' });
       await openFieldApp(page);
-      await expect(page.locator(`#screen-home [data-testid="home-project"][data-project-id="${project.id}"]`)).toBeVisible();
-
-      // Home: "Monthly photo and attendance (project)" with 📷 ×1 · 🔢 Attendance.
-      const row = page.locator(`#screen-home [data-testid="next-update"][data-checkin-id="${checkinId}"]`);
-      await expect(row).toHaveAttribute('data-mark', 'todo');
-      await expect(row).toContainText(RULE_NAME);
-      await expect(row).toContainText(projectName);
-      await expect(row).toContainText('Take 1 photo');
-      await expect(row).toContainText('Attendance');
-
-      await page.getByTestId('tab-projects').click();
       const projectRow = page.locator(`#screen-projects [data-testid="project-row"][data-project-id="${project.id}"]`);
-      await expect(projectRow.getByRole('progressbar')).toHaveCount(0);
-      await expect(projectRow.getByTestId('task-count')).toContainText('task');
+      await expect(projectRow).toBeVisible();
+      // Something is due on it: the row says so (brief §1.2).
+      await expect(projectRow.getByTestId('project-tag')).toBeVisible();
 
-      await page.getByTestId('tab-home').click();
-      await revealTask(page, row);
+      await openMenuItem(page, 'todo');
+      const row = page.locator(`#screen-todo [data-testid="todo-row"][href$="/c/${checkinId}"]`);
+      await expect(row).toContainText(projectName);
       await row.click();
-      const screen = page.locator('#screen-project');
-      await expect(screen.getByTestId('project-title')).toHaveText(projectName);
-      await expect(screen.getByTestId(`tick-${checkinId}`)).toBeChecked();
-      await expect(screen.getByTestId('type-visit')).toBeChecked();
+      const screen = currentScreen(page);
+      await expect(screen.getByTestId('form-for')).toContainText(projectName);
 
-      // The ticked check-in lists what it needs, each marked missing for now (§10.2).
-      const item = screen.locator(`[data-testid="checkin"][data-checkin-id="${checkinId}"]`);
-      const photoReq = item.locator('[data-req="photos"]');
-      const numberReq = item.locator(`[data-req="metric"][data-metric="${attendanceId}"]`);
-      await expect(photoReq).toContainText('1 photo (0 added)');
-      await expect(photoReq.locator('.req__mark')).toHaveClass(/is-missing/);
-      await expect(numberReq).toContainText('Attendance');
-      await expect(numberReq.locator('.req__mark')).toHaveClass(/is-missing/);
-
-      // Posting before they are met is refused on the phone, with what is missing.
-      await screen.getByTestId('post').click();
-      const problems = screen.getByTestId('post-problems');
-      await expect(problems).toContainText(`${RULE_NAME} needs 1 more photo`);
-      await expect(problems).toContainText(`${RULE_NAME} needs a number: Attendance`);
+      // Sending an empty entry is refused on the phone, with what is missing.
+      await screen.getByTestId('send').click();
+      await expect(screen.getByTestId('form-problems')).not.toBeEmpty();
       expect(await readStore(page, 'outbox_reports')).toEqual([]);
 
-      await takePhoto(page, cameraPhoto(101));
-      await expect(photoReq).toContainText('1 photo (1 added)');
-      await expect(photoReq.locator('.req__mark')).toHaveClass(/is-met/);
-      await screen.getByTestId(`metric-${attendanceId}`).fill('24');
-      await expect(numberReq.locator('.req__mark')).toHaveClass(/is-met/);
-
+      await addPhoto(page, cameraPhoto(101));
+      await fillIndicator(page, attendanceId, 24);
       reportId = (await postAndSend(page, project.id)).id;
-      await expect(screen.locator(`[data-testid="post-item"][data-post-id="${reportId}"]`)).toHaveAttribute('data-status', 'pending_review');
-      await expect(item).toHaveAttribute('data-mark', 'waiting');
+      await expect(page.locator(`#screen-todo [data-testid="todo-row"][href$="/c/${checkinId}"]`)).toHaveCount(0);
     });
 
     const photos = await query('select id from media where report_id = $1', [reportId]);
@@ -204,15 +178,14 @@ test('a school check-in plan set in the admin reaches the phone, and its approva
       // Recent check-ins are no longer listed on the dashboard; the bar is what moves.
     });
 
-    await test.step('the phone shows it done after its next sync, with the bar moved', async () => {
-      await page.goto('/field/#home');
+    await test.step('the phone shows the entry approved after its next sync', async () => {
+      await page.goto('/field/#projects');
       await expect(page.locator('html')).toHaveAttribute('data-field-ready', '1');
       await page.getByTestId('sync-now').click();
-      const row = page.locator(`#screen-home [data-testid="next-update"][data-checkin-id="${checkinId}"]`);
-      await expect(row).toHaveAttribute('data-mark', 'done', { timeout: 30_000 });
-      await page.getByTestId('tab-projects').click();
-      await page.locator(`#screen-projects [data-testid="project-row"][data-project-id="${project.id}"]`).click();
-      await expect(page.locator(`[data-testid="checkin"][data-checkin-id="${checkinId}"]`)).toHaveAttribute('data-mark', 'done');
+      await openProject(page, project.id);
+      await expect(page.locator(`#screen-project [data-testid="entry-card"][data-entry-id="${reportId}"]`)).toHaveAttribute('data-status', 'approved', { timeout: 30_000 });
+      await openMenuItem(page, 'todo');
+      await expect(page.locator(`#screen-todo [data-testid="todo-row"][href$="/c/${checkinId}"]`)).toHaveCount(0);
     });
   } finally {
     await admin.close();

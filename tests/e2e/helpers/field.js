@@ -1,10 +1,13 @@
-// Driving the field app (§10) from specs, through the test hooks listed in
-// docs/CONVENTIONS.md ("Field app test hooks"): ready signals on <html>, data-testid
-// attributes, and the IndexedDB database `srca-field` the app keeps its outbox in.
+// Driving the field app (brief §1, the 2026-12 redesign) from specs, through the test
+// hooks listed in docs/CONVENTIONS.md ("Field app test hooks"): ready signals on <html>,
+// data-testid attributes, and the IndexedDB database `srca-field` the app keeps its
+// outbox in.
 //
-//   await openFieldApp(page);                      // after signIn(page, 'field')
-//   const counts = await outboxCounts(page);       // {reports, photos, consents}
-//   const net = await slowNetwork(context, page);  // §21.2 CDP throttling
+//   await openFieldApp(page);                         // after signIn(page, 'field')
+//   await openForm(page, projectId, 'entry');          // project → Add entry → Entry
+//   await openMenuItem(page, 'todo');                   // Menu → To do
+//   const counts = await outboxCounts(page);           // {reports, photos, consents, help}
+//   const net = await slowNetwork(context, page);      // §21.2 CDP throttling
 //   await net.offline(); await net.online();
 
 import { expect } from '@playwright/test';
@@ -15,54 +18,88 @@ import { expect } from '@playwright/test';
  */
 export const SLOW_3G = Object.freeze({ latency: 2000, downloadThroughput: 50_000, uploadThroughput: 50_000 });
 
+/** The screen on show (one <section class="screen"> is visible at a time). */
+export const currentScreen = (page) => page.locator('#main > section.screen:not([hidden])');
+
 /**
  * Wait until the app has drawn its first screen and its service worker is active (the
  * shell is precached, so a reload works offline), then until the first bootstrap has
  * put the account's projects on the phone. Only then is it safe to go offline.
  * @param {import('@playwright/test').Page} page
- * @param {{projects?: number}} [opts] how many assigned projects to expect on Home
+ * @param {{projects?: number}} [opts] how many assigned projects to expect on Projects
  */
 export async function openFieldApp(page, { projects } = {}) {
   const html = page.locator('html');
   await expect(html).toHaveAttribute('data-field-ready', '1', { timeout: 30_000 });
   await expect(html).toHaveAttribute('data-sw-ready', '1', { timeout: 30_000 });
-  const rows = page.locator('#screen-home [data-testid="home-project"]');
+  await goHome(page);
+  const rows = page.locator('#screen-projects [data-testid="project-row"]');
   if (projects != null) await expect(rows).toHaveCount(projects, { timeout: 30_000 });
   else await expect(rows.first()).toBeVisible({ timeout: 30_000 });
 }
 
 /**
- * A project opens on its list of tasks (main's field app work, DECISIONS §61). Open
- * "Add another update", the editor not tied to one check-in, and wait for its Post
- * button: what the project screen was before tasks.
- * @param {import('@playwright/test').Page} page on a project's task list
+ * Open the Menu and tap one of its rows.
+ * @param {import('@playwright/test').Page} page
+ * @param {'home'|'todo'|'mine'|'settings'|'contact'} item
  */
-export async function openNewUpdate(page) {
-  const screen = page.locator('#screen-project');
-  await screen.getByTestId('new-update').click();
-  await expect(screen.getByTestId('post')).toBeVisible();
+export async function openMenuItem(page, item) {
+  await page.getByTestId('menu-open').click();
+  const menu = page.getByTestId('menu');
+  await expect(menu).toBeVisible();
+  await menu.getByTestId(`menu-${item}`).click();
+  await expect(menu).toBeHidden();
+  const screen = item === 'home' ? 'projects' : item;
+  await expect(page.getByTestId(`screen-${screen}`)).toBeVisible();
+}
+
+/** Back to the Projects home (through the Menu when another screen is open). */
+export async function goHome(page) {
+  if (await page.getByTestId('screen-projects').isVisible()) return;
+  await openMenuItem(page, 'home');
 }
 
 /**
- * Open the collapsed group (late tasks start closed) holding a task's link before
- * tapping it. The group is found from the row upwards: `filter({ has: row })` misses
- * it when the row's locator starts above the group (`#screen-home …`), and only once
- * the row is on the page, so a list still drawing isn't taken for "no group".
+ * Open a project from the Projects home.
  * @param {import('@playwright/test').Page} page
- * @param {import('@playwright/test').Locator} row
+ * @param {number|string} projectId
  */
-export async function revealTask(page, row) {
-  // The list may still be drawing (just back from a task): wait for the row itself.
-  await row.waitFor({ state: 'attached' });
-  const group = row.locator('xpath=ancestor::details[contains(concat(" ", normalize-space(@class), " "), " task-group ")]');
-  if ((await group.count()) && (await group.getAttribute('open')) === null) await group.locator('summary').first().click();
+export async function openProject(page, projectId) {
+  await goHome(page);
+  await page.locator(`#screen-projects [data-testid="project-row"][data-project-id="${projectId}"]`).click();
+  await expect(page.getByTestId('screen-project')).toBeVisible();
+  await expect(page.getByTestId('add-entry')).toBeVisible();
+}
+
+/**
+ * Project → Add entry → one of the three forms, and wait for its Send button.
+ * @param {import('@playwright/test').Page} page
+ * @param {number|string} projectId
+ * @param {'entry'|'photos'|'story'} form
+ */
+export async function openForm(page, projectId, form = 'entry') {
+  await openProject(page, projectId);
+  await page.getByTestId('add-entry').click();
+  const sheet = page.getByTestId('add-sheet');
+  await expect(sheet).toBeVisible();
+  await sheet.getByTestId(`choose-${form}`).click();
+  await expect(page.getByTestId(`screen-${form}`)).toBeVisible();
+  await expect(currentScreen(page).getByTestId('send')).toBeVisible();
+}
+
+/** Menu → Sign out (answering the "items not sent yet" question with Sign out). */
+export async function signOutFromMenu(page) {
+  await page.getByTestId('menu-open').click();
+  await page.getByTestId('menu').getByTestId('sign-out').click();
+  const confirm = page.locator('#confirm');
+  if (await confirm.isVisible().catch(() => false)) await page.getByTestId('confirm-yes').click();
 }
 
 /**
  * Every record of one IndexedDB store, without Blob fields (they can't cross into the
  * test process; their presence and size are reported instead: `blob` → `blobBytes`).
  * @param {import('@playwright/test').Page} page
- * @param {'meta'|'projects'|'outbox_reports'|'outbox_photos'|'outbox_consents'|'history'|'drafts'} store
+ * @param {'meta'|'projects'|'entries'|'outbox_reports'|'outbox_photos'|'outbox_consents'|'outbox_help'|'history'|'drafts'} store
  */
 export async function readStore(page, store) {
   return page.evaluate(
@@ -91,11 +128,11 @@ export async function readStore(page, store) {
 }
 
 /**
- * How many records wait in each outbox store (§10.6). "The outbox is empty" means all
- * three are 0: a post leaves outbox_reports for `history` only when the server has
- * confirmed the report and every one of its photos.
+ * How many records wait in each outbox store. "The outbox is empty" means all four are
+ * 0: a post leaves outbox_reports for `history` only when the server has confirmed the
+ * report and every one of its photos; a Contact us message leaves when it arrived.
  * @param {import('@playwright/test').Page} page
- * @returns {Promise<{reports: number, photos: number, consents: number}>}
+ * @returns {Promise<{reports: number, photos: number, consents: number, help: number}>}
  */
 export async function outboxCounts(page) {
   return page.evaluate(
@@ -105,9 +142,10 @@ export async function outboxCounts(page) {
         open.onerror = () => reject(open.error);
         open.onsuccess = () => {
           const db = open.result;
-          const t = db.transaction(['outbox_reports', 'outbox_photos', 'outbox_consents'], 'readonly');
-          const out = {};
-          for (const [key, store] of [['reports', 'outbox_reports'], ['photos', 'outbox_photos'], ['consents', 'outbox_consents']]) {
+          const stores = [['reports', 'outbox_reports'], ['photos', 'outbox_photos'], ['consents', 'outbox_consents'], ['help', 'outbox_help']].filter(([, s]) => db.objectStoreNames.contains(s));
+          const t = db.transaction(stores.map(([, s]) => s), 'readonly');
+          const out = { reports: 0, photos: 0, consents: 0, help: 0 };
+          for (const [key, store] of stores) {
             const req = t.objectStore(store).count();
             req.onsuccess = () => (out[key] = req.result);
           }

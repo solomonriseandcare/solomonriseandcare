@@ -37,7 +37,7 @@ import { addToFieldTeam, staffSession } from './helpers/admin.js';
 import { scanLog, smallTargets, tabThrough, walkAdmin } from './helpers/axe.js';
 import { freshCode, signIn, testUser } from './helpers/auth.js';
 import { closeDb } from './helpers/db.js';
-import { openFieldApp, outboxCounts } from './helpers/field.js';
+import { openFieldApp, openForm, outboxCounts, currentScreen } from './helpers/field.js';
 import { postAndSend } from './helpers/field-post.js';
 
 test.afterAll(closeDb);
@@ -196,13 +196,10 @@ test.describe('admin states a walk by links does not reach', () => {
       const fp = await phone.newPage();
       await signIn(fp, 'a11yposter', { next: '/field/' });
       await openFieldApp(fp);
-      // "Add another update" on the project (main's task list, DECISIONS §61).
-      await fp.goto(`/field/#project/${projectId}/update`);
-      await expect(fp.locator('#screen-project [data-testid="post"]')).toBeVisible();
-      await fp.locator('#screen-project [data-testid="type-visit"]').check();
-      await fp.getByTestId('write').click();
-      await fp.getByTestId('write-text').fill('The phone’s first note.');
-      await fp.getByTestId('write-save').click();
+      // Add entry → Entry (brief §1.4).
+      await openForm(fp, projectId, 'entry');
+      for (const box of await currentScreen(fp).locator('[data-testid="indicator"][data-required="1"] [data-testid="indicator-input"]').all()) await box.fill('3');
+      await currentScreen(fp).getByTestId('notes').fill('The phone’s first note.');
       const sent = await postAndSend(fp, projectId);
       reportId = sent.id;
 
@@ -212,20 +209,19 @@ test.describe('admin states a walk by links does not reach', () => {
       await page.waitForURL((url) => url.pathname === '/admin/entries');
       // The phone learns it was sent back (still version 1)...
       await fp.getByTestId('sync-now').click();
-      const item = fp.locator(`#screen-project [data-testid="post-item"][data-post-id="${sent.id}"]`);
-      await expect(item).toHaveAttribute('data-status', 'needs_changes', { timeout: 30_000 });
+      const item = fp.locator(`#screen-project [data-testid="entry-card"][data-entry-id="${sent.id}"]`);
+      await expect(item).toHaveAttribute('data-status', 'sentBack', { timeout: 30_000 });
       // ...then staff change the entry (version 2) before the phone's fix arrives.
       await page.goto(`/admin/entries/${sent.id}/edit`);
       await page.locator('#edit-note').fill('The note as staff corrected it.');
       await page.getByRole('button', { name: 'Save as a new version' }).click();
       await page.waitForURL((url) => url.pathname === `/admin/entries/${sent.id}`);
-      await item.getByTestId('fix-resend').click();
-      await expect(fp.locator('#screen-project [data-testid="revision-notice"]')).toBeVisible();
-      await fp.getByTestId('write').click();
-      await fp.getByTestId('write-text').fill('The phone’s fixed note.');
-      await fp.getByTestId('write-save').click();
-      await fp.locator('#screen-project [data-testid="post"]').click();
-      await expect.poll(() => outboxCounts(fp), { timeout: 60_000, message: 'the phone sends its fix' }).toEqual({ reports: 0, photos: 0, consents: 0 });
+      // Fix: the Entry form filled in, the reason on top (brief §1.4).
+      await item.getByTestId('fix').click();
+      await expect(currentScreen(fp).getByTestId('form-why')).toContainText('Please add the attendance.');
+      await currentScreen(fp).getByTestId('notes').fill('The phone’s fixed note.');
+      await currentScreen(fp).getByTestId('send').click();
+      await expect.poll(() => outboxCounts(fp), { timeout: 60_000, message: 'the phone sends its fix' }).toEqual({ reports: 0, photos: 0, consents: 0, help: 0 });
     } finally {
       await phone.close();
     }

@@ -676,7 +676,10 @@ async function pullBootstrap() {
  * project screens show photos offline (design §3.6). Best effort: a failure here never
  * fails a run.
  */
+let warming = false;
 async function warmThumbs() {
+  if (warming) return;
+  warming = true;
   try {
     if (!globalThis.caches || globalThis.navigator?.connection?.saveData) return;
     if ((await meta.get('wifiOnly')) === true && !onWifi()) return;
@@ -697,6 +700,8 @@ async function warmThumbs() {
     }
   } catch {
     /* thumbnails are a nicety */
+  } finally {
+    warming = false;
   }
 }
 
@@ -746,7 +751,6 @@ async function syncOnce({ trigger = 'auto', allowMobileData = false, ignoreBacko
     await finishPosts(user.id);
     await pullBootstrap();
     await finishPosts(user.id);
-    await warmThumbs();
     await tx(S.meta, 'readwrite', (s) => {
       s[S.meta].put(0, 'syncFailures');
       s[S.meta].put(0, 'nextRetryAt');
@@ -789,7 +793,11 @@ let localRun = null;
 export async function runSync(opts = {}) {
   if (opts.trigger === 'sync-now') await meta.set('syncFailures', 0);
   if (globalThis.navigator?.locks?.request) {
-    return navigator.locks.request(LOCK_NAME, { ifAvailable: true }, (lock) => (lock ? syncOnce(opts) : { status: 'busy' }));
+    const result = await navigator.locks.request(LOCK_NAME, { ifAvailable: true }, (lock) => (lock ? syncOnce(opts) : { status: 'busy' }));
+    // Thumbnails for offline project screens, outside the lock so they never hold up
+    // the outbox, and only from the open app (the worker's runs are for the outbox).
+    if (result.status === 'ok' && !inWorker) warmThumbs();
+    return result;
   }
   // No Web Locks (very old browsers): at least never overlap within this context.
   if (localRun) return { status: 'busy' };
