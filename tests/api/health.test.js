@@ -148,7 +148,9 @@ describe('errors', () => {
       .set('Content-Type', 'application/json')
       .send('{"broken":')
       .expect(400);
-    assert.equal(res.body.error.code, 'bad_request');
+    // A stable code of its own and the generic words: the parser's message ("Unexpected
+    // end of JSON input") is not passed on (harden note SB-9).
+    assert.deepEqual(res.body, { error: { code: 'invalid_json', message: 'That request could not be understood.' } });
   });
 
   test('admin pages deny anonymous visitors by redirecting to sign-in', async () => {

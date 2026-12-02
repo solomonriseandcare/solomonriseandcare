@@ -22,7 +22,7 @@ import connectPgSimple from 'connect-pg-simple';
 import { pinoHttp } from 'pino-http';
 
 import config, { ROOT_DIR } from './config.js';
-import logger, { scrubUrl } from './logger.js';
+import logger, { scrubUrl, errSerializer } from './logger.js';
 import { pgPoolAdapter } from './db.js';
 import { httpsRedirect } from './middleware/https.js';
 import { loadUser, requireRole, STAFF_SESSION_MS, FIELD_SESSION_MS, SESSION_COOKIE, LEGACY_SESSION_COOKIE } from './middleware/auth.js';
@@ -32,7 +32,10 @@ import { cmsLocals } from './middleware/cmsLocals.js';
 import { imgSrcTail } from './middleware/csp.js';
 import { countPageViews } from './middleware/pageViews.js';
 import { adminDisplayLocals } from './services/preferences.js';
-import { notFound, errorHandler } from './middleware/errors.js';
+import { notFound, errorHandler, refuseOtherMethods } from './middleware/errors.js';
+import { extraHeaders } from './middleware/headers.js';
+import { stripNul } from './middleware/input.js';
+import { backstop } from './middleware/rateLimits.js';
 
 import { healthRouter, deepHealthRouter } from './routes/health.js';
 import wellKnownRouter from './routes/wellKnown.js';
@@ -359,6 +362,9 @@ export async function createApp() {
       serializers: {
         req: (req) => ({ id: req.id, method: req.method, url: scrubUrl(req.raw?.originalUrl ?? req.url) }),
         res: (res) => ({ statusCode: res.statusCode }),
+        // pino-http would otherwise use its own error serializer, which keeps the
+        // database's `detail`/`where` echo of what was sent (harden note D1).
+        err: errSerializer,
       },
     }),
   );
@@ -415,6 +421,11 @@ export async function createApp() {
       referrerPolicy: { policy: 'same-origin' },
     }),
   );
+  // Permissions-Policy and X-Robots-Tag (middleware/headers.js), and the uniform 405 for
+  // OPTIONS, TRACE and other methods nothing here answers (harden notes SB-12, uniform
+  // errors).
+  app.use(extraHeaders);
+  app.use(refuseOtherMethods);
 
   // 6. gzip (§16). Before static so CSS/JS/fonts' text siblings are compressed too.
   app.use(compression());
@@ -422,10 +433,18 @@ export async function createApp() {
   // 7. Static files, before sessions so assets never touch the database. The site's
   //    CSS and JS go out precompressed (brotliStatic) when the browser takes br.
   app.use(brotliStatic);
+  // The field app's address without its slash. express.static's own folder redirect is
+  // off (below): it answered every folder (/css, /js) with a framework-made
+  // "Redirecting" page, which told a scanner which folders exist; those are 404s now.
+  app.get('/field', (req, res) => {
+    const q = req.originalUrl.indexOf('?');
+    res.status(301).set('Location', `/field/${q === -1 ? '' : req.originalUrl.slice(q)}`).end();
+  });
   app.use(
     express.static(PUBLIC_DIR, {
       cacheControl: false, // set below per path
       dotfiles: 'ignore',
+      redirect: false,
       setHeaders(res, filePath) {
         const rel = path.relative(PUBLIC_DIR, filePath).split(path.sep).join('/');
         // Chrome's installability check wants this exact type for the field manifest.
@@ -440,6 +459,8 @@ export async function createApp() {
   //    extended:false: repeated fields still become arrays, but no nested-object syntax.
   app.use(express.urlencoded({ extended: false, limit: '64kb', parameterLimit: 300 }));
   app.use(express.json({ limit: '256kb' }));
+  // No NUL characters past this point (middleware/input.js, harden note D1).
+  app.use(stripNul);
 
   // 9. Sessions in Postgres so every instance behind the ALB shares them (§3). The
   //    table comes from db/schema.sql (createTableIfMissing would need DDL rights
@@ -501,6 +522,9 @@ export async function createApp() {
 
   // 10. Who is signed in → CSRF (needs the session) → CMS helpers (edit mode needs the user).
   app.use(loadUser);
+  // A ceiling for everything without a limit of its own (middleware/rateLimits.js
+  // backstop, harden note SB-4): counted per user once loadUser knows who it is.
+  app.use(backstop);
   app.use(csrf);
   app.use(cmsLocals);
 

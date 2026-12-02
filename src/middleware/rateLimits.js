@@ -6,7 +6,11 @@
 //               its halves are also exported for multipart routes (see below)
 //   portalLink  3 per hour per IP, and 3 per hour per email address asked for
 //   fieldApi    600 per 15 min per signed-in user
-//   media       1200 per minute per IP
+//   media       1200 per minute per IP, and 512 MB of file bytes per minute per IP
+//               (chargeMediaBytes, counted by routes/media.js once it knows the size)
+//   portalPost  progress reports: 20 per hour per IP, 10 per hour per portal link
+//   backstop    600 per minute per signed-in user or IP, for everything without a
+//               limit of its own (pages, /api/public, 404s); mounted in src/app.js
 //
 // Store: express-rate-limit's default in-memory store, one per app instance. With the
 // one or two instances SRCA runs (§17), a client spread across both could get at most
@@ -27,6 +31,7 @@
 // limit is refused before the server reads (and holds in memory) up to 10 MB of upload;
 // only the per-email half needs the parsed body.
 
+import { createHash } from 'node:crypto';
 import { rateLimit, ipKeyGenerator, MemoryStore } from 'express-rate-limit';
 import { HttpError } from './errors.js';
 import { normalizeEmail } from '../services/users.js';
@@ -157,7 +162,87 @@ export const fieldApi = limiter({
 /** Media downloads: 1200 per minute per IP (a gallery page loads dozens of thumbnails). */
 export const media = limiter({ windowMs: MINUTE, limit: 1200, keyGenerator: ipKey });
 
+// ---------------------------------------------------------------------------------
+// Hardening pass (harden notes SB-3/F10, F2, SB-4)
+
+// Limiters that send no RateLimit headers get no Retry-After from express-rate-limit
+// either; a 429 should still say when to come back.
+function quietHandler(req, res, next, options) {
+  res.set('Retry-After', String(Math.ceil(options.windowMs / 1000)));
+  handler(req, res, next, options);
+}
+
+/**
+ * File bytes per IP per minute for GET /media/:id (harden note SB-3/F10). The request
+ * count above treats a 10 MB PDF like a 20 kB thumbnail, so one client could pull
+ * gigabytes a minute through the shared database link and the instance's network.
+ * 512 MB a minute is far more than a person needs (Home's tour loads every pin photo at
+ * full size, a few MB in all, and repeat visits are 304s, which are not counted) and
+ * leaves room for a classroom or a phone carrier's shared address loading the site at
+ * once, while a script fetching the largest file in a loop is stopped within seconds.
+ * The answer that crosses the line is still sent; the next one waits.
+ */
+export const MEDIA_BYTES_PER_MINUTE = 512 * 1024 * 1024;
+const mediaBytes = new Map(); // ipKey → { resetAt, used }
+
+/**
+ * Count a /media answer's bytes against the client's minute.
+ * @param {import('express').Request} req
+ * @param {number} bytes
+ * @param {number} [now]
+ * @returns {number|null} null when it may be sent, else seconds until the minute restarts
+ */
+export function chargeMediaBytes(req, bytes, now = Date.now()) {
+  const key = ipKey(req);
+  let entry = mediaBytes.get(key);
+  if (!entry || entry.resetAt <= now) {
+    if (mediaBytes.size > 10_000) for (const [k, e] of mediaBytes) if (e.resetAt <= now) mediaBytes.delete(k);
+    entry = { resetAt: now + MINUTE, used: 0 };
+    mediaBytes.set(key, entry);
+  }
+  if (entry.used >= MEDIA_BYTES_PER_MINUTE) return Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
+  entry.used += Math.max(0, bytes);
+  return null;
+}
+
+/**
+ * A progress report from the applicant's private page (harden note F2): 20 per hour per
+ * IP and 10 per hour per portal link, checked before the upload is read, so a client
+ * over either is refused before the server holds up to 30 MB of files for it. A team
+ * sends one report per milestone, again after "Request changes", and the odd retry
+ * after a send-back; nobody honest gets near these.
+ */
+const portalPostPerIp = limiter({ windowMs: 60 * MINUTE, limit: 20, keyGenerator: ipKey });
+const portalPostPerLink = limiter({
+  windowMs: 60 * MINUTE,
+  limit: 10,
+  standardHeaders: false,
+  handler: quietHandler,
+  // The link's hash, never the link itself: it is a secret.
+  keyGenerator: (req) => `link:${createHash('sha256').update(String(req.params?.token ?? '')).digest('hex')}`,
+});
+export const portalPost = chain(portalPostPerIp, portalPostPerLink);
+
+/**
+ * The backstop (harden note SB-4): 600 requests a minute per signed-in user, else per
+ * IP, for everything without a limit of its own: public pages, /api/public/*, the
+ * session API, 404s. Ten a second is far beyond a person browsing (static files are
+ * served before this and never counted) and far below what a scraper or a flood needs.
+ * Signed-in staff are counted per person, so an office on one address is fine. The
+ * field sync and media have their own limits, and the cheap health probe is answered
+ * before this runs. No RateLimit headers on every page; a 429 still has Retry-After.
+ */
+export const backstop = limiter({
+  windowMs: MINUTE,
+  limit: 600,
+  standardHeaders: false,
+  handler: quietHandler,
+  keyGenerator: (req) => (req.user ? `user:${req.user.id}` : `ip:${ipKey(req)}`),
+  skip: (req) => req.path.startsWith('/api/field/') || req.path.startsWith('/media/') || req.path.startsWith('/api/health'),
+});
+
 /** Forget every count (tests only: each test file shares one process and one store). */
 export async function resetRateLimits() {
+  mediaBytes.clear();
   await Promise.all(stores.map((s) => s.resetAll()));
 }

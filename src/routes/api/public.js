@@ -6,11 +6,38 @@
 
 import { Router } from 'express';
 import { z } from 'zod';
+import config from '../../config.js';
 import { publicResults } from '../public.js';
 import { can } from '../../middleware/roles.js';
 import { etagMatches, pinFeatureCollection, strongEtag } from '../../services/pins.js';
+import { shortCache } from '../../services/shortCache.js';
 
 const router = Router();
+
+// The public answers are kept in memory for 10 s per instance in production (harden
+// note SB-4): every visitor's tour polls the pins, and a script hammering either API
+// then costs one query per 10 s instead of one per request. 10 s is well inside the
+// 30 s the responses' own max-age already allows, so nothing reaches a visitor later
+// than before. It is also less than the tour's 30 s poll: Home embeds a freshly built
+// pin payload, and the first poll comes 30 s later, so it can never be answered from a
+// copy older than the page (the embed and the poll can't disagree backwards). Preview
+// answers (drafts, signed-in staff) are never cached. Off outside production, so tests
+// and development see every change at once.
+const PUBLIC_API_CACHE_MS = config.isProd ? 10_000 : 0;
+const cachedResults = shortCache(() => publicResults(), { ttlMs: PUBLIC_API_CACHE_MS });
+const cachedPins = shortCache(
+  async () => {
+    const body = JSON.stringify(await pinFeatureCollection({ preview: false }));
+    return { body, etag: strongEtag(body) };
+  },
+  { ttlMs: PUBLIC_API_CACHE_MS },
+);
+
+/** Turn the public API cache on or off (tests): milliseconds, 0 = off. */
+export function setPublicApiCacheMs(ms) {
+  cachedResults.setTtl(ms);
+  cachedPins.setTtl(ms);
+}
 
 /**
  * GET /api/public/results → [{label, value, unit, asOf, sourceCount, pillar,
@@ -32,7 +59,7 @@ const router = Router();
  * so an approval shows within half a minute while repeat requests stay cheap.
  */
 router.get('/results', async (req, res) => {
-  const results = await publicResults();
+  const results = await cachedResults();
   res.set('Cache-Control', 'public, max-age=30, must-revalidate');
   res.json(
     results.map((r) => ({
@@ -74,8 +101,12 @@ const mapPinsQuery = z.object({ preview: z.literal('1').optional() }).catch({});
 
 router.get('/map-pins', async (req, res) => {
   const preview = mapPinsQuery.parse(req.query).preview === '1' && can(req.user, 'website.view');
-  const body = JSON.stringify(await pinFeatureCollection({ preview }));
-  const etag = strongEtag(body);
+  const { body, etag } = preview
+    ? await (async () => {
+        const b = JSON.stringify(await pinFeatureCollection({ preview }));
+        return { body: b, etag: strongEtag(b) };
+      })()
+    : await cachedPins();
   res.set('ETag', etag);
   res.set('Cache-Control', preview ? 'private, no-store' : 'public, max-age=30, must-revalidate');
   if (etagMatches(req.get('If-None-Match'), etag)) return res.status(304).end();
