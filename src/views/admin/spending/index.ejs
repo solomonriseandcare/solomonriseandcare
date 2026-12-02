@@ -98,5 +98,13 @@
       <p class="muted">No page views in the last 30 days.</p>
     <% } %>
   </section>
+
+  <% if (shareRows.length) { %>
+  <section class="card data-card" aria-labelledby="spend-shares-title">
+    <h2 id="spend-shares-title" class="card__title data-card__title">Share buttons, last 30 days</h2>
+    <%- include('../../partials/admin/charts/bar-list', { rows: shareRows, caption: 'Share button presses by platform, last 30 days', labelHead: 'Platform', valueHead: 'Presses' }) %>
+    <p class="field__help">How many times each “Share our message” button was pressed, counted by the site itself: nothing about who pressed it.</p>
+  </section>
+  <% } %>
 </div>
 <script type="module" src="<%= asset('/js/admin/charts.js') %>"></script>

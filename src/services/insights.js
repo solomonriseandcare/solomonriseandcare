@@ -506,6 +506,33 @@ export async function projectProgressList() {
 }
 
 // ---------------------------------------------------------------------------------
+// Share buttons (final polish R33, optional: shown only if the footer's first-party
+// counter writes share_click_counts, R41). Counts per platform, no personal data.
+
+export const SHARE_PLATFORMS = Object.freeze([
+  ['facebook', 'Facebook'],
+  ['whatsapp', 'WhatsApp'],
+  ['instagram', 'Instagram'],
+  ['tiktok', 'TikTok'],
+  ['x', 'X'],
+  ['copy_link', 'Copy link'],
+]);
+
+/**
+ * Share-button clicks per platform between two days (both included), most first;
+ * an empty list when nothing was counted (the page then shows nothing).
+ * @returns {Promise<Array<{ platform: string, label: string, clicks: number }>>}
+ */
+export async function shareClicks({ from, to }) {
+  const rows = await db('share_click_counts').whereBetween('day', [from, to]).groupBy('platform').select('platform', db.raw('sum(clicks)::int as clicks'));
+  const labels = new Map(SHARE_PLATFORMS);
+  return rows
+    .filter((r) => r.clicks > 0 && labels.has(r.platform))
+    .map((r) => ({ platform: r.platform, label: labels.get(r.platform), clicks: r.clicks }))
+    .sort((a, b) => b.clicks - a.clicks || a.label.localeCompare(b.label));
+}
+
+// ---------------------------------------------------------------------------------
 // The page
 
 const pctChange = (now, before) => (before > 0 ? Math.round((100 * (now - before)) / before) : null);

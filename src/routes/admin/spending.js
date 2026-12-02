@@ -19,6 +19,7 @@ import { audit } from '../../services/audit.js';
 import { costPage, checkNow, refreshAwsCosts, COST_CATEGORIES } from '../../services/costs.js';
 import { dailyViews, topPages, pageViewDay, addDays, firstCountedDay } from '../../services/pageViews.js';
 import { crmClock } from '../../services/crm.js';
+import { shareClicks } from '../../services/insights.js';
 import { columnChart, barList, money, moneyTick, dayLabel } from '../../admin/charts.js';
 
 const router = Router();
@@ -34,7 +35,14 @@ router.get('/spending', canView, async (req, res) => {
   const now = new Date();
   const today = pageViewDay(now);
   const from = addDays(today, -29);
-  const [costs, days, pages, clock, firstDay] = await Promise.all([costPage({ now }), dailyViews({ from, to: today }), topPages({ from, to: today, limit: 10 }), crmClock(now), firstCountedDay()]);
+  const [costs, days, pages, clock, firstDay, shares] = await Promise.all([
+    costPage({ now }),
+    dailyViews({ from, to: today }),
+    topPages({ from, to: today, limit: 10 }),
+    crmClock(now),
+    firstCountedDay(),
+    shareClicks({ from, to: today }),
+  ]);
   const tz = clock.calendar.tz;
   const whenFmt = new Intl.DateTimeFormat('en-US', { timeZone: tz, dateStyle: 'medium', timeStyle: 'short' });
 
@@ -65,6 +73,7 @@ router.get('/spending', canView, async (req, res) => {
     { valueFormat: money },
   );
   const pageRows = barList(pages.map((p) => ({ label: p.label, value: p.views, note: p.label === p.path ? null : p.path })));
+  const shareRows = barList(shares.map((x) => ({ label: x.label, value: x.clicks })));
 
   return res.renderPage(
     'admin/spending/index',
@@ -78,6 +87,7 @@ router.get('/spending', canView, async (req, res) => {
       trafficChart,
       totalViews,
       pageRows,
+      shareRows,
       firstDay: firstDay ? dayLabel(firstDay) : null,
       money,
       when: (d) => (d ? whenFmt.format(new Date(d)) : ''),

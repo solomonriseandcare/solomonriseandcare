@@ -71,3 +71,18 @@ test('nothing cached: "Not connected yet" as before, no services and no file', a
   assert.doesNotMatch(res.text, /By AWS service/);
   assert.doesNotMatch(res.text, /hosting-costs/);
 });
+
+test('share buttons: a table only when the footer counter has counted something (R33, optional)', async () => {
+  await db('share_click_counts').del();
+  assert.doesNotMatch((await page(admin).expect(200)).text, /Share buttons, last 30 days/);
+  const day = new Date().toISOString().slice(0, 10);
+  await db('share_click_counts').insert([
+    { day, platform: 'whatsapp', clicks: 7 },
+    { day, platform: 'facebook', clicks: 3 },
+    { day: '2020-01-01', platform: 'x', clicks: 50 },
+  ]);
+  const res = await page(viewer).expect(200);
+  assert.match(res.text, /<h2 id="spend-shares-title" class="card__title data-card__title">Share buttons, last 30 days<\/h2>/);
+  assert.ok(res.text.indexOf('>WhatsApp<') < res.text.indexOf('>Facebook<'), 'most pressed first');
+  assert.doesNotMatch(res.text, /<th scope="row" class="bar-list__label">X</, 'older than 30 days is left out');
+});
