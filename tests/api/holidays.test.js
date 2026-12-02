@@ -9,7 +9,9 @@ import { test, describe, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestApp } from '../helpers/app.js';
 
-const { db } = await createTestApp();
+// The job is gated by HOLIDAYS_FETCH (off in tests by default, F8); every fetch in this
+// file is mocked, so it opts in.
+const { db } = await createTestApp({ env: { HOLIDAYS_FETCH: 'on' } });
 const holidays = await import('../../src/services/holidays.js');
 const settings = await import('../../src/services/settings.js');
 const { loadJobs, runJobNow } = await import('../../src/jobs.js');
