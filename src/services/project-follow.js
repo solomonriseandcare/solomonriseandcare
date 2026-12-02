@@ -9,7 +9,8 @@
 // a backlog.
 //
 // Only live, non-example projects can be followed (D7, D8, call 9). Every follow and
-// stop is audited with ids only (D9: project.follow, project.unfollow).
+// stop is audited with ids only (D9: project.follow, project.unfollow; item kind
+// project_follower, the row's id).
 
 import db from '../db.js';
 import { audit } from './audit.js';
@@ -63,7 +64,7 @@ export async function recordFollow(trx, { projectId, contactId, inquiryId = null
   }
   await audit(
     auditRequest(req, user ?? null),
-    { action: 'project.follow', entityType: 'project', entityId: pid, after: { followerId: Number(row.id), contactId: cid, inquiryId: iid } },
+    { action: 'project.follow', entityType: 'project_follower', entityId: Number(row.id), after: { projectId: pid, contactId: cid, inquiryId: iid } },
     trx,
   );
   return { followed: true, followerId: Number(row.id), already: false };
@@ -94,7 +95,7 @@ export async function stopFollow(trx, { contactId, projectId = null, reason }, {
   for (const r of rows) {
     await audit(
       auditRequest(req, user ?? null),
-      { action: 'project.unfollow', entityType: 'project', entityId: Number(r.project_id), after: { followerId: Number(r.id), contactId: cid, reason } },
+      { action: 'project.unfollow', entityType: 'project_follower', entityId: Number(r.id), after: { projectId: Number(r.project_id), contactId: cid, reason } },
       trx,
     );
   }

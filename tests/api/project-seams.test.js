@@ -118,9 +118,9 @@ describe('project follows (call 9, R12)', () => {
     const again = await db.transaction((trx) => follow.recordFollow(trx, { projectId: realId, contactId: contacts[0] }));
     assert.deepEqual([again.followed, again.already, again.followerId], [true, true, first.followerId]);
     assert.equal(await follow.countFollowers(realId), 1);
-    const audits = await db('audit_log').where({ action: 'project.follow', entity_id: String(realId) });
+    const audits = await db('audit_log').where({ action: 'project.follow', entity_type: 'project_follower', entity_id: String(first.followerId) });
     assert.equal(audits.length, 1);
-    assert.deepEqual(audits[0].after, { followerId: first.followerId, contactId: Number(contacts[0]), inquiryId: Number(inquiryId) });
+    assert.deepEqual(audits[0].after, { projectId: Number(realId), contactId: Number(contacts[0]), inquiryId: Number(inquiryId) });
   });
 
   test('example, draft and deleted projects cannot be followed', async () => {
@@ -157,8 +157,8 @@ describe('project follows (call 9, R12)', () => {
     const row = await db('project_followers').where({ id: before.id }).first();
     assert.ok(row.stopped_at);
     assert.equal(row.stop_reason, 'unsubscribe');
-    const unfollow = await db('audit_log').where({ action: 'project.unfollow', entity_id: String(realId) }).first();
-    assert.deepEqual(unfollow.after, { followerId: Number(before.id), contactId: Number(contacts[0]), reason: 'unsubscribe' });
+    const unfollow = await db('audit_log').where({ action: 'project.unfollow', entity_type: 'project_follower', entity_id: String(before.id) }).first();
+    assert.deepEqual(unfollow.after, { projectId: Number(realId), contactId: Number(contacts[0]), reason: 'unsubscribe' });
     assert.equal(await db.transaction((trx) => follow.stopFollow(trx, { contactId: contacts[0], projectId: realId, reason: 'unsubscribe' })), 0);
 
     const again = await db.transaction((trx) => follow.recordFollow(trx, { projectId: realId, contactId: contacts[0] }));
