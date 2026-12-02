@@ -3280,6 +3280,11 @@ The user asked for these changes on 2026-12-01, one at a time, after §48.
   `layouts/bare.ejs` and shown only on the sign-in screens (`body.bare:has(.auth)`),
   so a new logo or name in Website → Brand reaches them too (§8.1). (A first version
   drew a fixed logo file as a CSS background.)
+- **"Show password"** (user request, 2026-12-01): a checkbox under the password box on
+  sign-in, and under both boxes when accepting an invite, shows what is typed
+  (`auth.show_password`, `public/js/site/show-password.js`). It is hidden without
+  JavaScript, turns off phones' auto-capitalisation for the shown text, and puts the
+  boxes back to passwords before the form is sent.
 - Tests: `tests/api/public-pages.test.js` (Organization details in the About outline,
   legal status first on Accountability, the contact link, the 302, Contact's plain
   form), `tests/api/forms.test.js` (a Contact message is filed as "Other" with nothing

@@ -37,6 +37,9 @@ export const blocks = [
   text('auth.login.email_label', SIGN_IN, 'Label for the email box', 'Email', 40),
   text('auth.login.password_label', SIGN_IN, 'Label for the password box', 'Password', 40),
   text('auth.login.submit', SIGN_IN, 'Sign-in button', 'Sign in', 30),
+  // Shows the password as typed (user request, 2026-12-01); on the invite page it shows
+  // both password boxes.
+  text('auth.show_password', SIGN_IN, 'Checkbox that shows the password as typed (sign-in and new-account pages)', 'Show password', 40),
   text(
     'auth.login.error',
     SIGN_IN,

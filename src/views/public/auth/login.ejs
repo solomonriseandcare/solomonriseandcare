@@ -21,6 +21,11 @@
       <input class="control" id="login-password" name="password" type="password" autocomplete="current-password"
              maxlength="1024" required<% if (error) { %> aria-describedby="form-error" aria-invalid="true"<% } %>>
     </div>
+    <%# Shows the password as typed; public/js/site/show-password.js reveals the box,
+        which does nothing without JavaScript. -%>
+    <div class="field auth__show-password" data-show-password hidden>
+      <label class="check"><input type="checkbox" id="login-show-password"> <%- cms.text('auth.show_password') %></label>
+    </div>
     <div class="button-row">
       <button class="button button--primary" type="submit"><%- cms.text('auth.login.submit') %></button>
     </div>
@@ -31,3 +36,4 @@
     <%- cms.text('auth.login.help', { tag: 'p', attrs: { class: 'field__help' } }) %>
   </div>
 </section>
+<script type="module" src="<%= asset('/js/site/show-password.js') %>"></script>

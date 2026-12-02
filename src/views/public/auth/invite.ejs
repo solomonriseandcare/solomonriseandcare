@@ -28,8 +28,14 @@
       <input class="control" id="invite-confirm" name="passwordConfirm" type="password" autocomplete="new-password" minlength="12"
              maxlength="1024" required<% if (error === 'auth.invite.error_mismatch') { %> aria-describedby="form-error" aria-invalid="true"<% } %>>
     </div>
+    <%# Shows the password as typed; public/js/site/show-password.js reveals the box,
+        which does nothing without JavaScript. -%>
+    <div class="field auth__show-password" data-show-password hidden>
+      <label class="check"><input type="checkbox" id="invite-show-password"> <%- cms.text('auth.show_password') %></label>
+    </div>
     <div class="button-row">
       <button class="button button--primary" type="submit"><%- cms.text('auth.invite.submit') %></button>
     </div>
   </form>
 </section>
+<script type="module" src="<%= asset('/js/site/show-password.js') %>"></script>
