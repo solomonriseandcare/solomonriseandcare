@@ -248,9 +248,9 @@ export function mountSatMap(container, opts = {}) {
   }
 
   function renderFallback() {
-    drawMiniMap(canvas, { area: pin ?? unproject(cx, cy, z), me });
-    const spot = pin ?? unproject(cx, cy, z);
-    coords.textContent = `${formatCoord(spot.lat)}, ${formatCoord(spot.lon)}`;
+    // The star is the pin only: with no spot set, the island map shows no star.
+    drawMiniMap(canvas, { area: pin, me });
+    coords.textContent = pin ? `${formatCoord(pin.lat)}, ${formatCoord(pin.lon)}` : '';
   }
 
   function syncChrome() {
@@ -262,6 +262,12 @@ export function mountSatMap(container, opts = {}) {
     attr.hidden = !onTiles;
     // On the fallback the zoom buttons would change nothing visible.
     zoomBox.hidden = !onTiles;
+    if (mode === 'picker') {
+      // The island map is not the tile view: it cannot place a pin, so the map leaves
+      // the tab order and the coordinate boxes are the way in.
+      viewEl.tabIndex = onTiles ? 0 : -1;
+      viewEl.setAttribute('role', onTiles ? 'application' : 'img');
+    }
     zoomInBtn.disabled = z >= maxZoom;
     zoomOutBtn.disabled = z <= minZoom;
     // No note for Data Saver, nor for "no provider" unless the caller gave words for it:
@@ -348,7 +354,7 @@ export function mountSatMap(container, opts = {}) {
   if (mode === 'picker') {
     let drag = null;
     listen(viewEl, 'pointerdown', (e) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || state !== 'tiles') return;
       drag = { id: e.pointerId, x: e.clientX, y: e.clientY, cx, cy, type: e.pointerType, panning: false };
     });
     listen(viewEl, 'pointermove', (e) => {
@@ -384,7 +390,7 @@ export function mountSatMap(container, opts = {}) {
     listen(viewEl, 'pointercancel', end);
 
     listen(viewEl, 'keydown', (e) => {
-      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.altKey || e.ctrlKey || e.metaKey || state !== 'tiles') return;
       const step = e.shiftKey ? 32 : 4;
       const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
       if (e.key === '+' || e.key === '=') {
