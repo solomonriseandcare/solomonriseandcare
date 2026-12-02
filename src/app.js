@@ -29,6 +29,7 @@ import { loadUser, requireRole, STAFF_SESSION_MS, FIELD_SESSION_MS } from './mid
 import { ADMIN_SITE_ROLES } from './middleware/roles.js';
 import { csrf } from './middleware/csrf.js';
 import { cmsLocals } from './middleware/cmsLocals.js';
+import { countPageViews } from './middleware/pageViews.js';
 import { notFound, errorHandler } from './middleware/errors.js';
 
 import { healthRouter, deepHealthRouter } from './routes/health.js';
@@ -448,6 +449,9 @@ export async function createApp() {
   app.use('/admin', requireRole(...ADMIN_SITE_ROLES));
   for (const { router } of adminRouters) app.use('/admin', router);
 
+  // Website page views (brief 2.10): counts a public page after it is sent; changes
+  // nothing in the response (src/middleware/pageViews.js).
+  app.use(countPageViews);
   for (const { router } of siteRouters) app.use(router);
   app.use(publicRouter);
 
