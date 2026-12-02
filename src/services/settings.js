@@ -7,6 +7,14 @@
 // field app's bootstrap, every public results query's example-data rule) and change
 // rarely. The SQL views read show_example_data and staff_time_zone from the table
 // directly, so they never lag. Every change is audited as settings.update (§15).
+//
+// Since the 2026-12 redesign most keys are fixed: the Settings screen shows only the
+// team inbox (notification_email), and Inquiries → Automatic emails shows the
+// automatic-reply switch, the reply limit and the email signature. show_example_data,
+// require_publish_approval, business_days, staff_time_zone, require_mfa_for_field,
+// field_* and online_giving_link are changed, when the admin guide says so, in
+// Data → Tables (admins only). They stay here, typed and validated, because the app
+// still reads every one of them.
 
 import { z } from 'zod';
 import config from '../config.js';
@@ -34,9 +42,11 @@ export const SETTING_DEFAULTS = Object.freeze({
   field_upcoming_days: 14,
   online_giving_link: null,
   notification_email: null,
-  // The team signature added to every email (Inquiries → Automatic emails, brief 2.5);
-  // {name} = who sends a reply, "The SRCA team" on automatic emails.
-  email_signature: '{name}\nSolomon Rise & Care Association\nRising together, caring forever.\n+677 756 6868 · contact@solomonriseandcare.org\nsolomonriseandcare.org',
+  // The team signature added to every email (Inquiries → Automatic emails). {name} is
+  // the staff member sending a reply, or "The SRCA team" on automatic emails.
+  email_signature:
+    '{name}\nSolomon Rise & Care Association\nRising together, caring forever.\n+677 756 6868 · contact@solomonriseandcare.org\nsolomonriseandcare.org',
+  // The SRCA logo under the signature.
   email_signature_logo: true,
 });
 
@@ -90,10 +100,24 @@ export const SETTING_SCHEMAS = Object.freeze({
       }, 'Enter a full web address starting with https://.'),
   ),
   notification_email: emptyToNull(z.string().trim().max(254).pipe(z.email('Enter an email address like name@example.org.'))),
+  // Plain text: line endings normalised, trailing spaces dropped. Short enough to sit
+  // under every email without burying the message.
   email_signature: z
     .string()
-    .transform((v) => v.replace(/\r\n?/g, '\n').split('\n').map((l) => l.trimEnd()).join('\n').trim())
-    .pipe(z.string().max(600, 'Keep the signature under 600 characters.').refine((v) => v.split('\n').length <= 10, 'Keep the signature to 10 lines or fewer.')),
+    .transform((v) =>
+      v
+        .replace(/\r\n?/g, '\n')
+        .split('\n')
+        .map((line) => line.trimEnd())
+        .join('\n')
+        .trim(),
+    )
+    .pipe(
+      z
+        .string()
+        .max(600, 'Keep the signature under 600 characters.')
+        .refine((v) => v.split('\n').length <= 10, 'Keep the signature to 10 lines or fewer.'),
+    ),
   email_signature_logo: z.boolean(),
 });
 

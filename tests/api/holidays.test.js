@@ -177,7 +177,11 @@ describe('business-day maths', () => {
 });
 
 describe('the live calendar', () => {
-  test('a stored US holiday and the settings apply to the async helpers', async () => {
+  test('a stored US holiday and the settings apply to the async helpers', async (t) => {
+    // The instants below are written for a Denver office (the seed's zone is the Solomon
+    // Islands since the admin and field app redesign).
+    await setSetting('staff_time_zone', 'America/Denver');
+    t.after(() => setSetting('staff_time_zone', 'Pacific/Guadalcanal'));
     await db('holidays').insert({ date: '2026-12-25', country_code: 'US', name: 'Christmas Day' }).onConflict(['date', 'country_code']).ignore();
     holidays.clearHolidayCache();
 

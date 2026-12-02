@@ -217,6 +217,64 @@ export const templates = [
       "Keep this link private: anyone who has it can see your application. If you didn't ask for a new link, you can ignore this email.",
     ].join('\n\n'),
   },
+  // Admin and field app redesign (2026-12). Staff alerts point to the staff site and
+  // never copy what someone wrote (§15 minimal data); the field worker's name is staff
+  // information. Sent through services/notify.js (staffRecipients), except
+  // field_help_reply, which staff send from Team → Field app help with their name as
+  // the signature's signer.
+  {
+    key: 'field_help_notification',
+    label: 'Field app help message (to staff)',
+    sentTo: 'the team inbox and staff who get field app help emails',
+    tokens: { name: { label: 'the field worker' }, link: LINK },
+    subject: 'Field app help: a message from {name}',
+    body: [
+      'Hello,',
+      '{name} sent a message from Contact us in the field app.',
+      'Read it and reply in the staff site:\n{link}',
+      'For privacy, the message itself is not copied into this email.',
+    ].join('\n\n'),
+  },
+  {
+    key: 'field_help_reply',
+    label: 'Reply to a field app help message',
+    sentTo: 'a field worker who used Contact us in the field app, when staff reply',
+    tokens: {
+      name: { label: 'their name' },
+      message: { label: 'the reply staff write', multiline: true },
+    },
+    subject: 'Your message to SRCA',
+    body: ['Hello {name},', '{message}'].join('\n\n'),
+  },
+  {
+    key: 'entries_to_review',
+    label: 'Field entries to review (to staff)',
+    sentTo: 'staff who get entries-to-review emails, at most one every 15 minutes',
+    tokens: { count: { label: 'how many new entries are waiting' }, link: LINK },
+    subject: 'Field entries to review: {count}',
+    body: [
+      'Hello,',
+      'New field entries are waiting for review: {count}.',
+      'Open To review in the staff site:\n{link}',
+    ].join('\n\n'),
+  },
+  {
+    key: 'application_notification',
+    label: 'New university application (to staff)',
+    sentTo: 'the team inbox and staff who get university board emails',
+    tokens: {
+      problem: { label: 'the open problem' },
+      kind_label: { label: 'application or finished work' },
+      link: LINK,
+    },
+    subject: 'New university {kind_label}: {problem}',
+    body: [
+      'Hello,',
+      'A university team sent a new {kind_label} for “{problem}”.',
+      'Read and score it in the staff site:\n{link}',
+      "For privacy, the team's details are not copied into this email.",
+    ].join('\n\n'),
+  },
 ];
 
 /** key → template */

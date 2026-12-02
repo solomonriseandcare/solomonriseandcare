@@ -91,7 +91,9 @@ describe('client address behind the load balancer and nginx', async () => {
 
 describe('security headers', () => {
   test('every response carries exactly the §15 content security policy (plus frame-src)', async () => {
-    for (const path of ['/api/health', '/no-such-page', '/fonts/figtree-400.woff2']) {
+    // With no satellite tile host configured (MAP_TILES_URL unset), the field app and
+    // the admin get exactly the same policy (tests/api/map-tiles.test.js covers a host).
+    for (const path of ['/api/health', '/no-such-page', '/fonts/figtree-400.woff2', '/field/', '/field/sw.js', '/admin']) {
       const res = await request.get(path);
       assert.equal(res.headers['content-security-policy'], EXPECTED_CSP, path);
       assert.equal(res.headers['x-content-type-options'], 'nosniff', path);

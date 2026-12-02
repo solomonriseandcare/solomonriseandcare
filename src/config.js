@@ -37,6 +37,57 @@ const isTimeZone = (tz) => {
 // One Play signing fingerprint: 32 colon-separated hex pairs (as Play Console shows it).
 const FINGERPRINT = /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/;
 
+/**
+ * The staff time zone when STAFF_TZ is not set: SRCA's office is in Honiara (brief:
+ * Settings, "time zone (Solomon Islands)"). Admins no longer change it in Settings.
+ */
+export const DEFAULT_STAFF_TZ = 'Pacific/Guadalcanal';
+
+/**
+ * Esri's credit for World Imagery ("Powered by Esri" plus the service's copyright line),
+ * used when MAP_TILES_URL points at an Esri host and MAP_TILES_ATTRIBUTION is unset.
+ * In code because Beanstalk property values may not contain some characters.
+ */
+export const ESRI_ATTRIBUTION =
+  'Powered by Esri · Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community';
+const ESRI_HOST = /(^|\.)arcgis(online)?\.com$/i;
+// What a CSP source can hold: a scheme, a plain host name and an optional port.
+const TILE_ORIGIN = /^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/i;
+
+/**
+ * The satellite tile source from MAP_TILES_URL (an XYZ template such as
+ * https://ibasemaps-api.arcgis.com/…/tile/{z}/{y}/{x}?token=…) and MAP_TILES_ATTRIBUTION.
+ * Unset = no satellite map (the field app and admin show the fallback map). A bad value
+ * stops the app at boot, naming the problem but never printing the value: it can hold
+ * the provider's key. The CSP gets the origin only (middleware/csp.js), never the key.
+ * @returns {Readonly<{template: string, origin: string, attribution: string}>|null}
+ */
+function mapTilesFrom(e, isProd) {
+  if (!e.MAP_TILES_URL) return null;
+  const template = e.MAP_TILES_URL;
+  const problems = [];
+  for (const p of ['{z}', '{x}', '{y}']) if (!template.includes(p)) problems.push(`must contain ${p}`);
+  if (/\{(?![zxy]\})/.test(template)) problems.push('only {z}, {x} and {y} placeholders are allowed');
+  let url = null;
+  try {
+    url = new URL(template.replace(/\{[zxy]\}/g, '0'));
+  } catch {
+    problems.push('is not a URL');
+  }
+  if (url) {
+    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && !isProd)) problems.push('must use https');
+    if (url.username || url.password) problems.push('must not carry a user name or password');
+    if (!TILE_ORIGIN.test(url.origin)) problems.push('has a host name the CSP cannot hold');
+  }
+  const attribution = e.MAP_TILES_ATTRIBUTION ?? (url && ESRI_HOST.test(url.hostname) ? ESRI_ATTRIBUTION : null);
+  if (!attribution) problems.push("needs MAP_TILES_ATTRIBUTION (the provider's credit) for a provider other than Esri");
+  if (problems.length) {
+    console.error(`Invalid configuration:\n  MAP_TILES_URL: ${problems.join('; ')}`);
+    process.exit(1);
+  }
+  return Object.freeze({ template, origin: url.origin, attribution });
+}
+
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(8080),
@@ -59,12 +110,26 @@ const schema = z.object({
 
   AWS_REGION: z.string().default('ap-southeast-2'),
   EMAIL_MODE: z.enum(['log', 'ses']).default('log'),
-  MAIL_FROM: z.string().max(200).default('SRCA <hello@solomonriseandcare.org>'),
+  // Brief: all email is sent from contact@solomonriseandcare.org. On Beanstalk it is the
+  // bare address (property values may not contain < > &); MAIL_FROM_NAME adds the name.
+  MAIL_FROM: z.string().max(200).default('SRCA <contact@solomonriseandcare.org>'),
+  MAIL_FROM_NAME: z
+    .string()
+    .regex(/^[A-Za-z0-9 .,'-]{1,80}$/, "letters, digits, spaces and . , ' - only (at most 80)")
+    .optional(),
+  // Where replies go (sent as Reply-To), e.g. contact@solomonriseandcare.org.
+  MAIL_REPLY_TO: z.email().max(254).optional(),
+  // AWS Cost Explorer for Spending & traffic (each call costs US$0.01): auto = on in
+  // production only, so development and tests never call AWS unless asked to.
+  COST_EXPLORER: z.enum(['auto', 'on', 'off']).default('auto'),
+  // Satellite map tiles (field app and admin). See mapTilesFrom below.
+  MAP_TILES_URL: z.string().max(2000).optional(),
+  MAP_TILES_ATTRIBUTION: z.string().max(300).optional(),
 
   PUBLIC_BASE_URL: z.url({ protocol: /^https?$/ }).optional(),
-  // §9.13: staff time zone default. Admins can override it in Settings; this is the
+  // §9.13: staff time zone default. The settings row (staff_time_zone) wins; this is the
   // fallback and what scheduled jobs use before the settings table is readable.
-  STAFF_TZ: z.string().refine(isTimeZone, 'must be an IANA time zone such as America/Denver').default('America/Denver'),
+  STAFF_TZ: z.string().refine(isTimeZone, 'must be an IANA time zone such as Pacific/Guadalcanal').default(DEFAULT_STAFF_TZ),
   TWA_PACKAGE_NAME: z.string().regex(/^[a-zA-Z][\w]*(\.[a-zA-Z][\w]*)+$/).default('org.solomonriseandcare.field'),
   TWA_SHA256_FINGERPRINTS: z
     .string()
@@ -109,6 +174,8 @@ if (isProd) {
   );
 }
 
+const mapTiles = mapTilesFrom(e, isProd);
+
 const publicBaseUrl = (e.PUBLIC_BASE_URL ?? `http://localhost:${e.PORT}`).replace(/\/+$/, '');
 const publicUrl = new URL(publicBaseUrl);
 
@@ -127,7 +194,10 @@ const pkg = JSON.parse(readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8')
  * @property {Buffer} mfaEncKey        32-byte AES-256-GCM key
  * @property {string} ipHashSalt
  * @property {{region:string}} aws
- * @property {{mode:'log'|'ses', from:string}} email
+ * @property {{mode:'log'|'ses', from:string, fromName:string|null, replyTo:string|null}} email
+ * @property {{template:string, origin:string, attribution:string}|null} mapTiles  satellite
+ *   tiles; null = none configured. Never put it in app.locals: the template holds the key.
+ * @property {{enabled:boolean, setting:'auto'|'on'|'off'}} costExplorer
  * @property {string} publicBaseUrl    origin without trailing slash, e.g. https://solomonriseandcare.org
  * @property {string} publicOrigin     same as publicBaseUrl's origin, for Origin/Referer checks
  * @property {boolean} hsts            send Strict-Transport-Security
@@ -158,7 +228,17 @@ const config = Object.freeze({
   mfaEncKey: e.MFA_ENC_KEY ? Buffer.from(e.MFA_ENC_KEY, 'base64') : randomBytes(32),
   ipHashSalt: e.IP_HASH_SALT ?? randomBytes(32).toString('base64'),
   aws: Object.freeze({ region: e.AWS_REGION }),
-  email: Object.freeze({ mode: e.EMAIL_MODE, from: e.MAIL_FROM }),
+  email: Object.freeze({
+    mode: e.EMAIL_MODE,
+    from: e.MAIL_FROM,
+    fromName: e.MAIL_FROM_NAME ?? null,
+    replyTo: e.MAIL_REPLY_TO ?? null,
+  }),
+  mapTiles,
+  costExplorer: Object.freeze({
+    enabled: e.COST_EXPLORER === 'on' || (e.COST_EXPLORER === 'auto' && isProd),
+    setting: e.COST_EXPLORER,
+  }),
   publicBaseUrl,
   publicOrigin: publicUrl.origin,
   // §15: HSTS only "once the custom domain works". The signal is a production

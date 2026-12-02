@@ -1242,6 +1242,9 @@ const HOOKS = {
       return { id: out.project.id };
     },
     update: {
+      // The columns the project service saves; the redesign's columns (exact spot,
+      // address, progress and goal) are written directly, in the same audited change.
+      columns: ['name', 'project_type_id', 'focus_area_id', 'province_id', 'area_label', 'public_lat', 'public_lon', 'status', 'start_date', 'end_date', 'is_published', 'is_example'],
       // The project form's own rules (map point inside the islands, end after start),
       // checked before the text is saved, so a refused detail leaves the text as it was.
       check(changes, ctx) {
@@ -1839,10 +1842,27 @@ function diff(t, before, after) {
 // behind. So an entry about those rows names every column that changed (after.changed)
 // and keeps the values of the non-personal ones only (crm.js AUDIT_VALUE_COLUMNS), as the
 // CRM screen's own entries do. Every other table keeps its before and after values.
+// Columns a descriptor marks auditValue: false (src/admin/tables.js: a project's exact
+// spot and address, a story subject's name, phones, field app help messages) are
+// treated the same way on every table: named in after.changed, never their values.
 function auditDiff(t, before, after) {
   const d = diff(t, before, after);
-  return auditableChange(t.name, d.before, d.after);
+  const c = auditableChange(t.name, d.before, d.after);
+  if (!t.columns.some((col) => col.auditValue === false)) return c;
+  const changed = c.after?.changed ?? Object.keys(d.after ?? d.before ?? {});
+  return { before: withoutPrivateValues(t, c.before), after: c.after ? { ...withoutPrivateValues(t, c.after), changed } : null };
 }
+
+/** A row (or part of one) without the values of its auditValue: false columns. */
+function withoutPrivateValues(t, row) {
+  if (!row) return row;
+  const out = { ...row };
+  for (const col of t.columns) if (col.auditValue === false) delete out[col.name];
+  return out;
+}
+
+/** A whole row as the activity history may keep it (crm.js auditableRow, then the private columns). */
+const auditRow = (t, row) => withoutPrivateValues(t, auditableRow(t.name, row));
 
 /** A version row's fields as services/versions.js takes them. */
 function versionFieldsFor(t, row, versionValues) {
@@ -1898,7 +1918,7 @@ export async function createRow(name, input, { req, from = 'json' } = {}) {
       const row = await db.transaction(async (trx) => {
         const [inserted] = await trx(t.name).insert(toDb(values, ctx.time)).returning(selectList(t));
         // A record with text to save is audited once both parts exist (below).
-        if (!withText) await audit(req, { action: 'data.create', entityType: t.name, entityId: keyString(t, inserted), after: auditableRow(t.name, inserted) }, trx);
+        if (!withText) await audit(req, { action: 'data.create', entityType: t.name, entityId: keyString(t, inserted), after: auditRow(t, inserted) }, trx);
         return inserted;
       });
       key = Object.fromEntries(t.key.map((k) => [k, row[k]]));
@@ -1935,7 +1955,7 @@ export async function createRow(name, input, { req, from = 'json' } = {}) {
     action: 'data.create',
     entityType: t.name,
     entityId: keyString(t, row),
-    after: { ...auditableRow(t.name, row), ...(version ? { version: pickVersion(t, row, version) } : {}), ...(warning ? { textNotSaved: true } : {}) },
+    after: { ...auditRow(t, row), ...(version ? { version: pickVersion(t, row, version) } : {}), ...(warning ? { textNotSaved: true } : {}) },
   });
   afterWrite(t);
   return { key: keyString(t, row), row, href: rowHref(t, row), warning };
@@ -2098,8 +2118,8 @@ export async function deletePreview(name, keyParam) {
 const DELETE_AUDIT_KEEPS = new Map([
   ['crm_records', ['id']],
   ['crm_contacts', ['id', 'record_id']],
-  ['crm_contact_emails', ['id', 'record_id']],
-  ['crm_contact_phones', ['id', 'record_id']],
+  ['crm_contact_emails', ['id', 'record_id', 'is_primary']],
+  ['crm_contact_phones', ['id', 'record_id', 'is_primary']],
   ['inquiries', ['id', 'record_id', 'contact_id']],
   // A timeline note's text is about the person (a call, a reply sent to them).
   ['crm_notes', ['id', 'record_id', 'inquiry_id', 'kind']],
@@ -2111,7 +2131,7 @@ const DELETE_AUDIT_KEEPS = new Map([
   // delete does the same.
   ['applications', ['id', 'kind', 'problem_id', 'record_id', 'contact_id', 'status', 'project_id']],
 ]);
-const deletedRowForAudit = (t, row) => (DELETE_AUDIT_KEEPS.has(t.name) && row ? pick(row, DELETE_AUDIT_KEEPS.get(t.name)) : row);
+const deletedRowForAudit = (t, row) => withoutPrivateValues(t, DELETE_AUDIT_KEEPS.has(t.name) && row ? pick(row, DELETE_AUDIT_KEEPS.get(t.name)) : row);
 
 /**
  * Delete a row: soft where the main screen's delete is, otherwise for good once
