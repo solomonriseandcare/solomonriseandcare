@@ -123,19 +123,6 @@ async function consent({ allowsPhoto = true } = {}) {
   return c.id;
 }
 
-/** Run `fn` with "Require approval before publishing" on, switching it back off after. */
-async function withApproval(fn) {
-  const { clearSettingsCache } = await import('../../src/services/settings.js');
-  await db('settings').where({ key: 'require_publish_approval' }).update({ value: JSON.stringify(true) });
-  clearSettingsCache();
-  try {
-    await fn();
-  } finally {
-    await db('settings').where({ key: 'require_publish_approval' }).update({ value: JSON.stringify(false) });
-    clearSettingsCache();
-  }
-}
-
 before(async () => {
   await resetRateLimits();
   await cms.syncRegistry();

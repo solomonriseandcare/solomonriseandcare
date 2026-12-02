@@ -1250,7 +1250,7 @@ export async function keepItem(listKey, itemId) {
 /**
  * "Remove": the item leaves the list (kept as removed, so it can be put back). An item
  * that is on the website disappears from it at once, which is a publish: it needs
- * website.publish, and while approval is required only an admin may do it.
+ * website.publish (Data → Tables, undo; the Website editor stages it instead).
  */
 export async function removeItem(listKey, itemId, { req, user } = {}) {
   listDecl(listKey);
@@ -1260,9 +1260,6 @@ export async function removeItem(listKey, itemId, { req, user } = {}) {
     if (item.status === 'removed') return false;
     if (item.status === 'published') {
       if (!can(actor, 'website.publish')) throw new HttpError(403, 'forbidden', 'You do not have permission to change what is on the website.');
-      if (await mustSendForApproval(actor)) {
-        throw new HttpError(403, 'approval_required', 'While approval is required, an admin removes items that are on the website. Ask an admin to remove it.');
-      }
     }
     await trx('content_list_items').where({ id: item.id }).update({ status: 'removed', pending_remove: false });
     await trx('content_blocks')

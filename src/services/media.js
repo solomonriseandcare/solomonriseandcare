@@ -668,7 +668,9 @@ export async function mediaUses(conn, mediaId) {
   }
   const partners = await conn('crm_records').where({ public_logo_media_id: mediaId }).orderBy('id').select('id', 'display_name', 'show_as_partner');
   for (const p of partners) {
-    out.push({ kind: 'partner_logo', kindLabel: USE_KIND_LABELS.partner_logo, id: p.id, label: `Partner logo: ${p.display_name}`, href: `/admin/crm/${p.id}#partner`, live: p.show_as_partner, draft: !p.show_as_partner });
+    // About's partners are its own list now (brief §2.4): a CRM record's logo is kept
+    // on the record but no longer shown on the website.
+    out.push({ kind: 'partner_logo', kindLabel: USE_KIND_LABELS.partner_logo, id: p.id, label: `Partner logo: ${p.display_name}`, href: `/admin/crm/${p.id}#partner`, live: false, draft: false });
   }
   const apps = await conn('application_files as af').join('applications as a', 'a.id', 'af.application_id').where('af.media_id', mediaId).select('a.id', 'a.team_name');
   for (const a of apps) {
@@ -984,7 +986,7 @@ export async function updateLibraryItem(id, input, { user = null, req = null } =
           throw new HttpError(
             403,
             'approval_required',
-            `This picture is on the website now, on: ${listing(live.map((u) => u.label))}. While “Require approval before publishing” is on, only an admin can change its framing. To frame it on one website page, use Framing in that page’s editor and send it for approval.`,
+            `This picture is on the website now, on: ${listing(live.map((u) => u.label))}. Only people who can publish the website can change its framing.`,
             { field: 'focalX' },
           );
         }
@@ -1064,7 +1066,7 @@ export async function replaceLibraryFile(id, { data, thumb = null }, { user = nu
         throw new HttpError(
           403,
           'approval_required',
-          `This file is on the website now, on: ${listing(live.map((u) => u.label))}. While “Require approval before publishing” is on, only an admin can replace it. ${REPLACE_INSTEAD[row.kind]}`,
+          `This file is on the website now, on: ${listing(live.map((u) => u.label))}. Only people who can publish the website can replace it. ${REPLACE_INSTEAD[row.kind]}`,
           { usedOn: live.map(({ kind: useKind, id: useId, label, href }) => ({ kind: useKind, id: useId, label, href })) },
         );
       }
@@ -1259,7 +1261,7 @@ export async function createDocument(input, { file = null, user = null, req = nu
 }
 
 export const DOCUMENT_LIVE_MESSAGE =
-  'This document is on the Accountability page. While “Require approval before publishing” is on, only an admin can change a published document. Take it off the website first, then change it and ask an admin to publish it again, or ask an admin to make the change.';
+  'This document is on the Accountability page. Only people who can publish the website can change a published document.';
 
 /**
  * Change a document's title, kind, period or file. A published one stays published,
