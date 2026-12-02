@@ -359,9 +359,14 @@ Controls:
   server session at the next connection.
 - **Sign out all devices** (on Team; staff also have it on their own account page) ends
   every session of that person at once, including half-finished sign-ins. The phone's
-  next sync gets 401, which the app shows as "Sign in to send your saved posts"; nothing
-  more is accepted from it (`tests/api/auth.test.js`, "sign out everywhere ends every device; a
-  phone then gets 401").
+  next sync gets 401 (or `user: null`); nothing more is accepted from it
+  (`tests/api/auth.test.js`, "sign out everywhere ends every device; a phone then gets
+  401"). On that answer from SRCA (also after Deactivate, a reset, the session limits,
+  or the field role removed) the phone drops the cached projects with their exact points
+  and addresses, the entries, the bootstrap with the map tile key and the thumbnail cache,
+  and shows the "You are signed out" gate; the outboxes stay and send after the next
+  sign-in. With no signal nothing is dropped (§10.10) (`forgetEndedSession` in
+  `public/field/sync.js`; `tests/e2e/field-session-ended.spec.js`).
 - **Reset sign-in codes** forgets the code app and recovery codes; **Deactivate** blocks
   sign-in and withdraws any open sign-up link. Switching `require_mfa_for_field` back
   on (Data → Tables → Settings since the redesign, DECISIONS §85) ends every

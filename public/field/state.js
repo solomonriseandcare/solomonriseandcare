@@ -14,10 +14,13 @@ import { todayISO } from './ui.js';
 
 export const DEFAULT_SETTINGS = Object.freeze({ photoMaxPx: 1600, photoQuality: 0.7, wifiOnlyDefault: false, upcomingDays: 14, mapTiles: null });
 
+/** What the screens read before the first download (and after a sign-out clears it). */
+const emptyBoot = () => ({ settings: { ...DEFAULT_SETTINGS }, metricDefinitions: [], entryTypeDefaults: {}, user: {}, hasEntries: false });
+
 export const state = {
   user: null,
   authState: 'ok',
-  boot: { settings: { ...DEFAULT_SETTINGS }, metricDefinitions: [], entryTypeDefaults: {}, user: {}, hasEntries: false },
+  boot: emptyBoot(),
   projects: [],
   serverEntries: [],
   history: [],
@@ -88,7 +91,10 @@ export async function load() {
   const m = await meta.getMany(['user', 'authState', 'bootstrap', 'wifiOnly', 'lastSyncAt', 'lastSyncedAt', 'nextRetryAt', 'lastHelpPhone']);
   state.user = m.user ?? null;
   state.authState = m.authState ?? 'ok';
+  // No stored bootstrap (signed out, a session the server ended): forget the one in
+  // memory too, with its map tile address and key.
   if (m.bootstrap) state.boot = { ...state.boot, ...m.bootstrap, settings: { ...DEFAULT_SETTINGS, ...m.bootstrap.settings }, user: m.bootstrap.user ?? {} };
+  else state.boot = emptyBoot();
   state.wifiOnly = m.wifiOnly === true;
   state.lastSyncAt = m.lastSyncAt ?? null;
   state.lastSyncedAt = m.lastSyncedAt ?? 0;

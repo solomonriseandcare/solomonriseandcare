@@ -17,7 +17,7 @@ import logger from '../logger.js';
 import { HttpError } from '../middleware/errors.js';
 import { audit } from './audit.js';
 import { LIMITS, insertMedia, sha256Hex, validateUpload } from './media.js';
-import { assertHelpQuota, logQuota, overUploadQuota } from './field-quota.js';
+import { assertHelpQuota, logQuota, overUploadQuota, reserveUpload } from './field-quota.js';
 import { notifyStaff } from './notify.js';
 import { adminLinks } from '../admin/nav.js';
 
@@ -93,6 +93,14 @@ export async function receiveHelpMessage(user, { meta: rawMeta, picture, thumb }
   let phoneFilled = false;
   try {
     await db.transaction(async (trx) => {
+      // The photo allowance again, under the account's upload lock with this picture's
+      // bytes (field-quota.js reserveUpload), so pictures and photos sent at once can't
+      // pass it together. Over it, the message still goes in without the picture.
+      if (image && !(await reserveUpload(trx, user.id, image.info.byteSize))) {
+        logQuota(user.id, 'uploads (help picture left out)');
+        pictureSkipped = true;
+        image = null;
+      }
       const mediaId = image ? randomUUID() : null;
       if (image) {
         // Private by construction (media_help_pictures_private): kept internal, never a

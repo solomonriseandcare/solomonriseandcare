@@ -466,4 +466,56 @@ describe('final sweep: a daily allowance per account (SC-2, BB-2)', () => {
     await db('media').where({ uploaded_by: busy.id }).update({ created_at: db.raw(`now() - interval '25 hours'`) });
     await field(busy.cookie).put(randomUUID(), { meta: metaFor(report) }).expect(201);
   });
+
+  // The check before the body is read can't know the photo's size, and photos sent at
+  // once all passed it together (security review). The binding check runs again under
+  // a per-account lock, with the photo's bytes, in the transaction that stores it.
+  test('a photo that would take the account past the bytes is refused once its size is known', async () => {
+    const { FIELD_QUOTA } = await import('../../src/services/field-quota.js');
+    const near = await signedInCookie(['field']);
+    const mine = field(near.cookie);
+    const report = await mine.postReport(await projectFor(near));
+    await db('media').insert({
+      kind: 'field_photo', mime_type: 'image/jpeg', width: 1, height: 1, byte_size: FIELD_QUOTA.uploadBytes - 10,
+      sha256: 'a'.repeat(64), uploaded_by: near.id, review_status: 'pending',
+    });
+    const id = randomUUID();
+    const res = await mine.put(id, { meta: metaFor(report) }).expect(429);
+    assert.equal(res.body.error.code, 'upload_quota');
+    assert.equal(res.headers['retry-after'], String(FIELD_QUOTA.retryAfterSeconds));
+    assert.equal(await count('media', { id }), 0);
+  });
+
+  test('photos sent at once cannot pass the cap together: room for one stores exactly one', async () => {
+    const { FIELD_QUOTA } = await import('../../src/services/field-quota.js');
+    const racer = await signedInCookie(['field']);
+    const mine = field(racer.cookie);
+    const report = await mine.postReport(await projectFor(racer));
+    // Room for one more photo, not two.
+    await db('media').insert({
+      kind: 'field_photo', mime_type: 'image/jpeg', width: 1, height: 1, byte_size: FIELD_QUOTA.uploadBytes - Math.floor(CLEAN.length * 1.5),
+      sha256: 'b'.repeat(64), uploaded_by: racer.id, review_status: 'pending',
+    });
+    const ids = Array.from({ length: 5 }, () => randomUUID());
+    const answers = await Promise.all(ids.map((id) => mine.put(id, { meta: metaFor(report) })));
+    assert.deepEqual(answers.map((r) => r.status).sort(), [201, 429, 429, 429, 429]);
+    for (const r of answers.filter((a) => a.status === 429)) assert.equal(r.body.error.code, 'upload_quota');
+    const used = await db('media').where({ uploaded_by: racer.id }).sum({ bytes: 'byte_size' }).first();
+    assert.ok(Number(used.bytes) <= FIELD_QUOTA.uploadBytes, `stored ${used.bytes} bytes, over the cap`);
+    assert.equal(await db('media').whereIn('id', ids).count('* as n').first().then((r) => Number(r.n)), 1);
+  });
+
+  test('the same photo sent twice at once near the cap: one 201, one 200 duplicate, not a 429', async () => {
+    const { FIELD_QUOTA } = await import('../../src/services/field-quota.js');
+    const twice = await signedInCookie(['field']);
+    const mine = field(twice.cookie);
+    const report = await mine.postReport(await projectFor(twice));
+    await db('media').insert({
+      kind: 'field_photo', mime_type: 'image/jpeg', width: 1, height: 1, byte_size: FIELD_QUOTA.uploadBytes - Math.floor(CLEAN.length * 1.5),
+      sha256: 'c'.repeat(64), uploaded_by: twice.id, review_status: 'pending',
+    });
+    const id = randomUUID();
+    const answers = await Promise.all([mine.put(id, { meta: metaFor(report) }), mine.put(id, { meta: metaFor(report) })]);
+    assert.deepEqual(answers.map((r) => r.status).sort(), [200, 201]);
+  });
 });

@@ -24,6 +24,7 @@ import db from '../db.js';
 import { HttpError } from '../middleware/errors.js';
 import { assertOwnConsents, linkConsentsToReport } from './consent.js';
 import { LIMITS, getMediaInfo, insertMedia, sha256Hex, validateUpload } from './media.js';
+import { assertUploadReserved, lockUploads } from './field-quota.js';
 // One definition of "the numbers a check-in asks for" (entry-type defaults plus its
 // own, §5.2) for the admin's requirement lines, the bootstrap and the check below.
 import { ENTRY_TYPES, defaultMetricIds, metricCatalog, requiredMetricIds } from './checkins.js';
@@ -836,6 +837,13 @@ export async function storeFieldPhoto(user, photoId, { meta: rawMeta, photo, thu
   await assertOwnConsents(db, user, meta.consentIds);
 
   return db.transaction(async (trx) => {
+    // The daily allowance, checked again under a per-account lock with this photo's
+    // bytes (services/field-quota.js reserveUpload): parallel uploads can't pass the
+    // cap together. A copy of this very photo that committed while this one waited is
+    // a repeat, not a new upload.
+    await lockUploads(trx, user.id);
+    if (await trx('media').where({ id: photoId }).first('id')) return photoRepeat(await getMediaInfo(trx, photoId), user, sha256, photoId);
+    await assertUploadReserved(trx, user.id, info.byteSize);
     const result = await insertMedia(
       trx,
       {
