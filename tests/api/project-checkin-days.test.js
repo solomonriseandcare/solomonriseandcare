@@ -588,6 +588,22 @@ describe('two identical check-ins', () => {
     assert.equal(moved.status, 303, errorBox(moved));
   });
 
+  test('identical check-ins saved before, carried to a new start by the page\'s script: fine', async () => {
+    const start = daysFrom(today, -70);
+    const id = await addViaPage(people.editor, [{ name: 'Monthly update', type: 'entry', every: 'month', startOn: start }]);
+    await createProjectRule(id, { name: 'Monthly update', entryType: 'visit', schedule: 'monthly' }, { user: people.adminUser });
+    for (const newStart of [daysFrom(today, -75), daysFrom(today, -60)]) {
+      const p = await db('projects').where({ id }).first();
+      const res = await saveViaPage(people.editor, id, asScript(await savedRows(id), p.start_date, newStart), { startDate: newStart });
+      assert.equal(res.status, 303, `${newStart}: ${errorBox(res)}`);
+      assert.deepEqual((await savedRows(id)).map((r) => r.startOn), [newStart, newStart]);
+    }
+    // A new one like them is still refused.
+    const res = await saveViaPage(people.editor, id, [...(await savedRows(id)), { name: 'Monthly update', type: 'entry', every: 'month', startOn: daysFrom(today, -60) }]);
+    assert.equal(res.status, 422);
+    assert.match(res.text, /href="#ckName-3">Another check-in is already called “Monthly update”/);
+  });
+
   test('removing one of two, or a removed one the same as a new one, is fine', async () => {
     const start = daysFrom(today, -70);
     const id = await addViaPage(people.editor, [{ name: 'Monthly update', type: 'entry', every: 'month', startOn: start }]);

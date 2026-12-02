@@ -1988,10 +1988,12 @@ export async function saveProjectCheckins(trx, projectId, rows, { req, user, bac
   }
   // Two check-ins the same (see above). The saved ones the page does not mention, and
   // rows it left as they were, may already be (an old plan): only a new or changed row
-  // is refused, the later of two new ones.
+  // is refused, the later of two new ones. A row is as it was on its day as the page
+  // showed it, or on the day a move of the project's start gave it (followProjectStart;
+  // the page's script carries the rows on the old start along).
   const mentioned = new Set(rows.filter((r) => r.id != null).map((r) => Number(r.id)));
   const taken = new Set([...byId.values()].filter((r) => !mentioned.has(Number(r.id))).map((r) => sameCheckinKey(r.name, r, ruleDay(r))));
-  const asBefore = (item) => item.rule && item.key === sameCheckinKey(item.rule.name, item.rule, dayBefore(item.rule));
+  const asBefore = (item) => item.rule && [dayBefore(item.rule), ruleDay(item.rule)].some((day) => item.key === sameCheckinKey(item.rule.name, item.rule, day));
   for (const item of items) if (asBefore(item)) taken.add(item.key);
   for (const item of items) {
     if (asBefore(item)) continue;
