@@ -5,7 +5,7 @@
 import { S, tx, meta } from './idb.js';
 import { runSync, registerBackgroundSync } from './sync.js';
 import { t, isDraft, LANGUAGES } from './strings.js';
-import { h, fill, $, toast, openSheet, blobUrl, releaseBlob, formatDay, formatTime, todayISO } from './ui.js';
+import { h, fill, $, toast, ask, openSheet, blobUrl, releaseBlob, formatDay, formatTime, todayISO } from './ui.js';
 import { icon } from './icons.js';
 import { state, hooks, projectById, me, load } from './state.js';
 import { mineEntries, mineCounts, MINE_FILTERS } from './entries.js';
@@ -297,6 +297,7 @@ export function renderContact(el) {
   const field = (id, key, input, extra) => [h('label', { class: 'f', for: id }, t(key), extra ?? null), input];
   fill(
     el,
+    failedHelpBox(),
     h('div', { id: 'form-problems', class: 'problems', role: 'alert', tabindex: '-1', data: { testid: 'form-problems' } }),
     field('contact-name', 'contact.name', h('input', { id: 'contact-name', class: 't', type: 'text', readonly: true, value: who.name, data: { testid: 'contact-name' } })),
     field('contact-email', 'contact.email', h('input', { id: 'contact-email', class: 't', type: 'email', readonly: true, value: who.email, data: { testid: 'contact-email' } })),
@@ -317,6 +318,62 @@ export function renderContact(el) {
     grid,
     h('button', { type: 'button', class: 'btn btn--send', data: { testid: 'contact-send' }, on: { click: () => saveHelp() } }, icon('send'), h('span', { text: t('form.send') })),
   );
+}
+
+/**
+ * Messages the server refused (state 'error': a 4xx other than sign-in, e.g. a picture
+ * it would not take or an id it already holds from someone else). They never retry by
+ * themselves, and the error banner sends the worker here, so each one is listed with
+ * "Send again" (a fresh copy with a new id, so an id clash cannot repeat) and Delete.
+ */
+function failedHelpBox() {
+  const failed = (state.outbox.help ?? []).filter((x) => x.state === 'error');
+  if (!failed.length) return null;
+  return h(
+    'div',
+    { class: 'why why--top', data: { testid: 'contact-failed' } },
+    h('p', { class: 'why__title' }, icon('speech'), h('span', { text: t('contact.notSent', { count: failed.length }) })),
+    failed.map((x) =>
+      h(
+        'div',
+        { class: 'failed-help', data: { testid: 'contact-failed-item', helpId: x.id } },
+        h('p', { class: 'why__text', text: x.payload?.message ?? '' }),
+        h(
+          'div',
+          { class: 'failed-help__actions' },
+          h('button', { type: 'button', class: 'linkbtn', data: { testid: 'contact-retry' }, on: { click: () => retryHelp(x) } }, t('contact.sendAgain')),
+          h('button', { type: 'button', class: 'linkbtn linkbtn--danger', data: { testid: 'contact-delete' }, on: { click: () => deleteHelp(x) } }, t('form.delete')),
+        ),
+      ),
+    ),
+  );
+}
+
+async function retryHelp(x) {
+  const copy = { ...x, id: crypto.randomUUID(), state: 'saved', attempts: 0, lastError: null };
+  try {
+    await tx(S.help, 'readwrite', (s) => {
+      s[S.help].delete(x.id);
+      s[S.help].put(copy);
+    });
+  } catch {
+    toast(t('form.failed'));
+    return;
+  }
+  toast(t('contact.saved'));
+  await load();
+  await hooks.render();
+  registerBackgroundSync();
+  if (navigator.onLine) runSync({ trigger: 'post', ignoreBackoff: true });
+}
+
+async function deleteHelp(x) {
+  const ok = await ask({ title: t('contact.deleteTitle'), message: '', yes: t('form.deleteYes'), no: t('form.deleteNo'), testid: 'contact-delete-confirm' });
+  if (!ok) return;
+  await tx(S.help, 'readwrite', (s) => s[S.help].delete(x.id));
+  await load();
+  await hooks.render();
+  $('#message')?.focus();
 }
 
 let savingHelp = false;

@@ -717,6 +717,20 @@ input[type='date']:focus-within {
   font-size: 1.05rem;
   overflow-wrap: anywhere;
 }
+/* Contact us: a message the server refused, with Send again and Delete */
+.failed-help + .failed-help {
+  margin-top: 0.625rem;
+  padding-top: 0.625rem;
+  border-top: 1px solid var(--bad);
+}
+.failed-help__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+}
+.failed-help__actions .linkbtn {
+  margin: 0.25rem 0 0;
+}
 
 /* Buttons */
 .btn {
