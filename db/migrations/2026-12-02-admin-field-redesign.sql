@@ -56,7 +56,11 @@
 --        self_sustaining_progress), ordered by rule order. Required = the indicator
 --        does not add up (aggregation <> 'sum'): a sum asked on every entry would be
 --        counted twice, so sums start optional (review each project's Required
---        switches after the deploy).                                    [projects]
+--        switches after the deploy). Then, after those and always optional, every
+--        number the project already has in an approved, non-example entry (the
+--        loader's baseline figures: school-fees people_served, wash-stations
+--        wash_stations_built, food-support, local-building-crews, microloans).
+--                                                                        [projects]
 --   field entries
 --    11. field_reports_entry_type_check gains 'photos' (check-in rules keep their four
 --        values)                                                            [field]
@@ -337,11 +341,19 @@ create index if not exists ix_project_indicators_metric on project_indicators (m
 -- up (aggregation <> 'sum'): the one Entry form asks for every indicator on every entry,
 -- and a required sum (this month's hours, people served) typed again on each visit would
 -- be counted twice in the public figures; re-entering a latest/max number is harmless.
+-- Then, after the rule numbers and never Required, every number the project already has
+-- in an approved real entry (not an example). The projects scripts/load-srca-projects.mjs
+-- made report their headline figures in one approved baseline entry that no rule asks
+-- for (school-fees: people_served; wash-stations: wash_stations_built; food-support,
+-- local-building-crews, microloans: no rule numbers at all); without these the Entry
+-- form, which accepts only a project's indicators, could not record them. A number a rule
+-- asks for keeps that rule's place and Required, even when it also has approved values.
 -- Runs only while project_indicators is empty, so a second run (or a run after admins
 -- changed indicators) changes nothing.
 insert into project_indicators (project_id, metric_definition_id, required, sort_order)
-select s.project_id, s.metric_definition_id, md.aggregation <> 'sum',
-       least(999, 10 * row_number() over (partition by s.project_id order by s.first_sort, s.metric_definition_id))::smallint
+select s.project_id, s.metric_definition_id, s.first_sort is not null and md.aggregation <> 'sum',
+       least(999, 10 * row_number() over (partition by s.project_id
+                                          order by s.first_sort nulls last, s.metric_definition_id))::smallint
   from (select u.project_id, u.metric_definition_id, min(u.sort_order) as first_sort
           from (select r.project_id, m.metric_definition_id, r.sort_order
                   from project_checkin_rules r
@@ -354,7 +366,13 @@ select s.project_id, s.metric_definition_id, md.aggregation <> 'sum',
                     on (r.entry_type = 'people_served' and md.key = 'people_served')
                     or (r.entry_type = 'business_metrics'
                         and md.key in ('employees', 'hours_worked', 'monthly_revenue', 'self_sustaining_progress'))
-                 where r.is_active) u
+                 where r.is_active
+                union all
+                -- No sort_order: from approved entries only (min() keeps a rule's place).
+                select fr.project_id, fmv.metric_definition_id, null::smallint
+                  from field_metric_values fmv
+                  join field_reports fr on fr.id = fmv.report_id
+                 where fr.status = 'approved' and not fr.is_example) u
          group by u.project_id, u.metric_definition_id) s
   join metric_definitions md on md.id = s.metric_definition_id
  where not exists (select 1 from project_indicators)
