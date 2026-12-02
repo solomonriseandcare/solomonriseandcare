@@ -1703,14 +1703,16 @@ function photosNeededOf(row, rule) {
 }
 
 /**
- * A rule's late check-ins nobody sent (R22): due before today (dueState's "late"), not
- * skipped, no entry in play covering them.
+ * A rule's past check-ins nobody sent (R22): late (before today, dueState) and the one
+ * due today, which the removed or retyped check-in no longer asks for either; not
+ * skipped, no entry in play covering them. Upcoming ones are removed by the rule
+ * services themselves.
  * @returns {Promise<number[]>}
  */
 async function lateUnsentIds(trx, ruleId) {
   const { rows } = await trx.raw(
     `select c.id from checkins c
-      where c.rule_id = ? and c.skipped_at is null and c.due_date < srca_today() and not ${reportedSql('c')}
+      where c.rule_id = ? and c.skipped_at is null and c.due_date <= srca_today() and not ${reportedSql('c')}
       order by c.due_date, c.id`,
     [ruleId],
   );

@@ -397,6 +397,30 @@ describe('self-approval is for admins only (R20; was §4 note 2, §21.1 #4)', ()
     assert.equal(Number(a.actor_user_id), adminInField.id);
   });
 
+  test('every approve-like path flags an admin\'s own entry: approve, a photo decision, new photos, a correction', async () => {
+    const reports = await import('../../src/services/reports.js');
+    const me = { id: adminInField.id, roles: ['admin', 'field'] };
+    // Approve, with the entry's photo on the website.
+    const p1 = randomUUID();
+    const entry = await postEntry(adminInField, school.id, { photoIds: [p1] });
+    await field(adminInField).putPhoto(p1, { reportId: entry.id, sha256: sha(CLEAN), peopleInPhoto: 'none', keepInternal: false, consentIds: [] }).expect(201);
+    await reports.approveEntry(entry.id, { expectedVersion: 1, photoDecisions: { [p1]: 'internal' } }, { user: me });
+    assert.equal((await auditRows('report.approve', entry.id))[0].after.ownEntry, true);
+    // One photo's decision afterwards (setPhotoDecision).
+    await reports.setPhotoDecision(entry.id, p1, 'approve', { user: me });
+    assert.equal((await auditRows('media.review', p1)).at(-1).after.ownEntry, true);
+    // A photo that arrives after approval (reviewPendingPhotos).
+    const p2 = randomUUID();
+    await field(adminInField).putPhoto(p2, { reportId: entry.id, sha256: sha(CLEAN), peopleInPhoto: 'none', keepInternal: false, consentIds: [] }).expect(201);
+    await reports.reviewPendingPhotos(entry.id, { photoDecisions: { [p2]: 'approve' } }, { user: me });
+    assert.equal((await auditRows('media.review', p2)).at(-1).after.ownEntry, true);
+    // Correcting the approved entry (staffEdit).
+    const row = await reportRow(entry.id);
+    await reports.staffEdit(entry.id, { expectedVersion: row.version, visitDate: today, note: 'Corrected by the admin who sent it.' }, { user: me });
+    assert.equal((await auditRows('report.staff_edit', entry.id)).at(-1).after.ownEntry, true);
+    // The story confirm (confirmFieldStory) is covered in field-stories.test.js.
+  });
+
   test('someone else approving: no ownEntry flag', async () => {
     const entry = await postEntry(worker, school.id);
     await form(admin, `/admin/projects/review/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
