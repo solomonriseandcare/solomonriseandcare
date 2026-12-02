@@ -1,18 +1,24 @@
-// Merging two contacts (brief 2.5, §5.3 "contact merge"): staff tick two contacts and
-// press Merge, choose whose name stays and which email is main, and everything from both
+// The database function srca_crm_merge (brief 2.5, §5.3 "contact merge"). The screens'
+// Merge was removed in the final polish (R7): no route, view or service calls it any
+// more. The function stays in the database (migrations are additive; production may
+// have used it), so these tests call it directly: everything from both contacts
 // (people, inquiries with their replies, applications, notes, every email and phone)
-// ends up on one contact, in one transaction through srca_crm_merge.
+// ends up on one contact in one statement, and the guard below keeps it complete.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { parse } from 'node-html-parser';
 import { createTestApp } from '../helpers/app.js';
 import { signedInCookie } from '../helpers/auth.js';
 
 const { request, db } = await createTestApp();
 const crm = await import('../../src/services/crm.js');
-const contacts = await import('../../src/services/crm-contacts.js');
 const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
+
+/** srca_crm_merge(keep, other, main email): what the screen used to run. */
+async function merge(keepId, otherId, mainEmailId = null) {
+  const { rows } = await db.raw('select srca_crm_merge(?::bigint, ?::bigint, ?::bigint) as result', [keepId, otherId, mainEmailId]);
+  return rows[0].result;
+}
 
 let seq = 0;
 const unique = (label) => `${label}-${process.pid}-${++seq}`;
@@ -53,7 +59,7 @@ before(async () => {
 
 const emailsOf = (id) => db('crm_contact_emails').where({ record_id: id }).orderBy('id').select('id', 'email', 'is_primary');
 
-describe('mergeContacts', () => {
+describe('srca_crm_merge', () => {
   test('everything ends up on the kept contact: people, inquiries, notes, emails (chosen main), phones once', async () => {
     const a = await crm.receiveInquiry(inquiry({ organization: 'Example Family Foundation', phone: '+677 555 1000' }));
     const b = await crm.receiveInquiry(inquiry({ organization: 'EXAMPLE FAMILY FOUNDATION', phone: '677-555-1000', name: 'Trustee' }));
@@ -64,13 +70,7 @@ describe('mergeContacts', () => {
     await db('email_log').insert({ to_email: 'someone@example.org', template_key: 'crm_reply', subject: 's', status: 'logged', related_type: 'crm_record', related_id: String(b.recordId) });
     const [trusteeEmail] = await emailsOf(b.recordId);
 
-    const preview = await contacts.mergePreview([a.recordId, b.recordId]);
-    assert.equal(preview.contacts.length, 2);
-    assert.equal(preview.inquiryTotal, 2);
-    assert.equal(preview.emails.length, 2);
-
-    const out = await contacts.mergeContacts({ keepId: a.recordId, otherId: b.recordId, mainEmailId: trusteeEmail.id }, { user: { id: admin.id } });
-    assert.equal(out.keepId, a.recordId);
+    const out = await merge(a.recordId, b.recordId, trusteeEmail.id);
     assert.equal(out.inquiries, 1);
     assert.equal(out.emails, 1);
     assert.equal(out.phonesAlreadyThere, 1);
@@ -92,11 +92,6 @@ describe('mergeContacts', () => {
     assert.equal(phones.find((p) => p.is_primary).phone, '+677 555 1000', 'the kept contact’s main phone stays main');
     assert.ok(await db('crm_notes').where({ record_id: a.recordId, body: 'A note on the other one.' }).first(), 'notes moved');
     assert.ok(await db('email_log').where({ related_type: 'crm_record', related_id: String(a.recordId) }).first(), 'email records re-pointed');
-    const note = await db('crm_notes').where({ record_id: a.recordId, kind: 'system' }).orderBy('id', 'desc').first();
-    assert.match(note.body, /merged “EXAMPLE FAMILY FOUNDATION” into this contact/);
-    const auditRow = await db('audit_log').where({ action: 'crm.merge', entity_id: String(a.recordId) }).first();
-    assert.equal(auditRow.before.mergedRecordId, b.recordId);
-    assert.ok(!JSON.stringify(auditRow).includes('EXAMPLE FAMILY'), 'no names in the activity history');
 
     // A later form from the merged contact's address lands on the kept one.
     const again = await crm.receiveInquiry(inquiry({ email: trusteeEmail.email }));
@@ -106,26 +101,26 @@ describe('mergeContacts', () => {
   test('the example flag stays only when both were examples', async () => {
     const a = await crm.receiveInquiry(inquiry({ isExample: true }));
     const b = await crm.receiveInquiry(inquiry());
-    await contacts.mergeContacts({ keepId: a.recordId, otherId: b.recordId }, { user: { id: admin.id } });
+    await merge(a.recordId, b.recordId);
     assert.equal((await db('crm_records').where({ id: a.recordId }).first()).is_example, false);
   });
 
-  test('refused: the same contact twice (422), an unknown contact (404), a main email from a third contact (422)', async () => {
+  test('refused: the same contact twice, an unknown contact (P0002), a main email from a third contact; nothing moves', async () => {
     const a = await crm.receiveInquiry(inquiry());
     const b = await crm.receiveInquiry(inquiry());
     const c = await crm.receiveInquiry(inquiry());
-    await assert.rejects(contacts.mergeContacts({ keepId: a.recordId, otherId: a.recordId }), (err) => err.status === 422);
-    await assert.rejects(contacts.mergeContacts({ keepId: a.recordId, otherId: 999999999 }), (err) => err.status === 404);
+    await assert.rejects(merge(a.recordId, a.recordId), (err) => err.code === '22023');
+    await assert.rejects(merge(a.recordId, 999999999), (err) => err.code === 'P0002');
     const [third] = await emailsOf(c.recordId);
-    await assert.rejects(contacts.mergeContacts({ keepId: a.recordId, otherId: b.recordId, mainEmailId: third.id }), (err) => err.status === 422 && err.details.field === 'mainEmail');
+    await assert.rejects(merge(a.recordId, b.recordId, third.id), (err) => err.code === '22023' && /main email/.test(err.message));
     assert.ok(await db('crm_records').where({ id: b.recordId }).first(), 'nothing merged');
   });
 
-  test('an edit of a merged contact answers 404 "may have been merged"', async () => {
+  test('a later change to a merged-away contact answers 404', async () => {
     const a = await crm.receiveInquiry(inquiry());
     const b = await crm.receiveInquiry(inquiry());
-    await contacts.mergeContacts({ keepId: a.recordId, otherId: b.recordId }, { user: { id: admin.id } });
-    await assert.rejects(crm.addNote(b.recordId, { body: 'Too late.' }, { user: { id: admin.id } }), (err) => err.status === 404 && /merged/.test(err.message));
+    await merge(a.recordId, b.recordId);
+    await assert.rejects(crm.addNote(b.recordId, { body: 'Too late.' }, { user: { id: admin.id } }), (err) => err.status === 404);
   });
 
   test('guard: every foreign key into crm_records is one the merge function moves', async () => {
@@ -148,41 +143,14 @@ describe('mergeContacts', () => {
   });
 });
 
-describe('the merge screen', () => {
-  test('tick two, see "Merge these two?", choose the name and main email, Merge', async () => {
-    const a = await crm.receiveInquiry(inquiry({ organization: `Pick Me ${unique('p')}` }));
-    const b = await crm.receiveInquiry(inquiry({ organization: `Other ${unique('o')}` }));
-    const panel = await request.get(`/admin/inquiries/contacts/merge?ids=${a.recordId}&ids=${b.recordId}`).set('Cookie', admin.cookie).expect(200);
-    const doc = parse(panel.text);
-    assert.match(doc.querySelector('#contact-detail').text, /Merge these two\?/);
-    assert.equal(doc.querySelectorAll('input[name="keep"]').length, 2);
-    assert.equal(doc.querySelectorAll('#merge-main option').length, 2);
-    const [bEmail] = await emailsOf(b.recordId);
-    const res = await form(admin, '/admin/inquiries/contacts/merge', { ids: [String(a.recordId), String(b.recordId)], keep: String(b.recordId), mainEmail: String(bEmail.id) }).expect(303);
-    assert.equal(res.headers.location, `/admin/inquiries/contacts/${b.recordId}`);
-    assert.equal(await db('crm_records').where({ id: a.recordId }).first(), undefined, 'the one whose name was not kept is merged in');
-    assert.equal((await db('inquiries').where({ record_id: b.recordId })).length, 2);
-  });
-
-  test('the name kept must be one of the two contacts on the panel (a third is refused, nothing moves)', async () => {
+describe('the screens no longer merge (R7)', () => {
+  test('the merge address is gone; viewers and admins alike get no merge screen', async () => {
     const a = await crm.receiveInquiry(inquiry());
     const b = await crm.receiveInquiry(inquiry());
-    const c = await crm.receiveInquiry(inquiry());
-    const res = await form(admin, '/admin/inquiries/contacts/merge', { ids: [String(a.recordId), String(b.recordId)], keep: String(c.recordId) }).expect(422);
-    assert.match(parse(res.text).querySelector('[data-form-errors]').text, /whose name to keep/);
-    for (const id of [a.recordId, b.recordId, c.recordId]) assert.ok(await db('crm_records').where({ id }).first(), `contact ${id} is still there`);
-    assert.equal((await db('inquiries').where({ record_id: c.recordId })).length, 1);
-  });
-
-  test('ticking one contact sends you back with "Tick two contacts"', async () => {
-    const a = await crm.receiveInquiry(inquiry());
-    await request.get(`/admin/inquiries/contacts/merge?ids=${a.recordId}`).set('Cookie', admin.cookie).expect(303).expect('Location', '/admin/inquiries/contacts');
-  });
-
-  test('viewers cannot merge', async () => {
-    const a = await crm.receiveInquiry(inquiry());
-    const b = await crm.receiveInquiry(inquiry());
+    // GET /admin/inquiries/contacts/merge falls to the contact route (not an id) → 404.
+    await request.get(`/admin/inquiries/contacts/merge?ids=${a.recordId}&ids=${b.recordId}`).set('Cookie', admin.cookie).expect(404);
+    await form(admin, '/admin/inquiries/contacts/merge', { ids: [String(a.recordId), String(b.recordId)], keep: String(a.recordId) }).expect(404);
     await form(viewer, '/admin/inquiries/contacts/merge', { ids: [String(a.recordId), String(b.recordId)], keep: String(a.recordId) }).expect(403);
-    await request.get(`/admin/inquiries/contacts/merge?ids=${a.recordId}&ids=${b.recordId}`).set('Cookie', viewer.cookie).expect(403);
+    assert.ok(await db('crm_records').where({ id: b.recordId }).first(), 'nothing merged');
   });
 });

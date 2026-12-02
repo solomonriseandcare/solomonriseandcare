@@ -3,11 +3,12 @@
 //
 // - Reply "Start from:" links fill the reply box at once (without JavaScript they reload
 //   the page with the text); typed words are never thrown away without asking.
-// - Contacts: "Merge 2 contacts" shows only when exactly two are ticked.
 // - The contact form: "+ Add an email / phone number" adds a row; ticking ✕ marks a row
 //   to be removed when saved (and says so).
 // - Automatic emails: the signature preview follows what is typed, the logo switch and
 //   "A reply from … / An automatic email"; token warnings appear while typing.
+// - An automatic email's screen (R9): after Save, focus moves to the "Saved." line
+//   beside the button, so it is seen and announced where the person is working.
 // - A refused form: focus moves to the error summary.
 
 import { confirmAction } from './shell.js';
@@ -45,21 +46,6 @@ function initStarters() {
   }
 }
 
-function initMergeTicks() {
-  const ticks = $$('[data-merge-tick]');
-  const button = document.getElementById('merge-submit');
-  const hint = document.getElementById('merge-hint');
-  const status = document.getElementById('merge-status');
-  if (!ticks.length || !button) return;
-  const update = (announce) => {
-    const n = ticks.filter((t) => t.checked).length;
-    button.hidden = n !== 2;
-    if (hint) hint.hidden = n === 2;
-    if (announce && status) status.textContent = n === 2 ? 'Two contacts chosen. Merge 2 contacts is ready.' : `${n} ${n === 1 ? 'contact' : 'contacts'} chosen.`;
-  };
-  for (const t of ticks) t.addEventListener('change', () => update(true));
-  update(false);
-}
 
 function initContactRows() {
   const form = $('[data-contact-form]');
@@ -165,13 +151,24 @@ function initTokenWarnings() {
 
 function focusErrors() {
   const summary = $('[data-form-errors]');
-  if (summary) summary.focus();
+  if (summary) {
+    summary.focus();
+    return true;
+  }
+  return false;
+}
+
+/** The outcome of a save, drawn beside Save: focus it (a live region is not announced on load). */
+function focusSavedNote() {
+  const note = $('[data-saved-note]');
+  if (!note) return;
+  note.focus({ preventScroll: true });
+  note.scrollIntoView({ block: 'nearest' });
 }
 
 document.documentElement.classList.add('js');
 initStarters();
-initMergeTicks();
 initContactRows();
 initSignaturePreview();
 initTokenWarnings();
-focusErrors();
+if (!focusErrors()) focusSavedNote();

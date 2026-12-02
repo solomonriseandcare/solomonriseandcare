@@ -1,7 +1,7 @@
 // Shared building blocks of the Inquiries area (brief 2.5): the words for statuses and
 // kinds, small form helpers, the record lock and timeline note, the overdue clock and the
 // rule for which columns the activity history may keep. Imported by services/crm.js
-// (intake and Messages) and services/crm-contacts.js (Contacts, merge, privacy delete),
+// (intake and Messages) and services/crm-contacts.js (Contacts, archive, privacy delete),
 // so neither imports the other's internals.
 //
 // A "contact" on screen is a crm_records row. Its email addresses and phone numbers live
@@ -61,7 +61,7 @@ export const recordKindFor = (kind, hasOrganization = true) => (!PERSONAL_TYPES.
  */
 export const isBoardNote = (kind, body) => kind === 'system' && (String(body).startsWith('University board:') || /\((application|submission) #[0-9]+\)\.$/.test(String(body)));
 
-export const NOT_FOUND = 'That contact was not found. It may have been merged into another contact or deleted.';
+export const NOT_FOUND = 'That contact was not found. It may have been deleted.';
 export const MESSAGE_MAX = 4000;
 export const NOTES_MAX = 4000;
 

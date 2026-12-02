@@ -4,8 +4,10 @@
 //     {name} (the recipient) is untouched; addresses in it become links in HTML only;
 //     the logo is an inline attachment (cid:) when on, and SES refusing it sends again
 //     without; Reply-To and the From name come from the environment;
-//   - the tab: reply settings and the signature (admins), every email's wording (saved
-//     and in use at once for admins and editors), viewers read only;
+//   - the tab: the signature (admins), every email's wording on its own screen (saved
+//     and in use at once; crm.view + website.publish, design D4), viewers read only. The
+//     reply settings moved to Settings → Organization (final polish R8; their tests are in
+//     inbox-archive-insights.test.js);
 //   - the 15-minute entries email and the Monday summary.
 
 import { test, describe, before, after } from 'node:test';
@@ -138,24 +140,18 @@ describe('Automatic emails tab', () => {
     const doc = parse(res.text);
     assert.equal(doc.querySelectorAll('main form[method="post"]').length, 0);
     const links = doc.querySelectorAll('.inq-email-list a').map((a) => a.getAttribute('href'));
-    for (const t of templates) assert.ok(links.includes(`/admin/inquiries/emails/${t.key}#email-editor`), t.key);
-    assert.ok(links.includes('/admin/inquiries/emails/common#email-editor'));
-    assert.match(doc.querySelector('#reply-settings').text, /contact@solomonriseandcare\.org|@/);
+    for (const t of templates) assert.ok(links.includes(`/admin/inquiries/emails/${t.key}`), t.key);
+    assert.ok(links.includes('/admin/inquiries/emails/common'));
+    assert.match(doc.querySelector('#email-sender').text, /contact@solomonriseandcare\.org|@/);
+    assert.equal(doc.querySelector('#reply-settings'), null, 'the reply settings moved to Settings → Organization (R8)');
   });
 
-  test('reply settings: admins save (audited), editors 403, out-of-range days 422', async () => {
-    await form(admin, '/admin/inquiries/emails/settings', { autoReply: 'on', replyWithin: '7' }).expect(303);
-    clearSettingsCache();
-    assert.equal((await db('settings').where({ key: 'inquiry_response_business_days' }).first()).value, 7);
-    assert.ok(await db('audit_log').where({ action: 'settings.update', entity_id: 'inquiry_response_business_days' }).first());
-    await form(editor, '/admin/inquiries/emails/settings', { autoReply: 'on', replyWithin: '5' }).expect(403);
-    const bad = await form(admin, '/admin/inquiries/emails/settings', { autoReply: 'on', replyWithin: '45' }).expect(422);
-    assert.match(bad.text, /from 1 to 30/);
-    await form(admin, '/admin/inquiries/emails/settings', { replyWithin: '5' }).expect(303);
-    clearSettingsCache();
-    assert.equal((await db('settings').where({ key: 'auto_reply_enabled' }).first()).value, false, 'unticked switch = off');
-    await form(admin, '/admin/inquiries/emails/settings', { autoReply: 'on', replyWithin: '5' }).expect(303);
-    clearSettingsCache();
+  test('the reply settings left this page (R8): their old address answers 404, the screen has no form for them', async () => {
+    await form(admin, '/admin/inquiries/emails/settings', { autoReply: 'on', replyWithin: '7' }).expect(404);
+    await form(viewer, '/admin/inquiries/emails/settings', { replyWithin: '5' }).expect(403);
+    const doc = parse((await page(admin, '/admin/inquiries/emails').expect(200)).text);
+    assert.equal(doc.querySelectorAll('input[name="replyWithin"], input[name="autoReply"]').length, 0);
+    assert.ok(doc.querySelector('a[href="/admin/settings/organization"]'), 'the page says where they are now');
   });
 
   test('the signature saves normalised, refuses 601 characters; the preview names the admin and shows the logo only when on', async () => {
@@ -178,28 +174,28 @@ describe('Automatic emails tab', () => {
   test('editing an email publishes at once; token problems hold the save; preview saves nothing; restore', async () => {
     const key = 'emails.inquiry_auto_reply.subject';
     const url = '/admin/inquiries/emails/inquiry_auto_reply';
-    const res = await page(editor, url).expect(200);
+    const res = await page(admin, url).expect(200);
     const doc = parse(res.text);
     const body = doc.querySelector('textarea[name="emails.inquiry_auto_reply.body"]').text;
     const seen = doc.querySelector(`input[name="seen.${key}"]`).getAttribute('value');
 
-    await form(editor, url, { [key]: 'Previewed only', 'emails.inquiry_auto_reply.body': body, action: 'preview' }).expect(200);
+    await form(admin, url, { [key]: 'Previewed only', 'emails.inquiry_auto_reply.body': body, action: 'preview' }).expect(200);
     assert.notEqual((await email.getTemplateText('inquiry_auto_reply')).subject, 'Previewed only');
 
-    await form(editor, url, { [key]: 'Thanks from SRCA', 'emails.inquiry_auto_reply.body': body, [`seen.${key}`]: seen, action: 'save' }).expect(303);
+    await form(admin, url, { [key]: 'Thanks from SRCA', 'emails.inquiry_auto_reply.body': body, [`seen.${key}`]: seen, action: 'save' }).expect(303).expect('Location', `${url}#email-saved`);
     clearContentCache();
     assert.equal((await email.getTemplateText('inquiry_auto_reply')).subject, 'Thanks from SRCA', 'in use at once');
     const block = await db('content_blocks').where({ key }).first();
     assert.ok(block.draft_version_id === null || block.draft_version_id === block.published_version_id, 'no unpublished draft left behind');
 
-    const held = await form(editor, url, { [key]: 'Hello {Name}', 'emails.inquiry_auto_reply.body': body, action: 'save' }).expect(422);
+    const held = await form(admin, url, { [key]: 'Hello {Name}', 'emails.inquiry_auto_reply.body': body, action: 'save' }).expect(422);
     assert.match(held.text, /\{Name\} is not something this email can fill in/);
     assert.ok(parse(held.text).querySelector('#accept-tokens'));
-    await form(editor, url, { [key]: 'Hello {Name}', 'emails.inquiry_auto_reply.body': body, action: 'save', accept_tokens: '1' }).expect(303);
+    await form(admin, url, { [key]: 'Hello {Name}', 'emails.inquiry_auto_reply.body': body, action: 'save', accept_tokens: '1' }).expect(303);
 
     const versions = await db('content_versions as v').join('content_blocks as b', 'b.id', 'v.block_id').where('b.key', key).orderBy('v.version_no').select('v.id', 'v.version_no', 'v.text_value');
     const first = versions[0];
-    await form(editor, `${url}/restore`, { versionId: String(first.id) }).expect(303);
+    await form(admin, `${url}/restore`, { versionId: String(first.id) }).expect(303);
     clearContentCache();
     assert.equal((await email.getTemplateText('inquiry_auto_reply')).subject, first.text_value);
 

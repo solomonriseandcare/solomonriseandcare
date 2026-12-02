@@ -1,10 +1,14 @@
 <%#
   Settings → Organization (brief §2.11, prototype #st-org; admins only): the team inbox
-  (settings.notification_email, audited as settings.update), and where the things that
-  used to be here live now. Every other setting is fixed (Solomon Islands time,
-  Monday to Friday, example data off, no approval step, field app values); an admin can
-  change one only in Data → Tables → Settings.
-  Locals: tabs, value, error.
+  (settings.notification_email); the replies to forms (the thank-you reply and the reply
+  limit, moved here from Inquiries → Automatic emails, final polish R8); and the three
+  switches other screens read (R8, D5, R14): Send news, Send project updates and AI
+  drafting, each with what must be true first. Each card is its own form (`form`), all
+  audited as settings.update. Every other setting is fixed (Solomon Islands time, Monday
+  to Friday, example data off, no approval step, field app values); an admin can change
+  one only in Data → Tables → Settings.
+  Locals: tabs, value, error, replies {autoReply, replyWithin}, switches [{key, label,
+  help, on}], form, errors.
 %>
 <%- include('_header', { tabs }) %>
 
@@ -13,15 +17,53 @@
   <p class="muted">Admins only.</p>
   <form method="post" action="/admin/settings/organization" novalidate>
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="form" value="inbox">
     <div class="field">
       <label class="field__label" for="set-inbox">Team inbox</label>
       <input class="control" id="set-inbox" name="notification_email" type="email" autocomplete="off" maxlength="254" value="<%= value %>" aria-describedby="set-inbox-help<%= error ? ' set-inbox-error' : '' %>"<% if (error) { %> aria-invalid="true"<% } %>>
       <p class="field__help" id="set-inbox-help">Team alerts go here: new inquiries, field app help messages and university applications. Each person also chooses their own in Notifications. Leave it empty for no team inbox.</p>
       <% if (error) { %><p class="field__error" id="set-inbox-error"><%= error %></p><% } %>
     </div>
-    <p class="button-row"><button type="submit" class="button button--primary">Save</button></p>
+    <p class="button-row"><button type="submit" class="button button--primary">Save team inbox</button></p>
   </form>
-  <p class="field__help">The team’s email signature is in <a href="/admin/inquiries/emails">Inquiries → Automatic emails</a>.</p>
+  <p class="field__help">The team’s email signature and the words of every automatic email are in <a href="/admin/inquiries/emails">Inquiries → Automatic emails</a>.</p>
   <p class="field__help">The Give online button’s link is on the Donate page, in <a href="/admin/website">Website</a>.</p>
   <p class="field__help">Times in the admin are Solomon Islands time.</p>
+</section>
+
+<section class="card set-card" id="set-replies" aria-labelledby="set-replies-title">
+  <h2 id="set-replies-title" class="card__title">Replies to forms</h2>
+  <form method="post" action="/admin/settings/organization#set-replies" novalidate>
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="form" value="replies">
+    <div class="switch-row inq-switch-row">
+      <input class="switch inq-switch" type="checkbox" role="switch" id="set-auto-reply" name="autoReply" value="on"<% if (replies.autoReply) { %> checked<% } %> aria-describedby="set-auto-reply-help">
+      <label for="set-auto-reply"><strong>Send an automatic reply when someone fills in a form</strong></label>
+    </div>
+    <p class="field__help" id="set-auto-reply-help">The thank-you reply’s words are in Inquiries → Automatic emails. The team’s alert about a new form is sent either way.</p>
+    <div class="field">
+      <label class="field__label" for="set-reply-within">Reply to every inquiry within</label>
+      <div class="inq-inline"><input class="control field__input inq-days" id="set-reply-within" name="replyWithin" type="number" min="1" max="30" inputmode="numeric" value="<%= replies.replyWithin %>" aria-describedby="set-reply-within-help<%= errors.replyWithin ? ' set-reply-within-error' : '' %>"<% if (errors.replyWithin) { %> aria-invalid="true"<% } %>> <span>working days</span></div>
+      <% if (errors.replyWithin) { %><p class="field__error" id="set-reply-within-error"><%= errors.replyWithin %></p><% } %>
+      <p class="field__help" id="set-reply-within-help">Working days are Monday to Friday, without public holidays. Messages waiting longer are marked Late in Inquiries, on the Dashboard and in Data.</p>
+    </div>
+    <p class="button-row"><button type="submit" class="button button--primary">Save replies to forms</button></p>
+  </form>
+</section>
+
+<section class="card set-card" id="set-sending" aria-labelledby="set-sending-title">
+  <h2 id="set-sending-title" class="card__title">Sending news, updates and AI drafting</h2>
+  <p class="muted">These stay off until the checks below are done. Each change is recorded in Activity.</p>
+  <form method="post" action="/admin/settings/organization#set-sending" novalidate>
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="form" value="sending">
+    <% for (const sw of switches) { %>
+    <div class="switch-row inq-switch-row">
+      <input class="switch inq-switch" type="checkbox" role="switch" id="set-<%= sw.key %>" name="<%= sw.key %>" value="on"<% if (sw.on) { %> checked<% } %> aria-describedby="set-<%= sw.key %>-help">
+      <label for="set-<%= sw.key %>"><strong><%= sw.label %></strong></label>
+    </div>
+    <p class="field__help" id="set-<%= sw.key %>-help"><%= sw.help %></p>
+    <% } %>
+    <p class="button-row"><button type="submit" class="button button--primary">Save switches</button></p>
+  </form>
 </section>

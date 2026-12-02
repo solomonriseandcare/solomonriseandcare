@@ -245,7 +245,7 @@ describe('Messages', () => {
     spam = await crm.receiveInquiry(inquiry({ organization: `Spammy ${kindTag}` }), { spamReason: 'link_in_name' });
   });
 
-  test('newest first, spam left out of All and listed under Spam with its chip', async () => {
+  test('newest first, spam left out of All and listed under Spam, with its count in Message type (R5)', async () => {
     const list = await crm.listMessages(crm.parseMessageFilters({}));
     const ids = list.rows.map((r) => r.id);
     assert.ok(ids.indexOf(b.inquiryId) < ids.indexOf(a.inquiryId), 'newest first');
@@ -255,7 +255,16 @@ describe('Messages', () => {
     assert.ok(spamList.rows.some((r) => r.id === spam.inquiryId));
     const res = await page(admin, '/admin/inquiries').expect(200);
     const doc = parse(res.text);
-    assert.ok(doc.querySelectorAll('.inq-chip').some((c) => /Spam/.test(c.text)), 'the Spam chip shows when there is spam');
+    // R5: two dropdowns and a Show button replace both chip rows.
+    assert.equal(doc.querySelectorAll('.inq-chip').length, 0, 'no chip rows');
+    const show = doc.querySelector('form.toolbar select[name="show"]');
+    assert.ok(show, 'Message type dropdown');
+    assert.equal(doc.querySelector('label[for="filter-show"]').text.trim(), 'Message type');
+    assert.equal(doc.querySelector('label[for="filter-kind"]').text.trim(), 'Donor type');
+    assert.deepEqual(show.querySelectorAll('option').map((o) => o.text.replace(/\s*\(\d+\)$/, '')), ['All', 'New', 'Replied', 'Spam', 'Archived']);
+    assert.match(show.querySelectorAll('option').find((o) => /^Spam/.test(o.text)).text, /^Spam \(\d+\)$/, 'the Spam option has its count');
+    assert.equal(doc.querySelectorAll('form.toolbar select[name="kind"] option').length, 8, 'All types + the seven kinds');
+    assert.ok(doc.querySelector('form.toolbar button[type="submit"]').text.includes('Show'));
   });
 
   test('New and Replied filters, and by kind', async () => {
@@ -424,12 +433,13 @@ describe('reply by email, signed with the sender’s name', () => {
     await form(editor, `/admin/inquiries/messages/${out.inquiryId}/status`, { status: 'closed', from: 'contacted' }).expect(409);
   });
 
-  test('Mark as spam keeps the message under Spam; Not spam brings it back', async () => {
+  test('Move to Spam keeps the message under Spam; Move to New brings it back (R6, was Mark as spam)', async () => {
     const out = await crm.receiveInquiry(inquiry());
-    await form(editor, `/admin/inquiries/messages/${out.inquiryId}/spam`, { spam: '1' }).expect(303).expect('Location', '/admin/inquiries?show=spam');
+    await form(admin, `/admin/inquiries/messages/${out.inquiryId}/move`, { to: 'spam' }).expect(303);
     assert.equal((await db('inquiries').where({ id: out.inquiryId }).first()).is_spam, true);
-    await form(editor, `/admin/inquiries/messages/${out.inquiryId}/spam`, { spam: '0' }).expect(303);
+    await form(admin, `/admin/inquiries/messages/${out.inquiryId}/move`, { to: 'new' }).expect(303);
     assert.equal((await db('inquiries').where({ id: out.inquiryId }).first()).is_spam, false);
+    await form(admin, `/admin/inquiries/messages/${out.inquiryId}/spam`, { spam: '1' }).expect(404);
   });
 });
 
@@ -632,8 +642,14 @@ describe('who may do what', () => {
     await form(viewer, `/admin/inquiries/messages/${out.inquiryId}/reply`, { to: String(addr.id), body: 'x' }).expect(403);
     await form(viewer, `/admin/inquiries/messages/${out.inquiryId}/status`, { status: 'closed' }).expect(403);
     await form(viewer, `/admin/inquiries/contacts/${out.recordId}`, { name: 'x' }).expect(403);
-    await form(viewer, '/admin/inquiries/contacts/merge', { ids: [String(out.recordId)] }).expect(403);
-    await form(viewer, '/admin/inquiries/emails/settings', { replyWithin: '5' }).expect(403);
+    // Final polish R6, R7: Select more and the message's Move to / Archive (Merge is gone).
+    await form(viewer, '/admin/inquiries/contacts/bulk', { action: 'archive', ids: [String(out.recordId)] }).expect(403);
+    await form(viewer, '/admin/inquiries/bulk', { action: 'archive', ids: [String(out.inquiryId)] }).expect(403);
+    await form(viewer, `/admin/inquiries/messages/${out.inquiryId}/move`, { to: 'spam' }).expect(403);
+    await form(viewer, `/admin/inquiries/messages/${out.inquiryId}/archive`, {}).expect(403);
+    await form(viewer, `/admin/inquiries/contacts/${out.recordId}/archive`, {}).expect(403);
+    // R8: the reply settings moved to Settings → Organization (admins only).
+    await form(viewer, '/admin/settings/organization', { form: 'replies', replyWithin: '5' }).expect(403);
   });
 
   // SC-5: viewers have crm.view but not board.view, so a contact's history keeps the
