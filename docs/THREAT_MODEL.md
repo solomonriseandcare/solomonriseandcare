@@ -168,8 +168,12 @@ Controls (`src/services/spam.js`, `src/routes/site/inquiries.js`,
 - An identical message within 10 minutes is ignored from the same address and marked
   spam from another.
 - Rate limits: inquiry and application forms 5 per hour per IP and 3 per hour per
-  email; portal-link requests 3 per hour per IP and per email; the application form's
-  per-IP limit is checked before the upload is read.
+  email, each form with its own counts; only posts the form accepted count, so a form
+  sent back for fixing (which stores nothing) is handed back, and nobody can use up
+  someone else's email allowance with invalid posts. Every post, send-backs included,
+  counts toward a looser 30 an hour per IP per form, which bounds the session rows
+  send-backs keep. Portal-link requests 3 per hour per IP and per email; the
+  application form's per-IP limits are checked before the upload is read.
 - **The Spam filter:** suspected spam is stored, flagged with a plain-language reason,
   shown under the CRM's Spam tab and never deleted. Nobody is emailed about it (no
   auto-reply, no staff notification), it subscribes nobody, and it never takes over a

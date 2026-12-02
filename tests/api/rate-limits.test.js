@@ -1,8 +1,9 @@
 // The §15 rate-limit rows not covered elsewhere: the field API (600 per 15 minutes per
 // user) and media (1200 per minute per IP), with the IETF RateLimit headers every
-// limited route sends (express-rate-limit's draft-8 format). Sign-in is tested in
-// auth.test.js, the inquiry form in forms.test.js, the application form and portal
-// links in portal.test.js.
+// limited route sends (express-rate-limit's draft-8 format); the backstop's exact skips
+// (final sweep BB-6); and the forms' send-back rule and their own counts (BB-3, FP-1).
+// Sign-in is tested in auth.test.js, the inquiry form's accepted-post limits in
+// forms.test.js, the application form and portal links in portal.test.js.
 //
 // Each limiter keeps its counts in this process's memory (one store per app instance,
 // documented in src/middleware/rateLimits.js and docs/THREAT_MODEL.md), so the tests
@@ -11,9 +12,9 @@
 import { test, describe, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTestApp } from '../helpers/app.js';
-import { signedInCookie } from '../helpers/auth.js';
+import { signedInCookie, csrfFrom } from '../helpers/auth.js';
 
-const { request } = await createTestApp();
+const { request, agent } = await createTestApp();
 const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
 
 beforeEach(() => resetRateLimits());
@@ -106,5 +107,62 @@ describe('media: 1200 per minute per IP (§15)', () => {
     await get('203.0.113.12');
     const res = await get('203.0.113.12').set('Cookie', cookie);
     assert.equal(rateLimitHeaders(res).remaining, 1198);
+  });
+});
+
+describe('the backstop counts every request without a limit of its own (BB-6)', () => {
+  const from = (ip) => (path) => request.get(path).set('X-Forwarded-For', `${ip}, 10.42.0.9`);
+
+  test('/media/<a>/<b> and an anonymous /api/field/* call are counted; a media file is not', async () => {
+    const get = from('203.0.113.140');
+    const paths = ['/media/a/b', '/api/field/x', '/api/field/bootstrap', '/api/healthz', '/api/health/deep'];
+    for (let i = 0; i < 600; i += 20) {
+      const batch = await Promise.all(Array.from({ length: 20 }, (_, j) => get(paths[(i + j) % paths.length])));
+      assert.ok(batch.every((r) => r.status !== 429), `request ${i}`);
+    }
+    for (const path of paths) {
+      const over = await get(path);
+      assert.equal(over.status, 429, path);
+      assert.ok(Number(over.headers['retry-after']) > 0, `${path}: Retry-After`);
+    }
+    // A single-segment media address is the media limiter's, and the probe is free.
+    assert.notEqual((await get('/media/not-an-id')).status, 429);
+    assert.equal((await get('/api/health')).status, 200);
+  });
+});
+
+describe('form limits: send-backs are handed back, each form has its own counts (BB-3, FP-1)', () => {
+  async function visitor(ip) {
+    const a = agent();
+    const page = await a.get('/login').set('X-Forwarded-For', `${ip}, 10.42.0.9`).expect(200);
+    return { a, csrf: csrfFrom(page.text), ip };
+  }
+  /** A post the inquiry form sends back for fixing (no message, no consent). */
+  const sentBack = (v, email = `bounce-${process.pid}@example.org`) =>
+    v.a
+      .post('/inquiries')
+      .set('X-Forwarded-For', `${v.ip}, 10.42.0.9`)
+      .type('form')
+      .send({ _csrf: v.csrf, form_mode: 'contact', source_page: '/contact', name: 'Ana', email });
+
+  test('six send-backs leave the 5-an-hour allowance untouched', async () => {
+    const v = await visitor('203.0.113.150');
+    for (let i = 0; i < 6; i += 1) {
+      const res = await sentBack(v);
+      assert.equal(res.status, 303);
+      assert.match(res.headers.location, /#inquiry-errors$/);
+    }
+    const next = await sentBack(v);
+    assert.equal(rateLimitHeaders(next).remaining, 4, 'only the request in flight is counted');
+  });
+
+  test('every post counts toward 30 an hour per IP; the 31st is a 429 with Retry-After', async () => {
+    const v = await visitor('203.0.113.151');
+    for (let i = 0; i < 30; i += 1) assert.equal((await sentBack(v)).status, 303, `post ${i}`);
+    const over = await sentBack(v);
+    assert.equal(over.status, 429);
+    assert.ok(Number(over.headers['retry-after']) > 0);
+    const other = await visitor('203.0.113.152');
+    assert.equal((await sentBack(other)).status, 303, 'another address is unaffected');
   });
 });

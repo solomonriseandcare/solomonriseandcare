@@ -31,7 +31,7 @@ import { z } from 'zod';
 import { HttpError } from '../../middleware/errors.js';
 import { createSemaphore } from '../../middleware/concurrency.js';
 import { stripNulFrom } from '../../middleware/input.js';
-import { formsPerEmail, formsPerIp, portalLink, portalPost } from '../../middleware/rateLimits.js';
+import { applicationBeforeUpload, applicationPerEmail, portalLink, portalPost } from '../../middleware/rateLimits.js';
 import { hashIp } from '../../services/audit.js';
 import { detectType, validateUpload } from '../../services/media.js';
 import {
@@ -318,7 +318,7 @@ async function acceptingProblem(req, res, next) {
   return next();
 }
 
-router.post(`${APPLY_PATH}/:slug`, acceptingProblem, formsPerIp, applyUpload, formsPerEmail, async (req, res) => {
+router.post(`${APPLY_PATH}/:slug`, acceptingProblem, applicationBeforeUpload, applyUpload, applicationPerEmail, async (req, res) => {
   const { problem } = res.locals;
   const body = req.body ?? {};
   const here = `${APPLY_PATH}/${problem.slug}`;
@@ -350,6 +350,8 @@ router.post(`${APPLY_PATH}/:slug`, acceptingProblem, formsPerIp, applyUpload, fo
     const stamp = check === null || check === 'too_fast' ? submittedStamp : undefined;
     req.session.applyForm = { slug: problem.slug, values: applyValues(body), errors: inOrder(errs), stamp, at: Date.now() };
     await saveSession(req);
+    // Stored nothing: the 5-an-hour and 3-an-hour form limits hand this post back.
+    res.locals.formSentBack = true;
     return res.redirect(303, `${here}#apply-errors`);
   };
 

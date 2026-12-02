@@ -2,8 +2,11 @@
 //
 //   signIn      10 per 15 min per IP and email, and 30 per 15 min per IP (failed
 //               attempts; /login, the MFA steps and invite acceptance)
-//   forms       5 per hour per IP, and 3 per hour per email (inquiry, application);
-//               its halves are also exported for multipart routes (see below)
+//   inquiryForm 5 per hour per IP, and 3 per hour per email, counting only posts the
+//               form accepted (a send-back for fixing is handed back); plus 30 posts an
+//               hour per IP over every post, send-backs included
+//   application the same three limits, kept apart from the inquiry form's (separate
+//               counts), split around multer for the upload (see below)
 //   portalLink  3 per hour per IP, and 3 per hour per email address asked for
 //   fieldApi    600 per 15 min per signed-in user
 //   media       1200 per minute per IP, and 512 MB of file bytes per minute per IP
@@ -27,7 +30,7 @@
 //
 // Use on the route, after any body parser the key depends on:
 //   router.post('/login', signIn, handler)
-//   router.post('/apply', formsPerIp, upload.single('file'), formsPerEmail, handler)
+//   router.post('/apply', applicationBeforeUpload, upload.single('file'), applicationPerEmail, handler)
 // On a multipart route the per-IP half goes before multer, so a client already over its
 // limit is refused before the server reads (and holds in memory) up to 10 MB of upload;
 // only the per-email half needs the parsed body.
@@ -44,6 +47,13 @@ const stores = [];
 // error shape for /api, so limited requests look like every other error.
 function handler(req, res, next, options) {
   next(new HttpError(options.statusCode, 'rate_limited', 'Too many attempts. Please wait a few minutes and try again.'));
+}
+
+// Limiters that send no RateLimit headers get no Retry-After from express-rate-limit
+// either; a 429 should still say when to come back.
+function quietHandler(req, res, next, options) {
+  res.set('Retry-After', String(Math.ceil(options.windowMs / 1000)));
+  handler(req, res, next, options);
 }
 
 function limiter(opts) {
@@ -112,21 +122,69 @@ const signInPerIp = limiter({
 /** /login, the MFA steps and invite acceptance: both sign-in limits. */
 export const signIn = chain(signInPerIp, signInPerIpEmail);
 
-/** The per-IP half of `forms`: 5 per hour. Needs no body, so it can run before multer. */
-export const formsPerIp = limiter({ windowMs: 60 * MINUTE, limit: 5, keyGenerator: ipKey });
+// ---------------------------------------------------------------------------------
+// The public forms (§15: 5 per hour per IP, 3 per hour per email), final sweep BB-3/FP-1.
+//
+// The inquiry form and the University application each have their own counts: a few
+// contact forms from a classroom or campus address must not block that address's
+// applications for an hour, and three posts naming someone's email on one form must not
+// block that person on the other.
+//
+// The 5 and the 3 count only posts the form took. A form sent back for fixing stores
+// nothing (the route sets res.locals.formSentBack before its 303 to #…-errors), so it
+// is handed back: an applicant sent back three times can still send the fixed form, and
+// nobody can use up someone else's email allowance with invalid posts. A refused post
+// (429, other 4xx), an error and a post classified as spam still count. What bounds the
+// send-backs (each one keeps the visitor's answers in a session row, harden AUTH-4) is
+// the looser cap over every post: 30 an hour per IP per form, plus the backstop.
 
-/** The per-email half of `forms`: 3 per hour. Runs after the body (or multer) is parsed. */
-export const formsPerEmail = limiter({
-  windowMs: 60 * MINUTE,
-  limit: 3,
-  standardHeaders: false,
-  keyGenerator: (req) => emailOf(req),
-  // No email yet (e.g. a malformed post): the per-IP limit still applies.
-  skip: (req) => !emailOf(req),
-});
+/** True unless the route sent the form back for fixing (it stored nothing). */
+const formTaken = (req, res) => !res.locals?.formSentBack;
 
-/** Public inquiry and application forms: 5 per hour per IP and 3 per hour per email. */
-export const forms = chain(formsPerIp, formsPerEmail);
+function formLimiters(name) {
+  return {
+    // Every post, send-backs included: bounds the session rows send-backs keep.
+    attempts: limiter({
+      windowMs: 60 * MINUTE,
+      limit: 30,
+      standardHeaders: false,
+      handler: quietHandler,
+      keyGenerator: (req) => `${name}:${ipKey(req)}`,
+    }),
+    // 5 accepted posts an hour per IP. Needs no body, so it can run before multer.
+    perIp: limiter({
+      windowMs: 60 * MINUTE,
+      limit: 5,
+      skipFailedRequests: true,
+      requestWasSuccessful: formTaken,
+      keyGenerator: ipKey,
+    }),
+    // 3 accepted posts an hour per email. Runs after the body (or multer) is parsed.
+    perEmail: limiter({
+      windowMs: 60 * MINUTE,
+      limit: 3,
+      standardHeaders: false,
+      handler: quietHandler,
+      skipFailedRequests: true,
+      requestWasSuccessful: formTaken,
+      keyGenerator: (req) => emailOf(req),
+      // No email yet (e.g. a malformed post): the per-IP limits still apply.
+      skip: (req) => !emailOf(req),
+    }),
+  };
+}
+
+const inquiryLimits = formLimiters('inquiry');
+const applicationLimits = formLimiters('application');
+
+/** POST /inquiries (every page's inquiry form, Contact us, Donate). */
+export const inquiryForm = chain(inquiryLimits.attempts, inquiryLimits.perIp, inquiryLimits.perEmail);
+
+/** The University application's per-IP limits: before multer reads the upload. */
+export const applicationBeforeUpload = chain(applicationLimits.attempts, applicationLimits.perIp);
+
+/** The University application's per-email limit: after multer has parsed the fields. */
+export const applicationPerEmail = applicationLimits.perEmail;
 
 /**
  * Requests for a new portal link (§9.10 "rate-limited"; §15 "3 per hour"). §15 names no
@@ -142,6 +200,7 @@ const portalLinkPerEmail = limiter({
   windowMs: 60 * MINUTE,
   limit: 3,
   standardHeaders: false,
+  handler: quietHandler,
   keyGenerator: (req) => emailOf(req),
   skip: (req) => !emailOf(req),
 });
@@ -165,13 +224,6 @@ export const media = limiter({ windowMs: MINUTE, limit: 1200, keyGenerator: ipKe
 
 // ---------------------------------------------------------------------------------
 // Hardening pass (harden notes SB-3/F10, F2, SB-4)
-
-// Limiters that send no RateLimit headers get no Retry-After from express-rate-limit
-// either; a 429 should still say when to come back.
-function quietHandler(req, res, next, options) {
-  res.set('Retry-After', String(Math.ceil(options.windowMs / 1000)));
-  handler(req, res, next, options);
-}
 
 /**
  * File bytes per IP per minute for GET /media/:id (harden note SB-3/F10). The request
@@ -231,9 +283,9 @@ export const portalPost = chain(portalPostPerIp, portalPostPerLink);
  * (static files are served before this and never counted) and far below what a scraper
  * or a flood needs. Signed-in people are not counted: reaching a session takes a
  * password (and a code, for staff), and staff screens such as the Data screen or the
- * visual editor's source lookups can fire bursts no visitor would. The field sync and
- * media have their own limits, and the cheap health probe is answered before this
- * runs. No RateLimit headers on every page; a 429 still has Retry-After.
+ * visual editor's source lookups can fire bursts no visitor would. A media file has its
+ * own limit (and the field sync its own per-user one, for the signed-in), and the cheap
+ * health probe is answered before this runs. No RateLimit headers on every page; a 429 still has Retry-After.
  */
 export const backstop = limiter({
   windowMs: MINUTE,
@@ -241,8 +293,21 @@ export const backstop = limiter({
   standardHeaders: false,
   handler: quietHandler,
   keyGenerator: (req) => `ip:${ipKey(req)}`,
-  skip: (req) => Boolean(req.user) || req.path.startsWith('/api/field/') || req.path.startsWith('/media/') || req.path.startsWith('/api/health'),
+  skip: (req) => Boolean(req.user) || ownLimitOrProbe(req),
 });
+
+/**
+ * The requests the backstop leaves to a limit of their own: a media file (GET or HEAD
+ * /media/<one segment>, the only shape the media limiter counts) and the health probe.
+ * Exact shapes, not prefixes (final sweep BB-6): /media/a/b and /api/healthX match no
+ * route and are 404s like any other, and an anonymous /api/field/* call is refused (401)
+ * before the field API's per-user limit runs, so all of those count here. Signed-in
+ * field workers are already skipped above.
+ */
+function ownLimitOrProbe(req) {
+  if (req.path === '/api/health') return true;
+  return (req.method === 'GET' || req.method === 'HEAD') && /^\/media\/[^/]+$/.test(req.path);
+}
 
 /** Forget every count (tests only: each test file shares one process and one store). */
 export async function resetRateLimits() {

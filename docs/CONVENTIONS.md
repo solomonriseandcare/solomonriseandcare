@@ -185,15 +185,19 @@ also needs a same-site `Origin` or `Referer`. Field APIs: `/api/field/*` with he
 `X-SRCA-Client: field` and a JSON or multipart body skip the token (Origin is still checked).
 
 ### Rate limits — `src/middleware/rateLimits.js`
-`signIn, forms, portalLink, fieldApi, media` (middleware). Put them on the route:
+`signIn, inquiryForm, applicationBeforeUpload, applicationPerEmail, portalLink, portalPost,
+fieldApi, media` (middleware). Put them on the route:
 `router.post('/login', signIn, handler)`. `signIn` is two limits: 10 failures per 15 min
-per IP + email, plus 30 wrong credentials (401 answers) per 15 min per IP. `forms` is
-5 per hour per IP plus 3 per hour per email; `portalLink` is 3 per hour per IP plus 3
-per hour per email. The per-email halves need the email in `req.body`, so a multipart
-route uses `forms`' two halves, exported as `formsPerIp` and `formsPerEmail`: the
-per-IP one **before** multer (a client over its limit is refused before any upload is
-read) and the per-email one **after** it:
-`router.post(path, formsPerIp, upload, formsPerEmail, handler)`.
+per IP + email, plus 30 wrong credentials (401 answers) per 15 min per IP. The inquiry
+form and the University application each have their own counts (never shared): 5 per
+hour per IP plus 3 per hour per email, counting only posts the form accepted, plus 30
+posts an hour per IP over every post. A route's send-back for fixing sets
+`res.locals.formSentBack = true` before its 303, which hands the post back to the 5 and
+the 3. `portalLink` is 3 per hour per IP plus 3 per hour per email. The per-email limit
+needs the email in `req.body`, so the multipart application route runs the per-IP
+limits **before** multer (a client over its limit is refused before any upload is read)
+and the per-email one **after** it:
+`router.post(path, applicationBeforeUpload, upload, applicationPerEmail, handler)`.
 Tests call `await resetRateLimits()`. Per-instance memory stores (see the file for why).
 
 ### CMS — `res.locals.cms` in every view (`src/services/cms.js`)

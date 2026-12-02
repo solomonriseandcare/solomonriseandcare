@@ -4,7 +4,7 @@
 //   - conditional required fields and the consent box are enforced by the server;
 //   - spam controls (§15): honeypot, signed render time 3 s–24 h, at most 3 links, an
 //     identical message within 10 minutes; suspected spam is stored, flagged, not emailed;
-//   - rate limits: 5 per hour per IP, 3 per hour per email;
+//   - rate limits: 5 per hour per IP, 3 per hour per email, counting accepted posts only;
 //   - intake: one contact and record per email, the "another contact" suggestion for a
 //     known organization under a new email, owners, the auto-reply and notifications.
 
@@ -670,7 +670,26 @@ describe('rate limits (§15)', () => {
     }
     const { res } = await send({ email, message: 'One too many' }, undefined, { keepLimits: true });
     assert.equal(res.status, 429);
+    assert.ok(Number(res.headers['retry-after']) > 0, 'the per-email 429 says when to come back');
     assert.equal((await inquiriesFor(email)).length, 3);
+  });
+
+  test('a form sent back for fixing is not counted: six bounces, then five accepted posts (FP-1)', async () => {
+    const email = uniqueEmail('bounce');
+    const v = await visitor();
+    for (let i = 0; i < 6; i += 1) {
+      const { res } = await send({ email, consent: undefined }, v, { keepLimits: true });
+      assert.equal(res.status, 303);
+      assert.match(res.headers.location, /#inquiry-errors$/);
+    }
+    for (let i = 0; i < 3; i += 1) {
+      const { res } = await send({ email, message: `Fixed message ${i}` }, v, { keepLimits: true });
+      assert.equal(res.status, 303);
+      assert.doesNotMatch(res.headers.location, /#inquiry-errors$/, `accepted post ${i}`);
+    }
+    for (let i = 0; i < 2; i += 1) assert.equal((await send({}, v, { keepLimits: true })).res.status, 303);
+    assert.equal((await inquiriesFor(email)).length, 3);
+    assert.equal((await send({}, v, { keepLimits: true })).res.status, 429, 'the sixth accepted post is over the 5');
   });
 
   test('5 per hour per IP', async () => {
