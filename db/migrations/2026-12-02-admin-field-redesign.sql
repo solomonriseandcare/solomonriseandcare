@@ -16,9 +16,9 @@
 -- new table, a new view or a CHECK the old code already satisfies, or relaxes a rule
 -- (the reasons are given item by item below). Nothing is dropped or renamed except one
 -- relaxed CHECK (item 22) and two CHECKs replaced by wider ones that allow one more value
--- (items 11 and 14). The view v_public_metrics and the functions srca_today() and
--- srca_show_example_data() are replaced: their rows and results are unchanged while no
--- indicator is retired and the settings rows exist (items 24 and 26).
+-- (items 11 and 14). The view v_public_metrics and the function srca_today() are
+-- replaced: their rows and results are unchanged while no indicator is retired and the
+-- settings row exists (items 24 and 26).
 --
 -- What changes (every difference to db/schema.sql; [package] = the design that asked):
 --   users
@@ -105,8 +105,9 @@
 --        latest approved value otherwise; public whenever the project is on the
 --        website). It reads no exact point, address, GPS or about_name. [public-effects]
 --   functions
---    26. srca_today(): its fallback zone is Pacific/Guadalcanal (was America/Denver);
---        srca_show_example_data(): false when its row is missing (was true)  [settings]
+--    26. srca_today(): its fallback zone is Pacific/Guadalcanal (was America/Denver)
+--        (srca_show_example_data() keeps its fallback true when the row is missing, as
+--        services/settings.js does; item 28 sets the row to false)        [settings]
 --   settings (reference rows; an admin's own value is never overwritten)
 --    27. staff_time_zone: "America/Denver" (the seed's value) -> "Pacific/Guadalcanal"
 --    28. show_example_data and require_publish_approval -> false, business_days ->
@@ -851,8 +852,7 @@ from reading g;
 
 
 -- -----------------------------------------------------------------------------
--- 26. srca_today(): Solomon Islands time when the setting is missing or bad; example
---     data off when its setting is missing (Settings)
+-- 26. srca_today(): Solomon Islands time when the setting is missing or bad (Settings)
 -- -----------------------------------------------------------------------------
 create or replace function srca_today() returns date
 language plpgsql
@@ -873,18 +873,6 @@ begin
     return (now() at time zone 'Pacific/Guadalcanal')::date;
   end;
 end;
-$$;
-
--- Example data is off when its setting row is missing (was on): the brief fixes it off.
-create or replace function srca_show_example_data() returns boolean
-language sql
-stable
-as $$
-  select coalesce(
-    (select case when jsonb_typeof(s.value) = 'boolean' then (s.value)::boolean end
-     from public.settings s
-     where s.key = 'show_example_data'),
-    false);
 $$;
 
 

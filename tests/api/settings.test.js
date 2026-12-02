@@ -39,7 +39,9 @@ describe('defaults', () => {
   });
 
   test('the seeded rows hold the defaults', async () => {
-    assert.deepEqual(await settings.getSettings(), { ...settings.SETTING_DEFAULTS });
+    // Except the staff time zone: db/seed.sql seeds the Solomon Islands (admin and field
+    // app redesign, brief §2.11), while the default for a missing row comes from STAFF_TZ.
+    assert.deepEqual(await settings.getSettings(), { ...settings.SETTING_DEFAULTS, staff_time_zone: 'Pacific/Guadalcanal' });
   });
 
   test('a missing row, or one that no longer fits its type, reads as the default', async () => {
@@ -112,15 +114,15 @@ describe('changing settings', () => {
 
   test('several settings change together, one audit entry each', async () => {
     const changed = await settings.setSettings(
-      { staff_time_zone: 'Pacific/Guadalcanal', field_upcoming_days: 21, field_wifi_only_default: false },
+      { staff_time_zone: 'Pacific/Auckland', field_upcoming_days: 21, field_wifi_only_default: false },
       admin,
     );
     assert.deepEqual(changed.sort(), ['field_upcoming_days', 'staff_time_zone']);
-    assert.equal(await settings.getSetting('staff_time_zone'), 'Pacific/Guadalcanal');
+    assert.equal(await settings.getSetting('staff_time_zone'), 'Pacific/Auckland');
     assert.equal((await auditsFor('staff_time_zone')).length, 1);
     assert.equal((await auditsFor('field_wifi_only_default')).length, 0);
     // The SQL views read the same row, so "today" follows the new zone at once.
-    const { rows } = await db.raw("select srca_today() = (now() at time zone 'Pacific/Guadalcanal')::date as same");
+    const { rows } = await db.raw("select srca_today() = (now() at time zone 'Pacific/Auckland')::date as same");
     assert.equal(rows[0].same, true);
   });
 

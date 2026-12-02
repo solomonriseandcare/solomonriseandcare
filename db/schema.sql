@@ -1845,9 +1845,8 @@ begin
 end;
 $$;
 
--- The show_example_data setting (§2.3), defaulting to false when the row is missing
--- (the 2026-12 redesign fixes example data off; seed.sql's row turns it on for tests and
--- the demo). A row that
+-- The show_example_data setting (§2.3), defaulting to true like §9.13 when the row is
+-- missing, so a database without seeds still behaves like a fresh install. A row that
 -- isn't a JSON boolean (a hand edit storing "true" as a string) gets the default too:
 -- casting it would raise, and every public figure, every /media request and every pin
 -- photo depends on this function.
@@ -1859,7 +1858,7 @@ as $$
     (select case when jsonb_typeof(s.value) = 'boolean' then (s.value)::boolean end
      from public.settings s
      where s.key = 'show_example_data'),
-    false);
+    true);
 $$;
 
 -- Added: merge two contacts (brief 2.5, §4). Everything on p_other ends up on p_keep, then
