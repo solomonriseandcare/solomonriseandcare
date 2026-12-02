@@ -91,6 +91,15 @@ export function setSendIntervalForTests(ms) {
   sendIntervalMs = ms;
 }
 
+// The one place a report email is handed over (src/services/email.js sendEmail). Tests
+// may wrap it to answer 'capped' or 'held' the way the caps and "mail not ready" do.
+let deliver = sendEmail;
+/** Tests only: wrap the delivery (pass nothing to restore it). */
+export function setDeliverForTests(fn) {
+  if (!config.isTest) throw new Error('setDeliverForTests is only available in tests');
+  deliver = fn ? (msg) => fn(msg, sendEmail) : sendEmail;
+}
+
 // ---------------------------------------------------------------------------------
 // Quarters
 
@@ -620,7 +629,7 @@ export async function sendTest(id, { req }) {
   const me = await db('users').where({ id: req.user.id }).first('email', 'display_name');
   if (!me?.email) throw new HttpError(409, 'no_address', 'Your account has no email address to send a test to.');
   const data = { ...emailData(report, me.display_name || 'there'), subject: `${await testPrefix()} ${report.subject}` };
-  const out = await sendEmail({ to: me.email, templateKey: TEMPLATE_KEY, data, related: { type: TEST_RELATED_TYPE, id: report.id } });
+  const out = await deliver({ to: me.email, templateKey: TEMPLATE_KEY, data, related: { type: TEST_RELATED_TYPE, id: report.id } });
   if (out.status === 'sent' || out.status === 'logged') {
     await db.transaction(async (trx) => {
       // Only when nobody changed the words while the test was on its way.
@@ -740,7 +749,7 @@ async function sendBatches(reportId) {
     }
     for (const r of todo) {
       tried.add(r.email.toLowerCase());
-      const out = await sendEmail({ to: r.email, templateKey: TEMPLATE_KEY, data: emailData(report, r.name), related: { type: RELATED_TYPE, id: reportId } });
+      const out = await deliver({ to: r.email, templateKey: TEMPLATE_KEY, data: emailData(report, r.name), related: { type: RELATED_TYPE, id: reportId } });
       if (out.status === 'sent' || out.status === 'logged' || out.status === 'suppressed') failuresInRow = 0;
       else if (out.status === 'capped' || out.status === 'held') {
         await writeCounts(reportId);
