@@ -7,34 +7,60 @@
 // stored relative to the repo root so package.json, Procfile, .platform/ and
 // .ebextensions/ sit at the top of the archive, where Beanstalk looks for them.
 //
-// Excluded: node_modules (Beanstalk runs npm install from package-lock.json), .env
-// (secrets come from Secrets Manager, §17.6), dist itself, git history, scratch space
-// and test output.
+// Only files git tracks go in (`git ls-files`, as they are in the working tree), so
+// nothing untracked can leak: not a .env, not node_modules, not test output, and not
+// the agent worktrees under .claude/worktrees/ with their own .env files, which
+// .git/info/exclude hides from `git status` (security audit finding D3). Commit or
+// `git add` a new file before zipping, or it is left out (the script says how many).
+// Outside a git checkout (an unpacked copy of this zip) it falls back to excluding
+// those paths by name.
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'dist', 'srca-web.zip');
 
+// Only for the fallback: zip's -x patterns match whole paths, and * also matches "/".
 const EXCLUDE = [
   'node_modules/*',
+  '*/node_modules/*',
   '.env',
+  '*/.env',
+  '.env.local',
+  '*/.env.local',
   'dist/*',
+  '.git',
   '.git/*',
+  '.claude/*',
   '.scratch/*',
   'test-results/*',
   'playwright-report/*',
   '*.DS_Store',
 ];
 
+const git = (...args) => spawnSync('git', ['-c', 'core.quotePath=false', ...args], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+
 mkdirSync(path.dirname(out), { recursive: true });
 rmSync(out, { force: true });
 
-const args = ['-r', '-q', '-X', out, '.', '-x', ...EXCLUDE];
-const res = spawnSync('zip', args, { cwd: root, stdio: 'inherit' });
+const tracked = git('ls-files', '--cached');
+let res;
+if (tracked.status === 0) {
+  // Tracked files still in the working tree (one deleted but not yet committed would
+  // make zip fail).
+  const files = tracked.stdout.split('\n').filter((f) => f && existsSync(path.join(root, f)));
+  res = spawnSync('zip', ['-q', '-X', out, '-@'], { cwd: root, input: `${files.join('\n')}\n`, stdio: ['pipe', 'inherit', 'inherit'] });
+  const untracked = git('ls-files', '--others', '--exclude-standard');
+  const left = untracked.status === 0 ? untracked.stdout.split('\n').filter(Boolean).length : 0;
+  if (left) console.log(`Left out ${left} untracked file${left === 1 ? '' : 's'} (git add or commit ${left === 1 ? 'it' : 'them'} to include; \`git status\` lists them).`);
+} else {
+  console.log('Not a git checkout: zipping everything except node_modules, .env, .claude, test output and dist.');
+  res = spawnSync('zip', ['-r', '-q', '-X', out, '.', '-x', ...EXCLUDE], { cwd: root, stdio: 'inherit' });
+}
+
 if (res.error?.code === 'ENOENT') {
   console.error('The "zip" command is not installed. Install it (e.g. apt install zip) and retry.');
   process.exit(1);
