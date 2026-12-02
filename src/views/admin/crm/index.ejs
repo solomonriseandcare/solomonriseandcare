@@ -5,7 +5,7 @@
   form (so a filtered list can be bookmarked); the route remembers them in the
   srca_admin_prefs cookie. Admins also get the three CSV exports, each carrying this
   filter (src/routes/admin/crm-export.js).
-  DECISIONS §50: a compact toolbar with "More filters", removable chips for the filters
+  DECISIONS §51: a compact toolbar with "More filters", removable chips for the filters
   that are on, and a table that keeps owners and dates on one line and turns into
   labelled cards on phones.
   Locals: filters, summary[], chips, clearHref, moreFiltersOn, anyFilter, types,
@@ -21,7 +21,7 @@
 
 <%- include('_tabs', { current: 'records', spamCount }) %>
 
-<%# DECISIONS §50: search and the filters used most (status, owner, replies) on one
+<%# DECISIONS §51: search and the filters used most (status, owner, replies) on one
     row; type, area of work and dates behind "More filters", open while one is on.
     Every filter that is on is a removable chip. The ids are the ones the filter tests
     and the remembered-filter cookie have always used. %>

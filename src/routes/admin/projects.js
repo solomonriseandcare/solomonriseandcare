@@ -141,7 +141,7 @@ function projectsHref(filters) {
   return qs ? `/admin/projects?${qs}` : '/admin/projects';
 }
 
-// The compact toolbar (DECISIONS §50) shows search, status and kind; focus area,
+// The compact toolbar (DECISIONS §51) shows search, status and kind; focus area,
 // province and "on the website" are behind "More filters", which opens by itself
 // while one of them is on. Every filter that is on is also a removable chip.
 const MORE_PROJECT_FILTERS = ['focusAreaId', 'provinceId', 'published'];
@@ -181,7 +181,7 @@ router.get('/projects', canView, async (req, res) => {
 });
 
 // ---------------------------------------------------------------------------------
-// Overviews across projects (DECISIONS §50): every project's check-in plan, and every
+// Overviews across projects (DECISIONS §51): every project's check-in plan, and every
 // project's progress, each row opening the project's own Plan or Progress screen,
 // where the work is done. Read-only; the numbers are the ones those screens show
 // (v_project_progress, the plan's own rules and planned dates).

@@ -488,7 +488,7 @@ on conflict do nothing;
 -- Inquiry form lists (§5.2, §6.3)
 -- -----------------------------------------------------------------------------
 insert into inquiry_types (key, label, sort_order) values
-  ('donor',            'Donor',               1),
+  ('donor',            'Individual donor',    1),
   ('funder',           'Funder',              2),
   ('business',         'Business',            3),
   ('university',       'University',          4),

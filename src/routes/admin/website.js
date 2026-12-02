@@ -1,4 +1,4 @@
-// Admin → Website (§8.3, §8.5, DECISIONS §49, §50): Live pages, Shared content,
+// Admin → Website (§8.3, §8.5, DECISIONS §50, §51): Live pages, Shared content,
 // Data-driven content and Retired pages, the visual editor ("Edit visually"), the
 // keyboard-friendly list of every text and image ("All text & images"), and an
 // admin's review of changes
@@ -50,7 +50,7 @@ async function permissions(user) {
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-// The Website editor's four screens (DECISIONS §49, revamped in §50): Live pages
+// The Website editor's four screens (DECISIONS §50, revamped in §51): Live pages
 // (/admin/website), Shared content, Data-driven content and Retired pages. Each lists
 // one kind of content from the same editorPages() rows, so every page the CMS
 // registry declares appears on exactly one of them, and both editors open all of them.
@@ -126,7 +126,7 @@ router.get('/website/data-driven', requireCan('website.view'), async (req, res) 
   );
 });
 
-// Retired content (DECISIONS §49): website text no page uses any more, kept with its
+// Retired content (DECISIONS §50): website text no page uses any more, kept with its
 // history. Read-only; nothing here is on the public site.
 router.get('/website/retired', requireCan('website.view'), async (req, res) => {
   const retired = await retiredContent();
@@ -141,7 +141,7 @@ router.get('/website/edit', requireCan('website.view'), async (req, res) => {
     .map((k) => ({ label: k.label, pages: visual.filter((p) => p.kind === k.key) }))
     .filter((g) => g.pages.length);
   const current = visual.find((p) => p.name === page) ?? visual.find((p) => p.name === 'Home') ?? visual[0] ?? null;
-  // The kind of the page open now, said beside its name (DECISIONS §50).
+  // The kind of the page open now, said beside its name (DECISIONS §51).
   const currentKind = current ? (CONTENT_KINDS[current.kind] ?? CONTENT_KINDS.other) : null;
   const editorData = {
     pages: visual.map((p) => ({ name: p.name, label: p.label, path: p.path, kind: (CONTENT_KINDS[p.kind] ?? CONTENT_KINDS.other).one })),

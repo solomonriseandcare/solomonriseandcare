@@ -14,7 +14,7 @@
  *   dark ones (§6.4). Nothing is sticky over the content, so focus is never hidden
  *   behind a bar (WCAG 2.4.11); the contextual menu stays in view on desktops, but in
  *   a column of its own beside the page, never on top of it.
- * - Width (DECISIONS §50): data screens use the width there is (tables, filter
+ * - Width (DECISIONS §51): data screens use the width there is (tables, filter
  *   toolbars), while prose keeps a readable line length (--measure).
  * - Targets are at least 44 px tall: well above the 24 px minimum (§16), because the
  *   owner is non-technical and some staff use the admin on a phone.
@@ -161,7 +161,7 @@ a:hover {
 }
 
 /* ---------------------------------------------------------------------------------
- * Top bar (DECISIONS §50): logo, the seven areas, the website link and the user menu.
+ * Top bar (DECISIONS §51): logo, the seven areas, the website link and the user menu.
  *
  * Widths, chosen so the row never wraps where people work on it:
  *   90rem (1440 px) and up   everything on one row
@@ -397,7 +397,7 @@ a:hover {
 }
 
 /* ---------------------------------------------------------------------------------
- * Frame and contextual menu (DECISIONS §50)
+ * Frame and contextual menu (DECISIONS §51)
  *
  * Desktop (75rem and up): the current area's screens in a column left of the page,
  * which stays in view while the page scrolls (it has a column of its own, so it never
@@ -594,7 +594,7 @@ a:hover {
 
 .admin-main {
   min-width: 0;
-  /* Fluid for tables and toolbars (DECISIONS §50; was 1240 px, which left half of a
+  /* Fluid for tables and toolbars (DECISIONS §51; was 1240 px, which left half of a
      wide screen empty while table values wrapped); prose is held to --measure below. */
   max-width: 100rem;
   padding: 1.5rem 2rem 4rem;
@@ -662,7 +662,7 @@ a:hover {
 }
 
 /* The one-line "?" tip (§9.1). */
-/* Quieter than the page's own heading and actions (DECISIONS §50): one muted line, so
+/* Quieter than the page's own heading and actions (DECISIONS §51): one muted line, so
    it helps without competing with the primary action. */
 .admin-tip {
   display: flex;
@@ -727,7 +727,7 @@ a:hover {
   background: var(--note-bg);
 }
 /* `hidden` must win over the button's own display (the publish control hides its
-   button when there is nothing to publish, DECISIONS §50). */
+   button when there is nothing to publish, DECISIONS §51). */
 .button[hidden] {
   display: none;
 }
@@ -930,7 +930,7 @@ a:hover {
 }
 
 /* Values that read badly when broken (dates, owners, statuses) stay on one line;
-   the table scrolls or reflows instead (DECISIONS §50). */
+   the table scrolls or reflows instead (DECISIONS §51). */
 .nowrap {
   white-space: nowrap;
 }
@@ -1005,7 +1005,7 @@ a:hover {
 }
 
 /* ---------------------------------------------------------------------------------
- * List toolbars (DECISIONS §50): search and the most used filters on one row, the rest
+ * List toolbars (DECISIONS §51): search and the most used filters on one row, the rest
  * behind "More filters", and the filters that are on as removable chips.
  */
 
@@ -1439,7 +1439,7 @@ details[open] > .website-steps__title::before {
   margin: 0.5rem 0 0;
   color: var(--muted);
 }
-/* The next step, said on the card (DECISIONS §50). */
+/* The next step, said on the card (DECISIONS §51). */
 .home-card__action {
   margin-top: 0.5rem;
   font-weight: 700;
@@ -1517,7 +1517,7 @@ details[open] > .website-steps__title::before {
 }
 
 /* ---------------------------------------------------------------------------------
- * Needs review, Administration and Activity history (DECISIONS §49)
+ * Needs review, Administration and Activity history (DECISIONS §50)
  */
 
 .home-review {
@@ -1574,7 +1574,7 @@ details[open] > .website-steps__title::before {
   color: var(--muted);
 }
 
-/* Where a page's changes stand, with its one next action (DECISIONS §50,
+/* Where a page's changes stand, with its one next action (DECISIONS §51,
    partials/admin/publish-state.ejs): "Publish changes" or "Send for approval" while
    there are drafts, "Up to date" (no button) when there are none. */
 .publish-state {
@@ -1704,7 +1704,7 @@ details[open] > .website-steps__title::before {
 }
 
 /* ---------------------------------------------------------------------------------
- * Phones (DECISIONS §50): the areas fold behind "Menu" as a list (§9.1). Without
+ * Phones (DECISIONS §51): the areas fold behind "Menu" as a list (§9.1). Without
  * JavaScript the Menu link targets the list, so :target shows it; shell.js uses
  * .is-open and aria-expanded instead. The current area's own screens are the
  * "<Area> menu" list above the page (the contextual menu rules above).

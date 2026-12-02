@@ -31,12 +31,15 @@
 
       <section aria-labelledby="contact-details-heading">
         <%- cms.text('contact.details.heading', { tag: 'h2', attrs: { id: 'contact-details-heading' } }) %>
-        <%- cms.rich('contact.details.body', { attrs: { class: 'prose' } }) %>
+        <%- cms.rich('contact.details.body', { attrs: { class: 'prose label-list' } }) %>
+        <%# The email is the footer's block (set once), shown as one more item of the list. -%>
+        <ul class="prose label-list label-list--continued">
 <% if (isEmail) { -%>
-        <p><%- cms.text('global.footer.email_label') %> <%- cms.text('global.footer.email', { tag: 'a', attrs: { href: `mailto:${email}` } }) %></p>
+          <li><strong><%- cms.text('contact.details.email_label') %></strong> <%- cms.text('global.footer.email', { tag: 'a', attrs: { href: `mailto:${email}` } }) %></li>
 <% } else { -%>
-        <%- cms.text('global.footer.email', { tag: 'p' }) %>
+          <li><strong><%- cms.text('contact.details.email_label') %></strong> <%- cms.text('global.footer.email') %></li>
 <% } -%>
+        </ul>
       </section>
     </div>
 

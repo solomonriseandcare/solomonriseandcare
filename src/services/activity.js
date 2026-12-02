@@ -1,4 +1,4 @@
-// Activity history (§9.12, DECISIONS §49): reading the audit log (services/audit.js)
+// Activity history (§9.12, DECISIONS §50): reading the audit log (services/audit.js)
 // with filters for person, action, item and date. Read-only twice over: this module
 // only selects, and srca_app may only SELECT and INSERT on audit_log (db/schema.sql).
 //

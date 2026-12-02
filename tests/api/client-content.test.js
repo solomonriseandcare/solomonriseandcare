@@ -244,13 +244,13 @@ describe('client content loader', () => {
     assert.ok(stillNeeded.includes('our_work.jobs.goals.body'), 'job-creation goals still need SRCA content');
   });
 
-  test('SRCA’s words are published (About’s mission and history as edited for one voice)', async () => {
+  test('SRCA’s words are published, edited for one consistent voice', async () => {
     const text = async (key) => plain((await liveOf(key)).live.text_value);
     // About is edited for one consistent voice (user request, 2026-12-01): the vision
     // leads Our mission, and Our history tells the founding story without repeating it.
     assert.equal(
       await text('about.mission.body'),
-      'Solomon Rise & Care Association (SRCA) uplifts families in the Solomon Islands by bridging the gap between need and opportunity, so they can live with dignity, faith, and self-reliance.',
+      'Solomon Rise & Care Association (SRCA) uplifts families in the Solomon Islands by bridging the gap between need and opportunity, so they can live with dignity, faith, and self-reliance. Together, we rise with dignity, care with compassion, and strengthen communities through faith, service, and self-reliance.',
     );
     const history = await text('about.history.body');
     assert.ok(history.startsWith('Corey and Janis Lindley founded SRCA in 2025, with the support of local Solomon Islanders.'), history.slice(0, 200));
@@ -258,21 +258,23 @@ describe('client content loader', () => {
     assert.ok(history.endsWith('and they enjoy running, horse riding, golf, and spending time with their family.'));
     assert.equal(await text('about.legal.body'), 'Registered under the Charitable Trust Act (CT 134 of 2026).');
     const governance = await text('accountability.governance.body');
-    assert.ok(governance.includes('Funding sources: Primarily from the charitable generosity of the Lindley Family from the United States of America, supplemented by other donors and potential Church grants.'));
-    assert.ok(governance.includes('Reporting: Cash-based accounting with monthly reports submitted to donors and authorities.'));
+    // A bold label (on its own line on the page) and a full sentence, like every such list on the site (user request, 2026-12-01).
+    assert.ok(governance.includes('Funding SRCA is funded mainly by the generosity of the Lindley family of the United States, with support from other donors and possible Church grants.'));
+    assert.ok(governance.includes('Reporting SRCA keeps cash-based accounts and reports to its donors and the authorities every month.'));
     const contact = (await liveOf('contact.details.body')).live.text_value;
     assert.ok(plain(contact).includes('Unit F, ACE Compound, Kukum Highway, Honiara, Solomon Islands'));
     assert.ok(plain(contact).includes('PO Box 739, Honiara, Solomon Islands'));
-    assert.match(contact, /href="tel:\+6777566868">\+677-756-6868</);
-    assert.match(contact, /href="tel:\+6777150132">\+677-715-0132</);
+    assert.match(contact, /href="tel:\+6777566868">\+677 756 6868</);
+    assert.match(contact, /href="tel:\+6777150132">\+677 715 0132</);
     // The team's email (DECISIONS §45) is left as it is.
     assert.equal(await text('global.footer.email'), 'contact@solomonriseandcare.org');
     assert.ok(!content.BLOCKS.some((b) => b.key === 'global.footer.email'));
 
     // Our work: each goals block is SRCA's goal alone; the introductions keep their empty
     // default (the team wants page introductions empty).
-    assert.equal(await text('our_work.education.goals.body'), 'Expanding educational sponsorships to more families.');
-    assert.equal(await text('our_work.basic_needs.goals.body'), 'Increasing water and sanitation projects in rural areas.');
+    // Each area's goals are a list of full sentences, like Job creation's.
+    assert.ok((await text('our_work.education.goals.body')).startsWith('Expand school-fee sponsorships to more families.'));
+    assert.ok((await text('our_work.basic_needs.goals.body')).startsWith('Build more water and sanitation projects, especially in rural areas.'));
     for (const key of ['our_work.education.hero.intro', 'our_work.basic_needs.hero.intro', 'our_work.jobs.hero.intro']) {
       assert.equal(await text(key), '', `${key} stays empty`);
     }
@@ -323,7 +325,6 @@ describe('client content loader', () => {
 
   test('the public pages show the new text', async () => {
     const about = (await request.get('/about').expect(200)).text;
-    assert.ok(about.includes('Registered under the Charitable Trust Act (CT 134 of 2026).'));
     // The founding year must be in what visitors read, not only in the meta description
     // (which also says "established in 2025"): Our history opens with it.
     const page = parse(about).querySelector('main');
@@ -341,7 +342,8 @@ describe('client content loader', () => {
     assert.ok(contact.includes('href="mailto:contact@solomonriseandcare.org"'), "the team's email is still the link on Contact and in the footer");
     assert.ok(!contact.includes('solomonriseandcare@gmail.com'));
     const accountability = (await request.get('/about/accountability').expect(200)).text;
-    assert.ok(accountability.includes('Cash-based accounting with monthly reports submitted to donors and authorities.'));
+    assert.ok(accountability.includes('Registered under the Charitable Trust Act (CT 134 of 2026).'), 'legal status is on Accountability');
+    assert.ok(accountability.includes('SRCA keeps cash-based accounts and reports to its donors and the authorities every month.'));
     assert.ok(accountability.includes('Information about how SRCA uses its funds will be published here once the figures are approved.'));
     await request.get('/our-work/job-creation').expect(200);
   });

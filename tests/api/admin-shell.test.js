@@ -37,7 +37,7 @@ const ALLOWED = {
   settings: ['admin'],
   account: ['admin', 'editor', 'viewer'],
 };
-// The seven everyday top bar areas (DECISIONS §49, §50) and who sees each: an area
+// The seven everyday top bar areas (DECISIONS §50, §51) and who sees each: an area
 // appears when the person may open at least one screen in it.
 const SECTIONS = {
   home: ['admin', 'editor', 'viewer'],
@@ -336,11 +336,11 @@ describe('Home (§9.2)', () => {
   });
 });
 
-// The navigation redesign (DECISIONS §49, §50) moved screens into seven areas. Nothing
+// The navigation redesign (DECISIONS §50, §51) moved screens into seven areas. Nothing
 // may become unreachable: every area a person may open must be one click from the
 // top bar (its link, or the contextual menu of the screen it opens), and nothing
 // those menus offer may answer 403.
-describe('every screen stays reachable (DECISIONS §49, §50)', () => {
+describe('every screen stays reachable (DECISIONS §50, §51)', () => {
   const menuHrefs = (html) => {
     const nav = /<nav id="context-nav"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? '';
     return [...nav.matchAll(/class="context-nav__link" href="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, '&'));
@@ -402,7 +402,7 @@ describe('every screen stays reachable (DECISIONS §49, §50)', () => {
     assert.match(tags.text, /class="context-nav__link" href="\/admin\/projects\/tags" aria-current="page"/);
   });
 
-  test('the top bar and the contextual menu (DECISIONS §50)', async () => {
+  test('the top bar and the contextual menu (DECISIONS §51)', async () => {
     const html = (await people.editor.get('/admin/projects').expect(200)).text;
     // The seven areas sit in the top bar's own nav, not in a sidebar.
     assert.match(html, /<header class="admin-topbar">[\s\S]*<nav id="admin-nav" class="admin-nav" aria-label="Admin areas"[\s\S]*<\/header>/);

@@ -1,5 +1,6 @@
 // CMS registry declarations: the About page (§6.3). History and legal status are facts
-// only SRCA can supply, so they ship as honest placeholders (§2.1, §8.8); board and
+// only SRCA can supply, so they ship as honest placeholders (§2.1, §8.8); legal status
+// is declared here but shown on Accountability (user request, 2026-12-01); board and
 // leadership is a list visitors don't see while it is empty, so its sentence is not a
 // placeholder (DECISIONS §48). Current partners come from the CRM (records with
 // show_as_partner), not from here; only their heading and empty-state sentence are text.
@@ -12,8 +13,8 @@
 // One consistent page (user request, 2026-12-01): What we do and Our values have their
 // own headings under Our mission (formatted text can't hold headings); Our history sits
 // beside a photo of the founders; each founder has a card with a photo and a short bio
-// (SRCA's Founders Bio, edited for one voice: US spelling, full sentences); legal status,
-// team size and location are one "At a glance" list; and the board and partners
+// (SRCA's Founders Bio, edited for one voice: US spelling, full sentences); team size and
+// location are one "Organization details" list (legal status is on Accountability); and the board and partners
 // sections appear only once they have entries.
 
 import { pageBasics, placeholderRich, heading, SEED, heroImage } from './_page.js';
@@ -22,7 +23,7 @@ const PAGE = 'About';
 
 const p = (text) => `<p>${text}</p>`;
 const ul = (items) => `<ul>${items.map((i) => `<li>${i}</li>`).join('')}</ul>`;
-const item = (name, text) => `<strong>${name}.</strong> ${text}`;
+const item = (name, text) => `<strong>${name}</strong> ${text}`;
 
 export const blocks = [
   ...pageBasics({
@@ -75,7 +76,8 @@ export const blocks = [
     section: 'Our mission',
     label: 'SRCA’s values',
     type: 'rich_text',
-    // SRCA's five core values and its closing line (Company Profile, CLIENT_CONTENT §1–2).
+    // SRCA's five core values (Company Profile, CLIENT_CONTENT §2); its closing line
+    // follows the mission statement instead, so every item here has a label.
     default:
       ul([
         item('Faith in action', 'Every effort is rooted in gospel-centered service.'),
@@ -83,7 +85,7 @@ export const blocks = [
         item('Integrity', 'Honesty and accountability guide every decision.'),
         item('Self-reliance', 'We help families build the capacity to sustain their own progress.'),
         item('Family-centered support', 'Strong families are the foundation of strong communities.'),
-      ]) + p('Together, we rise with dignity, care with compassion, and strengthen communities through faith, service, and self-reliance.'),
+      ]),
     maxLength: 6000,
     required: true,
     help: 'Each value as a short name and one sentence.',
@@ -144,10 +146,11 @@ export const blocks = [
     help: 'Visitors don’t see this section until a member is added to the list.',
   },
 
-  heading({ key: 'about.legal.heading', page: PAGE, section: 'Legal status', text: 'Legal status' }),
+  // Shown on Accountability (user request, 2026-12-01); the keys keep their about.* names.
+  heading({ key: 'about.legal.heading', page: 'Accountability', section: 'Legal status', text: 'Legal status' }),
   placeholderRich({
     key: 'about.legal.body',
-    page: PAGE,
+    page: 'Accountability',
     section: 'Legal status',
     label: 'Legal status',
     sentence: 'Details of SRCA’s legal status will be published here soon.',
@@ -159,17 +162,19 @@ export const blocks = [
     key: 'about.partners.empty',
     page: PAGE,
     section: 'Current partners',
-    label: 'Sentence shown when no partners are listed',
+    label: 'Sentence shown in the editor while no partners are listed',
     type: 'text',
+    // The section is hidden from visitors until a partner is listed, so this sentence is
+    // only seen in the editor.
     default: 'Partners will be listed here once they agree to be named.',
     maxLength: 200,
     required: true,
-    help: 'Partners appear here only after they give permission, from their record in Contacts.',
+    help: 'Visitors don’t see this section until a partner is listed. Partners appear here only after they give permission, from their record in Contacts.',
   },
 
-  heading({ key: 'about.facts.heading', page: PAGE, section: 'At a glance', text: 'At a glance' }),
-  { key: 'about.facts.location_label', page: PAGE, section: 'At a glance', label: 'Label for where SRCA is based', type: 'text', default: 'Based in', maxLength: 40, required: true },
-  { key: 'about.facts.location', page: PAGE, section: 'At a glance', label: 'Where SRCA is based', type: 'text', default: 'Honiara, Solomon Islands', maxLength: 120, required: true },
+  heading({ key: 'about.facts.heading', page: PAGE, section: 'Organization details', text: 'Organization details' }),
+  { key: 'about.facts.location_label', page: PAGE, section: 'Organization details', label: 'Label for where SRCA is based', type: 'text', default: 'Based in', maxLength: 40, required: true },
+  { key: 'about.facts.location', page: PAGE, section: 'Organization details', label: 'Where SRCA is based', type: 'text', default: 'Honiara, Solomon Islands', maxLength: 120, required: true },
   heading({ key: 'about.team.heading', page: PAGE, section: 'Our team', text: 'Our team' }),
   {
     key: 'about.team.size',

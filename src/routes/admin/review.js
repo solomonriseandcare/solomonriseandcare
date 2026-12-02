@@ -1,4 +1,4 @@
-// Admin → Needs review (DECISIONS §49; was Approvals, §9.3): one queue of everything
+// Admin → Needs review (DECISIONS §50; was Approvals, §9.3): one queue of everything
 // waiting for a reply or a decision, grouped by the action it needs. The sections come
 // from the source registry in services/approvals.js, the one source of truth for "what
 // waits on whom", so a later phase adds a kind of waiting item there without touching
@@ -81,7 +81,7 @@ async function renderQueue(req, res) {
     .map((n) => ({ ...n, sections: shown.filter((s) => s.need === n.key) }))
     .filter((g) => g.sections.length);
 
-  // The contextual menu (DECISIONS §50) lists every kind of waiting work with its
+  // The contextual menu (DECISIONS §51) lists every kind of waiting work with its
   // count, under Reply needed and Decision needed: the same ?need= and ?type= filters
   // the screen always had, one click each, with the counts the sections show.
   const contextMenu = all.length

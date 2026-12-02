@@ -104,7 +104,7 @@ export const blocks = [
   text('universities.funded.milestone_done', FUNDED, 'Label on a completed milestone', 'Complete', { maxLength: 30 }),
   text('universities.funded.milestone_open', FUNDED, 'Label on a milestone still in progress', 'In progress', { maxLength: 30 }),
   text('universities.funded.due', FUNDED, 'When a milestone is due', 'Due {month}', { maxLength: 40, help: '{month} is replaced by the month the milestone is due.' }),
-  text('universities.funded.see_project', FUNDED, 'Link from a funded team to its project page', 'See the project', { maxLength: 40 }),
+  text('universities.funded.see_project', FUNDED, 'Link from a funded team to its project page', 'See project', { maxLength: 40 }),
 
   // --- University partnership form (the shared inquiry form, type university) -----------
   heading({ key: 'universities.form.heading', page: PAGE, section: 'Partnership form', text: 'Partner with SRCA as a university' }),
@@ -266,7 +266,7 @@ export const blocks = [
   text('universities.portal.milestone_status.report_submitted', PORTAL_STATUS, 'Milestone status: report sent', 'Report sent', { maxLength: 40 }),
   text('universities.portal.milestone_status.approved', PORTAL_STATUS, 'Milestone status: report accepted', 'Report accepted', { maxLength: 40 }),
   text('universities.portal.milestone_status.funds_released', PORTAL_STATUS, 'Milestone status: funds released', 'Funds released', { maxLength: 40 }),
-  text('universities.portal.milestone_status.cancelled', PORTAL_STATUS, 'Milestone status: cancelled', 'Cancelled', { maxLength: 40 }),
+  text('universities.portal.milestone_status.cancelled', PORTAL_STATUS, 'Milestone status: cancelled', 'Canceled', { maxLength: 40 }),
 
   text('universities.portal.report.heading', PORTAL_REPORT, 'Heading of a milestone’s progress report', 'Progress report', { maxLength: 60 }),
   text('universities.portal.report.sent', PORTAL_REPORT, 'When a progress report was sent', 'Sent on {date}', { maxLength: 60, help: '{date} is replaced by the day it was sent.' }),

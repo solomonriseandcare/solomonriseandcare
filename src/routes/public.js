@@ -72,11 +72,9 @@ const PAGES = [
     fallback: 'global.nav.accountability',
     load: () => accountabilityData(),
   },
-  { path: '/our-businesses', view: 'public/businesses', page: 'businesses', fallback: 'global.footer.businesses', load: () => businessesData() },
-  // §6.3: no preset here, so the form starts on Donor. The form itself
-  // (src/routes/site/inquiries.js) reads ?type= and ?project=, which a project's "Help
-  // with this project" sends.
-  { path: '/contact', view: 'public/contact', page: 'contact', fallback: 'global.nav.contact' },
+  // Contact is a plain message form: no kind of inquiry and nothing about money (user
+  // request, 2026-12-01). "Help with this project" goes to Get involved instead.
+  { path: '/contact', view: 'public/contact', page: 'contact', fallback: 'global.nav.contact', extra: { formMode: 'contact' } },
   // Get involved is the shared form with every kind of inquiry laid out and none
   // chosen, so the visitor picks the one that describes them (team request, 2026-12-01).
   { path: '/get-involved', view: 'public/get-involved', page: 'get_involved', fallback: 'global.nav.get_involved', extra: { formMode: 'open' } },
@@ -88,7 +86,6 @@ const PAGES = [
     view: 'public/universities',
     page: 'universities',
     fallback: 'global.nav.universities',
-    extra: { inquiryType: 'university' },
   },
   { path: '/privacy', view: 'public/privacy', page: 'privacy', fallback: 'global.footer.privacy' },
   { path: '/accessibility', view: 'public/accessibility', page: 'accessibility', fallback: 'global.footer.accessibility' },
@@ -96,7 +93,7 @@ const PAGES = [
 
 /**
  * The fixed addresses of the public pages, for the website editor's check that its
- * page list matches the site (services/approvals-website.js, DECISIONS §49). Pages
+ * page list matches the site (services/approvals-website.js, DECISIONS §50). Pages
  * addressed by a record (/our-work/:pillar, /projects/:slug, /our-businesses/:slug)
  * are listed by the editor from their tables.
  */
@@ -401,7 +398,10 @@ async function loadProjects({ pillarId, slug } = {}) {
       db.raw('case when (srca_show_example_data() or not bp.is_example) then bp.slug end as business_slug'),
     )
     .orderByRaw('featured desc, mp.tour_order nulls last, p.name, p.id');
-  return rows.map(toProject);
+  // Each project's tags (Admin → Projects → Tags), so every card and project page labels
+  // it the same way as Our impact's filter does.
+  const tags = await tagsByProject(rows.map((r) => r.id));
+  return rows.map((r) => ({ ...toProject(r), tags: tags.get(r.id) ?? [] }));
 }
 
 // A summary may run to 4,000 characters (project_versions); a card shows the start of
@@ -456,7 +456,7 @@ function toProject(r) {
     photo: photoView(cover),
     featured: Boolean(r.featured),
     businessSlug: r.business_slug ?? null,
-    helpHref: `/contact?project=${encodeURIComponent(r.slug)}`,
+    helpHref: `/get-involved?project=${encodeURIComponent(r.slug)}`,
   };
 }
 
@@ -676,7 +676,7 @@ async function loadBusinesses({ slug, projectId } = {}) {
       isExample: r.is_example,
       project: { id: r.project_id, slug: r.project_slug, name: r.project_name },
       photo: photoView(photo),
-      helpHref: `/contact?project=${encodeURIComponent(r.project_slug)}`,
+      helpHref: `/get-involved?project=${encodeURIComponent(r.project_slug)}`,
       employees:
         r.employees == null
           ? null
@@ -805,10 +805,6 @@ async function impactData(req) {
     stories,
     scripts: ['/js/site/impact.js'],
   };
-}
-
-async function businessesData() {
-  return { businesses: await loadBusinesses() };
 }
 
 // ---------------------------------------------------------------------------------
@@ -1023,6 +1019,13 @@ function recordBanner(photo, fallbackPage) {
 }
 
 // One profile per SRCA business (§6.3): the published profile of a published project.
+// The Our businesses list page was retired at the user's request (2026-12-01): its
+// address sends visitors to Our impact's project list, so an old link still lands
+// somewhere useful. Each business's own page below is unchanged.
+// 302, not 301: browsers keep a 301 for good, and the list may come back when SRCA's
+// businesses open (DECISIONS §49).
+router.get('/our-businesses', (req, res) => res.redirect(302, '/about/impact#our-work'));
+
 router.get('/our-businesses/:slug', async (req, res) => {
   const slug = parseSlug(req.params.slug);
   const [business] = await loadBusinesses({ slug });

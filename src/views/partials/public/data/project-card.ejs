@@ -31,7 +31,9 @@
     </p>
     <<%= tag %> class="content-card__title"><a id="<%= titleId %>" href="/projects/<%= p.slug %>"><%= p.name %></a></<%= tag %>>
     <ul class="pill-row">
-      <li><span class="pill"<%- cms.source('focus_area', p.focus.id) %>><%= p.focus.name %></span></li>
+<% for (const t of p.tags ?? []) { -%>
+      <li><span class="pill"<%- cms.source('project_tag', t.id) %>><%= t.name %></span></li>
+<% } -%>
     </ul>
     <p class="content-card__meta"><%= p.area %></p>
     <%- include('progress', { progress: p.progress, id: `progress-${p.id}` }) %>

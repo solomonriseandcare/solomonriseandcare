@@ -456,7 +456,8 @@ another. "§" numbers refer to the specification.
 - **The top bar is dark on every page** with light dropdown cards; the Home blur sits on
   `.site-top::before` (a backdrop filter on the header would trap the fixed phone panel).
 - **The footer "Our work" link goes to `/about/impact#our-work`** (§6.3 has no Our work
-  index; the impact hub holds the three cards).
+  index; the impact hub holds the three cards). Superseded: the link left the footer
+  (§49).
 - **The tab title is a CMS block** `{name} · Solomon Rise & Care Association`; page
   headings fall back to the menu label if a page module is missing (the test fails
   loudly if a fallback is used).
@@ -1327,8 +1328,7 @@ another. "§" numbers refer to the specification.
   paragraphs and a list) fit later. The hero intro became the neutral "Who we are, how
   we started and who we work with." so the mission isn't shown twice.
 - **Team size stays the spec's "About 115 people work with SRCA"** (§1.1, §6.3 seed
-  copy, which has no full stop; §48 added one so it reads as a sentence, like Legal
-  status in At a glance). Its help text asks the owner to confirm the headcount before
+  copy, which has no full stop; §48 added one so it reads as a sentence). Its help text asks the owner to confirm the headcount before
   launch; the gate could not check SRCA's own materials in this run, so no other figure
   is quoted.
 - **Contact gets a placeholder rich block, `contact.details.body`** ("Our office address
@@ -3079,13 +3079,16 @@ sections.
     closing line), in the same edited voice. Formatted text can't hold headings, so they
     are blocks of their own rather than bold labels inside the mission.
   - `about.history.photo`: a photo of Corey and Janis beside Our history.
+    The user kept this small portrait (2026-12-01): the larger photos of the couple in the
+    team materials are group shots, mostly of other people, at the 220 px circle.
   - Our founders: `about.founders.heading` and, for each of Corey and Janis,
     `about.founders.{corey,janis}.photo`, `.name`, `.role` ("Co-founder") and `.bio`
     (SRCA's Founders Bio, in full sentences).
-  - At a glance: `about.facts.heading`, `about.facts.location_label` ("Based in") and
-    `about.facts.location` ("Honiara, Solomon Islands"). One list holds Legal status,
-    the team size and the location; `about.legal.heading` and `about.team.heading` are
-    now its terms rather than section headings.
+  - Organization details (first built as "At a glance", renamed in §49):
+    `about.facts.heading`, `about.facts.location_label` ("Based in") and
+    `about.facts.location` ("Honiara, Solomon Islands"). One list holds the team size
+    and the location; `about.team.heading` is its term rather than a section heading.
+    Legal status was in this list too until §49 moved it to Accountability.
 - **The founders' cards and photos are registry defaults; the images are committed in
   `public/img/about`** (`corey-and-janis.jpg`, `corey-lindley.jpg`,
   `janis-lindley.jpg`, supplied by the user; SRCA consented to the website using its
@@ -3112,8 +3115,7 @@ sections.
   founders lead its work with a local team in Honiara." (seen only in the editor). A
   database where nobody edited it follows on its next start (`refreshUntouched`). A new
   database now has 8 sections needing content, the figure §8.8's example gives.
-- **Team size ends with a full stop**, so it reads as a sentence, like Legal status in
-  At a glance (the location, "Honiara, Solomon Islands", is a place name, not a
+- **Team size ends with a full stop**, so it reads as a sentence (the location, "Honiara, Solomon Islands", is a place name, not a
   sentence): the default is "About 115 people work with SRCA." and the loader publishes
   "About 110 people work with SRCA." (§46).
 - **Trade-off: the founder cards are fixed in code.** `about.ejs` draws a card for
@@ -3131,7 +3133,107 @@ sections.
   `tests/api/client-content.test.js` (the edited text, the empty board list, the
   founding year in Our history on the page).
 
-## 49. Admin navigation, Needs review, Activity history and the Website editor's structure (user request, 2026-12-01)
+## 49. Public site consistency pass, footer, Our businesses and sign-in (user requests, 2026-12-01)
+
+The user asked for these changes on 2026-12-01, one at a time, after §48.
+
+- **One voice across the public pages.** US spelling ("programs", "color",
+  "Canceled"), curly quotes and apostrophes, Oxford commas and full sentences in every
+  goal and governance item. The loaders' text (`scripts/client-content/content.js`,
+  `scripts/srca-projects/data.js`) follows the same rules, so a second `--apply`
+  republishes over the loaders' own earlier text (untouched: no author and a loader
+  change note), never over text a person published.
+- **Label lists.** Wherever a list gives each item a bold label (What we do, Our values,
+  Governance, Contact, the footer details), every item has one and the label sits on
+  its own line (`.label-list`). The closing line of Our values ("Together, we rise…")
+  moved out of the list into Our mission as its second paragraph.
+- **Legal status moves to Accountability**, as its first section. The blocks keep their
+  keys (`about.legal.heading`, `about.legal.body`) so nothing published is lost; their
+  registry page is now Accountability. About's "At a glance" is renamed
+  **Organization details** and holds the team size and where SRCA is based.
+- **The Our businesses list page is retired.** `/our-businesses` answers 302 to
+  `/about/impact#our-work`, so old links still land on the projects. It is a 302, not a
+  301, because browsers keep a 301 for good and the list may come back when SRCA's
+  businesses open. Each business's
+  own page (`/our-businesses/:slug`) stays, linked from its project. The list's view is
+  gone; its registry blocks stay so its words are not lost. Approvals' page order drops
+  "Our businesses". The shared page finder (`tests/e2e/helpers/site-pages.js`) skips
+  301, 302, 307 and 308 answers: a redirect is not a page, and where it points is checked in its
+  own right.
+- **Footer.** The Our work, Our businesses and University project board links left the
+  footer. The project board is still in the Get involved menu, and the Our work pages
+  still answer though nothing links to them. The footer now shows SRCA's contact details
+  from `contact.details.body` (office, mailing address and phones) and the email from
+  `global.footer.email`, so they are edited in one place for Contact and the footer.
+  The unused footer labels stay in the registry.
+- **Reports and documents:** "contact us" in the empty-state sentence is a link to
+  `/contact` (`accountability.documents.contact_link`, a link block; its label carries
+  the full stop so no text sits outside the CMS).
+- **Project cards and project pages show the project's tags** as pills, in place of the
+  focus area.
+- **Home:** the button at the end of the map tour reads "See all projects". "Scroll to
+  explore" stays visible through the whole tour, and on a phone it sits just above the
+  card.
+- **Contact's form is a plain message form** ("it should not be the same form as used
+  for the donation page. it should be much much simpler and not ask anything about
+  money"). A fourth form mode, `contact`, asks only name, email, an optional phone,
+  country (the inquiry needs one), the message and consent: no kind of inquiry,
+  organization or role, areas, type of support, giving range, project or newsletter. It
+  is filed under the CRM's "Other" inquiry type, which stays off the other forms'
+  choices; the server forces that type and drops anything else posted, so a crafted
+  post can't add a giving range. A project's "Help with this project" now opens Get
+  involved with the project chosen (`/get-involved?project=…`), since Contact no longer
+  asks which project.
+- **Get involved's kinds of inquiry are a drop-down** (`select#inq-type`, first line
+  `forms.inquiry.choose_type` "Choose one"), like the country list, in place of the row
+  of buttons; none is chosen until the visitor picks one, and `?type=` still picks one.
+- **"Donor" reads "Individual donor"**, beside "Funder" (an organization that funds).
+  It is a reference row (`inquiry_types.label`, key `donor` unchanged), so `db/seed.sql`
+  seeds the new label and `db/migrations/2026-12-01-individual-donor-label.sql` changes
+  it in production, only while it still says "Donor". The CRM's relationship-type label
+  (`src/admin/tables.js`) matches.
+- **Donate left the Get involved menu** as redundant with Get involved, whose form
+  offers "Individual donor". The Donate page still answers at `/get-involved/donate`;
+  nothing links to it.
+- **The University project board has no inquiry form.** Universities reach SRCA through
+  Get involved ("University" is one of the kinds) or Contact. The board's application
+  form for open problems is unchanged. The `universities.form.*` blocks stay in the
+  registry, unused.
+- **Organization details shows SRCA's contact details** (About): the team, then Office,
+  Mailing address, Phone and Email, one card each, at most three across. They are
+  Contact's `contact.details.body` and the footer's `global.footer.email`, so they are
+  written once; the list's items become cards (`display: contents`) except in the site
+  editor, where the list keeps its box so it can be chosen. "Based in"
+  (`about.facts.location*`) left the page; its blocks stay in the registry, unused.
+- **Get involved opens with a short introduction** (`get_involved.form.intro`,
+  formatted text): the ways to get involved and what to do, so the form doesn't start
+  abruptly. Emptying it starts the page with the form.
+- **Sign-in screens** (the bare layout): SRCA's full logo above a white card with an
+  accent stripe, on the deep brand background. The logo is a CSS background
+  (decorative, so the screen's words stay all CMS text); the stylesheet test now
+  accepts self-hosted `/brand/` files beside `/fonts/`.
+- Tests: `tests/api/public-pages.test.js` (Organization details in the About outline,
+  legal status first on Accountability, the contact link, the 302, Contact's plain
+  form), `tests/api/forms.test.js` (a Contact message is filed as "Other" with nothing
+  about money kept),
+  `tests/api/pages.test.js` (footer links, the stylesheet's files),
+  `tests/api/client-content.test.js` (legal status on Accountability) and the page lists
+  in `page-banners`, `content-coverage`, `a11y-public` and `foundation`.
+- **Review fixes before the 2026-12-01 deploy.** Four things from the review of this pass
+  were fixed before it went to the preview:
+  - The business pages' registry page is named `Business pages`, matching Approvals' page
+    order, so they are back in Website → Edit pages. A test checks that every named page
+    in the order exists in the registry.
+  - "Scroll to explore" carries the same dark text halo as the tour's HUD, because it now
+    stays over the map (bare text over land was about 2.9:1).
+  - Governance, Contact and the two goals blocks are the team's arrangement or wording,
+    so the loader publishes them with their own change notes (`EDITED_NOTE`,
+    `GOALS_NOTE`) instead of "SRCA's own words".
+  - `/our-businesses` answers 302 rather than 301, as described above.
+  The "Draft for SRCA review" notices on Privacy and Accessibility stay; the user never
+  asked to remove them, and SRCA has not reviewed either text.
+
+## 50. Admin navigation, Needs review, Activity history and the Website editor's structure (user request, 2026-12-01)
 
 The admin's sidebar had fourteen entries. It now has seven everyday sections, with every
 existing screen kept at its address and behind its guard. The full map of old to new
@@ -3222,9 +3324,9 @@ views are not audited.
   `/admin/documents`, which never existed; it now opens `/admin/website/documents`.
   `admin-shell.test.js` checks every such link.
 
-## 50. Top bar, contextual menus, list toolbars and the Website editor revamp (user request, 2026-12-01)
+## 51. Top bar, contextual menus, list toolbars and the Website editor revamp (user request, 2026-12-01)
 
-The admin's seven sections (§49) moved from a left sidebar into a horizontal **top bar**,
+The admin's seven sections (§50) moved from a left sidebar into a horizontal **top bar**,
 and each section's screens moved from the row of links at the top of the page into a
 **contextual menu** beside it. No address, guard, permission or action changed; the full
 map is `docs/ADMIN_NAVIGATION.md`. Supporting context: the UI/UX findings and blueprint
@@ -3281,7 +3383,7 @@ the user supplied (a desktop visual review; their priorities are untested with s
   are unchanged.
 - **Needs review**: columns are item and context (with who it is from), status, waiting,
   responsible, next step; Everything / Reply needed / Decision needed are a segmented
-  control. Sources, counts, states and the field-entries note are unchanged (§49).
+  control. Sources, counts, states and the field-entries note are unchanged (§50).
 - **Projects → Check-in plans** (`/admin/projects/plans`) and **Projects → Progress**
   (`/admin/projects/progress`) are new read-only overviews: every project's plan (each
   check-in's sentence and next planned date, from `describeRule` and `plannedDueDates`)
@@ -3315,10 +3417,21 @@ the user supplied (a desktop visual review; their priorities are untested with s
 
 ### Activity history
 
-Unchanged (§49) apart from two corrections to what it says is not recorded, checked
+Unchanged (§50) apart from two corrections to what it says is not recorded, checked
 against the code: CRM note **edits** are recorded (`crm.note_update`), only new notes and
 calls are not; emails sent are not in the audit log but are listed on Data → Emails sent
 (180 days).
+
+### Merged with §49 (the public site consistency pass)
+
+- The public top bar and footer keep reading `src/content/siteNav.js` (§50), which now
+  holds §49's menus: Donate is no longer in the Get involved menu, and the footer lists
+  About, Our impact, Accountability, Privacy and Accessibility.
+- `/our-businesses` redirects to Our impact (§49), so Our businesses is no longer a live
+  page; its declared words are listed under Shared content → Other content, explained,
+  and still editable. "Business pages" (`/our-businesses/…`) stays data-driven content,
+  with §49's registry name. The message form is described as on Contact, Get involved
+  and Donate.
 
 ### Known limits
 

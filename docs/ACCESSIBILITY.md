@@ -24,10 +24,10 @@ The target throughout is **WCAG 2.2 level AA** (§2.8, §16).
 
 **What we have done.**
 
-- Every page works with a keyboard alone, starts with a "Skip to main content" link and
+- Every page works with a keyboard alone, starts with a “Skip to main content” link and
   shows a clear outline around whatever has focus.
 - Pages use headings, landmarks and labels that screen readers announce.
-- Text and buttons have strong colour contrast, and links and buttons are large enough
+- Text and buttons have strong color contrast, and links and buttons are large enough
   to tap.
 - Images that carry meaning have a text description.
 - Forms work without JavaScript, and each error message is tied to its field.
@@ -39,7 +39,7 @@ The target throughout is **WCAG 2.2 level AA** (§2.8, §16).
 - Pages are kept small so they load on slow and costly connections.
 
 **Known limitations.** The map tour on the home page is visual: everything it shows is
-also available as text in the list of featured projects and on the
+also available as text on each project’s page and on the
 [Our impact](/about/impact#our-work) page. Some documents on our Accountability page
 are PDF files that may not be fully accessible. If you need one in another format,
 please ask us.
@@ -59,7 +59,7 @@ Recorded per §16. "Not yet measured" means the check is planned for the hardeni
 | Check | How | Result | Date |
 |---|---|---|---|
 | axe-core: zero serious or critical violations on every public page | `tests/e2e/a11y-public.spec.js` (`@axe-core/playwright`) against the demo database, on every page found by following the site's own links | Pass: 0 serious or critical violations on all 31 pages found, at Pixel 7 and desktop (1440×900) sizes, plus the open menus and Donate flyout, the phone Menu panel, the inquiry form showing its errors (with and without JavaScript) and the 404 page (see the notes below) | 2026-12-01 |
-| axe-core on the main admin screens | `@axe-core/playwright` (same WCAG 2.0–2.2 A/AA tags as the public scan), run by hand on 23 admin screens as admin at 1920, 1440, 1366, 1280, 1024, 768 and 390 px wide, and on the screens editors and viewers may open at 1280, 1024 and 390 px (DECISIONS §50) | Pass: 0 serious or critical violations after making horizontally scrolling tables focusable regions. Field app screens not measured here | 2026-12-01 |
+| axe-core on the main admin screens | `@axe-core/playwright` (same WCAG 2.0–2.2 A/AA tags as the public scan), run by hand on 23 admin screens as admin at 1920, 1440, 1366, 1280, 1024, 768 and 390 px wide, and on the screens editors and viewers may open at 1280, 1024 and 390 px (DECISIONS §51) | Pass: 0 serious or critical violations after making horizontally scrolling tables focusable regions. Field app screens not measured here | 2026-12-01 |
 | Keyboard-only walkthrough of every public page | Checklist below, by hand | Not yet measured | |
 | Contrast of every colour pair in the CSS (§21.1 test 14) | `tests/api/contrast.test.js`: every public page and every admin screen reachable from the top bar, rendered and checked at phone, tablet and desktop widths | Pass: every pair meets WCAG AA, and coral is never small text on a light background | 2026-12-01 |
 | Focus never hidden behind the sticky bar (2.4.11) | `scroll-padding-top` set to the bar height in `site.css`; walkthrough | Built; not yet measured | |

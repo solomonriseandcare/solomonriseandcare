@@ -65,7 +65,7 @@ export const blocks = [
     maxLength: 200,
     required: true,
   },
-  { key: 'impact.projects.open', page: PAGE, section: PROJECTS, label: 'Link on each project card', type: 'text', default: 'See the project', maxLength: 30, required: true },
+  { key: 'impact.projects.open', page: PAGE, section: PROJECTS, label: 'Link on each project card', type: 'text', default: 'See project', maxLength: 30, required: true },
 
   // --- Wording around every figure (shared) ------------------------------------------
   {

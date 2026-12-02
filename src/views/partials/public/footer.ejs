@@ -5,7 +5,7 @@
   Contact keeps the same place on every page (WCAG 3.2.6, §16).
 -%>
 <%
-  // Addresses live in src/content/siteNav.js (DECISIONS §49), shared with the website editor.
+  // Addresses live in src/content/siteNav.js (DECISIONS §50), shared with the website editor.
   const FOOTER_LINKS = siteNav.footer;
   // The email block becomes a mailto: link only while it holds something shaped like an
   // address (and is not a "needs content" placeholder), so a sentence typed there is
@@ -33,12 +33,19 @@
 <% } -%>
         </ul>
       </nav>
-      <div class="site-footer__meta">
+      <%# SRCA's contact details: the Contact page's own block (office, mailing address,
+          phones), so they are edited in one place, then the email, set once here. -%>
+      <div class="site-footer__contact">
+        <%- cms.rich('contact.details.body', { attrs: { class: 'label-list site-footer__details' } }) %>
+        <ul class="label-list site-footer__details site-footer__details--email">
 <% if (isEmail) { -%>
-        <p class="site-footer__email"><%- cms.text('global.footer.email_label') %> <%- cms.text('global.footer.email', { tag: 'a', attrs: { href: `mailto:${email}` } }) %></p>
+          <li><strong><%- cms.text('contact.details.email_label') %></strong> <%- cms.text('global.footer.email', { tag: 'a', attrs: { href: `mailto:${email}` } }) %></li>
 <% } else { -%>
-        <%- cms.text('global.footer.email', { tag: 'p', attrs: { class: 'site-footer__email' } }) %>
+          <li><strong><%- cms.text('contact.details.email_label') %></strong> <%- cms.text('global.footer.email') %></li>
 <% } -%>
+        </ul>
+      </div>
+      <div class="site-footer__meta">
         <%- cms.text('global.footer.copyright', { tag: 'p', vars: { year: new Date().getFullYear() } }) %>
         <%- cms.text('global.footer.map_credit', { tag: 'p' }) %>
       </div>

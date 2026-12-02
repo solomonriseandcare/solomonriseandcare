@@ -28,7 +28,6 @@ const STATIC_ROUTES = [
   '/our-work/education',
   '/our-work/basic-needs',
   '/our-work/job-creation',
-  '/our-businesses',
   '/contact',
   '/get-involved',
   '/get-involved/donate',
@@ -225,9 +224,10 @@ describe('nothing the content security policy would block (§15)', () => {
     const cssRes = await request.get(css).expect(200);
     assert.equal(cssRes.headers['cache-control'], 'public, max-age=31536000, immutable');
     await request.get(js).expect(200).expect('Content-Type', /javascript/);
-    // Every font the stylesheet names exists (self-hosted only, §3).
+    // Every file the stylesheet names (the fonts, the sign-in logo) exists and is
+    // self-hosted (§3).
     for (const [, url] of cssRes.text.matchAll(/url\('([^']+)'\)/g)) {
-      assert.match(url, /^\/fonts\//, `${url} is self-hosted`);
+      assert.match(url, /^\/(fonts|brand)\//, `${url} is self-hosted`);
       await request.get(url).expect(200);
     }
   });
@@ -247,10 +247,9 @@ describe('top bar (§6.1)', () => {
         '/about/impact',
         '/about/accountability',
         '/contact',
-        // Get involved's menu starts with Get involved itself; Donate has no menu.
+        // Get involved's menu starts with Get involved itself; Donate left the menu.
         '/get-involved',
         '/get-involved',
-        '/get-involved/donate',
         '/get-involved/universities',
         '/login',
       ],
@@ -266,9 +265,9 @@ describe('top bar (§6.1)', () => {
       assert.ok(doc.querySelector(`#${b.getAttribute('aria-controls')}`), 'controlled menu exists');
       assert.ok(b.querySelector('[data-cms-key="global.nav.submenu_toggle"]').text.trim(), 'button has a name');
     }
-    // Donate is a plain item in the Get involved menu, with no menu of its own.
+    // Donate left the menu as redundant with Get involved (user request, 2026-12-01).
     assert.equal(doc.querySelector('#site-menu-donate'), null);
-    assert.ok(doc.querySelector('#site-menu-get-involved a[href="/get-involved/donate"]'));
+    assert.equal(doc.querySelector('#site-nav a[href="/get-involved/donate"]'), null);
     // The current page is marked for screen readers.
     assert.equal(nav.querySelector('a[aria-current="page"]').getAttribute('href'), '/about/impact');
     // Phone "Menu": a no-JavaScript link plus the button nav.js reveals.
@@ -322,10 +321,7 @@ describe('footer (§6.2)', () => {
       [
         '/about',
         '/about/impact',
-        '/about/impact#our-work',
-        '/our-businesses',
         '/about/accountability',
-        '/get-involved/universities',
         '/privacy',
         '/accessibility',
       ],

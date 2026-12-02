@@ -1,8 +1,8 @@
 <%#
-  Needs review (DECISIONS §49; was Approvals, §9.3): one queue, grouped by the action
+  Needs review (DECISIONS §50; was Approvals, §9.3): one queue, grouped by the action
   needed ("Reply needed", then "Decision needed"), one section per kind of waiting item
   (services/approvals.js sources), oldest first. Each row opens the specialist screen
-  where the work is done. DECISIONS §50: the kinds of work, with counts, are in the
+  where the work is done. DECISIONS §51: the kinds of work, with counts, are in the
   contextual menu (routes/admin/review.js); the three quick views stay at the top.
   Locals: groups [{key, label, text, sections}], sections (all, for the filter),
   totals {all, reply, decide}, need, type, typeLabel, states, needs.
@@ -22,7 +22,7 @@
 <% if (!sections.length) { %>
 <%- include('../../partials/admin/empty', { emptyTitle: 'Nothing to review.', emptyText: 'Your account has nothing it can reply to or decide. Use the menu to open the parts of the admin you work in.' }) %>
 <% } else { %>
-<%# The kinds are in the contextual menu (DECISIONS §50); these three are the quick
+<%# The kinds are in the contextual menu (DECISIONS §51); these three are the quick
     views of the whole queue. Replies stay apart from decisions. %>
 <nav class="segmented" aria-label="Show in Needs review">
   <ul class="segmented__list review-filter">

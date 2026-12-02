@@ -1,4 +1,4 @@
-// Admin → Administration → Activity history (§9.12, DECISIONS §49): the audit log,
+// Admin → Administration → Activity history (§9.12, DECISIONS §50): the audit log,
 // read-only, filtered by person, action, item and date. There are no write routes here;
 // the database refuses changes to audit_log anyway (db/schema.sql).
 //

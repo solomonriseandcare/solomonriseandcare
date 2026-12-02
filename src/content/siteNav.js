@@ -6,13 +6,14 @@
 // One module, read by the public partials (partials/public/topbar.ejs and footer.ejs,
 // through app.locals.siteNav) and by the website editor (services/approvals-website.js),
 // so the editor's list of pages and the menus visitors use can be checked against each
-// other (DECISIONS §49) instead of being two lists that drift apart.
+// other (DECISIONS §50) instead of being two lists that drift apart.
 
 /**
  * Top bar. There is no separate "Home" item: the logo and name link to Home (team
  * request, 2026-12-01, DECISIONS §43). About's and Get involved's own pages are
- * repeated as the first item of their menus (team requests, DECISIONS §43, §45); Donate
- * has no menu of its own.
+ * repeated as the first item of their menus (team requests, DECISIONS §43, §45). Donate
+ * left the Get involved menu as redundant with Get involved, whose form offers
+ * "Individual donor" (user request, 2026-12-01); its page still answers.
  */
 export const TOP_NAV = Object.freeze([
   Object.freeze({
@@ -32,23 +33,20 @@ export const TOP_NAV = Object.freeze([
     menuId: 'site-menu-get-involved',
     children: Object.freeze([
       Object.freeze({ key: 'get_involved', href: '/get-involved' }),
-      Object.freeze({ key: 'donate', href: '/get-involved/donate' }),
       Object.freeze({ key: 'universities', href: '/get-involved/universities' }),
     ]),
   }),
 ]);
 
 /**
- * Footer links, as [label key, address]. There is no Our work index page (§6.3 has one
- * page per pillar); Our impact is the hub whose "Our work" cards link to all three.
+ * Footer links, as [label key, address]. "Our work", "Our businesses" and "University
+ * project board" left the footer at the user's request (2026-12-01); the board is still
+ * in the Get involved menu.
  */
 export const FOOTER_LINKS = Object.freeze([
   Object.freeze(['about', '/about']),
   Object.freeze(['impact', '/about/impact']),
-  Object.freeze(['our_work', '/about/impact#our-work']),
-  Object.freeze(['businesses', '/our-businesses']),
   Object.freeze(['accountability', '/about/accountability']),
-  Object.freeze(['universities', '/get-involved/universities']),
   Object.freeze(['privacy', '/privacy']),
   Object.freeze(['accessibility', '/accessibility']),
 ]);

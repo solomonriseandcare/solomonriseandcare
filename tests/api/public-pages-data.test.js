@@ -295,7 +295,7 @@ describe('an approved entry updates the public pages, with as-of dates (§19 pha
     assert.equal(text(figure.querySelector('summary')), 'How we count this');
     assert.match(text(figure.querySelector('details')), /What pages_people means\./);
 
-    for (const path of ['/our-businesses/pages-bakery-co', '/our-businesses', '/projects/pages-bakery']) {
+    for (const path of ['/our-businesses/pages-bakery-co', '/projects/pages-bakery']) {
       const doc = await get(path);
       const figures = doc.querySelector(`.business-figures[data-cms-source="business:${ctx.business}"]`);
       assert.ok(figures, `${path}: business figures`);
@@ -353,7 +353,7 @@ describe('an approved entry updates the public pages, with as-of dates (§19 pha
     }
 
     const help = doc.querySelector('a[data-cms-key="project.help.label"]');
-    assert.equal(help.getAttribute('href'), '/contact?project=pages-bakery');
+    assert.equal(help.getAttribute('href'), '/get-involved?project=pages-bakery');
 
     const figure = doc.querySelector('[aria-labelledby="project-results-heading"] [data-cms-source^="metric:"]');
     assert.equal(text(figure.querySelector('.figure__number')), '12');
@@ -510,17 +510,21 @@ describe('Project cards on the Our work pages (§6.3)', () => {
     assert.equal(cardIn(doc, ctx.unfeatured).querySelector('[data-cms-key="project_card.featured"]'), null);
   });
 
-  test('each card has its focus, area, status, summary and a prefilled help link', async () => {
+  test('each card has its tags, area, status, summary and a prefilled help link', async () => {
+    // Cards show the project's tags, as Our impact's cards do (one labelling everywhere).
+    const education = await db('project_tags').where({ slug: 'education' }).first('id');
+    await db('project_tag_links').insert({ project_id: ctx.school, tag_id: education.id }).onConflict(['project_id', 'tag_id']).ignore();
     const card = await cardOf(ctx.school);
     assert.equal(text(card.querySelector('.content-card__title a')), 'Project pages-school');
     assert.equal(card.querySelector('.content-card__title a').getAttribute('href'), '/projects/pages-school');
-    assert.equal(text(card.querySelector('.pill[data-cms-source^="focus_area:"]')), 'Education');
+    assert.equal(text(card.querySelector('.pill[data-cms-source^="project_tag:"]')), 'Education');
+    assert.equal(card.querySelector('.pill[data-cms-source^="focus_area:"]'), null, 'no focus-area pill');
     assert.ok(text(card).includes('Area of pages-school'));
     assert.equal(text(card.querySelector('[data-cms-key="project_card.status.active"]')), 'Active');
     assert.ok(text(card).includes('x'.repeat(100)), 'summary shown');
     assert.ok(!text(card).includes('x'.repeat(300)), 'long summaries are shortened on cards');
     const help = card.querySelector('[data-cms-key="project_card.help"]');
-    assert.equal(help.getAttribute('href'), '/contact?project=pages-school');
+    assert.equal(help.getAttribute('href'), '/get-involved?project=pages-school');
     // Nothing measured yet: the words say so and there is no empty bar.
     assert.equal(text(card.querySelector('.progress__label')), 'Progress not measured yet');
     assert.equal(card.querySelector('progress'), null);
@@ -544,13 +548,12 @@ describe('example data, photos and stories (§2.3, §2.5)', () => {
     const on = await people();
     assert.equal(on.value, 112);
     assert.equal(on.isExample, true, 'a figure that includes example entries is flagged for its badge');
-    assert.ok((await get('/our-businesses')).querySelector(`[data-cms-source="business:${ctx.exampleBusiness}"]`));
+    assert.ok((await get('/our-businesses/pages-example-co')).querySelector(`[data-cms-source="business:${ctx.exampleBusiness}"]`));
 
     await setShowExamples(false);
     try {
       assert.equal(await cardOf(ctx.example), null);
       assert.equal((await get('/our-work/basic-needs')).querySelector(`[data-cms-source="project:${ctx.example}"]`), null);
-      assert.equal((await get('/our-businesses')).querySelector(`[data-cms-source="business:${ctx.exampleBusiness}"]`), null);
       const off = await people();
       assert.equal(off.value, 12);
       assert.equal(off.isExample, false);
@@ -683,7 +686,6 @@ describe('every word is CMS text or marked data (§8.1), nothing the CSP blocks 
       '/our-work/education',
       '/our-work/basic-needs',
       '/our-work/job-creation',
-      '/our-businesses',
       '/our-businesses/pages-bakery-co',
       '/projects/pages-bakery',
       '/projects/pages-school',

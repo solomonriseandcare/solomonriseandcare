@@ -424,6 +424,7 @@ to `db/schema.sql` (or to the reference rows of `db/seed.sql`) ships as a file i
 | File | Changes a database built from | What it does |
 |---|---|---|
 | `2026-12-01-after-4af5c83.sql` | commit `4af5c83`, the production build of 2026-12-01 | Adds `metric_definitions.public_order` (0 for existing rows), `inquiries.ways_to_give`, `applications.kind` (`'application'` for existing rows) and `applications.work_link`, each with its CHECK; makes the four funding columns of `applications` optional and adds the two CHECKs that tie them to `kind`; grants `srca_readonly` the two new `applications` columns. It does not touch settings (the seed's new `require_mfa_for_field` default is already set in production), content or example data, so `db/seed-demo.sql`'s new example rows (2 example open problems with 5 rubric criteria, 1 contact, 2 example applications, 2 milestones, 1 progress report) are not added. Example data is still on when it runs (`show_example_data` is seeded true, and `require_mfa_for_field` is the only setting the team changed); `scripts/load-srca-projects.mjs` turns it off right after the deploy. If those example rows are wanted before that, `node scripts/db-init.mjs --seed-demo-only` from the new bundle adds only them (safe to run twice). The header of the file lists every difference and how it was found. |
+| `2026-12-01-individual-donor-label.sql` | any database seeded before it (production) | Renames the "Donor" inquiry type to "Individual donor" (key `donor` unchanged), only while it still holds the seed's "Donor". One reference row, no structure. Apply after `2026-12-01-after-4af5c83.sql`. |
 
 Each migration says in its header which commit it starts from. Apply them in date
 order, each once.
@@ -470,11 +471,22 @@ aws rds wait db-snapshot-available --region ap-southeast-2 --db-snapshot-identif
    and prints the line `Migrations applied: none (no schema_migrations table yet)`,
    followed by the `srca_app` sign-in check (`ok: signed in as srca_app ...`) and
    `Done in …`.
-4. **VPC environment:** apply it.
+4. **VPC environment:** apply each file in the migrations table above that `--check`
+   does not list yet, one command per file, in name order. On a database built from
+   4af5c83 that is first:
 
 ```bash
 node scripts/db-init.mjs --migrate db/migrations/2026-12-01-after-4af5c83.sql
 ```
+
+   and then the next one. On production, which has the first since 2026-12-01, only:
+
+```bash
+node scripts/db-init.mjs --migrate db/migrations/2026-12-01-individual-donor-label.sql
+```
+
+   The example output below is for the first file; the second prints the same shape
+   with `Applied before: 2026-12-01-after-4af5c83.sql`.
 
    Success looks like this:
 
@@ -568,7 +580,9 @@ first; the migration changes nothing until it is.
 - A new NOT NULL column needs a default (or a backfill before the constraint), and a
   new CHECK must hold for every existing row: test it first and raise a plain message.
   Settings and content belong to the admins once seeded; a migration adds missing
-  reference rows (`on conflict do nothing`) but never overwrites them.
+  reference rows (`on conflict do nothing`) and changes a seeded one only while it
+  still holds the seed's value (as `2026-12-01-individual-donor-label.sql` does), so an
+  admin's own edit is never overwritten.
 - Keep it backward compatible with the version currently deployed. Only add tables,
   columns (nullable or with a default), indexes and constraints the current code
   already satisfies, or relax constraints. Drop, rename or tighten only in a later

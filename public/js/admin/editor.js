@@ -81,7 +81,7 @@ const hasUnsavedEdits = () => [...openEditors].some((e) => e.hasUnsaved());
 
 // Every change to the website's content (a saved draft, a discard, a restore, a list
 // edit, a publish) is followed by a 'cms:changed' event from the element it happened
-// in, so the page-level publish controls can count again (DECISIONS §50: "Publish
+// in, so the page-level publish controls can count again (DECISIONS §51: "Publish
 // changes" only while there are drafts, "Up to date" otherwise).
 async function write(from, url, opts) {
   const out = await adminFetch(url, opts);
@@ -1757,7 +1757,7 @@ function initTextList(root) {
 
   warnBeforeLeaving();
   // A change inside one page's group: count that page's drafts again for its publish
-  // control (DECISIONS §50), a moment after the last one.
+  // control (DECISIONS §51), a moment after the last one.
   const refreshers = new Map();
   const refresh = (section) => {
     const name = section.dataset.textPage;

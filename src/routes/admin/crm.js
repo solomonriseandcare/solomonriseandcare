@@ -234,7 +234,7 @@ router.get('/crm', canView, async (req, res) => {
 
   const list = await listRecords(filters, { page, user: req.user });
   const summary = describeFilters(filters, { types: lookups.types, pillars: lookups.pillars, owners, days: list.days });
-  // DECISIONS §50: every filter that is on, as a chip that removes just that one; the
+  // DECISIONS §51: every filter that is on, as a chip that removes just that one; the
   // address carries filter=1, so removing one is remembered like any other choice.
   const day = (iso) => new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
   const { chips, clearHref } = filterChips(

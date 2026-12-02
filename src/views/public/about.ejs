@@ -1,8 +1,8 @@
 <%# About (§6.3), one consistent page (user request, 2026-12-01): Our mission with What
     we do and Our values under it, Our history beside a photo of the founders, a card for
     each founder (photo, name, role, short bio), Board and leadership (once SRCA names
-    members beyond the founders), At a glance (legal status, team size, where SRCA is
-    based) and Current partners from the CRM (records with show_as_partner: public name,
+    members beyond the founders), Organization details (team size and SRCA's
+    contact details; its legal status is on Accountability) and Current partners from the CRM (records with show_as_partner: public name,
     logo and link only) once there are any. A section with nothing in it is left out for
     visitors and shown in the site editor, so its words stay editable. Data: aboutData()
     in src/routes/public.js. -%>
@@ -10,6 +10,9 @@
   const board = cms.list('about.board.members');
   const editing = cms.mode === 'edit';
   const FOUNDERS = ['corey', 'janis'];
+  // As on Contact and in the footer: a mailto: link only once it is shaped like an address.
+  const email = String(cms.value('global.footer.email') ?? '').trim();
+  const isEmail = !cms.isPlaceholder('global.footer.email') && /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(email);
 -%>
 <%- include("../partials/public/page-hero", { hero }) %>
 
@@ -20,11 +23,11 @@
     <div class="about-columns">
       <div>
         <%- cms.text('about.mission.work_heading', { tag: 'h3', attrs: { class: 'about-subheading' } }) %>
-        <%- cms.rich('about.mission.work_body', { attrs: { class: 'prose about-list' } }) %>
+        <%- cms.rich('about.mission.work_body', { attrs: { class: 'prose label-list' } }) %>
       </div>
       <div>
         <%- cms.text('about.mission.values_heading', { tag: 'h3', attrs: { class: 'about-subheading' } }) %>
-        <%- cms.rich('about.mission.values_body', { attrs: { class: 'prose about-list' } }) %>
+        <%- cms.rich('about.mission.values_body', { attrs: { class: 'prose label-list' } }) %>
       </div>
     </div>
   </div>
@@ -80,20 +83,24 @@
 <section class="section section--sand" aria-labelledby="about-facts-heading">
   <div class="wrap">
     <%- cms.text('about.facts.heading', { tag: 'h2', attrs: { id: 'about-facts-heading' } }) %>
-    <dl class="about-facts">
+    <%# The team, then SRCA's contact details as cards of their own (user request,
+        2026-12-01). The details are Contact's block and the footer's email, so they are
+        written once for Contact, the footer and here; each list item becomes a card.
+        In the site editor the list keeps its own box, so it can still be chosen. -%>
+    <div class="about-facts<%= editMode ? ' about-facts--editing' : '' %>">
       <div class="about-facts__item">
-        <%- cms.text('about.legal.heading', { tag: 'dt' }) %>
-        <dd><%- cms.rich('about.legal.body', { attrs: { class: 'prose' } }) %></dd>
+        <%- cms.text('about.team.heading', { tag: 'p', attrs: { class: 'about-facts__label' } }) %>
+        <%- cms.text('about.team.size', { tag: 'p', attrs: { class: 'about-facts__value' } }) %>
       </div>
-      <div class="about-facts__item">
-        <%- cms.text('about.team.heading', { tag: 'dt' }) %>
-        <dd><%- cms.text('about.team.size', { tag: 'p' }) %></dd>
-      </div>
-      <div class="about-facts__item">
-        <%- cms.text('about.facts.location_label', { tag: 'dt' }) %>
-        <dd><%- cms.text('about.facts.location', { tag: 'p' }) %></dd>
-      </div>
-    </dl>
+      <%- cms.rich('contact.details.body', { attrs: { class: 'about-facts__list' } }) %>
+      <ul class="about-facts__list">
+<% if (isEmail) { -%>
+        <li><strong><%- cms.text('contact.details.email_label') %></strong> <%- cms.text('global.footer.email', { tag: 'a', attrs: { href: `mailto:${email}` } }) %></li>
+<% } else { -%>
+        <li><strong><%- cms.text('contact.details.email_label') %></strong> <%- cms.text('global.footer.email') %></li>
+<% } -%>
+      </ul>
+    </div>
   </div>
 </section>
 

@@ -13,7 +13,6 @@ const PAGES = [
   '/about/impact',
   '/about/accountability',
   '/contact',
-  '/our-businesses',
   '/get-involved',
   '/get-involved/donate',
   '/get-involved/universities',

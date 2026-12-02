@@ -27,7 +27,7 @@
   margin-top: auto;
   margin-bottom: 0;
 }
-/* "How a change goes live" (DECISIONS §49): four short steps. */
+/* "How a change goes live" (DECISIONS §50): four short steps. */
 .website-steps {
   display: block;
 }
@@ -91,7 +91,7 @@
   color: var(--muted);
   font-weight: 600;
 }
-/* The page open now: its kind, live address and editing mode (DECISIONS §50). */
+/* The page open now: its kind, live address and editing mode (DECISIONS §51). */
 .site-editor__facts {
   display: flex;
   flex-wrap: wrap;

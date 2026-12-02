@@ -80,7 +80,7 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     }
   });
 
-  test('Home: the hero carries the mission line and the scroll line, no buttons; the tour ends with "See projects"', async () => {
+  test('Home: the hero carries the mission line and the scroll line, no buttons; the tour ends with "See all projects"', async () => {
     const m = main(await page('/'));
     assert.equal(byKey(m, 'home.hero.intro').text, REGISTRY_BY_KEY.get('home.hero.intro').default);
     assert.equal(m.querySelector('#hero a'), null, 'no pillar buttons in the hero');
@@ -106,27 +106,32 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     assert.equal(m.querySelector('#results [data-cms-key="home.results.more_link"]').getAttribute('href'), '/about/impact');
   });
 
-  test('About: mission, what we do and values, the founders with photos, at a glance', async () => {
+  test('About: mission, what we do and values, the founders with photos, organization details', async () => {
     const m = main(await page('/about'));
     assert.ok(byKey(m, 'about.mission.body').text.startsWith('Solomon Rise & Care Association (SRCA) is a nonprofit charitable association'));
-    for (const key of ['about.history.body', 'about.legal.body']) {
-      assert.ok(byKey(m, key)?.hasAttribute('data-cms-placeholder'), `${key} is an honest placeholder (§8.8)`);
-    }
-    assert.match(byKey(m, 'about.mission.work_body').text, /Education\. School fees from nursery to Form 7/);
-    assert.match(byKey(m, 'about.mission.values_body').text, /Faith in action\./);
+    assert.ok(byKey(m, 'about.history.body')?.hasAttribute('data-cms-placeholder'), 'about.history.body is an honest placeholder (§8.8)');
+    assert.equal(byKey(m, 'about.legal.body'), null, 'legal status is on Accountability');
+    assert.match(byKey(m, 'about.mission.work_body').text, /Education School fees from nursery to Form 7/);
+    assert.match(byKey(m, 'about.mission.values_body').text, /Faith in action Every effort/);
     const founders = m.querySelectorAll('.founder');
     assert.deepEqual(founders.map((f) => f.querySelector('.founder__name').text), ['Corey Lindley', 'Janis Lindley']);
     assert.deepEqual(founders.map((f) => f.querySelector('img.founder__photo').getAttribute('src')), ['/img/about/corey-lindley.jpg', '/img/about/janis-lindley.jpg']);
     assert.equal(byKey(m, 'about.history.photo').getAttribute('src'), '/img/about/corey-and-janis.jpg');
     assert.equal(m.querySelector('#about-board-heading'), null, 'no board section while the list is empty');
     assert.equal(byKey(m, 'about.team.size').text, 'About 115 people work with SRCA.');
+    // Organization details: the team, then SRCA's contact details (Contact's block and
+    // the footer's email), one card each.
+    const facts = m.querySelector('.about-facts');
+    assert.ok(byKey(facts, 'contact.details.body'), 'the contact details are in Organization details');
+    assert.ok(facts.querySelector('a[href="mailto:contact@solomonriseandcare.org"]'), 'with the email');
+    assert.equal(byKey(m, 'about.facts.location'), null, 'the contact details replace "Based in"');
     // The page's outline with nothing listed yet: one h1, an h2 per section, What we do
     // and Our values as h3 under Our mission, and each founder's name as an h3 under Our
     // founders. Board and leadership and Current partners are left out while empty
     // (DECISIONS §48), and no level is skipped.
     assert.deepEqual(
       m.querySelectorAll('h1, h2, h3, h4, h5, h6').map((h) => `${h.tagName.toLowerCase()} ${h.text.trim()}`),
-      ['h1 About SRCA', 'h2 Our mission', 'h3 What we do', 'h3 Our values', 'h2 Our history', 'h2 Our founders', 'h3 Corey Lindley', 'h3 Janis Lindley', 'h2 At a glance'],
+      ['h1 About SRCA', 'h2 Our mission', 'h3 What we do', 'h3 Our values', 'h2 Our history', 'h2 Our founders', 'h3 Corey Lindley', 'h3 Janis Lindley', 'h2 Organization details'],
     );
   });
 
@@ -140,12 +145,23 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     }
   });
 
-  test('Contact, Donate and the University project board end at the shared form with the right preset', async () => {
-    // Contact starts on Donor now that "Other" is gone (team request, 2026-12-01).
+  test('Contact is a plain message form: nothing about money, areas or the kind of inquiry', async () => {
+    const form = main(await page('/contact')).querySelector('#message-form form');
+    assert.equal(form.querySelector('input[name="form_mode"]').getAttribute('value'), 'contact');
+    assert.equal(form.querySelector('input[name="type"]').getAttribute('type'), 'hidden', 'no choice of inquiry kind');
+    assert.equal(form.querySelector('input[name="type"]').getAttribute('value'), 'other');
+    const asked = form.querySelectorAll('input:not([type="hidden"]), select, textarea').map((el) => el.getAttribute('name'));
+    // The honeypot (§15) is off screen; people never see it.
+    assert.deepEqual(asked.filter((n) => n !== 'website'), ['name', 'email', 'phone', 'country', 'state', 'message', 'consent']);
+    for (const key of ['forms.inquiry.giving_range', 'forms.inquiry.pillars', 'forms.inquiry.support', 'forms.inquiry.organization', 'forms.inquiry.newsletter', 'forms.inquiry.type_label']) {
+      assert.equal(byKey(form, key), null, `${key} is not on Contact`);
+    }
+  });
+
+  test('Donate ends at the shared form preset to Individual donor; the University project board has no form', async () => {
+    assert.equal(main(await page('/get-involved/universities')).querySelector('#inquiry-form'), null, 'no partnership form on the board');
     const expected = {
-      '/contact': 'donor',
       '/get-involved/donate': 'donor',
-      '/get-involved/universities': 'university',
     };
     for (const [path, type] of Object.entries(expected)) {
       const m = main(await page(path));
@@ -156,18 +172,24 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     }
   });
 
-  test('Get involved: the shared form, every kind laid out as a button and none chosen', async () => {
+  test('Get involved: the shared form, every kind in a drop-down and none chosen', async () => {
     const m = main(await page('/get-involved'));
     assert.equal(m.querySelector('.card-list'), null, 'no "Ways to get involved" cards');
     const form = m.querySelector('#message-form form');
     assert.equal(form.querySelector('input[name="form_mode"]').getAttribute('value'), 'open');
     assert.equal(form.querySelector('details[data-type-picker]'), null, 'not hidden behind "Change"');
-    const kinds = form.querySelectorAll('.inquiry-type--open input[name="type"]');
-    assert.deepEqual(kinds.map((i) => i.getAttribute('value')), ['donor', 'funder', 'business', 'university', 'nonprofit', 'volunteer_mentor']);
-    assert.equal(form.querySelector('input[name="type"][checked]'), null, 'none chosen');
-    // ?type= still picks one, here and on Contact.
-    const contact = main(await page('/contact?type=volunteer_mentor'));
-    assert.equal(contact.querySelector('#message-form input[name="type"][checked]').getAttribute('value'), 'volunteer_mentor');
+    assert.match(byKey(m, 'get_involved.form.intro').text, /individual donor.*volunteer or mentor.*Choose the option that best describes you/s, 'a short introduction above the form');
+    const select = form.querySelector('select#inq-type[name="type"]');
+    assert.ok(select, 'a drop-down, like the country list');
+    assert.equal(form.querySelector('input[name="type"]'), null, 'no buttons');
+    assert.equal(form.querySelector(`label[for="inq-type"]`).text.trim().startsWith("I'm getting in touch as:"), true);
+    const options = select.querySelectorAll('option');
+    assert.deepEqual(options.map((o) => o.getAttribute('value')), ['', 'donor', 'funder', 'business', 'university', 'nonprofit', 'volunteer_mentor']);
+    assert.deepEqual(options.slice(0, 2).map((o) => o.text.trim()), ['Choose one', 'Individual donor']);
+    assert.equal(select.querySelector('option[selected]'), null, 'none chosen');
+    // ?type= still picks one (a project's "Help with this project" adds ?project=).
+    const picked = main(await page('/get-involved?type=volunteer_mentor'));
+    assert.equal(picked.querySelector('#message-form select#inq-type option[selected]').getAttribute('value'), 'volunteer_mentor');
   });
 
   test('Donate: a featured project or where it is needed most, the ways to give as buttons, then the details', async () => {
@@ -189,7 +211,7 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     const projects = form.querySelectorAll('#inq-project input[name="project"]').map((i) => i.getAttribute('value'));
     assert.deepEqual(projects.slice(0, -1).sort(), [...featured].sort());
     assert.equal(projects.at(-1), '_general');
-    assert.equal(byKey(form, 'donate.form.needed_most').text, "Where it's needed most");
+    assert.equal(byKey(form, 'donate.form.needed_most').text, 'Where it’s needed most');
 
     // Step 2: the ways to give, as buttons a donor can tick several of, with no amounts.
     const ways = form.querySelectorAll('#inq-ways input[type="checkbox"][name="ways"]');
@@ -203,7 +225,7 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     assert.equal(form.querySelector('#inq-support'), null);
     assert.equal(
       byKey(m, 'donate.note.body').text,
-      "We don't take payments on this website. Tell us how you'd like to help and our team will reply with giving options.",
+      'We don’t take payments on this website. Tell us how you’d like to help, and our team will reply with giving options.',
     );
   });
 
@@ -305,8 +327,8 @@ describe('board and leadership (About, §6.3)', () => {
     assert.equal(byKey(section, 'about.board.empty'), null, 'the empty-list sentence is not shown');
     assert.deepEqual(
       m.querySelectorAll('h2').map((h) => h.text.trim()),
-      ['Our mission', 'Our history', 'Our founders', 'Board and leadership', 'At a glance'],
-      'between Our founders and At a glance',
+      ['Our mission', 'Our history', 'Our founders', 'Board and leadership', 'Organization details'],
+      'between Our founders and Organization details',
     );
   });
 });
@@ -399,9 +421,23 @@ describe('reports and documents (Accountability, §6.3)', () => {
     }
   });
 
-  test('with nothing published, the empty-state sentence shows', async () => {
-    assert.ok(byKey(main(await page('/about/accountability')), 'accountability.documents.empty'));
+  test('with nothing published, the empty-state sentence shows, with a link to Contact', async () => {
+    const m = main(await page('/about/accountability'));
+    assert.ok(byKey(m, 'accountability.documents.empty'));
+    assert.equal(byKey(m, 'accountability.documents.contact_link').getAttribute('href'), '/contact');
   });
+
+  test('legal status opens the Accountability page', async () => {
+    const m = main(await page('/about/accountability'));
+    const first = m.querySelector('section:not(.page-hero) h2');
+    assert.equal(first.getAttribute('id'), 'accountability-legal-heading');
+    assert.ok(byKey(m, 'about.legal.body'));
+  });
+});
+
+test('the old Our businesses list sends visitors to the projects on Our impact', async () => {
+  const res = await request.get('/our-businesses').expect(302);
+  assert.equal(res.headers.location, '/about/impact#our-work');
 });
 
 describe('Home: featured projects and results follow the pins and the setting (§6.3, §7.10)', () => {
@@ -502,5 +538,14 @@ describe('Privacy and Accessibility are seeded from the drafts in docs/ (§6.3)'
       assert.match(md, /Draft for SRCA review/);
       assert.deepEqual(words(REGISTRY_BY_KEY.get(key).default), words(section(file, heading)));
     });
+  }
+});
+
+test('every named page in the editor’s page order exists in the registry', async () => {
+  const { PAGE_ORDER } = await import('../../src/services/approvals-website.js');
+  const { REGISTRY } = await import('../../src/content/registry.js');
+  const pages = new Set(REGISTRY.map((b) => b.page));
+  for (const p of PAGE_ORDER.filter((x) => x.name)) {
+    assert.ok(pages.has(p.name), `"${p.name}" is in PAGE_ORDER but no registry block uses that page`);
   }
 });

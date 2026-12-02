@@ -8,9 +8,12 @@
   inquiryType     optional preset: donor, funder, business, university, nonprofit or
                   volunteer_mentor. Without it the form uses ?type=, then Donor. Routes
                   pass it as a page local (src/routes/public.js `extra`).
-  formMode        'standard' (default), 'open' or 'donate' (see the top of
+  formMode        'standard' (default), 'open', 'donate' or 'contact' (see the top of
                   src/routes/site/inquiries.js); also a page local:
-                    open    every kind of inquiry laid out as buttons, none chosen;
+                    contact name, email, an optional phone, country, the message
+                            and consent only: no kind of inquiry, organization,
+                            areas, support, giving range, project or newsletter;
+                    open    every kind of inquiry in a drop-down, none chosen;
                     donate  step 1, a featured project or "Where it's needed most";
                             step 2, the ways to give; step 3, the donor's details. The
                             areas of work and type of support are not asked.
@@ -30,10 +33,13 @@
 <%
   const f = locals.inquiryForm;
   if (f && f.types.length > 0) {
-    const mode = ['open', 'donate'].includes(locals.formMode) ? locals.formMode : 'standard';
+    const mode = ['open', 'donate', 'contact'].includes(locals.formMode) ? locals.formMode : 'standard';
     const donate = mode === 'donate';
-    // Null in the open mode until the visitor picks one.
-    const type = f.resolveType(locals.inquiryType, mode);
+    const contact = mode === 'contact';
+    // Every mode but Contact asks the kind of inquiry and what follows from it.
+    const asks = !contact;
+    // Null in the open mode until the visitor picks one; Contact's is fixed.
+    const type = contact ? f.contactType : f.resolveType(locals.inquiryType, mode);
     const current = f.types.find((t) => t.key === type) ?? null;
     const v = f.values;
     const chosenProject = v.project ?? f.projectSlug;
@@ -60,7 +66,7 @@
     const conditional = (name) => ` data-show-for="${f.rules[name].showFor.join(' ')}" data-required-for="${f.rules[name].requiredFor.join(' ')}"`;
     // Where each entry in the error list jumps to: the control, or a group's first box.
     const targetOf = (name) =>
-      name === 'type' ? `inq-type-${type ?? f.types[0].key}`
+      name === 'type' ? (mode === 'open' ? 'inq-type' : `inq-type-${type ?? f.types[0].key}`)
       : name === 'pillars' ? `inq-pillars-${f.pillars[0]?.key}`
       : name === 'support' ? `inq-support-${f.supportTypes[0]?.key}`
       : name === 'ways' && donate ? `inq-ways-${ways[0]?.id}`
@@ -71,7 +77,9 @@
     const errorNames = ['summary', ...f.fields, 'message_long', 'too_long'];
     const config = {
       mode,
-      rules: f.rules,
+      fixedType: contact ? type : null,
+      // Contact asks none of the fields these rules govern.
+      rules: contact ? {} : f.rules,
       fields: f.fields,
       usCode: f.usCode,
       maxMessage: f.limits.message,
@@ -167,17 +175,21 @@
   <%- cms.text('donate.form.step_details', { tag: 'h3', attrs: { class: 'donate-step__title donate-step__title--heading' } }) %>
 <% } -%>
 
-<% if (mode === 'open') { -%>
-  <%# Get involved: every kind laid out as a button, none chosen until the visitor picks. -%>
-  <fieldset class="fieldset inquiry-type__choices inquiry-type--open"<%- describedBy('type', false) %>>
-    <legend class="fieldset__legend"><%- cms.text('forms.inquiry.type_label') %> <%- required() %></legend>
+<% if (contact) { -%>
+  <input type="hidden" name="type" value="<%= type %>">
+<% } else if (mode === 'open') { -%>
+  <%# Get involved: every kind in a drop-down like the country list, none chosen until
+      the visitor picks (user request, 2026-12-01). -%>
+  <div class="field">
+    <label class="field__label" for="inq-type"><%- cms.text('forms.inquiry.type_label') %> <%- required() %></label>
     <%- errorEl('type') %>
-    <ul class="choice-grid choice-grid--types">
+    <select class="control" id="inq-type" name="type" required<%- describedBy('type', false) %><%- invalid('type') %>>
+      <option value="" data-cms-key="forms.inquiry.choose_type"><%= cms.value('forms.inquiry.choose_type') %></option>
 <% for (const t of f.types) { -%>
-      <li><label class="choice choice--type"><input class="choice__input" type="radio" id="inq-type-<%= t.key %>" name="type" value="<%= t.key %>"<%= t.key === type ? ' checked' : '' %>> <span class="choice__title"<%- cms.source('inquiry_type', t.id) %>><%= t.label %></span></label></li>
+      <option value="<%= t.key %>"<%= t.key === type ? ' selected' : '' %><%- cms.source('inquiry_type', t.id) %>><%= t.label %></option>
 <% } -%>
-    </ul>
-  </fieldset>
+    </select>
+  </div>
 <% } else { -%>
   <details class="inquiry-type" data-type-picker<%= errs.type ? ' open' : '' %>>
     <summary class="inquiry-type__summary">
@@ -219,6 +231,7 @@
     <input class="control" id="inq-phone" name="phone" type="tel" autocomplete="tel" maxlength="<%= f.limits.phone %>" value="<%= v.phone ?? '' %>"<%- describedBy('phone', true) %><%- invalid('phone') %>>
   </div>
 
+<% if (asks) { -%>
   <div class="field"<%- conditional('organization') %>>
     <label class="field__label" for="inq-organization"><%- cms.text('forms.inquiry.organization') %> <%- requiredFor('organization') %></label>
     <%- help('organization') %>
@@ -246,6 +259,7 @@
     <input class="control" id="inq-program" name="program" type="text" maxlength="<%= f.limits.program %>" value="<%= v.program ?? '' %>"<%- describedBy('program', false) %><%- invalid('program') %>>
   </div>
 
+<% } -%>
   <div class="field">
     <label class="field__label" for="inq-country"><%- cms.text('forms.inquiry.country') %> <%- required() %></label>
     <%- errorEl('country') %>
@@ -269,7 +283,7 @@
     </select>
   </div>
 
-<% if (!donate) { -%>
+<% if (asks && !donate) { -%>
   <fieldset class="fieldset" id="inq-pillars"<%- describedBy('pillars', true) %>>
     <legend class="fieldset__legend"><%- cms.text('forms.inquiry.pillars') %> <%- required() %></legend>
     <%- help('pillars') %>
@@ -293,6 +307,7 @@
   </fieldset>
 <% } -%>
 
+<% if (asks) { -%>
   <div class="field"<%- conditional('giving_range') %>>
     <label class="field__label" for="inq-giving_range"><%- cms.text('forms.inquiry.giving_range') %> <%- requiredFor('giving_range') %></label>
     <%- help('giving_range') %>
@@ -305,7 +320,9 @@
     </select>
   </div>
 
-<% if (!donate && f.projects.length) { -%>
+<% } -%>
+
+<% if (asks && !donate && f.projects.length) { -%>
   <%# Which project the message is about (optional); "Help with this project" picks it. -%>
   <div class="field">
     <label class="field__label" for="inq-project"><%- cms.text('forms.inquiry.project') %></label>
@@ -335,9 +352,11 @@
     <textarea class="control" id="inq-message" name="message" rows="7" maxlength="<%= f.limits.message %>" required<%- describedBy('message', true) %><%- invalid('message') %>><%= v.message ?? '' %></textarea>
   </div>
 
+<% if (asks) { -%>
   <div class="field">
     <label class="check"><input type="checkbox" id="inq-newsletter" name="newsletter" value="1"<%= v.newsletter ? ' checked' : '' %>> <%- cms.text('forms.inquiry.newsletter') %></label>
   </div>
+<% } -%>
 
   <div class="field">
     <%- errorEl('consent') %>

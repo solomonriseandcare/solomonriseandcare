@@ -3,7 +3,7 @@
 // all built from, so an area's name, address and who may open it are written down
 // exactly once.
 //
-// Two levels (DECISIONS §49; the top bar and contextual menu, §50):
+// Two levels (DECISIONS §50; the top bar and contextual menu, §51):
 //   - An AREA is a screen family with its own address, permission and "?" tip: CRM,
 //     Field entries, Photos & files, Team… Every area keeps the address and the guard
 //     it always had; moving it in the menus changes neither.
@@ -259,7 +259,7 @@ export function canOpenArea(user, area) {
  */
 
 /**
- * The top bar, in order (DECISIONS §49, §50). Each section's contextual menu (the
+ * The top bar, in order (DECISIONS §50, §51). Each section's contextual menu (the
  * left-hand menu on desktop, a "<Section> menu" list on tablets and phones) lists the
  * area's own address and the less common screens inside it, so nothing that used to
  * be in the old sidebar, or a link row on an overview page, is more than one click
@@ -295,7 +295,7 @@ export const ADMIN_SECTIONS = Object.freeze(
       ],
     },
     {
-      // The Website editor revamp (DECISIONS §50): the four kinds of content each have
+      // The Website editor revamp (DECISIONS §51): the four kinds of content each have
       // a screen of their own, then the two ways to edit the same content, then the
       // site-wide settings. /admin/website is Live pages.
       key: 'website',

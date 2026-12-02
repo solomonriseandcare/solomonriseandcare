@@ -229,9 +229,9 @@ describe('the source registry (later phases add sections without editing Approva
   });
 });
 
-// Needs review (DECISIONS §49): the same queue at its new address, grouped by the
+// Needs review (DECISIONS §50): the same queue at its new address, grouped by the
 // action needed, with the CRM's unanswered inquiries as the one "reply needed" kind.
-describe('Needs review (DECISIONS §49)', () => {
+describe('Needs review (DECISIONS §50)', () => {
 
   async function inquiryRecord(name, daysAgo) {
     const [{ id: recordId }] = await db('crm_records')

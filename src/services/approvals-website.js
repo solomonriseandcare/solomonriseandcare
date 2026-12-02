@@ -52,7 +52,7 @@ const ACCENT_KEY = 'global.brand.accent';
 // with `record` have an address that names a record (a pillar, the first published
 // project or business), resolved from the database in editorPages().
 //
-// Each entry also says what KIND of content it is (DECISIONS §49), so the Website
+// Each entry also says what KIND of content it is (DECISIONS §50), so the Website
 // screens can list real pages apart from everything else:
 //   page      a live public page with its own address (the site's menus link to it,
 //             or other pages do)
@@ -68,7 +68,7 @@ const ACCENT_KEY = 'global.brand.accent';
 // are edited. Both carry the capability that opens them, so a screen only links to
 // them for people who may follow the link.
 const PROJECTS_SOURCE = { href: '/admin/projects', label: 'Projects', capability: 'projects.view' };
-const PAGE_ORDER = [
+export const PAGE_ORDER = [
   { name: 'Home', path: '/', kind: 'page', about: 'The map tour’s stops, their pins and cards come from the map editor.', source: { href: '/admin/map?from=website', label: 'Home page map', capability: 'website.view' } },
   {
     name: 'Everywhere',
@@ -89,13 +89,20 @@ const PAGE_ORDER = [
   },
   { record: 'pillars', kind: 'page', about: 'One page per area of work. Its project cards come from published projects.' },
   { name: 'Our work (all three pages)', record: 'firstPillar', kind: 'template', about: 'Words shared by the three Our work pages. Each page’s own words are in its own row above.' },
-  { name: 'Our businesses', path: '/our-businesses', kind: 'page', about: 'The list of businesses comes from published business profiles.', source: PROJECTS_SOURCE },
   {
-    name: 'Business pages (also the cards on Our businesses)',
+    name: 'Business pages',
     record: 'business',
     kind: 'template',
-    about: 'The words on every business page (/our-businesses/…) and card. Each business’s name, text and photo are edited with its project, under Business.',
+    about: 'The words on every business page (/our-businesses/…). Each business’s name, text and photo are edited with its project, under Business.',
     source: PROJECTS_SOURCE,
+  },
+  // The list at /our-businesses redirects to Our impact for now (302: it may come back
+  // when SRCA's businesses open), so it is not a live page; its words stay declared
+  // and editable for that day, listed under Other content rather than hidden.
+  {
+    name: 'Our businesses',
+    kind: 'other',
+    about: 'The list of businesses at /our-businesses. That address sends visitors to Our impact for now, so these words are not shown; they are kept for when the list returns.',
   },
   { name: 'Accountability', path: '/about/accountability', kind: 'page', about: 'Reports and documents are added in Documents.', source: { href: '/admin/website/documents', label: 'Documents', capability: 'website.view' } },
   { name: 'Contact', path: '/contact', kind: 'page' },
@@ -103,7 +110,7 @@ const PAGE_ORDER = [
     name: 'Message form (used on many pages)',
     path: '/contact',
     kind: 'shared',
-    about: 'The inquiry form on Contact, Get involved, Donate, the University project board and project pages, and its messages.',
+    about: 'The inquiry form on Contact, Get involved and Donate, and its messages.',
   },
   { name: 'Get involved', path: '/get-involved', kind: 'page' },
   { name: 'Donate', path: '/get-involved/donate', kind: 'page', about: 'The projects a donor can choose are the ones featured on the home page map.', source: { href: '/admin/map?from=website', label: 'Home page map', capability: 'website.view' } },
@@ -130,8 +137,7 @@ const PAGE_ORDER = [
   { name: 'Staff sign-in', kind: 'shared', about: 'The staff sign-in, sign-in code and invitation screens (/login).' },
 ];
 
-/** Plain names for the kinds, in the order the Website screen lists them. */
-// The four groups the Website editor lists (DECISIONS §50, from §49's kinds): live
+// The four groups the Website editor lists (DECISIONS §51, from §50's kinds): live
 // pages, shared content, data-driven content (words around pages and cards made from
 // records) and, outside this map because nothing in it is editable, retired pages.
 export const CONTENT_KINDS = Object.freeze({
@@ -281,7 +287,7 @@ export async function destinationPages() {
 }
 
 // ---------------------------------------------------------------------------------
-// Does the editor's page list match the site? (DECISIONS §49)
+// Does the editor's page list match the site? (DECISIONS §50)
 
 /**
  * Checks the editor's live pages against the public routes and the site's menus, so a
@@ -312,7 +318,7 @@ export async function siteCheck() {
 }
 
 // ---------------------------------------------------------------------------------
-// Retired content (DECISIONS §49)
+// Retired content (DECISIONS §50)
 
 /**
  * Website text no page uses any more: rows of content_blocks whose key the registry no

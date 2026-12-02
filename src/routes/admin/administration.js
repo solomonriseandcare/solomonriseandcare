@@ -1,4 +1,4 @@
-// Admin → Administration (DECISIONS §49): an overview of the screens that run the
+// Admin → Administration (DECISIONS §50): an overview of the screens that run the
 // system rather than SRCA's work: Team and Settings, then the advanced tools (Data and
 // Activity history) that are for rare fixes and checks. Every card is shown only to
 // people who may open its screen, and each screen keeps its own address and guard; this

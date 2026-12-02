@@ -200,7 +200,17 @@ function apply(st) {
   // Port: once faded out, the hero's lines leave the tab order and the reading order too.
   his.forEach(h => { const o = 1 - clamp(it * 2.4); h.style.opacity = o; h.style.visibility = o > 0 ? "" : "hidden"; });
  }
- cue.style.opacity = 1 - clamp(it * 5);
+ // The scroll hint stays through the whole tour (user request, 2026-12-01) and fades
+ // only as the closing card appears. On phones each project card is a bottom sheet, so
+ // the hint sits just above whichever card is showing rather than behind it.
+ cue.style.opacity = 1 - clamp(st.outro || 0);
+ let cueBottom = "";
+ if (W <= 760) {
+  let top = Infinity;
+  for (const c of cards) if (c.vis) top = Math.min(top, c.el.getBoundingClientRect().top);
+  if (top < Infinity) cueBottom = `${Math.max(26, Math.round(stage.getBoundingClientRect().bottom - top + 10))}px`;
+ }
+ if (cue.style.bottom !== cueBottom) cue.style.bottom = cueBottom;
  veil.style.opacity = st.seg.type === "intro" ? 1 - eo(it) : st.outro * .5;
  outro.style.visibility = st.outro > .01 ? "visible" : "hidden"; outro.style.opacity = st.outro;
  outro.style.transform = `translate(-50%,${((1 - st.outro) * 18).toFixed(1)}px)`;

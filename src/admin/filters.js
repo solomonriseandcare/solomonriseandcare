@@ -1,4 +1,4 @@
-// Active filters as removable chips (DECISIONS §50): the list screens' compact
+// Active filters as removable chips (DECISIONS §51): the list screens' compact
 // toolbars show each filter that is on as "Status: Active ✕", whose link is the same
 // list without that one filter, plus one "Clear all filters" link. Built here, not in
 // the views, so each screen states its own filter names once and the hrefs come from

@@ -265,7 +265,7 @@ function wireMenu() {
   });
 }
 
-// The contextual menu (DECISIONS §50). Desktop: "Hide menu" folds the column to a
+// The contextual menu (DECISIONS §51). Desktop: "Hide menu" folds the column to a
 // strip and "Show … menu" brings it back; the choice is remembered on this computer,
 // for people who prefer the room for wide tables. Tablets and phones: one button
 // above the page opens and closes the list. Which button shows is admin.css's job
@@ -353,7 +353,7 @@ function wireScrollableTables() {
   }
 }
 
-// List toolbars on phones (DECISIONS §50): search stays in view and the other filters
+// List toolbars on phones (DECISIONS §51): search stays in view and the other filters
 // fold behind a "Filters" button, so the list itself is on the first screen. The fold
 // opens by itself while a filter other than the search is on. CSS applies the fold only
 // at phone widths; without JavaScript every filter is always shown.

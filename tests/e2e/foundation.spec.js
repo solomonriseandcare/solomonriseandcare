@@ -20,7 +20,6 @@ const PUBLIC_PAGES = [
   '/our-work/education',
   '/our-work/basic-needs',
   '/our-work/job-creation',
-  '/our-businesses',
   '/contact',
   '/get-involved',
   '/get-involved/donate',
@@ -153,7 +152,7 @@ test.describe('menus on a desktop (§6.1)', () => {
     await page.goto('/about');
     const gi = page.locator('[aria-controls="site-menu-get-involved"]');
     await gi.click();
-    await expect(page.locator('#site-menu-get-involved a[href="/get-involved/donate"]')).toBeVisible();
+    await expect(page.locator('#site-menu-get-involved a[href="/get-involved/universities"]')).toBeVisible();
     await expect(gi).toHaveAttribute('aria-expanded', 'true');
 
     // A clicked menu stays put when the pointer wanders off (only hover menus close).
@@ -255,7 +254,7 @@ test.describe('the owner signs in for the first time (§9.11, §15)', () => {
     expect(ring.style).toBe('solid');
     expect(ring.color).toBe(ring.lagoon);
 
-    // The seven top bar areas (DECISIONS §49, §50) each open inside the shell, and so
+    // The seven top bar areas (DECISIONS §50, §51) each open inside the shell, and so
     // does every screen their contextual menus offer (the map editor is a full-window page).
     const areas = await page.locator('[data-admin-area]').evaluateAll((links) => links.map((a) => a.getAttribute('href')));
     expect(areas.length).toBe(7);

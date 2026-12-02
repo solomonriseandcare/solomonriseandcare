@@ -1,4 +1,4 @@
-// The Website editor's structure (DECISIONS §49, §50): its list of live pages must match
+// The Website editor's structure (DECISIONS §50, §51): its list of live pages must match
 // the pages the site serves and the links in the site's menus; shared content and
 // data-driven content (pages made from records) each have their own screen, apart from
 // live pages; text from removed pages is kept, with its history, in Retired pages
@@ -31,7 +31,7 @@ before(async () => {
   admin = { id: a.id, get: (url) => request.get(url).set('Cookie', a.cookie) };
 });
 
-// The four list screens (DECISIONS §50); Retired pages is read-only.
+// The four list screens (DECISIONS §51); Retired pages is read-only.
 const SCREENS = ['/admin/website', '/admin/website/shared', '/admin/website/data-driven', '/admin/website/retired'];
 
 describe('the editor’s pages match the site', () => {
@@ -92,7 +92,7 @@ describe('live pages, shared content and data-driven content are listed apart', 
     const shared = namesIn('shared');
     for (const n of ['Everywhere', 'Message form (used on many pages)', 'Figures from field data (used on many pages)', 'Emails', 'Error pages', 'Staff sign-in']) assert.ok(shared.includes(n), n);
     const templates = namesIn('template');
-    for (const n of ['Project pages', 'Project cards', 'Business pages (also the cards on Our businesses)', 'Our work (all three pages)']) assert.ok(templates.includes(n), n);
+    for (const n of ['Project pages', 'Project cards', 'Business pages', 'Our work (all three pages)']) assert.ok(templates.includes(n), n);
     // Nothing the registry declares is dropped: every editor page is in one of the tables.
     const all = new Set([...pages, ...shared, ...templates, ...namesIn('other')]);
     for (const p of await editorPages()) assert.ok(all.has(p.name), p.name);
@@ -161,7 +161,7 @@ describe('retired content', () => {
   });
 });
 
-describe('publish controls follow the drafts, the role and the setting (DECISIONS §50)', () => {
+describe('publish controls follow the drafts, the role and the setting (DECISIONS §51)', () => {
   const KEY = 'accessibility.draft_notice';
   const state = (html) => {
     const doc = parse(html);

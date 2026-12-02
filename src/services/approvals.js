@@ -21,7 +21,7 @@
 //               pins 30, stories 40, university 50)
 //   need        'reply' (someone outside SRCA is waiting for an answer) or 'decide'
 //               (an approve / send back / score / publish decision); default 'decide'.
-//               Needs review groups sections by it (DECISIONS §49).
+//               Needs review groups sections by it (DECISIONS §50).
 //   typeLabel   what one item is, singular ("Field entry"); default: the label
 //   nextAction  the plain-language button on each row ("Review entry"); default "Review"
 //   count()     → number of items waiting
@@ -81,7 +81,7 @@ export const NEEDS = Object.freeze({
 });
 
 /**
- * One wording for an item's state, whatever section it is in (DECISIONS §49). Each
+ * One wording for an item's state, whatever section it is in (DECISIONS §50). Each
  * section's own extra badges (example, two versions, reviews so far) stay beside it.
  */
 export const STATES = Object.freeze({

@@ -22,7 +22,7 @@ export const SOURCE = 'SR&C program data, November 2026 (deck “Solomon Rise & 
 
 /** Change notes and labels this loader writes, so a later run recognises its own work. */
 const NOTE_END = 'loaded from SRCA’s materials (command line, SRCA projects)';
-export const CHANGE_NOTE = `SRCA’s programmes and figures, ${NOTE_END}`;
+export const CHANGE_NOTE = `SRCA’s programs and figures, ${NOTE_END}`;
 export const isLoaderNote = (note) => typeof note === 'string' && note.endsWith(NOTE_END);
 export const CLIENT_APP_VERSION = 'srca-program-data';
 
@@ -43,9 +43,9 @@ export const METRICS = Object.freeze([
     order: 1, // position on Our impact's results table
     label: 'People served',
     definitionText:
-      'People SRCA’s programmes directly serve: children and youth whose school fees SRCA pays, people living in homes with an SRCA WASH station, and widows and single mothers receiving SRCA food support. Figures come from SRCA’s own programme records.',
+      'People SRCA’s programs directly serve: children and youth whose school fees SRCA pays, people living in homes with an SRCA WASH station, and widows and single mothers receiving SRCA food support. Figures come from SRCA’s own program records.',
     dedupeRuleText:
-      'Each programme counts a person once. Someone helped by two programmes, such as a child in school whose family also has a WASH station, may be counted in both.',
+      'Each program counts a person once. Someone helped by two programs, such as a child in school whose family also has a WASH station, may be counted in both.',
   },
   {
     key: 'employees',
@@ -61,7 +61,7 @@ export const METRICS = Object.freeze([
     approve: true,
     order: 2, // position on Our impact's results table
     settings: { unit: 'stations', valueType: 'integer', aggregation: 'sum', period: 'all_time', pillarKey: 'basic_needs' },
-    definitionText: 'Water, sanitation and hygiene stations SRCA has finished at a family’s home: a water tank, toilet, shower and sink.',
+    definitionText: 'Water, sanitation and hygiene stations SRCA has finished at a family’s home: a water tank, toilet, shower, and sink.',
     dedupeRuleText: 'Each station is counted once, when it is finished.',
   },
   {
@@ -118,19 +118,19 @@ export const PROJECTS = Object.freeze([
     focus: 'edu',
     tags: ['education'],
     province: HONIARA,
-    area: 'Honiara and Guadalcanal',
+    area: 'Honiara, Guadalcanal',
     lat: -9.43,
     lon: 159.95,
     status: 'active',
     startDate: '2025-06-01', // best guess: SRCA was established in 2025
     summary:
-      'In the Solomon Islands families pay school fees, and without help many children simply can’t attend. SRCA pays school fees from nursery through Form 7, the local equivalent of kindergarten to Year 12, and provides uniforms, books and supplies for families with no income. Students are also mentored to encourage their success at school.',
+      'In the Solomon Islands families pay school fees, and without help many children simply can’t attend. SRCA pays school fees from nursery through Form 7, the local equivalent of kindergarten to Year 12, and provides uniforms, books, and supplies for families with no income. Students are also mentored to encourage their success at school.',
     goals:
       'Keep every sponsored child in school through Form 7, expand sponsorships to more families, and support access to higher education and vocational training where possible.',
     entryType: 'people_served',
     figures: [{ metric: 'people_served', value: 977, what: 'children and youth in school this year through SRCA school fees' }],
     photo: '08-classroom.jpg',
-    pin: { title: 'School fees', text: 'SRCA pays school fees from nursery to Form 7, with uniforms, books and supplies, so children can stay in school.', art: 'solar', order: 1 },
+    pin: { title: 'School fees', text: 'SRCA pays school fees from nursery to Form 7, with uniforms, books, and supplies, so children can stay in school.', art: 'solar', order: 1 },
   },
   {
     slug: 'wash-stations',
@@ -139,13 +139,13 @@ export const PROJECTS = Object.freeze([
     focus: 'water',
     tags: ['basic-needs'],
     province: HONIARA,
-    area: 'Honiara and Guadalcanal',
+    area: 'Honiara, Guadalcanal',
     lat: -9.44,
     lon: 160.02,
     status: 'active',
     startDate: '2025-06-01', // best guess
     summary:
-      'A WASH station gives a family a water tank, toilet, shower and sink at their own home, for safe drinking water and better hygiene. SRCA’s local crews build each one, so this work also creates jobs.',
+      'A WASH station gives a family a water tank, toilet, shower, and sink at their own home, for safe drinking water and better hygiene. SRCA’s local crews build each one, so this work also creates jobs.',
     goals: 'Build more WASH stations, especially in rural communities, and promote hygiene and sanitation to prevent disease.',
     entryType: 'people_served',
     figures: [
@@ -153,7 +153,7 @@ export const PROJECTS = Object.freeze([
       { metric: 'people_served', value: 450, what: 'people served with safe water and sanitation (450+)' },
     ],
     photo: '28-wash-station.jpg',
-    pin: { title: 'WASH stations', text: 'A water tank, toilet, shower and sink at a family’s own home, built by SRCA’s local crews.', art: 'tank', order: 2 },
+    pin: { title: 'WASH stations', text: 'A water tank, toilet, shower, and sink at a family’s own home, built by SRCA’s local crews.', art: 'tank', order: 2 },
   },
   {
     slug: 'safe-homes',
@@ -162,13 +162,13 @@ export const PROJECTS = Object.freeze([
     focus: 'shelter',
     tags: ['basic-needs'],
     province: HONIARA,
-    area: 'Honiara and Guadalcanal',
+    area: 'Honiara, Guadalcanal',
     lat: -9.42,
     lon: 159.9,
     status: 'active',
     startDate: '2025-06-01', // best guess
     summary:
-      'SRCA fixes and rebuilds homes for widows, the elderly and single parents, and reinforces them against cyclones and other disasters, so families live in safe, clean and dignified homes.',
+      'SRCA fixes and rebuilds homes for widows, the elderly, and single parents, and reinforces them against cyclones and other disasters, so families live in safe, clean, and dignified homes.',
     goals: 'Repair the homes of the most vulnerable families first, and make every repaired home stronger against the next cyclone.',
     entryType: null,
     figures: [],
@@ -182,13 +182,13 @@ export const PROJECTS = Object.freeze([
     focus: 'shelter', // the deck lists food support under "Clean water & shelter"
     tags: ['basic-needs'],
     province: HONIARA,
-    area: 'Honiara and Guadalcanal',
+    area: 'Honiara, Guadalcanal',
     lat: -9.43,
     lon: 159.98,
     status: 'active',
     startDate: '2025-06-01', // best guess
     summary: 'Widows and single mothers who have no way to earn a living and no family to help receive regular food support from SRCA.',
-    goals: 'Make sure no family in the programme goes without food, and help those who can toward work and self-reliance.',
+    goals: 'Make sure no family in the program goes without food, and help those who can toward work and self-reliance.',
     entryType: 'people_served',
     figures: [{ metric: 'people_served', value: 65, what: 'widows and single mothers receiving food support' }],
     photo: null,
@@ -221,7 +221,7 @@ export const PROJECTS = Object.freeze([
     focus: 'jobs',
     tags: ['job-creation'],
     province: HONIARA,
-    area: 'Honiara and Guadalcanal',
+    area: 'Honiara, Guadalcanal',
     lat: -9.43,
     lon: 159.94,
     status: 'completed',
@@ -267,7 +267,7 @@ export const PROJECTS = Object.freeze([
     status: 'planned',
     startDate: '2027-02-01', // best guess
     summary:
-      'A six-month pilot raising chickens, pigs and crops to sell in local markets. Demand for poultry is high: one supplier imports all the day-old chicks.',
+      'A six-month pilot raising chickens, pigs, and crops to sell in local markets. Demand for poultry is high: one supplier imports all the day-old chicks.',
     goals: 'Learn whether an SRCA-owned farm can sell steadily at local markets, and create farm jobs.',
     entryType: null,
     figures: [],
@@ -288,8 +288,7 @@ export const BLOCKS = Object.freeze([
   {
     key: 'accountability.money.body',
     value:
-      p('SRCA’s funds go to its programmes: school fees, uniforms, books and supplies for children; WASH stations and home repairs for families; food support for widows and single mothers; and the wages of the local crews who do the building work.') +
-      p('SRCA keeps cash-based accounts and reports to its donors every month on how the money was spent.'),
+      p('SRCA’s funds go to its programs: school fees, uniforms, books, and supplies for children; WASH stations and home repairs for families; food support for widows and single mothers; and the wages of the local crews who do the building work.'),
   },
   {
     key: 'contact.people.empty',
@@ -297,12 +296,11 @@ export const BLOCKS = Object.freeze([
   },
   {
     key: 'our_work.jobs.goals.body',
-    value:
-      p('SRCA’s model is a job first, then a business. Our goals:') +
-      ul([
-        'Keep growing the local crews who build WASH stations and repair homes.',
-        'Run two six-month pilots of businesses SRCA owns: a café and shave ice shop, and a farm raising chickens, pigs and crops for local markets.',
-        'Help people who have learned to work move on to running a business of their own.',
-      ]),
+    // The same kind of list as the other areas' goals: one full sentence each.
+    value: ul([
+      'Grow the local crews who build WASH stations and repair homes: a job first, then a business.',
+      'Run two six-month pilots of businesses SRCA owns, a café and shave ice shop and a farm.',
+      'Help people who have learned to work move on to running a business of their own.',
+    ]),
   },
 ]);

@@ -42,6 +42,7 @@ export const blocks = [
   },
 
   heading({ key: 'contact.details.heading', page: PAGE, section: 'Contact details', text: 'Contact details' }),
+  { key: 'contact.details.email_label', page: PAGE, section: 'Contact details', label: 'Label above the email address', type: 'text', default: 'Email', maxLength: 40, required: true },
   // Formatted text so one block can hold an office address, a postal address, phone
   // numbers and opening hours, as paragraphs or a list. Starts with SRCA's two phone
   // numbers (team, 2026-12-01), as tel: links so a phone can dial them.
@@ -51,7 +52,8 @@ export const blocks = [
     section: 'Contact details',
     label: 'Office address and phone numbers',
     type: 'rich_text',
-    default: '<p>Phone:</p><ul><li><a href="tel:+6777566868">+677-756-6868</a></li><li><a href="tel:+6777150132">+677-715-0132</a></li></ul>',
+    // One "Label. Details." item per line, like every such list on the site.
+    default: '<ul><li><strong>Phone</strong> <a href="tel:+6777566868">+677 756 6868</a> or <a href="tel:+6777150132">+677 715 0132</a></li></ul>',
     maxLength: 6000,
     help: 'For example, the office and postal addresses and phone numbers. The email address is set once, in the footer.',
   },

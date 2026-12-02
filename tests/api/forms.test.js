@@ -152,7 +152,7 @@ describe('the form on the page (§6.3)', () => {
     assert.deepEqual(radios.map((r) => r.getAttribute('value')), ['donor', 'funder', 'business', 'university', 'nonprofit', 'volunteer_mentor']);
     assert.ok(form.querySelector('#inq-type-donor').hasAttribute('checked'), 'the page preset is chosen');
     const summary = form.querySelector('.inquiry-type__summary').text.replace(/\s+/g, ' ').trim();
-    assert.match(summary, /^I'm getting in touch as: Donor · Change$/);
+    assert.match(summary, /^I'm getting in touch as: Individual donor · Change$/);
 
     for (const name of ['name', 'email', 'phone', 'organization', 'role', 'university', 'program', 'message']) {
       assert.ok(form.querySelector(`[name=${name}]`), `${name} field`);
@@ -331,6 +331,34 @@ describe('sending the form (§6.3, §9.4)', () => {
     // The flash shows once on the next page (§6.3 "friendly, editable success message").
     const next = await v.a.get('/get-involved/universities').expect(200);
     assert.match(next.text, /Thank you\. Your message has been sent/);
+  });
+
+  test('Contact sends a plain message: filed as "Other", and nothing about money, areas or organization is kept', async () => {
+    const email = uniqueEmail('contact');
+    // Everything the other modes ask is posted too, as a crafted post could; Contact keeps none of it.
+    const { res } = await send({ form_mode: 'contact', type: 'funder', email, source_page: '/contact', project: project.published.slug });
+    assert.equal(res.status, 303);
+    assert.equal(res.headers.location, '/contact');
+    const [inquiry] = await inquiriesFor(email);
+    assert.ok(inquiry, 'stored');
+    const type = await db('inquiry_types').where({ id: inquiry.inquiry_type_id }).first('key');
+    assert.equal(type.key, 'other');
+    assert.equal(inquiry.giving_range_id, null);
+    assert.equal(inquiry.organization_and_role, null);
+    assert.equal(inquiry.newsletter_opt_in, false);
+    assert.equal(inquiry.project_id, null);
+    assert.equal(inquiry.country_code, 'US');
+    assert.equal(await db('inquiry_pillars').where({ inquiry_id: inquiry.id }).count('* as n').first().then((r) => Number(r.n)), 0);
+    assert.equal(await db('inquiry_support_types').where({ inquiry_id: inquiry.id }).count('* as n').first().then((r) => Number(r.n)), 0);
+    const record = await db('crm_records').where({ id: inquiry.record_id }).first();
+    assert.equal(record.relationship_type, 'other');
+    assert.equal(record.record_kind, 'individual');
+
+    // Only name, email, country, message and consent are needed.
+    const minimal = uniqueEmail('contact-min');
+    const ok = await send({ form_mode: 'contact', type: '', email: minimal, phone: '', organization: '', role: '', state: '', country: 'SB', pillars: [], support: [], giving_range: '', newsletter: '', source_page: '/contact' });
+    assert.equal(ok.res.headers.location, '/contact');
+    assert.equal((await inquiriesFor(minimal)).length, 1);
   });
 
   test('the auto-reply goes to the visitor and the notification to staff, with minimal data (§13, §15)', async () => {

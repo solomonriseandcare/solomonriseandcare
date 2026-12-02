@@ -2,9 +2,9 @@
 
 The staff admin's navigation has been reorganised twice on 2026-12-01:
 
-- **DECISIONS §49**: fourteen sidebar entries became seven sections, each with a row of
+- **DECISIONS §50**: fourteen sidebar entries became seven sections, each with a row of
   links (a "section menu") at the top of its screens.
-- **DECISIONS §50** (this layout): the seven sections moved into a **top bar**, and each
+- **DECISIONS §51** (this layout): the seven sections moved into a **top bar**, and each
   section's screens moved into a **contextual menu** beside the page (a column on the
   left on desktops; a "*Area* menu" list above the page on tablets and phones). The
   Website editor was revamped into Live pages, Shared content, Data-driven content and
@@ -75,7 +75,7 @@ area marks the nearest entry: `/admin/projects/12/plan` is "All projects",
 
 ## Every old address and where it is reached now
 
-| Before §49 (sidebar) | After §49 (section → menu) | Now, §50 (top bar → contextual menu) | Address (unchanged) |
+| Before §50 (sidebar) | After §50 (section → menu) | Now, §51 (top bar → contextual menu) | Address (unchanged) |
 |---|---|---|---|
 | Home | Home | **Home** | `/admin` |
 | Approvals | Needs review | **Needs review** (the old address opens the same screen, same guard) | `/admin/approvals` → same screen as `/admin/review` |
@@ -97,23 +97,23 @@ area marks the nearest entry: `/admin/projects/12/plan` is "All projects",
 | (More website settings) Navigation & footer | Website menu | **Website** → Site-wide → Navigation & footer | `/admin/website/navigation` |
 | (More website settings) Brand | Website menu | **Website** → Site-wide → Brand | `/admin/website/brand` |
 | (More website settings) Emails | Website menu | **Website** → Site-wide → Emails | `/admin/website/emails` |
-| — | Website → Retired content (new in §49) | **Website** → Content → Retired pages | `/admin/website/retired` |
+| — | Website → Retired content (new in §50) | **Website** → Content → Retired pages | `/admin/website/retired` |
 | University board | University board (its own two links) | **University board** → Applications / Open problems | `/admin/board`, `/admin/board/problems` |
 | Team | Administration → Team | **Administration** → Team | `/admin/team` |
 | Settings | Administration → Settings | **Administration** → Settings | `/admin/settings` |
 | Data | Administration → Advanced tools → Data | **Administration** → Advanced tools → Data | `/admin/data` |
 | Activity history (placeholder) | Administration → Advanced tools → Activity history (built) | **Administration** → Advanced tools → Activity history | `/admin/activity` |
-| — | Administration overview (new in §49) | **Administration** → Overview | `/admin/administration` |
+| — | Administration overview (new in §50) | **Administration** → Overview | `/admin/administration` |
 | (user menu) Your account | user menu | user menu | `/admin/account` |
 | (sidebar foot) Admin guide | sidebar foot and user menu | user menu, and the "?" tip on every screen | `/admin/guide` |
 
-New addresses in §50: `/admin/projects/plans`, `/admin/projects/progress`,
+New addresses in §51: `/admin/projects/plans`, `/admin/projects/progress`,
 `/admin/website/shared`, `/admin/website/data-driven` (all read-only, GET only, behind the
 same capability as their area).
 
 ## Screens inside each area (reached from the screen above them)
 
-Unchanged by §50 apart from where the area's menu sits. Permissions are unchanged;
+Unchanged by §51 apart from where the area's menu sits. Permissions are unchanged;
 "view" means viewers can open it read-only.
 
 ### Needs review
@@ -176,9 +176,9 @@ found no mismatch.
 
 | Screen | Entries |
 |---|---|
-| **Live pages** (`/admin/website`) | Home `/`, About `/about`, Our impact `/about/impact`, Our work – Education, Basic human needs, Job creation `/our-work/…`, Our businesses `/our-businesses`, Accountability `/about/accountability`, Contact `/contact`, Get involved `/get-involved`, Donate `/get-involved/donate`, University project board `/get-involved/universities` (also its application form and applicants' private page), Privacy policy `/privacy`, Accessibility `/accessibility` |
-| **Shared content** (`/admin/website/shared`) | Menu and footer (on every page), Figures from field data (used on many pages), Message form (used on many pages), Emails, Error pages, Staff sign-in; then the site-wide screens Navigation & footer, Emails, Brand, Documents, Photos & files. Content of a kind the registry doesn't name ("Other content") would be listed here, never hidden; there is none today. |
-| **Data-driven content** (`/admin/website/data-driven`) | Words around pages and cards made from records: Our work (all three pages), Business pages (also the cards on Our businesses), Project cards, Project pages. Then the parts of live pages that come from records and where to edit them: Home → Home page map; About → CRM (partners); Our impact and Figures → Numbers we count; Our businesses → Projects (business profiles); Accountability → Documents; Donate → Home page map (featured projects); University project board → University board |
+| **Live pages** (`/admin/website`) | Home `/`, About `/about`, Our impact `/about/impact`, Our work – Education, Basic human needs, Job creation `/our-work/…`, Accountability `/about/accountability`, Contact `/contact`, Get involved `/get-involved`, Donate `/get-involved/donate`, University project board `/get-involved/universities` (also its application form and applicants' private page), Privacy policy `/privacy`, Accessibility `/accessibility` |
+| **Shared content** (`/admin/website/shared`) | Menu and footer (on every page), Figures from field data (used on many pages), Message form (used on many pages), Emails, Error pages, Staff sign-in; then the site-wide screens Navigation & footer, Emails, Brand, Documents, Photos & files. Under **Other content**: Our businesses, the list at `/our-businesses`, which sends visitors to Our impact for now (DECISIONS §49); its words are kept and editable for when the list returns. Any other content of a kind the registry doesn't name would be listed here too, never hidden. |
+| **Data-driven content** (`/admin/website/data-driven`) | Words around pages and cards made from records: Our work (all three pages), Business pages (`/our-businesses/…`), Project cards, Project pages. Then the parts of live pages that come from records and where to edit them: Home → Home page map; About → CRM (partners); Our impact and Figures → Numbers we count; Accountability → Documents; Donate → Home page map (featured projects); University project board → University board |
 | **Retired pages** (`/admin/website/retired`) | CMS text whose key no page declares any more, read-only, with every version. None in a freshly built database; the local development database checked on 2026-12-01 holds 8 such texts from Home and Our impact, all listed there. Nothing is deleted. |
 
 ## Publish controls
