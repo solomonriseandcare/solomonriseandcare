@@ -1,6 +1,6 @@
-// House rule 6 of the final polish: scripts/db-reset.mjs and scripts/db-init.mjs refuse
-// to change srca_redesign_dev (a database holding real content) unless --i-mean-it is
-// given. Every run here points at a closed port (127.0.0.1:9), so even a broken guard
+// House rule 6 of the final polish: scripts/db-reset.mjs, scripts/db-init.mjs and
+// scripts/db-migrate.mjs refuse to change srca_redesign_dev (a database holding real
+// content) unless --i-mean-it is given. Every run here points at a closed port (127.0.0.1:9), so even a broken guard
 // could not reach a database: the test proves the refusal comes first, by its message.
 
 import { describe, test } from 'node:test';
@@ -39,6 +39,17 @@ describe('srca_redesign_dev is protected (house rule 6)', () => {
   test('another database name is not refused by the guard', () => {
     const res = run('scripts/db-reset.mjs', [], { DB_NAME: 'srca_fp_guard_check' });
     assert.doesNotMatch(res.stderr, /holds real content/);
+  });
+
+  test('db:migrate refuses it (and --check still reads)', () => {
+    const res = run('scripts/db-migrate.mjs', [], { DB_NAME: 'srca_redesign_dev' });
+    assert.equal(res.status, 1, res.stderr || res.stdout);
+    assert.match(res.stderr, /Refusing to migrate "srca_redesign_dev": it holds real content/);
+    assert.match(res.stderr, /--i-mean-it/);
+    const check = run('scripts/db-migrate.mjs', ['--check'], { DB_NAME: 'srca_redesign_dev' });
+    assert.doesNotMatch(check.stderr, /holds real content/);
+    const meant = run('scripts/db-migrate.mjs', ['--i-mean-it'], { DB_NAME: 'srca_redesign_dev' });
+    assert.doesNotMatch(meant.stderr, /holds real content/);
   });
 
   test('db-init refuses every writing mode on it, and --check still reads', () => {

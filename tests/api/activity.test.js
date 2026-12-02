@@ -85,13 +85,21 @@ function expressionAt(src, i) {
  * arms of a ternary (`action: spam ? 'crm.inquiry_spam' : 'crm.inquiry_not_spam'`),
  * and every template literal there.
  */
+/** Block comments and whole-line // comments, blanked (string contents such as URLs stay). */
+function stripComments(src) {
+  return src.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')).replace(/^[ \t]*\/\/.*$/gm, '');
+}
+
 function scan(key) {
   const literals = new Map();
   const templates = [];
   const pattern = new RegExp(`\\b${key}\\s*(?::|=(?![=>]))\\s*`, 'g');
   for (const dir of ['src', 'scripts']) {
     for (const file of sourceFiles(path.join(ROOT_DIR, dir))) {
-      const src = readFileSync(file, 'utf8');
+      // Comments are not code: a JSDoc example such as `?action=crm.*` would otherwise
+      // open a "template literal" that swallows the rest of the file (found at the
+      // final-polish foundation merge, where it hid activity-labels.js's PLANNED_ACTIONS).
+      const src = stripComments(readFileSync(file, 'utf8'));
       const rel = path.relative(ROOT_DIR, file);
       for (const m of src.matchAll(pattern)) {
         const expr = expressionAt(src, m.index + m[0].length);
@@ -156,7 +164,7 @@ describe('(a) every audit action and item kind has a plain label', () => {
     const { actions } = writtenActions();
     for (const a of Object.keys(labels.ACTION_LABELS)) {
       assert.ok(labels.areaOfAction(a), `${a} has no area`);
-      assert.ok(actions.has(a) || labels.HISTORIC_ACTIONS.has(a) || BEFORE_REDESIGN.includes(a), `${a} is labelled but never written: write it, or list it in HISTORIC_ACTIONS`);
+      assert.ok(actions.has(a) || labels.HISTORIC_ACTIONS.has(a) || labels.PLANNED_ACTIONS.has(a) || BEFORE_REDESIGN.includes(a), `${a} is labelled but never written: write it, or list it in HISTORIC_ACTIONS (or PLANNED_ACTIONS until its lane lands)`);
     }
   });
 

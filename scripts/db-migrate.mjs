@@ -12,6 +12,7 @@
 //
 //   npm run db:migrate              apply what is pending
 //   npm run db:migrate -- --check   list applied and pending files, change nothing
+//   npm run db:migrate -- --i-mean-it   needed to change srca_redesign_dev (house rule 6)
 
 import { spawnSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
@@ -26,6 +27,14 @@ const checkOnly = process.argv.includes('--check');
 
 if (NODE_ENV === 'production') {
   console.error('Refusing to run with NODE_ENV=production. Production migrations go through the db-init bundle (infra/DB_INIT.md).');
+  process.exit(1);
+}
+// Databases holding someone's real content (final polish house rule 6, as db-reset and
+// db-init): applying a migration is a real change, so it is refused unless the person
+// running it says so on purpose. --check only reads.
+const PROTECTED_DATABASES = new Set(['srca_redesign_dev']);
+if (PROTECTED_DATABASES.has(DB_NAME) && !checkOnly && !process.argv.includes('--i-mean-it')) {
+  console.error(`Refusing to migrate "${DB_NAME}": it holds real content. Use your own database (DB_NAME=srca_yourname), or add --i-mean-it if you really mean to change this one.`);
   process.exit(1);
 }
 if (!DB_ADMIN_URL) {

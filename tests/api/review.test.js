@@ -390,14 +390,22 @@ describe('nobody approves their own entry (§4 note 2, §21.1 #4)', () => {
     assert.match(await flashOf(adminInField), /You sent this entry yourself/);
   });
 
-  test('the service answers 403 own_entry, and the database refuses it too', async () => {
+  // Final polish R20 (Julian, Round 2: admins only): the database's CHECK became the
+  // trigger field_reports_self_approval_admin_only, which lets an admin approve their own
+  // entry and still refuses everyone else. The service's own refusal is the projects
+  // lane's to change (R20); until then it still answers own_entry.
+  test('the service answers 403 own_entry; the database refuses a non-admin and allows an admin (R20)', async () => {
     const { approveEntry } = await import('../../src/services/reports.js');
     const entry = await postEntry(adminInField, school.id);
     await assert.rejects(approveEntry(entry.id, {}, { user: { id: adminInField.id, roles: ['admin', 'field'] } }), (err) => err.status === 403 && err.code === 'own_entry');
+    const own = await postEntry(worker, school.id);
     await assert.rejects(
-      db('field_reports').where({ id: entry.id }).update({ status: 'approved', reviewed_by: adminInField.id, reviewed_at: db.fn.now() }),
-      /field_reports_no_self_approval/,
+      db('field_reports').where({ id: own.id }).update({ status: 'approved', reviewed_by: worker.id, reviewed_at: db.fn.now() }),
+      (err) => err.code === '23514' && err.constraint === 'field_reports_self_approval_admin_only',
     );
+    assert.equal((await reportRow(own.id)).status, 'pending_review');
+    await db('field_reports').where({ id: entry.id }).update({ status: 'approved', reviewed_by: adminInField.id, reviewed_at: db.fn.now() });
+    assert.equal((await reportRow(entry.id)).status, 'approved');
   });
 });
 

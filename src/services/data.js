@@ -151,8 +151,18 @@ function notFound(t) {
   return new HttpError(404, 'not_found', `That ${t.one} was not found. It may have been deleted.`);
 }
 
+/**
+ * Rows a listed table never shows (tables.js `hiddenRows`; settings: retired keys,
+ * final polish LE C.1 #20): left out of lists, counts and pickers, and not found when
+ * opened, changed or deleted by key.
+ */
+function hideRows(qb, t) {
+  if (t.hiddenRows) qb.whereNotIn(t.hiddenRows.column, t.hiddenRows.values);
+  return qb;
+}
+
 async function fetchRow(t, key, conn = db) {
-  return (await conn(t.name).where(key).first(selectList(t))) ?? null;
+  return (await hideRows(conn(t.name).where(key), t).first(selectList(t))) ?? null;
 }
 
 // ---------------------------------------------------------------------------------
@@ -423,7 +433,14 @@ const CONSTRAINT_MESSAGES = {
   checkins_skip_fields_only_when_skipped: ['skipped_reason', 'A reason only goes with a skipped check-in.'],
   checkins_skip_needs_reason: ['skipped_reason', 'A skipped check-in needs a reason.'],
   field_reports_gps_matches_status: ['gps_status', 'Latitude and longitude are needed exactly when the location was recorded.'],
+  // The CHECK the final-polish migration replaced (kept so an old message still reads),
+  // and the trigger that replaced it (R20: only an admin approves an entry they sent).
   field_reports_no_self_approval: ['_form', 'Nobody can approve their own field entry.'],
+  field_reports_self_approval_admin_only: ['_form', 'Only an admin can approve an entry they sent themselves.'],
+  projects_draft_not_published: ['is_published', 'A draft can’t be on the website. Add the project first.'],
+  projects_deleted_not_published: ['is_published', 'A project in Recently deleted can’t be on the website. Restore it first.'],
+  public_documents_description_check: ['description', 'Use 1 to 300 characters, or leave it empty.'],
+  public_documents_period_year_check: ['period_year', 'Use a year between 1900 and 2100.'],
   field_reports_about_name_only_stories: ['about_name', 'Only a story entry says who it is about.'],
   field_reports_needs_changes_has_comment: ['_form', 'An entry sent back needs a reason the field worker can read.'],
   field_help_messages_answered_together: ['answered_at', 'An answered message needs the time it was answered, and a new one has none.'],
@@ -662,8 +679,10 @@ function jsonValues(t, row) {
 export async function listTables() {
   const visible = TABLES.filter((t) => allows(t, 'list'));
   // One round trip for every count: 60-odd small tables, read on one admin page.
-  const sql = visible.map(() => 'select ?::text as name, count(*)::int as n from ??').join(' union all ');
-  const bindings = visible.flatMap((t) => [t.name, t.name]);
+  const sql = visible
+    .map((t) => `select ?::text as name, count(*)::int as n from ??${t.hiddenRows ? ` where ?? not in (${t.hiddenRows.values.map(() => '?').join(', ')})` : ''}`)
+    .join(' union all ');
+  const bindings = visible.flatMap((t) => [t.name, t.name, ...(t.hiddenRows ? [t.hiddenRows.column, ...t.hiddenRows.values] : [])]);
   const { rows } = await db.raw(sql, bindings);
   const counts = new Map(rows.map((r) => [r.name, r.n]));
   return GROUPS.map((g) => ({
@@ -729,7 +748,7 @@ export async function listRows(name, query = {}) {
   const t = tableFor(name, 'list');
   const p = listQuerySchema.parse(query ?? {});
   const time = await timeContext();
-  const base = db(t.name);
+  const base = hideRows(db(t.name), t);
   applySearch(base, t, p.q);
   const filters = applyFilters(base, t, query);
   const [{ n: total }] = await base.clone().count({ n: '*' });
@@ -782,7 +801,7 @@ function listColumns(t) {
 export async function pickOptions(name, q, { limit = PICK_LIMIT } = {}) {
   const t = tableFor(name, 'list');
   const time = await timeContext();
-  const qb = db(t.name);
+  const qb = hideRows(db(t.name), t);
   applySearch(qb, t, typeof q === 'string' ? q.trim().slice(0, 100) : '');
   const keyCol = t.key[0];
   const rows = await qb.select(selectList(t)).orderBy(t.key.map((k) => ({ column: k, order: 'desc' }))).limit(limit);
