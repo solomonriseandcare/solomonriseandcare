@@ -139,9 +139,8 @@ describe('the top bar shows only what the roles allow (§4, §9.1)', () => {
     // A screen marks the section it belongs to: Field entries is in Projects, Photos &
     // files in Website, Team in Administration, the old Approvals address in Needs review.
     for (const [path, section] of [
-      ['/admin/entries', 'projects'],
+      ['/admin/projects/review', 'projects'],
       ['/admin/media', 'website'],
-      ['/admin/consent', 'people'],
       ['/admin/team', 'administration'],
       ['/admin/activity', 'administration'],
       ['/admin/approvals', 'review'],
@@ -434,10 +433,9 @@ describe('every screen stays reachable (DECISIONS §59, §60)', () => {
     ]) {
       assert.ok(editorSite.includes(h), h);
     }
-    // People holds the CRM and consent records; viewers may not open consent (§4), so
-    // they have one screen there and no menu.
+    // People holds the CRM only now (People & consent went, brief 2.3.6): one screen, no menu.
     assert.deepEqual(menuHrefs((await people.viewer.get('/admin/crm').expect(200)).text), []);
-    assert.deepEqual(menuHrefs((await people.editor.get('/admin/crm').expect(200)).text), ['/admin/crm', '/admin/consent']);
+    assert.deepEqual(menuHrefs((await people.editor.get('/admin/crm').expect(200)).text), []);
     // The screen open now is marked in its section menu.
     const tags = await people.viewer.get('/admin/projects/tags').expect(200);
     assert.match(tags.text, /class="context-nav__link" href="\/admin\/projects\/tags" aria-current="page"/);

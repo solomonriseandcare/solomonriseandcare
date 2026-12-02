@@ -14,15 +14,17 @@
 .rev-filters__status { display: flex; flex-wrap: wrap; gap: 0.5rem; border: 0; margin: 0; padding: 0; }
 .rev-filters__project { display: grid; gap: 0.25rem; min-width: 14rem; }
 .rev-filters__label { font-weight: 700; }
-.rev-chip { position: relative; display: inline-flex; }
-.rev-chip__input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+/* A radio drawn as a chip: the input lies invisibly inside its label, so the label's
+   :focus-within ring shows keyboard focus (the contrast test's model). */
+.rev-chip { position: relative; display: inline-flex; border-radius: 999px; }
+.rev-chip:focus-within { outline: 3px solid var(--deep, #041e26); outline-offset: 2px; }
+.rev-chip__input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .rev-chip__label {
   display: inline-flex; align-items: center; min-height: max(44px, 2.75rem); padding: 0 1rem;
   border: 1px solid var(--line, #d3e0dd); border-radius: 999px; background: var(--white, #fff);
   color: var(--ink, #0b2f38); font-weight: 700; cursor: pointer;
 }
 .rev-chip__input:checked + .rev-chip__label { background: var(--deep, #041e26); border-color: var(--deep, #041e26); color: #fff; }
-.rev-chip__input:focus-visible + .rev-chip__label { outline: 3px solid var(--deep, #041e26); outline-offset: 2px; }
 .rev-count { margin: 0 0 0.5rem; color: var(--muted, #557079); }
 .rev-empty { padding: 1.5rem; border: 1px dashed var(--line, #d3e0dd); border-radius: var(--r, 14px); background: var(--white, #fff); }
 .rev-list { display: grid; gap: 0.75rem; }
@@ -63,16 +65,21 @@
 /* Two-choice segmented radios (prototype .seg): native radios, 44 px labels */
 .rev-seg { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 0.5rem; margin: 0; padding: 0; border: 0; }
 .rev-seg__legend { float: left; padding: 0; font-weight: 700; font-size: 0.9375rem; }
-.rev-seg__opts { display: inline-flex; border: 1px solid var(--input-border, #c6d6d2); border-radius: 8px; overflow: hidden; }
-.rev-seg__input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.rev-seg__label {
+.rev-seg__opts { display: inline-flex; border: 1px solid var(--input-border, #c6d6d2); border-radius: 8px; }
+/* Each choice: the radio lies invisibly over its label (the label's :focus-within ring
+   shows keyboard focus), the text beside it takes the checked colours. */
+.rev-seg__label { position: relative; display: inline-flex; }
+.rev-seg__label:first-child .rev-seg__text { border-radius: 7px 0 0 7px; }
+.rev-seg__label:last-child .rev-seg__text { border-radius: 0 7px 7px 0; }
+.rev-seg__label + .rev-seg__label { border-left: 1px solid var(--input-border, #c6d6d2); }
+.rev-seg__label:focus-within { outline: 3px solid var(--deep, #041e26); outline-offset: 2px; z-index: 1; }
+.rev-seg__input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.rev-seg__text {
   display: inline-flex; align-items: center; justify-content: center; min-width: 3.25rem; min-height: max(44px, 2.75rem);
   padding: 0 0.75rem; background: var(--white, #fff); color: var(--ink, #0b2f38); font-weight: 700; cursor: pointer;
 }
-.rev-seg__label + .rev-seg__input + .rev-seg__label { border-left: 1px solid var(--input-border, #c6d6d2); }
-.rev-seg__input:checked + .rev-seg__label { background: var(--deep, #041e26); color: #fff; }
-.rev-seg__input:focus-visible + .rev-seg__label { outline: 3px solid var(--deep, #041e26); outline-offset: -3px; box-shadow: inset 0 0 0 5px #fff; }
-.rev-seg__input:disabled + .rev-seg__label { cursor: not-allowed; color: var(--muted, #557079); background: var(--paper, #fbfcfa); text-decoration: line-through; }
+.rev-seg__input:checked + .rev-seg__text { background: var(--deep, #041e26); color: #fff; }
+.rev-seg__input:disabled + .rev-seg__text { cursor: not-allowed; color: var(--muted, #557079); background: var(--paper, #fbfcfa); text-decoration: line-through; }
 
 .rev-consent { display: grid; gap: 0.25rem; }
 .rev-consent__label { font-weight: 700; font-size: 0.9375rem; }

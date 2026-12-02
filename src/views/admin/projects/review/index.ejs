@@ -15,10 +15,7 @@
   <fieldset class="rev-filters__status">
     <legend class="visually-hidden">Show</legend>
     <% for (const s of statuses) { %>
-    <span class="rev-chip">
-      <input class="rev-chip__input" type="radio" id="rev-status-<%= s.key %>" name="status" value="<%= s.key %>"<%= filters.status === s.key ? ' checked' : '' %>>
-      <label class="rev-chip__label" for="rev-status-<%= s.key %>"><%= s.label %></label>
-    </span>
+    <label class="rev-chip"><input class="rev-chip__input" type="radio" name="status" value="<%= s.key %>"<%= filters.status === s.key ? ' checked' : '' %>><span class="rev-chip__label"><%= s.label %></span></label>
     <% } %>
   </fieldset>
   <div class="rev-filters__project">

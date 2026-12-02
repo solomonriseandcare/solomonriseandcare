@@ -19,20 +19,16 @@
     <fieldset class="rev-seg" data-website>
       <legend class="rev-seg__legend">Website</legend>
       <span class="rev-seg__opts">
-        <input class="rev-seg__input" type="radio" id="<%= base %>-web-ok" name="website-<%= pid %>" value="ok"<%= ph.website === 'ok' ? ' checked' : '' %><%= ph.keepInternal ? ' disabled' : '' %>>
-        <label class="rev-seg__label" for="<%= base %>-web-ok">OK</label>
-        <input class="rev-seg__input" type="radio" id="<%= base %>-web-no" name="website-<%= pid %>" value="no"<%= ph.website === 'no' ? ' checked' : '' %>>
-        <label class="rev-seg__label" for="<%= base %>-web-no">No</label>
+        <label class="rev-seg__label"><input class="rev-seg__input" type="radio" id="<%= base %>-web-ok" name="website-<%= pid %>" value="ok"<%= ph.website === 'ok' ? ' checked' : '' %><%= ph.keepInternal ? ' disabled' : '' %>><span class="rev-seg__text">OK</span></label>
+        <label class="rev-seg__label"><input class="rev-seg__input" type="radio" id="<%= base %>-web-no" name="website-<%= pid %>" value="no"<%= ph.website === 'no' ? ' checked' : '' %>><span class="rev-seg__text">No</span></label>
       </span>
     </fieldset>
     <% if (ph.keepInternal) { %><p class="rev-photo__help">The field worker asked to keep this photo internal.</p><% } %>
     <fieldset class="rev-seg" data-people>
       <legend class="rev-seg__legend">People shown</legend>
       <span class="rev-seg__opts">
-        <input class="rev-seg__input" type="radio" id="<%= base %>-ppl-no" name="people-<%= pid %>" value="no"<%= ph.people === 'none' ? ' checked' : '' %>>
-        <label class="rev-seg__label" for="<%= base %>-ppl-no">No</label>
-        <input class="rev-seg__input" type="radio" id="<%= base %>-ppl-yes" name="people-<%= pid %>" value="yes"<%= ph.people === 'yes' ? ' checked' : '' %>>
-        <label class="rev-seg__label" for="<%= base %>-ppl-yes">Yes</label>
+        <label class="rev-seg__label"><input class="rev-seg__input" type="radio" id="<%= base %>-ppl-no" name="people-<%= pid %>" value="no"<%= ph.people === 'none' ? ' checked' : '' %>><span class="rev-seg__text">No</span></label>
+        <label class="rev-seg__label"><input class="rev-seg__input" type="radio" id="<%= base %>-ppl-yes" name="people-<%= pid %>" value="yes"<%= ph.people === 'yes' ? ' checked' : '' %>><span class="rev-seg__text">Yes</span></label>
       </span>
     </fieldset>
     <% if (ph.consents.length) { %>

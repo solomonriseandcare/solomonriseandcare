@@ -88,7 +88,9 @@ export const ADMIN_AREAS = Object.freeze(
       label: 'People & consent',
       href: '/admin/consent',
       capability: 'consent.manage',
-      section: 'people',
+      // No list any more (brief 2.3.6): a consent's own page is reached from review
+      // cards, story rows and entries, so it is in no menu.
+      section: null,
       guide: 'recording-a-consent-withdrawal',
       soon: 'See who agreed to appear in photos and stories, add consent from a paper form, and record when someone withdraws it.',
     },
@@ -104,7 +106,9 @@ export const ADMIN_AREAS = Object.freeze(
     {
       key: 'entries',
       label: 'Field entries',
-      href: '/admin/entries',
+      // The list is Projects → To review now (brief 2.13); an entry's page stays.
+      href: '/admin/projects/review',
+      aliases: ['/admin/entries'],
       capability: 'entries.view',
       section: 'projects',
       guide: 'approving-a-field-entry',
@@ -243,7 +247,8 @@ export const ADMIN_SECTIONS = Object.freeze(
       label: 'People',
       menu: [
         { label: 'CRM records', href: '/admin/crm', capability: 'crm.view' },
-        { label: 'Photo and story consent', href: '/admin/consent', capability: 'consent.manage' },
+        // People & consent went (brief 2.3.6): consents are recorded on review cards and
+        // in Projects → Stories; a consent's own page (/admin/consent/:id) stays.
       ],
     },
     {
