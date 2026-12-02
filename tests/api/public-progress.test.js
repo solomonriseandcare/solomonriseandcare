@@ -324,9 +324,19 @@ describe('a project without a goal', () => {
 
 describe('words and markup', () => {
   test('every word is a CMS block with its tokens filled; each Our impact card has one progress block with its own id', async () => {
+    // One project of each kind, so the check holds whichever tests ran before it.
+    const goal = await makeProject();
+    const metric = await makeMetric({ label: 'Desks built' });
+    await setGoal(goal.id, metric.id, 30, '2027-03-01');
+    await entry({ projectId: (await makeProject()).id, status: 'approved' });
+    await makeProject({ status: 'completed' });
+    await makeProject({ status: 'planned' });
     const doc = await get('/about/impact');
     const cards = doc.querySelectorAll('.impact-card');
-    assert.ok(cards.length >= 5);
+    assert.ok(cards.length >= 4);
+    for (const kind of ['progress_goal', 'progress_goal_by', 'progress_ongoing', 'status.completed', 'progress_none', 'last_update']) {
+      assert.ok(doc.querySelector(`.impact-card .progress [data-cms-key="project_card.${kind}"]`), `Our impact shows project_card.${kind}`);
+    }
     const ids = new Set();
     for (const card of cards) {
       const blocks = card.querySelectorAll('.progress');
@@ -351,12 +361,30 @@ describe('words and markup', () => {
 
   test('cards hidden by Our impact’s tag filter keep their progress', async () => {
     const project = await makeProject();
+    await makeProject(); // untagged, so the filter hides it
     const tag = await db('project_tags').whereNull('retired_at').orderBy('id').first('id', 'slug');
     await db('project_tag_links').insert({ project_id: project.id, tag_id: tag.id }).onConflict(['project_id', 'tag_id']).ignore();
     const doc = await get(`/about/impact?tag=${tag.slug}`);
     const hidden = doc.querySelectorAll('.impact-card[hidden]');
     assert.ok(hidden.length > 0, 'the filter hides some cards');
     for (const card of hidden) assert.ok(card.querySelector('.progress'));
+  });
+
+  test('an indicator name with markup is printed as text, for visitors and in the editor', async () => {
+    const project = await makeProject();
+    const metric = await makeMetric({ label: 'Wells <img src=x id=goal-xss> dug' });
+    await setGoal(project.id, metric.id, 9);
+    const { cookie } = await signedInCookie(['admin']);
+    for (const [who, path, c] of [
+      ['visitor', `/projects/${project.slug}`, null],
+      ['editor', `/projects/${project.slug}?edit=1`, cookie],
+    ]) {
+      const r = request.get(path);
+      if (c) r.set('Cookie', c);
+      const res = await r.expect(200);
+      assert.equal(parse(res.text).querySelector('#goal-xss'), null, `${who}: no element from the label`);
+      assert.ok(res.text.includes('&lt;img src=x id=goal-xss&gt;'), `${who}: the label is escaped`);
+    }
   });
 
   test('the website editor (?edit=1) marks the progress words as editable blocks', async () => {
