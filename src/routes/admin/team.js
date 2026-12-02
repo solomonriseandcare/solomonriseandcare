@@ -22,7 +22,7 @@ import { z } from 'zod';
 import db from '../../db.js';
 import { requireCan, requireRecentMfa } from '../../middleware/auth.js';
 import { HttpError } from '../../middleware/errors.js';
-import { ROLES } from '../../middleware/roles.js';
+import { ROLES, can } from '../../middleware/roles.js';
 import { sendEmail } from '../../services/email.js';
 import { getSetting } from '../../services/settings.js';
 import { countNewHelpMessages, getHelpMessage, listHelpMessages, replyToHelpMessage, setHelpStatus } from '../../services/field-help.js';
@@ -32,6 +32,7 @@ import {
   createInvite,
   getUser,
   getUserByEmail,
+  mfaRequired,
   normalizeEmail,
   resetMfa,
   setUserRoles,
@@ -114,6 +115,29 @@ async function emailInvite(req, invite, { email, roleKeys }) {
 // Per-person actions. Each has a confirmation page (GET) and the change (POST).
 // `applies` decides both whether the list offers it and whether its address works.
 
+/**
+ * How this person signs in again after Sign out all devices, in words that fit their
+ * account: a field account that needs no sign-in code (require_mfa_for_field off and no
+ * code app set up, DECISIONS §44) comes back with its password alone; everyone else with the
+ * password and a sign-in code. Only people who may use the field app (field staff and
+ * admins) can have posts waiting on a phone. `u.signInNeedsCode` is filled in by the
+ * confirmation page (mfaRequired); the Team panel only reads the button.
+ */
+function signOutLines(u) {
+  const needsCode = u.signInNeedsCode ?? true;
+  const later = u.status === 'disabled' ? ', once the account is reactivated' : '';
+  const again = needsCode
+    ? `signing in again with their password and a sign-in code${later}`
+    : `signing in again on that phone with their password alone${later} (this account doesn't use a sign-in code)`;
+  if (!can({ roles: u.roles ?? [] }, 'field.use')) {
+    return ['Use this when a phone or computer is lost or stolen. Everywhere they are signed in ends straight away.', `They can come back by ${again}.`];
+  }
+  return [
+    'Use this when a phone or computer is lost or stolen. Everywhere they are signed in ends straight away, and a lost phone can no longer send posts or download anything new.',
+    `Posts saved on a field phone but not yet sent stay on that phone. They can only be sent after ${again}.`,
+  ];
+}
+
 const ACTIONS = {
   'sign-out': {
     mfa: false,
@@ -121,10 +145,7 @@ const ACTIONS = {
     confirm: (u) => ({
       title: 'Sign out all devices',
       heading: `Sign ${u.name} out on all devices?`,
-      lines: [
-        'Use this when a phone or computer is lost or stolen. Everywhere they are signed in ends straight away, and a lost phone can no longer send posts or download anything new.',
-        'Posts saved on a field phone but not yet sent stay on that phone. They can only be sent after signing in again with the password and sign-in code.',
-      ],
+      lines: signOutLines(u),
       button: 'Sign out all devices',
       danger: true,
     }),
@@ -620,9 +641,11 @@ for (const [name, act] of Object.entries(ACTIONS)) {
     const help = await helpFor(req, user);
     const back = help ? `/admin/team/help?message=${help.id}#message` : `/admin/team?person=${user.id}#person`;
     if (!act.applies(user, invite)) return res.redirect(303, back);
+    // The words may depend on how this person signs in (Sign out all devices).
+    const who = { ...user, signInNeedsCode: await mfaRequired(user) };
     return res.renderPage(
       'admin/team/confirm',
-      { ...act.confirm(user, invite), action: `/admin/team/${user.id}/${name}`, fields: help ? { help: help.id } : {}, cancelHref: back },
+      { ...act.confirm(who, invite), action: `/admin/team/${user.id}/${name}`, fields: help ? { help: help.id } : {}, cancelHref: back },
       { layout: 'admin' },
     );
   });

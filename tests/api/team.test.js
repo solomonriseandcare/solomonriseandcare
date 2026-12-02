@@ -387,6 +387,27 @@ describe('lost phone, disable, reset MFA', () => {
     assert.equal(row.actor_user_id, admin.user.id);
   });
 
+  test('Sign out all devices says how each kind of account comes back', async () => {
+    const lines = async (id) => {
+      const res = await admin.a.get(`/admin/team/${id}/sign-out`).expect(200);
+      return [...res.text.matchAll(/<p>([^<]+)<\/p>/g)].map((m) => m[1]).join(' ');
+    };
+    // A field account without a code app (require_mfa_for_field is off): the password alone.
+    const { user: noCode } = await person(['field'], { mfa: false });
+    const plain = await lines(noCode.id);
+    assert.match(plain, /Posts saved on a field phone but not yet sent stay on that phone/);
+    assert.match(plain, /signing in again on that phone with their password alone/);
+    assert.doesNotMatch(plain, /and a sign-in code/);
+    // A field account that set up a code app keeps being asked for it.
+    const { user: withCode } = await person(['field']);
+    assert.match(await lines(withCode.id), /after signing in again with their password and a sign-in code\./);
+    // Staff who can't use the field app have no posts on a phone.
+    const { user: editor } = await person(['editor']);
+    const staff = await lines(editor.id);
+    assert.doesNotMatch(staff, /field phone|send posts/);
+    assert.match(staff, /They can come back by signing in again with their password and a sign-in code\./);
+  });
+
   test('Deactivate signs them out and stops sign-in; Reactivate lets them back', async () => {
     const { user, a } = await person(['editor']);
     await confirm(admin.a, `/admin/team/${user.id}/disable`);
