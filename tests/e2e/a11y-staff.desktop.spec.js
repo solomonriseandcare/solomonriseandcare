@@ -100,7 +100,7 @@ test.describe('every admin screen, as each kind of staff account (§4)', () => {
     // withdrawn and the withdrawal screen is checked.
     const { problems, visited } = await walkAs(page, 'admin', testInfo, { first: ['/admin/projects/stories'] });
     // The walk reaches the screens §16 calls the main ones, not just the top bar.
-    for (const kind of ['/admin/crm/:id', '/admin/projects/:id/plan', '/admin/projects/:id/plan/rules/new', '/admin/consent/:id/withdraw', '/admin/board/applications/:id', '/admin/team/invite', '/admin/settings', '/admin/account', '/admin/account/recovery-codes']) {
+    for (const kind of ['/admin/crm/:id', '/admin/projects/:id', '/admin/projects/review', '/admin/projects/tags', '/admin/consent/:id/withdraw', '/admin/board/applications/:id', '/admin/team/invite', '/admin/settings', '/admin/account', '/admin/account/recovery-codes']) {
       const re = new RegExp(`^${kind.replace(/:id/g, '[^/]+')}$`);
       expect(visited.some((p) => re.test(p)), `the walk reached ${kind}`).toBe(true);
     }
@@ -124,7 +124,7 @@ test.describe('every admin screen, as each kind of staff account (§4)', () => {
 });
 
 test.describe('admin states a walk by links does not reach', () => {
-  test('the visual editor with its side panel on a text block and an image block, a list, and the map with a pin selected', async ({ page }, testInfo) => {
+  test('the visual editor with its side panel on a text block and an image block, a list, and a project page with + Add team member open', async ({ page }, testInfo) => {
     test.setTimeout(2 * 60_000);
     const log = scanLog(testInfo);
     const problems = [];
@@ -150,12 +150,12 @@ test.describe('admin states a walk by links does not reach', () => {
     await expect(listEditor.locator('[data-item-down]').first()).toBeAttached();
     problems.push(...(await checkScreen(page, log, 'All text & images, a list open')));
 
-    await page.goto('/admin/map');
-    const first = page.locator('#alist [data-edit]').first();
-    await expect(first).toBeVisible();
-    await first.click();
-    await expect(page.locator('#aform')).toBeVisible();
-    problems.push(...(await checkScreen(page, log, 'Map with a pin selected')));
+    // Map & featured projects went (brief 2.13): a project's page has the satellite
+    // picker and the "+ Add team member" list instead.
+    await page.goto(`/admin/projects/${testUser('field').projectIds[0]}`);
+    await page.locator('[data-team-picker] > summary').click();
+    await expect(page.locator('[data-team-picker]')).toHaveAttribute('open', '');
+    problems.push(...(await checkScreen(page, log, 'A project page, + Add team member open')));
 
     await log.report();
     expect(problems).toEqual([]);
@@ -277,7 +277,7 @@ test.describe('admin states a walk by links does not reach', () => {
       ['/admin/projects/consents/new', '/admin/projects/consents'],
       ['/admin/team/invite', '/admin/team/invite', (form) => form.locator('[data-roles] input[type="checkbox"]').first().check()],
       ['/admin/board/problems/new', '/admin/board/problems'],
-      [`/admin/projects/${projectId}/plan/rules/new`, `/admin/projects/${projectId}/plan/rules`],
+      [`/admin/projects/${projectId}`, `/admin/projects/${projectId}`],
       ['/admin/data/project_tags/new', '/admin/data/project_tags'],
     ];
     for (const [path, action, prepare] of forms) {
@@ -290,7 +290,10 @@ test.describe('admin states a walk by links does not reach', () => {
         for (const el of f.querySelectorAll('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]), textarea')) el.value = el.type === 'email' ? 'not an address' : '';
       });
       const answered = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === action);
-      await form.locator('button[type="submit"]').first().click();
+      // The project page's Save sits in a bar outside its form (form="project-form").
+      const formId = await form.getAttribute('id');
+      const submit = formId ? page.locator(`button[type="submit"][form="${formId}"]`).or(form.locator('button[type="submit"]')) : form.locator('button[type="submit"]');
+      await submit.first().click();
       expect((await answered).status(), `${path} is sent back`).toBe(422);
       await page.waitForLoadState();
       await expect(page.locator('main [aria-invalid="true"]').first(), `${path} marks a field`).toBeVisible();
