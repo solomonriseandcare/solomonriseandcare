@@ -296,7 +296,7 @@ University student teams apply on the website (Get involved → Universities) to
 
 1. Under **Decision**, choose **Approve** or **Decline** and write a **Note for the team** (needed when you decline), then **Record the decision and email the team**. A decision is made once. The team's lead contact is emailed a new link to their private page, where they read your note; their earlier link stops working.
 2. For an approved team, **Add a milestone**: what they will deliver, the day it is due and the amount in US dollars. 14 days before a milestone is due, it changes to **Report due** and the team is emailed.
-3. **Project** links the team to an existing project, or **Add a new project for this team**, so its check-ins and the public Project board follow the work. **Show on the public site** lists the team and its milestone progress among the funded teams (ask them first; amounts, contact details and reviews are never shown).
+3. **Project** links the team to an existing project, or **Add a new project for this team**, so its check-ins and the project's public page follow the work. **Show on the public site** lists the team and its milestone progress among the funded teams (ask them first; amounts, contact details and reviews are never shown).
 
 **Progress reports and releasing funds (admins)**
 

@@ -318,7 +318,7 @@
 
 <section class="admin-section panel" aria-labelledby="project-title" id="project">
   <h2 id="project-title">Project</h2>
-  <p>Link the team to a project so its check-ins and the public Project board track the work.</p>
+  <p>Link the team to a project so its check-ins and the project’s public page track the work.</p>
   <% if (app.projectId) { %>
   <p data-linked-project>Linked to <a href="/admin/projects/<%= app.projectId %>"><%= app.projectName %></a><% if (app.projectIsExample) { %> <span class="badge badge--example">Example</span><% } %>.</p>
   <% } else { %>

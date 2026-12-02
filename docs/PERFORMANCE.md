@@ -21,6 +21,13 @@ both FCP and LCP.
 
 ## Summary (1 December 2026)
 
+These figures were measured on phase 9 before main's site changes of 2026-12-01 were
+merged into it (DECISIONS §45 to §49). Since then five of the measured pages are gone
+(the three Donate paths, Nonprofits and the Project board), `/our-businesses` redirects
+to Our impact, and About, Our impact, Contact, Get involved, Donate and Home changed.
+`tests/api/budgets.test.js` (bytes, images and caching on every page) passes on the
+merged site; the times have not been measured again ("Still open").
+
 - **Every public page meets both budgets, measured locally.** The heading and
   introduction are visible in 4.34–4.68 s over HTTP/2 (at least 320 ms to spare) and
   4.37–4.73 s over HTTP/1.1. Before phase 9 they took 4.39–5.03 s over HTTP/2 and
@@ -91,7 +98,9 @@ Median of 3 runs; the times are "main content visible" as defined above, which i
 FCP on every page (the largest paint is either text that paints with it, or the banner
 photo). "Before" is the same setup on commit `ab41d67`. "Transferred" is everything the
 page fetched until the network had been quiet for a second, fonts and the banner photo
-included (on Home also Lenis, loaded after `load`).
+included (on Home also Lenis, loaded after `load`). These are phase 9's pages, measured
+before main's site changes were merged: the three Donate paths, Nonprofits, the Project
+board and the Our businesses list are no longer pages (Summary).
 
 | Page | Before, HTTP/2 | After, HTTP/2 | After, HTTP/1.1 | LCP after, HTTP/2 (element) | Transferred after | 1 MB | 5 s |
 |---|---:|---:|---:|---|---:|:-:|:-:|
@@ -331,6 +340,10 @@ the modules `tour.js` imports. Totals it printed on 2026-12-01: 109.0 kB (`/logi
 
 ## Still open
 
+- **The merged site has not been measured.** Run `node scripts/perf-all.mjs` (through
+  `scripts/h2-front.mjs`, on a quiet machine) on the merged tree and replace "Every
+  page" with its figures; it finds today's pages itself (`PUBLIC_PAGE_PATHS`, the Our
+  work pages, a project, a business through its project, an application form).
 - **The deployed site has not been measured with these changes.** The preview ran
   commit `ab41d67` when it was measured, and GitHub main (still without phase 9) since.
   Once phase 9 is deployed, run `BASE=https://<preview host>
@@ -338,8 +351,9 @@ the modules `tour.js` imports. Totals it printed on 2026-12-01: 109.0 kB (`/logi
   preview read 0.25–0.47 s above the local HTTP/2 figures, page by page (Method), so
   the slowest pages (Home and the inquiry-form pages, 4.59–4.68 s locally) may still
   read just over 5 s there when measured from this machine.
-- **The pages with the inquiry form are the slowest** (Contact, the three donor pages,
-  Universities, Nonprofits): their HTML is the largest (9–10 kB compressed) and
+- **The pages with the inquiry form were the slowest** (Contact, the three donor pages,
+  Universities, Nonprofits, as measured; today the form is on Contact, Get involved and
+  Donate only, DECISIONS §45 and §49): their HTML is the largest (9–10 kB compressed) and
   `forms.js` (3.2 kB) is fetched beside the CSS and runs before the first paint. With
   `forms.js` blocked, Universities' first paint went from 4.63–4.80 s to 4.56–4.58 s
   (three runs each, HTTP/2). Loading it after the first paint, as `boot.js` does for

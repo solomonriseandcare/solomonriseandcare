@@ -3480,3 +3480,27 @@ for example before a bullet line that starts with "-".
   session cookie is not Secure and HSTS is off.
 - **Background Sync with the app closed is still not covered:** Chromium refuses it in
   the test's permission set. It needs the real-phone demo (§21.3).
+
+## 58. Phase 9 merged with main's site changes (2026-12-01)
+
+Main's site changes (§43 to §49) and phase 9 (§50 to §57) were built side by side and
+merged on 2026-12-01. Main's choices decide what the site does and says; phase 9's
+checks were adapted to them:
+
+- **The keyboard walk starts at Donate too,** as the axe crawl does, because nothing
+  links to it any more (§49). Checklist item 7's second disclosure is Donate's "Change"
+  for the kind of inquiry, the Donate paths' questions having gone with them (§45).
+- **§21.3 step 8 ("Donate → Individuals") is shown from Get involved:** the visitor
+  picks "Individual donor" in the drop-down (`crm.desktop.spec.js`), since the Donate
+  paths are gone and Donate left the menu.
+- **The skip link keeps its lagoon ring on the sign-in screens,** whose background is
+  now the deep brand colour (§49); the ink ring phase 9 gave the bare layout's skip link
+  (§52) stays for any bare page without the sign-in card, which keeps the light
+  background.
+- **`entry.baseline`** (the projects loader's starting figures, §47) is labelled in
+  Activity history, in the Field entries area. Deleting an application on the Data
+  screen also keeps its kind (§45), as the portal's own entry does.
+- **The performance times in `docs/PERFORMANCE.md` are phase 9's,** measured before the
+  merge; the byte, image and caching budgets (`tests/api/budgets.test.js`) are checked
+  on the merged site, which finds a business page through its project now that the Our
+  businesses list redirects. The WebP copies of the five removed banners were deleted.
