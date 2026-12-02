@@ -291,8 +291,10 @@ describe('(b) admins see everything; editors only website changes; viewers nothi
       assert.doesNotMatch(res.text, /data-activity-id=/, url);
       assert.doesNotMatch(res.text, /Gone Person|Fixing a typo/, url);
     }
-    const to = (await people.viewer.get('/admin').expect(302)).headers.location;
-    const home = await people.viewer.get(to).expect(200);
+    // Where /admin takes a viewer (the Dashboard, or a landing screen) has no link to it.
+    const first = await people.viewer.get('/admin');
+    const home = first.status === 302 ? await people.viewer.get(first.headers.location).expect(200) : first;
+    assert.equal(home.status, 200);
     assert.doesNotMatch(home.text, /href="\/admin\/activity"/, 'viewer has no menu link');
 
     await audit(reqAs(people.admin.id), { action: 'content.publish', entityType: 'content_block', entityId: 999999, before: { versionId: 1, textValue: 'Old words' }, after: { versionId: 2, textValue: 'New words' } });

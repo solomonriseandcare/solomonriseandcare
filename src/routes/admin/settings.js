@@ -38,7 +38,6 @@ import {
   remainingRecoveryCodes,
   updateUserDetails,
 } from '../../services/users.js';
-import oldAddresses from '../../admin/redirects/settings.js';
 
 const router = Router();
 const canUse = requireCan('admin.home');
@@ -352,12 +351,16 @@ router.post('/settings/organization', canManage, async (req, res) => {
 });
 
 // ---------------------------------------------------------------------------------
-// Old addresses (301). The admin's central redirect table (src/admin/redirects.js)
-// serves src/admin/redirects/settings.js once it is in the tree; until then they are
-// answered here, from the same rows.
+// Old addresses (301). The admin shell's redirect table (src/admin/redirects.js with
+// src/admin/redirects/settings.js, MASTER_PLAN §3.2) answers them; in a tree without
+// that table they are answered here, so a bookmark never breaks.
 if (!existsSync(new URL('../../admin/redirects.js', import.meta.url))) {
-  for (const row of oldAddresses) {
-    router.get(row.from.replace(/^\/admin/, ''), canUse, (req, res) => res.redirect(301, row.to));
+  for (const [from, to] of [
+    ['/account', '/admin/settings'],
+    ['/account/recovery-codes', '/admin/settings/account/recovery-codes'],
+    ['/account/sign-out-everywhere', '/admin/settings'],
+  ]) {
+    router.get(from, canUse, (req, res) => res.redirect(301, to));
   }
 }
 

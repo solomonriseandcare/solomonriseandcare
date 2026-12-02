@@ -41,7 +41,6 @@ import {
   updateUserDetails,
   withdrawInvite,
 } from '../../services/users.js';
-import oldAddresses from '../../admin/redirects/team.js';
 
 const router = Router();
 const canManage = requireCan('team.manage');
@@ -642,13 +641,11 @@ for (const [name, act] of Object.entries(ACTIONS)) {
   });
 }
 
-// Old addresses (301). The admin's central redirect table (src/admin/redirects.js)
-// serves src/admin/redirects/team.js once it is in the tree; until then they are
-// answered here, from the same rows.
+// Old addresses (301). The admin shell's redirect table (src/admin/redirects.js with
+// src/admin/redirects/team.js, MASTER_PLAN §3.2) answers them; in a tree without that
+// table they are answered here, so a bookmark never breaks.
 if (!existsSync(new URL('../../admin/redirects.js', import.meta.url))) {
-  for (const row of oldAddresses) {
-    router.get(row.from.replace(/^\/admin/, ''), canManage, (req, res) => res.redirect(301, row.to));
-  }
+  router.get('/team/invite', canManage, (req, res) => res.redirect(301, '/admin/team#invite'));
 }
 
 export default router;

@@ -52,7 +52,7 @@ describe('who can open Settings', () => {
     for (const [from, to] of [
       ['/admin/account', '/admin/settings'],
       ['/admin/account/recovery-codes', '/admin/settings/account/recovery-codes'],
-      ['/admin/account/sign-out-everywhere', '/admin/settings/account/sign-out-everywhere'],
+      ['/admin/account/sign-out-everywhere', '/admin/settings'],
     ]) {
       const res = await a.get(from).expect(301);
       assert.equal(res.headers.location, to);
