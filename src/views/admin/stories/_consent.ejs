@@ -49,6 +49,6 @@
   <p class="field__help">This story is about a child. Their parent or guardian gave the consent.</p>
   <% } %>
   <% if (canSeeConsent) { %>
-  <p><a href="/admin/consent">Open People &amp; consent</a> to see every consent record or record a withdrawal.</p>
+  <p><a href="/admin/consent/<%= consent.id %>">Open this consent record</a> to see what it covers or record a withdrawal.</p>
   <% } %>
 </section>
