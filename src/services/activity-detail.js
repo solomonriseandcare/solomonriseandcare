@@ -134,17 +134,12 @@ async function inviteDetail(row) {
 
 async function helpReplyDetail(row) {
   const after = isObj(row.after) ? row.after : {};
-  try {
-    const reply = after.replyId ? await db('field_help_replies').where({ id: after.replyId }).first('body', 'message_id') : null;
-    const messageId = reply?.message_id ?? row.entity_id;
-    const who = messageId
-      ? await db('field_help_messages as m').join('users as u', 'u.id', 'm.user_id').where('m.id', String(messageId)).first('u.display_name', 'u.email')
-      : null;
-    return { kind: 'help_reply', name: nameOf(who), email: who?.email ?? null, body: reply?.body ?? null, messageId };
-  } catch {
-    // A tree without the field app help tables (before the redesign's data model).
-    return null;
-  }
+  const reply = after.replyId ? await db('field_help_replies').where({ id: after.replyId }).first('body', 'message_id') : null;
+  const messageId = reply?.message_id ?? row.entity_id;
+  const who = messageId
+    ? await db('field_help_messages as m').join('users as u', 'u.id', 'm.user_id').where('m.id', String(messageId)).first('u.display_name', 'u.email')
+    : null;
+  return { kind: 'help_reply', name: nameOf(who), email: who?.email ?? null, body: reply?.body ?? null, messageId };
 }
 
 /**

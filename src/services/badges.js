@@ -23,8 +23,7 @@ export const BADGE_KEYS = Object.freeze(['inquiries', 'entries', 'stories', 'app
 
 /**
  * Each source: the capability that sees it and a scalar SQL expression (code-owned, no
- * request data) for one person. `needs` names a table that may not exist yet on an
- * older database (the redesign migration adds it); the badge is 0 until it does.
+ * request data) for one person.
  */
 export const BADGE_SOURCES = {
   inquiries: {
@@ -48,29 +47,9 @@ export const BADGE_SOURCES = {
   },
   help: {
     capability: 'team.manage',
-    needs: 'field_help_messages',
     sql: () => `(select count(*)::int from field_help_messages h where h.status = 'new' and (srca_show_example_data() or not h.is_example))`,
   },
 };
-
-// Tables the redesign migration adds, once seen. A missing one is asked again a minute
-// later (a database migrated while the app runs picks it up without a restart).
-const seenTables = new Set();
-const missingUntil = new Map();
-
-/** Does this table exist (in the search path)? Cached once true. */
-export async function tableExists(name, { conn = db } = {}) {
-  if (seenTables.has(name)) return true;
-  if ((missingUntil.get(name) ?? 0) > Date.now()) return false;
-  const { rows } = await conn.raw('select to_regclass(?) is not null as ok', [name]);
-  if (rows[0]?.ok) {
-    seenTables.add(name);
-    missingUntil.delete(name);
-    return true;
-  }
-  missingUntil.set(name, Date.now() + 60_000);
-  return false;
-}
 
 /**
  * The badge counts this person sees: a number for each badge they may see, null for
@@ -84,10 +63,6 @@ export async function badgeCounts(user, { conn = db } = {}) {
   for (const key of BADGE_KEYS) {
     const src = BADGE_SOURCES[key];
     if (!can(user, src.capability)) continue;
-    if (src.needs && !(await tableExists(src.needs, { conn }))) {
-      out[key] = 0;
-      continue;
-    }
     active.push([key, src.sql(user)]);
   }
   if (!active.length) return out;

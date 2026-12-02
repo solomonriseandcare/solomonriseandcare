@@ -1,18 +1,15 @@
 // Undo from Activity history with the website editor's real undo service
 // (src/services/website-undo.js, brief §2.8): publish a text twice, undo the second
-// from its Activity entry, and the first is live again. Skipped in a tree without the
-// service (the Activity screen then says Undo is not available yet; activity-panel.test.js).
+// from its Activity entry, and the first is live again.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
 import { createTestApp } from '../helpers/app.js';
 import { signedInCookie } from '../helpers/auth.js';
 
-const HAS_UNDO = existsSync(new URL('../../src/services/website-undo.js', import.meta.url));
 const KEY = 'accessibility.hero.title';
 
-test('an editor undoes a published text from its Activity entry', { skip: !HAS_UNDO && 'no website undo service in this tree' }, async () => {
+test('an editor undoes a published text from its Activity entry', async () => {
   const { request, db } = await createTestApp();
   const cms = await import('../../src/services/cms.js');
   const versions = await import('../../src/services/versions.js');

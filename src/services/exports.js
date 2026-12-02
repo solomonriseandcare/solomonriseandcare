@@ -46,15 +46,6 @@ const overdueSql = (alias, clock) => ({
   bindings: [clock.submittedBefore],
 });
 
-const tableCache = new Map();
-async function tableExists(conn, name) {
-  if (!tableCache.has(name)) {
-    const { rows } = await conn.raw('select to_regclass(?) is not null as ok', [`public.${name}`]);
-    tableCache.set(name, Boolean(rows[0]?.ok));
-  }
-  return tableCache.get(name);
-}
-
 /** The indicators that have a value in the file's rows, in their public order. */
 async function indicatorColumns(conn, reportFilter) {
   const q = conn('field_metric_values as fmv')
@@ -176,21 +167,15 @@ const SPECS = Object.freeze({
           .whereExists(conn('inquiries as gi').whereRaw('gi.record_id = r.id').andWhere('gi.is_spam', false).select(conn.raw('1')))
           .orWhereRaw('not coalesce(r.created_at = (select min(fi.submitted_at) from inquiries fi where fi.record_id = r.id), false)'),
       ),
-    // The email and phone lists (crm_contact_emails / crm_contact_phones) when this
-    // database has them, else the people on the contact (crm_contacts).
-    prepare: async (conn) => ({ lists: (await tableExists(conn, 'crm_contact_emails')) && (await tableExists(conn, 'crm_contact_phones')) }),
-    select: (qb, conn, { clock, lists }) => {
+    // The email and phone lists (crm_contact_emails / crm_contact_phones).
+    select: (qb, conn, { clock }) => {
       const tz = clock.calendar.tz;
       // People on the contact (crm_contacts) are the fallback for a contact whose lists
       // are still empty (intake written by an older version of the app).
       const legacyEmails = `(select string_agg(c.email::text, '; ' order by c.is_primary desc, c.id) from crm_contacts c where c.record_id = r.id and c.email is not null)`;
       const legacyPhones = `(select string_agg(c.phone, '; ' order by c.is_primary desc, c.id) from crm_contacts c where c.record_id = r.id and c.phone is not null)`;
-      const emails = lists
-        ? `coalesce((select string_agg(e.email::text, '; ' order by e.is_primary desc, e.id) from crm_contact_emails e where e.record_id = r.id), ${legacyEmails})`
-        : legacyEmails;
-      const phones = lists
-        ? `coalesce((select string_agg(f.phone, '; ' order by f.is_primary desc, f.id) from crm_contact_phones f where f.record_id = r.id), ${legacyPhones})`
-        : legacyPhones;
+      const emails = `coalesce((select string_agg(e.email::text, '; ' order by e.is_primary desc, e.id) from crm_contact_emails e where e.record_id = r.id), ${legacyEmails})`;
+      const phones = `coalesce((select string_agg(f.phone, '; ' order by f.is_primary desc, f.id) from crm_contact_phones f where f.record_id = r.id), ${legacyPhones})`;
       return qb
         .leftJoin('inquiry_types as t', 't.key', 'r.relationship_type')
         .leftJoin('countries as co', 'co.code', 'r.country_code')

@@ -17,23 +17,11 @@ import logger from '../logger.js';
 import { HttpError } from '../middleware/errors.js';
 import { audit } from './audit.js';
 import { LIMITS, insertMedia, sha256Hex, validateUpload } from './media.js';
-import { getSetting } from './settings.js';
-import { sendEmail } from './email.js';
-import { TEMPLATES_BY_KEY } from '../content/pages/emails.js';
-
-// Shared modules other packages provide (staff notifications, the admin link
-// builders). A tree without them yet uses the plain equivalents below.
-const optional = (path) =>
-  import(path).catch((err) => {
-    if (err?.code === 'ERR_MODULE_NOT_FOUND') return null;
-    throw err;
-  });
-const notify = await optional('./notify.js');
-const nav = await optional('../admin/nav.js');
+import { notifyStaff } from './notify.js';
+import { adminLinks } from '../admin/nav.js';
 
 /** Same characters and length as users.phone (users_phone_check). */
 export const PHONE = /^[0-9+()./ -]{3,40}$/;
-const TEMPLATE = 'field_help_notification';
 
 export const helpMetaSchema = z.object({
   id: z.uuid(),
@@ -56,7 +44,7 @@ export const helpMetaSchema = z.object({
 
 /** The admin page of one message (Team → Field app help). */
 export function helpMessagePath(id) {
-  return nav?.adminLinks?.team?.helpMessage?.(id) ?? `/admin/team/help?message=${encodeURIComponent(id)}#message`;
+  return adminLinks.team.helpMessage(encodeURIComponent(id));
 }
 
 function repeat(row, user, id) {
@@ -176,10 +164,9 @@ async function emailedAboutSenderRecently(id, userId) {
 }
 
 /**
- * Tell staff (after commit; never throws): through the staff notifications service when
- * the tree has it (the team inbox plus staff who chose field app help emails), else to
- * the team inbox (Settings notification address), else to every active admin. At most
- * one email per sender per HELP_EMAIL_GAP_MINUTES (returns [] for a message inside it).
+ * Tell staff (after commit; never throws) through the staff notifications service: the
+ * team inbox plus staff who chose field app help emails (notify.js). At most one email
+ * per sender per HELP_EMAIL_GAP_MINUTES (returns [] for a message inside it).
  */
 export async function notifyHelp(id, user) {
   const data = { name: user.displayName ?? 'A field worker', link: `${config.publicBaseUrl}${helpMessagePath(id)}` };
@@ -189,32 +176,9 @@ export async function notifyHelp(id, user) {
       logger.info({ helpMessageId: id }, 'field help: staff were emailed about this sender a few minutes ago; the message waits in Team → Field app help');
       return [];
     }
-    if (typeof notify?.notifyStaff === 'function') {
-      return await notify.notifyStaff('field_help', { data, related });
-    }
-    if (!TEMPLATES_BY_KEY.has(TEMPLATE)) {
-      logger.warn({ helpMessageId: id }, 'field help: no email template yet; the message waits in Team → Field app help');
-      return [];
-    }
-    const statuses = [];
-    for (const to of await teamInbox()) {
-      statuses.push((await sendEmail({ to, templateKey: TEMPLATE, data, related })).status);
-    }
-    return statuses;
+    return await notifyStaff('field_help', { data, related });
   } catch (err) {
     logger.error({ err, helpMessageId: id }, 'field help: could not notify staff');
     return [];
   }
-}
-
-async function teamInbox() {
-  const configured = await getSetting('notification_email');
-  if (configured) return [configured];
-  const admins = await db('users as u')
-    .join('user_roles as ur', 'ur.user_id', 'u.id')
-    .join('roles as r', 'r.id', 'ur.role_id')
-    .where({ 'r.key': 'admin', 'u.status': 'active' })
-    .distinct('u.email')
-    .orderBy('u.email');
-  return admins.map((a) => a.email);
 }

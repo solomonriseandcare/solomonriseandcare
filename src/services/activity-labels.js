@@ -349,9 +349,8 @@ export const ENTITY_KINDS = Object.freeze({
   checkin_template_rule: { label: 'Check-in in a plan template', table: 'checkin_template_rules' },
   checkin: { label: 'Check-in', table: 'checkins' },
   setting: { label: 'Setting', table: 'settings' },
-  // Team → Field app help (brief §2.6). Its Data → Tables descriptor comes with the
-  // redesign's data model; until a tree has it, the kind has no table.
-  field_help_message: { label: 'Field app help message', table: TABLES_BY_NAME.has('field_help_messages') ? 'field_help_messages' : null },
+  // Team → Field app help (brief §2.6).
+  field_help_message: { label: 'Field app help message', table: 'field_help_messages' },
 });
 
 const KIND_BY_TABLE = new Map(Object.entries(ENTITY_KINDS).filter(([, k]) => k.table).map(([kind, k]) => [k.table, kind]));

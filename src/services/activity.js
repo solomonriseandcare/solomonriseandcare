@@ -35,6 +35,7 @@ import logger from '../logger.js';
 import { startOfDayIn } from './holidays.js';
 import { getSetting } from './settings.js';
 import { entryDetail } from './activity-detail.js';
+import * as websiteUndoService from './website-undo.js';
 import {
   ACTIVITY_GROUPS,
   ROUTINE_ACTIONS,
@@ -995,24 +996,17 @@ export async function getActivityEntry(id, { timeZone, user } = {}) {
 
 /**
  * The website editor's undo service (src/services/website-undo.js, MASTER_PLAN §3.18),
- * loaded when it is there: until the Website editor lands in a tree, Activity says Undo
- * is not available yet and every other part of the page works.
+ * imported statically: a broken import fails at boot instead of quietly turning Undo off.
+ * Tests may stand in a fake with setWebsiteUndoForTests.
  */
-let undoModule;
+let undoModule = websiteUndoService;
 export async function websiteUndo() {
-  if (undoModule !== undefined) return undoModule;
-  try {
-    undoModule = await import('./website-undo.js');
-  } catch (err) {
-    if (err?.code !== 'ERR_MODULE_NOT_FOUND') logger.warn({ err }, 'website undo service not loaded');
-    undoModule = null;
-  }
   return undoModule;
 }
 
-/** For tests: pretend the undo service is (or is not) there. */
+/** For tests: use a stand-in undo service (undefined puts the real one back). */
 export function setWebsiteUndoForTests(mod) {
-  undoModule = mod === undefined ? undefined : mod;
+  undoModule = mod === undefined ? websiteUndoService : mod;
 }
 
 /**
@@ -1023,7 +1017,7 @@ export function setWebsiteUndoForTests(mod) {
 export async function undoStateFor(row, user) {
   if (groupOfAction(row.action)?.key !== 'website') return null;
   const mod = await websiteUndo();
-  if (!mod?.undoInfo) return { possible: false, reason: 'Undo comes with the new Website editor. Until then, change it back in Website.' };
+  if (!mod?.undoInfo) return { possible: false, reason: 'Undo is not available for this change right now. Change it back in Website.' };
   let info;
   try {
     info = await mod.undoInfo(row);

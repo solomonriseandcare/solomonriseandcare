@@ -241,14 +241,6 @@ function wireConfirmForms() {
   );
 }
 
-/** True when the person asked for less motion (Settings → Display, or the system). */
-export function prefersReducedMotion() {
-  return (
-    document.documentElement.classList.contains('reduce-motion') ||
-    (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)
-  );
-}
-
 // The sidebar as a drawer on tablets and phones (admin.css below 64rem; brief §2
 // "sidebar becomes a menu button"). Menu opens it: focus moves to Close, the page
 // behind is inert (so Tab stays in the drawer), Escape, Close or a tap on the scrim
@@ -332,15 +324,6 @@ function wireSidebar() {
     if (location.hash === '#admin-sidebar' && !mq.matches) show();
     else if (location.hash === '#admin-sidebar') history.replaceState(null, '', location.pathname + location.search);
   }
-}
-
-// A control with data-autosubmit (a switch, a select) submits its form when changed;
-// the form keeps a .js-hidden Save button for people without JavaScript.
-function wireAutosubmit() {
-  document.addEventListener('change', (event) => {
-    const el = event.target instanceof Element ? event.target.closest('[data-autosubmit]') : null;
-    if (el?.form) el.form.requestSubmit();
-  });
 }
 
 // Tables wider than the screen scroll sideways inside their box (admin.css
@@ -436,7 +419,6 @@ function init() {
   }
   wireConfirmForms();
   wireSidebar();
-  wireAutosubmit();
   wireScrollableTables();
   wireToolbars();
   wireToasts();

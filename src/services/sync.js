@@ -30,13 +30,8 @@ import { ENTRY_TYPES, defaultMetricIds, metricCatalog, requiredMetricIds } from 
 import { progressFor } from './progress.js';
 import { mapTilesForClient } from './location.js';
 
-// The preferences service (MASTER_PLAN §3.8, platform package) owns user_preferences.
-// While a tree does not have it yet, getFieldPrefs/setFieldPrefs below apply the same
-// rules (defaults en/normal, last write wins on changedAt) to the same columns.
-const preferences = await import('./preferences.js').catch((err) => {
-  if (err?.code === 'ERR_MODULE_NOT_FOUND') return null;
-  throw err;
-});
+// The preferences service (MASTER_PLAN §3.8) owns user_preferences.
+import * as preferences from './preferences.js';
 
 /**
  * Brief §2.11: the field app's photo size, quality, Wi-Fi default and To do window are
@@ -1213,24 +1208,7 @@ export async function setFieldPrefs(user, input) {
   const p = fieldPrefsSchema.parse(input);
   const now = new Date();
   const changedAt = p.changedAt && Date.parse(p.changedAt) < now.getTime() ? new Date(p.changedAt) : now;
-  if (typeof preferences?.setFieldPreferences === 'function') {
-    const r = await preferences.setFieldPreferences(user, { language: p.language, textSize: p.textSize, changedAt });
-    return { language: r.language, textSize: r.textSize, updatedAt: isoOrNull(r.updatedAt), applied: Boolean(r.applied) };
-  }
-  const rows = await db.raw(
-    `insert into user_preferences (user_id, field_language, field_text_size, field_prefs_updated_at)
-     values (?, ?, ?, ?)
-     on conflict (user_id) do update
-        set field_language = excluded.field_language,
-            field_text_size = excluded.field_text_size,
-            field_prefs_updated_at = excluded.field_prefs_updated_at
-      where user_preferences.field_prefs_updated_at is null
-         or user_preferences.field_prefs_updated_at <= excluded.field_prefs_updated_at
-     returning field_language, field_text_size, field_prefs_updated_at`,
-    [user.id, p.language, p.textSize, changedAt],
-  );
-  const row = rows.rows[0];
-  if (row) return { language: row.field_language, textSize: row.field_text_size, updatedAt: isoOrNull(row.field_prefs_updated_at), applied: true };
-  return { ...(await getFieldPrefs(user.id)), applied: false };
+  const r = await preferences.setFieldPreferences(user, { language: p.language, textSize: p.textSize, changedAt });
+  return { language: r.language, textSize: r.textSize, updatedAt: isoOrNull(r.updatedAt), applied: Boolean(r.applied) };
 }
 

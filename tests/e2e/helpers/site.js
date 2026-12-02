@@ -48,11 +48,10 @@ export async function readProgress(scope) {
 
 /**
  * One figure from approved field data (partials/public/data/figure.ejs), or null when
- * the page shows no figure for that metric. `sourceLine` is "Based on {n} reviewed
- * field entries", read from the closed "How we count this" (its text is in the page).
+ * the page shows no figure for that metric.
  * @param {import('@playwright/test').Page} page
  * @param {number} metricId
- * @returns {Promise<{value: number, number: string, asOf: string, sourceLine: string}|null>}
+ * @returns {Promise<{value: number, number: string, asOf: string}|null>}
  */
 export async function readFigure(page, metricId) {
   // A figure card (Our impact, Our work) or a project dashboard's figure (an <li>).
@@ -66,8 +65,6 @@ export async function readFigure(page, metricId) {
     asOf: (await card.locator(':scope > p.as-of, .content-card__body > p.as-of').count())
       ? (await card.locator(':scope > p.as-of, .content-card__body > p.as-of').first().innerText()).trim()
       : '',
-    // "How we count this" left the public figures (user request, 2026-12-01): '' then.
-    sourceLine: (await card.locator('details.figure__how p.as-of').count()) ? ((await card.locator('details.figure__how p.as-of').textContent()) ?? '').trim() : '',
   };
 }
 

@@ -32,7 +32,6 @@ import logger from '../logger.js';
 import { REGISTRY_BY_KEY } from '../content/registry.js';
 import { loadContent } from './cms.js';
 import { getSetting } from './settings.js';
-import { responseOverdueCutoff } from './holidays.js';
 import { emailCapReached } from './emailCaps.js';
 import { templates, TEMPLATES_BY_KEY, DIGEST_LINES, DIGEST_MAX_LINES } from '../content/pages/emails.js';
 
@@ -513,19 +512,9 @@ export async function pruneEmailLog() {
 }
 
 // ---------------------------------------------------------------------------------
-// The weekly digest (§9.4, §12: Mondays 08:00 staff time, job digest.send)
-//
-// One email per person, listing what waits on them:
-//   - inquiries with no staff response after the Settings response limit (5 business
-//     days by default), to the person who would be notified about that inquiry today:
-//     its record's owner, else its type's default owner, else the Settings notification
-//     address, else every active admin (crm.notificationRecipients, the one routing rule);
-//   - overdue check-ins, counted per project. Projects have no owner, so these go to
-//     the people who hear about unowned inquiries: the notification address, or the
-//     admins.
-// Minimal data (§15): an inquiry appears as its number, kind and dates, never the
-// sender's name, address, organization or message; staff open the staff site for those.
-// A person with nothing waiting gets no email.
+// The weekly summary's building blocks (§9.4, §12: Mondays 08:00 staff time, job
+// digest.send). services/notify.js sendWeeklySummary builds and sends it with these, in
+// the overdue_digest template; its wording lines are DIGEST_LINES (content/pages/emails.js).
 
 const DIGEST_TEMPLATE = 'overdue_digest';
 
@@ -551,182 +540,6 @@ function fillLine(text, vars) {
 function capped(lines, words) {
   if (lines.length <= DIGEST_MAX_LINES) return lines;
   return [...lines.slice(0, DIGEST_MAX_LINES), fillLine(words.get(DIGEST_LINES.moreLine), { count: lines.length - DIGEST_MAX_LINES })];
-}
-
-/**
- * The {summary} token: one block per kind of item, plain lines that read the same in
- * text and HTML. `words` holds the live DIGEST_LINES phrases (src/content/pages/emails.js).
- */
-function digestSummary({ inquiries, projects, days, calendar, today, words }) {
-  const say = (name, vars) => fillLine(words.get(DIGEST_LINES[name]), vars);
-  const blocks = [];
-  if (inquiries.length) {
-    const lines = inquiries.map((i) =>
-      say('inquiryLine', {
-        inquiry_number: i.id,
-        inquiry_kind: i.is_example ? say('exampleInquiryKind', { inquiry_kind: i.type_label }) : i.type_label,
-        received_on: digestDay(calendar.dayOf(i.submitted_at), today),
-        reply_due: digestDay(calendar.responseDueDate(i.submitted_at, days), today),
-      }),
-    );
-    const heading = days === 1 ? say('inquiriesHeadingOne', { count: inquiries.length }) : say('inquiriesHeading', { days, count: inquiries.length });
-    blocks.push([heading, ...capped(lines, words)].join('\n'));
-  }
-  if (projects.length) {
-    const total = projects.reduce((n, p) => n + p.overdue, 0);
-    const lines = projects.map((p) => {
-      const project = p.project_is_example ? say('exampleProject', { project: p.project_name }) : p.project_name;
-      const date = digestDay(p.oldest_due, today);
-      return p.overdue === 1 ? say('checkinLineOne', { project, date }) : say('checkinLine', { project, count: p.overdue, date });
-    });
-    const heading = projects.length === 1 ? say('checkinsHeadingOne', { count: total }) : say('checkinsHeading', { count: total, projects: projects.length });
-    blocks.push([heading, ...capped(lines, words)].join('\n'));
-  }
-  return blocks.join('\n\n');
-}
-
-/**
- * What today's digest would say, per recipient, without sending anything (the job,
- * tests, and any future "preview" button share it).
- * @param {{now?: Date}} [opts] the clock for the inquiry rule; check-ins use the
- *   database's staff day (v_checkins), the same one admin Home counts with
- * @returns {Promise<{date: string, days: number, recipients: Array<{to: string, name: string,
- *   inquiryCount: number, checkinCount: number, projectCount: number,
- *   data: {name: string, summary: string, inquiry_count: number, checkin_count: number, link: string}}>}>}
- *   `data` is the overdue_digest template's tokens.
- */
-export async function buildOverdueDigest({ now = new Date() } = {}) {
-  // Owners are retired (Inquiries, brief 2.5): every overdue item goes to the team inbox,
-  // else every active admin. (Replaced by the Monday summary in services/notify.js.)
-  const notificationRecipients = async () => {
-    const inbox = await settingOr('notification_email', null);
-    if (inbox) return [inbox];
-    const admins = await db('users as u')
-      .join('user_roles as ur', 'ur.user_id', 'u.id')
-      .join('roles as r', 'r.id', 'ur.role_id')
-      .where({ 'r.key': 'admin', 'u.status': 'active' })
-      .distinct('u.email')
-      .orderBy('u.email');
-    return admins.map((a) => a.email);
-  };
-  const [cutoff, showExamples, words] = await Promise.all([
-    responseOverdueCutoff({ now }),
-    getSetting('show_example_data'),
-    liveTexts(Object.values(DIGEST_LINES), DIGEST_TEMPLATE),
-  ]);
-  const { calendar, days, submittedBefore } = cutoff;
-  const today = calendar.today(now);
-  // Example rows (§2.3) are staff-visible while the setting shows them, labelled as
-  // examples; once it is off at launch, they stop costing anyone attention.
-  const realOnly = (column) => (q) => (showExamples ? q : q.where(column, false));
-
-  const [inquiries, projects] = await Promise.all([
-    db('inquiries as i')
-      .join('crm_records as r', 'r.id', 'i.record_id')
-      .join('inquiry_types as t', 't.id', 'i.inquiry_type_id')
-      .whereNull('i.first_staff_response_at')
-      .where('i.is_spam', false)
-      .where('i.submitted_at', '<', submittedBefore)
-      .modify(realOnly('i.is_example'))
-      .orderBy([{ column: 'i.submitted_at' }, { column: 'i.id' }])
-      .select('i.id', 'i.submitted_at', 'i.is_example', 't.label as type_label', db.raw('null::bigint as owner_id')),
-    // The same rows admin Home's "Check-ins overdue" card counts.
-    db('v_checkins')
-      .where({ state: 'overdue', is_tracked: true, project_status: 'active' })
-      .modify(realOnly('project_is_example'))
-      .groupBy('project_id', 'project_name', 'project_is_example')
-      .select('project_id', 'project_name', 'project_is_example', db.raw('count(*)::int as overdue'), db.raw('min(due_date)::text as oldest_due'))
-      .orderByRaw('min(due_date), project_name, project_id'),
-  ]);
-
-  const buckets = new Map(); // lower-cased address → { to, inquiries, projects }
-  const bucket = (to) => {
-    const key = to.toLowerCase();
-    if (!buckets.has(key)) buckets.set(key, { to, inquiries: [], projects: [] });
-    return buckets.get(key);
-  };
-  const routed = new Map(); // owner id (0: none) → addresses
-  const recipientsFor = async (ownerId) => {
-    const key = ownerId ?? 0;
-    if (!routed.has(key)) routed.set(key, await notificationRecipients(ownerId ?? null));
-    return routed.get(key);
-  };
-  for (const row of inquiries) for (const to of await recipientsFor(row.owner_id)) bucket(to).inquiries.push(row);
-  if (projects.length) for (const to of await recipientsFor(null)) bucket(to).projects.push(...projects);
-
-  const people = buckets.size
-    ? await db('users')
-        .whereIn(db.raw('lower(email::text)'), [...buckets.keys()])
-        .where({ status: 'active' })
-        .select(db.raw('lower(email::text) as email'), 'display_name')
-    : [];
-  const names = new Map(people.map((p) => [p.email, p.display_name]));
-  // Someone with only inquiries waiting lands on the CRM list filtered to overdue
-  // inquiries (the same filter as Home's red card); anyone with check-ins too lands on
-  // Home, which has a card for each.
-  const crmLink = `${config.publicBaseUrl}/admin/inquiries?show=new`;
-  const homeLink = `${config.publicBaseUrl}/admin`;
-
-  return {
-    date: today,
-    days,
-    recipients: [...buckets].map(([key, b]) => {
-      // The Settings notification address can be a shared inbox with no staff account,
-      // and so no name to greet.
-      const name = names.get(key) || oneLine(words.get(DIGEST_LINES.sharedInboxGreeting));
-      const inquiryCount = b.inquiries.length;
-      const checkinCount = b.projects.reduce((n, p) => n + p.overdue, 0);
-      return {
-        to: b.to,
-        name,
-        inquiryCount,
-        checkinCount,
-        projectCount: b.projects.length,
-        data: {
-          name,
-          summary: digestSummary({ inquiries: b.inquiries, projects: b.projects, days, calendar, today, words }),
-          inquiry_count: inquiryCount,
-          checkin_count: checkinCount,
-          link: checkinCount ? homeLink : crmLink,
-        },
-      };
-    }),
-  };
-}
-
-/**
- * The 08:00 digest job. Safe to run twice in a day (a restart, a second instance after
- * the job lock is released, "run now"): a person whose digest for this staff day is
- * already in email_log as sent or logged is skipped, while one that failed is tried
- * again.
- * @param {{now?: Date}} [opts]
- * @returns {Promise<{date: string, sent: number, skipped: number, failed: number}>}
- */
-export async function sendOverdueDigest({ now = new Date() } = {}) {
-  const digest = await buildOverdueDigest({ now });
-  const related = { type: 'digest', id: digest.date };
-  const out = { date: digest.date, sent: 0, skipped: 0, failed: 0 };
-  if (!digest.recipients.length) return out;
-  const already = new Set(
-    (
-      await db('email_log')
-        .where({ template_key: DIGEST_TEMPLATE, related_type: related.type, related_id: related.id })
-        .whereIn('status', ['sent', 'logged'])
-        .select(db.raw('lower(to_email) as to_email'))
-    ).map((r) => r.to_email),
-  );
-  for (const r of digest.recipients) {
-    if (already.has(r.to.toLowerCase())) {
-      out.skipped += 1;
-      continue;
-    }
-    // One at a time: a digest goes to a handful of staff, and SES's per-second sending
-    // limit is low while the account is new.
-    const res = await sendEmail({ to: r.to, templateKey: DIGEST_TEMPLATE, data: r.data, related });
-    if (res.status === 'failed') out.failed += 1;
-    else out.sent += 1;
-  }
-  return out;
 }
 
 /** The summary's building blocks, for services/notify.js (the Monday summary). */

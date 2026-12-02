@@ -11,14 +11,12 @@ import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import express from 'express';
-import supertest from 'supertest';
 import { createTestApp } from '../helpers/app.js';
 import { signedInCookie } from '../helpers/auth.js';
 
 const { request, db } = await createTestApp();
 const { ROOT_DIR } = await import('../../src/config.js');
 const { ADMIN_NAV, adminLinks, canOpen, areaForPath, tabsFor, initials, roleLabel } = await import('../../src/admin/nav.js');
-const { placeholderRouter } = await import('../../src/routes/admin/placeholders.js');
 const { renderMarkdown } = await import('../../src/routes/admin/guide.js');
 
 // Brief §2.1, in order: the words staff see.
@@ -359,37 +357,6 @@ describe('the shell on every screen', () => {
     // The public site's not-found page keeps its CMS link to Home.
     const pub = await request.get('/no-such-page').expect(404);
     assert.match(pub.text, /Go to the home page/);
-  });
-});
-
-describe('areas that arrive in a later phase', () => {
-  test('a sidebar item marked as a placeholder answers its address and those under it, behind its capability', async () => {
-    for (const item of ADMIN_NAV.filter((i) => i.placeholder)) {
-      for (const path of [item.href, `${item.href}/anything`]) {
-        const res = await people.admin.get(path).expect(200);
-        assert.match(decode(res.text), new RegExp(`<h1 class="page-header__title">${item.label}</h1>`));
-        assert.match(res.text, /arrives in a later build phase/);
-      }
-      for (const who of ['admin', 'editor', 'viewer']) {
-        const res = await people[who].get(item.href);
-        assert.equal(res.status, canOpen({ roles: people[who].roles }, item) ? 200 : 403, `${who} ${item.key}`);
-      }
-    }
-  });
-
-  test('the mechanism, on a made-up item', async () => {
-    const app = express();
-    app.set('views', `${ROOT_DIR}/src/views`);
-    app.set('view engine', 'ejs');
-    app.use((req, res, next) => {
-      req.user = { roles: ['viewer'] };
-      res.renderPage = (view, locals) => res.json({ view, locals });
-      next();
-    });
-    app.use('/admin', placeholderRouter([{ key: 'x', label: 'Example', href: '/admin/example', capabilities: ['admin.home'], placeholder: { soon: 'Do things.' } }]));
-    const res = await supertest(app).get('/admin/example/deep').expect(200);
-    assert.equal(res.body.view, 'admin/placeholder');
-    assert.equal(res.body.locals.area.soon, 'Do things.');
   });
 });
 

@@ -27,7 +27,4 @@ for (const file of files) {
   router.use(mod.default);
 }
 
-/** Area files loaded, for diagnostics and tests. */
-export const loadedAreas = Object.freeze(files);
-
 export default router;

@@ -99,7 +99,7 @@ describe('what happened', () => {
     assert.match(panel.text, /Our new mission words/);
     assert.match(panel.text, new RegExp(`${ids.block.page} · ${ids.block.label}`));
     assert.doesNotMatch(panel.text, /Undo this change/);
-    assert.match(panel.text, /data-undo-reason>Undo comes with the new Website editor/);
+    assert.match(panel.text, /data-undo-reason>Undo is not available for this change right now/);
 
     activity.setWebsiteUndoForTests({ undoInfo: () => ({ undoable: true, reason: null }), undoWebsiteChange: async () => ({ message: 'Undone: About is back to the earlier version, live now.' }) });
     const offered = await people.editor.get(`/admin/activity/${ids.website}/panel`).expect(200);

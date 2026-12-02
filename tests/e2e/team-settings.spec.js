@@ -26,11 +26,8 @@ async function check(page, url) {
 
 test('every screen of the four areas passes axe and fits a phone', async ({ page }) => {
   await signIn(page, 'admin');
-  // These screens are styled by the admin shell's layout and stylesheets (sidebar,
-  // admin.css vocabulary, admin-team.css); a tree still on the old top-bar layout loads
-  // none of them, so there is nothing meaningful to scan yet.
   await page.goto('/admin/team');
-  test.skip((await page.locator('#admin-sidebar').count()) === 0, 'needs the admin shell layout');
+  await expect(page.locator('#admin-sidebar')).toHaveCount(1);
   const [app] = await query('select id from applications order by id limit 1');
   const [entry] = await query("select id from audit_log where action <> 'auth.login_success' order by id desc limit 1");
   const [person] = await query("select id from users where status = 'active' order by id limit 1");

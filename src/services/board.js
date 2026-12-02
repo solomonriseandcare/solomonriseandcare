@@ -842,31 +842,6 @@ export async function listApplications(filters = {}, { user } = {}) {
   };
 }
 
-/**
- * A CRM record's university applications, newest first, for its record page: the board
- * links each application to its CRM record, and this is the link back (§9.10 "creates
- * or matches a CRM record"). The route shows it only to people with board.view.
- * @param {number} recordId
- */
-export async function applicationsForRecord(recordId) {
-  const rows = await db('applications as a')
-    .join('open_problems as p', 'p.id', 'a.problem_id')
-    .join('crm_contacts as c', 'c.id', 'a.contact_id')
-    .where('a.record_id', recordId)
-    .orderBy([{ column: 'a.submitted_at', order: 'desc' }, { column: 'a.id', order: 'desc' }])
-    .select('a.id', 'a.team_name', 'a.status', 'a.submitted_at', 'a.is_example', 'p.title as problem_title', 'c.name as contact_name');
-  return rows.map((r) => ({
-    id: r.id,
-    teamName: r.team_name,
-    problemTitle: r.problem_title,
-    contactName: r.contact_name,
-    status: r.status,
-    statusLabel: APPLICATION_STATUS_LABELS[r.status] ?? r.status,
-    submittedAt: r.submitted_at,
-    isExample: r.is_example,
-  }));
-}
-
 const NO_APPLICATION = 'That application was not found.';
 
 async function lockApplication(trx, id) {

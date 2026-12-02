@@ -13,7 +13,6 @@ import { signedInCookie } from '../helpers/auth.js';
 const { request, db } = await createTestApp();
 const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
 const { clearSettingsCache } = await import('../../src/services/settings.js');
-const { TEMPLATES_BY_KEY } = await import('../../src/content/pages/emails.js');
 
 const fixture = (name) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url));
 const CLEAN = fixture('photo-clean.jpg');
@@ -136,7 +135,7 @@ describe('POST /api/field/help', () => {
     assert.equal(await db('audit_log').where({ action: 'user.update', entity_id: String(person.id) }).count('* as n').first().then((r) => Number(r.n)), 1);
   });
 
-  test('staff are emailed a link, never the message', { skip: !TEMPLATES_BY_KEY.has('field_help_notification') && 'the field_help_notification template arrives with the platform package' }, async () => {
+  test('staff are emailed a link, never the message', async () => {
     // A sender of its own: `worker` has sent messages a moment ago (the email gap below).
     const sender = await signedInCookie(['field']);
     const m = meta({ message: 'Secret words 4f7a' });
@@ -150,7 +149,7 @@ describe('POST /api/field/help', () => {
     }
   });
 
-  test('one email per sender per 15 minutes: a message inside the gap is stored and waits, unmailed; another sender is mailed', { skip: !TEMPLATES_BY_KEY.has('field_help_notification') && 'the field_help_notification template arrives with the platform package' }, async () => {
+  test('one email per sender per 15 minutes: a message inside the gap is stored and waits, unmailed; another sender is mailed', async () => {
     const mailsFor = async (id) => (await db('email_log').where({ related_type: 'field_help', related_id: id }).count('* as n').first()).n;
     const sender = await signedInCookie(['field']);
     const first = meta();

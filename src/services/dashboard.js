@@ -13,10 +13,9 @@ import db from '../db.js';
 import logger from '../logger.js';
 import { can } from '../middleware/roles.js';
 import { adminLinks, canOpen, navItem, initials } from '../admin/nav.js';
-import { BADGE_SOURCES, tableExists } from './badges.js';
+import { BADGE_SOURCES } from './badges.js';
 import { responseOverdueCutoff } from './holidays.js';
 import { actionLabel } from './activity-labels.js';
-import { staffTimeZone } from './activity.js';
 
 const SHOW = (alias) => `(srca_show_example_data() or not ${alias}.is_example)`;
 
@@ -75,14 +74,6 @@ export const DASHBOARD_CARDS = Object.freeze([
 // ---------------------------------------------------------------------------------
 // Dates in the staff time zone
 
-function dayIn(tz, d) {
-  const p = Object.fromEntries(
-    new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(d).map((x) => [x.type, x.value]),
-  );
-  return `${p.year}-${p.month}-${p.day}`;
-}
-const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
-const weekday = (iso) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short' }).format(new Date(`${iso}T00:00:00Z`));
 const isoDay = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
 
 // ---------------------------------------------------------------------------------
@@ -193,21 +184,11 @@ export async function dashboardCost({ now = new Date() } = {}) {
  * Shape: { available, total, previous, days: [{ day, label: 'Mon', views }] }.
  */
 export async function dashboardViews({ days = 7, now = new Date() } = {}) {
-  if (!(await tableExists('page_view_counts'))) {
-    const tz = await staffTimeZone();
-    const first = addDays(dayIn(tz, now), -(days - 1));
-    const list = Array.from({ length: days }, (_, i) => {
-      const day = addDays(first, i);
-      return { day, label: weekday(day), views: 0 };
-    });
-    return { available: false, total: 0, previous: 0, days: list };
-  }
   return (await import('./pageViews.js')).dashboardViews({ days, now });
 }
 
 /** Field app help messages nobody has answered, newest first (the Team badge's rule). */
 export async function dashboardHelp({ limit = 3 } = {}) {
-  if (!(await tableExists('field_help_messages'))) return { count: 0, items: [] };
   const where = `h.status = 'new' and ${SHOW('h')}`;
   const [{ count }] = (await db.raw(`select count(*)::int as count from field_help_messages h where ${where}`)).rows;
   const rows = await db('field_help_messages as h')

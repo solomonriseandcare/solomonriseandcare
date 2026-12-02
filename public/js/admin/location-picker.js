@@ -177,9 +177,4 @@ export function initLocationPicker(root) {
   return map;
 }
 
-/** For callers that render the partial later (and tests): the public point a spot gets. */
-export function previewPublicPoint(lat, lon) {
-  return { lat: roundPublic(lat), lon: roundPublic(lon) };
-}
-
 for (const root of document.querySelectorAll('[data-location-picker]')) initLocationPicker(root);
