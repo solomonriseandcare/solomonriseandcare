@@ -739,9 +739,10 @@ function applyStage(qb, stage) {
 }
 
 /**
- * The University board's count (sidebar badge and the Applications tab, DECISIONS
- * "University board badge"): new (submitted) applications, plus for admins the progress
- * reports waiting for their review. Example rows count only while example data shows.
+ * The University board's count (sidebar badge and the Applications tab; orchestrator
+ * amendment I2, "University board badge"): new (submitted) applications only. Progress
+ * reports waiting are said in the waiting line above the list instead. Example rows
+ * count only while example data shows.
  * @returns {Promise<number>}
  */
 export async function boardBadgeCount(user) {
@@ -749,9 +750,7 @@ export async function boardBadgeCount(user) {
   const { n } = await db('applications as a')
     .where('a.status', 'submitted')
     .first(db.raw('(count(*) filter (where srca_show_example_data() or not a.is_example))::int as n'));
-  if (!can(user, 'board.manage')) return n;
-  const r = await reportsWaiting().first(db.raw('(count(*) filter (where srca_show_example_data() or not a.is_example))::int as n'));
-  return n + r.n;
+  return n;
 }
 
 /**

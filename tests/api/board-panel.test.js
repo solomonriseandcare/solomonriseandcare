@@ -171,23 +171,22 @@ describe('Applications: chips, list and panel', () => {
 });
 
 describe('the board’s count (sidebar badge and Applications tab)', () => {
-  test('new applications for everyone who sees the board, plus progress reports for admins; examples follow the setting', async () => {
+  test('new (submitted) applications for everyone who sees the board; examples follow the setting', async () => {
     await db('applications').where({ status: 'submitted' }).update({ status: 'withdrawn' });
     const p = await problem();
     await application(p.id);
     await application(p.id, { is_example: true });
     assert.equal(await board.boardBadgeCount(viewer.user), 0);
     assert.equal(await board.boardBadgeCount(editor.user), 2);
-    const before = await board.boardBadgeCount(admin.user);
-    assert.ok(before >= 2);
-    // A progress report waiting adds to the admins' count only.
+    assert.equal(await board.boardBadgeCount(admin.user), 2);
+    // A progress report waiting does not add to the count (amendment I2): the waiting line says it.
     const funded = await application(p.id);
     await board.decideApplication(funded.id, { decision: 'approve' }, { user: admin.user });
     const { milestoneId } = await board.addMilestone(funded.id, { title: 'Report', dueOn: '2030-01-01', amountUsd: '5' }, { user: admin.user });
     await db('progress_reports').insert({ milestone_id: milestoneId, body: 'Progress.' });
     await db('milestones').where({ id: milestoneId }).update({ status: 'report_submitted' });
     assert.equal(await board.boardBadgeCount(editor.user), 2);
-    assert.equal(await board.boardBadgeCount(admin.user), before + 1);
+    assert.equal(await board.boardBadgeCount(admin.user), 2);
     // The reports filter finds the application with a report waiting.
     const list = await page(admin, '/admin/board?stage=funded&reports=1').expect(200);
     assert.deepEqual(ids(list.text), [funded.id]);

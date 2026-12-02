@@ -100,7 +100,7 @@ test.describe('every admin screen, as each kind of staff account (§4)', () => {
     // withdrawn and the withdrawal screen is checked.
     const { problems, visited } = await walkAs(page, 'admin', testInfo, { first: ['/admin/consent?status=active'] });
     // The walk reaches the screens §16 calls the main ones, not just the top bar.
-    for (const kind of ['/admin/crm/:id', '/admin/projects/:id/plan', '/admin/projects/:id/plan/rules/new', '/admin/consent/:id/withdraw', '/admin/board/applications/:id', '/admin/team/invite', '/admin/settings', '/admin/account', '/admin/account/recovery-codes']) {
+    for (const kind of ['/admin/crm/:id', '/admin/projects/:id/plan', '/admin/projects/:id/plan/rules/new', '/admin/consent/:id/withdraw', '/admin/board/applications/:id', '/admin/board/problems', '/admin/team/help', '/admin/settings', '/admin/settings/notifications', '/admin/settings/display', '/admin/settings/organization', '/admin/settings/account/password', '/admin/settings/account/recovery-codes']) {
       const re = new RegExp(`^${kind.replace(/:id/g, '[^/]+')}$`);
       expect(visited.some((p) => re.test(p)), `the walk reached ${kind}`).toBe(true);
     }
@@ -268,12 +268,12 @@ test.describe('admin states a walk by links does not reach', () => {
     // Forms the server sends back (422) with a message under each field. The browser's
     // own checks are switched off first (novalidate), as for someone whose browser has
     // none, so the server answers.
-    // The invite form's script asks for a role before sending, so one is ticked.
+    // Team's Invite someone card (a role is chosen; the email is left wrong).
     const forms = [
       ['/admin/crm/new', '/admin/crm'],
       ['/admin/projects/new', '/admin/projects'],
       ['/admin/consent/new', '/admin/consent'],
-      ['/admin/team/invite', '/admin/team/invite', (form) => form.locator('[data-roles] input[type="checkbox"]').first().check()],
+      ['/admin/team', '/admin/team/invite', (form) => form.locator('input[name="role"][value="field"]').check()],
       ['/admin/board/problems/new', '/admin/board/problems'],
       [`/admin/projects/${projectId}/plan/rules/new`, `/admin/projects/${projectId}/plan/rules`],
       ['/admin/data/project_tags/new', '/admin/data/project_tags'],
