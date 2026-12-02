@@ -2096,6 +2096,12 @@ input.switch:disabled {
   outline: 2px solid var(--ink);
   outline-offset: -4px;
 }
+/* The radios themselves are invisible, so the group carries the keyboard ring too
+   (WCAG 2.4.7; the arrow keys move the filled choice inside it). */
+.seg:focus-within {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
 
 /* A list beside the selected item's detail (Inquiries, Team, the board). */
 .split {

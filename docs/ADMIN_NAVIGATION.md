@@ -132,8 +132,8 @@ the pin editor.
 
 ## Old addresses and where they go
 
-Every row answers 301 for GET. `:id` is a number; "and below" means the address and
-anything after it. Query strings not named are dropped.
+Every row answers 301 for GET. `:id` is a number; `{/*rest}` ("and below") means the
+address and anything after it. Query strings not named are dropped.
 
 | Old address | Now | Was |
 |---|---|---|
@@ -145,20 +145,20 @@ anything after it. Query strings not named are dropped.
 | `/admin/crm?waiting=1` | `/admin/inquiries?show=new` | CRM records, not answered yet |
 | `/admin/crm?spam=1` | `/admin/inquiries?show=spam` | CRM records, Possible spam |
 | `/admin/crm/new` | `/admin/inquiries/contacts/new` | Add a record |
-| `/admin/crm/:id` (and below) | `/admin/inquiries/contacts/:id` | A CRM record (old alert emails link here) |
+| `/admin/crm/:id{/*rest}` | `/admin/inquiries/contacts/:id` | A CRM record (old alert emails link here) |
 | `/admin/crm/export/:kind` | `/admin/data#downloads` | CRM CSV exports |
 | `/admin/website/emails` | `/admin/inquiries/emails` | Website → Emails |
 | `/admin/website/emails/:template` | `/admin/inquiries/emails/:template` | One email's wording |
 | `/admin/projects/plans` | `/admin/projects` | Projects → Check-in plans |
 | `/admin/projects/progress` | `/admin/projects` | Projects → Progress |
-| `/admin/projects/templates` (and below) | `/admin/projects` | Check-in plan templates |
-| `/admin/projects/checkins` (and below) | `/admin/projects` | Check-ins due and overdue |
+| `/admin/projects/templates{/*rest}` | `/admin/projects` | Check-in plan templates |
+| `/admin/projects/checkins{/*rest}` | `/admin/projects` | Check-ins due and overdue |
 | `/admin/projects/numbers` | `/admin/projects/tags#indicators` | Numbers we count |
 | `/admin/projects/numbers/new` | `/admin/projects/tags#indicators` | Add a number |
 | `/admin/projects/numbers/:id` | `/admin/projects/indicators/:id` | One number we count |
 | `/admin/projects/tags/:tagId/delete` | `/admin/projects/tags` | Delete a project tag |
 | `/admin/projects/:id/text` | `/admin/projects/:id#basics` | A project's Public text |
-| `/admin/projects/:id/plan` (and below) | `/admin/projects/:id#checkins` | A project's check-in plan and its rules |
+| `/admin/projects/:id/plan{/*rest}` | `/admin/projects/:id#checkins` | A project's check-in plan and its rules |
 | `/admin/projects/:id/team` | `/admin/projects/:id#team` | A project's Field team |
 | `/admin/projects/:id/progress` | `/admin/projects/:id#progress` | A project's Progress |
 | `/admin/projects/:id/stories` | `/admin/projects/:id#stories` | A project's Stories |
@@ -169,18 +169,18 @@ anything after it. Query strings not named are dropped.
 | `/admin/entries/:id/needs-changes` | `/admin/entries/:id` | Send back for changes (now on the card) |
 | `/admin/consent` | `/admin/projects/stories` | People → Photo and story consent |
 | `/admin/consent/new` | `/admin/projects/stories` | Add a consent record |
-| `/admin/consent/:id/photos` (and below) | `/admin/consent/:id` | Link photos to a consent |
+| `/admin/consent/:id/photos{/*rest}` | `/admin/consent/:id` | Link photos to a consent |
 | `/admin/map` | `/admin/website?page=projects` | Map & featured projects (pin editor) |
-| `/admin/website/shared` | `/admin/website?page=header-footer` | Website → Shared content |
-| `/admin/website/data-driven` | `/admin/website?page=projects` | Website → Data-driven content |
+| `/admin/website/shared` | `/admin/website` | Website → Shared content |
+| `/admin/website/data-driven` | `/admin/website` | Website → Data-driven content |
 | `/admin/website/retired` | `/admin/website` | Website → Retired pages |
 | `/admin/website/edit` | `/admin/website` | Website → Edit visually (keeps `?page=`) |
 | `/admin/website/text` | `/admin/website` | Website → All text & images (keeps `?page=`) |
 | `/admin/website/review` | `/admin/website` | Website → Changes to approve (keeps `?page=`) |
 | `/admin/website/navigation` | `/admin/website?page=header-footer` | Website → Navigation & footer |
 | `/admin/website/brand` | `/admin/website?page=header-footer` | Website → Brand |
-| `/admin/website/documents` (and below) | `/admin/website?page=accountability` | Website → Documents |
-| `/admin/media` (and below) | `/admin/website` | Photos & files |
+| `/admin/website/documents{/*rest}` | `/admin/website?page=accountability` | Website → Documents |
+| `/admin/media{/*rest}` | `/admin/website` | Photos & files |
 | `/admin/team/invite` | `/admin/team#invite` | Team → Invite someone |
 | `/admin/account` | `/admin/settings` | Your account (user menu) |
 | `/admin/account/recovery-codes` | `/admin/settings/account/recovery-codes` | Recovery codes |

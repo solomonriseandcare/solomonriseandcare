@@ -330,6 +330,10 @@
   color: var(--ink);
   border-left: 4px solid var(--ok, #176c47);
 }
+/* The shell's .muted (#557079) is 4.49:1 on the before colour: a shade darker here. */
+.act-diff .muted {
+  color: #4a636b;
+}
 .act-note {
   margin: 0.5rem 0;
 }
