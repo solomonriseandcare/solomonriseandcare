@@ -2,8 +2,9 @@
    bar lists and the two pages' grids. Area classes: data-, spend-, chart, bar-list,
    range-chip. No style attributes anywhere (CSP): every colour is one of these
    classes. Series colours (chart__s1-4) are the dataviz reference slots 1-4, validated
-   for colour-vision deficiency; slots 3 and 4 are below 3:1 against the card, so every
-   chart also has a legend (two or more series) and a "Show the numbers" table. */
+   for colour-vision deficiency; slots 3 and 4 are below 3:1 against the card, so they
+   get a darker edge, and every chart also has a legend (two or more series) and a
+   "Show the numbers" table. */
 
 /* Cards and grids (the shell's .card adds to these where it exists) */
 .data-card {
@@ -169,6 +170,19 @@
 }
 .chart__s4 {
   fill: #eda100;
+}
+/* Slots 3 and 4 are light (2.8:1 and 2.2:1 on white): a darker edge of the same hue
+   (4.6:1 and 4.3:1) keeps each mark's shape at 3:1 or more (WCAG 1.4.11). */
+.chart__s3,
+.chart__s4 {
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+.chart__s3 {
+  stroke: #13865d;
+}
+.chart__s4 {
+  stroke: #a56f00;
 }
 .chart__mark:hover {
   opacity: 0.85;
