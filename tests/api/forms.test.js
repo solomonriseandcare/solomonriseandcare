@@ -52,7 +52,11 @@ beforeEach(async () => {
 // ---------------------------------------------------------------------------------
 // Helpers
 
-/** A visitor with a session and its CSRF token (the sign-in page renders one for anyone). */
+/**
+ * A visitor and their form token (the sign-in page renders one for anyone). Opening the
+ * page stores no session (the token is a visitor cookie, middleware/csrf.js); `sid` is
+ * filled in by send() once a POST starts one, e.g. to keep a sent-back form's answers.
+ */
 async function visitor() {
   const a = agent();
   const page = await a.get('/login').expect(200);
@@ -112,6 +116,7 @@ async function send(over = {}, who, { keepLimits = false } = {}) {
   const v = who ?? (await visitor());
   const sent = answers(over);
   const res = await v.a.post('/inquiries').type('form').send(encode({ _csrf: v.csrf, ...sent }));
+  v.sid ??= sidOf(res);
   return { res, visitor: v, sent };
 }
 

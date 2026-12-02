@@ -38,6 +38,7 @@ const DEFAULT_MESSAGES = {
   401: 'Please sign in.',
   403: 'You do not have permission to do that.',
   404: 'We could not find that page.',
+  405: 'That kind of request is not accepted here.',
   409: 'This was changed by someone else. Reload and try again.',
   413: 'That file or form is too large.',
   415: 'That type of file or data is not accepted.',
@@ -48,9 +49,27 @@ const DEFAULT_MESSAGES = {
 };
 
 const CODES = {
-  400: 'bad_request', 401: 'unauthenticated', 403: 'forbidden', 404: 'not_found', 409: 'conflict',
+  400: 'bad_request', 401: 'unauthenticated', 403: 'forbidden', 404: 'not_found', 405: 'method_not_allowed', 409: 'conflict',
   413: 'too_large', 415: 'unsupported_type', 422: 'invalid_input', 429: 'rate_limited', 500: 'server_error', 503: 'unavailable',
 };
+
+// body-parser's error types → the codes API clients branch on (the field app's sync
+// engine reads `code`, never `message`).
+const LIBRARY_CODES = {
+  'entity.parse.failed': 'invalid_json',
+  'entity.verify.failed': 'invalid_json',
+  'entity.too.large': 'too_large',
+  'parameters.too.many': 'too_large',
+  'charset.unsupported': 'unsupported_type',
+  'encoding.unsupported': 'unsupported_type',
+  'request.size.invalid': 'bad_request',
+  'stream.encoding.set': 'server_error',
+};
+
+// SQLSTATEs that mean "the value sent can't be stored or compared": 22P05 / 22021 a
+// NUL or invalid byte, 22P02 invalid text for the type (a malformed id), 22001 too
+// long for the column, 22003 number out of range, 22007 / 22008 bad date or time.
+const PG_CLIENT_ERRORS = new Set(['22P05', '22021', '22P02', '22001', '22003', '22007', '22008']);
 
 function wantsJson(req) {
   return req.originalUrl.startsWith('/api/') || req.originalUrl.startsWith('/.well-known/') || (req.xhr ?? false);
@@ -71,14 +90,27 @@ function classify(err) {
     const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
     return { status, code: status === 413 ? 'too_large' : 'bad_upload', message: DEFAULT_MESSAGES[status] };
   }
+  // Postgres refusing a value the client sent (harden note D1): a NUL character, a
+  // malformed id or number, text longer than its column. The request was bad, not the
+  // server, so it is a 400, and nothing from the database's message is passed on.
+  if (typeof err?.code === 'string' && PG_CLIENT_ERRORS.has(err.code) && err.severity) {
+    return { status: 400, code: 'invalid_input', message: DEFAULT_MESSAGES[400] };
+  }
+  // Too busy to answer in time (a full connection pool, a query past the database's
+  // statement_timeout): "try again shortly", not "something is broken".
+  if (err?.name === 'KnexTimeoutError' || (err?.code === '57014' && err.severity)) {
+    return { status: 503, code: 'unavailable', message: DEFAULT_MESSAGES[503] };
+  }
   const raw = Number(err?.status ?? err?.statusCode);
   const status = raw >= 400 && raw < 600 ? raw : 500;
-  // body-parser and http-errors mark safe messages with `expose`; everything else
-  // (database errors, bugs) gets the generic text so internals never leak.
-  const safe = err?.expose === true && status < 500;
+  // Only our own HttpError messages are written for people. body-parser and other
+  // libraries also mark errors `expose`, but their text quotes parser internals
+  // ("Unexpected token } in JSON at position 1", 'unsupported charset "KOI9"'), so they
+  // get the generic text and a stable code from their type (harden note SB-9).
+  const safe = err instanceof HttpError && err.expose === true && status < 500;
   return {
     status,
-    code: err instanceof HttpError ? err.code : CODES[status] ?? (status < 500 ? 'bad_request' : 'server_error'),
+    code: err instanceof HttpError ? err.code : LIBRARY_CODES[err?.type] ?? CODES[status] ?? (status < 500 ? 'bad_request' : 'server_error'),
     message: safe && err.message ? err.message : DEFAULT_MESSAGES[status] ?? DEFAULT_MESSAGES[status < 500 ? 400 : 500],
     details: err instanceof HttpError ? err.details : undefined,
   };
@@ -106,6 +138,23 @@ export function notFound(req, res, next) {
   next(new HttpError(404, 'not_found', DEFAULT_MESSAGES[404]));
 }
 
+/** The methods the site answers; anything else is refused before routing. */
+export const ALLOWED_METHODS = Object.freeze(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']);
+
+/**
+ * OPTIONS, TRACE and other methods get the same error answer as everything else (405),
+ * instead of Express's automatic OPTIONS reply, whose plain "GET,HEAD" body names the
+ * framework and lists what each address accepts. Nothing here is cross-origin, so no
+ * browser sends a CORS preflight to this site.
+ * @type {import('express').RequestHandler}
+ */
+export function refuseOtherMethods(req, res, next) {
+  if (ALLOWED_METHODS.includes(req.method)) return next();
+  const err = new HttpError(405, 'method_not_allowed', DEFAULT_MESSAGES[405]);
+  err.headers = { Allow: ALLOWED_METHODS.join(', ') };
+  return next(err);
+}
+
 /**
  * Express error handler (4 arguments). Must be registered last.
  * Pages render src/views/public/error.ejs inside the public (or admin) layout with
@@ -126,6 +175,10 @@ export function errorHandler(err, req, res, next) {
   }
   const { status, code, message, details } = classify(err);
   if (status >= 500) log.error({ err, reqId: req.id }, 'request failed');
+  // A database refusal answered as a 400 (PG_CLIENT_ERRORS) keeps its class, SQLSTATE
+  // and stack in the log (the serializer drops the echo of the input): a malformed value
+  // can come from a bug in our own code as well as from the client.
+  else if (typeof err?.code === 'string' && err.severity) log.warn({ err, code, status, reqId: req.id }, 'request rejected by the database');
   else if (status !== 404) log.info({ code, status, reqId: req.id }, 'request rejected');
 
   if (res.headersSent) return req.socket?.destroy();

@@ -33,6 +33,11 @@ function sslOptions() {
   return { rejectUnauthorized: true };
 }
 
+/** Longest a single statement from the app may run (ms). */
+export const STATEMENT_TIMEOUT_MS = 30_000;
+/** Longest a transaction may sit idle between statements before Postgres ends it (ms). */
+export const IDLE_IN_TRANSACTION_MS = 60_000;
+
 /** @type {import('knex').Knex} */
 export const db = knexFactory({
   client: 'pg',
@@ -49,7 +54,15 @@ export const db = knexFactory({
     // then spent ~350 ms compiling for a query that runs in under 1 ms (measured in
     // phase 3 on the Project board). Our queries are small OLTP reads that never
     // repay JIT. Sent in the startup packet, so it costs no extra round trip.
-    options: '-c jit=off',
+    //
+    // statement_timeout / idle_in_transaction_session_timeout (harden note SB-12): no
+    // single query, and no transaction left open between queries, can hold one of the
+    // pool's few connections for long. The app's slowest statements (CSV exports, the
+    // progress views, the CMS registry sync at boot) run in well under a second on the
+    // demo data; 30 s is two orders of magnitude of room. A cancelled statement is
+    // answered as a 503 "try again shortly" (middleware/errors.js). Scripts that
+    // connect as the admin role (migrations, resets) do not use this pool.
+    options: `-c jit=off -c statement_timeout=${STATEMENT_TIMEOUT_MS} -c idle_in_transaction_session_timeout=${IDLE_IN_TRANSACTION_MS}`,
   },
   // min 0 lets idle connections close, which matters with two instances sharing a
   // db.t4g.micro's limited connection slots.

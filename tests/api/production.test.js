@@ -4,8 +4,11 @@
 // process with production settings, on this file's test database, and talks to it over
 // HTTP the way the load balancer does (X-Forwarded-Proto set by the proxy).
 //
-// Checked here: the srca.sid cookie is HttpOnly, Secure and SameSite=Lax, never sent
-// over plain HTTP, and its ID changes at each sign-in step; the idle limits (12 hours
+// Checked here: the session cookie is __Host-srca.sid (hardening sweep AUTH-H2: no other
+// host under the domain can set or shadow it), HttpOnly, Secure and SameSite=Lax, never
+// sent over plain HTTP, and its ID changes at each sign-in step; a cookie under the old
+// name srca.sid is carried over once; a visitor's form token is the __Host-srca.csrf
+// cookie, not a session (AUTH-4); the idle limits (12 hours
 // staff, 30 days field-only); HSTS only when config.hsts is set (production, https, not
 // the temporary *.elasticbeanstalk.com name); the §15 CSP plus frame-src 'self'; no
 // X-Powered-By; the HTTP → HTTPS redirect, which leaves health checks alone; /media
@@ -18,7 +21,7 @@ import { promisify } from 'node:util';
 import { createInterface } from 'node:readline';
 import { createTestApp } from '../helpers/app.js';
 import { registerTeardown } from '../helpers/testDb.js';
-import { createUser, freshTotp, csrfFrom } from '../helpers/auth.js';
+import { createUser, freshTotp, csrfFrom, signedInCookie } from '../helpers/auth.js';
 
 const { db, dbName } = await createTestApp();
 const { default: config, ROOT_DIR } = await import('../../src/config.js');
@@ -92,16 +95,19 @@ async function startProduction(extra) {
 /** What the load balancer forwards for a visitor on https (or http). */
 const viaAlb = (proto = 'https') => ({ 'X-Forwarded-Proto': proto, 'X-Forwarded-For': '203.0.113.20, 10.42.0.17' });
 
-/** Every Set-Cookie for srca.sid, parsed: { value, attrs: { httponly: true, … } }. */
-function sessionCookie(res) {
-  const raw = res.headers.getSetCookie().find((c) => c.startsWith('srca.sid='));
+const SID = '__Host-srca.sid';
+const CSRF = '__Host-srca.csrf';
+
+/** The Set-Cookie for one cookie name (the session's by default), parsed: { value, attrs: { httponly: true, … } }. */
+function sessionCookie(res, name = SID) {
+  const raw = res.headers.getSetCookie().find((c) => c.startsWith(`${name}=`));
   if (!raw) return null;
   const [pair, ...rest] = raw.split(';').map((s) => s.trim());
   const attrs = Object.fromEntries(rest.map((a) => {
     const [k, ...v] = a.split('=');
     return [k.toLowerCase(), v.length ? v.join('=') : true];
   }));
-  return { value: pair.slice('srca.sid='.length), attrs, raw };
+  return { value: pair.slice(name.length + 1), attrs, raw };
 }
 
 const hoursLeft = (cookie) => (Date.parse(cookie.attrs.expires) - Date.now()) / 3_600_000;
@@ -114,20 +120,22 @@ const hit = (path, init = {}) => fetch(origin + path, { redirect: 'manual', ...i
 /** Sign in through the real pages; returns the cookies seen at each step. */
 async function signInSteps(user) {
   const page = await hit('/login');
-  const start = sessionCookie(page);
+  assert.equal(sessionCookie(page), null, 'the sign-in form starts no session');
+  const formCookie = sessionCookie(page, CSRF);
+  assert.ok(formCookie, 'its token rides on the visitor cookie');
   const login = await hit('/login', {
     method: 'POST',
-    headers: { Cookie: `srca.sid=${start.value}`, 'Content-Type': 'application/x-www-form-urlencoded', Origin: PUBLIC_URL },
+    headers: { Cookie: `${CSRF}=${formCookie.value}`, 'Content-Type': 'application/x-www-form-urlencoded', Origin: PUBLIC_URL },
     body: new URLSearchParams({ _csrf: csrfFrom(await page.text()), email: user.email, password: user.password }),
   });
   assert.equal(login.status, 303, 'password accepted');
   const afterPassword = sessionCookie(login);
-  const steps = { start, afterPassword, location: login.headers.get('location') };
+  const steps = { formCookie, afterPassword, location: login.headers.get('location') };
   if (steps.location !== '/mfa') return steps;
-  const mfaPage = await hit('/mfa', { headers: { Cookie: `srca.sid=${afterPassword.value}` } });
+  const mfaPage = await hit('/mfa', { headers: { Cookie: `${SID}=${afterPassword.value}` } });
   const mfa = await hit('/mfa', {
     method: 'POST',
-    headers: { Cookie: `srca.sid=${afterPassword.value}`, 'Content-Type': 'application/x-www-form-urlencoded', Origin: PUBLIC_URL },
+    headers: { Cookie: `${SID}=${afterPassword.value}`, 'Content-Type': 'application/x-www-form-urlencoded', Origin: PUBLIC_URL },
     body: new URLSearchParams({ _csrf: csrfFrom(await mfaPage.text()), code: await freshTotp(user.mfaSecret) }),
   });
   assert.equal(mfa.status, 303, 'code accepted');
@@ -169,27 +177,49 @@ describe('production: HTTPS fallback (§15, §17.6)', () => {
 });
 
 describe('production: the session cookie (§15)', () => {
-  test('srca.sid is HttpOnly, Secure and SameSite=Lax', async () => {
-    const res = await hit('/login');
-    const cookie = sessionCookie(res);
-    assert.ok(cookie, 'the sign-in form starts a session for its CSRF token');
+  // __Host-: the browser accepts the cookie only Secure, for Path=/ and with no Domain.
+  const assertHostCookie = (cookie) => {
+    assert.ok(cookie);
     assert.equal(cookie.attrs.httponly, true, cookie.raw);
     assert.equal(cookie.attrs.secure, true, cookie.raw);
     assert.equal(String(cookie.attrs.samesite).toLowerCase(), 'lax', cookie.raw);
-    assert.equal(cookie.attrs.path, '/');
+    assert.equal(cookie.attrs.path, '/', cookie.raw);
+    assert.equal(cookie.attrs.domain, undefined, cookie.raw);
+  };
+
+  test('__Host-srca.sid and the visitor’s __Host-srca.csrf are HttpOnly, Secure, SameSite=Lax, Path=/ and host-only', async () => {
+    const page = await hit('/login');
+    assert.equal(page.headers.get('cache-control'), 'private, no-store');
+    assertHostCookie(sessionCookie(page, CSRF));
+    const field = await createUser({ roles: ['field'], mfa: false });
+    const steps = await signInSteps(field);
+    assertHostCookie(steps.afterPassword);
   });
 
-  test('it is never sent over plain http', async () => {
+  test('they are never sent over plain http', async () => {
     const res = await fetch(`${origin}/login`, { redirect: 'manual' });
     assert.equal(res.status, 200);
     assert.equal(sessionCookie(res), null);
+    assert.equal(sessionCookie(res, CSRF), null);
+  });
+
+  test('a session under the old cookie name is carried over once to the new one', async () => {
+    const { id, cookie } = await signedInCookie(['editor']); // "srca.sid=…", as before the prefix
+    const res = await hit('/api/auth/session', { headers: { Cookie: cookie } });
+    assert.equal((await res.json()).user?.id, id, 'still signed in');
+    const moved = sessionCookie(res);
+    assertHostCookie(moved);
+    assert.equal(moved.value, cookie.slice('srca.sid='.length), 'same session, new name');
+    assert.match(sessionCookie(res, 'srca.sid')?.raw ?? '', /Expires=Thu, 01 Jan 1970/, 'the old cookie is cleared');
+    const next = await hit('/api/auth/session', { headers: { Cookie: `${SID}=${moved.value}` } });
+    assert.equal((await next.json()).user?.id, id);
   });
 
   test('staff: a new session ID after the password and again after the code; 12-hour idle limit', async () => {
     const editor = await createUser({ roles: ['editor'] });
     const steps = await signInSteps(editor);
     assert.equal(steps.location, '/admin');
-    assert.notEqual(steps.afterPassword.value, steps.start.value, 'regenerated after the password');
+    assert.ok(steps.afterPassword, 'the password starts a session');
     assert.notEqual(steps.afterMfa.value, steps.afterPassword.value, 'regenerated after the code');
     for (const c of [steps.afterPassword, steps.afterMfa]) {
       assert.equal(c.attrs.secure, true);
@@ -198,12 +228,12 @@ describe('production: the session cookie (§15)', () => {
     }
     const hours = hoursLeft(steps.afterMfa);
     assert.ok(hours > 11.9 && hours <= 12.01, `12 hours (got ${hours.toFixed(2)})`);
-    const sid = decodeURIComponent(steps.start.value).replace(/^s:/, '').split('.')[0];
-    assert.equal((await db('session').where({ sid })).length, 0, 'the pre-sign-in session is gone from the store');
+    const sid = decodeURIComponent(steps.afterPassword.value).replace(/^s:/, '').split('.')[0];
+    assert.equal((await db('session').where({ sid })).length, 0, 'the pending session is gone from the store');
 
     // /admin is the Dashboard (the admin redesign); signed in, it opens, and the
     // session is renewed.
-    const admin = await hit('/admin', { headers: { Cookie: `srca.sid=${steps.afterMfa.value}` } });
+    const admin = await hit('/admin', { headers: { Cookie: `${SID}=${steps.afterMfa.value}` } });
     assert.equal(admin.status, 200);
     const renewed = sessionCookie(admin);
     assert.ok(renewed && hoursLeft(renewed) > 11.9, 'rolling: each request renews the 12 hours');
@@ -213,7 +243,7 @@ describe('production: the session cookie (§15)', () => {
     const field = await createUser({ roles: ['field'], mfa: false });
     const steps = await signInSteps(field);
     assert.equal(steps.location, '/field/');
-    assert.notEqual(steps.afterPassword.value, steps.start.value);
+    assert.ok(steps.afterPassword, 'signing in starts the session');
     assert.equal(steps.afterPassword.attrs.secure, true);
     const days = hoursLeft(steps.afterPassword) / 24;
     assert.ok(days > 29.9 && days <= 30.001, `30 days (got ${days.toFixed(2)})`);

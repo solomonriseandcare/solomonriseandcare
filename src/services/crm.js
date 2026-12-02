@@ -409,8 +409,9 @@ async function idsFor(trx, table, keys) {
 // Anything else (a real "St.John" included) is greeted with the CMS's neutral word.
 const NAME_LIKE = /^[\p{L}\p{M}][\p{L}\p{M}'’.\- ]*$/u;
 const DOMAIN_LIKE = /[\p{L}\p{N}]\.\p{L}{2,}/u;
-const GREETING_MAX_CHARS = 60;
-const GREETING_MAX_WORDS = 6;
+// Short and plain (harden note F5): room for a full name, not for a sentence.
+const GREETING_MAX_CHARS = 40;
+const GREETING_MAX_WORDS = 4;
 const GREETING_FALLBACK_KEY = 'forms.inquiry.reply_greeting_fallback';
 
 /**
@@ -456,8 +457,9 @@ async function sendInquiryEmails({ inquiryId, name, email, typeLabel }) {
     ]);
     if (reply) {
       out.autoReply = reply.status;
-      // 'logged' is a delivered email in log mode (local, tests).
-      if (reply.status !== 'failed') await db('inquiries').where({ id: inquiryId }).update({ auto_reply_sent_at: db.fn.now(), updated_at: db.fn.now() });
+      // 'logged' is a delivered email in log mode (local, tests): the reply exists
+      // and staff can read it, so it counts as sent there too.
+      if (reply.status === 'sent' || reply.status === 'logged') await db('inquiries').where({ id: inquiryId }).update({ auto_reply_sent_at: db.fn.now(), updated_at: db.fn.now() });
     }
     out.notifications = notes;
   } catch (err) {

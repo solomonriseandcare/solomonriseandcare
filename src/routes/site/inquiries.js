@@ -34,7 +34,9 @@
 
 import { Router } from 'express';
 import { z } from 'zod';
+import config from '../../config.js';
 import { forms } from '../../middleware/rateLimits.js';
+import { shortCache } from '../../services/shortCache.js';
 import { hashIp } from '../../services/audit.js';
 import {
   FORM_TYPE_KEYS,
@@ -51,6 +53,15 @@ import { SPAM_RULES, checkRenderTime, signRenderTime, spamCheck } from '../../se
 import { COUNTRIES, US_STATES, US_COUNTRY_CODE, isCountryCode, isUsStateCode } from '../../data/countries.js';
 
 const router = Router();
+
+// The form's project list is read on every public page view, 404s included, and only
+// changes when a project is published or unpublished: kept for 30 s per instance in
+// production (harden note ACC-6), like the form's other choices (crm.inquiryLookups,
+// 60 s). A project published a moment ago may be missing from the list for those
+// seconds; one unpublished a moment ago may still be offered, and is then treated as no
+// project when the form is sent (findPublicProject reads the database every time).
+const PUBLIC_PROJECTS_CACHE_MS = config.isProd ? 30_000 : 0;
+export const cachedPublicProjects = shortCache(() => listPublicProjects(), { ttlMs: PUBLIC_PROJECTS_CACHE_MS });
 
 /**
  * The form's fields in the order the page shows them. The error list at the top of the
@@ -255,7 +266,7 @@ function typeResolver(types, sticky, queryType) {
  * @param {import('express').Request} req
  */
 export async function inquiryFormLocals(req) {
-  const [lookups, projects] = await Promise.all([inquiryLookups(), listPublicProjects()]);
+  const [lookups, projects] = await Promise.all([inquiryLookups(), cachedPublicProjects()]);
   // "Other" is a CRM relationship type, not a choice on the public form.
   const types = lookups.types.filter((t) => FORM_TYPE_KEYS.includes(t.key));
   let sticky = null;

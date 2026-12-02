@@ -694,6 +694,24 @@ export function canReport(applicationStatus, milestoneStatus, reportStatus) {
 }
 
 /**
+ * Whether a report may be sent for this milestone, read before the route reads the
+ * upload (harden note F2): files are only taken in when they could be stored. The
+ * same canReport rule is checked again inside submitProgressReport's transaction.
+ * @param {number} applicationId from a valid portal link
+ * @param {number} milestoneId
+ * @returns {Promise<{open: boolean}|null>} null when the milestone isn't this application's
+ */
+export async function reportState(applicationId, milestoneId) {
+  const row = await db('milestones as m')
+    .join('applications as a', 'a.id', 'm.application_id')
+    .leftJoin('progress_reports as r', 'r.milestone_id', 'm.id')
+    .where({ 'm.id': milestoneId, 'm.application_id': applicationId })
+    .first('a.status as application_status', 'm.status as milestone_status', 'r.status as report_status');
+  if (!row) return null;
+  return { open: canReport(row.application_status, row.milestone_status, row.report_status ?? null) };
+}
+
+/**
  * Everything the private page shows. The lead contact's details are left out: whoever
  * holds the link sees the application, not who sent it.
  * @param {number} applicationId

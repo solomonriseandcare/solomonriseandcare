@@ -285,9 +285,9 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     }
   });
 
-  test('the privacy policy lists the three cookies (§14)', async () => {
+  test('the privacy policy lists the four cookies (§14)', async () => {
     const text = byKey(main(await page('/privacy')), 'privacy.body').text;
-    for (const cookie of ['srca.sid', 'srca_admin_prefs', 'srca_motion']) assert.ok(text.includes(cookie), cookie);
+    for (const cookie of ['srca.csrf', 'srca.sid', 'srca_admin_prefs', 'srca_motion']) assert.ok(text.includes(cookie), cookie);
   });
 
   test('in the editor, placeholders carry the "Needs SRCA content" badge', async () => {

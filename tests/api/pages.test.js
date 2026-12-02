@@ -126,7 +126,10 @@ describe('every public page renders (§6.3)', () => {
       const res = await request.get(path);
       assert.equal(res.status, 200, `${path} → ${res.status}`);
       assert.match(res.headers['content-type'], /text\/html/);
-      assert.equal(res.headers['cache-control'], 'no-cache', `${path}: HTML is revalidated (§16)`);
+      // A page with a form carries a per-visitor CSRF token, so it is never stored
+      // (hardening sweep ACC-4); every other page is revalidated (§16).
+      const hasForm = /name="_csrf"/.test(res.text);
+      assert.equal(res.headers['cache-control'], hasForm ? 'private, no-store' : 'no-cache', `${path}: HTML cache policy`);
       const doc = assertChrome(res, path);
       // Every visible word is editable or comes from data (§8.1); the full
       // content-coverage test arrives with the finished pages in phase 4.
