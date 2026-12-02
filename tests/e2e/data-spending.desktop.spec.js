@@ -2,7 +2,8 @@
 // "Show the numbers" tables work from the keyboard, a spreadsheet downloads through its
 // confirmation page with the keyboard alone, an editor sees no downloads, and both
 // screens pass axe. The cost card shows "Not connected yet" here: the e2e server never
-// calls AWS (COST_EXPLORER is off outside production).
+// calls AWS (COST_EXPLORER is off outside production). Final polish: the custom range
+// (R30) and the Indicators filter (R31) from the keyboard.
 
 import { test, expect } from '@playwright/test';
 import { signIn } from './helpers/auth.js';
@@ -47,6 +48,55 @@ test.describe('Data and Spending & traffic on a desktop', () => {
     const download = page.waitForEvent('download');
     await page.keyboard.press('Enter');
     expect((await download).suggestedFilename()).toMatch(/^srca-inquiries-last-3-months-\d{4}-\d{2}-\d{2}\.csv$/);
+  });
+
+  // Final polish R30 and R31: a custom range from the keyboard, the Indicators filter
+  // keeping it, and a download that carries its dates.
+  test('a custom range and the Indicators filter, keyboard only; the file carries the dates', async ({ page }) => {
+    await signIn(page, 'admin', { next: '/admin/data' });
+    await page.goto('/admin/data');
+    const today = await page.locator('#range-to').getAttribute('max');
+    const from = await page.locator('#range-from').inputValue();
+    // A date box takes Tab through its own month, day and year parts, so the dates are
+    // filled in and Tab then goes on to Show.
+    await tabTo(page, page.locator('#range-from'));
+    await page.locator('#range-from').fill(from);
+    await page.locator('#range-to').fill(today);
+    await tabTo(page, page.locator('#range-custom button[type="submit"]'), { max: 10 });
+    await page.keyboard.press('Enter');
+    await page.waitForURL((url) => url.searchParams.get('range') === 'custom');
+    await expect(page.locator('main a.range-chip[aria-current="true"]')).toHaveText('Custom range');
+    await expect(page.locator('main .data-period')).toContainText('Custom:');
+    expect(await seriousViolations(page)).toEqual([]);
+
+    // The Indicators filter keeps the custom range.
+    await tabTo(page, page.locator('#ind-pillar'));
+    await page.keyboard.press('ArrowDown');
+    await tabTo(page, page.locator('#indicators button[type="submit"]'), { max: 10 });
+    await page.keyboard.press('Enter');
+    await page.waitForURL((url) => url.searchParams.has('pillar'));
+    const url = new URL(page.url());
+    expect([url.searchParams.get('range'), url.searchParams.get('from'), url.searchParams.get('to')]).toEqual(['custom', from, today]);
+    await expect(page.locator('#indicators')).toBeVisible();
+    expect(await seriousViolations(page)).toEqual([]);
+
+    // A download from this period carries its dates.
+    await tabTo(page, page.locator('main a[href^="/admin/data/download/inquiries"]'), { max: 400 });
+    await page.keyboard.press('Enter');
+    await page.waitForURL((u) => u.pathname === '/admin/data/download/inquiries');
+    await tabTo(page, page.getByRole('button', { name: 'Download the file' }));
+    const download = page.waitForEvent('download');
+    await page.keyboard.press('Enter');
+    expect((await download).suggestedFilename()).toBe(`srca-inquiries-${from}-to-${today}-${today}.csv`);
+  });
+
+  test('a bad custom range shows one error under the form and the last 3 months', async ({ page }) => {
+    await signIn(page, 'admin', { next: '/admin/data' });
+    await page.goto('/admin/data?range=custom&from=2026-11-30&to=2026-10-01');
+    await expect(page.locator('#range-error')).toHaveText(/The From date must be on or before the To date/);
+    await expect(page.locator('#range-from')).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('main a.range-chip[aria-current="true"]')).toHaveText('Last 3 months');
+    expect(await seriousViolations(page)).toEqual([]);
   });
 
   test('an editor sees the insights but no downloads, Tables or Spending & traffic', async ({ page }) => {

@@ -309,13 +309,18 @@ export async function costPage({ now = new Date() } = {}) {
     months.push({ month: m, label: SHORT[Number(m.slice(5, 7)) - 1], longLabel: `${MONTH_NAMES[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}${isCurrent ? ' (so far)' : ''}`, amount: round2(row?.amount ?? 0), isEstimated: Boolean(row?.est), isCurrent });
   }
 
+  // Each category's AWS services and what each cost this month (final polish R33,
+  // "by service"): largest first, from the same copy (no AWS call).
   const cats = new Map(COST_CATEGORIES.map((c) => [c.key, { ...c, amount: 0, services: [] }]));
   for (const r of current) {
     const c = cats.get(categoryFor(r.service));
     c.amount += Number(r.amount);
-    c.services.push(r.service);
+    c.services.push({ service: r.service, amount: round2(Number(r.amount)), currency: r.currency ?? 'USD' });
   }
-  for (const c of cats.values()) c.amount = round2(c.amount);
+  for (const c of cats.values()) {
+    c.amount = round2(c.amount);
+    c.services.sort((a, b) => b.amount - a.amount || a.service.localeCompare(b.service));
+  }
   const monthToDate = round2([...cats.values()].reduce((a, c) => a + c.amount, 0));
 
   // Cost Explorer's figures run to the end of the day before the copy (UTC).

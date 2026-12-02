@@ -7,6 +7,9 @@
 //   POST /admin/spending/check  "Check now": asks AWS once, at most hourly, only while
 //                               not connected or the copy is over 20 hours old (admin)
 //
+// Final polish R33: each category lists its AWS services and amounts, and admins get
+// the Hosting costs CSV (Data's download, /admin/data/download/hosting-costs).
+//
 // Overnight decision "Roles": Spending & traffic is for admin and view-only accounts.
 
 import { Router } from 'express';
@@ -80,6 +83,9 @@ router.get('/spending', canView, async (req, res) => {
       when: (d) => (d ? whenFmt.format(new Date(d)) : ''),
       canCheckNow: can(req.user, 'spending.refresh') && costs.canCheckNow,
       isAdmin: can(req.user, 'spending.refresh'),
+      // The Hosting costs CSV (R33) goes through Data's download guard (admins, a recent
+      // sign-in code); its confirmation page comes back here.
+      costsCsvHref: can(req.user, 'data.manage') ? '/admin/data/download/hosting-costs?back=spending' : null,
     },
     { layout: 'admin' },
   );

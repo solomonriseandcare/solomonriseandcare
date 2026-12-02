@@ -136,7 +136,8 @@ describe('who may open it', () => {
 
   test('downloads and Tables are for admins', async () => {
     const admin = await page('admin').expect(200);
-    assert.equal((admin.text.match(/Download CSV/g) ?? []).length, 4);
+    // Inquiries, contacts, entries, projects and (final polish R33) hosting costs.
+    assert.equal((admin.text.match(/Download CSV/g) ?? []).length, 5);
     assert.match(admin.text, /href="\/admin\/data\/tables"/);
     for (const role of ['editor', 'viewer']) {
       const res = await page(role).expect(200);

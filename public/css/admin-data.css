@@ -358,3 +358,96 @@ html.hc .bar-list rect:not(.bar-list__track) {
   width: 1em;
   vertical-align: -0.125em;
 }
+
+/* Final polish R30: the custom range form under the chips (the shared .toolbar look). */
+.range-custom {
+  margin: 0.75rem 0 0.5rem;
+}
+.range-custom__title {
+  font-size: 1rem;
+  margin: 0 0 0.5rem;
+}
+.range-custom__error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* Final polish R31: Data → Indicators. One block per indicator; the five figures sit in
+   a row on wide screens and two to a row on a phone. */
+.ind-card {
+  margin-block: 1rem;
+}
+.ind-filters {
+  margin: 1rem 0 0.5rem;
+}
+.ind-filters__check {
+  align-items: center;
+  display: flex;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+}
+.ind-filters__check input {
+  height: 1.5rem;
+  width: 1.5rem;
+}
+.ind-clear {
+  margin: 0 0 0.75rem;
+}
+.ind-list {
+  list-style: none;
+  margin: 1rem 0;
+  padding: 0;
+}
+.ind {
+  border-top: 1px solid var(--line, #d3e0dd);
+  padding: 1rem 0;
+}
+.ind__name {
+  font-size: 1.0625rem;
+  margin: 0;
+}
+.ind__meta {
+  margin: 0.25rem 0 0.75rem;
+}
+.ind__figures {
+  display: grid;
+  gap: 0.75rem 1rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+}
+@media (min-width: 60rem) {
+  .ind__figures {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+.ind__figures dt {
+  color: var(--muted, #557079);
+  font-size: 0.875rem;
+}
+.ind__figures dd {
+  margin: 0.125rem 0 0;
+  overflow-wrap: anywhere;
+}
+.ind__now {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+.ind__projects {
+  margin-top: 0.75rem;
+}
+
+/* Final polish R33: the AWS services under each cost category. */
+.spend-services {
+  margin-top: 0.75rem;
+}
+.spend-services__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.spend-services__list > li + li {
+  margin-top: 0.25rem;
+}
+.spend-download {
+  margin: 0.75rem 0 0;
+}
