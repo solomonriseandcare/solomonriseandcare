@@ -47,10 +47,12 @@
   <% } %>
 
   <h3 class="proj-sec__subtitle">On the website</h3>
+  <% if (!locals.hasLocationPicker) { %>
   <p class="field__help" id="loc-public" data-public-point><%=
     p.exactLat != null && pub ? `The website shows only a rough point: ${pub}.`
     : pub ? `The website shows a rough point: ${pub}. Set the exact spot to replace it.`
     : 'Not on the website map until a spot is set.' %></p>
+  <% } %>
   <div class="proj-grid proj-grid--2">
     <div class="field">
       <label class="field__label" for="proj-province">Province</label>

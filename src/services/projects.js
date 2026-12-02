@@ -28,6 +28,7 @@ import { generateForProject, isoDate, lockProject, projectSchedule, reschedulePr
 // imported lazily here (pinsModule) rather than at the top, which would be a cycle.
 const pinsModule = () => import('./pins.js');
 import { goalProgressFor } from './progress.js';
+import { mapTilesForClient } from './location.js';
 import { defaultTagIds, listTags, setProjectTags, tagIdsSchema } from './projectTags.js';
 
 export const PROJECT_STATUSES = Object.freeze(['planned', 'active', 'completed', 'paused']);
@@ -1245,6 +1246,7 @@ export async function newProjectDefaults({ user } = {}) {
     progress: null,
     schedule: { every: 'month', currentText: null, startOn: today, ruleId: null, otherRules: [] },
     website: { isPublished: false, featured: false, cardText: '', pinId: null, coverId: null, coverChoices: [] },
+    mapTiles: mapTilesForClient(),
     waiting: { entries: 0, stories: 0, approved: 0, sentBack: 0 },
     businessProfileId: null,
     can: canFlags(user),
@@ -1340,6 +1342,8 @@ export async function getProjectPage(projectId, { user } = {}) {
     },
     waiting: waiting.get(id) ?? { entries: 0, stories: 0, approved: 0, sentBack: 0 },
     businessProfileId: row.business_profile_id ?? null,
+    // The tile template may carry the provider's key: staff pages only, never app.locals.
+    mapTiles: mapTilesForClient(),
     can: canFlags(user),
   };
 }
