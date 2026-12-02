@@ -57,27 +57,11 @@ import { createConsent, withdrawConsent, linkMedia, unlinkMedia } from './consen
 import { createStory, saveStoryText } from './stories.js';
 import { updateLibraryItem, deleteLibraryItem, createDocument, updateDocument, deleteDocument, publishDocument, unpublishDocument, STORED_AS_BOARD_FILE_SQL } from './media.js';
 import { addItem, removeItem, restoreItem, saveBlock } from './approvals-website.js';
-import {
-  createRecord,
-  updateRecordDetails,
-  changeStatus,
-  assignOwner,
-  updatePartnerListing,
-  addContact,
-  updateContact,
-  makePrimaryContact,
-  removeContact,
-  addNote,
-  logCallOrMeeting,
-  editNote,
-  setInquirySpam,
-  nextStatuses,
-  assignableOwners,
-  STATUS_LABELS as CRM_STATUS_LABELS,
-  clearInquiryLookups,
-  auditableChange,
-  auditableRow,
-} from './crm.js';
+import { addNote, logCallOrMeeting, editNote, setInquirySpam, clearInquiryLookups, auditableChange, auditableRow } from './crm.js';
+import { deleteContact, deletePreview as contactDeletePreview } from './crm-contacts.js';
+
+/** Data → Tables refuses to add or change contacts by hand (Inquiries → Contacts does). */
+const VIEW_ONLY_CRM = 'Change contacts in Inquiries → Contacts, so each email address stays with one contact and merges keep everything together.';
 import { createPin, updatePin, removePin } from './pins.js';
 
 export const PAGE_SIZE = 50;
@@ -453,7 +437,10 @@ const CONSTRAINT_MESSAGES = {
   metric_definitions_currency_only_for_currency: ['currency', 'Money needs a currency (e.g. SBD), and other kinds of number have none.'],
   metric_definitions_approval_has_time: ['_form', 'An approval needs the time it was given.'],
   crm_records_partner_needs_public_name: ['public_name', 'To list them as a partner, give the public name to show.'],
-  crm_contacts_needs_email_or_phone: ['email', 'Give an email address or a phone number.'],
+  crm_contact_emails_email_key: ['email', 'This email address already belongs to another contact.'],
+  ux_crm_contact_emails_one_primary: ['is_primary', 'A contact has one main email.'],
+  ux_crm_contact_phones_one_primary: ['is_primary', 'A contact has one main phone number.'],
+  ux_crm_contact_phones_record_digits: ['phone', 'This contact already has that number.'],
   crm_contacts_opt_in_has_time: ['newsletter_opt_in_at', 'Say when they asked for the newsletter.'],
   ux_crm_contacts_one_primary: ['is_primary', 'This record already has a main contact. Untick “Main contact” on the other one first.'],
   inquiries_not_duplicate_of_itself: ['possible_duplicate_of', 'An inquiry can’t be a duplicate of itself.'],
@@ -1089,11 +1076,6 @@ function dayOf(v, time) {
 }
 
 const pick = (o, keys) => Object.fromEntries(keys.filter((k) => Object.hasOwn(o, k)).map((k) => [k, o[k]]));
-const CRM_DETAILS = ['display_name', 'record_kind', 'relationship_type', 'country_code', 'region'];
-const CRM_PARTNER = ['show_as_partner', 'public_name', 'public_website', 'public_logo_media_id'];
-const CONTACT_DETAILS = ['name', 'email', 'phone', 'role_title', 'newsletter_opt_in'];
-const partnerInput = (m) => ({ showAsPartner: Boolean(m.show_as_partner), publicName: m.public_name, publicWebsite: m.public_website, publicLogoMediaId: m.public_logo_media_id });
-const contactInput = (m) => ({ name: m.name, email: m.email, phone: m.phone, roleTitle: m.role_title, newsletter: Boolean(m.newsletter_opt_in) });
 
 const REFERENCE_LISTS = new Set(['pillars', 'inquiry_types', 'support_types', 'giving_ranges', 'countries']);
 
@@ -1648,93 +1630,42 @@ const HOOKS = {
     },
   },
 
-  // The CRM (§9.4): each change the CRM screen makes has its timeline note, its
-  // last-activity time and its own rules (status steps, who may own a record, one
-  // email per contact), so the same functions make it here.
+  // The CRM (Inquiries → Contacts, brief 2.5): contacts and the people who wrote in are
+  // changed on that screen, so each address stays with one contact and merges keep
+  // everything together. Deleting a contact here is the same privacy delete.
   crm_records: {
-    async create(values, ctx) {
-      const opts = { req: ctx.req, user: ctx.user };
-      // Checked before the record exists, since the status and partner listing are
-      // separate steps after it: a refusal there would leave half a record behind.
-      if (values.status && values.status !== 'new' && !nextStatuses('new').includes(values.status)) {
-        throw invalidOne('status', `A new record starts as New and can move to ${nextStatuses('new').map((x) => CRM_STATUS_LABELS[x]).join(' or ')} from there.`);
-      }
-      if (values.show_as_partner && !values.public_name) throw invalidOne('public_name', 'Enter the name to show on the website, or untick “Listed as a partner on the website”.');
-      const id = await createRecord(
-        { displayName: values.display_name, recordKind: values.record_kind, relationshipType: values.relationship_type, countryCode: values.country_code, region: values.region, ownerId: values.owner_id ?? null },
-        opts,
-      );
-      if (values.status && values.status !== 'new') await changeStatus(id, { status: values.status }, opts);
-      if (CRM_PARTNER.some((k) => values[k] != null && values[k] !== false)) await updatePartnerListing(id, partnerInput(values), opts);
-      const rest = Object.fromEntries(Object.entries(pick(values, ['last_activity_at', 'is_example'])).filter(([, v]) => v != null));
-      if (Object.keys(rest).length) await genericUpdate(ctx.t, { id }, rest, ctx, { audited: false });
-      return { id };
+    create() {
+      throw new HttpError(422, 'view_only', VIEW_ONLY_CRM);
     },
     update: {
-      // Each step below is its own CRM change (own transaction, timeline note, audit),
-      // so the CRM's refusals are checked first: otherwise a status step could be saved
-      // and the partner listing then refused, half a save the screen reports as none.
-      async check(changes, ctx) {
-        const b = ctx.before;
-        const m = merged(b, changes);
-        if (Object.hasOwn(changes, 'status') && changes.status !== b.status && !nextStatuses(b.status).includes(changes.status)) {
-          const allowed = nextStatuses(b.status).map((x) => CRM_STATUS_LABELS[x]);
-          throw invalidOne('status', `A record that is ${CRM_STATUS_LABELS[b.status]} can move to ${listing(allowed)} only. Statuses go New, Contacted, In conversation, Partner/Donor, Closed, and any record can be closed.`);
-        }
-        if (Object.hasOwn(changes, 'owner_id') && changes.owner_id != null && !(await assignableOwners()).some((o) => o.id === changes.owner_id)) {
-          throw invalidOne('owner_id', 'Choose someone who can work in the CRM (an admin or an editor).');
-        }
-        if (CRM_PARTNER.some((k) => Object.hasOwn(changes, k))) {
-          if (m.show_as_partner && !m.public_name) throw invalidOne('public_name', 'Enter the name to show on the website, or untick “Listed as a partner on the website”.');
-          if (Object.hasOwn(changes, 'public_logo_media_id') && m.public_logo_media_id) {
-            const logo = await db('media').where({ id: m.public_logo_media_id }).whereNull('deleted_at').first('mime_type');
-            if (!logo?.mime_type.startsWith('image/')) throw invalidOne('public_logo_media_id', 'That logo is no longer in Photos & files. Choose another picture.');
-          }
-        }
+      check() {
+        throw new HttpError(422, 'view_only', VIEW_ONLY_CRM);
       },
-      async run(changes, ctx) {
-        const opts = { req: ctx.req, user: ctx.user };
-        const m = merged(ctx.before, changes);
-        if (CRM_DETAILS.some((k) => Object.hasOwn(changes, k))) {
-          await updateRecordDetails(ctx.key.id, { displayName: m.display_name, recordKind: m.record_kind, relationshipType: m.relationship_type, countryCode: m.country_code, region: m.region }, opts);
-        }
-        if (Object.hasOwn(changes, 'status')) await changeStatus(ctx.key.id, { status: changes.status, from: ctx.before.status }, opts);
-        if (Object.hasOwn(changes, 'owner_id')) await assignOwner(ctx.key.id, { ownerId: changes.owner_id }, opts);
-        if (CRM_PARTNER.some((k) => Object.hasOwn(changes, k))) await updatePartnerListing(ctx.key.id, partnerInput(m), opts);
-        const rest = pick(changes, ['last_activity_at', 'is_example']);
-        if (Object.keys(rest).length) await genericUpdate(ctx.t, ctx.key, rest, ctx, { audited: false });
-      },
+      run() {},
+    },
+    previewDelete: async (ctx) => {
+      const p = await contactDeletePreview(ctx.key.id);
+      return p.blocker ? { refusal: p.blocker } : { blockers: [] };
+    },
+    async delete(ctx) {
+      await deleteContact(ctx.key.id, { reason: ctx.reason ?? null }, { req: ctx.req, user: ctx.user });
+      return { soft: false, message: 'Contact deleted, with everything they sent.' };
     },
   },
 
   crm_contacts: {
-    async create(values, ctx) {
-      const opts = { req: ctx.req, user: ctx.user };
-      const id = await addContact(values.record_id, contactInput(values), opts);
-      if (values.is_primary) await makePrimaryContact(values.record_id, id, opts);
-      return { id };
+    create() {
+      throw new HttpError(422, 'view_only', VIEW_ONLY_CRM);
     },
     update: {
-      check(changes) {
-        if (changes.is_primary === false) throw invalidOne('is_primary', 'A record keeps one main contact. Make another contact the main one instead.');
+      check() {
+        throw new HttpError(422, 'view_only', VIEW_ONLY_CRM);
       },
-      async run(changes, ctx) {
-        const opts = { req: ctx.req, user: ctx.user };
-        if (CONTACT_DETAILS.some((k) => Object.hasOwn(changes, k))) await updateContact(ctx.before.record_id, ctx.key.id, contactInput(merged(ctx.before, changes)), opts);
-        if (changes.is_primary === true) await makePrimaryContact(ctx.before.record_id, ctx.key.id, opts);
-      },
+      run() {},
     },
-    // The CRM keeps a contact who wrote in (their inquiries and applications were the
-    // conversation); naming those rows, as every other refused delete does (§9.14),
-    // tells the person which ones before they press anything.
-    previewDelete: async (ctx) => ({ blockers: await findBlockers(ctx.t, ctx.key) }),
-    async delete(ctx) {
-      const blockers = await findBlockers(ctx.t, ctx.key);
-      if (blockers.length) {
-        throw new HttpError(409, 'in_use', blockerSentence(ctx.t, blockers, 'Those stay with the person who sent them; to join them with another record, use “Move to another record” on the CRM.'), { blockers });
-      }
-      await removeContact(ctx.before.record_id, ctx.key.id, { req: ctx.req, user: ctx.user });
-      return { soft: false };
+    previewDelete: () => ({ refusal: VIEW_ONLY_CRM }),
+    delete() {
+      throw new HttpError(409, 'view_only', VIEW_ONLY_CRM);
     },
   },
 

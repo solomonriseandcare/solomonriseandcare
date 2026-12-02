@@ -8,8 +8,14 @@
 //      record staff check when someone says an email never arrived; a weekly job
 //      prunes it after 180 days (§12).
 //
-// The weekly digest of overdue work (§12) is assembled here too, at the bottom of this
-// file, because it is nothing but an email built from data other areas own.
+// Every email ends with the team signature (Inquiries → Automatic emails, brief 2.5):
+// the settings text with {name} filled with the signed-in person who sends a reply
+// (`signer`), or "The SRCA team" on automatic emails, and SRCA's logo when the signature
+// shows it (an inline attachment, so nothing loads from anywhere). Emails are sent from
+// MAIL_FROM (contact@solomonriseandcare.org) with MAIL_REPLY_TO as Reply-To.
+//
+// The digest of overdue work (§12) is assembled here too, at the bottom of this file,
+// because it is nothing but an email built from data other areas own.
 //
 // Email is a side effect of a request (an invite, an inquiry), never its purpose, so
 // delivery problems are recorded and returned, never thrown: a slow or failing SES must
@@ -17,6 +23,7 @@
 // template, a malformed call) throw, so tests catch them.
 
 import path from 'node:path';
+import { readFile } from 'node:fs/promises';
 import ejs from 'ejs';
 import { z } from 'zod';
 import config, { ROOT_DIR } from '../config.js';
@@ -37,6 +44,16 @@ const FOOTER_KEY = 'emails.common.footer';
 // at most 10 s for SES before the page tells them the email could not be sent.
 const SES_TIMEOUT_MS = 10_000;
 
+/** {name} in the signature of an automatic email (no one signed in sends it). */
+export const AUTOMATIC_SIGNER = 'The SRCA team';
+/** The Content-ID of the logo attached inline (<img src="cid:srca-logo">). */
+export const LOGO_CONTENT_ID = 'srca-logo';
+/** The signature until an admin saves one (settings email_signature). */
+export const DEFAULT_SIGNATURE = '{name}\nSolomon Rise & Care Association\nRising together, caring forever.\n+677 756 6868 · contact@solomonriseandcare.org\nsolomonriseandcare.org';
+const LOGO_FILE = path.join(ROOT_DIR, 'public', 'brand', 'v1', 'logo-icon-192.png');
+let logoBytes = null;
+const readLogo = async () => (logoBytes ??= await readFile(LOGO_FILE));
+
 const sendSchema = z
   .object({
     to: z.email().max(254),
@@ -46,9 +63,8 @@ const sendSchema = z
     related: z
       .object({ type: z.string().min(1).max(40), id: z.union([z.string().max(100), z.number().int()]) })
       .optional(),
-    // Who signs a reply (the signed-in staff member's display name, the signature's
-    // {name}); automatic emails pass none and are signed "The SRCA team". Accepted now
-    // so callers can pass it; the signature itself arrives with the Inquiries package.
+    // Who signs a reply ({name} in the signature): the signed-in person's display name.
+    // Absent on automatic emails, which are signed "The SRCA team".
     signer: z.string().trim().max(120).nullable().optional(),
   })
   .strict();
@@ -155,6 +171,68 @@ function literalNodes(text) {
   return nodes;
 }
 
+// ---------------------------------------------------------------------------------
+// The signature (brief 2.5)
+
+/** A setting, or its fallback when this build's settings do not know the key yet. */
+async function settingOr(key, fallback) {
+  try {
+    const v = await getSetting(key);
+    return v === undefined ? fallback : v;
+  } catch {
+    return fallback;
+  }
+}
+
+const EMAIL_IN_TEXT = /[^\s@<>"'(),;:[\]]+@[^\s@<>"'(),;:[\]]+\.[a-z]{2,}/gi;
+
+/** Literal signature text: web addresses and email addresses the admin typed become links. */
+function signatureLiteralNodes(text) {
+  const hits = [];
+  for (const m of text.matchAll(URL_IN_TEXT)) hits.push({ index: m.index, end: m.index + m[0].length, node: { t: 'a', href: m[0], v: m[0] } });
+  for (const m of text.matchAll(EMAIL_IN_TEXT)) {
+    const end = m.index + m[0].length;
+    if (!hits.some((h) => m.index < h.end && end > h.index)) hits.push({ index: m.index, end, node: { t: 'a', href: `mailto:${m[0]}`, v: m[0] } });
+  }
+  hits.sort((a, b) => a.index - b.index);
+  const nodes = [];
+  let last = 0;
+  for (const h of hits) {
+    if (h.index > last) nodes.push({ t: 'text', v: text.slice(last, h.index) });
+    nodes.push(h.node);
+    last = h.end;
+  }
+  if (last < text.length) nodes.push({ t: 'text', v: text.slice(last) });
+  return nodes;
+}
+
+/**
+ * The signature of one email: the settings text (or an unsaved `text`, for the preview)
+ * with {name} filled by `signer` (a reply) or "The SRCA team" (automatic emails).
+ * @param {string|null} signer
+ * @param {{text?: string, logo?: boolean}} [opts]
+ * @returns {Promise<{lines: string[], html: Array<Array<{t, v, href?}>>, logo: boolean}>}
+ *   lines: the plain-text lines; html: the same lines as nodes (the signer's name is
+ *   always plain text, never a link)
+ */
+export async function signatureFor(signer, { text, logo } = {}) {
+  const raw = text ?? (await settingOr('email_signature', DEFAULT_SIGNATURE));
+  const showLogo = logo ?? Boolean(await settingOr('email_signature_logo', true));
+  const who = oneLine(signer) || AUTOMATIC_SIGNER;
+  const templateLines = String(raw ?? '')
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((l) => l.trimEnd());
+  while (templateLines.length && !templateLines.at(-1)) templateLines.pop();
+  while (templateLines.length && !templateLines[0]) templateLines.shift();
+  if (!templateLines.length) return { lines: [], html: [], logo: false };
+  const lines = templateLines.map((l) => l.replaceAll('{name}', who));
+  const html = templateLines.map((l) =>
+    l.split('{name}').flatMap((part, i) => [...(i > 0 ? [{ t: 'text', v: who }] : []), ...signatureLiteralNodes(part)]),
+  );
+  return { lines, html, logo: showLogo };
+}
+
 /**
  * Fill the template's tokens and build the plain-text and HTML copies.
  * Exported for tests and for the preview on the Emails screen (§8.6).
@@ -162,9 +240,12 @@ function literalNodes(text) {
  * @param {Record<string, string|number|null|undefined>} [data] token values
  * @param {{subject?: string, body?: string, footer?: string}} [text] words to use
  *   instead of the published ones (the Emails screen previews a draft this way)
- * @returns {Promise<{subject: string, text: string, html: string}>}
+ * @param {{signer?: string|null, signature?: {text?: string, logo?: boolean}}} [opts]
+ *   signer: who signs a reply ({name} in the signature); signature: unsaved signature
+ *   settings, for the preview
+ * @returns {Promise<{subject: string, text: string, html: string, logo: boolean, signatureLines: string[]}>}
  */
-export async function renderEmail(templateKey, data = {}, text) {
+export async function renderEmail(templateKey, data = {}, text, { signer = null, signature } = {}) {
   const tpl = TEMPLATES_BY_KEY.get(templateKey);
   if (!tpl) throw new Error(`Unknown email template "${templateKey}" (see src/content/pages/emails.js)`);
   const words = { ...(await getTemplateText(templateKey)), ...(text ?? {}) };
@@ -180,7 +261,8 @@ export async function renderEmail(templateKey, data = {}, text) {
   const subject = oneLine(fillPlain(words.subject)).slice(0, 200);
   const body = fillPlain(words.body.replace(/\r\n?/g, '\n')).trim();
   const footer = oneLine(words.footer);
-  const plain = `${body}\n\n--\n${footer}\n`;
+  const sig = await signatureFor(signer, signature ?? {});
+  const plain = `${body}\n\n${sig.lines.length ? `${sig.lines.join('\n')}\n\n` : ''}--\n${footer}\n`;
 
   // HTML: blank lines in the template separate paragraphs; inside a paragraph a line
   // break is <br>. Only the template's own text and `url` tokens can become links.
@@ -198,8 +280,9 @@ export async function renderEmail(templateKey, data = {}, text) {
     )
     .filter((nodes) => nodes.length);
 
-  const html = await ejs.renderFile(LAYOUT, { subject, paragraphs, footer, lang: 'en' });
-  return { subject, text: plain, html };
+  const signatureBlock = sig.lines.length ? { lines: sig.html, logo: sig.logo, contentId: LOGO_CONTENT_ID } : null;
+  const html = await ejs.renderFile(LAYOUT, { subject, paragraphs, signature: signatureBlock, footer, lang: 'en' });
+  return { subject, text: plain, html, logo: Boolean(signatureBlock?.logo), signatureLines: sig.lines };
 }
 
 // ---------------------------------------------------------------------------------
@@ -217,6 +300,13 @@ let testOverride = null;
 export function setEmailTransportForTests(override) {
   if (!config.isTest) throw new Error('setEmailTransportForTests is only available in tests');
   testOverride = override ?? null;
+}
+
+/** MAIL_FROM, with MAIL_FROM_NAME as the display name when MAIL_FROM is a bare address. */
+export function fromAddress() {
+  const from = config.email.from;
+  const name = config.email.fromName ?? null;
+  return name && !/[<>]/.test(from) ? `"${name}" <${from}>` : from;
 }
 
 async function getSes() {
@@ -273,12 +363,11 @@ export function loggableError(err) {
  * @param {string} msg.templateKey        a key from src/content/pages/emails.js
  * @param {Record<string, string|number|null|undefined>} [msg.data] token values
  * @param {{type: string, id: string|number}} [msg.related] what the email is about
- * @param {string|null} [msg.signer] who signs a reply (display name); none on automatic emails
+ * @param {string|null} [msg.signer]      who signs a reply ({name} in the signature)
  * @returns {Promise<{id: number|null, status: 'logged'|'sent'|'failed', providerMessageId: string|null, error: string|null}>}
  */
 export async function sendEmail(msg) {
-  // `signer` is validated but not used yet (see sendSchema).
-  const { to, templateKey, data, related } = sendSchema.parse(msg);
+  const { to, templateKey, data, related, signer } = sendSchema.parse(msg);
   const mode = testOverride?.mode ?? config.email.mode;
 
   let rendered;
@@ -287,7 +376,7 @@ export async function sendEmail(msg) {
   let error = null;
   let sesError = null;
   try {
-    rendered = await renderEmail(templateKey, data);
+    rendered = await renderEmail(templateKey, data, undefined, { signer: signer ?? null });
   } catch (err) {
     logger.error({ err, templateKey }, 'email: could not render');
     rendered = { subject: `(${templateKey})`, text: '', html: '' };
@@ -307,6 +396,7 @@ export async function sendEmail(msg) {
           to,
           templateKey,
           subject: rendered.subject,
+          logo: Boolean(rendered.logo),
           ...(config.isProd ? {} : { text: rendered.text }),
         },
       },
@@ -319,22 +409,47 @@ export async function sendEmail(msg) {
     // verified, throttling, network) is recorded below and the caller carries on.
     try {
       const { client, SendEmailCommand } = await getSes();
-      const out = await client.send(
+      const command = async (r, withLogo) =>
         new SendEmailCommand({
-          FromEmailAddress: config.email.from,
+          FromEmailAddress: fromAddress(),
+          ...(config.email.replyTo ? { ReplyToAddresses: [config.email.replyTo] } : {}),
           Destination: { ToAddresses: [to] },
           Content: {
             Simple: {
-              Subject: { Data: rendered.subject, Charset: 'UTF-8' },
+              Subject: { Data: r.subject, Charset: 'UTF-8' },
               Body: {
-                Text: { Data: rendered.text, Charset: 'UTF-8' },
-                Html: { Data: rendered.html, Charset: 'UTF-8' },
+                Text: { Data: r.text, Charset: 'UTF-8' },
+                Html: { Data: r.html, Charset: 'UTF-8' },
               },
+              ...(withLogo
+                ? {
+                    Attachments: [
+                      {
+                        RawContent: await readLogo(),
+                        FileName: 'srca-logo.png',
+                        ContentType: 'image/png',
+                        ContentDisposition: 'INLINE',
+                        ContentId: LOGO_CONTENT_ID,
+                        ContentTransferEncoding: 'BASE64',
+                      },
+                    ],
+                  }
+                : {}),
             },
           },
-        }),
-        { abortSignal: AbortSignal.timeout(SES_TIMEOUT_MS) },
-      );
+        });
+      let out;
+      try {
+        out = await client.send(await command(rendered, rendered.logo), { abortSignal: AbortSignal.timeout(SES_TIMEOUT_MS) });
+      } catch (err) {
+        const code = err?.$metadata?.httpStatusCode;
+        // SES refused an email with the inline logo (an account that rejects attachments):
+        // send it once more without, so the email still arrives.
+        if (!rendered.logo || !(code >= 400 && code < 500)) throw err;
+        const plain = await renderEmail(templateKey, data, undefined, { signer: signer ?? null, signature: { logo: false } });
+        out = await client.send(await command(plain, false), { abortSignal: AbortSignal.timeout(SES_TIMEOUT_MS) });
+        error = 'Sent without the logo: Amazon SES refused the attachment.';
+      }
       status = 'sent';
       providerMessageId = out?.MessageId ?? null;
     } catch (err) {
@@ -470,8 +585,19 @@ function digestSummary({ inquiries, projects, days, calendar, today, words }) {
  *   `data` is the overdue_digest template's tokens.
  */
 export async function buildOverdueDigest({ now = new Date() } = {}) {
-  // Imported here, not at the top: crm.js imports this module to send its own emails.
-  const { notificationRecipients } = await import('./crm.js');
+  // Owners are retired (Inquiries, brief 2.5): every overdue item goes to the team inbox,
+  // else every active admin. (Replaced by the Monday summary in services/notify.js.)
+  const notificationRecipients = async () => {
+    const inbox = await settingOr('notification_email', null);
+    if (inbox) return [inbox];
+    const admins = await db('users as u')
+      .join('user_roles as ur', 'ur.user_id', 'u.id')
+      .join('roles as r', 'r.id', 'ur.role_id')
+      .where({ 'r.key': 'admin', 'u.status': 'active' })
+      .distinct('u.email')
+      .orderBy('u.email');
+    return admins.map((a) => a.email);
+  };
   const [cutoff, showExamples, words] = await Promise.all([
     responseOverdueCutoff({ now }),
     getSetting('show_example_data'),
@@ -492,7 +618,7 @@ export async function buildOverdueDigest({ now = new Date() } = {}) {
       .where('i.submitted_at', '<', submittedBefore)
       .modify(realOnly('i.is_example'))
       .orderBy([{ column: 'i.submitted_at' }, { column: 'i.id' }])
-      .select('i.id', 'i.submitted_at', 'i.is_example', 't.label as type_label', db.raw('coalesce(r.owner_id, t.default_owner_id) as owner_id')),
+      .select('i.id', 'i.submitted_at', 'i.is_example', 't.label as type_label', db.raw('null::bigint as owner_id')),
     // The same rows admin Home's "Check-ins overdue" card counts.
     db('v_checkins')
       .where({ state: 'overdue', is_tracked: true, project_status: 'active' })
@@ -527,7 +653,7 @@ export async function buildOverdueDigest({ now = new Date() } = {}) {
   // Someone with only inquiries waiting lands on the CRM list filtered to overdue
   // inquiries (the same filter as Home's red card); anyone with check-ins too lands on
   // Home, which has a card for each.
-  const crmLink = `${config.publicBaseUrl}/admin/crm?filter=1&awaiting=1`;
+  const crmLink = `${config.publicBaseUrl}/admin/inquiries?show=new`;
   const homeLink = `${config.publicBaseUrl}/admin`;
 
   return {
@@ -591,5 +717,8 @@ export async function sendOverdueDigest({ now = new Date() } = {}) {
   }
   return out;
 }
+
+/** The summary's building blocks, for services/notify.js (the Monday summary). */
+export const digestParts = Object.freeze({ liveTexts, fillLine, digestDay, capped, oneLine, DIGEST_TEMPLATE });
 
 export default sendEmail;

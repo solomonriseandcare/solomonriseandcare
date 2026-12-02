@@ -1,0 +1,229 @@
+// Shared building blocks of the Inquiries area (brief 2.5): the words for statuses and
+// kinds, small form helpers, the record lock and timeline note, the overdue clock and the
+// rule for which columns the activity history may keep. Imported by services/crm.js
+// (intake and Messages) and services/crm-contacts.js (Contacts, merge, privacy delete),
+// so neither imports the other's internals.
+//
+// A "contact" on screen is a crm_records row. Its email addresses and phone numbers live
+// in crm_contact_emails / crm_contact_phones; crm_contacts holds the people who wrote in
+// (each inquiry and application points at one of them).
+
+import { z } from 'zod';
+import config from '../config.js';
+import { HttpError } from '../middleware/errors.js';
+import { SPAM_REASONS } from './spam.js';
+import { getSetting } from './settings.js';
+import { responseOverdueCutoff } from './holidays.js';
+
+/** Statuses in their order (brief 2.5) and the words staff see. Any status may follow any other. */
+export const RECORD_STATUSES = Object.freeze(['new', 'contacted', 'in_conversation', 'partner_donor', 'closed']);
+export const STATUS_LABELS = Object.freeze({
+  new: 'New',
+  contacted: 'Contacted',
+  in_conversation: 'In conversation',
+  partner_donor: 'Partner / donor',
+  closed: 'Closed',
+});
+
+/** Kept for Data's downloads and older screens. */
+export const RECORD_KIND_LABELS = Object.freeze({ individual: 'Person', organization: 'Organization' });
+
+export const NOTE_KIND_LABELS = Object.freeze({
+  note: 'Note',
+  email_out: 'Email sent',
+  call_or_meeting: 'Call or meeting',
+  status_change: 'Status changed',
+  assignment: 'Owner changed',
+  system: 'Automatic note',
+});
+
+/** Kinds of inquiry written by a person for themselves (a donor, a volunteer), not for an organization. */
+export const PERSONAL_TYPES = Object.freeze(['donor', 'volunteer_mentor']);
+
+export const NOT_FOUND = 'That contact was not found. It may have been merged into another contact or deleted.';
+export const MESSAGE_MAX = 4000;
+export const NOTES_MAX = 4000;
+
+// ---------------------------------------------------------------------------------
+// Form helpers (fields arrive as strings from urlencoded forms; a missing box is '')
+
+export const formText = (max) =>
+  z.preprocess((v) => (v === undefined || v === null ? '' : typeof v === 'string' ? v.trim() : v), z.string().max(max, `Keep this under ${max} characters.`));
+export const optionalText = (max) => formText(max).transform((v) => v || null);
+export const requiredText = (max, message) => formText(max).pipe(z.string().min(1, message));
+export const positiveId = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+export const blank = (v) => (v === undefined || v === null || (typeof v === 'string' && v.trim() === '') ? undefined : v);
+
+/** A numeric id from an address, or a 404 with a plain message. */
+export function idOf(value, message = NOT_FOUND) {
+  const parsed = positiveId.safeParse(value);
+  if (!parsed.success) throw new HttpError(404, 'not_found', message);
+  return parsed.data;
+}
+
+export const actorOf = ({ req, user } = {}) => user ?? req?.user ?? null;
+export const nameOf = (person) => person?.displayName?.trim() || person?.display_name?.trim() || person?.email || 'Someone';
+/** Who signs a reply ({name} in the signature): the person's display name, never an address. */
+export const signerName = (user) => user?.displayName?.trim() || user?.display_name?.trim() || null;
+
+/** Digits of a phone number, how two numbers are compared ("+677 756 6868" = "6777566868"). */
+export const phoneDigits = (p) => String(p ?? '').replace(/[^0-9]/g, '');
+
+/** "a, b and c" */
+export function listing(parts) {
+  if (parts.length <= 1) return parts.join('');
+  return `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
+}
+
+export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+// ILIKE wildcards typed into a search box are matched literally.
+export const likeTerm = (text) => `%${text.replace(/[\\%_]/g, '\\$&')}%`;
+
+// ---------------------------------------------------------------------------------
+// The record and its timeline
+
+export async function lockRecord(trx, id) {
+  const row = await trx('crm_records').where({ id }).forUpdate().first();
+  if (!row) throw new HttpError(404, 'not_found', NOT_FOUND);
+  return row;
+}
+
+/** One timeline entry; every entry also counts as activity on the contact. */
+export async function addTimelineNote(trx, { recordId, inquiryId = null, authorId = null, kind, body }) {
+  const [note] = await trx('crm_notes')
+    .insert({ record_id: recordId, inquiry_id: inquiryId, author_id: authorId, kind, body: String(body).slice(0, 10000) })
+    .returning(['id']);
+  await trx('crm_records').where({ id: recordId }).update({ last_activity_at: trx.fn.now() });
+  return note.id;
+}
+
+// Was the record `r` made by its own first inquiry? Record and inquiry are inserted in
+// one transaction, so created_at equals that submitted_at; a contact staff added by hand
+// is older than any inquiry on it.
+export const MADE_BY_ITS_FIRST_INQUIRY = 'r.created_at = (select min(fi.submitted_at) from inquiries as fi where fi.record_id = r.id)';
+
+/**
+ * Whether a contact exists only because of suspected spam, so a genuine message may take
+ * it over: made by its own first inquiry, and every inquiry on it still flagged.
+ */
+export async function isSpamOnlyRecord(trx, recordId) {
+  const row = await trx('crm_records as r')
+    .where('r.id', recordId)
+    .whereRaw(MADE_BY_ITS_FIRST_INQUIRY)
+    .whereNotExists(trx('inquiries as g').whereRaw('g.record_id = r.id').andWhere('g.is_spam', false).select(trx.raw('1')))
+    .first('r.id');
+  return Boolean(row);
+}
+
+// ---------------------------------------------------------------------------------
+// Spam and the working-day clock
+
+/**
+ * The stored spam_reason as staff should read it: the intake stores
+ * "<rule key>: <sentence>" (spam.js spamReasonText); staff see only the sentence.
+ * @param {string|null} stored
+ */
+export function spamReasonForStaff(stored) {
+  const m = typeof stored === 'string' ? /^([a-z_]+): (.+)$/s.exec(stored) : null;
+  return m && Object.hasOwn(SPAM_REASONS, m[1]) ? m[2] : stored;
+}
+
+/**
+ * The working-day clock for one request: the overdue cut-off (services/holidays.js) and
+ * the calendar it came from. A message is Late when it was sent before `submittedBefore`
+ * and nobody has answered it yet.
+ * @param {Date} [now]
+ */
+export async function crmClock(now = new Date()) {
+  const cut = await responseOverdueCutoff({ now });
+  return { now, days: cut.days, submittedBefore: cut.submittedBefore, calendar: cut.calendar, today: cut.calendar.today(now) };
+}
+
+/** Dates and times in the staff time zone, for the Inquiries screens. */
+export async function staffFormatter() {
+  let timeZone = config.staffTz;
+  try {
+    timeZone = (await getSetting('staff_time_zone')) || timeZone;
+  } catch {
+    // The configured zone is fine if settings can't be read.
+  }
+  const dateFmt = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone });
+  const dateTimeFmt = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone });
+  const shortFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone });
+  return {
+    date: (d) => (d ? dateFmt.format(new Date(d)) : ''),
+    dateTime: (d) => (d ? dateTimeFmt.format(new Date(d)) : ''),
+    short: (d) => (d ? shortFmt.format(new Date(d)) : ''),
+  };
+}
+
+// ---------------------------------------------------------------------------------
+// Personal details and the activity history (docs/PRIVACY_POLICY.md)
+
+/**
+ * The columns of the CRM's person tables whose values may be written into the activity
+ * history: states, flags, kinds, references to other rows and times. Everything else (a
+ * name, an email address, a phone number, notes, a message) is recorded by its column
+ * name only, so a later privacy deletion leaves none of it behind.
+ */
+export const AUDIT_VALUE_COLUMNS = Object.freeze({
+  crm_records: Object.freeze(['id', 'record_kind', 'relationship_type', 'status', 'owner_id', 'show_as_partner', 'public_logo_media_id', 'last_activity_at', 'is_example', 'created_at', 'updated_at']),
+  crm_contacts: Object.freeze(['id', 'record_id', 'is_primary', 'newsletter_opt_in', 'newsletter_opt_in_at', 'created_at', 'updated_at']),
+  crm_contact_emails: Object.freeze(['id', 'record_id', 'is_primary', 'created_at', 'updated_at']),
+  crm_contact_phones: Object.freeze(['id', 'record_id', 'is_primary', 'created_at', 'updated_at']),
+  inquiries: Object.freeze([
+    'id',
+    'record_id',
+    'contact_id',
+    'inquiry_type_id',
+    'project_id',
+    'consent_to_contact',
+    'newsletter_opt_in',
+    'source_page',
+    'submitted_at',
+    'first_staff_response_at',
+    'is_spam',
+    'spam_reason',
+    'auto_reply_sent_at',
+    'possible_duplicate_of',
+    'possible_duplicate_record_id',
+    'is_example',
+    'created_at',
+    'updated_at',
+  ]),
+  crm_notes: Object.freeze(['id', 'record_id', 'inquiry_id', 'author_id', 'kind', 'created_at', 'updated_at']),
+});
+
+/**
+ * An audit entry's before and after for a change to a row of `table`: the values of the
+ * columns AUDIT_VALUE_COLUMNS allows, and in `after.changed` the name of every column
+ * that changed. Tables not listed come back as they are.
+ */
+export function auditableChange(table, before, after) {
+  const allowed = AUDIT_VALUE_COLUMNS[table];
+  if (!allowed) return { before, after };
+  const keep = (o) => (o ? Object.fromEntries(Object.entries(o).filter(([k]) => allowed.includes(k))) : o);
+  const changed = Object.keys(after ?? before ?? {});
+  return { before: keep(before), after: after ? { ...keep(after), changed } : null };
+}
+
+/** A whole row of `table` as the activity history may keep it. */
+export function auditableRow(table, row) {
+  const allowed = AUDIT_VALUE_COLUMNS[table];
+  if (!allowed || !row) return row;
+  return Object.fromEntries(Object.entries(row).filter(([k]) => allowed.includes(k)));
+}
+
+/** "Get involved", "Donate", "Contact", "University board", "A project's page", "Home" or the path. */
+export function sourcePageLabel(path) {
+  const p = String(path ?? '');
+  if (!p) return '';
+  if (p === '/' || p === '/home') return 'Home';
+  if (p.startsWith('/get-involved')) return 'Get involved';
+  if (p.startsWith('/donate')) return 'Donate';
+  if (p.startsWith('/contact')) return 'Contact';
+  if (p.startsWith('/universities') || p.startsWith('/university') || p.startsWith('/apply')) return 'University board';
+  if (p.startsWith('/projects/') || p.startsWith('/our-work/')) return 'A project’s page';
+  return p;
+}

@@ -108,7 +108,7 @@ describe('the inventory', () => {
     assert.ok(adminApis.length >= 15, `admin APIs: ${adminApis.length}`);
     assert.ok(fieldApis.length >= 5, `field APIs: ${fieldApis.length}`);
     assert.ok(writesOutsideField.length >= 80, `writes outside /api/field: ${writesOutsideField.length}`);
-    for (const known of ['GET /admin', 'POST /admin/crm/export/:kind', 'GET /api/field/bootstrap', 'PUT /api/field/photos/:id', 'POST /login', 'POST /inquiries']) {
+    for (const known of ['GET /admin', 'POST /admin/inquiries/contacts/merge', 'GET /api/field/bootstrap', 'PUT /api/field/photos/:id', 'POST /login', 'POST /inquiries']) {
       assert.ok(routes.some((r) => label(r) === known), known);
     }
   });

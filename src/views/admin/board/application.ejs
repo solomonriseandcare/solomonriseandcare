@@ -39,7 +39,7 @@
     <dt>Faculty advisor</dt><dd><%= app.facultyAdvisor || 'None given' %></dd>
     <dt>Lead contact</dt><dd><%= app.contact.name %><% if (app.contact.role) { %>, <%= app.contact.role %><% } %><br><a href="mailto:<%= app.contact.email %>"><%= app.contact.email %></a></dd>
     <dt>In the CRM</dt>
-    <dd><% if (canSeeCrm) { %><a href="/admin/crm/<%= app.recordId %>" data-crm-record><%= app.recordName %></a><% } else { %><%= app.recordName %><% } %><br><span class="field__help">Replies, calls and notes with this team are kept on its CRM record.</span></dd>
+    <dd><% if (canSeeCrm) { %><a href="/admin/inquiries/contacts/<%= app.recordId %>" data-crm-record><%= app.recordName %></a><% } else { %><%= app.recordName %><% } %><br><span class="field__help">Replies, calls and notes with this team are kept on its contact in Inquiries.</span></dd>
     <% if (app.isSubmission) { %>
     <dt>Link to their work</dt><dd><% if (app.workLink) { %><a href="<%= app.workLink %>" rel="noopener noreferrer" data-work-link><%= app.workLink %></a> <span class="field__help">(opens another website)</span><% } else { %>None given<% } %></dd>
     <% } else { %>

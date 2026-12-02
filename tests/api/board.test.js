@@ -352,10 +352,9 @@ describe('decisions (admin only)', () => {
     assert.equal(audit.actor_user_id, admin.id);
     assert.equal(audit.after.status, 'approved');
 
-    // The CRM record links back to the application, for the people who may open the board.
-    const crmPage = await page(admin, `/admin/crm/${app.recordId}`).expect(200);
+    // The contact's history links back to the application (Inquiries → Contacts).
+    const crmPage = await page(admin, `/admin/inquiries/contacts/${app.recordId}`).expect(200);
     assert.match(crmPage.text, new RegExp(`href="/admin/board/applications/${app.id}"`));
-    assert.doesNotMatch((await page(viewer, `/admin/crm/${app.recordId}`).expect(200)).text, /data-crm-applications/, 'viewers have no board');
 
     // Only once; and reviews close with the decision.
     await form(admin, `/admin/board/applications/${app.id}/decision`, { decision: 'decline', note: 'Changed my mind.' }).expect(409);

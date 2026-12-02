@@ -7,6 +7,7 @@ import config from './src/config.js';
 import logger from './src/logger.js';
 import db, { closeDb } from './src/db.js';
 import { syncRegistry } from './src/services/cms.js';
+import { syncLegacyContactDetails } from './src/services/crm-contacts.js';
 import { startJobs, stopJobs } from './src/jobs.js';
 import { startPageViewFlusher, stopPageViewFlusher, flushPageViews } from './src/services/pageViews.js';
 
@@ -30,6 +31,10 @@ if (missing.length) {
 // from content_blocks (§8.1: "a new key never breaks a page").
 const synced = await syncRegistry();
 logger.info({ inserted: synced?.inserted ?? 0 }, 'CMS registry synced');
+
+// Contact addresses the previous app version wrote during the roll-out join their
+// contact's email and phone lists (Inquiries, brief 2.5). Never fails the boot.
+await syncLegacyContactDetails();
 
 await startJobs();
 startPageViewFlusher();

@@ -1,0 +1,133 @@
+<%#
+  One message (prototype #inqDetail, renderInq): who and what, the contact link, kind,
+  project and the address it came from; the message; details from the form; the replies
+  kept with it; then, for staff who may change things, the Reply box (signed with their
+  name by the team signature), the contact's status, "Answered another way?" and Mark as
+  spam. Viewers see the same without the forms.
+  Locals: m (getMessage), qs, starters, replyText, values, errors, statuses, perms, fmt,
+  canReplyByEmail.
+%><%
+  const form = values.form;
+  const err = (f) => (form === f ? errors : {});
+  const replyErr = err('reply');
+  const emails = m.contact.emails;
+  const fromAddress = m.person.email;
+  const toChosen = String(values.to ?? m.defaultToEmailId ?? '');
+%>
+<section class="card inq-detail" id="inq-detail" aria-labelledby="inq-detail-title">
+  <p class="inq-back"><a class="back-link" href="/admin/inquiries<%= qs %>">← All messages</a></p>
+  <div class="inq-detail__head">
+    <h2 id="inq-detail-title" class="inq-detail__title"><%= m.contact.name %></h2>
+    <% if (m.isSpam) { %><span class="badge badge--off">Spam</span><% } else if (m.isLate) { %><span class="badge inq-pill inq-pill--late">Late</span><% } else if (m.isNew) { %><span class="badge inq-pill inq-pill--new">New</span><% } else { %><span class="badge badge--ok">Replied <%= fmt.date(m.repliedAt) %></span><% } %>
+    <% if (m.isExample) { %><span class="badge badge--example">Example</span><% } %>
+  </div>
+  <p class="inq-detail__meta">
+    Contact: <a href="/admin/inquiries/contacts/<%= m.contact.id %>"><%= m.contact.name %></a>
+    · <%= m.kindLabel %><% if (fromAddress) { %> · <%= fromAddress %><% } %><% if (m.project) { %> · about <a href="/admin/projects/<%= m.project.id %>"><%= m.project.name %></a><% } %>
+    · <time datetime="<%= new Date(m.submittedAt).toISOString() %>"><%= fmt.dateTime(m.submittedAt) %></time>
+  </p>
+  <% if (m.person.name && m.person.name !== m.contact.name) { %><p class="inq-detail__meta">Sent by <%= m.person.name %></p><% } %>
+  <% if (m.isNew) { %><p class="inq-detail__due"><%= m.isLate ? 'Late: no reply after' : 'Reply within' %> <%= m.days %> working <%= m.days === 1 ? 'day' : 'days' %><% if (!m.isLate && m.replyBy) { %> (by <%= fmt.date(new Date(`${m.replyBy}T12:00:00Z`)) %>)<% } %>.</p><% } %>
+  <% if (m.isSpam && m.spamReason) { %><p class="notice notice--warning">Looks like spam: <%= m.spamReason %></p><% } %>
+
+  <div class="inq-note-box"><p class="inq-message"><%= m.message %></p></div>
+
+  <% if (m.details.length || m.sourcePage) { %>
+  <details class="inq-details">
+    <summary>Details from the form</summary>
+    <dl class="details-list inq-kv">
+      <% for (const d of m.details) { %><div><dt><%= d.label %></dt><dd><%= d.value %></dd></div><% } %>
+      <% if (m.sourcePage) { %><div><dt>Sent from</dt><dd><%= m.sourcePageLabel %></dd></div><% } %>
+      <div><dt>Thank-you reply</dt><dd><%= m.autoReplySentAt ? `Sent ${fmt.dateTime(m.autoReplySentAt)}` : 'Not sent' %></dd></div>
+    </dl>
+  </details>
+  <% } %>
+
+  <% if (m.replies.length || m.answeredOtherWay.length) { %>
+  <h3 class="inq-h3">Conversation</h3>
+  <ol class="inq-thread">
+    <% for (const r of m.replies) { %>
+    <li class="inq-thread__item"><p class="inq-thread__by">Reply from <%= r.by || 'staff' %> · <%= fmt.dateTime(r.at) %></p><p class="inq-message"><%= r.body %></p></li>
+    <% } %>
+    <% for (const r of m.answeredOtherWay) { %>
+    <li class="inq-thread__item"><p class="inq-thread__by">Answered another way by <%= r.by || 'staff' %> · <%= fmt.dateTime(r.at) %></p><p class="inq-message"><%= r.body %></p></li>
+    <% } %>
+  </ol>
+  <% } %>
+
+  <% if (perms.canEdit) { %>
+    <% if (m.isSpam) { %>
+    <p class="muted">This message is marked as spam, so it can't be answered. If it is real, choose Not spam below.</p>
+    <% } else if (!emails.length) { %>
+    <p class="notice">This contact has no email address. <a href="/admin/inquiries/contacts/<%= m.contact.id %>">Add one on the contact</a>, or note a call below.</p>
+    <% } else if (canReplyByEmail) { %>
+    <form id="reply" class="inq-reply" method="post" action="/admin/inquiries/messages/<%= m.id %>/reply<%= qs %>" novalidate>
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <h3 class="inq-h3">Reply</h3>
+      <%- include('_errors', { errors: replyErr, fieldIds: { body: 'reply-body', to: 'reply-to', _form: 'reply-body' } }) %>
+      <div class="field">
+        <label class="field__label" for="reply-to">To</label>
+        <% if (emails.length > 1) { %>
+        <select class="control field__input" id="reply-to" name="to">
+          <% for (const e of emails) { %><option value="<%= e.id %>"<% if (String(e.id) === toChosen) { %> selected<% } %>><%= e.email %><%= e.isPrimary ? ' (main)' : '' %></option><% } %>
+        </select>
+        <% } else { %>
+        <input type="hidden" name="to" value="<%= emails[0].id %>"><p class="inq-to" id="reply-to"><%= emails[0].email %></p>
+        <% } %>
+        <% if (replyErr.to) { %><p class="field__error"><%= replyErr.to %></p><% } %>
+      </div>
+      <% if (starters.length) { %>
+      <p class="inq-starters" id="reply-starter-links">Start from:
+        <% for (const s of starters) { %><a class="inq-starter" href="/admin/inquiries/messages/<%= m.id %>?starter=<%= encodeURIComponent(s.key) %>#reply" data-starter="<%= s.key %>"><%= s.label %></a> <% } %>
+      </p>
+      <% } %>
+      <div class="field">
+        <label class="field__label" for="reply-body">Your reply</label>
+        <textarea class="control field__input inq-textarea" id="reply-body" name="body" rows="8" maxlength="4000" aria-describedby="reply-help<%= replyErr.body || replyErr._form ? ' reply-error' : '' %>"<% if (replyErr.body || replyErr._form) { %> aria-invalid="true"<% } %>><%= replyText %></textarea>
+        <% if (replyErr.body || replyErr._form) { %><p class="field__error" id="reply-error"><%= replyErr.body || replyErr._form %></p><% } %>
+        <p class="field__help" id="reply-help">Replies are emailed from SRCA, signed with your name, and kept here with the message.</p>
+      </div>
+      <button class="button button--primary" type="submit">Send reply</button>
+    </form>
+    <% } %>
+
+    <form id="status" class="inq-status" method="post" action="/admin/inquiries/messages/<%= m.id %>/status<%= qs %>">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <input type="hidden" name="from" value="<%= m.contact.status %>">
+      <% const statusBad = err('status').status || err('status')._form; %>
+      <% if (statusBad) { %><p class="field__error" id="contact-status-error" role="alert"><%= statusBad %></p><% } %>
+      <label class="field__label" for="contact-status">Contact status</label>
+      <div class="inq-inline">
+        <select class="control field__input" id="contact-status" name="status"<% if (statusBad) { %> aria-invalid="true" aria-describedby="contact-status-error"<% } %>>
+          <% for (const s of statuses) { %><option value="<%= s.key %>"<% if (s.key === m.contact.status) { %> selected<% } %>><%= s.label %></option><% } %>
+        </select>
+        <button class="button" type="submit">Save status</button>
+      </div>
+    </form>
+
+    <% if (!m.isSpam) { %>
+    <details class="inq-details" id="answered"<% if (form === 'answered') { %> open<% } %>>
+      <summary>Answered another way?</summary>
+      <form method="post" action="/admin/inquiries/messages/<%= m.id %>/answered<%= qs %>" novalidate>
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <div class="field">
+          <label class="field__label" for="answered-body">What was said (a call, a meeting, in person)</label>
+          <% const answeredBad = err('answered').body || err('answered')._form || err('answered').answers; %>
+          <textarea class="control field__input" id="answered-body" name="body" rows="3" maxlength="4000" aria-describedby="answered-help<%= answeredBad ? ' answered-error' : '' %>"<% if (answeredBad) { %> aria-invalid="true"<% } %>><%= form === 'answered' ? (values.body ?? '') : '' %></textarea>
+          <% if (answeredBad) { %><p class="field__error" id="answered-error"><%= answeredBad %></p><% } %>
+          <p class="field__help" id="answered-help">This counts as the answer: the message stops being New.</p>
+        </div>
+        <button class="button" type="submit">Save as answered</button>
+      </form>
+    </details>
+    <% } %>
+
+    <form class="inq-spam" method="post" action="/admin/inquiries/messages/<%= m.id %>/spam">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <input type="hidden" name="spam" value="<%= m.isSpam ? '0' : '1' %>">
+      <button class="button button--small<%= m.isSpam ? '' : ' button--link' %>" type="submit"><%= m.isSpam ? 'Not spam' : 'Mark as spam' %></button>
+    </form>
+  <% } else { %>
+    <p class="inq-detail__meta">Contact status: <strong><%= m.contact.statusLabel %></strong></p>
+  <% } %>
+</section>

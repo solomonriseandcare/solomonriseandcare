@@ -1,0 +1,11 @@
+<%#
+  The Inquiries page header: the title and the three tabs (brief 2.5: Messages with its
+  count, Contacts, Automatic emails), drawn by the shared page-header partial (MASTER_PLAN
+  §3.3; copied unchanged from the admin-shell lane until it is merged). The area's styles
+  are linked here too: the new admin layout links admin-inquiries.css itself, so this
+  link is only for the old layout and may go once the shell is merged (a second link is
+  harmless).
+  Locals: tabs [{key, label, href, count, countText, current}], currentTab.
+%>
+<link rel="stylesheet" href="<%= asset('/css/admin-inquiries.css') %>">
+<%- include('../../partials/admin/page-header', { title: 'Inquiries', tabs, currentTab: locals.currentTab, help: locals.guideAnchor ?? 'answering-an-inquiry' }) %>

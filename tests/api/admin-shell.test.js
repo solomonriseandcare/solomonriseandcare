@@ -118,7 +118,7 @@ describe('who can open the admin', () => {
   });
 
   test('a field-only account cannot open the admin, and sees no admin menu', async () => {
-    for (const path of ['/admin', '/admin/guide', '/admin/crm', '/admin/account']) {
+    for (const path of ['/admin', '/admin/guide', '/admin/inquiries', '/admin/account']) {
       const res = await people.field.get(path);
       assert.ok(res.status === 403 || (res.status === 303 && res.headers.location.startsWith('/field')), `${path} → ${res.status}`);
       if (res.status === 403) assert.deepEqual(sidebarKeys(res.text), [], `${path} shows admin areas`);

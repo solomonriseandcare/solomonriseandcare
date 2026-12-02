@@ -1,5 +1,5 @@
-// Staff notification emails (base; the Inquiries package fills in the weekly summary
-// and the 15-minute "entries to review" email).
+// Staff notification emails: who gets each kind, the alerts sent as things happen, the
+// 15-minute "entries to review" email and the Monday summary (Inquiries, brief 2.5/2.11).
 //
 // Who gets a staff email of a kind (services/preferences.js NOTIFY_KINDS): every active
 // person who holds the kind's capability and has it switched on (or, never having
@@ -97,34 +97,198 @@ export async function notifyStaff(kind, { data = {}, related, templateKey } = {}
   }
 }
 
+// ---------------------------------------------------------------------------------
+// The two batched emails (Inquiries package)
+//
+// The counts use the same rules as the sidebar badges (MASTER_PLAN §3.7 BADGE_SOURCES):
+// entries waiting for review (not stories, which wait for consent), field app help still
+// new, university applications submitted and not decided, examples only while shown.
+
+const SHOWN = (alias) => `(srca_show_example_data() or not ${alias}.is_example)`;
+const ENTRIES_WAITING = `select count(*)::int as n from field_reports fr where fr.status = 'pending_review' and fr.entry_type <> 'story' and ${SHOWN('fr')}`;
+const HELP_NEW = `select count(*)::int as n from field_help_messages h where h.status = 'new' and ${SHOWN('h')}`;
+const APPLICATIONS_NEW = `select count(*)::int as n from applications a where a.status = 'submitted' and ${SHOWN('a')}`;
+
+/** Where the emails send staff (the Projects and Team areas' addresses). */
+export const TO_REVIEW_PATH = '/admin/projects/review';
+export const SLOT_MINUTES = 15;
+
 /**
- * The 15-minute "entries to review" email (job notify.entries). Base: sends nothing;
- * the Inquiries package fills it in (one email per 15-minute slot to opted-in
- * reviewers, idempotent through email_log).
+ * The 15-minute "entries to review" email (job notify.entries): once per slot, to the
+ * people who get it, when entries arrived in the previous 15 minutes. Running it twice
+ * for one slot sends nothing more (email_log, related entries_notice/<slot start>); a
+ * slot missed by a restart sends nothing (the badge and the weekly summary still show
+ * the entries).
  * @param {{now?: Date}} [opts]
- * @returns {Promise<{sent: number}>}
+ * @returns {Promise<{slot: string, count: number, sent: number, skipped: number, failed: number}>}
  */
 export async function sendEntriesNotice({ now = new Date() } = {}) {
-  void now;
-  return { sent: 0 };
+  const step = SLOT_MINUTES * 60_000;
+  const slotEnd = new Date(Math.floor(now.getTime() / step) * step);
+  const slotStart = new Date(slotEnd.getTime() - step);
+  const out = { slot: slotStart.toISOString(), count: 0, sent: 0, skipped: 0, failed: 0 };
+  const row = await db('field_reports as fr')
+    .where('fr.status', 'pending_review')
+    .whereNot('fr.entry_type', 'story')
+    .where('fr.received_at', '>=', slotStart)
+    .where('fr.received_at', '<', slotEnd)
+    .whereRaw(SHOWN('fr'))
+    .first(db.raw('count(*)::int as n'));
+  out.count = row?.n ?? 0;
+  if (!out.count) return out;
+  const related = { type: 'entries_notice', id: out.slot };
+  const already = await alreadySent('entries_to_review', related);
+  const { publicBaseUrl } = (await import('../config.js')).default;
+  for (const r of await staffRecipients('entries')) {
+    if (already.has(r.to.toLowerCase())) {
+      out.skipped += 1;
+      continue;
+    }
+    const res = await sendEmail({ to: r.to, templateKey: 'entries_to_review', data: { count: out.count, link: `${publicBaseUrl}${TO_REVIEW_PATH}` }, related });
+    if (res.status === 'failed') out.failed += 1;
+    else out.sent += 1;
+  }
+  return out;
+}
+
+async function alreadySent(templateKey, related) {
+  const rows = await db('email_log')
+    .where({ template_key: templateKey, related_type: related.type, related_id: String(related.id) })
+    .whereIn('status', ['sent', 'logged'])
+    .select(db.raw('lower(to_email::text) as to_email'));
+  return new Set(rows.map((r) => r.to_email));
 }
 
 /**
- * What Monday's weekly summary would say, per recipient, without sending. Base: nobody
- * yet; the Inquiries package fills it in.
+ * What Monday's summary says, per recipient, without sending (the job and tests share
+ * it). Each person sees only what their role can act on: inquiries waiting (and the late
+ * ones listed, by number and kind only), field entries to review, field app help not
+ * answered, university applications waiting, overdue check-ins. Someone with nothing
+ * waiting gets no email. Never names a person who wrote in.
  * @param {{now?: Date}} [opts]
+ * @returns {Promise<{date: string, days: number, recipients: Array<{to: string, name: string,
+ *   counts: {inquiriesWaiting: number, inquiriesLate: number, entries: number, fieldHelp: number, applications: number, checkins: number},
+ *   data: {name: string, summary: string, inquiry_count: number, checkin_count: number, link: string}}>}>}
  */
 export async function buildWeeklySummary({ now = new Date() } = {}) {
-  void now;
-  return { date: null, days: 0, recipients: [] };
+  const { digestParts } = await import('./email.js');
+  const { DIGEST_LINES } = await import('../content/pages/emails.js');
+  const { inquiryCounts, crmClock } = await import('./crm.js');
+  const { publicBaseUrl } = (await import('../config.js')).default;
+  const { liveTexts, fillLine, digestDay, capped, oneLine, DIGEST_TEMPLATE } = digestParts;
+
+  const [clock, counts, words, recipients] = await Promise.all([
+    crmClock(now),
+    inquiryCounts({ now }),
+    liveTexts(Object.values(DIGEST_LINES), DIGEST_TEMPLATE),
+    staffRecipients('weekly_summary'),
+  ]);
+  const today = clock.today;
+  const date = today;
+  if (!recipients.length) return { date, days: clock.days, recipients: [] };
+
+  const one = async (sql) => (await db.raw(sql)).rows[0]?.n ?? 0;
+  const [late, entries, fieldHelp, applications, projects] = await Promise.all([
+    db('inquiries as i')
+      .join('inquiry_types as t', 't.id', 'i.inquiry_type_id')
+      .whereNull('i.first_staff_response_at')
+      .where('i.is_spam', false)
+      .where('i.submitted_at', '<', clock.submittedBefore)
+      .whereRaw(SHOWN('i'))
+      .orderBy([{ column: 'i.submitted_at' }, { column: 'i.id' }])
+      .select('i.id', 'i.submitted_at', 'i.is_example', 't.label as type_label'),
+    one(ENTRIES_WAITING),
+    one(HELP_NEW).catch(() => 0),
+    one(APPLICATIONS_NEW),
+    db('v_checkins')
+      .where({ state: 'overdue', is_tracked: true, project_status: 'active' })
+      .whereRaw('(srca_show_example_data() or not project_is_example)')
+      .groupBy('project_id', 'project_name', 'project_is_example')
+      .select('project_id', 'project_name', 'project_is_example', db.raw('count(*)::int as overdue'), db.raw('min(due_date)::text as oldest_due'))
+      .orderByRaw('min(due_date), project_name, project_id'),
+  ]);
+  const say = (name, vars) => fillLine(words.get(DIGEST_LINES[name]), vars);
+  const checkins = projects.reduce((n, p) => n + p.overdue, 0);
+
+  const out = [];
+  for (const r of recipients) {
+    const user = { roles: r.roles };
+    const c = {
+      inquiriesWaiting: can(user, 'crm.view') ? counts.waiting : 0,
+      inquiriesLate: can(user, 'crm.view') ? late.length : 0,
+      entries: can(user, 'entries.review') ? entries : 0,
+      fieldHelp: can(user, 'team.manage') ? fieldHelp : 0,
+      applications: can(user, 'board.view') ? applications : 0,
+      checkins: can(user, 'projects.view') ? checkins : 0,
+    };
+    if (!c.inquiriesWaiting && !c.entries && !c.fieldHelp && !c.applications && !c.checkins) continue;
+    const blocks = [];
+    if (c.inquiriesWaiting) {
+      const lines = [say('inquiriesWaitingLine', { count: c.inquiriesWaiting })];
+      if (c.inquiriesLate) {
+        lines.push('');
+        lines.push(clock.days === 1 ? say('inquiriesHeadingOne', { count: late.length }) : say('inquiriesHeading', { days: clock.days, count: late.length }));
+        lines.push(
+          ...capped(
+            late.map((i) =>
+              say('inquiryLine', {
+                inquiry_number: i.id,
+                inquiry_kind: i.is_example ? say('exampleInquiryKind', { inquiry_kind: i.type_label }) : i.type_label,
+                received_on: digestDay(clock.calendar.dayOf(i.submitted_at), today),
+                reply_due: digestDay(clock.calendar.responseDueDate(i.submitted_at, clock.days), today),
+              }),
+            ),
+            words,
+          ),
+        );
+      }
+      blocks.push(lines.join('\n'));
+    }
+    if (c.entries) blocks.push(say('entriesLine', { count: c.entries }));
+    if (c.fieldHelp) blocks.push(say('fieldHelpLine', { count: c.fieldHelp }));
+    if (c.applications) blocks.push(say('applicationsLine', { count: c.applications }));
+    if (c.checkins) {
+      const lines = projects.map((p) => {
+        const project = p.project_is_example ? say('exampleProject', { project: p.project_name }) : p.project_name;
+        const day = digestDay(p.oldest_due, today);
+        return p.overdue === 1 ? say('checkinLineOne', { project, date: day }) : say('checkinLine', { project, count: p.overdue, date: day });
+      });
+      const heading = projects.length === 1 ? say('checkinsHeadingOne', { count: checkins }) : say('checkinsHeading', { count: checkins, projects: projects.length });
+      blocks.push([heading, ...capped(lines, words)].join('\n'));
+    }
+    const name = r.name?.trim() || oneLine(words.get(DIGEST_LINES.sharedInboxGreeting));
+    out.push({
+      to: r.to,
+      name,
+      counts: c,
+      data: { name, summary: blocks.join('\n\n'), inquiry_count: c.inquiriesWaiting, checkin_count: c.checkins, link: `${publicBaseUrl}/admin` },
+    });
+  }
+  return { date, days: clock.days, recipients: out };
 }
 
 /**
- * Send the weekly summary. Base: sends nothing (digest.send still sends the overdue
- * digest until the Inquiries package switches it here).
+ * The Monday summary (job digest.send). Safe to run twice in a week: a person whose
+ * summary for this Monday is already in email_log (sent or logged) is skipped; one that
+ * failed is tried again.
  * @param {{now?: Date}} [opts]
+ * @returns {Promise<{date: string, sent: number, skipped: number, failed: number}>}
  */
 export async function sendWeeklySummary({ now = new Date() } = {}) {
-  void now;
-  return { date: null, sent: 0, skipped: 0, failed: 0 };
+  const summary = await buildWeeklySummary({ now });
+  const related = { type: 'weekly_summary', id: summary.date };
+  const out = { date: summary.date, sent: 0, skipped: 0, failed: 0 };
+  if (!summary.recipients.length) return out;
+  const already = await alreadySent('overdue_digest', related);
+  for (const r of summary.recipients) {
+    if (already.has(r.to.toLowerCase())) {
+      out.skipped += 1;
+      continue;
+    }
+    // One at a time: a handful of staff, and SES's per-second limit is low.
+    const res = await sendEmail({ to: r.to, templateKey: 'overdue_digest', data: r.data, related });
+    if (res.status === 'failed') out.failed += 1;
+    else out.sent += 1;
+  }
+  return out;
 }

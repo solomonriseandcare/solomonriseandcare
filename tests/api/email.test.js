@@ -95,7 +95,7 @@ describe('templates', () => {
       assert.match(out.text, /Solomon Rise & Care Association/, `${t.key}: footer in text`);
       assert.match(out.html, /^<!doctype html>/i);
       assert.doesNotMatch(out.html, /\sstyle="/, 'no style attributes');
-      assert.doesNotMatch(out.html, /<img|<script|https?:\/\/(?!solomonriseandcare\.org)/i, 'nothing loads from elsewhere');
+      assert.doesNotMatch(out.html, /<img(?! src="cid:srca-logo")|<script|https?:\/\/(?!solomonriseandcare\.org)/i, 'nothing loads from elsewhere (the logo is an inline attachment)');
     }
   });
 

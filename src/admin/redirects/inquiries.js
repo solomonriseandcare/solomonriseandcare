@@ -1,21 +1,27 @@
 // Old CRM and email addresses (brief §2.5, §2.13; MASTER_PLAN §3.2). Owner: inquiries-crm.
-// Rows stay inactive while the old screen still answers (src/routes/admin/_redirects.js).
-import { adminLinks } from '../nav.js';
+// The old screens are gone (routes/admin/crm.js, crm-export.js, website-settings.js), so
+// every row is active: a bookmark lands on the new place with a 301.
+import { links as inquiries } from '../nav/inquiries.js';
 
-const numeric = (req) => /^\d{1,15}$/.test(req.params.id ?? '');
+const numeric = (req) => /^\d{1,15}$/.test(req.params?.id ?? '');
 
 export default [
-  { from: '/admin/crm/export/:kind', to: () => adminLinks.data.downloads(), why: 'CSV downloads moved to Data (brief §2.9).' },
+  // Data's downloads (MASTER_PLAN §3.1 adminLinks.data.downloads()).
+  { from: '/admin/crm/export/:kind', to: () => '/admin/data#downloads', why: 'CSV downloads moved to Data (brief §2.9).' },
+  { from: '/admin/crm/new', to: () => inquiries.newContact(), why: 'Adding a record became adding a contact.' },
+  { from: '/admin/crm/:id{/*rest}', when: numeric, to: (req) => inquiries.contact(req.params.id), why: 'A CRM record became a contact; old alert emails link here.' },
   {
     from: '/admin/crm',
     to: (req) => {
-      if ('awaiting' in req.query || 'waiting' in req.query) return adminLinks.inquiries.newMessages();
-      return adminLinks.inquiries.contacts();
+      const q = req.query ?? {};
+      if ('awaiting' in q || 'waiting' in q) return inquiries.newMessages();
+      if (q.spam === '1') return inquiries.spam();
+      return inquiries.contacts();
     },
-    why: 'The CRM became Inquiries; the weekly email linked to its "waiting" filter.',
+    why: 'The CRM became Inquiries; the old daily email linked to its "waiting" filter.',
   },
-  { from: '/admin/crm/new', to: () => adminLinks.inquiries.newContact(), why: 'Adding a record became adding a contact.' },
-  { from: '/admin/crm/:id{/*rest}', when: numeric, to: (req) => adminLinks.inquiries.contact(req.params.id), why: 'A CRM record became a contact; old alert emails link here.' },
-  { from: '/admin/website/emails', to: () => adminLinks.inquiries.emails(), why: 'Automatic emails moved to Inquiries.' },
-  { from: '/admin/website/emails/:template', to: (req) => adminLinks.inquiries.emailTemplate(req.params.template), why: 'Automatic emails moved to Inquiries.' },
+  { from: '/admin/website/emails', to: () => inquiries.emails(), why: 'Automatic emails moved to Inquiries.' },
+  { from: '/admin/website/emails/:template', to: (req) => inquiries.emailTemplate(req.params.template), why: 'Automatic emails moved to Inquiries.' },
+  { from: '/admin/website/navigation', to: () => '/admin/website?page=header-footer', why: 'Navigation & footer is the Website editor’s Header & footer view (brief §2.4).' },
+  { from: '/admin/website/brand', to: () => '/admin/website?page=header-footer', why: 'Brand is the Website editor’s Header & footer view (brief §2.4).' },
 ];

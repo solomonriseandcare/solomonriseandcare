@@ -1,0 +1,81 @@
+<%#
+  Inquiries → Contacts (brief 2.5, prototype #inq-contacts): search, the merge hint and
+  "Merge 2 contacts" (tick two), the table (Name, Kind, Email, Inquiries, Last heard
+  from) and the side panel: the chosen contact (_contact.ejs), the merge panel
+  (_merge.ejs) or a hint. The ticks are a plain GET form to the merge panel, so merging
+  works without JavaScript.
+  Locals: tabs, list, query, prevHref, nextHref, contact, merge, mergeIds, form, errors,
+  values, kinds, statuses, perms, fmt.
+%>
+<%- include('_header', { tabs }) %>
+
+<div class="inq-contacts-top">
+  <form class="inq-search" method="get" action="/admin/inquiries/contacts" role="search">
+    <label class="visually-hidden" for="contact-q">Search contacts</label>
+    <input class="control field__input" id="contact-q" name="q" type="search" maxlength="100" value="<%= list.q %>" placeholder="Search contacts">
+    <button class="button" type="submit">Search</button>
+    <% if (list.q) { %><a class="button button--link" href="/admin/inquiries/contacts">Clear</a><% } %>
+  </form>
+  <% if (perms.canEdit) { %><a class="button" href="/admin/inquiries/contacts/new">+ Add a contact</a><% } %>
+</div>
+
+<div class="inq-contacts<%= contact || merge ? ' inq-contacts--open' : '' %>">
+  <div class="inq-contacts__main">
+    <form id="merge-form" method="get" action="/admin/inquiries/contacts/merge">
+      <% if (perms.canEdit) { %>
+      <div class="inq-merge-bar">
+        <p class="muted" id="merge-hint">Tick two contacts that are the same person or organization to merge them.</p>
+        <button class="button button--dark inq-merge-btn" id="merge-submit" type="submit" data-merge-submit>Merge 2 contacts</button>
+        <p class="visually-hidden" id="merge-status" aria-live="polite"></p>
+      </div>
+      <% } %>
+      <% if (!list.rows.length) { %>
+      <div class="empty-state inq-empty">
+        <p class="empty-state__title"><%= list.q ? 'No contact matches that search.' : 'No contacts yet.' %></p>
+        <p class="empty-state__text">Everyone who sends a form on the website appears here.</p>
+      </div>
+      <% } else { %>
+      <div class="table-wrap table-wrap--cards">
+        <table class="table inq-table">
+          <caption class="visually-hidden">Contacts, the most recently heard from first<% if (list.total > list.rows.length) { %> (<%= list.total %> in all)<% } %></caption>
+          <thead><tr>
+            <% if (perms.canEdit) { %><th scope="col" class="inq-table__tick"><span class="visually-hidden">Choose to merge</span></th><% } %>
+            <th scope="col">Name</th><th scope="col">Kind</th><th scope="col">Email</th><th scope="col">Inquiries</th><th scope="col">Last heard from</th>
+          </tr></thead>
+          <tbody>
+            <% for (const r of list.rows) { const sel = (contact && contact.id === r.id) || mergeIds.includes(String(r.id)); %>
+            <tr class="<%= sel ? 'is-selected' : '' %>">
+              <% if (perms.canEdit) { %><td class="inq-table__tick"><input class="inq-tick" type="checkbox" name="ids" value="<%= r.id %>" id="tick-<%= r.id %>" data-merge-tick<% if (mergeIds.includes(String(r.id))) { %> checked<% } %>><label class="inq-tick-label" for="tick-<%= r.id %>"><span class="visually-hidden">Choose <%= r.name %> to merge</span></label></td><% } %>
+              <th scope="row" data-label="Name"><a class="inq-table__name" href="/admin/inquiries/contacts/<%= r.id %><%= query %>"<% if (contact && contact.id === r.id) { %> aria-current="true"<% } %>><%= r.name %></a><% if (r.isExample) { %> <span class="badge badge--example">Example</span><% } %></th>
+              <td data-label="Kind"><%= r.kindLabel %></td>
+              <td data-label="Email" class="inq-table__email"><%= r.mainEmail || '—' %></td>
+              <td data-label="Inquiries"><%= r.inquiryCount %></td>
+              <td data-label="Last heard from" class="nowrap"><%= fmt.date(r.lastHeardAt) %></td>
+            </tr>
+            <% } %>
+          </tbody>
+        </table>
+      </div>
+      <% } %>
+    </form>
+    <% if (prevHref || nextHref) { %>
+    <nav class="inq-pages" aria-label="More contacts">
+      <% if (prevHref) { %><a class="button button--small" href="<%= prevHref %>">Previous page</a><% } %>
+      <span class="muted">Page <%= list.page %> of <%= list.pageCount %></span>
+      <% if (nextHref) { %><a class="button button--small" href="<%= nextHref %>">Next page</a><% } %>
+    </nav>
+    <% } %>
+  </div>
+  <aside class="inq-panel" id="contact-detail" aria-label="<%= contact ? contact.name : merge ? 'Merge two contacts' : 'Contact' %>">
+    <% if (merge || contact) { %><p class="inq-back"><a class="back-link" href="/admin/inquiries/contacts<%= query %>">← All contacts</a></p><% } %>
+    <% if (merge) { %>
+      <%- include('_merge', { merge, errors, values }) %>
+    <% } else if (contact) { %>
+      <%- include('_contact', { c: contact, form, errors, values, kinds, statuses, perms, fmt, query }) %>
+    <% } else { %>
+      <p class="muted">Choose a contact to see everything they've sent and every reply.</p>
+    <% } %>
+  </aside>
+</div>
+
+<script type="module" src="<%= asset('/js/admin/inquiries.js') %>"></script>

@@ -121,10 +121,15 @@ function writtenEntityTypes() {
   return { types, templates };
 }
 
+// Actions the code stopped writing keep their labels for the rows already stored
+// (the Inquiries redesign retired owners, the partner listing, record contacts, the
+// duplicate suggestion and the CRM's own downloads).
+const HISTORIC = new Set(['crm.owner_change', 'crm.partner_update', 'crm.contact_create', 'crm.contact_update', 'crm.contact_primary', 'crm.contact_delete', 'crm.contact_move', 'crm.suggestion_dismiss', 'crm.export_csv']);
+
 describe('(a) every audit action and item kind has a plain label', () => {
   test('the scan finds the actions it should (a guard on the scanner itself)', () => {
     const { actions } = writtenActions();
-    for (const a of ['auth.login_success', 'crm.export_csv', 'crm.inquiry_spam', 'crm.inquiry_not_spam', 'pin.set_draft', 'pin.withdraw', 'user.invite_expire', 'content.restore', 'data.update']) {
+    for (const a of ['auth.login_success', 'crm.merge', 'crm.inquiry_spam', 'crm.inquiry_not_spam', 'pin.set_draft', 'pin.withdraw', 'user.invite_expire', 'content.restore', 'data.update']) {
       assert.ok(actions.has(a), `scanner missed ${a}`);
     }
     assert.ok(actions.size > 140, `only ${actions.size} actions found`);
@@ -146,13 +151,14 @@ describe('(a) every audit action and item kind has a plain label', () => {
   // plan editor and People & consent screens removed): their labels stay for the audit
   // rows already written (overnight decision "keep labels for every action that exists
   // in historic audit rows"). MASTER_PLAN §3.19 moves this list into the label registry.
-  const HISTORIC = /^(project\.(request_approval|send_back|cancel_approval)|story\.(request_approval|send_back|cancel_approval)|pin\.(request_approval|send_back|cancel_approval)|business_profile\.(request_approval|send_back|cancel_approval)|checkin_template_rule\.[a-z_]+|checkin_rule\.[a-z_]+|checkin\.(skip|unskip)|consent\.(link_media|unlink_media)|metric\.unapprove)$/;
+  const HISTORIC_RE = /^(project\.(request_approval|send_back|cancel_approval)|story\.(request_approval|send_back|cancel_approval)|pin\.(request_approval|send_back|cancel_approval)|business_profile\.(request_approval|send_back|cancel_approval)|checkin_template_rule\.[a-z_]+|checkin_rule\.[a-z_]+|checkin\.(skip|unskip)|consent\.(link_media|unlink_media)|metric\.unapprove)$/;
 
   test('every action belongs to an area, and every label belongs to an action the code writes', () => {
     const { actions } = writtenActions();
     for (const a of Object.keys(labels.ACTION_LABELS)) {
       assert.ok(labels.areaOfAction(a), `${a} has no area`);
-      assert.ok(actions.has(a) || HISTORIC.test(a), `${a} is labelled but never written`);
+      assert.ok(actions.has(a) || HISTORIC_RE.test(a) || HISTORIC.has(a), `${a} is labelled but never written`);
+      if (HISTORIC.has(a)) assert.ok(!actions.has(a), `${a} is written again: take it off HISTORIC`);
     }
   });
 
@@ -160,7 +166,7 @@ describe('(a) every audit action and item kind has a plain label', () => {
     const { types } = writtenEntityTypes();
     const missing = [...types].filter(([t]) => !labels.entityLabel(t).known).map(([t, file]) => `${t} (${file})`);
     assert.deepEqual(missing, [], 'add these to ENTITY_KINDS in src/services/activity-labels.js');
-    for (const t of ['user', 'crm_record', 'map_pin', 'crm_export', 'content_list', 'setting', 'crm_records', 'project_checkin_rules']) {
+    for (const t of ['user', 'crm_record', 'map_pin', 'crm_contact_emails', 'content_list', 'setting', 'crm_records', 'project_checkin_rules']) {
       assert.ok(types.has(t), `scanner missed ${t}`);
     }
     for (const [kind, k] of Object.entries(labels.ENTITY_KINDS)) {
@@ -299,12 +305,12 @@ describe('(c) each filter narrows the list', () => {
     const res = await people.admin.get('/admin/activity').expect(200);
     const shown = shownIds(res.text);
     assert.deepEqual(shown.filter((id) => ids.mine.includes(id)), [...ids.mine].reverse());
-    assert.match(res.text, /Changed a CRM record’s status/);
+    assert.match(res.text, /Changed a contact’s status/);
     assert.match(res.text, /Sign-up link expired unused/);
     assert.match(res.text, /University applicant #12/);
     assert.match(res.text, /Other change<br><span class="field__help">Stored as legacy\.thing_done<\/span>/);
     assert.match(res.text, /Gone Person<br><span class="field__help">account disabled<\/span>/);
-    assert.match(res.text, new RegExp(`CRM record ${ids.record}`));
+    assert.match(res.text, new RegExp(`Contact ${ids.record}`));
   });
 
   test('who: a staff account (even a disabled one), System, or an applicant', async () => {
@@ -508,13 +514,13 @@ describe('(f) one entry, in plain words', () => {
     await setSetting('staff_time_zone', 'America/Denver');
     const res = await people.admin.get(`/admin/activity/${ids.detailed}`).expect(200);
     const row = await db('audit_log').where({ id: ids.detailed }).first();
-    assert.match(res.text, /<h1 class="page-header__title">Changed a CRM record’s details<\/h1>/);
+    assert.match(res.text, /<h1 class="page-header__title">Changed a contact<\/h1>/);
     assert.match(res.text, /Staff time zone \(America\/Denver\)/);
     assert.match(res.text, /[A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2}:\d{2} [AP]M [A-Z]{3}/);
     assert.match(res.text, /<a href="\/admin\/team">Gone Person<\/a>\s*<span class="field__help">\(account disabled\)<\/span>/);
     assert.match(res.text, new RegExp(`href="/admin/activity\\?who=${people.actor.id}">Everything recorded for this person`));
     assert.match(res.text, /\(CRM\)/);
-    assert.match(res.text, new RegExp(`<a href="/admin/crm/${ids.record}">CRM record: Example Org for activity</a>`));
+    assert.match(res.text, new RegExp(`<a href="/admin/inquiries/contacts/${ids.record}">Contact: Example Org for activity</a>`));
     assert.match(res.text, new RegExp(`href="/admin/data/crm_records/${ids.record}">Open its row on the Data screen`));
     assert.match(res.text, new RegExp(`href="/admin/activity\\?entityType=crm_record&amp;entityId=${ids.record}">Everything recorded for this item`));
     assert.match(res.text, /Because the name was wrong/);
@@ -557,7 +563,7 @@ describe('(f) one entry, in plain words', () => {
     assert.deepEqual(order, ['Name', 'Status', 'Listed as a partner on the website']);
     assert.match(res.text, /<th scope="row">Name <span class="badge">Changed<\/span><\/th>/);
     assert.match(res.text, /<th scope="row">Listed as a partner on the website <span class="badge">Changed<\/span><\/th>/);
-    assert.match(res.text, new RegExp(`<a href="/admin/crm/${ids.record}">CRM record: Example Org for activity</a>`));
+    assert.match(res.text, new RegExp(`<a href="/admin/inquiries/contacts/${ids.record}">Contact: Example Org for activity</a>`));
     assert.match(res.text, /Fixing a typo/);
   });
 
@@ -587,11 +593,12 @@ describe('(f) one entry, in plain words', () => {
     assert.match(login.text, /<th scope="row">How<\/th>\s*<td><span class="field__help">Empty<\/span><\/td>\s*<td>Password and sign-in code<\/td>/);
   });
 
-  test('a CRM change made on the CRM screens names its fields in words, and its owner by name (§2.9)', async () => {
+  test('a contact change made in Inquiries → Contacts names its fields in words (§2.9)', async () => {
     // Through the real services, so the test sees the shape they really store.
-    const crm = await import('../../src/services/crm.js');
+    const contacts = await import('../../src/services/crm-contacts.js');
     const as = { user: { id: people.admin.id, displayName: 'Ada Admin' } };
-    await crm.updateRecordDetails(ids.record, { displayName: 'Example Org for activity, renamed', recordKind: 'organization', relationshipType: 'funder', countryCode: 'US' }, as);
+    const rec = await db('crm_records').where({ id: ids.record }).first();
+    await contacts.updateContact(ids.record, { name: 'Example Org for activity, renamed', kind: 'funder', status: rec.status, notes: rec.notes ?? '', emails: [], phones: [] }, as);
     const renamed = await db('audit_log').where({ action: 'crm.record_update', entity_id: String(ids.record) }).orderBy('id', 'desc').first('id', 'after');
     assert.ok(renamed.after.changed.includes('display_name'), 'the service stores column names');
     const res = await people.admin.get(`/admin/activity/${renamed.id}`).expect(200);
@@ -601,10 +608,6 @@ describe('(f) one entry, in plain words', () => {
     assert.match(main, /<th scope="row">Relationship <span class="badge">Changed<\/span><\/th>\s*<td>Nonprofit<\/td>\s*<td>Funder<\/td>/);
     assert.doesNotMatch(main, /display_name|relationship_type|Changed <span class="badge">Changed/);
 
-    await crm.assignOwner(ids.record, { ownerId: people.admin.id }, as);
-    const owner = await db('audit_log').where({ action: 'crm.owner_change', entity_id: String(ids.record) }).orderBy('id', 'desc').first('id');
-    const ownerPage = await people.admin.get(`/admin/activity/${owner.id}`).expect(200);
-    assert.match(ownerPage.text, /<th scope="row">Looked after by <span class="badge">Changed<\/span><\/th>\s*<td><span class="field__help">Empty<\/span><\/td>\s*<td>Ada Admin<\/td>/);
   });
 
   test('roles, settings and downloads read in words, without a stored name as their number', async () => {
@@ -743,11 +746,11 @@ describe('(h) carried over from the first Activity history (DECISIONS §59, §61
     const res = await people.admin.get('/admin/activity').expect(200);
     const row = (id) => new RegExp(`<tr data-activity-id="${id}">[\\s\\S]*?</tr>`).exec(res.text)?.[0] ?? '';
     assert.match(row(ids.data), /Reason: Fixing a typo/);
-    assert.match(row(ids.data), new RegExp(`<a href="/admin/crm/${ids.record}">CRM record ${ids.record}</a>`));
-    assert.match(row(ids.status), new RegExp(`<a href="/admin/crm/${ids.record}">CRM record ${ids.record}</a>`));
+    assert.match(row(ids.data), new RegExp(`<a href="/admin/inquiries/contacts/${ids.record}">Contact ${ids.record}</a>`));
+    assert.match(row(ids.status), new RegExp(`<a href="/admin/inquiries/contacts/${ids.record}">Contact ${ids.record}</a>`));
     // "All activity on it": the list filtered to the item, for a main-screen and a
     // Data-screen change alike.
-    const onIt = `<br><a href="/admin/activity\\?entityType=crm_record&amp;entityId=${ids.record}">All activity on it<span class="visually-hidden">: CRM record ${ids.record}</span></a>`;
+    const onIt = `<br><a href="/admin/activity\\?entityType=crm_record&amp;entityId=${ids.record}">All activity on it<span class="visually-hidden">: Contact ${ids.record}</span></a>`;
     assert.match(row(ids.data), new RegExp(onIt));
     assert.match(row(ids.status), new RegExp(onIt));
     assert.deepEqual(await mineOn(`?entityType=crm_record&entityId=${ids.record}`), [ids.data, ids.status]);

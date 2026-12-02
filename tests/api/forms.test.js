@@ -16,7 +16,7 @@ import { createUser, csrfFrom } from '../helpers/auth.js';
 
 const { app, agent, db } = await createTestApp();
 const { signRenderTime, checkRenderTime, countLinks, spamCheck, SPAM_RULES } = await import('../../src/services/spam.js');
-const { contactSuggestionFor, receiveInquiry, greetingName, clearInquiryLookups, INQUIRY_FIELD_RULES } = await import('../../src/services/crm.js');
+const { receiveInquiry, greetingName, clearInquiryLookups, INQUIRY_FIELD_RULES } = await import('../../src/services/crm.js');
 const emailService = await import('../../src/services/email.js');
 const { inquiryFormLocals } = await import('../../src/routes/site/inquiries.js');
 const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
@@ -378,31 +378,21 @@ describe('sending the form (§6.3, §9.4)', () => {
     assert.ok(subjects.every((s) => !s.includes('private message')));
   });
 
-  test('the type\'s default owner owns the new record and gets the notification; else the Settings address', async () => {
+  test('the new-inquiry email goes to the team inbox (owners are retired), and links to the message', async () => {
     const owner = await createUser({ roles: ['editor'], displayName: 'Business owner person' });
     await db('inquiry_types').where({ key: 'business' }).update({ default_owner_id: owner.id });
+    await setSettings({ notification_email: 'office@example.org' }, settingsAdmin);
     try {
       const email = uniqueEmail('biz');
       await send({ type: 'business', email, giving_range: undefined });
       const [inquiry] = await inquiriesFor(email);
       const record = await db('crm_records').where({ id: inquiry.record_id }).first();
-      assert.equal(record.owner_id, owner.id);
+      assert.equal(record.owner_id, null, 'no owner is assigned');
       const notified = (await emailsFor(inquiry.id)).filter((e) => e.template_key === 'inquiry_notification').map((e) => e.to_email);
-      assert.deepEqual(notified, [owner.email]);
-      const note = await db('crm_notes').where({ record_id: record.id, kind: 'assignment' }).first();
-      assert.match(note.body, /Business owner person/);
+      assert.ok(notified.includes('office@example.org'), 'the team inbox');
+      assert.ok(!notified.includes(owner.email), 'not the type\'s old default owner (an editor who never chose it)');
     } finally {
       await db('inquiry_types').where({ key: 'business' }).update({ default_owner_id: null });
-    }
-
-    await setSettings({ notification_email: 'office@example.org' }, settingsAdmin);
-    try {
-      const email = uniqueEmail('office');
-      await send({ email });
-      const [inquiry] = await inquiriesFor(email);
-      const notified = (await emailsFor(inquiry.id)).filter((e) => e.template_key === 'inquiry_notification').map((e) => e.to_email);
-      assert.deepEqual(notified, ['office@example.org']);
-    } finally {
       await setSettings({ notification_email: null }, settingsAdmin);
     }
   });
@@ -706,41 +696,32 @@ describe('CRM intake (§9.4, §21.1 #9)', () => {
     assert.ok(contact.newsletter_opt_in_at);
   });
 
-  test('a new email under a known organization gives the "add as another contact" suggestion', async () => {
+  test('a new email under a known organization makes a separate contact: nothing detects duplicates (brief 2.5)', async () => {
     const first = uniqueEmail('org-a');
     await send({ email: first, organization: 'Solomon Water Partners', name: 'First Contact' });
     const second = uniqueEmail('org-b');
     await send({ email: second, organization: '  solomon water partners ', name: 'Second Contact' });
-
     const [a] = await inquiriesFor(first);
     const [b] = await inquiriesFor(second);
-    assert.notEqual(a.record_id, b.record_id, 'never merged automatically: staff confirm it');
-    assert.equal(b.possible_duplicate_of, a.id);
-    assert.deepEqual(await contactSuggestionFor(b.id), {
-      contactId: b.contact_id,
-      contactName: 'Second Contact',
-      recordId: a.record_id,
-      recordName: 'Solomon Water Partners',
-    });
-    assert.equal(await contactSuggestionFor(a.id), null);
+    assert.notEqual(a.record_id, b.record_id, 'never merged automatically: staff merge by hand');
+    assert.equal(b.possible_duplicate_of, null);
+    assert.equal(b.possible_duplicate_record_id, null);
   });
 
-  test('a known organization added by hand (no inquiry yet) gets the same suggestion, pointing at the record', async () => {
-    const [handAdded] = await db('crm_records')
-      .insert({ display_name: 'Island Builders Ltd', record_kind: 'organization', relationship_type: 'business', country_code: 'SB' })
-      .returning('id');
-    const email = uniqueEmail('builders');
-    await send({ type: 'business', email, organization: 'Island Builders Ltd', name: 'Builder Person', giving_range: undefined });
-    const [inquiry] = await inquiriesFor(email);
-    assert.notEqual(inquiry.record_id, handAdded.id, 'never merged automatically');
-    assert.equal(inquiry.possible_duplicate_of, null, 'the record has no inquiry to point at');
-    assert.equal(inquiry.possible_duplicate_record_id, handAdded.id);
-    assert.deepEqual(await contactSuggestionFor(inquiry.id), {
-      contactId: inquiry.contact_id,
-      contactName: 'Builder Person',
-      recordId: handAdded.id,
-      recordName: 'Island Builders Ltd',
-    });
+  test('a form from any of a contact\'s emails lands on that contact (multi-email matching)', async () => {
+    const first = uniqueEmail('multi-a');
+    await send({ email: first, organization: 'Multi Mail Trust', name: 'First Address' });
+    const [a] = await inquiriesFor(first);
+    const second = uniqueEmail('multi-b');
+    await db('crm_contact_emails').insert({ record_id: a.record_id, email: second.toUpperCase(), is_primary: false });
+    await send({ email: second, organization: 'A different name', name: 'Second Address', phone: '+677 700 1111' });
+    const [b] = await inquiriesFor(second);
+    assert.equal(b.record_id, a.record_id);
+    assert.notEqual(b.contact_id, a.contact_id, 'its own person row');
+    const phones = await db('crm_contact_phones').where({ record_id: a.record_id }).orderBy('id');
+    assert.deepEqual(phones.map((p) => [p.phone, p.is_primary]), [['+1 (801) 555-0100', true], ['+677 700 1111', false]], 'the new number joins the contact; the first one stays main');
+    await send({ email: second, organization: 'A different name', name: 'Second Address', phone: '677-700-1111', message: 'Again, same number.' });
+    assert.equal((await db('crm_contact_phones').where({ record_id: a.record_id })).length, 2, 'the same digits are kept once');
   });
 
   test('a known contact under a new organization name is matched by email, not by name', async () => {
@@ -754,8 +735,6 @@ describe('CRM intake (§9.4, §21.1 #9)', () => {
   });
 
   test('spam sent with a real person\'s address, then that person: their inquiry takes the record over (§9.4)', async () => {
-    const owner = await createUser({ roles: ['editor'], displayName: 'Donor desk person' });
-    await db('inquiry_types').where({ key: 'donor' }).update({ default_owner_id: owner.id });
     try {
       const address = uniqueEmail('borrowed');
       await send({ email: address, type: 'business', name: 'BUY CHEAP PILLS', organization: 'Spam Inc', role: 'Bot', phone: '000', website: 'https://pills.example', giving_range: undefined });
@@ -769,15 +748,14 @@ describe('CRM intake (§9.4, §21.1 #9)', () => {
       const record = await db('crm_records').where({ id: real.record_id }).first();
       assert.deepEqual(
         [record.display_name, record.record_kind, record.relationship_type, record.owner_id, record.status, record.country_code, record.region],
-        ['Real Donor', 'individual', 'donor', owner.id, 'new', 'SB', null],
+        ['Real Donor', 'individual', 'donor', null, 'new', 'SB', null],
       );
       const contact = await db('crm_contacts').where({ id: real.contact_id }).first();
       assert.deepEqual([contact.name, contact.role_title, contact.phone, contact.newsletter_opt_in], ['Real Donor', null, null, true]);
       const notes = await db('crm_notes').where({ record_id: record.id }).orderBy('id').select('kind', 'body');
-      assert.ok(notes.some((n) => n.kind === 'assignment' && n.body.includes('Donor desk person')), 'the assignment is on the timeline');
       assert.ok(notes.some((n) => n.kind === 'system' && /looks like spam/.test(n.body)), 'staff can see why the details changed');
-      const notified = (await emailsFor(real.id)).filter((e) => e.template_key === 'inquiry_notification').map((e) => e.to_email);
-      assert.deepEqual(notified, [owner.email]);
+      const notified = (await emailsFor(real.id)).filter((e) => e.template_key === 'inquiry_notification');
+      assert.ok(notified.length >= 1, 'staff are told about the real message');
 
       // From now on the record is the real person's: later answers only fill gaps.
       await send({ email: address, type: 'funder', name: 'Someone Else', organization: 'Other Org', message: 'A third message' });
@@ -785,7 +763,7 @@ describe('CRM intake (§9.4, §21.1 #9)', () => {
       assert.equal(later.display_name, 'Real Donor');
       assert.equal((await db('crm_contacts').where({ id: contact.id }).first()).name, 'Real Donor');
     } finally {
-      await db('inquiry_types').where({ key: 'donor' }).update({ default_owner_id: null });
+      // nothing to undo
     }
   });
 
