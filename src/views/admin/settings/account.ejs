@@ -1,0 +1,68 @@
+<%#
+  Settings → Your account (brief §2.11, prototype #st-account): name and phone (saved
+  here), email read-only (it is how you sign in; an admin changes it in Team), then
+  Signing in: Change password, the sign-in code app (Move to a new phone), recovery codes
+  and "sign out everywhere".
+  Locals: tabs, me {email, roleText, mfaOn, fieldOnly}, values {displayName, phone},
+  errors, codesLeft, codesTotal, codesLow, sessions.
+%><%
+  const err = (k) => errors[k] ?? null;
+%>
+<%- include('_header', { tabs }) %>
+
+<section class="card set-card" aria-labelledby="set-details-title">
+  <h2 id="set-details-title" class="card__title">Your details</h2>
+  <p class="muted">You work as: <%= me.roleText %>. An admin changes this in Team.</p>
+  <% if (err('_form')) { %><p class="notice notice--error" role="alert"><%= err('_form') %></p><% } %>
+  <form method="post" action="/admin/settings/account" novalidate>
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="field">
+      <label class="field__label" for="set-name">Name</label>
+      <input class="control" id="set-name" name="displayName" type="text" autocomplete="name" required maxlength="120" value="<%= values.displayName %>"<% if (err('displayName')) { %> aria-invalid="true" aria-describedby="set-name-error"<% } %>>
+      <% if (err('displayName')) { %><p class="field__error" id="set-name-error"><%= err('displayName') %></p><% } %>
+    </div>
+    <div class="field">
+      <label class="field__label" for="set-email">Email</label>
+      <input class="control" id="set-email" type="email" autocomplete="username" value="<%= me.email %>" readonly aria-describedby="set-email-help">
+      <p class="field__help" id="set-email-help">Your email is how you sign in. An admin can change it in Team.</p>
+    </div>
+    <div class="field">
+      <label class="field__label" for="set-phone">Phone (optional)</label>
+      <input class="control" id="set-phone" name="phone" type="tel" autocomplete="tel" maxlength="40" value="<%= values.phone %>" aria-describedby="set-phone-help<%= err('phone') ? ' set-phone-error' : '' %>"<% if (err('phone')) { %> aria-invalid="true"<% } %>>
+      <p class="field__help" id="set-phone-help">So the team can reach you, for example +677 745 1123.</p>
+      <% if (err('phone')) { %><p class="field__error" id="set-phone-error"><%= err('phone') %></p><% } %>
+    </div>
+    <p class="button-row"><button type="submit" class="button button--primary">Save</button></p>
+  </form>
+</section>
+
+<section class="card set-card" aria-labelledby="set-signin-title">
+  <h2 id="set-signin-title" class="card__title">Signing in</h2>
+  <ul class="item-list set-rows">
+    <li class="item-list__item">
+      <div class="item-list__main"><span class="item-list__title">Password</span><span class="item-list__meta muted">Change it any time. Your other devices are signed out.</span></div>
+      <a class="button" href="/admin/settings/account/password">Change password</a>
+    </li>
+    <% if (!me.fieldOnly) { %>
+    <li class="item-list__item">
+      <div class="item-list__main"><span class="item-list__title">Sign-in code app</span><span class="item-list__meta muted"><%= me.mfaOn ? 'On: you type a 6-digit code from your phone when you sign in.' : 'Not set up yet: you will be asked the next time you sign in.' %></span></div>
+      <% if (me.mfaOn) { %><a class="button" href="/admin/settings/account/code-app">Move to a new phone</a><% } %>
+    </li>
+    <% if (me.mfaOn) { %>
+    <li class="item-list__item">
+      <div class="item-list__main">
+        <span class="item-list__title">Recovery codes</span>
+        <span class="item-list__meta muted" data-codes-left><%= codesLeft %> of <%= codesTotal %> left</span>
+        <% if (codesLeft === 0) { %><span class="notice notice--warning">You have no recovery codes left. Make new ones now, so a lost phone cannot lock you out.</span>
+        <% } else if (codesLow) { %><span class="notice notice--warning">Only <%= codesLeft %> of your <%= codesTotal %> recovery codes are left. Make new ones soon.</span><% } %>
+      </div>
+      <a class="button" href="/admin/settings/account/recovery-codes">Make new recovery codes</a>
+    </li>
+    <% } %>
+    <% } %>
+    <li class="item-list__item">
+      <div class="item-list__main"><span class="item-list__title"><%= sessions > 1 ? `Signed in on ${sessions} devices or browsers` : 'Signed in only here' %></span><span class="item-list__meta muted">Sign out everywhere if you used a computer or phone you no longer have.</span></div>
+      <a class="button button--danger" href="/admin/settings/account/sign-out-everywhere">Sign out everywhere</a>
+    </li>
+  </ul>
+</section>

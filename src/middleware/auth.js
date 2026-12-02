@@ -9,7 +9,7 @@
 
 import { can, hasRole } from './roles.js';
 import { HttpError } from './errors.js';
-import { getSessionUser, isFieldOnly, mfaRequired } from '../services/users.js';
+import { getSessionUser, isFieldOnly, mfaRequired, touchLastSeen } from '../services/users.js';
 import { SPAM_RULES } from '../services/spam.js';
 
 // Session idle limits (§4, §10.10, §15) live here, beside applySessionLifetime, and
@@ -106,6 +106,8 @@ export async function loadUser(req, res, next) {
   applySessionLifetime(req, user);
   req.user = user;
   res.locals.user = user;
+  // Team → People "Last active": at most one write per 5 minutes per session (never throws).
+  await touchLastSeen(req, user);
   next();
 }
 

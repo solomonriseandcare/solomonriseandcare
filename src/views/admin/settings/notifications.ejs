@@ -1,0 +1,33 @@
+<%#
+  Settings → Notifications (brief §2.11, prototype #st-notify): which staff emails you
+  get, one switch each, only the kinds your role can get. Saved per person (not audited);
+  role defaults until you choose. The Save button works without JavaScript;
+  public/js/admin/preferences.js saves each switch as it changes.
+  Locals: tabs, kinds [{kind, label, help, on, teamInbox}].
+%>
+<%- include('_header', { tabs }) %>
+
+<section class="card set-card" aria-labelledby="set-notify-title">
+  <h2 id="set-notify-title" class="card__title">Which emails you get</h2>
+  <% if (kinds.length) { %>
+  <form method="post" action="/admin/settings/notifications" data-prefs-form="notifications">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <ul class="item-list set-switches">
+      <% for (const k of kinds) { %>
+      <li class="item-list__item switch-row">
+        <div class="item-list__main">
+          <label class="item-list__title" for="notify-<%= k.kind %>"><%= k.label %></label>
+          <span class="item-list__meta muted" id="notify-<%= k.kind %>-help"><%= k.help %></span>
+        </div>
+        <input class="switch" type="checkbox" role="switch" id="notify-<%= k.kind %>" name="notify_<%= k.kind %>" value="1" data-kind="<%= k.kind %>" aria-describedby="notify-<%= k.kind %>-help"<% if (k.on) { %> checked<% } %>>
+      </li>
+      <% } %>
+    </ul>
+    <p class="button-row js-hidden"><button type="submit" class="button button--primary">Save</button></p>
+  </form>
+  <% if (kinds.some((k) => k.teamInbox)) { %><p class="field__help">Team alerts (new inquiries, field app help, university applications) also go to the team inbox<%= locals.user && tabs.some((t) => t.key === 'organization') ? ', set in Organization' : '' %>.</p><% } %>
+  <% } else { %>
+  <p>There are no staff emails for your role.</p>
+  <% } %>
+</section>
+<script type="module" src="<%= asset('/js/admin/preferences.js') %>"></script>
