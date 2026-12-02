@@ -95,6 +95,7 @@ export const ENTRY_TYPE_LABELS = Object.freeze({
   people_served: 'People served',
   business_metrics: 'Business numbers',
   story: 'Story',
+  photos: 'Photos only',
 });
 
 export const SCHEDULE_LABELS = Object.freeze({
