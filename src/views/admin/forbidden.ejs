@@ -1,0 +1,13 @@
+<%#
+  The admin's 403 page for staff who may use the admin (final polish R23; src/middleware/
+  errors.js): the shared editable title and words, then who can open the page (from the
+  route's guard: roles.js) and a way back to the person's own start (the Dashboard, or a
+  Website editor's Website). A field-only account gets the shared public/error page.
+  Locals: title, requestId, who (words or null), home {href, label}.
+%>
+<section class="error-page admin-forbidden">
+  <%- cms.text('errors.forbidden.title', { tag: 'h1' }) %>
+  <%- cms.text('errors.forbidden.body', { tag: 'p' }) %>
+  <% if (who) { %><p class="admin-forbidden__who"><%= who %> can open this page. Ask an admin if you need it.</p><% } %>
+  <p><a class="button" href="<%= home.href %>">Go to <%= home.label %></a></p>
+</section>

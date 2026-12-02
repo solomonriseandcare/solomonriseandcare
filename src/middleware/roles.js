@@ -18,9 +18,10 @@ const { ADMIN, EDITOR, VIEWER, FIELD } = ROLES;
 
 /**
  * The words staff see for each role (Team, invites, Settings). The keys are unchanged
- * underneath: "Field staff" is `field`, "View only" is `viewer`. `editor` stays for the
- * accounts that already hold it, shown as "Website editor", and is not offered when
- * inviting someone new (DECISIONS: "Role names in the redesign").
+ * underneath: "Field staff" is `field`, "View only" is `viewer`, "Website editor" is
+ * `editor`. Final polish (D4, R23; Clint and Jaemin: "let's replace the view only role
+ * with Website editor"): Website editor is offered when inviting; View only stays for
+ * the accounts that already hold it and is no longer offered.
  */
 export const ROLE_LABELS = Object.freeze({
   [ADMIN]: 'Admin',
@@ -32,8 +33,8 @@ export const ROLE_LABELS = Object.freeze({
 /** The order roles are listed in (most to least access in the staff site, then the field app). */
 export const ROLE_ORDER = Object.freeze([ADMIN, EDITOR, VIEWER, FIELD]);
 
-/** The roles the Invite form offers (Field staff, Admin, View only; brief: Team). */
-export const INVITE_ROLES = Object.freeze([FIELD, ADMIN, VIEWER]);
+/** The roles the Invite form offers (Field staff, Admin, Website editor; final polish R23). */
+export const INVITE_ROLES = Object.freeze([FIELD, ADMIN, EDITOR]);
 
 /** Roles that may open the staff admin at /admin (field-only accounts may not, §21.1 4). */
 export const ADMIN_SITE_ROLES = Object.freeze([ADMIN, EDITOR, VIEWER]);
@@ -45,7 +46,10 @@ export const ADMIN_SITE_ROLES = Object.freeze([ADMIN, EDITOR, VIEWER]);
 export const CAPABILITIES = Object.freeze({
   // Field app (assigned projects and businesses only); admin for testing.
   'field.use': [ADMIN, FIELD],
-  // Admin home and dashboards.
+  // May use the admin shell: their own Settings tabs and the Admin guide. The Dashboard
+  // itself is dashboard.view (below); a Website editor holds this and the website.*
+  // capabilities only (final polish D4, R23: "Website editor should only be able to see
+  // the website tab and edit the website").
   'admin.home': [ADMIN, EDITOR, VIEWER],
   // Edit website text, images, navigation, brand, emails, documents (viewer: view).
   'website.view': [ADMIN, EDITOR, VIEWER],
@@ -57,44 +61,43 @@ export const CAPABILITIES = Object.freeze({
   // Approving an editor's change in Approvals.
   'website.approve': [ADMIN],
   // Projects, businesses, check-in plans, field-team assignments (viewer: view).
-  'projects.view': [ADMIN, EDITOR, VIEWER],
-  'projects.edit': [ADMIN, EDITOR],
-  // Metric definitions: edit and approve (editor and viewer: view).
-  'metrics.view': [ADMIN, EDITOR, VIEWER],
+  'projects.view': [ADMIN, VIEWER],
+  'projects.edit': [ADMIN],
+  // Metric definitions: edit and approve (viewer: view).
+  'metrics.view': [ADMIN, VIEWER],
   'metrics.edit': [ADMIN],
   'metrics.approve': [ADMIN],
   // Review field entries: approve, needs changes, reject (viewer: view).
-  'entries.view': [ADMIN, EDITOR, VIEWER],
-  'entries.review': [ADMIN, EDITOR],
+  'entries.view': [ADMIN, VIEWER],
+  'entries.review': [ADMIN],
   // Consent records: view, add, and record a withdrawal. Viewers have no access at all,
   // because consent records name community members and children.
-  'consent.manage': [ADMIN, EDITOR],
+  'consent.manage': [ADMIN],
   // CRM.
-  'crm.view': [ADMIN, EDITOR, VIEWER],
-  'crm.edit': [ADMIN, EDITOR],
+  'crm.view': [ADMIN, VIEWER],
+  'crm.edit': [ADMIN],
   'crm.export': [ADMIN],
-  // University project board. Editors must see applications to score them.
-  'board.view': [ADMIN, EDITOR],
+  // University project board.
+  'board.view': [ADMIN],
   'board.manage': [ADMIN],
-  'board.score': [ADMIN, EDITOR],
+  'board.score': [ADMIN],
   // Team: invite, roles, disable, reset MFA, sign out devices.
   'team.manage': [ADMIN],
   // Data screen (§9.14), Activity history (audit log), Settings.
   'data.manage': [ADMIN],
   'audit.view': [ADMIN],
   'settings.manage': [ADMIN],
-  // Redesign (2026-12): new screens, no change to who may do what before. Data insights
-  // shows what admin, editor and viewer could already read; Spending & traffic is for
-  // the people who run the organization (admins, and viewers read-only); only an admin
-  // spends money on a fresh Cost Explorer reading; editors see the website part of the
-  // Activity history (the changes they could publish).
-  'insights.view': [ADMIN, EDITOR, VIEWER],
+  // Redesign (2026-12): Data insights shows what admins and viewers can read; Spending &
+  // traffic is for the people who run the organization (admins, and viewers read-only);
+  // only an admin spends money on a fresh Cost Explorer reading. The website part of the
+  // Activity history (with Undo) is the admins' now that a Website editor sees only the
+  // Website (final polish D4: "Activity Undo closes when activity.website drops editor").
+  'insights.view': [ADMIN, VIEWER],
   'spending.view': [ADMIN, VIEWER],
   'spending.refresh': [ADMIN],
-  'activity.website': [ADMIN, EDITOR],
-  // Final polish (2026-12; FINAL_POLISH_PROMPT D4). Added without narrowing anyone yet:
-  // the Dashboard as its own capability (admins and View only; the Website editor is
-  // narrowed to the Website by the team lane, which moves the Dashboard onto this), the
+  'activity.website': [ADMIN],
+  // Final polish (2026-12; FINAL_POLISH_PROMPT D4): the Dashboard as its own capability
+  // (admins and View only; a Website editor's /admin goes to the Website instead), the
   // Projects → Recently deleted bin (Delete, Restore, Delete for good: admins), and the
   // quarterly news report (Inquiries → Quarterly reports: admins).
   'dashboard.view': [ADMIN, VIEWER],

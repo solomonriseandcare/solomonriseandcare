@@ -1,7 +1,7 @@
 // Admin → Team, in the browser. Enhancement only: the server checks every rule and
 // the forms work without this file.
-// - "They will be": "Also works in the field app" shows only for View only and Website
-//   editor (Field staff are in the field app already; admins can use it anyway).
+// - "They will be": "Also works in the field app" shows only for Website editor and View
+//   only (Field staff are in the field app already; admins can use it anyway).
 
 function sync(group) {
   const also = group.querySelector('[data-also-field]');

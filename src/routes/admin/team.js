@@ -4,7 +4,7 @@
 //     email, phone, role, projects, last activity, sign-in set-up and entries sent, and
 //     Change role, Send new invite (also how a password is reset) and Deactivate. The
 //     Invite someone card sits beside the list: email and role (Field staff, Admin,
-//     View only).
+//     Website editor).
 //   Field app help: the Contact us messages from the field app (?message=), with Reply
 //     (by email), Send new invite and Mark as answered / new.
 // Admin only (team.manage). The rules (last admin, invite tokens, roles granted on
@@ -417,7 +417,7 @@ router.post('/team/invite', canManage, recentMfa, async (req, res) => {
 
 /**
  * The roles someone holds for Change role: their own, or, while they are invited, the
- * roles their invite will grant (an invited Website editor keeps Website editor on offer).
+ * roles their invite will grant (an invited View only account keeps View only on offer).
  */
 async function heldRoles(user) {
   if (user.status !== 'invited') return user.roles;
@@ -426,7 +426,7 @@ async function heldRoles(user) {
 
 async function renderRoles(req, res, user, { selected, errors = {} }) {
   if (Object.keys(errors).length) res.status(422);
-  // Website editor only for someone who already holds it, also when a refused form
+  // View only only for someone who already holds it, also when a refused form
   // comes back asking for it.
   const held = await heldRoles(user);
   const choices = ROLE_CHOICES.filter((c) => !c.existingOnly || held.includes(c.value));

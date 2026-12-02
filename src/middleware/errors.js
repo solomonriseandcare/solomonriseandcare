@@ -7,6 +7,16 @@ import { ZodError } from 'zod';
 import config from '../config.js';
 import logger from '../logger.js';
 import { helpersFor } from '../services/cms.js';
+import { ADMIN_SITE_ROLES, ROLE_LABELS, can } from './roles.js';
+import { ADMIN_NAV, adminHomeFor, whoCanOpen } from '../admin/nav.js';
+
+/** requireRole's roles in words for the 403 page ("Admins, Website editor accounts …"). */
+function whoHasRole(roles) {
+  const list = ADMIN_SITE_ROLES.filter((r) => roles.includes(r)).map((r) => (r === 'admin' ? 'admins' : `${ROLE_LABELS[r]} accounts`));
+  if (!list.length) return null;
+  const words = list.length === 1 ? list[0] : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`;
+  return `${words[0].toUpperCase()}${words.slice(1)}`;
+}
 
 /**
  * An error with an HTTP status and a stable machine-readable code. Throw it (or pass
@@ -202,6 +212,20 @@ export function errorHandler(err, req, res, next) {
       const title = res.locals.cms.value(`errors.${kind}.title`);
       const layout = req.originalUrl.startsWith('/admin') && req.user ? 'admin' : 'public';
       const backHref = kind === 'form_expired' ? sameSiteReferer(req) : null;
+      // Staff inside the admin who may use it get the admin's own 403: who can open the
+      // page and a way back to their own start, the Dashboard or (a Website editor) the
+      // Website (final polish R23). A field-only account keeps the shared page.
+      if (kind === 'forbidden' && layout === 'admin' && can(req.user, 'admin.home')) {
+        const needs = err?.needs ?? null;
+        const who = needs?.capabilities?.length ? whoCanOpen(needs.capabilities) : needs?.roles?.length ? whoHasRole(needs.roles) : null;
+        const home = adminHomeFor(req.user);
+        const homeItem = ADMIN_NAV.find((i) => i.href === home);
+        return res.renderPage(
+          'admin/forbidden',
+          { status, kind, title, requestId: req.id, who, home: { href: home, label: homeItem?.key === 'dashboard' ? 'the Dashboard' : (homeItem?.label ?? 'the admin') } },
+          { layout, onError: plain },
+        );
+      }
       // Staff inside the admin get a way back to the Dashboard, not the public Home (F-12).
       return res.renderPage('public/error', { status, kind, title, requestId: req.id, backHref, isAdmin: layout === 'admin' }, { layout, onError: plain });
     } catch {

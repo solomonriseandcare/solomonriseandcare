@@ -4,11 +4,12 @@
 // role. The rules that change accounts (invites, roles, status, sessions) and their
 // audit rows stay in services/users.js.
 //
-// Roles (overnight decision, "Role names in the redesign"): Invite offers Field staff
-// (field), Admin (admin) and View only (viewer). Editor accounts keep their role and show
-// as "Website editor"; Change role offers it only to someone who already has it. View
-// only and Website editor may also work in the field app ("Also works in the field
-// app" adds field). Capabilities are unchanged.
+// Roles (final polish R23; Clint and Jaemin: "let's replace the view only role with
+// Website editor. Website editor should only be able to see the website tab and edit
+// the website"): Invite offers Field staff (field), Admin (admin) and Website editor
+// (editor). View only (viewer) accounts keep their role; Change role offers it only to
+// someone who already has it. Website editor and View only may also work in the field
+// app ("Also works in the field app" adds field).
 
 import db from '../db.js';
 import { ROLE_LABELS, ROLE_ORDER } from '../middleware/roles.js';
@@ -19,8 +20,8 @@ import { clockFormat } from '../admin/format.js';
 export const ROLE_CHOICES = Object.freeze([
   Object.freeze({ value: 'field', label: 'Field staff', help: 'Uses the field app on a phone to send entries for their projects.' }),
   Object.freeze({ value: 'admin', label: 'Admin', help: 'Everything, including Team, Settings and Data.' }),
-  Object.freeze({ value: 'viewer', label: 'View only', help: 'Reads the admin without changing anything.' }),
-  Object.freeze({ value: 'editor', label: 'Website editor', help: 'Edits and publishes the website, reviews entries and works in Inquiries.', existingOnly: true }),
+  Object.freeze({ value: 'editor', label: 'Website editor', help: 'Edits and publishes the website. Can\u2019t open the other parts of the admin.' }),
+  Object.freeze({ value: 'viewer', label: 'View only', help: 'Reads the admin without changing anything.', existingOnly: true }),
 ]);
 export const INVITE_CHOICES = Object.freeze(ROLE_CHOICES.filter((c) => !c.existingOnly).map((c) => c.value));
 

@@ -76,7 +76,11 @@ function isApi(req) {
   return req.originalUrl.startsWith('/api/');
 }
 
-function deny(req, res, next, status) {
+/**
+ * @param {{capabilities?: string[], roles?: string[]}} [needs] what would have opened
+ *   it, so the admin's 403 page can say who may (final polish R23); never sent to APIs
+ */
+function deny(req, res, next, status, needs) {
   if (isApi(req)) {
     const code = status === 401 ? 'unauthenticated' : 'forbidden';
     const message = status === 401 ? 'Please sign in.' : 'You do not have permission to do that.';
@@ -88,7 +92,9 @@ function deny(req, res, next, status) {
     return res.redirect(303, `/login${back}`);
   }
   // Pages get the shared, editable 403 page from the error handler.
-  return next(new HttpError(403, 'forbidden'));
+  const err = new HttpError(403, 'forbidden');
+  if (needs) err.needs = needs;
+  return next(err);
 }
 
 function regenerate(req) {
@@ -189,7 +195,7 @@ export function requireAuth(req, res, next) {
 export function requireRole(...roles) {
   return (req, res, next) => {
     if (!req.user) return deny(req, res, next, 401);
-    if (!hasRole(req.user, ...roles)) return deny(req, res, next, 403);
+    if (!hasRole(req.user, ...roles)) return deny(req, res, next, 403, { roles });
     next();
   };
 }
@@ -205,7 +211,7 @@ export function requireCan(capability) {
   can(null, capability);
   return (req, res, next) => {
     if (!req.user) return deny(req, res, next, 401);
-    if (!can(req.user, capability)) return deny(req, res, next, 403);
+    if (!can(req.user, capability)) return deny(req, res, next, 403, { capabilities: [capability] });
     next();
   };
 }
@@ -220,7 +226,7 @@ export function requireAnyCan(...capabilities) {
   for (const c of capabilities) can(null, c);
   return (req, res, next) => {
     if (!req.user) return deny(req, res, next, 401);
-    if (!capabilities.some((c) => can(req.user, c))) return deny(req, res, next, 403);
+    if (!capabilities.some((c) => can(req.user, c))) return deny(req, res, next, 403, { capabilities });
     next();
   };
 }
