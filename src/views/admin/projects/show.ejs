@@ -94,6 +94,7 @@
       <input type="hidden" name="teamSent" value="1">
       <input type="hidden" name="indicatorsSent" value="1">
       <input type="hidden" name="websiteSent" value="1">
+      <% if (isDraft && !ro) { %><%# Enter in a field saves the draft; only the Add project button adds it (R19). %><button type="submit" name="saveAs" value="draft" hidden tabindex="-1">Save draft</button><% } %>
       <fieldset class="proj-form__all"<%= ro ? ' disabled' : '' %>>
         <legend class="visually-hidden"><%= isNew ? 'The new project' : p.name %></legend>
         <%- include('_sec-basics', sec) %>
