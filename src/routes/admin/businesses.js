@@ -46,17 +46,15 @@ const canApprove = requireCan('website.approve');
 // ---------------------------------------------------------------------------------
 // Shared with stories.js and projects.js
 
-// A project's sections in §9.6's order, the one list every section page draws. The
-// first four and Progress are served by projects.js; Business profile here; Stories by
-// stories.js.
+// The links a project's other pages (business profile, stories) draw back to it. The
+// project page itself (projects.js, brief 2.3) holds every section; these are its
+// anchors, plus the business profile served here.
 const PROJECT_SECTIONS = [
-  { key: 'details', label: 'Details', path: '' },
-  { key: 'text', label: 'Public text', path: '/text' },
-  { key: 'plan', label: 'Check-in plan', path: '/plan' },
-  { key: 'team', label: 'Field team', path: '/team' },
+  { key: 'details', label: 'Project page', path: '' },
+  { key: 'checkins', label: 'Check-ins', path: '#checkins' },
+  { key: 'team', label: 'Field team', path: '#team' },
   { key: 'business', label: 'Business profile', path: '/business', businessOnly: true },
-  { key: 'stories', label: 'Stories', path: '/stories' },
-  { key: 'progress', label: 'Progress', path: '/progress' },
+  { key: 'stories', label: 'Stories', path: '#stories' },
 ];
 
 /**

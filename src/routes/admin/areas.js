@@ -111,17 +111,6 @@ export const ADMIN_AREAS = Object.freeze(
       soon: 'Read the updates field staff send from their phones, check their photos and consent, and approve them, ask for changes or reject them.',
     },
     {
-      // The one map editor. Its home is Projects (the pins are projects' public
-      // locations); Website's menu links to the same screen for the Home page's tour.
-      key: 'map',
-      label: 'Map & featured projects',
-      href: '/admin/map',
-      capability: 'website.view',
-      section: 'projects',
-      guide: 'featuring-projects-on-the-home-page-map',
-      soon: 'Choose which projects appear on the home page map, place their pins, and set the order of the tour.',
-    },
-    {
       key: 'website',
       label: 'Website',
       href: '/admin/website',
@@ -261,15 +250,12 @@ export const ADMIN_SECTIONS = Object.freeze(
       key: 'projects',
       label: 'Projects',
       menu: [
+        // Brief 2.3: the Projects tabs. Check-in plans, Check-ins due and overdue,
+        // plan templates, Progress and Map & featured projects are gone (2.13).
         { label: 'All projects', href: '/admin/projects', capability: 'projects.view' },
-        { label: 'Check-in plans', href: '/admin/projects/plans', capability: 'projects.view' },
-        { label: 'Check-ins due and overdue', href: '/admin/projects/checkins', capability: 'projects.view' },
-        { label: 'Field entries', href: '/admin/entries', capability: 'entries.view' },
-        { label: 'Progress', href: '/admin/projects/progress', capability: 'projects.view' },
-        { label: 'Map & featured projects', href: '/admin/map?from=projects', capability: 'website.view' },
-        { label: 'Numbers we count', href: '/admin/projects/numbers', capability: 'metrics.view', group: 'Set-up' },
-        { label: 'Check-in plan templates', href: '/admin/projects/templates', capability: 'projects.view', group: 'Set-up' },
-        { label: 'Project tags', href: '/admin/projects/tags', capability: 'projects.view', group: 'Set-up' },
+        { label: 'To review', href: '/admin/projects/review', capability: 'entries.view' },
+        { label: 'Stories', href: '/admin/projects/stories', capability: 'projects.view' },
+        { label: 'Tags & indicators', href: '/admin/projects/tags', capability: 'projects.view' },
       ],
     },
     {
@@ -284,9 +270,6 @@ export const ADMIN_SECTIONS = Object.freeze(
         { label: 'Data-driven content', href: '/admin/website/data-driven', capability: 'website.view', group: 'Content' },
         { label: 'Retired pages', href: '/admin/website/retired', capability: 'website.view', group: 'Content' },
         { label: 'Edit visually', href: '/admin/website/edit', capability: 'website.view', group: 'Edit' },
-        // DECISIONS §62: the Home page's map tour is edited visually too, so it sits
-        // under Edit visually rather than with the site-wide settings.
-        { label: 'Home page map', href: '/admin/map?from=website', capability: 'website.view', group: 'Edit', sub: true },
         { label: 'All text & images', href: '/admin/website/text', capability: 'website.view', group: 'Edit' },
         { label: 'Changes to approve', href: '/admin/website/review', capability: 'website.approve', group: 'Edit' },
         { label: 'Navigation & footer', href: '/admin/website/navigation', capability: 'website.view', group: 'Site-wide' },

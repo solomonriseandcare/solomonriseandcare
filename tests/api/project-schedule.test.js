@@ -46,7 +46,7 @@ describe('the one check-in line', () => {
     assert.deepEqual(Object.keys(SCHEDULE_CHOICES), Object.keys(expected));
     for (const [every, [schedule, n, name]] of Object.entries(expected)) {
       const start = daysFrom(today, -10);
-      const id = await project(`s-${every}-${process.pid}`, start);
+      const id = await project(`s-${every.replace("_", "-")}-${process.pid}`, start);
       const out = await save(id, every, daysFrom(start, 3));
       const rules = await db('project_checkin_rules').where({ project_id: id, is_active: true }).select('*');
       assert.equal(rules.length, 1, every);

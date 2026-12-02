@@ -254,7 +254,7 @@ describe('the shell on every screen', () => {
       if (path !== '/admin/guide') assert.match(res.text, /<li><a href="\/admin\/guide#[a-z0-9-]+">Help with this screen<\/a><\/li>/, path);
     }
     const projects = await people.admin.get('/admin/projects').expect(200);
-    assert.match(projects.text, /<p class="context-nav__help"><a href="\/admin\/guide#setting-up-a-check-in-plan">Help with this screen<\/a><\/p>/);
+    assert.match(projects.text, /<p class="context-nav__help"><a href="\/admin\/guide#adding-a-project">Help with this screen<\/a><\/p>/);
     // Activity history's help opens its own part of the guide (phase 9's tip did).
     const activity = await people.admin.get('/admin/activity').expect(200);
     assert.match(activity.text, /<li><a href="\/admin\/guide#activity-history">Help with this screen<\/a><\/li>/);
@@ -351,9 +351,10 @@ describe('the landing screen, and where Home\'s content went (DECISIONS §62)', 
     assert.match(review.text, new RegExp(`<a href="/admin/website#needs-content" data-also="needs-content">${sections} website sections still need SRCA’s own words</a>`));
   });
 
-  test('both key metrics are where their work is: replies on the CRM, check-ins on Progress', async () => {
+  // The Progress page and its "check-ins on schedule" figure went with the redesign
+  // (brief 2.13): each project's progress is its goal or "Ongoing since" (2.3.5).
+  test('the key metric is where its work is: replies on the CRM', async () => {
     assert.ok((await people.viewer.get('/admin/crm').expect(200)).text.includes('data-key-metric="inquiry-response-time"'));
-    assert.ok((await people.viewer.get('/admin/projects/progress').expect(200)).text.includes('data-key-metric="checkins-on-schedule"'));
   });
 
   // Phase 9's "Recent activity" box went with Home (DECISIONS §63). Its rows live on in
@@ -430,7 +431,6 @@ describe('every screen stays reachable (DECISIONS §59, §60)', () => {
       '/admin/website/navigation',
       '/admin/website/brand',
       '/admin/website/emails',
-      '/admin/map?from=website',
     ]) {
       assert.ok(editorSite.includes(h), h);
     }
@@ -452,30 +452,24 @@ describe('every screen stays reachable (DECISIONS §59, §60)', () => {
     // show, and the narrow-screen toggle) are hidden until the shell script runs.
     assert.match(html, /<nav id="context-nav" class="context-nav" aria-label="Projects" data-context-nav="projects">/);
     for (const b of ['data-context-collapse', 'data-context-expand', 'data-context-toggle']) assert.match(html, new RegExp(`${b} aria-controls="context-nav-list" aria-expanded="(true|false)" hidden`));
-    assert.match(html, /class="context-nav__group" id="context-nav-group-\d+">Set-up<\/p>/);
     assert.match(html, /<span class="context-nav__toggle-area">Projects menu<\/span><span class="context-nav__toggle-current"><span class="visually-hidden">, now showing <\/span>All projects<\/span>/);
     // A single-screen area has no contextual menu (a viewer's People).
     assert.doesNotMatch((await people.viewer.get('/admin/crm').expect(200)).text, /id="context-nav"/);
-    // DECISIONS §62: group headings are set apart from links, and Home page map is a
-    // subsection under Website → Edit visually, not under Site-wide.
+    // DECISIONS §62: group headings are set apart from links. (Home page map went with
+    // Map & featured projects, brief 2.13.)
     const site = (await people.editor.get('/admin/website').expect(200)).text;
-    assert.match(site, /class="context-nav__group" id="context-nav-group-\d+">Edit<\/p>\s*<ul class="context-nav__list"[^>]*>\s*<li><a class="context-nav__link" href="\/admin\/website\/edit">[\s\S]*?<\/li>\s*<li class="context-nav__item--sub"><a class="context-nav__link context-nav__link--sub" href="\/admin\/map\?from=website">/);
-    const siteWide = /Site-wide<\/p>\s*<ul[\s\S]*?<\/ul>/.exec(site)[0];
-    assert.doesNotMatch(siteWide, /\/admin\/map/);
+    assert.match(site, /class="context-nav__group" id="context-nav-group-\d+">Edit<\/p>\s*<ul class="context-nav__list"[^>]*>\s*<li><a class="context-nav__link" href="\/admin\/website\/edit">/);
+    assert.doesNotMatch(/<nav id="context-nav"[\s\S]*?<\/nav>/.exec(site)[0], /\/admin\/map/);
   });
 
-  test('Projects: Check-in plans and Progress open for every role that sees projects', async () => {
+  test('Projects: the old Check-in plans and Progress addresses lead to All projects (brief 2.13)', async () => {
     for (const role of ['admin', 'editor', 'viewer']) {
-      const plans = await people[role].get('/admin/projects/plans').expect(200);
-      assert.match(plans.text, /<h1 class="page-header__title">Check-in plans<\/h1>/);
-      assert.match(plans.text, /class="context-nav__link" href="\/admin\/projects\/plans" aria-current="page"/);
-      const progress = await people[role].get('/admin/projects/progress?show=all').expect(200);
-      assert.match(progress.text, /<h1 class="page-header__title">Progress<\/h1>/);
-      // A project's own Plan screen marks All projects, as before.
+      const plans = await people[role].get('/admin/projects/plans').expect(301);
+      assert.equal(plans.headers.location, '/admin/projects');
+      const progress = await people[role].get('/admin/projects/progress?show=all').expect(301);
+      assert.equal(progress.headers.location, '/admin/projects');
     }
     await people.field.get('/admin/projects/plans').expect(403);
-    // A filter that doesn't parse is dropped, never refused.
-    await people.viewer.get('/admin/projects/plans?show=nonsense').expect(200);
   });
 
   test('University board: Applications and Open problems are in its contextual menu', async () => {
