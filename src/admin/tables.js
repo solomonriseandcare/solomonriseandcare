@@ -86,6 +86,9 @@ const ENTRY_TYPES = [
   ['story', 'Story'],
   ['photos', 'Photos only'],
 ];
+// Check-in rules keep the four kinds they had: a "Photos only" entry is the field app's,
+// never something a plan asks for (db/schema.sql: the rules' CHECKs list four values).
+const RULE_ENTRY_TYPES = ENTRY_TYPES.filter(([v]) => v !== 'photos');
 const SCHEDULES = [
   ['once', 'Once'],
   ['weekly', 'Every week'],
@@ -638,7 +641,7 @@ T.push({
 
 const ruleColumns = () => [
   text('name', 'Name', 80, { required: true }),
-  choice('entry_type', 'Kind of update', ENTRY_TYPES, { required: true }),
+  choice('entry_type', 'Kind of update', RULE_ENTRY_TYPES, { required: true }),
   choice('schedule', 'How often', SCHEDULES, { required: true }),
   int('interval_count', 'Every how many (weeks, months…)', 1, 99),
   int('first_due_offset_days', 'First due, days after the start', 0, 3650),

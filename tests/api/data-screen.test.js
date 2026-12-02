@@ -359,6 +359,24 @@ describe('tables.js describes the whole database (§9.14)', () => {
     }
   });
 
+  test('every choice offers exactly the values its column’s CHECK allows (check-in rules have no “Photos only”)', async () => {
+    const rows = (await db.raw(`select conrelid::regclass::text as t, pg_get_constraintdef(oid) as def from pg_constraint where contype = 'c' and connamespace = 'public'::regnamespace`)).rows;
+    let compared = 0;
+    for (const t of TABLES) {
+      for (const c of t.columns.filter((x) => x.type === 'choice')) {
+        const re = new RegExp(`^CHECK \\(\\(${c.name} = ANY \\(ARRAY\\[(.*)\\]\\)\\)\\)$`);
+        const m = rows.filter((r) => r.t === t.name).map((r) => re.exec(r.def)).find(Boolean);
+        if (!m) continue; // no one-column list CHECK (a yes/no/empty choice on a boolean)
+        const allowed = [...m[1].matchAll(/'([^']*)'::/g)].map((x) => x[1]).sort();
+        assert.deepEqual(c.options.map(([v]) => v).sort(), allowed, `${t.name}.${c.name}`);
+        compared += 1;
+      }
+    }
+    assert.ok(compared > 30, `compared ${compared} choices`);
+    assert.ok(!TABLES_BY_NAME.get('project_checkin_rules').columnsByName.get('entry_type').options.some(([v]) => v === 'photos'));
+    assert.ok(TABLES_BY_NAME.get('field_reports').columnsByName.get('entry_type').options.some(([v]) => v === 'photos'));
+  });
+
   test('every action is offered or has a written reason', () => {
     for (const t of TABLES) {
       for (const [action, v] of Object.entries(t.actions)) {
