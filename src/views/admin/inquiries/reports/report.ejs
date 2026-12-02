@@ -1,0 +1,166 @@
+<%#
+  One quarterly report (final polish R14): its words in plain-text boxes (no rich text:
+  the email shows paragraphs, escaped), Draft with AI, a preview in the email's layout,
+  Send a test to me and Send to N people. While Claude drafts or the report sends,
+  public/js/admin/reports.js polls the status and reloads when it changes (a Refresh
+  link does the same without JavaScript).
+  Locals: tabs, report, values {title, subject, preview, intro, closing, sections[]},
+  errors, editable, ai {switchOn, configured, available, limits, last}, numbers {total,
+  done, remaining, failed}, blockers [{code, text}], preview, max, base, fmt.
+%><%
+  const v = values; const e = errors;
+  const busy = report.status === 'drafting' || report.status === 'sending';
+  const ro = !editable;
+  const tone = { draft: '', drafting: ' badge--waiting', sending: ' badge--waiting', sent: ' badge--ok', cancelled: ' badge--off' };
+  const sourceText = { template: 'Started from the quarter’s public figures', ai: 'Drafted with AI from the quarter’s public figures', written: 'Written by staff' }[report.source] ?? '';
+  const describedBy = (id, help) => [help ? `${id}-help` : null, e[id.replace(/^qr-/, '').replace(/-(\d+)$/, '_$1')] ? `${id}-error` : null].filter(Boolean).join(' ');
+  const fieldIds = { title: 'qr-title', subject: 'qr-subject', preview: 'qr-preview', intro: 'qr-intro', closing: 'qr-closing' };
+  v.sections.forEach((s, i) => { fieldIds[`heading_${i}`] = `qr-heading-${i}`; fieldIds[`body_${i}`] = `qr-body-${i}`; });
+%>
+<link rel="stylesheet" href="<%= asset('/css/admin-reports.css') %>">
+<%- include('../_header', { tabs }) %>
+
+<div class="qr-head" data-qr-report data-qr-status="<%= report.status %>" data-qr-status-url="<%= base %>/<%= report.id %>/status">
+  <p class="inq-back"><a class="page-header__back" href="<%= base %>"><svg class="page-header__back-icon" aria-hidden="true" focusable="false"><use href="#i-back"></use></svg>All reports</a></p>
+  <h2 class="qr-head__title"><%= report.title %></h2>
+  <p class="qr-head__meta">
+    <span class="badge<%= tone[report.status] ?? '' %>" data-qr-status-label><%= report.statusLabel %></span>
+    <span class="muted"><%= sourceText %><% if (report.updatedAt) { %> · last changed <%= fmt.dateTime(report.updatedAt) %><% } %></span>
+  </p>
+  <% if (busy) { %>
+  <p class="notice qr-busy" role="status" data-qr-live>
+    <% if (report.status === 'drafting') { %>Claude is writing a draft. This page updates by itself when it is ready.<% } else { %>Sending: <%= report.sentCount %> of <%= report.recipientCount ?? 0 %> sent. Sending carries on if you leave this page.<% } %>
+    <a href="<%= base %>/<%= report.id %>">Refresh</a>
+  </p>
+  <% } %>
+</div>
+
+<div class="qr-layout">
+  <section class="card inq-card qr-card qr-words" id="report-words" aria-labelledby="qr-words-title">
+    <h3 class="card__title" id="qr-words-title">The report</h3>
+    <% if (ro) { %>
+    <p class="notice"><% if (report.status === 'drafting') { %>You can edit the words again when Claude has finished.<% } else { %>This report has started sending, so its words can’t change any more.<% } %></p>
+    <% } else { %>
+    <p class="muted">Plain text: leave a blank line between paragraphs. Check every fact and number before you send it.</p>
+    <% } %>
+    <form method="post" action="<%= base %>/<%= report.id %>" novalidate>
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <input type="hidden" name="seen" value="<%= report.updatedAt ? new Date(report.updatedAt).toISOString() : '' %>">
+      <%- include('../_errors', { errors: e, fieldIds }) %>
+      <div class="field">
+        <label class="field__label" for="qr-title">Title (only staff see it)</label>
+        <input class="control field__input" id="qr-title" name="title" maxlength="200" value="<%= v.title %>"<% if (ro) { %> readonly<% } %><% if (e.title) { %> aria-invalid="true" aria-describedby="qr-title-error"<% } %>>
+        <% if (e.title) { %><p class="field__error" id="qr-title-error"><%= e.title %></p><% } %>
+      </div>
+      <div class="field">
+        <label class="field__label" for="qr-subject">Subject</label>
+        <input class="control field__input" id="qr-subject" name="subject" maxlength="<%= max.subject %>" value="<%= v.subject %>" aria-describedby="<%= describedBy('qr-subject', true) %>"<% if (ro) { %> readonly<% } %><% if (e.subject) { %> aria-invalid="true"<% } %>>
+        <% if (e.subject) { %><p class="field__error" id="qr-subject-error"><%= e.subject %></p><% } %>
+        <p class="field__help" id="qr-subject-help">Up to <%= max.subject %> characters.</p>
+      </div>
+      <div class="field">
+        <label class="field__label" for="qr-preview">Preview line</label>
+        <input class="control field__input" id="qr-preview" name="preview" maxlength="<%= max.preview %>" value="<%= v.preview %>" aria-describedby="<%= describedBy('qr-preview', true) %>"<% if (ro) { %> readonly<% } %><% if (e.preview) { %> aria-invalid="true"<% } %>>
+        <% if (e.preview) { %><p class="field__error" id="qr-preview-error"><%= e.preview %></p><% } %>
+        <p class="field__help" id="qr-preview-help">Shown after the subject in most inboxes. Up to <%= max.preview %> characters.</p>
+      </div>
+      <div class="field">
+        <label class="field__label" for="qr-intro">Introduction</label>
+        <textarea class="control field__input qr-text" id="qr-intro" name="intro" rows="6" maxlength="<%= max.text %>"<% if (ro) { %> readonly<% } %><% if (e.intro) { %> aria-invalid="true" aria-describedby="qr-intro-error"<% } %>><%= v.intro %></textarea>
+        <% if (e.intro) { %><p class="field__error" id="qr-intro-error"><%= e.intro %></p><% } %>
+      </div>
+
+      <% v.sections.forEach((s, i) => { const isNew = !ro && i === v.sections.length - 1 && !s.heading && !s.body && !e[`heading_${i}`] && !e[`body_${i}`]; %>
+      <fieldset class="qr-section">
+        <legend class="qr-section__legend"><%= isNew ? 'Add a section' : `Section ${i + 1}` %></legend>
+        <% if (isNew) { %><p class="field__help">Fill this in to add a section. To remove a section, clear its heading and its words.</p><% } %>
+        <input type="hidden" name="project_<%= i %>" value="<%= s.project ?? '' %>">
+        <div class="field">
+          <label class="field__label" for="qr-heading-<%= i %>">Heading</label>
+          <input class="control field__input" id="qr-heading-<%= i %>" name="heading_<%= i %>" maxlength="<%= max.heading %>" value="<%= s.heading %>"<% if (ro) { %> readonly<% } %><% if (e[`heading_${i}`]) { %> aria-invalid="true" aria-describedby="qr-heading-<%= i %>-error"<% } %>>
+          <% if (e[`heading_${i}`]) { %><p class="field__error" id="qr-heading-<%= i %>-error"><%= e[`heading_${i}`] %></p><% } %>
+        </div>
+        <div class="field">
+          <label class="field__label" for="qr-body-<%= i %>">Words</label>
+          <textarea class="control field__input qr-text" id="qr-body-<%= i %>" name="body_<%= i %>" rows="<%= isNew ? 3 : 8 %>" maxlength="<%= max.text %>"<% if (ro) { %> readonly<% } %><% if (e[`body_${i}`]) { %> aria-invalid="true" aria-describedby="qr-body-<%= i %>-error"<% } %>><%= s.body %></textarea>
+          <% if (e[`body_${i}`]) { %><p class="field__error" id="qr-body-<%= i %>-error"><%= e[`body_${i}`] %></p><% } %>
+        </div>
+      </fieldset>
+      <% }) %>
+
+      <div class="field">
+        <label class="field__label" for="qr-closing">Closing</label>
+        <textarea class="control field__input qr-text" id="qr-closing" name="closing" rows="4" maxlength="<%= max.text %>"<% if (ro) { %> readonly<% } %><% if (e.closing) { %> aria-invalid="true" aria-describedby="qr-closing-error"<% } %>><%= v.closing %></textarea>
+        <% if (e.closing) { %><p class="field__error" id="qr-closing-error"><%= e.closing %></p><% } %>
+      </div>
+      <% if (!ro) { %><button class="button button--primary" type="submit">Save</button><% } %>
+    </form>
+  </section>
+
+  <div class="qr-side">
+    <section class="card inq-card qr-card" id="ai-draft" aria-labelledby="qr-ai-title">
+      <h3 class="card__title" id="qr-ai-title">Draft with AI</h3>
+      <% if (!ai.switchOn) { %>
+      <p>AI drafting is off. An admin can turn on “AI drafting” in Settings → Organization once SRCA’s privacy page names Anthropic. The draft on this page works without it.</p>
+      <% } else if (!ai.configured) { %>
+      <p>AI drafting isn’t set up yet. The draft on this page works without it: edit it and send it as usual.</p>
+      <% } else { %>
+      <p class="muted">Claude (by Anthropic) writes a new draft from this quarter’s public figures, approved updates and published stories, without anyone’s name. It never sees contacts, notes or anything unpublished. Every number in its draft is filled in by SRCA’s own figures.</p>
+      <% if (ai.last?.message) { %><p class="notice<%= ai.last.message.tone === 'warning' ? ' notice--warning' : '' %> qr-ai-outcome" data-qr-ai-message><%= ai.last.message.text %></p><% } %>
+      <% if (report.status === 'drafting') { %>
+      <p><a href="<%= base %>/<%= report.id %>">Refresh to see the draft</a></p>
+      <% } else if (editable) { %>
+      <form method="post" action="<%= base %>/<%= report.id %>/draft" data-confirm="Claude writes a new draft and it replaces the words on this report, including your changes. Continue?" data-confirm-title="Draft with AI" data-confirm-label="Draft with AI">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <button class="button" type="submit"<% if (ai.limits.reached) { %> disabled aria-describedby="qr-ai-limits"<% } %>>Draft with AI</button>
+      </form>
+      <% } %>
+      <p class="muted qr-small" id="qr-ai-limits">AI drafts today: <%= ai.limits.daily.used %> of <%= ai.limits.daily.max %>. This month: <%= ai.limits.monthly.used %> of <%= ai.limits.monthly.max %>.<% if (ai.limits.reached) { %> The limit is reached.<% } %></p>
+      <% } %>
+    </section>
+
+    <section class="card inq-card qr-card" id="send" aria-labelledby="qr-send-title">
+      <h3 class="card__title" id="qr-send-title">Send</h3>
+      <dl class="details-list inq-kv qr-numbers">
+        <div><dt>Asked for news</dt><dd><%= numbers.total %> <%= numbers.total === 1 ? 'person' : 'people' %></dd></div>
+        <div><dt>Already sent this report</dt><dd data-qr-sent><%= numbers.done %></dd></div>
+        <% if (numbers.failed) { %><div><dt>Could not be sent</dt><dd><%= numbers.failed %></dd></div><% } %>
+        <div><dt>Last test</dt><dd><%= report.testSentAt ? `${fmt.dateTime(report.testSentAt)}${report.editedAfterTest ? ' (changed since)' : ''}` : 'None yet' %></dd></div>
+      </dl>
+      <% if (report.status !== 'drafting') { %>
+      <form method="post" action="<%= base %>/<%= report.id %>/test" class="qr-inline-form">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <button class="button" type="submit">Send a test to me</button>
+      </form>
+      <% } %>
+      <% if (blockers.length) { %>
+      <div class="qr-blockers">
+        <p><strong>Before it can be sent:</strong></p>
+        <ul>
+          <% for (const b of blockers) { %><li data-blocker="<%= b.code %>"><%= b.text %></li><% } %>
+        </ul>
+      </div>
+      <% } else { %>
+      <p><a class="button button--primary" href="<%= base %>/<%= report.id %>/send">Send to <%= numbers.remaining %> <%= numbers.remaining === 1 ? 'person' : 'people' %></a></p>
+      <p class="muted qr-small">You confirm with your sign-in code on the next page.</p>
+      <% } %>
+    </section>
+
+    <section class="card inq-card qr-card" id="preview" aria-labelledby="qr-preview-title">
+      <h3 class="card__title" id="qr-preview-title">Preview</h3>
+      <% if (preview) { %>
+      <p class="muted qr-small">As the saved report looks in an inbox. Save your changes to see them here.</p>
+      <div class="qr-email">
+        <p class="qr-email__subject"><strong>Subject:</strong> <%= preview.subject %></p>
+        <% if (report.preview) { %><p class="qr-email__preheader"><%= report.preview %></p><% } %>
+        <% for (const para of preview.paragraphs) { %><p><%= para.join('\n') %></p><% } %>
+        <% if (preview.signatureLines.length) { %><p class="qr-email__sig"><%= preview.signatureLines.join('\n') %></p><% } %>
+        <% if (preview.footer.length) { %><p class="qr-email__footer"><%= preview.footer.join('\n') %></p><% } %>
+      </div>
+      <% } else { %>
+      <p>The preview could not be drawn right now.</p>
+      <% } %>
+    </section>
+  </div>
+</div>
+<script type="module" src="<%= asset('/js/admin/reports.js') %>"></script>
