@@ -175,6 +175,10 @@ export function errorHandler(err, req, res, next) {
   }
   const { status, code, message, details } = classify(err);
   if (status >= 500) log.error({ err, reqId: req.id }, 'request failed');
+  // A database refusal answered as a 400 (PG_CLIENT_ERRORS) keeps its class, SQLSTATE
+  // and stack in the log (the serializer drops the echo of the input): a malformed value
+  // can come from a bug in our own code as well as from the client.
+  else if (typeof err?.code === 'string' && err.severity) log.warn({ err, code, status, reqId: req.id }, 'request rejected by the database');
   else if (status !== 404) log.info({ code, status, reqId: req.id }, 'request rejected');
 
   if (res.headersSent) return req.socket?.destroy();

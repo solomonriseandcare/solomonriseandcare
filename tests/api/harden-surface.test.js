@@ -1,8 +1,9 @@
 // The public surface after the hardening pass (docs/DECISIONS harden notes): what a
 // crawler, a scanner or a script sees. robots.txt and security.txt, the extra headers,
 // uniform errors (405, folders, parser and database errors, NUL characters), the
-// database statement timeout, the backstop rate limit, the short public caches, and the
-// nginx configuration that ships in the bundle.
+// database statement timeout, the backstop rate limit and the short public caches.
+// (The nginx body-size change, SB-7, is not shipped tonight: ORCHESTRATOR_AMENDMENTS §C
+// keeps .platform/nginx as it is until it can be checked with nginx -t; needs-julian.md.)
 
 import { test, describe, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -158,6 +159,28 @@ describe('uniform errors (no framework hints)', () => {
     for (const field of ['detail', 'where', 'internalQuery', 'hint']) assert.equal(out[field], undefined, field);
     assert.ok(err.detail, 'the error object itself is untouched');
   });
+
+  test('a database refusal answered as a 400 is still logged as a warning with its stack, without the input', async () => {
+    const { default: pino } = await import('pino');
+    const lines = [];
+    const log = pino({ serializers: { err: errSerializer } }, { write: (l) => lines.push(JSON.parse(l)) });
+    const app = express();
+    app.use((req, res, next) => {
+      req.log = log;
+      next();
+    });
+    app.get('/api/x', () => {
+      throw Object.assign(new Error('invalid input syntax for type uuid'), { code: '22P02', severity: 'ERROR', where: 'JSON data: Private note' });
+    });
+    app.use(errorHandler);
+    await supertest(app).get('/api/x').expect(400);
+    const line = lines.find((l) => l.msg === 'request rejected by the database');
+    assert.ok(line, 'logged');
+    assert.equal(line.level, 40);
+    assert.equal(line.err.code, '22P02');
+    assert.ok(line.err.stack);
+    assert.equal(line.err.where, undefined);
+  });
 });
 
 describe('NUL characters never reach the database (D1)', () => {
@@ -292,39 +315,6 @@ describe('short public caches (SB-4, ACC-6)', () => {
     const b = await cachedPublicProjects();
     assert.notEqual(a, b, 'a fresh list each time outside production');
     assert.deepEqual(a, b);
-  });
-});
-
-describe('nginx configuration shipped in .platform (SB-7, SB-12)', () => {
-  test('12 MB for every address; 52 MB only on the two multi-file forms, proxied like the platform’s own location', async () => {
-    const http = await read('.platform/nginx/conf.d/upload.conf');
-    const directives = http.split('\n').filter((l) => l.trim() && !l.trim().startsWith('#'));
-    assert.deepEqual(directives, ['client_max_body_size 12m;']);
-
-    const large = await read('.platform/nginx/conf.d/elasticbeanstalk/large-uploads.conf');
-    const code = large.split('\n').filter((l) => l.trim() && !l.trim().startsWith('#')).join('\n');
-    assert.equal((code.match(/\{/g) ?? []).length, (code.match(/\}/g) ?? []).length, 'balanced braces');
-    const m = /location ~ (\S+) \{/.exec(code);
-    assert.ok(m, 'one regex location');
-    const re = new RegExp(m[1]);
-    const { PORTAL_PATH } = await import('../../src/services/portal.js');
-    const token = 'A'.repeat(20) + 'b_-'.repeat(7) + 'Z'.repeat(2);
-    assert.ok(re.test('/admin/media/upload'));
-    assert.ok(re.test(`${PORTAL_PATH}/${token}/milestones/12/report`));
-    for (const other of ['/', '/inquiries', '/admin/media', '/admin/media/upload/x', `${PORTAL_PATH}/${token}/new-link`, '/get-involved/universities/apply/x', '/api/admin/media']) {
-      assert.ok(!re.test(other), other);
-    }
-    assert.match(code, /client_max_body_size 52m;/);
-    // The same upstream as PORT in .ebextensions, and the X-Forwarded-For handling the
-    // app's trust-proxy hop count depends on.
-    const port = /PORT: '(\d+)'/.exec(await read('.ebextensions/01-options.config'))[1];
-    assert.match(code, new RegExp(`proxy_pass\\s+http://127\\.0\\.0\\.1:${port};`));
-    assert.match(code, /proxy_set_header\s+X-Forwarded-For\s+\$proxy_add_x_forwarded_for;/);
-    assert.match(code, /proxy_set_header\s+Host\s+\$host;/);
-    for (const line of code.split('\n').filter((l) => /^\s+\w/.test(l))) assert.match(line, /;$/, line);
-
-    const tokens = await read('.platform/nginx/conf.d/elasticbeanstalk/server-tokens.conf');
-    assert.deepEqual(tokens.split('\n').filter((l) => l.trim() && !l.startsWith('#')), ['server_tokens off;']);
   });
 });
 

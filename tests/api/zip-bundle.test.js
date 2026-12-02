@@ -1,106 +1,60 @@
-// npm run zip (scripts/zip.mjs) never packs another checkout, a secret, dependencies or
-// a symlink (harden note D3). The rules are tested as functions on made-up trees, then
-// the real script builds this checkout's bundle into a temporary folder and the archive
-// itself is listed. This checkout has a local .env and a node_modules symlink at its
-// root, and the main checkout keeps other worktrees under .claude/: none may appear.
+// npm run zip (scripts/zip.mjs) never packs another checkout, a secret or dependencies
+// (security audit finding D3). The script packs only the files git tracks; this test
+// runs the real script inside a throwaway git repository that holds exactly the things
+// the audit found in the real checkout: an agent worktree under .claude/worktrees/ with
+// its own .env, a local .env, a node_modules symlink and test output, all untracked
+// (and hidden by .git/info/exclude or .gitignore, as they are there). None may appear
+// in the archive; every tracked file must, including one changed but not committed.
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BUNDLE_ROOTS, checkArchive, forbiddenReason, parseLsTree, planBundle, symlinkLines } from '../../scripts/lib/bundle.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const blob = (p, mode = '100644') => ({ mode, type: 'blob', path: p });
+const tools = ['git', 'zip', 'unzip'].every((cmd) => spawnSync(cmd, ['-v']).error?.code !== 'ENOENT');
 
-describe('the bundle allowlist', () => {
-  test('secrets, other checkouts, dependencies, git data and test output are forbidden anywhere', () => {
-    for (const p of [
-      '.env',
-      'src/.env',
-      '.env.local',
-      '.env.production',
-      '.claude/worktrees/lane-x/.env',
-      '.claude/settings.local.json',
-      'node_modules/express/index.js',
-      'public/node_modules/x.js',
-      '.git/config',
-      'dist/srca-web.zip',
-      'test-results/server.log',
-      'certs/private.key',
-      'certs/other.pem',
-      'public/.DS_Store',
-    ]) {
-      assert.ok(forbiddenReason(p), p);
-    }
-    for (const p of ['.env.example', 'src/app.js', 'certs/rds-global-bundle.pem', 'docs/envelope.md', 'src/services/environment.js']) {
-      assert.equal(forbiddenReason(p), null, p);
-    }
-  });
-
-  test('only files under the roots are packed; symlinks and submodules stop the build', () => {
-    const plan = planBundle([
-      blob('package.json'),
-      blob('Procfile'),
-      blob('src/app.js'),
-      blob('scripts/zip.mjs', '100755'),
-      blob('.claude/worktrees/lane-x/src/app.js'),
-      blob('.claude/worktrees/lane-x/.env'),
-      blob('notes/todo.md'),
-      blob('public/vendor/link.js', '120000'),
-      blob('node_modules', '120000'),
-      { mode: '160000', type: 'commit', path: 'src/vendored-repo' },
-    ]);
-    assert.deepEqual(plan.files, ['package.json', 'Procfile', 'src/app.js', 'scripts/zip.mjs']);
-    assert.deepEqual(plan.skipped, ['notes/todo.md']);
-    assert.deepEqual(
-      plan.refused.map((r) => r.path),
-      ['.claude/worktrees/lane-x/src/app.js', '.claude/worktrees/lane-x/.env', 'public/vendor/link.js', 'node_modules', 'src/vendored-repo'],
-    );
-    assert.ok(!BUNDLE_ROOTS.includes('.claude'));
-  });
-
-  test('the archive check catches anything that is not a planned file', () => {
-    const planned = ['package.json', 'src/app.js', 'src/lib/x.js'];
-    assert.deepEqual(checkArchive(['package.json', 'src/', 'src/app.js', 'src/lib/', 'src/lib/x.js'], planned), []);
-    const problems = checkArchive(['package.json', 'src/', 'src/app.js', '.claude/worktrees/a/.env', 'extra.txt'], planned);
-    assert.ok(problems.some((p) => p.startsWith('.claude/worktrees/a/.env')));
-    assert.ok(problems.some((p) => p.startsWith('extra.txt')));
-    assert.ok(problems.some((p) => p.startsWith('src/lib/x.js: missing')));
-    assert.deepEqual(symlinkLines('-rw-r--r--  3.0 unx  1 tx 1 stor 25-Dec-01 10:00 a.js\nlrwxr-xr-x  3.0 unx 10 bx 10 stor 25-Dec-01 10:00 b.js'), [
-      'lrwxr-xr-x  3.0 unx 10 bx 10 stor 25-Dec-01 10:00 b.js',
-    ]);
-  });
-
-  test('parses git ls-tree -z output, names with spaces included', () => {
-    const out = ['100644 blob abc\tpackage.json', '120000 blob def\tnode_modules', '100644 blob 012\tdocs/a b.md', ''].join('\u0000');
-    assert.deepEqual(parseLsTree(out), [blob('package.json'), blob('node_modules', '120000'), blob('docs/a b.md')]);
-  });
-});
-
-describe('npm run zip on this checkout', () => {
-  test('packs the deploy files and nothing local', { skip: !existsSync(path.join(ROOT, '.git')) && 'not a git checkout' }, () => {
+describe('npm run zip', () => {
+  test('packs only tracked files: no other worktree, .env, node_modules or test output', { skip: !tools && 'needs git, zip and unzip' }, () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'srca-zip-'));
-    try {
-      const out = path.join(dir, 'bundle.zip');
-      const res = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'zip.mjs'), '--allow-dirty', '--out', out], { cwd: ROOT, encoding: 'utf8' });
+    const git = (...args) => {
+      const res = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.org', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' });
       assert.equal(res.status, 0, res.stderr);
-      const names = spawnSync('unzip', ['-Z1', out], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean);
-      for (const must of ['package.json', 'package-lock.json', 'Procfile', 'server.js', 'src/app.js', '.platform/nginx/conf.d/upload.conf', '.ebextensions/01-options.config', 'certs/rds-global-bundle.pem', 'public/robots.txt']) {
-        assert.ok(names.includes(must), `${must} is in the bundle`);
-      }
-      for (const name of names) {
-        assert.doesNotMatch(name, /(^|\/)(\.claude|node_modules|\.git)(\/|$)/, name);
-        assert.doesNotMatch(name, /(^|\/)\.env$/, name);
-      }
-      assert.equal(symlinkLines(spawnSync('unzip', ['-Z', out], { encoding: 'utf8' }).stdout).length, 0, 'no symlinks');
-      // The things it must leave out really are here to be left out (in a lane checkout).
-      if (existsSync(path.join(ROOT, 'node_modules')) && lstatSync(path.join(ROOT, 'node_modules')).isSymbolicLink()) {
-        assert.ok(!names.some((n) => n.startsWith('node_modules')));
-      }
+      return res.stdout;
+    };
+    const put = (rel, text = 'x\n') => {
+      mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      writeFileSync(path.join(dir, rel), text);
+    };
+    try {
+      git('init', '-q');
+      mkdirSync(path.join(dir, 'scripts'));
+      copyFileSync(path.join(ROOT, 'scripts', 'zip.mjs'), path.join(dir, 'scripts', 'zip.mjs'));
+      for (const rel of ['package.json', 'Procfile', 'server.js', 'src/app.js', '.platform/nginx/conf.d/upload.conf', '.ebextensions/01-options.config', '.env.example']) put(rel);
+      put('.gitignore', 'node_modules\n.env\ndist/\ntest-results/\n');
+      git('add', '-A');
+      git('commit', '-q', '-m', 'fixture');
+
+      // What the audit found in the real checkout, none of it tracked.
+      writeFileSync(path.join(dir, '.git', 'info', 'exclude'), '.claude/worktrees/\n');
+      put('.env', 'SESSION_SECRET=do-not-ship\n');
+      put('.claude/worktrees/lane-x/.env', 'SESSION_SECRET=do-not-ship\n');
+      put('.claude/worktrees/lane-x/src/app.js');
+      put('test-results/report.txt');
+      put('elsewhere/node_modules/pkg/index.js');
+      symlinkSync(path.join(dir, 'elsewhere', 'node_modules'), path.join(dir, 'node_modules'));
+      // A tracked file changed but not committed goes in as it is on disk.
+      put('src/app.js', 'changed\n');
+
+      const res = spawnSync(process.execPath, [path.join(dir, 'scripts', 'zip.mjs')], { cwd: dir, encoding: 'utf8' });
+      assert.equal(res.status, 0, res.stderr);
+      const zip = path.join(dir, 'dist', 'srca-web.zip');
+      const names = spawnSync('unzip', ['-Z1', zip], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean).sort();
+      assert.deepEqual(names, ['.ebextensions/01-options.config', '.env.example', '.gitignore', '.platform/nginx/conf.d/upload.conf', 'Procfile', 'package.json', 'scripts/zip.mjs', 'server.js', 'src/app.js'].sort());
+      assert.equal(spawnSync('unzip', ['-p', zip, 'src/app.js'], { encoding: 'utf8' }).stdout, 'changed\n');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
