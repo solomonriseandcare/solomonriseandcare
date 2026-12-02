@@ -45,6 +45,13 @@ const log = logger.child({ component: 'jobs' });
 const jobs = new Map();
 const timers = new Map();
 let started = false;
+// Set by stopJobs(), cleared by startJobs(): a run that ends after shutdown began
+// releases its lock at once instead of holding it.
+let stopping = false;
+// Lock holds waiting out MIN_LOCK_HOLD_MS. stopJobs() ends them, so a SIGTERM within
+// two minutes of a run does not keep the pool's connection (and so closeDb, and the
+// process) waiting until server.js's 10-second force exit.
+const holds = new Set();
 
 // Both instances fire at (almost) the same instant. The winner keeps the lock for at
 // least this long, so the other instance's attempt, a few seconds late because of
@@ -218,12 +225,37 @@ async function runLocked(job, { holdMs = 0 } = {}) {
       return { ran: true, error };
     } finally {
       const wait = holdMs - (Date.now() - startedAt);
-      if (wait > 0) await new Promise((r) => setTimeout(r, wait).unref());
+      if (wait > 0 && !stopping) await holdFor(wait);
       await conn.query('SELECT pg_advisory_unlock($1::bigint)', [key]).catch(() => {});
     }
   } finally {
     await db.client.releaseConnection(conn);
   }
+}
+
+/** Wait `ms`, unless stopJobs() ends the wait first. */
+function holdFor(ms) {
+  return new Promise((resolve) => {
+    const hold = { resolve, timer: null };
+    hold.timer = setTimeout(() => {
+      holds.delete(hold);
+      resolve();
+    }, ms);
+    hold.timer.unref?.();
+    holds.add(hold);
+  });
+}
+
+/**
+ * Tests only: run a job the way the scheduler does, holding its lock for `holdMs`
+ * after it ends (the scheduler never starts under NODE_ENV=test).
+ * @param {string} name
+ * @param {number} [holdMs]
+ */
+export function runHeldForTests(name, holdMs = MIN_LOCK_HOLD_MS) {
+  const job = jobs.get(name);
+  if (!job) throw new Error(`Unknown job "${name}"`);
+  return runLocked(job, { holdMs });
 }
 
 /**
@@ -283,6 +315,7 @@ export async function startJobs() {
   if (config.isTest || started) return;
   await loadJobs();
   started = true;
+  stopping = false;
   for (const job of jobs.values()) plan(job);
   for (const job of jobs.values()) if (job.atBoot) runAtBoot(job);
   log.info({ jobs: [...jobs.keys()] }, 'jobs scheduled');
@@ -302,11 +335,21 @@ function runAtBoot(job) {
     .catch((err) => log.error({ err, job: job.name }, 'start-up job check failed'));
 }
 
-/** Stop all timers (graceful shutdown). */
+/**
+ * Stop all timers and end every lock hold (graceful shutdown): a held lock is then
+ * released and its connection returned to the pool, so closeDb() can finish. A job
+ * still running keeps going until it ends (server.js's force exit bounds it).
+ */
 export function stopJobs() {
   started = false;
+  stopping = true;
   for (const t of timers.values()) clearTimeout(t);
   timers.clear();
+  for (const hold of holds) {
+    clearTimeout(hold.timer);
+    hold.resolve();
+  }
+  holds.clear();
 }
 
 /** Registered jobs with their schedules and last outcome (for an admin status view). */

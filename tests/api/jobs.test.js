@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { createTestApp } from '../helpers/app.js';
 
 const { db } = await createTestApp();
-const { loadJobs, runJobNow, listJobs, registerJob, jobLockKey, nextRunAt } = await import('../../src/jobs.js');
+const { loadJobs, runJobNow, listJobs, registerJob, jobLockKey, nextRunAt, runHeldForTests, stopJobs } = await import('../../src/jobs.js');
 const users = await import('../../src/services/users.js');
 const email = await import('../../src/services/email.js');
 const notify = await import('../../src/services/notify.js');
@@ -132,6 +132,47 @@ describe('the job lock', () => {
   test('two jobs never share a lock', () => {
     const keys = new Set(listJobs().map((j) => jobLockKey(j.name)));
     assert.equal(keys.size, listJobs().length);
+  });
+
+  // A SIGTERM (a rolling deploy) within two minutes of a scheduled run used to wait
+  // out the 2-minute lock hold: closeDb() waited for the held connection, and
+  // server.js's force exit ended the process with code 1 after 10 s.
+  test('shutdown ends a lock hold at once: the lock is released and its connection returned', async () => {
+    let ran = 0;
+    registerJob('test.held', { every: 'day', at: '05:00', tz: 'UTC' }, async () => {
+      ran += 1;
+      return 'ok';
+    });
+    const key = jobLockKey('test.held');
+    const freeForOthers = async () => {
+      const conn = await db.client.acquireConnection();
+      try {
+        const { rows } = await conn.query('select pg_try_advisory_lock($1::bigint) as ok', [key]);
+        if (rows[0].ok) await conn.query('select pg_advisory_unlock($1::bigint)', [key]);
+        return rows[0].ok;
+      } finally {
+        await db.client.releaseConnection(conn);
+      }
+    };
+    let settled = false;
+    const run = runHeldForTests('test.held', 120_000).then((out) => {
+      settled = true;
+      return out;
+    });
+    while (ran === 0) await new Promise((r) => setTimeout(r, 5));
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(settled, false, 'a scheduled run keeps its lock after a quick job');
+    assert.equal(await freeForOthers(), false, 'another instance finds the lock taken');
+    const t0 = Date.now();
+    stopJobs();
+    assert.deepEqual(await run, { ran: true, result: 'ok' });
+    assert.ok(Date.now() - t0 < 2000, `released within 2 s of shutdown (${Date.now() - t0} ms)`);
+    assert.equal(await freeForOthers(), true, 'the lock is free again');
+    // A run that ends after shutdown began does not hold its lock at all.
+    const t1 = Date.now();
+    assert.equal((await runHeldForTests('test.held', 120_000)).ran, true);
+    assert.ok(Date.now() - t1 < 2000, 'no hold once shutdown has begun');
+    assert.equal(await freeForOthers(), true);
   });
 });
 
