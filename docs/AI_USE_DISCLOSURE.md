@@ -4,9 +4,33 @@ The team fills this in before submitting the project and before handing the syst
 SRCA (build spec §20). It records what the team used AI tools for and what the team did
 itself, so the course staff and SRCA can judge the work honestly.
 
-This is about the team's use of AI **while building** the system. The AI features the
-brief asks for inside the product (triage, draft replies, donor updates) are deferred;
-their plan is `docs/AI_PLAN.md`.
+This is about the team's use of AI **while building** the system. AI **inside the
+product** is a separate matter, described below so the two are not confused.
+
+**AI inside the product (for the record).** Since the final polish (December 2026) the
+admin's Inquiries → **Quarterly reports** can draft a quarterly report with the **Claude
+API** (Anthropic, model `claude-opus-5-5`; `docs/DECISIONS.md` §124, `docs/AI_PLAN.md`
+Feature 3):
+
+- **Human approval:** the AI only drafts. An admin edits every word, sends a test to their
+  own address, then sends with a fresh sign-in code; nothing the model writes leaves SRCA
+  by itself.
+- **Public-safe inputs only:** what SRCA's public website already shows (project
+  summaries, public figures, approved updates, published consented stories with every name
+  removed); never CRM data, recipients, notes, exact locations, unapproved entries or
+  photos. Every number in a draft is filled in from SRCA's database, not written by the
+  model.
+- **The key** is `ANTHROPIC_API_KEY` in the production secret `srca/prod/app`, created and
+  pasted there by Julian, with prepaid credit and a monthly spend limit; it is never in the
+  code, a chat or a file. The admin switch **AI drafting** is off until the privacy page
+  names Anthropic.
+- **It works with the key unset:** the report is then drafted from a template of the same
+  public facts, and nothing is sent to any AI service.
+- The inquiry triage and draft replies the brief also asks for are still deferred
+  (`docs/AI_PLAN.md`).
+
+The team's use of AI tools to build this feature (for example Claude Code writing the
+code from the plan) belongs in the tables below, like any other area.
 
 **How to fill it in.** Replace every **[TEAM TO FILL]**. Be specific: name the file,
 feature or document. "Used AI for the code" says less than "the CRM screens were

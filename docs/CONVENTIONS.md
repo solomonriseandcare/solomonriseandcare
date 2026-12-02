@@ -822,16 +822,16 @@ what the public sees, remove or send something also audit `crm.<verb>`
 (`record_create, record_update, status_change, owner_change, partner_update,
 note_update, reply_send, contact_create, contact_update, contact_primary,
 contact_delete, contact_move, suggestion_dismiss, inquiry_spam, inquiry_not_spam`).
-- List: `crmClock(now?)` (`{now, days, submittedBefore, calendar, today}`),
-  `parseRecordFilters(query)` (keys `RECORD_FILTER_KEYS`: `q, type, status, pillar,
-  owner=<id>|me|none, awaiting, waiting, spam, from, to`; bad values dropped),
-  `recordFilterParams(f)` (the query string for links), `applyRecordFilter(qb, f,
-  clock, {user})` on `crm_records as r`, `applyInquiryFilter(qb, f, clock, alias)` (a
-  record matches when one inquiry meets every inquiry condition), `listRecords(f,
-  {page, user})` (50 a page, `CRM_PAGE_SIZE`), `listSpam`, `countSpam`,
-  `ownerFilterChoices`. No filter is remembered between visits: the old screen's
-  `srca_admin_prefs` cookie was removed with the redesign (DECISIONS §80), and the
-  privacy policy lists only the cookies the app sets (`tests/api/public-pages.test.js`).
+- List: `crmClock(now?)` (`{now, days, submittedBefore, calendar, today}`, in
+  `src/services/crm-model.js`) is what remains of the old record list. The list, its
+  filters (`parseRecordFilters`, `applyRecordFilter`, `listRecords`, the owner choices)
+  and `listSpam` / `countSpam` were removed with the old CRM screen (DECISIONS §80); the
+  Inquiries screens' lists (Messages with its Donor type and Message type dropdowns,
+  Contacts with Show archived; DECISIONS §107, §108) are built by
+  `src/admin/inquiries-screen.js` and `src/routes/admin/inquiries*.js`. No filter is
+  remembered between visits: the old screen's `srca_admin_prefs` cookie was removed with
+  the redesign (DECISIONS §80), and the privacy policy lists only the cookies the app sets
+  (`tests/api/public-pages.test.js`). <!-- verify at integration -->
 - Record: `getRecord(id)`, `createRecord`, `updateRecordDetails`, `assignOwner` /
   `assignableOwners()` (active admins and editors), `updatePartnerListing` (About →
   Current partners), `addNote`, `editNote` (notes and call notes only),
@@ -1102,19 +1102,23 @@ entries there was sent back).
 rows (`data-entry-id`, `data-status` = `waiting` | `sentBack` | `approved` | `notUsed` |
 `onPhone` | `error`) with `entry-status`, `entry-number`, `entry-why` (the reviewer's
 reason), `fix` and `entry-open`. `add-entry` (the + button) opens the `add-sheet` dialog:
-`choose-photos`, `choose-entry`, `choose-story` (in that order), `add-close`. Full-screen map:
+`choose-entry`, `choose-story` (in that order; `choose-photos` went with the Photos form
+in field app 2.2.0, DECISIONS §126), `add-close`. Full-screen map:
 `map-screen-map`, `map-address`, `map-coords`, `map-copy`, `map-directions`, or
 `map-not-set` when the project has no exact spot.
 
-**Entry, Photos and Story forms.** `form-for` (the project it is for),
+**Entry and Story forms** (the Photos form was removed in 2.2.0; old `#p/:id/photos`
+addresses open the Entry form). `form-for` (the project it is for),
 `form-why` (while fixing: the reviewer's reason), `form-problems` (filled when Send is
 refused), `visit-date`, `indicator` rows (`data-metric-id`, `data-required` = `1` | `0`)
 with `indicator-input`, `indicator-less`, `indicator-more`; `notes`, `story-who`,
 `story-text`; photos: `add-photo`, `draft-photos` of `draft-photo` (and, while fixing,
 `existing-photo-item` with its `existing-photo` and, unless staff approved it,
 `remove-existing-photo`), `remove-photo`. `send`, and `delete-draft` (asks `delete-confirm`). Photos
-come in through the hidden file inputs `photo-input` (several) and `photo-input-one`:
-`addPhoto(page, file)` sets them.
+come in through two tiles (2.2.0, DECISIONS §126): **Take photo**, the file input
+`photo-camera` (`capture="environment"`), and **Choose photos**, the hidden file inputs
+`photo-input` (several) and `photo-input-one` (Story and Contact us):
+`addPhoto(page, file)` sets them. <!-- verify at integration -->
 
 **One entry (`#e/{id}`).** `detail-project`, `detail-status`, `detail-why`, `detail-fix`,
 `detail-number`, `detail-photo` (opens the `photo-viewer` dialog; `viewer-close`),
@@ -1122,8 +1126,11 @@ come in through the hidden file inputs `photo-input` (several) and `photo-input-
 
 **To do, Your entries, Settings, Contact us.** `todo-list` of `todo-row` links
 (`data-kind` = `fix` | `late` | `soon`, `data-project-id`) with `todo-when`, or
-`todo-empty`. `mine-filter` (`data-filter` = `all` | `fix` | `waiting` | `approved`),
-`mine-count`, `mine-list`, `mine-empty`. Settings: `settings-profile`, radios
+`todo-empty`. Your entries (2.2.0, DECISIONS §126): three `mine-group` sections
+(`data-group` = `fix` | `waiting` | `approved`, `data-count`), each with its
+`mine-group-toggle` (`aria-expanded`; absent on an empty group, which is only its bar) and
+`mine-group-list`; the filters `mine-filter` and `mine-count` are gone.
+<!-- verify at integration --> Settings: `settings-profile`, radios
 `text-size-small` / `text-size-normal` / `text-size-large`, `high-contrast`, `lang-en` /
 `lang-pis` (`pijin-draft-note` while the Pijin words are a draft), `wifi-only` (checkbox,
 `role=switch`; only where the browser reports `navigator.connection.type`, otherwise the
