@@ -49,7 +49,8 @@ describe('cards per role', () => {
     const viewer = await page('viewer').expect(200);
     assert.match(cardHtml(viewer.text, 'entries'), />See the entries<\/a>/, 'viewers cannot review, so the link does not say so');
     const editor = await page('editor').expect(200);
-    assert.equal(/<p class="card__more"><a href="([^"]+)">/.exec(cardHtml(editor.text, 'changes'))?.[1], adminLinks.website.home(), 'editors cannot open Activity history');
+    // Editors open Activity history's website changes (activity.website, team lane).
+    assert.equal(decode(/<p class="card__more"><a href="([^"]+)">/.exec(cardHtml(editor.text, 'changes'))?.[1]), adminLinks.activity.websiteChanges(), 'editors open the website changes');
     for (const { more: m } of await dashboard.loadDashboard(people.admin.user)) if (m) assert.equal((await page('admin', m.href.split('#')[0])).status, 200, m.href);
   });
 
@@ -163,7 +164,9 @@ describe('latest website changes', () => {
     assert.ok(mine[0].id > a.id);
     assert.ok(!items.some((i) => /system/i.test(i.actorName ?? '')), 'the system is left out');
     const editorView = await dashboard.latestWebsiteChanges({ user: people.editor.user });
-    assert.equal(editorView.items.find((i) => i.actorName === 'Dash Editor').href, null, 'no link for people who cannot open Activity history');
+    // Editors may open Activity history's website changes (activity.website), so the item links.
+    const editorItem = editorView.items.find((i) => i.actorName === 'Dash Editor');
+    assert.equal(editorItem.href, adminLinks.activity.entry(editorItem.id), 'editors open the change in Activity history');
     const res = await page('admin').expect(200);
     assert.match(cardHtml(res.text, 'changes'), /Dash Editor published website text or an image \(2 changes\)/);
   });
