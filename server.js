@@ -122,6 +122,10 @@ async function missingColumns() {
     ['quarterly_reports', 'status'],
     ['ai_requests', 'status'],
     ['share_click_counts', 'day'],
+    ['public_documents', 'description'], // R-DOCS
+    ['public_documents', 'document_date'],
+    ['public_documents', 'period_year'],
+    ['public_documents', 'sort_order'],
   ];
   const rows = await db('information_schema.columns').where('table_schema', 'public').select('table_name', 'column_name');
   const have = new Set(rows.map((r) => `${r.table_name}.${r.column_name}`));

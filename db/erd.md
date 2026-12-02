@@ -5,9 +5,9 @@ key markers, and every relationship with its cardinality and optionality.
 
 The diagrams were generated from the live catalog of a database built by
 `npm run db:reset` from `db/schema.sql` (not typed from the spec), so they match what the
-SQL actually creates: **80 tables, 795 columns and
+SQL actually creates: **80 tables, 799 columns and
 171 foreign keys** (updated for the final polish of 2026-12-04: six new tables, new columns
-on six others and nineteen new foreign keys; before it, the admin and field app redesign
+on seven others and nineteen new foreign keys; before it, the admin and field app redesign
 of 2026-12-02 added nine tables and eleven foreign keys). When `db/schema.sql` changes, this file must change with
 it. The normalization reasoning for the same tables is in
 [`normalization.md`](normalization.md).
@@ -630,6 +630,10 @@ erDiagram
     bigint published_by FK "to users; nullable"
     timestamptz created_at
     timestamptz_3 updated_at
+    text description "R-DOCS; nullable"
+    date document_date "nullable"
+    smallint period_year "nullable"
+    integer sort_order
   }
   settings {
     text key PK
@@ -1949,6 +1953,10 @@ erDiagram
     bigint published_by FK "to users; nullable"
     timestamptz created_at
     timestamptz_3 updated_at
+    text description "R-DOCS; nullable"
+    date document_date "nullable"
+    smallint period_year "nullable"
+    integer sort_order
   }
   settings {
     text key PK

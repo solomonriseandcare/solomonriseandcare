@@ -87,6 +87,10 @@ async function preMigrationState() {
     alter table email_log drop constraint email_log_status_check;
     alter table email_log add constraint email_log_status_check check (status in ('logged', 'sent', 'failed'));
     delete from settings where key = 'show_example_projects';
+    alter table public_documents drop column description, drop column document_date, drop column period_year, drop column sort_order;
+    alter table public_documents drop constraint public_documents_category_check;
+    alter table public_documents add constraint public_documents_category_check
+      check (category in ('where_the_money_goes', 'annual_report', 'governance', 'legal', 'policy'));
   `);
   // The views as they were, owned by srca_owner like the rest, and srca_app's writes on
   // them taken back as db/schema.sql's loop did.
@@ -120,6 +124,17 @@ async function preMigrationState() {
   fx.plainNote = await note('Marked as spam by the filter.');
   fx.staffNote = await note('University board: a staff note that only looks like one.', 'note');
 
+  // R-DOCS: a published document from before, with none of the new fields.
+  fx.pdf = (
+    await q(
+      `insert into media (kind, mime_type, byte_size, sha256, people_in_photo, review_status) values ('document', 'application/pdf', 1000, $1, 'none', 'approved') returning id`,
+      [randomUUID().replace(/-/g, '').padEnd(64, '0')],
+    )
+  )[0].id;
+  fx.doc = (
+    await q(`insert into public_documents (title, category, media_id, period_label, is_published, published_at) values ('Where the money went 2025', 'where_the_money_goes', $1, '2025', true, now()) returning id`, [fx.pdf])
+  )[0].id;
+
   const [u] = await q(`select id from users order by id limit 1`);
   fx.user = u.id;
   fx.answered = randomUUID();
@@ -141,6 +156,7 @@ const dataSnapshot = async () => ({
   notes: await q(`select id, board_only from crm_notes where id = any($1) order by id`, [[fx.boardNote, fx.portalNote, fx.plainNote, fx.staffNote]]),
   help: await q(`select id, read_at from field_help_messages where id = any($1) order by id`, [[fx.answered, fx.unanswered]]),
   projects: await q(`select id, is_draft, deleted_at from projects order by id`),
+  documents: await q(`select id, category, description, document_date, period_year, sort_order from public_documents order by id`),
 });
 
 let fresh;
@@ -226,6 +242,27 @@ describe(FILE_NAME, () => {
     };
     assert.equal(await approveOwn(admin), 'approved');
     assert.equal(await approveOwn(editor), '23514 field_reports_self_approval_admin_only');
+  });
+
+  test('R-DOCS: the existing document stays valid; the two new kinds, the description, the year and the place in its group', async () => {
+    const [doc] = await q(`select category, description, document_date, period_year, sort_order from public_documents where id = $1`, [fx.doc]);
+    assert.deepEqual(doc, { category: 'where_the_money_goes', description: null, document_date: null, period_year: null, sort_order: 0 });
+    const add = (fields) =>
+      su
+        .query(
+          `insert into public_documents (title, category, media_id, description, period_year) values ('T', $1, $2, $3, $4) returning sort_order`,
+          [fields.category ?? 'annual_report', fx.pdf, fields.description ?? null, fields.period_year ?? null],
+        )
+        .then((r) => ({ ok: true, sortOrder: r.rows[0].sort_order }))
+        .catch((err) => ({ ok: false, constraint: err.constraint }));
+    assert.deepEqual(await add({ category: 'financial_statement', description: 'Audited by a registered firm.', period_year: 2026 }), { ok: true, sortOrder: 0 });
+    assert.equal((await add({ category: 'donor_report' })).ok, true);
+    assert.deepEqual(await add({ category: 'brochure' }), { ok: false, constraint: 'public_documents_category_check' });
+    assert.deepEqual(await add({ description: '' }), { ok: false, constraint: 'public_documents_description_check' });
+    assert.deepEqual(await add({ description: 'x'.repeat(301) }), { ok: false, constraint: 'public_documents_description_check' });
+    assert.equal((await add({ description: 'x'.repeat(300) })).ok, true);
+    assert.deepEqual(await add({ period_year: 1899 }), { ok: false, constraint: 'public_documents_period_year_check' });
+    await q(`delete from public_documents where id <> $1 and title = 'T'`, [fx.doc]);
   });
 
   test('it approves nothing: no existing entry becomes self-approved', async () => {

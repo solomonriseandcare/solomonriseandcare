@@ -51,6 +51,10 @@
 --    10. email_log_status_check gains 'suppressed' and 'held'              [email]
 --    11. new tables quarterly_reports and ai_requests                [email/report]
 --    12. new table share_click_counts (R41's optional counter)         [web, data]
+--   reports and documents (R-DOCS, call 34)
+--    12a. public_documents.description (1-300), document_date, period_year
+--        (1900-2100), sort_order (default 0); public_documents_category_check gains
+--        'financial_statement' and 'donor_report'. Nothing is backfilled.  [web/docs]
 --   field entries
 --    13. the CHECK field_reports_no_self_approval is DROPPED and replaced by the
 --        trigger field_reports_self_approval_admin_only: an admin may approve an
@@ -120,7 +124,8 @@ $$;
 lock table v_public_results, v_project_results, v_pillar_results, v_pillar_metric_entries, v_public_metric_entries,
            v_public_metrics, v_project_progress, v_checkins, v_project_goal_progress, v_business_figures,
            v_project_latest_photo, v_media_public_usable,
-           crm_notes, crm_contacts, crm_records, inquiries, email_log, field_help_messages, field_reports, projects
+           crm_notes, crm_contacts, crm_records, inquiries, email_log, field_help_messages, public_documents,
+           field_reports, projects
   in access exclusive mode;
 
 
@@ -336,6 +341,47 @@ create table if not exists share_click_counts (
     check (platform in ('facebook', 'whatsapp', 'instagram', 'tiktok', 'x', 'copy_link')),
   constraint share_click_counts_clicks_check check (clicks >= 0)
 );
+
+
+-- -----------------------------------------------------------------------------
+-- 12a. Reports and documents (R-DOCS, Julian 2026-12-02, call 34)
+-- -----------------------------------------------------------------------------
+-- Two more kinds of document, a one-line description, the date on the document, the
+-- year it belongs to and its place within its year. Existing rows stay valid: the five
+-- old kinds stay allowed, every new column is nullable or has a default, and nothing is
+-- backfilled. The old app ignores the columns; a document of a new kind is not shown on
+-- its Accountability page.
+alter table public_documents
+  add column if not exists description text
+    constraint public_documents_description_check check (char_length(description) between 1 and 300),
+  add column if not exists document_date date,
+  add column if not exists period_year smallint
+    constraint public_documents_period_year_check check (period_year between 1900 and 2100),
+  add column if not exists sort_order integer not null default 0;
+
+-- Any CHECK that lists the old five kinds is replaced (on a database built from
+-- db/schema.sql its name is public_documents_category_check).
+do $$
+declare
+  c record;
+begin
+  if not exists (select 1 from pg_constraint
+                  where conrelid = 'public.public_documents'::regclass and conname = 'public_documents_category_check'
+                    and pg_get_constraintdef(oid) like '%''financial_statement''%'
+                    and pg_get_constraintdef(oid) like '%''donor_report''%') then
+    for c in
+      select conname from pg_constraint
+       where conrelid = 'public.public_documents'::regclass and contype = 'c'
+         and pg_get_constraintdef(oid) like '%category%'
+         and pg_get_constraintdef(oid) like '%''where_the_money_goes''%'
+    loop
+      execute format('alter table public_documents drop constraint %I', c.conname);
+    end loop;
+    alter table public_documents add constraint public_documents_category_check
+      check (category in ('where_the_money_goes', 'annual_report', 'governance', 'legal', 'policy', 'financial_statement', 'donor_report'));
+  end if;
+end;
+$$;
 
 
 -- -----------------------------------------------------------------------------
@@ -1097,7 +1143,9 @@ begin
       ('projects.deleted_pin_id'), ('inquiries.archived_at'), ('inquiries.archived_by'), ('inquiries.project_updates_opt_in'),
       ('crm_records.archived_at'), ('crm_records.archived_by'), ('crm_contacts.newsletter_opt_in_source'),
       ('crm_contacts.newsletter_opt_in_by'), ('crm_notes.board_only'), ('field_help_messages.read_at'),
-      ('field_help_messages.read_by'), ('field_help_messages.pinned_at'), ('field_help_messages.pinned_by')) as w(want)
+      ('field_help_messages.read_by'), ('field_help_messages.pinned_at'), ('field_help_messages.pinned_by'),
+      ('public_documents.description'), ('public_documents.document_date'), ('public_documents.period_year'),
+      ('public_documents.sort_order')) as w(want)
    where not exists (
      select 1 from information_schema.columns c
       where c.table_schema = 'public' and c.table_name || '.' || c.column_name = w.want);
@@ -1121,7 +1169,8 @@ begin
       ('field_help_messages_read_by_fkey'), ('field_help_messages_pinned_by_fkey'),
       ('email_log_status_check'), ('email_suppressions_hash_category_project_key'),
       ('email_suppressions_project_only_for_updates'), ('project_followers_project_contact_key'),
-      ('quarterly_reports_status_check'), ('ai_requests_status_check'), ('share_click_counts_platform_check')) as w(want)
+      ('quarterly_reports_status_check'), ('ai_requests_status_check'), ('share_click_counts_platform_check'),
+      ('public_documents_description_check'), ('public_documents_period_year_check')) as w(want)
    where not exists (select 1 from pg_constraint k
                       join pg_namespace n on n.oid = k.connamespace
                      where n.nspname = 'public' and k.conname = w.want and k.convalidated);
@@ -1141,6 +1190,10 @@ begin
                   and conname = 'email_log_status_check' and pg_get_constraintdef(oid) like '%''suppressed''%'
                   and pg_get_constraintdef(oid) like '%''held''%') then
     raise exception 'Migration check failed: email_log_status_check was not widened';
+  end if;
+  if not exists (select 1 from pg_constraint where conrelid = 'public.public_documents'::regclass
+                  and conname = 'public_documents_category_check' and pg_get_constraintdef(oid) like '%''donor_report''%') then
+    raise exception 'Migration check failed: public_documents_category_check was not widened';
   end if;
 
   select string_agg(want, ', ') into missing

@@ -1196,22 +1196,41 @@ T.push({
 
 T.push({
   name: 'public_documents',
-  label: 'Accountability documents',
-  one: 'accountability document',
+  // R-DOCS (final polish, call 34): the Reports and documents page and its admin screen.
+  label: 'Reports & documents',
+  one: 'report or document',
   group: 'media',
-  about: 'The PDFs listed on the Accountability page.',
+  about: 'The PDFs on the Reports and documents page (and the Accountability page’s short list).',
   key: ['id'],
   title: ['title'],
-  mainScreen: { label: 'Website → Accountability', href: '/admin/website?page=accountability' },
+  // href: /admin/website/documents once web/docs makes that screen (today it redirects).
+  mainScreen: { label: 'Website → Reports & documents', href: '/admin/website?page=accountability' },
   actions: { create: true, update: true, delete: true },
-  deleteHow: 'The document comes off the Accountability page and its list. Its PDF file is kept for the record.',
+  deleteHow: 'The document comes off the Reports and documents page and its list. Its PDF file is kept for the record.',
   columns: [
     idKey(),
     text('title', 'Title', 200, { required: true }),
-    choice('category', 'Kind', [['where_the_money_goes', 'Where the money goes'], ['annual_report', 'Annual report'], ['governance', 'Governance'], ['legal', 'Legal'], ['policy', 'Policy']], { required: true }),
+    choice(
+      'category',
+      'Kind',
+      [
+        ['where_the_money_goes', 'Where the money goes'],
+        ['annual_report', 'Annual report'],
+        ['financial_statement', 'Financial statements and audits'],
+        ['donor_report', 'Donor and quarterly reports'],
+        ['governance', 'Governance'],
+        ['legal', 'Legal'],
+        ['policy', 'Policy'],
+      ],
+      { required: true },
+    ),
     ref('media_id', 'PDF', 'media', { required: true }),
-    text('period_label', 'Period', 60, { help: 'For example “2026”.' }),
-    bool('is_published', 'On the Accountability page'),
+    text('period_label', 'Period', 60, { help: 'For example “2026” or “Q4 2026”.' }),
+    longtext('description', 'Description', 300, { help: 'One plain line under the title. Leave empty for none.' }),
+    date('document_date', 'Date on the document', { help: 'Empty: the page shows the day it was published.' }),
+    int('period_year', 'Year it belongs to', 1900, 2100, { help: 'Its year group on the public page.' }),
+    int('sort_order', 'Place in its group', -2147483648, 2147483647, { readOnly: true, help: 'Set with Move up and Move down on the main screen.' }),
+    bool('is_published', 'On the website'),
     when('published_at', 'Last published', { readOnly: true }),
     ref('published_by', 'Published by', 'users', { readOnly: true }),
     ...stamps(),
@@ -1849,7 +1868,8 @@ T.push({
   about: 'The quarterly reports emailed to people who asked for news, and how each send went.',
   key: ['id'],
   title: ['title'],
-  mainScreen: { label: 'Inquiries → Quarterly reports', href: '/admin/inquiries/reports' },
+  // href: /admin/inquiries/reports once email/report adds the screen (integration).
+  mainScreen: { label: 'Inquiries → Quarterly reports', href: '/admin/inquiries' },
   actions: { create: REPORTS_ELSEWHERE, update: REPORTS_ELSEWHERE, delete: REPORTS_ELSEWHERE },
   columns: [
     idKey(),
@@ -1888,7 +1908,8 @@ T.push({
   about: 'Every request to draft a quarterly report with AI: when, by whom, the result and the tokens used. Never the text.',
   key: ['id'],
   title: ['purpose', 'created_at'],
-  mainScreen: { label: 'Inquiries → Quarterly reports', href: '/admin/inquiries/reports' },
+  // href: /admin/inquiries/reports once email/report adds the screen (integration).
+  mainScreen: { label: 'Inquiries → Quarterly reports', href: '/admin/inquiries' },
   actions: { create: AI_ELSEWHERE, update: AI_ELSEWHERE, delete: AI_ELSEWHERE },
   columns: [
     idKey(),

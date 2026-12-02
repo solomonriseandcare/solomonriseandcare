@@ -1129,11 +1129,12 @@ create table content_list_items (
 create index ix_content_list_items_list on content_list_items (list_id, sort_order);
 create index ix_content_list_items_created_by on content_list_items (created_by);
 
--- Files for the Accountability page (§6.3, §8.6).
+-- Files for the Accountability page and the Reports and documents page (§6.3, §8.6; R-DOCS).
 create table public_documents (
   id            bigint generated always as identity primary key,
   title         text not null check (char_length(title) between 1 and 200),
-  category      text not null check (category in ('where_the_money_goes', 'annual_report', 'governance', 'legal', 'policy')),
+  category      text not null constraint public_documents_category_check
+                  check (category in ('where_the_money_goes', 'annual_report', 'governance', 'legal', 'policy', 'financial_statement', 'donor_report')),
   media_id      uuid not null references media (id),
   period_label  text check (char_length(period_label) <= 60),  -- e.g. "2026"
   is_published  boolean not null default false,
@@ -1141,6 +1142,13 @@ create table public_documents (
   published_by  bigint references users (id),  -- Added: §8.5 records who published
   created_at    timestamptz not null default now(),
   updated_at    timestamptz(3) not null default now(),
+  -- Added (R-DOCS, 2026-12-04-final-polish.sql): one plain-text line under the title, the
+  -- date on the document, the year it belongs to (its group on the public page) and its
+  -- place within that group (Move up / Move down; 0 until first moved).
+  description   text constraint public_documents_description_check check (char_length(description) between 1 and 300),
+  document_date date,
+  period_year   smallint constraint public_documents_period_year_check check (period_year between 1900 and 2100),
+  sort_order    integer not null default 0,
   constraint public_documents_published_has_time check (not is_published or published_at is not null)
 );
 create index ix_public_documents_media_id on public_documents (media_id);

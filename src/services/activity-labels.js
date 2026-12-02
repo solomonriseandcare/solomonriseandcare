@@ -32,8 +32,10 @@ export const ACTIVITY_AREAS = Object.freeze(
       label: 'Projects',
       prefixes: ['project', 'project_tag', 'metric', 'story', 'business', 'report', 'entry', 'media', 'consent', 'checkin', 'checkin_rule', 'checkin_template', 'checkin_plan', 'pin'],
     },
-    // email: unsubscribes; quarterly_report: Inquiries → Quarterly reports (final polish).
-    { key: 'crm', label: 'Inquiries', prefixes: ['crm', 'email', 'quarterly_report'] },
+    { key: 'crm', label: 'Inquiries', prefixes: ['crm'] },
+    // Final polish: unsubscribes (email) and Inquiries → Quarterly reports. An area of
+    // their own, so "Anything in Inquiries" stays exactly the CRM's actions (crm.*).
+    { key: 'email_out', label: 'Unsubscribes and quarterly reports', prefixes: ['email', 'quarterly_report'] },
     // Applicants' own actions (sending an application or a progress report) are board events.
     { key: 'board', label: 'University board', prefixes: ['board', 'application', 'progress_report'] },
     { key: 'data', label: 'Data', prefixes: ['data'] },
@@ -88,6 +90,7 @@ export const ACTION_LABELS = Object.freeze({
   'document.delete': 'Deleted a document',
   'document.publish': 'Put a document on the website',
   'document.unpublish': 'Took a document off the website',
+  'document.reorder': 'Moved a document',
   'share.flyer_save': 'Saved a flyer for sharing',
 
   // Map
@@ -368,7 +371,7 @@ export const ENTITY_KINDS = Object.freeze({
   open_problem: { label: 'Open problem', table: 'open_problems' },
   rubric_criterion: { label: 'Scoring criterion', table: 'rubric_criteria' },
   business_profile: { label: 'Business profile', table: 'business_profiles' },
-  public_document: { label: 'Document', table: 'public_documents' },
+  public_document: { label: 'Report or document', table: 'public_documents' },
   metric_definition: { label: 'Indicator', table: 'metric_definitions' },
   content_block: { label: 'Website text or image', table: 'content_blocks' },
   content_list: { label: 'Website list', table: 'content_lists' },
@@ -725,6 +728,7 @@ export const PLANNED_ACTIONS = Object.freeze(
     'quarterly_report.test_send',
     'quarterly_report.send',
     'share.flyer_save',
+    'document.reorder',
   ]),
 );
 
