@@ -81,6 +81,9 @@ describe('the screen', () => {
     const viewer = parse((await people.viewer.get('/admin/website?page=about').expect(200)).text);
     assert.equal(viewer.querySelector('[data-editor-publish]'), null, 'viewers get no Publish');
     assert.equal(viewer.querySelector('iframe[data-editor-frame]').getAttribute('src'), '/about?preview=1');
+    // A viewer's panel doesn't say Edit: they can change nothing (F-22).
+    assert.equal(viewer.querySelector('#editor-panel-title').text, 'Where it comes from');
+    assert.equal(doc.querySelector('#editor-panel-title').text, 'Edit');
 
     const chrome = parse((await people.editor.get('/admin/website?page=header-footer').expect(200)).text);
     assert.equal(chrome.querySelector('iframe[data-editor-frame]').getAttribute('src'), '/accessibility?edit=1&chrome=1');

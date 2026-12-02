@@ -38,6 +38,8 @@
       <label class="chip proj-chip"><input class="chip__input" type="checkbox" name="newTag" value="<%= name %>" checked><span><%= name %> <span class="visually-hidden">(new)</span></span></label>
       <% } %>
     </div>
+    <%# A viewer's page shows no toggles that open (a disabled fieldset doesn't disable <summary>; FA-10). %>
+    <% if (!ro) { %>
     <details class="proj-newtag" data-new-tag>
       <summary class="chip proj-chip proj-newtag__toggle">+ New tag</summary>
       <div class="proj-newtag__row">
@@ -47,6 +49,7 @@
       </div>
       <p class="field__help">It is offered on every project from then on.</p>
     </details>
+    <% } %>
     <% if (e('tagIds') || e('newTags')) { %><p class="field__error" id="proj-tags-error"><%= e('tagIds') || e('newTags') %></p><% } %>
   </fieldset>
 
@@ -73,7 +76,7 @@
       <label class="field__label" for="proj-focus">Focus area</label>
       <select class="control" id="proj-focus" name="focusAreaId" data-project-focus<%- inv('focusAreaId', 'proj-focus') %>>
         <option value="">The kind’s usual focus</option>
-        <% for (const f of page.refs.focusAreas) { %><option value="<%= f.id %>"<%= String(values.focusAreaId) === String(f.id) ? ' selected' : '' %>><%= f.name %> (<%= f.pillarName %>)</option><% } %>
+        <% for (const f of page.refs.focusAreas) { %><option value="<%= f.id %>"<%= String(values.focusAreaId) === String(f.id) ? ' selected' : '' %>><%= f.name %><% if (f.pillarName && f.pillarName.trim().toLowerCase() !== f.name.trim().toLowerCase()) { %> (<%= f.pillarName %>)<% } %></option><% } %>
       </select>
       <% if (e('focusAreaId')) { %><p class="field__error" id="proj-focus-error"><%= e('focusAreaId') %></p><% } %>
     </div>

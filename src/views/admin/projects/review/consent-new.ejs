@@ -10,5 +10,5 @@
   <input type="hidden" name="reportId" value="<%= reportId %>">
   <input type="hidden" name="back" value="<%= back %>">
   <%- include('_consent-fields', { prefix: 'cn', values, errors, today }) %>
-  <p><button type="submit" class="button button--primary">Save consent</button> <a class="button button--link" href="<%= back %>">Cancel</a></p>
+  <p><button type="submit" class="button button--primary">Save consent</button> <a class="button" href="<%= back %>">Cancel</a></p>
 </form>

@@ -182,6 +182,14 @@ describe('a project’s page', () => {
     const res = await page(people.viewer, `/admin/projects/${project.id}`).expect(200);
     assert.match(res.text, /<fieldset class="proj-form__all" disabled>/);
     assert.doesNotMatch(res.text, /form="project-form" type="submit"/);
+    // No toggles that still open (a disabled fieldset doesn't disable <summary>), and
+    // the read-only note is under the header, not at the bottom (FA-10).
+    assert.doesNotMatch(res.text, /\+ New tag|\+ Add team member|\+ Add a new indicator/);
+    const note = res.text.indexOf('You can look at this project but not change it.');
+    assert.ok(note > 0 && note < res.text.indexOf('id="basics"'), 'the note comes before the first section');
+    const own = await page(people.admin, `/admin/projects/${project.id}`).expect(200);
+    assert.match(own.text, /\+ New tag/);
+    assert.doesNotMatch(own.text, /<option value="\d+"[^>]*>([^<(]+) \(\1\)<\/option>/, 'no “Education (Education)” focus areas (F-22)');
     await form(people.viewer, `/admin/projects/${project.id}`, pageForm()).expect(403);
   });
 
@@ -278,10 +286,12 @@ describe('All projects', () => {
     assert.match(res.text, new RegExp(`data-row-link="/admin/projects/${project.id}"`));
     const all = await page(people.admin, '/admin/projects').expect(200);
     assert.match(all.text, /Ongoing since \d{4}/);
-    assert.match(all.text, /\+ New project/);
+    // The sprite's plus, never a typed one (F-22).
+    assert.match(all.text, /<a class="button button--primary" href="\/admin\/projects\/new"><svg class="button__icon" aria-hidden="true" focusable="false"><use href="#i-plus"><\/use><\/svg>New project<\/a>/);
+    assert.doesNotMatch(all.text, /\+ New project/);
     assert.match(all.text, /Tags &amp; indicators/);
     const viewer = await page(people.viewer, '/admin/projects').expect(200);
-    assert.doesNotMatch(viewer.text, /\+ New project/);
+    assert.doesNotMatch(viewer.text, /href="\/admin\/projects\/new"/);
   });
 });
 

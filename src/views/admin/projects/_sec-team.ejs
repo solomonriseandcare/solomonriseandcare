@@ -21,6 +21,7 @@
       <% } %>
     </ul>
     <p class="muted proj-team__empty" data-team-empty<%= page.team.length ? ' hidden' : '' %>>Nobody on this project yet.</p>
+    <% if (!ro) { %>
     <details class="proj-picker" data-team-picker>
       <summary class="button">+ Add team member</summary>
       <% if (page.candidates.length) { %>
@@ -35,6 +36,7 @@
       </ul>
       <% } else { %><p class="muted">Everyone who uses the field app is already on it. Invite field staff in Team.</p><% } %>
     </details>
+    <% } %>
     <p class="visually-hidden" aria-live="polite" data-team-live></p>
   </div>
   <% if (e('teamUserIds')) { %><p class="field__error" id="proj-team-error"><%= e('teamUserIds') %></p><% } %>

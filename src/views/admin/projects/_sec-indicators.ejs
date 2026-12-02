@@ -29,7 +29,7 @@
   </div>
   <% if (e('indicatorIds') || e('requiredIds')) { %><p class="field__error" id="proj-indicators-error"><%= e('indicatorIds') || e('requiredIds') %></p><% } %>
 
-  <% if (page.can.newIndicator) { %>
+  <% if (!ro && page.can.newIndicator) { %>
   <details class="proj-newind" id="proj-new-ind" data-new-indicators<%= values.newIndicators?.length || e('newIndicators') ? ' open' : '' %>>
     <summary class="button">+ Add a new indicator</summary>
     <div class="proj-newind__rows" data-new-ind-rows>

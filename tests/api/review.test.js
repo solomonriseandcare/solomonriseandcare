@@ -150,6 +150,26 @@ describe('the queue and an entry (§9.7)', () => {
     const show = await page(editor, `/admin/entries/${older.id}`).expect(200);
     assert.match(show.text, /Monthly check-in/);
     assert.match(show.text, /accurate to about 12 m/);
+    // The entry page draws the shared header (one Help link, a back link, no typed arrow).
+    assert.match(show.text, /<header class="page-header" data-page-header>/);
+    assert.match(show.text, /class="page-header__back" href="\/admin\/projects\/review"/);
+    assert.doesNotMatch(show.text, /← To review/);
+    assert.equal((show.text.match(/Help with this screen/g) ?? []).length, 1);
+    assert.match(show.text, /class="rev-entry-photo"|No photos have arrived/);
+  });
+
+  test('the status chips are links that filter at once, keeping the project; the consent dialog is not a full-screen modal (FA-6, FA-4)', async () => {
+    const project = await makeProject({ members: [worker] });
+    const res = await page(editor, `/admin/projects/review?project=${project.id}`).expect(200);
+    assert.match(res.text, new RegExp(`<a class="chip" href="/admin/projects/review\\?project=${project.id}" aria-current="true">Waiting</a>`));
+    assert.match(res.text, new RegExp(`<a class="chip" href="/admin/projects/review\\?status=sent_back&amp;project=${project.id}">`));
+    assert.doesNotMatch(res.text, /rev-chip|type="radio" name="status"/);
+    const sentBack = await page(editor, `/admin/projects/review?status=sent_back&project=${project.id}`).expect(200);
+    assert.match(sentBack.text, /<input type="hidden" name="status" value="sent_back">/, 'Show keeps the chosen status');
+    const { readFileSync } = await import('node:fs');
+    const dialog = readFileSync(new URL('../../src/views/admin/projects/review/_consent-dialog.ejs', import.meta.url), 'utf8');
+    assert.match(dialog, /<dialog class="rev-dialog" id="consent-dialog"/);
+    assert.doesNotMatch(dialog, /class="modal/);
   });
 
   test('a viewer may read the queue and an entry, with its exact location, but sees no decisions', async () => {

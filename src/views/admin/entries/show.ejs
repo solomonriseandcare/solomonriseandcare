@@ -163,7 +163,7 @@
   <% entry.photos.forEach((ph, i) => { %>
   <article class="panel" aria-labelledby="photo-<%= ph.id %>-title">
     <h3 id="photo-<%= ph.id %>-title">Photo <%= i + 1 %> of <%= entry.photos.length %></h3>
-    <p><a href="<%= ph.fullUrl %>"><img src="<%= ph.thumbUrl %>" alt="Photo <%= i + 1 %> from this entry<%= ph.altText ? ': ' + ph.altText : '' %>" width="320"<% if (ph.width && ph.height) { %> height="<%= Math.round(320 * ph.height / ph.width) %>"<% } %> loading="lazy" decoding="async"></a></p>
+    <p><a href="<%= ph.fullUrl %>"><img class="rev-entry-photo" src="<%= ph.thumbUrl %>" alt="Photo <%= i + 1 %> from this entry<%= ph.altText ? ': ' + ph.altText : '' %>" width="320"<% if (ph.width && ph.height) { %> height="<%= Math.round(320 * ph.height / ph.width) %>"<% } %> loading="lazy" decoding="async"></a></p>
     <dl class="details-list">
       <dt>People in it</dt><dd><%= ph.peopleLabel %></dd>
       <dt>Review</dt><dd><%= ph.reviewLabel %></dd>

@@ -58,7 +58,9 @@ router.get('/projects/review', canView, async (req, res) => {
     page: filters.page,
     pages: list.pages,
     filters,
-    statuses: Object.entries(REVIEW_STATUSES).map(([key, label]) => ({ key, label })),
+    // The status chips are links that filter at once, as on Inquiries and the board
+    // (FA-6); the Project select keeps its Show button.
+    statuses: Object.entries(REVIEW_STATUSES).map(([key, label]) => ({ key, label, href: hrefFor({ status: key, page: 1 }), current: filters.status === key })),
     projectChoices: list.projectChoices,
     prevHref: filters.page > 1 ? hrefFor({ page: filters.page - 1 }) : null,
     nextHref: filters.page < list.pages ? hrefFor({ page: filters.page + 1 }) : null,

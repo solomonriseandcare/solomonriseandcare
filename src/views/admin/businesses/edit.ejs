@@ -118,7 +118,7 @@
       <label class="field__label" for="business-photo">Photo</label>
       <span class="field__help" id="business-photo-help"><%= photos.length ? 'Only images that may be shown publicly are listed: website images, and field photos whose consent allows it.' : 'No images can be used publicly yet. Add one with the picture picker on a Website page, or approve a field photo with consent in To review.' %></span>
       <% if (values.photoMediaId) { %>
-      <p><img src="/media/<%= values.photoMediaId %>?size=thumb" alt="The photo chosen now" width="240" height="160" loading="lazy" decoding="async"></p>
+      <p><img class="rev-entry-photo" src="/media/<%= values.photoMediaId %>?size=thumb" alt="The photo chosen now" width="240" height="160" loading="lazy" decoding="async"></p>
       <% } %>
       <select class="control" id="business-photo" name="photoMediaId"<%- invalid('photoMediaId') %> aria-describedby="business-photo-help<%= err('photoMediaId') ? ' business-photo-error' : '' %>">
         <option value="">No photo</option>
