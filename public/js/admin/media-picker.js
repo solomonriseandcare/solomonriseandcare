@@ -313,7 +313,7 @@ export function openMediaPicker({ title = 'Choose an image', selectedId = null, 
       markChosen();
       uploadStatus.textContent = altText && !out.duplicate
         ? 'Uploaded and chosen.'
-        : `${out.duplicate ? 'It was already in Photos & files' : 'Uploaded'} and chosen. Describe it in Photos & files, or where you use it, so everyone can understand it.`;
+        : `${out.duplicate ? 'It was already in the picture picker' : 'Uploaded'} and chosen. Describe it where you use it, so everyone can understand it.`;
       grid.querySelector(`input[value="${CSS.escape(out.item.id)}"]`)?.focus();
     } catch (err) {
       uploadBar.hidden = true;

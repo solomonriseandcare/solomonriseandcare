@@ -1274,7 +1274,7 @@ export async function createDocument(input, { file = null, user = null, req = nu
   const f = documentSchema.parse(input ?? {});
   const id = await db.transaction(async (trx) => {
     const mediaId = await documentFile(trx, actor, req, { file, mediaId: f.mediaId });
-    if (!mediaId) throw new HttpError(422, 'file_missing', 'Choose a PDF to upload, or pick one already in Photos & files.', { field: 'file' });
+    if (!mediaId) throw new HttpError(422, 'file_missing', 'Choose a PDF to upload, or pick one of the PDFs already uploaded.', { field: 'file' });
     const [row] = await trx('public_documents')
       .insert({ title: f.title, category: f.category, period_label: f.periodLabel ?? null, media_id: mediaId, is_published: false })
       .returning('id');

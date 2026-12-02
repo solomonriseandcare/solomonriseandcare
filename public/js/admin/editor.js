@@ -224,9 +224,8 @@ function previewValue(block, v) {
 }
 
 // ---------------------------------------------------------------------------------
-// Media library: the picker and the upload are Photos & files' own (media-picker.js,
-// resize.js: §8.4 resizing, usable-only listing), so every screen chooses images the
-// same way.
+// Media library: the picker and the upload are media-picker.js's (resize.js: §8.4
+// resizing, usable-only listing), so every screen chooses images the same way.
 
 // ---------------------------------------------------------------------------------
 // The link dialog of the formatting toolbar

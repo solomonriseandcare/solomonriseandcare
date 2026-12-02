@@ -77,7 +77,7 @@ export const MESSAGES = Object.freeze({
   orderChanged: 'The list of pins changed elsewhere. Reload to see the latest order.',
   photoMissing: 'Choose a photo from the library.',
   photoNotUsable: 'This photo can’t be used publicly: no consent recorded. Choose another image.', // §8.4 wording, as versions.publish
-  photoNeedsAlt: 'Add a description to this photo in Photos & files before publishing it.',
+  photoNeedsAlt: 'Give this photo a description where you choose it before publishing it.',
 });
 
 // Why a pin can't be on the public map yet (§9.5 "A warning when the pin can't go
