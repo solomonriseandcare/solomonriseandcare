@@ -880,7 +880,7 @@ input[type='date']:focus-within {
   font: inherit;
   font-size: 1.2rem;
   font-weight: 800;
-  box-shadow: 0 10px 24px rgba(242, 107, 91, 0.45);
+  box-shadow: 0 10px 24px rgba(18, 58, 82, 0.35);
   transform: translateX(-50%);
   cursor: pointer;
 }
@@ -1669,7 +1669,7 @@ textarea.t {
 .drawer::backdrop,
 .sheet::backdrop,
 .viewer::backdrop {
-  background: rgba(4, 30, 38, 0.55);
+  background: rgba(18, 58, 82, 0.55);
 }
 @keyframes slide-in {
   from {
@@ -1897,7 +1897,7 @@ html.fs-l .drawer {
   background: var(--deep);
   color: #ffffff;
   font-weight: 700;
-  box-shadow: 0 6px 24px rgba(4, 30, 38, 0.3);
+  box-shadow: 0 6px 24px rgba(18, 58, 82, 0.3);
   transform: translateX(-50%);
   opacity: 0;
   pointer-events: none;
