@@ -298,15 +298,21 @@ test.describe('the four §21.4 admin tasks and a field post, with the keyboard a
       await publish(before);
     });
 
-    await test.step('export the CRM', async () => {
-      await page.goto('/admin/crm');
-      await tabTo(page, page.locator('main a[href^="/admin/crm/export/"]').first(), { max: 250 });
+    await test.step('Inquiries → Contacts: tick two contacts and open Merge with the keyboard', async () => {
+      await page.goto('/admin/inquiries/contacts');
+      const ticks = page.locator('[data-merge-tick]');
+      await tabTo(page, ticks.nth(0), { max: 250 });
+      await page.keyboard.press('Space');
+      await tabTo(page, ticks.nth(1));
+      await page.keyboard.press('Space');
+      await tabTo(page, page.locator('#merge-submit'));
       await page.keyboard.press('Enter');
-      await page.waitForURL((url) => url.pathname.startsWith('/admin/crm/export/'));
-      await tabTo(page, page.getByRole('button', { name: 'Download the file' }));
-      const download = page.waitForEvent('download');
+      await page.waitForURL((url) => url.pathname === '/admin/inquiries/contacts/merge');
+      await expect(page.locator('#contact-detail')).toContainText('Merge these two?');
+      // Leave without merging: the demo data stays as it was for the other specs.
+      await tabTo(page, page.locator('#contact-detail a', { hasText: 'Cancel' }));
       await page.keyboard.press('Enter');
-      expect((await download).suggestedFilename()).toMatch(/\.csv$/);
+      await page.waitForURL((url) => url.pathname === '/admin/inquiries/contacts');
     });
   });
 });
