@@ -750,7 +750,9 @@ describe('working on a record', () => {
     assert.equal(await db('crm_notes').where({ record_id: r.recordId, kind: 'email_out' }).first(), undefined);
   });
 
-  test('the partner listing feeds About → Current partners, and needs a public name', async () => {
+  // About's partners are About's own list now (brief §2.4, §3), so the CRM's partner
+  // listing no longer reaches the public site; the crm lane removes its screen.
+  test('the partner listing needs a public name, and no longer feeds About', async () => {
     const r = await crm.receiveInquiry(inquiry());
     const name = `Listed Partner ${unique('p')}`;
     const refused = await form(editor, `/admin/crm/${r.recordId}/partner`, { showAsPartner: '1', publicName: '' }).expect(422);
@@ -758,7 +760,7 @@ describe('working on a record', () => {
     await form(editor, `/admin/crm/${r.recordId}/partner`, { showAsPartner: '1', publicName: 'x', publicWebsite: 'javascript:alert(1)' }).expect(422);
     await form(editor, `/admin/crm/${r.recordId}/partner`, { showAsPartner: '1', publicName: name, publicWebsite: 'https://partner.example.org' }).expect(303);
     const about = await request.get('/about').expect(200);
-    assert.ok(about.text.includes(name), 'listed on the public site');
+    assert.ok(!about.text.includes(name), 'About lists its own partners, not CRM records');
     assert.ok(await db('audit_log').where({ action: 'crm.partner_update', entity_id: String(r.recordId) }).first());
     await form(editor, `/admin/crm/${r.recordId}/partner`, { publicName: name }).expect(303);
     const row = await db('crm_records').where({ id: r.recordId }).first();

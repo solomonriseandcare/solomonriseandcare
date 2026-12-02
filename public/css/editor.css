@@ -691,8 +691,9 @@ html.cms-editing .page-hero__intro:empty::before {
   color: var(--white);
 }
 .web-seg__button:focus-visible {
-  outline: 3px solid var(--accent);
-  outline-offset: -3px;
+  position: relative;
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
 }
 [data-editor-publish][aria-disabled='true'] {
   opacity: 0.6;
@@ -833,7 +834,7 @@ html.cms-editing .page-hero__intro:empty::before {
   object-fit: cover;
 }
 .editor-recent__pick[aria-pressed='true'] {
-  border-color: var(--accent);
+  border-color: var(--pill-text);
 }
 .editor-recent__pick:focus-visible {
   outline: 3px solid var(--ink);
@@ -1064,7 +1065,7 @@ html.cms-editing .page-hero__intro:empty::before {
   cursor: not-allowed;
 }
 .web-projects .switch:focus-visible {
-  outline: 3px solid var(--accent);
+  outline: 3px solid var(--ink);
   outline-offset: 2px;
 }
 html.reduce-motion .web-projects .switch::before {
