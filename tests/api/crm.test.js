@@ -448,6 +448,21 @@ describe('Contacts', () => {
     for (const secret of [added, original, changed, '555', 'Prefers email']) assert.ok(!kept.includes(secret), `no ${secret} in the activity history`);
   });
 
+  test('a ticked ✕ removes the row even when its value is not sent (the page script disables a ticked row)', async () => {
+    const out = await crm.receiveInquiry(inquiry({ phone: '555 0707' }));
+    const second = `${unique('second')}@example.org`;
+    await contacts.updateContact(out.recordId, await contactFormInput(out.recordId, { add: second }), { user: { id: admin.id } });
+    const [first, extra] = await emailsOf(out.recordId);
+    const [phone] = await phonesOf(out.recordId);
+    const body = await contactForm(out.recordId, { removeEmail: String(extra.id), removePhone: String(phone.id) });
+    delete body[`email.${extra.id}`];
+    delete body[`phone.${phone.id}`];
+    delete body.mainPhone;
+    await form(admin, `/admin/inquiries/contacts/${out.recordId}`, body).expect(303);
+    assert.deepEqual((await emailsOf(out.recordId)).map((e) => [e.email, e.is_primary]), [[first.email, true]]);
+    assert.deepEqual(await phonesOf(out.recordId), []);
+  });
+
   test('refused: another contact’s address (409, naming them), a number twice (422), a stale form (409)', async () => {
     const a = await crm.receiveInquiry(inquiry({ organization: `Holder ${unique('h')}` }));
     const b = await crm.receiveInquiry(inquiry());

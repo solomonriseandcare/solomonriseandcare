@@ -51,6 +51,11 @@ export function parseContactForm(body = {}) {
     if (m[1] === 'email') emails.push({ key: m[2], value, remove: removeEmail.has(m[2]) });
     else phones.push({ key: m[2], value, remove: removePhone.has(m[2]) });
   }
+  // A row ticked ✕ whose value did not arrive (the browser script disables a ticked
+  // row's inputs, and a disabled input is not sent) is still removed.
+  for (const [ticks, list] of [[removeEmail, emails], [removePhone, phones]]) {
+    for (const key of ticks) if (/^\d{1,15}$/.test(key) && !list.some((r) => r.key === key)) list.push({ key, value: '', remove: true });
+  }
   const byKey = (a, b) => (a.key.startsWith('n') === b.key.startsWith('n') ? a.key.localeCompare(b.key, 'en', { numeric: true }) : a.key.startsWith('n') ? 1 : -1);
   return {
     name: lastOf(body.name) ?? '',
@@ -152,11 +157,13 @@ router.get('/inquiries/contacts/merge', canEdit, async (req, res) => {
 });
 
 router.post('/inquiries/contacts/merge', canEdit, async (req, res) => {
-  const ids = [].concat(req.body?.ids ?? []).map(String);
+  const ids = [...new Set([].concat(req.body?.ids ?? []).map(String))];
   const keep = String(lastOf(req.body?.keep) ?? '');
-  const other = ids.find((x) => x !== keep) ?? lastOf(req.body?.other);
+  const other = ids.find((x) => x !== keep);
   const mainEmail = lastOf(req.body?.mainEmail) || null;
   try {
+    // The name kept is one of the two contacts the panel showed, never a third.
+    if (ids.length !== 2 || !ids.includes(keep)) throw new HttpError(422, 'pick_two', 'Choose whose name to keep: one of the two contacts.', { field: 'keep' });
     const result = await mergeContacts({ keepId: keep, otherId: other, mainEmailId: mainEmail }, { req });
     const detail = await getContactDetail(result.keepId);
     flash(req, 'success', `Merged: one contact now has ${plural(detail.inquiryCount, 'inquiry', 'inquiries')}, and every email and note from both.`);

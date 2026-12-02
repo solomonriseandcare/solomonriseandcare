@@ -164,6 +164,16 @@ describe('the merge screen', () => {
     assert.equal((await db('inquiries').where({ record_id: b.recordId })).length, 2);
   });
 
+  test('the name kept must be one of the two contacts on the panel (a third is refused, nothing moves)', async () => {
+    const a = await crm.receiveInquiry(inquiry());
+    const b = await crm.receiveInquiry(inquiry());
+    const c = await crm.receiveInquiry(inquiry());
+    const res = await form(admin, '/admin/inquiries/contacts/merge', { ids: [String(a.recordId), String(b.recordId)], keep: String(c.recordId) }).expect(422);
+    assert.match(parse(res.text).querySelector('[data-form-errors]').text, /whose name to keep/);
+    for (const id of [a.recordId, b.recordId, c.recordId]) assert.ok(await db('crm_records').where({ id }).first(), `contact ${id} is still there`);
+    assert.equal((await db('inquiries').where({ record_id: c.recordId })).length, 1);
+  });
+
   test('ticking one contact sends you back with "Tick two contacts"', async () => {
     const a = await crm.receiveInquiry(inquiry());
     await request.get(`/admin/inquiries/contacts/merge?ids=${a.recordId}`).set('Cookie', admin.cookie).expect(303).expect('Location', '/admin/inquiries/contacts');

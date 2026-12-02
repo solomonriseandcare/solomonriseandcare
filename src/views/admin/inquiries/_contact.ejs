@@ -13,7 +13,9 @@
     if (editing) {
       const list = (kind === 'email' ? v.emails : v.phones) ?? [];
       const main = kind === 'email' ? v.mainEmail : v.mainPhone;
-      const rows = list.map((r) => ({ key: r.key, value: r.value, remove: r.remove, isMain: String(main) === r.key }));
+      // A row ticked ✕ arrives without its value when the script disabled it: show the stored one.
+      const stored = new Map(kind === 'email' ? c.emails.map((e) => [String(e.id), e.email]) : c.phones.map((p) => [String(p.id), p.phone]));
+      const rows = list.map((r) => ({ key: r.key, value: r.value || (r.remove ? (stored.get(r.key) ?? '') : ''), remove: r.remove, isMain: String(main) === r.key }));
       if (!rows.some((r) => r.key.startsWith('n'))) rows.push({ key: 'n1', value: '', remove: false, isMain: false });
       return rows;
     }
