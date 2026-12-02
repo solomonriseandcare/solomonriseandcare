@@ -19,6 +19,7 @@
   const mine = app.mine;
 %>
 <header class="page-header">
+  <a class="page-header__back" href="/admin/board?app=<%= app.id %>#application">← Applications</a>
   <h1 class="page-header__title"><%= app.teamName %></h1>
   <p class="page-header__lede">
     <%= app.universityName %> · <%= app.isSubmission ? 'submitted finished work for' : 'applied for' %> <a href="/admin/board/problems/<%= app.problem.id %>"><%= app.problem.title %></a>
@@ -26,7 +27,6 @@
     <% if (app.isExample) { %><span class="badge badge--example">Example</span><% } %>
     <% if (app.isPublished) { %><span class="badge badge--ok">On the website</span><% } %>
   </p>
-  <p><a href="/admin/board">Back to all applications</a></p>
 </header>
 
 <section class="admin-section panel" aria-labelledby="team-title" id="team">

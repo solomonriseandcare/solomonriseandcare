@@ -425,6 +425,39 @@ export async function updateProblem(id, input, opts = {}) {
   }
 }
 
+/**
+ * Publish, Close, Reopen, Archive or Back to draft from the Open problems list (admin,
+ * brief §2.7 "draft, publish, close"). Same rules and audit row as updateProblem:
+ * opening needs a scoring criterion and both application dates.
+ * @returns {Promise<{changed: boolean}>}
+ */
+export async function setProblemStatus(id, status, opts = {}) {
+  requireManager(opts);
+  const pid = idOf(id, NO_PROBLEM);
+  const parsed = z.enum(PROBLEM_STATUSES).safeParse(status);
+  if (!parsed.success) throw new HttpError(422, 'invalid_input', 'Choose a status from the list.', { field: 'status' });
+  const next = parsed.data;
+  try {
+    return await db.transaction(async (trx) => {
+      const before = await lockProblem(trx, pid);
+      if (before.status === next) return { changed: false };
+      await assertCanOpen(trx, pid, next);
+      if (next === 'open' && (!before.applications_open_at || !before.applications_close_at)) {
+        throw new HttpError(422, 'needs_dates', 'Set the days applications open and close first: open the problem and fill them in.', { field: 'status' });
+      }
+      await trx('open_problems').where({ id: pid }).update({ status: next, updated_at: trx.fn.now() });
+      await audit(
+        opts.req ?? null,
+        { action: 'board.problem_update', entityType: 'open_problem', entityId: pid, before: { status: before.status }, after: { status: next }, actorUserId: opts.user?.id },
+        trx,
+      );
+      return { changed: true };
+    });
+  } catch (err) {
+    throw fromCheckViolation(err);
+  }
+}
+
 // ---------------------------------------------------------------------------------
 // Rubric criteria
 
@@ -673,17 +706,52 @@ export function reportsWaiting(conn = db) {
 // ---------------------------------------------------------------------------------
 // Applications: list and detail
 
+/**
+ * The Applications tab's chips (brief §2.7): New, Scoring, Funded, Declined, Finished
+ * work. Finished work is every submission (a problem with no funding), whatever its
+ * status; Funded is approved or completed applications for funding.
+ */
+export const STAGES = Object.freeze(['new', 'scoring', 'funded', 'declined', 'finished']);
+export const STAGE_LABELS = Object.freeze({ new: 'New', scoring: 'Scoring', funded: 'Funded', declined: 'Declined', finished: 'Finished work' });
+
 const listFilterSchema = z.object({
   problem: z.preprocess((v) => (v === '' ? undefined : v), positiveId.optional()).catch(undefined),
   status: z.preprocess((v) => (v === '' ? undefined : v), z.enum(APPLICATION_STATUSES).optional()).catch(undefined),
+  stage: z.preprocess((v) => (v === '' ? undefined : v), z.enum(STAGES).optional()).catch(undefined),
   waiting: z.preprocess((v) => (v === '' || v === undefined ? undefined : v), ticked.optional()).catch(undefined),
+  reports: z.preprocess((v) => (v === '' || v === undefined ? undefined : v), ticked.optional()).catch(undefined),
   page: z.coerce.number().int().min(1).max(100000).catch(1),
 });
 
 /** The list's filters from an address; anything unknown or malformed is dropped. */
 export function parseApplicationFilters(query = {}) {
   const f = listFilterSchema.parse(query ?? {});
-  return { problem: f.problem, status: f.status, waiting: f.waiting || undefined, page: f.page };
+  return { problem: f.problem, status: f.status, stage: f.stage, waiting: f.waiting || undefined, reports: f.reports || undefined, page: f.page };
+}
+
+/** A chip's rule on `applications as a`. */
+function applyStage(qb, stage) {
+  if (stage === 'new') qb.where('a.status', 'submitted');
+  else if (stage === 'scoring') qb.where('a.status', 'under_review');
+  else if (stage === 'funded') qb.whereIn('a.status', FUNDED).where('a.kind', 'application');
+  else if (stage === 'declined') qb.whereIn('a.status', ['declined', 'withdrawn']);
+  else if (stage === 'finished') qb.where('a.kind', 'submission');
+}
+
+/**
+ * The University board's count (sidebar badge and the Applications tab, DECISIONS
+ * "University board badge"): new (submitted) applications, plus for admins the progress
+ * reports waiting for their review. Example rows count only while example data shows.
+ * @returns {Promise<number>}
+ */
+export async function boardBadgeCount(user) {
+  if (!can(user, 'board.view')) return 0;
+  const { n } = await db('applications as a')
+    .where('a.status', 'submitted')
+    .first(db.raw('(count(*) filter (where srca_show_example_data() or not a.is_example))::int as n'));
+  if (!can(user, 'board.manage')) return n;
+  const r = await reportsWaiting().first(db.raw('(count(*) filter (where srca_show_example_data() or not a.is_example))::int as n'));
+  return n + r.n;
 }
 
 /**
@@ -697,9 +765,20 @@ export async function listApplications(filters = {}, { user } = {}) {
     .modify((qb) => {
       if (f.problem) qb.where('a.problem_id', f.problem);
       if (f.status) qb.where('a.status', f.status);
+      if (f.stage) applyStage(qb, f.stage);
       if (f.waiting) {
         const w = waitingCondition(user);
         qb.whereRaw(w.sql, w.bindings);
+      }
+      if (f.reports) {
+        qb.whereExists(
+          db('progress_reports as pr')
+            .join('milestones as m', 'm.id', 'pr.milestone_id')
+            .where('pr.status', 'submitted')
+            .whereNotIn('m.status', ['cancelled', 'funds_released'])
+            .whereRaw('m.application_id = a.id')
+            .select(db.raw('1')),
+        );
       }
     });
   const { n: total } = await base.clone().count({ n: '*' }).first();
