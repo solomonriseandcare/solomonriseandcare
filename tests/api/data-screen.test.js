@@ -1003,6 +1003,56 @@ describe('what the Data screen leaves to the main screens (review findings)', ()
     assert.doesNotMatch(JSON.stringify(d), /Secret trouble|999/);
   });
 
+  test('a new project keeps its exact spot, address and goal (the project service does not save them), never in the activity history', async () => {
+    const base = {
+      project_type_id: fx.schoolType.id,
+      focus_area_id: fx.schoolType.default_focus_area_id,
+      province_id: fx.province,
+      area_label: 'Honiara area',
+      start_date: '2026-01-05',
+    };
+    const res = await api(admin, 'post', '/api/admin/data/projects').send({
+      ...base,
+      name: 'Data screen safe house',
+      address: 'Lot 42, behind the market',
+      exact_lat: '-9.431234',
+      exact_lon: '159.951234',
+      progress_mode: 'goal',
+      goal_metric_id: fx.metrics.attendance,
+      goal_target: '150',
+      goal_date: '2027-06-30',
+    });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    const p = await db('projects').where({ id: Number(res.body.key) }).first();
+    assert.equal(p.address, 'Lot 42, behind the market');
+    assert.deepEqual([Number(p.exact_lat), Number(p.exact_lon), Number(p.public_lat), Number(p.public_lon)], [-9.431234, 159.951234, -9.43, 159.95]);
+    assert.deepEqual([p.progress_mode, Number(p.goal_metric_id), Number(p.goal_target)], ['goal', Number(fx.metrics.attendance), 150]);
+    const rows = await db('audit_log').where({ entity_id: String(p.id) }).whereIn('entity_type', ['projects', 'project']).select('before', 'after');
+    assert.ok(rows.length >= 1);
+    assert.doesNotMatch(JSON.stringify(rows), /behind the market|9\.4312|159\.9512/, 'no address or exact spot in audit_log');
+
+    // Refused before the project exists: nothing is left behind half-made.
+    const count = async () => (await db('projects').count({ n: '*' }))[0].n;
+    const n0 = await count();
+    for (const [body, field] of [
+      [{ exact_lat: '-9.4' }, 'exact_lat'],
+      [{ exact_lat: '-20', exact_lon: '160' }, 'exact_lat'],
+      [{ progress_mode: 'goal', goal_metric_id: fx.metrics.attendance }, 'goal_metric_id'],
+      [{ goal_target: '0' }, 'goal_target'],
+      [{ goal_metric_id: 99999999 }, 'goal_metric_id'],
+    ]) {
+      const bad = await api(admin, 'post', '/api/admin/data/projects').send({ ...base, name: 'Refused project', ...body });
+      assert.equal(bad.status, 422, `${JSON.stringify(body)}: ${JSON.stringify(bad.body)}`);
+      assert.ok((bad.body.error.details?.fields ?? []).some((f) => f.path === field), `${JSON.stringify(body)} points at ${field}: ${JSON.stringify(bad.body.error)}`);
+    }
+    assert.equal(await count(), n0, 'no project was created by a refused form');
+
+    // An update the database refuses says why in plain words.
+    const upd = await api(admin, 'patch', `/api/admin/data/projects/${p.id}`).send({ exact_lat: null });
+    assert.equal(upd.status, 422, JSON.stringify(upd.body));
+    assert.match(JSON.stringify(upd.body.error), /both the exact latitude and longitude/);
+  });
+
   test('public text is saved through its own editor’s rules (§9.14)', async () => {
     const [story] = await db('stories').insert({ project_id: fx.projA, consent_record_id: fx.consentStory, status: 'withdrawn', is_example: true }).returning('id');
     const res = await api(admin, 'patch', `/api/admin/data/stories/${story.id}`).send({ version: { title: 'New title', body: 'New body' } });
