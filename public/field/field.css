@@ -99,12 +99,6 @@ body {
   white-space: nowrap;
   border: 0;
 }
-.offscreen {
-  position: fixed;
-  left: -9999px;
-  top: 0;
-}
-
 :focus-visible {
   outline: 3px solid var(--ink);
   outline-offset: 2px;
