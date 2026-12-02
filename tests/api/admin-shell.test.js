@@ -140,7 +140,7 @@ describe('the top bar shows only what the roles allow (§4, §9.1)', () => {
     // files in Website, Team in Administration, the old Approvals address in Needs review.
     for (const [path, section] of [
       ['/admin/entries', 'projects'],
-      ['/admin/media', 'website'],
+      ['/admin/website?page=about', 'website'],
       ['/admin/consent', 'people'],
       ['/admin/team', 'administration'],
       ['/admin/activity', 'administration'],
@@ -334,23 +334,6 @@ describe('the landing screen, and where Home\'s content went (DECISIONS §62)', 
     assert.equal(after, before + 1);
   });
 
-  test('"sections still need SRCA’s own words" is on Website → Live pages, each placeholder with a link', async () => {
-    const cms = await import('../../src/services/cms.js');
-    await cms.syncRegistry();
-    await db('content_blocks').insert({ key: 'test.renamed.history', page: 'About', section: 'Old history', label: 'History', block_type: 'rich_text', is_placeholder: true });
-    await db('content_blocks').where({ key: 'about.legal.body' }).update({ is_placeholder: false });
-    const sections = new Set((await cms.listNeedsContent()).map((r) => `${r.page}|${r.section}`)).size;
-    const res = await people.viewer.get('/admin/website').expect(200);
-    assert.match(res.text, new RegExp(`<h2 id="needs-content-title">${sections} sections still need SRCA’s own words</h2>`));
-    assert.match(res.text, /<a href="\/admin\/website\/text\?page=About">About: Our history<\/a>\s*<span class="badge badge--needs">Needs SRCA content<\/span>/);
-    assert.match(res.text, /data-needs-key="about\.history\.body"/);
-    assert.doesNotMatch(res.text, /About: Old history/);
-    assert.doesNotMatch(res.text, /About: Legal status/);
-    // Needs review links to it, for the people who land there.
-    const review = await people.editor.get('/admin/review').expect(200);
-    assert.match(review.text, new RegExp(`<a href="/admin/website#needs-content" data-also="needs-content">${sections} website sections still need SRCA’s own words</a>`));
-  });
-
   test('both key metrics are where their work is: replies on the CRM, check-ins on Progress', async () => {
     assert.ok((await people.viewer.get('/admin/crm').expect(200)).text.includes('data-key-metric="inquiry-response-time"'));
     assert.ok((await people.viewer.get('/admin/projects/progress').expect(200)).text.includes('data-key-metric="checkins-on-schedule"'));
@@ -414,26 +397,9 @@ describe('every screen stays reachable (DECISIONS §59, §60)', () => {
   }
 
   test('contextual menus follow the roles: only admins see Changes to approve; viewers get no People menu', async () => {
-    const adminSite = menuHrefs((await people.admin.get('/admin/website').expect(200)).text);
-    const editorSite = menuHrefs((await people.editor.get('/admin/website').expect(200)).text);
-    assert.ok(adminSite.includes('/admin/website/review'));
-    assert.ok(!editorSite.includes('/admin/website/review'));
-    for (const h of [
-      '/admin/website',
-      '/admin/website/shared',
-      '/admin/website/data-driven',
-      '/admin/website/retired',
-      '/admin/website/edit',
-      '/admin/website/text',
-      '/admin/media',
-      '/admin/website/documents',
-      '/admin/website/navigation',
-      '/admin/website/brand',
-      '/admin/website/emails',
-      '/admin/map?from=website',
-    ]) {
-      assert.ok(editorSite.includes(h), h);
-    }
+    // Website is one screen with its own page list (brief §2.4): no contextual menu.
+    assert.deepEqual(menuHrefs((await people.admin.get('/admin/website').expect(200)).text), []);
+    assert.deepEqual(menuHrefs((await people.editor.get('/admin/website').expect(200)).text), []);
     // People holds the CRM and consent records; viewers may not open consent (§4), so
     // they have one screen there and no menu.
     assert.deepEqual(menuHrefs((await people.viewer.get('/admin/crm').expect(200)).text), []);
@@ -456,12 +422,8 @@ describe('every screen stays reachable (DECISIONS §59, §60)', () => {
     assert.match(html, /<span class="context-nav__toggle-area">Projects menu<\/span><span class="context-nav__toggle-current"><span class="visually-hidden">, now showing <\/span>All projects<\/span>/);
     // A single-screen area has no contextual menu (a viewer's People).
     assert.doesNotMatch((await people.viewer.get('/admin/crm').expect(200)).text, /id="context-nav"/);
-    // DECISIONS §62: group headings are set apart from links, and Home page map is a
-    // subsection under Website → Edit visually, not under Site-wide.
-    const site = (await people.editor.get('/admin/website').expect(200)).text;
-    assert.match(site, /class="context-nav__group" id="context-nav-group-\d+">Edit<\/p>\s*<ul class="context-nav__list"[^>]*>\s*<li><a class="context-nav__link" href="\/admin\/website\/edit">[\s\S]*?<\/li>\s*<li class="context-nav__item--sub"><a class="context-nav__link context-nav__link--sub" href="\/admin\/map\?from=website">/);
-    const siteWide = /Site-wide<\/p>\s*<ul[\s\S]*?<\/ul>/.exec(site)[0];
-    assert.doesNotMatch(siteWide, /\/admin\/map/);
+    // Website is one screen with its own page list (brief §2.4): no contextual menu.
+    assert.doesNotMatch((await people.editor.get('/admin/website').expect(200)).text, /id="context-nav"/);
   });
 
   test('Projects: Check-in plans and Progress open for every role that sees projects', async () => {

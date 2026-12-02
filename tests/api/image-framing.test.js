@@ -115,46 +115,27 @@ describe('framing is saved with the image, as a draft, and published like any ch
   });
 });
 
-describe('approval: the admin sees framing in the comparison', () => {
-  test('an editor’s framing waits for approval; the review shows it and the page side by side', async () => {
-    await setSetting('require_publish_approval', true, null);
-    clearSettingsCache();
-    try {
-      await send(people.editor, 'put', block(KEY), { focalX: 80, focalY: 20 }).expect(200);
-      const sent = await send(people.editor, 'post', '/api/admin/content/publish', { keys: [KEY] }).expect(200);
-      assert.equal(sent.body.sentForApproval, 1);
-      cms.clearCache();
-      assert.equal(imgClass((await request.get(PAGE).expect(200)).text), 'page-hero__bg-img', 'nothing public before approval');
-
-      const review = await send(people.admin, 'get', '/admin/website/review?page=About').expect(200);
-      assert.match(review.text, /data-review-compare data-changed-keys="\[&#34;about\.hero\.image&#34;\]"|data-review-compare data-changed-keys="\[&quot;about\.hero\.image&quot;\]"/);
-      assert.match(review.text, /<span class="badge badge--ok">Live<\/span> What visitors see now/);
-      assert.match(review.text, /<span class="badge badge--waiting">Draft<\/span> After you approve/);
-      assert.match(review.text, /data-compare-view="both"[\s\S]*data-compare-view="live"[\s\S]*data-compare-view="draft"/);
-      assert.match(review.text, /data-compare-width="phone"/);
-      assert.match(review.text, /data-compare-show="about\.hero\.image" hidden>Show on the page/);
-      assert.match(review.text, /Framing: the usual \(not adjusted\)/, 'live');
-      assert.match(review.text, /Framing: towards the right, towards the top: 80% across, 20% down/, 'draft');
-      assert.match(review.text, /<script type="module" src="\/js\/admin\/review-compare\.js\?v=[0-9a-f]+"><\/script>/);
-
-      const page = await request.post('/admin/website/review/approve').set('Cookie', people.admin.cookie).type('form').send({ _csrf: people.admin.csrf, page: 'About', keys: KEY }).expect(303);
-      assert.equal(page.headers.location, '/admin/review');
-      cms.clearCache();
-      assert.equal(imgClass((await request.get(PAGE).expect(200)).text), 'page-hero__bg-img cms-framed cms-fx-80 cms-fy-20');
-    } finally {
-      await setSetting('require_publish_approval', false, null);
-      clearSettingsCache();
-    }
+describe('framing is staged like any change (no approval queue)', () => {
+  test('an editor’s framing is a draft until published, then live', async () => {
+    await send(people.editor, 'put', block(KEY), { focalX: 80, focalY: 20 }).expect(200);
+    cms.clearCache();
+    assert.equal(imgClass((await request.get(PAGE).expect(200)).text), 'page-hero__bg-img', 'nothing public before publishing');
+    const summary = await send(people.editor, 'post', '/api/admin/content/publish', { keys: [KEY], dryRun: true }).expect(200);
+    assert.match(summary.body.changes[0].after, /framed towards the right, towards the top: 80% across, 20% down/);
+    await send(people.editor, 'post', '/api/admin/content/publish', { keys: [KEY] }).expect(200);
+    cms.clearCache();
+    assert.equal(imgClass((await request.get(PAGE).expect(200)).text), 'page-hero__bg-img cms-framed cms-fx-80 cms-fy-20');
+    await send(people.editor, 'put', block(KEY), { focalX: null, focalY: null }).expect(200);
+    await send(people.editor, 'post', '/api/admin/content/publish', { keys: [KEY] }).expect(200);
   });
 });
 
-describe('Edit visually: which version is shown', () => {
-  test('a Draft / Live switch, with Draft on and said above the page', async () => {
-    const res = await send(people.editor, 'get', '/admin/website/edit?page=About').expect(200);
+describe('the Website editor: which version is shown', () => {
+  test('a Draft / Live switch, with Draft on', async () => {
+    const res = await send(people.editor, 'get', '/admin/website?page=about').expect(200);
     assert.match(res.text, /role="group" aria-label="Show the page">[\s\S]*?data-editor-view="draft" aria-pressed="true">Draft<\/button>\s*<button[^>]*data-editor-view="live" aria-pressed="false">Live<\/button>/);
-    assert.match(res.text, /data-editor-showing aria-live="polite"><span class="badge badge--waiting">Draft<\/span> With your saved changes\./);
     // The frame opens with drafts; the live page is the plain address.
-    assert.match(res.text, /<iframe class="site-editor__frame" data-editor-frame[^>]*src="\/about\?edit=1"/);
+    assert.match(res.text, /<iframe class="web-frame" data-editor-frame[^>]*src="\/about\?edit=1"/);
   });
 });
 
@@ -185,16 +166,14 @@ describe('every picture: its own framing from Photos & files', () => {
 
   const form = (who, url, body) => request.post(url).set('Cookie', who.cookie).type('form').send({ _csrf: who.csrf, ...body });
 
-  test('Photos & files saves a picture’s framing, and a project page uses it everywhere', async () => {
+  // Photos & files is gone (brief §2.13); a picture's own framing is set through the
+  // library API (the project's cover picker and the Website editor's picture panel).
+  test('a picture’s own framing is saved, audited, and a project page uses it everywhere', async () => {
     cms.clearCache();
     const before = await request.get(`/projects/${slug}`).expect(200);
     assert.doesNotMatch(before.text, /cms-framed/, 'nothing framed yet');
 
-    const detail = await send(people.editor, 'get', `/admin/media/${mediaId}`).expect(200);
-    assert.match(detail.text, /<legend class="fieldset__legend">Framing<\/legend>/);
-    assert.match(detail.text, /name="focalX" type="number" min="0" max="100"/);
-    const updatedAt = /name="expectedUpdatedAt" value="([^"]+)"/.exec(detail.text)[1];
-    await form(people.editor, `/admin/media/${mediaId}`, { expectedUpdatedAt: updatedAt, altText: 'Water tank at the school', focalX: '20', focalY: '30' }).expect(303);
+    await send(people.editor, 'patch', `/api/admin/media/${mediaId}`, { altText: 'Water tank at the school', focalX: 20, focalY: 30 }).expect(200);
     const row = await db('media').where({ id: mediaId }).first('focal_x', 'focal_y');
     assert.deepEqual([row.focal_x, row.focal_y], [20, 30]);
     assert.ok(await db('audit_log').where({ action: 'media.update', entity_id: String(mediaId) }).whereRaw("after->>'focal_x' = '20'").first(), 'recorded in Activity history');
@@ -229,20 +208,9 @@ describe('every picture: its own framing from Photos & files', () => {
     assert.match(html, /^<img class="cms-framed cms-fx-20 cms-fy-30" src="\/media\//);
   });
 
-  test('while approval is required, only an admin reframes a picture the website shows; empty means the usual framing', async () => {
-    await setSetting('require_publish_approval', true, null);
-    clearSettingsCache();
-    try {
-      const detail = await send(people.editor, 'get', `/admin/media/${mediaId}`).expect(200);
-      const updatedAt = /name="expectedUpdatedAt" value="([^"]+)"/.exec(detail.text)[1];
-      const refused = await form(people.editor, `/admin/media/${mediaId}`, { expectedUpdatedAt: updatedAt, focalX: '50', focalY: '50' }).expect(422);
-      assert.match(refused.text, /only an admin can change its framing/);
-      assert.deepEqual(Object.values(await db('media').where({ id: mediaId }).first('focal_x', 'focal_y')), [20, 30], 'unchanged');
-      await form(people.admin, `/admin/media/${mediaId}`, { expectedUpdatedAt: updatedAt, framing: 'usual', focalX: '', focalY: '' }).expect(303);
-      assert.deepEqual(Object.values(await db('media').where({ id: mediaId }).first('focal_x', 'focal_y')), [null, null]);
-    } finally {
-      await setSetting('require_publish_approval', false, null);
-      clearSettingsCache();
-    }
+  test('empty means the usual framing; viewers can’t reframe', async () => {
+    await send(people.viewer, 'patch', `/api/admin/media/${mediaId}`, { focalX: 50, focalY: 50 }).expect(403);
+    await send(people.admin, 'patch', `/api/admin/media/${mediaId}`, { focalX: '', focalY: '' }).expect(200);
+    assert.deepEqual(Object.values(await db('media').where({ id: mediaId }).first('focal_x', 'focal_y')), [null, null]);
   });
 });

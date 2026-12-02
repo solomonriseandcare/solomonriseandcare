@@ -985,7 +985,7 @@ T.push({
   about: 'Every image and PDF, with its description and who may see it. The file bytes are kept separately.',
   key: ['id'],
   title: ['alt_text', 'caption', 'kind'],
-  mainScreen: { label: 'Photos & files', href: '/admin/media' },
+  mainScreen: { label: 'Website', href: '/admin/website' },
   actions: { create: `Files are added by uploading them. ${MEDIA_BYTES}`, update: true, delete: true },
   deleteHow: 'The file is removed from the library and the website (kept for the record). It can’t be removed while a page, pin or project still uses it.',
   columns: [
@@ -1024,7 +1024,7 @@ T.push({
   about: 'The bytes of each image and PDF.',
   key: ['media_id'],
   title: ['media_id'],
-  mainScreen: { label: 'Photos & files', href: '/admin/media' },
+  mainScreen: { label: 'Website', href: '/admin/website' },
   actions: { list: MEDIA_BYTES, view: MEDIA_BYTES, create: MEDIA_BYTES, update: MEDIA_BYTES, delete: MEDIA_BYTES },
   columns: [
     col('media_id', 'File', 'ref', { ref: 'media', readOnly: true }),
@@ -1056,7 +1056,7 @@ T.push({
   about: 'The PDFs listed on the Accountability page.',
   key: ['id'],
   title: ['title'],
-  mainScreen: { label: 'Website → Documents', href: '/admin/website/documents' },
+  mainScreen: { label: 'Website → Accountability', href: '/admin/website?page=accountability' },
   actions: { create: true, update: true, delete: true },
   deleteHow: 'The document comes off the Accountability page and its list. Its PDF stays in Photos & files.',
   columns: [
@@ -1198,7 +1198,7 @@ T.push({
   key: ['id'],
   title: ['project_id', 'tour_order'],
   versions: 'map_pin_versions',
-  mainScreen: { label: 'Map & featured projects', href: '/admin/map' },
+  mainScreen: { label: 'Website → Projects on the website', href: '/admin/website?page=projects' },
   actions: { create: true, update: true, delete: true },
   deleteHow: 'The pin comes off the map (kept for the record). The project can be featured again later.',
   columns: [
