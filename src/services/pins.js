@@ -33,7 +33,6 @@ import { z } from 'zod';
 import db from '../db.js';
 import { audit } from './audit.js';
 import { auditRequest, hasPendingDraft, listVersions, publish, restore, saveDraft } from './versions.js';
-import { getSetting } from './settings.js';
 import { formatDay } from './checkins.js';
 import { PUBLIC_BOUNDS, roundCoord } from './projects.js';
 import { HttpError } from '../middleware/errors.js';
@@ -422,9 +421,13 @@ function requireCapability(user, capability, message) {
   if (!can(user, capability)) throw new HttpError(403, 'forbidden', message);
 }
 
-/** May this person's Publish go straight through (§4 note 1)? */
-async function mustSendForApproval(user) {
-  return Boolean(await getSetting('require_publish_approval')) && !can(user, 'website.approve');
+/**
+ * May this person's Publish go straight through (§4 note 1)? Always, since the admin
+ * redesign (brief 2.3 "publish straight away", 2.4 "No approval queue"): the setting
+ * is no longer read. Kept as a function so old callers that ask still get an answer.
+ */
+async function mustSendForApproval() {
+  return false;
 }
 
 /**
@@ -555,8 +558,13 @@ function checkCard(fields, project, sent = {}) {
   return null;
 }
 
-/** Rules 4 and 5: what publishing (or sending for approval) needs on top. */
-async function checkPublishable(trx, pin) {
+/**
+ * Rules 4 and 5: what publishing (or sending for approval) needs on top. The project
+ * page's Featured switch skips the approved-entry rule (`skipEntryCheck`): the pin is
+ * published at once and the public gate in listPublicPins keeps it off the map until
+ * the project has an approved entry.
+ */
+async function checkPublishable(trx, pin, { skipEntryCheck = false } = {}) {
   const working = await workingVersion(trx, pin);
   const project = await trx('projects').where({ id: pin.project_id }).first();
   checkCard({ cardText: working?.card_text }, project);
@@ -577,7 +585,7 @@ async function checkPublishable(trx, pin) {
     const m = await trx('media').where({ id: working.photo_media_id }).first('alt_text');
     if (!String(m?.alt_text ?? '').trim()) throw new HttpError(422, 'missing_alt', MESSAGES.photoNeedsAlt, { field: 'photoMediaId' });
   }
-  if (!(await hasApprovedEntry(trx, pin.project_id))) {
+  if (!skipEntryCheck && !(await hasApprovedEntry(trx, pin.project_id))) {
     throw new HttpError(422, 'needs_approved_entry', MESSAGES.needsApprovedEntry);
   }
 }
@@ -604,7 +612,7 @@ async function requestApproval(trx, pin, opts) {
 async function goLive(trx, pin, opts) {
   const user = actorOf(opts);
   requireCapability(user, 'website.publish', 'You don’t have permission to publish pins.');
-  await checkPublishable(trx, pin);
+  await checkPublishable(trx, pin, { skipEntryCheck: Boolean(opts.skipEntryCheck) });
   // versions.publish moves the pointer, records who and when, closes any approval
   // request and audits pin.publish (with the §8.7 photo check) when there is a draft.
   const out = await publish('map_pin', pin.id, { trx, req: opts.req, user });
@@ -1147,3 +1155,99 @@ export const EDITOR_LIMITS = Object.freeze({
   statuses: PIN_STATUSES,
   statusLabels: STATUS_LABELS,
 });
+
+// ---------------------------------------------------------------------------------
+// The project page's Website section (brief 2.3.7): "Featured on the home page map"
+
+/**
+ * Projects with a pin that is published (not removed): what "★ Featured" means.
+ * @returns {Promise<Set<number>>}
+ */
+export async function featuredProjectIds({ trx } = {}) {
+  const ids = await (trx ?? db)('map_pins').whereNull('deleted_at').where('status', 'published').pluck('project_id');
+  return new Set(ids.map(Number));
+}
+
+/** The project's pin (not removed) and its card text, for the project page. */
+export async function projectPin(projectId, { trx } = {}) {
+  const q = trx ?? db;
+  const pin = await q('map_pins').where({ project_id: projectId }).whereNull('deleted_at').first();
+  if (!pin) return null;
+  const working = await workingVersion(q, pin);
+  return { id: pin.id, status: pin.status, tourOrder: pin.tour_order, cardText: working?.card_text ?? '', live: pin.status === 'published', updatedAt: pin.updated_at };
+}
+
+const FEATURE_TEXT_MAX = 280;
+
+/**
+ * Turn the project's "Featured on the home page map" switch on or off, inside the
+ * caller's transaction (the project page's one Save). On: the card text is required;
+ * the pin is created when missing (end of the tour, the focus area's illustration,
+ * span 330), its card text saved as a new version when it changed, and it is
+ * published at once (no approval queue); until the project has an approved entry the
+ * public map keeps it hidden (listPublicPins' gate), and the result says so. Off: a
+ * live pin goes back to draft, keeping its text and its place in the tour.
+ * @returns {Promise<{changed: boolean, pinId: number|null, live: boolean, waitingForEntry: boolean}>}
+ */
+export async function setProjectFeature(trx, projectId, { featured, cardText }, opts = {}) {
+  const user = actorOf(opts);
+  const text = String(cardText ?? '').trim();
+  let pin = await trx('map_pins').where({ project_id: projectId }).whereNull('deleted_at').forUpdate().first();
+  if (!featured) {
+    if (!pin) return { changed: false, pinId: null, live: false, waitingForEntry: false };
+    let changed = false;
+    const working = await workingVersion(trx, pin);
+    if (text && text !== (working?.card_text ?? '')) {
+      requireCapability(user, 'website.edit', 'You don’t have permission to change the map card.');
+      await saveDraft('map_pin', pin.id, { cardText: text }, { trx, req: opts.req, user, changeNote: 'Saved on the project page' });
+      changed = true;
+    }
+    if (pin.status === 'published' || pin.status === 'in_review') {
+      requireCapability(user, 'website.publish', 'You don’t have permission to take projects off the map.');
+      const out = await takeOff(trx, pin, 'draft', opts);
+      changed = changed || out.changed;
+    }
+    return { changed, pinId: pin.id, live: false, waitingForEntry: false };
+  }
+
+  requireCapability(user, 'website.publish', 'You don’t have permission to feature projects on the map.');
+  if (!text) throw new HttpError(422, 'text_required', 'Write one short sentence for the map card.', { field: 'cardText' });
+  if (text.length > FEATURE_TEXT_MAX) throw new HttpError(422, 'invalid_input', `Use at most ${FEATURE_TEXT_MAX} characters for the map card.`, { field: 'cardText' });
+  const project = await trx('projects').where({ id: projectId }).first();
+  if (!project) throw new HttpError(404, 'not_found', 'That project was not found.');
+  if (project.public_lat == null || project.public_lon == null) {
+    throw new HttpError(422, 'invalid_location', 'Place the project on the map in Location first.', { field: 'featured' });
+  }
+  let changed = false;
+  if (!pin) {
+    const focus = await trx('focus_areas').where({ id: project.focus_area_id }).first('key');
+    const fields = { cardTitle: null, cardText: text, span: DEFAULT_SPAN, artKey: DEFAULT_ART[focus?.key] ?? 'tank', photoMediaId: null, photoConsentConfirmed: false };
+    const [{ max }] = await trx('map_pins').whereNull('deleted_at').max({ max: 'tour_order' });
+    [pin] = await trx('map_pins').insert({ project_id: project.id, status: 'draft', tour_order: (max ?? 0) + 1, is_example: project.is_example }).returning('*');
+    await saveDraft('map_pin', pin.id, fields, { trx, req: opts.req, user, changeNote: 'Featured on the project page' });
+    await audit(
+      auditRequest(opts.req, user),
+      { action: 'pin.create', entityType: 'map_pin', entityId: pin.id, after: { projectId: project.id, tourOrder: pin.tour_order, ...fields } },
+      trx,
+    );
+    changed = true;
+  } else {
+    const working = await workingVersion(trx, pin);
+    if (text !== (working?.card_text ?? '')) {
+      await saveDraft('map_pin', pin.id, { cardText: text }, { trx, req: opts.req, user, changeNote: 'Saved on the project page' });
+      changed = true;
+    }
+  }
+  const locked = await lockPin(trx, pin.id);
+  let out;
+  try {
+    out = await goLive(trx, locked, { ...opts, skipEntryCheck: true });
+  } catch (err) {
+    // The card's own rules (a photo without consent or description) belong to the pin;
+    // on the project page they are the Featured switch's problem.
+    if (err instanceof HttpError && err.status === 422) err.details = { ...(err.details ?? {}), field: 'featured' };
+    throw err;
+  }
+  const waitingForEntry = !(await hasApprovedEntry(trx, projectId));
+  return { changed: changed || out.changed, pinId: pin.id, live: true, waitingForEntry };
+}

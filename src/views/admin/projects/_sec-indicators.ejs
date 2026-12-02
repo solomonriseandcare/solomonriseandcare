@@ -1,0 +1,58 @@
+<%#
+  Project page section 4, What workers report (brief 2.3.4): every indicator SRCA
+  tracks (not removed), each with a checkbox (used on this project) and a Required
+  switch; "+ Add a new indicator" (name and unit, admins only) saves it to the
+  database for every project. This is what the field app's Entry form asks for
+  (project_indicators). Ticked indicators are saved in the order shown.
+  Locals: page, values, errors, ro.
+%><%
+  const e = (k) => errors[k];
+  const used = new Set(values.indicatorIds.map(String));
+  const req = new Set(values.requiredIds.map(String));
+  const newRows = values.newIndicators?.length ? values.newIndicators : [{ label: '', unit: '', required: false }];
+%>
+<section class="card proj-sec" id="indicators" aria-labelledby="indicators-h">
+  <h2 class="proj-sec__title" id="indicators-h" tabindex="-1">What workers report</h2>
+  <p class="field__help proj-sec__help">Tick what the field worker fills in with every entry. Required ones must be filled before sending. Every entry also has notes and photos.</p>
+  <div class="proj-indicators" id="proj-indicators" data-indicators<%- e('indicatorIds') || e('requiredIds') ? ' aria-describedby="proj-indicators-error"' : '' %>>
+    <% if (!page.indicators.length) { %><p class="muted">No indicators yet.</p><% } %>
+    <% for (const i of page.indicators) { const on = used.has(String(i.id)); %>
+    <div class="proj-ind" data-ind-row>
+      <input class="proj-ind__check" type="checkbox" id="ind-<%= i.id %>" name="ind" value="<%= i.id %>"<%= on ? ' checked' : '' %> data-ind-check data-label="<%= i.label %>" data-unit="<%= i.unit ?? '' %>">
+      <label class="proj-ind__label" for="ind-<%= i.id %>"><span class="proj-ind__name"><%= i.label %></span> <span class="muted">(<%= i.unit %>)</span></label>
+      <span class="switch-row proj-ind__req">
+        <input class="switch" type="checkbox" role="switch" id="req-<%= i.id %>" name="req" value="<%= i.id %>"<%= on && req.has(String(i.id)) ? ' checked' : '' %> data-ind-required>
+        <label for="req-<%= i.id %>">Required<span class="visually-hidden">: <%= i.label %></span></label>
+      </span>
+    </div>
+    <% } %>
+  </div>
+  <% if (e('indicatorIds') || e('requiredIds')) { %><p class="field__error" id="proj-indicators-error"><%= e('indicatorIds') || e('requiredIds') %></p><% } %>
+
+  <% if (page.can.newIndicator) { %>
+  <details class="proj-newind" id="proj-new-ind" data-new-indicators<%= values.newIndicators?.length || e('newIndicators') ? ' open' : '' %>>
+    <summary class="button">+ Add a new indicator</summary>
+    <div class="proj-newind__rows" data-new-ind-rows>
+      <% newRows.forEach((row, n) => { const k = n + 1; %>
+      <div class="proj-newind__row" data-new-ind-row>
+        <div class="field">
+          <label class="field__label" for="newIndLabel-<%= k %>">New indicator</label>
+          <input class="control" id="newIndLabel-<%= k %>" name="newIndLabel-<%= k %>" type="text" maxlength="80" placeholder="Trees planted" value="<%= row.label %>">
+        </div>
+        <div class="field">
+          <label class="field__label" for="newIndUnit-<%= k %>">Counted in</label>
+          <input class="control" id="newIndUnit-<%= k %>" name="newIndUnit-<%= k %>" type="text" maxlength="40" placeholder="trees" value="<%= row.unit %>">
+        </div>
+        <span class="switch-row">
+          <input class="switch" type="checkbox" role="switch" id="newIndReq-<%= k %>" name="newIndReq-<%= k %>" value="1"<%= row.required ? ' checked' : '' %>>
+          <label for="newIndReq-<%= k %>">Required</label>
+        </span>
+      </div>
+      <% }) %>
+    </div>
+    <p class="field__help">Saved for every project, and offered on new ones. It is added when you save.</p>
+    <p><button type="button" class="button button--small" data-add-ind-row hidden>Add another</button></p>
+    <% if (e('newIndicators')) { %><p class="field__error"><%= e('newIndicators') %></p><% } %>
+  </details>
+  <% } else if (e('newIndicators')) { %><p class="field__error"><%= e('newIndicators') %></p><% } %>
+</section>

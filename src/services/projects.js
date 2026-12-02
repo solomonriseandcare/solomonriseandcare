@@ -21,10 +21,13 @@ import { z } from 'zod';
 import db from '../db.js';
 import { audit } from './audit.js';
 import { auditRequest, saveDraft, publish, listVersions, restore, getLive, getDraft, hasPendingDraft } from './versions.js';
-import { getSetting } from './settings.js';
 import { HttpError } from '../middleware/errors.js';
 import { can } from '../middleware/roles.js';
-import { copyTemplateToProject, generateForProject, isoDate, lockProject, rescheduleProject } from './checkins.js';
+import { generateForProject, isoDate, lockProject, projectSchedule, rescheduleProject, SCHEDULE_CHOICES, setProjectSchedule } from './checkins.js';
+// pins.js imports this file (PUBLIC_BOUNDS, roundCoord) at load time, so it is
+// imported lazily here (pinsModule) rather than at the top, which would be a cycle.
+const pinsModule = () => import('./pins.js');
+import { goalProgressFor } from './progress.js';
 import { defaultTagIds, listTags, setProjectTags, tagIdsSchema } from './projectTags.js';
 
 export const PROJECT_STATUSES = Object.freeze(['planned', 'active', 'completed', 'paused']);
@@ -32,7 +35,7 @@ export const PROJECT_STATUSES = Object.freeze(['planned', 'active', 'completed',
 export const STATUS_LABELS = Object.freeze({
   planned: 'Planned',
   active: 'Active',
-  completed: 'Completed',
+  completed: 'Finished', // brief 2.3.1: Planned / Active / Finished
   paused: 'Paused',
 });
 
@@ -195,18 +198,13 @@ async function checkReferences(trx, data, type) {
   return focusAreaId;
 }
 
+// Turning "Show on the website" on is publishing: it needs website.publish. There is
+// no approval queue any more (brief 2.3 "publish straight away"), so
+// require_publish_approval is not read here.
 async function checkPublishFlag(before, data, user) {
   if (!data.isPublished || before?.is_published) return;
   if (!can(user, 'website.publish')) {
     throw new HttpError(403, 'forbidden', 'You do not have permission to show projects on the website.', { field: 'isPublished' });
-  }
-  if ((await getSetting('require_publish_approval')) && !can(user, 'website.approve')) {
-    throw new HttpError(
-      403,
-      'approval_required',
-      'While “Require approval before publishing” is on, only an admin can show a project on the website. Save it without the tick and ask an admin.',
-      { field: 'isPublished' },
-    );
   }
 }
 
@@ -343,11 +341,12 @@ export async function getProject(projectId, { trx } = {}) {
 // Creating and changing
 
 /**
- * Create a project: copy its type's check-in plan, create the business profile for a
- * business, and write its check-ins (back to the start date: the plan is new).
+ * Create a project: its one check-in line (every month from the start unless the
+ * caller says otherwise), the business profile for a business, and its check-ins
+ * (back to the start date: the plan is new).
  * @param {object} input projectSchema fields
  * @param {{req?: object, user?: object}} opts
- * @returns {Promise<{project: object, copiedRules: number, generatedCheckins: number, businessProfileId: number|null}>}
+ * @returns {Promise<{project: object, scheduleRuleId: number, generatedCheckins: number, businessProfileId: number|null}>}
  */
 export async function createProject(input, opts = {}) {
   const data = projectSchema.parse(input ?? {});
@@ -378,7 +377,10 @@ export async function createProject(input, opts = {}) {
     // No tag ticked (or a form without tags): the pillar's tag, so the project shows
     // under its area in Our impact's filter.
     const tags = await setProjectTags(trx, row.id, tagIds?.length ? tagIds : await defaultTagIds(trx, focusAreaId));
-    const copiedRules = await copyTemplateToProject(trx, row);
+    // Brief 2.3.6: one check-in line per project, no plan templates. The caller may
+    // say how often (the project page does); otherwise every month from the start.
+    const schedule = await setProjectSchedule(trx, row.id, { every: input?.scheduleEvery ?? 'month', startOn: input?.scheduleStart ?? row.start_date }, { req: opts.req, user });
+    const scheduleRuleId = schedule.ruleId;
     const businessProfileId = type.isBusiness ? await ensureBusinessProfile(trx, row, user) : null;
     const generatedCheckins = await generateForProject(row.id, { trx, backfill: true });
     await audit(
@@ -387,11 +389,11 @@ export async function createProject(input, opts = {}) {
         action: 'project.create',
         entityType: 'project',
         entityId: row.id,
-        after: { ...toProject(row), projectType: type.name, tagIds: tags.after, copiedRules, generatedCheckins, businessProfileId },
+        after: { ...toProject(row), projectType: type.name, tagIds: tags.after, scheduleRuleId, generatedCheckins, businessProfileId },
       },
       trx,
     );
-    return { project: toProject(row), copiedRules, generatedCheckins, businessProfileId };
+    return { project: toProject(row), scheduleRuleId, generatedCheckins, businessProfileId };
   });
 }
 
@@ -623,23 +625,14 @@ export async function saveProjectText(projectId, input, opts = {}) {
 }
 
 /**
- * Publish the draft text, or, for an editor while approval is required (§4 note 1),
- * send it for approval instead. Returns which of the two happened.
+ * Publish the draft text. There is no approval queue any more (brief 2.3 "publish
+ * straight away"), so it always publishes; the result keeps its old shape.
  * @returns {Promise<{published: boolean, sentForApproval: boolean, changed: boolean}>}
  */
 export async function publishProjectText(projectId, opts = {}) {
   const id = parseProjectId(projectId);
   const user = actor(opts);
   if (!can(user, 'website.publish')) throw new HttpError(403, 'forbidden', 'You do not have permission to publish.');
-  if ((await getSetting('require_publish_approval')) && !can(user, 'website.approve')) {
-    return db.transaction(async (trx) => {
-      const row = await lockProject(trx, id);
-      if (!hasPendingDraft(row)) return { published: false, sentForApproval: false, changed: false };
-      await trx('projects').where({ id }).update({ approval_requested_by: user.id, approval_requested_at: trx.fn.now(), approval_note: null });
-      await audit(auditRequest(opts.req, user), { action: 'project.request_approval', entityType: 'project', entityId: id, after: { draftVersionId: row.draft_version_id } }, trx);
-      return { published: false, sentForApproval: true, changed: true };
-    });
-  }
   const out = await publish('project', id, { req: opts.req, user, expectedUpdatedAt: opts.expectedUpdatedAt });
   return { published: out.changed, sentForApproval: false, changed: out.changed };
 }
@@ -653,4 +646,989 @@ export async function restoreProjectText(projectId, versionId, opts = {}) {
   const owned = vid.success ? await db('project_versions').where({ id: vid.data, project_id: id }).first('id') : null;
   if (!owned) throw new HttpError(404, 'not_found', 'That version no longer exists.');
   return restore('project', vid.data, { req: opts.req, user: actor(opts) });
+}
+
+// =================================================================================
+// The project page (brief 2.3): All projects, + New project and one project's page
+// with its sections, saved by ONE Save = one POST = one transaction (overnight
+// decision "Project page Save at the bottom"). Every section writes inside that
+// transaction, with the project row's optimistic lock (updated_at): two people saving
+// any part of the same project conflict (409) instead of one silently undoing the
+// other. If any step fails nothing is saved and the page comes back with the input.
+//
+// Privacy: the exact spot (exact_lat/exact_lon, 6 decimals) and the address are staff
+// and field data. The public point is derived from the exact one by the database
+// trigger projects_public_point (2 decimals, about 1 km), so this file never writes
+// public_lat/public_lon from the page. The audit row says only that the spot was set,
+// moved or cleared and that the address changed, never the values: audit_log is
+// append-only and a safe-house address must not live there for ever.
+// =================================================================================
+
+export const PROGRESS_MODES = Object.freeze(['goal', 'ongoing']);
+export const EXACT_DECIMALS = 6;
+export const ADDRESS_MAX = 300;
+const NEW_TAGS_MAX = 10;
+const NEW_INDICATORS_MAX = 10;
+
+const list = (v) => (v == null || v === '' ? [] : [v].flat().filter((x) => x !== '' && x != null));
+const trimmed = (v) => (typeof v === 'string' ? v.trim() : v);
+const idList = (max, message) => z.array(z.coerce.number({ error: message }).int(message).positive(message).max(Number.MAX_SAFE_INTEGER, message)).max(max, message);
+const flag = z.preprocess((v) => v === true || v === '1' || v === 'on' || v === 'true', z.boolean());
+
+/**
+ * An exact coordinate from the page: '' → null; a typographic minus is accepted; a
+ * comma is refused with a hint; at most 6 decimals are kept; it must lie inside the
+ * Solomon Islands box (the database repeats the check).
+ */
+function exactCoordinate(min, max, name, example) {
+  return z.preprocess(
+    (v) => {
+      if (v == null) return null;
+      const t = String(v).trim().replace(/−/g, '-');
+      return t === '' ? null : t;
+    },
+    z
+      .string()
+      .refine((t) => !t.includes(','), `Use a point for decimals, like ${example}.`)
+      .refine((t) => t.includes(',') || /^-?\d{1,3}(\.\d+)?$/.test(t), `Enter the ${name} as a number, like ${example}.`)
+      .transform((t) => Math.round(Number(t) * 1e6) / 1e6)
+      .refine((n) => n >= min && n <= max, 'Set a location inside the Solomon Islands.')
+      .nullable(),
+  );
+}
+
+const requiredId = (message) => z.coerce.number({ error: message }).int(message).positive(message).max(Number.MAX_SAFE_INTEGER, message);
+
+/** The project page's fields after parseProjectPageForm, camelCase. */
+export const projectPageSchema = z
+  .object({
+    name: z.string({ error: 'Give the project a name.' }).trim().min(1, 'Give the project a name.').max(120, 'Use at most 120 characters for the name.'),
+    summary: z.preprocess((v) => (typeof v === 'string' && !v.trim() ? null : v), z.string().max(4000, 'Use at most 4000 characters for the summary.').nullable().default(null)),
+    projectTypeId: requiredId('Choose the kind of project.'),
+    focusAreaId: z.preprocess((v) => (v === '' || v == null ? null : v), requiredId('Choose the focus area.').nullable()),
+    provinceId: requiredId('Choose the province.'),
+    areaLabel: z
+      .string({ error: 'Describe the area, for example “Auki area, Malaita”.' })
+      .trim()
+      .min(1, 'Describe the area, for example “Auki area, Malaita”.')
+      .max(120, 'Use at most 120 characters for the area.'),
+    status: z.enum(PROJECT_STATUSES, { error: 'Choose Planned, Active or Finished.' }),
+    startDate: z.string({ error: 'Enter the day the project starts.' }).pipe(isoDate),
+    endDate: z.preprocess((v) => (v === '' || v == null ? null : v), isoDate.nullable()),
+    tagIds: idList(50, 'Choose tags from the list.').default([]),
+    newTags: z.array(z.string().trim().min(1).max(40, 'Use at most 40 characters for a tag.')).max(NEW_TAGS_MAX, `Add at most ${NEW_TAGS_MAX} new tags at a time.`).default([]),
+    exactLat: exactCoordinate(PUBLIC_BOUNDS.latMin, PUBLIC_BOUNDS.latMax, 'latitude', '-9.431234'),
+    exactLon: exactCoordinate(PUBLIC_BOUNDS.lonMin, PUBLIC_BOUNDS.lonMax, 'longitude', '159.955678'),
+    address: z.preprocess(
+      (v) => (v == null ? null : String(v).replace(/[\r\n\t]+/g, ' ').trim() || null),
+      z.string().max(ADDRESS_MAX, `Use at most ${ADDRESS_MAX} characters for the address.`).nullable(),
+    ),
+    teamSent: flag.default(false),
+    teamUserIds: idList(100, 'Choose people from the list.').default([]),
+    indicatorsSent: flag.default(false),
+    indicatorIds: idList(60, 'Choose indicators from the list.').default([]),
+    requiredIds: idList(60, 'Choose indicators from the list.').default([]),
+    newIndicators: z
+      .array(
+        z.object({
+          label: z.string().trim().min(1, 'Give the new indicator a name.').max(80, 'Use at most 80 characters for the name.'),
+          unit: z.string().trim().min(1, 'Say what it is counted in, for example “people”.').max(40, 'Use at most 40 characters.'),
+          required: flag.default(false),
+        }),
+      )
+      .max(NEW_INDICATORS_MAX, `Add at most ${NEW_INDICATORS_MAX} new indicators at a time.`)
+      .default([]),
+    progressMode: z.enum(PROGRESS_MODES, { error: 'Choose “Working toward a goal” or “Ongoing”.' }).default('ongoing'),
+    goalMetricId: z.preprocess((v) => (v === '' || v == null ? null : v), requiredId('Choose the indicator the goal counts.').nullable()),
+    goalTarget: z.preprocess(
+      (v) => (v == null || String(v).trim() === '' ? null : String(v).trim().replace(/,/g, '')),
+      z.coerce.number({ error: 'Enter the target as a number, like 150.' }).refine(Number.isFinite, 'Enter the target as a number, like 150.').gt(0, 'The target must be more than 0.').max(1e12, 'That target is too large.').nullable(),
+    ),
+    goalDate: z.preprocess((v) => (v === '' || v == null ? null : v), isoDate.nullable()),
+    scheduleEvery: z.enum([...Object.keys(SCHEDULE_CHOICES), 'current'], { error: 'Choose how often to ask for an entry.' }),
+    scheduleStart: z.preprocess((v) => (v === '' || v == null ? undefined : v), z.string({ error: 'Choose the day to start asking.' }).pipe(isoDate)),
+    websiteSent: flag.default(false),
+    isPublished: flag.default(false),
+    featured: flag.default(false),
+    cardText: z.preprocess((v) => (v == null ? '' : String(v).trim()), z.string().max(280, 'Use at most 280 characters for the map card.')),
+    coverMediaId: z.preprocess((v) => (v === '' || v == null || v === 'none' ? null : v), z.guid('Choose a picture from the list.').nullable()),
+    coverFocalX: z.preprocess((v) => (v == null || String(v).trim() === '' ? null : Number(v)), z.number().int('Use a whole number from 0 to 100.').min(0).max(100).nullable()).optional(),
+    coverFocalY: z.preprocess((v) => (v == null || String(v).trim() === '' ? null : Number(v)), z.number().int('Use a whole number from 0 to 100.').min(0).max(100).nullable()).optional(),
+    coverFramingSent: flag.default(false),
+  })
+  .superRefine((v, ctx) => {
+    const issue = (path, message) => ctx.addIssue({ code: 'custom', path: [path], message });
+    if (v.endDate && v.endDate < v.startDate) issue('endDate', 'The end date must be on or after the start date.');
+    if ((v.exactLat == null) !== (v.exactLon == null)) issue(v.exactLat == null ? 'exactLat' : 'exactLon', 'Enter both latitude and longitude, or leave both empty.');
+    if (v.progressMode === 'goal') {
+      if (v.goalMetricId == null) issue('goalMetricId', 'Choose the indicator the goal counts.');
+      if (v.goalTarget == null) issue('goalTarget', 'Enter the target, a number above 0.');
+      if (v.goalMetricId != null && v.indicatorsSent && !v.indicatorIds.includes(v.goalMetricId)) {
+        issue('goalMetricId', 'Choose one of the indicators ticked in What workers report.');
+      }
+    }
+    if (v.scheduleStart && v.startDate && v.scheduleStart < v.startDate) {
+      issue('scheduleStart', `Choose a day on or after the project's start, ${v.startDate}.`);
+    }
+    if (v.websiteSent && v.featured && !v.cardText) issue('cardText', 'Write one short sentence for the map card.');
+    const seen = new Set();
+    v.newIndicators.forEach((n, i) => {
+      const key = n.label.toLowerCase();
+      if (seen.has(key)) issue('newIndicators', `“${n.label}” is listed twice.`);
+      seen.add(key);
+      void i;
+    });
+  });
+
+/**
+ * The page's flat urlencoded body → projectPageSchema input. Checkbox groups (tag,
+ * team, ind, req) arrive as a string or an array; new indicators come in numbered
+ * rows (newIndLabel-1, newIndUnit-1, newIndReq-1 …) so a row's three fields stay
+ * together whatever the browser sends.
+ */
+export function parseProjectPageForm(body = {}) {
+  const b = body ?? {};
+  const newIndicators = [];
+  for (let i = 1; i <= NEW_INDICATORS_MAX + 5; i += 1) {
+    const label = trimmed(b[`newIndLabel-${i}`]) ?? '';
+    const unit = trimmed(b[`newIndUnit-${i}`]) ?? '';
+    if (!label && !unit) continue;
+    newIndicators.push({ label, unit, required: b[`newIndReq-${i}`] === '1' });
+  }
+  const seenTags = new Set();
+  const newTags = [];
+  for (const t of list(b.newTag).map((x) => String(x).trim()).filter(Boolean)) {
+    if (seenTags.has(t.toLowerCase())) continue;
+    seenTags.add(t.toLowerCase());
+    newTags.push(t);
+  }
+  return {
+    name: b.name,
+    summary: b.summary,
+    projectTypeId: b.projectTypeId,
+    focusAreaId: b.focusAreaId,
+    provinceId: b.provinceId,
+    areaLabel: b.areaLabel,
+    status: b.status,
+    startDate: b.startDate,
+    endDate: b.endDate,
+    tagIds: list(b.tag),
+    newTags,
+    exactLat: b.exactLat,
+    exactLon: b.exactLon,
+    address: b.address,
+    teamSent: b.teamSent,
+    teamUserIds: list(b.team),
+    indicatorsSent: b.indicatorsSent,
+    indicatorIds: list(b.ind),
+    requiredIds: list(b.req),
+    newIndicators,
+    progressMode: b.progressMode || undefined,
+    goalMetricId: b.goalMetricId,
+    goalTarget: b.goalTarget,
+    goalDate: b.goalDate,
+    scheduleEvery: b.scheduleEvery,
+    scheduleStart: b.scheduleStart,
+    websiteSent: b.websiteSent,
+    isPublished: b.isPublished,
+    featured: b.featured,
+    cardText: b.cardText,
+    coverMediaId: b.coverMediaId,
+    coverFocalX: b.coverFramingUsual === '1' ? '' : b.coverFocalX,
+    coverFocalY: b.coverFramingUsual === '1' ? '' : b.coverFocalY,
+    coverFramingSent: b.coverFramingSent,
+  };
+}
+
+/** Two letters for an avatar: "John Kiko" → "JK", "mary@x.org" → "MA". */
+export function initialsOf(name) {
+  const words = String(name ?? '')
+    .replace(/@.*$/, '')
+    .split(/[\s._-]+/)
+    .filter(Boolean);
+  if (!words.length) return '?';
+  const letters = words.length === 1 ? words[0].slice(0, 2) : `${words[0][0]}${words[words.length - 1][0]}`;
+  return letters.toUpperCase();
+}
+
+const ROLE_WORDS = { field: 'Field staff', admin: 'Admin', editor: 'Website editor', viewer: 'View only' };
+
+async function rolesByUser(conn, userIds) {
+  if (!userIds.length) return new Map();
+  const rows = await conn('user_roles as ur').join('roles as r', 'r.id', 'ur.role_id').whereIn('ur.user_id', userIds).select('ur.user_id', 'r.key');
+  const out = new Map();
+  for (const r of rows) out.set(r.user_id, [...(out.get(r.user_id) ?? []), r.key]);
+  return out;
+}
+
+function roleLabelOf(roles = [], invited = false) {
+  if (invited) return 'Invited (field staff)';
+  for (const k of ['field', 'admin', 'editor', 'viewer']) if (roles.includes(k)) return ROLE_WORDS[k];
+  return 'Staff';
+}
+
+// ---------------------------------------------------------------------------------
+// Tags and indicators the page offers (not retired)
+
+async function liveTags(conn) {
+  return conn('project_tags').whereNull('retired_at').orderBy([{ column: 'sort_order' }, { column: 'name' }]).select('id', 'name');
+}
+
+/** Every indicator SRCA tracks that is not retired, alphabetical by its name. */
+export async function indicatorChoices({ trx } = {}) {
+  const conn = trx ?? db;
+  const rows = await conn('metric_definitions as md')
+    .leftJoin('metric_definition_versions as pv', 'pv.id', 'md.published_version_id')
+    .leftJoin('metric_definition_versions as dv', 'dv.id', 'md.draft_version_id')
+    .whereNull('md.retired_at')
+    .modify((qb) => qb.whereRaw('(srca_show_example_data() or not md.is_example)'))
+    .select('md.id', 'md.key', 'md.unit', 'md.value_type', 'md.aggregation', conn.raw('coalesce(pv.label, dv.label, md.key) as label'));
+  return rows
+    .map((r) => ({ id: Number(r.id), key: r.key, label: r.label, unit: r.unit, valueType: r.value_type, aggregation: r.aggregation }))
+    .sort((a, b) => a.label.localeCompare(b.label, 'en', { sensitivity: 'base' }));
+}
+
+/** A project's indicators in order (retired ones left out), for the page. */
+async function projectIndicatorRows(conn, projectId) {
+  return conn('project_indicators as pi')
+    .join('metric_definitions as md', 'md.id', 'pi.metric_definition_id')
+    .where('pi.project_id', projectId)
+    .whereNull('md.retired_at')
+    .orderBy([{ column: 'pi.sort_order' }, { column: 'pi.metric_definition_id' }])
+    .select('pi.metric_definition_id as metric_id', 'pi.required', 'pi.sort_order');
+}
+
+/**
+ * Replace a project's indicators inside the caller's transaction (brief 2.3.4): the
+ * ticked ones in the order given, sort_order 10, 20, 30…, Required only for ticked
+ * ones. Links to retired indicators are left alone (past choices; not offered). Ids
+ * that are missing or retired are refused: someone removed one while the page was open.
+ * @param {Array<{metricId: number, required: boolean}>} rows
+ * @returns {Promise<{before: Array<{metricId, required}>, after: Array<{metricId, required}>}>}
+ */
+export async function setProjectIndicators(trx, projectId, rows) {
+  const wanted = [];
+  const seen = new Set();
+  for (const r of rows) {
+    if (seen.has(r.metricId)) continue;
+    seen.add(r.metricId);
+    wanted.push({ metricId: r.metricId, required: Boolean(r.required) });
+  }
+  if (wanted.length) {
+    const found = await trx('metric_definitions').whereIn('id', [...seen]).whereNull('retired_at').pluck('id');
+    if (found.length !== seen.size) {
+      throw new HttpError(422, 'invalid_input', 'One of the indicators was removed while you were working. Reload the page.', { field: 'indicatorIds' });
+    }
+  }
+  const before = (await projectIndicatorRows(trx, projectId)).map((r) => ({ metricId: Number(r.metric_id), required: r.required }));
+  const retiredIds = trx('metric_definitions').whereNotNull('retired_at').select('id');
+  await trx('project_indicators')
+    .where({ project_id: projectId })
+    .whereNotIn('metric_definition_id', retiredIds)
+    .modify((qb) => {
+      if (wanted.length) qb.whereNotIn('metric_definition_id', [...seen]);
+    })
+    .del();
+  if (wanted.length) {
+    await trx('project_indicators')
+      .insert(wanted.map((w, i) => ({ project_id: projectId, metric_definition_id: w.metricId, required: w.required, sort_order: Math.min(999, (i + 1) * 10) })))
+      .onConflict(['project_id', 'metric_definition_id'])
+      .merge(['required', 'sort_order']);
+  }
+  return { before, after: wanted };
+}
+
+const PERCENT_UNIT = /^(percent|%)$/i;
+
+/**
+ * "+ Add a new indicator" (brief 2.3.4: name and unit; saved for every project). A
+ * name equal (case-insensitively) to an existing indicator's reuses that one, bringing
+ * it back if it was removed, instead of making a duplicate. A new one adds up over all
+ * time ('sum', 'all_time'), is counted in whole numbers unless the unit is a percent or
+ * hours, belongs to no pillar, is not public and has no definition yet (Tags &
+ * indicators → Rename writes it before it can go on the website). Admins only
+ * (metrics.edit), as before the redesign.
+ * @returns {Promise<{id: number, reused: boolean, restored: boolean}>}
+ */
+export async function createIndicatorIn(trx, { label, unit }, opts = {}) {
+  const user = actor(opts);
+  if (!can(user, 'metrics.edit')) throw new HttpError(403, 'forbidden', 'Only an admin can add a new indicator.', { field: 'newIndicators' });
+  const name = String(label).trim();
+  const existing = await trx('metric_definitions as md')
+    .leftJoin('metric_definition_versions as pv', 'pv.id', 'md.published_version_id')
+    .leftJoin('metric_definition_versions as dv', 'dv.id', 'md.draft_version_id')
+    .whereRaw('lower(coalesce(pv.label, dv.label, md.key)) = lower(?)', [name])
+    .orderBy('md.id')
+    .first('md.id', 'md.retired_at');
+  if (existing) {
+    if (existing.retired_at) {
+      await trx('metric_definitions').where({ id: existing.id }).update({ retired_at: null });
+      await audit(auditRequest(opts.req, user), { action: 'metric.restore', entityType: 'metric_definition', entityId: existing.id, reason: 'Added again on a project page' }, trx);
+      return { id: Number(existing.id), reused: true, restored: true };
+    }
+    return { id: Number(existing.id), reused: true, restored: false };
+  }
+  const u = String(unit).trim();
+  const valueType = PERCENT_UNIT.test(u) || /hour/i.test(u) ? 'decimal' : 'integer';
+  let key = name
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 50);
+  if (!/^[a-z]/.test(key)) key = `number_${key}`.replace(/_+$/, '');
+  const base = key;
+  for (let n = 2; await trx('metric_definitions').where({ key }).first('id'); n += 1) key = `${base}_${n}`;
+  const [row] = await trx('metric_definitions')
+    .insert({ key, unit: u, value_type: valueType, currency: null, aggregation: 'sum', period: 'all_time', pillar_id: null, is_public: false, public_order: 0 })
+    .returning('*');
+  await saveDraft('metric_definition', row.id, { label: name, definitionText: '', dedupeRuleText: null }, { trx, user, changeNote: 'Added on a project page' });
+  await publish('metric_definition', row.id, { trx, user });
+  await audit(
+    auditRequest(opts.req, user),
+    { action: 'metric.create', entityType: 'metric_definition', entityId: row.id, after: { key, unit: u, valueType, aggregation: 'sum', period: 'all_time', label: name } },
+    trx,
+  );
+  return { id: Number(row.id), reused: false, restored: false };
+}
+
+/** "+ New tag" on the page: an existing (live or removed) namesake is reused. */
+async function createTagIn(trx, name, opts) {
+  const user = actor(opts);
+  const existing = await trx('project_tags').whereRaw('lower(name) = lower(?)', [name]).first('id', 'retired_at');
+  if (existing) {
+    if (existing.retired_at) {
+      await trx('project_tags').where({ id: existing.id }).update({ retired_at: null });
+      await audit(auditRequest(opts.req, user), { action: 'project_tag.restore', entityType: 'project_tag', entityId: existing.id, reason: 'Added again on a project page' }, trx);
+    }
+    return Number(existing.id);
+  }
+  const baseSlug = slugify(name).slice(0, 50).replace(/-+$/g, '') || 'tag';
+  const taken = new Set(await trx('project_tags').where('slug', baseSlug).orWhere('slug', 'like', `${baseSlug}-%`).pluck('slug'));
+  let slug = baseSlug;
+  for (let i = 2; taken.has(slug); i += 1) slug = `${baseSlug}-${i}`;
+  const last = await trx('project_tags').max('sort_order as n').first();
+  const [row] = await trx('project_tags').insert({ name, slug, sort_order: (last?.n ?? 0) + 1 }).returning('*');
+  await audit(auditRequest(opts.req, user), { action: 'project_tag.create', entityType: 'project_tag', entityId: row.id, after: { name, slug } }, trx);
+  return Number(row.id);
+}
+
+/** Replace the project's live tags (removed tags keep their links: past choices). */
+async function writeProjectTags(trx, projectId, tagIds) {
+  const wanted = [...new Set(tagIds)];
+  if (wanted.length) {
+    const found = await trx('project_tags').whereIn('id', wanted).whereNull('retired_at').pluck('id');
+    if (found.length !== wanted.length) {
+      throw new HttpError(422, 'invalid_input', 'One of the tags was removed while you were working. Check the tags and save again.', { field: 'tagIds' });
+    }
+  }
+  const before = (await trx('project_tag_links').where({ project_id: projectId }).pluck('tag_id')).map(Number);
+  const retired = trx('project_tags').whereNotNull('retired_at').select('id');
+  await trx('project_tag_links')
+    .where({ project_id: projectId })
+    .whereNotIn('tag_id', retired)
+    .modify((qb) => {
+      if (wanted.length) qb.whereNotIn('tag_id', wanted);
+    })
+    .del();
+  if (wanted.length) {
+    await trx('project_tag_links')
+      .insert(wanted.map((tagId) => ({ project_id: projectId, tag_id: tagId })))
+      .onConflict(['project_id', 'tag_id'])
+      .ignore();
+  }
+  const after = (await trx('project_tag_links').where({ project_id: projectId }).pluck('tag_id')).map(Number);
+  return { before: before.sort((a, b) => a - b), after: after.sort((a, b) => a - b) };
+}
+
+// ---------------------------------------------------------------------------------
+// Field team inside a transaction (the page's Field team section)
+
+/** Add someone to the team inside the caller's transaction. Audited (project.assign). */
+export async function assignFieldStaffIn(trx, projectId, person, opts = {}) {
+  const inserted = await trx('project_assignments').insert({ project_id: projectId, user_id: person.id }).onConflict(['project_id', 'user_id']).ignore().returning('user_id');
+  if (inserted.length) {
+    await audit(auditRequest(opts.req, actor(opts)), { action: 'project.assign', entityType: 'project', entityId: projectId, after: { userId: person.id, email: person.email } }, trx);
+  }
+  return inserted.length > 0;
+}
+
+/** Take someone off the team inside the caller's transaction. Audited (project.unassign). */
+export async function unassignFieldStaffIn(trx, projectId, userId, opts = {}) {
+  const removed = await trx('project_assignments').where({ project_id: projectId, user_id: userId }).del();
+  if (removed) {
+    const person = await trx('users').where({ id: userId }).first('email');
+    await audit(auditRequest(opts.req, actor(opts)), { action: 'project.unassign', entityType: 'project', entityId: projectId, before: { userId, email: person?.email } }, trx);
+  }
+  return removed > 0;
+}
+
+// ---------------------------------------------------------------------------------
+// Cover picture (Website section)
+
+/**
+ * Pictures the cover can be: this project's photos the public may see (field photos
+ * of its approved entries, v_media_public_usable), and the current cover whatever it
+ * is, newest first. Uploads are added by the page (media picker) and become the cover
+ * on Save.
+ * @returns {Promise<Array<{id: string, thumbUrl: string, alt: string, current: boolean, focalX: number|null, focalY: number|null}>>}
+ */
+export async function projectCoverChoices(projectId, { currentId = null, trx } = {}) {
+  const conn = trx ?? db;
+  const rows = await conn('media as m')
+    .join('v_media_public_usable as u', 'u.media_id', 'm.id')
+    .join('field_reports as r', 'r.id', 'm.report_id')
+    .where('r.project_id', projectId)
+    .where('r.status', 'approved')
+    .where('m.kind', 'field_photo')
+    .whereNull('m.deleted_at')
+    .orderByRaw('coalesce(m.taken_at, m.created_at) desc, m.id desc')
+    .limit(24)
+    .select('m.id', 'm.alt_text', 'm.focal_x', 'm.focal_y');
+  const out = rows.map((r) => ({ id: r.id, thumbUrl: `/media/${r.id}?size=thumb`, fullUrl: `/media/${r.id}?size=full`, alt: r.alt_text || 'Photo from a field entry', current: r.id === currentId, focalX: r.focal_x ?? null, focalY: r.focal_y ?? null }));
+  if (currentId && !out.some((c) => c.id === currentId)) {
+    const cur = await conn('media').where({ id: currentId }).whereNull('deleted_at').first('id', 'alt_text', 'focal_x', 'focal_y');
+    if (cur) out.unshift({ id: cur.id, thumbUrl: `/media/${cur.id}?size=thumb`, fullUrl: `/media/${cur.id}?size=full`, alt: cur.alt_text || 'The current cover picture', current: true, focalX: cur.focal_x ?? null, focalY: cur.focal_y ?? null });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------
+// All projects (brief 2.3: photo, name and address, tags, field team, progress, on the
+// website, ★ Featured, waiting for review). Batched by project ids: no query per row.
+
+const WAITING_ENTRIES_SQL = `(fr.status = 'pending_review' and fr.entry_type <> 'story')
+  or (fr.status = 'approved' and exists (select 1 from media m where m.report_id = fr.id and m.kind = 'field_photo' and m.deleted_at is null and m.review_status = 'pending'))`;
+const WAITING_STORIES_SQL = `fr.entry_type = 'story' and fr.status = 'pending_review' and not exists (select 1 from stories s where s.report_id = fr.id)`;
+const EXAMPLE_VISIBLE_SQL = '(srca_show_example_data() or not (fr.is_example or p.is_example))';
+
+/**
+ * What waits for review per project: entries (the To review predicate, MASTER_PLAN
+ * §3.7) and field stories waiting for consent.
+ * @returns {Promise<Map<number, {entries: number, stories: number, approved: number, sentBack: number}>>}
+ */
+export async function waitingByProject(projectIds = null, { trx } = {}) {
+  const conn = trx ?? db;
+  const { rows } = await conn.raw(
+    `select fr.project_id,
+            count(*) filter (where ${WAITING_ENTRIES_SQL})::int as entries,
+            count(*) filter (where ${WAITING_STORIES_SQL})::int as stories,
+            count(*) filter (where fr.status = 'approved' and fr.entry_type <> 'story')::int as approved,
+            count(*) filter (where fr.status = 'needs_changes')::int as sent_back
+       from field_reports fr
+       join projects p on p.id = fr.project_id
+      where ${EXAMPLE_VISIBLE_SQL}
+        ${projectIds ? 'and fr.project_id = any(?::bigint[])' : ''}
+      group by fr.project_id`,
+    projectIds ? [projectIds] : [],
+  );
+  return new Map(rows.map((r) => [Number(r.project_id), { entries: r.entries, stories: r.stories, approved: r.approved, sentBack: r.sent_back }]));
+}
+
+const escapeLike = (s) => s.replace(/[\\%_]/g, '\\$&');
+
+/**
+ * The All projects table.
+ * @param {{q?: string|null}} [filters]
+ */
+export async function listProjectsTable({ q = null } = {}) {
+  const term = typeof q === 'string' ? q.trim().slice(0, 100) : '';
+  const rows = await db('projects as p')
+    .join('focus_areas as f', 'f.id', 'p.focus_area_id')
+    .leftJoin('project_versions as wv', 'wv.id', db.raw('coalesce(p.draft_version_id, p.published_version_id)'))
+    .leftJoin('v_project_latest_photo as lp', 'lp.project_id', 'p.id')
+    .modify((qb) => {
+      if (term) {
+        const like = `%${escapeLike(term)}%`;
+        qb.where((w) => w.whereILike('p.name', like).orWhereILike('p.area_label', like).orWhereILike('p.address', like));
+      }
+    })
+    .orderBy([{ column: 'p.name' }, { column: 'p.id' }])
+    .limit(500)
+    .select('p.id', 'p.name', 'p.address', 'p.area_label', 'p.status', 'p.is_published', 'p.is_example', 'p.start_date', 'f.key as focus_key', 'wv.cover_media_id', 'lp.media_id as latest_photo_id');
+  const ids = rows.map((r) => Number(r.id));
+  if (!ids.length) return [];
+  const [tagRows, teamRows, goals, featured, waiting] = await Promise.all([
+    db('project_tag_links as l')
+      .join('project_tags as t', 't.id', 'l.tag_id')
+      .whereIn('l.project_id', ids)
+      .whereNull('t.retired_at')
+      .orderBy([{ column: 't.sort_order' }, { column: 't.name' }])
+      .select('l.project_id', 't.id', 't.name'),
+    db('project_assignments as a')
+      .join('users as u', 'u.id', 'a.user_id')
+      .whereIn('a.project_id', ids)
+      .whereNot('u.status', 'disabled')
+      .orderByRaw('lower(coalesce(u.display_name, u.email::text))')
+      .select('a.project_id', 'u.id', 'u.email', 'u.display_name'),
+    goalProgressFor(ids),
+    (await pinsModule()).featuredProjectIds(),
+    waitingByProject(ids),
+  ]);
+  const group = (items) => {
+    const m = new Map();
+    for (const it of items) m.set(Number(it.project_id), [...(m.get(Number(it.project_id)) ?? []), it]);
+    return m;
+  };
+  const tagsBy = group(tagRows);
+  const teamBy = group(teamRows);
+  return rows.map((r) => {
+    const id = Number(r.id);
+    const photoId = r.cover_media_id ?? r.latest_photo_id ?? null;
+    const g = goals.get(id);
+    const w = waiting.get(id) ?? { entries: 0, stories: 0 };
+    return {
+      id,
+      name: r.name,
+      address: r.address ?? null,
+      areaLabel: r.area_label,
+      focusKey: r.focus_key,
+      thumbUrl: photoId ? `/media/${photoId}?size=thumb` : null,
+      tags: (tagsBy.get(id) ?? []).map((t) => ({ id: Number(t.id), name: t.name })),
+      team: (teamBy.get(id) ?? []).map((u) => {
+        const name = u.display_name ?? u.email;
+        return { id: Number(u.id), name, initials: initialsOf(name) };
+      }),
+      progress: g ?? { hasGoal: false, text: `Ongoing since ${String(r.start_date).slice(0, 4)}`, sinceYear: Number(String(r.start_date).slice(0, 4)) },
+      isPublished: r.is_published,
+      featured: featured.has(id),
+      waiting: { entries: w.entries, stories: w.stories, total: w.entries + w.stories },
+      isExample: r.is_example,
+      status: r.status,
+      statusLabel: STATUS_LABELS[r.status] ?? r.status,
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------------
+// One project's page
+
+/**
+ * The defaults of + New project: planned, starting today (staff day), asked every
+ * month from the start, ongoing, not on the website, nobody on the team.
+ */
+export async function newProjectDefaults({ user } = {}) {
+  const { rows } = await db.raw('select srca_today()::text as d');
+  const today = rows[0].d;
+  const [refs, tags, indicators, candidates] = await Promise.all([referenceLists(), liveTags(db), indicatorChoices(), fieldTeamCandidates()]);
+  const roles = await rolesByUser(db, candidates.map((c) => c.id));
+  return {
+    isNew: true,
+    project: {
+      id: null,
+      name: '',
+      summary: '',
+      projectTypeId: null,
+      focusAreaId: null,
+      provinceId: null,
+      areaLabel: '',
+      status: 'planned',
+      startDate: today,
+      endDate: null,
+      exactLat: null,
+      exactLon: null,
+      address: null,
+      publicLat: null,
+      publicLon: null,
+      progressMode: 'ongoing',
+      goalMetricId: null,
+      goalTarget: null,
+      goalDate: null,
+      isPublished: false,
+      updatedAt: null,
+    },
+    refs,
+    tags: tags.map((t) => ({ id: Number(t.id), name: t.name, checked: false })),
+    team: [],
+    candidates: candidates.map((c) => ({ id: c.id, name: c.name, initials: initialsOf(c.name), roleLabel: roleLabelOf(roles.get(c.id), c.status === 'invited') })),
+    indicators: indicators.map((i) => ({ ...i, used: false, required: false })),
+    progress: null,
+    schedule: { every: 'month', currentText: null, startOn: today, ruleId: null, otherRules: [] },
+    website: { isPublished: false, featured: false, cardText: '', pinId: null, coverId: null, coverChoices: [] },
+    waiting: { entries: 0, stories: 0, approved: 0, sentBack: 0 },
+    businessProfileId: null,
+    can: canFlags(user),
+  };
+}
+
+function canFlags(user) {
+  return {
+    edit: can(user, 'projects.edit'),
+    publish: can(user, 'website.publish'),
+    consent: can(user, 'consent.manage'),
+    review: can(user, 'entries.review'),
+    newIndicator: can(user, 'metrics.edit'),
+  };
+}
+
+const num = (v) => (v == null ? null : Number(v));
+
+/**
+ * Everything one project's page shows (sections 1-7; Entries and Stories bring their
+ * own lists). Viewers get it too (read-only page).
+ */
+export async function getProjectPage(projectId, { user } = {}) {
+  const id = parseProjectId(projectId);
+  const row = await db('projects as p')
+    .leftJoin('business_profiles as b', 'b.project_id', 'p.id')
+    .leftJoin('focus_areas as f', 'f.id', 'p.focus_area_id')
+    .where('p.id', id)
+    .first('p.*', 'b.id as business_profile_id', 'f.key as focus_key');
+  if (!row) throw new HttpError(404, 'not_found', 'That project was not found.');
+  const pins = await pinsModule();
+  const [refs, tags, linkedTags, indicators, chosen, team, candidates, goals, schedule, text, pin, waiting] = await Promise.all([
+    referenceLists(),
+    liveTags(db),
+    db('project_tag_links').where({ project_id: id }).pluck('tag_id'),
+    indicatorChoices(),
+    projectIndicatorRows(db, id),
+    db('project_assignments as a')
+      .join('users as u', 'u.id', 'a.user_id')
+      .where('a.project_id', id)
+      .orderByRaw('lower(coalesce(u.display_name, u.email::text))')
+      .select('u.id', 'u.email', 'u.display_name', 'u.status'),
+    fieldTeamCandidates(),
+    goalProgressFor([id]),
+    projectSchedule(id),
+    getProjectText(id),
+    pins.projectPin(id),
+    waitingByProject([id]),
+  ]);
+  const roles = await rolesByUser(db, [...new Set([...team.map((t) => t.id), ...candidates.map((c) => c.id)])]);
+  const onTeam = new Set(team.map((t) => Number(t.id)));
+  const chosenBy = new Map(chosen.map((c) => [Number(c.metric_id), c]));
+  const linked = new Set(linkedTags.map(Number));
+  const coverId = text.working?.coverMediaId ?? null;
+  const usedOrder = (i) => (chosenBy.has(i.id) ? Number(chosenBy.get(i.id).sort_order) : 100000);
+  return {
+    isNew: false,
+    project: {
+      ...toProject(row),
+      focusKey: row.focus_key,
+      exactLat: num(row.exact_lat),
+      exactLon: num(row.exact_lon),
+      address: row.address ?? null,
+      progressMode: row.progress_mode ?? 'ongoing',
+      goalMetricId: num(row.goal_metric_id),
+      goalTarget: num(row.goal_target),
+      goalDate: row.goal_date ?? null,
+      summary: text.working?.summary ?? '',
+      statusLabel: STATUS_LABELS[row.status] ?? row.status,
+    },
+    refs,
+    tags: tags.map((t) => ({ id: Number(t.id), name: t.name, checked: linked.has(Number(t.id)) })),
+    team: team.map((t) => {
+      const name = t.display_name ?? t.email;
+      return { id: Number(t.id), name, initials: initialsOf(name), roleLabel: roleLabelOf(roles.get(t.id), t.status === 'invited'), disabled: t.status === 'disabled' };
+    }),
+    candidates: candidates
+      .filter((c) => !onTeam.has(Number(c.id)))
+      .map((c) => ({ id: c.id, name: c.name, initials: initialsOf(c.name), roleLabel: roleLabelOf(roles.get(c.id), c.status === 'invited') })),
+    // Used ones first in their saved order, then the rest alphabetically.
+    indicators: indicators
+      .map((i) => ({ ...i, used: chosenBy.has(i.id), required: Boolean(chosenBy.get(i.id)?.required) }))
+      .sort((a, b) => usedOrder(a) - usedOrder(b) || a.label.localeCompare(b.label, 'en', { sensitivity: 'base' })),
+    progress: goals.get(id) ?? null,
+    schedule,
+    website: {
+      isPublished: row.is_published,
+      featured: Boolean(pin?.live),
+      cardText: pin?.cardText ?? '',
+      pinId: pin?.id ?? null,
+      coverId,
+      coverChoices: await projectCoverChoices(id, { currentId: coverId }),
+    },
+    waiting: waiting.get(id) ?? { entries: 0, stories: 0, approved: 0, sentBack: 0 },
+    businessProfileId: row.business_profile_id ?? null,
+    can: canFlags(user),
+  };
+}
+
+// ---------------------------------------------------------------------------------
+// Saving the page
+
+const PAGE_TRACKED = ['name', 'project_type_id', 'focus_area_id', 'province_id', 'area_label', 'status', 'start_date', 'end_date', 'is_published', 'progress_mode', 'goal_metric_id', 'goal_target', 'goal_date'];
+
+function sameValue(a, b) {
+  if (a == null && b == null) return true;
+  if (a == null || b == null) return false;
+  if (a instanceof Date || b instanceof Date) return new Date(a).getTime() === new Date(b).getTime();
+  const na = Number(a);
+  const nb = Number(b);
+  if (typeof a !== 'boolean' && typeof b !== 'boolean' && String(a).trim() !== '' && String(b).trim() !== '' && Number.isFinite(na) && Number.isFinite(nb)) return na === nb;
+  return String(a) === String(b);
+}
+
+/**
+ * Save the whole project page: one transaction (see this part's header).
+ * @param {number|string|null} projectId null for + New project
+ * @param {object} input projectPageSchema input (parseProjectPageForm(req.body))
+ * @param {{req?: object, user?: object, expectedUpdatedAt?: string|null}} opts
+ * @returns {Promise<{project: object, created: boolean, changed: string[], notes: string[]}>}
+ */
+export async function saveProjectPage(projectId, input, opts = {}) {
+  const user = actor(opts);
+  const parsed = projectPageSchema.safeParse(input ?? {});
+  if (!parsed.success) throw parsed.error;
+  const data = parsed.data;
+  const isNew = projectId == null;
+  const id0 = isNew ? null : parseProjectId(projectId);
+  if (data.newIndicators.length && !can(user, 'metrics.edit')) {
+    throw new HttpError(403, 'forbidden', 'Only an admin can add a new indicator. Tick one from the list, or ask an admin to add it.', { field: 'newIndicators' });
+  }
+  const candidates = data.teamSent ? await fieldTeamCandidates() : [];
+  const notes = [];
+
+  const result = await db.transaction(async (trx) => {
+    const type = await typeInfo(trx, data.projectTypeId);
+    const focusAreaId = await checkReferences(trx, data, type);
+    let before = null;
+    let id = id0;
+    if (!isNew) {
+      before = await lockProject(trx, id);
+      checkExpected(before, opts.expectedUpdatedAt);
+    }
+    if (data.status === 'paused' && before?.status !== 'paused') {
+      throw new HttpError(422, 'invalid_input', 'Choose Planned, Active or Finished.', { field: 'status' });
+    }
+    const isPublished = data.websiteSent ? data.isPublished : Boolean(before?.is_published);
+    if (data.websiteSent && isPublished !== Boolean(before?.is_published) && !can(user, 'website.publish')) {
+      throw new HttpError(403, 'forbidden', 'You do not have permission to change what the website shows.', { field: 'isPublished' });
+    }
+
+    // Tags and indicators typed on the page exist before the project row needs them.
+    const tagIds = [...data.tagIds];
+    for (const name of data.newTags) {
+      const tid = await createTagIn(trx, name, opts);
+      if (!tagIds.includes(tid)) tagIds.push(tid);
+    }
+    const indicatorIds = [...data.indicatorIds];
+    const requiredIds = new Set(data.requiredIds);
+    for (const n of data.newIndicators) {
+      const out = await createIndicatorIn(trx, n, opts);
+      if (!indicatorIds.includes(out.id)) indicatorIds.push(out.id);
+      if (n.required) requiredIds.add(out.id);
+    }
+
+    const columns = {
+      name: data.name,
+      project_type_id: type.id,
+      focus_area_id: focusAreaId,
+      province_id: data.provinceId,
+      area_label: data.areaLabel,
+      status: data.status,
+      start_date: data.startDate,
+      end_date: data.endDate,
+      is_published: isPublished,
+      exact_lat: data.exactLat,
+      exact_lon: data.exactLon,
+      address: data.address,
+      progress_mode: data.progressMode,
+      // "Ongoing" keeps the goal stored, so switching back restores it.
+      goal_metric_id: data.progressMode === 'goal' ? data.goalMetricId : (before?.goal_metric_id ?? null),
+      goal_target: data.progressMode === 'goal' ? data.goalTarget : (before?.goal_target ?? null),
+      goal_date: data.progressMode === 'goal' ? data.goalDate : (before?.goal_date ?? null),
+    };
+
+    let after;
+    if (isNew) {
+      const slug = await uniqueSlug(trx, 'projects', slugify(data.name));
+      [after] = await trx('projects').insert({ slug, ...columns, is_example: false }).returning('*');
+      id = after.id;
+    } else {
+      if (data.startDate !== before.start_date) {
+        // Rules ending before the new start can't keep mirroring it; they leave the
+        // plan below (one rule per project), so only the others follow now.
+        await trx('project_checkin_rules')
+          .where({ project_id: id, is_active: true })
+          .where((w) => w.whereNull('end_date').orWhere('end_date', '>=', data.startDate))
+          .update({ start_date: data.startDate });
+      }
+      [after] = await trx('projects').where({ id }).update(columns).returning('*');
+      if (after.end_date && before.end_date && after.end_date !== before.end_date) {
+        await trx('project_checkin_rules').where({ project_id: id, is_active: true, end_date: before.end_date }).update({ end_date: after.end_date });
+      }
+    }
+    const changed = [];
+    const changedBefore = {};
+    const changedAfter = {};
+    for (const col of PAGE_TRACKED) {
+      if (!before || !sameValue(before[col], after[col])) {
+        if (before) changedBefore[col] = before[col];
+        changedAfter[col] = after[col];
+        if (before) changed.push(col);
+      }
+    }
+    const pointBefore = before && before.exact_lat != null;
+    const pointAfter = after.exact_lat != null;
+    let exactPoint = null;
+    if (!pointBefore && pointAfter) exactPoint = 'set';
+    else if (pointBefore && !pointAfter) exactPoint = 'cleared';
+    else if (pointBefore && pointAfter && (!sameValue(before.exact_lat, after.exact_lat) || !sameValue(before.exact_lon, after.exact_lon))) exactPoint = 'moved';
+    if (exactPoint && before) changed.push('exact_point');
+    const addressChanged = (before?.address ?? null) !== (after.address ?? null);
+    if (addressChanged && before) changed.push('address');
+
+    // Tags: none ticked on a new project → its pillar's tag (Our impact's filter).
+    let tagsOut;
+    if (isNew) {
+      const ids = tagIds.length ? tagIds : (await defaultTagIds(trx, focusAreaId)).map(Number);
+      const live = ids.length ? (await trx('project_tags').whereIn('id', ids).whereNull('retired_at').pluck('id')).map(Number) : [];
+      tagsOut = await writeProjectTags(trx, id, tagIds.length ? tagIds : live);
+    } else {
+      tagsOut = await writeProjectTags(trx, id, tagIds);
+    }
+    if (tagsOut.before.join() !== tagsOut.after.join()) {
+      changedBefore.tag_ids = tagsOut.before;
+      changedAfter.tag_ids = tagsOut.after;
+      if (before) changed.push('tags');
+    }
+
+    // What workers report.
+    let indicatorsOut = null;
+    if (data.indicatorsSent || isNew) {
+      indicatorsOut = await setProjectIndicators(
+        trx,
+        id,
+        indicatorIds.map((m) => ({ metricId: m, required: requiredIds.has(m) })),
+      );
+      const key = (rows) => rows.map((r) => `${r.metricId}:${r.required ? 1 : 0}`).join();
+      if (key(indicatorsOut.before) !== key(indicatorsOut.after)) {
+        changedBefore.indicators = indicatorsOut.before;
+        changedAfter.indicators = indicatorsOut.after;
+        if (before) changed.push('indicators');
+      }
+    }
+    if (data.progressMode === 'goal') {
+      const usable = await trx('project_indicators as pi')
+        .join('metric_definitions as md', 'md.id', 'pi.metric_definition_id')
+        .where({ 'pi.project_id': id, 'pi.metric_definition_id': data.goalMetricId })
+        .whereNull('md.retired_at')
+        .first('pi.metric_definition_id');
+      if (!usable) throw new HttpError(422, 'invalid_input', 'Choose one of the indicators ticked in What workers report.', { field: 'goalMetricId' });
+    }
+
+    // Field team.
+    if (data.teamSent) {
+      const wanted = new Set(data.teamUserIds);
+      const current = new Set((await trx('project_assignments').where({ project_id: id }).pluck('user_id')).map(Number));
+      const byId = new Map(candidates.map((c) => [Number(c.id), c]));
+      let teamChanged = false;
+      for (const uid of wanted) {
+        if (current.has(uid)) continue;
+        const person = byId.get(uid);
+        if (!person) {
+          throw new HttpError(422, 'invalid_input', 'Only people who can use the field app can join a field team. Give them the Field staff role in Team first.', { field: 'teamUserIds' });
+        }
+        teamChanged = (await assignFieldStaffIn(trx, id, person, opts)) || teamChanged;
+      }
+      for (const uid of current) {
+        if (!wanted.has(uid)) teamChanged = (await unassignFieldStaffIn(trx, id, uid, opts)) || teamChanged;
+      }
+      if (teamChanged && before) changed.push('team');
+    }
+
+    // Check-ins: the one line (amendment I6).
+    const scheduleOut = await setProjectSchedule(trx, id, { every: data.scheduleEvery, startOn: data.scheduleStart ?? data.startDate }, { req: opts.req, user });
+    if (scheduleOut.changed && before) changed.push('checkins');
+    if (scheduleOut.removedRules) notes.push('The older check-ins were replaced by this one; past ones are kept.');
+    if (!isNew && data.startDate !== before.start_date) {
+      await trx('project_checkin_rules').where({ project_id: id, is_active: true }).update({ start_date: data.startDate });
+    }
+    if (isNew) {
+      await generateForProject(id, { trx, backfill: true });
+    } else if (after.start_date !== before.start_date || after.end_date !== before.end_date || after.status !== before.status) {
+      await rescheduleProject(trx, id, { backfill: before.status === 'planned' && after.status === 'active' });
+    }
+
+    // Summary and cover: a new version, published at once (no approval queue).
+    const working = isNew ? null : (await getDraft('project', id, { trx })) ?? (await getLive('project', id, { trx }));
+    const summaryBefore = working?.summary ?? null;
+    const coverBefore = working?.coverMediaId ?? null;
+    const coverAfter = data.websiteSent ? data.coverMediaId : coverBefore;
+    if ((data.summary ?? null) !== summaryBefore || coverAfter !== coverBefore || (isNew && (data.summary || coverAfter))) {
+      await saveDraft('project', id, { summary: data.summary ?? null, coverMediaId: coverAfter }, { trx, user, req: opts.req, changeNote: 'Saved on the project page' });
+      if (can(user, 'website.publish')) {
+        try {
+          await publish('project', id, { trx, user, req: opts.req });
+        } catch (err) {
+          if (err instanceof HttpError && err.status === 422) throw new HttpError(422, err.code, 'That picture can’t be shown on the website. Choose another, or no cover.', { field: 'coverMediaId' });
+          throw err;
+        }
+      }
+      if (before) changed.push(coverAfter !== coverBefore ? 'cover' : 'summary');
+    }
+
+    // The cover's framing (PR #8): the picture's own focal point, used wherever it is cropped.
+    // Only for the cover the page showed the framing of (a newly chosen one is framed after saving).
+    if (data.websiteSent && data.coverFramingSent && coverAfter && coverAfter === coverBefore && data.coverFocalX !== undefined) {
+      const fx = data.coverFocalX ?? null;
+      const fy = data.coverFocalY ?? (fx == null ? null : 50);
+      const fxx = fx == null && fy != null ? 50 : fx;
+      const m = await trx('media').where({ id: coverAfter }).whereNull('deleted_at').forUpdate().first('id', 'focal_x', 'focal_y', 'kind');
+      if (m && m.kind !== 'document' && (m.focal_x !== fxx || m.focal_y !== fy)) {
+        await trx('media').where({ id: m.id }).update({ focal_x: fxx, focal_y: fy });
+        await audit(
+          auditRequest(opts.req, user),
+          { action: 'media.update', entityType: 'media', entityId: m.id, before: { focal_x: m.focal_x, focal_y: m.focal_y }, after: { focal_x: fxx, focal_y: fy }, reason: 'Framing set on a project page' },
+          trx,
+        );
+        if (before) changed.push('framing');
+      }
+    }
+
+    // Featured on the home page map.
+    if (data.websiteSent) {
+      const pins = await pinsModule();
+      const hasPin = await trx('map_pins').where({ project_id: id }).whereNull('deleted_at').first('id');
+      if (data.featured || hasPin) {
+        const f = await pins.setProjectFeature(trx, id, { featured: data.featured, cardText: data.cardText }, { req: opts.req, user });
+        if (f.changed && before) changed.push('featured');
+        if (data.featured && f.waitingForEntry) notes.push('Featured: it appears on the map once the project has an approved entry.');
+      }
+    }
+
+    // A small business makes a business profile (see the file header).
+    const businessProfileId = type.isBusiness ? await ensureBusinessProfile(trx, after, user) : null;
+
+    // Child rows changed but not the row itself: the lock must still move.
+    if (!isNew && changed.length && sameValue(before.updated_at, after.updated_at)) {
+      await trx('projects').where({ id }).update({ updated_at: trx.raw('clock_timestamp()') });
+    }
+    const latest = await trx('projects').where({ id }).first();
+
+    const auditAfter = {
+      ...changedAfter,
+      ...(data.teamSent ? { team: [...new Set(data.teamUserIds)].sort((a, b) => a - b) } : {}),
+      ...(exactPoint ? { exactPoint } : {}),
+      ...(addressChanged ? { address: 'changed' } : {}),
+      ...(scheduleOut.changed ? { scheduleRuleId: scheduleOut.ruleId, schedule: data.scheduleEvery } : {}),
+      ...(businessProfileId ? { businessProfileId } : {}),
+    };
+    if (isNew) {
+      await audit(auditRequest(opts.req, user), { action: 'project.create', entityType: 'project', entityId: id, after: { slug: after.slug, ...auditAfter } }, trx);
+    } else if (changed.length) {
+      await audit(auditRequest(opts.req, user), { action: 'project.update', entityType: 'project', entityId: id, before: changedBefore, after: auditAfter, reason: 'Saved on the project page' }, trx);
+    }
+    return { project: toProject(latest), created: isNew, changed: [...new Set(changed)] };
+  });
+  return { ...result, notes };
+}
+
+/**
+ * The Website editor's "Show on website" switch (Projects on the website): the same
+ * column as the project page's switch, with the same permission and audit.
+ * @returns {Promise<{changed: boolean}>}
+ */
+export async function setProjectShown(projectId, on, opts = {}) {
+  const id = parseProjectId(projectId);
+  const user = actor(opts);
+  if (!can(user, 'website.publish')) throw new HttpError(403, 'forbidden', 'You do not have permission to change what the website shows.');
+  return db.transaction(async (trx) => {
+    const before = await lockProject(trx, id);
+    if (Boolean(before.is_published) === Boolean(on)) return { changed: false };
+    await trx('projects').where({ id }).update({ is_published: Boolean(on) });
+    await audit(auditRequest(opts.req, user), { action: 'project.update', entityType: 'project', entityId: id, before: { is_published: before.is_published }, after: { is_published: Boolean(on) } }, trx);
+    return { changed: true };
+  });
 }

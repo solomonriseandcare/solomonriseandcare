@@ -1,0 +1,70 @@
+<%#
+  Project page section 2, Location (brief 2.3.2, 1.9): the satellite map where a click
+  moves the pin, storing the EXACT spot (exact_lat/exact_lon, six decimals, staff and
+  field only); the website's point is derived from it by the database (two decimals,
+  about 1 km). Plus the Address (staff and field only, never on the website), and what
+  the website shows: province and the area's words. The map is the satmap lane's
+  location-picker partial when it is in the tree; without it (or without JavaScript)
+  the coordinates are typed.
+  Locals: page, values, errors, ro, hasLocationPicker.
+%><%
+  const e = (k) => errors[k];
+  const inv = (k, id) => (e(k) ? ` aria-invalid="true" aria-describedby="${id}-error"` : '');
+  const p = page.project;
+  const pub = p.publicLat != null ? `${Number(p.publicLat).toFixed(2)}, ${Number(p.publicLon).toFixed(2)}` : null;
+%>
+<section class="card proj-sec" id="location" aria-labelledby="location-h">
+  <h2 class="proj-sec__title" id="location-h" tabindex="-1">Location</h2>
+  <% if (locals.hasLocationPicker) { %>
+  <%- include('../../partials/admin/location-picker', {
+        location: { exactLat: values.exactLat === '' ? null : values.exactLat, exactLon: values.exactLon === '' ? null : values.exactLon, address: values.address, publicLat: p.publicLat, publicLon: p.publicLon },
+        mapTiles: page.mapTiles ?? null,
+        canEdit: !ro,
+        errors: { exactLat: e('exactLat') || e('location'), exactLon: e('exactLon'), address: e('address') },
+      }) %>
+  <% } else { %>
+  <p class="field__help proj-sec__help" id="loc-help">Field workers see this exact spot and the address. The website shows only a rough point (about 1 km).</p>
+  <div class="proj-grid proj-grid--2">
+    <div class="field">
+      <label class="field__label" for="exactLat">Latitude</label>
+      <input class="control" id="exactLat" name="exactLat" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="<%= values.exactLat %>" aria-describedby="exactLat-hint<%= e('exactLat') || e('location') ? ' exactLat-error' : '' %>"<%- e('exactLat') || e('location') ? ' aria-invalid="true"' : '' %>>
+      <p class="field__help" id="exactLat-hint">For example −9.431234</p>
+      <% if (e('exactLat') || e('location')) { %><p class="field__error" id="exactLat-error"><%= e('exactLat') || e('location') %></p><% } %>
+    </div>
+    <div class="field">
+      <label class="field__label" for="exactLon">Longitude</label>
+      <input class="control" id="exactLon" name="exactLon" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="<%= values.exactLon %>" aria-describedby="exactLon-hint<%= e('exactLon') ? ' exactLon-error' : '' %>"<%- e('exactLon') ? ' aria-invalid="true"' : '' %>>
+      <p class="field__help" id="exactLon-hint">For example 159.955678</p>
+      <% if (e('exactLon')) { %><p class="field__error" id="exactLon-error"><%= e('exactLon') %></p><% } %>
+    </div>
+  </div>
+  <div class="field">
+    <label class="field__label" for="address">Address</label>
+    <input class="control" id="address" name="address" type="text" maxlength="300" placeholder="Village, street or landmark" value="<%= values.address %>" aria-describedby="address-hint<%= e('address') ? ' address-error' : '' %>"<%- e('address') ? ' aria-invalid="true"' : '' %>>
+    <p class="field__help" id="address-hint">Staff and field workers only. Never shown on the website.</p>
+    <% if (e('address')) { %><p class="field__error" id="address-error"><%= e('address') %></p><% } %>
+  </div>
+  <% } %>
+
+  <h3 class="proj-sec__subtitle">On the website</h3>
+  <p class="field__help" id="loc-public" data-public-point><%=
+    p.exactLat != null && pub ? `The website shows only a rough point: ${pub}.`
+    : pub ? `The website shows a rough point: ${pub}. Set the exact spot to replace it.`
+    : 'Not on the website map until a spot is set.' %></p>
+  <div class="proj-grid proj-grid--2">
+    <div class="field">
+      <label class="field__label" for="proj-province">Province</label>
+      <select class="control" id="proj-province" name="provinceId"<%- inv('provinceId', 'proj-province') %>>
+        <% if (!values.provinceId) { %><option value="">Choose…</option><% } %>
+        <% for (const pr of page.refs.provinces) { %><option value="<%= pr.id %>"<%= String(values.provinceId) === String(pr.id) ? ' selected' : '' %>><%= pr.name %></option><% } %>
+      </select>
+      <% if (e('provinceId')) { %><p class="field__error" id="proj-province-error"><%= e('provinceId') %></p><% } %>
+    </div>
+    <div class="field">
+      <label class="field__label" for="proj-area">Area shown on the website</label>
+      <input class="control" id="proj-area" name="areaLabel" type="text" maxlength="120" placeholder="Auki area, Malaita" value="<%= values.areaLabel %>" aria-describedby="proj-area-help<%= e('areaLabel') ? ' proj-area-error' : '' %>"<%- e('areaLabel') ? ' aria-invalid="true"' : '' %>>
+      <p class="field__help" id="proj-area-help">Words only, never the address.</p>
+      <% if (e('areaLabel')) { %><p class="field__error" id="proj-area-error"><%= e('areaLabel') %></p><% } %>
+    </div>
+  </div>
+</section>

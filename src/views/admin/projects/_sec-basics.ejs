@@ -1,0 +1,91 @@
+<%#
+  Project page section 1, Basics (brief 2.3.1): name, summary for the website, tags
+  (chips to tick, "+ New tag" right there), status Planned / Active / Finished. It also
+  carries what the database requires of every project: the kind of project, its focus
+  area and its dates. A Paused chip shows only while the project is paused, so a Save
+  never changes that by accident.
+  Locals: page, values, errors, ro.
+%><%
+  const e = (k) => errors[k];
+  const inv = (k, id) => (e(k) ? ` aria-invalid="true" aria-describedby="${id}-error"` : '');
+  const tagChecked = new Set(values.tagIds.map(String));
+  const statuses = page.refs.statuses.filter((s) => s.key !== 'paused' || page.project.status === 'paused');
+%>
+<section class="card proj-sec" id="basics" aria-labelledby="basics-h">
+  <h2 class="proj-sec__title" id="basics-h" tabindex="-1">Basics</h2>
+
+  <div class="field">
+    <label class="field__label" for="proj-name">Name</label>
+    <input class="control" id="proj-name" name="name" type="text" maxlength="120" required autocomplete="off" value="<%= values.name %>"<%- inv('name', 'proj-name') %>>
+    <% if (e('name')) { %><p class="field__error" id="proj-name-error"><%= e('name') %></p><% } %>
+  </div>
+
+  <div class="field">
+    <label class="field__label" for="proj-summary">Summary for the website</label>
+    <textarea class="control" id="proj-summary" name="summary" rows="4" maxlength="4000" aria-describedby="proj-summary-help<%= e('summary') ? ' proj-summary-error' : '' %>"<%- e('summary') ? ' aria-invalid="true"' : '' %>><%= values.summary %></textarea>
+    <p class="field__help" id="proj-summary-help">A few sentences for the project’s page on the website. It is published when you save.</p>
+    <% if (e('summary')) { %><p class="field__error" id="proj-summary-error"><%= e('summary') %></p><% } %>
+  </div>
+
+  <fieldset class="fieldset proj-chips" id="proj-tags" aria-describedby="proj-tags-help<%= e('tagIds') || e('newTags') ? ' proj-tags-error' : '' %>">
+    <legend class="fieldset__legend">Tags</legend>
+    <p class="field__help" id="proj-tags-help">The website’s project filters use them.</p>
+    <div class="chips" data-tag-chips>
+      <% for (const t of page.tags) { %>
+      <label class="chip proj-chip"><input class="chip__input" type="checkbox" name="tag" value="<%= t.id %>"<%= tagChecked.has(String(t.id)) ? ' checked' : '' %>><span><%= t.name %></span></label>
+      <% } %>
+      <% for (const name of values.newTags ?? []) { %>
+      <label class="chip proj-chip"><input class="chip__input" type="checkbox" name="newTag" value="<%= name %>" checked><span><%= name %> <span class="visually-hidden">(new)</span></span></label>
+      <% } %>
+    </div>
+    <details class="proj-newtag" data-new-tag>
+      <summary class="chip proj-newtag__toggle">+ New tag</summary>
+      <div class="proj-newtag__row">
+        <label class="field__label" for="proj-new-tag">New tag</label>
+        <input class="control" id="proj-new-tag" name="newTag" type="text" maxlength="40" autocomplete="off" data-new-tag-input>
+        <button type="button" class="button button--small" data-add-tag hidden>Add</button>
+      </div>
+      <p class="field__help">It is offered on every project from then on.</p>
+    </details>
+    <% if (e('tagIds') || e('newTags')) { %><p class="field__error" id="proj-tags-error"><%= e('tagIds') || e('newTags') %></p><% } %>
+  </fieldset>
+
+  <fieldset class="fieldset proj-chips" id="proj-status"<%- e('status') ? ' aria-describedby="proj-status-error"' : '' %>>
+    <legend class="fieldset__legend">Status</legend>
+    <div class="chips">
+      <% for (const s of statuses) { %>
+      <label class="chip proj-chip"><input class="chip__input" type="radio" name="status" value="<%= s.key %>"<%= values.status === s.key ? ' checked' : '' %>><span><%= s.label %></span></label>
+      <% } %>
+    </div>
+    <% if (e('status')) { %><p class="field__error" id="proj-status-error"><%= e('status') %></p><% } %>
+  </fieldset>
+
+  <div class="proj-grid">
+    <div class="field">
+      <label class="field__label" for="proj-type">Kind of project</label>
+      <select class="control" id="proj-type" name="projectTypeId" data-project-type<%- inv('projectTypeId', 'proj-type') %>>
+        <% if (!values.projectTypeId) { %><option value="">Choose…</option><% } %>
+        <% for (const t of page.refs.types) { %><option value="<%= t.id %>" data-default-focus="<%= t.defaultFocusAreaId ?? '' %>"<%= String(values.projectTypeId) === String(t.id) ? ' selected' : '' %>><%= t.name %></option><% } %>
+      </select>
+      <% if (e('projectTypeId')) { %><p class="field__error" id="proj-type-error"><%= e('projectTypeId') %></p><% } %>
+    </div>
+    <div class="field">
+      <label class="field__label" for="proj-focus">Focus area</label>
+      <select class="control" id="proj-focus" name="focusAreaId" data-project-focus<%- inv('focusAreaId', 'proj-focus') %>>
+        <option value="">The kind’s usual focus</option>
+        <% for (const f of page.refs.focusAreas) { %><option value="<%= f.id %>"<%= String(values.focusAreaId) === String(f.id) ? ' selected' : '' %>><%= f.name %> (<%= f.pillarName %>)</option><% } %>
+      </select>
+      <% if (e('focusAreaId')) { %><p class="field__error" id="proj-focus-error"><%= e('focusAreaId') %></p><% } %>
+    </div>
+    <div class="field">
+      <label class="field__label" for="proj-start">Started</label>
+      <input class="control" id="proj-start" name="startDate" type="date" required value="<%= values.startDate %>"<%- inv('startDate', 'proj-start') %>>
+      <% if (e('startDate')) { %><p class="field__error" id="proj-start-error"><%= e('startDate') %></p><% } %>
+    </div>
+    <div class="field">
+      <label class="field__label" for="proj-end">Ends (optional)</label>
+      <input class="control" id="proj-end" name="endDate" type="date" value="<%= values.endDate %>"<%- inv('endDate', 'proj-end') %>>
+      <% if (e('endDate')) { %><p class="field__error" id="proj-end-error"><%= e('endDate') %></p><% } %>
+    </div>
+  </div>
+</section>

@@ -1,0 +1,37 @@
+<%#
+  The Projects area's page header (brief 2.3: tabs All projects, To review (count),
+  Stories, Tags & indicators, and + New project; on a project's page "‹ All projects"
+  and the project's name). Uses the shell's page-header partial (MASTER_PLAN §3.3) when
+  it is in the tree (hasPageHeader, set by the router), and otherwise draws the same
+  markup with the same classes, so the page looks and reads the same either way.
+  Locals: head {title, lede?, back?: {href, label}, actions?: [{label, href, kind}],
+  tabs?: false | [{key, label, href, count, countText}], currentTab?, badges?: [{text, kind}]},
+  hasPageHeader, adminCss (false when the layout already links admin-projects.css).
+%><% if (locals.projectsCss !== false) { %><link rel="stylesheet" href="<%= asset('/css/admin-projects.css') %>"><% } %>
+<% if (locals.hasPageHeader) { %>
+<%- include('../../partials/admin/page-header', { title: head.title, lede: head.lede, back: head.back, actions: head.actions ?? [], tabs: head.tabs ?? false, currentTab: head.currentTab, help: locals.guideAnchor ?? undefined }) %>
+<% if (head.badges?.length) { %><p class="proj-head-badges"><% for (const b of head.badges) { %><span class="badge badge--<%= b.kind %>"><%= b.text %></span> <% } %></p><% } %>
+<% } else { %>
+<header class="page-header proj-fallback-head">
+  <% if (head.back) { %><a class="page-header__back" href="<%= head.back.href %>"><span aria-hidden="true">‹ </span><%= head.back.label %></a><% } %>
+  <div class="page-header__row">
+    <h1 class="page-header__title"><%= head.title %></h1>
+    <% if (head.badges?.length) { %><p class="proj-head-badges"><% for (const b of head.badges) { %><span class="badge badge--<%= b.kind %>"><%= b.text %></span> <% } %></p><% } %>
+    <% if (head.actions?.length) { %>
+    <div class="page-header__actions">
+      <% for (const a of head.actions) { %><a class="button button--<%= a.kind ?? 'secondary' %>" href="<%= a.href %>"><%= a.label %></a><% } %>
+    </div>
+    <% } %>
+  </div>
+  <% if (head.lede) { %><p class="page-header__lede"><%= head.lede %></p><% } %>
+  <% if (head.tabs && head.tabs.length) { %>
+  <nav class="tabs" aria-label="<%= head.title %>" data-admin-tabs>
+    <ul class="tabs__list">
+      <% for (const t of head.tabs) { %>
+      <li><a class="tabs__tab" href="<%= t.href %>"<% if (t.key === head.currentTab) { %> aria-current="page"<% } %>><%= t.label %><% if (t.count > 0) { %> <span class="tabs__count" aria-hidden="true"><%= t.count %></span><span class="visually-hidden">, <%= t.count %> <%= t.countText %></span><% } %></a></li>
+      <% } %>
+    </ul>
+  </nav>
+  <% } %>
+</header>
+<% } %>
