@@ -998,6 +998,13 @@ export async function updateUserDetails(userId, patch, req, { byAdmin = false, r
     if (cols.display_name !== undefined) [b.displayName, a.displayName] = [before.display_name, cols.display_name];
     if (cols.email !== undefined) [b.email, a.email] = [before.email, cols.email];
     await audit(req, { action: 'user.update', entityType: 'user', entityId: userId, reason: reason ?? null, before: Object.keys(b).length ? b : null, after: { changed: Object.keys(cols), ...a } }, trx);
+    // Invites are found by address: a sign-up link still open for the old address would,
+    // once used, make a second account there with this person's roles (acceptInvite
+    // creates the account when no one signs in with that address any more). It stops
+    // working now, in the same transaction; send a new invite to the new address.
+    if (cols.email !== undefined) {
+      await endOpenInvites(trx, req, { id: userId, email: before.email }, { reason: 'Their email address was changed' });
+    }
     return { changed: true };
   });
 }

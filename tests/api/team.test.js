@@ -253,7 +253,7 @@ describe('Change role', () => {
     assert.equal((await auditRows('user.role_grant', target.id)).length, 1);
     const again = await admin.a.get(`/admin/team/${target.id}/roles`).expect(200);
     assert.match(again.text, /name="role" value="viewer"[^>]*checked/);
-    assert.match(again.text, /name="alsoField" value="1" checked/);
+    assert.match(again.text, /name="alsoField" value="1"[^>]*checked/);
     await admin.a.post(`/admin/team/${target.id}/roles`).type('form').send({ _csrf: csrfFrom(page.text), role: 'admin' }).expect(303);
     const after = await db('user_roles as ur').join('roles as r', 'r.id', 'ur.role_id').where('ur.user_id', target.id).pluck('r.key');
     assert.deepEqual(after, ['admin']);
@@ -353,6 +353,21 @@ describe('Edit details', () => {
     // Your own details are in Settings.
     const own = await admin.a.get(`/admin/team/${admin.user.id}/details`).expect(303);
     assert.equal(own.headers.location, '/admin/settings');
+  });
+
+  test('changing the email stops a sign-up link still open for the old address (no second account there)', async () => {
+    const users = await import('../../src/services/users.js');
+    const old = newAddress();
+    const target = await createUser({ roles: ['admin'], email: old, displayName: 'Mary Tega' });
+    await confirm(admin.a, `/admin/team/${target.id}/new-link`);
+    const token = lastInviteLink(old).split('/').at(-1);
+    const page = await admin.a.get(`/admin/team/${target.id}/details`).expect(200);
+    const to = newAddress();
+    await admin.a.post(`/admin/team/${target.id}/details`).type('form').send({ _csrf: csrfFrom(page.text), displayName: 'Mary Tega', email: to, phone: '' }).expect(303);
+    await assert.rejects(users.acceptInvite(token, { displayName: 'Someone at the old address', password: 'a long enough passphrase for the test' }, null), (err) => err.status === 410);
+    assert.equal(await db('users').where({ email: old }).first('id'), undefined, 'no account was made at the old address');
+    const [withdrawn] = await auditRows('user.invite_withdraw', target.id);
+    assert.equal(withdrawn.reason, 'Their email address was changed');
   });
 });
 
