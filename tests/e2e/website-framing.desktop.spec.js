@@ -11,7 +11,8 @@
 //   2. Projects on the website: Framing opens the picture a project's cards show; Done
 //      and Save put it on the project's banner. The project's Website section: choose a
 //      different cover, frame it at once, Save, and the banner shows the new cover with
-//      that framing.
+//      that framing. Two projects whose cover is the same picture: Done on one fills
+//      both, and Save frames the picture once.
 //   3. A project's Website section after a refused Save: a cover chosen through
 //      "upload one" is still there and chosen; "No cover" clears the cover; a Save
 //      with no cover radio checked keeps it.
@@ -342,6 +343,71 @@ test('a project’s cover after a refused Save: an uploaded cover stays chosen; 
     expect([kept.focal_x, kept.focal_y]).toEqual([30, 50]);
     expect(errors).toEqual([]);
   } finally {
+    await admin.close();
+  }
+});
+
+test('Projects on the website: two projects showing the same picture follow one framing, saved once', async ({ browser, baseURL }) => {
+  test.setTimeout(120_000);
+  const admin = await staffSession(browser, 'admin', { baseURL });
+  const { page } = admin;
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const today = new Date().toISOString().slice(0, 10);
+  const ids = [];
+  let picture = null;
+  let was = null;
+  try {
+    // Two projects (not shown on the website) whose cover is the same library picture.
+    const stamp = Date.now();
+    for (const letter of ['A', 'B']) {
+      const { id } = await createProject(page, { name: `Shared picture ${letter} e2e ${stamp}`, typeName: 'School / education', provinceName: 'Guadalcanal', areaLabel: 'Honiara', startDate: today, published: false, example: false });
+      ids.push(id);
+    }
+    [{ id: picture }] = await query(
+      `select m.id from media m join v_media_public_usable u on u.media_id = m.id
+        where m.kind = 'site_image' and m.deleted_at is null order by m.created_at, m.id limit 1`,
+    );
+    [was] = await query('select focal_x, focal_y from media where id = $1', [picture]);
+    for (const id of ids) {
+      const [v] = await query('insert into project_versions (project_id, version_no, summary, cover_media_id) values ($1, 1, $2, $3) returning id', [id, 'The same picture.', picture]);
+      await query('update projects set published_version_id = $1, draft_version_id = $1 where id = $2', [v.id, id]);
+    }
+    const audits = async () => Number((await query(`select count(*)::int as n from audit_log where action = 'media.update' and entity_id = $1 and reason = 'Framing set in Projects on the website'`, [picture]))[0].n);
+    const before = await audits();
+
+    await page.goto('/admin/website?page=projects');
+    const [rowA, rowB] = ids.map((id) => page.locator(`tr[data-project-row="${id}"]`));
+    for (const row of [rowA, rowB]) await expect(row.locator('[data-project-thumb]')).toHaveAttribute('src', new RegExp(`/media/${picture}\\?size=thumb`));
+
+    // Framing on A: Done fills B too, since the framing belongs to the picture.
+    await rowA.getByRole('button', { name: /^Framing/ }).click();
+    const dialog = page.locator('dialog.web-frame-dialog');
+    const pad = dialog.locator('.editor-framing__pad');
+    await expect(pad).toBeFocused();
+    await pad.press('Home');
+    for (let i = 0; i < 3; i += 1) await pad.press('Shift+ArrowLeft');
+    await pad.press('Shift+ArrowUp');
+    await expect(dialog.locator('.editor-framing__words')).toContainText('20% across, 40% down');
+    await dialog.getByRole('button', { name: 'Done' }).click();
+    await expect(dialog).toBeHidden();
+    for (const row of [rowA, rowB]) await expect(row.locator('[data-project-thumb]')).toHaveCSS('object-position', '20% 40%');
+    await expect(rowB.locator(`input[name="rows[${ids[1]}][focalX]"]`)).toHaveValue('20');
+    await expect(rowB.locator(`input[name="rows[${ids[1]}][focalY]"]`)).toHaveValue('40');
+
+    // Save: framed once, and no word of anyone else's change.
+    await page.locator('[data-editor-toolbar] button[type="submit"]').click();
+    await expect(page.getByText('Saved. The website shows it now.')).toBeVisible();
+    await expect(page.getByText(/Someone changed|show the same picture/)).toHaveCount(0);
+    const [now] = await query('select focal_x, focal_y from media where id = $1', [picture]);
+    expect([now.focal_x, now.focal_y]).toEqual([20, 40]);
+    expect(await audits()).toBe(before + 1);
+    for (const id of ids) await expect(page.locator(`tr[data-project-row="${id}"] [data-project-thumb]`)).toHaveCSS('object-position', '20% 40%');
+    expect(errors).toEqual([]);
+  } finally {
+    // Leave the demo picture and the project list as they were.
+    if (picture && was) await query('update media set focal_x = $1, focal_y = $2 where id = $3', [was.focal_x, was.focal_y, picture]);
+    if (ids.length) await query('update projects set is_example = true where id = any($1::bigint[])', [ids]);
     await admin.close();
   }
 });

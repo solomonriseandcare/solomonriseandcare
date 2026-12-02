@@ -35,6 +35,9 @@ function permissions(user) {
 const firstOf = (v) => (Array.isArray(v) ? v[0] : v);
 const viewUrl = (id) => `/admin/website?page=${encodeURIComponent(id)}`;
 
+/** Said when two rows of one Save frame the picture they both show in different ways. */
+const sharedPictureText = (first, second) => `${first} and ${second} show the same picture, and a picture has one framing. Frame it the same way in both.`;
+
 async function render(req, res, current, views, { projects = null, errors = {}, values = {}, status = 200 } = {}) {
   const perms = permissions(req.user);
   const groups = VIEW_GROUPS.map((g) => ({ ...g, views: views.filter((v) => v.group === g.id) })).filter((g) => g.views.length);
@@ -133,6 +136,11 @@ router.post('/website/projects', requireCan('website.publish'), async (req, res)
   const errors = {};
   const values = {};
   const changes = [];
+  // A picture has one framing, and two projects can show the same picture (one library
+  // picture chosen as both covers). The first row that reframes a picture frames it; a
+  // later row framing it the same way adds nothing, and one framing it another way is
+  // refused, rather than this Save undoing its own change and blaming someone else.
+  const framedHere = new Map();
   // Check every row first: nothing is saved while any row has a problem.
   for (const r of form.rows) {
     const p = byId.get(r.id);
@@ -170,7 +178,14 @@ router.post('/website/projects', requireCan('website.publish'), async (req, res)
       errors[p.id] = framingStaleText(p.name);
       continue;
     }
-    const changed = framingChanged || next.showOnWebsite !== p.showOnWebsite || next.onMap !== p.onMap || next.cardText !== String(p.cardText ?? '').trim();
+    const sharedWith = framingChanged ? framedHere.get(framing.mediaId) : undefined;
+    if (sharedWith && !sameFraming(sharedWith.point, framingPoint(fx, fy))) {
+      errors[p.id] = sharedPictureText(sharedWith.name, p.name);
+      continue;
+    }
+    if (framingChanged && !sharedWith) framedHere.set(framing.mediaId, { name: p.name, point: framingPoint(fx, fy) });
+    const framesIt = framingChanged && !sharedWith;
+    const changed = framesIt || next.showOnWebsite !== p.showOnWebsite || next.onMap !== p.onMap || next.cardText !== String(p.cardText ?? '').trim();
     if (!changed) continue;
     if (r.updatedAt && new Date(r.updatedAt).getTime() !== new Date(p.updatedAt).getTime()) {
       errors[p.id] = `Someone changed ${p.name} while you were working. Reload to see it.`;
@@ -182,7 +197,7 @@ router.post('/website/projects', requireCan('website.publish'), async (req, res)
       const blockers = p.mapBlockers.filter((b) => !(b.startsWith('Turn on Show') && next.showOnWebsite));
       if (blockers.length) errors[p.id] = `${p.name} can’t go on the map yet: ${blockers[0].charAt(0).toLowerCase()}${blockers[0].slice(1)}.`;
     }
-    if (!errors[p.id]) changes.push({ p, next: framingChanged ? { ...next, framing: { ...framing, expected: drawn } } : next, r });
+    if (!errors[p.id]) changes.push({ p, next: framesIt ? { ...next, framing: { ...framing, expected: drawn } } : next, r });
   }
   if (Object.keys(errors).length) {
     return render(req, res, current, views, { projects, errors, values, status: 422 });
