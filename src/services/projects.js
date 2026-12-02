@@ -29,7 +29,8 @@ import { generateForProject, isoDate, lockProject, projectSchedule, reschedulePr
 const pinsModule = () => import('./pins.js');
 import { goalProgressFor } from './progress.js';
 import { mapTilesForClient } from './location.js';
-import { defaultTagIds, listTags, setProjectTags, tagIdsSchema } from './projectTags.js';
+import { createTag, defaultTagIds, listTags, setProjectTags, tagIdsSchema } from './projectTags.js';
+import { createIndicator } from './metrics.js';
 
 export const PROJECT_STATUSES = Object.freeze(['planned', 'active', 'completed', 'paused']);
 
@@ -939,80 +940,10 @@ export async function setProjectIndicators(trx, projectId, rows) {
   return { before, after: wanted };
 }
 
-const PERCENT_UNIT = /^(percent|%)$/i;
-
-/**
- * "+ Add a new indicator" (brief 2.3.4: name and unit; saved for every project). A
- * name equal (case-insensitively) to an existing indicator's reuses that one, bringing
- * it back if it was removed, instead of making a duplicate. A new one adds up over all
- * time ('sum', 'all_time'), is counted in whole numbers unless the unit is a percent or
- * hours, belongs to no pillar, is not public and has no definition yet (Tags &
- * indicators → Rename writes it before it can go on the website). Admins only
- * (metrics.edit), as before the redesign.
- * @returns {Promise<{id: number, reused: boolean, restored: boolean}>}
- */
-export async function createIndicatorIn(trx, { label, unit }, opts = {}) {
-  const user = actor(opts);
-  if (!can(user, 'metrics.edit')) throw new HttpError(403, 'forbidden', 'Only an admin can add a new indicator.', { field: 'newIndicators' });
-  const name = String(label).trim();
-  const existing = await trx('metric_definitions as md')
-    .leftJoin('metric_definition_versions as pv', 'pv.id', 'md.published_version_id')
-    .leftJoin('metric_definition_versions as dv', 'dv.id', 'md.draft_version_id')
-    .whereRaw('lower(coalesce(pv.label, dv.label, md.key)) = lower(?)', [name])
-    .orderBy('md.id')
-    .first('md.id', 'md.retired_at');
-  if (existing) {
-    if (existing.retired_at) {
-      await trx('metric_definitions').where({ id: existing.id }).update({ retired_at: null });
-      await audit(auditRequest(opts.req, user), { action: 'metric.restore', entityType: 'metric_definition', entityId: existing.id, reason: 'Added again on a project page' }, trx);
-      return { id: Number(existing.id), reused: true, restored: true };
-    }
-    return { id: Number(existing.id), reused: true, restored: false };
-  }
-  const u = String(unit).trim();
-  const valueType = PERCENT_UNIT.test(u) || /hour/i.test(u) ? 'decimal' : 'integer';
-  let key = name
-    .toLowerCase()
-    .normalize('NFKD')
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .slice(0, 50);
-  if (!/^[a-z]/.test(key)) key = `number_${key}`.replace(/_+$/, '');
-  const base = key;
-  for (let n = 2; await trx('metric_definitions').where({ key }).first('id'); n += 1) key = `${base}_${n}`;
-  const [row] = await trx('metric_definitions')
-    .insert({ key, unit: u, value_type: valueType, currency: null, aggregation: 'sum', period: 'all_time', pillar_id: null, is_public: false, public_order: 0 })
-    .returning('*');
-  await saveDraft('metric_definition', row.id, { label: name, definitionText: '', dedupeRuleText: null }, { trx, user, changeNote: 'Added on a project page' });
-  await publish('metric_definition', row.id, { trx, user });
-  await audit(
-    auditRequest(opts.req, user),
-    { action: 'metric.create', entityType: 'metric_definition', entityId: row.id, after: { key, unit: u, valueType, aggregation: 'sum', period: 'all_time', label: name } },
-    trx,
-  );
-  return { id: Number(row.id), reused: false, restored: false };
-}
-
-/** "+ New tag" on the page: an existing (live or removed) namesake is reused. */
-async function createTagIn(trx, name, opts) {
-  const user = actor(opts);
-  const existing = await trx('project_tags').whereRaw('lower(name) = lower(?)', [name]).first('id', 'retired_at');
-  if (existing) {
-    if (existing.retired_at) {
-      await trx('project_tags').where({ id: existing.id }).update({ retired_at: null });
-      await audit(auditRequest(opts.req, user), { action: 'project_tag.restore', entityType: 'project_tag', entityId: existing.id, reason: 'Added again on a project page' }, trx);
-    }
-    return Number(existing.id);
-  }
-  const baseSlug = slugify(name).slice(0, 50).replace(/-+$/g, '') || 'tag';
-  const taken = new Set(await trx('project_tags').where('slug', baseSlug).orWhere('slug', 'like', `${baseSlug}-%`).pluck('slug'));
-  let slug = baseSlug;
-  for (let i = 2; taken.has(slug); i += 1) slug = `${baseSlug}-${i}`;
-  const last = await trx('project_tags').max('sort_order as n').first();
-  const [row] = await trx('project_tags').insert({ name, slug, sort_order: (last?.n ?? 0) + 1 }).returning('*');
-  await audit(auditRequest(opts.req, user), { action: 'project_tag.create', entityType: 'project_tag', entityId: row.id, after: { name, slug } }, trx);
-  return Number(row.id);
-}
+// "+ Add a new indicator" and "+ New tag" on the page use the Tags & indicators
+// services (metrics.createIndicator, projectTags.createTag with reuse) inside this
+// transaction, so a name that exists (any case) gives that one back, a removed one is
+// brought back, and both screens write the same audit rows.
 
 /** Replace the project's live tags (removed tags keep their links: past choices). */
 async function writeProjectTags(trx, projectId, tagIds) {
@@ -1403,15 +1334,17 @@ export async function saveProjectPage(projectId, input, opts = {}) {
     // Tags and indicators typed on the page exist before the project row needs them.
     const tagIds = [...data.tagIds];
     for (const name of data.newTags) {
-      const tid = await createTagIn(trx, name, opts);
+      const tag = await createTag({ name }, { trx, user, req: opts.req, reuse: true });
+      const tid = Number(tag.id);
       if (!tagIds.includes(tid)) tagIds.push(tid);
     }
     const indicatorIds = [...data.indicatorIds];
     const requiredIds = new Set(data.requiredIds);
     for (const n of data.newIndicators) {
-      const out = await createIndicatorIn(trx, n, opts);
-      if (!indicatorIds.includes(out.id)) indicatorIds.push(out.id);
-      if (n.required) requiredIds.add(out.id);
+      const out = await createIndicator({ label: n.label, unit: n.unit }, { trx, user, req: opts.req });
+      const mid = Number(out.id);
+      if (!indicatorIds.includes(mid)) indicatorIds.push(mid);
+      if (n.required) requiredIds.add(mid);
     }
 
     const columns = {

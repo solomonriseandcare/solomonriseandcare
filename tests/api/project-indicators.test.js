@@ -115,7 +115,7 @@ describe('project indicators', () => {
     const rows = await db('project_indicators').where({ project_id: id }).orderBy('sort_order').select('*');
     assert.deepEqual(rows.map((r) => [Number(r.metric_definition_id), r.required]), [[existing, false], [removed, true]]);
     assert.equal((await db('metric_definitions').where({ id: removed }).first()).retired_at, null);
-    assert.ok(await db('audit_log').where({ action: 'metric.restore', entity_id: String(removed) }).first());
+    assert.ok(await db('audit_log').where({ action: 'metric.unretire', entity_id: String(removed) }).first());
   });
 
   test('setProjectIndicators refuses an id that is not an indicator, inside the caller’s transaction', async () => {
