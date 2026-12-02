@@ -20,6 +20,13 @@
 // the sidebar badges and the lists are the place to look (and something is flooding a
 // form); the Monday summary is never capped.
 //
+// Staff replies (crm_reply: Inquiries → Reply, a contact's Email) are capped too
+// (finding SC-8). Signed-in staff have no rate limit, and an editor can add any address
+// to a contact and send it free text, so a stolen editor session could otherwise send
+// unlimited DKIM-signed SRCA email to anyone. 20 a day to one address and 60 an hour in
+// all is far above a real day of replies. A capped reply is refused with nothing saved
+// (crm.js sendContactEmail), so staff can try again later.
+//
 // Over a cap the email is simply not sent (sendEmail answers status 'capped' and writes
 // no email_log row); whatever it was about (the inquiry, the application) is stored as
 // usual and staff see it in the CRM or on the University board. The numbers are far
@@ -48,6 +55,7 @@ export const EMAIL_CAPS = Object.freeze({
   applicant_confirmation: { perAddress: { max: 5, hours: 24 }, overall: { max: 40, hours: 1 } },
   submission_confirmation: { perAddress: { max: 5, hours: 24 }, overall: { max: 40, hours: 1 } },
   portal_link: { perAddress: { max: 6, hours: 24 }, overall: { max: 40, hours: 1 } },
+  crm_reply: { perAddress: { max: 20, hours: 24 }, overall: { max: 60, hours: 1 } },
   ...Object.fromEntries(STAFF_ALERT_TEMPLATES.map((key) => [key, STAFF_ALERTS])),
 });
 

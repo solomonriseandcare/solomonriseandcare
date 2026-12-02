@@ -183,15 +183,6 @@ export async function getUserByEmail(email, q = db) {
   return toUser(await userQuery(q).where('u.email', normalizeEmail(email)).first());
 }
 
-/**
- * Every account for the Team screen (§9.11): roles, status, last sign-in, MFA on/off.
- * @returns {Promise<Array<ReturnType<typeof toUser>>>}
- */
-export async function listUsers() {
-  const rows = await userQuery().orderByRaw("u.status = 'disabled', lower(coalesce(u.display_name, u.email::text))");
-  return rows.map(toUser);
-}
-
 /** The signed-in user for loadUser: active accounts only, in the req.user shape. */
 export async function getSessionUser(id) {
   const user = await getUser(id);

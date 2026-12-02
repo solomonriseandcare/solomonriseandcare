@@ -21,6 +21,7 @@ import { z } from 'zod';
 import db from '../db.js';
 import logger from '../logger.js';
 import { HttpError } from '../middleware/errors.js';
+import { can } from '../middleware/roles.js';
 import { isCountryCode, isUsStateCode, US_COUNTRY_CODE } from '../data/countries.js';
 import { normalizeEmail } from './users.js';
 import { audit } from './audit.js';
@@ -28,7 +29,8 @@ import { auditRequest } from './versions.js';
 import {
   NOT_FOUND,
   NOTES_MAX,
-  PERSONAL_TYPES,
+  isBoardNote,
+  recordKindFor,
   RECORD_STATUSES,
   STATUS_LABELS,
   MADE_BY_ITS_FIRST_INQUIRY,
@@ -271,8 +273,13 @@ export async function listContacts({ q = '', page = 1 } = {}) {
   };
 }
 
-/** One contact for its panel: details, every email and phone, and the history. */
-export async function getContactDetail(id) {
+/**
+ * One contact for its panel: details, every email and phone, and the history.
+ * @param {number|string} id
+ * @param {{user?: object|null}} [opts] who is reading: University board lines are only
+ *   for people with board.view (SC-5); with no user they are left out.
+ */
+export async function getContactDetail(id, { user = null } = {}) {
   const rid = idOf(id);
   const r = await db('crm_records').where({ id: rid }).first();
   if (!r) throw new HttpError(404, 'not_found', NOT_FOUND);
@@ -286,7 +293,7 @@ export async function getContactDetail(id) {
         db.raw('(select count(*) from inquiries i where i.record_id = r.id)::int as inquiries'),
         db.raw('(select count(*) from applications a where a.record_id = r.id)::int as applications'),
       ),
-    contactHistory(rid),
+    contactHistory(rid, { user }),
   ]);
   return {
     id: r.id,
@@ -319,10 +326,16 @@ const NOTE_TITLES = {
 /**
  * Everything that happened with a contact, newest first: messages they sent, thank-you
  * replies, replies from staff, notes, calls, status changes and university applications.
+ * University board lines (the applications and the board's system notes, which name the
+ * team, the problem and the decision) only for a user with board.view (SC-5): viewers
+ * have crm.view but not the board.
+ * @param {number|string} recordId
+ * @param {{limit?: number, user?: object|null}} [opts]
  * @returns {Promise<Array<{at: Date, kind: string, title: string, by?: string|null, text?: string|null, href?: string|null}>>}
  */
-export async function contactHistory(recordId, { limit = 200 } = {}) {
-  const [labels, inquiries, notes, applications] = await Promise.all([
+export async function contactHistory(recordId, { limit = 200, user = null } = {}) {
+  const board = Boolean(user) && can(user, 'board.view');
+  const [labels, inquiries, allNotes, applications] = await Promise.all([
     kindLabels(),
     db('inquiries as i')
       .join('inquiry_types as t', 't.id', 'i.inquiry_type_id')
@@ -336,13 +349,16 @@ export async function contactHistory(recordId, { limit = 200 } = {}) {
       .orderBy([{ column: 'n.created_at', order: 'desc' }, { column: 'n.id', order: 'desc' }])
       .limit(limit)
       .select('n.id', 'n.kind', 'n.body', 'n.created_at', 'n.inquiry_id', db.raw("coalesce(nullif(u.display_name, ''), u.email::text) as author")),
-    db('applications as a')
-      .join('open_problems as p', 'p.id', 'a.problem_id')
-      .where('a.record_id', recordId)
-      .orderBy('a.submitted_at', 'desc')
-      .limit(limit)
-      .select('a.id', 'a.submitted_at', 'p.title'),
+    board
+      ? db('applications as a')
+          .join('open_problems as p', 'p.id', 'a.problem_id')
+          .where('a.record_id', recordId)
+          .orderBy('a.submitted_at', 'desc')
+          .limit(limit)
+          .select('a.id', 'a.submitted_at', 'p.title')
+      : [],
   ]);
+  const notes = board ? allNotes : allNotes.filter((n) => !isBoardNote(n.kind, n.body));
   const items = [];
   for (const i of inquiries) {
     const kind = labels.get(i.type_key) ?? i.type_key;
@@ -431,7 +447,7 @@ export async function createContact(input, opts = {}, retried = false) {
       const [record] = await trx('crm_records')
         .insert({
           display_name: v.name,
-          record_kind: PERSONAL_TYPES.includes(v.kind) ? 'individual' : 'organization',
+          record_kind: recordKindFor(v.kind),
           relationship_type: v.kind,
           status: 'new',
           country_code: v.countryCode,
@@ -499,7 +515,10 @@ export async function updateContact(id, input, opts = {}, retried = false) {
       const next = { display_name: v.name, relationship_type: v.kind, notes: v.notes };
       const fields = Object.keys(next).filter((k) => (rec[k] ?? null) !== (next[k] ?? null));
       changed.unshift(...fields);
-      if (fields.length || changed.length) await trx('crm_records').where({ id: rid }).update({ ...next, updated_at: trx.fn.now() });
+      // A new kind moves Person/Organization with it (R-2): record_kind chooses the reply
+      // greeting and the download's "Person or organization" column.
+      const kind = fields.includes('relationship_type') ? { record_kind: recordKindFor(v.kind) } : {};
+      if (fields.length || changed.length) await trx('crm_records').where({ id: rid }).update({ ...next, ...kind, updated_at: trx.fn.now() });
       const statusChanged = await applyStatus(trx, rec, v.status, actor, opts.req);
       if (changed.length) {
         await audit(
@@ -545,9 +564,14 @@ async function saveEmails(trx, rid, v, changed) {
   // A main row ticked for removal: the first row left becomes the main one.
   const chosenEmail = v.mainEmail && keptKeys.has(v.mainEmail) ? v.mainEmail : null;
 
+  // A person whose address is removed takes the contact's main address afterwards (or
+  // the first one left) below, so a University board team's lead contact keeps an
+  // address while the contact still has one (FA-5).
+  const orphaned = [];
   for (const r of removals) {
     await trx('crm_contact_emails').where({ id: r.id }).delete();
-    await trx('crm_contacts').where({ record_id: rid, email: r.email }).update({ email: null, updated_at: trx.fn.now() });
+    const ids = await trx('crm_contacts').where({ record_id: rid, email: r.email }).update({ email: null, updated_at: trx.fn.now() }, ['id']);
+    orphaned.push(...ids.map((row) => row.id));
   }
   // Addresses may move between this contact's rows in one Save (two rows swapped, or
   // a→b while b→c). The unique index is checked row by row, so with more than one edit
@@ -578,6 +602,17 @@ async function saveEmails(trx, rid, v, changed) {
     await trx('crm_contact_emails').where({ record_id: rid, is_primary: true }).update({ is_primary: false });
     if (mainId) await trx('crm_contact_emails').where({ id: mainId }).update({ is_primary: true });
     if (existing.some((e) => e.is_primary)) changed.push('main_email');
+  }
+  if (orphaned.length) {
+    // crm_contacts.email is unique across the CRM, so skip an address another person holds.
+    const left = await trx('crm_contact_emails').where({ record_id: rid }).orderBy([{ column: 'is_primary', order: 'desc' }, 'id']).pluck('email');
+    const held = new Set((await trx('crm_contacts').whereIn('email', left).pluck('email')).map((e) => e.toLowerCase()));
+    for (const id of orphaned) {
+      const next = left.find((e) => !held.has(e.toLowerCase()));
+      if (!next) break;
+      await trx('crm_contacts').where({ id }).update({ email: next, updated_at: trx.fn.now() });
+      held.add(next.toLowerCase());
+    }
   }
   return removals.length + edits.length + additions.length > 0;
 }

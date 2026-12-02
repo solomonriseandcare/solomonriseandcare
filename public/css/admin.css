@@ -73,11 +73,14 @@
   /* Status colours (admin-shell.md §12.1): the prototype's hues, darkened to pass AA. */
   --ok: #176c47;
   --ok-bg: #e3f3ea;
-  --wait-text: #5c4400;
-  --wait-bg: #fff3c4;
   --bad: #a8392a;
   --bad-bg: #ffe8e2;
-  --chart: #2b7a78;
+  --off: #3d4f53;
+  --off-bg: #edf1f0;
+  --chart: #2a78d6; /* D13 slot 1, same as .chart__s1 (A-12) */
+  --control-line: #8fa7a3; /* secondary button, chip and segment frames; the words identify the control */
+  --placeholder: #557079; /* not --muted: High contrast turns --muted to ink */
+  --card-pad: 1.25rem;
 
   --side-w: 15rem;
   --measure: 75ch; /* readable line length for prose, whatever the page width */
@@ -97,6 +100,7 @@ html.hc {
   --muted: var(--ink);
   --line: var(--ink);
   --input-border: var(--ink);
+  --control-line: var(--ink);
 }
 html.hc .card,
 html.hc .table,
@@ -673,15 +677,9 @@ a.side-me__who:hover {
   background: var(--needs-bg);
   color: var(--needs-text);
 }
-.notice--ok {
-  border-left-color: var(--ok);
-  background: var(--ok-bg);
-  color: var(--ink);
-}
-
 .panel {
   margin: 0 0 var(--gap);
-  padding: 1.5rem;
+  padding: var(--card-pad);
   background: var(--white);
   border: 1px solid var(--line);
   border-radius: var(--r);
@@ -699,7 +697,7 @@ a.side-me__who:hover {
   gap: 0.5rem;
   min-height: 2.75rem;
   padding: 0.5rem 1.125rem;
-  border: 1px solid #8fa7a3;
+  border: 1px solid var(--control-line);
   border-radius: 10px;
   background: var(--white);
   color: var(--ink);
@@ -713,7 +711,7 @@ a.side-me__who:hover {
 /* The everyday look, named for screens that say so (MASTER_PLAN §3.5). */
 .button--secondary {
   background: var(--white);
-  border-color: #8fa7a3;
+  border-color: var(--control-line);
   color: var(--ink);
 }
 /* `hidden` must win over the button's own display (the publish control hides its
@@ -750,10 +748,6 @@ a.side-me__who:hover {
 }
 .button--dark:hover {
   background: var(--deep2);
-}
-/* Less padding, still a 44 px target. */
-.button--small {
-  padding: 0.25rem 0.75rem;
 }
 .button--link {
   padding: 0;
@@ -842,6 +836,24 @@ a.side-me__who:hover {
 .admin-main textarea {
   min-height: 8rem;
 }
+/* Read-only and disabled boxes keep their border and muted bottom edge (the edge is
+   what passes 3:1) and turn sand (DESIGN_SPEC 4.5). (0,3,1) beats the base rule and
+   matches no checkbox, so switches are untouched. */
+.control:is(:disabled, [readonly]),
+.admin-main :is(input[type='text'], input[type='email'], input[type='search'], input[type='url'], input[type='number'], input[type='date'], input[type='datetime-local'], input[type='password'], select, textarea):is(:disabled, [readonly]) {
+  background: var(--sand);
+  color: var(--ink);
+}
+.control:disabled,
+.admin-main :is(input, select, textarea):disabled {
+  cursor: not-allowed;
+}
+/* One placeholder colour (A-14): --placeholder, not --muted, which High contrast turns
+   to ink and would read as a typed value. */
+::placeholder {
+  color: var(--placeholder);
+  opacity: 1;
+}
 .fieldset {
   margin: 0 0 1.25rem;
   padding: 1rem 1.25rem;
@@ -878,7 +890,12 @@ a.side-me__who:hover {
   grid-column: 2;
   margin: 0;
 }
-.admin-main [aria-invalid='true'] {
+/* Invalid boxes (A-1): (0,2,1) like the typed base rule above, so it wins by coming
+   later; .control covers dialogs outside .admin-main (the media picker). */
+.control[aria-invalid='true'],
+.admin-main input[aria-invalid='true'],
+.admin-main select[aria-invalid='true'],
+.admin-main textarea[aria-invalid='true'] {
   border-color: var(--error);
   box-shadow: inset 0 -1px 0 var(--error);
 }
@@ -909,6 +926,21 @@ a.side-me__who:hover {
 .table-wrap {
   position: relative;
   overflow-x: auto;
+  /* The prototype's framed table (F-18); overflow-x: auto clips to the radius. */
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--white);
+}
+/* A table already inside a card or panel takes the card's frame. */
+:is(.card, .panel, .split__detail, .inq-card, .inq-panel, .inq-form-card, .data-card, .proj-sec, .web-panel) .table-wrap {
+  border: 0;
+  border-radius: 0;
+}
+.table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+html.hc .table-wrap {
+  border-width: 2px;
 }
 /* shell.js marks a box that really scrolls: a line says so above the table. */
 .table-wrap.is-scrollable::before {
@@ -916,7 +948,7 @@ a.side-me__who:hover {
   position: sticky;
   left: 0;
   display: block;
-  padding: 0.25rem 0;
+  padding: 0.25rem 0.75rem;
   color: var(--muted);
 }
 .table {
@@ -977,6 +1009,12 @@ a.side-me__who:hover {
     width: 100%;
   }
   .table--cards {
+    background: none;
+  }
+  /* Each row is its own framed card here, so the box around them has no frame (F-18). */
+  .table-wrap:has(> .table--cards) {
+    border: 0;
+    border-radius: 0;
     background: none;
   }
   .table--cards thead {
@@ -1170,49 +1208,18 @@ a.side-me__who:hover {
 .list-head .list-count {
   margin: 0;
 }
+/* Less padding, still a 44 px target. Defined once (F-15). */
 .button--small {
   min-height: 2.75rem;
   padding: 0.25rem 0.875rem;
 }
+/* A quiet link-style button stays flush with the text around it (Mark as spam). */
+.button--link.button--small {
+  padding: 0;
+}
 /* A table's first column (a name with its badges) gets room before the short columns. */
 .table__name {
   min-width: 14rem;
-}
-
-/* A small row of mutually exclusive views of one list (Which projects, Needs review's
-   Everything / Reply needed / Decision needed). */
-.segmented {
-  margin: 0 0 1.25rem;
-}
-.segmented__list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.segmented__link {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  min-height: 2.75rem;
-  padding: 0 1rem;
-  border: 2px solid var(--line);
-  border-radius: 999px;
-  background: var(--white);
-  color: var(--ink);
-  text-decoration: none;
-}
-.segmented__link:hover {
-  border-color: var(--ink);
-  text-decoration: underline;
-}
-.segmented__link[aria-current='page'] {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: var(--paper);
-  font-weight: 700;
 }
 
 /* ---------------------------------------------------------------------------------
@@ -1226,7 +1233,11 @@ a.side-me__who:hover {
   padding: 0.0625rem 0.625rem;
   border-radius: 999px;
   border: 1px solid transparent;
+  /* Its own size, not the heading's it sits in (F-02). */
+  font-size: 1rem;
   font-weight: 600;
+  line-height: 1.5;
+  vertical-align: middle;
   white-space: nowrap;
 }
 /* §8.8: the yellow "Needs SRCA content" badge. */
@@ -1236,9 +1247,8 @@ a.side-me__who:hover {
   color: var(--needs-text);
 }
 .badge--ok {
-  background: #e3f4ee;
-  border-color: #2f7d63;
-  color: #1d5a46;
+  background: var(--ok-bg);
+  color: var(--ok);
 }
 .badge--waiting {
   background: var(--needs-bg);
@@ -1246,9 +1256,8 @@ a.side-me__who:hover {
   color: var(--needs-text);
 }
 .badge--off {
-  background: #edf1f0;
-  border-color: #8a9c9f;
-  color: #3d4f53;
+  background: var(--off-bg);
+  color: var(--off);
 }
 .badge--example {
   background: var(--pill-bg);
@@ -1563,6 +1572,11 @@ a.side-me__who:hover {
   color: var(--ink);
   border-bottom-color: var(--coral);
 }
+/* The strip scrolls (overflow-x: auto clips both axes), so the ring is drawn inside the
+   tab, where nothing cuts it off (F-07). */
+.tabs__tab:focus-visible {
+  outline-offset: -3px;
+}
 .tabs__count {
   display: inline-grid;
   place-items: center;
@@ -1573,10 +1587,19 @@ a.side-me__who:hover {
   color: var(--on-accent);
   font-weight: 800;
 }
+/* On a phone the tabs wrap onto a second line rather than hide past the edge (F-16). */
+@media (max-width: 47.99rem) {
+  .tabs {
+    overflow-x: visible;
+  }
+  .tabs__list {
+    flex-wrap: wrap;
+  }
+}
 
 /* Cards and the card grid (the Dashboard; any area's summary cards). */
 .card {
-  padding: 1.125rem 1.25rem;
+  padding: var(--card-pad);
   background: var(--white);
   border: 1px solid var(--line);
   border-radius: var(--r);
@@ -1609,13 +1632,21 @@ a.side-me__who:hover {
   color: var(--deep2);
   font-weight: 700;
 }
+/* One heading size inside a card or panel (F-20). */
+.card h2,
+.panel h2 {
+  font-size: 1.125rem;
+}
+.card h3:not([class]),
+.panel h3:not([class]) {
+  font-size: 1rem;
+}
 .card-grid {
   display: grid;
   gap: 1rem;
   grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
 }
 @media (min-width: 48rem) {
-  .card-grid--2,
   .card-grid--3 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1743,21 +1774,13 @@ a.item-list__title::after {
   inset: 0;
 }
 
-/* An on/off switch (partials/admin/switch.ejs): a real checkbox, label clickable. */
+/* An on/off switch: a real checkbox (input.switch), its label clickable. */
 .switch-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem 0.75rem;
   min-height: 2.75rem;
-}
-.switch-row__label {
-  font-weight: 600;
-  cursor: pointer;
-}
-.switch-row__help {
-  flex-basis: 100%;
-  margin: 0;
 }
 input.switch {
   -webkit-appearance: none;
@@ -1813,7 +1836,7 @@ input.switch:disabled {
   gap: 0.375rem;
   min-height: 2.75rem;
   padding: 0 0.875rem;
-  border: 1px solid #8fa7a3;
+  border: 1px solid var(--control-line);
   border-radius: 999px;
   background: var(--white);
   color: var(--ink);
@@ -1827,6 +1850,9 @@ input.switch:disabled {
   background: var(--deep);
   border-color: var(--deep);
   color: var(--white);
+}
+.chip:hover {
+  border-color: var(--ink);
 }
 .chip:has(.chip__input:checked)::before {
   content: '✓';
@@ -1847,7 +1873,7 @@ input.switch:disabled {
   display: inline-flex;
   margin: 0;
   padding: 0;
-  border: 1px solid #8fa7a3;
+  border: 1px solid var(--control-line);
   border-radius: 10px;
   overflow: hidden;
 }
@@ -1890,7 +1916,8 @@ input.switch:disabled {
 .split__list {
   min-width: 0;
 }
-@media (min-width: 64rem) {
+/* From 80rem: below it a 24rem column beside the sidebar squeezes the list (F-08). */
+@media (min-width: 80rem) {
   .split {
     grid-template-columns: minmax(0, 1fr) 24rem;
     align-items: start;
@@ -1901,19 +1928,13 @@ input.switch:disabled {
   }
 }
 .split__detail {
-  padding: 1.125rem 1.25rem;
+  padding: var(--card-pad);
   background: var(--white);
   border: 1px solid var(--line);
   border-radius: var(--r);
 }
 
-/* Progress toward a goal (partials/admin/progress.ejs). */
-.progress-wrap {
-  display: inline-flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  min-width: 6rem;
-}
+/* Progress toward a goal (Projects). */
 progress.progress {
   -webkit-appearance: none;
   appearance: none;
@@ -1946,7 +1967,7 @@ progress.progress::-moz-progress-bar {
   font-weight: 700;
 }
 
-/* Small charts: bars in SVG (partials/admin/sparkline.ejs) and labelled bar rows. */
+/* The Dashboard's sparkline (partials/admin/sparkline.ejs), in chart slot 1's blue. */
 .sparkline {
   display: block;
   width: 100%;
@@ -1954,58 +1975,6 @@ progress.progress::-moz-progress-bar {
 }
 .sparkline rect {
   fill: var(--chart);
-}
-.hbar {
-  display: grid;
-  grid-template-columns: minmax(8rem, 12rem) 1fr auto;
-  align-items: center;
-  gap: 0.625rem;
-  padding: 0.375rem 0;
-}
-.hbar svg {
-  width: 100%;
-  height: 0.875rem;
-}
-.hbar rect {
-  fill: var(--chart);
-}
-
-/* Before and after of a change (Activity history). */
-.diff-before {
-  padding: 0.5rem 0.625rem;
-  border-radius: 8px;
-  background: var(--bad-bg);
-  color: var(--bad);
-  text-decoration: line-through;
-}
-.diff-after {
-  padding: 0.5rem 0.625rem;
-  border-radius: 8px;
-  background: var(--ok-bg);
-  color: var(--ink);
-}
-
-/* A large dialog (the Website preview). */
-dialog.modal {
-  width: auto;
-  max-width: none;
-  height: auto;
-  max-height: none;
-  inset: 2.5rem 3.75rem;
-  padding: 0;
-  border: 0;
-  border-radius: 18px;
-  background: var(--paper);
-  color: var(--ink);
-}
-dialog.modal::backdrop {
-  background: rgba(4, 30, 38, 0.55);
-}
-@media (max-width: 47.99rem) {
-  dialog.modal {
-    inset: 0;
-    border-radius: 0;
-  }
 }
 
 /* Forced colours (Windows high contrast): keep badges, switches and the current item
@@ -2020,6 +1989,12 @@ dialog.modal::backdrop {
     border-color: CanvasText;
   }
   input.switch::before {
+    background: CanvasText;
+  }
+  .rev-switch__track {
+    border-color: CanvasText;
+  }
+  .rev-switch__track::after {
     background: CanvasText;
   }
   .side-link[aria-current='page'],

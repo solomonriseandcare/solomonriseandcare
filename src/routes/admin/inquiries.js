@@ -135,7 +135,12 @@ router.post('/inquiries/messages/:id/status', canEdit, (req, res, next) =>
   act(req, res, next, {
     form: 'status',
     run: (m) => changeStatus(m.recordId, { status: lastOf(req.body.status), from: lastOf(req.body.from) }, { req }),
-    ok: (r) => (r.changed ? `Status changed to ${STATUS_LABELS[r.to]}.` : 'The status was already that.'),
+    // FA-7: a status (even Closed) is the contact's, not an answer to this message.
+    ok: (r, m) => {
+      if (!r.changed) return 'The status was already that.';
+      const stillNew = m.isNew && !m.isSpam ? ' This message is still New: if it was answered another way, use “Answered another way?”.' : '';
+      return `Status changed to ${STATUS_LABELS[r.to]}.${stillNew}`;
+    },
   }),
 );
 

@@ -649,9 +649,9 @@ describe('a phone that already holds a check-in', () => {
     assert.ok(tile >= (await overdue({ rule_is_active: true })) + missed.length, 'the kept ones are counted');
   });
 
-  test('with example data hidden, example projects leave the overdue count and on-schedule figure, as they leave the digest (§2.3)', async () => {
+  test('with example data hidden, example projects leave the overdue count and on-schedule figure, as they leave the Monday summary (§2.3)', async () => {
     const { overallOnSchedule } = await import('../../src/services/progress.js');
-    const { buildOverdueDigest } = await import('../../src/services/email.js');
+    const { buildWeeklySummary } = await import('../../src/services/notify.js');
     const { clearSettingsCache } = await import('../../src/services/settings.js');
     const today = await checkins.staffToday();
     const daysAgo = (n) => new Date(Date.parse(`${today}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
@@ -681,9 +681,9 @@ describe('a phone that already holds a check-in', () => {
       assert.equal(shown.count - hidden.count, exampleOverdue, 'the card leaves the example project out');
       const onHidden = await overallOnSchedule();
       assert.equal(onShown.overdue - onHidden.overdue, exampleOverdue, 'and so does the on-schedule figure');
-      const digest = await buildOverdueDigest();
-      const listed = Math.max(0, ...digest.recipients.map((r) => r.checkinCount));
-      assert.equal(listed, hidden.count, 'the digest lists the check-ins the card counts');
+      const summary = await buildWeeklySummary();
+      const listed = Math.max(0, ...summary.recipients.map((r) => r.counts.checkins));
+      assert.equal(listed, hidden.count, 'the Monday summary lists the check-ins the card counts');
     } finally {
       await setExamples(true);
       await db('projects').where({ id: project.id }).update({ status: 'paused' });

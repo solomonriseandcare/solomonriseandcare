@@ -13,6 +13,7 @@
 import db from '../db.js';
 import { ROLE_LABELS, ROLE_ORDER } from '../middleware/roles.js';
 import { mfaRequired, normalizeEmail } from './users.js';
+import { clockFormat } from '../admin/format.js';
 
 /** The choices of "They will be" (Invite) and Change role. */
 export const ROLE_CHOICES = Object.freeze([
@@ -68,7 +69,7 @@ export function lastActiveText(at, app, { timeZone, now = new Date(), withApp = 
   const today = day(now);
   const yesterday = day(new Date(now.getTime() - 86_400_000));
   const d = day(when);
-  if (d === today) return `Today, ${new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit' }).format(when)}${where}`;
+  if (d === today) return `Today, ${clockFormat(timeZone).format(when)}${where}`;
   if (d === yesterday) return `Yesterday${where}`;
   const sameYear = d.slice(0, 4) === today.slice(0, 4);
   return `${new Intl.DateTimeFormat('en-US', { timeZone, month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) }).format(when)}${where}`;

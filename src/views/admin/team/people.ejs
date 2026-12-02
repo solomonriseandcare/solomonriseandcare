@@ -13,7 +13,7 @@
   <div class="split__list team-main">
     <div class="table-wrap">
       <table class="table table--cards team-table">
-        <caption class="visually-hidden">Everyone who can sign in. Choose a name to see their details beside the list.</caption>
+        <caption class="visually-hidden">Everyone who can sign in. Choose a name to see their details.</caption>
         <thead>
           <tr>
             <th scope="col">Name</th>
@@ -46,7 +46,7 @@
       <%- include('_person', { panel }) %>
       <% } else { %>
       <h2 id="person-title" class="visually-hidden">Person</h2>
-      <p class="muted"><%= panelMissing ? 'That person was not found.' : 'Choose someone to see their details.' %></p>
+      <p class="muted<%= panelMissing ? '' : ' detail-panel__empty' %>"><%= panelMissing ? 'That person was not found.' : 'Choose someone to see their details.' %></p>
       <% } %>
     </section>
   </div>

@@ -317,15 +317,6 @@ export async function inquiriesTotal(since, until) {
 // ---------------------------------------------------------------------------------
 // Project progress (today, not the period)
 
-let goalViewExists = null;
-async function hasGoalView() {
-  if (goalViewExists === null) {
-    const { rows } = await db.raw("select to_regclass('public.v_project_goal_progress') is not null as ok");
-    goalViewExists = Boolean(rows[0]?.ok);
-  }
-  return goalViewExists;
-}
-
 const sentence = (s) => (s ? s.charAt(0).toLowerCase() + s.slice(1) : '');
 const fmtNum = (n) => Number(n ?? 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
 
@@ -336,11 +327,10 @@ const fmtNum = (n) => Number(n ?? 0).toLocaleString('en-US', { maximumFractionDi
  * @returns {Promise<Map<number, { kind: 'goal'|'ongoing', value: number|null, max: number|null, pct: number|null, unit: string|null, indicatorLabel: string|null, targetDate: string|null, sinceYear: number|null, lastUpdate: string|null, label: string }>>}
  */
 export async function progressFor(ids = null, { conn = db } = {}) {
-  const goal = await hasGoalView();
   const q = conn('projects as p')
     .leftJoin('v_project_progress as vp', 'vp.project_id', 'p.id')
-    .select('p.id', db.raw('extract(year from p.start_date)::int as start_year_p'), db.raw('vp.last_approved_visit_date::text as last_update'));
-  if (goal) q.leftJoin('v_project_goal_progress as g', 'g.project_id', 'p.id').select('g.*');
+    .leftJoin('v_project_goal_progress as g', 'g.project_id', 'p.id')
+    .select('p.id', db.raw('extract(year from p.start_date)::int as start_year_p'), db.raw('vp.last_approved_visit_date::text as last_update'), 'g.*');
   if (Array.isArray(ids)) q.whereIn('p.id', ids);
   const rows = await q;
   const out = new Map();

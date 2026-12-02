@@ -143,10 +143,31 @@ describe('intake: every form creates a contact or adds to the one its address be
     await contacts.updateContact(a.recordId, await contactFormInput(a.recordId, { add: other }), { user: { id: admin.id } });
     const [old] = (await emailsOf(a.recordId)).filter((e) => e.email === email);
     await contacts.updateContact(a.recordId, await contactFormInput(a.recordId, { remove: old.id }), { user: { id: admin.id } });
-    assert.equal((await db('crm_contacts').where({ id: a.contactId }).first()).email, null, 'the person row follows');
+    // FA-5: the person takes the address left (the main one), so a University board
+    // lead contact is never left with none while the contact has one.
+    assert.equal((await db('crm_contacts').where({ id: a.contactId }).first()).email, other, 'the person row takes the address left');
     const b = await crm.receiveInquiry(inquiry({ email, message: 'Writing again later.' }));
     assert.notEqual(b.recordId, a.recordId);
     assert.deepEqual((await emailsOf(b.recordId)).map((e) => e.email), [email]);
+  });
+
+  test('removing the only address leaves the person with none; another person’s address is never taken (FA-5)', async () => {
+    const a = await crm.receiveInquiry(inquiry({ email: `${unique('only')}@example.org` }));
+    const [only] = await emailsOf(a.recordId);
+    await contacts.updateContact(a.recordId, await contactFormInput(a.recordId, { remove: only.id }), { user: { id: admin.id } });
+    assert.equal((await db('crm_contacts').where({ id: a.contactId }).first()).email, null);
+
+    // Two people on one contact: removing the first one's address doesn't give them the
+    // second person's (crm_contacts.email is unique across the CRM).
+    const first = `${unique('first')}@example.org`;
+    const second = `${unique('second')}@example.org`;
+    const b = await crm.receiveInquiry(inquiry({ email: first }));
+    await contacts.updateContact(b.recordId, await contactFormInput(b.recordId, { add: second }), { user: { id: admin.id } });
+    const [other] = await db('crm_contacts').insert({ record_id: b.recordId, name: 'Second Person', email: second }).returning('id');
+    const [firstRow] = (await emailsOf(b.recordId)).filter((e) => e.email === first);
+    await contacts.updateContact(b.recordId, await contactFormInput(b.recordId, { remove: firstRow.id }), { user: { id: admin.id } });
+    assert.equal((await db('crm_contacts').where({ id: b.contactId }).first()).email, null);
+    assert.equal((await db('crm_contacts').where({ id: other.id }).first()).email, second);
   });
 
   test('two addresses swapped between a contact’s rows in one Save are kept, not a 500 (unique index)', async () => {
@@ -350,12 +371,48 @@ describe('reply by email, signed with the sender’s name', () => {
     }
   });
 
+  // SC-8: staff replies are capped, so a stolen editor session cannot send unlimited
+  // SRCA email; a capped reply never left, so nothing is saved.
+  test('over the reply cap: 429, no note kept, the message stays New and unanswered', async () => {
+    const { setEmailCapsForTests, EMAIL_CAPS } = await import('../../src/services/emailCaps.js');
+    assert.deepEqual(EMAIL_CAPS.crm_reply, { perAddress: { max: 20, hours: 24 }, overall: { max: 60, hours: 1 } });
+    const out = await crm.receiveInquiry(inquiry({ email: `${unique('capped')}@srca-people.net` }));
+    const [addr] = await emailsOf(out.recordId);
+    const filler = Array.from({ length: EMAIL_CAPS.crm_reply.overall.max }, (_, i) => ({ to_email: `cap-fill-${i}@example.net`, template_key: 'crm_reply', subject: 's', status: 'sent' }));
+    const ids = await db('email_log').insert(filler).returning('id');
+    setEmailCapsForTests(true);
+    try {
+      const res = await form(editor, `/admin/inquiries/messages/${out.inquiryId}/reply`, { to: String(addr.id), body: 'This reply is over the cap.' }).expect(429);
+      assert.match(res.text, /reply was not sent and nothing was saved/);
+      assert.match(parse(res.text).querySelector('#reply-body').text, /over the cap/, 'the text is kept');
+      assert.equal(await db('crm_notes').where({ record_id: out.recordId, kind: 'email_out' }).first(), undefined, 'no reply note');
+      assert.equal((await db('inquiries').where({ id: out.inquiryId }).first()).first_staff_response_at, null, 'still unanswered');
+      assert.equal((await db('crm_records').where({ id: out.recordId }).first()).status, 'new', 'still New');
+      await assert.rejects(crm.sendContactEmail(out.recordId, { toEmailId: addr.id, body: 'Again' }, { user: { id: editor.id } }), (err) => err.status === 429);
+    } finally {
+      setEmailCapsForTests(false);
+      await db('email_log').whereIn('id', ids.map((r) => r.id ?? r)).delete();
+    }
+  });
+
   test('"Answered another way" clears New; a plain note does not', async () => {
     const out = await crm.receiveInquiry(inquiry());
     await form(editor, `/admin/inquiries/contacts/${out.recordId}/notes`, { body: 'Will call them tomorrow.' }).expect(303);
     assert.equal((await db('inquiries').where({ id: out.inquiryId }).first()).first_staff_response_at, null);
     await form(editor, `/admin/inquiries/messages/${out.inquiryId}/answered`, { body: 'Spoke on the phone.' }).expect(303);
     assert.ok((await db('inquiries').where({ id: out.inquiryId }).first()).first_staff_response_at);
+  });
+
+  // FA-7: the status is the contact's; Closed does not answer the message.
+  test('Closed on a New message says the message is still New, and how to answer it', async () => {
+    const out = await crm.receiveInquiry(inquiry());
+    const before = await page(editor, `/admin/inquiries/messages/${out.inquiryId}`).expect(200);
+    assert.match(before.text, /id="contact-status-help">This is the contact’s status\. It does not answer this message/);
+    assert.match(before.text, /aria-describedby="contact-status-help"/);
+    await form(editor, `/admin/inquiries/messages/${out.inquiryId}/status`, { status: 'closed', from: 'new' }).expect(303);
+    const after = await page(editor, `/admin/inquiries/messages/${out.inquiryId}`).expect(200);
+    assert.match(after.text, /Status changed to Closed\. This message is still New: if it was answered another way, use “Answered another way\?”\./);
+    assert.equal((await db('inquiries').where({ id: out.inquiryId }).first()).first_staff_response_at, null, 'not answered by a status');
   });
 
   test('status: any of the five, either way; a stale form is refused', async () => {
@@ -458,7 +515,7 @@ describe('Contacts', () => {
     await form(admin, `/admin/inquiries/contacts/${out.recordId}`, await contactForm(out.recordId, { removeEmail: String(orig.id), removePhone: String(phone.id) })).expect(303);
     emails = await emailsOf(out.recordId);
     assert.deepEqual(emails.map((e) => e.email), [added]);
-    assert.equal((await db('crm_contacts').where({ id: out.contactId }).first()).email, null, 'the person row follows a removal');
+    assert.equal((await db('crm_contacts').where({ id: out.contactId }).first()).email, added, 'the person row takes the main address after a removal (FA-5)');
     assert.deepEqual((await phonesOf(out.recordId)).map((p) => [p.phone, p.is_primary]), [['555 0404', true]], 'the remaining number becomes main');
 
     const auditRow = await db('audit_log').where({ action: 'crm.record_update', entity_id: String(out.recordId) }).orderBy('id', 'desc').first();
@@ -517,6 +574,12 @@ describe('Contacts', () => {
     const later = await crm.receiveInquiry(inquiry({ email }));
     assert.equal(later.recordId, id, 'their first form joins the contact');
     await form(editor, '/admin/inquiries/contacts', { name: 'Again', kind: 'donor', countryCode: 'SB', email }).expect(409);
+
+    // R-2: a new kind moves Person/Organization with it.
+    await form(editor, `/admin/inquiries/contacts/${id}`, await contactForm(id, { kind: 'university' })).expect(303);
+    assert.deepEqual(await db('crm_records').where({ id }).first('relationship_type', 'record_kind'), { relationship_type: 'university', record_kind: 'organization' });
+    await form(editor, `/admin/inquiries/contacts/${id}`, await contactForm(id, { kind: 'volunteer_mentor' })).expect(303);
+    assert.equal((await db('crm_records').where({ id }).first('record_kind')).record_kind, 'individual');
   });
 
   test('Delete removes the contact and everything they sent; refused with applications; admins only', async () => {
@@ -573,22 +636,51 @@ describe('who may do what', () => {
     await form(viewer, '/admin/inquiries/emails/settings', { replyWithin: '5' }).expect(403);
   });
 
-  test('a contact’s University board application links to the board only for people who may open it', async () => {
+  // SC-5: viewers have crm.view but not board.view, so a contact's history keeps the
+  // University board's applications and notes (team, problem, decision) from them.
+  test('a contact’s University board lines (applications, decisions, portal notes) are only for people who may open the board', async () => {
     const out = await crm.receiveInquiry(inquiry());
     const pillar = await db('pillars').first('id');
     const [problem] = await db('open_problems').insert({ slug: unique('crm-board').toLowerCase(), title: 'Board link problem', summary: 'S', details: 'D', pillar_id: pillar.id }).returning('id');
     const [app] = await db('applications')
-      .insert({ problem_id: problem.id, kind: 'submission', record_id: out.recordId, contact_id: out.contactId, team_name: 'T', university_name: 'U', program: 'P', team_size: 2, proposal_summary: 'x'.repeat(60), status: 'submitted', access_token_hash: unique('h'), access_token_expires_at: new Date(Date.now() + 86_400_000) })
+      .insert({ problem_id: problem.id, kind: 'application', record_id: out.recordId, contact_id: out.contactId, team_name: 'Secret Team', university_name: 'U', program: 'P', team_size: 2, proposal_summary: 'x'.repeat(60), requested_amount_usd: 100, proposed_start: '2027-01-01', proposed_end: '2027-06-01', status: 'submitted', access_token_hash: unique('h'), access_token_expires_at: new Date(Date.now() + 86_400_000) })
       .returning('id');
+    // The portal's notes, as services/portal.js writes them.
+    await db('crm_notes').insert([
+      { record_id: out.recordId, kind: 'system', body: `Ana Tester applied to the open problem "Board link problem" for the team "Secret Team" (application #${app.id}).` },
+      { record_id: out.recordId, kind: 'system', body: `A progress report arrived for the milestone "First" (application #${app.id}).` },
+      { record_id: out.recordId, kind: 'system', body: `Ana Tester submitted the team "Secret Team"'s work on the open problem "Board link problem" (submission #${app.id}).` },
+    ]);
+    // The board's own note, from the real decision.
+    const { decideApplication } = await import('../../src/services/board.js');
+    await decideApplication(app.id, { decision: 'decline', note: 'Not this round.' }, { user: { id: admin.id, roles: ['admin'], displayName: 'Julian Admin' } });
+    await crm.addNote(out.recordId, { body: 'An ordinary note everyone reads.' }, { user: { id: admin.id } });
+
     const boardLink = `a[href="/admin/board/applications/${app.id}"]`;
     const forViewer = parse((await page(viewer, `/admin/inquiries/contacts/${out.recordId}`).expect(200)).text);
-    assert.match(forViewer.querySelector('.inq-history').text, /University board: Board link problem/, 'the viewer still sees the application');
+    const viewerText = forViewer.querySelector('.inq-history').text;
+    assert.match(viewerText, /An ordinary note everyone reads/);
+    assert.doesNotMatch(viewerText, /University board|Board link problem|Secret Team|declined|application #|submission #/, 'no board line for a viewer');
     assert.equal(forViewer.querySelectorAll(boardLink).length, 0, 'no link a viewer would get 403 from');
     await page(viewer, `/admin/board/applications/${app.id}`).expect(403);
     for (const who of [admin, editor]) {
       const doc = parse((await page(who, `/admin/inquiries/contacts/${out.recordId}`).expect(200)).text);
       assert.equal(doc.querySelectorAll(boardLink).length, 1, 'board.view opens the application');
+      const text = doc.querySelector('.inq-history').text;
+      assert.match(text, /declined the application from “Secret Team”/);
+      assert.match(text, /\(application #\d+\)\./);
+      assert.match(text, /\(submission #\d+\)\./);
     }
+  });
+
+  // FA-14: the tab count follows the sidebar badge: only people who can answer see it,
+  // in the sidebar's words.
+  test('the Messages tab count is for people who can answer, in the sidebar’s words', async () => {
+    await crm.receiveInquiry(inquiry());
+    const forEditor = await page(editor, '/admin/inquiries').expect(200);
+    assert.match(forEditor.text, /href="\/admin\/inquiries" aria-current="page">Messages<span class="tabs__count" aria-hidden="true">\d+<\/span><span class="visually-hidden">, \d+ new<\/span>/);
+    const forViewer = await page(viewer, '/admin/inquiries').expect(200);
+    assert.doesNotMatch(forViewer.text, /class="tabs__count"/, 'viewers see no counts, as in the sidebar');
   });
 
   test('field accounts cannot open Inquiries', async () => {

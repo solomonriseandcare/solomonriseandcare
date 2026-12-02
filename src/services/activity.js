@@ -35,6 +35,7 @@ import logger from '../logger.js';
 import { startOfDayIn } from './holidays.js';
 import { getSetting } from './settings.js';
 import { entryDetail } from './activity-detail.js';
+import * as websiteUndoService from './website-undo.js';
 import {
   ACTIVITY_GROUPS,
   ROUTINE_ACTIONS,
@@ -57,6 +58,7 @@ import {
   tableForType,
   typesMatching,
 } from './activity-labels.js';
+import { dateTimeFormat } from '../admin/format.js';
 
 export const ACTIVITY_PAGE_SIZE = 50;
 
@@ -73,19 +75,19 @@ export const COVERAGE = Object.freeze({
     'Team changes: invites, roles, disabling accounts, signing out devices, names, emails and phones',
     'Password changes and moving the sign-in code app',
     'Field app help replies, and whether a message is answered',
-    'Publishing, approving and sending back website text, images, lists, documents, photos and files',
-    'Map pins, stories, business profiles and the numbers we count',
-    'Projects, check-in plans, templates, skipped check-ins and project tags',
-    'Decisions on field entries (approve, send back, reject, withdraw, corrections)',
+    'Publishing and undoing website text, images, lists and documents, and changes to automatic emails',
+    'Projects, project tags, indicators, stories and business profiles',
+    'Decisions on field entries and their photos (approve, send back, reject, withdraw, corrections)',
     'Consent records, linked photos and withdrawals',
-    'CRM records, contacts, status and owner changes, email replies sent and spreadsheet downloads',
+    'Contacts in Inquiries: changes, status, merges, email replies sent and spreadsheet downloads',
     'University board problems, scoring, decisions, milestones, progress reports and releases',
     'Settings changes',
-    'Every change made on the Data screen',
+    'Every change made in Data → Tables',
+    'From before the redesign: map pins, check-in plans and their templates',
   ]),
   notRecorded: Object.freeze([
     { what: 'Drafts saved before they are published', where: 'Each text’s “See earlier versions” in Website' },
-    { what: 'New CRM notes, and calls or meetings as they are logged (later edits to a note are recorded)', where: 'The contact’s timeline in Inquiries' },
+    { what: 'New notes on a contact, and calls or meetings as they are logged (later edits to a note are recorded)', where: 'The contact’s history in Inquiries → Contacts' },
     { what: 'New inquiries sent from the website', where: 'Inquiries → Messages' },
     { what: 'Field entries as they arrive from phones (decisions on them are recorded)', where: 'Projects → To review' },
     { what: 'Emails the system sends', where: 'Data → Tables → Emails sent (kept 180 days)' },
@@ -139,7 +141,7 @@ export function timeFormatters(timeZone) {
     second: '2-digit',
     timeZoneName: 'short',
   });
-  const short = new Intl.DateTimeFormat('en-US', { timeZone, dateStyle: 'medium', timeStyle: 'short' });
+  const short = dateTimeFormat(timeZone);
   const day = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', dateStyle: 'medium' });
   return {
     timeZone,
@@ -518,7 +520,33 @@ export function initialsOf(text) {
   return (words.length === 1 ? words[0].slice(0, 2) : `${words[0][0]}${words.at(-1)[0]}`).toUpperCase();
 }
 
-/** One page of list rows, newest first, in plain words (never before, after or ip_hash). */
+/**
+ * An automatic email's words are website text blocks published like any other
+ * (content.publish), but staff change them in Inquiries → Automatic emails, so Activity
+ * names them so (R-5). Only the words change: the action, its Website chip filter and
+ * Undo stay as they are.
+ */
+const EMAIL_WORDING_LABELS = Object.freeze({
+  'content.publish': 'Changed an automatic email’s wording',
+  'content.restore': 'Restored earlier wording of an automatic email',
+  'content.undo': 'Undid a change to an automatic email’s wording',
+});
+const EMAIL_WORDING_AREA = Object.freeze({ key: 'crm', label: 'Inquiries' });
+
+/** Which of these rows' website text blocks are an automatic email's words. */
+async function emailBlockIds(rows) {
+  const ids = [
+    ...new Set(rows.filter((r) => EMAIL_WORDING_LABELS[r.action] && kindForType(r.entity_type) === 'content_block' && /^\d{1,15}$/.test(String(r.entity_id ?? ''))).map((r) => Number(r.entity_id))),
+  ];
+  if (!ids.length) return new Set();
+  const found = await db('content_blocks').whereIn('id', ids).whereLike('key', 'emails.%').pluck('id');
+  return new Set(found.map(String));
+}
+
+/** The name a change recorded for its item (label, name or title, after then before). */
+const STORED_NAME_SQL = `nullif(btrim(coalesce(a.after->>'label', a.before->>'label', a.after->>'name', a.before->>'name', a.after->>'title', a.before->>'title')), '') as stored_name`;
+
+/** One page of list rows, newest first, in plain words (never before, after or ip_hash beyond the item's name). */
 async function listRows(qb, limit, offset) {
   const rows = await qb
     .leftJoin('users as u', 'u.id', 'a.actor_user_id')
@@ -540,10 +568,14 @@ async function listRows(qb, limit, offset) {
       'u.display_name as actor_name',
       'u.email as actor_email',
       'u.status as actor_status',
+      // Only the item's own name from the snapshot, never the rest of it (FA-8): "Changed
+      // a project tag: Clean water", not "… Project tag 5", even after it was deleted.
+      db.raw(STORED_NAME_SQL),
     );
-  const titles = await itemTitles(rows);
+  const [titles, emailBlocks] = await Promise.all([itemTitles(rows), emailBlockIds(rows)]);
   return rows.map((r) => {
-    const what = actionLabel(r.action);
+    const emailWording = emailBlocks.has(String(r.entity_id)) ? EMAIL_WORDING_LABELS[r.action] : null;
+    const what = emailWording ? { label: emailWording, known: true, area: EMAIL_WORDING_AREA } : actionLabel(r.action);
     const actor = actorOf(r);
     const title = titles.get(`${kindForType(r.entity_type) ?? r.entity_type}\u0000${r.entity_id}`) ?? null;
     const group = groupOfAction(r.action);
@@ -552,13 +584,14 @@ async function listRows(qb, limit, offset) {
       at: r.at,
       actor,
       initials: actor.userId ? initialsOf(actor.text) : actor.text.slice(0, 1).toUpperCase() || '?',
-      groupLabel: group?.label ?? what.area?.label ?? null,
+      groupLabel: emailWording ? EMAIL_WORDING_AREA.label : (group?.label ?? what.area?.label ?? null),
       action: r.action,
       what: what.label,
       known: what.known,
       item: itemText(r.entity_type, r.entity_id),
-      // The item's own name where one query per kind can read it ("About · Our mission").
-      title,
+      // The item's own name where one query per kind can read it ("About · Our mission"),
+      // else the name the change itself recorded; the id only when there is neither.
+      title: title ?? (r.stored_name ? clip(r.stored_name, 80) : null),
       itemHref: directItemHref(r.entity_type, r.entity_id),
       historyHref: itemHistoryHref(r.entity_type, r.entity_id),
       reason: r.reason ? clip(r.reason, REASON_CLIP_AT) : null,
@@ -960,7 +993,8 @@ export async function getActivityEntry(id, { timeZone, user } = {}) {
   if (scope === 'website' && groupOfAction(row.action)?.key !== 'website') return null;
   const tz = timeZone ?? (await staffTimeZone());
   const fmt = timeFormatters(tz);
-  const what = actionLabel(row.action);
+  const emailWording = (await emailBlockIds([row])).size ? EMAIL_WORDING_LABELS[row.action] : null;
+  const what = emailWording ? { label: emailWording, known: true, area: EMAIL_WORDING_AREA } : actionLabel(row.action);
   const actor = actorOf(row);
   const [detail, undo] = await Promise.all([entryDetail(row).catch((err) => (logger.warn({ err, auditId: row.id }, 'activity detail not read'), null)), undoStateFor(row, user)]);
   // The contact a reply went to opens where Inquiries keeps contacts (its own address).
@@ -983,7 +1017,7 @@ export async function getActivityEntry(id, { timeZone, user } = {}) {
     what: what.label,
     known: what.known,
     area: what.area,
-    item: await describeItem(row.entity_type, row.entity_id),
+    item: await describeItem(row.entity_type, row.entity_id).then((item) => (item && emailWording ? { ...item, screenLabel: 'Inquiries → Automatic emails' } : item)),
     reason: row.reason,
     requestId: row.request_id,
     changes: changeRows(row, fmt, await peopleIn(row)),
@@ -995,24 +1029,17 @@ export async function getActivityEntry(id, { timeZone, user } = {}) {
 
 /**
  * The website editor's undo service (src/services/website-undo.js, MASTER_PLAN §3.18),
- * loaded when it is there: until the Website editor lands in a tree, Activity says Undo
- * is not available yet and every other part of the page works.
+ * imported statically: a broken import fails at boot instead of quietly turning Undo off.
+ * Tests may stand in a fake with setWebsiteUndoForTests.
  */
-let undoModule;
+let undoModule = websiteUndoService;
 export async function websiteUndo() {
-  if (undoModule !== undefined) return undoModule;
-  try {
-    undoModule = await import('./website-undo.js');
-  } catch (err) {
-    if (err?.code !== 'ERR_MODULE_NOT_FOUND') logger.warn({ err }, 'website undo service not loaded');
-    undoModule = null;
-  }
   return undoModule;
 }
 
-/** For tests: pretend the undo service is (or is not) there. */
+/** For tests: use a stand-in undo service (undefined puts the real one back). */
 export function setWebsiteUndoForTests(mod) {
-  undoModule = mod === undefined ? undefined : mod;
+  undoModule = mod === undefined ? websiteUndoService : mod;
 }
 
 /**
@@ -1023,7 +1050,7 @@ export function setWebsiteUndoForTests(mod) {
 export async function undoStateFor(row, user) {
   if (groupOfAction(row.action)?.key !== 'website') return null;
   const mod = await websiteUndo();
-  if (!mod?.undoInfo) return { possible: false, reason: 'Undo comes with the new Website editor. Until then, change it back in Website.' };
+  if (!mod?.undoInfo) return { possible: false, reason: 'Undo is not available for this change right now. Change it back in Website.' };
   let info;
   try {
     info = await mod.undoInfo(row);

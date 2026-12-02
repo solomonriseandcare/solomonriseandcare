@@ -12,7 +12,6 @@
 // interim to a final address edits only its own module.
 
 import { can, ROLE_LABELS, ROLE_ORDER } from '../middleware/roles.js';
-import { requireCan, requireAnyCan } from '../middleware/auth.js';
 import * as dashboard from './nav/dashboard.js';
 import * as inquiries from './nav/inquiries.js';
 import * as projects from './nav/projects.js';
@@ -40,7 +39,6 @@ import * as guide from './nav/guide.js';
  * @property {BadgeKey[]} [badges]   summed into the sidebar badge
  * @property {string|null} guide     heading id in docs/ADMIN_GUIDE.md
  * @property {NavTab[]} [tabs]
- * @property {{soon: string}} [placeholder] answered by routes/admin/placeholders.js
  */
 
 const MODULES = [dashboard, inquiries, projects, website, board, team, activity, data, spending, settings, guide];
@@ -236,10 +234,4 @@ export function applyBadges(shell, counts) {
       }
     : null;
   return { ...shell, items, area, attention: items.some((i) => i.badge) };
-}
-
-/** The guard for an area: any one of its capabilities. */
-export function requireNavItem(key) {
-  const caps = navItem(key).capabilities;
-  return caps.length === 1 ? requireCan(caps[0]) : requireAnyCan(...caps);
 }

@@ -1,8 +1,18 @@
 // Small view helpers shared by admin screens (admin-shell.md §7.5): dates in the staff
-// time zone, money, numbers and week-on-week changes in plain words. Plus recentRank,
-// moved here from src/admin/attention.js (removed with Needs review).
+// time zone on one 12-hour clock, money, numbers and week-on-week changes in plain
+// words. Plus recentRank (the order of projects by their latest change).
 
 import db from '../db.js';
+
+/**
+ * The admin's one clock (FA-9, DESIGN_SPEC 4.18): 12-hour, en-US. 'Dec 2, 2026, 8:07 PM'
+ * for a date and time; services and routes build theirs here rather than each its own.
+ * @param {string} timeZone
+ */
+export const dateTimeFormat = (timeZone) => new Intl.DateTimeFormat('en-US', { timeZone, dateStyle: 'medium', timeStyle: 'short' });
+
+/** A time of day on the same clock: '8:07 PM'. */
+export const clockFormat = (timeZone) => new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' });
 
 /** 'one photo' / '3 photos'. */
 export function plural(n, one, many = `${one}s`) {
@@ -23,26 +33,26 @@ export function adminFormat({ tz = 'Pacific/Guadalcanal', now = new Date() } = {
   const yesterday = partsIn(tz, new Date(now.getTime() - 86400000));
   const short = new Intl.DateTimeFormat('en-US', { timeZone: tz, month: 'short', day: 'numeric' });
   const long = new Intl.DateTimeFormat('en-US', { timeZone: tz, month: 'short', day: 'numeric', year: 'numeric' });
-  const time = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false });
-  const dayFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' });
+  const time = clockFormat(tz);
+  const dayFmt = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' });
   const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const num = new Intl.NumberFormat('en-US');
   return {
-    /** 'Today 14:02' | 'Yesterday' | 'Nov 29' | 'Nov 29, 2025' */
+    /** 'Today, 2:02 PM' | 'Yesterday' | 'Nov 29' | 'Nov 29, 2025' */
     when(date) {
       if (!date) return '';
       const d = date instanceof Date ? date : new Date(date);
       if (Number.isNaN(d.getTime())) return '';
       const day = partsIn(tz, d);
-      if (day === today) return `Today ${time.format(d)}`;
+      if (day === today) return `Today, ${time.format(d)}`;
       if (day === yesterday) return 'Yesterday';
       return day.slice(0, 4) === today.slice(0, 4) ? short.format(d) : long.format(d);
     },
-    /** 'YYYY-MM-DD' → 'Mon 30 Nov' */
+    /** 'YYYY-MM-DD' → 'Mon, Nov 30' */
     day(iso) {
       if (!iso) return '';
       const d = new Date(`${String(iso).slice(0, 10)}T00:00:00Z`);
-      return Number.isNaN(d.getTime()) ? String(iso) : dayFmt.format(d).replace(',', '');
+      return Number.isNaN(d.getTime()) ? String(iso) : dayFmt.format(d);
     },
     /** 'YYYY-MM-DD' → 'Nov 28' */
     date(iso) {
@@ -65,8 +75,7 @@ export function adminFormat({ tz = 'Pacific/Guadalcanal', now = new Date() } = {
 
 /**
  * Active projects in order of their latest change: a project counts as updated when its
- * own record changes or one of its field entries does. (Was src/admin/attention.js;
- * same signature.)
+ * own record changes or one of its field entries does.
  * @returns {Promise<Map<number, number>>} project id → its rank (0 = most recent)
  */
 export async function recentRank() {

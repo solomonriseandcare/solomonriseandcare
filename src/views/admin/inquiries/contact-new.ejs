@@ -4,7 +4,7 @@
 %><% const v = values; const e = errors; %>
 <%- include('_header', { tabs }) %>
 <section class="card inq-form-card" aria-labelledby="new-contact-title">
-  <p><a class="back-link" href="/admin/inquiries/contacts">← Contacts</a></p>
+  <p class="inq-back"><a class="page-header__back" href="/admin/inquiries/contacts"><svg class="page-header__back-icon" aria-hidden="true" focusable="false"><use href="#i-back"></use></svg>Contacts</a></p>
   <h2 id="new-contact-title">Add a contact</h2>
   <p class="muted">For someone SRCA heard from outside the website forms. When they write in from this email address later, their message joins this contact.</p>
   <form method="post" action="/admin/inquiries/contacts" novalidate>

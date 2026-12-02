@@ -18,7 +18,6 @@
 // 15 minutes (§15).
 
 import { Router } from 'express';
-import { pageHeaderLocals } from '../../admin/page-header-local.js';
 import { z } from 'zod';
 import db from '../../db.js';
 import { requireCan, requireRecentMfa } from '../../middleware/auth.js';
@@ -41,9 +40,9 @@ import {
   updateUserDetails,
   withdrawInvite,
 } from '../../services/users.js';
+import { dateTimeFormat } from '../../admin/format.js';
 
 const router = Router();
-router.use(pageHeaderLocals);
 const canManage = requireCan('team.manage');
 const recentMfa = requireRecentMfa(15);
 
@@ -70,7 +69,7 @@ async function inviteFor(user) {
 /** Dates in the staff time zone (§9.13). */
 async function formatter() {
   const timeZone = await getSetting('staff_time_zone');
-  const dateTime = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone });
+  const dateTime = dateTimeFormat(timeZone);
   const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone });
   return { dateTime: (d) => (d ? dateTime.format(d) : null), date: (d) => (d ? date.format(d) : null) };
 }
@@ -208,8 +207,11 @@ const ACTIONS = {
       return ended ? `The invite for ${u.email} was withdrawn. Its link no longer works.` : `The invite for ${u.email} had already stopped working.`;
     },
   },
+  // Deactivate and Reactivate change who can sign in, so they ask for a sign-in code
+  // from the last 15 minutes, as the same change in Data → Tables → Staff accounts does
+  // (finding BB-5). Sign out and withdraw only take access away, so they don't.
   disable: {
-    mfa: false,
+    mfa: true,
     applies: (u) => u.status === 'active',
     confirm: (u) => ({
       title: 'Deactivate',
@@ -230,7 +232,7 @@ const ACTIONS = {
     },
   },
   enable: {
-    mfa: false,
+    mfa: true,
     applies: (u) => u.status === 'disabled',
     confirm: (u) => ({
       title: 'Reactivate',

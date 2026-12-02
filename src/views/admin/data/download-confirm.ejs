@@ -3,10 +3,10 @@
   so this area does not depend on Team's view). It works without scripts and is where
   the MFA re-check returns to. A download leaves the person on this page, so the way
   back is named for where it goes. Locals: heading, lines[], action, button,
-  cancelHref, cancelLabel.
+  cancelHref, cancelLabel, backLabel? (the header's back link, default "Data").
 %>
 <section class="confirm-page" aria-labelledby="confirm-heading">
-  <h1 id="confirm-heading" class="page-header__title"><%= heading %></h1>
+  <%- include('../../partials/admin/page-header', { title: heading, titleId: 'confirm-heading', tabs: false, back: { href: cancelHref, label: locals.backLabel ?? locals.adminShell?.area?.label ?? 'Back' } }) %>
   <% for (const line of lines) { %>
   <p><%= line %></p>
   <% } %>

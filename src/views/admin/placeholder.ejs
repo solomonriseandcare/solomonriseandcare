@@ -1,9 +1,0 @@
-<%#
-  Stand-in for a sidebar area whose screens arrive in a later phase. Rendered by
-  src/routes/admin/placeholders.js behind the area's real permission check.
-%>
-<%- include('../partials/admin/page-header', { title: area.label, tabs: false, actions: [], lede: null, back: null, meta: null }) %>
-<%- include('../partials/admin/empty', {
-      emptyTitle: 'This part of the admin arrives in a later build phase.',
-      emptyText: area.soon ? `When it is ready, you will be able to: ${area.soon.charAt(0).toLowerCase()}${area.soon.slice(1)}` : null,
-      emptyAction: { href: '/admin', label: 'Back to the Dashboard' } }) %>

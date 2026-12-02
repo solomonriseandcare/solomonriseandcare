@@ -16,7 +16,7 @@
     <button class="button" type="submit">Search</button>
     <% if (list.q) { %><a class="button button--link" href="/admin/inquiries/contacts">Clear</a><% } %>
   </form>
-  <% if (perms.canEdit) { %><a class="button" href="/admin/inquiries/contacts/new">+ Add a contact</a><% } %>
+  <% if (perms.canEdit) { %><a class="button" href="/admin/inquiries/contacts/new"><svg class="button__icon" aria-hidden="true" focusable="false"><use href="#i-plus"></use></svg>Add a contact</a><% } %>
 </div>
 
 <div class="inq-contacts<%= contact || merge ? ' inq-contacts--open' : '' %>">
@@ -67,13 +67,13 @@
     <% } %>
   </div>
   <aside class="inq-panel" id="contact-detail" aria-label="<%= contact ? contact.name : merge ? 'Merge two contacts' : 'Contact' %>">
-    <% if (merge || contact) { %><p class="inq-back"><a class="back-link" href="/admin/inquiries/contacts<%= query %>">← All contacts</a></p><% } %>
+    <% if (merge || contact) { %><p class="inq-back"><a class="page-header__back" href="/admin/inquiries/contacts<%= query %>"><svg class="page-header__back-icon" aria-hidden="true" focusable="false"><use href="#i-back"></use></svg>All contacts</a></p><% } %>
     <% if (merge) { %>
       <%- include('_merge', { merge, errors, values }) %>
     <% } else if (contact) { %>
       <%- include('_contact', { c: contact, form, errors, values, kinds, statuses, perms, fmt, query }) %>
     <% } else { %>
-      <p class="muted">Choose a contact to see everything they've sent and every reply.</p>
+      <p class="muted detail-panel__empty">Choose a contact to see everything they've sent and every reply.</p>
     <% } %>
   </aside>
 </div>

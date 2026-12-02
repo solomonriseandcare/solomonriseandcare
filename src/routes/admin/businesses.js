@@ -35,6 +35,7 @@ import {
   discardBusinessDraft,
   restoreBusinessVersion,
 } from '../../services/businesses.js';
+import { dateTimeFormat } from '../../admin/format.js';
 
 const router = Router();
 const canView = requireCan('projects.view');
@@ -58,7 +59,7 @@ export async function projectSectionLocals(req, projectId) {
 /** A date-time in the staff time zone, as the version lists show it. */
 export async function staffDateFormatter() {
   const staffTz = await getSetting('staff_time_zone');
-  const fmt = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: staffTz });
+  const fmt = dateTimeFormat(staffTz);
   const day = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
   return {
     when: (d) => (d ? fmt.format(d) : ''),

@@ -119,6 +119,23 @@ test('a form reaches Inquiries with its emails; staff answer, edit the contact a
       await expect(detail).toContainText('Individual donor');
       await expect(detail).toContainText(visitor.email);
       await expect(detail).toContainText(visitor.message);
+
+      // F-01: the details list is one column of label/value rows; every value has width
+      // and nothing pushes the page sideways (at 1280 and at 1024).
+      await detail.locator('.inq-details > summary', { hasText: 'Details from the form' }).click();
+      const kv = detail.locator('.inq-details dl.inq-kv').first();
+      await expect(kv).toBeVisible();
+      for (const width of [1280, 1024]) {
+        await a.setViewportSize({ width, height: 800 });
+        const fit = await a.evaluate(() => ({
+          scroll: document.documentElement.scrollWidth,
+          inner: window.innerWidth,
+          narrowest: Math.min(...[...document.querySelectorAll('#inq-detail .inq-kv dd')].map((dd) => dd.getBoundingClientRect().width)),
+        }));
+        expect(fit.scroll, `no sideways scroll at ${width}`).toBeLessThanOrEqual(fit.inner);
+        expect(fit.narrowest, `every value has room at ${width}`).toBeGreaterThan(40);
+      }
+      await a.setViewportSize({ width: 1280, height: 720 });
     });
 
     await test.step('the seeded overdue example is Late; "Answered another way" clears it', async () => {
@@ -129,11 +146,11 @@ test('a form reaches Inquiries with its emails; staff answer, edit the contact a
       );
       expect(late, 'the demo seed has an inquiry waiting too long').toBeTruthy();
       await a.goto(`/admin/inquiries/messages/${late.id}`);
-      await expect(a.locator('#inq-detail .inq-pill--late')).toHaveText('Late');
+      await expect(a.locator('#inq-detail .badge--bad')).toHaveText('Late');
       await a.locator('#answered summary').click();
       await a.locator('#answered-body').fill('Phoned them back about their question.');
       await submit(a, a.locator('#answered button[type="submit"]'), (url) => url.pathname === `/admin/inquiries/messages/${late.id}`, 'Answered another way');
-      await expect(a.locator('#inq-detail .inq-pill--late')).toHaveCount(0);
+      await expect(a.locator('#inq-detail .badge--bad')).toHaveCount(0);
       await expect(a.locator('#inq-detail')).toContainText('Replied');
     });
 

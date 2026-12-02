@@ -464,6 +464,16 @@ describe('who may use it (§4)', () => {
     // Reading is not a change, and other tables don't ask.
     await get(stale, '/api/admin/data/user_roles').expect(200);
     await api(stale, 'post', '/api/admin/data/provinces').send({ name: 'Stale but fine' }).expect(201);
+    // BB-5: Settings hold require_mfa_for_field, so a stale session can't turn it off.
+    assert.equal(TABLES_BY_NAME.get('settings').sensitive, true);
+    const before = (await db('settings').where({ key: 'require_mfa_for_field' }).first('value'))?.value;
+    const off = await api(stale, 'patch', '/api/admin/data/settings/require_mfa_for_field').send({ value: false });
+    assert.equal(off.status, 403);
+    assert.equal(off.body.error.code, 'mfa_required');
+    const edit = await get(stale, '/admin/data/settings/require_mfa_for_field/edit');
+    assert.equal(edit.status, 303);
+    assert.match(edit.headers.location, /^\/mfa\?next=/);
+    assert.deepEqual((await db('settings').where({ key: 'require_mfa_for_field' }).first('value'))?.value, before, 'unchanged');
   });
 });
 
@@ -722,7 +732,7 @@ describe('the write rules', () => {
     refused(del, 'inquiry delete');
     assert.match(del.body.error.message, /suspected spam is never deleted/);
     const confirm = await get(admin, `/admin/data/inquiries/${fx.inquiry}/delete`).expect(200);
-    assert.match(decode(confirm.text), /mark it as spam on the CRM/);
+    assert.match(decode(confirm.text), /mark it as spam in Inquiries → Messages/);
     assert.doesNotMatch(confirm.text, /button--danger">Delete</);
     assert.ok(await db('inquiries').where({ id: fx.inquiry, is_spam: true }).first('id'), 'still there, still spam');
   });
@@ -1218,7 +1228,7 @@ describe('the screens, without JavaScript', () => {
     const page = await get(admin, `/admin/data/audit_log/${fx.audit}/edit`).expect(200);
     assert.match(decode(page.text), /can only be added to, never changed/);
     const blobs = await get(admin, '/admin/data/media_blobs').expect(200);
-    assert.match(decode(blobs.text), /managed in Photos &amp; files|managed in Photos & files/);
+    assert.match(decode(blobs.text), /added and replaced where they are used/);
   });
 
   test('every “usually changed on” link opens its screen, and an activity row opens its own entry', async () => {

@@ -23,7 +23,9 @@
 //
 // Every write is audited (§15) in the same transaction as the change. Emails go out
 // after the commit, so nobody is sent a link to a decision that was rolled back, and a
-// failed send never undoes the decision (sendEmail never throws; email_log keeps it).
+// failed send never undoes the decision: emailTeam never throws (a lead contact with no
+// address, or sendEmail refusing its input, is a 'failed' result), and email_log keeps
+// what was sent.
 
 import { z } from 'zod';
 import config from '../config.js';
@@ -655,7 +657,7 @@ export async function weightedScoresFor(applicationIds) {
 
 /**
  * The one rule for "waiting for you" (the list's filter, the waiting count above it and
- * the Needs review section): an application nobody has decided yet, and
+ * the Dashboard's card): an application nobody has decided yet, and
  *   - for an admin, every one of them, because each needs their decision;
  *   - for an editor, the ones they have neither submitted a review for nor declared a
  *     conflict on, so the list empties as they do their part.
@@ -675,8 +677,8 @@ export function waitingCondition(user) {
 }
 
 /**
- * The waiting count at the top of University board → Applications (admin Home's card,
- * §9.2, until DECISIONS §62): applications waiting for this person. Example applications drop
+ * The waiting count at the top of University board → Applications (and the Dashboard's
+ * card): applications waiting for this person. Example applications drop
  * out of the count once example data is hidden (§2.3, the staff-side rule in
  * docs/CONVENTIONS.md); the list still shows them, and `examplesLeftOut` says how many.
  * Admins also get the progress reports waiting for their review.
@@ -838,31 +840,6 @@ export async function listApplications(filters = {}, { user } = {}) {
     page,
     pageCount,
   };
-}
-
-/**
- * A CRM record's university applications, newest first, for its record page: the board
- * links each application to its CRM record, and this is the link back (§9.10 "creates
- * or matches a CRM record"). The route shows it only to people with board.view.
- * @param {number} recordId
- */
-export async function applicationsForRecord(recordId) {
-  const rows = await db('applications as a')
-    .join('open_problems as p', 'p.id', 'a.problem_id')
-    .join('crm_contacts as c', 'c.id', 'a.contact_id')
-    .where('a.record_id', recordId)
-    .orderBy([{ column: 'a.submitted_at', order: 'desc' }, { column: 'a.id', order: 'desc' }])
-    .select('a.id', 'a.team_name', 'a.status', 'a.submitted_at', 'a.is_example', 'p.title as problem_title', 'c.name as contact_name');
-  return rows.map((r) => ({
-    id: r.id,
-    teamName: r.team_name,
-    problemTitle: r.problem_title,
-    contactName: r.contact_name,
-    status: r.status,
-    statusLabel: APPLICATION_STATUS_LABELS[r.status] ?? r.status,
-    submittedAt: r.submitted_at,
-    isExample: r.is_example,
-  }));
 }
 
 const NO_APPLICATION = 'That application was not found.';
@@ -1252,7 +1229,7 @@ function emailWord(helpers, { key, fallback }) {
  * comments are read on the private page, not in the inbox.
  * @param {number} applicationId
  * @param {Array<{templateKey: string, data: object|((helpers) => object), related: {type: string, id: number}}>} messages
- * @returns {Promise<Array<{status: 'logged'|'sent'|'failed', error?: string}>>}
+ * @returns {Promise<Array<{status: 'logged'|'sent'|'failed'|'capped', error?: string}>>}
  */
 async function emailTeam(applicationId, messages) {
   let prepared;
@@ -1284,13 +1261,29 @@ async function emailTeam(applicationId, messages) {
     log.error({ error: { message: String(err?.message ?? '').slice(0, 200), code: err?.code }, applicationId }, 'board: could not prepare the email to the team');
     return messages.map(() => ({ status: 'failed', error: 'The email could not be prepared.' }));
   }
+  // A lead contact whose address was removed in Contacts has none: say so for each
+  // message rather than let sendEmail's input check throw after the commit (FA-5).
+  if (!prepared.to) {
+    log.warn({ applicationId }, 'board: the team has no email address on file');
+    return messages.map(() => ({ status: 'failed', error: NO_TEAM_ADDRESS }));
+  }
   const results = [];
   for (const m of messages) {
-    const words = typeof m.data === 'function' ? m.data(prepared.helpers) : m.data;
-    results.push(await sendEmail({ to: prepared.to, templateKey: m.templateKey, data: { ...prepared.base, ...words }, related: m.related }));
+    try {
+      const words = typeof m.data === 'function' ? m.data(prepared.helpers) : m.data;
+      results.push(await sendEmail({ to: prepared.to, templateKey: m.templateKey, data: { ...prepared.base, ...words }, related: m.related }));
+    } catch (err) {
+      // The decision or report is already saved: a send can never undo it or abort the
+      // daily job's loop over the other teams.
+      log.error({ error: { message: String(err?.message ?? '').slice(0, 200), code: err?.code }, applicationId }, 'board: could not send the email to the team');
+      results.push({ status: 'failed', error: 'The email could not be sent.' });
+    }
   }
   return results;
 }
+
+/** The emailTeam result's words when the lead contact has no address (FA-5). */
+export const NO_TEAM_ADDRESS = 'The team has no email address on file.';
 
 // ---------------------------------------------------------------------------------
 // Decisions (admin)
@@ -1651,7 +1644,7 @@ export async function markReportsDue({ milestoneIds = null } = {}) {
         related: { type: 'milestone', id: m.id },
       })),
     );
-    emailed += results.filter((r) => r.status !== 'failed').length;
+    emailed += results.filter((r) => r.status === 'sent' || r.status === 'logged').length;
   }
   return { moved: moved.length, emailed };
 }

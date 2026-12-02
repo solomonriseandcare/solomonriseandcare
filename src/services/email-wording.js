@@ -64,18 +64,6 @@ export const EXTRA_DEFAULT = Object.freeze({ title: 'More words in this email', 
 export const blockAnchor = (key) => `block-${key.replaceAll('.', '-')}`;
 
 /**
- * The screen that edits an email's words, for links from elsewhere (Activity, the
- * website editor), or null for a key that is not an email's.
- * @param {string} blockKey
- */
-export function emailScreenFor(blockKey) {
-  const m = /^emails\.([a-z_]+)\.[a-z_]+$/.exec(String(blockKey ?? ''));
-  const tpl = m && emailTemplateFor(m[1]);
-  if (!tpl || !emailKeys(tpl).includes(blockKey)) return null;
-  return `/admin/inquiries/emails/${tpl.key}#${blockAnchor(blockKey)}`;
-}
-
-/**
  * The blocks behind an email, as the page editor reads them. A declared key missing from
  * the table (code deployed, CMS not yet synced) triggers the boot-time sync once.
  * @param {string[]} keys

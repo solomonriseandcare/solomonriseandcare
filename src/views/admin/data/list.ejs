@@ -11,14 +11,13 @@
   const addLabel = `Add ${/^[aeiou]/i.test(t.one) ? 'an' : 'a'} ${t.one}`;
   const ariaSort = (c) => (list.sort === c.name ? (list.dir === 'asc' ? 'ascending' : 'descending') : null);
 %>
-<p><a href="/admin/data/tables">← All tables</a></p>
-<header class="page-header" data-page-header>
-  <div class="page-header__row">
-    <h1 class="page-header__title"><%= t.label %></h1>
-    <div class="page-header__actions"><% if (canAdd) { %><a class="button button--primary" href="/admin/data/<%= t.name %>/new"><%= addLabel %></a><% } %><a class="page-header__help" href="/admin/guide#<%= locals.adminShell?.area?.guide ?? 'data-charts-and-downloads' %>"><svg class="page-header__help-icon" aria-hidden="true" focusable="false"><use href="#i-help"></use></svg>Help with this screen</a></div>
-  </div>
-  <p class="page-header__lede"><%= t.about %></p>
-</header>
+<%- include('../../partials/admin/page-header', {
+  title: t.label,
+  tabs: false,
+  back: { href: '/admin/data/tables', label: 'All tables' },
+  lede: t.about,
+  actions: canAdd ? [{ label: addLabel, href: `/admin/data/${t.name}/new`, kind: 'primary', icon: 'plus' }] : [],
+}) %>
 
 <% if (t.mainScreen) { %>
 <p class="notice">Usually changed on <a href="<%= t.mainScreen.href %>"><%= t.mainScreen.label %></a>, which explains each choice.</p>
@@ -36,7 +35,7 @@
     <input class="control" id="data-q" name="q" type="search" maxlength="100" value="<%= list.q %>" aria-describedby="data-q-help">
   </div>
   <p class="button-row">
-    <button type="submit" class="button button--primary">Search</button>
+    <button type="submit" class="button">Search</button>
     <% if (filtered) { %><a class="button" href="<%= clearHref %>">Show all</a><% } %>
   </p>
 </form>

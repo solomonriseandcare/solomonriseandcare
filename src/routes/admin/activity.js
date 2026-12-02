@@ -18,7 +18,6 @@
 // and the words in activity-labels.js.
 
 import { Router } from 'express';
-import { pageHeaderLocals } from '../../admin/page-header-local.js';
 import { requireAnyCan } from '../../middleware/auth.js';
 import { HttpError } from '../../middleware/errors.js';
 import { can } from '../../middleware/roles.js';
@@ -45,7 +44,6 @@ import {
 } from '../../services/activity.js';
 
 const router = Router();
-router.use(pageHeaderLocals);
 const canView = requireAnyCan('audit.view', 'activity.website');
 
 function render(res, view, locals) {

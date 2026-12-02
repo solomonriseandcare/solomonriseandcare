@@ -377,8 +377,9 @@ describe('(c) each filter narrows the list', () => {
     // An action with no label can still be asked for by its stored name.
     assert.deepEqual(await mineOn('?what=legacy.thing_done'), [ids.unknown]);
     const res = await people.admin.get('/admin/activity?what=area:crm').expect(200);
-    assert.match(res.text, /<option value="area:crm" selected>Anything in CRM<\/option>/);
-    assert.match(res.text, /Showing activity in CRM\./);
+    // Named as the sidebar names it (LC-9); the address keeps its old key.
+    assert.match(res.text, /<option value="area:crm" selected>Anything in Inquiries<\/option>/);
+    assert.match(res.text, /Showing activity in Inquiries\./);
   });
 
   test('item: a kind, and a kind with its number (main-screen and Data-screen changes alike)', async () => {
@@ -563,7 +564,7 @@ describe('(f) one entry, in plain words', () => {
     assert.match(res.text, /[A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2}:\d{2} [AP]M [A-Z]{3}/);
     assert.match(res.text, new RegExp(`<a href="/admin/team\\?person=${people.actor.id}#person">Gone Person</a>\\s*<span class="field__help">\\(account disabled\\)</span>`));
     assert.match(res.text, new RegExp(`href="/admin/activity\\?who=${people.actor.id}">Everything recorded for this person`));
-    assert.match(res.text, /\(CRM\)/);
+    assert.match(res.text, /\(Inquiries\)/);
     assert.match(res.text, new RegExp(`<a href="${crmHref(ids.record)}">${CRM_KIND}: Example Org for activity</a>`));
     assert.match(res.text, new RegExp(`href="/admin/data/crm_records/${ids.record}">Open its row on the Data screen`));
     assert.match(res.text, new RegExp(`href="/admin/activity\\?entityType=crm_record&amp;entityId=${ids.record}">Everything recorded for this item`));
@@ -748,10 +749,12 @@ describe('(h) carried over from the first Activity history (DECISIONS §59, §61
     // "crm.*" is the CRM area, and the form shows it under that name.
     assert.deepEqual(await mineOn('?action=crm.*'), [ids.status]);
     const crm = await people.admin.get('/admin/activity?action=crm.*').expect(200);
-    assert.match(crm.text, /<option value="area:crm" selected>Anything in CRM<\/option>/);
+    assert.match(crm.text, /<option value="area:crm" selected>Anything in Inquiries<\/option>/);
     // A family inside a larger area is offered on its own, and filters by name.
     const form = await people.admin.get('/admin/activity').expect(200);
-    assert.match(form.text, /<option value="checkin_rule\.\*">Everything about Check-in plans<\/option>/);
+    assert.match(form.text, /<option value="checkin_rule\.\*">Everything about Check-in plans \(before the redesign\)<\/option>/);
+    // No area or family uses a removed screen's name (LC-9).
+    assert.doesNotMatch(form.text, /Anything in (Map|CRM|Projects and check-ins|Photos and files)<|Everything about (Numbers we count|Photos &amp; files|CRM)</);
     const res = await people.admin.get('/admin/activity?what=checkin.*').expect(200);
     assert.match(res.text, /Showing activity about Check-ins\./);
     assert.match(res.text, /data-filter-chip="what"[^>]*><span>What happened: <strong>Everything about Check-ins<\/strong>/);

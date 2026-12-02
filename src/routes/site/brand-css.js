@@ -26,7 +26,8 @@ import { createHash } from 'node:crypto';
 import { Router } from 'express';
 import { accentFor, brandCss, brandCssVersion, loadContent } from '../../services/cms.js';
 
-// Kept importable from here, where they were first written (routes/admin/website-settings.js).
+// Kept importable from here, where they were first written (the accent rule now lives in
+// services/cms.js; the old Website → Brand route that first wrote them is gone).
 export { ACCENT_KEY, accentFor, brandCss, brandCssVersion } from '../../services/cms.js';
 
 // Visitors revalidate after a minute, about the CMS cache's own 30 s, so a published

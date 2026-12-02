@@ -63,7 +63,7 @@
   <% if (rows.length) { %>
   <div class="table-wrap">
     <table class="table table--cards board-table">
-      <caption class="visually-hidden">University applications, waiting ones first. Choose a team to see its application beside the list.</caption>
+      <caption class="visually-hidden">University applications, waiting ones first. Choose a team to see its application.</caption>
       <thead>
         <tr>
           <th scope="col">Team</th>
@@ -122,7 +122,7 @@
   <%- include('_application-panel', { panel, returnTo }) %>
   <% } else { %>
   <h2 id="application-title" class="visually-hidden">Application</h2>
-  <p class="muted"><%= panelMissing ? 'That application was not found.' : 'Choose a team to see its application here.' %></p>
+  <p class="muted<%= panelMissing ? '' : ' detail-panel__empty' %>"><%= panelMissing ? 'That application was not found.' : 'Choose a team to see its application here.' %></p>
   <% } %>
 </section>
 </div>

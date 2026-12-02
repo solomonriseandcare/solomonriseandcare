@@ -1,20 +1,19 @@
 <%#
-  "Or create one" (§9.10): a new project for an approved team, so check-ins and the
-  Project board track its work. It goes through the projects service like any new
-  project (its kind's check-in plan is copied, §9.6), starts as Planned and off the
-  website, and is linked to the application in the same step. Only what a project needs
-  is asked here; the rest (location, field team, plan) is set from Projects.
+  "Or create one" (§9.10): a new project for an approved team, so the field app and
+  Projects track its work. It goes through the projects service like any new project,
+  starts as Planned and off the website, and is linked to the application in the same
+  step. Only what a project needs is asked here; the rest (location, field team,
+  indicators) is set from Projects.
   Locals: app, values, errors, types, provinces.
 %><%
   const sel = (a, b) => (String(a ?? '') === String(b) ? ' selected' : '');
 %>
-<header class="page-header" data-page-header>
-  <div class="page-header__row">
-    <h1 class="page-header__title">A new project for <%= app.teamName %></h1>
-    <div class="page-header__actions"><a class="page-header__help" href="/admin/guide#<%= locals.adminShell?.area?.guide ?? 'university-board' %>"><svg class="page-header__help-icon" aria-hidden="true" focusable="false"><use href="#i-help"></use></svg>Help with this screen</a></div>
-  </div>
-  <p class="page-header__lede">For their work on “<%= app.problem.title %>”. Start and end days come from the team’s proposed dates.</p>
-</header>
+<%- include('../../partials/admin/page-header', {
+  title: `A new project for ${app.teamName}`,
+  tabs: false,
+  back: { href: `/admin/board/applications/${app.id}#project`, label: app.teamName },
+  lede: `For their work on “${app.problem.title}”. Start and end days come from the team’s proposed dates.`,
+}) %>
 
 <section class="admin-section panel" aria-labelledby="new-project-title">
   <h2 id="new-project-title" class="visually-hidden">Project details</h2>

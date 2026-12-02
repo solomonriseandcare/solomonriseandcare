@@ -431,10 +431,6 @@ export async function restoreMetricText(id, versionId, opts = {}) {
 /** How entries add up, in the words of the indicator form. */
 export const AGGREGATION_WORDS = Object.freeze({ sum: 'Add up every entry', latest: 'Use the latest entry', max: 'Use the highest entry' });
 
-const hasTable = async (conn, name) => (await conn.raw('select to_regclass(?) as t', [name])).rows[0].t != null;
-const hasColumn = async (conn, table, column) =>
-  (await conn.raw('select 1 from information_schema.columns where table_schema = current_schema() and table_name = ? and column_name = ?', [table, column])).rows.length > 0;
-
 /**
  * Where an indicator is used.
  * @param {import('knex').Knex|import('knex').Knex.Transaction} conn
@@ -444,11 +440,11 @@ const hasColumn = async (conn, table, column) =>
 export async function indicatorUsage(conn, id) {
   const count = async (q) => Number((await q.count({ n: '*' }).first()).n);
   const [projects, values, ruleMetrics, templateMetrics, goals] = await Promise.all([
-    (await hasTable(conn, 'project_indicators')) ? count(conn('project_indicators').where({ metric_definition_id: id })) : 0,
+    count(conn('project_indicators').where({ metric_definition_id: id })),
     count(conn('field_metric_values').where({ metric_definition_id: id })),
     count(conn('project_checkin_rule_metrics').where({ metric_definition_id: id })),
     count(conn('checkin_template_rule_metrics').where({ metric_definition_id: id })),
-    (await hasColumn(conn, 'projects', 'goal_metric_id')) ? count(conn('projects').where({ goal_metric_id: id })) : 0,
+    count(conn('projects').where({ goal_metric_id: id })),
   ]);
   return { projects, values, ruleMetrics, templateMetrics, goals, inUse: projects + values + ruleMetrics + templateMetrics + goals > 0 };
 }
@@ -458,17 +454,15 @@ export async function indicatorUsage(conn, id) {
  * it is on the website and whether it may be (a published meaning in SRCA's words).
  */
 export async function listIndicators() {
-  const withPi = await hasTable(db, 'project_indicators');
-  const withGoal = await hasColumn(db, 'projects', 'goal_metric_id');
   const rows = await baseQuery()
     .select(
-      db.raw(withPi ? '(select count(*) from project_indicators pi where pi.metric_definition_id = md.id)::int as project_count' : '0 as project_count'),
+      db.raw('(select count(*) from project_indicators pi where pi.metric_definition_id = md.id)::int as project_count'),
       db.raw(
         `(exists (select 1 from field_metric_values v where v.metric_definition_id = md.id)
           or exists (select 1 from project_checkin_rule_metrics m where m.metric_definition_id = md.id)
           or exists (select 1 from checkin_template_rule_metrics t where t.metric_definition_id = md.id)
-          ${withPi ? 'or exists (select 1 from project_indicators pi where pi.metric_definition_id = md.id)' : ''}
-          ${withGoal ? 'or exists (select 1 from projects gp where gp.goal_metric_id = md.id)' : ''}) as in_use`,
+          or exists (select 1 from project_indicators pi where pi.metric_definition_id = md.id)
+          or exists (select 1 from projects gp where gp.goal_metric_id = md.id)) as in_use`,
       ),
     )
     .orderByRaw('lower(coalesce(dv.label, lv.label, md.key)), md.id');

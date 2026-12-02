@@ -111,16 +111,17 @@ const TEAM_INVITE = 'A new account needs a sign-up link the person opens to choo
 // Groups, in the order the Data screen lists them
 
 export const GROUPS = Object.freeze([
-  { key: 'people', label: 'People and sign-in' },
+  // Named as the sidebar names the areas (LC-8).
+  { key: 'people', label: 'Team and sign-in' },
   { key: 'reference', label: 'Lists used in forms' },
   { key: 'projects', label: 'Projects and businesses' },
-  { key: 'plans', label: 'Check-in plans' },
-  { key: 'numbers', label: 'Numbers we count' },
+  { key: 'plans', label: 'Check-ins' },
+  { key: 'numbers', label: 'Indicators' },
   { key: 'field', label: 'Field entries' },
   { key: 'consent', label: 'Consent and stories' },
-  { key: 'media', label: 'Photos and files' },
+  { key: 'media', label: 'Photos and documents' },
   { key: 'website', label: 'Website' },
-  { key: 'crm', label: 'CRM' },
+  { key: 'crm', label: 'Inquiries' },
   { key: 'board', label: 'University board' },
   { key: 'system', label: 'System records' },
 ]);
@@ -402,7 +403,7 @@ T.push({
   about: 'Kinds of project. Each starts new projects from its own check-in plan.',
   key: ['id'],
   title: ['name'],
-  mainScreen: { label: 'Projects & check-ins', href: '/admin/projects' },
+  mainScreen: { label: 'Projects', href: '/admin/projects' },
   actions: { create: true, update: true, delete: true },
   deleteHow: 'The project type and its starting check-in plan are deleted for good. It can only be deleted while no project uses it.',
   columns: [
@@ -490,7 +491,7 @@ T.push({
   key: ['id'],
   title: ['name'],
   versions: 'project_versions',
-  mainScreen: { label: 'Projects & check-ins', href: '/admin/projects' },
+  mainScreen: { label: 'Projects', href: '/admin/projects' },
   actions: { create: true, update: true, delete: true },
   deleteHow: 'The project, its field team, its check-in plan and its saved text are deleted for good. It can only be deleted while nothing else (field entries, stories, map pins, inquiries) refers to it.',
   columns: [
@@ -547,7 +548,7 @@ T.push({
   about: 'Which field staff work on which project. They see only these projects on the phone.',
   key: ['project_id', 'user_id'],
   title: ['project_id', 'user_id'],
-  mainScreen: { label: 'Projects & check-ins', href: '/admin/projects' },
+  mainScreen: { label: 'Projects', href: '/admin/projects' },
   actions: { create: true, update: true, delete: true },
   deleteHow: 'The person comes off this project’s field team. Their past entries stay.',
   columns: [ref('project_id', 'Project', 'projects', { required: true, fixed: true }), ref('user_id', 'Field staff member', 'users', { required: true }), createdAt()],
@@ -561,7 +562,7 @@ T.push({
   about: 'Labels that group projects on Our impact, such as one per area of work.',
   key: ['id'],
   title: ['name'],
-  mainScreen: { label: 'Projects & check-ins → Tags', href: '/admin/projects/tags' },
+  mainScreen: { label: 'Projects → Tags & indicators', href: '/admin/projects/tags' },
   actions: { create: true, update: true, delete: true },
   deleteHow: 'The tag is deleted for good and comes off every project that had it.',
   columns: [
@@ -583,7 +584,7 @@ T.push({
   about: 'Which tags each project has.',
   key: ['project_id', 'tag_id'],
   title: ['project_id', 'tag_id'],
-  mainScreen: { label: 'Projects & check-ins', href: '/admin/projects' },
+  mainScreen: { label: 'Projects', href: '/admin/projects' },
   actions: { create: true, update: true, delete: true },
   deleteHow: 'The tag comes off this project. The project and the tag stay.',
   columns: [ref('project_id', 'Project', 'projects', { required: true, fixed: true }), ref('tag_id', 'Tag', 'project_tags', { required: true }), createdAt()],
@@ -598,7 +599,7 @@ T.push({
   key: ['id'],
   title: ['slug'],
   versions: 'business_profile_versions',
-  mainScreen: { label: 'Projects & check-ins', href: '/admin/projects' },
+  mainScreen: { label: 'Projects', href: '/admin/projects' },
   actions: { create: true, update: true, delete: true },
   // Soft once it has been public, like the Businesses screen's "Take off the website"
   // (§9.14 "soft wherever history matters"); only a profile nobody ever saw goes for good.
@@ -636,7 +637,8 @@ T.push({
   ],
 });
 
-// --- Check-in plans (§5.2, §9.6)
+// --- Check-ins (§5.2, §9.6). The plan templates are no longer used (LC-8): projects
+// get their own indicators (Projects → a project), and nothing copies a template now.
 
 const ruleColumns = () => [
   text('name', 'Name', 80, { required: true }),
@@ -654,30 +656,30 @@ const ruleColumns = () => [
 
 T.push({
   name: 'checkin_template_rules',
-  label: 'Starting check-in plans',
-  one: 'starting check-in',
+  label: 'Check-in plan templates (no longer used)',
+  one: 'template check-in',
   group: 'plans',
-  about: 'The check-ins each project type starts with. Existing projects keep their own plans.',
+  about: 'No longer used: before the redesign a new project copied its type’s check-ins from here. Kept as a record; changing these changes no project.',
   key: ['id'],
   title: ['name'],
   mainScreen: { label: 'Projects', href: '/admin/projects' },
   actions: { create: true, update: true, delete: true },
-  deleteHow: 'This check-in is taken out of the project type’s starting plan. Projects that already copied it keep their own copy.',
+  deleteHow: 'This template check-in is deleted. No project uses the templates any more, and projects that copied it before keep their own copy.',
   columns: [idKey(), ref('project_type_id', 'Project type', 'project_types', { required: true, fixed: true }), ...ruleColumns(), ...stamps()],
 });
 
 T.push({
   name: 'checkin_template_rule_metrics',
-  label: 'Numbers asked for in starting plans',
-  one: 'number asked for in a starting plan',
+  label: 'Indicators in plan templates (no longer used)',
+  one: 'indicator in a plan template',
   group: 'plans',
-  about: 'The extra numbers a starting check-in asks field staff for.',
+  about: 'No longer used: the indicators a template check-in asked for before the redesign. Kept as a record.',
   key: ['rule_id', 'metric_definition_id'],
   title: ['rule_id', 'metric_definition_id'],
   actions: { create: true, update: true, delete: true },
-  deleteHow: 'The starting check-in stops asking for this number.',
+  deleteHow: 'The template check-in no longer lists this indicator. No project uses the templates any more.',
   columns: [
-    ref('rule_id', 'Starting check-in', 'checkin_template_rules', { required: true, fixed: true }),
+    ref('rule_id', 'Template check-in', 'checkin_template_rules', { required: true, fixed: true }),
     ref('metric_definition_id', 'Number', 'metric_definitions', { required: true }),
     createdAt(),
   ],
@@ -691,7 +693,7 @@ T.push({
   about: 'Each project’s own plan: what field staff send, and how often.',
   key: ['id'],
   title: ['name'],
-  mainScreen: { label: 'Projects & check-ins', href: '/admin/projects' },
+  mainScreen: { label: 'Projects', href: '/admin/projects' },
   actions: { create: true, update: true, delete: true },
   deleteHow: 'The check-in is taken out of the plan. Upcoming check-ins with no update go; past ones and their updates stay.',
   columns: [
@@ -751,7 +753,7 @@ T.push({
   about: 'One row per due date in a project’s plan. Whether it is done or overdue is worked out, never stored.',
   key: ['id'],
   title: ['due_date', 'rule_id'],
-  mainScreen: { label: 'Projects & check-ins', href: '/admin/projects' },
+  mainScreen: { label: 'Projects', href: '/admin/projects' },
   actions: { create: true, update: true, delete: true },
   columns: [
     idKey(),
@@ -764,12 +766,12 @@ T.push({
   ],
 });
 
-// --- Numbers we count (§5.2, §9.6)
+// --- Indicators (§5.2, §9.6; Projects → Tags & indicators)
 
 T.push({
   name: 'metric_definitions',
-  label: 'Numbers we count',
-  one: 'number',
+  label: 'Indicators',
+  one: 'indicator',
   group: 'numbers',
   about: 'What each public figure means and how it adds up. The label and meaning are saved in versions.',
   key: ['id'],
@@ -777,10 +779,10 @@ T.push({
   versions: 'metric_definition_versions',
   mainScreen: { label: 'Projects → Tags & indicators', href: '/admin/projects/tags' },
   actions: { create: true, update: true, delete: true },
-  deleteHow: 'The number and its saved text are deleted for good. It can only be deleted while no field entry or check-in uses it.',
+  deleteHow: 'The indicator and its saved text are deleted for good. It can only be deleted while no field entry or project uses it.',
   columns: [
     idKey(),
-    text('key', 'Code name', 60, { readOnly: true, help: 'Made from the label when the number is added.' }),
+    text('key', 'Code name', 60, { readOnly: true, help: 'Made from the label when the indicator is added.' }),
     text('unit', 'Unit', 40, { required: true, help: 'Shown after the number, e.g. people, hours, SBD, percent.' }),
     choice('value_type', 'Kind of number', [['integer', 'Whole number'], ['decimal', 'Decimal'], ['currency', 'Money']], { required: true }),
     text('currency', 'Currency', 3, { help: 'Three capital letters, e.g. SBD. Only for money.' }),
@@ -800,10 +802,10 @@ T.push({
 
 T.push({
   name: 'metric_definition_versions',
-  label: 'Number text versions',
-  one: 'number text version',
+  label: 'Indicator text versions',
+  one: 'indicator text version',
   group: 'numbers',
-  about: 'Every saved version of a number’s label, meaning and counting rule.',
+  about: 'Every saved version of an indicator’s label, meaning and counting rule.',
   key: ['id'],
   title: ['label', 'version_no'],
   versionOf: { table: 'metric_definitions', kind: 'metric_definition', column: 'metric_definition_id' },
@@ -811,7 +813,7 @@ T.push({
   columns: [
     ...versionMeta('metric_definition_id', 'Number', 'metric_definitions'),
     text('label', 'Label', 80, { required: true, versionField: 'label' }),
-    longtext('definition_text', 'What this number means', 2000, { required: true, versionField: 'definitionText' }),
+    longtext('definition_text', 'What this indicator means', 2000, { required: true, versionField: 'definitionText' }),
     longtext('dedupe_rule_text', 'How we avoid counting twice', 2000, { versionField: 'dedupeRuleText' }),
     ...versionTail(),
   ],
@@ -988,7 +990,7 @@ T.push({
   key: ['id'],
   title: ['status', 'project_id'],
   versions: 'story_versions',
-  mainScreen: { label: 'Projects & check-ins → Stories', href: '/admin/projects' },
+  mainScreen: { label: 'Projects → Stories', href: '/admin/projects/stories' },
   actions: { create: true, update: true, delete: true },
   deleteHow: 'Stories are kept for the record. This withdraws the story: it comes off the website at once and can’t be published again.',
   columns: [
@@ -1021,9 +1023,9 @@ T.push({
   ],
 });
 
-// --- Photos and files (§8.4)
+// --- Photos and documents (§8.4)
 
-const MEDIA_BYTES = 'The image and PDF files themselves are managed in Photos & files, which checks every upload.';
+const MEDIA_BYTES = 'The image and PDF files themselves are added and replaced where they are used (the website editor, a project’s page, Website → Documents), which checks every upload.';
 
 T.push({
   name: 'media',
@@ -1163,7 +1165,7 @@ T.push({
   title: ['title'],
   mainScreen: { label: 'Website → Accountability', href: '/admin/website?page=accountability' },
   actions: { create: true, update: true, delete: true },
-  deleteHow: 'The document comes off the Accountability page and its list. Its PDF stays in Photos & files.',
+  deleteHow: 'The document comes off the Accountability page and its list. Its PDF file is kept for the record.',
   columns: [
     idKey(),
     text('title', 'Title', 200, { required: true }),
@@ -1278,6 +1280,10 @@ T.push({
   label: 'Settings',
   one: 'setting',
   group: 'website',
+  // Settings include require_mfa_for_field and the publish rules, so a change needs a
+  // sign-in code from the last 15 minutes: a borrowed week-old session can't turn the
+  // field accounts' sign-in codes off (finding BB-5).
+  sensitive: true,
   about: 'Options for the whole system. Each value is checked before it is saved.',
   key: ['key'],
   title: ['key'],
@@ -1285,11 +1291,11 @@ T.push({
   actions: {
     create: 'The settings are a fixed list. Most settings are fixed; Settings shows only the team inbox. Change one here only when the admin guide says so.',
     update: true,
-    delete: 'The settings are a fixed list. To go back to the starting value, enter it again (Settings shows each default).',
+    delete: 'The settings are a fixed list. To go back to a starting value, type it in again.',
   },
   columns: [
     text('key', 'Setting', 60, { readOnly: true }),
-    json('value', 'Value', { required: true, help: 'Type true or false, a number, text in "double quotes", or a list like [1,2,3]. The Settings screen explains each value.' }),
+    json('value', 'Value', { required: true, help: 'Type true or false, a number, text in "double quotes", or a list like [1,2,3].' }),
     ref('updated_by', 'Changed by', 'users', { readOnly: true }),
     updatedAt(),
     createdAt(),

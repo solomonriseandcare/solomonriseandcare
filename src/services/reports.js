@@ -41,6 +41,7 @@ import { currentSnapshot } from './sync.js';
 import { fallBackFromMedia, linkConsentsToReport } from './consent.js';
 import { clearCache } from './cms.js';
 import { ENTRY_TYPE_LABELS, formatDay, metricCatalog, requiredMetricIds, staffToday } from './checkins.js';
+import { dateTimeFormat } from '../admin/format.js';
 
 // ---------------------------------------------------------------------------------
 // Words (§2.9: plain language; the field app has its own copy in public/field/strings.js)
@@ -64,8 +65,8 @@ const GPS_LABELS = {
   skipped: 'No location: none was taken for this entry.',
 };
 
-// Conditions on `field_reports as fr`, shared by the queue, admin Home and the
-// Approvals inbox (services/approvals.js) so the three always count the same entries.
+// Conditions on `field_reports as fr`, shared by Projects → To review, the Dashboard and
+// the sidebar badge so they always count the same entries.
 
 /** A phone version and a current version still waiting for "Keep this version" (§9.7). */
 export const OPEN_CONFLICT_SQL = 'exists (select 1 from field_report_revisions x where x.report_id = fr.id and x.is_conflict and x.resolution is null)';
@@ -79,10 +80,8 @@ export const OPEN_CONFLICT_SQL = 'exists (select 1 from field_report_revisions x
 export const PHOTOS_TO_REVIEW_SQL =
   "(fr.status = 'approved' and exists (select 1 from media m where m.report_id = fr.id and m.kind = 'field_photo' and m.deleted_at is null and m.review_status = 'pending'))";
 
-/** Waiting on a reviewer's decision: the queue's default list and the Home card. */
+/** Waiting on a reviewer's decision (the badge's rule, before its story and example filters). */
 export const WAITING_SQL = `(fr.status = 'pending_review' or ${PHOTOS_TO_REVIEW_SQL})`;
-
-export const PAGE_SIZE = 25;
 
 // ---------------------------------------------------------------------------------
 // Small helpers
@@ -127,9 +126,9 @@ async function staffZone() {
 function formatWhen(date, tz) {
   if (!date) return '';
   try {
-    return new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: tz }).format(date);
+    return dateTimeFormat(tz).format(date);
   } catch {
-    return new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(date);
+    return dateTimeFormat('UTC').format(date);
   }
 }
 

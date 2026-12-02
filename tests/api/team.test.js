@@ -112,7 +112,8 @@ describe('who can open Team', () => {
     assert.match(row(editor.id), /Website editor/);
     assert.match(row(worker.id), /Field staff/);
     assert.match(row(worker.id), new RegExp(`<td data-label="Projects">${project ? 1 : 'None'}</td>`));
-    assert.match(row(worker.id), /Now|Today, \d{2}:\d{2}/);
+    // One 12-hour clock across the admin (FA-9).
+    assert.match(row(worker.id), /Now|Today, \d{1,2}:\d{2}\s[AP]M/);
     assert.match(row(other.id), new RegExp(`href="/admin/team\\?person=${other.id}#person" data-panel-link data-panel-src="/admin/team/${other.id}/panel"`));
     assert.match(res.text, /id="invite"[\s\S]*?Invite someone/);
     for (const label of ['Field staff', 'Admin', 'View only']) assert.match(res.text, new RegExp(`name="role" value="[a-z]+"[^>]*>\\s*${label}`));
@@ -400,6 +401,23 @@ describe('lost phone, disable, reset MFA', () => {
     assert.equal((await db('users').where({ id: user.id }).first()).status, 'active');
     assert.equal((await auditRows('user.enable', user.id)).length, 1);
     await signIn(agent(), user);
+  });
+
+  // BB-5: the same status change in Data → Tables → Staff accounts needs a recent code.
+  test('Deactivate and Reactivate need a recent MFA check; Sign out everywhere does not', async () => {
+    const { user, a } = await person(['admin']);
+    const { user: target } = await person(['editor']);
+    await a.get('/admin/team').expect(200);
+    await staleMfa(user.id);
+    for (const name of ['disable', 'enable']) {
+      const res = await a.get(`/admin/team/${target.id}/${name}`).expect(303);
+      assert.equal(res.headers.location, `/mfa?next=${encodeURIComponent(`/admin/team/${target.id}/${name}`)}`);
+    }
+    const page = await a.get('/admin/settings').expect(200);
+    const post = await a.post(`/admin/team/${target.id}/disable`).type('form').send({ _csrf: csrfFrom(page.text) }).expect(303);
+    assert.match(post.headers.location, /^\/mfa\?next=/);
+    assert.equal((await db('users').where({ id: target.id }).first()).status, 'active', 'not deactivated');
+    assert.equal((await a.get(`/admin/team/${target.id}/sign-out`)).status, 200, 'sign out only reduces access');
   });
 
   test('Reset MFA needs a recent check, then forgets the app and the codes', async () => {

@@ -40,7 +40,7 @@
     <%- include('_help-message', { panel, replyValue, replyError }) %>
     <% } else { %>
     <h2 id="message-title" class="visually-hidden">Message</h2>
-    <p class="muted"><%= panelMissing ? 'That message was not found.' : 'Choose a message to read it and reply.' %></p>
+    <p class="muted<%= panelMissing ? '' : ' detail-panel__empty' %>"><%= panelMissing ? 'That message was not found.' : 'Choose a message to read it and reply.' %></p>
     <% } %>
   </section>
 </div>

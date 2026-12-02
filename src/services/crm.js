@@ -43,12 +43,13 @@ import { REGISTRY_BY_KEY } from '../content/registry.js';
 import { SPAM_RULES, spamReasonText } from './spam.js';
 import { audit } from './audit.js';
 import { auditRequest } from './versions.js';
-import { getBusinessCalendar, startOfDayIn } from './holidays.js';
+import { getBusinessCalendar } from './holidays.js';
 import {
   AUDIT_VALUE_COLUMNS,
   MESSAGE_MAX,
   NOTE_KIND_LABELS,
   PERSONAL_TYPES,
+  recordKindFor,
   RECORD_KIND_LABELS,
   RECORD_STATUSES,
   STATUS_LABELS,
@@ -296,10 +297,10 @@ export async function receiveInquiry(input, { ipHash = null, spamReason = null }
     // A person writing as a donor or volunteer is an individual even if they name an
     // employer; anyone else writes on behalf of their organization, which names the
     // contact so the list reads "Pacific Water Trust", not the person who wrote.
-    const isOrganization = !PERSONAL_TYPES.includes(data.type) && Boolean(organization);
+    const recordKind = recordKindFor(data.type, Boolean(organization));
     const recordFields = {
-      display_name: isOrganization ? organization : data.name,
-      record_kind: isOrganization ? 'organization' : 'individual',
+      display_name: recordKind === 'organization' ? organization : data.name,
+      record_kind: recordKind,
       relationship_type: data.type,
       country_code: data.countryCode,
       region: data.region,
@@ -684,28 +685,6 @@ export async function getMessage(id, { now } = {}) {
   };
 }
 
-/** Dashboard card: the newest unanswered messages (examples only while they are shown). */
-export async function latestMessages({ limit = 5, now } = {}) {
-  const clock = await crmClock(now);
-  const rows = await db('inquiries as i')
-    .join('inquiry_types as t', 't.id', 'i.inquiry_type_id')
-    .join('crm_records as r', 'r.id', 'i.record_id')
-    .where('i.is_spam', false)
-    .whereNull('i.first_staff_response_at')
-    .whereRaw('(srca_show_example_data() or not i.is_example)')
-    .orderBy([{ column: 'i.submitted_at', order: 'desc' }, { column: 'i.id', order: 'desc' }])
-    .limit(Math.max(1, Math.min(50, limit)))
-    .select('i.id', 'i.submitted_at', 't.label as kind_label', 'r.display_name');
-  return rows.map((r) => ({
-    id: r.id,
-    href: `/admin/inquiries/messages/${r.id}`,
-    name: r.display_name,
-    kindLabel: r.kind_label,
-    submittedAt: r.submitted_at,
-    isLate: r.submitted_at < clock.submittedBefore,
-  }));
-}
-
 /**
  * The Messages count, the sidebar badge and the weekly summary: non-spam inquiries not
  * answered yet (`waiting`) and those past the reply limit (`overdue`), counted per
@@ -914,6 +893,7 @@ const replySchema = z
  * contact becomes Contacted. A failed send writes nothing.
  * @param {number|string} recordId
  * @param {{toEmailId: number|string, body: string, inquiryId?: number|string}} input
+ * Over the reply cap (emailCaps.js crm_reply) it is refused with a 429 and nothing saved.
  * @returns {Promise<{noteId: number, status: 'sent'|'logged', answered: number, to: string}>}
  */
 export async function sendContactEmail(recordId, input, opts = {}) {
@@ -943,6 +923,11 @@ export async function sendContactEmail(recordId, input, opts = {}) {
   if (sent.status === 'failed') {
     throw new HttpError(502, 'email_failed', 'The email could not be sent, so nothing was saved. Your reply is still below: try again in a few minutes.', { field: 'body' });
   }
+  // Over the staff reply cap (emailCaps.js, SC-8) nothing left SRCA, so nothing is
+  // saved either: no reply note, the messages stay unanswered, the status unchanged.
+  if (sent.status === 'capped') {
+    throw new HttpError(429, 'email_capped', 'SRCA has sent a lot of email in the last hour, so this reply was not sent and nothing was saved. Your reply is still below: try again later.', { field: 'body' });
+  }
   const logged = sent.id ? await db('email_log').where({ id: sent.id }).first('subject') : null;
   const notDelivered = sent.status === 'logged' ? `\n\n(Not delivered: ${sent.error ? 'the address is an example that cannot receive email' : 'this server writes emails to its log instead of sending them'}.)` : '';
   return db.transaction(async (trx) => {
@@ -959,67 +944,6 @@ export async function sendContactEmail(recordId, input, opts = {}) {
     );
     return { noteId, answered, status: sent.status, to: to.email };
   });
-}
-
-// ---------------------------------------------------------------------------------
-// Response times (Data insights)
-
-/** 'YYYY-MM-DD' plus n calendar days. */
-function shiftDay(iso, n) {
-  const d = new Date(`${iso}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
-}
-
-/** Median of numbers, or null for none. */
-function median(values) {
-  if (!values.length) return null;
-  const s = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(s.length / 2);
-  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
-}
-
-/**
- * How fast staff answer, over inquiries received in the last `days` staff days (not
- * spam; examples only while shown): the median first reply in working days, and the
- * share answered within the limit out of those whose outcome is known.
- */
-export async function responseTimes({ now, days = 30 } = {}) {
-  const clock = await crmClock(now);
-  const cal = clock.calendar;
-  const since = startOfDayIn(cal.tz, shiftDay(clock.today, -(days - 1)));
-  const rows = await db('inquiries')
-    .where('is_spam', false)
-    .andWhere('submitted_at', '>=', since)
-    .andWhereRaw('(srca_show_example_data() or not is_example)')
-    .select('submitted_at', 'first_staff_response_at');
-  const durations = [];
-  let onTime = 0;
-  let late = 0;
-  let pending = 0;
-  for (const r of rows) {
-    if (r.first_staff_response_at) {
-      durations.push(cal.businessDaysBetween(r.submitted_at, r.first_staff_response_at));
-      if (cal.dayOf(r.first_staff_response_at) <= cal.responseDueDate(r.submitted_at, clock.days)) onTime += 1;
-      else late += 1;
-    } else if (r.submitted_at < clock.submittedBefore) {
-      late += 1;
-    } else {
-      pending += 1;
-    }
-  }
-  const decided = onTime + late;
-  return {
-    periodDays: days,
-    limitDays: clock.days,
-    received: rows.length,
-    answered: durations.length,
-    medianDays: median(durations),
-    pct: decided ? Math.round((100 * onTime) / decided) : null,
-    onTime,
-    decided,
-    pending,
-  };
 }
 
 export { staffFormatter };

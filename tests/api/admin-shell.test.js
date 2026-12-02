@@ -9,16 +9,14 @@
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import express from 'express';
-import supertest from 'supertest';
 import { createTestApp } from '../helpers/app.js';
 import { signedInCookie } from '../helpers/auth.js';
 
 const { request, db } = await createTestApp();
 const { ROOT_DIR } = await import('../../src/config.js');
 const { ADMIN_NAV, adminLinks, canOpen, areaForPath, tabsFor, initials, roleLabel } = await import('../../src/admin/nav.js');
-const { placeholderRouter } = await import('../../src/routes/admin/placeholders.js');
 const { renderMarkdown } = await import('../../src/routes/admin/guide.js');
 
 // Brief §2.1, in order: the words staff see.
@@ -244,6 +242,34 @@ describe('the page header', () => {
     assert.match(actions, /<a class="page-header__back" href="\/admin\/projects">/);
     assert.match(actions, /<a class="button button--primary" href="\/admin\/projects\/new" data-x="1"><svg class="button__icon"/);
     assert.doesNotMatch(actions, /onclick/, 'only data- and aria- attributes');
+
+    // A lede made of parts: text, a link and badges, every part escaped.
+    const parts = await render({
+      title: 'Team <b>',
+      adminShell: shell,
+      tabs: false,
+      titleId: 'confirm-heading',
+      lede: ['Applied for ', { href: '/admin/board/problems/1', label: 'A <problem>' }, ' ', { badge: 'Approved', tone: 'badge--ok', attrs: { 'data-application-status': 'approved', onclick: 'x' } }],
+    });
+    assert.match(parts, /<h1 class="page-header__title" id="confirm-heading">Team &lt;b&gt;<\/h1>/);
+    assert.match(parts, /<p class="page-header__lede">Applied for <a href="\/admin\/board\/problems\/1">A &lt;problem&gt;<\/a> <span class="badge badge--ok" data-application-status="approved">Approved<\/span><\/p>/);
+    assert.doesNotMatch(parts, /onclick/);
+  });
+
+  // F-10, LC-5, LC-7, A-10: every header in these areas is the shared partial, its back
+  // link the chevron .page-header__back; no typed arrows and no unstyled .back-link.
+  test('the admin areas draw their headers and back links one way', () => {
+    const dirs = ['inquiries', 'dashboard', 'board', 'team', 'activity', 'data', 'settings'].map((d) => `${ROOT_DIR}/src/views/admin/${d}`);
+    const files = [`${ROOT_DIR}/src/views/admin/_header.ejs`];
+    for (const dir of dirs) for (const f of readdirSync(dir)) if (f.endsWith('.ejs')) files.push(`${dir}/${f}`);
+    for (const file of files) {
+      const text = readFileSync(file, 'utf8');
+      const name = file.slice(ROOT_DIR.length);
+      assert.doesNotMatch(text, /class="page-header"/, `${name}: a hand-written page header`);
+      assert.doesNotMatch(text, /class="back-link"/, `${name}: .back-link has no CSS`);
+      assert.doesNotMatch(text, />\s*← /, `${name}: a typed back arrow`);
+      assert.doesNotMatch(text, /inq-pill/, `${name}: the old yellow New pill`);
+    }
   });
 });
 
@@ -291,13 +317,15 @@ describe('the shell on every screen', () => {
     }
   });
 
-  test('the shell script, the six stylesheets and the confirm dialog are wired in', async () => {
+  test('the shell script, the area stylesheets and the confirm dialog are wired in', async () => {
     const res = await people.admin.get('/admin').expect(200);
     const js = /<script type="module" src="(\/js\/admin\/shell\.js\?v=[0-9a-f]+)"><\/script>/.exec(res.text)?.[1];
     assert.ok(js);
     await request.get(js).expect(200).expect('Content-Type', /javascript/);
     const sheets = [...res.text.matchAll(/<link rel="stylesheet" href="(\/css\/[^"?]+)\?v=[0-9a-f]+">/g)].map((m) => m[1]);
-    assert.deepEqual(sheets.slice(0, 6), ['/css/admin.css', '/css/admin-inquiries.css', '/css/admin-projects.css', '/css/admin-website.css', '/css/admin-team.css', '/css/admin-data.css']);
+    // admin-website.css held only a comment and was removed (LC-17).
+    assert.deepEqual(sheets.slice(0, 5), ['/css/admin.css', '/css/admin-inquiries.css', '/css/admin-projects.css', '/css/admin-team.css', '/css/admin-data.css']);
+    assert.ok(!sheets.includes('/css/admin-website.css'));
     for (const s of sheets) await request.get(s).expect(200).expect('Content-Type', /css/);
     assert.match(res.text, /<dialog class="confirm-dialog" id="admin-confirm"/);
     assert.match(res.text, /role="status" aria-live="polite" data-toast-region="polite"/);
@@ -322,37 +350,13 @@ describe('the shell on every screen', () => {
     assert.deepEqual(sidebarKeys(res.text), expectedKeys(['admin']));
     assert.doesNotMatch(res.text, /aria-current="page"/, 'no area is current');
     assert.doesNotMatch(res.text, /class="side-badge"/, 'no badges on error pages');
-  });
-});
-
-describe('areas that arrive in a later phase', () => {
-  test('a sidebar item marked as a placeholder answers its address and those under it, behind its capability', async () => {
-    for (const item of ADMIN_NAV.filter((i) => i.placeholder)) {
-      for (const path of [item.href, `${item.href}/anything`]) {
-        const res = await people.admin.get(path).expect(200);
-        assert.match(decode(res.text), new RegExp(`<h1 class="page-header__title">${item.label}</h1>`));
-        assert.match(res.text, /arrives in a later build phase/);
-      }
-      for (const who of ['admin', 'editor', 'viewer']) {
-        const res = await people[who].get(item.href);
-        assert.equal(res.status, canOpen({ roles: people[who].roles }, item) ? 200 : 403, `${who} ${item.key}`);
-      }
-    }
-  });
-
-  test('the mechanism, on a made-up item', async () => {
-    const app = express();
-    app.set('views', `${ROOT_DIR}/src/views`);
-    app.set('view engine', 'ejs');
-    app.use((req, res, next) => {
-      req.user = { roles: ['viewer'] };
-      res.renderPage = (view, locals) => res.json({ view, locals });
-      next();
-    });
-    app.use('/admin', placeholderRouter([{ key: 'x', label: 'Example', href: '/admin/example', capabilities: ['admin.home'], placeholder: { soon: 'Do things.' } }]));
-    const res = await supertest(app).get('/admin/example/deep').expect(200);
-    assert.equal(res.body.view, 'admin/placeholder');
-    assert.equal(res.body.locals.area.soon, 'Do things.');
+    // F-12: the way out goes to the Dashboard, not the public Home.
+    const main = res.text.slice(res.text.indexOf('<main'));
+    assert.match(main, /<a class="button" href="\/admin">Go to the Dashboard<\/a>/);
+    assert.doesNotMatch(main, /Go to the home page/);
+    // The public site's not-found page keeps its CMS link to Home.
+    const pub = await request.get('/no-such-page').expect(404);
+    assert.match(pub.text, /Go to the home page/);
   });
 });
 

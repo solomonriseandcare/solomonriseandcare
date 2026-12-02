@@ -4,10 +4,9 @@
   The old phone's codes stop working; recovery codes are kept. Behind a fresh MFA check.
   Locals: tabs, secretGrouped, qrDataUrl (data: URL, allowed by the CSP), error.
 %>
-<%- include('_header', { tabs }) %>
+<%- include('_header', { tabs, back: { href: '/admin/settings', label: 'Your account' } }) %>
 
 <section class="card set-card" aria-labelledby="set-code-title">
-  <a class="page-header__back" href="/admin/settings">← Your account</a>
   <h2 id="set-code-title" class="card__title">Move your sign-in code app to a new phone</h2>
   <ol class="set-steps">
     <li>On the new phone, open your code app (for example Google Authenticator or Microsoft Authenticator) and add an account.</li>

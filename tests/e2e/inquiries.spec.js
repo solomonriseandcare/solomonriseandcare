@@ -51,10 +51,10 @@ test('every Inquiries screen on a phone: axe, target size, no sideways scrolling
   await page.goto(`/admin/inquiries/messages/${message.id}`);
   await expect(page.locator('#inq-detail')).toBeVisible();
   await expect(page.locator('.inq-list-col')).toBeHidden();
-  await expect(page.getByRole('link', { name: '← All messages' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'All messages', exact: true })).toBeVisible();
   await page.goto(`/admin/inquiries/contacts/${two[0].id}`);
   await expect(page.locator('#contact-detail')).toBeVisible();
-  await expect(page.getByRole('link', { name: '← All contacts' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'All contacts', exact: true })).toBeVisible();
 
   await log.report();
   expect(errors).toEqual([]);

@@ -16,7 +16,6 @@
 // (§9.1 "every destructive action asks for confirmation").
 
 import { Router } from 'express';
-import { pageHeaderLocals } from '../../admin/page-header-local.js';
 import { ZodError } from 'zod';
 import config from '../../config.js';
 import { requireCan } from '../../middleware/auth.js';
@@ -53,6 +52,7 @@ import {
   listPillars,
   listProblems,
   moveCriterion,
+  NO_TEAM_ADDRESS,
   parseApplicationFilters,
   problemChoices,
   projectChoices,
@@ -68,9 +68,10 @@ import {
   updateMilestone,
   updateProblem,
 } from '../../services/board.js';
+import { dateTimeFormat } from '../../admin/format.js';
+import { BADGE_TEXT } from '../../admin/nav.js';
 
 const router = Router();
-router.use(pageHeaderLocals);
 const canView = requireCan('board.view');
 const canScore = requireCan('board.score');
 const canManage = requireCan('board.manage');
@@ -112,7 +113,7 @@ async function formatter() {
     // The configured zone is fine if settings can't be read.
   }
   const dateFmt = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone });
-  const dateTimeFmt = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone });
+  const dateTimeFmt = dateTimeFormat(timeZone);
   const dayFmt = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
   return {
     date: (d) => (d ? dateFmt.format(new Date(d)) : ''),
@@ -126,7 +127,10 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** What happened to an email to the team, for the flash after a decision or review. */
 function emailSentence(email) {
-  if (!email || email.status === 'failed') {
+  if (email?.error === NO_TEAM_ADDRESS) {
+    return 'The email to the team was not sent: their lead contact has no email address. Add one under Inquiries → Contacts, then they can ask for a new link from the application page on the website.';
+  }
+  if (!email || (email.status !== 'sent' && email.status !== 'logged')) {
     return 'The email to the team could not be sent. They can ask for a new link from the application page on the website.';
   }
   return 'The team’s lead contact was emailed a new link to their private page.';
@@ -180,14 +184,14 @@ const MY_REVIEW_TEXT = { none: 'Not started', draft: 'Draft saved', submitted: '
 /** The two tabs of University board (brief §2.7), with the Applications count. */
 function boardTabs(current, count) {
   return [
-    { key: 'applications', label: 'Applications', href: '/admin/board', count, countText: `${count} waiting`, current: current === 'applications' },
+    { key: 'applications', label: 'Applications', href: '/admin/board', count, countText: count ? BADGE_TEXT.applications(count) : null, current: current === 'applications' },
     { key: 'problems', label: 'Open problems', href: '/admin/board/problems', current: current === 'problems' },
   ];
 }
 
 router.get('/board', canView, async (req, res) => {
   const filters = parseApplicationFilters(req.query);
-  // DECISIONS §62: admin Home's "University applications to review" card lives here
+  // DECISIONS §62: the old admin Home's "University applications to review" card lives here
   // now (services/board.js waitingCounts: the same rule as the waiting list,
   // leaving example applications out while example data is hidden).
   const [list, problems, totals, fmt, waiting, badge] = await Promise.all([

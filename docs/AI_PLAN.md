@@ -21,7 +21,7 @@ product's terms, a volume). This plan does not guess those facts.
    suggestion or a draft stored in SRCA's database. Nothing generated is emailed,
    published or exported until a staff member reads it and chooses **Send** or
    **Publish** themselves. The inquiry auto-reply stays the fixed template from
-   Website → Emails; it is never written by AI.
+   Inquiries → Automatic emails; it is never written by AI.
 2. **No beneficiary data is sent.** Beneficiaries are the community members SRCA
    serves. Their data in this system is: people and consent records, field entries'
    notes and free text, GPS coordinates, photos, story text, and anything on the field

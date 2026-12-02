@@ -18,19 +18,19 @@
   const others = app.reviews.filter((r) => !r.submitted || r.conflict);
   const mine = app.mine;
 %>
-<header class="page-header" data-page-header>
-  <a class="page-header__back" href="/admin/board?app=<%= app.id %>#application">← Applications</a>
-  <div class="page-header__row">
-    <h1 class="page-header__title"><%= app.teamName %></h1>
-    <div class="page-header__actions"><a class="page-header__help" href="/admin/guide#<%= locals.adminShell?.area?.guide ?? 'university-board' %>"><svg class="page-header__help-icon" aria-hidden="true" focusable="false"><use href="#i-help"></use></svg>Help with this screen</a></div>
-  </div>
-  <p class="page-header__lede">
-    <%= app.universityName %> · <%= app.isSubmission ? 'submitted finished work for' : 'applied for' %> <a href="/admin/board/problems/<%= app.problem.id %>"><%= app.problem.title %></a>
-    <span class="badge <%= statusTone[app.status] ?? '' %>" data-application-status="<%= app.status %>"><%= app.statusLabel %></span>
-    <% if (app.isExample) { %><span class="badge badge--example">Example</span><% } %>
-    <% if (app.isPublished) { %><span class="badge badge--ok">On the website</span><% } %>
-  </p>
-</header>
+<%- include('../../partials/admin/page-header', {
+  title: app.teamName,
+  tabs: false,
+  back: { href: `/admin/board?app=${app.id}#application`, label: 'Applications' },
+  lede: [
+    `${app.universityName} · ${app.isSubmission ? 'submitted finished work for' : 'applied for'} `,
+    { href: `/admin/board/problems/${app.problem.id}`, label: app.problem.title },
+    ' ',
+    { badge: app.statusLabel, tone: statusTone[app.status] ?? '', attrs: { 'data-application-status': app.status } },
+    ...(app.isExample ? [' ', { badge: 'Example', tone: 'badge--example' }] : []),
+    ...(app.isPublished ? [' ', { badge: 'On the website', tone: 'badge--ok' }] : []),
+  ],
+}) %>
 
 <section class="admin-section panel" aria-labelledby="team-title" id="team">
   <h2 id="team-title">The team</h2>

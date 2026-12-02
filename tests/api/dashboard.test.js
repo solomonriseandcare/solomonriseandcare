@@ -76,7 +76,7 @@ describe('the list cards agree with the badges', () => {
     const res = await page('admin').expect(200);
     const card = cardHtml(res.text, 'inquiries');
     assert.match(card, new RegExp(`<span class="badge badge--new">${data.count} new</span>`));
-    if (data.items.some((i) => i.overdue)) assert.match(card, /<span class="badge badge--bad">Overdue<\/span>/);
+    if (data.items.some((i) => i.overdue)) assert.match(card, /<span class="badge badge--bad">Late<\/span>/);
   });
 
   test('entries, applications and help count what their badges count', async () => {
@@ -185,4 +185,15 @@ describe('a card that fails', () => {
     assert.equal(cards.find((c) => c.key === 'cost').state, 'error');
     assert.ok(cards.filter((c) => c.key !== 'cost').every((c) => c.state === 'ok'));
   });
+});
+
+// FA-9: one 12-hour clock in the admin (DESIGN_SPEC 4.18), from src/admin/format.js.
+test('dates and times use one 12-hour clock', async () => {
+  const { adminFormat, dateTimeFormat, clockFormat } = await import('../../src/admin/format.js');
+  const { lastActiveText } = await import('../../src/services/team.js');
+  const now = new Date('2026-12-02T20:07:00Z');
+  assert.equal(adminFormat({ tz: 'UTC', now }).when(new Date('2026-12-02T08:05:00Z')), 'Today, 8:05 AM');
+  assert.equal(dateTimeFormat('UTC').format(now), 'Dec 2, 2026, 8:07 PM');
+  assert.equal(clockFormat('UTC').format(now), '8:07 PM');
+  assert.equal(lastActiveText(new Date('2026-12-02T19:59:00Z'), 'admin', { timeZone: 'UTC', now, withApp: true }), 'Today, 7:59 PM (admin)');
 });
