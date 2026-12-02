@@ -351,7 +351,7 @@ label.button:has(+ input[type='file']:focus-visible) {
 }
 
 /* ---------------------------------------------------------------------------------
- * All text & images
+ * A value shown read-only (earlier versions, viewers)
  */
 
 .block-value {
@@ -362,10 +362,6 @@ label.button:has(+ input[type='file']:focus-visible) {
 .block-value__dest {
   color: var(--muted);
 }
-
-/* ---------------------------------------------------------------------------------
- * Approval review: live and draft side by side (§8.5)
- */
 
 /* ---------------------------------------------------------------------------------
  * Overlay: inside the page being edited (html.cms-editing, set by editor-overlay.js).
