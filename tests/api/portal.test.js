@@ -903,11 +903,14 @@ describe('board files stay private (§4: the board is for admins and editors)', 
     const caption = `board-file-${id}.pdf`;
     await db('media').where({ id }).update({ caption });
     const listed = await request.get(`/api/admin/media?filter=all&q=${encodeURIComponent(caption)}`).set('Cookie', admin.cookie).expect(200);
-    const picker = await request.get('/admin/website/documents/new').set('Cookie', editor.cookie).expect(200);
+    // The PDFs an Accountability document may point at (Website → Accountability).
+    const { listDocumentFiles } = await import('../../src/services/media.js');
+    const picker = await listDocumentFiles();
+    await request.get('/api/admin/documents').set('Cookie', editor.cookie).expect(200);
     return {
       inLibrary: listed.body.total > 0,
       libraryItem: (await request.get(`/api/admin/media/${id}`).set('Cookie', admin.cookie)).status,
-      inDocumentPicker: picker.text.includes(id),
+      inDocumentPicker: picker.some((f) => f.id === id),
       forViewer: (await request.get(`/media/${id}`).set('Cookie', viewer.cookie)).status,
       forEditor: (await request.get(`/media/${id}`).set('Cookie', editor.cookie)).status,
     };

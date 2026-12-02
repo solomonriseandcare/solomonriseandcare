@@ -260,28 +260,31 @@ test.describe('the four §21.4 admin tasks and a field post, with the keyboard a
       await expect(page.locator('main .badge').first()).toHaveText('Approved');
     });
 
-    await test.step('publish an update (All text & images, the keyboard alternative to the visual editor)', async () => {
+    await test.step('publish an update (Website: Everything on this page, the keyboard way into a part)', async () => {
       const key = 'accessibility.draft_notice';
       const publish = async (text) => {
-        await page.goto('/admin/website/text?q=Draft+for+SRCA');
-        const edit = page.locator(`[data-edit-block="${key}"]`);
-        await tabTo(page, edit);
+        await page.goto('/admin/website?page=accessibility');
+        await expect(page.locator('[data-editor-unpublished]')).not.toHaveText('Checking…');
+        await tabTo(page, page.locator('[data-editor-panel] [data-editor-everything]'), { max: 300 });
         await page.keyboard.press('Enter');
-        const input = page.locator(`#${await edit.getAttribute('aria-controls')} input, #${await edit.getAttribute('aria-controls')} textarea`).first();
-        await expect(input).toBeFocused();
+        const part = page.locator('[data-editor-panel]').getByRole('button', { name: 'Top of page', exact: true });
+        await tabTo(page, part, { max: 40 });
+        await page.keyboard.press('Enter');
+        const input = page.locator(`[data-field="${key}"] textarea, [data-field="${key}"] input[type="text"]`).first();
+        await tabTo(page, input, { max: 40 });
         await page.keyboard.press('ControlOrMeta+A');
         await page.keyboard.type(text);
-        await expect(page.locator(`#${await edit.getAttribute('aria-controls')} .editor-status`)).toHaveText(/Draft saved/);
-        await tabTo(page, page.locator('[data-publish-page="Accessibility"]'));
+        await expect(page.locator(`[data-field="${key}"] .editor-status`)).toHaveText(/Saved as a draft/);
+        await tabTo(page, page.locator('[data-editor-publish]'), { back: true, max: 300 });
         await page.keyboard.press('Enter');
         const dialog = page.locator('[data-publish-dialog]');
         await expect(dialog).toBeVisible();
         const confirm = dialog.locator('[data-publish-confirm]');
         await expect(confirm).toBeEnabled();
         await tabTo(page, confirm, { max: 20 });
-        const reloaded = page.waitForEvent('load');
         await page.keyboard.press('Enter');
-        await reloaded;
+        await expect(dialog).toBeHidden();
+        await expect(page.locator('[data-editor-unpublished]')).toHaveText('Up to date');
       };
       const before = 'Draft for SRCA review';
       await publish('Draft for SRCA review (keyboard check)');

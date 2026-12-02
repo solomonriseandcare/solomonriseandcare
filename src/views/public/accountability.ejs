@@ -2,8 +2,9 @@
     figures, never invented), the published reports and documents from public_documents
     grouped by category, governance (placeholder) and how SRCA handles data and consent.
     Data: accountabilityData() in src/routes/public.js. Each document row is its own
-    record (data-cms-source "document:<id>") so the editor points the owner to
-    Website → Documents. The "PDF" note and the period are separated by CSS, so the page
+    record (data-cms-source "document:<id>"); in the Website editor it opens the
+    Accountability documents panel, and documents not on the website yet are listed
+    with a "Not on the website" badge (edit mode only). The "PDF" note and the period are separated by CSS, so the page
     has no visible punctuation outside the CMS. -%>
 <%- include("../partials/public/page-hero", { hero }) %>
 
@@ -37,6 +38,9 @@
           <span class="doc-list__meta"><%- cms.text('accountability.documents.file_type') %><% if (d.period) { %><span><%= d.period %></span><% } %></span>
 <% if (d.isExample) { -%>
           <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
+<% } -%>
+<% if (editMode && d.isHidden) { -%>
+          <span class="cms-badge cms-badge--hidden">Not on the website</span>
 <% } -%>
         </li>
 <% } -%>

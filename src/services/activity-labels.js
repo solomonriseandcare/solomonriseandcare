@@ -80,6 +80,7 @@ export const ACTION_LABELS = Object.freeze({
   'content.list_item_remove': 'Removed an item from a website list',
   'content.list_item_restore': 'Put back an item in a website list',
   'content.list_reorder': 'Changed the order of a website list',
+  'content.undo': 'Undid a website change',
   'document.create': 'Added a document',
   'document.update': 'Changed a document',
   'document.delete': 'Deleted a document',

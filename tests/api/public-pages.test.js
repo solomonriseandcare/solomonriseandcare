@@ -24,6 +24,15 @@ const { ROOT_DIR } = await import('../../src/config.js');
 const { REGISTRY_BY_KEY } = await import('../../src/content/registry.js');
 const { setSetting, clearSettingsCache } = await import('../../src/services/settings.js');
 const { syncRegistry, addListItem, clearCache } = await import('../../src/services/cms.js');
+const versions = await import('../../src/services/versions.js');
+
+/** Publish a block's new value as the editor would (save a draft, then publish). */
+async function publishBlock(key, textValue) {
+  const row = await db('content_blocks').where({ key }).first('id');
+  await versions.saveDraft('content_block', row.id, { textValue }, {});
+  await versions.publish('content_block', row.id, {});
+  clearCache();
+}
 
 // As server.js does at boot: lists get their starting items (ways to give, cards, FAQs).
 await syncRegistry();
@@ -301,19 +310,17 @@ describe('top bar logo (§6.5)', () => {
 });
 
 describe('the "Give online" button (§6.3, §2.4)', () => {
-  const giveOnline = async () => main(await page('/get-involved/donate')).querySelector('.giving-note a.button');
+  const giveOnline = async (opts) => main(await page('/get-involved/donate', opts)).querySelector('.giving-note a.button');
 
-  // Rows and settings each test changes are put back by that test (t.after), so the
-  // tests don't depend on their order.
-  test('appears only while the setting holds an https address, opening it with rel="noopener"', async (t) => {
-    t.after(async () => {
-      await db('settings').where({ key: 'online_giving_link' }).update({ value: 'null' });
-      clearSettingsCache();
-    });
+  // A Donate page block now (brief §2.4, §3): empty = no button.
+  test('appears only while the Donate page block holds an https address, opening it with rel="noopener"', async (t) => {
+    t.after(() => publishBlock('donate.give_online.link', ''));
     assert.equal(await giveOnline(), null, 'hidden by default');
+    const { cookie } = await signedInCookie(['editor']);
+    const stand = main(await page('/get-involved/donate?edit=1', { cookie })).querySelector('.giving-note .cms-badge--hidden');
+    assert.ok(stand, 'the editor shows where the hidden button is, so its words stay editable');
 
-    await setSetting('online_giving_link', 'https://give.example.org/srca', null);
-    clearSettingsCache();
+    await publishBlock('donate.give_online.link', 'https://give.example.org/srca');
     const a = await giveOnline();
     assert.equal(a.getAttribute('href'), 'https://give.example.org/srca');
     assert.equal(a.getAttribute('rel'), 'noopener');
@@ -321,12 +328,9 @@ describe('the "Give online" button (§6.3, §2.4)', () => {
     assert.ok(a.querySelector('[data-cms-key="donate.give_online.external_hint"].sr-only'), 'screen readers hear it leaves the site');
     assert.equal(a.querySelector('[data-cms-key="donate.give_online.label"]').text, 'Give online');
 
-    // Settings refuses anything but https…
-    await assert.rejects(() => setSetting('online_giving_link', 'http://give.example.org', null));
-    // …and a value that reached the table another way is still never shown.
+    // A value that reached the table another way is still never shown.
     for (const bad of ['http://give.example.org', 'javascript:alert(1)', '//give.example.org', 'not a link']) {
-      await db('settings').where({ key: 'online_giving_link' }).update({ value: JSON.stringify(bad) });
-      clearSettingsCache();
+      await publishBlock('donate.give_online.link', bad);
       assert.equal(await giveOnline(), null, `hidden for ${bad}`);
     }
   });
@@ -365,43 +369,32 @@ describe('board and leadership (About, §6.3)', () => {
 });
 
 describe('current partners (About, §6.3)', () => {
-  test('no section until a record is shown as a partner, then its public name, logo and link', async (t) => {
+  // About's own list (brief §2.4, §3), no longer the CRM.
+  test('no section until a partner is published, then its name, logo and link', async (t) => {
     let m = main(await page('/about'));
     assert.equal(m.querySelector('#about-partners-heading'), null, 'no partners section while none is listed');
     assert.equal(m.querySelectorAll('.partner').length, 0);
 
-    const record = (fields) => ({ record_kind: 'organization', relationship_type: 'nonprofit', country_code: 'US', ...fields });
-    const rows = await db('crm_records')
-      .insert([
-        record({ display_name: 'Private name A', show_as_partner: true, public_name: 'Partner Alpha', public_website: 'https://alpha.example.org' }),
-        record({ display_name: 'Private name B', show_as_partner: false, public_name: 'Not Listed Org' }),
-        record({ display_name: 'Private name C', show_as_partner: true, public_name: 'Example Partner', is_example: true }),
-      ])
-      .returning('id');
-    t.after(() => db('crm_records').whereIn('id', rows.map((r) => r.id)).del());
-
+    const alpha = await addListItem('about.partners.items', { values: { name: 'Partner Alpha', website: 'https://alpha.example.org' }, status: 'published' });
+    const plain = await addListItem('about.partners.items', { values: { name: 'Partner Beta' }, status: 'published' });
+    const draft = await addListItem('about.partners.items', { values: { name: 'Not Yet Published' }, status: 'draft' });
+    t.after(async () => {
+      for (const it of [alpha, plain, draft]) {
+        await db('content_blocks').where('key', 'like', `${it.key}.%`).del();
+        await db('content_list_items').where({ id: it.id }).del();
+      }
+      clearCache();
+    });
+    clearCache();
     m = main(await page('/about'));
     assert.equal(byKey(m, 'about.partners.empty'), null, 'the sentence goes once a partner is listed');
     const names = m.querySelectorAll('.partner .partner__name').map((el) => el.childNodes[0].text);
-    assert.deepEqual(names, ['Example Partner', 'Partner Alpha'], 'only records shown as partners, by public name');
-    assert.ok(!m.text.includes('Private name'), 'the CRM display name never leaves the admin');
-    const alpha = m.querySelector(`.partner[data-cms-source="partner:${rows[0].id}"] a`);
-    assert.equal(alpha.getAttribute('href'), 'https://alpha.example.org');
-    assert.equal(alpha.getAttribute('rel'), 'noopener');
-    const example = m.querySelector(`.partner[data-cms-source="partner:${rows[2].id}"]`);
-    assert.ok(byKey(example, 'global.example_badge'), 'example partner is badged (§2.3)');
-
-    await setShowExamples(false);
-    try {
-      m = main(await page('/about'));
-      assert.deepEqual(
-        m.querySelectorAll('.partner .partner__name').map((el) => el.childNodes[0].text),
-        ['Partner Alpha'],
-        'example partners hidden by the setting',
-      );
-    } finally {
-      await setShowExamples(true);
-    }
+    assert.deepEqual(names, ['Partner Alpha', 'Partner Beta'], 'published partners, in list order; drafts stay out');
+    const link = m.querySelector('.partner a.partner__name');
+    assert.equal(link.getAttribute('href'), 'https://alpha.example.org');
+    assert.equal(link.getAttribute('rel'), 'noopener');
+    assert.ok(byKey(link, 'global.external_link_hint'), 'screen readers hear it leaves the site');
+    assert.ok(byKey(m, `${plain.key}.name`), 'a partner with no website is its name, as CMS text');
   });
 });
 

@@ -66,7 +66,7 @@
   // Home in preview also draws draft and waiting pins (§9.5 "Preview tour"), which are
   // records rather than CMS blocks, so homeData's previewPins flag raises the ribbon
   // with §9.5's own wording.
-  if (locals.previewMode && (cms.draftsShown() > 0 || locals.previewPins)) {
+  if (locals.previewMode && !locals.previewClean && (cms.draftsShown() > 0 || locals.previewPins)) {
 -%>
   <p class="draft-ribbon" role="status"><%= locals.previewPins ? 'Preview — includes drafts' : 'Draft: this preview shows changes that are not published yet' %></p>
 <% } -%>

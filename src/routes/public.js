@@ -19,11 +19,10 @@ import { HttpError } from '../middleware/errors.js';
 import { can } from '../middleware/roles.js';
 import { REGISTRY, REGISTRY_BY_KEY } from '../content/registry.js';
 import { DOCUMENT_CATEGORIES } from '../content/pages/accountability.js';
-import { cmsMode, safeHref } from '../services/cms.js';
+import { cmsMode, helpersFor, httpsHref } from '../services/cms.js';
 import { formatDay } from '../services/checkins.js';
 import { formatFigure } from '../services/metrics.js';
 import { listPublicPins, strongEtag, toFeatureCollection } from '../services/pins.js';
-import { getSetting } from '../services/settings.js';
 import { listPublicStories } from '../services/stories.js';
 
 const router = Router();
@@ -70,7 +69,7 @@ const PAGES = [
     view: 'public/accountability',
     page: 'accountability',
     fallback: 'global.nav.accountability',
-    load: () => accountabilityData(),
+    load: (req) => accountabilityData(req),
   },
   // Contact is a plain message form: no kind of inquiry and nothing about money (user
   // request, 2026-12-01). "Help with this project" goes to Get involved instead.
@@ -80,7 +79,7 @@ const PAGES = [
   { path: '/get-involved', view: 'public/get-involved', page: 'get_involved', fallback: 'global.nav.get_involved', extra: { formMode: 'open' } },
   // Donate is one form in steps: a featured project (or where it's needed most), the
   // ways to give, then the donor's details (team request, 2026-12-01).
-  { path: '/get-involved/donate', view: 'public/donate', page: 'donate', fallback: 'global.nav.donate', load: () => donateData(), extra: { formMode: 'donate', inquiryType: 'donor' } },
+  { path: '/get-involved/donate', view: 'public/donate', page: 'donate', fallback: 'global.nav.donate', load: (req) => donateData(req), extra: { formMode: 'donate', inquiryType: 'donor' } },
   {
     path: '/get-involved/universities',
     view: 'public/universities',
@@ -903,37 +902,11 @@ async function homeData(req) {
   };
 }
 
-// A partner's website is shown as a link only when it is a plain web address; the
-// column allows only http(s) already (schema check), and safeHref refuses anything a
-// browser could misread, so a bad row loses its link rather than breaking the page.
-const webAddress = (href) => (/^https?:\/\//i.test(href ?? '') ? safeHref(href) : null);
-
-/**
- * About → Current partners (§6.3): CRM records whose owner ticked "show as partner",
- * by their public name, logo and link only. Nothing else from the CRM (contacts,
- * notes, status) leaves the admin. The logo shows only while it is publicly usable.
- */
-async function loadPartners() {
-  const rows = await db('crm_records as r')
-    .leftJoin('v_media_public_usable as u', 'u.media_id', 'r.public_logo_media_id')
-    .leftJoin('media as m', 'm.id', 'u.media_id')
-    .where('r.show_as_partner', true)
-    .whereNotNull('r.public_name')
-    .andWhere(exampleVisible('r.is_example'))
-    .orderByRaw('lower(r.public_name), r.id')
-    .select('r.id', 'r.public_name', 'r.public_website', 'r.is_example', 'm.id as logo_id', 'm.width as logo_width', 'm.height as logo_height');
-  return rows.map((r) => ({
-    id: r.id,
-    name: r.public_name,
-    href: webAddress(r.public_website),
-    isExample: Boolean(r.is_example),
-    // The name sits beside the logo as text, so the logo itself is decorative.
-    logo: photoView({ id: r.logo_id, width: r.logo_width, height: r.logo_height, alt: '' }),
-  }));
-}
-
+// About → Current partners are About's own CMS list (brief §2.4, §3; DECISIONS
+// "Website editor"), rendered by about.ejs from cms.list('about.partners.items'); the
+// CRM no longer feeds them, so About needs no data of its own.
 async function aboutData() {
-  return { partners: await loadPartners() };
+  return {};
 }
 
 /**
@@ -941,9 +914,13 @@ async function aboutData() {
  * whose PDF is publicly usable (v_media_public_usable also applies the example rule),
  * grouped by category in DOCUMENT_CATEGORIES order, newest first within a group.
  * Empty groups are left out, so a heading never sits over nothing.
+ * In the Website editor (edit mode), documents that are not on the website yet are
+ * listed too, marked `isHidden`, so they can be found and published there
+ * (DECISIONS "Website editor"); visitors and Preview never see them.
+ * @param {{includeHidden?: boolean}} [opts]
  */
-async function loadDocuments() {
-  const rows = await db('public_documents as d')
+async function loadDocuments({ includeHidden = false } = {}) {
+  const published = await db('public_documents as d')
     .join('v_media_public_usable as u', 'u.media_id', 'd.media_id')
     .join('media as m', 'm.id', 'd.media_id')
     .where('d.is_published', true)
@@ -952,32 +929,41 @@ async function loadDocuments() {
       { column: 'd.id', order: 'desc' },
     ])
     .select('d.id', 'd.title', 'd.category', 'd.period_label', 'd.media_id', 'm.is_example');
+  const hidden = includeHidden
+    ? await db('public_documents as d')
+        .join('media as m', 'm.id', 'd.media_id')
+        .where('d.is_published', false)
+        .whereNull('m.deleted_at')
+        .orderBy([
+          { column: 'd.created_at', order: 'desc' },
+          { column: 'd.id', order: 'desc' },
+        ])
+        .select('d.id', 'd.title', 'd.category', 'd.period_label', 'd.media_id', 'm.is_example')
+    : [];
+  const rows = [...published.map((d) => ({ ...d, isHidden: false })), ...hidden.map((d) => ({ ...d, isHidden: true }))];
   return DOCUMENT_CATEGORIES.map(({ category }) => ({
     category,
     headingKey: `accountability.documents.category_${category}`,
     documents: rows
       .filter((d) => d.category === category)
-      .map((d) => ({ id: d.id, title: d.title, period: d.period_label ?? null, href: `/media/${d.media_id}`, isExample: Boolean(d.is_example) })),
+      .map((d) => ({ id: d.id, title: d.title, period: d.period_label ?? null, href: `/media/${d.media_id}`, isExample: Boolean(d.is_example), isHidden: d.isHidden })),
   })).filter((g) => g.documents.length > 0);
 }
 
-async function accountabilityData() {
-  return { documentGroups: await loadDocuments() };
+async function accountabilityData(req) {
+  return { documentGroups: await loadDocuments({ includeHidden: cmsMode(req) === 'edit' }) };
 }
 
 /**
- * The approved external giving link (§6.3, §2.4), or null. Settings already refuses a
- * non-https value on save; this checks again because the value can also arrive through
- * the Data screen, and the button is the one place this site sends people to pay.
+ * The "Give online" address (§6.3, §2.4): the Donate page block donate.give_online.link
+ * (DECISIONS "Website editor"), shown only when it is a safe https address. The
+ * editor checks it on save and at publish; this checks again because the value can
+ * also arrive through Data → Tables, and the button is the one place this site sends
+ * people to pay. In edit and preview the draft address is used, like any block.
  */
-async function givingLink() {
-  const value = await getSetting('online_giving_link');
-  if (typeof value !== 'string') return null;
-  try {
-    return new URL(value).protocol === 'https:' ? safeHref(value) : null;
-  } catch {
-    return null;
-  }
+function givingLink(req) {
+  const cms = req?.res?.locals?.cms ?? helpersFor(req);
+  return httpsHref(cms.value('donate.give_online.link'));
 }
 
 /**
@@ -985,8 +971,9 @@ async function givingLink() {
  * step: the ones featured on the home map (the "featured" flag loadProjects() sets, so
  * the list and the map can't disagree), in tour order.
  */
-async function donateData() {
-  const [link, projects] = await Promise.all([givingLink(), loadProjects()]);
+async function donateData(req) {
+  const link = givingLink(req);
+  const projects = await loadProjects();
   // In alphabetical order, like the project list on the other forms (user request, 2026-12-01).
   const donateProjects = projects.filter((p) => p.featured).sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }) || a.id - b.id);
   return { givingLink: link, donateProjects };

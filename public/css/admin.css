@@ -822,6 +822,7 @@ a.side-me__who:hover {
 .admin-main input[type='url'],
 .admin-main input[type='number'],
 .admin-main input[type='date'],
+.admin-main input[type='datetime-local'],
 .admin-main input[type='password'],
 .admin-main select,
 .admin-main textarea {
@@ -1508,61 +1509,6 @@ details[open] > .website-steps__title::before {
 }
 .board-waiting strong {
   font-size: 1.375rem;
-}
-
-/* Where a page's changes stand, with its one next action (DECISIONS §60,
-   partials/admin/publish-state.ejs): "Publish changes" or "Send for approval" while
-   there are drafts, "Up to date" (no button) when there are none. */
-.publish-state {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 1rem;
-}
-.publish-state__status {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem 0.5rem;
-  margin: 0;
-}
-.publish-state__status:focus {
-  outline: none;
-}
-.publish-state .field__help {
-  margin: 0;
-}
-
-/* Website list screens: the site-wide counts in one line. */
-.website-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1.5rem;
-  margin: 0 0 1.25rem;
-  padding: 0;
-  list-style: none;
-}
-.website-steps {
-  padding-block: 0.75rem;
-}
-.website-steps__title {
-  display: flex;
-  align-items: center;
-  min-height: 2.75rem;
-  font-weight: 700;
-  cursor: pointer;
-}
-.website-steps__list {
-  margin: 0.5rem 0 0;
-  padding-left: 1.5rem;
-  max-width: var(--measure);
-}
-.website-steps__list li + li {
-  margin-top: 0.25rem;
-}
-.website-table .field__help code,
-.website-table td > a code {
-  font-size: 1rem;
 }
 
 /* Overview cards (Administration): one per screen, with its one-line purpose. */

@@ -83,7 +83,7 @@ describe('syncRegistry (§8.1)', () => {
     });
     const before = await count();
     const again = await cms.syncRegistry();
-    assert.deepEqual(again, { inserted: 0, updated: 0, refreshed: 0, listsInserted: 0, itemsInserted: 0 });
+    assert.deepEqual(again, { inserted: 0, updated: 0, refreshed: 0, listsInserted: 0, itemsInserted: 0, imported: 0 });
     assert.deepEqual(await count(), before);
   });
 
@@ -408,7 +408,7 @@ describe('images', () => {
   test('no image: nothing publicly, an empty slot to click in the editor', async () => {
     const item = await cms.addListItem('about.board.members', { values: { name: 'Example 3', role: 'Example role' }, status: 'published', user: editor });
     assert.equal((await helpers()).img(`${item.key}.photo`), '');
-    assert.match((await asEditor()).img(`${item.key}.photo`), /<span data-cms-key="[^"]+" data-cms-type="image" data-cms-label="Photo" class="cms-empty-image">/);
+    assert.match((await asEditor()).img(`${item.key}.photo`), /<span data-cms-key="[^"]+" data-cms-part="list:about\.board\.members" data-cms-part-label="[^"]+" data-cms-type="image" data-cms-label="Photo" class="cms-empty-image">/);
   });
 });
 
@@ -521,14 +521,14 @@ describe('drafts, modes and the cache', () => {
     assert.equal(ed.mode, 'edit');
     assert.equal(
       ed.text('accessibility.hero.intro'),
-      '<span data-cms-key="accessibility.hero.intro" data-cms-draft data-cms-type="text" data-cms-label="Introduction under the main heading">A draft intro<span class="cms-badge cms-badge--draft">Draft</span></span>',
+      '<span data-cms-key="accessibility.hero.intro" data-cms-draft data-cms-part="block:accessibility.hero.intro" data-cms-part-label="Introduction under the main heading" data-cms-part-section="Accessibility|Top of page" data-cms-type="text" data-cms-label="Introduction under the main heading">A draft intro<span class="cms-badge cms-badge--draft">Draft</span></span>',
     );
     assert.equal(ed.draftsShown(), 1);
 
     // A viewer may look at the editor but not edit: drafts, no editing markup.
     const pv = await helpers({ user: { id: viewer.id, roles: ['viewer'] }, query: { edit: '1' } });
     assert.equal(pv.mode, 'preview');
-    assert.equal(pv.text('accessibility.hero.intro'), '<span data-cms-key="accessibility.hero.intro" data-cms-draft>A draft intro</span>');
+    assert.equal(pv.text('accessibility.hero.intro'), '<span data-cms-key="accessibility.hero.intro" data-cms-draft data-cms-part="block:accessibility.hero.intro" data-cms-part-label="Introduction under the main heading" data-cms-part-section="Accessibility|Top of page">A draft intro</span>');
 
     // Visitors cannot switch modes with the query string.
     assert.equal((await helpers({ query: { edit: '1', preview: '1' } })).mode, 'public');

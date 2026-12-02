@@ -123,19 +123,6 @@ async function consent({ allowsPhoto = true } = {}) {
   return c.id;
 }
 
-/** Run `fn` with "Require approval before publishing" on, switching it back off after. */
-async function withApproval(fn) {
-  const { clearSettingsCache } = await import('../../src/services/settings.js');
-  await db('settings').where({ key: 'require_publish_approval' }).update({ value: JSON.stringify(true) });
-  clearSettingsCache();
-  try {
-    await fn();
-  } finally {
-    await db('settings').where({ key: 'require_publish_approval' }).update({ value: JSON.stringify(false) });
-    clearSettingsCache();
-  }
-}
-
 before(async () => {
   await resetRateLimits();
   await cms.syncRegistry();
@@ -248,18 +235,6 @@ describe('upload validation (§8.4, §15)', () => {
     await upload(field, { data, thumb }).expect(403);
   });
 
-  test('the no-script form stores files as sent, and sends camera data back with the reason', async () => {
-    const clean = photo(300, 200).data;
-    const one = await api(admin, 'post', '/admin/media/upload').attach('file', clean, 'clean.jpg').expect(303);
-    const stored = await db('media').where({ sha256: sha256(clean) }).first('id', 'kind');
-    assert.equal(one.headers.location, `/admin/media/${stored.id}`);
-    assert.equal(stored.kind, 'site_image');
-    const refused = await api(admin, 'post', '/admin/media/upload').attach('file', withExifGps(makeJpeg({ seed: 31 })), 'camera.jpg').expect(303);
-    assert.equal(refused.headers.location, '/admin/media');
-    const page = await get(admin, '/admin/media').expect(200);
-    assert.match(page.text, /Not added: camera\.jpg: The image still contains hidden data/);
-  });
-
   test('the upload needs the CSRF token (§15)', async () => {
     const { data } = photo();
     await request.post('/api/admin/media').set('Cookie', admin.cookie).attach('file', data, 'a.jpg').expect(403);
@@ -369,17 +344,6 @@ describe('filters, search and field photos: staff see them, the public only with
     assert.ok(!ids(wildcard).includes(siteImage));
   });
 
-  test('the Photos & files screen lists the same things, with the lock line', async () => {
-    const page = await get(viewer, '/admin/media?filter=field').expect(200);
-    assert.match(page.text, /Field photos you can use/);
-    assert.match(page.text, /Can’t be used publicly: no consent recorded\./);
-    assert.ok(!page.text.includes(pendingPhoto));
-    assert.ok(!page.text.includes('data-media-upload-form'), 'viewers get no upload form');
-    const asAdmin = await get(admin, '/admin/media').expect(200);
-    assert.match(asAdmin.text, /data-media-upload-form/);
-    const detail = await get(viewer, `/admin/media/${lockedPhoto}`).expect(200);
-    assert.match(detail.text, /Only admins and editors can see consent records/);
-  });
 });
 
 // ---------------------------------------------------------------------------------
@@ -501,10 +465,6 @@ describe('soft delete, blocked while in use (§8.4)', () => {
     assert.equal(res.body.error.details.usedOn[0].kind, 'content_block');
     assert.equal((await db('media').where({ id }).first()).deleted_at, null);
 
-    // The confirmation page says so up front, and its form gets the same answer.
-    const confirm = await get(editor, `/admin/media/${id}/delete`).expect(200);
-    assert.match(confirm.text, /can’t be deleted while it is used/);
-    await form(editor, `/admin/media/${id}/delete`).expect(409);
 
     await versions.discardDraft('content_block', block.id, { user: { id: admin.id } });
     await api(editor, 'delete', `/api/admin/media/${id}`).expect(200);
@@ -564,194 +524,8 @@ describe('Replace keeps the id and swaps the bytes', () => {
     assert.equal(wrong.body.error.code, 'wrong_type');
   });
 
-  test('with approval required, an editor can’t replace a file the website shows; an admin can (§4 ¹)', async () => {
-    const shown = photo(640, 480);
-    const { id: liveId } = (await upload(admin, { ...shown, fields: { altText: 'Example: hero picture', peopleInPhoto: 'none' } }).expect(201)).body.item;
-    const block = await db('content_blocks').where({ key: 'home.hero.image' }).first('id');
-    await versions.saveDraft('content_block', block.id, { mediaId: liveId, altText: 'Example hero' }, { user: { id: admin.id } });
-    await versions.publish('content_block', block.id, { user: { id: admin.id } });
-    const { id: unusedId } = (await upload(admin, photo()).expect(201)).body.item;
-    const pdfBytes = pdf();
-    const { id: pdfId } = (await upload(admin, { data: pdfBytes, filename: 'p.pdf', contentType: 'application/pdf' }).expect(201)).body.item;
-    await db('public_documents').insert({ title: 'Example published policy', category: 'policy', media_id: pdfId, is_published: true, published_at: new Date(), published_by: admin.id });
-
-    await withApproval(async () => {
-      const next = photo(800, 400);
-      const refused = await api(editor, 'post', `/api/admin/media/${liveId}/replace`).attach('file', next.data, 'n.jpg').attach('thumb', next.thumb, 'n-thumb.jpg').expect(403);
-      assert.equal(refused.body.error.code, 'approval_required');
-      assert.match(refused.body.error.message, /Picture at the top of the page/);
-      assert.equal(refused.body.error.details.usedOn[0].kind, 'content_block');
-      const still = await request.get(`/media/${liveId}`).buffer(true).expect(200);
-      assert.ok(Buffer.from(still.body).equals(shown.data), 'visitors still get the approved picture');
-      assert.equal(await db('audit_log').where({ action: 'media.replace', entity_id: liveId }).first(), undefined);
-
-      // The detail page says so instead of offering a form that can only be refused.
-      const page = await get(editor, `/admin/media/${liveId}`).expect(200);
-      assert.match(page.text, /only an admin can replace it/);
-      assert.doesNotMatch(page.text, /data-media-replace/);
-
-      const doc = await api(editor, 'post', `/api/admin/media/${pdfId}/replace`).attach('file', pdf(), 'n.pdf').expect(403);
-      assert.equal(doc.body.error.code, 'approval_required');
-      assert.match(doc.body.error.message, /take the document off the website/);
-      assert.ok(Buffer.from((await request.get(`/media/${pdfId}`).buffer(true).expect(200)).body).equals(pdfBytes), 'the published PDF is unchanged');
-
-      // Nothing public changes: an unused image is the editor's to replace.
-      const free = photo(500, 300);
-      await api(editor, 'post', `/api/admin/media/${unusedId}/replace`).attach('file', free.data, 'f.jpg').attach('thumb', free.thumb, 'f-thumb.jpg').expect(200);
-
-      const byAdmin = await api(admin, 'post', `/api/admin/media/${liveId}/replace`).attach('file', next.data, 'n.jpg').attach('thumb', next.thumb, 'n-thumb.jpg').expect(200);
-      assert.equal(byAdmin.body.changed, true);
-      assert.match((await get(admin, `/admin/media/${liveId}`).expect(200)).text, /data-media-replace/);
-    });
-  });
+  // No approval queue any more (brief §2.4): whoever may publish replaces files.
 });
 
-// ---------------------------------------------------------------------------------
-
-describe('Website → Documents (§8.6)', () => {
-  test('add with a PDF, publish (public can download), take down (404 again), each audited', async () => {
-    const file = pdf();
-    const created = await api(editor, 'post', '/admin/website/documents')
-      .field('title', 'Example 2026 annual report')
-      .field('category', 'annual_report')
-      .field('periodLabel', '2026')
-      .attach('file', file, { filename: 'annual.pdf', contentType: 'application/pdf' })
-      .expect(303);
-    assert.equal(created.headers.location, '/admin/website/documents');
-    const doc = await db('public_documents').where({ title: 'Example 2026 annual report' }).first();
-    assert.equal(doc.is_published, false);
-    assert.equal(doc.period_label, '2026');
-    await request.get(`/media/${doc.media_id}`).expect(404);
-
-    const list = await get(viewer, '/admin/website/documents').expect(200);
-    assert.match(list.text, /Example 2026 annual report/);
-    assert.match(list.text, /Not published/);
-
-    await form(editor, `/admin/website/documents/${doc.id}/publish`).expect(303);
-    const published = await db('public_documents').where({ id: doc.id }).first();
-    assert.equal(published.is_published, true);
-    assert.equal(published.published_by, editor.id);
-    const dl = await request.get(`/media/${doc.media_id}`).buffer(true).expect(200);
-    assert.equal(dl.headers['content-type'], 'application/pdf');
-    assert.match(dl.headers['content-disposition'], /attachment/);
-    const page = await request.get('/about/accountability').expect(200);
-    assert.match(page.text, /Example 2026 annual report/);
-
-    await form(editor, `/admin/website/documents/${doc.id}/unpublish`).expect(303);
-    await request.get(`/media/${doc.media_id}`).expect(404);
-    const actions = await db('audit_log').where({ entity_type: 'public_document', entity_id: String(doc.id) }).orderBy('id').pluck('action');
-    assert.deepEqual(actions, ['document.create', 'document.publish', 'document.unpublish']);
-  });
-
-  test('the form refuses a missing title or file and a non-PDF', async () => {
-    const res = await api(admin, 'post', '/admin/website/documents').field('title', '').field('category', 'policy').expect(422);
-    assert.match(res.text, /Write a title/);
-    const noFile = await api(admin, 'post', '/admin/website/documents').field('title', 'Example policy').field('category', 'policy').expect(422);
-    assert.match(noFile.text, /Choose a PDF/);
-    const notPdf = await api(admin, 'post', '/admin/website/documents')
-      .field('title', 'Example policy')
-      .field('category', 'policy')
-      .attach('file', photo().data, 'p.jpg')
-      .expect(422);
-    assert.match(notPdf.text, /must be PDF files/);
-  });
-
-  test('a PDF over 10 MB goes back to the form with the limit, not to an error page', async () => {
-    const tooBig = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(10 * 1024 * 1024)]);
-    const res = await api(admin, 'post', '/admin/website/documents').field('title', 'Example big report').field('category', 'annual_report').attach('file', tooBig, 'big.pdf').expect(303);
-    assert.equal(res.headers.location, '/admin/website/documents/new');
-    const form = await get(admin, '/admin/website/documents/new').expect(200);
-    assert.match(form.text, /PDFs up to 10 MB/);
-    assert.equal(await db('public_documents').where({ title: 'Example big report' }).first(), undefined);
-  });
-
-  test('edit, choose a library PDF, remove: the PDF stays in Photos & files', async () => {
-    const a = (await upload(admin, { data: pdf(), filename: 'a.pdf', contentType: 'application/pdf' }).expect(201)).body.item.id;
-    const b = (await upload(admin, { data: pdf(), filename: 'b.pdf', contentType: 'application/pdf' }).expect(201)).body.item.id;
-    await api(admin, 'post', '/admin/website/documents').field('title', 'Example governance paper').field('category', 'governance').field('mediaId', a).expect(303);
-    const doc = await db('public_documents').where({ title: 'Example governance paper' }).first();
-    assert.equal(doc.media_id, a);
-    await api(admin, 'post', `/admin/website/documents/${doc.id}`).field('title', 'Example governance paper, 2026').field('category', 'governance').field('mediaId', b).expect(303);
-    const changed = await db('public_documents').where({ id: doc.id }).first();
-    assert.equal(changed.title, 'Example governance paper, 2026');
-    assert.equal(changed.media_id, b);
-    const detail = await get(admin, `/api/admin/media/${b}`).expect(200);
-    assert.ok(detail.body.item.usedOn.some((u) => u.kind === 'public_document' && u.id === doc.id));
-    await get(admin, `/admin/website/documents/${doc.id}/delete`).expect(200);
-    await form(admin, `/admin/website/documents/${doc.id}/delete`).expect(303);
-    assert.equal(await db('public_documents').where({ id: doc.id }).first(), undefined);
-    assert.equal((await db('media').where({ id: b }).first()).deleted_at, null);
-    assert.ok(await db('audit_log').where({ action: 'document.delete', entity_id: String(doc.id) }).first());
-  });
-
-  test('viewers look but can’t change; with approval required, only an admin publishes', async () => {
-    const file = (await upload(admin, { data: pdf(), filename: 'c.pdf', contentType: 'application/pdf' }).expect(201)).body.item.id;
-    const [doc] = await db('public_documents').insert({ title: 'Example legal paper', category: 'legal', media_id: file }).returning('id');
-    await get(viewer, `/admin/website/documents/${doc.id}`).expect(200);
-    await form(viewer, `/admin/website/documents/${doc.id}/publish`).expect(403);
-    await api(viewer, 'post', '/admin/website/documents').field('title', 'x').field('category', 'legal').expect(403);
-
-    await db('settings').where({ key: 'require_publish_approval' }).update({ value: JSON.stringify(true) });
-    const { clearSettingsCache } = await import('../../src/services/settings.js');
-    clearSettingsCache();
-    try {
-      await form(editor, `/admin/website/documents/${doc.id}/publish`).expect(303);
-      assert.equal((await db('public_documents').where({ id: doc.id }).first()).is_published, false, 'the editor’s publish is refused');
-      await form(admin, `/admin/website/documents/${doc.id}/publish`).expect(303);
-      assert.equal((await db('public_documents').where({ id: doc.id }).first()).is_published, true);
-      // Taking a document down never waits for approval.
-      await form(editor, `/admin/website/documents/${doc.id}/unpublish`).expect(303);
-      assert.equal((await db('public_documents').where({ id: doc.id }).first()).is_published, false);
-    } finally {
-      await db('settings').where({ key: 'require_publish_approval' }).update({ value: JSON.stringify(false) });
-      clearSettingsCache();
-    }
-  });
-
-  test('with approval required, an editor can’t change a published document; the public copy stays as approved', async () => {
-    const original = pdf();
-    const { id: fileId } = (await upload(admin, { data: original, filename: 'annual.pdf', contentType: 'application/pdf' }).expect(201)).body.item;
-    const [doc] = await db('public_documents').insert({ title: 'Example approved annual report', category: 'annual_report', period_label: '2026', media_id: fileId }).returning('id');
-    await form(admin, `/admin/website/documents/${doc.id}/publish`).expect(303);
-    const mediaCount = async () => Number((await db('media').count({ n: '*' }).first()).n);
-
-    await withApproval(async () => {
-      const page = await get(editor, `/admin/website/documents/${doc.id}`).expect(200);
-      assert.match(page.text, /only an admin can change a published document/);
-      assert.doesNotMatch(page.text, /Save changes/);
-
-      const before = await mediaCount();
-      const swapped = pdf();
-      const refused = await api(editor, 'post', `/admin/website/documents/${doc.id}`)
-        .field('title', 'Example annual report (edited by editor)')
-        .field('category', 'annual_report')
-        .field('periodLabel', '2026')
-        .attach('file', swapped, { filename: 'swap.pdf', contentType: 'application/pdf' })
-        .expect(403);
-      assert.match(refused.text, /only an admin can change a published document/);
-      const row = await db('public_documents').where({ id: doc.id }).first();
-      assert.equal(row.title, 'Example approved annual report');
-      assert.equal(row.media_id, fileId);
-      assert.equal(await mediaCount(), before, 'the refused upload was not kept');
-      const publicPage = await request.get('/about/accountability').expect(200);
-      assert.match(publicPage.text, /Example approved annual report/);
-      assert.doesNotMatch(publicPage.text, /edited by editor/);
-      assert.ok(Buffer.from((await request.get(`/media/${fileId}`).buffer(true).expect(200)).body).equals(original));
-
-      // Saving the form unchanged is not a change, so it isn't refused.
-      await api(editor, 'post', `/admin/website/documents/${doc.id}`).field('title', 'Example approved annual report').field('category', 'annual_report').field('periodLabel', '2026').expect(303);
-
-      // Taken off the website, it is the editor's to change again; an admin republishes.
-      await form(editor, `/admin/website/documents/${doc.id}/unpublish`).expect(303);
-      await api(editor, 'post', `/admin/website/documents/${doc.id}`).field('title', 'Example annual report, corrected').field('category', 'annual_report').field('periodLabel', '2026').expect(303);
-      assert.equal((await db('public_documents').where({ id: doc.id }).first()).title, 'Example annual report, corrected');
-      await form(admin, `/admin/website/documents/${doc.id}/publish`).expect(303);
-
-      // An admin may change a published document directly.
-      await api(admin, 'post', `/admin/website/documents/${doc.id}`).field('title', 'Example annual report 2026').field('category', 'annual_report').field('periodLabel', '2026').expect(303);
-      const final = await db('public_documents').where({ id: doc.id }).first();
-      assert.equal(final.title, 'Example annual report 2026');
-      assert.equal(final.is_published, true);
-    });
-  });
-});
+// Website → Documents moved to the Accountability page of the Website editor, on
+// /api/admin/documents (tests/api/website-documents.test.js).

@@ -691,8 +691,9 @@ const SCREENS = {
   application: { href: (id) => `/admin/board?app=${id}#application`, label: 'University board → Applications' },
   field_help_message: { href: (id) => `/admin/team/help?message=${id}#message`, label: 'Team → Field app help' },
   project: { href: (id) => `/admin/projects/${id}`, label: 'Projects → All projects' },
-  media: { href: (id) => `/admin/media/${id}`, label: 'Website → Photos & files' },
-  map_pin: { href: (id) => `/admin/map?from=projects&pin=${encodeURIComponent(id)}`, label: 'Projects → Map & featured projects' },
+  // Photos & files is gone (brief §2.13): pictures are chosen where they are used.
+  media: { href: () => '/admin/website', label: 'Website' },
+  map_pin: { href: () => '/admin/website?page=projects', label: 'Website → Projects on the website' },
   field_report: { href: (id) => `/admin/entries/${id}`, label: 'Projects → Field entries' },
   story: { needs: 'project_id', href: (id, row) => `/admin/projects/${row.project_id}/stories/${id}`, label: 'Projects → the project’s Stories' },
   crm_record: { href: (id) => `/admin/inquiries/contacts/${id}`, label: 'Inquiries → Contacts' },
@@ -702,10 +703,11 @@ const SCREENS = {
   milestone: { needs: 'application_id', href: (id, row) => `/admin/board/applications/${row.application_id}`, label: 'University board → Applications' },
   open_problem: { href: (id) => `/admin/board/problems/${id}`, label: 'University board → Open problems' },
   business_profile: { needs: 'project_id', href: (id, row) => `/admin/projects/${row.project_id}/business`, label: 'Projects → the project’s Business profile' },
-  public_document: { href: (id) => `/admin/website/documents/${id}`, label: 'Website → Documents' },
+  public_document: { href: () => '/admin/website?page=accountability', label: 'Website → Accountability' },
   metric_definition: { href: (id) => `/admin/projects/numbers/${id}`, label: 'Projects → Numbers we count' },
-  // An email's words are edited in Inquiries → Automatic emails (brief 2.5).
-  content_block: { needs: 'page', href: (id, row) => (row.page === 'Emails' ? '/admin/inquiries/emails' : `/admin/website/text?page=${encodeURIComponent(row.page)}`), label: 'Website → All text & images' },
+  // An email's words are edited in Inquiries → Automatic emails (brief 2.5); every other
+  // block opens the Website editor's page that shows it (?block=, routes/admin/website.js).
+  content_block: { needs: 'key', href: (id, row) => (String(row.key).startsWith('emails.') ? '/admin/inquiries/emails' : `/admin/website?block=${encodeURIComponent(row.key)}`), label: 'Website' },
   consent_record: { href: (id) => `/admin/consent/${id}`, label: 'People → Photo and story consent' },
   project_tag: { href: () => '/admin/projects/tags', label: 'Projects → Project tags' },
   checkin_rule: { needs: 'project_id', href: (id, row) => `/admin/projects/${row.project_id}/plan/rules/${id}`, label: 'Projects → the project’s Check-in plan' },

@@ -2,8 +2,8 @@
 // only SRCA can supply, so they ship as honest placeholders (§2.1, §8.8); legal status
 // is declared here but shown on Accountability (user request, 2026-12-01); board and
 // leadership is a list visitors don't see while it is empty, so its sentence is not a
-// placeholder (DECISIONS §48). Current partners come from the CRM (records with
-// show_as_partner), not from here; only their heading and empty-state sentence are text.
+// placeholder (DECISIONS §48). Current partners are About's own list
+// (about.partners.items: name, logo, website; brief §2.4), no longer the CRM.
 //
 // The mission is formatted text, not a one-line intro, so the owner can replace the
 // seed sentence with SRCA's own vision, mission and values (several paragraphs and a
@@ -169,7 +169,7 @@ export const blocks = [
     default: 'Partners will be listed here once they agree to be named.',
     maxLength: 200,
     required: true,
-    help: 'Visitors don’t see this section until a partner is listed. Partners appear here only after they give permission, from their record in Contacts.',
+    help: 'Visitors don’t see this section until a partner is listed. Add partners in Website → About: name, logo and website.',
   },
 
   heading({ key: 'about.facts.heading', page: PAGE, section: 'Organization details', text: 'Organization details' }),
@@ -205,6 +205,21 @@ export const lists = [
       { name: 'name', label: 'Name', type: 'text', maxLength: 120, required: true },
       { name: 'role', label: 'Role', type: 'text', maxLength: 120, required: true, help: 'For example, "Board chair".' },
       { name: 'photo', label: 'Photo', type: 'image', help: 'Optional. Use a photo the person has agreed to share.' },
+    ],
+  },
+  // Current partners are About's own list (brief §2.4, §3), edited in Website → About.
+  // The CRM no longer feeds them; the first boot of this code copies the CRM's
+  // show_as_partner rows in once (src/content/first-values.js).
+  {
+    key: 'about.partners.items',
+    page: PAGE,
+    label: 'Current partners',
+    maxItems: 40,
+    emptyKey: 'about.partners.empty',
+    fields: [
+      { name: 'name', label: 'Partner’s name', type: 'text', maxLength: 120, required: true },
+      { name: 'logo', label: 'Logo', type: 'image', help: 'Optional. Their name is shown beside it, so screen readers skip the logo.' },
+      { name: 'website', label: 'Website', type: 'text', maxLength: 300, format: 'url', help: 'Optional. Their website, starting with https://' },
     ],
   },
 ];

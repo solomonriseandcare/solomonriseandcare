@@ -1,0 +1,31 @@
+<%#
+  The map tour's order (brief §2.4 "the order of the map tour (drag)"), in the panel
+  beside Projects on the website. Each stop has Move up / Move down buttons (the
+  keyboard alternative to dragging, WCAG 2.5.7), which submit the form without
+  JavaScript; editor-projects.js moves them in place and adds dragging.
+  Locals: projects, canPublish.
+%>
+<% const stops = projects.filter((p) => p.onMap).sort((a, b) => (a.tourOrder ?? 0) - (b.tourOrder ?? 0) || a.name.localeCompare(b.name)); -%>
+<h2 id="map-order-title" class="web-panel__title">Map order</h2>
+<p class="field__help"><%= canPublish ? 'Drag to change the order of the map tour, or use Move up and Move down.' : 'The order of the map tour on the Home page.' %></p>
+<% if (!stops.length) { -%>
+<p>No projects are on the map yet. Turn on <strong>On the map</strong> for a project to add it to the tour.</p>
+<% } else { -%>
+<ol class="web-order" data-map-order>
+<% stops.forEach((p, i) => { -%>
+  <li class="web-order__stop" data-pin-id="<%= p.pinId %>">
+    <span class="web-order__n" aria-hidden="true"><%= i + 1 %></span>
+    <span class="web-order__name"><%= p.name %></span>
+<% if (canPublish) { -%>
+    <span class="web-order__handle" aria-hidden="true" data-drag-handle>⋮⋮</span>
+    <input type="hidden" name="order" value="<%= p.pinId %>" form="projects-form">
+    <span class="web-order__moves">
+      <button type="submit" class="button button--small" form="projects-form" name="move" value="<%= p.pinId %>:up"<%= i === 0 ? ' disabled' : '' %> data-move="up">Move up<span class="visually-hidden"> <%= p.name %></span></button>
+      <button type="submit" class="button button--small" form="projects-form" name="move" value="<%= p.pinId %>:down"<%= i === stops.length - 1 ? ' disabled' : '' %> data-move="down">Move down<span class="visually-hidden"> <%= p.name %></span></button>
+    </span>
+<% } -%>
+  </li>
+<% }) -%>
+</ol>
+<p class="visually-hidden" aria-live="polite" data-order-live></p>
+<% } -%>

@@ -1,261 +1,177 @@
-// Admin → Website (§8.3, §8.5, DECISIONS §59, §60): Live pages, Shared content,
-// Data-driven content and Retired pages, the visual editor ("Edit visually"), the
-// keyboard-friendly list of every text and image ("All text & images"), and an
-// admin's review of changes
-// an editor sent for approval (Live vs Draft side by side, Approve, Send back with a
-// note). Editing itself happens through /api/admin/content (routes/api/admin/
-// content.js); these routes render the screens and handle the review's two forms, which
-// work without JavaScript.
+// Admin → Website (brief §2.4; DECISIONS "Website editor"): one screen. The page list
+// on the left (Projects on the website, every public page, Header & footer, and the
+// words that are on no page of their own), the page itself in the middle in edit mode
+// (every editable part outlined; public/js/admin/editor.js), the part being changed on
+// the right. Edits are drafts; the top bar counts unpublished changes, previews the
+// page at laptop and phone widths and publishes. There is no approval queue: anyone
+// with website.publish publishes, and Activity history can undo (website-undo.js).
 //
-// The area needs website.view (areas.js): viewers may look at everything here, and the
-// screens hide what they can't do; the API refuses it anyway.
+// Projects on the website (the same switches as each project's Website section) works
+// without JavaScript: a form posted to POST /admin/website/projects, live at once.
+//
+// Every older Website address (Live pages, Shared content, Data-driven content,
+// Retired pages, All text & images, Changes to approve, Navigation & footer, Brand,
+// Documents, Photos & files, Home page map) answers 301 here, so bookmarks still work.
 
 import { Router } from 'express';
-import { z } from 'zod';
 import { requireCan } from '../../middleware/auth.js';
 import { can } from '../../middleware/roles.js';
 import { HttpError } from '../../middleware/errors.js';
-import { TOKENS } from '../../services/cms.js';
-import {
-  CONTENT_KINDS,
-  approveChanges,
-  destinationPages,
-  editorPages,
-  mustSendForApproval,
-  pageContent,
-  publishSummary,
-  retiredContent,
-  retiredCount,
-  siteCheck,
-  sendBackChanges,
-  sectionsNeedingContent,
-  waitingChanges,
-} from '../../services/approvals-website.js';
+import { TOKENS, declarationFor, isDeclared } from '../../services/cms.js';
+import { destinationPages } from '../../services/approvals-website.js';
+import { VIEW_GROUPS, viewForName, viewForRegistryPage, websiteViews } from '../../services/website-editor.js';
+import { CARD_TEXT_MAX, listWebsiteProjects, saveProjectWebsite, setTourOrder } from '../../services/project-website.js';
 
 const router = Router();
-
-const pageParam = z.object({
-  page: z.string().trim().max(120).optional(),
-  q: z.string().trim().max(200).optional(),
-});
-
-async function permissions(user) {
-  const canPublish = can(user, 'website.publish');
-  return {
-    canEdit: can(user, 'website.edit'),
-    canPublish,
-    canApprove: can(user, 'website.approve'),
-    sendForApproval: canPublish ? await mustSendForApproval(user) : false,
-  };
-}
+const canView = requireCan('website.view');
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-// The Website editor's four screens (DECISIONS §59, revamped in §60): Live pages
-// (/admin/website), Shared content, Data-driven content and Retired pages. Each lists
-// one kind of content from the same editorPages() rows, so every page the CMS
-// registry declares appears on exactly one of them, and both editors open all of them.
-// "Other content" (a kind the registry doesn't name yet) is listed with Shared content
-// rather than hidden.
-
-/** Rows of one kind, with links to other screens only for people who may open them. */
-function rowsOf(pages, kinds, user, check) {
-  return pages
-    .filter((p) => kinds.includes(p.kind))
-    .map((p) => ({
-      ...p,
-      source: p.source && can(user, p.source.capability) ? p.source : null,
-      manage: p.manage && can(user, p.manage.capability) ? p.manage : null,
-      menus: p.kind === 'page' && p.path ? (check?.places.get(p.path) ?? []) : [],
-    }));
+function permissions(user) {
+  return { canEdit: can(user, 'website.edit'), canPublish: can(user, 'website.publish') };
 }
 
-const totalsOf = (pages) =>
-  pages.reduce((t, p) => ({ drafts: t.drafts + p.drafts, placeholders: t.placeholders + p.placeholders, waiting: t.waiting + p.waiting }), { drafts: 0, placeholders: 0, waiting: 0 });
+const firstOf = (v) => (Array.isArray(v) ? v[0] : v);
+const viewUrl = (id) => `/admin/website?page=${encodeURIComponent(id)}`;
 
-/** What every Website list screen shows at the top: who may do what, and the counts. */
-async function websiteLocals(req) {
-  const [pages, perms] = await Promise.all([editorPages(), permissions(req.user)]);
-  return { pages, perms, totals: totalsOf(pages), plural, ...perms };
-}
-
-// The "needs SRCA content" checklist links here with ?page= (and older links from
-// admin Home do too): the list view shows every text of that page, including ones the
-// visual editor can't point at (the browser-tab title, messages that only appear
-// after a form is sent).
-// DECISIONS §62: the checklist itself (admin Home's "Sections that need content") is
-// on this screen now, at #needs-content.
-router.get('/website', requireCan('website.view'), async (req, res) => {
-  const { page } = pageParam.parse(req.query);
-  if (page) return res.redirect(303, `/admin/website/text?page=${encodeURIComponent(page)}`);
-  const [base, check, retired, needsContent] = await Promise.all([websiteLocals(req), siteCheck(), retiredCount(), sectionsNeedingContent()]);
-  const rows = rowsOf(base.pages, ['page'], req.user, check);
-  return res.renderPage(
+async function render(req, res, current, views, { projects = null, errors = {}, values = {}, status = 200 } = {}) {
+  const perms = permissions(req.user);
+  const groups = VIEW_GROUPS.map((g) => ({ ...g, views: views.filter((v) => v.group === g.id) })).filter((g) => g.views.length);
+  const editorData = {
+    views: views.map((v) => ({ id: v.id, label: v.label, kind: v.kind, path: v.path, registryPages: v.registryPages })),
+    current: current.id,
+    destinations: current.kind === 'projects' ? [] : await destinationPages(),
+    tokens: TOKENS,
+    editorCss: req.app.locals.asset('/css/editor.css'),
+    frameSrc: current.kind === 'page' ? `${current.path}?edit=1` : current.kind === 'chrome' ? `${current.path}?edit=1&chrome=1` : null,
+    previewSrc: current.path && current.kind !== 'projects' ? `${current.path}?preview=1&ribbon=0` : null,
+    ...perms,
+  };
+  // Viewers see the page with drafts but cannot change it (cmsMode: preview).
+  if (!perms.canEdit && editorData.frameSrc) editorData.frameSrc = editorData.frameSrc.replace('edit=1', 'preview=1');
+  return res.status(status).renderPage(
     'admin/website/index',
-    { title: 'Live pages', ...base, kind: CONTENT_KINDS.page, rows, problems: check.problems, retired, needsContent },
-    { layout: 'admin' },
-  );
-});
-
-// Shared content: words used on many pages or outside them (menus and footer, the
-// message form, figure labels, emails, error pages, staff sign-in), and the site-wide
-// screens that own some of them. None of it is a page of its own.
-router.get('/website/shared', requireCan('website.view'), async (req, res) => {
-  const base = await websiteLocals(req);
-  return res.renderPage(
-    'admin/website/shared',
     {
-      title: 'Shared content',
-      ...base,
-      kind: CONTENT_KINDS.shared,
-      rows: rowsOf(base.pages, ['shared'], req.user),
-      other: rowsOf(base.pages, ['other'], req.user),
+      title: current.kind === 'projects' ? 'Projects on the website' : `Website: ${current.label}`,
+      groups,
+      current,
+      editorData,
+      projects,
+      errors,
+      values,
+      cardTextMax: CARD_TEXT_MAX,
+      plural,
+      ...perms,
     },
     { layout: 'admin' },
   );
-});
+}
 
-// Data-driven content: the words around pages and cards made from records (edited once
-// here), and, for each live page, the parts that come from records and the screen
-// where each record is edited, so nobody hunts for a project's text in the page editor.
-router.get('/website/data-driven', requireCan('website.view'), async (req, res) => {
-  const base = await websiteLocals(req);
-  const fromRecords = base.pages
-    .filter((p) => p.kind !== 'template' && p.source && p.about)
-    .map((p) => ({ name: p.name, label: p.label, path: p.path, kind: p.kind, about: p.about, source: can(req.user, p.source.capability) ? p.source : null, sourceLabel: p.source.label }));
-  return res.renderPage(
-    'admin/website/data-driven',
-    { title: 'Data-driven content', ...base, kind: CONTENT_KINDS.template, rows: rowsOf(base.pages, ['template'], req.user), fromRecords },
-    { layout: 'admin' },
-  );
-});
+// ?block=<key> (the Activity and CMS link builder) opens the view that edits it.
+async function viewForBlock(key) {
+  if (typeof key !== 'string' || key.length > 200 || !isDeclared(key)) return null;
+  return viewForRegistryPage(declarationFor(key).page);
+}
 
-// Retired content (DECISIONS §59): website text no page uses any more, kept with its
-// history. Read-only; nothing here is on the public site.
-router.get('/website/retired', requireCan('website.view'), async (req, res) => {
-  const retired = await retiredContent();
-  return res.renderPage('admin/website/retired', { title: 'Retired pages', ...retired, plural }, { layout: 'admin' });
-});
-
-router.get('/website/edit', requireCan('website.view'), async (req, res) => {
-  const { page } = pageParam.parse(req.query);
-  const [pages, destinations, perms] = await Promise.all([editorPages(), destinationPages(), permissions(req.user)]);
-  const visual = pages.filter((p) => p.path);
-  const pickerGroups = Object.values(CONTENT_KINDS)
-    .map((k) => ({ label: k.label, pages: visual.filter((p) => p.kind === k.key) }))
-    .filter((g) => g.pages.length);
-  const current = visual.find((p) => p.name === page) ?? visual.find((p) => p.name === 'Home') ?? visual[0] ?? null;
-  // The kind of the page open now, said beside its name (DECISIONS §60).
-  const currentKind = current ? (CONTENT_KINDS[current.kind] ?? CONTENT_KINDS.other) : null;
-  const editorData = {
-    pages: visual.map((p) => ({ name: p.name, label: p.label, path: p.path, kind: (CONTENT_KINDS[p.kind] ?? CONTENT_KINDS.other).one })),
-    current: current?.name ?? null,
-    destinations,
-    tokens: TOKENS,
-    editorCss: req.app.locals.asset('/css/editor.css'),
-    ...perms,
-  };
-  return res.renderPage(
-    'admin/website/edit',
-    { title: 'Edit visually', pages: visual, pickerGroups, current, currentKind, unmapped: page && !visual.some((p) => p.name === page) ? page : null, editorData, ...perms },
-    { layout: 'admin' },
-  );
-});
-
-router.get('/website/text', requireCan('website.view'), async (req, res) => {
-  const { page, q } = pageParam.parse(req.query);
-  const [pages, destinations, perms] = await Promise.all([editorPages(), destinationPages(), permissions(req.user)]);
-  const chosen = page && pages.some((p) => p.name === page) ? page : null;
-  const content = await pageContent({ page: chosen ?? undefined, q });
-  // Grouped by page (in the order the site presents them), then section (§8.3).
-  const order = new Map(pages.map((p, i) => [p.name, i]));
-  const groups = new Map();
-  const groupFor = (pageName) => {
-    if (!groups.has(pageName)) {
-      const info = pages.find((p) => p.name === pageName);
-      groups.set(pageName, { page: pageName, label: info?.label ?? pageName, path: info?.path ?? null, drafts: 0, waiting: 0, sections: new Map(), lists: [] });
-    }
-    return groups.get(pageName);
-  };
-  for (const b of content.blocks) {
-    const g = groupFor(b.page);
-    if (!g.sections.has(b.section)) g.sections.set(b.section, []);
-    g.sections.get(b.section).push(b);
-    if (b.hasDraft) g.drafts += 1;
-    if (b.hasDraft && b.approval) g.waiting += 1;
+router.get('/website', canView, async (req, res) => {
+  const page = firstOf(req.query.page);
+  const block = firstOf(req.query.block);
+  const views = await websiteViews();
+  if (block !== undefined) {
+    const v = await viewForBlock(block);
+    return res.redirect(303, v ? viewUrl(v.id) : '/admin/website');
   }
-  for (const l of content.lists) {
-    const g = groupFor(l.page);
-    g.lists.push(l);
-    for (const it of l.items) for (const f of Object.values(it.fields)) if (f?.hasDraft) g.drafts += 1;
+  const wanted = typeof page === 'string' ? page.trim() : '';
+  let current = wanted ? views.find((v) => v.id === wanted) : views.find((v) => v.id === 'home');
+  if (!current) {
+    // An older link names a registry page or a label ("About", "Privacy policy").
+    const v = await viewForName(wanted.slice(0, 120));
+    if (v) return res.redirect(301, viewUrl(v.id));
+    req.session.flash = { type: 'error', message: 'That page isn’t in the list. Choose one on the left.' };
+    return res.redirect(303, '/admin/website');
   }
-  const sorted = [...groups.values()]
-    .sort((a, b) => (order.get(a.page) ?? 1e9) - (order.get(b.page) ?? 1e9) || a.page.localeCompare(b.page))
-    .map((g) => ({ ...g, sections: [...g.sections.entries()].map(([section, blocks]) => ({ section, blocks })) }));
-  const found = content.blocks.length + content.lists.length;
-  const editorData = { destinations, tokens: TOKENS, pages: pages.map((p) => ({ name: p.name, label: p.label, path: p.path })), ...perms };
-  const pickerGroups = Object.values(CONTENT_KINDS)
-    .map((k) => ({ label: k.label, pages: pages.filter((p) => p.kind === k.key) }))
-    .filter((g) => g.pages.length);
-  const kindOf = new Map(pages.map((p) => [p.name, CONTENT_KINDS[p.kind] ?? CONTENT_KINDS.other]));
-  for (const g of sorted) g.kind = kindOf.get(g.page) ?? CONTENT_KINDS.other;
-  return res.renderPage(
-    'admin/website/text',
-    { title: 'All text & images', pages, pickerGroups, page: chosen, q: q ?? '', groups: sorted, found, plural, editorData, ...perms },
-    { layout: 'admin' },
-  );
+  const projects = current.kind === 'projects' ? await listWebsiteProjects() : null;
+  return render(req, res, current, views, { projects });
 });
 
 // ---------------------------------------------------------------------------------
-// Review of changes sent for approval (§8.5), admins only
+// Projects on the website (no-JS form; editor-projects.js enhances it)
 
-router.get('/website/review', requireCan('website.approve'), async (req, res) => {
-  const { page } = pageParam.parse(req.query);
-  const pages = await editorPages();
-  if (!page) {
-    const groups = await waitingChanges();
-    return res.renderPage('admin/website/review-list', { title: 'Website changes to review', groups, plural }, { layout: 'admin' });
+const ROW_FIELD = /^rows\[(\d{1,18})\]\[(present|show|map|cardText|updatedAt|pinUpdatedAt)\]$/;
+
+function parseProjectsForm(body) {
+  const rows = new Map();
+  for (const [name, raw] of Object.entries(body ?? {})) {
+    const m = ROW_FIELD.exec(name);
+    if (!m) continue;
+    const id = Number(m[1]);
+    if (!rows.has(id)) rows.set(id, { id });
+    rows.get(id)[m[2]] = String(Array.isArray(raw) ? raw.at(-1) : raw ?? '');
   }
-  const [group] = await waitingChanges({ page });
-  const info = pages.find((p) => p.name === page) ?? null;
-  const summary = group ? await publishSummary({ keys: group.blocks.map((b) => b.key) }, { user: req.user, requestedOnly: true }) : null;
-  return res.renderPage(
-    'admin/website/review',
-    { title: `Review changes on ${page}`, page, label: info?.label ?? page, path: info?.path ?? null, group: group ?? null, summary, plural },
-    { layout: 'admin' },
-  );
-});
-
-// Forms post the keys the admin reviewed, so a change an editor sends while the
-// admin is reading is never approved unseen.
-const reviewForm = z.object({
-  page: z.string().trim().min(1).max(120),
-  keys: z.preprocess((v) => (v == null ? [] : [v].flat()), z.array(z.string().min(1).max(200)).min(1).max(500)),
-  note: z.string().max(2000).optional(),
-});
-
-async function decide(req, res, action) {
-  const form = reviewForm.parse(req.body ?? {});
-  const back = `/admin/website/review?page=${encodeURIComponent(form.page)}`;
-  try {
-    if (action === 'approve') {
-      const out = await approveChanges({ keys: form.keys }, { req });
-      req.session.flash = { type: 'success', message: `Approved and published ${plural(out.published, 'change')} on ${form.page}.` };
-    } else {
-      const out = await sendBackChanges({ keys: form.keys }, form.note ?? '', { req });
-      req.session.flash = { type: 'success', message: `Sent ${plural(out.sentBack, 'change')} back with your note. The website has not changed.` };
-    }
-  } catch (err) {
-    const message =
-      err instanceof z.ZodError ? err.issues[0]?.message : err instanceof HttpError && err.status < 500 ? err.message : null;
-    if (!message) throw err;
-    req.session.flash = { type: 'error', message };
-    return res.redirect(303, back);
+  const order = [body?.order ?? []].flat().map(Number).filter((n) => Number.isSafeInteger(n) && n > 0);
+  const move = typeof body?.move === 'string' ? /^(\d{1,18}):(up|down)$/.exec(body.move) : null;
+  if (move) {
+    const id = Number(move[1]);
+    const i = order.indexOf(id);
+    const j = move[2] === 'up' ? i - 1 : i + 1;
+    if (i >= 0 && j >= 0 && j < order.length) [order[i], order[j]] = [order[j], order[i]];
   }
-  return res.redirect(303, '/admin/website/review');
+  return { rows: [...rows.values()].filter((r) => r.present), order, moved: move ? Number(move[1]) : null };
 }
 
-router.post('/website/review/approve', requireCan('website.approve'), (req, res) => decide(req, res, 'approve'));
-router.post('/website/review/send-back', requireCan('website.approve'), (req, res) => decide(req, res, 'send-back'));
+router.post('/website/projects', requireCan('website.publish'), async (req, res) => {
+  const form = parseProjectsForm(req.body);
+  const views = await websiteViews();
+  const current = views.find((v) => v.id === 'projects');
+  const projects = await listWebsiteProjects();
+  const byId = new Map(projects.map((p) => [p.id, p]));
+  const errors = {};
+  const values = {};
+  const changes = [];
+  // Check every row first: nothing is saved while any row has a problem.
+  for (const r of form.rows) {
+    const p = byId.get(r.id);
+    if (!p) continue;
+    // A project hidden from the website can't be on its map either.
+    const next = { showOnWebsite: r.show === '1', onMap: r.map === '1' && r.show === '1', cardText: (r.cardText ?? '').trim() };
+    values[p.id] = next;
+    const changed = next.showOnWebsite !== p.showOnWebsite || next.onMap !== p.onMap || next.cardText !== String(p.cardText ?? '').trim();
+    if (!changed) continue;
+    if (r.updatedAt && new Date(r.updatedAt).getTime() !== new Date(p.updatedAt).getTime()) {
+      errors[p.id] = `Someone changed ${p.name} while you were working. Reload to see it.`;
+      continue;
+    }
+    if (next.cardText.length > CARD_TEXT_MAX) errors[p.id] = `Use at most ${CARD_TEXT_MAX} characters on the map card.`;
+    else if (next.onMap && !next.cardText) errors[p.id] = `Add the map card text for ${p.name}: one short sentence.`;
+    else if (next.onMap && !p.onMap) {
+      const blockers = p.mapBlockers.filter((b) => !(b.startsWith('Turn on Show') && next.showOnWebsite));
+      if (blockers.length) errors[p.id] = `${p.name} can’t go on the map yet: ${blockers[0].charAt(0).toLowerCase()}${blockers[0].slice(1)}.`;
+    }
+    if (!errors[p.id]) changes.push({ p, next, r });
+  }
+  if (Object.keys(errors).length) {
+    return render(req, res, current, views, { projects, errors, values, status: 422 });
+  }
+  try {
+    for (const { p, next, r } of changes) {
+      await saveProjectWebsite(p.id, { ...next, expectedUpdatedAt: r.updatedAt || undefined, expectedPinUpdatedAt: r.pinUpdatedAt || undefined }, { req });
+    }
+    if (form.order.length) await setTourOrder(form.order, { req });
+  } catch (err) {
+    if (!(err instanceof HttpError) || err.status >= 500) throw err;
+    req.session.flash = { type: 'error', message: err.message };
+    return res.redirect(303, viewUrl('projects'));
+  }
+  req.session.flash = {
+    type: 'success',
+    message: form.moved && !changes.length ? 'Map order saved. The website shows it now.' : 'Saved. The website shows it now.',
+  };
+  return res.redirect(303, viewUrl('projects'));
+});
+
+// ---------------------------------------------------------------------------------
+// Older addresses (brief §2.13) answer 301 from the central table
+// (src/admin/redirects/website.js and inquiries.js, served by routes/admin/_redirects.js).
+// An old ?page=<name> link lands on GET /website above, which turns the name into its view.
 
 export default router;

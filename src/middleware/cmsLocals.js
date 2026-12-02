@@ -26,6 +26,9 @@ export async function cmsLocals(req, res, next) {
   res.locals.cms = helpersFor(req);
   res.locals.editMode = mode === 'edit';
   res.locals.previewMode = mode !== 'public';
+  // The Website editor's Preview (DECISIONS "Website editor"): the page exactly as it
+  // will look once published, so without the "Draft" ribbon.
+  res.locals.previewClean = mode === 'preview' && req.query?.ribbon === '0';
   next();
 }
 

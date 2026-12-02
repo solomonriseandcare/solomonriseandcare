@@ -1,0 +1,168 @@
+// Projects on the website (brief §2.3, §2.4; DECISIONS "Website editor"): every project
+// with its "Show on website" and "On the map" switches, the map card's text and the
+// order of the map tour. Shared by Website → Projects on the website and each project's
+// Website section (projects lane), so both show and save the same things.
+//
+// Project changes publish straight away (brief §2.3): "Show on website" is
+// projects.is_published; "On the map" is the project's live map pin (published = on
+// the map), created the first time with the card text; the tour order is map_pins.
+// tour_order. Pins go through services/pins.js, which keeps the public gate (a pin is
+// on the map only when its project is shown, has a location and an approved entry).
+
+import db from '../db.js';
+import { audit } from './audit.js';
+import { auditRequest } from './versions.js';
+import { can } from '../middleware/roles.js';
+import { HttpError } from '../middleware/errors.js';
+import { createPin, reorderPins, updatePin } from './pins.js';
+
+export const CARD_TEXT_MAX = 280;
+
+export const BLOCKER_TEXT = Object.freeze({
+  hidden: 'Turn on Show on website first',
+  location: 'Needs a map location first (in the project’s Location)',
+  entry: 'Needs an approved entry first',
+});
+
+const exampleVisible = (column) => db.raw('(srca_show_example_data() or not ??)', [column]);
+
+/**
+ * Every project, by name, with what Projects on the website shows.
+ * @param {{trx?: import('knex').Knex.Transaction}} [opts]
+ * @returns {Promise<Array<{id: number, name: string, updatedAt: Date, thumbMediaId: string|null,
+ *   showOnWebsite: boolean, onMap: boolean, pinId: number|null, pinStatus: string|null,
+ *   pinUpdatedAt: Date|null, cardText: string, tourOrder: number|null, mapBlockers: string[]}>>}
+ */
+export async function listWebsiteProjects({ trx } = {}) {
+  const conn = trx ?? db;
+  const rows = await conn('projects as p')
+    .leftJoin('project_versions as pv', 'pv.id', db.raw('coalesce(p.draft_version_id, p.published_version_id)'))
+    .leftJoin('v_media_public_usable as cu', 'cu.media_id', 'pv.cover_media_id')
+    .leftJoin('v_project_latest_photo as lp', 'lp.project_id', 'p.id')
+    .leftJoin('v_project_progress as pg', 'pg.project_id', 'p.id')
+    .leftJoin('map_pins as mp', (j) => j.on('mp.project_id', 'p.id').andOnNull('mp.deleted_at'))
+    .leftJoin('map_pin_versions as v', 'v.id', db.raw('coalesce(mp.draft_version_id, mp.published_version_id)'))
+    .where(exampleVisible('p.is_example'))
+    .orderByRaw('lower(p.name), p.id')
+    .select(
+      'p.id',
+      'p.name',
+      'p.updated_at',
+      'p.is_published',
+      'p.public_lat',
+      'cu.media_id as cover_id',
+      'lp.media_id as latest_id',
+      'pg.public_approved_report_count as approved',
+      'mp.id as pin_id',
+      'mp.status as pin_status',
+      'mp.updated_at as pin_updated_at',
+      'mp.tour_order',
+      'v.card_text',
+    );
+  return rows.map((r) => {
+    const blockers = [];
+    if (!r.is_published) blockers.push(BLOCKER_TEXT.hidden);
+    if (r.public_lat == null) blockers.push(BLOCKER_TEXT.location);
+    if (!(Number(r.approved ?? 0) > 0)) blockers.push(BLOCKER_TEXT.entry);
+    return {
+      id: Number(r.id),
+      name: r.name,
+      updatedAt: r.updated_at,
+      thumbMediaId: r.cover_id ?? r.latest_id ?? null,
+      showOnWebsite: Boolean(r.is_published),
+      onMap: r.pin_status === 'published',
+      pinId: r.pin_id == null ? null : Number(r.pin_id),
+      pinStatus: r.pin_status ?? null,
+      pinUpdatedAt: r.pin_updated_at ?? null,
+      cardText: r.card_text ?? '',
+      tourOrder: r.tour_order ?? null,
+      mapBlockers: blockers,
+    };
+  });
+}
+
+const sameTime = (a, b) => a != null && b != null && new Date(a).getTime() === new Date(b).getTime();
+
+function stale(name) {
+  return new HttpError(409, 'stale_update', `Someone changed ${name} while you were working. Reload to see it.`);
+}
+
+/**
+ * Save one project's website switches and card text; live at once.
+ * @param {number} projectId
+ * @param {{showOnWebsite?: boolean, onMap?: boolean, cardText?: string,
+ *   expectedUpdatedAt?: string|Date, expectedPinUpdatedAt?: string|Date|null}} input
+ * @param {{req?: object, user?: object}} [opts]
+ * @returns {Promise<{changed: boolean}>}
+ */
+export async function saveProjectWebsite(projectId, input, { req, user } = {}) {
+  const actor = user ?? req?.user;
+  if (!can(actor, 'website.publish')) throw new HttpError(403, 'forbidden', 'You do not have permission to change what is on the website.');
+  const all = await listWebsiteProjects();
+  const row = all.find((p) => p.id === Number(projectId));
+  if (!row) throw new HttpError(404, 'not_found', 'That project was not found. It may have been removed.');
+  if (input.expectedUpdatedAt && !sameTime(input.expectedUpdatedAt, row.updatedAt)) throw stale(row.name);
+  if (input.expectedPinUpdatedAt && row.pinUpdatedAt && !sameTime(input.expectedPinUpdatedAt, row.pinUpdatedAt)) throw stale(row.name);
+
+  const show = input.showOnWebsite ?? row.showOnWebsite;
+  const onMap = input.onMap ?? row.onMap;
+  const cardText = String(input.cardText ?? row.cardText ?? '').trim();
+  if (cardText.length > CARD_TEXT_MAX) throw new HttpError(422, 'invalid_input', `Use at most ${CARD_TEXT_MAX} characters.`, { field: 'cardText' });
+  if (onMap && !row.onMap) {
+    const blockers = row.mapBlockers.filter((b) => !(b === BLOCKER_TEXT.hidden && show));
+    if (blockers.length) throw new HttpError(422, 'cannot_map', blockers[0], { field: 'onMap' });
+  }
+  if (onMap && !cardText) throw new HttpError(422, 'text_required', 'Add the text shown on the map card: one short sentence.', { field: 'cardText' });
+
+  let changed = false;
+  if (show !== row.showOnWebsite) {
+    await db.transaction(async (trx) => {
+      const p = await trx('projects').where({ id: row.id }).forUpdate().first('id', 'is_published', 'updated_at');
+      if (!sameTime(p.updated_at, row.updatedAt)) throw stale(row.name);
+      await trx('projects').where({ id: row.id }).update({ is_published: show });
+      await audit(
+        auditRequest(req, actor),
+        { action: 'project.update', entityType: 'project', entityId: row.id, before: { is_published: p.is_published }, after: { is_published: show }, reason: 'Website → Projects on the website' },
+        trx,
+      );
+    });
+    changed = true;
+  }
+  const textChanged = cardText !== String(row.cardText ?? '').trim();
+  if (onMap) {
+    if (!row.pinId) {
+      await createPin({ projectId: row.id, cardText, status: 'published' }, { req, user: actor });
+      changed = true;
+    } else if (!row.onMap || textChanged) {
+      const pin = await db('map_pins').where({ id: row.pinId }).first('updated_at');
+      await updatePin(row.pinId, { ...(textChanged ? { cardText } : {}), updatedAt: new Date(pin.updated_at).toISOString(), status: 'published' }, { req, user: actor });
+      changed = true;
+    }
+  } else if (row.onMap) {
+    const pin = await db('map_pins').where({ id: row.pinId }).first('updated_at');
+    await updatePin(row.pinId, { ...(textChanged && cardText ? { cardText } : {}), updatedAt: new Date(pin.updated_at).toISOString(), status: 'draft' }, { req, user: actor });
+    changed = true;
+  } else if (row.pinId && textChanged && cardText) {
+    const pin = await db('map_pins').where({ id: row.pinId }).first('updated_at');
+    await updatePin(row.pinId, { cardText, updatedAt: new Date(pin.updated_at).toISOString() }, { req, user: actor });
+    changed = true;
+  }
+  return { changed };
+}
+
+/**
+ * The map tour's order: the pins on the map in this order first, then every other pin
+ * (drafts) in its current order. Live at once.
+ * @param {number[]} pinIds
+ * @param {{req?: object, user?: object}} [opts]
+ */
+export async function setTourOrder(pinIds, { req, user } = {}) {
+  const actor = user ?? req?.user;
+  if (!can(actor, 'website.publish')) throw new HttpError(403, 'forbidden', 'You do not have permission to change what is on the website.');
+  const current = await db('map_pins').whereNull('deleted_at').orderBy(['tour_order', 'id']).pluck('id');
+  const wanted = pinIds.map(Number).filter((id, i, a) => current.includes(id) && a.indexOf(id) === i);
+  const ids = [...wanted, ...current.filter((id) => !wanted.includes(id))];
+  if (ids.join() === current.join()) return { changed: false };
+  await reorderPins({ ids }, { req, user: actor });
+  return { changed: true };
+}
