@@ -186,24 +186,23 @@ export async function dashboardCost({ now = new Date() } = {}) {
   return (await import('./costs.js')).dashboardCost({ now });
 }
 
-/** Public page views per day, the last `days` days (staff zone), and the days before. */
+/**
+ * Public page views per day, the last `days` days, and the days before: Spending &
+ * traffic's own summary (services/pageViews.js dashboardViews, counted on the
+ * counter's Solomon Islands days), so the two screens always say the same thing.
+ * Shape: { available, total, previous, days: [{ day, label: 'Mon', views }] }.
+ */
 export async function dashboardViews({ days = 7, now = new Date() } = {}) {
-  const tz = await staffTimeZone();
-  const today = dayIn(tz, now);
-  const first = addDays(today, -(days - 1));
-  const list = Array.from({ length: days }, (_, i) => {
-    const day = addDays(first, i);
-    return { day, label: weekday(day), views: 0 };
-  });
-  if (!(await tableExists('page_view_counts'))) return { available: false, total: 0, previous: 0, days: list };
-  const rows = (
-    await db.raw('select day::text as day, sum(views)::int as views from page_view_counts where day between ? and ? group by day', [addDays(first, -days), today])
-  ).rows;
-  const byDay = new Map(rows.map((r) => [isoDay(r.day), Number(r.views)]));
-  for (const d of list) d.views = byDay.get(d.day) ?? 0;
-  let previous = 0;
-  for (let i = 1; i <= days; i += 1) previous += byDay.get(addDays(first, -i)) ?? 0;
-  return { available: true, total: list.reduce((s, d) => s + d.views, 0), previous, days: list };
+  if (!(await tableExists('page_view_counts'))) {
+    const tz = await staffTimeZone();
+    const first = addDays(dayIn(tz, now), -(days - 1));
+    const list = Array.from({ length: days }, (_, i) => {
+      const day = addDays(first, i);
+      return { day, label: weekday(day), views: 0 };
+    });
+    return { available: false, total: 0, previous: 0, days: list };
+  }
+  return (await import('./pageViews.js')).dashboardViews({ days, now });
 }
 
 /** Field app help messages nobody has answered, newest first (the Team badge's rule). */
