@@ -7187,8 +7187,10 @@ unsubscribe link. The privacy promise stays true."
   unsubscribe link in every email and which emails can't be stopped, the pseudonymous
   suppression list, and Anthropic as a processor, in these words: "the public figures and
   the text of stories already published on our website, without names, are sent to
-  Anthropic to draft a quarterly report that a staff member edits".
-  <!-- verify at integration -->
+  Anthropic to draft a quarterly report that a staff member edits", and "Your messages,
+  contact details and other personal information are never sent to Anthropic." The policy
+  draft `docs/PRIVACY_POLICY.md` changes with the page at the email lane's merge (its
+  "Policy text" must match the page word for word).
 
 ## 126. Field app 2.2.0: no Photos form, Take photo and Choose photos, three entry groups (call 23; supersedes §66's Photos form, §72's and §100's Photos type)
 
