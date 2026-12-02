@@ -2592,9 +2592,26 @@ body.bare:has(.auth) .auth {
   align-items: start;
 }
 
+.project-dash {
+  /* The last card takes up any height the photo leaves, so both columns end level. */
+  grid-template-rows: auto auto 1fr;
+}
+
+/* No photos: the map takes the photos' place, the two cards beside it. */
 .project-dash--no-photos {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-areas: "results progress map";
+  grid-template-rows: auto 1fr;
+  grid-template-areas:
+    "map results"
+    "map progress";
+}
+
+.project-dash--no-photos .project-dash__map,
+.project-dash--no-photos .project-dash__progress {
+  align-self: stretch;
+}
+
+.project-dash > .dash-card:last-child:not(.project-dash__photos) {
+  align-self: stretch;
 }
 
 .project-dash__photos { grid-area: photos; align-self: stretch; }
@@ -2606,6 +2623,7 @@ body.bare:has(.auth) .auth {
   .project-dash,
   .project-dash--no-photos {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
     grid-template-areas: "photos" "results" "progress" "map";
   }
 }
@@ -2724,10 +2742,30 @@ body.bare:has(.auth) .auth {
 .slider__btn[aria-disabled="true"] { opacity: 0.35; cursor: default; }
 .slider__btn svg { width: 18px; height: 18px; }
 
+.slider__viewport {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* The arrows on either side of the photo, over its middle. */
+.slider__btn--prev,
+.slider__btn--next {
+  position: absolute;
+  top: calc(50% - 22px);
+  z-index: 1;
+  box-shadow: 0 2px 8px rgba(4, 30, 38, 0.25);
+}
+
+.slider__btn--prev { left: 10px; }
+.slider__btn--next { right: 10px; }
+
 .slider__track {
   display: flex;
   flex: 1;
-  min-height: 300px;
+  min-height: 0;
   margin: 0;
   padding: 0;
   overflow-x: auto;
@@ -2760,15 +2798,24 @@ body.bare:has(.auth) .auth {
   margin: 0;
 }
 
-.slider__slide img {
-  display: block;
+/* The photo fills its frame and never sets the frame's size, so the photo card is as
+   tall as the cards beside it whatever the photo's shape (at least 320 px). */
+.slider__frame {
+  position: relative;
   flex: 1;
+  min-height: 320px;
+  overflow: hidden;
+  border-radius: calc(var(--r) - 6px);
+  background: #e9e2d3;
+}
+
+.slider__slide img {
+  position: absolute;
+  inset: 0;
+  display: block;
   width: 100%;
-  min-height: 0;
   height: 100%;
   object-fit: cover;
-  border-radius: calc(var(--r) - 6px);
-  background: var(--sand, #efe6d4);
 }
 
 .slider__slide figcaption {
@@ -2791,4 +2838,107 @@ body.bare:has(.auth) .auth {
 
 .dash-map .where {
   margin: 0;
+}
+
+/* Field updates under the dashboard: a row of cards that scrolls sideways. */
+.project-updates__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 16px;
+}
+
+.project-updates__head h2 {
+  margin: 0;
+}
+
+.project-updates__controls {
+  display: flex;
+  gap: 8px;
+}
+
+.project-updates__controls[hidden] {
+  display: none;
+}
+
+.updates-track {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(250px, calc((100% - 3 * 18px) / 4));
+  gap: 18px;
+  margin: 0;
+  padding: 2px 2px 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: thin;
+  list-style: none;
+}
+
+.updates-track:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.update-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  scroll-snap-align: start;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: #fff;
+}
+
+.update-card__photo {
+  margin: 0;
+  aspect-ratio: 4 / 3;
+  background: #e9e2d3;
+}
+
+.update-card__photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.update-card__body {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px 16px;
+}
+
+.update-card__body p {
+  margin: 0;
+}
+
+.update-card__date {
+  font-weight: 700;
+}
+
+.update-card__figures {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 15px;
+}
+
+.update-card__number {
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.update-card__unit,
+.update-card__label {
+  color: var(--muted);
+}
+
+.update-card__label {
+  display: block;
+  font-size: 14px;
 }

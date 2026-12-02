@@ -3255,6 +3255,25 @@ The user asked for these changes on 2026-12-01, one at a time, after §48.
   for the plan and recent check-ins, and the user's decision replaces that. Their
   blocks stay in the registry, unused. A business page is now reached from its map card,
   so the crawls take a sample (content-coverage) or start there (a11y).
+- **The dashboard's later changes** (user requests, 2026-12-01):
+  - "How we count this" left every public figure (the project dashboard and the Our
+    work figures), and the "Next check-in due" line left the project page and the
+    project cards: the next check-in date is not published. The project dashboard also
+    drops each number's "As of" date and the "Last approved update" line (§2.2 asked
+    for a date on every number; the user's decision replaces that on project pages,
+    and the field updates below carry their own dates). The map's extra dots take the
+    numbered pins' coral and dark ring. The definitions stay in
+    Projects → Numbers for staff.
+  - The photo arrows sit on either side of the photo, with "{n} of {total}" above it.
+  - Every project lines up the same way: the photo fills a frame sized by the cards
+    beside it (it never sets the height itself), the last card takes any spare height,
+    and a project with no photos puts its map in the photos' place.
+  - **Field updates** at the foot of a project's page: a row of cards that scrolls
+    sideways (arrows move it a screen at a time), one per approved field entry, newest
+    first (up to 24): its date, its kind (Site visit, People served, Business numbers),
+    the numbers it recorded for published figures and its first usable photo. Story
+    entries are left out, and so is the field worker's note, which nobody reviews for
+    the public and which can name people (`loadUpdates` in `src/routes/public.js`).
 - **Sign-in screens** (the bare layout): the brand's own logo and names above a white
   card with an accent stripe, on the deep brand background. They are the top bar's CMS
   blocks (`global.brand.logo`, `.short_name`, `.full_name`), rendered by

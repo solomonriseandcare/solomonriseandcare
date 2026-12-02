@@ -1,17 +1,17 @@
 <%#
   One figure from approved field data (§2.2, §6.3) on Our impact, an Our work page or a
-  project page: its label, the number, "As of {date}" and "How we count this" (what it
-  means, how double counting is avoided, and how many reviewed entries it comes from).
+  project page: its label, the number and "As of {date}". ("How we count this" left the
+  public figures at the user's request, 2026-12-01; the definitions stay in Projects →
+  Numbers, where staff keep them.)
     result  an item of publicResults() / projectResults() in src/routes/public.js
   The label, number and explanations are the metric definition's own published text
   and its data, so the whole card is marked as that record (§8.1); every fixed word is
-  a CMS block. Works without JavaScript: "How we count this" is a native <details>.
+  a CMS block.
   Signed-in staff also get the §9.7 "Where does this number come from?" link
   (showSources, set by src/routes/public.js).
 -%>
 <%
   const r = result;
-  const basedOnKey = r.sourceCount === 1 ? 'impact.results.based_on_one' : 'impact.results.based_on';
 -%>
 <article class="content-card figure"<%- cms.source('metric', r.metricId) %>>
   <div class="content-card__body">
@@ -21,18 +21,6 @@
     <h3 class="figure__label"><%= r.label %></h3>
     <p class="figure__value"><span class="display figure__number"><%= r.display.number %></span><% if (r.display.unit) { %> <span class="figure__unit"><%= r.display.unit %></span><% } %></p>
     <%- cms.text('impact.results.as_of', { tag: 'p', attrs: { class: 'as-of' }, vars: { date: r.asOfText } }) %>
-    <details class="figure__how">
-      <%- cms.text('impact.results.how_we_count', { tag: 'summary' }) %>
-<% if (r.definition) { -%>
-      <%- cms.text('impact.results.definition_label', { tag: 'h4' }) %>
-      <p><%= r.definition %></p>
-<% } -%>
-<% if (r.countingRule) { -%>
-      <%- cms.text('impact.results.counting_rule_label', { tag: 'h4' }) %>
-      <p><%= r.countingRule %></p>
-<% } -%>
-      <%- cms.text(basedOnKey, { tag: 'p', attrs: { class: 'as-of' }, vars: { n: r.sourceCount } }) %>
-    </details>
 <% if (locals.showSources && r.sourceHref) { -%>
     <p class="figure__source"><%- cms.text('impact.results.source_link', { tag: 'a', attrs: { href: r.sourceHref } }) %></p>
 <% } -%>

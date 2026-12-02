@@ -1,7 +1,8 @@
 <%# One published project (§6.3), as a dashboard (user request, 2026-12-01): the hero
     with the name, the summary, the project's tags and "Help with this project"; then,
     on one screen where there is room, its photos to slide through, a results card with
-    its key numbers, its progress bar and its place on the map. The status and
+    its key numbers (no "How we count this", "As of" date, next check-in or last update
+    date: user request, 2026-12-01), its progress bar and its place on the map. The status and
     "Featured on the map" badges, the area pill, the goals, the check-in plan and recent
     check-ins, stories and the business section are no longer shown (DECISIONS §49).
 
@@ -44,32 +45,40 @@
       <div class="dash-card__head">
         <%- cms.text('project.photos.heading', { tag: 'h2', attrs: { id: 'project-photos-heading', class: 'dash-card__title' } }) %>
 <% if (photos.length > 1) { -%>
-        <div class="slider__controls" data-slider-controls hidden>
-          <%- cms.text('project.photos.count', { tag: 'span', attrs: { class: 'slider__count', 'data-slider-count': true, 'data-template': cms.value('project.photos.count'), 'aria-live': 'polite' }, vars: { n: 1, total: photos.length } }) %>
-          <button type="button" class="slider__btn" data-slider-prev aria-label="<%= cms.value('project.photos.previous') %>" data-cms-key="project.photos.previous" aria-disabled="true"><%- include('../partials/public/tour-icon', { name: 'arrow-left' }).trim() %></button>
-          <button type="button" class="slider__btn" data-slider-next aria-label="<%= cms.value('project.photos.next') %>" data-cms-key="project.photos.next"><%- include('../partials/public/tour-icon', { name: 'arrow-right' }).trim() %></button>
+        <%- cms.text('project.photos.count', { tag: 'span', attrs: { class: 'slider__count', 'data-slider-count': true, 'data-template': cms.value('project.photos.count'), 'aria-live': 'polite' }, vars: { n: 1, total: photos.length } }) %>
+<% } -%>
+      </div>
+<%# The arrows sit on either side of the photo (user request, 2026-12-01); without
+    JavaScript they stay hidden and the row scrolls sideways. -%>
+      <div class="slider__viewport">
+        <ul class="slider__track" data-slider-track tabindex="0" aria-labelledby="project-photos-heading">
+<% photos.forEach((photo, i) => { -%>
+          <li class="slider__slide">
+            <figure<%- cms.source('media', photo.id) %>>
+              <div class="slider__frame">
+                <img src="<%= photo.src %>"<% if (photo.fullWidth && photo.width && photo.fullWidth > photo.width) { %> srcset="<%= photo.src %> <%= photo.width %>w, <%= photo.fullSrc %> <%= photo.fullWidth %>w" sizes="(max-width: 880px) 92vw, 60vw"<% } %> alt="<%= photo.alt ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="lazy" decoding="async">
+              </div>
+<% if (photo.caption || photo.isExample) { -%>
+              <figcaption>
+<% if (photo.isExample) { -%>
+                <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
+<% } -%>
+<% if (photo.caption) { -%>
+                <span><%= photo.caption %></span>
+<% } -%>
+              </figcaption>
+<% } -%>
+            </figure>
+          </li>
+<% }) -%>
+        </ul>
+<% if (photos.length > 1) { -%>
+        <div data-slider-controls hidden>
+          <button type="button" class="slider__btn slider__btn--prev" data-slider-prev aria-label="<%= cms.value('project.photos.previous') %>" data-cms-key="project.photos.previous" aria-disabled="true"><%- include('../partials/public/tour-icon', { name: 'arrow-left' }).trim() %></button>
+          <button type="button" class="slider__btn slider__btn--next" data-slider-next aria-label="<%= cms.value('project.photos.next') %>" data-cms-key="project.photos.next"><%- include('../partials/public/tour-icon', { name: 'arrow-right' }).trim() %></button>
         </div>
 <% } -%>
       </div>
-      <ul class="slider__track" data-slider-track tabindex="0" aria-labelledby="project-photos-heading">
-<% photos.forEach((photo, i) => { -%>
-        <li class="slider__slide">
-          <figure<%- cms.source('media', photo.id) %>>
-            <img src="<%= photo.src %>"<% if (photo.fullWidth && photo.width && photo.fullWidth > photo.width) { %> srcset="<%= photo.src %> <%= photo.width %>w, <%= photo.fullSrc %> <%= photo.fullWidth %>w" sizes="(max-width: 880px) 92vw, 60vw"<% } %> alt="<%= photo.alt ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="lazy" decoding="async">
-<% if (photo.caption || photo.isExample) { -%>
-            <figcaption>
-<% if (photo.isExample) { -%>
-              <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %>
-<% } -%>
-<% if (photo.caption) { -%>
-              <span><%= photo.caption %></span>
-<% } -%>
-            </figcaption>
-<% } -%>
-          </figure>
-        </li>
-<% }) -%>
-      </ul>
     </section>
 <% } -%>
 
@@ -81,21 +90,6 @@
         <li class="dash-figure figure"<%- cms.source('metric', r.metricId) %>>
           <p class="dash-figure__value"><span class="display dash-figure__number figure__number"><%= r.display.number %></span><% if (r.display.unit) { %> <span class="dash-figure__unit"><%= r.display.unit %></span><% } %></p>
           <p class="dash-figure__label figure__label"><%= r.label %><% if (r.isExample) { %> <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %><% } %></p>
-          <%- cms.text('impact.results.as_of', { tag: 'p', attrs: { class: 'as-of' }, vars: { date: r.asOfText } }) %>
-<%# "How we count this" (§2.2), as on every other figure: what the number means, how
-    double counting is avoided and how many reviewed entries it comes from. -%>
-          <details class="figure__how dash-figure__how">
-            <%- cms.text('impact.results.how_we_count', { tag: 'summary' }) %>
-<% if (r.definition) { -%>
-            <%- cms.text('impact.results.definition_label', { tag: 'h3' }) %>
-            <p><%= r.definition %></p>
-<% } -%>
-<% if (r.countingRule) { -%>
-            <%- cms.text('impact.results.counting_rule_label', { tag: 'h3' }) %>
-            <p><%= r.countingRule %></p>
-<% } -%>
-            <%- cms.text(r.sourceCount === 1 ? 'impact.results.based_on_one' : 'impact.results.based_on', { tag: 'p', attrs: { class: 'as-of' }, vars: { n: r.sourceCount } }) %>
-          </details>
 <% if (locals.showSources && r.sourceHref) { -%>
           <p class="figure__source"><%- cms.text('impact.results.source_link', { tag: 'a', attrs: { href: r.sourceHref } }) %></p>
 <% } -%>
@@ -114,12 +108,6 @@
       <p><%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %></p>
 <% } -%>
       <%- include('../partials/public/data/progress', { progress: p.progress, id: `progress-${p.id}` }) %>
-<% if (p.nextDueText) { -%>
-      <%- cms.text('project_card.next_due', { tag: 'p', attrs: { class: 'as-of' }, vars: { month: p.nextDueText } }) %>
-<% } -%>
-<% if (p.lastUpdateText) { -%>
-      <%- cms.text('project_card.last_update', { tag: 'p', attrs: { class: 'as-of' }, vars: { date: p.lastUpdateText } }) %>
-<% } -%>
     </section>
 
 <%# The small static map (§6.3, the canvas renderer of §7.6): the tour's basemap framed
@@ -137,9 +125,48 @@
     </section>
   </div>
 </section>
+<%# The project's approved field updates, newest first, as a row of cards to scroll
+    through (user request, 2026-12-01): the date, what kind of update, the numbers it
+    recorded for published figures, and its first photo the website may show. The field
+    worker's note is not shown (loadUpdates in src/routes/public.js says why). -%>
+<% if (updates.length) { -%>
+<section class="section project-updates" aria-labelledby="project-updates-heading" data-carousel>
+  <div class="wrap">
+    <div class="project-updates__head">
+      <%- cms.text('project.updates.heading', { tag: 'h2', attrs: { id: 'project-updates-heading' } }) %>
+      <div class="project-updates__controls" data-carousel-controls hidden>
+        <button type="button" class="slider__btn" data-carousel-prev aria-label="<%= cms.value('project.updates.previous') %>" data-cms-key="project.updates.previous" aria-disabled="true"><%- include('../partials/public/tour-icon', { name: 'arrow-left' }).trim() %></button>
+        <button type="button" class="slider__btn" data-carousel-next aria-label="<%= cms.value('project.updates.next') %>" data-cms-key="project.updates.next"><%- include('../partials/public/tour-icon', { name: 'arrow-right' }).trim() %></button>
+      </div>
+    </div>
+    <ul class="updates-track" data-carousel-track tabindex="0" aria-labelledby="project-updates-heading">
+<% for (const u of updates) { -%>
+      <li class="update-card"<%- cms.source('field_report', u.id) %>>
+<% const photo = u.photos[0]; if (photo) { -%>
+        <figure class="update-card__photo"<%- cms.source('media', photo.id) %>>
+          <img src="<%= photo.src %>" alt="<%= photo.alt ?? cms.value('project.photos.alt', { vars: { project: p.name } }) %>"<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="lazy" decoding="async">
+        </figure>
+<% } -%>
+        <div class="update-card__body">
+          <%- cms.text('project.updates.date', { tag: 'p', attrs: { class: 'update-card__date' }, vars: { date: u.dateText } }) %>
+          <p class="update-card__meta"><%- cms.text(`project.updates.type.${u.type}`, { attrs: { class: 'pill' } }) %><% if (u.isExample) { %> <%- cms.text('global.example_badge', { attrs: { class: 'badge badge--example' } }) %><% } %></p>
+<% if (u.figures.length) { -%>
+          <ul class="update-card__figures">
+<% for (const f of u.figures) { -%>
+            <li<%- cms.source('metric', f.metricId) %>><span class="update-card__number"><%= f.display.number %></span><% if (f.display.unit) { %> <span class="update-card__unit"><%= f.display.unit %></span><% } %> <span class="update-card__label"><%= f.label %></span></li>
+<% } -%>
+          </ul>
+<% } -%>
+        </div>
+      </li>
+<% } -%>
+    </ul>
+  </div>
+</section>
+<% } -%>
 <% if (hasMap) { -%>
 <script type="module" src="<%= asset('/js/site/static-map.js') %>"></script>
 <% } -%>
-<% if (photos.length > 1) { -%>
+<% if (photos.length > 1 || updates.length) { -%>
 <script type="module" src="<%= asset('/js/site/photo-slider.js') %>"></script>
 <% } -%>

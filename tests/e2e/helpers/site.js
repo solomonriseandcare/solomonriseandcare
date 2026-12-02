@@ -61,8 +61,12 @@ export async function readFigure(page, metricId) {
   return {
     number,
     value: Number(number.replace(/[,%\s]/g, '')),
-    asOf: (await card.locator(':scope > p.as-of, .content-card__body > p.as-of').first().innerText()).trim(),
-    sourceLine: ((await card.locator('details.figure__how p.as-of').textContent()) ?? '').trim(),
+    // '' where the figure shows no date (a project's dashboard).
+    asOf: (await card.locator(':scope > p.as-of, .content-card__body > p.as-of').count())
+      ? (await card.locator(':scope > p.as-of, .content-card__body > p.as-of').first().innerText()).trim()
+      : '',
+    // "How we count this" left the public figures (user request, 2026-12-01): '' then.
+    sourceLine: (await card.locator('details.figure__how p.as-of').count()) ? ((await card.locator('details.figure__how p.as-of').textContent()) ?? '').trim() : '',
   };
 }
 

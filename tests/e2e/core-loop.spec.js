@@ -160,8 +160,10 @@ test('an approved field entry updates the project card and Our impact with its d
       await page.waitForURL((url) => url.pathname.startsWith('/projects/'));
       const own = await readFigure(page, metric.id);
       expect(own?.value).toBe(REACHED);
-      expect(own?.asOf).toBe(`As of ${siteDay(report.visit_date)}`);
-      const img = page.locator(`figure[data-cms-source="media:${photo.id}"] img`);
+      // The dashboard shows the number without an "As of" date (user request, 2026-12-01).
+      expect(own?.asOf).toBe('');
+      // In the photo slider (the same photo is also on its field update's card below).
+      const img = page.locator(`.slider__track figure[data-cms-source="media:${photo.id}"] img`);
       await expect(img).toHaveAttribute('src', thumbUrl);
       await img.scrollIntoViewIfNeeded();
       await expect.poll(() => img.evaluate((el) => el.complete && el.naturalWidth > 0), { message: 'the photo loads' }).toBe(true);
