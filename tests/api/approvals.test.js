@@ -94,7 +94,7 @@ describe('field entries and stories (§9.3, §9.7)', () => {
     assert.ok(a > 0 && b > a, 'oldest first, each linking to its entry');
     assert.match(res.text, /Visit: Approvals test tank/);
 
-    await form(editor, `/admin/entries/${older.id}/approve`, { expectedVersion: 1 }).expect(303);
+    await form(editor, `/admin/projects/review/${older.id}/approve`, { expectedVersion: 1 }).expect(303);
     const after = await page(editor, '/admin/approvals').expect(200);
     assert.doesNotMatch(after.text, new RegExp(`/admin/entries/${older.id}`));
     assert.match(after.text, new RegExp(`/admin/entries/${newer.id}`));
@@ -102,7 +102,7 @@ describe('field entries and stories (§9.3, §9.7)', () => {
 
   test('an entry with two versions waits here even after it was decided', async () => {
     const entry = await postEntry({ note: 'Original' });
-    await form(editor, `/admin/entries/${entry.id}/needs-changes`, { comment: 'Please add the number', expectedVersion: 1 }).expect(303);
+    await form(editor, `/admin/projects/review/${entry.id}/send-back`, { comment: 'Please add the number', expectedVersion: 1 }).expect(303);
     await form(admin, `/admin/entries/${entry.id}/edit`, { expectedVersion: 1, visitDate: today, note: 'Staff version' }).expect(303);
     await request
       .post(`/api/field/reports/${entry.id}/revisions`)
@@ -136,7 +136,10 @@ describe('field entries and stories (§9.3, §9.7)', () => {
       ])
       .expect(200);
     const entry = await postEntry({ entryType: 'story', note: 'An example story for the test.', consentIds: [consentId] });
-    await form(editor, `/admin/entries/${entry.id}/approve`, { expectedVersion: 1 }).expect(303);
+    // A story entry is confirmed on Projects → Stories now (brief 2.3); the older path
+    // that drafts a story on approval still backs entries approved before the redesign.
+    const { approveEntry } = await import('../../src/services/reports.js');
+    await approveEntry(entry.id, { expectedVersion: 1 }, { user: { id: editor.id, roles: ['editor'] } });
     const story = await db('stories').where({ report_id: entry.id }).first();
     const res = await page(editor, '/admin/approvals').expect(200);
     assert.match(res.text, /data-approvals-section="stories"/);
@@ -164,7 +167,7 @@ describe('field entries and stories (§9.3, §9.7)', () => {
     const user = { id: adminInField.id, roles: adminInField.roles };
     assert.equal(await approvals.approvalsWaitingCount(user), (await approvals.approvalsWaitingCount({ id: editor.id, roles: ['admin'] })) - 1);
     // The queue still lists it, marked, so they can follow it.
-    assert.match((await page(adminInField, '/admin/entries').expect(200)).text, /You sent this/);
+    assert.match((await page(adminInField, '/admin/projects/review').expect(200)).text, /You sent this/);
   });
 
   test('every section says what to do when nothing is waiting', async () => {

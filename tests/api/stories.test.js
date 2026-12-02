@@ -135,12 +135,14 @@ describe('starting a story', () => {
   test('from an approved story entry: the entry’s text and consent are offered, and it starts as a draft', async () => {
     const reportId = await storyEntry(project.id, { note: 'The day the new books came.' });
     const c = await consent({ reportId });
-    const list = await page(people.editor, `/admin/projects/${project.id}/stories`).expect(200);
-    assert.match(list.text, new RegExp(`stories/new\\?entry=${reportId}`), 'the entry is listed with "Make a story"');
+    // A project's story list is its page's Stories section now (brief 2.3).
+    const old = await page(people.editor, `/admin/projects/${project.id}/stories`).expect(301);
+    assert.equal(old.headers.location, `/admin/projects/${project.id}#stories`);
 
     const form1 = await page(people.editor, `/admin/projects/${project.id}/stories/new?entry=${reportId}`).expect(200);
     assert.match(form1.text, /The day the new books came\./);
-    assert.match(form1.text, new RegExp(`value="${c.id}" checked`), 'the entry’s own consent is preselected');
+    assert.match(form1.text, new RegExp(`value="${c.id}" selected`), 'the entry’s own consent is preselected');
+    assert.match(form1.text, /\+ Record new consent/);
 
     const res = await form(people.editor, `/admin/projects/${project.id}/stories`, { reportId, consentRecordId: c.id, title: 'New books', body: 'The day the new books came.' });
     assert.equal(res.status, 303);
@@ -337,81 +339,16 @@ describe('names on the public site', () => {
 });
 
 describe('approval, unpublishing and versions', () => {
-  test('with approval required, an editor sends for approval; an admin sends back, then publishes', async () => {
-    const c = await consent();
-    const id = await startStory(people.editor, { consentId: c.id });
-    await setSetting('require_publish_approval', true, { id: people.admin.id });
-    try {
-      const sent = await publishForm(people.editor, id);
-      assert.equal(sent.status, 303);
-      let row = await storyRow(id);
-      assert.equal(row.status, 'in_review');
-      assert.equal(row.approval_requested_by, people.editor.id);
-      assert.equal(row.published_version_id, null);
-      assert.ok((await stories.listStoriesAwaitingDecision()).some((s) => s.id === id && s.reason === 'approval'));
-
-      await form(people.editor, `/admin/projects/${project.id}/stories/${id}/send-back`, { note: 'no' }).expect(403);
-      await form(people.admin, `/admin/projects/${project.id}/stories/${id}/send-back`, { note: 'Shorten the second sentence.' }).expect(303);
-      row = await storyRow(id);
-      assert.equal(row.status, 'draft');
-      assert.equal(row.approval_note, 'Shorten the second sentence.');
-      const shown = await page(people.editor, `/admin/projects/${project.id}/stories/${id}`).expect(200);
-      assert.match(shown.text, /Shorten the second sentence\./);
-
-      await publishForm(people.editor, id).expect(303);
-      const approve = await page(people.admin, `/admin/projects/${project.id}/stories/${id}`).expect(200);
-      assert.match(approve.text, /Approve and publish/);
-      await publishForm(people.admin, id).expect(303);
-      row = await storyRow(id);
-      assert.equal(row.status, 'published');
-      assert.equal(row.approval_requested_at, null);
-      assert.equal(row.approval_note, null);
-    } finally {
-      await setSetting('require_publish_approval', false, { id: people.admin.id });
-    }
-  });
-
-  test('cancelling the approval request of a story that was never live says so', async () => {
-    const c = await consent();
-    const id = await startStory(people.editor, { consentId: c.id });
-    await setSetting('require_publish_approval', true, { id: people.admin.id });
-    try {
-      await publishForm(people.editor, id).expect(303);
-      assert.equal((await storyRow(id)).status, 'in_review');
-      const view = await page(people.editor, `/admin/projects/${project.id}/stories/${id}`).expect(200);
-      assert.match(view.text, /href="[^"]+\/unpublish">Cancel the approval request<\/a>/);
-      assert.doesNotMatch(view.text, /Take off the website/, 'it was never on the website');
-      // The question is its own page, so it is asked without JavaScript too.
-      const ask = await page(people.editor, `/admin/projects/${project.id}/stories/${id}/unpublish`).expect(200);
-      assert.match(ask.text, /Cancel the approval request\?/);
-      assert.match(ask.text, /The story stays a draft and is not on the website\./);
-      assert.match(ask.text, /Yes, cancel the request/);
-      assert.doesNotMatch(ask.text, /Take this story off the website/);
-      assert.equal((await storyRow(id)).status, 'in_review', 'opening the question changes nothing');
-
-      await form(people.editor, `/admin/projects/${project.id}/stories/${id}/unpublish`).expect(303);
-      const row = await storyRow(id);
-      assert.equal(row.status, 'draft');
-      assert.equal(row.approval_requested_at, null);
-      assert.ok(await db('audit_log').where({ action: 'story.cancel_approval', entity_id: id }).first());
-      assert.equal(await db('audit_log').where({ action: 'story.unpublish', entity_id: id }).first(), undefined);
-      const after = await page(people.editor, `/admin/projects/${project.id}/stories/${id}`).expect(200);
-      assert.match(after.text, /Approval request cancelled\. The story is a draft and is not on the website\./);
-      assert.doesNotMatch(after.text, /Taken off the website/);
-    } finally {
-      await setSetting('require_publish_approval', false, { id: people.admin.id });
-    }
-  });
-
   test('take off the website, then publish the same version again', async () => {
     const c = await consent();
     const id = await startStory(people.editor, { consentId: c.id });
     await publishForm(people.editor, id).expect(303);
     const live = (await storyRow(id)).published_version_id;
-    const ask = await page(people.editor, `/admin/projects/${project.id}/stories/${id}/unpublish`).expect(200);
-    assert.match(ask.text, /Take this story off the website\?/);
-    assert.match(ask.text, /It becomes a draft again and keeps all its versions\./);
-    assert.match(ask.text, /action="[^"]+\/unpublish"/);
+    // The question is asked by the form's data-confirm; its old page leads back to the story.
+    const view = await page(people.editor, `/admin/projects/${project.id}/stories/${id}`).expect(200);
+    assert.match(view.text, /data-confirm-title="Take this story off the website\?"/);
+    assert.match(view.text, /action="[^"]+\/unpublish"/);
+    assert.equal((await page(people.editor, `/admin/projects/${project.id}/stories/${id}/unpublish`).expect(301)).headers.location, `/admin/projects/${project.id}/stories/${id}`);
     await form(people.editor, `/admin/projects/${project.id}/stories/${id}/unpublish`).expect(303);
     let row = await storyRow(id);
     assert.equal(row.status, 'draft');
@@ -471,9 +408,9 @@ describe('who may do what', () => {
   test('viewers read stories without consent names and can’t change them', async () => {
     const c = await consent({ consenter: 'Private Name' });
     const id = await startStory(people.editor, { consentId: c.id });
-    const list = await page(people.viewer, `/admin/projects/${project.id}/stories`).expect(200);
+    const list = await page(people.viewer, `/admin/projects/stories?project=${project.id}`).expect(200);
     assert.doesNotMatch(list.text, /Private Name/);
-    assert.doesNotMatch(list.text, /Write a new story/);
+    assert.doesNotMatch(list.text, /\+ Add a story/);
     const view = await page(people.viewer, `/admin/projects/${project.id}/stories/${id}`).expect(200);
     assert.doesNotMatch(view.text, /Private Name/);
     assert.doesNotMatch(view.text, /name="title"/);
@@ -489,7 +426,7 @@ describe('who may do what', () => {
   test('field accounts can’t open stories; a story is only reachable under its own project', async () => {
     const c = await consent();
     const id = await startStory(people.editor, { consentId: c.id });
-    await page(people.field, `/admin/projects/${project.id}/stories`).expect(403);
+    await page(people.field, `/admin/projects/${project.id}/stories/${id}`).expect(403);
     await page(people.editor, `/admin/projects/${otherProject.id}/stories/${id}`).expect(404);
     await page(people.editor, `/admin/projects/${project.id}/stories/not-a-story`).expect(404);
   });

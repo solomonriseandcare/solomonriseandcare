@@ -356,7 +356,11 @@ export async function reviewEntry(reportId, form, opts = {}) {
     }
     return { kind: 'approved', ...(await approveEntry(rid.data, form, opts)) };
   }
-  if (row.status === 'approved') return { kind: 'photos', ...(await reviewPendingPhotos(rid.data, form, opts)) };
+  if (row.status === 'approved') {
+    // Only photos that arrived after the approval are still to decide here.
+    const pending = await db('media').where({ report_id: rid.data.toLowerCase(), kind: 'field_photo', review_status: 'pending' }).whereNull('deleted_at').first('id');
+    if (pending) return { kind: 'photos', ...(await reviewPendingPhotos(rid.data, form, opts)) };
+  }
   throw new HttpError(409, 'already_decided', `This entry was already ${String(STATUS_LABELS[row.status] ?? row.status).toLowerCase()}. Reload the page to see it.`);
 }
 

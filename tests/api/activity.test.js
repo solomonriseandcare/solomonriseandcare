@@ -142,11 +142,17 @@ describe('(a) every audit action and item kind has a plain label', () => {
     assert.deepEqual(unexpected, [], 'label the actions these build, then teach this test where they come from');
   });
 
+  // Actions the redesign stopped writing (brief 2.3 "publish straight away", the check-in
+  // plan editor and People & consent screens removed): their labels stay for the audit
+  // rows already written (overnight decision "keep labels for every action that exists
+  // in historic audit rows"). MASTER_PLAN §3.19 moves this list into the label registry.
+  const HISTORIC = /^(project\.(request_approval|send_back|cancel_approval)|story\.(request_approval|send_back|cancel_approval)|pin\.(request_approval|send_back|cancel_approval)|business_profile\.(request_approval|send_back|cancel_approval)|checkin_template_rule\.[a-z_]+|checkin_rule\.[a-z_]+|checkin\.(skip|unskip)|consent\.(link_media|unlink_media)|metric\.unapprove)$/;
+
   test('every action belongs to an area, and every label belongs to an action the code writes', () => {
     const { actions } = writtenActions();
     for (const a of Object.keys(labels.ACTION_LABELS)) {
       assert.ok(labels.areaOfAction(a), `${a} has no area`);
-      assert.ok(actions.has(a), `${a} is labelled but never written`);
+      assert.ok(actions.has(a) || HISTORIC.test(a), `${a} is labelled but never written`);
     }
   });
 

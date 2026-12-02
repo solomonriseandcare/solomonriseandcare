@@ -6,6 +6,10 @@
    land. Every text/background pair is at least 4.5:1; controls are 44 px targets;
    status is always in words (a badge's text), never colour alone. */
 
+/* The hidden attribute wins over the display values below (JS hides and shows these). */
+:where(.rev-card, .rev-photo, .rev-dialog, .rev-confirm-form, .rev-consent-page, .rev-sec, .rev-consent) [hidden],
+.rev-consent[hidden], .rev-sendback[hidden], [data-nojs-only][hidden] { display: none !important; }
+
 .rev-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem 1rem; margin: 0 0 1rem; }
 .rev-filters__status { display: flex; flex-wrap: wrap; gap: 0.5rem; border: 0; margin: 0; padding: 0; }
 .rev-filters__project { display: grid; gap: 0.25rem; min-width: 14rem; }
@@ -132,7 +136,7 @@ html.reduce-motion .rev-switch__track::after { transition: none; }
 .rev-tag { background: var(--sand, #efe6d3); color: var(--ink, #0b2f38); }
 .rev-small { font-size: 0.875rem; }
 .rev-inline-form { display: inline; margin: 0; }
-.rev-tag-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.5rem; }
+.rev-row-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; }
 .rev-rename > summary { list-style: none; cursor: pointer; }
 .rev-rename > summary::-webkit-details-marker { display: none; }
 .rev-rename__form { display: grid; gap: 0.25rem; margin-top: 0.5rem; }

@@ -36,7 +36,7 @@
               <% if (!i.canGoOnWebsite && !i.onWebsite) { %><br><span class="muted rev-small">Needs what it means: Rename</span><% } %>
               <% } %>
             </td>
-            <td data-label="Actions" class="nowrap">
+            <td data-label="Actions"><div class="rev-row-actions">
               <a class="button button--secondary button--small" href="/admin/projects/indicators/<%= i.id %>"><%= canEditIndicators ? 'Rename' : 'View' %><span class="visually-hidden"> <%= i.label %></span></a>
               <% if (canEditIndicators) { %>
               <form method="post" action="/admin/projects/indicators/<%= i.id %>/remove" class="rev-inline-form" data-confirm="<%= i.inUse ? `“${i.label}” is in use, so it will be retired: no longer offered on projects or shown in the results. Past entries keep their numbers.` : `Delete “${i.label}”? Nothing uses it.` %>" data-confirm-title="Remove indicator" data-confirm-label="<%= i.inUse ? 'Remove' : 'Delete' %>">
@@ -44,7 +44,7 @@
                 <button type="submit" class="button button--secondary button--small">Remove<span class="visually-hidden"> <%= i.label %></span></button>
               </form>
               <% } %>
-            </td>
+            </div></td>
           </tr>
           <% } %>
         </tbody>
@@ -93,7 +93,7 @@
           <tr>
             <td data-label="Tag"><span class="badge rev-tag"><%= t.name %></span></td>
             <td data-label="Used on"><%= projects(t.projectCount ?? 0) %></td>
-            <td data-label="Actions" class="rev-tag-actions">
+            <td data-label="Actions"><div class="rev-row-actions">
               <% if (canEditTags) { %>
               <details class="rev-rename">
                 <summary class="button button--secondary button--small">Rename<span class="visually-hidden"> <%= t.name %></span></summary>
@@ -109,7 +109,7 @@
                 <button type="submit" class="button button--secondary button--small">Remove<span class="visually-hidden"> <%= t.name %></span></button>
               </form>
               <% } %>
-            </td>
+            </div></td>
           </tr>
           <% } %>
         </tbody>

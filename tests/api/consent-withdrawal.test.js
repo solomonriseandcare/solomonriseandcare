@@ -406,43 +406,48 @@ describe('the withdrawal cascade (§9.9, §21.1 #8)', () => {
   });
 });
 
-describe('adding and linking (§9.9 "Add a consent record")', () => {
-  test('a child needs a parent or guardian; at least one permission; then link a photo', async () => {
-    const form = await staff.get('/admin/consent/new').expect(200);
+describe('adding and linking (brief 2.3.6: recorded on the review card, linked by its photo choice)', () => {
+  test('a child needs a parent or guardian; at least one permission; tied to the entry it was recorded from', async () => {
+    const project = await makeProject();
+    const report = await makeReport(project);
+    const form = await staff.get(`/admin/projects/consents/new?report=${report}`).expect(200);
     const csrf = csrfFrom(form.text);
-    const base = { _csrf: csrf, consenterName: 'Example parent', subjectKind: 'child', subjectName: 'Example child', method: 'signed_paper', obtainedOn: await today() };
+    const base = { _csrf: csrf, consenterName: 'Example parent', subjectKind: 'child', subjectName: 'Example child', method: 'signed_paper', obtainedOn: await today(), reportId: report };
 
-    const selfChild = await staff.post('/admin/consent').type('form').send({ ...base, relationship: 'self', allowsPhoto: 'on' });
+    const selfChild = await staff.post('/admin/projects/consents').type('form').send({ ...base, relationship: 'self', allowsPhoto: 'on' });
     assert.equal(selfChild.status, 422);
     assert.match(selfChild.text, /For a child, a parent or guardian must agree/);
 
-    const nothing = await staff.post('/admin/consent').type('form').send({ ...base, relationship: 'parent_or_guardian' });
+    const nothing = await staff.post('/admin/projects/consents').type('form').send({ ...base, relationship: 'parent_or_guardian' });
     assert.equal(nothing.status, 422);
     assert.match(nothing.text, /Tick at least one thing they agreed to/);
 
-    const ok = await staff.post('/admin/consent').type('form').send({ ...base, relationship: 'parent_or_guardian', allowsPhoto: 'on' });
-    assert.equal(ok.status, 303);
-    const id = /\/admin\/consent\/([0-9a-f-]{36})$/.exec(ok.headers.location)?.[1];
-    assert.ok(id);
+    // The card's dialog asks for JSON and gets the new record's label back.
+    const ok = await staff
+      .post('/admin/projects/consents')
+      .set('Accept', 'application/json')
+      .set('X-CSRF-Token', csrf)
+      .send({ ...base, _csrf: undefined, relationship: 'parent_or_guardian', allowsPhoto: 'on' })
+      .expect(201);
+    const id = ok.body.id;
+    assert.equal(ok.body.allowsPhoto, true);
+    assert.match(ok.body.label, /Example child \(Child\) · photos allowed/);
     const row = await db('consent_records').where({ id }).first();
     assert.equal(row.relationship, 'parent_or_guardian');
     assert.equal(row.subject_kind, 'child');
-    assert.equal(row.subject_name, 'Example child');
-    assert.equal(row.allows_photo, true);
     assert.equal(row.allows_story, false);
     assert.equal(row.obtained_by, editor.id);
+    assert.equal(row.report_id, report, 'tied to the entry it was recorded from');
     assert.ok(await db('audit_log').where({ action: 'consent.create', entity_id: id }).first());
+    const bad = await staff.post('/admin/projects/consents').set('Accept', 'application/json').set('X-CSRF-Token', csrf).send({ consenterName: '' }).expect(422);
+    assert.ok(bad.body.error.details.fields.consenterName);
 
-    // A field photo nobody has described yet: linking the consent says it shows people,
-    // and with everyone shown agreeing, it can now be used publicly.
-    const project = await makeProject();
-    const photo = await makeMedia({ people: 'unknown', reportId: await makeReport(project) });
+    // Linking (the review card's choice, services/consent.js linkMedia): a photo nobody
+    // has described yet now shows people, and with everyone shown agreeing, is usable.
+    const photo = await makeMedia({ people: 'unknown', reportId: report });
     await request.get(`/media/${photo}`).expect(404);
-    const linkPage = await staff.get(`/admin/consent/${id}/photos?projectId=${project}`).expect(200);
-    assert.match(linkPage.text, new RegExp(`value="${photo}"`));
-    const linked = await staff.post(`/admin/consent/${id}/photos`).type('form').send({ _csrf: csrfFrom(linkPage.text), mediaIds: photo }).expect(303);
-    const detail = await staff.get(linked.headers.location).expect(200);
-    assert.match(detail.text, /1 photo linked and 1 photo can now be used on the website\./);
+    const out = await consentService.linkMedia(id, { mediaIds: [photo] }, { user: editor });
+    assert.equal(out.linked, 1);
     assert.equal((await db('media').where({ id: photo }).first('people_in_photo')).people_in_photo, 'yes');
     await request.get(`/media/${photo}`).expect(200);
     assert.ok(await db('audit_log').where({ action: 'consent.link_media', entity_id: id }).first());
@@ -463,7 +468,6 @@ describe('adding and linking (§9.9 "Add a consent record")', () => {
     assert.equal((await versions.getLive('map_pin', pin)).photoMediaId, null);
     assert.equal(await pinPhoto(pin), null);
 
-    // A withdrawn consent can't be unlinked (the link is what keeps the photo hidden).
     await consentService.withdrawConsent(yes, { reason: 'Asked' }, { user: editor });
     await assert.rejects(consentService.unlinkMedia(yes, photo, { user: editor }), { status: 409, code: 'consent_withdrawn' });
     await assert.rejects(consentService.linkMedia(yes, { mediaIds: [photo] }, { user: editor }), { status: 409, code: 'consent_withdrawn' });
@@ -474,85 +478,50 @@ describe('adding and linking (§9.9 "Add a consent record")', () => {
     const wrong = await makeConsent({ allows_photo: false });
     const photo = await makeMedia({ people: 'yes', consentIds: [yes, wrong] });
     await request.get(`/media/${photo}`).expect(404);
-    const page = await staff.get(`/admin/consent/${wrong}/photos/${photo}/unlink`).expect(200);
-    assert.match(page.text, /Unlink this photo/);
-    await staff.post(`/admin/consent/${wrong}/photos/${photo}/unlink`).type('form').send({ _csrf: csrfFrom(page.text) }).expect(303);
+    await consentService.unlinkMedia(wrong, photo, { user: editor });
     await request.get(`/media/${photo}`).expect(200);
     assert.ok(await db('audit_log').where({ action: 'consent.unlink_media', entity_id: wrong }).first());
   });
 
-  // Linking used to set keep_internal on the website image, which unlinking never
-  // cleared, so a mistaken link hid the picture for good.
   test('a website image linked by mistake to someone who refused photos comes back when unlinked', async () => {
     const wrong = await makeConsent({ allows_photo: false });
     const image = await makeMedia({ kind: 'site_image' });
     await request.get(`/media/${image}`).expect(200);
-
     const out = await consentService.linkMedia(wrong, { mediaIds: [image] }, { user: editor });
     assert.equal(out.nowHidden, 1);
     await request.get(`/media/${image}`).expect(404);
     assert.equal((await db('media').where({ id: image }).first('keep_internal')).keep_internal, false, 'the link alone hides it');
-
-    const page = await staff.get(`/admin/consent/${wrong}/photos/${image}/unlink`).expect(200);
-    assert.match(page.text, /Once it is unlinked, it can be used on the website again/);
-    const done = await staff.post(`/admin/consent/${wrong}/photos/${image}/unlink`).type('form').send({ _csrf: csrfFrom(page.text) }).expect(303);
-    const detail = await staff.get(done.headers.location).expect(200);
-    assert.match(detail.text, /Photo unlinked\. It can now be used on the website\./);
+    await consentService.unlinkMedia(wrong, image, { user: editor });
     await request.get(`/media/${image}`).expect(200);
     const row = await db('audit_log').where({ action: 'consent.unlink_media', entity_id: wrong }).first();
     assert.equal(row.after.nowPublic, true);
   });
-
-  test('unlinking the only consent from a website image keeps it on the website (no warning that it goes)', async () => {
-    const yes = await makeConsent();
-    const image = await makeMedia({ kind: 'site_image', consentIds: [yes] });
-    await request.get(`/media/${image}`).expect(200);
-    const page = await staff.get(`/admin/consent/${yes}/photos/${image}/unlink`).expect(200);
-    assert.doesNotMatch(page.text, /will be taken off the website/);
-    await staff.post(`/admin/consent/${yes}/photos/${image}/unlink`).type('form').send({ _csrf: csrfFrom(page.text) }).expect(303);
-    await request.get(`/media/${image}`).expect(200);
-  });
 });
 
-describe('the People & consent screens', () => {
-  test('the list filters by withdrawn, child, photos and stories, and searches names', async () => {
-    const tag = randomBytes(3).toString('hex');
-    const child = await makeConsent({ consenter_name: `Filter parent ${tag}`, relationship: 'parent_or_guardian', subject_kind: 'child', subject_name: `Filter child ${tag}`, allows_story: false });
-    const withdrawn = await makeConsent({ consenter_name: `Filter adult ${tag}`, allows_photo: false });
-    await consentService.withdrawConsent(withdrawn, { reason: 'Asked' }, { user: editor });
-
-    const all = await staff.get(`/admin/consent?q=${tag}`).expect(200);
-    assert.match(all.text, new RegExp(`Filter parent ${tag}`));
-    assert.match(all.text, new RegExp(`Filter adult ${tag}`));
-    const bySubject = await staff.get(`/admin/consent?q=Filter+child+${tag}`).expect(200);
-    assert.match(bySubject.text, new RegExp(`Filter parent ${tag}`), 'the person shown is searched too');
-
-    const only = async (query) => {
-      const res = await staff.get(`/admin/consent?q=${tag}&${query}`).expect(200);
-      return [`Filter parent ${tag}`, `Filter adult ${tag}`].filter((n) => res.text.includes(n));
-    };
-    assert.deepEqual(await only('status=withdrawn'), [`Filter adult ${tag}`]);
-    assert.deepEqual(await only('status=active'), [`Filter parent ${tag}`]);
-    assert.deepEqual(await only('subject=child'), [`Filter parent ${tag}`]);
-    assert.deepEqual(await only('photo=no'), [`Filter adult ${tag}`]);
-    assert.deepEqual(await only('story=no'), [`Filter parent ${tag}`]);
-    await staff.get(`/admin/consent?status=nonsense&page=-3`).expect(200);
-
-    const detail = await staff.get(`/admin/consent/${child}`).expect(200);
+describe('a consent record’s page (People & consent went: brief 2.3.6)', () => {
+  test('the detail and withdrawal stay; the old list and forms lead to Stories', async () => {
+    const consent = await makeConsent({ relationship: 'parent_or_guardian', subject_kind: 'child', subject_name: 'Detail child example' });
+    const detail = await staff.get(`/admin/consent/${consent}`).expect(200);
     assert.match(detail.text, /Their parent or guardian/);
-    assert.match(detail.text, new RegExp(`Filter child ${tag} \\(child\\)`));
+    assert.match(detail.text, /Detail child example \(child\)/);
+    assert.doesNotMatch(detail.text, /Link photos/);
+    for (const old of ['/admin/consent', '/admin/consent/new']) {
+      assert.equal((await staff.get(old).expect(301)).headers.location, '/admin/projects/stories');
+    }
+    assert.equal((await staff.get(`/admin/consent/${consent}/photos`).expect(301)).headers.location, `/admin/consent/${consent}`);
   });
 
   test('admins and editors only: viewers, field staff and visitors are kept out', async () => {
     const consent = await makeConsent();
-    await request.get('/admin/consent').set('Cookie', adminCookie).expect(200);
     await request.get(`/admin/consent/${consent}`).set('Cookie', adminCookie).expect(200);
     for (const roles of [['viewer'], ['field']]) {
       const { cookie } = await signedInCookie(roles);
-      await request.get('/admin/consent').set('Cookie', cookie).expect(403);
       await request.get(`/admin/consent/${consent}`).set('Cookie', cookie).expect(403);
+      await request.get(`/admin/consent/${consent}/withdraw`).set('Cookie', cookie).expect(403);
     }
-    const visitor = await request.get('/admin/consent');
+    const { cookie: viewerCookie } = await signedInCookie(['viewer']);
+    await request.get('/admin/projects/consents/new').set('Cookie', viewerCookie).expect(403);
+    const visitor = await request.get(`/admin/consent/${consent}`);
     assert.equal(visitor.status, 303);
     assert.match(visitor.headers.location, /^\/login/);
     await request.get('/admin/consent/not-an-id').set('Cookie', adminCookie).expect(404);

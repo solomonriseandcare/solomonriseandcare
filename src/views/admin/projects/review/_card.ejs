@@ -44,7 +44,7 @@
   <% } else if (card.isStory && !card.photosOnly && ['pending_review', 'needs_changes'].includes(card.status)) { %>
   <p class="notice rev-card__notice">A story is confirmed with the consent of the person it is about. <a href="/admin/projects/stories/confirm/<%= card.id %>">Confirm it in Stories</a>.</p>
   <% } else if (card.photosOnly) { %>
-  <p class="notice notice--warning rev-card__notice">Approved already. New photos arrived: decide each one.</p>
+  <p class="notice notice--warning rev-card__notice">New photos to review: the entry is approved already, so decide each new photo.</p>
   <% } %>
   <% } %>
 
