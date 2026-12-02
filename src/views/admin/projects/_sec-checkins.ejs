@@ -24,7 +24,7 @@
   const asked = page.checkins?.asked ?? [];
   const status = page.checkins?.projectStatus ?? values.status;
   const KIND = { late: 'Late', due: 'Due now', next: 'Next' };
-  const rowLocals = (r, n, extra = {}) => ({ r, n, errors, choices, ro, blank: false, ...extra });
+  const rowLocals = (r, n, extra = {}) => ({ r, n, errors, choices, ro, blank: false, active: status === 'active', ...extra });
 %>
 <section class="card proj-sec" id="checkins" aria-labelledby="checkins-h" data-checkins data-names="<%= JSON.stringify(choices.names) %>" data-next-n="<%= nextN %>" data-today="<%= today %>">
   <h2 class="proj-sec__title" id="checkins-h" tabindex="-1">Check-ins</h2>

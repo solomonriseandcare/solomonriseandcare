@@ -1,10 +1,14 @@
 // The project page's check-ins: the day a one-time check-in is asked, and the rows the
 // page refuses (the verification fixes to DECISIONS §100). A one-time check-in left on
 // today is asked today, whatever the edit; one moved to a day already past is accepted
-// only when its open check-in moves with it (or the Save really writes the plan's past
-// days), on any project status; a sent one keeps the day it was due when the project's
-// start moves; two identical check-ins are refused; and a one-time check-in whose day
-// passed before workers were asked says so on its row.
+// only when its open check-in moves with it (or the Save, or a planned project's first
+// switch to Active, really writes the plan's past days), on any project status, or
+// when a move of the project's start carries it along; never onto a day its own
+// check-in was skipped; a sent one keeps the day it was due when the project's start
+// moves, and so does its check-in once the entry is rejected, while the page still
+// saves; two identical check-ins are refused, but not old ones a start move carries
+// along; and a one-time check-in whose day passed before workers were asked says so on
+// its row, in words true for the project's status.
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,6 +26,7 @@ let refs;
 let today;
 const daysFrom = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400e3).toISOString().slice(0, 10);
 const NEVER_ASKED = /Workers were never asked for this: its day had already passed\. Move it to today or a later day to ask them, or remove it\./;
+const NEVER_ASKED_NOT_ACTIVE = /Workers were never asked for this: its day had already passed\. Move it to a later day to ask them once the project is Active, or remove it\./;
 
 async function session(roles) {
   const { id, cookie } = await signedInCookie(roles);
@@ -665,5 +670,26 @@ describe('a one-time check-in never asked', () => {
     await createProjectRule(id, { name: 'Handover', entryType: 'visit', schedule: 'once', firstDueOffsetDays: 5 }, { user: people.adminUser });
     await dataEdit(id, { status: 'paused' });
     assert.deepEqual((await projectCheckins(id)).rows.map((r) => r.neverAsked), [false, true]);
+  });
+
+  test('on a project that is not Active its note says a later day (today is not asked); a refused Save that moved the row drops it', async () => {
+    const id = await addViaPage(people.editor, [{ name: 'Weekly visit', type: 'entry', every: 'week', startOn: daysFrom(today, -70) }]);
+    await createProjectRule(id, { name: 'Handover', entryType: 'visit', schedule: 'once', firstDueOffsetDays: 5 }, { user: people.adminUser });
+    await dataEdit(id, { status: 'paused' });
+    const shown = await page(people.editor, `/admin/projects/${id}`).expect(200);
+    assert.match(shown.text, NEVER_ASKED_NOT_ACTIVE);
+    assert.doesNotMatch(shown.text, NEVER_ASKED);
+    // A Save refused for something else draws the rows as posted: moved to a later day,
+    // or made repeating, the row is no longer the one never asked.
+    const rows = await savedRows(id);
+    const tooLong = { ...rows[0], name: 'x'.repeat(81) };
+    for (const change of [{ startOn: daysFrom(today, 5) }, { every: 'month' }]) {
+      const res = await saveViaPage(people.editor, id, [tooLong, { ...rows[1], ...change }]);
+      assert.equal(res.status, 422);
+      assert.doesNotMatch(res.text, /Workers were never asked for this/, JSON.stringify(change));
+    }
+    const res = await saveViaPage(people.editor, id, [tooLong, rows[1]]);
+    assert.equal(res.status, 422);
+    assert.match(res.text, NEVER_ASKED_NOT_ACTIVE, 'left as it was, it keeps its note');
   });
 });
