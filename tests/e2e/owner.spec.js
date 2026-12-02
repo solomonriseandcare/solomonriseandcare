@@ -1,9 +1,9 @@
-// The owner flow (§8.3, §8.5, §19 phase 4 check, §21.2): in Website → Edit pages, an
-// admin changes Home's headline and hero image, publishes, sees both on the public
-// page, then brings back the previous version from "See earlier versions" and sees the
-// old content again. Everything goes through the real screens a non-technical owner
-// uses: clicking the outlined text in the framed page, typing in the side panel,
-// uploading a picture, the publish summary, and the versions list.
+// The owner flow (§8.3, §8.5, §19 phase 4 check, §21.2; brief §2.4): in Website → Home,
+// an admin clicks the top of the page (one part: its headline and picture open
+// together in the panel), changes the headline and the picture, publishes from the
+// toolbar, sees both on the public page, then brings back the previous version from
+// the field's "More → Earlier versions" and sees the old content again. Everything
+// goes through the real screen a non-technical owner uses.
 //
 // The public side is read in a separate visitor context (no staff cookie), because a
 // signed-in reader could be shown drafts; what a visitor sees is the point.
@@ -41,15 +41,17 @@ async function editorFrame(page) {
   return frame;
 }
 
-/** Click something on the framed page and wait for its controls in the side panel. */
-async function choose(page, frame, selector, label) {
+/** Click something on the framed page and wait for its part in the side panel. */
+async function choose(page, frame, selector) {
   await frame.locator(selector).first().click();
   const panel = page.locator('[data-editor-panel]');
-  await expect(panel.locator('.editor-block__title')).toHaveText(label);
+  await expect(panel.locator('h2.web-panel__title')).toHaveText(/Top of page/);
   return panel;
 }
 
-/** "Publish changes" → the summary → "Publish now"; returns the summary line. */
+const field = (panel, key) => panel.locator(`[data-field="${key}"]`);
+
+/** Publish in the toolbar → the summary → "Publish now"; returns the summary line. */
 async function publishPage(page) {
   await page.locator('[data-editor-publish]').click();
   const dialog = page.locator('[data-publish-dialog]');
@@ -59,16 +61,18 @@ async function publishPage(page) {
   await dialog.locator('[data-publish-confirm]').click();
   await expect(dialog).toBeHidden();
   await expect(page.locator('.toast--success').filter({ hasText: /^Published/ }).last()).toBeVisible();
+  await expect(page.locator('[data-editor-unpublished]')).toHaveText('Up to date');
   return summary;
 }
 
 /**
- * "See earlier versions" for the block in the panel, then Restore the version that was
- * on the website before the newest one, and confirm. Returns that version's number.
+ * More → Earlier versions for one field, then Restore the version that was on the
+ * website before the newest one, and confirm. Returns that version's number.
  */
-async function restorePrevious(page, panel, ownerName) {
-  await panel.getByRole('button', { name: 'See earlier versions' }).click();
-  const rows = panel.locator('.editor-versions__item');
+async function restorePrevious(page, block, ownerName) {
+  await block.locator('details.editor-more > summary').click();
+  await block.getByRole('button', { name: 'Earlier versions' }).click();
+  const rows = block.locator('.editor-versions__item');
   await expect(rows.first()).toBeVisible();
   // Newest first: the live one ("On the website"), then the one it replaced.
   await expect(rows.first().locator('.badge--ok')).toHaveText('On the website');
@@ -80,7 +84,7 @@ async function restorePrevious(page, panel, ownerName) {
   const confirm = page.locator('#admin-confirm');
   await expect(confirm).toBeVisible();
   await confirm.locator('[data-confirm-ok]').click();
-  await expect(panel.locator('.editor-status')).toHaveText(`Version ${versionNo} copied into your draft.`);
+  await expect(block.locator('.editor-status')).toHaveText(`Version ${versionNo} copied into your draft.`);
   return versionNo;
 }
 
@@ -104,35 +108,37 @@ async function ownerFlow(browser, baseURL, admin, before) {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
 
-  // --- Website → Edit pages → Home ---------------------------------------------------
-  await page.goto('/admin/website/edit?page=Home');
-  await expect(page.locator('#editor-page')).toHaveValue('Home');
+  // --- Website → Home ------------------------------------------------------------------
+  await page.goto('/admin/website?page=home');
+  await expect(page.locator('nav[aria-label="Website pages"] a[aria-current="page"]')).toHaveText('Home');
   let frame = await editorFrame(page);
+  await expect(page.locator('[data-editor-unpublished]')).toHaveText('Up to date');
 
-  // The headline: click it on the page, type in the panel, wait for the autosave (§8.3).
-  let panel = await choose(page, frame, `[data-cms-key="${HEADLINE_KEY}"]`, 'Big headline, first word');
-  const text = panel.getByLabel('Text', { exact: true });
+  // The headline: click it on the page; its part opens; type; the page follows (§8.3).
+  let panel = await choose(page, frame, `[data-cms-key="${HEADLINE_KEY}"]`);
+  const text = field(panel, HEADLINE_KEY).getByLabel('Text', { exact: true });
   await expect(text).toHaveValue(before.headline);
   await text.fill(NEW_HEADLINE);
-  await expect(panel.locator('.editor-status')).toHaveText('Draft saved');
+  await expect(field(panel, HEADLINE_KEY).locator('.editor-status')).toHaveText('Saved as a draft');
   await expect(frame.locator(`[data-cms-key="${HEADLINE_KEY}"]`)).toContainText(NEW_HEADLINE); // live preview
+  await expect(page.locator('[data-editor-unpublished]')).toHaveText('1 unpublished change');
 
-  // The hero image: a new picture with its description (§8.3 "Upload new").
+  // The hero picture: Upload a picture, with its description (brief §2.4).
   const hero = frame.locator(HERO_IMAGE);
   const hasHeroImage = (await hero.count()) > 0;
   expect.soft(hasHeroImage, 'Home’s hero has an editable image (§21.2 "change the Home headline and hero image")').toBe(true);
+  let imageKey = null;
   if (hasHeroImage) {
-    const label = await hero.first().evaluate((el) => el.getAttribute('data-cms-label') ?? '');
-    panel = page.locator('[data-editor-panel]');
-    await hero.first().click();
-    await expect(panel.locator('.editor-block__title')).toHaveText(label || /./);
+    imageKey = await hero.first().getAttribute('data-cms-key');
+    panel = await choose(page, frame, HERO_IMAGE);
+    const block = field(panel, imageKey);
     // A picture the owner describes is not decorative: its description is read out.
-    const decorative = panel.getByLabel('This image is decorative');
+    const decorative = block.getByLabel('This picture is decorative');
     if (await decorative.isChecked()) await decorative.uncheck();
-    await panel.getByLabel('Describe this image for people who can’t see it').fill(NEW_ALT);
-    await panel.locator('input[type="file"]').setInputFiles('tests/fixtures/photo-clean.jpg');
-    await expect(panel.locator('.editor-status')).toHaveText(/Image changed\. Draft saved|Draft saved/, { timeout: 30_000 });
-    await expect(panel.locator('.editor-image__thumb')).toHaveAttribute('src', /^\/media\/[0-9a-f-]{8,}/);
+    await block.getByLabel('Describe the picture').fill(NEW_ALT);
+    await block.locator('input[type="file"]').setInputFiles('tests/fixtures/photo-clean.jpg');
+    await expect(block.locator('.editor-status')).toHaveText(/Picture changed\. Saved as a draft|Saved as a draft/, { timeout: 30_000 });
+    await expect(block.locator('.editor-image__thumb')).toHaveAttribute('src', /^\/media\/[0-9a-f-]{8,}/);
   }
 
   // Drafts are not public (§8.5): a visitor still sees the old headline.
@@ -150,18 +156,13 @@ async function ownerFlow(browser, baseURL, admin, before) {
     expect(published.image?.src).not.toBe(before.image?.src ?? null);
   }
 
-  // --- See earlier versions → Restore the previous one, then publish -----------------
+  // --- More → Earlier versions → Restore the previous one, then publish --------------
   await page.reload();
   frame = await editorFrame(page);
-  panel = await choose(page, frame, `[data-cms-key="${HEADLINE_KEY}"]`, 'Big headline, first word');
-  await restorePrevious(page, panel, user.displayName);
-  await expect(panel.getByLabel('Text', { exact: true })).toHaveValue(before.headline);
-  if (hasHeroImage) {
-    await frame.locator(HERO_IMAGE).first().click();
-    panel = page.locator('[data-editor-panel]');
-    await expect(panel.getByRole('button', { name: 'See earlier versions' })).toBeVisible();
-    await restorePrevious(page, panel, user.displayName);
-  }
+  panel = await choose(page, frame, `[data-cms-key="${HEADLINE_KEY}"]`);
+  await restorePrevious(page, field(panel, HEADLINE_KEY), user.displayName);
+  await expect(field(panel, HEADLINE_KEY).getByLabel('Text', { exact: true })).toHaveValue(before.headline);
+  if (hasHeroImage) await restorePrevious(page, field(panel, imageKey), user.displayName);
   // Restoring makes a draft; the site changes only when it is published (§8.5).
   expect((await visitorHome(browser, baseURL)).headline).toBe(NEW_HEADLINE);
   await publishPage(page);

@@ -1071,7 +1071,7 @@ class BlockEditor {
     return h(
       'details',
       { class: 'editor-framing-wrap' },
-      h('summary', { class: 'editor-more__summary', text: 'Framing' }),
+      h('summary', { class: 'editor-more__summary editor-framing__summary', text: 'Framing' }),
       h(
         'fieldset',
         { class: 'editor-framing' },
