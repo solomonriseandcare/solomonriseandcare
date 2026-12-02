@@ -64,6 +64,13 @@ export const CAPABILITIES = Object.freeze({
   'data.manage': [ADMIN],
   'audit.view': [ADMIN],
   'settings.manage': [ADMIN],
+  // Data insights (brief 2.9): everyone with staff access who could see the underlying
+  // figures before (overnight decision "Roles").
+  'insights.view': [ADMIN, EDITOR, VIEWER],
+  // Spending & traffic (brief 2.10): admin and view-only (overnight decision "Roles");
+  // only an admin may ask AWS for the costs again ("Check now").
+  'spending.view': [ADMIN, VIEWER],
+  'spending.refresh': [ADMIN],
 });
 
 /**

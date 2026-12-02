@@ -1,0 +1,82 @@
+<%#
+  Spending & traffic (brief 2.10), as the prototype's #a-spend: four cards in two
+  columns. The cost card has three states (services/costs.js costPage): connected (the
+  month so far, the estimate, the budget alert and the cost by category), not connected
+  (no successful copy from AWS yet: why, and Check now for an admin), and off (the
+  switch is off on this server, as in local development). The page never calls AWS.
+  Locals: costs, categoryRows, monthsChart, trafficChart, totalViews, pageRows, firstDay,
+  money, when, canCheckNow, isAdmin.
+%>
+<link rel="stylesheet" href="<%= asset('/css/admin-data.css') %>">
+<header class="page-header">
+  <h1 class="page-header__title">Spending &amp; traffic</h1>
+  <p class="page-header__lede">What the website costs to run, and how many times its pages were opened.</p>
+</header>
+
+<div class="spend-grid">
+  <section class="card data-card spend-cost" aria-labelledby="spend-cost-title">
+    <h2 id="spend-cost-title" class="card__title data-card__title">Hosting cost this month (AWS)</h2>
+    <% if (costs.state === 'connected') { %>
+      <p class="data-big"><%= money(costs.current.monthToDate) %></p>
+      <p class="muted spend-cost__line"><%= costs.current.coveredLabel ?? costs.current.label %><% if (costs.current.estimate !== null) { %> · on track for about <%= money(costs.current.estimate) %><% } %> · budget alert at <%= money(costs.budget).replace('.00', '') %></p>
+      <% if (costs.current.overBudget) { %>
+      <p class="notice notice--warning"><span aria-hidden="true">⚠</span> On track to pass the <%= money(costs.budget).replace('.00', '') %> budget this month.</p>
+      <% } %>
+      <%- include('../../partials/admin/charts/bar-list', { rows: categoryRows, caption: `Cost by category, ${costs.current.label}`, labelHead: 'Category', valueHead: 'Cost' }) %>
+    <% } else if (costs.state === 'not_connected') { %>
+      <p class="data-big spend-cost__state">Not connected yet</p>
+      <p>The website can’t read the AWS costs yet.<% if (costs.lastAttempt?.detail) { %> <%= costs.lastAttempt.detail %><% } %></p>
+      <% if (isAdmin) { %>
+      <p class="muted">An administrator needs to give the website permission to read costs (see <a href="/admin/guide#spending-and-traffic">Spending and traffic in the Admin guide</a>).</p>
+      <% } %>
+    <% } else { %>
+      <p class="data-big spend-cost__state">Not connected yet</p>
+      <p>Cost Explorer is switched off on this server, so it never asks AWS. It is on in production.</p>
+    <% } %>
+    <% if (canCheckNow) { %>
+    <form method="post" action="/admin/spending/check" class="spend-check">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <button type="submit" class="button button--secondary">Check now</button>
+    </form>
+    <% } %>
+    <p class="field__help spend-cost__help">Cloudflare (the domain’s DNS) is on the free plan: $0.</p>
+    <% if (costs.lastOk) { %>
+    <p class="field__help">Updated <%= when(costs.lastOk.at) %>. Costs are checked once a day.</p>
+    <% if (costs.lastFailedAfterOk) { %>
+    <p class="notice notice--warning">The last check didn’t work (<%= when(costs.lastAttempt.at) %>): <%= costs.lastAttempt.detail %> These figures are from the check before.</p>
+    <% } else if (costs.stale) { %>
+    <p class="notice notice--warning">These figures are more than a day old.</p>
+    <% } %>
+    <% } %>
+  </section>
+
+  <section class="card data-card" aria-labelledby="spend-months-title">
+    <h2 id="spend-months-title" class="card__title data-card__title">Cost by month</h2>
+    <% if (costs.state === 'connected') { %>
+      <%- include('../../partials/admin/charts/columns', { chart: monthsChart }) %>
+    <% } else { %>
+      <p class="muted">The last six months appear here once the website can read the AWS costs.</p>
+    <% } %>
+  </section>
+
+  <section class="card data-card" aria-labelledby="spend-traffic-title">
+    <h2 id="spend-traffic-title" class="card__title data-card__title">Website page views, last 30 days</h2>
+    <p class="data-big"><%= totalViews.toLocaleString('en-US') %></p>
+    <% if (trafficChart.empty) { %>
+      <p class="muted"><%= firstDay ? `No page views in the last 30 days. Counting started on ${firstDay}.` : 'No page views counted yet. They appear here as people open the website.' %></p>
+    <% } else { %>
+      <%- include('../../partials/admin/charts/columns', { chart: trafficChart }) %>
+    <% } %>
+    <p class="field__help">Counted by the site itself: no cookies, nothing about who visited. Search engines and signed-in staff aren’t counted, so the figures are approximate.</p>
+  </section>
+
+  <section class="card data-card" aria-labelledby="spend-pages-title">
+    <h2 id="spend-pages-title" class="card__title data-card__title">Most-viewed pages, last 30 days</h2>
+    <% if (pageRows.length) { %>
+      <%- include('../../partials/admin/charts/bar-list', { rows: pageRows, caption: 'Most-viewed pages, last 30 days', labelHead: 'Page', valueHead: 'Views' }) %>
+    <% } else { %>
+      <p class="muted">No page views in the last 30 days.</p>
+    <% } %>
+  </section>
+</div>
+<script type="module" src="<%= asset('/js/admin/charts.js') %>"></script>

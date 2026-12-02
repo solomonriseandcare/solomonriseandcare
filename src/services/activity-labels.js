@@ -209,6 +209,9 @@ export const ACTION_LABELS = Object.freeze({
   'data.create': 'Added a row on the Data screen',
   'data.update': 'Changed a row on the Data screen',
   'data.delete': 'Deleted a row on the Data screen',
+  // Data and Spending & traffic (brief 2.9, 2.10).
+  'data.export_csv': 'Downloaded field entries or projects as a spreadsheet',
+  'data.cost_refresh': 'Checked hosting costs with AWS',
 
   // Settings
   'settings.update': 'Changed a setting',
@@ -307,6 +310,8 @@ export const ENTITY_KINDS = Object.freeze({
   crm_contact: { label: 'CRM contact', table: 'crm_contacts' },
   crm_note: { label: 'CRM note', table: 'crm_notes' },
   crm_export: { label: 'CRM download', table: null },
+  data_export: { label: 'Data download', table: null },
+  aws_costs: { label: 'Hosting costs', table: null },
   inquiry: { label: 'Inquiry', table: 'inquiries' },
   milestone: { label: 'Milestone', table: 'milestones' },
   progress_report: { label: 'Progress report', table: 'progress_reports' },
@@ -499,7 +504,7 @@ const VALUE_LABELS = Object.freeze({
   role: ROLE_VALUES,
   roles: ROLE_VALUES,
   // The three CRM downloads (src/routes/admin/crm-export.js).
-  export: { records: 'Records', contacts: 'Contacts', inquiries: 'Inquiries' },
+  export: { records: 'Records', contacts: 'Contacts', inquiries: 'Inquiries', entries: 'Field entries', projects: 'Projects' },
   method: {
     password: 'Password',
     'password+code': 'Password and sign-in code',
