@@ -44,7 +44,8 @@ function parseRoute(hash = location.hash) {
   const s = decodeURIComponent(hash.replace(/^#\/?/, ''));
   let m;
   if ((m = /^p\/([^/]+)$/.exec(s))) return { name: 'project', projectId: m[1] };
-  // location.js links its mini map to #project/:id/map; both spellings open the map.
+  // The map route is #p/:id/map (orchestrator amendment I5); #project/:id/map, which
+  // location.js linked to during development, still opens it.
   if ((m = /^(?:p|project)\/([^/]+)\/map$/.exec(s))) return { name: 'map', projectId: m[1] };
   if ((m = /^p\/([^/]+)\/entry(?:\/c\/([^/]+))?$/.exec(s))) return { name: 'entry', form: 'entry', projectId: m[1], checkinId: m[2] ?? null };
   if ((m = /^p\/([^/]+)\/(photos|story)$/.exec(s))) return { name: m[2], form: m[2], projectId: m[1] };

@@ -1,5 +1,5 @@
 // The field app's Location section of a project (brief §1.3; prototype #pMap + #pAddr)
-// and its full-screen map (#s-map, route #project/:id/map). The project's exact spot on
+// and its full-screen map (#s-map, route #p/:id/map). The project's exact spot on
 // the satellite map (satmap.js), its address in words with Copy and Directions, and the
 // coordinates. A project without an exact spot says "Location not set yet": no map and
 // no Directions (DECISIONS-OVERNIGHT: never the invented public point).
@@ -168,7 +168,7 @@ export function locationBlock(project, { tiles = null, me = null, t, toast } = {
       lon: project.exactLon,
       zoom: 16,
       mode: 'link',
-      href: `#project/${project.id}/map`,
+      href: `#p/${project.id}/map`,
       saveData: globalThis.navigator?.connection?.saveData === true,
       labels: labelsOf(w),
       me,
@@ -190,7 +190,7 @@ export function locationBlock(project, { tiles = null, me = null, t, toast } = {
   };
 }
 
-/** The full-screen map (route #project/:id/map). */
+/** The full-screen map (route #p/:id/map). */
 export function mapScreen(project, { tiles = null, t, toast } = {}) {
   const w = wordsOf(t);
   const section = el('section', 'loc loc--full');

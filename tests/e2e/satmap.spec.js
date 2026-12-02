@@ -115,10 +115,10 @@ test('no provider: the island map at once and no request to any other origin', a
   page.on('request', (r) => {
     if (!r.url().startsWith(new URL(page.url() || 'http://x').origin)) others.push(r.url());
   });
-  await mount(page, { tiles: null, lat: SPOT.lat, lon: SPOT.lon, zoom: 16, mode: 'link', href: '#project/1/map', labels: { open: 'Open map' } });
+  await mount(page, { tiles: null, lat: SPOT.lat, lon: SPOT.lon, zoom: 16, mode: 'link', href: '#p/1/map', labels: { open: 'Open map' } });
   await expect(page.locator('#map')).toHaveAttribute('data-satmap-state', 'fallback');
   await expect(page.locator('a.satmap__view')).toHaveAttribute('aria-label', 'Open map');
-  await expect(page.locator('a.satmap__view')).toHaveAttribute('href', '#project/1/map');
+  await expect(page.locator('a.satmap__view')).toHaveAttribute('href', '#p/1/map');
   expect(requested).toEqual([]);
   expect(others.filter((u) => u.startsWith(HOST))).toEqual([]);
 });
