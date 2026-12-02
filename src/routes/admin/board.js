@@ -53,6 +53,7 @@ import {
   listPillars,
   listProblems,
   moveCriterion,
+  NO_TEAM_ADDRESS,
   parseApplicationFilters,
   problemChoices,
   projectChoices,
@@ -126,7 +127,10 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** What happened to an email to the team, for the flash after a decision or review. */
 function emailSentence(email) {
-  if (!email || email.status === 'failed') {
+  if (email?.error === NO_TEAM_ADDRESS) {
+    return 'The email to the team was not sent: their lead contact has no email address. Add one under Inquiries → Contacts, then they can ask for a new link from the application page on the website.';
+  }
+  if (!email || (email.status !== 'sent' && email.status !== 'logged')) {
     return 'The email to the team could not be sent. They can ask for a new link from the application page on the website.';
   }
   return 'The team’s lead contact was emailed a new link to their private page.';

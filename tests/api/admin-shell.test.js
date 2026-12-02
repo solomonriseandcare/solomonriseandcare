@@ -322,6 +322,13 @@ describe('the shell on every screen', () => {
     assert.deepEqual(sidebarKeys(res.text), expectedKeys(['admin']));
     assert.doesNotMatch(res.text, /aria-current="page"/, 'no area is current');
     assert.doesNotMatch(res.text, /class="side-badge"/, 'no badges on error pages');
+    // F-12: the way out goes to the Dashboard, not the public Home.
+    const main = res.text.slice(res.text.indexOf('<main'));
+    assert.match(main, /<a class="button" href="\/admin">Go to the Dashboard<\/a>/);
+    assert.doesNotMatch(main, /Go to the home page/);
+    // The public site's not-found page keeps its CMS link to Home.
+    const pub = await request.get('/no-such-page').expect(404);
+    assert.match(pub.text, /Go to the home page/);
   });
 });
 

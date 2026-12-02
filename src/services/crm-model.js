@@ -40,6 +40,26 @@ export const NOTE_KIND_LABELS = Object.freeze({
 /** Kinds of inquiry written by a person for themselves (a donor, a volunteer), not for an organization. */
 export const PERSONAL_TYPES = Object.freeze(['donor', 'volunteer_mentor']);
 
+/**
+ * crm_records.record_kind for a relationship kind: donors and volunteers are people,
+ * every other kind an organization, unless an inquiry named no organization (R-2: one
+ * rule for the intake, Add contact and a contact's Save).
+ * @param {string} kind  relationship_type
+ * @param {boolean} [hasOrganization=true]
+ * @returns {'individual'|'organization'}
+ */
+export const recordKindFor = (kind, hasOrganization = true) => (!PERSONAL_TYPES.includes(kind) && hasOrganization ? 'organization' : 'individual');
+
+/**
+ * A University board line in a contact's history (SC-5): the notes services/board.js
+ * crmNote writes ("University board: … approved/declined the application …") and the
+ * portal's ("… applied to the open problem … (application #N)." / "(submission #N).").
+ * They name the team, the problem and the decision, which are for people who may open
+ * the board (board.view): a viewer does not see them. The same rule matched the notes
+ * already stored, so no migration was needed; tests/api/crm.test.js checks each writer.
+ */
+export const isBoardNote = (kind, body) => kind === 'system' && (String(body).startsWith('University board:') || /\((application|submission) #[0-9]+\)\.$/.test(String(body)));
+
 export const NOT_FOUND = 'That contact was not found. It may have been merged into another contact or deleted.';
 export const MESSAGE_MAX = 4000;
 export const NOTES_MAX = 4000;

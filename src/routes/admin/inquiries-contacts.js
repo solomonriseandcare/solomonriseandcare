@@ -10,7 +10,6 @@
 import { Router } from 'express';
 import { requireCan, requireRecentMfa } from '../../middleware/auth.js';
 import { HttpError } from '../../middleware/errors.js';
-import { can } from '../../middleware/roles.js';
 import { COUNTRIES, US_STATES, US_COUNTRY_CODE } from '../../data/countries.js';
 import { addNote, sendContactEmail } from '../../services/crm.js';
 import { RECORD_STATUSES, STATUS_LABELS, plural } from '../../services/crm-model.js';
@@ -71,15 +70,10 @@ export function parseContactForm(body = {}) {
   };
 }
 
-// A University board application in a contact's history links to the board only for
-// people who may open it (board.view); a viewer sees the same line without the link.
-function historyFor(user, contact) {
-  if (!contact || can(user, 'board.view')) return contact;
-  return { ...contact, history: contact.history.map((h) => (h.kind === 'application' ? { ...h, href: null } : h)) };
-}
-
-async function renderContacts(req, res, { contact: shown = null, merge = null, form = null, errors = {}, values = {}, status = 200, mergeIds = [] } = {}) {
-  const contact = historyFor(req.user, shown);
+// University board lines (applications and the board's notes) are in a contact's
+// history only for people who may open the board: getContactDetail({ user }) leaves
+// them out for a viewer (SC-5), so their links never answer 403 either.
+async function renderContacts(req, res, { contact = null, merge = null, form = null, errors = {}, values = {}, status = 200, mergeIds = [] } = {}) {
   const q = typeof req.query.q === 'string' ? req.query.q : '';
   const list = await listContacts({ q, page: req.query.page });
   res.status(status);
@@ -174,7 +168,7 @@ router.post('/inquiries/contacts/merge', canEdit, async (req, res) => {
     // The name kept is one of the two contacts the panel showed, never a third.
     if (ids.length !== 2 || !ids.includes(keep)) throw new HttpError(422, 'pick_two', 'Choose whose name to keep: one of the two contacts.', { field: 'keep' });
     const result = await mergeContacts({ keepId: keep, otherId: other, mainEmailId: mainEmail }, { req });
-    const detail = await getContactDetail(result.keepId);
+    const detail = await getContactDetail(result.keepId, { user: req.user });
     flash(req, 'success', `Merged: one contact now has ${plural(detail.inquiryCount, 'inquiry', 'inquiries')}, and every email and note from both.`);
     return res.redirect(303, `/admin/inquiries/contacts/${result.keepId}`);
   } catch (err) {
@@ -196,7 +190,7 @@ router.post('/inquiries/contacts/merge', canEdit, async (req, res) => {
 
 router.get('/inquiries/contacts/:id', canView, async (req, res, next) => {
   if (!isId(req.params.id)) return next();
-  const contact = await getContactDetail(req.params.id);
+  const contact = await getContactDetail(req.params.id, { user: req.user });
   return renderContacts(req, res, { contact });
 });
 
@@ -204,7 +198,7 @@ async function redrawContact(req, res, err, form, values) {
   const errors = formErrors(err);
   if (!errors) throw err;
   if (err instanceof HttpError && err.details?.otherId) errors.otherId = err.details.otherId;
-  const contact = await getContactDetail(req.params.id);
+  const contact = await getContactDetail(req.params.id, { user: req.user });
   return renderContacts(req, res, { contact, form, errors, values, status: err instanceof HttpError ? err.status : 422 });
 }
 

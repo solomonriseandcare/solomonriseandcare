@@ -298,6 +298,16 @@ describe('who can download (admin only)', () => {
     assert.equal((await download(admin, '/admin/data/download/notes')).status, 404);
     await request.get('/admin/data/download/notes').set('Cookie', admin.cookie).expect(404);
   });
+
+  // SC-4: the kind was looked up on a plain object, so Object.prototype's names found a
+  // function that never called next (the request hung) or threw (500).
+  test('a kind named after an Object.prototype member is a 404, never a hang or a 500', async () => {
+    for (const kind of ['constructor', 'toString', '__proto__', 'valueOf', 'hasOwnProperty', 'isPrototypeOf']) {
+      const page = await request.get(`/admin/data/download/${kind}`).set('Cookie', admin.cookie).timeout(5000);
+      assert.equal(page.status, 404, `GET ${kind}`);
+      assert.equal((await download(admin, `/admin/data/download/${kind}`)).status, 404, `POST ${kind}`);
+    }
+  });
 });
 
 describe('the MFA re-check (§9.4, §15)', () => {

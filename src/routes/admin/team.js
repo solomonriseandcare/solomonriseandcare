@@ -208,8 +208,11 @@ const ACTIONS = {
       return ended ? `The invite for ${u.email} was withdrawn. Its link no longer works.` : `The invite for ${u.email} had already stopped working.`;
     },
   },
+  // Deactivate and Reactivate change who can sign in, so they ask for a sign-in code
+  // from the last 15 minutes, as the same change in Data → Tables → Staff accounts does
+  // (finding BB-5). Sign out and withdraw only take access away, so they don't.
   disable: {
-    mfa: false,
+    mfa: true,
     applies: (u) => u.status === 'active',
     confirm: (u) => ({
       title: 'Deactivate',
@@ -230,7 +233,7 @@ const ACTIONS = {
     },
   },
   enable: {
-    mfa: false,
+    mfa: true,
     applies: (u) => u.status === 'disabled',
     confirm: (u) => ({
       title: 'Reactivate',

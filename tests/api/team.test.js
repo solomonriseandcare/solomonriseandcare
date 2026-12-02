@@ -402,6 +402,23 @@ describe('lost phone, disable, reset MFA', () => {
     await signIn(agent(), user);
   });
 
+  // BB-5: the same status change in Data → Tables → Staff accounts needs a recent code.
+  test('Deactivate and Reactivate need a recent MFA check; Sign out everywhere does not', async () => {
+    const { user, a } = await person(['admin']);
+    const { user: target } = await person(['editor']);
+    await a.get('/admin/team').expect(200);
+    await staleMfa(user.id);
+    for (const name of ['disable', 'enable']) {
+      const res = await a.get(`/admin/team/${target.id}/${name}`).expect(303);
+      assert.equal(res.headers.location, `/mfa?next=${encodeURIComponent(`/admin/team/${target.id}/${name}`)}`);
+    }
+    const page = await a.get('/admin/settings').expect(200);
+    const post = await a.post(`/admin/team/${target.id}/disable`).type('form').send({ _csrf: csrfFrom(page.text) }).expect(303);
+    assert.match(post.headers.location, /^\/mfa\?next=/);
+    assert.equal((await db('users').where({ id: target.id }).first()).status, 'active', 'not deactivated');
+    assert.equal((await a.get(`/admin/team/${target.id}/sign-out`)).status, 200, 'sign out only reduces access');
+  });
+
   test('Reset MFA needs a recent check, then forgets the app and the codes', async () => {
     const { user } = await person(['viewer']);
     await staleMfa(admin.user.id);

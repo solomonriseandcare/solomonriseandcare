@@ -11,5 +11,10 @@
   <%# A same-site path chosen by errors.js; reloading it gives the form a fresh token. %>
   <p><a class="button button--primary" href="<%= backHref %>"><%- cms.text('errors.form_expired.back') %></a></p>
   <% } %>
+  <% if (locals.isAdmin) { %>
+  <%# Inside the admin layout (staff only): admin wording, not public CMS text (F-12). %>
+  <p><a class="button" href="/admin">Go to the Dashboard</a></p>
+  <% } else { %>
   <p><%- cms.link('errors.home_link', { attrs: { class: 'button' } }) %></p>
+  <% } %>
 </section>

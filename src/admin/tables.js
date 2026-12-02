@@ -1278,6 +1278,10 @@ T.push({
   label: 'Settings',
   one: 'setting',
   group: 'website',
+  // Settings include require_mfa_for_field and the publish rules, so a change needs a
+  // sign-in code from the last 15 minutes: a borrowed week-old session can't turn the
+  // field accounts' sign-in codes off (finding BB-5).
+  sensitive: true,
   about: 'Options for the whole system. Each value is checked before it is saved.',
   key: ['key'],
   title: ['key'],

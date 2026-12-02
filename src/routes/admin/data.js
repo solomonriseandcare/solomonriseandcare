@@ -34,8 +34,12 @@ const DOWNLOAD_GUARDS = Object.freeze({
   entries: requireCan('data.manage'),
   projects: requireCan('data.manage'),
 });
+// Object.hasOwn: a kind like "constructor", "toString" or "__proto__" would otherwise
+// find Object.prototype's own function, which never calls next (the request hangs) or
+// throws (500). Only the four kinds above are downloads (finding SC-4).
 function downloadGuard(req, res, next) {
-  const guard = DOWNLOAD_GUARDS[req.params.kind];
+  const kind = req.params.kind;
+  const guard = Object.hasOwn(DOWNLOAD_GUARDS, kind) ? DOWNLOAD_GUARDS[kind] : null;
   if (!guard) return next(new HttpError(404, 'not_found', 'There is no download with that name.'));
   return guard(req, res, next);
 }

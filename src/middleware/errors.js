@@ -202,7 +202,8 @@ export function errorHandler(err, req, res, next) {
       const title = res.locals.cms.value(`errors.${kind}.title`);
       const layout = req.originalUrl.startsWith('/admin') && req.user ? 'admin' : 'public';
       const backHref = kind === 'form_expired' ? sameSiteReferer(req) : null;
-      return res.renderPage('public/error', { status, kind, title, requestId: req.id, backHref }, { layout, onError: plain });
+      // Staff inside the admin get a way back to the Dashboard, not the public Home (F-12).
+      return res.renderPage('public/error', { status, kind, title, requestId: req.id, backHref, isAdmin: layout === 'admin' }, { layout, onError: plain });
     } catch {
       return plain();
     }

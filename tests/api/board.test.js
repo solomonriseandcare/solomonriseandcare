@@ -394,6 +394,27 @@ describe('decisions (admin only)', () => {
     assert.equal((await auditRows('board.application_decline', app.id)).length, 1);
   });
 
+  // FA-5: a lead contact with no address made sendEmail's input check throw after the
+  // commit: the decision saved, then a 422 page with no message.
+  test('a lead contact with no email: the decision is saved and the flash says the email was not sent', async () => {
+    const p = await problemWithRubric();
+    const app = await application(p.id);
+    await db('crm_contacts').where({ record_id: app.recordId }).update({ email: null });
+    const res = await form(admin, `/admin/board/applications/${app.id}/decision`, { decision: 'approve' }).expect(303);
+    assert.equal(res.headers.location, `/admin/board/applications/${app.id}#decision`);
+    assert.equal((await db('applications').where({ id: app.id }).first('status')).status, 'approved');
+    const next = await page(admin, `/admin/board/applications/${app.id}`).expect(200);
+    assert.match(next.text, /Application approved\./);
+    assert.match(next.text, /The email to the team was not sent: their lead contact has no email address\./);
+    assert.equal((await db('email_log').where({ template_key: 'applicant_decision', related_id: String(app.id) })).length, 0);
+
+    // A milestone falling due (also the daily job's path) moves without throwing.
+    const t = await today();
+    const { milestoneId } = await board.addMilestone(app.id, { title: 'Due soon', dueOn: addDays(t, 3), amountUsd: '10' }, { user: admin.user });
+    assert.equal((await db('milestones').where({ id: milestoneId }).first('status')).status, 'report_due');
+    assert.deepEqual(await board.markReportsDue({ milestoneIds: [milestoneId] }), { moved: 0, emailed: 0 }, 'already moved, by the save');
+  });
+
   test('show on the public site: only a funded team, and audited', async () => {
     const p = await problemWithRubric();
     const app = await application(p.id);

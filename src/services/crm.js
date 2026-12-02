@@ -49,6 +49,7 @@ import {
   MESSAGE_MAX,
   NOTE_KIND_LABELS,
   PERSONAL_TYPES,
+  recordKindFor,
   RECORD_KIND_LABELS,
   RECORD_STATUSES,
   STATUS_LABELS,
@@ -296,10 +297,10 @@ export async function receiveInquiry(input, { ipHash = null, spamReason = null }
     // A person writing as a donor or volunteer is an individual even if they name an
     // employer; anyone else writes on behalf of their organization, which names the
     // contact so the list reads "Pacific Water Trust", not the person who wrote.
-    const isOrganization = !PERSONAL_TYPES.includes(data.type) && Boolean(organization);
+    const recordKind = recordKindFor(data.type, Boolean(organization));
     const recordFields = {
-      display_name: isOrganization ? organization : data.name,
-      record_kind: isOrganization ? 'organization' : 'individual',
+      display_name: recordKind === 'organization' ? organization : data.name,
+      record_kind: recordKind,
       relationship_type: data.type,
       country_code: data.countryCode,
       region: data.region,
@@ -914,6 +915,7 @@ const replySchema = z
  * contact becomes Contacted. A failed send writes nothing.
  * @param {number|string} recordId
  * @param {{toEmailId: number|string, body: string, inquiryId?: number|string}} input
+ * Over the reply cap (emailCaps.js crm_reply) it is refused with a 429 and nothing saved.
  * @returns {Promise<{noteId: number, status: 'sent'|'logged', answered: number, to: string}>}
  */
 export async function sendContactEmail(recordId, input, opts = {}) {
@@ -942,6 +944,11 @@ export async function sendContactEmail(recordId, input, opts = {}) {
   });
   if (sent.status === 'failed') {
     throw new HttpError(502, 'email_failed', 'The email could not be sent, so nothing was saved. Your reply is still below: try again in a few minutes.', { field: 'body' });
+  }
+  // Over the staff reply cap (emailCaps.js, SC-8) nothing left SRCA, so nothing is
+  // saved either: no reply note, the messages stay unanswered, the status unchanged.
+  if (sent.status === 'capped') {
+    throw new HttpError(429, 'email_capped', 'SRCA has sent a lot of email in the last hour, so this reply was not sent and nothing was saved. Your reply is still below: try again later.', { field: 'body' });
   }
   const logged = sent.id ? await db('email_log').where({ id: sent.id }).first('subject') : null;
   const notDelivered = sent.status === 'logged' ? `\n\n(Not delivered: ${sent.error ? 'the address is an example that cannot receive email' : 'this server writes emails to its log instead of sending them'}.)` : '';
