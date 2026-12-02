@@ -4149,7 +4149,9 @@ the satellite map and the exact location; §70 to §74 Projects; §75 to §77 th
 layout, roles and publishing; §78 and §79 the Website editor; §80 to §82 Inquiries, email
 and Team; §83 to §85 University board, Activity history and Settings; §86 to §88 Data,
 Spending & traffic and page views; §89 the removed pages; §90 the migrations; §91 the
-documents and tests.
+documents and tests. Two sections record what was merged into the same release that
+night: §92 the security hardening from the early audit, and §93 the defaults the
+integration fixers chose.
 
 ## 65. Defaults chosen while Julian was unavailable (2026-12-01 night)
 
@@ -4209,14 +4211,15 @@ above every `1.0.0-*` build, so phones replace their cached shell.
 - **Projects** (the home screen; replaces the Home and Projects tabs and the task cards
   of §61): a search box that filters by name or place, then one list of the worker's
   assigned projects with a photo (or the focus area's icon), name and place. A project
-  with something due shows "Due Dec 5" or "Late"; one with an entry sent back shows a
+  with something due shows "Due 5 Dec", "Due today" or "Late"; one with an entry sent back shows a
   red **!**. Julian asked for nothing else here ("there's a lot going on there").
 - **A project:** its photos (the cover, then the newest photos of its approved entries),
   its **location** (§68, §69: the satellite map with the exact spot, tap for full
   screen, the address in words with **Copy** and **Directions**, which opens the phone's
   own maps app), and its **entries**: every approved entry on the project plus this
   worker's own waiting and sent-back ones, newest first, a sent-back one of theirs on
-  top. A card shows who, when, a status mark in words and colour, the numbers, the note
+  top. A card shows who, when, a status mark (an icon and a colour, with the words for
+  screen readers; the full entry shows them on screen), the numbers, the note
   and photo thumbnails; tapping it opens the entry in full. **Add entry** is fixed at the
   bottom.
 - **Add entry** offers three big choices:
@@ -4244,8 +4247,8 @@ above every `1.0.0-*` build, so phones replace their cached shell.
   project's photo, its name, what is needed in two or three words ("Monthly update") and
   when; tapping it opens the Entry form for that project (or Fix). The list comes from the
   admin's check-in line (§72); workers never see plans.
-- **Your entries:** everything this worker sent, across projects, filtered by **Fix**,
-  **Waiting** or **Approved**.
+- **Your entries:** everything this worker sent, across projects, shown as **All** (the
+  default), **Fix**, **Waiting** or **Approved**.
 - **Settings:** name and email (read only); text size (90 %, 100 % or 120 %); high
   contrast ("black and white": black text on white, thick outlines, no pale greys, for
   bright sun); language, English or Pijin (§67); **Send photos on Wi-Fi only** (moved
@@ -4386,7 +4389,8 @@ is summarised here.
   nothing, and a referrer-restricted key would fail). No `crossOrigin`: the app never
   reads tile pixels.
 - **The viewer** (`public/field/satmap.js`, maths in `public/field/tilemath.js`) is ours,
-  about 5 KB, with no map library: `<img>` tiles placed by CSSOM transforms (no inline
+  about 17 KB plus 7 KB unminified (about 6 KB gzipped for the viewer), with no map
+  library: `<img>` tiles placed by CSSOM transforms (no inline
   styles), an SVG pin, a solid credit bar of at least 12 px with AA contrast ("Powered by
   Esri · Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community"; the
   prototype's 9 px white text on imagery failed). MapLibre would have broken the field
@@ -4448,8 +4452,8 @@ while Julian was unavailable (2026-12-01 night), to be confirmed*.
 - **Migrated from the check-in rules.** Required numbers used to hang off check-in rules
   (`project_checkin_rule_metrics`). The migration fills `project_indicators` once, while
   the table is empty: each project's indicators are the union of its active rules'
-  numbers plus the numbers each rule's kind of update implied (people served for
-  visits; employees, hours worked, monthly revenue and progress toward self-sustaining
+  numbers plus the numbers each rule's kind of update implied (people served for a
+  "people served" rule; nothing for a visit; employees, hours worked, monthly revenue and progress toward self-sustaining
   for business numbers). A number that adds up (aggregation `sum`) starts optional and
   any other starts required, because a total asked on every entry would be counted
   twice; staff should look over each project's Required switches after the deploy. The
@@ -4490,11 +4494,15 @@ project's **Progress** section chooses one of two:
   that indicator for a number that adds up, and its latest approved value otherwise; only
   approved entries count (waiting, sent back, rejected and withdrawn ones never do), and
   example entries only while example data is shown. It reads "105 of 150 wash stations"
-  (and "by December 2027" with a date) with a bar, in the admin's project list and page
-  and on the public site. The label keeps the true total when it passes the target; the
+  (and "by December 2027" with a date) with a bar on the admin's project page and on the
+  public site; the admin's All projects list shows the bar with "105 / 150" (the full
+  sentence is the bar's accessible name). The label keeps the true total when it passes the target; the
   bar stops at full.
-- **Ongoing:** no bar. The admin and the public site show "Ongoing since {year the
-  project started}" and the date of the latest approved update.
+- **Ongoing:** no bar. The admin shows "Ongoing since {year the project started}" and the
+  date of the latest approved update. The public site shows that for an active or paused
+  project; without a goal, a finished project reads **Completed**
+  (`project_card.status.completed`) and a planned one **Progress not measured yet**
+  (`project_card.progress_none`), as in the public-effects design (PE4).
 
 **Data.** `projects.progress_mode` (`goal` or `ongoing`; named so it never collides with
 `v_project_progress.progress_kind`), `goal_metric_id`, `goal_target`, `goal_date`. Every
@@ -4510,15 +4518,17 @@ no exact point, address, GPS or story name.
   bar, or "Ongoing since …" with the latest update's date. The goal shows whenever the
   project has a goal and is shown on the website: setting a goal is the public statement.
   Every word is a CMS block (`project_card.progress_goal`, `project_card.progress_goal_by`,
-  `project_card.progress_ongoing` in `src/content/pages/projectCards.js`).
+  `project_card.progress_ongoing`, `project_card.progress_none` and the status words in
+  `src/content/pages/projectCards.js`).
 - The bar is a `<progress>` element (no inline style), announced as a percentage.
 - The latest update's date under an ongoing project partly reverses §49 ("no last update
   date" on the project dashboard), for ongoing projects only.
 - This **replaces the check-in-based bar** (`v_project_progress.public_progress_pct`, "on
   schedule"), which visitors found hard to read. `v_project_progress` is kept: it still
   gives the latest approved update's date, the map gate and the field To do list.
-- **What production shows after the deploy:** every project reads "Ongoing since
-  {year}" (start years are the best guesses of §47) until an admin sets goals. That is in
+- **What production shows after the deploy:** every active or paused project reads
+  "Ongoing since {year}" (start years are the best guesses of §47), finished ones
+  "Completed" and planned ones "Progress not measured yet", until an admin sets goals. That is in
   the launch checklist (`docs/RUNBOOK.md`).
 
 The goal picker offers the indicators ticked in What workers report; a brand-new
@@ -4542,9 +4552,12 @@ multi-rule editor).
   project changes only when someone saves it.
 - A schedule that is none of the five choices (yearly, every 2 months) is offered as a
   sixth choice "as now", kept on Save. "Starting" must be on or after the project's start
-  date. Rule names are what To do shows: "Weekly update", "Update every 2 weeks",
-  "Monthly update", "Update every 3 months", "One-time update". Entries are asked for once
-  the project is Active.
+  date. Saved rules are named "Weekly update", "Update every 2 weeks", "Monthly update",
+  "Update every 3 months" or "One-time update". To do does not show those names: the
+  phone picks its words from the schedule in `strings.json` (`public/field/todo.js`
+  `whatOf`): "Weekly update", "2-week update", "Monthly update", "3-month update",
+  "Yearly update", and only a one-time rule shows its saved name. Entries are asked for
+  once the project is Active.
 - **New projects no longer copy their kind's template plan;** they get the line from the
   new-project form (every month from the start date by default). The template tables and
   their data stay.
@@ -4642,8 +4655,8 @@ was unavailable (2026-12-01 night), to be confirmed*.
   website at once; or send it back with a reason. Field stories never appear in To
   review. **+ Add a story** lets staff write one, with its consent recorded. Names reach
   the website only when the consent allows them; a story's `about_name` never does.
-- The Projects badge counts entries to review plus field stories waiting for consent
-  (§75).
+- The Projects badge counts entries to review (including approved entries with new
+  photos to decide) plus field stories waiting for consent (§75).
 
 ## 75. Admin layout: a sidebar, a Dashboard and count badges
 
@@ -4662,17 +4675,21 @@ Julian was unavailable (2026-12-01 night), to be confirmed*.
   JavaScript the Menu link still opens it. The sidebar never covers the content.
 - **The top bar and the contextual menus are gone** (§59, §60), and so are Home, Needs
   review (§62's landing screen) and Administration → Overview. One navigation model,
-  `src/admin/nav.js`, lists the eleven items with their capability, badge, guide topic
-  and tabs; tabs appear under each page's title.
+  `src/admin/nav.js`, puts the eleven items together; each is defined in its area's file
+  (`src/admin/nav/<area>.js`) with its capability, badge, guide topic and tabs. Tabs
+  appear under each page's title.
 - **`/admin` is the Dashboard** (200, no redirect) and the first page after sign-in for
-  every admin-site role. Its cards link to their areas: the newest inquiries, field
-  entries to review, new university applications, this month's hosting cost with the
-  month-end estimate (for those who may see spending), website page views over the last
-  7 days with a small chart, unanswered field app help, and the latest website changes.
-- **Count badges** on the sidebar replace Needs review: Inquiries (new or overdue
-  inquiries), Projects (entries to review plus field stories waiting for consent),
-  University board (new applications, plus progress reports waiting for admins) and Team
-  (unanswered field app help). A badge is shown only to people who can act on it
+  every admin-site role. Its seven cards (`DASHBOARD_CARDS` in `src/services/dashboard.js`)
+  link to their areas: **Inquiries** (the newest nobody has answered), **Field entries to
+  review**, **University board** (new applications), **This month's hosting cost** with
+  the month-end estimate (for those who may see spending), **Website visits, last 7
+  days** with a small chart (Solomon Islands days, the same count as Spending &
+  traffic), **Team** (unanswered field app help) and **Latest website changes**.
+- **Count badges** on the sidebar replace Needs review: Inquiries (inquiries nobody has
+  answered), Projects (entries to review, including approved entries with new photos to
+  decide, plus field stories waiting for consent), University board (new, that is
+  submitted, applications only; progress reports waiting stay on the board's own
+  "waiting" line, amendment I2) and Team (unanswered field app help). A badge is shown only to people who can act on it
   (Inquiries `crm.edit`, entries `entries.review`, stories `consent.manage`, board
   `board.score`, Team `team.manage`): **viewers see no badges**; the Dashboard's cards
   still show them the numbers. Every badge, the matching tab count, list filter and
@@ -4684,9 +4701,13 @@ Julian was unavailable (2026-12-01 night), to be confirmed*.
   comparison, the quiet status line instead of floating messages.
 - **Deleted:** the approval registry (`src/services/approvals.js` and its per-kind files),
   whose only readers were Needs review and the old Home; PR #8's `src/admin/attention.js`.
-- The §9.1 rule "no text below 16 px" is kept: the prototype's 12 to 13 px labels are
-  drawn at 1rem, and its status colours were darkened to pass AA. Every status has words
-  as well as a colour.
+- The §9.1 rule "no text below 16 px" is kept for body text, form labels and buttons:
+  the prototype's 12 to 13 px labels are drawn at 1rem, and its status colours were
+  darkened to pass AA. Some secondary text is smaller and is an exception to §9.1: help
+  lines and small labels on review cards and in the Website editor (14 to 15 px), All
+  projects' "105 / 150" figures (14 px) and team initials (13 px), chart labels on Data
+  (13 px) and the satellite map's credit bar (12 px, §68). Display → **Small** text
+  (§85) scales everything to 93.75 %. Every status has words as well as a colour.
 - Every old address answers 301 to its new place (§89; the list is in
   `docs/ADMIN_NAVIGATION.md`).
 
@@ -4723,10 +4744,15 @@ Julian was unavailable (2026-12-01 night), to be confirmed*.
 - **Nothing waits for approval any more.** Anyone allowed to publish publishes: website
   text and pictures (through the editor's Publish, §78), project text, cover, featured
   and card text (on Save), stories, business profiles and map pins. The "Require approval
-  before publishing" setting is gone from the screen and no code reads it; the migration
-  sets it to false. Send for approval, Approve, Send back (for website content) and
-  Changes to approve are removed. The `approval_*` columns and old `in_review` rows stay,
-  unread (additive rule).
+  before publishing" setting is gone from the screen and the migration sets it to false.
+  Website content, stories, project text, pictures and map pins no longer read it; Send
+  for approval, Approve, Send back (for website content) and Changes to approve are
+  removed there. **One leftover:** business profiles still read the setting
+  (`src/services/businesses.js` `publishBusinessProfile`, `src/routes/admin/businesses.js`),
+  so their "Send for approval" / "Send back with a note" path is still in the code. It
+  never fires while the setting is false, which only Data → Tables → Settings could
+  change; removing it is on the website lane's list of what is not done. The `approval_*`
+  columns and old `in_review` rows stay, unread (additive rule).
 - **What still protects the website** (`docs/THREAT_MODEL.md` §6): edits are drafts until
   Publish; Preview shows the page exactly as it will look at laptop and phone widths;
   Publish shows a summary first and refuses known problems (a picture with no
@@ -4750,10 +4776,11 @@ section level, not a million different things to click on", "Bring back a stagin
 step"); the choices below that the brief left open are *Claude's default while Julian was
 unavailable (2026-12-01 night), to be confirmed*.
 
-- **One Website screen in three columns.** Left: the page list: **Projects on the
-  website**, then every public page (Home, About, Our impact, the three Our work pages,
+- **One Website screen in three columns.** Left: the page list, in four groups
+  (`VIEW_GROUPS` in `src/services/website-editor.js`): **Projects** (Projects on the
+  website), **Pages** (every public page (Home, About, Our impact, the three Our work pages,
   Accountability, Get involved, Donate, Contact, University board, Privacy,
-  Accessibility), then **Header & footer** ("on every page"), then **Other words** (a
+  Accessibility), **On every page** (Header & footer), then **Other words** (a
   project's page, a business's page, error messages, staff sign-in), which would
   otherwise have become uneditable when All text & images, Shared content and
   Data-driven content went. Middle: **the page as it looks**, with every editable part
@@ -4770,7 +4797,8 @@ unavailable (2026-12-01 night), to be confirmed*.
 - **Parts worked out from data** (impact numbers, the map tour, project cards) are marked
   **"From projects"** and are edited with the project, not here.
 - **Staging.** Edits are drafts, lists included: removing a live item or changing a live
-  order now waits for Publish too (two new nullable columns on `content_list_items`).
+  order now waits for Publish too (two new columns on `content_list_items`:
+  `pending_remove`, not null, default false, and `pending_sort_order`, nullable).
   The bar above the page shows "N unpublished changes", **Preview** (the page exactly as
   it will look, at laptop and phone widths, drafts shown, no draft ribbon, links inert)
   and **Publish** (a summary first). Publish is only in that bar and in Preview: the
@@ -4880,11 +4908,13 @@ Notifications); the 15-minute batching and the team inbox migration are *Claude'
 default while Julian was unavailable (2026-12-01 night), to be confirmed*.
 
 - **Automatic emails** (Inquiries tab): the automatic reply on or off, "reply to every
-  inquiry within N working days" (working days are always Monday to Friday), and the
-  wording of every automatic email: the four the brief names first (thank-you reply,
-  new inquiry for staff, team invite, weekly summary), then the others (reply from staff
-  and its starting texts, field app help reply and alert, entries to review, new
-  university application, the six University board emails, the footer line). Saving
+  inquiry within N working days" (working days are always Monday to Friday, minus the US
+  public holidays the `holidays.refresh` job stores, §65), and the wording of every
+  automatic email: the four the brief names first (thank-you reply, new inquiry for
+  staff, team invite, weekly summary), then the others in the registry's order
+  (`EMAIL_GROUPS` in `src/services/email-wording.js`): reply from staff and its starting
+  texts, the six University board emails, field app help alert and reply, entries to
+  review, new university application, and the footer line. Saving
   wording publishes at once (admins and Website editors, as before); the reply switch,
   the limit and the signature are admins' (`settings.manage`). Viewers read everything.
 - **The signature** is added to **every** email, text and HTML, after the message: editable
@@ -4922,7 +4952,9 @@ default while Julian was unavailable (2026-12-01 night), to be confirmed*.
   show them).
 - **New templates:** `field_help_notification`, `field_help_reply`, `entries_to_review`,
   `application_notification`. Staff alerts never copy what someone wrote; they link to
-  the admin.
+  the admin. Those four staff alerts (with `inquiry_notification`) share one budget of 30
+  emails an hour per person, and a field worker's Contact us messages alert staff at
+  most once per 15 minutes (§92, §93).
 - **The team inbox** becomes `contact@solomonriseandcare.org` through a separate
   migration, `2026-12-02-team-inbox.sql`, applied only once that mailbox exists and
   receives mail, and only where no inbox is set (§90).
@@ -4943,7 +4975,7 @@ confirmed*.
 - **Last active** is `users.last_seen_at` with `last_seen_app` (admin or field), written
   at most once every 5 minutes per session; field sessions last 30 days, so the last
   sign-in alone would go stale.
-- **`users.phone`** (optional, at most 40 characters of digits, spaces and `+ ( ) - . /`):
+- **`users.phone`** (optional, 3 to 40 characters of digits, spaces and `+ ( ) - . /`):
   set in Settings → Your account, by an admin, or from a Contact us message when it is
   empty (§66). The reporting role may read it, like the email.
 - **Field app help:** the field app's Contact us messages (§66): who, message, phone,
@@ -4972,10 +5004,12 @@ private page. Only the layout changed:
   the full page" keeps milestones, reports, the project link and the public listing. The
   old filters (problem, status, waiting for you) are under More filters.
 - **Open problems:** the list with area, funding, close date, status and applications;
-  **+ New problem**; Publish, Close and Back to draft buttons (the same audited change as
-  before).
-- The badge counts new (`submitted`) applications, plus, for admins, progress reports
-  waiting for review, which Needs review used to show.
+  **New problem**; the status buttons Publish (a draft), Close (an open problem), Reopen
+  or Archive (a closed one) and Back to draft (an archived one), the same audited change
+  as before.
+- The badge counts new (`submitted`) applications only (amendment I2). Progress reports
+  waiting for review, which Needs review used to show, stay on the board's own
+  "waiting" line.
 
 ## 84. Activity history: filters, what happened, Undo, and labels kept for removed actions
 
@@ -4994,11 +5028,15 @@ while Julian was unavailable (2026-12-01 night), to be confirmed*.
   More filters; any other entry answers 404) and may Undo (`activity.website`). Admins see
   everything (`audit.view`). Viewers don't see it.
 - **Labels are kept for every action** that exists in past audit rows, even when no code
-  writes it any more (`HISTORIC_ACTIONS`; a frozen list of the 148 action keys before the
-  redesign, `tests/api/audit-actions-before-redesign.json`, makes sure no label is
-  dropped). New actions: tag and indicator retire and restore, indicator delete and its
-  On website switch, `content.undo`, `crm.merge`, `crm.record_delete`, `data.export_csv`,
-  `data.cost_refresh`, `field_help.reply`, `field_help.status`.
+  writes it any more: a frozen list of the 148 action keys labelled before the redesign,
+  `tests/api/audit-actions-before-redesign.json`, makes the label test fail if any of
+  them loses its label. `HISTORIC_ACTIONS` in `src/services/activity-labels.js` is a
+  separate list, empty today, for actions added during the redesign and later retired.
+  New actions: tag and indicator retire and restore, indicator delete and its On website
+  switch, `content.undo`, `crm.merge`, `crm.record_delete`, `data.export_csv`,
+  `data.cost_refresh`, `field_help.reply`, `field_help.status`, `user.update` (a
+  person's name, email or phone, by an admin, from Settings or from a Contact us
+  message), `user.password_change` and `mfa.change_app` (Settings → Your account).
 - The activity history stays append-only and personal values stay out of it (§54): Data →
   Tables never writes an address, exact point, story name, phone number, help message text
   or contact email or phone value into it.
@@ -5012,8 +5050,9 @@ remove working days and time zone); the team inbox handling and keeping US holid
 **Tabs:**
 
 - **Your account** (everyone): name and phone (saved here), email (read only, §82),
-  **Change password** (the current one first; it counts toward the lockout and signs out
-  the person's other devices), the **sign-in code app** (Move to a new phone), recovery
+  **Change password** (the current one first; a wrong one counts toward the same per
+  account and address lock as a wrong password at sign-in, §92, never the account
+  everywhere; a change signs out the person's other devices), the **sign-in code app** (Move to a new phone), recovery
   codes and Sign out everywhere (moved from `/admin/account`).
 - **Notifications** (everyone): which staff emails you get (§81).
 - **Display** (everyone): text size (small, normal, large), high contrast and reduce
@@ -5054,11 +5093,13 @@ was unavailable (2026-12-01 night), to be confirmed*.
 
 - **Data** (`/admin/data`, admins, Website editors and viewers) is a page of charts with a
   period (last 30 days, last 3 months (the default), this year, all time): inquiries by
-  week and by kind, where they came from (which page's form), how fast the team replies
-  (average first reply in working days, share within the limit), field entries per
-  month (approved and sent back), each field worker's entries with their share on time
-  and sent back, each project's progress, website page views by month and the
-  most-viewed projects. Each figure has a one-line definition under it (for example "On
+  week (by month for this year and all time) and by kind, where they came from (which
+  page's form), how fast the team replies (average first reply in working days, share
+  within the limit), field entries per month (approved and sent back), each field
+  worker's entries with their share on time and sent back, each project's progress,
+  website page views by month and the most-viewed projects. Entries and page views are
+  counted by week for the last 30 days (`inquiryBucket` and `monthlyBucket` in
+  `src/services/insights.js`). Each figure has a one-line definition under it (for example "On
   time: of the entries that answered a To do item, the share made on the phone on or
   before its last day").
 - **Charts** are drawn on the server as SVG with no inline style (colours are classes),
@@ -5090,7 +5131,8 @@ costs, by category"); the linear estimate, "File storage" and the budget figure 
   Cloudflare's plan for the domain is free (US$0), **Website page views, last 30 days**
   (a chart) and **Most-viewed pages, last 30 days** (§88).
 - **Costs come from the AWS Cost Explorer API**, read **once a day** by the job
-  `costs.fetch` (06:00 UTC) with one `GetCostAndUsage` call (monthly, grouped by service,
+  `costs.fetch` (06:00 UTC, and also at start-up when nothing was tried in the last 20
+  hours, since a deploy restarts the app: `costsCheckDueAtStart`) with one `GetCostAndUsage` call (monthly, grouped by service,
   unblended, credits and refunds left out, six months), and copied into `aws_cost_cache`;
   each attempt is recorded in `aws_cost_fetches`. Opening the page never calls AWS. Each
   call costs US$0.01, about US$0.30 a month. Admins also get **Check now** while the page
@@ -5108,11 +5150,11 @@ costs, by category"); the linear estimate, "File storage" and the budget figure 
   fails.
 - **The permission** is a new statement, `ReadMonthlyCostsForTheAdmin`, in the instance
   role's inline policy (`infra/iam/srca-eb-ec2-role-policy.json`): `ce:GetCostAndUsage`
-  and `ce:GetCostForecast` on `*` (Cost Explorer has no resource-level permissions). The
-  app makes no forecast calls today; the second action is there so a later version can
-  ask AWS for the month-end figure without another IAM change. Julian applies it from
-  CloudShell and turns Cost Explorer on in the billing console (`infra/iam/README.md`,
-  `infra/README.md` step (d)); no restart or environment change is needed.
+  on `*` only (Cost Explorer has no resource-level permissions). There is no
+  `ce:GetCostForecast`: the app estimates the month-end figure itself, so the role is not
+  given an action it never uses. Julian applies it from CloudShell and turns Cost Explorer
+  on in the billing console (`infra/iam/README.md`, `infra/README.md` step (d2)); no
+  restart or environment change is needed.
 - **`COST_EXPLORER`** (`auto`, `on` or `off`; default `auto` = on only in production), so
   development and the tests never call AWS.
 - **New dependency:** `@aws-sdk/client-cost-explorer@3.1181.0`, the same version as the
@@ -5127,7 +5169,8 @@ per page per day itself, with no cookies, tracking script or personal data").
   GET of a known public page address that answers 200 or 304, from a browser that is not
   an obvious bot (by its user agent, which is read and never stored), with nobody signed
   in. Staff pages, the field app, assets, media, the API and errors are not counted.
-- **Stored:** `page_view_counts (path, day, views)` only. No cookie, no IP address, no user
+- **Stored:** `page_view_counts (path, day, views)` and the row's `created_at`, nothing
+  else. No cookie, no IP address, no user
   agent, no session, no tracking script, nothing from another company. The day is the
   Solomon Islands day.
 - Counts are kept in memory and written every 30 seconds (and at shutdown) with one
@@ -5155,13 +5198,19 @@ image picker), Administration → Overview, the CRM records screens (now Inquiri
   emails work. The rows live in one table, one file per area (`src/admin/redirects/
   <area>.js`, collected by `src/admin/redirects.js`), served for GET only and **behind**
   the admin's role guard, so a visitor still gets the sign-in page and a field account
-  403. A row lands in the same change that removes its route. The full list is in
-  `docs/ADMIN_NAVIGATION.md` ("Where everything went"), which a test reads.
+  403. A row may be written before its old screen is removed: it stays inactive (the
+  old route still answers) until the route goes, and a test refuses a row that is
+  inactive while still redirecting. Two old sub-pages of pages that stay (an entry's
+  "needs changes" page, a story's "take it off the website" question) are answered by
+  their own routers instead. The full list is in `docs/ADMIN_NAVIGATION.md` ("Old
+  addresses and where they go"; "Where everything went" says where each removed
+  screen's work is done now); `tests/api/admin-redirects.test.js` checks that every old
+  address in the code appears in it.
 - Code and tests that only served removed pages were deleted. **The database tables and
   their data stay** (pins, approval columns, check-in templates, owners, partner
   columns, settings rows), unless a section above says otherwise.
 
-## 90. The data model and the two migrations of 2026-12-02
+## 90. The data model and the three migrations of 2026-12-02 and 2026-12-03
 
 *Julian, 2026-12-01* (brief §4: one production migration, additive, the old app keeps
 working); splitting the team inbox into its own file is *Claude's default while Julian
@@ -5169,7 +5218,9 @@ was unavailable (2026-12-01 night), to be confirmed*.
 
 - **`db/migrations/2026-12-02-admin-field-redesign.sql`** brings a database migrated up to
   the four 2026-12-01 files to the new `db/schema.sql`, in one transaction as `srca_owner`.
-  Its header lists all 31 changes: users' phone and last-seen columns; `user_preferences`;
+  Its header numbers 31 items (29 changes; item 21 records that the CRM's partner and
+  owner columns are left alone, and item 29 that the team inbox moved to its own file):
+  users' phone and last-seen columns; `user_preferences`;
   the projects' exact point, address, progress mode and goal, with the public-point
   trigger; `retired_at` on tags and indicators; `project_indicators` (filled once from
   the check-in rules); the `photos` entry type, `about_name` and the sent-back reason
@@ -5192,17 +5243,37 @@ was unavailable (2026-12-01 night), to be confirmed*.
   (`missingColumns()` in `server.js`). Locally, `npm run db:migrate` applies it.
 - **After the first boot** of the new app, run the partners check query in the
   migration's header (§79).
+- **`db/migrations/2026-12-03-users-last-seen-updated-at.sql`** came later the same night:
+  writing a person's last-active time (every few minutes while they work) also moved
+  `users.updated_at` through the trigger `users_set_updated_at`, so Data → Tables, which
+  uses `updated_at` as its optimistic lock, refused an admin's edit of anyone active
+  meanwhile ("Someone else changed this"), and a person's "Last changed" showed their
+  last activity. The file recreates the trigger with a `WHEN` clause that ignores
+  `last_seen_at` and `last_seen_app`; every other change moves `updated_at` as before. A
+  separate file because the redesign migration was already applied to local databases
+  (a migration file is never edited once applied anywhere). One transaction as
+  `srca_owner` with `lock_timeout` 2 s (the trigger change locks `users`, which every
+  signed-in request reads; if it gives up, nothing changed and it is run again). It
+  refuses to run until `users.last_seen_at` exists, so **apply it right after
+  `2026-12-02-admin-field-redesign.sql`**, before or after the deploy (the old app never
+  writes the last-active columns). `tests/api/redesign-migration.test.js` runs it on a
+  database with the old trigger.
 - **`db/migrations/2026-12-02-team-inbox.sql`** is separate: it sets the team inbox to
   `contact@solomonriseandcare.org` only where none is set. **Apply it only once Julian has
   confirmed that mailbox exists and receives mail**: from that moment the app deployed at
   that time (old or new) sends staff alerts there, and mail to a missing mailbox bounces
   through SES, where bounces count against the account. Keeping it apart means the schema
-  change never waits on that question.
+  change never waits on that question. Production therefore applies the three files out
+  of name order: the redesign file, then the 2026-12-03 file, and the team inbox file
+  only when the mailbox is confirmed (`infra/README.md` (k)). Locally, `npm run
+  db:migrate` applies every pending file in name order, the team inbox included, which
+  is harmless on a development database.
 - `db/schema.sql` (the fresh-install source) has the same text; `db-migrate.test.js`
   checks that a fresh build and a migrated one have the same columns, constraints,
   indexes, triggers, functions, view definitions and grants, and
-  `redesign-migration.test.js` runs the file on a pre-migration copy twice (the second run
-  changes nothing). Seeds: the demo seed gives two example projects goals; the real seed
+  `redesign-migration.test.js` runs the redesign file on a pre-migration copy twice (the
+  second run changes nothing), and the 2026-12-03 file on a database with the old
+  trigger. Seeds: the demo seed gives two example projects goals; the real seed
   keeps `show_example_data` on for local demos.
 
 ## 91. Documents and tests for the redesign
@@ -5222,10 +5293,11 @@ was unavailable (2026-12-01 night), to be confirmed*.
   `MAP_TILES_ATTRIBUTION` and `STAFF_TZ` (new default), the names in `src/config.js`.
 - **Security and operations:** `docs/THREAT_MODEL.md` (exact addresses on field phones, the
   tile requests, no approval step, Cost Explorer's read permission, page views),
-  `docs/PRIVACY_POLICY.md` (the reviewer notes; the policy text itself is unchanged and
-  still true), `docs/RUNBOOK.md` (the new screens' names and the redesign's launch steps),
+  `docs/PRIVACY_POLICY.md` (the reviewer notes; the redesign left the policy text
+  unchanged and still true; the hardening pass of §92 then changed its cookie paragraph
+  for the `srca.csrf` cookie and the session limits), `docs/RUNBOOK.md` (the new screens' names and the redesign's launch steps),
   `infra/README.md` and `infra/iam/README.md` (the Cost Explorer permission),
-  `infra/DB_INIT.md` (both migrations).
+  `infra/DB_INIT.md` (all three migrations, with their order and conditions).
 - **`docs/REQUIREMENTS_STATUS.md`** has a row for each requirement the redesign changed and
   for the new features.
 - **Tests:** the admin and field tests that covered removed pages were rewritten or
@@ -5236,3 +5308,253 @@ was unavailable (2026-12-01 night), to be confirmed*.
   the cost page when Cost Explorer isn't connected, staff-only data never public
   (`public-privacy-guard.test.js`), and axe and contrast checks on every new screen at
   phone and desktop sizes.
+
+## 92. Security hardening from the early audit (lane/harden, merged 2026-12-02)
+
+*Claude's default while Julian was unavailable (2026-12-01 night), to be confirmed.* An
+early security and bot-resistance audit ran beside the redesign; its fixes were merged
+into the redesign branch on 2026-12-02 (merge `be19c17`, lane commits `ee2ad9c` to
+`ad690d5`, then `4e87168`, `0a45b00` and `742e566` to fit them to the redesign). An
+adversarial review re-attacked every change on a production-mode instance before the
+merge. The sign-in lock below is a **deliberate change from the specification's §15**;
+the rest adds protection without changing what anyone can do.
+
+**Sign-in and sessions**
+
+- **Wrong passwords lock per account and address, not account-wide** (the change from
+  §15). Five wrong passwords lock the account only for the client address that sent them
+  (express-rate-limit's `ipKeyGenerator`, so an IPv6 /56 is one address), for 15 minutes,
+  doubling with each new lock from that address (15, 30, 60 minutes … at most 24 hours)
+  and starting again from 15 minutes after a day without a lock
+  (`src/services/signInThrottle.js`). The owner's right password from any other address
+  is never refused because of someone else's failures, so nobody who knows a staff email
+  can keep that person locked out; a completed sign-in clears the address's count. Change
+  password's current password (Settings → Your account) is counted on the same counter
+  (`742e566`).
+  - Wrong sign-in codes and recovery codes keep §15's **account-wide** lock in the
+    database (5 failures, 15 minutes): reaching the code step takes the right password,
+    so only someone who has it can add to that count.
+  - A signed-in person's code re-check (`requireRecentMfa`) is counted per session: five
+    wrong codes end that session and send it to `/login`. Nothing anyone else does can
+    block it.
+  - Each try is claimed before its secret is checked, so parallel guesses still get at
+    most five checks per lock. The counts are in memory, one store per instance, like the
+    rate limiters (with two instances an attacker gets at most double); a table would
+    have needed another migration and a sign-in that fails until it is applied.
+  - The activity history records `auth.login_failure` with the reasons "wrong password",
+    "locked for this address", "wrong sign-in code (re-check)" and "wrong recovery code
+    (re-check)", and `auth.lockout` with the scope `address` or `session` (none for the
+    account-wide code lock, as before).
+  - **Residual risk:** password-only field accounts (`require_mfa_for_field` off, §44)
+    have no account-wide limit on guessing spread over many addresses; each address still
+    gets about five guesses per lock window, fewer as the lock doubles, against the
+    12-character, not-common password rule. Turning sign-in codes on for field accounts
+    closes it: `require_mfa_for_field` = true on **Data → Tables → Settings** (the switch
+    left the Settings screen in the redesign, §85). Field workers would then need a code
+    app, and their password-only sessions end once. Recommended before the graded run;
+    Julian decides (`docs/RUNBOOK.md`, launch checklist).
+- **Password hashing on worker threads.** Every bcrypt hash and compare runs in a small
+  pool of worker threads (`src/services/passwordHash.js`: one thread per spare core, at
+  most two, so production's two vCPUs get one hashing thread and the main thread keeps
+  the other core). Stored hashes are unchanged (bcryptjs `$2`, no rehash). The pool is
+  also the process-wide gate: one check per thread, 32 may wait, and anything beyond
+  answers 503 `busy` with Retry-After 5 ("Signing in is busy"). Unknown-email checks
+  (the timing dummy) go through the same gate. If a worker cannot start, hashing falls
+  back to the main thread rather than failing sign-in. Measured: 8 compares at cost 10
+  stalled the main thread 679 ms before, at most 2 ms through the pool.
+- **Visitors get a signed CSRF cookie instead of a session row.** A visitor's form now
+  carries a signed double-submit token: a random value in an HttpOnly, SameSite=Lax
+  cookie (`srca.csrf`, `__Host-srca.csrf` in production, 24 hours, renewed whenever a
+  form is shown) and `HMAC(SESSION_SECRET, 'srca:csrf:v1:' + value)` as the form's
+  `_csrf` (`src/middleware/csrf.js`). Before, every cookieless GET of `/login`,
+  `/contact`, `/get-involved`, `/donate`, `/invite` or the portal inserted a 24-hour
+  row into `session`. A session row is now written only when a POST must keep something
+  (a sign-in, a sent-back form's answers, a flash message), and POSTs are rate-limited.
+  Signed-in people, and a sign-in still at the code step, keep the session-bound token,
+  and a visitor token is never accepted from a signed-in session (no cookie-tossing CSRF
+  against staff). Forms still work without JavaScript, and a form left open overnight
+  still sends. The privacy page and `docs/PRIVACY_POLICY.md` list the new cookie.
+- **A password-only session cannot set up a code app.** `/mfa`, `POST /mfa` and
+  `/mfa/recovery` for a signed-in session without a code (only a password-only field
+  account has one) end that session and redirect to `/login`, so setting up a code app
+  always follows a fresh password step.
+- **Absolute session lifetime.** Sign-in stores `session.signedInAt`, and a session ends
+  7 days after it for staff and 90 days after it for field-only accounts, however often
+  it is used (`STAFF_SESSION_ABSOLUTE_MS`, `FIELD_SESSION_ABSOLUTE_MS` in
+  `src/middleware/auth.js`), on top of the idle limits (12 hours, 30 days). Sessions
+  from before the change are stamped on their next request, not ended.
+- **`__Host-` cookie names in production.** The session cookie is `__Host-srca.sid` and
+  the visitor token `__Host-srca.csrf`, so no other host under the domain can set or
+  shadow them; development and tests keep `srca.sid` and `srca.csrf`, because a
+  `__Host-` cookie must be Secure and local http cannot set one. **Carry-over:** until
+  2027-02-15 a cookie still under the old name `srca.sid` is carried over once (the
+  response sets the new cookie and clears the old one), so the deploy signs nobody out
+  and queued field posts keep syncing; after that date the old name is only cleared.
+  Production forces `cookie.secure` on every session, old stored ones included. After the
+  deploy, the live site's cookies should show `__Host-srca.sid` (Secure, HttpOnly,
+  SameSite=Lax, Path=/, no Domain).
+- **Open redirect closed.** `safeNext` checks the path it returns after the URL parser
+  has removed dot segments, so `/..//evil.example`, `/%2e%2e//evil.example` and the like
+  no longer come out as `//evil.example`; such a `next` sends the person to their home
+  page.
+- **Sign-in tells nobody which emails exist:** an unknown email, a wrong password, a
+  disabled account and a locked real account (right password included) get
+  byte-identical answers, with and without `next=/field/` (`tests/api/auth-hardening.test.js`).
+
+**Caching**
+
+- `/admin` and `/api/admin` responses are `private, no-store`: JSON, redirects and
+  downloads as well as pages. The sign-in pages are `private, no-store` (they were
+  `no-store`). A page that prints a form token is `private, no-store`; a page without a
+  form stays `no-cache`.
+- Any response that sets a cookie is made private: `public` becomes `private` with the
+  same lifetimes, and anything not already private or no-store becomes
+  `private, no-store`. The field app's bootstrap keeps `private, no-cache` with ETag
+  revalidation.
+- **Short public caches** (`src/services/shortCache.js`, per instance, production only,
+  so tests and development see changes at once): `/api/public/results` and
+  `/api/public/map-pins` for 10 seconds (under their own max-age of 30 and the tour's
+  30-second poll), and the inquiry form's public project list for 30 seconds (it was
+  queried on every public GET, 404s included; the project is checked again when the form
+  is sent).
+- Public media answers go out without the session cookie (the session is not touched),
+  so a shared cache may keep them for the same 5 minutes as before (`public,
+  max-age=300` with a strong ETag); private media stays `private, no-store`.
+
+**Limits against floods and bots**
+
+- **Email caps**, counted from `email_log` so they hold across instances and restarts
+  (`src/services/emailCaps.js`, checked in `sendEmail`): the inquiry auto-reply 2 a day
+  per address and 40 an hour in all; applicant and submission confirmations 5 a day per
+  address and 40 an hour; portal link emails 6 a day per address and 40 an hour. **The
+  staff alerts share one budget:** new inquiry, field app help, entries to review and new
+  application emails count together, at most **30 an hour to each person** whatever they
+  are about (`STAFF_ALERT_TEMPLATES`, `4e87168`; separate budgets would let a flood of
+  two forms fill an inbox twice as fast). The Monday weekly summary is never capped. Over
+  a cap the email is not sent (status `capped`, no `email_log` row, a warning in the
+  log) and what it was about is stored as usual; the CRM sets `auto_reply_sent_at` only
+  for an email actually sent or logged. Greetings use the typed name only when it is at
+  most 4 words and 40 characters. The caps are off under `NODE_ENV=test` unless a test
+  turns them on. A field worker's Contact us messages are further limited to one staff
+  email per 15 minutes (§93).
+- **Backstop rate limit:** 600 requests a minute per IP for visitors who are not signed
+  in, on everything without a limit of its own (pages, `/api/public`, the session API,
+  404s). Static files, media, the field sync and the health probe are not counted. No
+  RateLimit headers; a 429 has Retry-After. Signed-in people are not counted (the audit
+  suggested keying by user, but staff screens such as Data → Tables and the editor's
+  source lookups burst past 600 a minute, and a session already took a password, plus a
+  code for staff).
+- **Media under load:** a per-IP budget of 512 MB a minute, charged from the stored size
+  before any bytes are read (304s cost nothing); at most 3 file reads at once per
+  instance, the rest waiting in line (503 past 200 waiting or 15 seconds); public files'
+  bytes kept in a 64 MB in-memory cache keyed by id, variant and hash, with the
+  visibility check still run on every request, so a withdrawn photo stops at once. The
+  audit's "30 full-size pictures a minute" was rejected: it would break the home page
+  tour for everyone behind one carrier or campus address.
+- **Portal progress reports:** 20 an hour per IP and 10 per portal link, checked before
+  anything is read; the link and then the milestone are checked before the body, files
+  are read only when the milestone takes a report right now, and public multipart
+  parsing (applications and reports) runs at most 4 at a time per instance.
+- **Pictures over 40 megapixels or 16,384 px on a side** are refused (422
+  `unreadable_image`), so a small "decompression bomb" never reaches staff browsers.
+- **No RateLimit headers on per-email limits** (`formsPerEmail`, `portalLinkPerEmail`):
+  their count is shared by everyone who types that address, so it showed whether someone
+  had used it recently. The per-IP halves still send theirs.
+
+**Crawlers, headers and errors**
+
+- **`public/robots.txt`:** the public site is open; `/admin`, `/field`, `/api/`, `/login`,
+  `/mfa`, `/invite`, `/logout`, the applicant portal, media with a query string and
+  `?edit=` / `?preview=` addresses are disallowed. Blocking AI training crawlers was left
+  to SRCA (a reach-versus-control choice).
+- **`X-Robots-Tag: noindex, nofollow`** on the staff, field, sign-in, applicant and API
+  addresses (`src/middleware/headers.js`), plus a robots meta tag in the field app's
+  shell, whatever a crawler makes of robots.txt.
+- **`/.well-known/security.txt`** (RFC 9116): `Contact:` the `MAIL_REPLY_TO` address,
+  else `MAIL_FROM`'s; `Expires` 180 days after start-up, so every deploy renews it and it
+  stays under the RFC's one year; `Preferred-Languages: en`; `Canonical`.
+- **`Permissions-Policy`** on every response, static files included: camera and
+  geolocation for this site only (the field app's photos and "Use my location");
+  microphone, payment, USB, serial, HID, Bluetooth, MIDI, display capture, magnetometer,
+  gyroscope and accelerometer off.
+- **Uniform errors:** only `HttpError` messages reach clients; a library error gets the
+  generic text and a code from its type (`invalid_json`, `too_large`,
+  `unsupported_type`). OPTIONS, TRACE and other unused methods get the normal 405 with an
+  `Allow` header. express.static's folder redirect is off (`/css` is a plain 404); the
+  bare `/field` is an explicit empty 301 to `/field/`, and `/field/` itself serves the
+  app (a redirect loop there was found by the e2e suite and fixed, `03592f2`). Every
+  redirect is bodiless.
+- **NUL characters** are stripped from every parsed body and query string
+  (`src/middleware/input.js`) and from the public forms' multipart fields. A Postgres
+  refusal of a client value (22P05, 22021, 22P02, 22001, 22003, 22007, 22008) is 400
+  `invalid_input`, never 500, and is logged as a warning with its SQLSTATE so a bug of our
+  own is not hidden. The log no longer records a Postgres error's `detail`, `where`,
+  `hint`, `internalQuery` or position, which quoted what the visitor typed.
+- **Statement timeout:** the app's database connections set `statement_timeout` 30 s and
+  `idle_in_transaction_session_timeout` 60 s in the startup packet (`src/db.js`). A
+  cancelled statement (57014) or a full pool answers 503 `unavailable` ("try again
+  shortly"). Scripts that use `DB_ADMIN_URL` are not affected.
+- **University board records are described only to `board.view`** in the content
+  sources API (`describeSource`): open problems, applications, milestones and board
+  files; a viewer gets the empty "unknown source" answer. An editor's source for a board
+  file links to its application, or to the milestone its report came with (`0a45b00`).
+
+**Unchanged, and not done**
+
+- §42's 52 MB nginx body limit and `npm run zip` (tracked files only) are unchanged;
+  narrowing nginx per address is a later item, to be checked with `nginx -t` first.
+- Deferred: emailing the owner and admins on a lockout or on a wrong code after a right
+  password; a Team "Unlock now" action; escalating code locks; collapsing the activity
+  rows of unknown-email attempts; keeping CRM system notes that name board decisions
+  from viewers; trusting Cloudflare's address ranges instead of a hop count; the
+  MapLibre 5.24.1 update (it needs a network install).
+- **Accepted residual risks:** the per-IP sign-in limit (30 failures per 15 minutes)
+  also covers the code re-check, so someone on the same public address can stop a
+  signed-in admin there from confirming a code for up to 15 minutes; the backstop is
+  shared by everyone behind one NAT, so a scanner on the presenters' network could get
+  public pages answered 429 for up to a minute (signed-in staff are not counted); under
+  a sign-in flood real people get "Signing in is busy" once the 32-place queue is full,
+  instead of the whole site stalling.
+- **For Julian, outside the code:** keep Cloudflare's apex DNS-only (not proxied) for
+  the graded run, because the app trusts exactly two proxy hops and every per-IP limit
+  would otherwise be shared by everyone on one Cloudflare edge; consider an AWS Budgets
+  usage alert on data transfer out as the backstop against a denial of wallet on
+  `/media`; and the ALB settings (drop invalid header fields, answer only the site's own
+  host names) from the audit's notes.
+
+Tests: `tests/api/auth-hardening.test.js`, `tests/api/password-hashing.test.js`,
+`tests/api/harden-surface.test.js`, `tests/api/harden-uploads.test.js`,
+`tests/api/zip-bundle.test.js` (main's zip script in a throwaway repository), and the
+auth, CSRF, forms, production, public pages, pages, budgets and health tests updated.
+
+## 93. Defaults chosen by the integration fixers (2026-12-02 night)
+
+*Claude's default while Julian was unavailable (2026-12-01 night), to be confirmed.*
+After the lanes were merged, four fixers worked through what the merge left (field,
+projects, shell and website, CRM, team and data), and the integrator joined a few
+lanes' choices into one behaviour. These are the choices they made that change what
+someone sees or gets; each is reversible.
+
+| Default | Where | To change it |
+|---|---|---|
+| **One Contact us email per sender per 15 minutes.** A field worker's later messages inside that gap are still stored as New and counted by the Team badge; staff see them under Team → Field app help, but no extra email goes out. Before, one field account could set off hundreds of staff emails | `HELP_EMAIL_GAP_MINUTES` in `src/services/field-help-intake.js` (`notifyHelp`); `tests/api/field-help-intake.test.js` | Code constant |
+| **A Contact us message the server refused** is listed on the field app's Contact us screen ("This message couldn't send.") with **Send again** (a copy with a new id, so it is stored once) and **Delete** (asks first: "Delete this message?"). Before, it stayed in the phone's outbox as an error for ever, keeping the error banner and the menu dot on. Refused reports and photos still have no such screen | `public/field/screens-menu.js`; `tests/e2e/field-contact.spec.js` | Code |
+| **Three new draft Pijin strings** for that screen: `contact.notSent` "Disfala toktok no save go.", `contact.sendAgain` "Sendem moa", `contact.deleteTitle` "Torowem disfala toktok?" | `public/field/strings.json` (still `"draft": true`, §67) | SRCA's team checks them with the rest of the Pijin |
+| **Projects on the website saves like the project page:** On the map publishes the pin at once, and the public map keeps it hidden until the project has an approved entry; the list says "Hidden on the public map until it has an approved entry". Before, that screen refused a project without an approved entry while the project page's Featured switch accepted it | `src/services/project-website.js` (`123b561`) | Code |
+| **The weekly summary counts entries with the Projects badge's own rule**, so approved entries with new photos to decide are included | `src/services/notify.js` (`1e86bf7`) | Code |
+| **The Dashboard's visits card counts Solomon Islands days**, the same figures as Spending & traffic (`pageViews.dashboardViews`), and its cost card uses Spending's estimate and budget; "connected" means a successful copy from AWS | `src/services/dashboard.js` | Code |
+| **A field app help picture opens only for admins (`team.manage`) and its sender**; editors, viewers and other field accounts get 404 | `src/routes/media.js` (`4d74f01`); `tests/api/media-serving.test.js` | Code |
+| **A contact's history shows a University board application without a link** to anyone who can't open the board (viewers), instead of a link that answers 403 | `src/routes/admin/inquiries-contacts.js` (`83f8486`); `tests/api/crm.test.js` | Code |
+| **A viewer's Website editor no longer asks the server how many changes are unpublished** (it got 403 on every page); the count stays hidden for viewers, as before | `public/js/admin/editor.js` | Code |
+
+**Open, for Julian to decide** (left as built):
+
+- An edit to an automatic email shows in Activity history as a website change ("Published
+  website text or an image", under the Website chip), although its link opens Inquiries →
+  Automatic emails. Moving it would change the editor's website-only scope and Undo.
+- A viewer or Website editor who opens `/login?next=/field/` lands on `/admin` rather
+  than the field app's gate ("This account can't use the field app."), which opening
+  `/field/` directly shows.
+- After Send, the field app says "Saved. It sends when there is signal." even when it is
+  online (the prototype says "Sent").
+- The cost category is "File storage" where the brief says "photo storage" (§87).
