@@ -11,8 +11,11 @@
 //   only of "N days after the project starts"; projects.js moves it when the project's
 //   start date changes (followProjectStart). One exception: a sent one-time check-in
 //   keeps the day it was due, so when that day is before the project's new start (an
-//   offset is never negative) its rule keeps its own start date. The project page
-//   therefore reads a rule's day as its own start_date + offset.
+//   offset is never negative) its rule keeps its own start date. It goes on keeping
+//   that day if its entry is later rejected or withdrawn (its check-in is open again
+//   there), until the start moves back on or before it. The project page therefore
+//   reads a rule's day as its own start_date + offset, and accepts that one row's day
+//   before the project's start while it stays on it.
 //
 // * Window. Occurrences are written up to 60 days ahead (§12), never past the rule's
 //   or the project's end date, and only for active rules on active projects.
@@ -59,7 +62,8 @@
 //   so instead of "past check-ins stay as they were". Once field staff have reported
 //   on it, it is finished: only its name can change, since any other change could
 //   only rewrite the past. It also keeps the day it was due when the project's start
-//   moves (followProjectStart), so a rejected entry later leaves it on that day.
+//   moves (followProjectStart), so a rejected entry later leaves it on that day, and
+//   so do later moves of the start.
 //
 // * Removing a rule stops its future: its upcoming check-ins no entry covers go. Its
 //   past check-ins stay as they were (a missed one keeps counting as overdue until it
@@ -628,31 +632,46 @@ export async function rescheduleProject(trx, projectId, { backfill = false } = {
 const sentOnceSql = (r) => `(${r}.schedule = 'once' and exists (select 1 from checkins s where s.rule_id = ${r}.id and ${reportedSql('s')}))`;
 
 /**
- * Move a project's active rules onto its new start date (see the header: their days
- * count from it), before rescheduleProject re-dates their check-ins. A sent one-time
- * check-in keeps the day it was due: its offset is counted again from the new start,
- * or, when that day is before the new start (an offset is never negative), its rule
- * keeps its own start date. So its row keeps saying that day, and if its entry is
- * later rejected redateOnceCheckins leaves the check-in where it was. Rules that stop
- * before the new start are left as they are (the caller refuses the move, or removes
- * them in the same Save). Call it with the project locked.
+ * Move a project's active rules from its old start date onto its new one (see the
+ * header: their days count from it), before rescheduleProject re-dates their check-ins.
+ * A one-time check-in that keeps its day stays on it: one field staff sent, and one
+ * whose rule already counts from its own start (it was sent when the start moved past
+ * its day, and its entry has since been rejected or withdrawn, so its check-in is open
+ * again on that day). Its offset is counted again from the new start, or, when its day
+ * is before the new start (an offset is never negative), its rule keeps its own start
+ * date. So its row keeps saying that day, and redateOnceCheckins leaves its check-in
+ * where it was, whatever the entry's fate and however often the start moves. With
+ * `from` equal to `to` it only settles such a rule back onto the project's start once
+ * its day is no longer before it. Rules that stop before the new start are left as
+ * they are (the caller refuses the move, or removes them in the same Save). Call it
+ * with the project locked.
+ * @param {object} trx
+ * @param {number} projectId
+ * @param {{from: string, to: string}} start the project's start before and after the move
  * @returns {Promise<Map<number, string>>} each active rule's day before the move
  *   (start_date + offset), as the project page showed it
  */
-export async function followProjectStart(trx, projectId, startDate) {
+export async function followProjectStart(trx, projectId, { from, to }) {
   const rules = await trx('project_checkin_rules').where({ project_id: projectId, is_active: true }).select('id', 'start_date', 'first_due_offset_days');
   const daysBefore = new Map(rules.map((r) => [Number(r.id), isoPlusDays(r.start_date, r.first_due_offset_days)]));
   await trx.raw(
-    `update project_checkin_rules r
-        set first_due_offset_days = case when ${sentOnceSql('r')} then (r.start_date + r.first_due_offset_days) - ?::date
-                                         else r.first_due_offset_days end,
+    `with moving as (
+       select r.id,
+              (r.schedule = 'once' and (r.start_date <> ?::date or ${sentOnceSql('r')})) as keeps_day,
+              r.start_date + r.first_due_offset_days as day
+         from project_checkin_rules r
+        where r.project_id = ?
+          and r.is_active
+          and r.start_date <> ?::date
+          and (r.end_date is null or r.end_date >= ?::date)
+     )
+     update project_checkin_rules r
+        set first_due_offset_days = case when m.keeps_day then m.day - ?::date else r.first_due_offset_days end,
             start_date = ?::date
-      where r.project_id = ?
-        and r.is_active
-        and r.start_date <> ?::date
-        and (r.end_date is null or r.end_date >= ?::date)
-        and (not ${sentOnceSql('r')} or (r.start_date + r.first_due_offset_days) - ?::date between 0 and 3650)`,
-    [startDate, startDate, projectId, startDate, startDate, startDate],
+       from moving m
+      where r.id = m.id
+        and (not m.keeps_day or m.day - ?::date between 0 and 3650)`,
+    [from, projectId, to, to, to, to, to],
   );
   return daysBefore;
 }
@@ -1721,10 +1740,12 @@ function ruleDay(rule) {
  * `neverAsked`: a one-time check-in whose day passed before workers were asked, so it
  * has no check-in at all and never will (the generator writes upcoming days only); its
  * row says so. Not on a planned project whose past days are still written when it
- * starts (backfill), nor on a completed one.
+ * starts (backfill), nor on a completed one. `beforeStart`: a one-time check-in kept on
+ * its own day before the project's start (followProjectStart); the page's script
+ * leaves its day where it is when the start moves.
  * @returns {Promise<{rows: Array<{id: number, name: string, type: string, every: string, currentText: string|null,
- *   startOn: string, startLabel: string, finished: boolean, neverAsked: boolean, extras: string|null}>, asked: object[],
- *   projectStatus: string, today: string}>}
+ *   startOn: string, startLabel: string, finished: boolean, neverAsked: boolean, beforeStart: boolean,
+ *   extras: string|null}>, asked: object[], projectStatus: string, today: string}>}
  */
 export async function projectCheckins(projectId, { trx } = {}) {
   const q = trx ?? db;
@@ -1760,6 +1781,7 @@ export async function projectCheckins(projectId, { trx } = {}) {
         startLabel: formatDay(day),
         finished: finished.has(Number(rule.id)),
         neverAsked: mayAsk && rule.schedule === 'once' && day < today && !written.has(Number(rule.id)),
+        beforeStart: day < project.start_date,
         extras: extrasOf(rule, type, catalog),
       };
     }),
@@ -1782,16 +1804,18 @@ function rowError(field, message, status = 422) {
  * The rule fields one row of the page asks for. `rule` is the saved rule (camelCase,
  * with its own metricIds) or null for a new row; `project` the locked project row. The
  * page's day is a date: it must be on or after the project's start, and the offset
- * counts from the rule's own start (the project's, but for a sent one-time check-in
- * kept on its day, see followProjectStart). Whether a one-time day already past can
- * still be asked is checkPastDay's.
+ * counts from the rule's own start (the project's, but for a one-time check-in kept on
+ * its day, see followProjectStart). Such a row may stay on its own day before the
+ * start: workers were asked for it then (its entry may since have been rejected). Whether
+ * a one-time day already past can still be asked is checkPastDay's.
  */
 function rowFields(row, rule, project) {
   const anchor = rule?.startDate ?? project.start_date;
   const fromProject = daysBetween(project.start_date, row.startOn);
   if (!Number.isFinite(fromProject)) throw rowError(`ckStart-${row.n}`, 'Choose a day, like 2026-12-05.');
   const earliest = anchor > project.start_date ? anchor : project.start_date;
-  if (row.startOn < earliest) throw rowError(`ckStart-${row.n}`, `Choose a day on or after the project's start, ${formatDay(earliest)}.`);
+  const ownDay = rule?.schedule === 'once' && row.every === 'once' && row.startOn === ruleDay(rule);
+  if (row.startOn < earliest && !ownDay) throw rowError(`ckStart-${row.n}`, `Choose a day on or after the project's start, ${formatDay(earliest)}.`);
   const offset = daysBetween(anchor, row.startOn);
   if (fromProject > 3650 || offset > 3650) throw rowError(`ckStart-${row.n}`, 'Choose a day within ten years of the project’s start.');
   let when;

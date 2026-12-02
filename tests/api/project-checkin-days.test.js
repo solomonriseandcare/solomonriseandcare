@@ -82,10 +82,27 @@ async function saveViaPage(who, projectId, rows, overrides = {}) {
   });
 }
 
-/** The page's saved rows, as it posts them back (a sent one-time check-in as done). */
+/** The page's saved rows, as it posts them back (a sent one-time check-in as done; keep: data-ck-keep). */
 async function savedRows(projectId) {
-  return (await projectCheckins(projectId)).rows.map((r) => ({ id: r.id, name: r.name, type: r.type, every: r.every, startOn: r.startOn, done: r.finished }));
+  return (await projectCheckins(projectId)).rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    type: r.type,
+    every: r.every,
+    startOn: r.startOn,
+    done: r.finished,
+    keep: r.beforeStart,
+  }));
 }
+
+/**
+ * The rows as the page's script posts them after the project's start moved
+ * (public/js/admin/project-page.js): a row on the old start, or now before the new one,
+ * takes the new start; not a sent one (its day is a hidden field) nor one kept on its
+ * own day (data-ck-keep).
+ */
+const asScript = (rows, oldStart, newStart) =>
+  rows.map((r) => (r.done || r.keep || !(r.startOn === oldStart || r.startOn < newStart) ? r : { ...r, startOn: newStart }));
 
 const activeRules = (projectId) => db('project_checkin_rules').where({ project_id: projectId, is_active: true }).orderBy(['sort_order', 'id']).select('*');
 const ruleNamed = async (projectId, name) => (await activeRules(projectId)).find((r) => r.name === name);
@@ -358,6 +375,11 @@ describe('a sent one-time check-in when the project\'s start moves', () => {
     await dataEdit(id, { endDate: daysFrom(today, 200) });
     assert.deepEqual((await checkinsOf(rule.id)).map((x) => [x.id, x.due_date]), [[c.id, day]]);
     assert.equal((await savedRows(id))[1].startOn, day);
+    // And so does a later move of the start, however small (before, its day jumped by
+    // the stale offset).
+    await dataEdit(id, { startDate: daysFrom(today, -44) });
+    assert.deepEqual((await checkinsOf(rule.id)).map((x) => [x.id, x.due_date]), [[c.id, day]]);
+    assert.equal((await savedRows(id))[1].startOn, day);
   });
 
   test('moved on the Data screen, its day stays too', async () => {
@@ -370,6 +392,76 @@ describe('a sent one-time check-in when the project\'s start moves', () => {
     const after = await db('project_checkin_rules').where({ id: rule.id }).first();
     assert.equal(after.start_date, daysFrom(today, -65), 'it still counts from the project\'s start');
     assert.equal(after.first_due_offset_days, 5);
+  });
+
+  test('once its entry is rejected, the page still saves its row as drawn, and later start moves leave its check-in on its day', async () => {
+    const start = daysFrom(today, -70);
+    const day = daysFrom(today, -60);
+    const id = await addViaPage(people.editor, [
+      { name: 'Monthly update', type: 'entry', every: 'month', startOn: start },
+      { name: 'Opening', type: 'entry', every: 'once', startOn: day },
+    ]);
+    const rule = await ruleNamed(id, 'Opening');
+    const [c] = await checkinsOf(rule.id);
+    const reportId = await sendEntry(id, c.id, 'pending_review');
+    let res = await saveViaPage(people.editor, id, asScript(await savedRows(id), start, daysFrom(today, -50)), { startDate: daysFrom(today, -50) });
+    assert.equal(res.status, 303, errorBox(res));
+    await db('field_reports').where({ id: reportId }).update({ status: 'rejected' });
+
+    // Its check-in is open again on its day, before the project's start. The page saves
+    // with its rows as drawn (only the project renamed, then the row).
+    const rows = await savedRows(id);
+    assert.deepEqual([rows[1].startOn, rows[1].done], [day, false]);
+    res = await saveViaPage(people.editor, id, rows, { name: `Renamed ${id}` });
+    assert.equal(res.status, 303, errorBox(res));
+    res = await saveViaPage(people.editor, id, [rows[0], { ...rows[1], name: 'Opening day' }]);
+    assert.equal(res.status, 303, errorBox(res));
+    // Its row can be edited, and the page's script leaves its day where it is (data-ck-keep).
+    assert.deepEqual((await savedRows(id)).map((r) => r.keep), [false, true]);
+    const shown = await page(people.editor, `/admin/projects/${id}`).expect(200);
+    assert.match(shown.text, new RegExp(`id="ckStart-2" name="ckStart-2" type="date" value="${day}" data-ck-start data-ck-keep>`));
+    assert.match(shown.text, /id="ckStart-1" name="ckStart-1" type="date" value="[^"]*" data-ck-start>/);
+    // Another day before the start is still refused.
+    res = await saveViaPage(people.editor, id, [rows[0], { ...rows[1], name: 'Opening day', startOn: daysFrom(day, 1) }]);
+    assert.equal(res.status, 422);
+    assert.match(res.text, /href="#ckStart-2">Choose a day on or after the project&#39;s start/);
+
+    // The start moves again, on the page as its script posts the rows, then on the Data
+    // screen: the check-in stays on its day (the same one), and so does its row.
+    res = await saveViaPage(people.editor, id, asScript(await savedRows(id), daysFrom(today, -50), daysFrom(today, -49)), { startDate: daysFrom(today, -49) });
+    assert.equal(res.status, 303, errorBox(res));
+    await dataEdit(id, { startDate: daysFrom(today, -48) });
+    assert.deepEqual((await checkinsOf(rule.id)).map((x) => [x.id, x.due_date]), [[c.id, day]]);
+    assert.equal((await savedRows(id))[1].startOn, day);
+
+    // The start back on or before its day: it counts from the project's start again.
+    await dataEdit(id, { startDate: daysFrom(today, -65) });
+    const back = await db('project_checkin_rules').where({ id: rule.id }).first();
+    assert.deepEqual([back.start_date, back.first_due_offset_days], [daysFrom(today, -65), 5]);
+    assert.deepEqual((await checkinsOf(rule.id)).map((x) => [x.id, x.due_date]), [[c.id, day]]);
+    assert.equal((await savedRows(id))[1].keep, false);
+  });
+
+  test('once its entry is rejected, moved to today: its check-in moves there and counts from the project\'s start again', async () => {
+    const id = await addViaPage(people.editor, [{ name: 'Opening', type: 'entry', every: 'once', startOn: daysFrom(today, -60) }]);
+    const rule = await ruleNamed(id, 'Opening');
+    const [c] = await checkinsOf(rule.id);
+    const reportId = await sendEntry(id, c.id);
+    await dataEdit(id, { startDate: daysFrom(today, -40) });
+    await db('field_reports').where({ id: reportId }).update({ status: 'rejected' });
+    const rows = await savedRows(id);
+    rows[0].startOn = today;
+    const res = await saveViaPage(people.editor, id, rows);
+    assert.equal(res.status, 303, errorBox(res));
+    assert.deepEqual((await checkinsOf(rule.id)).map((x) => [x.id, x.due_date]), [[c.id, today]]);
+    const after = await db('project_checkin_rules').where({ id: rule.id }).first();
+    assert.deepEqual([after.start_date, after.first_due_offset_days], [daysFrom(today, -40), 40]);
+  });
+
+  test('the Data screen says which check-ins keep their own "Counts from"', async () => {
+    const { TABLES_BY_NAME } = await import('../../src/admin/tables.js');
+    const col = TABLES_BY_NAME.get('project_checkin_rules').columns.find((x) => x.name === 'start_date');
+    assert.match(col.help, /^The project’s start date\. An earlier version keeps the one it had, and so does a one-time check-in due before the project’s start/);
   });
 });
 

@@ -457,7 +457,7 @@ export async function updateProject(projectId, input, opts = {}) {
     // earlier version of a rule (is_active false) keeps the dates its past check-ins had,
     // and a sent one-time check-in keeps the day it was due (followProjectStart).
     if (after.start_date !== before.start_date) {
-      await followProjectStart(trx, id, after.start_date);
+      await followProjectStart(trx, id, { from: before.start_date, to: after.start_date });
     }
     if (after.end_date && before.end_date && after.end_date !== before.end_date) {
       await trx('project_checkin_rules').where({ project_id: id, is_active: true, end_date: before.end_date }).update({ end_date: after.end_date });
@@ -783,7 +783,10 @@ export const projectPageSchema = z
       if (!CHECKIN_TYPES.includes(r.type)) issue(`ckType-${r.n}`, 'Choose Entry, Photos or Story.');
       if (!CHECKIN_EVERY.includes(r.every)) issue(`ckEvery-${r.n}`, 'Choose how often.');
       if (!isoDate.safeParse(r.startOn).success) issue(`ckStart-${r.n}`, 'Choose a day, like 2026-12-05.');
-      else if (r.startOn < v.startDate) issue(`ckStart-${r.n}`, `Choose a day on or after the project's start, ${formatDay(v.startDate)}.`);
+      // A saved one-time check-in may keep its own day before the start (a sent one, and
+      // the same one once its entry is rejected: services/checkins.js followProjectStart);
+      // saveProjectCheckins checks its day against its rule.
+      else if (r.startOn < v.startDate && !(r.id != null && r.every === 'once')) issue(`ckStart-${r.n}`, `Choose a day on or after the project's start, ${formatDay(v.startDate)}.`);
     }
     if (v.websiteSent && v.featured && !v.cardText) issue('cardText', 'Write one short sentence for the map card.');
     const seen = new Set();
@@ -1442,7 +1445,7 @@ export async function saveProjectPage(projectId, input, opts = {}) {
         }
         // A sent one-time check-in keeps the day it was due; the days the page showed
         // tell saveProjectCheckins which rows were left as they were.
-        daysBefore = await followProjectStart(trx, id, data.startDate);
+        daysBefore = await followProjectStart(trx, id, { from: before.start_date, to: data.startDate });
       }
       [after] = await trx('projects').where({ id }).update(columns).returning('*');
       if (after.end_date && before.end_date && after.end_date !== before.end_date) {
@@ -1543,9 +1546,10 @@ export async function saveProjectPage(projectId, input, opts = {}) {
       if (checkinsOut.changed && before) changed.push('checkins');
       for (const r of checkinsOut.removed) notes.push(`“${r.name}” was removed; its past check-ins are kept.`);
     }
-    if (!isNew && data.startDate !== before.start_date) {
-      await followProjectStart(trx, id, data.startDate);
-    }
+    // Again after the rows: a one-time check-in kept on its own day before the start
+    // (followProjectStart) counts from the project's start again once a row moved it
+    // on or after the start.
+    if (!isNew) await followProjectStart(trx, id, { from: before.start_date, to: data.startDate });
     if (isNew) {
       await generateForProject(id, { trx, backfill: true });
     } else if (after.start_date !== before.start_date || after.end_date !== before.end_date || after.status !== before.status) {
