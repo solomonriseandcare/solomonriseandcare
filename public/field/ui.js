@@ -64,13 +64,19 @@ export function toast(message) {
 /**
  * Open a <dialog> as a modal sheet. The browser traps focus and Escape closes it;
  * focus returns to the control that opened it, so a one-handed user keeps their place.
+ * Not when something else already took focus by the time the 'close' event runs (it
+ * comes a task later): a Menu choice draws the new screen and focuses its title first,
+ * and pulling focus back to the Menu button would hide that title from a screen reader
+ * (final sweep F2).
  */
 export function openSheet(dialog) {
   const opener = document.activeElement;
   dialog.addEventListener(
     'close',
     () => {
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+      const now = document.activeElement;
+      const free = !now || now === document.body || dialog.contains(now);
+      if (free && opener instanceof HTMLElement && opener.isConnected) opener.focus();
     },
     { once: true },
   );
@@ -80,16 +86,19 @@ export function openSheet(dialog) {
 }
 
 /**
- * Ask a yes/no question in the shared #confirm dialog.
+ * Ask a yes/no question in the shared #confirm dialog. `danger` draws the yes button
+ * red (.btn--danger) for Delete and for Sign out with unsent items; every call sets it,
+ * so a question after a dangerous one is coral again.
  * @returns {Promise<boolean>}
  */
-export function ask({ title, message, yes, no, testid = 'confirm' }) {
+export function ask({ title, message, yes, no, testid = 'confirm', danger = false }) {
   const dialog = $('#confirm');
   dialog.dataset.testid = testid;
   fill($('#confirm-title'), title);
   fill($('#confirm-message'), message);
   const yesBtn = $('#confirm-yes');
   const noBtn = $('#confirm-no');
+  yesBtn.classList.toggle('btn--danger', danger);
   yesBtn.textContent = yes;
   noBtn.textContent = no;
   return new Promise((resolve) => {
@@ -113,6 +122,11 @@ export function ask({ title, message, yes, no, testid = 'confirm' }) {
     openSheet(dialog);
     noBtn.focus();
   });
+}
+
+/** A required field's mark: a red * for the eye and "(Required)" for a screen reader. */
+export function requiredMark() {
+  return [h('span', { class: 'req', 'aria-hidden': 'true', text: ' *' }), h('span', { class: 'sr-only', text: ` (${t('form.required')})` })];
 }
 
 // ---------------------------------------------------------------------------------

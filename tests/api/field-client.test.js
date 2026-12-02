@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { entryProblems, photosProblems, storyProblems, helpProblems, stepValue, parseValue, indicatorsOf, fromOldDraft, draftKey, fixDraftKey, entryTypeFor, formOfEntryType, MAX_PHOTOS } from '../../public/field/form-rules.js';
-import { mergeEntries, projectEntries, mineEntries, mineCounts, flaggedProjects, initialsOf, statusOf } from '../../public/field/entries.js';
+import { mergeEntries, projectEntries, mineEntries, mineCounts, flaggedProjects, initialsOf, statusOf, unitSuffix } from '../../public/field/entries.js';
 import { todoItems, projectTag, needsYou, localCoverage, whatOf } from '../../public/field/todo.js';
 import { t, setLanguage, isDraft, LANGUAGES, allStrings } from '../../public/field/strings.js';
 
@@ -122,6 +122,17 @@ describe('entries.js: what the project screens and Your entries show', () => {
     assert.equal(initialsOf('Mary Tega'), 'MT');
     assert.equal(initialsOf('John'), 'J');
     assert.equal(initialsOf('Ana de la Cruz'), 'AC');
+  });
+  test('units as the website shows them: "31%", no repeat of the label, else in brackets (final sweep F13)', () => {
+    assert.equal(unitSuffix('Progress toward self-sustaining', 'percent'), '%');
+    assert.equal(unitSuffix('Score', ' % '), '%');
+    assert.equal(unitSuffix('People served', 'people'), '');
+    assert.equal(unitSuffix('Hours worked', 'Hours'), '');
+    assert.equal(unitSuffix('Number of trainees', 'trainee'), '');
+    assert.equal(unitSuffix('Water used', 'litres'), ' (litres)');
+    assert.equal(unitSuffix('Package weight', 'kg'), ' (kg)');
+    assert.equal(unitSuffix('Anything', ''), '');
+    assert.equal(unitSuffix('Anything', null), '');
   });
   test('a project: approved of anyone and own waiting/sent back, sent back first (brief §1.3)', () => {
     const list = mergeEntries({ server, user });

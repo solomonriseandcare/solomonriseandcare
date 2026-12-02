@@ -6,8 +6,8 @@
 //   2. A signs out (Menu → Sign out) while still offline. The app warns first and names
 //      the count: "3 items are not sent yet. They stay on this phone and send after you
 //      sign in again." A confirms; the cached projects and history are cleared, the
-//      outbox is kept, and the server session is ended when the app next opens with
-//      signal (pendingLogout, public/field/sync.js): here, when Sign in is tapped.
+//      outbox is kept, and the server session is ended as soon as there is signal
+//      (pendingLogout, public/field/sync.js; the app's `online` handler, final sweep FP-5).
 //   3. `field2` signs in on the same browser (same IndexedDB, same service worker) and
 //      syncs. They never see A's posts (badge, Projects, the project's entries) and the phone
 //      never sends them: no post reaches the server while field2 is signed in, and A's
@@ -126,6 +126,7 @@ test('a second person signing in on the same phone never sees or sends the first
     await expect(dialog).toBeVisible();
     await expect(dialog).toHaveAttribute('data-testid', 'signout-confirm');
     await expect(page.locator('#confirm-message')).toHaveText(`${POSTS} items are not sent yet. They stay on this phone and send after you sign in again.`);
+    await expect(page.getByTestId('confirm-yes'), 'a sign-out that leaves posts behind is a red button (final sweep F10)').toHaveClass(/\bbtn--danger\b/);
     await page.getByTestId('confirm-yes').click();
     await expect(page.getByTestId('screen-gate')).toBeVisible();
     await expect(page.getByTestId('gate-message')).toContainText('signed out');
@@ -137,11 +138,14 @@ test('a second person signing in on the same phone never sees or sends the first
     expect(await metaValue(page, 'pendingLogout'), 'the server session is ended once there is signal').toBe(true);
   });
 
-  await test.step('back in signal, Sign in first ends A’s server session, without sending anything', async () => {
+  await test.step('back in signal, A’s server session ends at once, without sending anything', async () => {
     await context.setOffline(false);
-    // A's session cookie still works, so /login hands the phone straight back to the
-    // app, which ends that session first (pendingLogout, before anything is sent) and
-    // then shows the sign-in form.
+    // Signal alone ends it (final sweep FP-5): the `online` event runs the pending
+    // sign-out, so a handed-over phone's cookie stops working without anyone opening
+    // the app again or tapping Sign in.
+    await expect.poll(() => metaValue(page, 'pendingLogout'), { timeout: 20_000, message: 'the pending sign-out finishes on signal' }).toBeUndefined();
+    const ended = await page.request.get('/api/auth/session');
+    expect((await ended.json()).user, 'the server session ended before Sign in was tapped').toBeNull();
     await page.getByTestId('gate-sign-in').click();
     await expect(page.locator('#login-email')).toBeVisible({ timeout: 20_000 });
     expect(new URL(page.url()).pathname).toBe('/login');

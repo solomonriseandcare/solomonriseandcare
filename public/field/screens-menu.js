@@ -2,10 +2,10 @@
 // Settings and Contact us (brief §1.5-§1.7; field-app-prototype.html #menu, #s-todo,
 // #s-mine, #s-settings, #s-contact).
 
-import { S, tx, meta } from './idb.js';
-import { runSync, registerBackgroundSync } from './sync.js';
+import { S, tx, get, meta } from './idb.js';
+import { runSync, registerBackgroundSync, canTellWifi } from './sync.js';
 import { t, isDraft, LANGUAGES } from './strings.js';
-import { h, fill, $, toast, ask, openSheet, blobUrl, releaseBlob, formatDay, formatTime, todayISO } from './ui.js';
+import { h, fill, $, toast, ask, openSheet, blobUrl, releaseBlob, requiredMark, formatDay, formatTime, todayISO } from './ui.js';
 import { icon } from './icons.js';
 import { state, hooks, projectById, me, load } from './state.js';
 import { mineEntries, mineCounts, MINE_FILTERS } from './entries.js';
@@ -228,19 +228,24 @@ export function renderSettings(el) {
       'globe',
     ),
     isDraft('pis') ? h('p', { class: 'note-line', data: { testid: 'pijin-draft-note' }, text: t('settings.draft') }) : null,
-    switchRow(
-      'wifi-only',
-      'settings.wifi',
-      null,
-      state.wifiOnly,
-      async (on) => {
-        state.wifiOnly = on;
-        await meta.set('wifiOnly', on);
-        if (!on) hooks.syncSoon();
-      },
-      'wifi',
-      'wifi-only',
-    ),
+    // Only where the phone can tell Wi-Fi from mobile data (Chrome on Android). On an
+    // iPhone the switch would hold every photo for good, so it is not offered and a
+    // stored "on" is ignored (final sweep FP-3, sync.js canTellWifi).
+    canTellWifi()
+      ? switchRow(
+          'wifi-only',
+          'settings.wifi',
+          null,
+          state.wifiOnly,
+          async (on) => {
+            state.wifiOnly = on;
+            await meta.set('wifiOnly', on);
+            if (!on) hooks.syncSoon();
+          },
+          'wifi',
+          'wifi-only',
+        )
+      : h('p', { class: 'note-line', data: { testid: 'wifi-unknown' }, text: t('settings.wifiUnknown') }),
     state.installPrompt ? h('button', { type: 'button', class: 'btn btn--ghost', data: { testid: 'install' }, on: { click: () => hooks.install() } }, t('settings.install')) : null,
     h('p', { class: 'note-line' }, state.lastSyncedAt ? `${t('settings.lastSync', { time: formatTime(state.lastSyncedAt) })} · ` : '', t('app.version', { v: APP_VERSION })),
   );
@@ -312,6 +317,7 @@ export function renderContact(el) {
       'message',
       'contact.message',
       h('textarea', { id: 'message', class: 't', required: true, maxlength: HELP_MAX, placeholder: t('contact.messageHint'), value: c.message, data: { testid: 'contact-message' }, on: { input: (e) => (c.message = e.currentTarget.value) } }),
+      requiredMark(),
     ),
     h('p', { class: 'field__error', id: 'message-err', hidden: true }),
     h('p', { class: 'f', text: t('contact.picture') }),
@@ -360,15 +366,32 @@ async function retryHelp(x) {
     toast(t('form.failed'));
     return;
   }
-  toast(t('contact.saved'));
   await load();
   await hooks.render();
   registerBackgroundSync();
-  if (navigator.onLine) runSync({ trigger: 'post', ignoreBackoff: true });
+  sendHelpAndSay(copy.id);
+}
+
+/**
+ * After Send on Contact us (final sweep R-6): with no signal, "Saved. It sends when
+ * there is signal." at once; with signal the message goes now, and app.js says "Sent"
+ * when it arrives (help-sent). Only one that is still on the phone afterwards gets
+ * "Saved…".
+ */
+function sendHelpAndSay(id) {
+  if (!navigator.onLine) {
+    toast(t('contact.saved'));
+    return;
+  }
+  runSync({ trigger: 'post', ignoreBackoff: true, wait: true })
+    .then(async () => {
+      if (await get(S.help, id)) toast(t('contact.saved'));
+    })
+    .catch(() => toast(t('contact.saved')));
 }
 
 async function deleteHelp(x) {
-  const ok = await ask({ title: t('contact.deleteTitle'), message: '', yes: t('form.deleteYes'), no: t('form.deleteNo'), testid: 'contact-delete-confirm' });
+  const ok = await ask({ title: t('contact.deleteTitle'), message: '', yes: t('form.deleteYes'), no: t('form.deleteNo'), testid: 'contact-delete-confirm', danger: true });
   if (!ok) return;
   await tx(S.help, 'readwrite', (s) => s[S.help].delete(x.id));
   await load();
@@ -443,11 +466,10 @@ async function saveHelp() {
     if (pic) releaseBlob(`help:${pic.id}`);
     contact = null;
     setPhotoTarget(null);
-    toast(t('contact.saved'));
     await load();
     hooks.afterHelp();
     registerBackgroundSync();
-    if (navigator.onLine) runSync({ trigger: 'post', ignoreBackoff: true });
+    sendHelpAndSay(row.id);
   } finally {
     savingHelp = false;
   }

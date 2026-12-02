@@ -813,7 +813,11 @@ another. "§" numbers refer to the specification.
   after each failure. Automatic triggers do nothing while `navigator.onLine` is false;
   Sync now always tries, so plain offline time doesn't push the backoff up.
 - **Wi-Fi only treats only `connection.type === 'wifi'` as Wi-Fi**; the banner's Send now
-  asks the same mobile-data question as Sync now (§10.7 rule 6).
+  asks the same mobile-data question as Sync now (§10.7 rule 6). A phone that can't report
+  its network type at all (iPhone Safari has no `navigator.connection`, desktop browsers
+  no `type`) is not offered the switch and ignores a stored "on": there it would hold
+  every photo for good. Settings says photos send on any connection (final sweep FP-3,
+  2026-12-02).
 - **Each outbox post keeps a copy of the check-ins it covers**, carried into history,
   because the bootstrap leaves out submitted and done check-ins and §10.2's Waiting and
   ticked states would otherwise disappear after sync.

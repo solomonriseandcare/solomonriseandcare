@@ -24,7 +24,7 @@ async function loadTables() {
 /** The languages the app offers, in the Settings order. */
 export const LANGUAGES = Object.freeze(['en', 'pis']);
 
-let tables = DATA;
+const tables = DATA;
 let lang = 'en';
 
 /** True while a language's words are a draft for SRCA to check (the Settings note). */
@@ -70,11 +70,6 @@ export function t(key, vars = {}) {
   if (s === undefined) return key;
   if (typeof s === 'object') s = vars.count === 1 ? s.one : s.other;
   return s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] === undefined ? m : String(vars[k])));
-}
-
-/** Tests only: swap the tables. */
-export function setTables(json) {
-  tables = json;
 }
 
 /** Tests only: the raw tables. */

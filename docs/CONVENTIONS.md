@@ -1065,8 +1065,9 @@ reason), `fix` and `entry-open`. `add-entry` (the + button) opens the `add-sheet
 `form-why` (while fixing: the reviewer's reason), `form-problems` (filled when Send is
 refused), `visit-date`, `indicator` rows (`data-metric-id`, `data-required` = `1` | `0`)
 with `indicator-input`, `indicator-less`, `indicator-more`; `notes`, `story-who`,
-`story-text`; photos: `add-photo`, `draft-photos` of `draft-photo` (and `existing-photo`
-while fixing), `remove-photo`. `send`, and `delete-draft` (asks `delete-confirm`). Photos
+`story-text`; photos: `add-photo`, `draft-photos` of `draft-photo` (and, while fixing,
+`existing-photo-item` with its `existing-photo` and, unless staff approved it,
+`remove-existing-photo`), `remove-photo`. `send`, and `delete-draft` (asks `delete-confirm`). Photos
 come in through the hidden file inputs `photo-input` (several) and `photo-input-one`:
 `addPhoto(page, file)` sets them.
 
@@ -1080,7 +1081,8 @@ come in through the hidden file inputs `photo-input` (several) and `photo-input-
 `mine-count`, `mine-list`, `mine-empty`. Settings: `settings-profile`, radios
 `text-size-small` / `text-size-normal` / `text-size-large`, `high-contrast`, `lang-en` /
 `lang-pis` (`pijin-draft-note` while the Pijin words are a draft), `wifi-only` (checkbox,
-`role=switch`), `install`. Contact us: `contact-name`, `contact-email`, `contact-phone`,
+`role=switch`; only where the browser reports `navigator.connection.type`, otherwise the
+note `wifi-unknown`, as in desktop Chromium and so in the e2e runs), `install`. Contact us: `contact-name`, `contact-email`, `contact-phone`,
 `contact-message`, `contact-add-picture`, `contact-picture`, `contact-remove-picture`,
 `contact-send`; messages the server refused are listed in `contact-failed` as
 `contact-failed-item` (`data-help-id`) with `contact-retry` (Send again: a new copy with a
@@ -1089,7 +1091,8 @@ new id) and `contact-delete` (asks `contact-delete-confirm`).
 **Questions** use one dialog, `#confirm`, whose `data-testid` names the question:
 `signout-confirm` (unsent entries), `wifi-confirm` ("Send N photos (size) using mobile
 data?"), `delete-confirm`, `contact-delete-confirm`; answer with `confirm-yes` /
-`confirm-no`.
+`confirm-no`. The destructive ones (`signout-confirm`, `delete-confirm`,
+`contact-delete-confirm`) give `confirm-yes` the class `btn--danger`.
 
 **IndexedDB** `srca-field` stores: `meta`, `projects`, `entries` (the server's entries from
 the bootstrap), `outbox_reports`, `outbox_photos`, `outbox_consents`, `outbox_help`

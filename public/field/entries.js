@@ -19,6 +19,26 @@ export function initialsOf(name) {
   return `${first}${last}`.toUpperCase();
 }
 
+/**
+ * How an indicator's unit is shown next to its label or number (final sweep F13), the
+ * way the website and the admin show it: '%' right after the number for a percentage
+ * ("31%"), nothing when the label already names the unit ("People served", unit
+ * "people"), otherwise " (unit)" after the label ("Water used (litres)").
+ * @param {string} label
+ * @param {string|null|undefined} unit
+ * @returns {'' | '%' | string}
+ */
+export function unitSuffix(label, unit) {
+  const u = String(unit ?? '').trim();
+  if (!u) return '';
+  if (['percent', '%'].includes(u.toLowerCase())) return '%';
+  const words = String(label ?? '').toLowerCase().split(/[^\p{L}\p{N}]+/u);
+  const unitWords = u.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  // "Hours worked" names "hours"; "Trainees" names "trainee" (a word that starts with it).
+  if (unitWords.length && unitWords.every((uw) => words.some((w) => w.startsWith(uw)))) return '';
+  return ` (${u})`;
+}
+
 function numbersFrom(metrics, labelOf) {
   return Object.entries(metrics ?? {})
     .filter(([, v]) => v !== null && v !== undefined && v !== '')

@@ -4,11 +4,10 @@
 
 const NS = 'http://www.w3.org/2000/svg';
 
-// [shapes, stroke width]; a shape is a path "d", or ['circle', cx, cy, r, fill?].
+// [shapes, stroke width]; a shape is a path "d", ['path', d, 'fill'] for a filled one,
+// or ['circle', cx, cy, r, fill?].
 const ICONS = {
   back: [['M15 5l-7 7 7 7'], 2.4],
-  sync: [['M20 11a8 8 0 0 0-14.3-4.9L4 8', 'M4 4v4h4', 'M4 13a8 8 0 0 0 14.3 4.9L20 16', 'M20 20v-4h-4'], 2.2],
-  menu: [['M4 7h16M4 12h16M4 17h16'], 2.4],
   search: [[['circle', 11, 11, 7], 'M20 20l-4-4'], 2.2],
   pin: [['M12 21s6-5.6 6-11a6 6 0 0 0-12 0c0 5.4 6 11 6 11z', ['circle', 12, 10, 2.2]], 2],
   chevron: [['M9 5l7 7-7 7'], 2.4],
@@ -25,19 +24,19 @@ const ICONS = {
   phone: [['M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z', 'M11 18h2'], 2.4],
   speech: [['M4 5h16v11H9l-5 4z'], 2],
   fix: [['M4 20h4L19 9l-4-4L4 16z'], 2],
-  copy: [['M10 8h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z', 'M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3'], 2],
-  go: [['M3 11l18-8-8 18-2-8z'], 2],
   home: [['M4 11l8-7 8 7v9h-5v-6H9v6H4z'], 2],
   todo: [['M7 4h10a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z', 'M8 12l3 3 5-6'], 2],
   settings: [[['circle', 12, 12, 3], 'M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z'], 2],
   contact: [['M4 5h16v11H9l-5 4z', 'M9 10h.01M12 10h.01M15 10h.01'], 2],
   signout: [['M15 4h4v16h-4M10 8l-4 4 4 4M6 12h11'], 2],
+  // An entry by an account with no name (final sweep F16): a person, not a "?".
+  person: [[['circle', 12, 8.5, 3.5], 'M5 20a7 7 0 0 1 14 0'], 2],
   close: [['M6 6l12 12M18 6L6 18'], 2.4],
   textsize: [['M4 18L9 6l5 12M6 14h6M15 18l3-7 3 7'], 2],
-  contrast: [[['circle', 12, 12, 9], 'M12 3a9 9 0 0 1 0 18z'], 2],
+  // The right half filled, as in the prototype (final sweep F18).
+  contrast: [[['circle', 12, 12, 9], ['path', 'M12 3a9 9 0 0 1 0 18z', 'fill']], 2],
   globe: [[['circle', 12, 12, 9], 'M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18'], 2],
   wifi: [['M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0', ['circle', 12, 19.5, 1.2, 'fill']], 2],
-  trash: [['M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13'], 2],
   // Focus areas (prototype ICONS): education, water, shelter, jobs, and a generic one.
   edu: [['M4 5.5c2.6-1 5.2-.8 8 1v12c-2.8-1.8-5.4-2-8-1zM20 5.5c-2.6-1-5.2-.8-8 1v12c2.8-1.8 5.4-2 8-1z'], 1.8],
   water: [['M12 3.5C8.5 8 6 11.1 6 14a6 6 0 0 0 12 0c0-2.9-2.5-6-6-10.5z'], 1.8],
@@ -64,9 +63,10 @@ export function icon(name, cls = '') {
   svg.setAttribute('focusable', 'false');
   if (cls) svg.setAttribute('class', cls);
   for (const s of shapes) {
-    if (typeof s === 'string') {
+    if (typeof s === 'string' || s[0] === 'path') {
       const p = document.createElementNS(NS, 'path');
-      p.setAttribute('d', s);
+      p.setAttribute('d', typeof s === 'string' ? s : s[1]);
+      if (typeof s !== 'string' && s[2]) p.setAttribute('fill', 'currentColor');
       svg.append(p);
     } else {
       const [, cx, cy, r, fill] = s;

@@ -9,7 +9,7 @@
 // service worker, and sign-out. The screens live in screens-*.js.
 
 import { meta } from './idb.js';
-import { CHANNEL_NAME, runSync, adoptUser, clearCachedData, canUseField, onWifi, syncRunning } from './sync.js';
+import { CHANNEL_NAME, runSync, adoptUser, clearCachedData, canUseField, canTellWifi, onWifi, syncRunning, registerBackgroundSync } from './sync.js';
 import { t } from './strings.js';
 import { h, fill, $, toast, ask, formatSize, waitText } from './ui.js';
 import { APP_VERSION } from './version.js';
@@ -306,7 +306,7 @@ async function signOut() {
   const waiting = state.summary.items;
   if ($('#menu').open) $('#menu').close();
   if (waiting) {
-    const ok = await ask({ title: t('signout.title'), message: t('signout.waiting', { count: waiting }), yes: t('signout.confirm'), no: t('signout.cancel'), testid: 'signout-confirm' });
+    const ok = await ask({ title: t('signout.title'), message: t('signout.waiting', { count: waiting }), yes: t('signout.confirm'), no: t('signout.cancel'), testid: 'signout-confirm', danger: true });
     if (!ok) return;
   }
   await flushDraft();
@@ -324,8 +324,13 @@ async function signOut() {
     ended = false;
   }
   // Offline: the next sync ends the server session first; otherwise the still-valid
-  // cookie would sign this person straight back in.
-  if (!ended) await meta.set('pendingLogout', true);
+  // cookie would sign this person straight back in. That run comes as soon as there is
+  // signal (autoSync on `online` and on coming back to the app), or from Background Sync
+  // while the app is closed (final sweep FP-5), not only the next time the app opens.
+  if (!ended) {
+    await meta.set('pendingLogout', true);
+    registerBackgroundSync();
+  }
   await clearCachedData();
   await load();
   if (ended) location.replace(LOGIN_URL);
@@ -402,7 +407,7 @@ async function protectQueue() {
 async function syncNow() {
   const s = state.summary;
   let allowMobileData = false;
-  if (s.held && state.wifiOnly && !onWifi()) {
+  if (s.held && state.wifiOnly && canTellWifi() && !onWifi()) {
     allowMobileData = await ask({ title: t('wifi.title'), message: t('wifi.question', { count: s.held, size: formatSize(s.heldBytes) }), yes: t('wifi.yes'), no: t('wifi.no'), testid: 'wifi-confirm' });
   }
   const result = await runSync({ trigger: 'sync-now', allowMobileData, ignoreBackoff: true });
@@ -410,8 +415,21 @@ async function syncNow() {
 }
 
 function autoSync(trigger, opts = {}) {
-  if (!state.user || !navigator.onLine) return;
+  if (!navigator.onLine) return;
+  if (!state.user) {
+    finishSignOut();
+    return;
+  }
   runSync({ trigger, ...opts });
+}
+
+/**
+ * A sign-out made with no signal (pendingLogout) ends the server session at the first
+ * chance, signed in or not: the run does only that (sync.js syncOnce), so a handed-over
+ * phone's cookie stops working when signal comes back, not when the app next opens.
+ */
+async function finishSignOut() {
+  if (await meta.get('pendingLogout')) runSync({ trigger: 'sign-out', ignoreBackoff: true });
 }
 
 function listenToSync() {
@@ -426,7 +444,7 @@ function listenToSync() {
       state.sync = { ...state.sync, running: false, doneAt: msg.ok ? Date.now() : 0 };
       reload();
     } else if (msg.type === 'help-sent') {
-      toast(t('contact.sent'));
+      toast(t(msg.pictureSkipped ? 'contact.sentNoPicture' : 'contact.sent'));
     } else if (['outbox-changed', 'data-changed', 'user-changed'].includes(msg.type)) {
       if (msg.type === 'data-changed') loadPrefs().then(() => applyStrings());
       reload();
