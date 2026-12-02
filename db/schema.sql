@@ -330,13 +330,25 @@ create table projects (
   approval_requested_by  bigint references users (id),
   approval_requested_at  timestamptz,
   approval_note          text check (char_length(approval_note) <= 1000),
+  -- Added (final polish D10, R18-R19): a draft ("Save as draft") and Recently deleted.
+  -- A project is live when not is_draft and deleted_at is null (D8,
+  -- src/services/project-state.js). Delete records what Restore puts back:
+  -- deleted_was_published and the map pin it removed (deleted_pin_id; its foreign key is
+  -- added after map_pins). Drafts and deleted projects are never on the website.
+  is_draft               boolean not null default false,
+  deleted_at             timestamptz,
+  deleted_by             bigint constraint projects_deleted_by_fkey references users (id),
+  deleted_was_published  boolean,
+  deleted_pin_id         bigint,
   created_at             timestamptz not null default now(),
   updated_at             timestamptz(3) not null default now(),
   constraint projects_location_both_or_neither check ((public_lat is null) = (public_lon is null)),
   constraint projects_end_after_start check (end_date is null or end_date >= start_date),
   constraint projects_exact_point_both_or_neither check ((exact_lat is null) = (exact_lon is null)),
   constraint projects_goal_needs_metric_and_target
-    check (progress_mode <> 'goal' or (goal_metric_id is not null and goal_target is not null))
+    check (progress_mode <> 'goal' or (goal_metric_id is not null and goal_target is not null)),
+  constraint projects_draft_not_published check (not (is_draft and is_published)),
+  constraint projects_deleted_not_published check (not (deleted_at is not null and is_published))
 );
 create index ix_projects_project_type_id on projects (project_type_id);
 create index ix_projects_focus_area_id on projects (focus_area_id);
@@ -345,6 +357,11 @@ create index ix_projects_published_by on projects (published_by);
 create index ix_projects_approval_requested_by on projects (approval_requested_by);
 -- Projects list and Project board filters (§9.6, §6.3): status and published.
 create index ix_projects_status_published on projects (status, is_published);
+-- Added (final polish): the Drafts and Recently deleted tabs, and the purge job.
+create index ix_projects_drafts on projects (updated_at desc) where is_draft;
+create index ix_projects_deleted on projects (deleted_at) where deleted_at is not null;
+create index ix_projects_deleted_by on projects (deleted_by);
+create index ix_projects_deleted_pin_id on projects (deleted_pin_id);
 
 -- The public map point follows the exact spot, rounded to 2 decimals (about 1 km, §2.7),
 -- whoever writes the row (admin, Data → Tables, scripts). Without an exact spot the public
@@ -608,10 +625,10 @@ create table field_reports (
   -- when the status is "captured".
   constraint field_reports_gps_matches_status
     check ((gps_status = 'captured') = (gps_lat is not null and gps_lon is not null)),
-  -- §4 note 2, enforced in the database as well as the route: nobody approves their
-  -- own entry. (reviewed_by may be null only for seeded example data.)
-  constraint field_reports_no_self_approval
-    check (status <> 'approved' or reviewed_by is distinct from submitted_by),
+  -- §4 note 2 was the CHECK field_reports_no_self_approval (nobody approves their own
+  -- entry). Changed on purpose (final polish, Julian's Round 2 answer, spec §21.1 #4):
+  -- admins may approve their own entries; everyone else is still refused by the
+  -- database, through the trigger field_reports_self_approval_admin_only below.
   constraint field_reports_about_name_only_stories
     check (about_name is null or entry_type = 'story'),
   -- Added (brief 2.3.6): sending an entry back needs a reason the worker can read.
@@ -626,6 +643,34 @@ create index ix_field_reports_submitted_by on field_reports (submitted_by);
 create index ix_field_reports_reviewed_by on field_reports (reviewed_by);
 -- The review queue: waiting entries, oldest first (§9.7).
 create index ix_field_reports_status_received on field_reports (status, received_at);
+
+-- Added (final polish D10, R20): only an admin may approve an entry they sent
+-- themselves. Evaluated only at the approval transition (an insert as approved, a move
+-- to approved, or a new reviewer), so a historic self-approved row whose admin later
+-- lost the role can still be updated (a photo decision, a staff edit, check-in
+-- linking). The error is a 23514 check_violation naming the constraint, as the old
+-- CHECK's was (src/services/data.js maps it).
+create function field_reports_self_approval_admin_only() returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  if tg_op = 'INSERT' or old.status is distinct from 'approved' or old.reviewed_by is distinct from new.reviewed_by then
+    if not exists (select 1
+                     from user_roles ur
+                     join roles r on r.id = ur.role_id
+                    where ur.user_id = new.reviewed_by and r.key = 'admin') then
+      raise exception 'Only an admin may approve an entry they sent themselves.'
+        using errcode = 'check_violation', constraint = 'field_reports_self_approval_admin_only';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+create trigger field_reports_self_approval_admin_only
+  before insert or update of status, reviewed_by on field_reports
+  for each row when (new.status = 'approved' and new.reviewed_by = new.submitted_by)
+  execute function field_reports_self_approval_admin_only();
 
 -- Which check-ins an entry covers. checkin_id keeps NO ACTION on purpose (see checkins).
 create table field_report_checkins (
@@ -822,6 +867,12 @@ create table field_help_messages (
   received_at         timestamptz not null default now(),
   client_app_version  text not null check (char_length(client_app_version) between 1 and 40),
   is_example          boolean not null default false,
+  -- Added (final polish R24): read and pinned, shared by the whole team ("Mark as
+  -- unread" clears read_at; Pin sets pinned_at). Not audited.
+  read_at             timestamptz,
+  read_by             bigint constraint field_help_messages_read_by_fkey references users (id),
+  pinned_at           timestamptz,
+  pinned_by           bigint constraint field_help_messages_pinned_by_fkey references users (id),
   created_at          timestamptz not null default now(),
   updated_at          timestamptz(3) not null default now(),
   constraint field_help_messages_answered_together check ((status = 'answered') = (answered_at is not null)),
@@ -831,6 +882,8 @@ create index ix_field_help_messages_status_received on field_help_messages (stat
 create index ix_field_help_messages_user_id on field_help_messages (user_id);
 create index ix_field_help_messages_media_id on field_help_messages (media_id);
 create index ix_field_help_messages_answered_by on field_help_messages (answered_by);
+create index ix_field_help_messages_read_by on field_help_messages (read_by);
+create index ix_field_help_messages_pinned_by on field_help_messages (pinned_by);
 
 -- A reply is an email that was sent: never changed afterwards, so no updated_at.
 -- email_log is pruned after 180 days, so email_log_id has no foreign key.
@@ -844,6 +897,18 @@ create table field_help_replies (
 );
 create index ix_field_help_replies_message on field_help_replies (message_id, created_at);
 create index ix_field_help_replies_author_id on field_help_replies (author_id);
+
+-- Added (final polish R24): a reply typed and not sent, kept per message and author on
+-- the server. Private to its author: hidden in Data -> Tables, never audited.
+create table field_help_reply_drafts (
+  message_id  uuid not null constraint field_help_reply_drafts_message_id_fkey references field_help_messages (id) on delete cascade,
+  author_id   bigint not null constraint field_help_reply_drafts_author_id_fkey references users (id) on delete cascade,
+  body        text not null constraint field_help_reply_drafts_body_check check (char_length(body) <= 5000),
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz(3) not null default now(),
+  constraint field_help_reply_drafts_pkey primary key (message_id, author_id)
+);
+create index ix_field_help_reply_drafts_author_id on field_help_reply_drafts (author_id);
 
 
 -- =============================================================================
@@ -1131,6 +1196,9 @@ create index ix_map_pins_tour on map_pins (tour_order) where deleted_at is null;
 create index ix_map_pins_status on map_pins (status) where deleted_at is null;
 create index ix_map_pins_published_by on map_pins (published_by);
 create index ix_map_pins_approval_requested_by on map_pins (approval_requested_by);
+-- Added (final polish, R18): the pin a deleted project's Restore puts back.
+alter table projects add constraint projects_deleted_pin_id_fkey
+  foreign key (deleted_pin_id) references map_pins (id) on delete set null;
 
 create table map_pin_versions (
   id                       bigint generated always as identity primary key,
@@ -1181,11 +1249,17 @@ create table crm_records (
   -- three tables on every page view.
   last_activity_at      timestamptz not null default now(),
   is_example            boolean not null default false,
+  -- Added (final polish D2, R7): Archive hides a contact from the normal list, kept
+  -- whole and reversible (Unarchive). Never an unsubscribe.
+  archived_at           timestamptz,
+  archived_by           bigint constraint crm_records_archived_by_fkey references users (id),
   created_at            timestamptz not null default now(),
   updated_at            timestamptz(3) not null default now(),
   constraint crm_records_partner_needs_public_name check (not show_as_partner or public_name is not null)
 );
 create index ix_crm_records_owner_id on crm_records (owner_id);
+create index ix_crm_records_archived_by on crm_records (archived_by);
+create index ix_crm_records_archived on crm_records (archived_at) where archived_at is not null;
 create index ix_crm_records_country_code on crm_records (country_code);
 create index ix_crm_records_public_logo on crm_records (public_logo_media_id);
 -- CRM list filters (§9.4): type, status, owner, date range, search.
@@ -1210,6 +1284,11 @@ create table crm_contacts (
   is_primary            boolean not null default false,
   newsletter_opt_in     boolean not null default false,
   newsletter_opt_in_at  timestamptz,
+  -- Added (final polish R15): how the yes to news was given: 'form' (the person ticked
+  -- the box) or 'staff' (a spoken yes recorded by newsletter_opt_in_by).
+  newsletter_opt_in_source  text constraint crm_contacts_newsletter_opt_in_source_check
+                              check (newsletter_opt_in_source in ('form', 'staff')),
+  newsletter_opt_in_by  bigint constraint crm_contacts_newsletter_opt_in_by_fkey references users (id),
   created_at            timestamptz not null default now(),
   updated_at            timestamptz(3) not null default now(),
   unique (record_id, id),  -- target of the inquiries/applications consistency keys
@@ -1218,6 +1297,7 @@ create table crm_contacts (
 -- At most one primary contact per record. To move "primary", clear the old one and
 -- set the new one in two statements (a partial unique index is checked row by row).
 create unique index ux_crm_contacts_one_primary on crm_contacts (record_id) where is_primary;
+create index ix_crm_contacts_newsletter_opt_in_by on crm_contacts (newsletter_opt_in_by);
 create index ix_crm_contacts_name_trgm on crm_contacts using gin (name gin_trgm_ops);
 -- citext has no trigram operator class; searches use email::text ILIKE to hit this.
 create index ix_crm_contacts_email_trgm on crm_contacts using gin ((email::text) gin_trgm_ops);
@@ -1317,6 +1397,11 @@ create table inquiries (
   -- simply goes away with it.
   possible_duplicate_record_id bigint references crm_records (id) on delete set null,
   is_example               boolean not null default false,
+  -- Added (final polish D2, R6): Archive (Messages), and the "Email me updates on
+  -- [project]" box (R10) as the visitor ticked it.
+  archived_at              timestamptz,
+  archived_by              bigint constraint inquiries_archived_by_fkey references users (id),
+  project_updates_opt_in   boolean not null default false,
   created_at               timestamptz not null default now(),
   updated_at               timestamptz(3) not null default now(),
   constraint inquiries_not_duplicate_of_itself check (possible_duplicate_of <> id),
@@ -1334,6 +1419,8 @@ create table inquiries (
   unique (record_id, id)
 );
 create index ix_inquiries_record_contact on inquiries (record_id, contact_id);
+create index ix_inquiries_archived_by on inquiries (archived_by);
+create index ix_inquiries_archived on inquiries (archived_at) where archived_at is not null;
 create index ix_inquiries_contact_id on inquiries (contact_id);
 create index ix_inquiries_inquiry_type_id on inquiries (inquiry_type_id);
 create index ix_inquiries_project_id on inquiries (project_id);
@@ -1377,6 +1464,9 @@ create table crm_notes (
   author_id   bigint references users (id),  -- null for system notes
   kind        text not null check (kind in ('note', 'email_out', 'call_or_meeting', 'status_change', 'assignment', 'system')),
   body        text not null check (char_length(body) <= 10000),
+  -- Added (final polish R55): a note about a University board decision, shown only to
+  -- people who may open the board (board.view).
+  board_only  boolean not null default false,
   created_at  timestamptz not null default now(),
   updated_at  timestamptz(3) not null default now(),  -- staff may edit notes (§4)
   -- A note about an inquiry sits on that inquiry's record. Moving a contact to another
@@ -1689,7 +1779,10 @@ create table email_log (
   to_email             citext not null,
   template_key         text not null,
   subject              text not null,
-  status               text not null default 'logged' check (status in ('logged', 'sent', 'failed')),
+  -- Added (final polish D5): 'suppressed' (the address unsubscribed from this kind of
+  -- email: not sent) and 'held' (mail not ready: retried later, house rule 19).
+  status               text not null default 'logged'
+                         constraint email_log_status_check check (status in ('logged', 'sent', 'failed', 'suppressed', 'held')),
   provider_message_id  text,  -- SES MessageId
   error                text,
   related_type         text,  -- what the email was about, e.g. 'inquiry', 'application'
@@ -1743,6 +1836,123 @@ create table aws_cost_fetches (
   constraint aws_cost_fetches_detail_check check (detail is null or char_length(detail) <= 300)
 );
 create index ix_aws_cost_fetches_attempted_at on aws_cost_fetches (attempted_at desc);
+
+-- Added (final polish D5, D10, R10-R14, R41): email out.
+-- Who asked for a project's update emails (R10, R12). One row per person and project;
+-- Stop sets stopped_at (a new tick restarts it). last_sent_through is the watermark: the
+-- update job sends the entries approved after it, then moves it to the run's start.
+create table project_followers (
+  id                 bigint generated always as identity primary key,
+  project_id         bigint not null constraint project_followers_project_id_fkey references projects (id) on delete cascade,
+  contact_id         bigint not null constraint project_followers_contact_id_fkey references crm_contacts (id) on delete cascade,
+  inquiry_id         bigint constraint project_followers_inquiry_id_fkey references inquiries (id) on delete set null,
+  stopped_at         timestamptz,
+  stop_reason        text constraint project_followers_stop_reason_check check (char_length(stop_reason) between 1 and 200),
+  last_sent_through  timestamptz not null default now(),
+  created_at         timestamptz not null default now(),
+  updated_at         timestamptz(3) not null default now(),
+  constraint project_followers_project_contact_key unique (project_id, contact_id)
+);
+create index ix_project_followers_contact_id on project_followers (contact_id);
+create index ix_project_followers_inquiry_id on project_followers (inquiry_id);
+
+-- Addresses that asked to stop a kind of email (D5). email_hash is SHA-256 of the
+-- trimmed, lower-cased address, unkeyed, so it survives a secret rotation and the
+-- contact privacy delete (pseudonymous: named in the privacy policy). project_id only
+-- for project_updates (null = every project). account, service and staff mail never
+-- read this table.
+create table email_suppressions (
+  id          bigint generated always as identity primary key,
+  email_hash  text not null constraint email_suppressions_email_hash_check check (email_hash ~ '^[0-9a-f]{64}$'),
+  category    text not null constraint email_suppressions_category_check
+                check (category in ('all', 'news', 'project_updates', 'automatic')),
+  project_id  bigint constraint email_suppressions_project_id_fkey references projects (id) on delete cascade,
+  source      text not null constraint email_suppressions_source_check
+                check (source in ('link', 'one_click', 'staff', 'mailto')),
+  created_at  timestamptz not null default now(),
+  constraint email_suppressions_project_only_for_updates check (project_id is null or category = 'project_updates'),
+  constraint email_suppressions_hash_category_project_key unique nulls not distinct (email_hash, category, project_id)
+);
+create index ix_email_suppressions_project_id on email_suppressions (project_id);
+
+-- The quarterly report (R14): a draft a person edits, tests and sends to opted-in
+-- contacts. jsonb (like audit_log): body holds intro, sections[] {heading, body,
+-- project} and closing, read and written whole; facts_snapshot the public-safe facts the
+-- draft was made from.
+create table quarterly_reports (
+  id                  bigint generated always as identity primary key,
+  period_start        date not null,
+  period_end          date not null,
+  title               text not null constraint quarterly_reports_title_check check (char_length(title) between 1 and 200),
+  subject             text constraint quarterly_reports_subject_check check (char_length(subject) <= 300),
+  preview             text constraint quarterly_reports_preview_check check (char_length(preview) <= 300),
+  body                jsonb not null default '{}'::jsonb,
+  status              text not null default 'draft' constraint quarterly_reports_status_check
+                        check (status in ('draft', 'drafting', 'sending', 'sent', 'cancelled')),
+  source              text not null default 'template' constraint quarterly_reports_source_check
+                        check (source in ('template', 'ai', 'written')),
+  model               text constraint quarterly_reports_model_check check (char_length(model) <= 100),
+  prompt_version      text constraint quarterly_reports_prompt_version_check check (char_length(prompt_version) <= 40),
+  facts_snapshot      jsonb,
+  test_sent_at        timestamptz,
+  test_sent_to_user   bigint constraint quarterly_reports_test_sent_to_user_fkey references users (id),
+  edited_after_test   boolean not null default false,
+  recipient_count     integer constraint quarterly_reports_recipient_count_check check (recipient_count >= 0),
+  sent_count          integer not null default 0 constraint quarterly_reports_sent_count_check check (sent_count >= 0),
+  failed_count        integer not null default 0 constraint quarterly_reports_failed_count_check check (failed_count >= 0),
+  created_by          bigint constraint quarterly_reports_created_by_fkey references users (id),
+  updated_by          bigint constraint quarterly_reports_updated_by_fkey references users (id),
+  sent_by             bigint constraint quarterly_reports_sent_by_fkey references users (id),
+  started_at          timestamptz,
+  finished_at         timestamptz,
+  created_at          timestamptz not null default now(),
+  updated_at          timestamptz(3) not null default now(),
+  constraint quarterly_reports_period_check check (period_end >= period_start)
+);
+create index ix_quarterly_reports_status on quarterly_reports (status);
+create index ix_quarterly_reports_test_sent_to_user on quarterly_reports (test_sent_to_user);
+create index ix_quarterly_reports_created_by on quarterly_reports (created_by);
+create index ix_quarterly_reports_updated_by on quarterly_reports (updated_by);
+create index ix_quarterly_reports_sent_by on quarterly_reports (sent_by);
+comment on column quarterly_reports.body is
+  'Intentional jsonb exception (final polish R14): the report text (intro, sections[], closing), read and written whole.';
+comment on column quarterly_reports.facts_snapshot is
+  'Intentional jsonb exception (final polish R14): the public-safe facts a draft was made from, kept whole for the record.';
+
+-- Every AI drafting call (R14): the daily and monthly draft limits and the token log.
+-- Never the prompt or the reply text.
+create table ai_requests (
+  id                bigint generated always as identity primary key,
+  purpose           text not null constraint ai_requests_purpose_check check (char_length(purpose) between 1 and 60),
+  report_id         bigint constraint ai_requests_report_id_fkey references quarterly_reports (id) on delete set null,
+  model             text constraint ai_requests_model_check check (char_length(model) <= 100),
+  status            text not null default 'queued' constraint ai_requests_status_check
+                      check (status in ('queued', 'ok', 'refused', 'failed', 'fallback_used')),
+  stop_reason       text constraint ai_requests_stop_reason_check check (char_length(stop_reason) <= 60),
+  refusal_category  text constraint ai_requests_refusal_category_check check (char_length(refusal_category) <= 100),
+  input_tokens      integer constraint ai_requests_input_tokens_check check (input_tokens >= 0),
+  output_tokens     integer constraint ai_requests_output_tokens_check check (output_tokens >= 0),
+  error_class       text constraint ai_requests_error_class_check check (char_length(error_class) <= 100),
+  created_by        bigint constraint ai_requests_created_by_fkey references users (id),
+  created_at        timestamptz not null default now(),
+  finished_at       timestamptz
+);
+create index ix_ai_requests_created_at on ai_requests (created_at desc);
+create index ix_ai_requests_report_id on ai_requests (report_id);
+create index ix_ai_requests_created_by on ai_requests (created_by);
+
+-- Share-button clicks per day and platform (R41's optional counter; no personal data).
+-- No updated_at: the only change is clicks + n, like page_view_counts.
+create table share_click_counts (
+  day         date not null,
+  platform    text not null,
+  clicks      integer not null default 0,
+  created_at  timestamptz not null default now(),
+  constraint share_click_counts_pkey primary key (day, platform),
+  constraint share_click_counts_platform_check
+    check (platform in ('facebook', 'whatsapp', 'instagram', 'tiktok', 'x', 'copy_link')),
+  constraint share_click_counts_clicks_check check (clicks >= 0)
+);
 
 
 -- =============================================================================
@@ -1868,6 +2078,22 @@ as $$
      from public.settings s
      where s.key = 'show_example_data'),
     true);
+$$;
+
+-- Added (final polish D7, call 20): the switch "Show example projects on the website".
+-- When on, example PROJECTS (with their entries, figures, photos and pins) show on the
+-- public site with their Example badge, but never in the organisation's totals or the
+-- three impact numbers. Defaults to false when the row is missing or not a boolean,
+-- unlike show_example_data: showing invented projects must be a choice.
+create function srca_show_example_projects() returns boolean
+language sql
+stable
+as $$
+  select coalesce(
+    (select case when jsonb_typeof(s.value) = 'boolean' then (s.value)::boolean end
+     from public.settings s
+     where s.key = 'show_example_projects'),
+    false);
 $$;
 
 -- Added: merge two contacts (brief 2.5, §4). Everything on p_other ends up on p_keep, then
@@ -2063,7 +2289,8 @@ $$;
 -- publicly done only thanks to example entries, so what it feeds carries the
 -- "Example" badge.
 create view v_checkins as
-with today as (select srca_today() as d, srca_show_example_data() as show_examples)
+with today as (select srca_today() as d, srca_show_example_data() as show_examples,
+                      srca_show_example_projects() as show_example_projects)
 select
   c.id,
   c.rule_id,
@@ -2126,7 +2353,9 @@ cross join today t
 cross join lateral (
   select (count(*) filter (where fr.status = 'approved'))::int as approved_count,
          (count(*) filter (where fr.status in ('pending_review', 'needs_changes')))::int as waiting_count,
-         (count(*) filter (where fr.status = 'approved' and (t.show_examples or not fr.is_example)))::int as public_approved_count,
+         (count(*) filter (where fr.status = 'approved'
+                             and (t.show_examples or not fr.is_example
+                                  or (t.show_example_projects and p.is_example))))::int as public_approved_count,
          (count(*) filter (where fr.status = 'approved' and not fr.is_example))::int as real_approved_count
   from field_report_checkins frc
   join field_reports fr on fr.id = frc.report_id
@@ -2252,17 +2481,21 @@ approved as (
   select fr.project_id,
          count(*)::int as approved_report_count,
          max(fr.visit_date) as last_approved_visit_date,
-         (count(*) filter (where s.show_examples or not fr.is_example))::int as public_approved_report_count,
-         max(fr.visit_date) filter (where s.show_examples or not fr.is_example) as public_last_approved_visit_date,
+         (count(*) filter (where s.show_examples or not fr.is_example
+                                 or (s.show_example_projects and p.is_example)))::int as public_approved_report_count,
+         max(fr.visit_date) filter (where s.show_examples or not fr.is_example
+                                          or (s.show_example_projects and p.is_example)) as public_last_approved_visit_date,
          max(fr.visit_date) filter (where not fr.is_example) as real_last_approved_visit_date
   from field_reports fr
-  cross join (select srca_show_example_data() as show_examples) s
+  join projects p on p.id = fr.project_id
+  cross join (select srca_show_example_data() as show_examples, srca_show_example_projects() as show_example_projects) s
   where fr.status = 'approved'
   group by fr.project_id
 ),
 calc as (
   select
     p.id as project_id,
+    (not p.is_draft and p.deleted_at is null) as is_live,
     cr.project_id is not null as has_completion,
     coalesce(ci.completion_weight, 0) + coalesce(ng.weight, 0) as total_weight,
     coalesce(ci.done_weight, 0) as done_weight,
@@ -2322,13 +2555,14 @@ select
   approved_report_count,
   last_approved_visit_date,
   -- The public site's reading (see the header): Project board, project and Our work
-  -- pages, and later the map.
-  case when has_completion then public_completion_pct else public_on_schedule_pct end as public_progress_pct,
-  case when has_completion then public_completion_example else public_on_schedule_example end as public_progress_is_example,
-  public_next_due_date,
-  public_approved_report_count,
-  public_last_approved_visit_date,
-  public_last_update_is_example
+  -- pages, and later the map. Only for a live project (final polish D8): a draft or a
+  -- project in Recently deleted has no public reading.
+  case when is_live then (case when has_completion then public_completion_pct else public_on_schedule_pct end) end as public_progress_pct,
+  is_live and (case when has_completion then public_completion_example else public_on_schedule_example end) as public_progress_is_example,
+  case when is_live then public_next_due_date end as public_next_due_date,
+  case when is_live then public_approved_report_count else 0 end as public_approved_report_count,
+  case when is_live then public_last_approved_visit_date end as public_last_approved_visit_date,
+  is_live and public_last_update_is_example as public_last_update_is_example
 from pct;
 
 -- Added: the metrics the public may see, with their published text: is_public, approved
@@ -2358,7 +2592,9 @@ left join pillars pl on pl.id = md.pillar_id
 where md.is_public
   and md.approved_at is not null
   and md.retired_at is null
-  and (srca_show_example_data() or not md.is_example);
+  -- Example indicators also while example projects are shown (final polish D7): the
+  -- totals views leave them out again.
+  and (srca_show_example_data() or srca_show_example_projects() or not md.is_example);
 
 -- Added: every metric value that may feed a public figure: approved entries only (a
 -- withdrawn entry has status 'withdrawn', so it drops out), of public metrics, with
@@ -2391,6 +2627,9 @@ with pool as (
     r.visit_date,
     r.received_at,
     (r.is_example or p.is_example) as is_example,
+    -- May the value feed the organisation-wide figures (counts_in_public_result)? With
+    -- example data off, never an example row, even while example projects are shown.
+    (srca_show_example_data() or not (r.is_example or p.is_example or m.is_example)) as in_totals,
     m.aggregation,
     m.period
   from field_metric_values fmv
@@ -2398,13 +2637,24 @@ with pool as (
   join field_reports r on r.id = fmv.report_id
   join projects p on p.id = r.project_id
   where r.status = 'approved'
-    and (srca_show_example_data() or (not r.is_example and not p.is_example))
+    -- Live projects only (final polish D8): a draft's or a deleted project's figures
+    -- leave the public numbers (and come back on Restore).
+    and not p.is_draft
+    and p.deleted_at is null
+    -- Example entries and projects while example data is on; example projects (all their
+    -- approved entries) while "Show example projects on the website" is on (D7).
+    and (srca_show_example_data()
+         or (not r.is_example and not p.is_example)
+         or (p.is_example and srca_show_example_projects()))
 ),
 windowed as (
   select
     pool.*,
+    -- The organisation-wide window is set by the values that may feed it, so an example
+    -- project's newer entry never moves a real figure's period.
     case when pool.period <> 'all_time' then
-      date_trunc(pool.period, (max(pool.visit_date) over (partition by pool.metric_definition_id))::timestamp)::date
+      date_trunc(pool.period, (max(pool.visit_date) filter (where pool.in_totals)
+                                 over (partition by pool.metric_definition_id))::timestamp)::date
     end as result_period_start,
     case when pool.period <> 'all_time' then
       date_trunc(pool.period, (max(pool.visit_date) over (partition by pool.metric_definition_id, pool.project_id))::timestamp)::date
@@ -2427,7 +2677,7 @@ ranked as (
                        order by f.visit_date desc, f.received_at desc, f.report_id desc) as result_recency,
     row_number() over (partition by f.metric_definition_id, f.project_id, f.in_project_period
                        order by f.visit_date desc, f.received_at desc, f.report_id desc) as project_recency,
-    max(f.value) filter (where f.in_result_period)  over (partition by f.metric_definition_id)               as result_max,
+    max(f.value) filter (where f.in_result_period and f.in_totals) over (partition by f.metric_definition_id) as result_max,
     max(f.value) filter (where f.in_project_period) over (partition by f.metric_definition_id, f.project_id) as project_max
   from flagged f
 )
@@ -2441,7 +2691,7 @@ select
   is_example,
   result_period_start,
   project_period_start,
-  in_result_period and case aggregation
+  in_totals and in_result_period and case aggregation
     when 'sum'    then true
     when 'latest' then result_recency = 1
     when 'max'    then value = result_max
@@ -2483,6 +2733,7 @@ with totals as (
     bool_or(e.is_example) as includes_example
   from v_public_metric_entries e
   where e.counts_in_public_result
+    and (srca_show_example_data() or not e.is_example)  -- real-only totals (final polish D7)
   group by e.metric_definition_id
 )
 select
@@ -2508,7 +2759,8 @@ select
   coalesce(t.source_report_count, 0) as source_report_count,
   m.is_example or coalesce(t.includes_example, false) as is_example
 from v_public_metrics m
-left join totals t on t.metric_definition_id = m.id;
+left join totals t on t.metric_definition_id = m.id
+where srca_show_example_data() or not m.is_example;
 
 -- Added: the same figures per project, for project pages, pillar pages and pin cards
 -- ("Approved metrics with as-of dates", §6.3, §7.10), so they can't disagree with
@@ -2591,6 +2843,9 @@ with pool as (
   join focus_areas fa on fa.id = p.focus_area_id
   where e.counts_in_project_result
     and m.pillar_id is null
+    -- Pillar figures are totals: real-only while example data is off (final polish D7).
+    and (srca_show_example_data() or not e.is_example)
+    and (srca_show_example_data() or not m.is_example)
 ),
 in_period as (
   select pool.*, max(pool.value) over (partition by pool.pillar_id, pool.metric_definition_id) as top_value
@@ -2624,6 +2879,7 @@ with totals as (
     count(*)::int as source_report_count,
     bool_or(e.is_example) as includes_example
   from v_pillar_metric_entries e
+  where srca_show_example_data() or not e.is_example
   group by e.pillar_id, e.metric_definition_id
 )
 select
@@ -2649,7 +2905,8 @@ select
   t.source_report_count,
   m.is_example or t.includes_example as is_example
 from totals t
-join v_public_metrics m on m.id = t.metric_definition_id;
+join v_public_metrics m on m.id = t.metric_definition_id
+where srca_show_example_data() or not m.is_example;
 
 -- For each business, the latest approved "employees" and "self-sustaining progress"
 -- values, each with its own as-of date (§5.3, §6.3), or nulls for "Not reported yet".
@@ -2675,7 +2932,9 @@ with latest as (
   join field_reports r on r.id = fmv.report_id
   where md.key in ('employees', 'self_sustaining_progress')
     and r.status = 'approved'
-    and (srca_show_example_data() or not r.is_example)
+    and (srca_show_example_data() or not r.is_example
+         or (srca_show_example_projects()
+             and exists (select 1 from projects xp where xp.id = r.project_id and xp.is_example)))
   order by r.project_id, md.key, r.visit_date desc, r.received_at desc, r.id desc
 )
 select
@@ -2695,7 +2954,8 @@ from business_profiles bp
 join projects p on p.id = bp.project_id
 left join latest e on e.project_id = bp.project_id and e.key = 'employees'
 left join latest s on s.project_id = bp.project_id and s.key = 'self_sustaining_progress'
-where srca_show_example_data() or (not bp.is_example and not p.is_example);
+where srca_show_example_data() or (not bp.is_example and not p.is_example)
+   or (p.is_example and srca_show_example_projects());
 
 -- Media that may appear on the public site (§5.3). /media/:id answers 404 to the
 -- public for anything not in this view (§11.4), so a consent withdrawal takes effect
@@ -2717,7 +2977,21 @@ from media m
 where m.deleted_at is null
   and m.review_status = 'approved'
   and not m.keep_internal
-  and (srca_show_example_data() or not m.is_example)
+  -- Example media while example data is on; an example project's own media (its
+  -- entries' photos, its cover, its pin and business photos) while example projects are
+  -- shown (final polish D7).
+  and (srca_show_example_data() or not m.is_example
+       or (srca_show_example_projects()
+           and exists (
+             select 1
+             from projects xp
+             where xp.is_example and not xp.is_draft and xp.deleted_at is null
+               and (exists (select 1 from field_reports xr where xr.id = m.report_id and xr.project_id = xp.id)
+                    or exists (select 1 from project_versions xv where xv.project_id = xp.id and xv.cover_media_id = m.id)
+                    or exists (select 1 from map_pins xm join map_pin_versions xmv on xmv.map_pin_id = xm.id
+                                where xm.project_id = xp.id and xmv.photo_media_id = m.id)
+                    or exists (select 1 from business_profiles xb join business_profile_versions xbv on xbv.business_profile_id = xb.id
+                                where xb.project_id = xp.id and xbv.photo_media_id = m.id)))))
   and (
     (m.kind = 'site_image'
      and not exists (
@@ -2759,7 +3033,9 @@ join v_media_public_usable u on u.media_id = m.id
 join field_reports r on r.id = m.report_id
 where m.kind = 'field_photo'
   and r.status = 'approved'
-  and (srca_show_example_data() or not r.is_example)
+  and (srca_show_example_data() or not r.is_example
+       or (srca_show_example_projects()
+           and exists (select 1 from projects xp where xp.id = r.project_id and xp.is_example)))
 order by r.project_id, coalesce(m.taken_at, m.created_at) desc, m.id desc;
 
 -- Added: each project's progress as its Progress section sets it (brief 2.3.5).
@@ -2786,7 +3062,9 @@ with goal as (
     p.goal_date,
     extract(year from p.start_date)::int as start_year,
     p.is_example as project_is_example,
-    p.is_published as project_is_published,
+    -- Only a live project has a public reading (final polish D8). Drafts and deleted
+    -- projects are never published (CHECKs), so this restates that rule here.
+    (p.is_published and not p.is_draft and p.deleted_at is null) as project_is_published,
     coalesce(p.progress_mode = 'goal' and md.id is not null and p.goal_target > 0, false) as goal_countable,
     coalesce(pv.label, dv.label, md.key) as goal_label,
     md.unit as goal_unit,
@@ -2804,7 +3082,7 @@ reading as (
     t.total,
     coalesce(t.includes_example, false) as includes_example
   from goal g
-  cross join (select srca_show_example_data() as show_examples) s
+  cross join (select srca_show_example_data() as show_examples, srca_show_example_projects() as show_example_projects) s
   left join lateral (
     select
       case when g.goal_aggregation = 'sum' then sum(a.value)
@@ -2816,7 +3094,8 @@ reading as (
             join field_metric_values v on v.report_id = r.id and v.metric_definition_id = g.goal_metric_id
            where r.project_id = g.project_id
              and r.status = 'approved'
-             and (s.show_examples or not (r.is_example or g.project_is_example))) a
+             and (s.show_examples or not (r.is_example or g.project_is_example)
+                  or (s.show_example_projects and g.project_is_example))) a
   ) t on g.goal_countable
 )
 select
@@ -2896,7 +3175,7 @@ grant select (id, problem_id, kind, record_id, contact_id, team_name, university
 
 -- The views' helper functions. Functions are executable by PUBLIC by default; the
 -- explicit grant documents who relies on them.
-grant execute on function srca_today(), srca_show_example_data(),
+grant execute on function srca_today(), srca_show_example_data(), srca_show_example_projects(),
   checkin_due_dates(date, integer, text, integer, date)
 to srca_app, srca_readonly;
 -- Merging contacts is the app's alone (Inquiries -> Contacts).
