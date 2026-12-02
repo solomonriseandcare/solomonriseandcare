@@ -16,7 +16,7 @@ import { test, expect } from '@playwright/test';
 
 // §6.1: structure and addresses are fixed in code; only labels are editable.
 const MENUS = {
-  about: { id: 'site-menu-about', href: '/about', children: ['/about', '/about/impact', '/about/accountability', '/contact'] },
+  about: { id: 'site-menu-about', href: '/about', children: ['/about', '/about/impact', '/about/accountability', '/about/reports', '/contact'] /* /about/reports: final polish R-DOCS */ },
   getInvolved: {
     id: 'site-menu-get-involved',
     href: '/get-involved',
