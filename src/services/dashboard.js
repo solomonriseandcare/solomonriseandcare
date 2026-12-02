@@ -1,5 +1,6 @@
-// The Dashboard (brief §2.2; admin-shell.md §7, MASTER_PLAN §2.3): seven cards, each
-// linking to its area. The loaders read the tables directly (so no area's service has
+// The Dashboard (brief §2.2; admin-shell.md §7, MASTER_PLAN §2.3): eight cards, each
+// linking to its area. The brief's seven, plus "Key figures": spec §9.2's key metric
+// (IS 403's meaningful logged-in metric), kept from the old Admin Home. The loaders read the tables directly (so no area's service has
 // to change for the Dashboard), using the same predicates as the sidebar badges
 // (services/badges.js BADGE_SOURCES), so a card's count, the badge and the area's own
 // list agree. Links go through the area link builders (src/admin/nav.js adminLinks),
@@ -25,7 +26,7 @@ const SHOW = (alias) => `(srca_show_example_data() or not ${alias}.is_example)`;
  * @property {string} title
  * @property {string} icon       symbol id in partials/admin/icons.ejs
  * @property {string} capability who sees the card
- * @property {'list'|'cost'|'views'} kind
+ * @property {'list'|'cost'|'views'|'metric'} kind
  * @property {boolean} [wide]
  * @property {(user) => ({label: string, href: string}|null)} more
  */
@@ -33,6 +34,14 @@ const SHOW = (alias) => `(srca_show_example_data() or not ${alias}.is_example)`;
 /** @type {ReadonlyArray<Readonly<DashboardCard>>} */
 export const DASHBOARD_CARDS = Object.freeze([
   { key: 'inquiries', title: 'Inquiries', icon: 'i-inquiries', capability: 'crm.view', kind: 'list', more: () => ({ label: 'All inquiries', href: adminLinks.inquiries.home() }) },
+  {
+    key: 'metric',
+    title: 'Key figures',
+    icon: 'i-data',
+    capability: 'insights.view',
+    kind: 'metric',
+    more: (user) => (canOpen(user, navItem('data')) ? { label: 'See Data, last 30 days', href: `${adminLinks.data.home()}?range=30d` } : null),
+  },
   {
     key: 'entries',
     title: 'Field entries to review',
@@ -108,6 +117,23 @@ export async function dashboardInquiries({ limit = 4, now = new Date() } = {}) {
       href: adminLinks.inquiries.message({ id: r.id, recordId: r.record_id }),
     })),
   };
+}
+
+/**
+ * Spec §9.2's key metric, as the old Admin Home showed it: the median working days
+ * (Monday to Friday less the stored public holidays) from an inquiry's arrival to the
+ * team's first reply, over the real inquiries that arrived in the last 30 days and
+ * were answered, plus the share answered within the reply limit (5 working days);
+ * and "Check-ins on schedule", the on-schedule share across active projects.
+ * Data's "How fast the team replies" uses the same function (insights.js replySpeed)
+ * and shows the brief's average for the chosen period.
+ * Shape: { reply: replySpeed(), onSchedule: { pct, kept, overdue }, from, to }.
+ */
+export async function dashboardMetric({ now = new Date() } = {}) {
+  const [{ rangeWindow, replySpeed }, { overallOnSchedule }] = await Promise.all([import('./insights.js'), import('./progress.js')]);
+  const win = await rangeWindow('30d', { now });
+  const [reply, onSchedule] = await Promise.all([replySpeed(win), overallOnSchedule()]);
+  return { reply, onSchedule, from: win.from, to: win.to };
 }
 
 /** Field entries waiting for review, newest first (the Projects badge's entries rule). */
@@ -256,6 +282,7 @@ export async function latestWebsiteChanges({ limit = 6, user = null } = {}) {
 
 export const DEFAULT_LOADERS = Object.freeze({
   inquiries: ({ now }) => dashboardInquiries({ now }),
+  metric: ({ now }) => dashboardMetric({ now }),
   entries: () => dashboardEntries(),
   applications: ({ user }) => dashboardApplications(user),
   cost: ({ now }) => dashboardCost({ now }),

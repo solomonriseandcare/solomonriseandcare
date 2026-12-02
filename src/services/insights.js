@@ -4,8 +4,11 @@
 // Each figure is explainable in one sentence; the page prints that sentence under it:
 //   - Inquiries: real messages (not suspected spam), by when they arrived, by kind.
 //   - Where they came from: the page whose form was sent (inquiries.source_page).
-//   - Reply speed: working days from arrival to the first staff reply (mean), and the
-//     share answered within the reply limit (5 working days), the CRM's own rule.
+//   - Reply speed: working days from arrival to the first staff reply (the brief's
+//     average, i.e. the mean; the median too), and the share answered within the reply
+//     limit (5 working days), the CRM's own rule. The Dashboard's key figure (spec
+//     §9.2, IS 403) is this function's median over the last 30 days
+//     (services/dashboard.js dashboardMetric).
 //   - Field entries: received in the period; "approved" is their status now, "sent
 //     back" means sent back at least once (report.needs_changes in the audit log, or
 //     waiting for changes now). The loader's baseline entries (client_app_version
@@ -178,7 +181,21 @@ export async function inquirySources(win) {
     .sort((a, b) => b.count - a.count || a.group.localeCompare(b.group));
 }
 
-/** Mean working days to the first reply, and the share within the reply limit. */
+/** The middle value of a list of numbers (the mean of the two middle ones), or null. */
+export function median(values) {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+/**
+ * Working days to the first reply (Monday to Friday less the stored public holidays,
+ * on the staff clock: services/holidays.js), for the real inquiries that arrived in
+ * the period: the mean and the median over those answered, and the share answered
+ * within the reply limit, counted over those answered plus those whose limit has
+ * passed unanswered (ones still in time are left out until they are decided).
+ */
 export async function replySpeed(win, { since = win.since, until = win.until } = {}) {
   const clock = win.clock;
   const cal = clock.calendar;
@@ -202,10 +219,12 @@ export async function replySpeed(win, { since = win.since, until = win.until } =
   }
   const decided = onTime + late;
   const mean = durations.length ? durations.reduce((a, b) => a + b, 0) / durations.length : null;
+  const mid = median(durations);
   return {
     received: rows.length,
     answered: durations.length,
     averageDays: mean === null ? null : Math.round(mean * 10) / 10,
+    medianDays: mid === null ? null : Math.round(mid * 10) / 10,
     withinPct: decided ? Math.round((100 * onTime) / decided) : null,
     onTime,
     decided,

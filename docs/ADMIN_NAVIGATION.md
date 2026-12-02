@@ -225,7 +225,7 @@ What the removed screens did, and where that work is done now.
 | Needs review → Also needs attention: unpublished website drafts | The Website editor's bar, "N unpublished changes" |
 | Needs review → Also needs attention: sections that need SRCA content | The Website editor's **Needs SRCA content** marks on each page |
 | CRM records → Replies panel: replies overdue, not answered yet | Inquiries → Messages, **Late** and **New** |
-| CRM records → Replies panel: how fast we answer (the IS 403 key metric) | Data → **How fast the team replies** |
+| CRM records → Replies panel: how fast we answer (the IS 403 key metric) | The Dashboard's **Key figures** (the median over the last 30 days and the share within 5 working days); Data → **How fast the team replies** shows the average for any period |
 | CRM records list, record page, owner, contacts, partner listing | Inquiries → Contacts (several emails and phones, Make main, merge); owners retired; partners are a list on About (Website) |
 | CRM CSV exports | Data → **Download a spreadsheet** |
 | The 08:00 daily digest | The **weekly summary**, Mondays 08:00 staff time (`STAFF_TZ`, Solomon Islands time in production) |
@@ -234,7 +234,7 @@ What the removed screens did, and where that work is done now.
 | People & consent: Record a withdrawal | The consent record's page, reached from any card, story or entry that shows it (`/admin/consent/:id`) |
 | Projects → Check-in plans, a project's plan, rule editor, templates | A project's **Check-ins** line (one rule per project, §72) |
 | Projects → Check-ins due and overdue (skip, undo) | Field workers' **To do**; overdue check-ins in the weekly summary |
-| Projects → Progress (overview) | All projects' **Progress** column, each project's Progress section, Data → Project progress |
+| Projects → Progress (overview) | "Check-ins on schedule" → the Dashboard's **Key figures**; the list → All projects' **Progress** column, each project's Progress section, Data → Project progress |
 | Projects → Numbers we count | Projects → **Tags & indicators** (indicators, their page, On website) |
 | Projects → Project tags | Projects → **Tags & indicators** (tags) |
 | Projects → Field entries | Projects → **To review** (Waiting, Sent back, Approved) |

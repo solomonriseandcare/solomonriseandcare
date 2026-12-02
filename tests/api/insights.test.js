@@ -12,7 +12,7 @@ import { signedInCookie } from '../helpers/auth.js';
 const { request, db } = await createTestApp();
 const insights = await import('../../src/services/insights.js');
 const crm = await import('../../src/services/crm.js');
-const { startOfDayIn } = await import('../../src/services/holidays.js');
+const { startOfDayIn, makeCalendar } = await import('../../src/services/holidays.js');
 
 const who = {};
 for (const role of ['admin', 'editor', 'viewer', 'field']) who[role] = await signedInCookie([role]);
@@ -208,6 +208,60 @@ describe('the figures', () => {
     assert.equal(out.answered, 2);
     assert.equal(out.averageDays, 2);
     assert.equal(out.withinPct, 67, 'two on time, one never answered and long overdue');
+  });
+
+  test('median: the middle value, or the mean of the two middle ones', () => {
+    assert.equal(insights.median([]), null);
+    assert.equal(insights.median([3, 1, 2]), 2);
+    assert.equal(insights.median([4, 1, 3, 2]), 2.5);
+  });
+
+  // Spec §9.2: the median first staff response in business days (Monday to Friday, less
+  // public holidays: the holidays service's calendar) and "% answered within 5 business days".
+  test('reply speed: the median in working days, weekends and holidays left out, and the share within 5 working days', async () => {
+    const monday = mondayOf(addDays(today, -63));
+    const ids = [];
+    for (let k = 0; k < 6; k += 1) ids.push(await inquiry('donor', { daysAgo: 0 }));
+    await db('inquiries').whereIn('id', ids).update({ submitted_at: noon(monday) });
+    // Days after Monday's message: same day, Tuesday, Friday, next Monday, next Wednesday; one never answered.
+    for (const [i, after] of [[0, 0], [1, 1], [2, 4], [3, 7], [4, 9]]) {
+      await db('inquiries').where({ id: ids[i] }).update({ first_staff_response_at: noon(addDays(monday, after)) });
+    }
+    const day = { since: startOfDayIn(tz, monday), until: startOfDayIn(tz, addDays(monday, 1)) };
+    // Weekends only: 0, 1, 4, 5 and 7 working days; the reply on day 5 is the last on time.
+    const plain = { ...clock, calendar: makeCalendar({ tz }), days: 5 };
+    const a = await insights.replySpeed(await insights.rangeWindow('3m', { clock: plain }), day);
+    assert.equal(a.received, 6);
+    assert.equal(a.answered, 5);
+    assert.equal(a.medianDays, 4);
+    assert.equal(a.averageDays, 3.4);
+    assert.equal(a.withinPct, 67, '4 within 5 working days, 1 answered late, 1 never answered');
+    assert.equal(a.limitDays, 5);
+    // A public holiday on the Wednesday: 0, 1, 3, 4 and 6 working days.
+    const holiday = { ...clock, calendar: makeCalendar({ tz, holidays: [addDays(monday, 2)] }), days: 5 };
+    const b = await insights.replySpeed(await insights.rangeWindow('3m', { clock: holiday }), day);
+    assert.equal(b.medianDays, 3);
+    assert.equal(b.averageDays, 2.8);
+    assert.equal(b.withinPct, 67);
+  });
+
+  test('the Dashboard\'s key figure counts only the last 30 days', async () => {
+    const dashboard = await import('../../src/services/dashboard.js');
+    const before = await dashboard.dashboardMetric();
+    const inside = await inquiry('funder', { daysAgo: 12 });
+    const outside = await inquiry('funder', { daysAgo: 31 });
+    const submitted = await db('inquiries').whereIn('id', [inside, outside]).select('id', 'submitted_at');
+    for (const r of submitted) await db('inquiries').where({ id: r.id }).update({ first_staff_response_at: new Date(r.submitted_at.getTime() + 26 * 3600_000) });
+    const out = await dashboard.dashboardMetric();
+    assert.equal(out.from, addDays(today, -29));
+    assert.equal(out.reply.received, before.reply.received + 1, 'the 31-day-old message is left out');
+    assert.equal(out.reply.answered, before.reply.answered + 1);
+    const res = await page('editor', '/admin').expect(200);
+    const card = /<section class="card dash-card" data-dashboard-card="metric"[\s\S]*?<\/section>/.exec(res.text)?.[0] ?? '';
+    assert.match(card, new RegExp(`data-key-figure="reply">${out.reply.medianDays} working days?</p>`));
+    assert.match(card, /median first reply to inquiries, last 30 days/);
+    if (out.reply.withinPct !== null) assert.match(card, new RegExp(`${out.reply.withinPct}% answered within 5 working days`));
+    assert.match(card, /check-ins on schedule across active projects/);
   });
 
   test('field entries: approved, sent back at least once, waiting; the baseline left out', async () => {

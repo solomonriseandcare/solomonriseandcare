@@ -36,6 +36,7 @@ Where to find it: **Dashboard**, the first page after you sign in.
 A grid of cards, each linking to its part of the admin:
 
 - **Inquiries**: the newest messages nobody has answered yet, and how many are late.
+- **Key figures**: how fast the team replies to inquiries (the median number of working days to the first reply over the last 30 days, and the share answered within 5 working days), and the share of check-ins on schedule across active projects. **Data** shows the average for any period.
 - **Field entries to review**: the newest entries waiting.
 - **University board**: new applications (admins and website editors).
 - **This month's hosting cost**, with the month-end estimate (admins and viewers).

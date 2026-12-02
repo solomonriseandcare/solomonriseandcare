@@ -1,0 +1,28 @@
+<%# Key figures (spec §9.2's key metric, IS 403): the median first reply over the last
+    30 days with the share answered within the reply limit, and check-ins on schedule.
+    Data: services/dashboard.js dashboardMetric. %><%
+  const d = c.data ?? {};
+  const r = d.reply ?? {};
+  const s = d.onSchedule ?? {};
+  const days = (n) => `${n.toLocaleString('en-US')} working ${n === 1 ? 'day' : 'days'}`;
+%>
+<section class="card dash-card" data-dashboard-card="<%= c.key %>" aria-labelledby="dash-<%= c.key %>-title">
+  <h2 class="card__title" id="dash-<%= c.key %>-title"><svg class="card__icon" aria-hidden="true" focusable="false"><use href="#<%= c.icon %>"></use></svg><span class="card__title-text"><%= c.title %></span></h2>
+  <% if (c.state === 'ok') { %>
+  <% if (r.medianDays === null || r.medianDays === undefined) { %>
+  <p class="stat stat--words" data-key-figure="reply">No replies yet</p>
+  <p class="stat__note">No inquiry from the last 30 days has a reply yet<% if (r.withinPct !== null && r.withinPct !== undefined) { %> · <%= r.withinPct %>% answered within <%= r.limitDays %> working days<% } %>.</p>
+  <% } else { %>
+  <p class="stat" data-key-figure="reply"><%= days(r.medianDays) %></p>
+  <p class="stat__note">median first reply to inquiries, last 30 days<% if (r.withinPct !== null) { %> · <%= r.withinPct %>% answered within <%= r.limitDays %> working days<% } %> (<%= fmt.number(r.answered) %> answered<% if (r.pending) { %>, <%= fmt.number(r.pending) %> still in time<% } %>)</p>
+  <% } %>
+  <% if (s.pct === null || s.pct === undefined) { %>
+  <p class="stat stat--words" data-key-figure="on-schedule">No check-ins due yet</p>
+  <p class="stat__note">check-ins on schedule across active projects, last 12 months</p>
+  <% } else { %>
+  <p class="stat" data-key-figure="on-schedule"><%= s.pct %>%</p>
+  <p class="stat__note">check-ins on schedule across active projects, last 12 months (<%= fmt.number(s.kept) %> done, <%= fmt.number(s.overdue) %> overdue)</p>
+  <% } %>
+  <% } %>
+  <%- include('./_card-foot', { c }) %>
+</section>
