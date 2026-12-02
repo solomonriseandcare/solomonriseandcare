@@ -19,6 +19,11 @@ const { ADMIN, EDITOR, VIEWER, FIELD } = ROLES;
 /** Roles that may open the staff admin at /admin (field-only accounts may not, §21.1 4). */
 export const ADMIN_SITE_ROLES = Object.freeze([ADMIN, EDITOR, VIEWER]);
 
+/** The roles' names on the Team screen (brief §2.6; editor accounts are "Website editor"). */
+export const ROLE_LABELS = Object.freeze({ admin: 'Admin', editor: 'Website editor', viewer: 'View only', field: 'Field staff' });
+/** Most powerful first: a person's main role is the first of theirs in this order. */
+export const ROLE_ORDER = Object.freeze([ADMIN, EDITOR, VIEWER, FIELD]);
+
 /**
  * Capability → roles that hold it. Each line cites its §4 row. "view" cells in the
  * table become a separate `.view` capability.
@@ -63,6 +68,9 @@ export const CAPABILITIES = Object.freeze({
   // Data screen (§9.14), Activity history (audit log), Settings.
   'data.manage': [ADMIN],
   'audit.view': [ADMIN],
+  // Activity history limited to website changes, with Undo (overnight decision: editors
+  // may undo website changes they could publish). audit.view stays "everything".
+  'activity.website': [ADMIN, EDITOR],
   'settings.manage': [ADMIN],
 });
 

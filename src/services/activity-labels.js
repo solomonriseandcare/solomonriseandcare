@@ -17,7 +17,8 @@ import { TABLES_BY_NAME } from '../admin/tables.js';
  */
 export const ACTIVITY_AREAS = Object.freeze(
   [
-    { key: 'accounts', label: 'Sign-in and accounts', prefixes: ['auth', 'mfa', 'user'] },
+    // Team (brief §2.6): accounts, sign-in and the field app's Contact us messages.
+    { key: 'accounts', label: 'Team and sign-in', prefixes: ['auth', 'mfa', 'user', 'field_help'] },
     { key: 'website', label: 'Website', prefixes: ['content', 'document'] },
     { key: 'map', label: 'Map', prefixes: ['pin'] },
     // Stories, business profiles and "Numbers we count" are tabs of Projects & check-ins.
@@ -61,6 +62,11 @@ export const ACTION_LABELS = Object.freeze({
   'user.disable': 'Disabled an account',
   'user.enable': 'Enabled an account',
   'user.sign_out_everywhere': 'Signed out all devices',
+  'user.update': 'Changed someone’s name, email or phone',
+  'user.password_change': 'Changed their password',
+  'mfa.change_app': 'Moved their sign-in code app to a new phone',
+  'field_help.reply': 'Replied to a field app help message',
+  'field_help.status': 'Marked a field app help message as answered or new',
 
   // Website
   'content.publish': 'Published website text or an image',
@@ -253,6 +259,7 @@ export const FAMILY_LABELS = Object.freeze({
   auth: 'Signing in',
   mfa: 'Sign-in codes',
   user: 'Team',
+  field_help: 'Field app help',
   content: 'Website content',
   document: 'Documents',
   pin: 'Map pins',
@@ -324,6 +331,9 @@ export const ENTITY_KINDS = Object.freeze({
   checkin_template_rule: { label: 'Check-in in a plan template', table: 'checkin_template_rules' },
   checkin: { label: 'Check-in', table: 'checkins' },
   setting: { label: 'Setting', table: 'settings' },
+  // Team → Field app help (brief §2.6). Its Data → Tables descriptor comes with the
+  // redesign's data model; until a tree has it, the kind has no table.
+  field_help_message: { label: 'Field app help message', table: TABLES_BY_NAME.has('field_help_messages') ? 'field_help_messages' : null },
 });
 
 const KIND_BY_TABLE = new Map(Object.entries(ENTITY_KINDS).filter(([, k]) => k.table).map(([kind, k]) => [k.table, kind]));
@@ -397,7 +407,7 @@ const SETTING_LABELS = Object.freeze({
   business_days: 'Business days',
   inquiry_response_business_days: 'Inquiry response limit, in business days',
   auto_reply_enabled: 'Send an automatic reply to each inquiry',
-  notification_email: 'Notification email',
+  notification_email: 'Team inbox',
   field_photo_max_px: 'Maximum photo size, in pixels',
   field_photo_quality: 'Photo quality',
   field_wifi_only_default: 'Send photos on Wi-Fi only',
@@ -416,6 +426,10 @@ const FIELD_LABELS = Object.freeze({
   recoveryCodes: 'Recovery codes',
   remaining: 'Recovery codes left',
   sessionsEnded: 'Places signed out',
+  replyId: 'Reply',
+  emailLogId: 'Email record',
+  displayName: 'Name',
+  phone: 'Phone',
   existingAccount: 'Already had an account',
   expiresAt: 'Link works until',
   expiredAt: 'Link expired',
@@ -492,7 +506,8 @@ export function fieldLabel(key, { table = null } = {}) {
  * Stored values of a few snapshot keys in plain words. Statuses share one list: the
  * same word means the same thing on every kind of item (db/schema.sql's CHECKs).
  */
-const ROLE_VALUES = Object.freeze({ admin: 'Admin', editor: 'Editor', viewer: 'Viewer', field: 'Field staff' });
+// The Team screen's names (brief §2.6): editors are "Website editor", viewers "View only".
+const ROLE_VALUES = Object.freeze({ admin: 'Admin', editor: 'Website editor', viewer: 'View only', field: 'Field staff' });
 
 const VALUE_LABELS = Object.freeze({
   // db/seed.sql's role labels, as the Team screen shows them.
@@ -563,4 +578,64 @@ export function choiceLabel(table, key, value) {
   const column = table ? TABLES_BY_NAME.get(table)?.columnsByName.get(key) : null;
   if (column?.type !== 'choice') return null;
   return column.options.find(([v]) => v === value)?.[1] ?? null;
+}
+
+// ---------------------------------------------------------------------------------
+// Activity history's chips (brief §2.8): Everything, Website, Projects, Inquiries, Team
+
+/**
+ * The four chips after Everything, each a fixed list of action families (the first
+ * dotted part). Every family belongs to one chip or to EVERYTHING_ONLY_FAMILIES, which
+ * show under Everything only (tests/api/activity.test.js keeps both lists complete).
+ * @type {ReadonlyArray<Readonly<{key: string, label: string, families: readonly string[]}>>}
+ */
+export const ACTIVITY_GROUPS = Object.freeze(
+  [
+    { key: 'website', label: 'Website', families: ['content', 'document'] },
+    {
+      key: 'projects',
+      label: 'Projects',
+      families: ['project', 'project_tag', 'checkin', 'checkin_rule', 'checkin_template', 'checkin_plan', 'business', 'story', 'metric', 'pin', 'report', 'entry', 'media', 'consent'],
+    },
+    { key: 'inquiries', label: 'Inquiries', families: ['crm'] },
+    { key: 'team', label: 'Team', families: ['user', 'mfa', 'field_help'] },
+  ].map((g) => Object.freeze({ ...g, families: Object.freeze(g.families) })),
+);
+
+/** Families shown under Everything only: sign-ins, the university board, Data and Settings. */
+export const EVERYTHING_ONLY_FAMILIES = Object.freeze(['auth', 'board', 'application', 'progress_report', 'data', 'settings']);
+
+/**
+ * Routine sign-ins and sign-outs: most of the log, so Everything leaves them out; More
+ * filters → What happened still finds them (DECISIONS "Activity history: chips").
+ */
+export const ROUTINE_ACTIONS = Object.freeze(['auth.login_success', 'auth.logout']);
+
+/**
+ * Actions the redesign stopped writing whose labels must stay so old rows still read in
+ * words (overnight decision: "keep labels for every action that exists in historic audit
+ * rows"). Every action labelled before the redesign is also kept, whether listed here
+ * or not: tests/api/audit-actions-before-redesign.json is that frozen list, and the
+ * label test fails if any of its names loses its label. List here the actions added
+ * during the redesign and later retired, so the test knows they are retired on purpose.
+ */
+export const HISTORIC_ACTIONS = Object.freeze(new Set([]));
+
+const GROUP_BY_FAMILY = new Map(ACTIVITY_GROUPS.flatMap((g) => g.families.map((f) => [f, g])));
+
+/** The chip an action belongs to, or null (Everything only). */
+export function groupOfAction(action) {
+  return GROUP_BY_FAMILY.get(String(action ?? '').split('.')[0]) ?? null;
+}
+
+/** A chip by key, or null. */
+export function groupByKey(key) {
+  return ACTIVITY_GROUPS.find((g) => g.key === key) ?? null;
+}
+
+/** The labelled actions of a chip (historic ones included), for an index-friendly whereIn. */
+export function actionsInGroup(key) {
+  const group = groupByKey(key);
+  if (!group) return [];
+  return Object.keys(ACTION_LABELS).filter((a) => group.families.includes(a.split('.')[0]));
 }

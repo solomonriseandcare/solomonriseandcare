@@ -1,28 +1,29 @@
-// Admin → Administration → Advanced tools → Activity history (§9.12): the audit log,
-// read-only, newest first, with filters for who, what happened, the item and dates,
-// and one page per entry. It sits in the top bar's Administration section (DECISIONS
-// §60) and its filters are a list toolbar like the CRM's and Projects' (search-free:
-// the most used filters on one row, the item behind "More filters", removable chips).
-// This is phase 9's Activity history, with the additions of the one built on main
-// carried into it (DECISIONS §59, §61).
+// Admin → Activity history (brief §2.8, §9.12): everything staff and the system
+// changed, newest first. Chips Everything / Website / Projects / Inquiries / Team narrow
+// it (Everything leaves out routine sign-ins); More filters holds the who / what /
+// dates / item form (admins). Choosing a row opens what happened beside the list
+// (?entry=…, server-drawn; split-panel.js swaps it in place): a website change as before
+// and after with Undo, the reply that was sent, the entry approved, the invite sent.
+// Each entry keeps its own page (/admin/activity/:id).
 //
-// Admins only (§4 "Activity history: admin"; §21.1 #4 "an editor can't see the audit
-// log"): every route here checks audit.view, after app.js has already turned away
-// field-only accounts and visitors at the /admin gate. There are only GET routes: the
-// log can be added to by the system and nothing else (§15), so a POST, PATCH or DELETE
-// here finds no route.
+// Who sees it: admins everything (audit.view); editors only website changes
+// (activity.website, overnight decision "editors may undo website changes they could
+// publish"): no other chip, no More filters, any other entry is "not found". Viewers
+// and field accounts never.
 //
-// The filters are a plain GET form, so a filtered list works without JavaScript and
-// can be bookmarked or linked to (?entityType=crm_record&entityId=12; the first
-// version's ?itemType=…&itemId=…, ?action=crm.* and ?who=u12 still work). A value that
-// doesn't parse comes back to the form with a message (status 400), never an error page.
-// The query rules live in src/services/activity.js and the words in activity-labels.js.
+// The only write here is Undo (POST /admin/activity/:id/undo), which calls the website
+// editor's undo service (src/services/website-undo.js); the log itself is only ever
+// added to (§15). The filters are a plain GET form, so a filtered list works without
+// JavaScript and can be bookmarked. The query rules live in src/services/activity.js
+// and the words in activity-labels.js.
 
 import { Router } from 'express';
-import { requireCan } from '../../middleware/auth.js';
+import { requireAnyCan } from '../../middleware/auth.js';
 import { HttpError } from '../../middleware/errors.js';
+import { can } from '../../middleware/roles.js';
+import logger from '../../logger.js';
 import { filterChips } from '../../admin/filters.js';
-import { actionLabel, actorText, areaByKey, entityLabel, familyLabel } from '../../services/activity-labels.js';
+import { ACTIVITY_GROUPS, actionLabel, actorText, areaByKey, entityLabel, familyLabel } from '../../services/activity-labels.js';
 import {
   ACTIVITY_PAGE_SIZE,
   COVERAGE,
@@ -34,23 +35,38 @@ import {
   listActivity,
   logOnlyChoices,
   parseActivityFilters,
+  scopeFor,
   staffTimeZone,
   timeFormatters,
   whatChoices,
+  websiteUndo,
   whoChoices,
 } from '../../services/activity.js';
 
 const router = Router();
-const canView = requireCan('audit.view');
+const canView = requireAnyCan('audit.view', 'activity.website');
 
 function render(res, view, locals) {
   return res.renderPage(`admin/activity/${view}`, locals, { layout: 'admin' });
 }
 
-/** Address of the list for a filter (and page). */
-function listHref(filters, page = 1) {
+/** Address of the list for a filter (and page), optionally with an entry's panel open. */
+function listHref(filters, page = 1, { entry } = {}) {
   const qs = activityFilterParams(filters, page);
-  return qs ? `/admin/activity?${qs}` : '/admin/activity';
+  const withEntry = entry ? `${qs ? `${qs}&` : ''}entry=${entry}` : qs;
+  return withEntry ? `/admin/activity?${withEntry}` : '/admin/activity';
+}
+
+const isId = (v) => /^\d{1,15}$/.test(String(v ?? ''));
+
+/** The chips: Everything and the four groups (brief §2.8). */
+function groupChips(filters) {
+  const rest = { ...filters };
+  delete rest.group;
+  return [
+    { key: '', label: 'Everything', href: listHref(rest), current: !filters.group },
+    ...ACTIVITY_GROUPS.map((g) => ({ key: g.key, label: g.label, href: listHref({ ...rest, group: g.key }), current: filters.group === g.key })),
+  ];
 }
 
 /** The chips' words for each filter (DECISIONS §60's list toolbars). */
@@ -82,19 +98,29 @@ function chipsFor(filters, who, fmt) {
 }
 
 router.get('/activity', canView, async (req, res) => {
-  const { filters, values, errors, page } = parseActivityFilters(req.query);
+  const scope = scopeFor(req.user);
+  const parsed = parseActivityFilters(req.query);
+  // Editors: website changes only, whatever the address asks for.
+  const { filters, values, errors, page } = scope === 'website' ? { ...parsed, filters: { group: 'website' }, errors: {} } : parsed;
   const refused = Object.keys(errors).length > 0;
   const timeZone = await staffTimeZone();
   const fmt = timeFormatters(timeZone);
-  const [who, logOnly] = await Promise.all([whoChoices(), logOnlyChoices()]);
+  const [who, logOnly] = scope === 'all' ? await Promise.all([whoChoices(), logOnlyChoices()]) : [{ people: [], others: [] }, { actions: [], types: [] }];
   // A refused filter shows no list: rows for "part of what you asked" would read as
   // the answer to all of it.
-  const list = refused ? null : await listActivity(filters, { page, timeZone });
-  const summary = describeActivityFilter(filters, who, fmt);
+  const list = refused ? null : await listActivity(filters, { page, timeZone, user: req.user });
+  const summaryFilters = { ...filters };
+  delete summaryFilters.group;
+  const summary = describeActivityFilter(summaryFilters, who, fmt);
   const { chips, clearHref } = chipsFor(filters, who, fmt);
+  const entryId = isId(req.query.entry) ? Number(req.query.entry) : null;
+  const entry = entryId ? await getActivityEntry(entryId, { timeZone, user: req.user }) : null;
   if (refused) res.status(400);
   return render(res, 'index', {
     title: 'Activity history',
+    scope,
+    groups: scope === 'all' ? groupChips(filters) : [],
+    group: filters.group ?? null,
     values,
     errors,
     who,
@@ -103,27 +129,74 @@ router.get('/activity', canView, async (req, res) => {
     coverage: COVERAGE,
     timeZone,
     summary,
-    chips,
+    chips: chips.filter((c) => !/^group/.test(c.key ?? '')),
     clearHref,
-    // "More filters" holds the item; it opens while either part is set or refused.
-    moreFiltersOn: ['entityType', 'entityId'].filter((k) => values[k] !== '' || errors[k]).length,
+    // "More filters" opens while any of its filters is on or refused.
+    moreFiltersOn: ['who', 'what', 'from', 'to', 'entityType', 'entityId'].filter((k) => values[k] !== '' || errors[k]).length,
     anyFilter: summary.length > 0 || refused,
     pageSize: ACTIVITY_PAGE_SIZE,
+    entry,
+    entryMissing: entryId !== null && !entry,
+    canUndo: can(req.user, 'website.publish'),
     list: list && {
       total: list.total,
       page: list.page,
       pageCount: list.pageCount,
       prevHref: list.page > 1 ? listHref(filters, list.page - 1) : null,
       nextHref: list.page < list.pageCount ? listHref(filters, list.page + 1) : null,
-      rows: list.rows.map((r) => ({ ...r, href: `/admin/activity/${r.id}`, whenText: fmt.short(r.at) })),
+      rows: list.rows.map((r) => ({
+        ...r,
+        href: `/admin/activity/${r.id}`,
+        panelHref: `${listHref(filters, list.page, { entry: r.id })}#entry`,
+        whenText: fmt.short(r.at),
+        selected: entry?.id === r.id,
+      })),
     },
   });
 });
 
-router.get('/activity/:id', canView, async (req, res) => {
-  const entry = await getActivityEntry(req.params.id);
+/** The entry's panel alone, for split-panel.js (no layout, never cached). */
+router.get('/activity/:id/panel', canView, async (req, res, next) => {
+  if (!isId(req.params.id)) return next();
+  const entry = await getActivityEntry(req.params.id, { user: req.user });
   if (!entry) throw new HttpError(404, 'not_found', 'That activity entry was not found.');
-  return render(res, 'show', { title: `Activity entry ${entry.id}`, entry });
+  res.set('Cache-Control', 'private, no-store');
+  return res.render('admin/activity/_entry-panel', { entry, canUndo: can(req.user, 'website.publish'), returnTo: `/admin/activity?entry=${entry.id}` });
+});
+
+router.get('/activity/:id', canView, async (req, res) => {
+  const entry = await getActivityEntry(req.params.id, { user: req.user });
+  if (!entry) throw new HttpError(404, 'not_found', 'That activity entry was not found.');
+  return render(res, 'show', { title: `Activity entry ${entry.id}`, entry, canUndo: can(req.user, 'website.publish') });
+});
+
+/**
+ * Undo a website change (brief §2.8), through the website editor's undo service. Only
+ * people who may publish the website; anything the service refuses comes back as a
+ * plain message on the entry.
+ */
+router.post('/activity/:id/undo', canView, async (req, res, next) => {
+  if (!isId(req.params.id)) return next();
+  const entry = await getActivityEntry(req.params.id, { user: req.user });
+  if (!entry) throw new HttpError(404, 'not_found', 'That activity entry was not found.');
+  const back = `/admin/activity?entry=${entry.id}#entry`;
+  if (!can(req.user, 'website.publish')) throw new HttpError(403, 'forbidden', 'Only people who can publish the website can undo a change.');
+  const mod = await websiteUndo();
+  if (!entry.undo?.possible || !mod?.undoWebsiteChange) {
+    req.session.flash = { type: 'error', message: entry.undo?.reason ?? 'This change can’t be undone here. Change it back in Website.' };
+    return res.redirect(303, back);
+  }
+  try {
+    const out = await mod.undoWebsiteChange(entry.id, { req, user: req.user });
+    req.session.flash = { type: 'success', message: out?.message ?? 'Undone: the earlier version is live again.' };
+  } catch (err) {
+    if (!(err instanceof HttpError) || err.status >= 500) {
+      logger.error({ err, auditId: entry.id }, 'undo failed');
+      throw err;
+    }
+    req.session.flash = { type: 'error', message: err.message };
+  }
+  return res.redirect(303, back);
 });
 
 export default router;

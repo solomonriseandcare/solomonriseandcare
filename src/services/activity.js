@@ -29,9 +29,16 @@ import { z } from 'zod';
 import config from '../config.js';
 import db from '../db.js';
 import { TABLES_BY_NAME } from '../admin/tables.js';
+import { can } from '../middleware/roles.js';
+import logger from '../logger.js';
 import { startOfDayIn } from './holidays.js';
 import { getSetting } from './settings.js';
+import { entryDetail } from './activity-detail.js';
 import {
+  ACTIVITY_GROUPS,
+  ROUTINE_ACTIONS,
+  actionsInGroup,
+  groupOfAction,
   ACTIVITY_AREAS,
   ENTITY_KINDS,
   actionLabel,
@@ -62,7 +69,9 @@ export const ACTIVITY_PAGE_SIZE = 50;
 export const COVERAGE = Object.freeze({
   recorded: Object.freeze([
     'Signing in, sign-in codes and recovery codes',
-    'Team changes: invites, roles, disabling accounts, signing out devices',
+    'Team changes: invites, roles, disabling accounts, signing out devices, names, emails and phones',
+    'Password changes and moving the sign-in code app',
+    'Field app help replies, and whether a message is answered',
     'Publishing, approving and sending back website text, images, lists, documents, photos and files',
     'Map pins, stories, business profiles and the numbers we count',
     'Projects, check-in plans, templates, skipped check-ins and project tags',
@@ -79,6 +88,8 @@ export const COVERAGE = Object.freeze({
     { what: 'New inquiries sent from the website', where: 'People → CRM records' },
     { what: 'Field entries as they arrive from phones (decisions on them are recorded)', where: 'Projects → Field entries' },
     { what: 'Emails the system sends', where: 'Administration → Advanced tools → Data → Emails sent (kept 180 days)' },
+    { what: 'Field app help messages as they arrive (replies to them are recorded)', where: 'Team → Field app help' },
+    { what: 'Each person’s own notification and display choices', where: 'Settings' },
     { what: 'Someone opening or reading a page', where: 'Not recorded anywhere' },
   ]),
 });
@@ -159,6 +170,8 @@ const DAY_MESSAGE = 'Choose a day that exists, written year-month-day, for examp
 // One schema per field, so a field that parses is still applied (and named in the
 // summary) when another one is refused.
 const FIELD_SCHEMAS = {
+  // A chip: website, projects, inquiries or team (brief §2.8). None = Everything.
+  group: optional(z.enum(ACTIVITY_GROUPS.map((g) => g.key), 'Choose what to show from the list.')),
   // A staff account's number, or the stored label of someone who is not one.
   who: optional(z.string().max(120, WHO_MESSAGE)),
   // One action, a whole area as "area:<key>", or every action of one family as
@@ -183,7 +196,7 @@ const filterSchema = z.object(FIELD_SCHEMAS).superRefine((f, ctx) => {
 });
 
 /** Every key the list reads from its address, in the order links write them. */
-export const FILTER_KEYS = Object.freeze(['who', 'what', 'entityType', 'entityId', 'from', 'to']);
+export const FILTER_KEYS = Object.freeze(['group', 'who', 'what', 'entityType', 'entityId', 'from', 'to']);
 
 const pageSchema = z.coerce.number().int().min(1).max(1_000_000).catch(1);
 
@@ -272,6 +285,10 @@ function whoTarget(who) {
  * @param {string} timeZone
  */
 export function applyActivityFilter(qb, f, timeZone) {
+  if (f.group !== undefined) qb.whereIn('a.action', actionsInGroup(f.group));
+  // Everything leaves routine sign-ins and sign-outs out (they were most of the list);
+  // asking for them under What happened, or for one item, still finds them.
+  if (f.group === undefined && f.what === undefined && f.entityType === undefined) qb.whereNotIn('a.action', ROUTINE_ACTIONS);
   if (f.who !== undefined) {
     const w = whoTarget(f.who);
     if (w.userId !== undefined) qb.where('a.actor_user_id', w.userId);
@@ -467,15 +484,37 @@ function actorOf(r) {
  * @param {ReturnType<typeof parseActivityFilters>['filters']} filters
  * @param {{page?: number, timeZone?: string, pageSize?: number}} [opts]
  */
-export async function listActivity(filters, { page = 1, timeZone, pageSize = ACTIVITY_PAGE_SIZE } = {}) {
+export async function listActivity(filters, { page = 1, timeZone, pageSize = ACTIVITY_PAGE_SIZE, user } = {}) {
   const tz = timeZone ?? (await staffTimeZone());
-  const base = applyActivityFilter(db('audit_log as a'), filters, tz);
+  // Editors see website changes only (activity.website); everything else is admins'.
+  const scope = user === undefined ? 'all' : scopeFor(user);
+  if (!scope) return { total: 0, page: 1, pageCount: 1, rows: [] };
+  const f = scope === 'website' ? { group: 'website' } : filters;
+  const base = applyActivityFilter(db('audit_log as a'), f, tz);
   const { n } = await base.clone().count({ n: '*' }).first();
   const total = Number(n);
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const current = Math.min(Math.max(1, Number(page) || 1), pageCount);
   const rows = await listRows(base, pageSize, (current - 1) * pageSize);
   return { total, page: current, pageCount, rows };
+}
+
+/**
+ * How much of the Activity history someone sees: 'all' (audit.view, admins), 'website'
+ * (activity.website, editors: website changes only, with Undo) or null (nothing).
+ * @returns {'all'|'website'|null}
+ */
+export function scopeFor(user) {
+  if (can(user, 'audit.view')) return 'all';
+  if (can(user, 'activity.website')) return 'website';
+  return null;
+}
+
+/** "John Kiko" → "JK"; "System" → "S". */
+export function initialsOf(text) {
+  const words = String(text ?? '').replace(/[^\p{L}\p{N}\s@.]/gu, ' ').split(/[\s@.]+/).filter(Boolean);
+  if (!words.length) return '?';
+  return (words.length === 1 ? words[0].slice(0, 2) : `${words[0][0]}${words.at(-1)[0]}`).toUpperCase();
 }
 
 /** One page of list rows, newest first, in plain words (never before, after or ip_hash). */
@@ -503,10 +542,14 @@ async function listRows(qb, limit, offset) {
     );
   return rows.map((r) => {
     const what = actionLabel(r.action);
+    const actor = actorOf(r);
+    const group = groupOfAction(r.action);
     return {
       id: r.id,
       at: r.at,
-      actor: actorOf(r),
+      actor,
+      initials: actor.userId ? initialsOf(actor.text) : actor.text.slice(0, 1).toUpperCase() || '?',
+      groupLabel: group?.label ?? what.area?.label ?? null,
       action: r.action,
       what: what.label,
       known: what.known,
@@ -532,7 +575,8 @@ export function directItemHref(type, id) {
   const kind = type ? kindForType(type) : null;
   const screen = kind ? SCREENS[kind] : null;
   if (!screen || screen.needs) return null;
-  if (screen.noRow || kind === 'user' || kind === 'project_tag') return screen.href();
+  if (kind === 'setting') return screen.href(id);
+  if (screen.noRow || kind === 'project_tag') return screen.href();
   if (id == null || !(/^\d{1,15}$/.test(String(id)) || UUID.test(String(id)))) return null;
   return screen.href(encodeURIComponent(String(id).toLowerCase()));
 }
@@ -587,8 +631,9 @@ const ENTRY_COLUMNS = ['id', 'at', 'actor_user_id', 'actor_label', 'action', 'en
  * only).
  */
 const SCREENS = {
-  user: { href: () => '/admin/team', label: 'Administration → Team' },
-  application: { href: (id) => `/admin/board/applications/${id}`, label: 'University board → Applications' },
+  user: { href: (id) => (id ? `/admin/team?person=${id}#person` : '/admin/team'), label: 'Team → People' },
+  application: { href: (id) => `/admin/board?app=${id}#application`, label: 'University board → Applications' },
+  field_help_message: { href: (id) => `/admin/team/help?message=${id}#message`, label: 'Team → Field app help' },
   project: { href: (id) => `/admin/projects/${id}`, label: 'Projects → All projects' },
   media: { href: (id) => `/admin/media/${id}`, label: 'Website → Photos & files' },
   map_pin: { href: (id) => `/admin/map?from=projects&pin=${encodeURIComponent(id)}`, label: 'Projects → Map & featured projects' },
@@ -616,7 +661,9 @@ const SCREENS = {
     href: (id, row) => `/admin/projects/${row.project_id}/plan`,
     label: 'Projects → the project’s Check-in plan',
   },
-  setting: { href: () => '/admin/settings', label: 'Administration → Settings', noRow: true },
+  // Only the team inbox is on a screen (Settings → Organization); the other settings are
+  // fixed (brief §2.11) and changed only in Data → Tables → Settings.
+  setting: { href: (id) => (id === 'notification_email' ? '/admin/settings/organization' : null), label: 'Settings → Organization', noRow: true },
 };
 
 /** The columns that name a row of this kind, where the Data screen's own choice reads badly. */
@@ -668,7 +715,10 @@ export async function describeItem(type, id) {
     historyHref: `/admin/activity?${activityFilterParams({ entityType: kind ?? type, ...(id != null ? { entityId: id } : {}) })}`,
   };
   if (id) out.title = namedItem(type, String(id));
-  if (screen?.noRow) out.href = screen.href(id);
+  if (screen?.noRow) {
+    out.href = screen.href(id);
+    if (!out.href) out.screenLabel = 'Data → Tables → Settings';
+  }
   if (id == null || !table) return out;
   if (table.actions.view === true) out.dataHref = `/admin/data/${table.name}/${encodeURIComponent(id)}`;
   // A setting is named from the list above, and Settings is one screen for them all.
@@ -833,25 +883,34 @@ async function peopleIn(entry) {
  * @param {number|string} id
  * @param {{timeZone?: string}} [opts]
  */
-export async function getActivityEntry(id, { timeZone } = {}) {
+export async function getActivityEntry(id, { timeZone, user } = {}) {
   if (!/^\d{1,15}$/.test(String(id))) return null;
+  const scope = user === undefined ? 'all' : scopeFor(user);
+  if (!scope) return null;
   const row = await db('audit_log as a')
     .leftJoin('users as u', 'u.id', 'a.actor_user_id')
     .where('a.id', Number(id))
     .first([...ENTRY_COLUMNS.map((c) => `a.${c}`), 'u.display_name as actor_name', 'u.email as actor_email', 'u.status as actor_status']);
   if (!row) return null;
+  // Editors: website changes only; anything else is "not found" to them.
+  if (scope === 'website' && groupOfAction(row.action)?.key !== 'website') return null;
   const tz = timeZone ?? (await staffTimeZone());
   const fmt = timeFormatters(tz);
   const what = actionLabel(row.action);
   const actor = actorOf(row);
+  const [detail, undo] = await Promise.all([entryDetail(row).catch((err) => (logger.warn({ err, auditId: row.id }, 'activity detail not read'), null)), undoStateFor(row, user)]);
   return {
+    scope,
+    group: groupOfAction(row.action),
+    detail,
+    undo,
     id: row.id,
     at: row.at,
     whenText: fmt.instant(row.at),
     timeZone: tz,
     actor: {
       ...actor,
-      href: actor.userId ? '/admin/team' : null,
+      href: actor.userId && scope === 'all' ? `/admin/team?person=${actor.userId}#person` : null,
       historyHref: `/admin/activity?${activityFilterParams({ who: actor.userId ? String(actor.userId) : row.actor_label })}`,
     },
     action: row.action,
@@ -863,4 +922,50 @@ export async function getActivityEntry(id, { timeZone } = {}) {
     requestId: row.request_id,
     changes: changeRows(row, fmt, await peopleIn(row)),
   };
+}
+
+// ---------------------------------------------------------------------------------
+// Undo (brief §2.8: a website change "with Undo")
+
+/**
+ * The website editor's undo service (src/services/website-undo.js, MASTER_PLAN §3.18),
+ * loaded when it is there: until the Website editor lands in a tree, Activity says Undo
+ * is not available yet and every other part of the page works.
+ */
+let undoModule;
+export async function websiteUndo() {
+  if (undoModule !== undefined) return undoModule;
+  try {
+    undoModule = await import('./website-undo.js');
+  } catch (err) {
+    if (err?.code !== 'ERR_MODULE_NOT_FOUND') logger.warn({ err }, 'website undo service not loaded');
+    undoModule = null;
+  }
+  return undoModule;
+}
+
+/** For tests: pretend the undo service is (or is not) there. */
+export function setWebsiteUndoForTests(mod) {
+  undoModule = mod === undefined ? undefined : mod;
+}
+
+/**
+ * Whether this entry offers Undo to this person, and if not, why (in plain words). Only
+ * website changes are ever undoable, and only by people who may publish the website.
+ * @returns {Promise<{possible: boolean, reason: string|null}|null>} null: not a website change
+ */
+export async function undoStateFor(row, user) {
+  if (groupOfAction(row.action)?.key !== 'website') return null;
+  const mod = await websiteUndo();
+  if (!mod?.undoInfo) return { possible: false, reason: 'Undo comes with the new Website editor. Until then, change it back in Website.' };
+  let info;
+  try {
+    info = await mod.undoInfo(row);
+  } catch (err) {
+    logger.warn({ err, auditId: row.id }, 'undo state not read');
+    return { possible: false, reason: 'Undo is not available for this change right now. Change it back in Website.' };
+  }
+  if (!info?.undoable) return { possible: false, reason: info?.reason ?? 'This change can’t be undone here. Change it back in Website.' };
+  if (user !== undefined && !can(user, 'website.publish')) return { possible: false, reason: 'Only people who can publish the website can undo.' };
+  return { possible: true, reason: null };
 }

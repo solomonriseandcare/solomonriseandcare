@@ -1,0 +1,51 @@
+<%#
+  One activity entry in the panel beside the list (brief §2.8, prototype #actDetail):
+  what happened (_detail.ejs, with Undo for website changes), who and when, the item,
+  and for admins the full Before / After under "All details". Rendered inside the list
+  page and alone by GET /admin/activity/:id/panel (split-panel.js).
+  Locals: entry (services/activity.js getActivityEntry), canUndo, returnTo.
+%><%
+  const e = entry;
+  const item = e.item;
+%>
+<h2 id="entry-title" class="act-panel__title"><%= e.what %></h2>
+<p class="muted"><%= e.actor.text %> · <%= e.whenText %></p>
+<%- include('_detail', { entry: e, canUndo }) %>
+<dl class="details-list act-panel__facts">
+  <dt>Who</dt>
+  <dd><% if (e.actor.href) { %><a href="<%= e.actor.href %>"><%= e.actor.text %></a><% } else { %><%= e.actor.text %><% } %><% if (e.actor.note) { %> <span class="muted">(<%= e.actor.note %>)</span><% } %></dd>
+  <dt>When</dt>
+  <dd><%= e.whenText %></dd>
+  <% if (item) { %>
+  <dt>Item</dt>
+  <dd><% const name = `${item.kind}${item.title ? `: ${item.title}` : ''}`; %><% if (item.href && e.scope === 'all') { %><a href="<%= item.href %>"><%= name %></a><% } else { %><%= name %><% } %><% if (item.gone) { %> <span class="muted">(no longer exists)</span><% } %></dd>
+  <% } %>
+  <% if (e.reason) { %><dt>Reason</dt><dd><%= e.reason %></dd><% } %>
+</dl>
+<% if (e.scope === 'all') { %>
+<ul class="action-list">
+  <li><a href="<%= e.actor.historyHref %>">Everything recorded for <%= e.actor.userId ? 'this person' : e.actor.text %></a></li>
+  <% if (item) { %><li><a href="<%= item.historyHref %>">Everything recorded for this item</a></li><% } %>
+</ul>
+<% if (e.changes.length) { %>
+<details class="act-all">
+  <summary>All details</summary>
+  <div class="table-wrap">
+    <table class="table">
+      <caption class="visually-hidden">Each detail before and after this change</caption>
+      <thead><tr><th scope="col">Detail</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
+      <tbody>
+        <% for (const c of e.changes) { %>
+        <tr>
+          <th scope="row"><%= c.label %><% if (c.changed) { %> <span class="badge">Changed</span><% } %></th>
+          <td><%- include('_value', { v: c.before }) %></td>
+          <td><%- include('_value', { v: c.after }) %></td>
+        </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+</details>
+<% } %>
+<% } %>
+<p><a href="/admin/activity/<%= e.id %>">Open this entry on its own page</a></p>
