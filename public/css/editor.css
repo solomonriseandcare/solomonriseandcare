@@ -534,7 +534,7 @@ html.cms-editing .page-hero__intro:empty::before {
   max-width: none;
   padding-top: 1rem;
 }
-.web-header {
+.admin-main:has(.web-editor) > .page-header {
   margin: 0 0 0.75rem;
 }
 .web-editor {

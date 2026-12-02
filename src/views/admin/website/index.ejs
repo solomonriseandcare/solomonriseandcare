@@ -13,9 +13,7 @@
   Locals: groups [{id, label, views}], current (view), editorData (for the script),
   projects, errors, values (Projects on the website), canEdit, canPublish, plural.
 %>
-<header class="page-header web-header">
-  <h1 class="page-header__title">Website</h1>
-</header>
+<%- include('../../partials/admin/page-header', { title: 'Website', tabs: false, help: 'publishing-an-update' }) %>
 
 <div class="web-editor" data-site-editor data-view="<%= current.id %>" data-view-kind="<%= current.kind %>">
   <details class="web-pages" data-web-pages open>

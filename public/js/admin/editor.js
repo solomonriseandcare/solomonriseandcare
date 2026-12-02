@@ -1643,6 +1643,12 @@ class WebsiteEditor {
 
   async count() {
     if (!this.pill) return;
+    // Only people who may publish can ask for the summary (the API answers 403, which
+    // the browser would log as an error on every page a viewer opens).
+    if (!DATA.canPublish) {
+      this.pill.hidden = true;
+      return;
+    }
     try {
       const summary = await adminFetch(`${API}/publish`, { method: 'POST', body: { ...this.target(), dryRun: true } });
       this.changes = summary.count;
