@@ -63,11 +63,11 @@ async function makeProject({ focusKey = 'water', status = 'active', isExample = 
   return { id: p.id, slug };
 }
 
-async function makeMetric({ isPublic = true, aggregation = 'sum', period = 'all_time', unit = 'stations', label } = {}) {
+async function makeMetric({ isPublic = true, aggregation = 'sum', period = 'all_time', unit = 'stations', label, isExample = false } = {}) {
   seq += 1;
   const key = `progress_metric_${seq}`;
   const [m] = await db('metric_definitions')
-    .insert({ key, unit, value_type: 'integer', aggregation, period, is_public: isPublic, approved_at: isPublic ? db.fn.now() : null })
+    .insert({ key, unit, value_type: 'integer', aggregation, period, is_public: isPublic, approved_at: isPublic ? db.fn.now() : null, is_example: isExample })
     .returning('id');
   const [v] = await db('metric_definition_versions')
     .insert({ metric_definition_id: m.id, version_no: 1, label: label ?? `Wash stations ${seq}`, definition_text: `What ${key} means.`, dedupe_rule_text: null })
@@ -247,6 +247,27 @@ describe('a project working toward a goal', () => {
       ({ card, impact, page } = await places(project));
       assert.equal(text(card.querySelector('.progress__label')), '2 of 10 latrines built', 'as if the sample entry did not exist');
       for (const scope of [card, impact, page]) assert.equal(scope.querySelector('[data-cms-key="global.example_badge"]'), null);
+    } finally {
+      await setShowExamples(true);
+    }
+  });
+  test('a goal on an example indicator is hidden with the rest of the example data', async () => {
+    const project = await makeProject({ startDate: '2025-02-01' });
+    const metric = await makeMetric({ label: 'Sample people reached', isExample: true });
+    await setGoal(project.id, metric.id, 50);
+    await entry({ projectId: project.id, status: 'approved', values: { [metric.id]: 7 } });
+    await setShowExamples(true);
+    let { card } = await places(project);
+    assert.equal(text(card.querySelector('.progress__label')), '7 of 50 sample people reached');
+    assert.ok(card.querySelector('[data-cms-key="global.example_badge"]'), 'badged while examples are shown');
+    await setShowExamples(false);
+    try {
+      for (const [where, scope] of Object.entries(await places(project))) {
+        assert.equal(text(scope.querySelector('.progress__label')), 'Ongoing since 2025', where);
+        assert.equal(scope.querySelector('progress'), null, `${where}: no bar`);
+        assert.equal(scope.querySelector('[data-cms-key="global.example_badge"]'), null, `${where}: no Example badge while examples are off`);
+        assert.ok(!scope.text.includes('sample people reached'), `${where}: the example indicator is not named`);
+      }
     } finally {
       await setShowExamples(true);
     }

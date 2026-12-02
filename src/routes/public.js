@@ -399,6 +399,8 @@ async function loadProjects({ pillarId, slug } = {}) {
       'gp.goal_date',
       'gp.goal_value_type',
       'gp.goal_unit',
+      // Whether example data is shown (the setting), for a goal on an example indicator.
+      db.raw('srca_show_example_data() as show_examples'),
       'cm.id as cover_id',
       'cm.width as cover_width',
       'cm.height as cover_height',
@@ -460,7 +462,11 @@ function inSentence(label) {
  */
 export function publicProgress(r) {
   const target = Number(r.goal_target);
-  if (r.public_goal_shown && Number.isFinite(target) && target > 0) {
+  // While example data is hidden, the view's example flag can only mean the goal counts
+  // an example indicator (example entries are already left out of the total, example
+  // projects out of the list): such a goal is hidden like every other example number.
+  const goalHidden = r.show_examples === false && Boolean(r.public_goal_is_example);
+  if (r.public_goal_shown && !goalHidden && Number.isFinite(target) && target > 0) {
     const total = Number(r.public_goal_total ?? 0);
     // The unit is passed only for its percent sign ("85% of 90% school attendance");
     // any other unit is left to {what}, the indicator's own name.
@@ -488,6 +494,7 @@ function toProject(r) {
     : r.latest_id
       ? { id: r.latest_id, width: r.latest_width, height: r.latest_height, alt: r.latest_alt, isExample: r.latest_is_example }
       : null;
+  const progress = publicProgress(r);
   return {
     id: r.id,
     slug: r.slug,
@@ -504,11 +511,11 @@ function toProject(r) {
     summary: r.summary ?? null,
     excerpt: excerpt(r.summary),
     goals: r.goals ?? null,
-    progress: publicProgress(r),
+    progress,
     lastUpdateText: fmtDate(r.last_approved_visit_date),
     // A real project whose goal total or last update rests on sample entries carries
     // the "Example" badge too (§2.3); an example project has it already.
-    dataIsExample: !r.is_example && Boolean((r.public_goal_shown && r.public_goal_is_example) || r.public_last_update_is_example),
+    dataIsExample: !r.is_example && Boolean((progress.kind === 'goal' && r.public_goal_is_example) || r.public_last_update_is_example),
     photo: photoView(cover),
     featured: Boolean(r.featured),
     businessSlug: r.business_slug ?? null,
