@@ -339,3 +339,15 @@ describe('per-email limiters send no RateLimit headers (F6)', () => {
     assert.doesNotMatch(policies, /q=3; w=3600/, 'the per-email limit (3 an hour) is not');
   });
 });
+
+// Not an auth finding: found while checking that sign-in still lands field workers in
+// their app. The bare /field redirect added in the same hardening pass also matched
+// "/field/" (Express routing is not strict) and redirected it to itself.
+describe('the field app address', () => {
+  test('/field goes to /field/ (keeping the query), and /field/ is the app itself', async () => {
+    await request.get('/field').expect(301).expect('Location', '/field/');
+    await request.get('/field?next=1').expect(301).expect('Location', '/field/?next=1');
+    const app = await request.get('/field/').expect(200);
+    assert.match(app.headers['content-type'], /text\/html/);
+  });
+});

@@ -436,7 +436,10 @@ export async function createApp() {
   // The field app's address without its slash. express.static's own folder redirect is
   // off (below): it answered every folder (/css, /js) with a framework-made
   // "Redirecting" page, which told a scanner which folders exist; those are 404s now.
-  app.get('/field', (req, res) => {
+  app.get('/field', (req, res, next) => {
+    // Routing is not strict, so this route also matches "/field/", which must fall
+    // through to the app's index.html (redirecting it to itself looped for ever).
+    if (req.path !== '/field') return next();
     const q = req.originalUrl.indexOf('?');
     res.status(301).set('Location', `/field/${q === -1 ? '' : req.originalUrl.slice(q)}`).end();
   });
