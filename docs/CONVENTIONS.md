@@ -562,8 +562,8 @@ view of check-ins would read (the project page no longer lists them, DECISIONS ย
 (`src/services/metrics.js`) formats numbers. Partials: `figure` (label, number and "As of"; "How we count this" left the public pages, DECISIONS ยง49;
 and for signed-in staff the "Where does this number come from?" link, from
 `res.locals.showSources`), `project-card`, `progress`, `story`, `business-figures`,
-`photos`. Shared figure words are CMS keys `impact.results.{as_of, how_we_count,
-based_on, based_on_one, definition_label, counting_rule_label, source_link}`. Photos
+`photos`. Shared figure words are CMS keys `impact.results.{as_of, source_link}` (the
+"How we count this" words were removed with their blocks, LC-1). Photos
 only through `v_media_public_usable` / `v_project_latest_photo`; stories only through
 `stories.listPublicStories()`. "Help with this project" links to
 `/contact?project=<project slug>` (P4's inquiry form preselects it).

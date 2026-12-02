@@ -154,7 +154,7 @@ describe('every phase 4 page renders from the CMS and data only (§6.3, §8.1)',
     const facts = m.querySelector('.about-facts');
     assert.ok(byKey(facts, 'contact.details.body'), 'the contact details are in Organization details');
     assert.ok(facts.querySelector('a[href="mailto:contact@solomonriseandcare.org"]'), 'with the email');
-    assert.equal(byKey(m, 'about.facts.location'), null, 'the contact details replace "Based in"');
+    assert.doesNotMatch(m.text, /Based in/, 'the contact details replace "Based in" (its blocks are gone, LC-1)');
     // The page's outline with nothing listed yet: one h1, an h2 per section, What we do
     // and Our values as h3 under Our mission, and each founder's name as an h3 under Our
     // founders. Board and leadership and Current partners are left out while empty

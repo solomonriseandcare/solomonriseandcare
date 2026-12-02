@@ -106,18 +106,6 @@ export const blocks = [
   text('universities.funded.due', FUNDED, 'When a milestone is due', 'Due {month}', { maxLength: 40, help: '{month} is replaced by the month the milestone is due.' }),
   text('universities.funded.see_project', FUNDED, 'Link from a funded team to its project page', 'See project', { maxLength: 40 }),
 
-  // --- University partnership form (the shared inquiry form, type university) -----------
-  heading({ key: 'universities.form.heading', page: PAGE, section: 'Partnership form', text: 'Partner with SRCA as a university' }),
-  {
-    key: 'universities.form.intro',
-    page: PAGE,
-    section: 'Partnership form',
-    label: 'Sentence above the partnership form',
-    type: 'text',
-    default: 'Interested in a wider partnership between your university and SRCA? Tell us about your program and what you have in mind.',
-    maxLength: 300,
-  },
-
   // --- Application form (§9.10 "Public application form") ----------------------------------
   text('universities.apply.meta.description', APPLY, 'Short description of the application pages in search results', 'Apply to work on an open problem with Solomon Rise & Care Association (SRCA) as a university student team.', {
     maxLength: 160,
