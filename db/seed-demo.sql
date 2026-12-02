@@ -4525,3 +4525,129 @@ commit;
 -- =============================================================================
 -- END phase 8
 -- =============================================================================
+
+-- =============================================================================
+-- BEGIN phase 9: Our impact's three headline figures (final sweep R-7, 2026-12-02)
+-- =============================================================================
+-- Home and Our impact lead with three numbers (src/routes/public.js KEY_FIGURES):
+-- people served by education projects, wash stations built and local employees. Each
+-- is an approved public result, so on the demo data, where SRCA's own numbers are
+-- drafts, all three used to read 0. Here the demo database puts those three numbers on
+-- the website, and adds the example entries behind the two that had none, so the
+-- headline shows how it works. This supersedes phase 3's "people served stays off the
+-- public site" for the demo only.
+--   * An approved number must say what it means in words that are not a "Needs SRCA
+--     definition" placeholder (services/metrics.js notPublicReady), so each gets a
+--     version of example text, which says it is example text. scripts/load-srca-projects.mjs
+--     treats that text like the placeholder: on the real site it writes SRCA's own words
+--     over it and turns example data off.
+--   * Every value behind the figures comes from an example entry (is_example), so the
+--     figures carry the "Example" badge and disappear with the rest of the example data.
+--   * Employees already has its values: the two example businesses' latest headcounts.
+--   * No entry here ticks a check-in (field_report_checkins), so the check-ins the
+--     offline end-to-end test needs stay due.
+-- Fixed uuids (e9…) make the section safe to run twice.
+begin;
+
+-- Wash stations built: SRCA's number (scripts/srca-projects/data.js), not in seed.sql.
+-- The same key, settings and label the loader would create, so it finds this one.
+insert into metric_definitions
+  (key, unit, value_type, aggregation, period, pillar_id, is_public, public_order, approved_at, is_example)
+select 'wash_stations_built', 'stations', 'integer', 'sum', 'all_time', pl.id, false, 2, null, false
+from pillars pl
+where pl.key = 'basic_needs'
+on conflict (key) do nothing;
+
+insert into metric_definition_versions
+  (metric_definition_id, version_no, label, definition_text, dedupe_rule_text, change_note)
+select md.id, 1, 'Wash stations built',
+       'Needs SRCA definition: what counts as a finished wash station.',
+       'Needs SRCA definition: how we avoid counting the same station twice.',
+       'First version, added at setup'
+from metric_definitions md
+where md.key = 'wash_stations_built'
+  and not exists (select 1 from metric_definition_versions x where x.metric_definition_id = md.id);
+
+-- Example text for the three numbers, published, while they still hold the setup
+-- placeholder (so a database where SRCA's words are in is left alone).
+insert into metric_definition_versions
+  (metric_definition_id, version_no, label, definition_text, dedupe_rule_text, change_note)
+select md.id, coalesce((select max(x.version_no) from metric_definition_versions x where x.metric_definition_id = md.id), 0) + 1,
+       live.label, v.definition_text, v.dedupe_rule_text, 'Example text for the demonstration (seed-demo.sql)'
+from (values
+  ('people_served',
+     'Example text for the demonstration, not SRCA''s own definition: the people a project serves, such as the children in school through an education project.',
+     'Example text for the demonstration: each approved entry is counted once.'),
+  ('wash_stations_built',
+     'Example text for the demonstration, not SRCA''s own definition: water, sanitation and hygiene stations finished at a family''s home or a school.',
+     'Example text for the demonstration: each station is counted once, when it is finished.'),
+  ('employees',
+     'Example text for the demonstration, not SRCA''s own definition: the people each business employs, from its latest business numbers.',
+     'Example text for the demonstration: each business''s latest headcount is counted once.')
+) as v (key, definition_text, dedupe_rule_text)
+join metric_definitions md on md.key = v.key
+join metric_definition_versions live on live.id = coalesce(md.published_version_id,
+       (select x.id from metric_definition_versions x where x.metric_definition_id = md.id and x.version_no = 1))
+where live.definition_text ~* '^\s*needs srca definition';
+
+update metric_definitions md
+set published_version_id = mv.id,
+    draft_version_id     = mv.id,
+    published_at         = now()
+from metric_definition_versions mv
+where mv.metric_definition_id = md.id
+  and mv.change_note = 'Example text for the demonstration (seed-demo.sql)'
+  and md.key in ('people_served', 'wash_stations_built', 'employees')
+  and md.published_version_id is distinct from mv.id;
+
+-- On the website, in the loader's order (people served, wash stations, employees).
+-- approved_by stays null: no person approved these (as for the seeded example metric).
+update metric_definitions md
+set is_public    = true,
+    public_order = case when md.public_order = 0 then v.public_order else md.public_order end,
+    approved_at  = coalesce(md.approved_at, now())
+from (values ('people_served', 1), ('wash_stations_built', 2), ('employees', 3)) as v (key, public_order)
+join metric_definitions x on x.key = v.key
+join metric_definition_versions mv on mv.id = x.published_version_id
+where md.id = x.id
+  and mv.definition_text !~* '^\s*needs srca definition';
+
+-- The example entries behind the education and water figures.
+insert into field_reports
+  (id, project_id, entry_type, submitted_by, device_created_at, received_at, visit_date, note,
+   gps_lat, gps_lon, gps_accuracy_m, gps_status, status, reviewed_by, reviewed_at,
+   client_app_version, is_example)
+select v.id::uuid, p.id, v.entry_type, fu.id,
+       (srca_today() - v.days_ago + time '16:00') at time zone 'Pacific/Guadalcanal',
+       (srca_today() - v.days_ago + 1 + time '09:00') at time zone 'Pacific/Guadalcanal',
+       srca_today() - v.days_ago,
+       v.note,
+       null, null, null, 'unavailable',
+       'approved', eu.id,
+       (srca_today() - v.days_ago + 3 + time '10:00') at time zone 'America/Denver',
+       'example-seed', true
+from (values
+  ('e9000000-0000-4000-8000-000000000001', 'books-by-canoe',                      'people_served', 20,
+     'Example entry: children taking part in the reading program this term.'),
+  ('e9000000-0000-4000-8000-000000000002', 'rainwater-tanks-for-village-schools', 'visit',         45,
+     'Example entry: hand-washing stations finished beside the school tanks.')
+) as v (id, slug, entry_type, days_ago, note)
+join projects p on p.slug = v.slug
+cross join (select id from users where email = 'field.demo@example.org') fu
+cross join (select id from users where email = 'editor.demo@example.org') eu
+on conflict (id) do nothing;
+
+insert into field_metric_values (report_id, metric_definition_id, value)
+select v.report_id::uuid, md.id, v.value
+from (values
+  ('e9000000-0000-4000-8000-000000000001', 'people_served',       48),
+  ('e9000000-0000-4000-8000-000000000002', 'wash_stations_built',  3)
+) as v (report_id, metric_key, value)
+join metric_definitions md on md.key = v.metric_key
+join field_reports r on r.id = v.report_id::uuid
+on conflict do nothing;
+
+commit;
+-- =============================================================================
+-- END phase 9
+-- =============================================================================

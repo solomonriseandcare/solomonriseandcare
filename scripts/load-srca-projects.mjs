@@ -60,7 +60,10 @@ Usage: node scripts/load-srca-projects.mjs [--dry-run | --apply] [--as EMAIL] [-
   --content-dir DIR  The client materials (photos/ inside) used to find cover photos
                      already in the media library. Default: ${DEFAULT_CONTENT_DIR}`;
 
-const PLACEHOLDER_METRIC_TEXT = /^\s*needs srca definition/i;
+// The setup placeholder (db/seed.sql), and the example text the demo seed gives the
+// numbers it puts on the website (db/seed-demo.sql phase 9): both are replaced by
+// SRCA's own words.
+const PLACEHOLDER_METRIC_TEXT = /^\s*(needs srca definition|example text for the demonstration)/i;
 /** The change note metrics.createMetric gives a new number's first version. */
 const CREATED_NOTE = 'First version';
 

@@ -158,6 +158,29 @@ describe('sign-in', () => {
   });
 });
 
+describe('an account without the field app that signs in from it (final sweep R-1)', () => {
+  test('goes to the admin, which says why; a field account still goes to the field app', async () => {
+    const editor = await createUser({ roles: ['editor'] });
+    const a = agent();
+    const { location } = await signIn(a, editor, { next: '/field/' });
+    assert.equal(location, '/admin');
+    const home = await a.get('/admin').redirects(3).expect(200);
+    assert.match(home.text, /data-flash/);
+    assert.match(home.text, /This account can(?:'|&#39;)t use the field app/);
+    // Shown once.
+    assert.doesNotMatch((await a.get('/admin').redirects(3).expect(200)).text, /This account can(?:'|&#39;)t use the field app/);
+    // Already signed in: /login?next=/field/ says it too.
+    await a.get('/login?next=%2Ffield%2F').expect(303).expect('Location', '/admin');
+    assert.match((await a.get('/admin').redirects(3).expect(200)).text, /This account can(?:'|&#39;)t use the field app/);
+
+    const both = await createUser({ roles: ['editor', 'field'] });
+    assert.equal((await signIn(agent(), both, { next: '/field/' })).location, '/field/');
+    const plain = agent();
+    assert.equal((await signIn(plain, editor)).location, '/admin');
+    assert.doesNotMatch((await plain.get('/admin').redirects(3).expect(200)).text, /This account can(?:'|&#39;)t use the field app/);
+  });
+});
+
 describe('field accounts', () => {
   test('field-only users land on /field/ with a 30-day rolling session', async () => {
     const field = await createUser({ roles: ['field'] });

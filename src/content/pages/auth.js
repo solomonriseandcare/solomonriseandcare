@@ -49,6 +49,13 @@ export const blocks = [
   ),
   text('auth.login.missing', SIGN_IN, 'Message when the email or password box is empty', 'Please enter your email and password.', 160),
   text('auth.login.signed_out', SIGN_IN, 'Message after someone signs out', "You've signed out.", 120),
+  text(
+    'auth.login.no_field_notice',
+    SIGN_IN,
+    'Message in the admin when someone without the field app signed in from it',
+    "This account can't use the field app, so you're in the admin instead. Ask an SRCA admin if you need the field app.",
+    200,
+  ),
   text('auth.login.invite_note', SIGN_IN, 'Note about how to get an account', 'You must have an invite from SRCA to sign up.', 160),
   link('auth.login.invite_link', SIGN_IN, 'Link for people who have an invite', { label: 'Have an invite?', href: '/invite' }),
   text(

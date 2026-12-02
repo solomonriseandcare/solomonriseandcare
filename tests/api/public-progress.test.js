@@ -467,4 +467,20 @@ describe('tags and field updates', () => {
     assert.equal(doc.querySelector(`[data-cms-source="field_report:${internalOnly}"]`), null, 'no card for internal photos only');
     assert.equal(doc.querySelector(`[data-cms-source="field_report:${story}"]`), null, 'stories have their own pages');
   });
+
+  test('an entry of any kind with no usable photo and no public figure is not an update (final sweep DP-7)', async () => {
+    const project = await makeProject();
+    const open = await makeMetric({ label: 'Families served' });
+    const closed = await makeMetric({ isPublic: false, label: 'Private count' });
+    const withFigure = await entry({ projectId: project.id, status: 'approved', entryType: 'business_metrics', visitDate: '2026-06-01', values: { [open.id]: 12 } });
+    const privateOnly = await entry({ projectId: project.id, status: 'approved', entryType: 'business_metrics', visitDate: '2026-06-02', values: { [closed.id]: 7 } });
+    const bareVisit = await entry({ projectId: project.id, status: 'approved', entryType: 'visit', visitDate: '2026-06-03' });
+
+    const doc = await get(`/projects/${project.slug}`);
+    const card = doc.querySelector(`.update-card[data-cms-source="field_report:${withFigure}"]`);
+    assert.ok(card, 'an entry with a public figure is an update');
+    assert.match(text(card), /Families served/);
+    assert.equal(doc.querySelector(`[data-cms-source="field_report:${privateOnly}"]`), null, 'only private numbers: no empty card');
+    assert.equal(doc.querySelector(`[data-cms-source="field_report:${bareVisit}"]`), null, 'no photo, no figure: no empty card');
+  });
 });
