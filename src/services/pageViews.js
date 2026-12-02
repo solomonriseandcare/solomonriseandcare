@@ -33,6 +33,10 @@ export const MAX_PATH_LENGTH = 200;
 const FIXED_FALLBACK = ['/', '/about', '/about/impact', '/about/accountability', '/contact', '/get-involved', '/get-involved/donate', '/get-involved/universities', '/privacy', '/accessibility'];
 const FIXED_PATHS = new Set(publicRoutes.FIXED_PUBLIC_PATHS ?? publicRoutes.PUBLIC_PAGE_PATHS ?? FIXED_FALLBACK);
 
+// What page_view_counts' CHECK accepts. An address it would refuse is never buffered:
+// one bad row would fail the whole save, and it would fail again at every retry.
+const STORABLE_PATH = /^\/[a-z0-9/-]*$/;
+
 // Pages addressed by a record's slug. The university board's personal portal
 // (/get-involved/universities/my/:token) is never counted: its address carries a token.
 const RECORD_PAGE = /^\/(?:our-work|projects|our-businesses|get-involved\/universities\/apply)\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -54,6 +58,7 @@ export function countablePath(rawPath) {
   if (p.length > 1) p = p.replace(/\/+$/, '');
   if (!p) p = '/';
   if (p.length > MAX_PATH_LENGTH) return null;
+  if (!STORABLE_PATH.test(p)) return null;
   if (FIXED_PATHS.has(p) || RECORD_PAGE.test(p)) return p;
   return null;
 }
@@ -84,7 +89,7 @@ let timer = null;
  * @param {Date} [now]
  */
 export function recordPageView(path, now = new Date()) {
-  if (!path) return;
+  if (typeof path !== 'string' || path.length > MAX_PATH_LENGTH || !STORABLE_PATH.test(path)) return;
   const key = `${pageViewDay(now)}\u0000${path}`;
   const had = buffer.get(key);
   if (had === undefined && buffer.size >= MAX_BUFFERED_KEYS) {
@@ -133,6 +138,13 @@ export async function flushPageViews() {
     );
     return { rows: paths.length, views: views.reduce((a, b) => a + b, 0) };
   } catch (err) {
+    // A refused value (SQLSTATE class 22 data exception or 23 constraint) would be
+    // refused again at every retry and stop all counting: drop that batch. Anything else
+    // (the database restarting, a lost connection) is retried with the next save.
+    if (/^2[23]/.test(String(err?.code ?? ''))) {
+      logger.warn({ err: { message: err?.message, code: err?.code }, rows: paths.length }, 'page views refused by the database; this batch is dropped');
+      return { rows: 0, views: 0 };
+    }
     logger.warn({ err: { message: err?.message, code: err?.code } }, 'page views could not be saved; will try again');
     mergeBack(counts);
     return { rows: 0, views: 0 };

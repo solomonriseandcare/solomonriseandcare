@@ -119,12 +119,25 @@ describe('batching', () => {
 
   test('a failed save keeps the counts for the next one', async () => {
     pv.recordPageView('/privacy');
-    // An address the table's CHECK refuses (countablePath never lets one through): the
-    // one statement fails, and both counts go back into memory.
-    pv.recordPageView('/Not Allowed');
-    assert.deepEqual(await pv.flushPageViews(), { rows: 0, views: 0 });
-    const snap = pv.pageViewsForTests({ reset: true });
-    assert.equal(snap.size, 2, 'kept in memory');
+    pv.recordPageView('/privacy');
+    // The database is briefly out of reach (a lost connection).
+    const { default: appDb } = await import('../../src/db.js');
+    appDb.client.raw = () => {
+      throw Object.assign(new Error('Connection terminated unexpectedly'), { code: 'ECONNRESET' });
+    };
+    try {
+      assert.deepEqual(await pv.flushPageViews(), { rows: 0, views: 0 });
+    } finally {
+      delete appDb.client.raw; // back to the client's own method
+    }
+    assert.equal(pv.pageViewsForTests().size, 1, 'kept in memory');
+    pv.recordPageView('/privacy');
+    assert.equal((await stored())['/privacy'], 3, 'the next save adds them all');
+  });
+
+  test('an address the table would refuse is never buffered, so it cannot block later saves', async () => {
+    for (const bad of ['/Not Allowed', '/About', '/a_b', '/x?y=1', '', null, `/${'a'.repeat(250)}`]) pv.recordPageView(bad);
+    assert.equal(pv.pageViewsForTests().size, 0);
     pv.recordPageView('/privacy');
     assert.equal((await stored())['/privacy'], 1);
   });
