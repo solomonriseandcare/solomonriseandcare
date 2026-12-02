@@ -26,7 +26,18 @@ import { openFieldApp, openForm, openMenuItem, openProject, outboxCounts, readSt
 import { addPhoto, fillRequired, postAndSend } from './helpers/field-post.js';
 
 test.use({ geolocation: { latitude: -9.43, longitude: 159.95, accuracy: 12 }, permissions: ['geolocation', 'clipboard-read', 'clipboard-write'] });
-test.afterAll(closeDb);
+
+// An Entry sent without a check-in links itself to the project's earliest due one (the
+// server's auto-link), and this spec posts on a project of the shared demo field
+// account. Unlinking its own entries afterwards gives those check-ins back, so
+// offline.spec.js (which needs 10 of them, later in the same run) still finds them.
+let workerId = null;
+test.afterAll(async () => {
+  if (workerId != null) {
+    await query('delete from field_report_checkins where report_id in (select id from field_reports where submitted_by = $1)', [workerId]);
+  }
+  await closeDb();
+});
 
 test('the field app: projects, Fix, required numbers offline, Photos, Story, Pijin and Contact us', async ({ page, context }) => {
   test.setTimeout(5 * 60_000);
@@ -37,6 +48,7 @@ test('the field app: projects, Fix, required numbers offline, Photos, Story, Pij
   });
 
   const worker = addAccount('fieldapp', { roles: ['field'], displayName: 'Test Field App' });
+  workerId = worker.id;
   const projectId = testUser('field').projectIds[0];
   const [project] = await query('select name, area_label, exact_lat from projects where id = $1', [projectId]);
   await query('insert into project_assignments (project_id, user_id) values ($1, $2) on conflict do nothing', [projectId, worker.id]);
@@ -47,6 +59,16 @@ test('the field app: projects, Fix, required numbers offline, Photos, Story, Pij
      values ($1, $2, 'visit', $3, now(), srca_today() - 3, 'Example entry sent back (test).', 'skipped', 'needs_changes', $4, 'test')`,
     [sentBackId, projectId, worker.id, REASON],
   );
+  // The sent-back entry holds a number that is not one of the project's indicators (a
+  // check-in asked for it, or the admin removed it since): Fix must keep it.
+  const [extra] = await query(
+    `select md.id from metric_definitions md
+      where md.retired_at is null
+        and not exists (select 1 from project_indicators pi where pi.project_id = $1 and pi.metric_definition_id = md.id)
+      order by md.id limit 1`,
+    [projectId],
+  );
+  if (extra) await query('insert into field_metric_values (report_id, metric_definition_id, value) values ($1, $2, 11)', [sentBackId, extra.id]);
 
   await signIn(page, 'fieldapp', { next: '/field/' });
   await openFieldApp(page, { projects: 1 });
@@ -87,11 +109,15 @@ test('the field app: projects, Fix, required numbers offline, Photos, Story, Pij
     await expect(page.getByTestId('title')).toHaveText('Fix');
     await expect(form.getByTestId('form-why')).toContainText(REASON);
     await expect(form.getByTestId('notes')).toHaveValue('Example entry sent back (test).');
+    if (extra) await expect(form.locator(`[data-testid="indicator"][data-metric-id="${extra.id}"] [data-testid="indicator-input"]`)).toHaveValue('11');
     await fillRequired(page, 7);
     await form.getByTestId('notes').fill('Example entry, fixed (test).');
     await form.getByTestId('send').click();
     await expect.poll(() => outboxCounts(page), { timeout: 60_000, message: 'the fix is sent' }).toEqual({ reports: 0, photos: 0, consents: 0, help: 0 });
     await expect.poll(async () => (await query('select status, version, note from field_reports where id = $1', [sentBackId]))[0]).toEqual({ status: 'pending_review', version: 2, note: 'Example entry, fixed (test).' });
+    if (extra) {
+      expect(await query('select value::float8 as value from field_metric_values where report_id = $1 and metric_definition_id = $2', [sentBackId, extra.id]), 'Fix keeps a number that is not a project indicator').toEqual([{ value: 11 }]);
+    }
     await openMenuItem(page, 'home');
     await expect(row.getByTestId('project-flag')).toHaveCount(0);
   });

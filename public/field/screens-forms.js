@@ -435,6 +435,14 @@ export async function renderForm(el, route) {
     const def = metricDef(id);
     if (def && !def.retired) indicators.push({ metricId: def.id, label: def.label ?? def.key, unit: def.unit ?? null, valueType: def.valueType ?? 'number', required: false });
   }
+  // A Fix replaces every number of the entry (the server rewrites them all), so a number
+  // the entry holds that is not one of the project's indicators any more (removed or
+  // retired since, or asked for by a check-in) stays on the form instead of being lost.
+  for (const n of entry?.numbers ?? []) {
+    if (indicators.some((i) => String(i.metricId) === String(n.metricId))) continue;
+    const def = metricDef(n.metricId);
+    indicators.push({ metricId: n.metricId, label: n.label || def?.label || def?.key || '', unit: n.unit ?? def?.unit ?? null, valueType: def?.valueType ?? n.valueType ?? 'number', required: false });
+  }
   open = { draft, project, entry, form, el, indicators };
   const existing = entry ? (entry.photoIds ?? []) : [];
   const grid = photoGrid(draft, { one: form === 'story', existing });
