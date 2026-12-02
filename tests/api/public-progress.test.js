@@ -203,7 +203,7 @@ describe('a project working toward a goal', () => {
 
   test('an indicator that does not add up shows its latest approved value', async () => {
     const project = await makeProject();
-    const metric = await makeMetric({ aggregation: 'latest', period: 'none', label: 'Children enrolled' });
+    const metric = await makeMetric({ aggregation: 'latest', period: 'month', label: 'Children enrolled' });
     await setGoal(project.id, metric.id, 80);
     await entry({ projectId: project.id, status: 'approved', values: { [metric.id]: 30 }, visitDate: '2026-02-01' });
     await entry({ projectId: project.id, status: 'approved', values: { [metric.id]: 25 }, visitDate: '2026-03-01' });
