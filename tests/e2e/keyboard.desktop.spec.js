@@ -7,17 +7,17 @@
 //      and form control (item 2); every stop shows a focus ring that differs from its
 //      unfocused look (2.4.7) and is never covered by the sticky top bar, going down
 //      with Tab or back up with Shift+Tab (2.4.11, item 3).
-//   2. "How we count this" and the Donate questions open and close with Enter and
-//      Space (item 7); the inquiry form's error summary takes focus and its links move
-//      focus to the field (item 6). The form is not sent here: the run shares the
-//      five-an-hour form limit with the specs that do send one.
+//   2. "How we count this" and Donate's "Change" for the kind of inquiry open and
+//      close with Enter and Space (item 7); the inquiry form's error summary takes
+//      focus and its links move focus to the field (item 6). The form is not sent
+//      here: the run shares the five-an-hour form limit with the specs that do send one.
 //   3. The four §21.4 admin tasks with the keyboard alone: set up a check-in plan,
 //      approve a field entry, publish an update, export the CRM; and posting from the
 //      field app with the keyboard (the entry the admin then approves).
-// Items 4 and 5 (menus, the Donate flyout and the phone Menu panel by keyboard, Escape
-// returning focus) are nav.spec.js and foundation.spec.js. What a script can't judge
-// (that the order makes sense, that a screen reader reads the errors) was done by hand
-// and is recorded in docs/ACCESSIBILITY.md.
+// Items 4 and 5 (the About and Get involved menus and the phone Menu panel by
+// keyboard, Escape returning focus) are nav.spec.js and foundation.spec.js. What a
+// script can't judge (that the order makes sense, that a screen reader reads the
+// errors) was done by hand and is recorded in docs/ACCESSIBILITY.md.
 //
 // Each step reaches its control with Tab (tabTo below): if a control can only be
 // reached with the mouse, the step fails saying so.
@@ -58,7 +58,9 @@ let found = null;
 async function publicPages(request) {
   if (found) return found;
   const { pages } = await discoverPages({
-    start: ['/', '/login', '/invite', '/our-work/education', '/our-work/basic-needs', '/our-work/job-creation'],
+    // Nothing links to the Our work pages or Donate any more, so the walk starts there
+    // too (as a11y-public.spec.js does).
+    start: ['/', '/login', '/invite', '/our-work/education', '/our-work/basic-needs', '/our-work/job-creation', '/get-involved/donate'],
     get: async (path) => {
       const res = await request.get(path);
       const html = (res.headers()['content-type'] ?? '').includes('text/html') && res.ok() ? await res.text() : null;
@@ -137,10 +139,13 @@ test.describe('every public page with the keyboard alone, in a phone-sized windo
 test.describe('public controls with the keyboard', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('"How we count this" and the Donate questions open with Enter and Space (item 7)', async ({ page }) => {
+  test('"How we count this" and Donate\'s "Change" for the kind of inquiry open with Enter and Space (item 7)', async ({ page }) => {
+    // The public pages' disclosures: a figure's "How we count this", and the inquiry
+    // form's "I'm getting in touch as: Individual donor · Change" on Donate (the only
+    // page whose form still has it; the Donate paths' questions went with them).
     for (const [path, selector] of [
       ['/our-work/education', 'main details.figure__how summary'],
-      ['/get-involved/donate/individuals', 'main .faq__item summary'],
+      ['/get-involved/donate', 'main details.inquiry-type summary'],
     ]) {
       await page.goto(path);
       const summary = page.locator(selector).first();

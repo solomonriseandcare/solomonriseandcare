@@ -1,8 +1,10 @@
 // The CRM end to end (§9.4), as the live demo shows it (§21.3 steps 8 and 9):
 //
-//   1. A visitor opens Donate → Individuals from the top bar and sends the inquiry form.
-//      Their name starts with "=", the way a spreadsheet formula would (§9.4 "Neutralize
-//      spreadsheet formulas").
+//   1. A visitor opens Get involved from the top bar, picks "Individual donor" and sends
+//      the inquiry form. (§21.3 says "Donate → Individuals": the Donate paths are gone
+//      and Donate left the menu, so an individual donor writes from Get involved,
+//      DECISIONS §45 and §49.) Their name starts with "=", the way a spreadsheet formula
+//      would (§9.4 "Neutralize spreadsheet formulas").
 //   2. It appears in the CRM as a new record, "Not answered yet", with its form answers
 //      and source page; the auto-reply to the visitor and the notification to staff are
 //      in email_log (the run's server sends nothing, EMAIL_MODE=log, helpers/server.js),
@@ -87,7 +89,7 @@ function parseCsv(text) {
   return rows;
 }
 
-test('an inquiry from Donate → Individuals reaches the CRM with its emails; staff answer and export it (§21.3 steps 8–9)', async ({ page, browser, baseURL }) => {
+test('an inquiry from Get involved as an individual donor reaches the CRM with its emails; staff answer and export it (§21.3 steps 8–9)', async ({ page, browser, baseURL }) => {
   test.setTimeout(3 * 60_000);
   const problems = [];
   const watch = (p, who) => {
@@ -107,16 +109,17 @@ test('an inquiry from Donate → Individuals reaches the CRM with its emails; st
   };
 
   let inquiry;
-  await test.step('a visitor sends the inquiry form from Donate → Individuals', async () => {
+  await test.step('a visitor sends the inquiry form from Get involved as an individual donor', async () => {
     await page.goto('/');
     await page.locator('button[aria-controls="site-menu-get-involved"]').click();
-    await page.locator('button[aria-controls="site-menu-donate"]').click();
-    await page.locator('#site-menu-donate a[href="/get-involved/donate/individuals"]').click();
-    await expect(page).toHaveURL((url) => url.pathname === '/get-involved/donate/individuals');
+    await page.locator('#site-menu-get-involved a[href="/get-involved"]').click();
+    await expect(page).toHaveURL((url) => url.pathname === '/get-involved');
     const drawnAt = Date.now();
 
     const form = page.locator('#inquiry-form');
-    await expect(form.locator('#inq-type-donor'), 'the kind of inquiry is preset (§6.3)').toBeChecked();
+    await expect(form.locator('#inq-type'), 'no kind of inquiry is chosen until the visitor picks one').toHaveValue('');
+    await form.locator('#inq-type').selectOption({ label: 'Individual donor' });
+    await expect(form.locator('#inq-type')).toHaveValue('donor');
     await form.locator('#inq-name').fill(visitor.name);
     await form.locator('#inq-email').fill(visitor.email);
     await form.locator('#inq-country').selectOption('US');
@@ -130,7 +133,7 @@ test('an inquiry from Donate → Individuals reaches the CRM with its emails; st
 
     const early = HUMAN_FILL_MS - (Date.now() - drawnAt);
     if (early > 0) await page.waitForTimeout(early);
-    await submit(page, form.locator('button[type="submit"]'), (url) => url.pathname === '/get-involved/donate/individuals', 'The inquiry');
+    await submit(page, form.locator('button[type="submit"]'), (url) => url.pathname === '/get-involved', 'The inquiry');
     await expect(page.locator('.flash[data-cms-key="forms.inquiry.success"]')).toBeVisible();
 
     [inquiry] = await query(
@@ -141,7 +144,7 @@ test('an inquiry from Donate → Individuals reaches the CRM with its emails; st
       [visitor.email],
     );
     expect(inquiry, 'the inquiry is stored').toBeTruthy();
-    expect(inquiry).toMatchObject({ source_page: '/get-involved/donate/individuals', is_spam: false, first_staff_response_at: null, display_name: visitor.name, status: 'new', relationship_type: 'donor' });
+    expect(inquiry).toMatchObject({ source_page: '/get-involved', is_spam: false, first_staff_response_at: null, display_name: visitor.name, status: 'new', relationship_type: 'donor' });
   });
 
   await test.step('the auto-reply and the staff notification are in email_log', async () => {
@@ -176,7 +179,7 @@ test('an inquiry from Donate → Individuals reaches the CRM with its emails; st
       await a.waitForURL((url) => url.pathname === `/admin/crm/${inquiry.record_id}`);
       const card = a.locator(`#inquiry-${inquiry.id}`);
       await expect(card).toContainText(visitor.message);
-      await expect(card).toContainText('/get-involved/donate/individuals');
+      await expect(card).toContainText('/get-involved');
       await expect(card).toContainText(visitor.email);
       await expect(card.locator('.badge--waiting'), 'still within its reply time').toContainText('Reply by');
     });

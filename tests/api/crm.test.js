@@ -50,7 +50,7 @@ function inquiry(over = {}) {
     givingRangeId: rangeId,
     message: `We would like to talk about funding (${seq}).`,
     consent: true,
-    sourcePage: '/get-involved/donate/nonprofits',
+    sourcePage: '/get-involved',
     ...over,
   };
 }

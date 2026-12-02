@@ -884,7 +884,7 @@ describe('what the Data screen leaves to the main screens (review findings)', ()
       organization_and_role: `Org ${tag}`,
       message: `A private message ${tag}`,
       consent_to_contact: true,
-      source_page: '/get-involved/donate/individuals',
+      source_page: '/get-involved/donate',
     });
     assert.equal(inq.status, 201, JSON.stringify(inq.body));
     const inquiryId = Number(inq.body.key);
