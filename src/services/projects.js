@@ -743,7 +743,7 @@ export const projectPageSchema = z
     goalMetricId: z.preprocess((v) => (v === '' || v == null ? null : v), requiredId('Choose the indicator the goal counts.').nullable()),
     goalTarget: z.preprocess(
       (v) => (v == null || String(v).trim() === '' ? null : String(v).trim().replace(/,/g, '')),
-      z.coerce.number({ error: 'Enter the target as a number, like 150.' }).refine(Number.isFinite, 'Enter the target as a number, like 150.').gt(0, 'The target must be more than 0.').max(1e12, 'That target is too large.').nullable(),
+      z.coerce.number({ error: 'Enter the target as a number, like 150.' }).refine(Number.isFinite, 'Enter the target as a number, like 150.').gt(0, 'The target must be more than 0.').max(999999999999, 'That target is too large.').nullable(),
     ),
     goalDate: z.preprocess((v) => (v === '' || v == null ? null : v), isoDate.nullable()),
     scheduleEvery: z.enum([...Object.keys(SCHEDULE_CHOICES), 'current'], { error: 'Choose how often to ask for an entry.' }),
