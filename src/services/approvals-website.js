@@ -1226,19 +1226,24 @@ export async function discardListOrder(listKey, { req, user } = {}) {
  */
 export async function stageItemRemoval(listKey, itemId, { req, user } = {}) {
   listDecl(listKey);
-  const item = await db.transaction(async (trx) => lockItem(trx, listKey, itemId));
-  if (item.status === 'published') {
-    await db('content_list_items').where({ id: item.id }).update({ pending_remove: true });
-    return getList(listKey);
-  }
-  return removeItem(listKey, itemId, { req, user });
+  // Marked under the item's lock, so a publish running at the same time either sees
+  // the mark or does not, never half of it.
+  const staged = await db.transaction(async (trx) => {
+    const item = await lockItem(trx, listKey, itemId);
+    if (item.status !== 'published') return false;
+    await trx('content_list_items').where({ id: item.id }).update({ pending_remove: true });
+    return true;
+  });
+  return staged ? getList(listKey) : removeItem(listKey, itemId, { req, user });
 }
 
 /** "Keep it": an item marked for removal stays. */
 export async function keepItem(listKey, itemId) {
   listDecl(listKey);
-  const item = await db.transaction(async (trx) => lockItem(trx, listKey, itemId));
-  await db('content_list_items').where({ id: item.id }).update({ pending_remove: false });
+  await db.transaction(async (trx) => {
+    const item = await lockItem(trx, listKey, itemId);
+    await trx('content_list_items').where({ id: item.id }).update({ pending_remove: false });
+  });
   return getList(listKey);
 }
 
