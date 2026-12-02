@@ -1703,9 +1703,20 @@ Rolling back past the admin and field app redesign release costs two more things
 - **What only the newer version shows stays in the database, unused**: field help
   messages and pictures, Photos entries, the contacts' email and phone lists, page
   views, project goals and indicators. Nothing is lost; it is back when the newer
-  version is deployed again (which also adopts contact details the older version wrote
-  meanwhile). The settings the migration fixed stay as they are (approval off,
-  `Pacific/Guadalcanal`), and `STAFF_TZ` and `MAP_TILES_URL` need no change.
+  version is deployed again. The settings the migration fixed stay as they are (approval
+  off, `Pacific/Guadalcanal`), and `STAFF_TZ` and `MAP_TILES_URL` need no change.
+- **Contact details edited in the older version are only partly carried over.** At each
+  start the newer version adds the email or phone the older version wrote to the
+  contacts' lists (`syncLegacyContactDetails` in `src/services/crm-contacts.js`), but it
+  never removes or demotes one. So a contact the older version **deleted** keeps its
+  email and phone in the lists, and an email it **changed** arrives as an extra address
+  while the old one stays Main (and is preselected in a reply's To). This applies to the
+  minutes between applying the redesign migration and the deploy, and to any time spent
+  on a rollback. Keep that window short and ask staff not to edit CRM contacts in it.
+  Afterwards, open **Activity history**, filter to the CRM contact changes made since the
+  migration (`crm.contact_update`, `crm.contact_delete`), and fix those contacts by hand
+  in Inquiries → Contacts (Make main, remove the old address). Reconciling them in code
+  from those audit rows is a known follow-up.
 
 **Database restore (last resort, 45 to 60 minutes).** Only if a migration damaged data
 and the damage cannot be repaired in place. **Everything written after the snapshot is

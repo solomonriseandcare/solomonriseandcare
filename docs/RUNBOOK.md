@@ -379,7 +379,10 @@ together, at a quiet hour.
       the last included); check each real project's indicators (`infra/DB_INIT.md`,
       "Applying a migration", step 4); set `STAFF_TZ` to
       `Pacific/Guadalcanal`, and the satellite map key if it exists, before the deploy;
-      deploy; after the first boot run the partners check query in the migration's
+      deploy (keep the time between the migration and the deploy short, and ask staff
+      not to edit CRM contacts in it: the new version adopts only additions the old one
+      made, not deletions or changed emails; `infra/README.md` (k), rollback);
+      after the first boot run the partners check query in the migration's
       header (About's partners and Donate's Give online link are copied into the
       website then). `MAIL_FROM` and `MAIL_REPLY_TO` wait for the contact@ mailbox (next
       item). Tell staff first: during the deploy someone may look signed out for a
