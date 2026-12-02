@@ -54,9 +54,11 @@
             <input class="switch" type="checkbox" role="switch" name="rows[<%= p.id %>][show]" value="1" id="show-<%= p.id %>" aria-labelledby="col-show proj-<%= p.id %>"<%= v.showOnWebsite ? ' checked' : '' %><%= canPublish ? '' : ' disabled' %> data-project-show>
           </td>
           <td>
-            <input class="switch" type="checkbox" role="switch" name="rows[<%= p.id %>][map]" value="1" id="map-<%= p.id %>" aria-labelledby="col-map proj-<%= p.id %>"<% if (blocked) { %> aria-describedby="why-<%= p.id %>"<% } %><%= v.onMap ? ' checked' : '' %><%= canPublish && !blocked ? '' : ' disabled' %> data-project-map>
+            <input class="switch" type="checkbox" role="switch" name="rows[<%= p.id %>][map]" value="1" id="map-<%= p.id %>" aria-labelledby="col-map proj-<%= p.id %>"<% if (blocked) { %> aria-describedby="why-<%= p.id %>"<% } else if (p.waitingForEntry) { %> aria-describedby="wait-<%= p.id %>"<% } %><%= v.onMap ? ' checked' : '' %><%= canPublish && !blocked ? '' : ' disabled' %> data-project-map>
 <% if (blocked) { -%>
             <p class="field__help web-projects__why" id="why-<%= p.id %>"><%= p.mapBlockers.filter((b) => !b.startsWith('Turn on Show'))[0] %></p>
+<% } else if (p.waitingForEntry) { -%>
+            <p class="field__help web-projects__why" id="wait-<%= p.id %>"><%= locals.waitingForEntryText %></p>
 <% } -%>
           </td>
           <td>

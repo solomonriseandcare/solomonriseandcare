@@ -20,7 +20,7 @@ import { HttpError } from '../../middleware/errors.js';
 import { TOKENS, declarationFor, isDeclared } from '../../services/cms.js';
 import { destinationPages } from '../../services/approvals-website.js';
 import { VIEW_GROUPS, viewForName, viewForRegistryPage, websiteViews } from '../../services/website-editor.js';
-import { CARD_TEXT_MAX, listWebsiteProjects, saveProjectWebsite, setTourOrder } from '../../services/project-website.js';
+import { CARD_TEXT_MAX, WAITING_FOR_ENTRY_TEXT, listWebsiteProjects, saveProjectWebsite, setTourOrder } from '../../services/project-website.js';
 
 const router = Router();
 const canView = requireCan('website.view');
@@ -60,6 +60,7 @@ async function render(req, res, current, views, { projects = null, errors = {}, 
       errors,
       values,
       cardTextMax: CARD_TEXT_MAX,
+      waitingForEntryText: WAITING_FOR_ENTRY_TEXT,
       plural,
       ...perms,
     },

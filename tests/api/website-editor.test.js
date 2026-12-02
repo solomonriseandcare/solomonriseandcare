@@ -221,18 +221,25 @@ describe('Projects on the website', () => {
     assert.equal(now.find((x) => x.id === q.id).showOnWebsite, true, 'the other row was not saved either');
   });
 
-  test('a project that can’t go on the map yet says why', async () => {
+  test('a project without an approved entry goes on the map at once, hidden publicly until one is approved (one Featured behaviour with the project page)', async () => {
     const [focus] = await db('focus_areas').orderBy('id').limit(1).select('id');
     const [type] = await db('project_types').orderBy('id').limit(1).select('id');
     const province = await db('provinces').orderBy('id').first('id');
     const [{ id }] = await db('projects').insert({ slug: 'no-entries-yet', name: 'No entries yet', project_type_id: type.id, focus_area_id: focus.id, province_id: province.id, area_label: 'Somewhere', status: 'active', start_date: '2026-01-05', is_published: true, public_lat: -9.4, public_lon: 160 }).returning('id');
-    const p = (await listWebsiteProjects()).find((x) => x.id === id);
-    assert.deepEqual(p.mapBlockers, ['Needs an approved entry first']);
-    const res = await post(people.editor, rowFields(p, { map: true, cardText: 'A sentence.' })).expect(422);
-    assert.match(res.text, /can’t go on the map yet: needs an approved entry first/);
+    let p = (await listWebsiteProjects()).find((x) => x.id === id);
+    assert.deepEqual(p.mapBlockers, []);
+    assert.equal(p.waitingForEntry, true);
+    await post(people.editor, rowFields(p, { map: true, cardText: 'A sentence.' })).expect(303);
+    p = (await listWebsiteProjects()).find((x) => x.id === id);
+    assert.equal(p.onMap, true, 'published at once, as the project page’s Featured switch does');
+    const pins = (await request.get('/api/public/map-pins').expect(200)).body.features;
+    assert.ok(!pins.some((f) => f.properties.id === p.pinId), 'kept off the public map until an approved entry');
     const page = parse((await people.editor.get('/admin/website?page=projects').expect(200)).text);
-    assert.ok(page.querySelector(`#map-${id}`).hasAttribute('disabled'));
-    assert.match(page.querySelector(`#why-${id}`).text, /Needs an approved entry first/);
+    assert.match(page.querySelector(`#wait-${id}`).text, /Hidden on the public map until it has an approved entry/);
+    // A project with no place on the map still can't go on it.
+    await db('projects').where({ id }).update({ public_lat: null, public_lon: null });
+    const [unplaced] = (await listWebsiteProjects()).filter((x) => x.id === id);
+    assert.deepEqual(unplaced.mapBlockers, ['Needs a map location first (in the project’s Location)']);
   });
 
   test('Move up / Move down (the keyboard way to drag) changes the tour order', async () => {

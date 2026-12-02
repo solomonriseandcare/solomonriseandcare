@@ -3,26 +3,27 @@
 // order of the map tour. Shared by Website → Projects on the website and each project's
 // Website section (projects lane), so both show and save the same things.
 //
-// Project changes publish straight away (brief §2.3): "Show on website" is
-// projects.is_published; "On the map" is the project's live map pin (published = on
-// the map), created the first time with the card text; the tour order is map_pins.
-// tour_order. Pins go through services/pins.js, which keeps the public gate (a pin is
-// on the map only when its project is shown, has a location and an approved entry).
+// One Featured behaviour (integration): both screens go through the project page's
+// services. "Show on website" is projects.setProjectShown; "On the map" is
+// pins.setProjectFeature, which publishes the pin at once; until the project has an
+// approved entry the public map keeps it hidden (listPublicPins' gate), and the list
+// says so. The tour order is map_pins.tour_order (pins.reorderPins).
 
 import db from '../db.js';
-import { audit } from './audit.js';
-import { auditRequest } from './versions.js';
 import { can } from '../middleware/roles.js';
 import { HttpError } from '../middleware/errors.js';
-import { createPin, reorderPins, updatePin } from './pins.js';
+import { reorderPins, setProjectFeature } from './pins.js';
+import { setProjectShown } from './projects.js';
 
 export const CARD_TEXT_MAX = 280;
 
 export const BLOCKER_TEXT = Object.freeze({
   hidden: 'Turn on Show on website first',
   location: 'Needs a map location first (in the project’s Location)',
-  entry: 'Needs an approved entry first',
 });
+
+/** Said beside a project that is on the map but has no approved entry yet. */
+export const WAITING_FOR_ENTRY_TEXT = 'Hidden on the public map until it has an approved entry';
 
 const exampleVisible = (column) => db.raw('(srca_show_example_data() or not ??)', [column]);
 
@@ -31,7 +32,8 @@ const exampleVisible = (column) => db.raw('(srca_show_example_data() or not ??)'
  * @param {{trx?: import('knex').Knex.Transaction}} [opts]
  * @returns {Promise<Array<{id: number, name: string, updatedAt: Date, thumbMediaId: string|null,
  *   showOnWebsite: boolean, onMap: boolean, pinId: number|null, pinStatus: string|null,
- *   pinUpdatedAt: Date|null, cardText: string, tourOrder: number|null, mapBlockers: string[]}>>}
+ *   pinUpdatedAt: Date|null, cardText: string, tourOrder: number|null, mapBlockers: string[],
+ *   waitingForEntry: boolean}>>}
  */
 export async function listWebsiteProjects({ trx } = {}) {
   const conn = trx ?? db;
@@ -63,7 +65,6 @@ export async function listWebsiteProjects({ trx } = {}) {
     const blockers = [];
     if (!r.is_published) blockers.push(BLOCKER_TEXT.hidden);
     if (r.public_lat == null) blockers.push(BLOCKER_TEXT.location);
-    if (!(Number(r.approved ?? 0) > 0)) blockers.push(BLOCKER_TEXT.entry);
     return {
       id: Number(r.id),
       name: r.name,
@@ -77,6 +78,7 @@ export async function listWebsiteProjects({ trx } = {}) {
       cardText: r.card_text ?? '',
       tourOrder: r.tour_order ?? null,
       mapBlockers: blockers,
+      waitingForEntry: !(Number(r.approved ?? 0) > 0),
     };
   });
 }
@@ -116,36 +118,16 @@ export async function saveProjectWebsite(projectId, input, { req, user } = {}) {
 
   let changed = false;
   if (show !== row.showOnWebsite) {
-    await db.transaction(async (trx) => {
-      const p = await trx('projects').where({ id: row.id }).forUpdate().first('id', 'is_published', 'updated_at');
-      if (!sameTime(p.updated_at, row.updatedAt)) throw stale(row.name);
-      await trx('projects').where({ id: row.id }).update({ is_published: show });
-      await audit(
-        auditRequest(req, actor),
-        { action: 'project.update', entityType: 'project', entityId: row.id, before: { is_published: p.is_published }, after: { is_published: show }, reason: 'Website → Projects on the website' },
-        trx,
-      );
-    });
-    changed = true;
+    // The project page's own switch (projects.setProjectShown): one audit row, the lock.
+    const out = await setProjectShown(row.id, show, { req, user: actor });
+    changed = changed || out.changed;
   }
   const textChanged = cardText !== String(row.cardText ?? '').trim();
-  if (onMap) {
-    if (!row.pinId) {
-      await createPin({ projectId: row.id, cardText, status: 'published' }, { req, user: actor });
-      changed = true;
-    } else if (!row.onMap || textChanged) {
-      const pin = await db('map_pins').where({ id: row.pinId }).first('updated_at');
-      await updatePin(row.pinId, { ...(textChanged ? { cardText } : {}), updatedAt: new Date(pin.updated_at).toISOString(), status: 'published' }, { req, user: actor });
-      changed = true;
-    }
-  } else if (row.onMap) {
-    const pin = await db('map_pins').where({ id: row.pinId }).first('updated_at');
-    await updatePin(row.pinId, { ...(textChanged && cardText ? { cardText } : {}), updatedAt: new Date(pin.updated_at).toISOString(), status: 'draft' }, { req, user: actor });
-    changed = true;
-  } else if (row.pinId && textChanged && cardText) {
-    const pin = await db('map_pins').where({ id: row.pinId }).first('updated_at');
-    await updatePin(row.pinId, { cardText, updatedAt: new Date(pin.updated_at).toISOString() }, { req, user: actor });
-    changed = true;
+  if (onMap !== row.onMap || (textChanged && (onMap || (row.pinId && cardText)))) {
+    // The project page's Featured switch (pins.setProjectFeature): on = published at
+    // once, hidden publicly until an approved entry; off = back to draft, text kept.
+    const out = await db.transaction((trx) => setProjectFeature(trx, row.id, { featured: onMap, cardText }, { req, user: actor }));
+    changed = changed || out.changed;
   }
   return { changed };
 }
