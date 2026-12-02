@@ -8,6 +8,18 @@
 //   - any change shows "Unsaved changes" by the Save button, and leaving warns.
 // Nothing is saved until Save: the order goes with the form's hidden order fields.
 
+// The page list is a disclosure on narrow screens, open beside the page on wide ones
+// (the same rule as editor.js).
+const pages = document.querySelector('[data-web-pages]');
+if (pages) {
+  const wide = window.matchMedia('(min-width: 64rem)');
+  const syncPages = () => {
+    pages.open = wide.matches;
+  };
+  wide.addEventListener('change', syncPages);
+  syncPages();
+}
+
 const form = document.querySelector('[data-projects-form]');
 const list = document.querySelector('[data-map-order]');
 const live = document.querySelector('[data-order-live]');

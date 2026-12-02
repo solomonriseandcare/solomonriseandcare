@@ -2,8 +2,8 @@
 // only SRCA can supply, so they ship as honest placeholders (§2.1, §8.8); legal status
 // is declared here but shown on Accountability (user request, 2026-12-01); board and
 // leadership is a list visitors don't see while it is empty, so its sentence is not a
-// placeholder (DECISIONS §48). Current partners come from the CRM (records with
-// show_as_partner), not from here; only their heading and empty-state sentence are text.
+// placeholder (DECISIONS §48). Current partners are About's own list
+// (about.partners.items: name, logo, website; brief §2.4), no longer the CRM.
 //
 // The mission is formatted text, not a one-line intro, so the owner can replace the
 // seed sentence with SRCA's own vision, mission and values (several paragraphs and a

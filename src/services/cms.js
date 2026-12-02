@@ -186,6 +186,9 @@ export const TOKENS = Object.freeze({
   project: 'project name',
   area: 'area',
   link: 'link',
+  // Project progress words (brief §2.3.5, used by the public-effects lane).
+  target: 'goal',
+  what: 'what is counted',
 });
 
 const TOKEN = /\{([a-z_]+)\}/g;
