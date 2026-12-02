@@ -1,0 +1,38 @@
+<%#
+  The contextual menu (DECISIONS §60): every screen of the current top bar area this
+  person may open, grouped under short sub-headings, so specialist and less common
+  screens stay one click away without crowding the top bar. Built in
+  src/routes/admin/areas.js (adminShellFor, buildContextMenu); a screen may supply its
+  own in the same shape (Needs review's kinds of work, with counts).
+
+  Desktop: a column left of the page. "Hide menu" folds it to a narrow strip to give
+  wide tables room; "Show <Area> menu" brings it back (shell.js, remembered on this
+  computer). Tablets and phones: a "<Area> menu: <current screen>" button above the page
+  opens the list. Without JavaScript neither button exists and the list is always
+  shown, so every link stays reachable.
+
+  Locals: menu {key, label, groups [{label, links [{label, href, current, count}]}],
+  currentLabel}.
+%>
+<nav id="context-nav" class="context-nav" aria-label="<%= menu.label %>" data-context-nav="<%= menu.key %>">
+  <div class="context-nav__inner">
+  <div class="context-nav__head">
+    <p class="context-nav__title" aria-hidden="true"><%= menu.label %></p>
+    <button type="button" class="context-nav__collapse" data-context-collapse aria-controls="context-nav-list" aria-expanded="true" hidden>Hide menu</button>
+  </div>
+  <button type="button" class="context-nav__expand" data-context-expand aria-controls="context-nav-list" aria-expanded="false" hidden><span class="context-nav__expand-text">Show <%= menu.label %> menu</span></button>
+  <button type="button" class="context-nav__toggle" data-context-toggle aria-controls="context-nav-list" aria-expanded="false" hidden>
+    <span class="context-nav__toggle-area"><%= menu.label %> menu</span><% if (menu.currentLabel) { %><span class="context-nav__toggle-current"><span class="visually-hidden">, now showing </span><%= menu.currentLabel %></span><% } %>
+  </button>
+  <div class="context-nav__body" id="context-nav-list">
+    <% menu.groups.forEach((g, gi) => { %>
+    <% if (g.label) { %><p class="context-nav__group" id="context-nav-group-<%= gi %>"><%= g.label %></p><% } %>
+    <ul class="context-nav__list"<% if (g.label) { %> aria-labelledby="context-nav-group-<%= gi %>"<% } %>>
+      <% for (const link of g.links) { %>
+      <li><a class="context-nav__link" href="<%= link.href %>"<% if (link.current) { %> aria-current="page"<% } %>><span class="context-nav__label"><%= link.label %></span><% if (link.count != null) { %><span class="context-nav__count"><span class="visually-hidden">: </span><%= link.count %></span><% } %></a></li>
+      <% } %>
+    </ul>
+    <% }) %>
+  </div>
+  </div>
+</nav>

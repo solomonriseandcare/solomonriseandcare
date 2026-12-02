@@ -377,7 +377,7 @@ function resultMessage(action, r) {
   if (action === 'save') {
     return r.saved ? 'Draft saved. It isn’t on the website until you publish it.' : 'Nothing to save: you haven’t changed anything.';
   }
-  if (r.sent) return `${plural(r.sent, 'change', 'changes')} sent for approval. An admin publishes ${r.sent === 1 ? 'it' : 'them'} from Approvals.`;
+  if (r.sent) return `${plural(r.sent, 'change', 'changes')} sent for approval. An admin publishes ${r.sent === 1 ? 'it' : 'them'} from Needs review.`;
   if (r.published) return `${plural(r.published, 'change', 'changes')} published. Visitors see ${r.published === 1 ? 'it' : 'them'} within a minute or two.`;
   return 'Nothing to publish: everything here is already on the website.';
 }

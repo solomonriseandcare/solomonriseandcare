@@ -1,35 +1,55 @@
 <%#
-  Admin top bar: the logo and site name, the phone menu button and the user menu (§9.1).
-  Without a shell (see the layout) there is no sidebar, so no menu button either.
-  The menu button is a link to the sidebar's id so it works without JavaScript (the
-  sidebar shows via :target); shell.js turns it into a real toggle with aria-expanded.
+  Admin top bar (§9.1, DECISIONS §60): the logo and name, the seven everyday areas this
+  person may open (src/routes/admin/areas.js ADMIN_SECTIONS, already filtered by role,
+  so nothing here decides permissions), the website link and the user menu.
+
+  Widths (admin.css): wide desktops show everything on one row; laptops hide the words
+  beside the logo and move "View the website" into the user menu so the row never
+  wraps; tablets put the areas on a second row that scrolls sideways if it must; phones
+  fold them behind "Menu". The Menu button is a link to the list's id so it works
+  without JavaScript (:target); shell.js turns it into a real toggle with aria-expanded.
   The user menu is a <details> for the same reason. Sign out is a POST with the CSRF
-  token, so a link on another site cannot sign staff out.
+  token, so a link on another site cannot sign staff out. data-admin-area carries the
+  area key.
 %>
 <header class="admin-topbar">
-  <% if (shell) { %><a class="admin-topbar__menu" href="#admin-sidebar" data-nav-toggle aria-controls="admin-sidebar">Menu</a><% } %>
+  <% if (shell?.nav.length) { %><a class="admin-topbar__menu" href="#admin-nav" data-nav-toggle aria-controls="admin-nav">Menu</a><% } %>
   <%# The white logo mark, as on the public site's dark top bar; the words name the link,
       so the mark is decoration. -%>
   <a class="admin-topbar__brand" href="/admin"><img class="admin-topbar__logo" src="/brand/v1/logo-icon-white.svg" alt="" width="40" height="40"><span class="admin-topbar__name">SRCA admin</span></a>
-  <a class="admin-topbar__site" href="/">View the website</a>
-  <% if (user) { %>
-  <details class="user-menu" data-user-menu>
-    <summary class="user-menu__toggle">
-      <span class="visually-hidden">Account menu for </span><span class="user-menu__name"><%= user.displayName || user.email %></span>
-    </summary>
-    <div class="user-menu__panel">
-      <ul class="user-menu__list">
-        <% if (!shell || shell.canUseAdmin) { %>
-        <li><a href="/admin/account">Your account and sign-in codes</a></li>
-        <li><a href="/admin/guide">Admin guide</a></li>
-        <% } %>
-        <% if (shell?.canUseFieldApp) { %><li><a href="/field/">Open the field app</a></li><% } %>
-      </ul>
-      <form class="user-menu__signout" method="post" action="/logout">
-        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-        <button type="submit" class="button">Sign out</button>
-      </form>
-    </div>
-  </details>
+  <% if (shell?.nav.length) { %>
+  <nav id="admin-nav" class="admin-nav" aria-label="Admin areas" data-admin-nav>
+    <ul class="admin-nav__list">
+      <% for (const item of shell.nav) { %>
+      <li><a class="admin-nav__link" href="<%= item.href %>" data-admin-area="<%= item.key %>"<% if (item.current) { %> aria-current="page"<% } %>><%= item.label %></a></li>
+      <% } %>
+    </ul>
+  </nav>
+  <% } else if (shell?.canUseFieldApp) { %>
+  <p class="admin-topbar__note">This account is for the field app. <a href="/field/">Open the field app</a></p>
   <% } %>
+  <div class="admin-topbar__end">
+    <a class="admin-topbar__site" href="/">View the website</a>
+    <% if (user) { %>
+    <details class="user-menu" data-user-menu>
+      <summary class="user-menu__toggle">
+        <span class="visually-hidden">Account menu for </span><span class="user-menu__name"><%= user.displayName || user.email %></span>
+      </summary>
+      <div class="user-menu__panel">
+        <ul class="user-menu__list">
+          <% if (!shell || shell.canUseAdmin) { %>
+          <li><a href="/admin/account">Your account and sign-in codes</a></li>
+          <li><a href="/admin/guide">Admin guide</a></li>
+          <% } %>
+          <li class="user-menu__site"><a href="/">View the website</a></li>
+          <% if (shell?.canUseFieldApp) { %><li><a href="/field/">Open the field app</a></li><% } %>
+        </ul>
+        <form class="user-menu__signout" method="post" action="/logout">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <button type="submit" class="button">Sign out</button>
+        </form>
+      </div>
+    </details>
+    <% } %>
+  </div>
 </header>

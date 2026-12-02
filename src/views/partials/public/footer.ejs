@@ -5,15 +5,8 @@
   Contact keeps the same place on every page (WCAG 3.2.6, §16).
 -%>
 <%
-  const FOOTER_LINKS = [
-    ['about', '/about'],
-    ['impact', '/about/impact'],
-    // "Our work", "Our businesses" and "University project board" left the footer at the
-    // user's request (2026-12-01); the board is still in the Get involved menu.
-    ['accountability', '/about/accountability'],
-    ['privacy', '/privacy'],
-    ['accessibility', '/accessibility'],
-  ];
+  // Addresses live in src/content/siteNav.js (DECISIONS §59), shared with the website editor.
+  const FOOTER_LINKS = siteNav.footer;
   // The email block becomes a mailto: link only while it holds something shaped like an
   // address (and is not a "needs content" placeholder), so a sentence typed there is
   // never offered as something to click.

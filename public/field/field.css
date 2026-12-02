@@ -163,13 +163,20 @@ input[type='date']:focus-within {
 .syncbtn {
   position: relative;
   flex: none;
-  width: var(--tap);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: var(--tap);
+  padding: 0 6px;
   height: var(--tap);
   border: 0;
-  border-radius: 50%;
+  border-radius: 12px;
   background: transparent;
   color: var(--text);
   cursor: pointer;
+  font: inherit;
+  font-weight: 600;
 }
 .syncbtn__icon {
   width: 26px;
@@ -1098,4 +1105,89 @@ details:not([open]) > .card__summary::after {
 .gate__text {
   margin: 12px 4px 20px;
   font-size: 18px;
+}
+
+/* Task cards keep separate visits and their evidence distinct on a small phone. */
+.task-count {
+  align-self: flex-start;
+  margin-top: 5px;
+  border-radius: 999px;
+  background: var(--note-bg);
+  padding: 3px 10px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+}
+.task-count--empty { color: var(--muted); font-weight: 400; }
+.task-group {
+  margin-top: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: #fff;
+  overflow: clip;
+}
+.task-group > .list { padding: 0 14px 10px; }
+.task-group__summary {
+  min-height: 58px;
+  padding: 16px;
+  cursor: pointer;
+  background: var(--note-bg);
+}
+.task-group--late > .task-group__summary { background: #fff0eb; }
+.task-group__title {
+  display: inline;
+  margin: 0;
+  font-size: 17px;
+}
+.task-group__count { display: inline-block; margin-left: 8px; color: var(--muted); font-size: 14px; }
+.task-group[open] > .task-group__summary { border-bottom: 1px solid var(--line); }
+.task-group:is([data-task-group="waiting"], [data-task-group="done"]) {
+  background: #ecfdf3;
+  border-color: #32b86a;
+}
+.task-group:is([data-task-group="waiting"], [data-task-group="done"]) > .task-group__summary {
+  background: #86efac;
+  color: #123d26;
+  border-color: #32b86a;
+}
+.task-group:is([data-task-group="waiting"], [data-task-group="done"]) .task-group__count { color: #1d5435; }
+.task-group .task-card:first-child { margin-top: 14px; }
+.task-group .task-card:last-child { margin-bottom: 0; }
+.update-card {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+}
+.update-card__actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.update-card__actions .btn { padding-inline: 12px; font-size: 15px; }
+.update-card__hint { margin: 10px 0 0; }
+.task-card {
+  margin-bottom: 14px;
+  padding: 16px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  list-style: none;
+}
+.task-card__heading { display: flex; flex-wrap: wrap; align-items: start; gap: 10px; }
+.task-card__heading h3 { flex: 1 1 180px; font-size: 19px; margin: 0; }
+.task-card .btn { margin-top: 12px; width: 100%; }
+.task-progress .progress { flex-wrap: wrap; }
+.task-progress .progress .bar { min-width: 90px; }
+.task-progress .progress__label { font-size: 14px; }
+.task-steps { list-style: none; padding: 0; margin: 10px 0 0; }
+.task-step { display: flex; gap: 8px; align-items: baseline; margin: 5px 0; }
+.task-step .req__mark { flex: none; }
+.task-step.is-ready { color: var(--ok); }
+.task-ready { color: var(--ok); margin-bottom: 0; }
+.task-back, .task-other { margin: 14px 0; }
+.row--checkin { flex-wrap: wrap; }
+.row--checkin .row__main { flex-basis: 170px; }
+.row--checkin .row__side { margin-left: auto; }
+@media (max-width: 370px) {
+  .topbar { gap: 4px; padding-left: 8px; }
+  .tab { padding-inline: 12px; }
+  .tabs { gap: 4px; }
+  .syncbtn__icon { width: 22px; height: 22px; }
 }

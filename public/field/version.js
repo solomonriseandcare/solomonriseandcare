@@ -5,4 +5,4 @@
 // /js/map/coastline.js). There is no build step to hash the files (§3), and a service
 // worker only updates when sw.js or a module it imports changes byte for byte, so this
 // line is what tells phones a new shell exists.
-export const APP_VERSION = '1.0.0-p9.2';
+export const APP_VERSION = '1.0.0-p9.3';

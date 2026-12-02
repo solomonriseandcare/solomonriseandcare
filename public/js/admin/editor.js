@@ -79,6 +79,71 @@ async function flushEditors() {
 
 const hasUnsavedEdits = () => [...openEditors].some((e) => e.hasUnsaved());
 
+// Every change to the website's content (a saved draft, a discard, a restore, a list
+// edit, a publish) is followed by a 'cms:changed' event from the element it happened
+// in, so the page-level publish controls can count again (DECISIONS §60: "Publish
+// changes" only while there are drafts, "Up to date" otherwise).
+async function write(from, url, opts) {
+  const out = await adminFetch(url, opts);
+  const target = from?.isConnected ? from : document;
+  target.dispatchEvent(new CustomEvent('cms:changed', { bubbles: true }));
+  return out;
+}
+
+/**
+ * How many changes a page's content holds that are not on the website, counted the
+ * way the publish summary counts them (a new list item is one change, however many
+ * fields it has), and how many of those were already sent for approval.
+ * @param {{blocks: object[], lists: object[]}} data from GET /api/admin/content?page=
+ * @param {string[]} [extraKeys] block keys the visual editor knows have drafts
+ */
+function countChanges(data, extraKeys = []) {
+  const itemField = /\.\d+\.[a-z][a-z0-9_]*$/;
+  const own = new Set(data.blocks.filter((b) => b.hasDraft).map((b) => b.key));
+  for (const k of extraKeys) if (!itemField.test(k)) own.add(k);
+  let changes = own.size;
+  for (const l of data.lists) for (const it of l.items) changes += it.isDraft ? 1 : Object.values(it.fields).filter((f) => f?.hasDraft).length;
+  const waiting = data.blocks.filter((b) => b.hasDraft && b.approval).length;
+  return { changes, waiting };
+}
+
+/** Redraw a [data-publish-state] block (partials/admin/publish-state.ejs) for new counts. */
+function setPublishState(root, { changes, waiting = 0 }) {
+  if (!root) return;
+  const scope = root.dataset.publishScope || 'this page';
+  const status = root.querySelector('[data-publish-status]');
+  const button = root.querySelector('[data-publish-button]');
+  root.dataset.drafts = String(changes);
+  if (status) {
+    if (changes) {
+      fill(status,
+        h('span', { class: 'badge badge--waiting', text: 'Not published' }), ' ',
+        h('span', { text: `${plural(changes, 'change')} on ${scope} ${changes === 1 ? 'is' : 'are'} not on the website yet${waiting ? ` (${waiting} sent for approval)` : ''}.` }),
+      );
+    } else {
+      fill(status, h('span', { class: 'badge badge--ok', text: 'Up to date' }), ' ', h('span', { text: `Everything on ${scope} is on the website.` }));
+    }
+  }
+  if (button) {
+    // If the button the person just used goes away, focus moves to the words that
+    // replace it rather than falling back to the top of the page.
+    const hadFocus = document.activeElement === button;
+    button.hidden = !changes;
+    if (hadFocus && !changes && status) {
+      status.tabIndex = -1;
+      status.focus();
+    }
+  }
+}
+
+function debounce(fn, ms) {
+  let t = null;
+  return (...args) => {
+    clearTimeout(t);
+    t = setTimeout(() => fn(...args), ms);
+  };
+}
+
 function warnBeforeLeaving() {
   window.addEventListener('beforeunload', (e) => {
     if (hasUnsavedEdits()) e.preventDefault();
@@ -344,7 +409,7 @@ async function publishFlow(target, { onShow, onDone } = {}) {
   fresh.addEventListener('click', async () => {
     fresh.disabled = true;
     try {
-      const out = await adminFetch(`${API}/publish`, { method: 'POST', body: target });
+      const out = await write(document, `${API}/publish`, { method: 'POST', body: target });
       publishDialog.close();
       if (out.sentForApproval) toast(`Sent ${plural(out.sentForApproval, 'change')} for approval. An admin will publish ${out.sentForApproval === 1 ? 'it' : 'them'}.`);
       else toast(`Published ${plural(out.published, 'change')}. ${out.published === 1 ? 'It is' : 'They are'} on the website now.`);
@@ -405,7 +470,7 @@ class BlockEditor {
     const patch = this.pending;
     this.pending = null;
     this.setStatus('Saving…', 'busy');
-    this.inflight = adminFetch(`${API}/blocks/${enc(this.block.key)}`, {
+    this.inflight = write(this.host, `${API}/blocks/${enc(this.block.key)}`, {
       method: 'PUT',
       body: { ...patch, expectedUpdatedAt: new Date(this.block.updatedAt).toISOString() },
     });
@@ -540,7 +605,7 @@ class BlockEditor {
     });
     if (!ok) return;
     try {
-      const { block } = await adminFetch(`${API}/blocks/${enc(this.block.key)}/discard`, {
+      const { block } = await write(this.host, `${API}/blocks/${enc(this.block.key)}/discard`, {
         method: 'POST',
         body: { expectedUpdatedAt: new Date(this.block.updatedAt).toISOString() },
       });
@@ -619,7 +684,7 @@ class BlockEditor {
     });
     if (!ok) return;
     try {
-      const { block } = await adminFetch(`${API}/blocks/${enc(this.block.key)}/restore/${v.id}`, { method: 'POST', body: {} });
+      const { block } = await write(this.host, `${API}/blocks/${enc(this.block.key)}/restore/${v.id}`, { method: 'POST', body: {} });
       this.block = block;
       this.render();
       this.setStatus(`Version ${v.versionNo} copied into your draft.`, 'ok');
@@ -1185,7 +1250,7 @@ class ListEditor {
       return;
     }
     try {
-      const { list } = await adminFetch(`${LISTS_API}/${enc(this.key)}/items/reorder`, { method: 'POST', body: { itemIds: ids } });
+      const { list } = await write(this.host, `${LISTS_API}/${enc(this.key)}/items/reorder`, { method: 'POST', body: { itemIds: ids } });
       this.list = list;
       // The order has no versions (§5.2), so the step back is kept here instead (§8.7).
       this.undoOrder = undo ? null : before;
@@ -1221,7 +1286,7 @@ class ListEditor {
   async add() {
     await flushEditors();
     try {
-      const { item, list } = await adminFetch(`${LISTS_API}/${enc(this.key)}/items`, { method: 'POST', body: {} });
+      const { item, list } = await write(this.host, `${LISTS_API}/${enc(this.key)}/items`, { method: 'POST', body: {} });
       this.list = list;
       this.undoOrder = null;
       this.open.add(item.id);
@@ -1245,7 +1310,7 @@ class ListEditor {
     if (!ok) return;
     await flushEditors();
     try {
-      const { list } = await adminFetch(`${LISTS_API}/${enc(this.key)}/items/${item.id}`, { method: 'DELETE' });
+      const { list } = await write(this.host, `${LISTS_API}/${enc(this.key)}/items/${item.id}`, { method: 'DELETE' });
       this.list = list;
       this.undoOrder = null;
       this.open.delete(item.id);
@@ -1278,7 +1343,7 @@ class ListEditor {
               onclick: async () => {
                 await flushEditors();
                 try {
-                  await adminFetch(`${LISTS_API}/${enc(this.key)}/items/${r.id}/restore`, { method: 'POST', body: {} });
+                  await write(this.host, `${LISTS_API}/${enc(this.key)}/items/${r.id}/restore`, { method: 'POST', body: {} });
                   this.undoOrder = null;
                   await this.load();
                   toast('Item put back as a draft. Publish it to show it on the website again.');
@@ -1305,6 +1370,7 @@ class VisualEditor {
     this.stage = root.querySelector('[data-editor-stage]');
     this.panel = root.querySelector('[data-editor-panel]');
     this.status = root.querySelector('[data-editor-status]');
+    this.state = root.querySelector('[data-publish-state]');
     this.pageSelect = root.querySelector('[data-editor-page]');
     this.current = DATA.current;
     this.width = 'desktop';
@@ -1321,6 +1387,8 @@ class VisualEditor {
     for (const btn of root.querySelectorAll('[data-editor-width]')) btn.addEventListener('click', () => this.setWidth(btn.dataset.editorWidth));
     root.querySelector('[data-editor-publish]')?.addEventListener('click', () => this.publish());
     root.querySelector('[data-editor-everything]').addEventListener('click', () => this.showEverything());
+    // Any saved change, discard, restore or publish: count this page's drafts again.
+    document.addEventListener('cms:changed', debounce(() => this.loadPageData(), 300));
     this.frame.addEventListener('load', () => this.onFrameLoad());
     new ResizeObserver(() => this.fit()).observe(this.stage);
     warnBeforeLeaving();
@@ -1341,8 +1409,23 @@ class VisualEditor {
     this.pageSelect.value = name;
     history.replaceState(null, '', `/admin/website/edit?page=${enc(name)}`);
     this.frame.title = `${page.label} page, as visitors see it, with your drafts`;
+    this.showFacts(page);
     this.idle();
     this.frame.src = `${page.path}?edit=1`;
+  }
+
+  // The bar's kind, live address, preview and "Switch to the text list" follow the page.
+  showFacts(page) {
+    const r = this.root;
+    const set = (sel, fn) => {
+      const el = r.querySelector(sel);
+      if (el) fn(el);
+    };
+    set('[data-editor-kind]', (el) => (el.textContent = page.kind ?? ''));
+    set('[data-editor-path]', (el) => (el.textContent = page.path));
+    set('[data-editor-live-link]', (el) => el.setAttribute('href', page.path));
+    set('[data-editor-preview-link]', (el) => el.setAttribute('href', `${page.path}?preview=1`));
+    set('[data-editor-text-link]', (el) => el.setAttribute('href', `/admin/website/text?page=${enc(page.name)}`));
   }
 
   reloadFrame() {
@@ -1405,7 +1488,8 @@ class VisualEditor {
       this.lists = data.lists;
       this.updateStatus();
     } catch (err) {
-      this.status.textContent = err.message;
+      // Say what happened and what to do; the drafts themselves are safe on the server.
+      this.status.textContent = `We could not check this page’s unpublished changes. ${err.message}`;
     }
   }
 
@@ -1429,8 +1513,8 @@ class VisualEditor {
   }
 
   updateStatus() {
-    const n = this.changeCount();
-    this.status.textContent = n ? `${plural(n, 'change')} not published yet` : 'Everything here is published';
+    const { waiting } = countChanges({ blocks: [...this.blocks.values()], lists: this.lists });
+    setPublishState(this.state, { changes: this.changeCount(), waiting });
   }
 
   labelFor(key, source, el) {
@@ -1672,6 +1756,30 @@ function initTextList(root) {
   };
 
   warnBeforeLeaving();
+  // A change inside one page's group: count that page's drafts again for its publish
+  // control (DECISIONS §60), a moment after the last one.
+  const refreshers = new Map();
+  const refresh = (section) => {
+    const name = section.dataset.textPage;
+    if (!refreshers.has(name)) {
+      refreshers.set(
+        name,
+        debounce(async () => {
+          try {
+            const data = await adminFetch(`${API}?page=${enc(name)}`);
+            setPublishState(section.querySelector('[data-publish-state]'), countChanges(data));
+          } catch {
+            // The counts stay as they were; the next change or a reload tries again.
+          }
+        }, 400),
+      );
+    }
+    refreshers.get(name)();
+  };
+  root.addEventListener('cms:changed', (e) => {
+    const section = e.target instanceof Element ? e.target.closest('[data-text-page]') : null;
+    if (section) refresh(section);
+  });
   root.addEventListener('click', async (e) => {
     const target = e.target.nodeType === 1 ? e.target : null;
     const editBtn = target?.closest('[data-edit-block], [data-edit-list]');

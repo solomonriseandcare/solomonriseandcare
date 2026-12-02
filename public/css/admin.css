@@ -12,7 +12,10 @@
  *   (with dark text) or a line, never small text on a light background.
  * - Focus: a 2 px ink ring on light surfaces, a 2 px lagoon ring with 3 px offset on
  *   dark ones (§6.4). Nothing is sticky over the content, so focus is never hidden
- *   behind a bar (WCAG 2.4.11).
+ *   behind a bar (WCAG 2.4.11); the contextual menu stays in view on desktops, but in
+ *   a column of its own beside the page, never on top of it.
+ * - Width (DECISIONS §60): data screens use the width there is (tables, filter
+ *   toolbars), while prose keeps a readable line length (--measure).
  * - Targets are at least 44 px tall: well above the 24 px minimum (§16), because the
  *   owner is non-technical and some staff use the admin on a phone.
  */
@@ -65,7 +68,8 @@
   --needs-line: #d9b100;
   --white: #ffffff;
 
-  --sidebar-w: 17rem;
+  --context-w: 15.5rem;
+  --measure: 75ch; /* readable line length for prose, whatever the page width */
   --gap: 1.5rem;
   --font: 'Figtree', system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
@@ -157,13 +161,22 @@ a:hover {
 }
 
 /* ---------------------------------------------------------------------------------
- * Top bar
+ * Top bar (DECISIONS §60): logo, the seven areas, the website link and the user menu.
+ *
+ * Widths, chosen so the row never wraps where people work on it:
+ *   90rem (1440 px) and up   everything on one row
+ *   75–90rem (laptops)       the words beside the logo go (the link keeps its name for
+ *                            screen readers) and "View the website" moves into the
+ *                            user menu: still one row at 1200, 1280 and 1366 px
+ *   48–75rem (tablets)       the areas get a row of their own, which scrolls sideways
+ *                            rather than wrapping if a long name ever needs it
+ *   below 48rem (phones)     the areas fold behind "Menu" (see the end of this file)
  */
 
 .admin-topbar {
   display: flex;
   align-items: center;
-  gap: 1rem;
+  gap: 0.25rem 1rem;
   min-height: 4rem;
   padding: 0.5rem 1.25rem;
   background: var(--deep);
@@ -172,18 +185,19 @@ a:hover {
 .admin-topbar a {
   color: var(--text);
 }
-.admin-topbar :focus-visible,
-.admin-sidebar :focus-visible {
+.admin-topbar :focus-visible {
   outline-color: var(--lagoon);
   outline-offset: 3px;
 }
 .admin-topbar__brand {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 0.625rem;
   font-weight: 700;
   font-size: 1.125rem;
   text-decoration: none;
+  white-space: nowrap;
 }
 .admin-topbar__logo {
   display: block;
@@ -191,12 +205,23 @@ a:hover {
   width: auto;
   height: 2rem;
 }
-.admin-topbar__site {
+.admin-topbar__end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 1rem;
   margin-left: auto;
+}
+.admin-topbar__site {
+  color: var(--text2);
+  white-space: nowrap;
+}
+.admin-topbar__note {
+  margin: 0;
   color: var(--text2);
 }
 .admin-topbar__menu {
-  /* Shown only on narrow screens (see the media query at the end). */
+  /* Shown only on phones (see the end of this file). */
   display: none;
   align-items: center;
   min-height: 2.75rem;
@@ -205,6 +230,40 @@ a:hover {
   border-radius: 999px;
   font-weight: 600;
   text-decoration: none;
+}
+
+.admin-nav {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.admin-nav__list {
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.admin-nav__link {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
+  border-radius: 10px;
+  color: var(--text);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.admin-nav__link:hover {
+  background: rgb(95 211 198 / 0.12);
+  text-decoration: underline;
+}
+/* The current area: bold, a lagoon bar under it and a tint, so it never rests on colour
+   alone (and aria-current says it to screen readers). */
+.admin-nav__link[aria-current='page'] {
+  background: rgb(95 211 198 / 0.16);
+  box-shadow: inset 0 -3px 0 var(--lagoon);
+  font-weight: 700;
 }
 
 /* User menu: a <details> so it works without JavaScript; shell.js closes it on Escape
@@ -229,6 +288,7 @@ a:hover {
 }
 .user-menu__toggle::after {
   content: '';
+  flex: none;
   width: 0.5rem;
   height: 0.5rem;
   border-right: 2px solid currentColor;
@@ -241,6 +301,13 @@ a:hover {
 .user-menu__toggle:focus-visible {
   outline: 2px solid var(--lagoon);
   outline-offset: 3px;
+}
+/* A long name or email address never pushes the areas onto a second row. */
+.user-menu__name {
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .user-menu__panel {
   position: absolute;
@@ -287,58 +354,238 @@ a:hover {
   width: 100%;
 }
 
+/* Wide desktops: "View the website" sits in the bar, so the menu doesn't repeat it. */
+@media (min-width: 90rem) {
+  .user-menu__site {
+    display: none;
+  }
+}
+/* Laptops and smaller: the bar keeps room for the areas. */
+@media (max-width: 89.99rem) {
+  .admin-topbar__site {
+    display: none;
+  }
+}
+@media (min-width: 75rem) and (max-width: 89.99rem) {
+  .admin-topbar__name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+/* Tablets: the areas on a row of their own under the logo and the user menu. */
+@media (min-width: 48rem) and (max-width: 74.99rem) {
+  .admin-topbar {
+    flex-wrap: wrap;
+    padding-bottom: 0;
+  }
+  .admin-nav {
+    order: 3;
+    flex-basis: 100%;
+    overflow-x: auto;
+    margin: 0 -1.25rem;
+    padding: 0 1.25rem 0.375rem;
+    border-top: 1px solid rgb(232 242 240 / 0.12);
+  }
+  .admin-nav__list {
+    padding-top: 0.375rem;
+  }
+}
+
 /* ---------------------------------------------------------------------------------
- * Frame and sidebar
+ * Frame and contextual menu (DECISIONS §60)
+ *
+ * Desktop (75rem and up): the current area's screens in a column left of the page,
+ * which stays in view while the page scrolls (it has a column of its own, so it never
+ * covers content). "Hide menu" folds it to a strip; "Show … menu" brings it back.
+ * Tablets and phones: the column becomes a "<Area> menu: <screen>" button above the
+ * page, opening the same list. The buttons exist only once shell.js has run
+ * ([data-admin-shell='ready']); without it the full list always shows.
  */
 
 .admin-frame {
-  display: grid;
-  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
   min-height: calc(100vh - 4rem);
 }
-
-.admin-frame--bare {
-  grid-template-columns: minmax(0, 1fr);
+.context-nav {
+  background: var(--white);
+  border-bottom: 1px solid var(--line);
+  padding: 0.75rem 1rem;
 }
-
-.admin-sidebar {
-  background: var(--deep);
-  color: var(--text);
-  padding: 1rem 0.75rem 2rem;
-  border-top: 1px solid rgb(232 242 240 / 0.12);
-}
-.admin-sidebar__list {
-  list-style: none;
-  margin: 0 0 1.5rem;
-  padding: 0;
-}
-.admin-sidebar__link {
+.context-nav__head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  min-height: 2.75rem;
-  padding: 0.25rem 0.875rem;
-  border-left: 4px solid transparent;
-  border-radius: 0 10px 10px 0;
-  color: var(--text);
-  text-decoration: none;
+  justify-content: space-between;
+  gap: 0 0.5rem;
+  margin: 0 0 0.25rem;
+  padding-left: 0.75rem;
 }
-.admin-sidebar__link:hover {
-  background: rgb(95 211 198 / 0.1);
-  text-decoration: underline;
-}
-.admin-sidebar__link[aria-current='page'] {
-  background: rgb(95 211 198 / 0.16);
-  border-left-color: var(--lagoon);
+.context-nav__title {
+  margin: 0;
+  font-size: 1.125rem;
   font-weight: 700;
 }
-.admin-sidebar__help {
-  margin: 0;
-  padding-top: 1rem;
-  border-top: 1px solid rgb(232 242 240 / 0.12);
+.context-nav__group {
+  margin: 1rem 0 0.25rem;
+  padding: 0 0.75rem;
+  color: var(--muted);
+  font-weight: 600;
 }
-.admin-sidebar__note {
-  color: var(--text2);
-  padding: 0 0.875rem;
+.context-nav__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.context-nav__link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0.375rem 0.75rem;
+  border-left: 4px solid transparent;
+  border-radius: 0 10px 10px 0;
+  color: var(--ink);
+  text-decoration: none;
+}
+.context-nav__link:hover {
+  background: var(--note-bg);
+  text-decoration: underline;
+}
+.context-nav__link[aria-current='page'] {
+  background: var(--note-bg);
+  border-left-color: var(--ink);
+  font-weight: 700;
+}
+.context-nav__count {
+  flex: none;
+  min-width: 2rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper);
+  font-weight: 600;
+  text-align: center;
+}
+/* The three buttons are JavaScript's; without it the list simply shows. */
+.context-nav__collapse,
+.context-nav__expand,
+.context-nav__toggle {
+  display: none;
+  align-items: center;
+  min-height: 2.75rem;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 600 1rem/1.2 var(--font);
+  cursor: pointer;
+}
+.context-nav__collapse {
+  margin-left: auto;
+  padding: 0 0.5rem;
+  color: var(--muted);
+  text-decoration: underline;
+}
+.context-nav__collapse::before {
+  content: '«';
+  margin-right: 0.375rem;
+  text-decoration: none;
+}
+
+@media (min-width: 75rem) {
+  /* The column runs the page's full height (its divider with it), while the menu
+     inside it stays in view as the page scrolls. */
+  .admin-frame--context {
+    display: grid;
+    grid-template-columns: var(--context-w) minmax(0, 1fr);
+  }
+  .admin-frame--context.is-collapsed {
+    grid-template-columns: 3.5rem minmax(0, 1fr);
+  }
+  .context-nav {
+    padding: 0;
+    border-bottom: 0;
+    border-right: 1px solid var(--line);
+    background: none;
+  }
+  .context-nav__inner {
+    position: sticky;
+    top: 0;
+    max-height: 100vh;
+    overflow-y: auto;
+    padding: 1.25rem 0.75rem 2rem 0;
+  }
+  [data-admin-shell='ready'] .context-nav__collapse {
+    display: inline-flex;
+  }
+  .is-collapsed .context-nav__inner {
+    padding: 1rem 0.375rem;
+  }
+  .is-collapsed .context-nav__head,
+  .is-collapsed .context-nav__body {
+    display: none;
+  }
+  [data-admin-shell='ready'] .is-collapsed .context-nav__expand {
+    display: flex;
+    justify-content: center;
+    width: 2.75rem;
+    min-height: 12rem;
+    padding: 0.75rem 0;
+    border: 2px solid var(--ink);
+    border-radius: 999px;
+    background: var(--paper);
+  }
+  .context-nav__expand-text {
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    white-space: nowrap;
+  }
+}
+@media (max-width: 74.99rem) {
+  [data-admin-shell='ready'] .context-nav__head {
+    display: none;
+  }
+  [data-admin-shell='ready'] .context-nav__toggle {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.5rem;
+    width: 100%;
+    padding: 0.25rem 0.75rem;
+    border: 2px solid var(--ink);
+    border-radius: 12px;
+    background: var(--paper);
+    text-align: left;
+  }
+  .context-nav__toggle::after {
+    content: '';
+    width: 0.5rem;
+    height: 0.5rem;
+    margin-left: auto;
+    align-self: center;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: translateY(-0.15rem) rotate(45deg);
+  }
+  .context-nav.is-open .context-nav__toggle::after {
+    transform: translateY(0.15rem) rotate(-135deg);
+  }
+  .context-nav__toggle-current {
+    font-weight: 400;
+  }
+  .context-nav__toggle-current::before {
+    content: '·';
+    margin-right: 0.5rem;
+  }
+  [data-admin-shell='ready'] .context-nav:not(.is-open) .context-nav__body {
+    display: none;
+  }
+  .context-nav__body {
+    padding-top: 0.5rem;
+  }
 }
 
 /* ---------------------------------------------------------------------------------
@@ -347,8 +594,18 @@ a:hover {
 
 .admin-main {
   min-width: 0;
-  max-width: 77.5rem; /* 1240 px (§6.4) */
+  /* Fluid for tables and toolbars (DECISIONS §60; was 1240 px, which left half of a
+     wide screen empty while table values wrapped); prose is held to --measure below. */
+  max-width: 100rem;
   padding: 1.5rem 2rem 4rem;
+}
+.admin-main :where(p:not([class]), .field__help, .notice, .empty-state__text, .admin-tip) {
+  max-width: var(--measure);
+}
+/* The introduction keeps its own row under the title (flex-basis 100%), with the same
+   readable line length held by padding rather than max-width. */
+.admin-main .page-header__lede {
+  padding-right: max(0px, calc(100% - var(--measure)));
 }
 .admin-main:focus {
   outline: none;
@@ -405,31 +662,36 @@ a:hover {
 }
 
 /* The one-line "?" tip (§9.1). */
+/* Quieter than the page's own heading and actions (DECISIONS §60): one muted line, so
+   it helps without competing with the primary action. */
 .admin-tip {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 0.75rem;
-  margin: 0 0 1.5rem;
-  padding: 0.625rem 1rem;
-  background: var(--note-bg);
-  border-radius: 12px;
+  align-items: flex-start;
+  gap: 0.25rem 0.625rem;
+  margin: 0 0 1rem;
+  color: var(--muted);
 }
 .admin-tip__icon {
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: 1.75rem;
-  height: 1.75rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 2px solid var(--muted);
   border-radius: 50%;
-  background: var(--ink);
-  color: var(--paper);
+  color: var(--muted);
   font-weight: 700;
-}
-.admin-tip__text {
-  flex: 1 1 20rem;
+  line-height: 1;
 }
 .admin-tip__link {
+  color: var(--ink);
+}
+.admin-tip__text {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.admin-tip__link {
+  flex: none;
   font-weight: 600;
 }
 
@@ -463,6 +725,11 @@ a:hover {
 }
 .button:hover {
   background: var(--note-bg);
+}
+/* `hidden` must win over the button's own display (the publish control hides its
+   button when there is nothing to publish, DECISIONS §60). */
+.button[hidden] {
+  display: none;
 }
 .button:disabled,
 .button[aria-disabled='true'] {
@@ -636,6 +903,15 @@ a:hover {
   position: relative;
   overflow-x: auto;
 }
+/* shell.js marks a box that really scrolls: a line says so above the table. */
+.table-wrap.is-scrollable::before {
+  content: 'Scroll sideways to see every column →';
+  position: sticky;
+  left: 0;
+  display: block;
+  padding: 0.25rem 0;
+  color: var(--muted);
+}
 .table {
   width: 100%;
   border-collapse: collapse;
@@ -657,6 +933,311 @@ a:hover {
 }
 .table tbody tr:hover {
   background: var(--note-bg);
+}
+.table .button {
+  white-space: nowrap;
+}
+
+/* Values that read badly when broken (dates, owners, statuses) stay on one line;
+   the table scrolls or reflows instead (DECISIONS §60). */
+.nowrap {
+  white-space: nowrap;
+}
+.list-count {
+  margin: 0 0 0.75rem;
+  font-size: 1.125rem;
+}
+.plain-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.plain-list > li + li {
+  margin-top: 0.375rem;
+}
+
+/* Tables marked --cards reflow on phones and portrait tablets into one labelled card
+   per row: every field and action stays, each with its column name (data-label) above
+   it, instead of a table squeezed or scrolled out of sight. Other tables scroll inside
+   their box (shell.js labels the box and makes it focusable). */
+@media (max-width: 59.99rem) {
+  .table--cards,
+  .table--cards tbody,
+  .table--cards tr,
+  .table--cards th,
+  .table--cards td {
+    display: block;
+    width: 100%;
+  }
+  .table--cards {
+    background: none;
+  }
+  .table--cards thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .table--cards tr {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+    gap: 0 1.25rem;
+    margin: 0 0 0.75rem;
+    padding: 0.5rem 1rem;
+    background: var(--white);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+  }
+  .table--cards tbody th {
+    grid-column: 1 / -1;
+  }
+  .table--cards th,
+  .table--cards td {
+    padding: 0.375rem 0;
+    border: 0;
+  }
+  .table--cards tbody th {
+    font-size: 1.0625rem;
+  }
+  .table--cards td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--muted);
+    font-weight: 600;
+  }
+  .table--cards .nowrap {
+    white-space: normal;
+  }
+}
+
+/* ---------------------------------------------------------------------------------
+ * List toolbars (DECISIONS §60): search and the most used filters on one row, the rest
+ * behind "More filters", and the filters that are on as removable chips.
+ */
+
+.toolbar {
+  margin: 0 0 1.25rem;
+  padding: 1rem 1.25rem;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+.toolbar__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem 1rem;
+}
+.toolbar__field {
+  flex: 1 1 11rem;
+  min-width: 10rem;
+  max-width: 16rem;
+  margin: 0;
+}
+.toolbar__field--grow {
+  flex: 2 1 16rem;
+  max-width: 28rem;
+}
+.toolbar__submit {
+  flex: none;
+}
+.toolbar__field .field__label {
+  margin-bottom: 0.25rem;
+}
+.toolbar .control,
+.toolbar input,
+.toolbar select {
+  max-width: none;
+}
+.toolbar__check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+}
+.toolbar__check input {
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+  accent-color: var(--ink);
+}
+.toolbar__more {
+  margin-top: 0.75rem;
+}
+/* A <summary> laid out as flex loses its triangle; draw one, turned when open. */
+.toolbar__more > summary::before,
+.website-steps__title::before {
+  content: '';
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: 0.625rem;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+}
+.toolbar__more[open] > summary::before,
+details[open] > .website-steps__title::before {
+  transform: translateY(-0.15rem) rotate(45deg);
+}
+.toolbar__more > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.toolbar__more[open] > summary {
+  margin-bottom: 0.25rem;
+}
+.toolbar__help {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--muted);
+}
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-top: 0.875rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+.filter-chips__label {
+  margin: 0;
+  font-weight: 600;
+}
+.filter-chips__list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0 0.875rem;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--note-bg);
+  text-decoration: none;
+}
+.filter-chip:hover {
+  background: var(--white);
+  text-decoration: underline;
+}
+.filter-chip__x {
+  font-weight: 700;
+}
+.filter-chips__clear {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-weight: 600;
+}
+.toolbar__fold {
+  display: none;
+}
+@media (max-width: 47.99rem) {
+  .toolbar {
+    padding: 0.875rem 1rem;
+  }
+  .toolbar__fold {
+    display: inline-flex;
+  }
+  .toolbar.is-folded .toolbar__field:not(.toolbar__field--grow),
+  .toolbar.is-folded .toolbar__more,
+  .toolbar.is-folded .toolbar__help {
+    display: none;
+  }
+  .toolbar__field,
+  .toolbar__field--grow {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+}
+
+.toolbar__checks {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.toolbar__checks .toolbar__check {
+  min-height: 2rem;
+}
+/* A list's heading with its secondary actions (CSV downloads) beside it. */
+.list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1.5rem;
+  margin: 0 0 0.75rem;
+}
+.list-head .list-count {
+  margin: 0;
+}
+.list-head__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+}
+.button--small {
+  min-height: 2.75rem;
+  padding: 0.25rem 0.875rem;
+}
+/* A table's first column (a name with its badges) gets room before the short columns. */
+.table__name {
+  min-width: 14rem;
+}
+
+/* A small row of mutually exclusive views of one list (Which projects, Needs review's
+   Everything / Reply needed / Decision needed). */
+.segmented {
+  margin: 0 0 1.25rem;
+}
+.segmented__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.segmented__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  background: var(--white);
+  color: var(--ink);
+  text-decoration: none;
+}
+.segmented__link:hover {
+  border-color: var(--ink);
+  text-decoration: underline;
+}
+.segmented__link[aria-current='page'] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 700;
 }
 
 /* ---------------------------------------------------------------------------------
@@ -869,6 +1450,47 @@ a:hover {
   margin: 0.5rem 0 0;
   color: var(--muted);
 }
+/* The next step, said on the card (DECISIONS §60). */
+.home-card__action {
+  margin-top: 0.5rem;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+.home-card--warn .home-card__action {
+  color: var(--error);
+}
+/* "Also waiting": the same cards, lighter, so "Do these first" leads the page. */
+.home-cards--compact {
+  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  gap: 0.75rem;
+}
+.home-cards--compact .home-card {
+  padding: 0.875rem 1rem;
+  border-left-width: 4px;
+}
+.home-cards--compact .home-card__count {
+  font-size: 1.75rem;
+}
+.home-cards--compact .home-card__label {
+  font-size: 1rem;
+}
+.home-card--idle {
+  border-left-color: var(--line);
+}
+.home-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  gap: 1rem;
+}
+.home-metric {
+  margin: 0;
+}
+.home-metric__figure {
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
 
 .needs-content {
   margin: 0;
@@ -906,6 +1528,161 @@ a:hover {
 }
 
 /* ---------------------------------------------------------------------------------
+ * Needs review, Administration and Activity history (DECISIONS §59)
+ */
+
+.home-review {
+  border-radius: var(--r);
+}
+.home-review__title {
+  flex: 1 1 18rem;
+  margin: 0;
+  font-size: 1.375rem;
+}
+.home-review__counts,
+.home-review__action {
+  margin: 0;
+}
+.review-filter a[aria-current='page'] {
+  font-weight: 700;
+  text-decoration: none;
+}
+.review-type {
+  margin-top: 0.75rem;
+}
+.review-type__row,
+.activity-filters__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.review-type__row .control {
+  flex: 1 1 14rem;
+  max-width: 28rem;
+}
+.review-section {
+  margin: 1.5rem 0 2rem;
+}
+.review-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-top: 0.375rem;
+}
+.review-empty {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+}
+.review-section h3 {
+  margin-bottom: 0.5rem;
+}
+.review-type-label {
+  font-size: 1rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/* Where a page's changes stand, with its one next action (DECISIONS §60,
+   partials/admin/publish-state.ejs): "Publish changes" or "Send for approval" while
+   there are drafts, "Up to date" (no button) when there are none. */
+.publish-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+.publish-state__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  margin: 0;
+}
+.publish-state__status:focus {
+  outline: none;
+}
+.publish-state .field__help {
+  margin: 0;
+}
+
+/* Website list screens: the site-wide counts in one line. */
+.website-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  margin: 0 0 1.25rem;
+  padding: 0;
+  list-style: none;
+}
+.website-steps {
+  padding-block: 0.75rem;
+}
+.website-steps__title {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.website-steps__list {
+  margin: 0.5rem 0 0;
+  padding-left: 1.5rem;
+  max-width: var(--measure);
+}
+.website-steps__list li + li {
+  margin-top: 0.25rem;
+}
+.website-table .field__help code,
+.website-table td > a code {
+  font-size: 1rem;
+}
+
+/* Overview cards (Administration): one per screen, with its one-line purpose. */
+.overview-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: var(--gap);
+  margin: 0 0 2rem;
+  padding: 0;
+  list-style: none;
+}
+.overview-cards > li {
+  margin: 0;
+  padding: 1.25rem 1.5rem;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+.overview-cards h3 {
+  margin: 0 0 0.5rem;
+}
+.overview-cards p {
+  margin: 0 0 0.5rem;
+}
+
+.activity-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: 1rem 1.5rem;
+  align-items: end;
+}
+.activity-snapshot {
+  max-width: 100%;
+  max-height: 20rem;
+  overflow: auto;
+  margin: 0.5rem 0 0;
+  padding: 0.75rem;
+  background: var(--note-bg);
+  border-radius: 10px;
+  font-size: 1rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ---------------------------------------------------------------------------------
  * Admin guide
  */
 
@@ -938,11 +1715,13 @@ a:hover {
 }
 
 /* ---------------------------------------------------------------------------------
- * Phones: the sidebar becomes a menu (§9.1). Without JavaScript the Menu link targets
- * the sidebar, so :target shows it; shell.js uses .is-open and aria-expanded instead.
+ * Phones (DECISIONS §60): the areas fold behind "Menu" as a list (§9.1). Without
+ * JavaScript the Menu link targets the list, so :target shows it; shell.js uses
+ * .is-open and aria-expanded instead. The current area's own screens are the
+ * "<Area> menu" list above the page (the contextual menu rules above).
  */
 
-@media (max-width: 52rem) {
+@media (max-width: 47.99rem) {
   .admin-topbar {
     flex-wrap: wrap;
     padding: 0.5rem 1rem;
@@ -950,23 +1729,30 @@ a:hover {
   .admin-topbar__menu {
     display: inline-flex;
   }
-  .admin-topbar__site {
-    display: none;
-  }
-  .user-menu {
-    margin-left: auto;
+  .admin-topbar__end {
+    gap: 0.5rem;
   }
   .user-menu__name {
-    max-width: 9rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    max-width: 8rem;
   }
-  .admin-frame {
-    display: block;
+  .admin-nav {
+    order: 3;
+    flex-basis: 100%;
   }
-  .admin-sidebar:not(:target):not(.is-open) {
+  .admin-nav:not(:target):not(.is-open) {
     display: none;
+  }
+  .admin-nav__list {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 0.5rem 0;
+  }
+  .admin-nav__link {
+    min-height: 3rem;
+    border-radius: 0 10px 10px 0;
+  }
+  .admin-nav__link[aria-current='page'] {
+    box-shadow: inset 4px 0 0 var(--lagoon);
   }
   .admin-main {
     padding: 1rem 1rem 4rem;

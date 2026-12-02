@@ -355,7 +355,8 @@ describe('admin Home', () => {
     const overdue = doc.querySelector('[data-card="inquiries-overdue"]');
     assert.equal(waiting.querySelector('.home-card__count').text.trim(), String(counts.waiting));
     assert.equal(overdue.querySelector('.home-card__count').text.trim(), String(counts.overdue));
-    assert.match(overdue.text, /Inquiries waiting over 5 business days/);
+    assert.match(overdue.text, /Inquiry replies overdue/);
+    assert.match(overdue.text, /Waiting over 5 business days/);
     assert.equal(overdue.classList.contains('home-card--warn'), counts.overdue > 0, 'red while any inquiry is overdue');
     assert.equal(overdue.querySelector('a').getAttribute('href'), '/admin/crm?filter=1&awaiting=1');
     assert.ok(doc.querySelector('[data-key-metric="inquiry-response-time"]'));

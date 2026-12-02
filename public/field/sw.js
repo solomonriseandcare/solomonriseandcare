@@ -27,6 +27,7 @@ const SHELL = [
   '/field/photo-worker.js',
   '/field/minimap.js',
   '/field/ui.js',
+  '/field/tasks.js',
   '/field/strings.js',
   '/field/version.js',
   '/field/field.css',

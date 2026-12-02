@@ -1,0 +1,71 @@
+<%#
+  Admin → Projects → Check-in plans (DECISIONS §60): every project's plan in one place,
+  each check-in with what it asks for and its next planned date, and the project's next
+  due date. Read-only: "Open plan" goes to the project's Plan screen (§9.6), where
+  check-ins are added, changed, removed or copied from the template.
+  Locals: projects [list rows + rules [{id, name, sentence, next}], nextDueText], show
+  ('current'|'active'|'all'), formatDay(iso), canEdit.
+%><%
+  const shows = [['current', 'Active, planned and paused'], ['active', 'Active only'], ['all', 'All, including completed']];
+%>
+<header class="page-header">
+  <h1 class="page-header__title">Check-in plans</h1>
+  <p class="page-header__lede">What field staff send for each project, how often, and when the next one is due. Open a plan to change it.</p>
+</header>
+
+<nav class="segmented" aria-label="Which projects">
+  <ul class="segmented__list">
+    <% for (const [key, label] of shows) { %>
+    <li><a class="segmented__link" href="/admin/projects/plans<%= key === 'current' ? '' : `?show=${key}` %>"<% if (show === key) { %> aria-current="page"<% } %>><%= label %></a></li>
+    <% } %>
+  </ul>
+</nav>
+
+<% if (!projects.length) { %>
+<%- include('../../partials/admin/empty', {
+      emptyTitle: 'No projects to show.',
+      emptyText: show === 'all' ? 'Add a project to give it a check-in plan.' : 'Try “All, including completed”.',
+      emptyAction: show === 'all' ? (canEdit ? { href: '/admin/projects/new', label: 'Add a project' } : null) : { href: '/admin/projects/plans?show=all', label: 'Show all projects' } }) %>
+<% } else { %>
+<h2 class="list-count"><%= projects.length %> <%= projects.length === 1 ? 'project' : 'projects' %></h2>
+<div class="table-wrap">
+  <table class="table table--cards" data-plans-table>
+    <caption class="visually-hidden">Each project’s check-in plan and its next due date</caption>
+    <thead>
+      <tr>
+        <th scope="col">Project</th>
+        <th scope="col">Check-ins in the plan</th>
+        <th scope="col">Next due</th>
+        <th scope="col"><span class="visually-hidden">Open</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      <% for (const p of projects) { %>
+      <tr data-plan-project="<%= p.id %>">
+        <th scope="row" data-label="Project">
+          <a href="/admin/projects/<%= p.id %>/plan"><%= p.name %></a>
+          <% if (p.isExample) { %><span class="badge badge--example">Example</span><% } %>
+          <br><span class="field__help"><%= p.typeName %> · <%= p.statusLabel %></span>
+        </th>
+        <td data-label="Check-ins in the plan">
+          <% if (p.rules.length) { %>
+          <ul class="plain-list">
+            <% for (const r of p.rules) { %>
+            <li><strong><%= r.name %></strong>: <%= r.sentence %><% if (r.next) { %> <span class="field__help nowrap">Next: <%= formatDay(r.next) %></span><% } %></li>
+            <% } %>
+          </ul>
+          <% } else { %>
+          <span class="badge badge--waiting">No check-ins planned</span>
+          <% } %>
+        </td>
+        <td data-label="Next due" class="nowrap">
+          <%= p.nextDueText ?? 'None planned' %>
+          <% if (p.progress.overdueCount) { %><br><span class="badge badge--danger"><%= p.progress.overdueCount %> overdue</span><% } %>
+        </td>
+        <td data-label="Open"><a class="button" href="/admin/projects/<%= p.id %>/plan"><%= canEdit ? 'Open plan' : 'See plan' %><span class="visually-hidden">: <%= p.name %></span></a></td>
+      </tr>
+      <% } %>
+    </tbody>
+  </table>
+</div>
+<% } %>

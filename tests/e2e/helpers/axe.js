@@ -453,7 +453,7 @@ export function screenKind(pathname) {
 
 /**
  * Every admin screen a signed-in person can reach by following links from /admin
- * (sidebar, user menu, lists, tabs, "Change", "Delete" and the like), one of each kind
+ * (top bar, contextual menu, user menu, lists, tabs, "Change", "Delete" and the like), one of each kind
  * (screenKind), breadth first. `visit` runs on each screen once it has loaded. Links
  * are only followed, never forms sent, so the walk changes nothing: every GET in the
  * admin is a page, and every action behind one ("Delete", "Disable account") is a

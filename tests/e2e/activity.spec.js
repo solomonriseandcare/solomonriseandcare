@@ -17,7 +17,7 @@ async function expectNoSidewaysScroll(page) {
 async function filterToSignIns(page) {
   await page.goto('/admin/activity');
   await expect(page.getByRole('heading', { level: 1, name: 'Activity history' })).toBeVisible();
-  await page.locator('summary', { hasText: 'Filter the list' }).click();
+  // The list toolbar (DECISIONS §60): who, what happened and the dates are always shown.
   await page.getByLabel('What happened').selectOption({ label: 'Signed in' });
   await page.getByRole('button', { name: 'Show activity' }).click();
   await expect(page).toHaveURL(/\/admin\/activity\?(.+&)?what=auth\.login_success/);

@@ -1,88 +1,49 @@
 <%#
-  Admin → Website (§8.3): the two ways to change the public website, and every page
-  with what is waiting on it.
-  Locals: pages [{name, label, path, blocks, drafts, placeholders, waiting}],
-  totals {drafts, placeholders, waiting}, canEdit, canPublish, canApprove,
+  Admin → Website → Live pages (§8.3, DECISIONS §59, §60): every page visitors can open
+  at its own address, checked against the routes the site serves and the links in its
+  menus on every load. Shared content, data-driven content and retired pages each have
+  their own screen (the contextual menu); both editors open every row.
+  Locals: rows [{name, label, path, kind, about, manage, source, menus, blocks, drafts,
+  placeholders, waiting}], kind (CONTENT_KINDS.page), totals {drafts, placeholders,
+  waiting}, problems [string], retired (count), canEdit, canPublish, canApprove,
   sendForApproval, plural(n, word).
 %>
-<link rel="stylesheet" href="<%= asset('/css/editor.css') %>">
 <header class="page-header">
-  <h1 class="page-header__title">Website</h1>
-  <p class="page-header__lede">Change the words, pictures and buttons on the public website. Your changes are saved as drafts, so nothing is public until you publish it.</p>
+  <h1 class="page-header__title">Live pages</h1>
+  <p class="page-header__actions button-row">
+    <a class="button button--primary" href="/admin/website/edit"><%= canEdit ? 'Edit visually' : 'Look at pages' %></a>
+    <a class="button" href="/admin/website/text">Search all text</a>
+  </p>
+  <p class="page-header__lede">Each of these is a page visitors can open at its own address. Words used on many pages, and pages made from records, are under Shared content and Data-driven content.</p>
 </header>
 
-<% if (!canEdit) { %>
-<p class="notice">You can look at every page and its text here. Only editors and admins can change the website.</p>
-<% } else if (sendForApproval) { %>
-<p class="notice notice--warning">Approval is switched on: when you finish your changes, choose <strong>Send for approval</strong> and an admin publishes them.</p>
-<% } %>
+<%- include('_summary') %>
 
-<section class="admin-section website-choices" aria-label="Ways to edit the website">
-  <div class="panel website-choice">
-    <h2>Edit pages</h2>
-    <p>See a page the way visitors do and click any text, picture or button to change it. Try it on a phone, tablet or desktop width.</p>
-    <p class="website-choice__action"><a class="button button--primary" href="/admin/website/edit">Edit pages</a></p>
+<details class="panel website-steps">
+  <summary class="website-steps__title">How a change goes live</summary>
+  <ol class="website-steps__list">
+    <li><strong>Edit.</strong> Every change saves as a draft. Visitors don’t see drafts.</li>
+    <li><strong>Preview.</strong> Edit visually shows your drafts in place; <strong>Preview</strong> opens the page with drafts, for signed-in staff only.</li>
+    <li><strong><%= sendForApproval ? 'Send for approval' : 'Publish' %>.</strong> <%= sendForApproval ? 'An admin publishes it, or sends it back with a note.' : 'Publishing makes it live. When approval is switched on in Settings, an editor’s Publish becomes Send for approval.' %></li>
+    <li><strong>Go back.</strong> Every text keeps its earlier versions; choose <strong>See earlier versions</strong> to restore one.</li>
+  </ol>
+</details>
+
+<section class="admin-section" aria-labelledby="website-<%= kind.key %>-title" data-content-kind="<%= kind.key %>">
+  <h2 id="website-<%= kind.key %>-title" class="list-count"><%= plural(rows.length, 'live page') %></h2>
+  <%- include('_content-table', { rows, kindKey: 'page', caption: 'Live pages, with their addresses, menus and unpublished changes' }) %>
+</section>
+
+<section class="admin-section" aria-labelledby="website-check-title" data-site-check>
+  <h2 id="website-check-title">Does this list match the website?</h2>
+  <% if (problems.length) { %>
+  <div class="notice notice--warning">
+    <p>Some pages here and on the website don’t match. Tell whoever maintains the website’s code; nothing has been changed or removed.</p>
+    <ul><% for (const pr of problems) { %><li><%= pr %></li><% } %></ul>
   </div>
-  <div class="panel website-choice">
-    <h2>All text &amp; images</h2>
-    <p>Every text and picture on the website in one list you can search, grouped by page. It works fully with the keyboard and includes text that only appears in some situations, such as form messages and the browser-tab title.</p>
-    <p class="website-choice__action"><a class="button" href="/admin/website/text">See all text &amp; images</a></p>
-  </div>
-  <% if (canApprove) { %>
-  <div class="panel website-choice">
-    <h2>Changes to approve</h2>
-    <p><%= totals.waiting ? `${plural(totals.waiting, 'change')} sent by editors ${totals.waiting === 1 ? 'is' : 'are'} waiting for you.` : 'Nothing is waiting. When “Require approval before publishing” is on, editors’ changes wait here for you.' %></p>
-    <p class="website-choice__action"><a class="button" href="/admin/website/review">Review changes</a></p>
-  </div>
+  <% } else { %>
+  <p><span class="badge badge--ok">Matches</span> Every page above is live on the website, every live page is listed, and every link in the site’s menus opens one of them.</p>
   <% } %>
 </section>
 
-<section class="admin-section" aria-labelledby="website-more-title">
-  <h2 id="website-more-title">More website settings</h2>
-  <ul class="action-list">
-    <li><a href="/admin/website/navigation">Navigation &amp; footer</a></li>
-    <li><a href="/admin/website/brand">Brand</a></li>
-    <li><a href="/admin/website/emails">Emails</a></li>
-    <li><a href="/admin/website/documents">Documents</a></li>
-    <li><a href="/admin/media">Photos &amp; files</a></li>
-  </ul>
-</section>
-
-<section class="admin-section" aria-labelledby="website-pages-title">
-  <h2 id="website-pages-title">Pages</h2>
-  <p>
-    <%= totals.drafts ? `${plural(totals.drafts, 'change')} not published yet.` : 'Every change is published.' %>
-    <%= totals.placeholders ? `${plural(totals.placeholders, 'text')} still need SRCA’s own words.` : '' %>
-  </p>
-  <div class="table-wrap">
-    <table class="table">
-      <caption class="visually-hidden">Pages of the website and what is waiting on each</caption>
-      <thead>
-        <tr>
-          <th scope="col">Page</th>
-          <th scope="col">Not published yet</th>
-          <th scope="col">Needs SRCA content</th>
-          <th scope="col">Open</th>
-        </tr>
-      </thead>
-      <tbody>
-        <% for (const p of pages) { %>
-        <tr>
-          <th scope="row">
-            <%= p.label %>
-            <% if (p.waiting) { %><span class="badge badge--waiting">Waiting for approval</span><% } %>
-          </th>
-          <td><%= p.drafts || '—' %></td>
-          <td><% if (p.placeholders) { %><span class="badge badge--needs"><%= p.placeholders %></span><% } else { %>—<% } %></td>
-          <td>
-            <ul class="action-list">
-              <% if (p.path) { %><li><a href="/admin/website/edit?page=<%= encodeURIComponent(p.name) %>">Edit visually<span class="visually-hidden">: <%= p.label %></span></a></li><% } %>
-              <li><a href="/admin/website/text?page=<%= encodeURIComponent(p.name) %>">See all text<span class="visually-hidden">: <%= p.label %></span></a></li>
-            </ul>
-          </td>
-        </tr>
-        <% } %>
-      </tbody>
-    </table>
-  </div>
-</section>
+<p class="field__help"><%= retired ? `Retired pages: ${plural(retired, 'text')} from pages or sections that were removed ${retired === 1 ? 'is' : 'are'} kept with ${retired === 1 ? 'its' : 'their'} history. ${retired === 1 ? 'It is' : 'They are'} not on the website.` : 'Retired pages: none. Text from a page or section the team removes is kept there with its history.' %> <a href="/admin/website/retired">Open Retired pages</a></p>

@@ -24,6 +24,7 @@ import { HttpError } from '../../middleware/errors.js';
 import { can } from '../../middleware/roles.js';
 import { COUNTRIES, US_STATES, US_COUNTRY_CODE, countryName, usStateName } from '../../data/countries.js';
 import { getSetting } from '../../services/settings.js';
+import { filterChips } from '../../admin/filters.js';
 import { applicationsForRecord } from '../../services/board.js';
 import {
   RECORD_FILTER_KEYS,
@@ -233,10 +234,31 @@ router.get('/crm', canView, async (req, res) => {
 
   const list = await listRecords(filters, { page, user: req.user });
   const summary = describeFilters(filters, { types: lookups.types, pillars: lookups.pillars, owners, days: list.days });
+  // DECISIONS §60: every filter that is on, as a chip that removes just that one; the
+  // address carries filter=1, so removing one is remembered like any other choice.
+  const day = (iso) => new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
+  const { chips, clearHref } = filterChips(
+    filters,
+    [
+      { key: 'q', label: 'Search', text: (v) => `“${v}”` },
+      { key: 'status', label: 'Status', text: (v) => STATUS_LABELS[v] ?? v },
+      { key: 'owner', label: 'Looked after by', text: (v) => (v === 'me' ? 'Me' : v === 'none' ? 'Nobody yet' : (owners.find((o) => o.id === v)?.name ?? 'Someone who has left')) },
+      { key: 'awaiting', label: 'Replies', text: () => `Waiting over ${plural(list.days, 'business day')}` },
+      { key: 'waiting', label: 'Replies', text: () => 'Not answered yet' },
+      { key: 'type', label: 'Type', text: (v) => lookups.types.find((t) => t.key === v)?.label ?? v },
+      { key: 'pillar', label: 'Interested in', text: (v) => lookups.pillars.find((p) => p.key === v)?.name ?? v },
+      { key: 'from', label: 'Inquiries from', text: day },
+      { key: 'to', label: 'Inquiries up to', text: day },
+    ],
+    (f) => listHref(f),
+  );
   return render(res, 'index', {
     title: 'CRM',
     filters,
     summary,
+    chips,
+    clearHref,
+    moreFiltersOn: ['type', 'pillar', 'from', 'to'].filter((k) => filters[k] !== undefined).length,
     anyFilter: summary.length > 0,
     types: lookups.types,
     pillars: lookups.pillars,

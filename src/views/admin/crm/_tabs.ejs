@@ -2,9 +2,9 @@
   The CRM's two lists: records, and the Spam filter (§15: suspected spam is kept there,
   never deleted). Locals: current ('records'|'spam'), spamCount (optional).
 %>
-<nav class="admin-section" aria-label="CRM lists">
-  <ul class="action-list">
-    <li><a href="/admin/crm"<% if (current === 'records') { %> aria-current="page"<% } %>>Records</a></li>
-    <li><a href="/admin/crm?spam=1"<% if (current === 'spam') { %> aria-current="page"<% } %>>Possible spam<% if (locals.spamCount != null) { %> (<%= spamCount %>)<% } %></a></li>
+<nav class="segmented" aria-label="CRM lists">
+  <ul class="segmented__list">
+    <li><a class="segmented__link" href="/admin/crm"<% if (current === 'records') { %> aria-current="page"<% } %>>Records</a></li>
+    <li><a class="segmented__link" href="/admin/crm?spam=1"<% if (current === 'spam') { %> aria-current="page"<% } %>>Possible spam<% if (locals.spamCount != null) { %> (<%= spamCount %>)<% } %></a></li>
   </ul>
 </nav>

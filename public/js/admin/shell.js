@@ -265,6 +265,119 @@ function wireMenu() {
   });
 }
 
+// The contextual menu (DECISIONS §60). Desktop: "Hide menu" folds the column to a
+// strip and "Show … menu" brings it back; the choice is remembered on this computer,
+// for people who prefer the room for wide tables. Tablets and phones: one button
+// above the page opens and closes the list. Which button shows is admin.css's job
+// (by width); this only wires them, so resizing the window never leaves a stale state.
+const CONTEXT_COLLAPSED_KEY = 'srca-admin-context-collapsed';
+
+function wireContextNav() {
+  const nav = document.querySelector('[data-context-nav]');
+  const frame = document.querySelector('[data-admin-frame]');
+  if (!nav || !frame) return;
+  const collapse = nav.querySelector('[data-context-collapse]');
+  const expand = nav.querySelector('[data-context-expand]');
+  const toggle = nav.querySelector('[data-context-toggle]');
+  if (!collapse || !expand || !toggle) return;
+  for (const btn of [collapse, expand, toggle]) btn.hidden = false;
+
+  const setCollapsed = (on, { focus = false, remember = true } = {}) => {
+    frame.classList.toggle('is-collapsed', on);
+    collapse.setAttribute('aria-expanded', String(!on));
+    expand.setAttribute('aria-expanded', String(!on));
+    if (remember) {
+      try {
+        if (on) localStorage.setItem(CONTEXT_COLLAPSED_KEY, '1');
+        else localStorage.removeItem(CONTEXT_COLLAPSED_KEY);
+      } catch {
+        // Storage refused (private mode): the choice lasts for this page only.
+      }
+    }
+    if (focus) (on ? expand : collapse).focus();
+  };
+  let stored = false;
+  try {
+    stored = localStorage.getItem(CONTEXT_COLLAPSED_KEY) === '1';
+  } catch {
+    stored = false;
+  }
+  setCollapsed(stored, { remember: false });
+  collapse.addEventListener('click', () => setCollapsed(true, { focus: true }));
+  expand.addEventListener('click', () => setCollapsed(false, { focus: true }));
+
+  const setOpen = (open) => {
+    nav.classList.toggle('is-open', open);
+    toggle.setAttribute('aria-expanded', String(open));
+  };
+  toggle.addEventListener('click', () => {
+    const open = !nav.classList.contains('is-open');
+    setOpen(open);
+    if (open) nav.querySelector('.context-nav__body a')?.focus();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && nav.classList.contains('is-open')) {
+      setOpen(false);
+      toggle.focus();
+    }
+  });
+}
+
+// Tables wider than the screen scroll sideways inside their box (admin.css
+// .table-wrap); tables marked --cards reflow into cards on phones instead. A box that
+// does scroll is made a named, focusable region, so keyboard users can scroll it with
+// the arrow keys (WCAG 2.1.1, axe scrollable-region-focusable), and it says so on screen.
+function wireScrollableTables() {
+  const wraps = [...document.querySelectorAll('.table-wrap')];
+  if (!wraps.length || typeof ResizeObserver !== 'function') return;
+  const update = (wrap) => {
+    const scrolls = wrap.scrollWidth > wrap.clientWidth + 1;
+    wrap.classList.toggle('is-scrollable', scrolls);
+    if (scrolls) {
+      const caption = wrap.querySelector('caption')?.textContent?.trim();
+      wrap.tabIndex = 0;
+      wrap.setAttribute('role', 'region');
+      wrap.setAttribute('aria-label', `${caption || 'Table'} (scrolls sideways)`);
+    } else if (wrap.getAttribute('role') === 'region') {
+      wrap.removeAttribute('tabindex');
+      wrap.removeAttribute('role');
+      wrap.removeAttribute('aria-label');
+    }
+  };
+  const observer = new ResizeObserver((entries) => {
+    for (const e of entries) update(e.target);
+  });
+  for (const wrap of wraps) {
+    update(wrap);
+    observer.observe(wrap);
+  }
+}
+
+// List toolbars on phones (DECISIONS §60): search stays in view and the other filters
+// fold behind a "Filters" button, so the list itself is on the first screen. The fold
+// opens by itself while a filter other than the search is on. CSS applies the fold only
+// at phone widths; without JavaScript every filter is always shown.
+function wireToolbars() {
+  document.querySelectorAll('form.toolbar').forEach((bar, i) => {
+    const search = bar.querySelector('.toolbar__field--grow');
+    if (!search || bar.querySelector('.toolbar__fold')) return;
+    bar.id ||= `toolbar-${i + 1}`;
+    const on = bar.querySelectorAll('[data-filter-chip]:not([data-filter-chip="q"])').length;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'button toolbar__fold';
+    btn.setAttribute('aria-controls', bar.id);
+    btn.textContent = on ? `Filters (${on} on)` : 'Filters';
+    search.after(btn);
+    const set = (open) => {
+      bar.classList.toggle('is-folded', !open);
+      btn.setAttribute('aria-expanded', String(open));
+    };
+    set(on > 0);
+    btn.addEventListener('click', () => set(bar.classList.contains('is-folded')));
+  });
+}
+
 function wireUserMenu() {
   const menu = document.querySelector('[data-user-menu]');
   if (!menu) return;
@@ -320,6 +433,9 @@ function init() {
   root.dataset.adminShell = 'ready';
   wireConfirmForms();
   wireMenu();
+  wireContextNav();
+  wireScrollableTables();
+  wireToolbars();
   wireUserMenu();
   wireToasts();
   trackToasts();

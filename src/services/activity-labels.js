@@ -243,6 +243,50 @@ export function areaByKey(key) {
   return ACTIVITY_AREAS.find((a) => a.key === key) ?? null;
 }
 
+/**
+ * Plain names for the first part of an action ("crm" in "crm.status_change"), from
+ * the first Activity history built on main (DECISIONS §59, §61). An area with several
+ * of these offers each one whole in the "What happened" list ("Everything about
+ * Check-in plans"), and the address form `?action=crm.*` from that version still works.
+ */
+export const FAMILY_LABELS = Object.freeze({
+  auth: 'Signing in',
+  mfa: 'Sign-in codes',
+  user: 'Team',
+  content: 'Website content',
+  document: 'Documents',
+  pin: 'Map pins',
+  project: 'Projects',
+  project_tag: 'Project tags',
+  checkin: 'Check-ins',
+  checkin_rule: 'Check-in plans',
+  checkin_template: 'Check-in plan templates',
+  checkin_plan: 'Applying check-in plan templates',
+  business: 'Business profiles',
+  story: 'Stories',
+  metric: 'Numbers we count',
+  report: 'Field entry review',
+  entry: 'Starting figures',
+  media: 'Photos & files',
+  consent: 'Consent',
+  crm: 'CRM',
+  board: 'University board',
+  application: 'University applications',
+  progress_report: 'University progress reports',
+  data: 'Data screen',
+  settings: 'Settings',
+});
+
+/** The labelled actions of one family ("crm" → every "crm.…" action), in the order above. */
+export function actionsInFamily(family) {
+  return Object.keys(ACTION_LABELS).filter((a) => a.split('.')[0] === family);
+}
+
+/** A family's plain name, or null when no labelled action has that first part. */
+export function familyLabel(family) {
+  return Object.hasOwn(FAMILY_LABELS, family) && actionsInFamily(family).length ? FAMILY_LABELS[family] : null;
+}
+
 // ---------------------------------------------------------------------------------
 // Items (audit_log.entity_type)
 

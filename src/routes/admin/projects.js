@@ -72,7 +72,8 @@ import {
   unassignFieldStaff,
   updateProject,
 } from '../../services/projects.js';
-import { progressLabel, projectProgress } from '../../services/progress.js';
+import { progressFor, progressLabel, projectProgress } from '../../services/progress.js';
+import { filterChips } from '../../admin/filters.js';
 import { createTag, deleteTag, getTag, listTags, renameTag } from '../../services/projectTags.js';
 
 const router = Router();
@@ -132,6 +133,19 @@ const isAre = (n) => (n === 1 ? 'is' : 'are');
 // ---------------------------------------------------------------------------------
 // The projects list (§9.6 "filters by project type, focus, province, status and published")
 
+/** The list's address for a set of filters (empty ones left out). */
+function projectsHref(filters) {
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(filters)) if (v != null && v !== '') params.set(k, String(v));
+  const qs = params.toString();
+  return qs ? `/admin/projects?${qs}` : '/admin/projects';
+}
+
+// The compact toolbar (DECISIONS §60) shows search, status and kind; focus area,
+// province and "on the website" are behind "More filters", which opens by itself
+// while one of them is on. Every filter that is on is also a removable chip.
+const MORE_PROJECT_FILTERS = ['focusAreaId', 'provinceId', 'published'];
+
 router.get('/projects', canView, async (req, res) => {
   const filters = listFilterSchema.parse(req.query);
   const [list, refs, today] = await Promise.all([listProjects(filters), referenceLists(), staffToday()]);
@@ -140,13 +154,90 @@ router.get('/projects', canView, async (req, res) => {
     progressText: p.progress.kind ? progressLabel(p.progress) : 'No check-ins yet',
     nextDueText: p.progress.nextDue ? formatDay(p.progress.nextDue, { today }) : '—',
   }));
+  const nameOf = (items, id) => items.find((i) => String(i.id) === String(id))?.name ?? String(id);
+  const { chips, clearHref } = filterChips(
+    filters,
+    [
+      { key: 'q', label: 'Name or area', text: (v) => `“${v}”` },
+      { key: 'status', label: 'Status', text: (v) => refs.statuses.find((s) => s.key === v)?.label ?? v },
+      { key: 'projectTypeId', label: 'Kind', text: (v) => nameOf(refs.types, v) },
+      { key: 'focusAreaId', label: 'Focus area', text: (v) => nameOf(refs.focusAreas, v) },
+      { key: 'provinceId', label: 'Province', text: (v) => nameOf(refs.provinces, v) },
+      { key: 'published', label: 'On the website', text: (v) => (v === 'yes' ? 'Shown' : 'Not shown') },
+    ],
+    projectsHref,
+  );
   return render(res, 'index', {
-    title: 'Projects & check-ins',
+    title: 'All projects',
     projects: rows,
     refs,
     filters,
     anyFilter: Object.values(filters).some((v) => v != null),
+    moreFiltersOn: MORE_PROJECT_FILTERS.filter((k) => filters[k] != null).length,
+    chips,
+    clearHref,
     canEdit: can(req.user, 'projects.edit'),
+  });
+});
+
+// ---------------------------------------------------------------------------------
+// Overviews across projects (DECISIONS §60): every project's check-in plan, and every
+// project's progress, each row opening the project's own Plan or Progress screen,
+// where the work is done. Read-only; the numbers are the ones those screens show
+// (v_project_progress, the plan's own rules and planned dates).
+
+const OVERVIEW_STATUSES = { current: ['active', 'planned', 'paused'], active: ['active'], all: null };
+const overviewQuery = z.object({ show: z.enum(Object.keys(OVERVIEW_STATUSES)).catch('current') });
+
+async function projectsFor(show) {
+  const statuses = OVERVIEW_STATUSES[show];
+  const list = await listProjects({});
+  return statuses ? list.filter((p) => statuses.includes(p.status)) : list;
+}
+
+router.get('/projects/plans', canView, async (req, res) => {
+  const { show } = overviewQuery.parse(req.query);
+  const [projects, catalog, today] = await Promise.all([projectsFor(show), metricCatalog(), staffToday()]);
+  const rows = [];
+  for (const p of projects) {
+    const rules = await listProjectRules(p.id);
+    const planned = [];
+    for (const rule of rules) {
+      const dates = await plannedDueDates(rule, { projectStatus: p.status, projectEndDate: p.endDate }, { count: 1 });
+      planned.push({ id: rule.id, name: rule.name, sentence: describeRule(rule, catalog).sentence, next: dates[0] ?? null });
+    }
+    rows.push({
+      ...p,
+      rules: planned,
+      nextDueText: p.progress.nextDue ? formatDay(p.progress.nextDue, { today }) : null,
+    });
+  }
+  return render(res, 'plans', {
+    title: 'Check-in plans',
+    projects: rows,
+    show,
+    formatDay: (d) => formatDay(d, { today }),
+    canEdit: can(req.user, 'projects.edit'),
+  });
+});
+
+router.get('/projects/progress', canView, async (req, res) => {
+  const { show } = overviewQuery.parse(req.query);
+  const [projects, today] = await Promise.all([projectsFor(show), staffToday()]);
+  const progress = await progressFor(projects.map((p) => p.id));
+  return render(res, 'progress-all', {
+    title: 'Progress',
+    show,
+    projects: projects.map((p) => {
+      const g = progress.get(p.id) ?? null;
+      return {
+        ...p,
+        full: g,
+        progressText: g?.kind ? progressLabel(g) : 'No check-ins yet',
+        nextDueText: g?.nextDue ? formatDay(g.nextDue, { today }) : null,
+        lastApprovedText: g?.lastApprovedVisitDate ? formatDay(g.lastApprovedVisitDate, { today }) : null,
+      };
+    }),
   });
 });
 

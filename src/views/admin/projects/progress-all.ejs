@@ -1,0 +1,60 @@
+<%#
+  Admin → Projects → Progress (DECISIONS §60): every project's bar from
+  v_project_progress (the same reading as its own Progress screen, Home and the field
+  app), with overdue check-ins, the last approved visit and the next due date. Each row
+  opens the project's Progress screen (§9.6).
+  Locals: projects [list rows + full (Progress|null), progressText, nextDueText,
+  lastApprovedText], show ('current'|'active'|'all').
+%><%
+  const shows = [['current', 'Active, planned and paused'], ['active', 'Active only'], ['all', 'All, including completed']];
+%>
+<header class="page-header">
+  <h1 class="page-header__title">Progress</h1>
+  <p class="page-header__lede">How far each project has come, from approved field entries. Updates still waiting for review are noted under the bar. Open a project to see its recent and overdue check-ins.</p>
+</header>
+
+<nav class="segmented" aria-label="Which projects">
+  <ul class="segmented__list">
+    <% for (const [key, label] of shows) { %>
+    <li><a class="segmented__link" href="/admin/projects/progress<%= key === 'current' ? '' : `?show=${key}` %>"<% if (show === key) { %> aria-current="page"<% } %>><%= label %></a></li>
+    <% } %>
+  </ul>
+</nav>
+
+<% if (!projects.length) { %>
+<%- include('../../partials/admin/empty', {
+      emptyTitle: 'No projects to show.',
+      emptyText: show === 'all' ? 'Projects appear here once they are added.' : 'Try “All, including completed”.',
+      emptyAction: show === 'all' ? null : { href: '/admin/projects/progress?show=all', label: 'Show all projects' } }) %>
+<% } else { %>
+<h2 class="list-count"><%= projects.length %> <%= projects.length === 1 ? 'project' : 'projects' %></h2>
+<div class="table-wrap">
+  <table class="table table--cards" data-progress-table>
+    <caption class="visually-hidden">Progress of each project, with overdue check-ins and dates</caption>
+    <thead>
+      <tr>
+        <th scope="col">Project</th>
+        <th scope="col">Progress</th>
+        <th scope="col">Overdue</th>
+        <th scope="col">Last approved visit</th>
+        <th scope="col">Next check-in</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% for (const p of projects) { %>
+      <tr data-progress-project="<%= p.id %>">
+        <th scope="row" data-label="Project">
+          <a href="/admin/projects/<%= p.id %>/progress"><%= p.name %></a>
+          <% if (p.isExample) { %><span class="badge badge--example">Example</span><% } %>
+          <br><span class="field__help"><%= p.statusLabel %></span>
+        </th>
+        <td data-label="Progress" class="progress-cell"><%- include('_progress', { progress: p.full?.kind ? { ...p.full, label: p.progressText } : null, progressId: `all-progress-${p.id}` }) %></td>
+        <td data-label="Overdue"><% if (p.full?.overdueCount) { %><span class="badge badge--danger"><%= p.full.overdueCount %> overdue</span><% } else { %>None<% } %></td>
+        <td data-label="Last approved visit" class="nowrap"><%= p.lastApprovedText ?? 'None yet' %></td>
+        <td data-label="Next check-in" class="nowrap"><%= p.nextDueText ?? 'None planned' %></td>
+      </tr>
+      <% } %>
+    </tbody>
+  </table>
+</div>
+<% } %>

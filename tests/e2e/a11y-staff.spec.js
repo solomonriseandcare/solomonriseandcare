@@ -9,7 +9,7 @@
 //     (§10.12), where only a box's label counts with it (a tap on either works);
 //   - focus: Tab through the screen; every stop shows a ring (2.4.7) and none is
 //     covered by the sticky header, the Post bar or a sheet (2.4.11). In the admin, on
-//     the sidebar areas and the open Menu (the desktop walk tabs through the rest).
+//     the top bar areas and the open Menu (the desktop walk tabs through the rest).
 //
 // Field app states: the sign-in page with an error and "Have an invite?", /mfa, the
 // "this account can't use the field app" gate, Home, Projects with a search, a
@@ -63,7 +63,7 @@ test.describe('the staff admin on a phone', () => {
     const log = scanLog(testInfo);
     const problems = [];
     await signIn(page, 'admin');
-    // Tab walks on the sidebar areas, where the phone layout differs (the Menu); the
+    // Tab walks on the top bar areas, where the phone layout differs (the Menu); the
     // screens under them are the same templates the desktop walk tabs through.
     await page.goto('/admin');
     const areas = await page.locator('[data-admin-area]').evaluateAll((links) => links.map((a) => a.getAttribute('href')));
@@ -77,7 +77,7 @@ test.describe('the staff admin on a phone', () => {
     const menu = page.locator('.admin-topbar__menu');
     await menu.tap();
     await expect(menu).toHaveAttribute('aria-expanded', 'true');
-    await expect(page.locator('#admin-sidebar [data-admin-area]').first()).toBeVisible();
+    await expect(page.locator('#admin-nav [data-admin-area]').first()).toBeVisible();
     problems.push(...(await checkScreen(page, log, 'the open admin Menu')));
 
     await log.report();

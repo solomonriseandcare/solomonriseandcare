@@ -15,6 +15,13 @@
 //
 // The entry page shows before and after as a table of plain field names and values,
 // never the stored JSON (§2.9), and never the hashed network address (ip_hash).
+//
+// Merged with the Activity history built on main (DECISIONS §59, §61): this module's
+// behaviour is kept, and that version's additions are carried in: the list of what the
+// log does and does not record (COVERAGE), whole action families in the "What
+// happened" list, values found in the log that no list names, the reason and a link to
+// the item on each row, and its address forms (?who=u12, ?who=l:system,
+// ?action=crm.*, ?itemType=…&itemId=…), so its links and bookmarks still work.
 
 import { z } from 'zod';
 import config from '../config.js';
@@ -27,10 +34,13 @@ import {
   ENTITY_KINDS,
   actionLabel,
   actionsInArea,
+  actionsInFamily,
   actorText,
   areaByKey,
+  areaOfAction,
   choiceLabel,
   entityLabel,
+  familyLabel,
   valueLabel,
   fieldLabel,
   kindForType,
@@ -40,8 +50,41 @@ import {
 
 export const ACTIVITY_PAGE_SIZE = 50;
 
+/**
+ * What the log records and what it does not, checked against the code (the services
+ * that call audit(), and the label scan in tests/api/activity.test.js). Shown on the
+ * screen as it is, so the list never implies that every action is logged. From the
+ * first Activity history built on main (DECISIONS §59), with its "where to look"
+ * places named as the admin's menus name them.
+ */
+export const COVERAGE = Object.freeze({
+  recorded: Object.freeze([
+    'Signing in, sign-in codes and recovery codes',
+    'Team changes: invites, roles, disabling accounts, signing out devices',
+    'Publishing, approving and sending back website text, images, lists, documents, photos and files',
+    'Map pins, stories, business profiles and the numbers we count',
+    'Projects, check-in plans, templates, skipped check-ins and project tags',
+    'Decisions on field entries (approve, send back, reject, withdraw, corrections)',
+    'Consent records, linked photos and withdrawals',
+    'CRM records, contacts, status and owner changes, email replies sent and spreadsheet downloads',
+    'University board problems, scoring, decisions, milestones, progress reports and releases',
+    'Settings changes',
+    'Every change made on the Data screen',
+  ]),
+  notRecorded: Object.freeze([
+    { what: 'Drafts saved before they are published', where: 'Each text’s “See earlier versions” in Website' },
+    { what: 'New CRM notes, and calls or meetings as they are logged (later edits to a note are recorded)', where: 'The record’s timeline in People → CRM records' },
+    { what: 'New inquiries sent from the website', where: 'People → CRM records' },
+    { what: 'Field entries as they arrive from phones (decisions on them are recorded)', where: 'Projects → Field entries' },
+    { what: 'Emails the system sends', where: 'Administration → Advanced tools → Data → Emails sent (kept 180 days)' },
+    { what: 'Someone opening or reading a page', where: 'Not recorded anywhere' },
+  ]),
+});
+
 /** Mirrors the CHECK on audit_log.action. */
 const ACTION = /^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$/;
+/** Every action of one family: "crm.*". */
+const FAMILY = /^[a-z][a-z0-9_]*\.\*$/;
 const ENTITY_TYPE = /^[a-z][a-z0-9_]*$/;
 const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -116,12 +159,13 @@ const DAY_MESSAGE = 'Choose a day that exists, written year-month-day, for examp
 const FIELD_SCHEMAS = {
   // A staff account's number, or the stored label of someone who is not one.
   who: optional(z.string().max(120, WHO_MESSAGE)),
-  // One action, or a whole area as "area:<key>".
+  // One action, a whole area as "area:<key>", or every action of one family as
+  // "<family>.*" (crm.*).
   what: optional(
     z
       .string()
       .max(130, WHAT_MESSAGE)
-      .refine((v) => (v.startsWith('area:') ? Boolean(areaByKey(v.slice(5))) : ACTION.test(v)), WHAT_MESSAGE),
+      .refine((v) => (v.startsWith('area:') ? Boolean(areaByKey(v.slice(5))) : FAMILY.test(v) ? Boolean(familyLabel(v.slice(0, -2))) : ACTION.test(v)), WHAT_MESSAGE),
   ),
   entityType: optional(z.string().max(60, KIND_MESSAGE).regex(ENTITY_TYPE, KIND_MESSAGE)),
   entityId: optional(z.string().max(120, 'An item number is at most 120 characters long.')),
@@ -142,6 +186,38 @@ export const FILTER_KEYS = Object.freeze(['who', 'what', 'entityType', 'entityId
 const pageSchema = z.coerce.number().int().min(1).max(1_000_000).catch(1);
 
 /**
+ * The first Activity history's address forms, read as this screen's own (DECISIONS
+ * §61): itemType and itemId for entityType and entityId, action for what, and
+ * "u12" / "l:system" for a staff account or a label under who. A key this screen
+ * names itself wins over its older spelling.
+ */
+function readOlderAddress(source) {
+  const out = { ...source };
+  for (const [older, key] of [
+    ['itemType', 'entityType'],
+    ['itemId', 'entityId'],
+    ['action', 'what'],
+  ]) {
+    if (single(out[key]) === undefined && single(source[older]) !== undefined) out[key] = source[older];
+  }
+  // A family that is a whole area on its own ("crm.*" is the CRM area) reads as that
+  // area, so the form shows it selected under its own name.
+  const what = single(out.what);
+  if (what !== undefined && FAMILY.test(what)) {
+    const family = what.slice(0, -2);
+    const area = areaOfAction(`${family}.x`);
+    if (area && area.prefixes.length === 1 && area.prefixes[0] === family) out.what = `area:${area.key}`;
+  }
+  const who = single(out.who);
+  if (who !== undefined) {
+    const user = /^u(\d{1,15})$/.exec(who);
+    if (user) out.who = user[1];
+    else if (who.startsWith('l:') && who.length > 2) out.who = who.slice(2);
+  }
+  return out;
+}
+
+/**
  * The list's filter from a query string. Never throws: what doesn't parse comes back
  * in `errors`, one plain sentence per field, and is left out of `filters`.
  * @param {Record<string, unknown>} [query]
@@ -149,7 +225,7 @@ const pageSchema = z.coerce.number().int().min(1).max(1_000_000).catch(1);
  *   from?: string, to?: string}, values: Record<string, string>, errors: Record<string, string>, page: number}}
  */
 export function parseActivityFilters(query) {
-  const source = query && typeof query === 'object' ? query : {};
+  const source = readOlderAddress(query && typeof query === 'object' ? query : {});
   const picked = Object.fromEntries(FILTER_KEYS.map((k) => [k, source[k]]));
   // What the form shows again: the person's own words, even when refused (clipped, so
   // a hand-made address can't make the page huge).
@@ -201,6 +277,9 @@ export function applyActivityFilter(qb, f, timeZone) {
   }
   if (f.what !== undefined) {
     if (f.what.startsWith('area:')) qb.whereIn('a.action', actionsInArea(f.what.slice(5)));
+    // A family is its labelled actions by name too, never a LIKE (the label scan makes
+    // sure every action the code writes is labelled).
+    else if (FAMILY.test(f.what)) qb.whereIn('a.action', actionsInFamily(f.what.slice(0, -2)));
     else qb.where('a.action', f.what);
   }
   if (f.entityType !== undefined) {
@@ -249,21 +328,41 @@ export async function whoChoices() {
   return { people, others };
 }
 
-/** What-happened list: each area, offered whole and action by action. */
-export function whatChoices() {
-  return ACTIVITY_AREAS.map((a) => ({
+/**
+ * What-happened list: each area, offered whole, then (where an area holds several
+ * families of action) each family whole, then action by action. Actions the log holds
+ * that no label names (`unnamed`, from logOnlyChoices) come last, so every entry can
+ * still be asked for from the form.
+ * @param {{actions?: string[]}} [unnamed]
+ */
+export function whatChoices({ actions: unnamed = [] } = {}) {
+  const groups = ACTIVITY_AREAS.map((a) => ({
     label: a.label,
     value: `area:${a.key}`,
     allLabel: `Anything in ${a.label}`,
+    families:
+      a.prefixes.length > 1
+        ? a.prefixes.filter((p) => familyLabel(p)).map((p) => ({ value: `${p}.*`, label: `Everything about ${familyLabel(p)}` }))
+        : [],
     actions: actionsInArea(a.key).map((action) => ({ value: action, label: actionLabel(action).label })),
   }));
+  if (unnamed.length) {
+    groups.push({
+      label: 'Not named yet',
+      value: null,
+      allLabel: null,
+      families: [],
+      actions: unnamed.map((action) => ({ value: action, label: `${actionLabel(action).label} (stored as ${action})` })),
+    });
+  }
+  return groups;
 }
 
 /**
  * Item kinds: the main screens' kinds, then the Data screen's other tables (a row
  * changed there carries its table's name).
  */
-export function itemKindChoices() {
+export function itemKindChoices({ types: unnamed = [] } = {}) {
   const kinds = Object.entries(ENTITY_KINDS)
     .map(([value, k]) => ({ value, label: k.label }))
     .sort((a, b) => naturally(a.label, b.label));
@@ -272,7 +371,28 @@ export function itemKindChoices() {
     .filter((t) => !covered.has(t.name) && t.name !== 'audit_log')
     .map((t) => ({ value: t.name, label: entityLabel(t.name).label }))
     .sort((a, b) => naturally(a.label, b.label));
-  return { kinds, tables };
+  // Kinds the log holds that no list above names, as stored.
+  const others = unnamed.map((t) => ({ value: t, label: `Other item (stored as ${t})` }));
+  return { kinds, tables, others };
+}
+
+/**
+ * Actions and item kinds the log holds that have no plain name (older rows, or a name
+ * since retired), so the form can still offer them. The first Activity history built
+ * its lists from the log alone (DECISIONS §59); this keeps that guarantee for what the
+ * label lists don't cover. Each is a walk of one index (ix_audit_log_action,
+ * ix_audit_log_entity), capped.
+ * @returns {Promise<{actions: string[], types: string[]}>}
+ */
+export async function logOnlyChoices() {
+  const [actions, types] = await Promise.all([
+    db('audit_log').distinct('action').orderBy('action').limit(1000),
+    db('audit_log').whereNotNull('entity_type').distinct('entity_type').orderBy('entity_type').limit(1000),
+  ]);
+  return {
+    actions: actions.map((r) => r.action).filter((a) => !actionLabel(a).known),
+    types: types.map((r) => r.entity_type).filter((t) => !entityLabel(t).known),
+  };
 }
 
 // ---------------------------------------------------------------------------------
@@ -349,6 +469,7 @@ async function listRows(qb, limit, offset) {
       'a.action',
       'a.entity_type',
       'a.entity_id',
+      'a.reason',
       'u.display_name as actor_name',
       'u.email as actor_email',
       'u.status as actor_status',
@@ -363,8 +484,29 @@ async function listRows(qb, limit, offset) {
       what: what.label,
       known: what.known,
       item: itemText(r.entity_type, r.entity_id),
+      itemHref: directItemHref(r.entity_type, r.entity_id),
+      reason: r.reason ? clip(r.reason, REASON_CLIP_AT) : null,
     };
   });
+}
+
+/** How much of a reason a list row shows; the entry page shows all of it. */
+const REASON_CLIP_AT = 160;
+const clip = (text, at) => (text.length > at ? `${text.slice(0, at)}…` : text);
+
+/**
+ * The screen an item is worked on, when its address can be named from the id alone (no
+ * read of the item's row, so a list of 50 asks nothing more of the database). Others,
+ * and the item's own name, are on the entry page. The item may have been deleted since;
+ * the entry page says so.
+ */
+export function directItemHref(type, id) {
+  const kind = type ? kindForType(type) : null;
+  const screen = kind ? SCREENS[kind] : null;
+  if (!screen || screen.needs) return null;
+  if (screen.noRow || kind === 'user' || kind === 'project_tag') return screen.href();
+  if (id == null || !(/^\d{1,15}$/.test(String(id)) || UUID.test(String(id)))) return null;
+  return screen.href(encodeURIComponent(String(id).toLowerCase()));
 }
 
 /**
@@ -381,6 +523,7 @@ export function describeActivityFilter(f, who, fmt) {
   }
   if (f.what !== undefined) {
     if (f.what.startsWith('area:')) parts.push(`in ${areaByKey(f.what.slice(5)).label}`);
+    else if (FAMILY.test(f.what)) parts.push(`about ${familyLabel(f.what.slice(0, -2))}`);
     else parts.push(`“${actionLabel(f.what).label}”${actionLabel(f.what).known ? '' : ` (${f.what})`}`);
   }
   if (f.entityType !== undefined) parts.push(`about ${f.entityId !== undefined ? itemText(f.entityType, f.entityId, { full: true }) : `any ${entityLabel(f.entityType).label.toLowerCase()}`}`);
@@ -397,32 +540,33 @@ export function describeActivityFilter(f, who, fmt) {
 const ENTRY_COLUMNS = ['id', 'at', 'actor_user_id', 'actor_label', 'action', 'entity_type', 'entity_id', 'before', 'after', 'reason', 'request_id'];
 
 /**
- * Where each kind of item is worked on. `needs` names a column of the item's own row
- * that the address needs (the record a contact belongs to, say); the row is read once.
+ * Where each kind of item is worked on, named as the top bar and its menus name the
+ * place (DECISIONS §60). `needs` names a column of the item's own row that the address
+ * needs (the record a contact belongs to, say); the row is read once.
  */
 const SCREENS = {
-  user: { href: () => '/admin/team', label: 'Team' },
-  application: { href: (id) => `/admin/board/applications/${id}`, label: 'University board' },
-  project: { href: (id) => `/admin/projects/${id}`, label: 'Projects & check-ins' },
-  media: { href: (id) => `/admin/media/${id}`, label: 'Photos & files' },
-  map_pin: { href: (id) => `/admin/map?pin=${encodeURIComponent(id)}`, label: 'Map & featured projects' },
-  field_report: { href: (id) => `/admin/entries/${id}`, label: 'Field entries' },
-  story: { needs: 'project_id', href: (id, row) => `/admin/projects/${row.project_id}/stories/${id}`, label: 'Projects & check-ins → Stories' },
-  crm_record: { href: (id) => `/admin/crm/${id}`, label: 'CRM' },
-  crm_contact: { needs: 'record_id', href: (id, row) => `/admin/crm/${row.record_id}`, label: 'CRM' },
-  crm_note: { needs: 'record_id', href: (id, row) => `/admin/crm/${row.record_id}`, label: 'CRM' },
-  inquiry: { needs: 'record_id', href: (id, row) => `/admin/crm/${row.record_id}`, label: 'CRM' },
-  milestone: { needs: 'application_id', href: (id, row) => `/admin/board/applications/${row.application_id}`, label: 'University board' },
-  open_problem: { href: (id) => `/admin/board/problems/${id}`, label: 'University board' },
-  business_profile: { needs: 'project_id', href: (id, row) => `/admin/projects/${row.project_id}/business`, label: 'Projects & check-ins → Business profile' },
+  user: { href: () => '/admin/team', label: 'Administration → Team' },
+  application: { href: (id) => `/admin/board/applications/${id}`, label: 'University board → Applications' },
+  project: { href: (id) => `/admin/projects/${id}`, label: 'Projects → All projects' },
+  media: { href: (id) => `/admin/media/${id}`, label: 'Website → Photos & files' },
+  map_pin: { href: (id) => `/admin/map?from=projects&pin=${encodeURIComponent(id)}`, label: 'Projects → Map & featured projects' },
+  field_report: { href: (id) => `/admin/entries/${id}`, label: 'Projects → Field entries' },
+  story: { needs: 'project_id', href: (id, row) => `/admin/projects/${row.project_id}/stories/${id}`, label: 'Projects → the project’s Stories' },
+  crm_record: { href: (id) => `/admin/crm/${id}`, label: 'People → CRM records' },
+  crm_contact: { needs: 'record_id', href: (id, row) => `/admin/crm/${row.record_id}`, label: 'People → CRM records' },
+  crm_note: { needs: 'record_id', href: (id, row) => `/admin/crm/${row.record_id}`, label: 'People → CRM records' },
+  inquiry: { needs: 'record_id', href: (id, row) => `/admin/crm/${row.record_id}`, label: 'People → CRM records' },
+  milestone: { needs: 'application_id', href: (id, row) => `/admin/board/applications/${row.application_id}`, label: 'University board → Applications' },
+  open_problem: { href: (id) => `/admin/board/problems/${id}`, label: 'University board → Open problems' },
+  business_profile: { needs: 'project_id', href: (id, row) => `/admin/projects/${row.project_id}/business`, label: 'Projects → the project’s Business profile' },
   public_document: { href: (id) => `/admin/website/documents/${id}`, label: 'Website → Documents' },
-  metric_definition: { href: (id) => `/admin/projects/numbers/${id}`, label: 'Projects & check-ins → Numbers we count' },
+  metric_definition: { href: (id) => `/admin/projects/numbers/${id}`, label: 'Projects → Numbers we count' },
   content_block: { needs: 'page', href: (id, row) => `/admin/website/text?page=${encodeURIComponent(row.page)}`, label: 'Website → All text & images' },
-  consent_record: { href: (id) => `/admin/consent/${id}`, label: 'People & consent' },
-  project_tag: { href: () => '/admin/projects/tags', label: 'Projects & check-ins → Tags' },
-  checkin_rule: { needs: 'project_id', href: (id, row) => `/admin/projects/${row.project_id}/plan/rules/${id}`, label: 'Projects & check-ins → Check-in plan' },
-  checkin_template_rule: { href: (id) => `/admin/projects/templates/rules/${id}`, label: 'Projects & check-ins → Check-in plan templates' },
-  setting: { href: () => '/admin/settings', label: 'Settings', noRow: true },
+  consent_record: { href: (id) => `/admin/consent/${id}`, label: 'People → Photo and story consent' },
+  project_tag: { href: () => '/admin/projects/tags', label: 'Projects → Project tags' },
+  checkin_rule: { needs: 'project_id', href: (id, row) => `/admin/projects/${row.project_id}/plan/rules/${id}`, label: 'Projects → the project’s Check-in plan' },
+  checkin_template_rule: { href: (id) => `/admin/projects/templates/rules/${id}`, label: 'Projects → Check-in plan templates' },
+  setting: { href: () => '/admin/settings', label: 'Administration → Settings', noRow: true },
 };
 
 /** The columns that name a row of this kind, where the Data screen's own choice reads badly. */

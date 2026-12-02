@@ -4,9 +4,11 @@
   editor. Each item's Edit button opens those controls in place (editor.js); the list
   itself, the search and the page filter work without JavaScript, so everything can be
   found and read with the keyboard alone.
-  Locals: pages, page (chosen page name or null), q, groups [{page, label, path, drafts,
-  sections [{section, blocks}], lists}], found, plural, editorData, canEdit, canPublish,
-  sendForApproval.
+  DECISIONS §60: each page's publish control says "Up to date" when it has no drafts
+  (partials/admin/publish-state.ejs), and its head says where the page lives.
+  Locals: pages, page (chosen page name or null), q, groups [{page, label, path, kind,
+  drafts, waiting, sections [{section, blocks}], lists}], found, plural, editorData,
+  canEdit, canPublish, sendForApproval.
 %><%
   let seq = 0;
   const nextId = () => `item-${++seq}`;
@@ -14,7 +16,7 @@
 <link rel="stylesheet" href="<%= asset('/css/editor.css') %>">
 <header class="page-header">
   <h1 class="page-header__title">All text &amp; images</h1>
-  <p class="page-header__lede">Every text and picture on the public website, grouped by page and section. Choose <strong>Edit</strong> to change one; changes save as drafts by themselves.</p>
+  <p class="page-header__lede">The same content as Edit visually, as a searchable list that works fully with the keyboard. Choose <strong>Edit</strong> to change an item; changes save as drafts by themselves.</p>
 </header>
 
 <% if (!canEdit) { %>
@@ -33,13 +35,17 @@
     <label class="field__label" for="text-page">Page</label>
     <select id="text-page" name="page">
       <option value="">All pages</option>
-      <% for (const p of pages) { %>
-      <option value="<%= p.name %>"<%= p.name === page ? ' selected' : '' %>><%= p.label %></option>
+      <% for (const grp of pickerGroups) { %>
+      <optgroup label="<%= grp.label %>">
+        <% for (const p of grp.pages) { %>
+        <option value="<%= p.name %>"<%= p.name === page ? ' selected' : '' %>><%= p.label %></option>
+        <% } %>
+      </optgroup>
       <% } %>
     </select>
   </div>
   <div class="button-row">
-    <button type="submit" class="button button--primary">Search</button>
+    <button type="submit" class="button">Search</button>
     <% if (q || page) { %><a class="button" href="/admin/website/text">Show everything</a><% } %>
   </div>
 </form>
@@ -60,13 +66,13 @@
 <% groups.forEach((g, gi) => { %>
 <section class="admin-section text-page" aria-labelledby="page-<%= gi %>" data-text-page="<%= g.page %>">
   <div class="text-page__head">
-    <h2 id="page-<%= gi %>" tabindex="-1"><%= g.label %></h2>
+    <h2 id="page-<%= gi %>" tabindex="-1"><%= g.label %><% if (g.kind && g.kind.key !== 'page') { %> <span class="badge"><%= g.kind.one %></span><% } %></h2>
     <ul class="action-list">
-      <% if (g.path) { %><li><a href="/admin/website/edit?page=<%= encodeURIComponent(g.page) %>">Edit this page visually</a></li><% } %>
+      <% if (g.path) { %><li><a href="/admin/website/edit?page=<%= encodeURIComponent(g.page) %>">Switch to visual editing<span class="visually-hidden">: <%= g.label %></span></a></li><% } %>
+      <% if (g.path && (!g.kind || g.kind.key === 'page')) { %><li><a href="<%= g.path %>?preview=1" target="_blank" rel="noopener">Preview<span class="visually-hidden">: <%= g.label %> with drafts (opens in a new tab)</span></a></li><% } %>
+      <% if (g.path && (!g.kind || g.kind.key === 'page')) { %><li><span class="field__help">Live at <code><%= g.path %></code></span></li><% } %>
     </ul>
-    <% if (canPublish) { %>
-    <button type="button" class="button button--primary" data-publish-page="<%= g.page %>" data-publish-label="<%= g.label %>"><%= sendForApproval ? 'Send this page’s changes for approval' : 'Publish changes on this page' %></button>
-    <% } %>
+    <%- include('../../partials/admin/publish-state', { drafts: g.drafts, waiting: g.waiting, canPublish, canEdit, sendForApproval, buttonAttr: 'data-publish-page', buttonValue: g.page, scopeText: g.kind && g.kind.key !== 'page' ? 'this group' : 'this page' }) %>
   </div>
 
   <% for (const s of g.sections) { %>

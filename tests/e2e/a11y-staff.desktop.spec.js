@@ -4,8 +4,9 @@
 //
 // Three people walk the admin the way they would use it: an admin, an editor and a
 // viewer (§4) each start at /admin and follow every link the screens show them, one
-// screen of each kind (helpers/axe.js walkAdmin): every sidebar area, so a new area
-// such as Activity history is covered as soon as the sidebar links to it, each area's
+// screen of each kind (helpers/axe.js walkAdmin): every top bar area and every
+// contextual menu entry (DECISIONS §60), so a new screen is covered as soon as a menu
+// links to it, each area's
 // lists, tabs and detail pages, and every confirmation page ("Delete", "Disable
 // account", "Withdraw"), which a GET only shows. On each screen:
 //   - axe (WCAG 2.0/2.1/2.2 A and AA rules): no serious or critical violations; the
@@ -15,7 +16,7 @@
 //     inline, label and spacing exceptions (helpers/axe.js smallTargets);
 //   - focus: Tab through the whole screen; every stop shows a ring that differs from
 //     its unfocused look (2.4.7), and none is covered or left off screen (2.4.11). On
-//     every screen of the admin's walk; on the sidebar areas of the editor's and the
+//     every screen of the admin's walk; on the top bar areas of the editor's and the
 //     viewer's, whose other screens are the same templates with fewer controls.
 //
 // Then the states a walk can't reach by links: the visual editor's side panel on a
@@ -64,7 +65,7 @@ async function checkScreen(page, log, label, { focus = true } = {}) {
 
 /**
  * Walk the admin as one person and check every screen. focusAll: false tabs through
- * the sidebar areas only (axe and target size still run everywhere): an editor's and a
+ * the top bar areas only (axe and target size still run everywhere): an editor's and a
  * viewer's screens are the admin's templates with fewer controls, and the admin's walk
  * has already tabbed through every one of them.
  */
@@ -78,7 +79,7 @@ async function walkAs(page, role, testInfo, { focusAll = true } = {}) {
     problems.push(...(await checkScreen(page, log, path, { focus: focusAll || areas.includes(path) })));
   });
   expect(areas.length, `${role} sees some areas`).toBeGreaterThan(0);
-  expect(areas.filter((href) => !visited.includes(href)), `${role}: every sidebar area was checked`).toEqual([]);
+  expect(areas.filter((href) => !visited.includes(href)), `${role}: every top bar area was checked`).toEqual([]);
   testInfo.annotations.push({ type: `${role} screens`, description: `${visited.length}: ${visited.join(' ')}` });
   await log.report();
   return { problems, visited };
@@ -89,7 +90,7 @@ test.describe('every admin screen, as each kind of staff account (§4)', () => {
     test.setTimeout(5 * 60_000);
     await signIn(page, 'admin');
     const { problems, visited } = await walkAs(page, 'admin', testInfo);
-    // The walk reaches the screens §16 calls the main ones, not just the sidebar.
+    // The walk reaches the screens §16 calls the main ones, not just the top bar.
     for (const kind of ['/admin/crm/:id', '/admin/projects/:id/plan', '/admin/projects/:id/plan/rules/new', '/admin/consent/:id/withdraw', '/admin/board/applications/:id', '/admin/team/invite', '/admin/settings', '/admin/account', '/admin/account/recovery-codes']) {
       const re = new RegExp(`^${kind.replace(/:id/g, '[^/]+')}$`);
       expect(visited.some((p) => re.test(p)), `the walk reached ${kind}`).toBe(true);
@@ -126,10 +127,10 @@ test.describe('admin states a walk by links does not reach', () => {
     const panel = page.locator('[data-editor-panel]');
     await frame.locator('[data-cms-key="home.hero.title_word_1"]').first().click();
     await expect(panel.getByLabel('Text', { exact: true })).toBeVisible();
-    problems.push(...(await checkScreen(page, log, 'Edit pages, text block')));
+    problems.push(...(await checkScreen(page, log, 'Edit visually, text block')));
     await frame.locator('#hero [data-cms-key][data-cms-type="image"], #hero img[data-cms-key]').first().click();
     await expect(panel.getByLabel('This image is decorative')).toBeVisible();
-    problems.push(...(await checkScreen(page, log, 'Edit pages, image block')));
+    problems.push(...(await checkScreen(page, log, 'Edit visually, image block')));
 
     // A list in All text & images: no drag needed, Move up and Move down do it (2.5.7).
     await page.goto('/admin/website/text');

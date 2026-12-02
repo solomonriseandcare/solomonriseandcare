@@ -23,6 +23,9 @@ const router = Router();
 
 const AREA = ADMIN_AREAS.find((a) => a.key === 'map');
 
+// Where "Back to admin" goes when the editor was opened from a section's menu.
+const BACK_TO = Object.freeze({ projects: '/admin/projects', website: '/admin/website' });
+
 /**
  * The preview card is "the real card component" (§9.5 Live preview), so its words
  * are the same CMS blocks the public tour reads (art.js cardBody's `words`), not
@@ -57,7 +60,9 @@ router.get('/map', requireCan('website.view'), async (req, res) => {
     bounds: EDITOR_LIMITS.bounds,
     api: '/api/admin/map-pins',
     mediaApi: '/api/admin/media',
-    backHref: '/admin',
+    // The one map editor is opened from Projects and from Website (DECISIONS §59);
+    // ?from= sends "Back to admin" to the section it was opened from.
+    backHref: typeof req.query.from === 'string' && Object.hasOwn(BACK_TO, req.query.from) ? BACK_TO[req.query.from] : '/admin',
     // §9.5 "Preview tour": the public Home page with drafts, for signed-in staff.
     previewHref: '/?preview=1',
     words: cardWords(res.locals.cms),

@@ -1,0 +1,35 @@
+<%#
+  Where a page's changes stand, and the one action that moves them on (DECISIONS §60):
+    - changes saved as drafts, and this person publishes directly → "Publish changes"
+    - changes saved as drafts, and approval is required for this person (§4 note 1,
+      the "Require approval before publishing" setting) → "Send for approval"
+    - no drafts → "Up to date", and no button: there is nothing to publish
+  Who may publish and whether approval is needed are decided by the server (roles.js,
+  services/approvals-website.js mustSendForApproval); this only shows the result.
+  editor.js keeps it current as drafts are saved, discarded or published.
+  Locals: drafts (number), waiting (how many of them were already sent for approval),
+  canPublish, sendForApproval, buttonAttr and buttonValue (the data attribute the
+  editor script listens on and its value: 'data-editor-publish', or 'data-publish-page'
+  with the page's name), publishLabel and approvalLabel (optional button words),
+  scopeText ('this page').
+%><%
+  const scope = locals.scopeText ?? 'this page';
+  const pub = locals.publishLabel ?? 'Publish changes';
+  const send = locals.approvalLabel ?? 'Send for approval';
+%>
+<div class="publish-state" data-publish-state data-drafts="<%= drafts %>" data-publish-scope="<%= scope %>">
+  <p class="publish-state__status" role="status" data-publish-status data-editor-status>
+    <% if (drafts) { %>
+    <span class="badge badge--waiting">Not published</span>
+    <span><%= drafts %> <%= drafts === 1 ? 'change' : 'changes' %> on <%= scope %> <%= drafts === 1 ? 'is' : 'are' %> not on the website yet<% if (locals.waiting) { %> (<%= waiting %> sent for approval)<% } %>.</span>
+    <% } else { %>
+    <span class="badge badge--ok">Up to date</span>
+    <span>Everything on <%= scope %> is on the website.</span>
+    <% } %>
+  </p>
+  <% if (canPublish) { %>
+  <button type="button" class="button button--primary" <%= buttonAttr %>="<%= locals.buttonValue ?? '' %>" data-publish-button<%= drafts ? '' : ' hidden' %>><%= sendForApproval ? send : pub %></button>
+  <% } else if (locals.canEdit) { %>
+  <p class="field__help">Your changes are saved as drafts. An editor or admin publishes them.</p>
+  <% } %>
+</div>

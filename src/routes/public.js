@@ -92,11 +92,16 @@ const PAGES = [
 ];
 
 /**
- * The fixed public pages' addresses, for the §16 budget checks (scripts/perf-all.mjs,
- * tests/api/budgets.test.js). Pages addressed by a record (/our-work/:pillar,
- * /projects/:slug, /our-businesses/:slug) are added there from the data.
+ * The fixed public pages' addresses. Pages addressed by a record (/our-work/:pillar,
+ * /projects/:slug, /our-businesses/:slug) are added from the data by each reader.
+ * Two readers, one list:
+ *   - the website editor's check that its page list matches the site
+ *     (services/approvals-website.js, DECISIONS §59), as FIXED_PUBLIC_PATHS;
+ *   - the §16 budget checks (scripts/perf-all.mjs, tests/api/budgets.test.js), as
+ *     PUBLIC_PAGE_PATHS.
  */
-export const PUBLIC_PAGE_PATHS = Object.freeze(PAGES.map((p) => p.path));
+export const FIXED_PUBLIC_PATHS = Object.freeze(PAGES.map((p) => p.path));
+export const PUBLIC_PAGE_PATHS = FIXED_PUBLIC_PATHS;
 
 const declared = (key) => REGISTRY_BY_KEY.has(key);
 const blockType = (key) => REGISTRY_BY_KEY.get(key)?.type ?? null;

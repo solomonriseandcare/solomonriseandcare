@@ -130,6 +130,8 @@ test('ten posts made in airplane mode arrive exactly once over a slow connection
       await page.getByTestId('tab-home').click();
       const row = page.locator(`#screen-home [data-testid="next-update"][data-checkin-id="${c.id}"]`);
       await expect(row).toHaveAttribute('data-mark', 'todo');
+      const collapsed = page.locator('details.task-group').filter({ has: row });
+      if (await collapsed.count() && await collapsed.getAttribute('open') === null) await collapsed.locator('summary').click();
       await row.click();
 
       const screen = page.locator('#screen-project');

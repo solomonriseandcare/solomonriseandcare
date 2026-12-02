@@ -1,0 +1,15 @@
+<%#
+  The top of each Website list screen (DECISIONS §60): who can do what here, and the
+  site-wide counts with where to act on them. Locals: totals {drafts, placeholders,
+  waiting}, canEdit, canApprove, sendForApproval, plural.
+%>
+<% if (!canEdit) { %>
+<p class="notice">You can look at every page and its text here. Only editors and admins can change the website.</p>
+<% } else if (sendForApproval) { %>
+<p class="notice notice--warning">Approval is switched on: when you finish your changes, choose <strong>Send for approval</strong> and an admin publishes them.</p>
+<% } %>
+<ul class="website-summary" aria-label="Across the whole website">
+  <li><% if (totals.drafts) { %><span class="badge badge--waiting">Not published</span> <%= plural(totals.drafts, 'change') %> saved as drafts<% } else { %><span class="badge badge--ok">Up to date</span> No unpublished changes<% } %></li>
+  <% if (totals.waiting) { %><li><span class="badge badge--waiting">Waiting</span> <% if (canApprove) { %><a href="/admin/website/review"><%= plural(totals.waiting, 'change') %> sent for approval</a><% } else { %><%= plural(totals.waiting, 'change') %> sent for approval<% } %></li><% } %>
+  <% if (totals.placeholders) { %><li><span class="badge badge--needs">Needs SRCA content</span> <%= plural(totals.placeholders, 'text') %> still need SRCA’s own words</li><% } %>
+</ul>

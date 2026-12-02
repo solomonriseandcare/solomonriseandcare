@@ -1,5 +1,7 @@
-// Admin → Website (§8.3, §8.5): the visual editor ("Edit pages"), the keyboard-friendly
-// list of every text and image ("All text & images"), and an admin's review of changes
+// Admin → Website (§8.3, §8.5, DECISIONS §59, §60): Live pages, Shared content,
+// Data-driven content and Retired pages, the visual editor ("Edit visually"), the
+// keyboard-friendly list of every text and image ("All text & images"), and an
+// admin's review of changes
 // an editor sent for approval (Live vs Draft side by side, Approve, Send back with a
 // note). Editing itself happens through /api/admin/content (routes/api/admin/
 // content.js); these routes render the screens and handle the review's two forms, which
@@ -15,12 +17,16 @@ import { can } from '../../middleware/roles.js';
 import { HttpError } from '../../middleware/errors.js';
 import { TOKENS } from '../../services/cms.js';
 import {
+  CONTENT_KINDS,
   approveChanges,
   destinationPages,
   editorPages,
   mustSendForApproval,
   pageContent,
   publishSummary,
+  retiredContent,
+  retiredCount,
+  siteCheck,
   sendBackChanges,
   waitingChanges,
 } from '../../services/approvals-website.js';
@@ -44,24 +50,101 @@ async function permissions(user) {
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+// The Website editor's four screens (DECISIONS §59, revamped in §60): Live pages
+// (/admin/website), Shared content, Data-driven content and Retired pages. Each lists
+// one kind of content from the same editorPages() rows, so every page the CMS
+// registry declares appears on exactly one of them, and both editors open all of them.
+// "Other content" (a kind the registry doesn't name yet) is listed with Shared content
+// rather than hidden.
+
+/** Rows of one kind, with links to other screens only for people who may open them. */
+function rowsOf(pages, kinds, user, check) {
+  return pages
+    .filter((p) => kinds.includes(p.kind))
+    .map((p) => ({
+      ...p,
+      source: p.source && can(user, p.source.capability) ? p.source : null,
+      manage: p.manage && can(user, p.manage.capability) ? p.manage : null,
+      menus: p.kind === 'page' && p.path ? (check?.places.get(p.path) ?? []) : [],
+    }));
+}
+
+const totalsOf = (pages) =>
+  pages.reduce((t, p) => ({ drafts: t.drafts + p.drafts, placeholders: t.placeholders + p.placeholders, waiting: t.waiting + p.waiting }), { drafts: 0, placeholders: 0, waiting: 0 });
+
+/** What every Website list screen shows at the top: who may do what, and the counts. */
+async function websiteLocals(req) {
+  const [pages, perms] = await Promise.all([editorPages(), permissions(req.user)]);
+  return { pages, perms, totals: totalsOf(pages), plural, ...perms };
+}
+
 // Home's "Sections that need content" links here with ?page=: the list view shows
 // every text of that page, including ones the visual editor can't point at (the
 // browser-tab title, messages that only appear after a form is sent).
 router.get('/website', requireCan('website.view'), async (req, res) => {
   const { page } = pageParam.parse(req.query);
   if (page) return res.redirect(303, `/admin/website/text?page=${encodeURIComponent(page)}`);
-  const [pages, perms] = await Promise.all([editorPages(), permissions(req.user)]);
-  const totals = pages.reduce((t, p) => ({ drafts: t.drafts + p.drafts, placeholders: t.placeholders + p.placeholders, waiting: t.waiting + p.waiting }), { drafts: 0, placeholders: 0, waiting: 0 });
-  return res.renderPage('admin/website/index', { title: 'Website', pages, totals, plural, ...perms }, { layout: 'admin' });
+  const [base, check, retired] = await Promise.all([websiteLocals(req), siteCheck(), retiredCount()]);
+  const rows = rowsOf(base.pages, ['page'], req.user, check);
+  return res.renderPage(
+    'admin/website/index',
+    { title: 'Live pages', ...base, kind: CONTENT_KINDS.page, rows, problems: check.problems, retired },
+    { layout: 'admin' },
+  );
+});
+
+// Shared content: words used on many pages or outside them (menus and footer, the
+// message form, figure labels, emails, error pages, staff sign-in), and the site-wide
+// screens that own some of them. None of it is a page of its own.
+router.get('/website/shared', requireCan('website.view'), async (req, res) => {
+  const base = await websiteLocals(req);
+  return res.renderPage(
+    'admin/website/shared',
+    {
+      title: 'Shared content',
+      ...base,
+      kind: CONTENT_KINDS.shared,
+      rows: rowsOf(base.pages, ['shared'], req.user),
+      other: rowsOf(base.pages, ['other'], req.user),
+    },
+    { layout: 'admin' },
+  );
+});
+
+// Data-driven content: the words around pages and cards made from records (edited once
+// here), and, for each live page, the parts that come from records and the screen
+// where each record is edited, so nobody hunts for a project's text in the page editor.
+router.get('/website/data-driven', requireCan('website.view'), async (req, res) => {
+  const base = await websiteLocals(req);
+  const fromRecords = base.pages
+    .filter((p) => p.kind !== 'template' && p.source && p.about)
+    .map((p) => ({ name: p.name, label: p.label, path: p.path, kind: p.kind, about: p.about, source: can(req.user, p.source.capability) ? p.source : null, sourceLabel: p.source.label }));
+  return res.renderPage(
+    'admin/website/data-driven',
+    { title: 'Data-driven content', ...base, kind: CONTENT_KINDS.template, rows: rowsOf(base.pages, ['template'], req.user), fromRecords },
+    { layout: 'admin' },
+  );
+});
+
+// Retired content (DECISIONS §59): website text no page uses any more, kept with its
+// history. Read-only; nothing here is on the public site.
+router.get('/website/retired', requireCan('website.view'), async (req, res) => {
+  const retired = await retiredContent();
+  return res.renderPage('admin/website/retired', { title: 'Retired pages', ...retired, plural }, { layout: 'admin' });
 });
 
 router.get('/website/edit', requireCan('website.view'), async (req, res) => {
   const { page } = pageParam.parse(req.query);
   const [pages, destinations, perms] = await Promise.all([editorPages(), destinationPages(), permissions(req.user)]);
   const visual = pages.filter((p) => p.path);
+  const pickerGroups = Object.values(CONTENT_KINDS)
+    .map((k) => ({ label: k.label, pages: visual.filter((p) => p.kind === k.key) }))
+    .filter((g) => g.pages.length);
   const current = visual.find((p) => p.name === page) ?? visual.find((p) => p.name === 'Home') ?? visual[0] ?? null;
+  // The kind of the page open now, said beside its name (DECISIONS §60).
+  const currentKind = current ? (CONTENT_KINDS[current.kind] ?? CONTENT_KINDS.other) : null;
   const editorData = {
-    pages: visual.map((p) => ({ name: p.name, label: p.label, path: p.path })),
+    pages: visual.map((p) => ({ name: p.name, label: p.label, path: p.path, kind: (CONTENT_KINDS[p.kind] ?? CONTENT_KINDS.other).one })),
     current: current?.name ?? null,
     destinations,
     tokens: TOKENS,
@@ -70,7 +153,7 @@ router.get('/website/edit', requireCan('website.view'), async (req, res) => {
   };
   return res.renderPage(
     'admin/website/edit',
-    { title: 'Edit pages', pages: visual, current, unmapped: page && !visual.some((p) => p.name === page) ? page : null, editorData, ...perms },
+    { title: 'Edit visually', pages: visual, pickerGroups, current, currentKind, unmapped: page && !visual.some((p) => p.name === page) ? page : null, editorData, ...perms },
     { layout: 'admin' },
   );
 });
@@ -86,7 +169,7 @@ router.get('/website/text', requireCan('website.view'), async (req, res) => {
   const groupFor = (pageName) => {
     if (!groups.has(pageName)) {
       const info = pages.find((p) => p.name === pageName);
-      groups.set(pageName, { page: pageName, label: info?.label ?? pageName, path: info?.path ?? null, drafts: 0, sections: new Map(), lists: [] });
+      groups.set(pageName, { page: pageName, label: info?.label ?? pageName, path: info?.path ?? null, drafts: 0, waiting: 0, sections: new Map(), lists: [] });
     }
     return groups.get(pageName);
   };
@@ -95,6 +178,7 @@ router.get('/website/text', requireCan('website.view'), async (req, res) => {
     if (!g.sections.has(b.section)) g.sections.set(b.section, []);
     g.sections.get(b.section).push(b);
     if (b.hasDraft) g.drafts += 1;
+    if (b.hasDraft && b.approval) g.waiting += 1;
   }
   for (const l of content.lists) {
     const g = groupFor(l.page);
@@ -106,9 +190,14 @@ router.get('/website/text', requireCan('website.view'), async (req, res) => {
     .map((g) => ({ ...g, sections: [...g.sections.entries()].map(([section, blocks]) => ({ section, blocks })) }));
   const found = content.blocks.length + content.lists.length;
   const editorData = { destinations, tokens: TOKENS, pages: pages.map((p) => ({ name: p.name, label: p.label, path: p.path })), ...perms };
+  const pickerGroups = Object.values(CONTENT_KINDS)
+    .map((k) => ({ label: k.label, pages: pages.filter((p) => p.kind === k.key) }))
+    .filter((g) => g.pages.length);
+  const kindOf = new Map(pages.map((p) => [p.name, CONTENT_KINDS[p.kind] ?? CONTENT_KINDS.other]));
+  for (const g of sorted) g.kind = kindOf.get(g.page) ?? CONTENT_KINDS.other;
   return res.renderPage(
     'admin/website/text',
-    { title: 'All text & images', pages, page: chosen, q: q ?? '', groups: sorted, found, plural, editorData, ...perms },
+    { title: 'All text & images', pages, pickerGroups, page: chosen, q: q ?? '', groups: sorted, found, plural, editorData, ...perms },
     { layout: 'admin' },
   );
 });
@@ -159,7 +248,7 @@ async function decide(req, res, action) {
     req.session.flash = { type: 'error', message };
     return res.redirect(303, back);
   }
-  return res.redirect(303, '/admin/approvals');
+  return res.redirect(303, '/admin/review');
 }
 
 router.post('/website/review/approve', requireCan('website.approve'), (req, res) => decide(req, res, 'approve'));

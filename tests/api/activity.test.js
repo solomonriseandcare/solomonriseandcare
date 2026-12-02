@@ -12,6 +12,10 @@
 // (f) The entry page: plain values, "hidden" for masked credentials, no ip_hash, no
 //     raw JSON.
 // (g) Nothing can be written: POST, PATCH, PUT and DELETE find no route.
+// (h) What the first Activity history built on main brought (DECISIONS §59, §61), its
+//     tests folded in here: the "what is and isn't recorded" list, its address forms,
+//     whole families of action, values only the log names, and the reason and item
+//     link on each row.
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -451,6 +455,7 @@ describe('(e) paging: 50 to a page, newest first', () => {
       [{ who: 'system' }, 'ix_audit_log_actor'],
       [{ what: 'pin.publish' }, 'ix_audit_log_action'],
       [{ what: 'area:crm' }, 'ix_audit_log_action'],
+      [{ what: 'checkin_rule.*' }, 'ix_audit_log_action'],
       [{ entityType: 'crm_record', entityId: '12' }, 'ix_audit_log_entity'],
       [{ entityType: 'map_pin' }, 'ix_audit_log_entity'],
       [{ from: '2026-03-01', to: '2026-03-02' }, 'ix_audit_log_at'],
@@ -632,5 +637,102 @@ describe('(g) nothing can be written here', () => {
     // And the database itself refuses to change history (§15).
     await assert.rejects(db('audit_log').where({ id: ids.status }).update({ reason: 'rewritten' }), /permission denied/);
     await assert.rejects(db('audit_log').where({ id: ids.status }).del(), /permission denied/);
+  });
+});
+
+describe('(h) carried over from the first Activity history (DECISIONS §59, §61)', () => {
+  const mineOn = async (query) => {
+    const res = await people.admin.get(`/admin/activity${query}`).expect(200);
+    return shownIds(res.text).filter((id) => ids.mine.includes(id));
+  };
+  const mainOf = (html) => /<main[\s\S]*<\/main>/.exec(html)?.[0] ?? '';
+
+  test('says what is and isn’t recorded, from the same list the service keeps', async () => {
+    const page = (await people.admin.get('/admin/activity').expect(200)).text;
+    assert.match(page, /What is and isn’t recorded here/);
+    for (const r of activity.COVERAGE.recorded) assert.ok(page.includes(r), r);
+    for (const r of activity.COVERAGE.notRecorded) {
+      assert.ok(page.includes(r.what), r.what);
+      assert.ok(page.includes(r.where), r.where);
+    }
+  });
+
+  test('its address forms still work: who=u12 and l:label, action, itemType and itemId', async () => {
+    assert.deepEqual(await mineOn(`?who=u${people.actor.id}`), await mineOn(`?who=${people.actor.id}`));
+    assert.deepEqual(await mineOn(`?who=u${people.actor.id}`), [ids.pin, ids.status]);
+    assert.deepEqual(await mineOn('?who=l%3Asystem'), [ids.expire]);
+    assert.deepEqual(await mineOn('?action=pin.publish'), [ids.pin]);
+    assert.deepEqual(await mineOn(`?itemType=crm_record&itemId=${ids.record}`), [ids.data, ids.status]);
+    // The screen's own name for a filter wins over the older one.
+    assert.deepEqual(await mineOn('?what=pin.publish&action=crm.status_change'), [ids.pin]);
+    // A number alone is still refused with a message, whatever it is called.
+    const alone = await people.admin.get('/admin/activity?itemId=12');
+    assert.equal(alone.status, 400);
+    assert.match(alone.text, /id="filter-entityId-error"/);
+    // Nonsense comes back to the form with a message, never an error page.
+    const odd = await people.admin.get('/admin/activity?who=%3Cscript%3E&action=DROP&from=yesterday&page=-3');
+    assert.equal(odd.status, 400);
+    assert.match(odd.text, /role="alert"/);
+    assert.doesNotMatch(odd.text, /<script>/);
+  });
+
+  test('every action of one family: a whole area when it is one, its actions otherwise', async () => {
+    // "crm.*" is the CRM area, and the form shows it under that name.
+    assert.deepEqual(await mineOn('?action=crm.*'), [ids.status]);
+    const crm = await people.admin.get('/admin/activity?action=crm.*').expect(200);
+    assert.match(crm.text, /<option value="area:crm" selected>Anything in CRM<\/option>/);
+    // A family inside a larger area is offered on its own, and filters by name.
+    const form = await people.admin.get('/admin/activity').expect(200);
+    assert.match(form.text, /<option value="checkin_rule\.\*">Everything about Check-in plans<\/option>/);
+    const res = await people.admin.get('/admin/activity?what=checkin.*').expect(200);
+    assert.match(res.text, /Showing activity about Check-ins\./);
+    assert.match(res.text, /data-filter-chip="what"[^>]*><span>What happened: <strong>Everything about Check-ins<\/strong>/);
+    assert.ok(shownIds(res.text).length > 0, 'the check-in rows from (d) and (e)');
+    const { filters } = activity.parseActivityFilters({ what: 'nosuchfamily.*' });
+    assert.equal(filters.what, undefined, 'a family no label names is refused');
+  });
+
+  test('actions and kinds only the log names are offered too', async () => {
+    const res = await people.admin.get('/admin/activity').expect(200);
+    assert.match(res.text, /<optgroup label="Not named yet">[\s\S]*<option value="legacy\.thing_done">Other change \(stored as legacy\.thing_done\)<\/option>/);
+    assert.match(res.text, /<option value="legacy_thing">Other item \(stored as legacy_thing\)<\/option>/);
+    const { actions, types } = await activity.logOnlyChoices();
+    assert.ok(actions.includes('legacy.thing_done') && !actions.includes('pin.publish'));
+    assert.ok(types.includes('legacy_thing') && !types.includes('crm_record'));
+  });
+
+  test('each row shows its reason and links to its item where the address is known', async () => {
+    const res = await people.admin.get('/admin/activity').expect(200);
+    const row = (id) => new RegExp(`<tr data-activity-id="${id}">[\\s\\S]*?</tr>`).exec(res.text)?.[0] ?? '';
+    assert.match(row(ids.data), /Reason: Fixing a typo/);
+    assert.match(row(ids.data), new RegExp(`<a href="/admin/crm/${ids.record}">CRM record ${ids.record}</a>`));
+    assert.match(row(ids.status), new RegExp(`<a href="/admin/crm/${ids.record}">CRM record ${ids.record}</a>`));
+    // A kind whose screen needs its row read first is linked from the entry page only.
+    assert.equal(activity.directItemHref('story', '5'), null);
+    assert.equal(activity.directItemHref('setting', 'business_days'), '/admin/settings');
+    assert.equal(activity.directItemHref('project', '<x>'), null);
+    assert.equal(activity.directItemHref('legacy_thing', 'abc'), null);
+    assert.match(row(ids.unknown), /<td data-label="Item">Other item abc<\/td>/);
+  });
+
+  test('the filter parser reads the older forms into the screen’s own', () => {
+    const parsed = activity.parseActivityFilters({ who: 'u12', action: 'checkin_rule.*', itemType: 'project', itemId: '4', from: '2026-01-01', page: '2' });
+    assert.deepEqual(parsed.filters, { who: '12', what: 'checkin_rule.*', entityType: 'project', entityId: '4', from: '2026-01-01' });
+    assert.equal(parsed.page, 2);
+    assert.deepEqual(parsed.errors, {});
+    assert.deepEqual(activity.parseActivityFilters({ who: 'l:system' }).filters, { who: 'system' });
+  });
+
+  test('the list sits in the Administration section, its filters in a list toolbar', async () => {
+    const res = await people.admin.get('/admin/activity').expect(200);
+    assert.match(res.text, /<form class="toolbar" method="get" action="\/admin\/activity" role="search"/);
+    assert.match(res.text, /<summary>More filters<\/summary>/);
+    const main = mainOf(res.text);
+    assert.doesNotMatch(main, /<form[^>]*method="post"/i, 'only the GET filter form');
+    const filtered = await people.admin.get(`/admin/activity?entityType=crm_record&entityId=${ids.record}`).expect(200);
+    assert.match(filtered.text, /<summary>More filters \(2 on\)<\/summary>/);
+    assert.match(filtered.text, /data-filter-chip="entityType"/);
+    // Removing the kind removes its number too: a number alone would be refused.
+    assert.match(filtered.text, /<a class="filter-chip" href="\/admin\/activity" data-filter-chip="entityType">/);
   });
 });

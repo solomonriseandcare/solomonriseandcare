@@ -50,29 +50,102 @@ const ACCENT_KEY = 'global.brand.accent';
 // presents them. Addresses are fixed in code (§6.1), so they are listed here rather
 // than stored. Blocks shared by many pages open on a page that shows them. Entries
 // with `record` have an address that names a record (a pillar, the first published
-// project or business), resolved from the database in editorPages(). A registry page
-// missing here (emails, error pages, sign-in screens) still appears in "All text &
-// images"; it just has no page to show in the visual editor.
+// project or business), resolved from the database in editorPages().
+//
+// Each entry also says what KIND of content it is (DECISIONS §59), so the Website
+// screens can list real pages apart from everything else:
+//   page      a live public page with its own address (the site's menus link to it,
+//             or other pages do)
+//   template  words edited once that every page made from a record uses: each
+//             project's page, each business's page, the project cards. The record's
+//             own text is edited with the record (`source`)
+//   shared    words that appear in many places or outside the pages: the menus and
+//             footer, the message form, figure labels, emails, error messages and the
+//             sign-in screens
+// A registry page missing here gets kind 'other' and is still listed (never hidden).
+// `about` is the one line the Website screen shows for it; `manage` is a screen that
+// edits the same words in a friendlier form; `source` is where its record-driven parts
+// are edited. Both carry the capability that opens them, so a screen only links to
+// them for people who may follow the link.
+const PROJECTS_SOURCE = { href: '/admin/projects', label: 'Projects', capability: 'projects.view' };
 export const PAGE_ORDER = [
-  { name: 'Home', path: '/' },
-  { name: 'Everywhere', path: '/', label: 'Menu and footer (on every page)' },
-  { name: 'About', path: '/about' },
-  { name: 'Our impact', path: '/about/impact' },
-  { name: 'Figures from field data (used on many pages)', path: '/about/impact' },
-  { record: 'pillars' },
-  { name: 'Our work (all three pages)', record: 'firstPillar' },
-  { name: 'Business pages', record: 'business' },
-  { name: 'Accountability', path: '/about/accountability' },
-  { name: 'Contact', path: '/contact' },
-  { name: 'Message form (used on many pages)', path: '/contact' },
-  { name: 'Get involved', path: '/get-involved' },
-  { name: 'Donate', path: '/get-involved/donate' },
-  { name: 'Universities', label: 'University project board', path: '/get-involved/universities' },
-  { name: 'Project cards', label: 'Project cards (on the Our work pages)', record: 'firstPillar' },
-  { name: 'Project pages', record: 'project' },
-  { name: 'Privacy policy', path: '/privacy' },
-  { name: 'Accessibility', path: '/accessibility' },
+  { name: 'Home', path: '/', kind: 'page', about: 'The map tour’s stops, their pins and cards come from the map editor.', source: { href: '/admin/map?from=website', label: 'Home page map', capability: 'website.view' } },
+  {
+    name: 'Everywhere',
+    path: '/',
+    label: 'Menu and footer (on every page)',
+    kind: 'shared',
+    about: 'The top bar’s menus and the footer on every page.',
+    manage: { href: '/admin/website/navigation', label: 'Navigation & footer', capability: 'website.view' },
+  },
+  { name: 'About', path: '/about', kind: 'page', about: 'Current partners come from CRM records shown with permission.', source: { href: '/admin/crm', label: 'CRM', capability: 'crm.view' } },
+  { name: 'Our impact', path: '/about/impact', kind: 'page', about: 'The three headline figures are counted from reviewed field entries; their labels are edited here. What each number counts is defined in Numbers we count.', source: { href: '/admin/projects/numbers', label: 'Numbers we count', capability: 'metrics.view' } },
+  {
+    name: 'Figures from field data (used on many pages)',
+    path: '/about/impact',
+    kind: 'shared',
+    about: 'Words around the numbers counted from reviewed field entries, on Home, Our impact, Our work and project pages.',
+    source: { href: '/admin/projects/numbers', label: 'Numbers we count', capability: 'metrics.view' },
+  },
+  { record: 'pillars', kind: 'page', about: 'One page per area of work. Its project cards come from published projects.' },
+  { name: 'Our work (all three pages)', record: 'firstPillar', kind: 'template', about: 'Words shared by the three Our work pages. Each page’s own words are in its own row above.' },
+  {
+    name: 'Business pages',
+    record: 'business',
+    kind: 'template',
+    about: 'The words on every business page (/our-businesses/…). Each business’s name, text and photo are edited with its project, under Business.',
+    source: PROJECTS_SOURCE,
+  },
+  // The list at /our-businesses redirects to Our impact for now (302: it may come back
+  // when SRCA's businesses open), so it is not a live page; its words stay declared
+  // and editable for that day, listed under Other content rather than hidden.
+  {
+    name: 'Our businesses',
+    kind: 'other',
+    about: 'The list of businesses at /our-businesses. That address sends visitors to Our impact for now, so these words are not shown; they are kept for when the list returns.',
+  },
+  { name: 'Accountability', path: '/about/accountability', kind: 'page', about: 'Reports and documents are added in Documents.', source: { href: '/admin/website/documents', label: 'Documents', capability: 'website.view' } },
+  { name: 'Contact', path: '/contact', kind: 'page' },
+  {
+    name: 'Message form (used on many pages)',
+    path: '/contact',
+    kind: 'shared',
+    about: 'The inquiry form on Contact, Get involved and Donate, and its messages.',
+  },
+  { name: 'Get involved', path: '/get-involved', kind: 'page' },
+  { name: 'Donate', path: '/get-involved/donate', kind: 'page', about: 'The projects a donor can choose are the ones featured on the home page map.', source: { href: '/admin/map?from=website', label: 'Home page map', capability: 'website.view' } },
+  {
+    name: 'Universities',
+    label: 'University project board',
+    path: '/get-involved/universities',
+    kind: 'page',
+    about: 'Also the application form for each open problem and each team’s private page. The problems and funded teams come from the University board.',
+    source: { href: '/admin/board/problems', label: 'University board', capability: 'board.view' },
+  },
+  { name: 'Project cards', label: 'Project cards (on the Our work pages)', record: 'firstPillar', kind: 'template', about: 'The words on every project card. Each project’s own words come from its Public text.', source: PROJECTS_SOURCE },
+  {
+    name: 'Project pages',
+    record: 'project',
+    kind: 'template',
+    about: 'The words on every project page (/projects/…). Each project’s own text is edited with the project, under Public text.',
+    source: PROJECTS_SOURCE,
+  },
+  { name: 'Privacy policy', path: '/privacy', kind: 'page' },
+  { name: 'Accessibility', path: '/accessibility', kind: 'page' },
+  { name: 'Emails', kind: 'shared', about: 'Every email the system sends: subjects, wording and starting texts.', manage: { href: '/admin/website/emails', label: 'Emails', capability: 'website.view' } },
+  { name: 'Error pages', kind: 'shared', about: 'Messages shown when a page is not found, a form has expired or something goes wrong.' },
+  { name: 'Staff sign-in', kind: 'shared', about: 'The staff sign-in, sign-in code and invitation screens (/login).' },
 ];
+
+// The four groups the Website editor lists (DECISIONS §60, from §59's kinds): live
+// pages, shared content, data-driven content (words around pages and cards made from
+// records) and, outside this map because nothing in it is editable, retired pages.
+export const CONTENT_KINDS = Object.freeze({
+  page: Object.freeze({ key: 'page', label: 'Live pages', one: 'Live page', href: '/admin/website' }),
+  template: Object.freeze({ key: 'template', label: 'Data-driven content', one: 'Made from records', href: '/admin/website/data-driven' }),
+  shared: Object.freeze({ key: 'shared', label: 'Shared content', one: 'Shared content', href: '/admin/website/shared' }),
+  other: Object.freeze({ key: 'other', label: 'Other content', one: 'Other content', href: '/admin/website/shared' }),
+});
 const FIXED_PATHS = [...new Set(PAGE_ORDER.filter((p) => p.path).map((p) => p.path))];
 
 // Signed-in and system addresses that are real pages but not in the editor's list;
@@ -105,13 +178,16 @@ async function recordPages() {
  * The pages the editor offers, in the order the public site presents them, each with
  * how many of its texts have unpublished changes, still need SRCA content, or wait
  * for an admin. `path` is null for pages with nothing to show in the visual editor.
- * @returns {Promise<Array<{name: string, label: string, path: string|null, blocks: number,
- *   drafts: number, placeholders: number, waiting: number}>>}
+ * `kind` is 'page' | 'template' | 'shared' | 'other' (see PAGE_ORDER).
+ * @returns {Promise<Array<{name: string, label: string, path: string|null, kind: string,
+ *   about: string|null, manage: {href: string, label: string}|null,
+ *   source: {href: string, label: string}|null, blocks: number, drafts: number,
+ *   placeholders: number, waiting: number}>>}
  */
 export async function editorPages() {
   const [records, counts] = await Promise.all([recordPages(), pageCounts()]);
   const ordered = PAGE_ORDER.flatMap((p) => {
-    if (p.record === 'pillars') return records.pillars;
+    if (p.record === 'pillars') return records.pillars.map((pp) => ({ ...p, ...pp, record: null }));
     if (p.record) return [{ ...p, path: records[p.record] }];
     return [p];
   });
@@ -121,7 +197,16 @@ export async function editorPages() {
   return names.map((n) => {
     const known = byName.get(n);
     const c = counts.get(n) ?? { blocks: 0, drafts: 0, placeholders: 0, waiting: 0 };
-    return { name: n, label: known?.label ?? n, path: known?.path ?? null, ...c };
+    return {
+      name: n,
+      label: known?.label ?? n,
+      path: known?.path ?? null,
+      kind: known?.kind ?? 'other',
+      about: known?.about ?? null,
+      manage: known?.manage ?? null,
+      source: known?.source ?? null,
+      ...c,
+    };
   });
 }
 
@@ -199,6 +284,104 @@ export async function destinationPages() {
     out.push({ label: p.label, path: p.path });
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------------
+// Does the editor's page list match the site? (DECISIONS §59)
+
+/**
+ * Checks the editor's live pages against the public routes and the site's menus, so a
+ * page is never offered for editing that visitors can't reach, a live page is never
+ * missing from the editor, and the menus never point at a page that doesn't exist.
+ * Pages addressed by a record are checked through their table (pillars); project and
+ * business pages are templates, checked by having a published record to show.
+ * @returns {Promise<{places: Map<string, string[]>, problems: string[]}>}
+ */
+export async function siteCheck() {
+  const [{ FIXED_PUBLIC_PATHS }, { menuPlaces }, pages, pillars] = await Promise.all([
+    import('../routes/public.js'),
+    import('../content/siteNav.js'),
+    editorPages(),
+    db('pillars').pluck('page_slug'),
+  ]);
+  const live = new Set([...FIXED_PUBLIC_PATHS, ...pillars.map((sl) => `/our-work/${sl}`)]);
+  const editable = new Set(pages.filter((p) => p.kind === 'page' && p.path).map((p) => p.path));
+  const places = menuPlaces();
+  const problems = [];
+  for (const p of pages.filter((pg) => pg.kind === 'page')) {
+    if (!p.path) problems.push(`“${p.label}” is listed as a page but has no address on the site.`);
+    else if (!live.has(p.path)) problems.push(`“${p.label}” is listed as a page at ${p.path}, which the site does not serve.`);
+  }
+  for (const path of live) if (!editable.has(path)) problems.push(`The site serves ${path}, but the editor has no page for it.`);
+  for (const path of places.keys()) if (!live.has(path)) problems.push(`The site’s menus link to ${path}, which is not a page on the site.`);
+  return { places, problems };
+}
+
+// ---------------------------------------------------------------------------------
+// Retired content (DECISIONS §59)
+
+/**
+ * Website text no page uses any more: rows of content_blocks whose key the registry no
+ * longer declares (a page or section the team removed, DECISIONS §43, §45). syncRegistry
+ * keeps them, with every version, so their history survives; they are never published
+ * anywhere. Read-only here: each with its last live and draft text and its versions.
+ * @returns {Promise<Array<{page: string, sections: Array<{section: string, blocks: object[]}>}>>}
+ */
+export async function retiredContent() {
+  const rows = await db('content_blocks as b')
+    .leftJoin('content_versions as lv', 'lv.id', 'b.published_version_id')
+    .leftJoin('content_versions as dv', 'dv.id', 'b.draft_version_id')
+    .orderBy(['b.page', 'b.section', 'b.key'])
+    .select(
+      'b.id',
+      'b.key',
+      'b.page',
+      'b.section',
+      'b.label',
+      'b.block_type',
+      'b.updated_at',
+      'lv.version_no as live_no',
+      'lv.text_value as live_text',
+      'lv.href as live_href',
+      'lv.alt_text as live_alt',
+      'dv.version_no as draft_no',
+      db.raw('(b.draft_version_id is not null and b.draft_version_id is distinct from b.published_version_id) as has_draft'),
+    );
+  const retired = rows.filter((r) => !isDeclared(r.key));
+  const versions = new Map();
+  for (const r of retired) versions.set(r.id, await listVersions('content_block', r.id, { limit: 50 }));
+  const pages = new Map();
+  for (const r of retired) {
+    if (!pages.has(r.page)) pages.set(r.page, new Map());
+    const sections = pages.get(r.page);
+    if (!sections.has(r.section)) sections.set(r.section, []);
+    sections.get(r.section).push({
+      id: r.id,
+      key: r.key,
+      label: r.label,
+      type: r.block_type,
+      updatedAt: r.updated_at,
+      liveNo: r.live_no ?? null,
+      draftNo: r.has_draft ? r.draft_no : null,
+      liveText: r.block_type === 'link' ? [r.live_text, r.live_href].filter(Boolean).join(' → ') : r.block_type === 'image' ? (r.live_alt ?? '') : (r.live_text ?? ''),
+      versions: versions.get(r.id).map((v) => ({ no: v.versionNo, savedAt: v.createdAt, by: v.createdByName ?? null, isLive: v.isLive, isDraft: v.isDraft, note: v.changeNote ?? null })),
+    });
+  }
+  // Lists no page declares any more, with how many items each still holds.
+  const lists = (await db('content_lists as l').select('l.id', 'l.key', 'l.page', 'l.label', db.raw('(select count(*)::int from content_list_items i where i.list_id = l.id) as items'))).filter(
+    (l) => !LISTS_BY_KEY.has(l.key),
+  );
+  return {
+    pages: [...pages.entries()].map(([page, sections]) => ({ page, sections: [...sections.entries()].map(([section, blocks]) => ({ section, blocks })) })),
+    lists,
+    count: retired.length,
+  };
+}
+
+/** How many retired texts there are, for the Website screen's summary. */
+export async function retiredCount() {
+  const keys = await db('content_blocks').pluck('key');
+  return keys.filter((k) => !isDeclared(k)).length;
 }
 
 // ---------------------------------------------------------------------------------
@@ -1325,6 +1508,10 @@ const websitePagesSource = {
   label: 'Website changes: page text and images',
   capability: 'website.approve',
   order: 20,
+  typeLabel: 'Website page',
+  nextAction: 'Review changes',
+  listHref: '/admin/website/review',
+  listText: 'Open Website → Changes to approve',
   emptyText: 'No page changes are waiting. When “Require approval before publishing” is on, page changes editors send for approval appear here.',
   async count() {
     const { n } = await db('content_blocks').whereNotNull('approval_requested_at').count({ n: '*' }).first();
@@ -1342,7 +1529,8 @@ const websitePagesSource = {
       by: g.by.join(', ') || null,
       waitingSince: g.since,
       href: `/admin/website/review?page=${encodeURIComponent(g.page)}`,
-      badges: [{ text: 'Sent for approval', tone: 'waiting' }],
+      state: 'sent_for_approval',
+      badges: [],
     }));
   },
 };
