@@ -3,8 +3,9 @@
 Branch `admin-field-redesign` (pushed; not merged to `main` or `srca-v1`). Built overnight from
 `ADMIN_FIELD_REDESIGN_PROMPT.md`, then put through a security hardening pass and a whole-site
 sweep (design consistency, code and black-box security, bot resistance, functional tests, loose
-code). Every decision is in `docs/DECISIONS.md` §64–§96; §65, §93, §94, §95 and §96 list the
-defaults chosen while Julian was asleep. Admin help: `docs/ADMIN_GUIDE.md`; old addresses:
+code), then the build session's verification fixes (`bfix/*`, merged 2026-12-02 morning). Every
+decision is in `docs/DECISIONS.md` §64–§97; §65, §93, §94, §95, §96 and §97 list the defaults
+chosen while Julian was asleep. Admin help: `docs/ADMIN_GUIDE.md`; old addresses:
 `docs/ADMIN_NAVIGATION.md`.
 
 ## 1. Decisions only Julian can make (recommendation in bold)
@@ -20,9 +21,14 @@ defaults chosen while Julian was asleep. Admin help: `docs/ADMIN_GUIDE.md`; old 
 4. **Allow one real test email** (a staff reply with the new signature and logo) to your own
    address, to check SES accepts the inline logo. If Gmail shows it as an attachment, turn the logo
    off in Inquiries → Automatic emails.
-5. **Turn sign-in codes ON for field accounts before the graded run** (Data → Tables → Settings →
-   `require_mfa_for_field`). Wrong passwords now lock per account and address, so a password-only
-   account has no account-wide guess limit. Cost: field workers need an authenticator app.
+5. **Field accounts keep password-only sign-in (DECISIONS §44)**, now with an account-wide
+   ceiling (§97): after about 30 wrong passwords for one account in 24 hours, a password from an
+   address that account has never signed in from is refused, and every active admin gets one
+   email ("Many wrong passwords for one account"). Addresses it signed in from before keep working
+   under their own per-address lock; the next good sign-in clears the count. Below 30, guessing
+   is still limited only per address. The full fix stays available: sign-in codes for field
+   accounts (Data → Tables → Settings → `require_mfa_for_field`); cost: field workers need an
+   authenticator app. Confirm the 30 / 24 h / admin email defaults.
 6. **Cloudflare: keep the apex DNS-only (grey cloud) for the graded run.** Proxying first needs a
    code change (trust Cloudflare's IP ranges). Never use Bot Fight Mode or Under Attack Mode: the
    field app's background sync can't pass their challenges. DNSSEC and CAA records are free extras.
@@ -33,10 +39,12 @@ defaults chosen while Julian was asleep. Admin help: `docs/ADMIN_GUIDE.md`; old 
    the brief), plus a 50 GB/month data-transfer alert.
 9. **Holidays:** "working days" still skip US holidays. **Switch to Solomon Islands holidays**
    (small change in `src/services/holidays.js`).
-10. **Roles: confirm** (no permission was changed). Invites offer Field staff, Admin, View only;
-    existing editors stay "Website editor". Editors see only website changes in Activity and may
-    Undo them. Spending & traffic: admin and viewer. Data → Tables and CSV downloads: admins with a
-    fresh code. Help-message pictures: Team managers and the sender only.
+10. **Roles: confirm.** Invites offer Field staff, Admin, View only; existing editors stay
+    "Website editor". Permissions that changed: editors gained the Website rows in Activity and may
+    Undo them (they see only website changes there); CSV downloads and Data → Tables (now reading
+    a table as well as changing one, §97) need an admin with a sign-in code from the last 15
+    minutes. Spending & traffic: admin and viewer. Help-message pictures: Team managers and the
+    sender only.
 11. **Product calls left open:** a Try again / Delete screen for refused field entries (Contact us
     has one; entries don't); whether a viewer or editor following `/login?next=/field/` should land
     in the field app (today: /admin with a note); whether the demo database should show the three
@@ -45,7 +53,7 @@ defaults chosen while Julian was asleep. Admin help: `docs/ADMIN_GUIDE.md`; old 
 13. **Write SRCA's own meaning and counting rule for the six real indicators** (Projects → Tags &
     indicators); an indicator can only go on the website with a definition.
 
-## 2. Defaults to confirm (all in DECISIONS §65, §93–§96)
+## 2. Defaults to confirm (all in DECISIONS §65, §93–§97)
 
 Pijin code `pis`; up to 60 photos per entry; phones hold every waiting/sent-back entry plus the
 newest 50 others and the exact point and address of each assigned project (shelters included); a
@@ -56,7 +64,13 @@ from the rounded public points ("Location not set yet" until set); Featured goes
 stays off the map until an approved entry; field upload caps 500 uploads / 500 MB / 20 Contact us
 messages per account per day; one Contact us email per sender per 15 minutes; staff alert emails at
 most 30 an hour per person (shared across kinds); weekly summary Mondays 08:00; "File storage" for
-the brief's "photo storage"; no self-service email change.
+the brief's "photo storage"; no self-service email change. From the verification fixes (§97): the
+password ceiling (30 wrong passwords in 24 h, admins emailed); Data → Tables asks for a fresh code
+to read; the Dashboard's eighth card, Key figures (median first reply over 30 days, share within 5
+working days, Check-ins on schedule); a field phone whose session the server ended forgets its
+projects, exact points and map key (outboxes and drafts stay), and lost field access shows "This
+account can't use the field app"; the field photo cap is strict (the photo that would cross it is
+refused); numbers from approved entries become optional indicators (below).
 
 ## 3. What to check on the test site
 
@@ -73,6 +87,10 @@ the brief's "photo storage"; no self-service email change.
 - Public progress: a goal project ("105 of 150 …" bar), an ongoing one ("Ongoing since …").
 - Inquiries → Contacts: several emails, Make main, Merge two contacts.
 - DevTools: cookies are `__Host-srca.sid` / `__Host-srca.csrf`; nobody was signed out.
+- Dashboard: the Key figures card (median working days to first reply, % within 5, Check-ins on
+  schedule). Data → Tables asks for a code again after 15 minutes.
+- Field app: deactivate a test worker; on the next sync with signal their phone shows "You are
+  signed out" with no projects left, and a post they made offline sends after they sign in again.
 
 ## 4. Known limits
 
@@ -85,15 +103,31 @@ the brief's "photo storage"; no self-service email change.
   MapLibre 5.24.1 needs a network install (`scripts/vendor.mjs`).
 - Everyone behind one NAT shares the per-IP sign-in and visitor limits: during the graded run,
   sign in before the attack starts and present over mobile data if "Too many requests" appears.
+- Not fixed by the verification round (§97): a field phone that never comes back online keeps its
+  cached projects (no offline time limit), and map tiles in the browser's own cache can't be
+  cleared; below the 30-failure ceiling a password-only account is limited only per address;
+  §9.2's separate "Check-ins overdue" card (they are in field workers' To do and the weekly
+  summary); the carousel can show fewer than 24 updates when older entries qualify. For the build
+  session: the two deploy findings (check `MAP_TILES_URL` with `src/config.js` before writing it;
+  the deploy block's smoke test against the preview host and a live-version check), and
+  `infra/DB_INIT.md`, `infra/README.md` and `docs/RUNBOOK.md` still say the 2026-12-03 file may run
+  "before or after" the deploy and that old cookies last until 2027-02-15.
 
 ## 5. For the build session
 
 1. Merge `origin/main` into this branch again before deploying; `npm test` and `npm run test:e2e`.
 2. Snapshot the database; record the pre-flight numbers (`infra/DB_INIT.md`, Applying a migration).
 3. Apply, in order: `2026-12-01-website-image-framing.sql` (if production still lacks it),
-   `2026-12-02-admin-field-redesign.sql`, `2026-12-03-users-last-seen-updated-at.sql`. The new app
-   refuses to start without them (`missingColumns()` in server.js). On "deadlock detected" or a lock
-   timeout, run the file again. `2026-12-02-team-inbox.sql` only once the contact@ mailbox exists.
+   `2026-12-02-admin-field-redesign.sql`, `2026-12-03-users-last-seen-updated-at.sql`, all three
+   **before** the deploy. The new app refuses to start without them (`missingColumns()` and, for the
+   2026-12-03 trigger, `missingTriggers()` in server.js). `db-init --migrate` now waits at most 5 s
+   for a lock and prints each file's notices; on "deadlock detected" or a lock timeout nothing
+   changed: look for "idle in transaction" in `pg_stat_activity` and run the file again.
+   `2026-12-02-team-inbox.sql` only once the contact@ mailbox exists. The redesign file changed
+   after the sweep (item 10, §97; old sha256 `32cf16ca…`): besides each project's check-in rule
+   numbers it now also adds every number from the project's approved, non-example entries as an
+   optional indicator after them (never Required). Production has not applied it, so nothing to
+   undo; a local database that recorded the old file needs `npm run db:reset` to see the change.
 4. Environment: `STAFF_TZ=Pacific/Guadalcanal`; once the mailbox exists `MAIL_FROM` and
    `MAIL_REPLY_TO` = `contact@solomonriseandcare.org` (optional `MAIL_FROM_NAME`); `MAP_TILES_URL`
    through Secrets Manager (never printed); `MAP_TILES_ATTRIBUTION` unset for Esri; `COST_EXPLORER`
@@ -101,9 +135,13 @@ the brief's "photo storage"; no self-service email change.
 5. IAM (Julian applies it): `infra/iam/srca-eb-ec2-role-policy.json`, statement
    `ReadMonthlyCostsForTheAdmin` (`ce:GetCostAndUsage`); steps in `infra/iam/README.md`. Until then
    Spending & traffic shows "Not connected yet".
-6. Production cookie names change to `__Host-`; old cookies carry over until 2027-02-15.
+6. Production cookie names change to `__Host-`; old cookies carry over until 2027-03-02 (the
+   deploy day 2026-12-02 + 90 days, `HOST_PREFIX_DEPLOYED_ON` in `src/middleware/auth.js`; move it
+   to the real day if the deploy slips past 2027-01-31).
 7. After deploy: the partners check query in the migration header; each project's indicators and
-   goals; if the Privacy policy or "Reply from staff" text was edited in production, update it by
-   hand (see DECISIONS §92).
+   goals (loader-made projects get their baseline numbers as optional indicators; review the
+   Required attendance on school-fees); if the Privacy policy or "Reply from staff" text was edited
+   in production, update it by hand (DECISIONS §92; for the policy also §97: remove the
+   `srca_admin_prefs` item, say "up to three cookies", and use the new "No tracking" sentence).
 8. Withdrawn: `2026-12-04-unused-cms-blocks.sql` (it deleted 35 retired text blocks; their rows
    stay, DECISIONS §96). Ignore any note asking to apply it.

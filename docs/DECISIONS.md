@@ -2098,7 +2098,8 @@ another. "§" numbers refer to the specification.
   the record was created at its earliest inquiry's `submitted_at`) serves the intake,
   the list, its count and the exports. A record with no inquiries, or added by hand
   before its first inquiry, is never treated as made by spam.
-- **The remembered filter** (`srca_admin_prefs`, §14) stores the list's query string
+- *(Superseded by §97: the redesign removed this cookie; no list remembers its filters.)*
+  **The remembered filter** (`srca_admin_prefs`, §14) stores the list's query string
   under a `crm` key: HttpOnly, SameSite=Lax, Secure in production, Path=/admin,
   180 days. The Spam view and the page number are never remembered, so the list
   reopens on what someone was working through.
@@ -5271,7 +5272,8 @@ was unavailable (2026-12-01 night), to be confirmed*.
   `srca_owner` with `lock_timeout` 2 s (the trigger change locks `users`, which every
   signed-in request reads; if it gives up, nothing changed and it is run again). It
   refuses to run until `users.last_seen_at` exists, so **apply it right after
-  `2026-12-02-admin-field-redesign.sql`**, before or after the deploy (the old app never
+  `2026-12-02-admin-field-redesign.sql`**, before or after the deploy (superseded by
+  §97: the new app now refuses to start without it, so apply it before the deploy; the old app never
   writes the last-active columns). `tests/api/redesign-migration.test.js` runs it on a
   database with the old trigger.
 - **`db/migrations/2026-12-02-team-inbox.sql`** is separate: it sets the team inbox to
@@ -5403,7 +5405,7 @@ the rest adds protection without changing what anyone can do.
   the visitor token `__Host-srca.csrf`, so no other host under the domain can set or
   shadow them; development and tests keep `srca.sid` and `srca.csrf`, because a
   `__Host-` cookie must be Secure and local http cannot set one. **Carry-over:** until
-  2027-02-15 a cookie still under the old name `srca.sid` is carried over once (the
+  2027-02-15 (now 2027-03-02, computed from the deploy day, §97) a cookie still under the old name `srca.sid` is carried over once (the
   response sets the new cookie and clears the old one), so the deploy signs nobody out
   and queued field posts keep syncing; after that date the old name is only cleared.
   Production forces `cookie.secure` on every session, old stored ones included. After the
@@ -5737,3 +5739,285 @@ once the entry reaches the server) and on automatic-email edits in Activity hist
 - `node server.js` on a fresh local database still asks the holiday API once at boot;
   seed the holidays or skip that fetch outside production.
 - A Pijin speaker checks the new field app and admin strings.
+
+## 97. The build session's verification fixes (2026-12-02 morning)
+
+The build session verified `admin-field-redesign` at `684b70f` before the deploy. Each
+finding was confirmed by a second checker. Five fixers then worked by area (database
+and migrations, field app, public site, sign-in, insights), each in its own worktree,
+and their branches (`bfix/db`, `bfix/field`, `bfix/public`, `bfix/auth`,
+`bfix/insights`) were merged one at a time. Each entry below says whether it fixes
+a finding from that review (*Build session verification, 2026-12-02*) or is a choice
+made without Julian (*Claude's default, to be confirmed by Julian*). The two deploy
+findings (checking `MAP_TILES_URL` before it reaches the instances, and a deploy block
+that smoke-tests the placeholder site and misses a failed deploy) belong to the build
+session's `infra/` and `docs/RUNBOOK.md` and are not part of this section.
+
+### Database and migrations (`bfix/db`)
+
+- **Redesign migration item 10 (project indicators), amended before production applies
+  it.** *Build session verification, 2026-12-02; that the added numbers are optional and
+  come last is Claude's default, to be confirmed by Julian.* Besides the numbers each
+  project's active check-in rules ask for (Required unless the number adds up), every
+  number the project already has in an approved, non-example entry becomes an indicator.
+  These come after the rule numbers, ordered by metric id, and are never Required. A
+  number a rule asks for keeps the rule's place and Required. Reason: the loader-made
+  production projects (`scripts/load-srca-projects.mjs`) keep their headline figures in
+  one approved baseline entry that no rule asks for. Without this, school-fees would lack
+  `people_served`, wash-stations would lack `wash_stations_built`, and food-support,
+  local-building-crews and microloans would have no indicator at all. The Entry form only
+  accepts a project's indicators, so field staff could not record SRCA's headline numbers
+  until an admin ticked them. The step still runs only while `project_indicators` is
+  empty. The file's sha256 changed (it was `32cf16ca…`); production has not applied it.
+  A local database that recorded the old file keeps its old indicators until
+  `npm run db:reset`, because `db-migrate.mjs` matches by name only. Test:
+  `tests/api/redesign-migration.test.js`.
+- **`db-init --migrate` waits at most 5 seconds for a lock.** *Build session
+  verification, 2026-12-02.* Every migration runs with a 5-second `lock_timeout`
+  (`SET LOCAL` at the start of its transaction; a file's own `SET LOCAL lock_timeout`
+  still wins), and the runner prints the file's NOTICEs and WARNINGs. Reason:
+  `2026-12-01-website-image-framing.sql` (main's copy, left unchanged) sets no
+  `lock_timeout`. One idle-in-transaction session reading `media` would otherwise stall
+  its `ALTER TABLE` without limit, and every picture and CMS read would queue behind it.
+  Stopping the runner does not cancel the wait on the server. On a lock timeout nothing
+  is changed and the runner says to look for "idle in transaction" in
+  `pg_stat_activity`; run the file again when that session has ended. Test:
+  `tests/api/db-migrate.test.js`.
+- **`server.js`'s start-up check covers triggers as well as columns.** *Build session
+  verification, 2026-12-02.* `2026-12-03-users-last-seen-updated-at.sql` adds no column,
+  so `missingTriggers()` reads `users_set_updated_at`'s definition (it must mention
+  `last_seen_at`). The app refuses to start without that file and names it.
+  Consequence: that file must be applied **before** the redesign deploy, right after
+  `2026-12-02-admin-field-redesign.sql`, no longer "before or after" (this replaces §90's
+  wording). Test: `tests/api/production.test.js`.
+
+### Field app (`bfix/field`, field app 2.0.3)
+
+- **A session the server ended clears the phone's cached data.** *Build session
+  verification, 2026-12-02 (refines §10.7 rule 7 and §10.10); showing "This account
+  can't use the field app" rather than "You are signed out" for lost access is Claude's
+  default, to be confirmed by Julian.* Sometimes SRCA itself answers that the cached
+  person's session is over: a 401, or `/api/auth/session` returning `user: null`, after
+  Deactivate, Sign out all devices, a password or code reset, or the idle or absolute
+  session limits. Or it answers that the person can no longer use the field app: their
+  roles lack field, or the field API returns a 403. In that case the phone runs
+  `clearCachedData` (projects with their exact points and addresses, entries, history,
+  the bootstrap with the map tile URL and key, the thumbnail cache) and shows the gate:
+  "You are signed out", or for lost access "This account can't use the field app" (that
+  server session is still valid, so "signed out" would be wrong). This happens both on
+  opening the app (`confirmCachedUser`) and in any sync (`forgetEndedSession` in
+  `public/field/sync.js`). Every outbox and draft stays and sends after the next sign-in,
+  which also downloads the projects again. So rule 7's "stop and keep everything" now
+  means keeping everything the person made. Nothing is dropped without an answer from
+  SRCA (no signal, a timeout, a 5xx, a portal page), so §10.10's "expired session while
+  offline: work continues" still holds. A phone that never comes back online keeps its
+  data; there is no offline time limit. Map tiles in the browser's own HTTP cache cannot
+  be removed from a script. The gate replaces the old "Sign in to send your saved posts"
+  banner (the earlier mention of that link in this file is history). Test:
+  `tests/e2e/field-session-ended.spec.js`.
+- **The daily photo allowance is checked atomically.** *Build session verification,
+  2026-12-02.* The early check before the body is read (`routes/api/field.js`
+  `photoQuota`, and the Contact us pre-check) cannot know the file size or see uploads
+  still in flight, so photos sent at once could together pass 500 photos / 500 MB. The
+  binding check now runs inside the transaction that inserts the media row, under a
+  per-account transaction advisory lock (`srca.field.upload_quota:<userId>`). It counts
+  the window again and refuses when count + 1 > 500 or bytes plus this file > 500 MB. A
+  photo gets 429 `upload_quota` with Retry-After, and the phone keeps it. A Contact us
+  message is kept without its picture. A resend of a photo that committed while it waited
+  is still a 200 duplicate. The cap is now strict, where before the photo that crossed it
+  was accepted. One account's uploads queue only for the insert itself, and other
+  accounts never wait. Tests: `tests/api/field-photos.test.js`,
+  `tests/api/field-help-intake.test.js`.
+- **Wi-Fi only is ignored where the phone can't report its network type** (restates
+  §13's note, which stands; final sweep FP-3). *Claude's default, to be confirmed by
+  Julian: a deliberate change from spec §10.7 rule 6.* Rule 6 counts an unknown
+  connection as "not Wi-Fi", so photos wait. That still applies wherever the browser
+  reports a type: on Chrome on Android any `connection.type` other than `wifi` (including
+  `unknown`) holds the photos, and Send now and Sync now ask before using mobile data.
+  iPhone Safari has no `navigator.connection` and desktop browsers have no
+  `connection.type`, so there the rule would hold every photo for good. On those phones
+  Settings does not offer the switch and says photos send on any connection
+  (`settings.wifiUnknown`); a stored "on" (the admin's `wifiOnlyDefault` or an earlier
+  choice) is ignored (`public/field/sync.js` `canTellWifi` / `wifiOnlyHere`).
+
+### Public site (`bfix/public`)
+
+- **"Last approved update" shows only under Ongoing.** *Build session verification,
+  2026-12-02 (restores §71 and §49).* On a project page and Our impact, a completed
+  project and a planned one no longer show the line; a paused project reads as ongoing
+  and keeps it (`src/views/partials/public/data/progress.ejs`). The Our work card keeps
+  its own last-update line (brief §6.3). Test: `tests/api/public-progress.test.js`.
+- **Privacy and cookies after the redesign.** *Build session verification, 2026-12-02 (a
+  change to spec §14's cookie table and §9.4's remembered filters).* The redesign removed
+  the old CRM list screen (`src/routes/admin/crm.js` on main), and with it the functional
+  cookie `srca_admin_prefs`, which spec §14 required and §18 points to for "IS 403:
+  cookies". No staff list remembers its filters any more: Inquiries → Messages and
+  Contacts take their filters from the address only. This replaces §31's bullet "The
+  remembered filter (`srca_admin_prefs`, §14)…" (§80 rebuilt that list). The app now sets
+  exactly three cookies: `srca.csrf` (the visitor form token, `__Host-srca.csrf` in
+  production, `middleware/csrf.js`), `srca.sid` (the session, `__Host-srca.sid` in
+  production) and `srca_motion` (the map tour's Reduce motion choice,
+  `public/js/map/tour.js`). The privacy policy (`privacy.body` in
+  `src/content/pages/privacy.js` and `docs/PRIVACY_POLICY.md` "Policy text") now says "up
+  to three cookies" and lists just those. Its "No tracking" paragraph now speaks of the
+  public pages ("do not load fonts, scripts or images from other companies") and adds that
+  only the pages for SRCA staff and field staff load satellite map images from Esri, which
+  sees the viewer's internet address and the map area (§68: `MAP_TILES_URL`'s host is
+  allowed only on staff and field app pages, `middleware/csp.js`).
+  `tests/api/public-pages.test.js` checks the policy's list against every cookie that
+  responses (visitor, sign-in, staff, field) and browser scripts set, so a new or removed
+  cookie fails the build until the policy follows. On a live site the `privacy.body` block
+  follows the new default at the next boot if nobody has edited it (`refreshUntouched` in
+  `services/cms.js`); a block edited by staff needs the same edit by hand (hand-over §5).
+- **Field updates carousel: no empty cards** (final sweep DP-7, commit `7d161e9`;
+  `src/routes/public.js`). *Recorded by the build session verification, 2026-12-02.* The
+  project page's field updates carousel shows an approved entry of any kind only if it
+  has a photo the website may show (`v_media_public_usable`) or at least one public figure
+  (through `v_public_metrics`). Before, this applied only to photos-only entries. An entry
+  whose numbers are all private, or whose photos lack consent, made a tall empty card
+  whose kind label (for example "Business numbers") promised numbers. The rule runs after
+  the newest 24 approved entries are picked, so a project with many such entries can show
+  fewer than 24 cards. Test: `tests/api/public-progress.test.js`, "an entry of any kind
+  with no usable photo and no public figure is not an update (final sweep DP-7)".
+- **The public look: what else the final sweep changed besides §96's four places**
+  (sweep commit `2fbfc68`, `public/css/site.css` and `public/css/tour.css`). *Recorded by
+  the build session verification, 2026-12-02.* Besides DP-1 to DP-4, the 44 px Our impact
+  chips (DP-14) and the neutral update-type badges (DP-17), the public site, sign-in and
+  portal changed in these visible ways: (1) one placeholder colour for every input,
+  `--placeholder` `#557079` (5.28:1 on white), where before each browser used its own
+  grey; (2) photo cards (`.photo-grid__item`, a `<figure>`) lose the browser's 40 px side
+  margin (DP-6); (3) the updates track aligns cards to the top, so a card with numbers and
+  no photo is as tall as its words (DP-7); (4) the file picker's button is the public
+  secondary pill instead of the browser's grey square (DP-8; `contrast.test.js` learned
+  `::file-selector-button`); (5) the University Apply form's group legends are 20 px / 700
+  with 28 px between groups (DP-10); (6) read-only and disabled public inputs are sand,
+  keep their muted bottom edge, and a disabled one shows a not-allowed cursor (DP-11);
+  (7) the portal's file lists use solid bullets, even nested in numbered lists (DP-12);
+  (8) sign-in cards end the same 28 px above their bottom edge on every screen (DP-13);
+  the MFA set-up key sits on its own line, and step 3's label is regular weight like
+  steps 1 and 2 (DP-20); (9) the map tour's primary button and "Help with this project"
+  hover with a 3 px accent ring instead of a brightness change or nothing (DP-15);
+  (10) the photo slider's frame and the update cards' photo wells are the pale teal
+  `--media-bg` `#dcecea` (was beige `#e9e2d3`) before a photo loads, the slider arrows
+  hover in `--note`, and the slider, updates track and tour help link focus rings are
+  2 px with a 2 px offset (DP-16). The dead rule groups removed (DP-23 / LC-18) change
+  nothing on screen: no view or script uses those classes.
+
+### Sign-in (`bfix/auth`)
+
+- **Account-wide password ceiling** (keeps §44's password-only field accounts).
+  *Build session verification, 2026-12-02; the limit of 30, the 24 hours and the admin
+  email are Claude's defaults, to be confirmed by Julian.* Wrong passwords are still
+  locked per account and address (`signInThrottle.js`). On top of that,
+  `src/services/users.js` counts every wrong password for an account across all
+  addresses over the last 24 hours. It reads the `auth.login_failure` / "wrong password"
+  rows that sign-in already writes to `audit_log`, so the count holds across instances
+  and restarts with no schema change. Only failures after the account's latest completed
+  sign-in count. At 30, a password from an address the account has never completed a
+  sign-in from is refused without being checked (audited as a refused try, which does not
+  add to the count). Addresses with an earlier `auth.login_success` keep working under
+  their own per-address lock; IPv6 is matched by /56 through a hidden `after.ipHash` on
+  success rows. The count clears on the next completed sign-in, including accepting a new
+  invite from Team (which is also how a password is reset), or as the failures pass 24
+  hours. Reaching the ceiling writes one `auth.lockout` (scope `account`) and sends one
+  "Many wrong passwords for one account" email (template `sign_in_alert`, editable under
+  Inquiries → Automatic emails) to every active admin, at most once per account per 24
+  hours, capped at 10 an hour per admin. The ceiling applies to staff accounts too: their
+  sign-in code protects the account, but their password is still worth protecting from
+  guessing. Every refusal shows the same generic sign-in error. Accepted limits: below 30
+  failures a password-only field account can still be guessed at about 5 tries per
+  address per lock, and a guesser on the owner's own known address (a shared carrier or
+  CGNAT address) is held only by that address's lock. Turning on
+  `require_mfa_for_field` remains the full fix and Julian's decision (hand-over §1).
+  Tests: `tests/api/auth-hardening.test.js`.
+- **GET `/mfa` and GET `/mfa/recovery` never end a session.** *Build session
+  verification, 2026-12-02.* For a password-only field session they used to end the
+  session and clear the cookie, so any site could sign a phone out with a link. They now
+  send the person back to `/field/` still signed in. POST `/mfa` and POST
+  `/mfa/recovery` (CSRF-checked) still end the session, so a code app can still only be
+  set up after a fresh password step (AUTH-5 holds).
+- **Old session cookie carry-over window.** *Build session verification, 2026-12-02.*
+  The `__Host-srca.sid` name first reaches production with this deploy.
+  `middleware/auth.js` now defines `HOST_PREFIX_DEPLOYED_ON` = 2026-12-02 and
+  `LEGACY_COOKIE_UNTIL` = that day + the 90-day field-only absolute session lifetime =
+  **2027-03-02** (it was a hand-picked 2027-02-15; this replaces §92's date). A cookie
+  still under the old name was last renewed before the deploy, so it lapses within the
+  30-day field idle limit; the 90 days cover that even for a deploy up to two months
+  late. After the date the old name is only cleared, so a cookie planted under it
+  (without `__Host-` protection) can never become a session. If the deploy slips past
+  2027-01-31, move `HOST_PREFIX_DEPLOYED_ON` to the real day.
+- **Data → Tables asks for a fresh sign-in code to read as well as to change.**
+  *Build session verification, 2026-12-02; Claude's default, to be confirmed by Julian
+  (it changes §9.14's rule that only sign-in tables ask, and §34).* Most tables hold
+  personal details (contacts, inquiries, field workers, exact places, the audit trail),
+  and the CSV downloads already asked. So every Data → Tables row screen and every
+  `/api/admin/data/:table…` route, including GET and the `?pick=1` reference lookups, now
+  needs a sign-in code from the last 15 minutes (`requireRecentMfa`). Only the list of
+  tables (names and counts: `/admin/data/tables`, GET `/api/admin/data`) does not.
+  Admins working there for longer than 15 minutes confirm their code again, as they do
+  for CSV downloads. The `sensitive` flag in `src/admin/tables.js` stays as a marker but
+  no longer changes behaviour. Test: `tests/api/data-screen.test.js`.
+
+### Insights and background jobs (`bfix/insights`)
+
+- **The Dashboard's key figures (spec §9.2, IS 403).** *Build session verification,
+  2026-12-02; an eighth card rather than a change to an existing one is Claude's
+  default, to be confirmed by Julian.* Spec §9.2 puts the course's "meaningful logged-in
+  metric" on admin Home: the **median** first staff response for inquiries over the last
+  30 days, in business days, with "% answered within 5 business days", and also
+  **"Check-ins on schedule"**. §62 moved the median to CRM records → Replies and
+  Check-ins on schedule to Projects → Progress; the redesign (§75, brief §2.9) removed
+  both screens. Data's "How fast the team replies" was built to the brief's wording, an
+  **average** (the mean) for the chosen period, while `REQUIREMENTS_STATUS` and
+  `ADMIN_NAVIGATION` still said the median lived there, and "Check-ins on schedule" was
+  shown nowhere. Both figures now follow the spec, where the spec put them: admin Home is
+  the Dashboard, so it gets an eighth card, **Key figures** (`src/services/dashboard.js`
+  `dashboardMetric`, `views/admin/dashboard/_metric-card.ejs`), shown to everyone with
+  `insights.view` (admins, editors, viewers):
+  - the median working days from an inquiry's arrival to the first staff reply, over the
+    real (not spam; examples only while shown) inquiries that arrived in the last 30
+    staff days and were answered. Working days are Monday to Friday less the stored
+    public holidays (`businessDaysBetween`, counting (from, to], so a same-day reply is
+    0). Next to it, the % answered within the reply limit (Settings, default 5 working
+    days), counted over those answered plus those past the limit unanswered; ones still
+    in time are left out, as §9.2's original rule had it;
+  - **Check-ins on schedule**, restored: `overallOnSchedule()`, (done + submitted) ÷
+    (done + submitted + overdue) over tracked check-ins of active projects due in the
+    last 12 months, examples only while shown. With nothing due it reads "No check-ins
+    due yet".
+
+  The card links to Data on the same 30 days (`/admin/data?range=30d`). Data keeps the
+  brief's average for the chosen period, labelled "average first reply"; its note says it
+  is the mean over the messages answered in the period, gives the median beside it, and
+  says the Dashboard shows the median over the last 30 days. Both screens use one
+  function, `replySpeed` in `src/services/insights.js` (now returning `medianDays` too),
+  so on the last 30 days their counts and share match. **Not brought back:** §9.2's
+  separate "Check-ins overdue" card (overdue check-ins are in field workers' To do and the
+  weekly summary) and a separate red "waiting over 5 business days" card (the Inquiries
+  card's Late badge). Tests: `tests/api/insights.test.js`, `tests/api/dashboard.test.js`.
+- **Shutdown releases a background job's lock hold at once.** *Build session
+  verification, 2026-12-02.* A scheduled or start-up job keeps its advisory lock for 2
+  minutes after it ends (`MIN_LOCK_HOLD_MS`, so a second instance a few seconds late does
+  not run it again). The hold kept its pooled connection checked out. A SIGTERM in those
+  2 minutes, such as a rolling deploy right after boot (`holidays.refresh` runs at
+  start-up when the table is empty), made `closeDb()` wait for that connection, and
+  `server.js`'s 10-second force exit ended the process with code 1. `stopJobs()` now ends
+  every hold: it clears the hold's timer and resolves it, so the lock is unlocked and the
+  connection returned at once. A run that ends after shutdown began does not hold at all.
+  A job still running when SIGTERM arrives still runs to its end, bounded by the
+  10-second force exit. Giving up the hold on shutdown is safe: the instance is leaving,
+  and every job is safe to run twice (§12). Checked with a real server, SIGTERM 1.5 s
+  after the boot job: before, exit 1 after 10.0 s; after, exit 0 after 13 ms. Test:
+  `tests/api/jobs.test.js`, "shutdown ends a lock hold at once".
+
+### Not fixed here
+
+- The deploy findings on `MAP_TILES_URL` and the deploy block's smoke test (the build
+  session's `infra/README.md` and `docs/RUNBOOK.md`).
+- `infra/DB_INIT.md` and `infra/README.md` still say `2026-12-03-users-last-seen-updated-at.sql`
+  "may run before or after the deploy" and do not describe item 10's third branch; the
+  2026-12-03 file's own header says the same (left unchanged so its sha stays as
+  applied). `docs/RUNBOOK.md` still says 2027-02-15. All for the build session.
+- No offline time limit for a phone that never reconnects; §9.2's separate "Check-ins
+  overdue" card; `docs/CONVENTIONS.md`'s "List" bullet still describes the removed CRM
+  API.
