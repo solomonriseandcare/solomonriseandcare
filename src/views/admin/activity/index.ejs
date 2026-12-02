@@ -32,89 +32,89 @@
 <details class="panel act-more"<% if (moreFiltersOn || refused) { %> open<% } %>>
   <summary>More filters<% if (moreFiltersOn) { %> (<%= moreFiltersOn %> on)<% } %></summary>
 <form class="toolbar" method="get" action="/admin/activity" role="search" aria-label="Filter the activity history" data-activity-filters>
-    <% if (group) { %><input type="hidden" name="group" value="<%= group %>"><% } %>
-    <% if (refused) { %>
-    <div class="notice notice--error" role="alert" tabindex="-1" id="activity-filter-errors">
-      <p>Part of this filter could not be used. Fix the highlighted parts below, then choose Show activity.</p>
+  <% if (group) { %><input type="hidden" name="group" value="<%= group %>"><% } %>
+  <% if (refused) { %>
+  <div class="notice notice--error" role="alert" tabindex="-1" id="activity-filter-errors">
+    <p>Part of this filter could not be used. Fix the highlighted parts below, then choose Show activity.</p>
+  </div>
+  <% } %>
+  <div class="toolbar__row">
+    <div class="toolbar__field">
+      <label class="field__label" for="filter-who">Who</label>
+      <select class="control" id="filter-who" name="who"<% if (errorFor('who')) { %> aria-invalid="true" aria-describedby="filter-who-error"<% } %>>
+        <option value="">Anyone</option>
+        <% if (values.who && !has(who.people, values.who) && !has(who.others, values.who)) { %><option value="<%= values.who %>" selected><%= values.who %></option><% } %>
+        <optgroup label="Staff accounts">
+          <% for (const p of who.people) { %><option value="<%= p.value %>"<%- sel(values.who, p.value) %>><%= p.label %></option><% } %>
+        </optgroup>
+        <optgroup label="Not a staff account">
+          <% for (const o of who.others) { %><option value="<%= o.value %>"<%- sel(values.who, o.value) %>><%= o.label %></option><% } %>
+        </optgroup>
+      </select>
+      <% if (errorFor('who')) { %><p class="field__error" id="filter-who-error"><%= errorFor('who') %></p><% } %>
     </div>
-    <% } %>
+    <div class="toolbar__field">
+      <label class="field__label" for="filter-what">What happened</label>
+      <select class="control" id="filter-what" name="what" aria-describedby="<%= describedBy('what', 'filter-what-help') %>"<% if (errorFor('what')) { %> aria-invalid="true"<% } %>>
+        <option value="">Anything</option>
+        <% if (values.what && !has(allWhat, values.what)) { %><option value="<%= values.what %>" selected><%= values.what %></option><% } %>
+        <% for (const g of what) { %>
+        <optgroup label="<%= g.label %>">
+          <% if (g.value) { %><option value="<%= g.value %>"<%- sel(values.what, g.value) %>><%= g.allLabel %></option><% } %>
+          <% for (const f of g.families) { %><option value="<%= f.value %>"<%- sel(values.what, f.value) %>><%= f.label %></option><% } %>
+          <% for (const a of g.actions) { %><option value="<%= a.value %>"<%- sel(values.what, a.value) %>><%= a.label %></option><% } %>
+        </optgroup>
+        <% } %>
+      </select>
+      <% if (errorFor('what')) { %><p class="field__error" id="filter-what-error"><%= errorFor('what') %></p><% } %>
+    </div>
+    <div class="toolbar__field">
+      <label class="field__label" for="filter-from">From</label>
+      <input class="control" id="filter-from" name="from" type="date" value="<%= values.from %>" aria-describedby="<%= describedBy('from', 'filter-dates-help') %>"<% if (errorFor('from')) { %> aria-invalid="true"<% } %>>
+      <% if (errorFor('from')) { %><p class="field__error" id="filter-from-error"><%= errorFor('from') %></p><% } %>
+    </div>
+    <div class="toolbar__field">
+      <label class="field__label" for="filter-to">To</label>
+      <input class="control" id="filter-to" name="to" type="date" value="<%= values.to %>" aria-describedby="<%= describedBy('to', 'filter-dates-help') %>"<% if (errorFor('to')) { %> aria-invalid="true"<% } %>>
+      <% if (errorFor('to')) { %><p class="field__error" id="filter-to-error"><%= errorFor('to') %></p><% } %>
+    </div>
+    <div class="toolbar__submit"><button type="submit" class="button button--primary">Show activity</button></div>
+    <p class="toolbar__help" id="filter-what-help">What happened: one kind of change, or everything in one part of the admin.</p>
+    <p class="toolbar__help" id="filter-dates-help">Whole days in the staff time zone (<%= timeZone %>). Both days are included.</p>
+  </div>
+  <details class="toolbar__more"<% if (moreFiltersOn) { %> open<% } %>>
+    <summary>More filters<% if (moreFiltersOn) { %> (<%= moreFiltersOn %> on)<% } %></summary>
     <div class="toolbar__row">
       <div class="toolbar__field">
-        <label class="field__label" for="filter-who">Who</label>
-        <select class="control" id="filter-who" name="who"<% if (errorFor('who')) { %> aria-invalid="true" aria-describedby="filter-who-error"<% } %>>
-          <option value="">Anyone</option>
-          <% if (values.who && !has(who.people, values.who) && !has(who.others, values.who)) { %><option value="<%= values.who %>" selected><%= values.who %></option><% } %>
-          <optgroup label="Staff accounts">
-            <% for (const p of who.people) { %><option value="<%= p.value %>"<%- sel(values.who, p.value) %>><%= p.label %></option><% } %>
+        <label class="field__label" for="filter-entityType">Kind of item</label>
+        <select class="control" id="filter-entityType" name="entityType"<% if (errorFor('entityType')) { %> aria-invalid="true" aria-describedby="filter-entityType-error"<% } %>>
+          <option value="">Any item</option>
+          <% if (values.entityType && !has(allKinds, values.entityType)) { %><option value="<%= values.entityType %>" selected><%= values.entityType %></option><% } %>
+          <optgroup label="Items on the main screens">
+            <% for (const k of items.kinds) { %><option value="<%= k.value %>"<%- sel(values.entityType, k.value) %>><%= k.label %></option><% } %>
           </optgroup>
-          <optgroup label="Not a staff account">
-            <% for (const o of who.others) { %><option value="<%= o.value %>"<%- sel(values.who, o.value) %>><%= o.label %></option><% } %>
+          <optgroup label="Other rows on the Data screen">
+            <% for (const t of items.tables) { %><option value="<%= t.value %>"<%- sel(values.entityType, t.value) %>><%= t.label %></option><% } %>
           </optgroup>
-        </select>
-        <% if (errorFor('who')) { %><p class="field__error" id="filter-who-error"><%= errorFor('who') %></p><% } %>
-      </div>
-      <div class="toolbar__field">
-        <label class="field__label" for="filter-what">What happened</label>
-        <select class="control" id="filter-what" name="what" aria-describedby="<%= describedBy('what', 'filter-what-help') %>"<% if (errorFor('what')) { %> aria-invalid="true"<% } %>>
-          <option value="">Anything</option>
-          <% if (values.what && !has(allWhat, values.what)) { %><option value="<%= values.what %>" selected><%= values.what %></option><% } %>
-          <% for (const g of what) { %>
-          <optgroup label="<%= g.label %>">
-            <% if (g.value) { %><option value="<%= g.value %>"<%- sel(values.what, g.value) %>><%= g.allLabel %></option><% } %>
-            <% for (const f of g.families) { %><option value="<%= f.value %>"<%- sel(values.what, f.value) %>><%= f.label %></option><% } %>
-            <% for (const a of g.actions) { %><option value="<%= a.value %>"<%- sel(values.what, a.value) %>><%= a.label %></option><% } %>
+          <% if (items.others.length) { %>
+          <optgroup label="Not named yet">
+            <% for (const t of items.others) { %><option value="<%= t.value %>"<%- sel(values.entityType, t.value) %>><%= t.label %></option><% } %>
           </optgroup>
           <% } %>
         </select>
-        <% if (errorFor('what')) { %><p class="field__error" id="filter-what-error"><%= errorFor('what') %></p><% } %>
+        <% if (errorFor('entityType')) { %><p class="field__error" id="filter-entityType-error"><%= errorFor('entityType') %></p><% } %>
       </div>
       <div class="toolbar__field">
-        <label class="field__label" for="filter-from">From</label>
-        <input class="control" id="filter-from" name="from" type="date" value="<%= values.from %>" aria-describedby="<%= describedBy('from', 'filter-dates-help') %>"<% if (errorFor('from')) { %> aria-invalid="true"<% } %>>
-        <% if (errorFor('from')) { %><p class="field__error" id="filter-from-error"><%= errorFor('from') %></p><% } %>
+        <label class="field__label" for="filter-entityId">Its number (optional)</label>
+        <input class="control" id="filter-entityId" name="entityId" type="text" maxlength="120" autocomplete="off" value="<%= values.entityId %>" aria-describedby="<%= describedBy('entityId', 'filter-entityId-help') %>"<% if (errorFor('entityId')) { %> aria-invalid="true"<% } %>>
+        <% if (errorFor('entityId')) { %><p class="field__error" id="filter-entityId-error"><%= errorFor('entityId') %></p><% } %>
       </div>
-      <div class="toolbar__field">
-        <label class="field__label" for="filter-to">To</label>
-        <input class="control" id="filter-to" name="to" type="date" value="<%= values.to %>" aria-describedby="<%= describedBy('to', 'filter-dates-help') %>"<% if (errorFor('to')) { %> aria-invalid="true"<% } %>>
-        <% if (errorFor('to')) { %><p class="field__error" id="filter-to-error"><%= errorFor('to') %></p><% } %>
-      </div>
-      <div class="toolbar__submit"><button type="submit" class="button button--primary">Show activity</button></div>
-      <p class="toolbar__help" id="filter-what-help">What happened: one kind of change, or everything in one part of the admin.</p>
-      <p class="toolbar__help" id="filter-dates-help">Whole days in the staff time zone (<%= timeZone %>). Both days are included.</p>
+      <p class="toolbar__help" id="filter-entityId-help">The number in the item’s address, for example 12 in /admin/crm/12. Leave it empty for every item of that kind.</p>
     </div>
-    <details class="toolbar__more"<% if (moreFiltersOn) { %> open<% } %>>
-      <summary>More filters<% if (moreFiltersOn) { %> (<%= moreFiltersOn %> on)<% } %></summary>
-      <div class="toolbar__row">
-        <div class="toolbar__field">
-          <label class="field__label" for="filter-entityType">Kind of item</label>
-          <select class="control" id="filter-entityType" name="entityType"<% if (errorFor('entityType')) { %> aria-invalid="true" aria-describedby="filter-entityType-error"<% } %>>
-            <option value="">Any item</option>
-            <% if (values.entityType && !has(allKinds, values.entityType)) { %><option value="<%= values.entityType %>" selected><%= values.entityType %></option><% } %>
-            <optgroup label="Items on the main screens">
-              <% for (const k of items.kinds) { %><option value="<%= k.value %>"<%- sel(values.entityType, k.value) %>><%= k.label %></option><% } %>
-            </optgroup>
-            <optgroup label="Other rows on the Data screen">
-              <% for (const t of items.tables) { %><option value="<%= t.value %>"<%- sel(values.entityType, t.value) %>><%= t.label %></option><% } %>
-            </optgroup>
-            <% if (items.others.length) { %>
-            <optgroup label="Not named yet">
-              <% for (const t of items.others) { %><option value="<%= t.value %>"<%- sel(values.entityType, t.value) %>><%= t.label %></option><% } %>
-            </optgroup>
-            <% } %>
-          </select>
-          <% if (errorFor('entityType')) { %><p class="field__error" id="filter-entityType-error"><%= errorFor('entityType') %></p><% } %>
-        </div>
-        <div class="toolbar__field">
-          <label class="field__label" for="filter-entityId">Its number (optional)</label>
-          <input class="control" id="filter-entityId" name="entityId" type="text" maxlength="120" autocomplete="off" value="<%= values.entityId %>" aria-describedby="<%= describedBy('entityId', 'filter-entityId-help') %>"<% if (errorFor('entityId')) { %> aria-invalid="true"<% } %>>
-          <% if (errorFor('entityId')) { %><p class="field__error" id="filter-entityId-error"><%= errorFor('entityId') %></p><% } %>
-        </div>
-        <p class="toolbar__help" id="filter-entityId-help">The number in the item’s address, for example 12 in /admin/crm/12. Leave it empty for every item of that kind.</p>
-      </div>
-    </details>
-    <%- include('../../partials/admin/filter-chips', { chips, clearHref, idPrefix: 'activity' }) %>
-    <% if (summary.length) { %><p class="toolbar__help" data-activity-summary>Showing activity <%= summary.join(', ') %>. <a href="/admin/activity">Clear the filters</a></p><% } %>
-  </form>
+  </details>
+  <%- include('../../partials/admin/filter-chips', { chips, clearHref, idPrefix: 'activity' }) %>
+  <% if (summary.length) { %><p class="toolbar__help" data-activity-summary>Showing activity <%= summary.join(', ') %>. <a href="/admin/activity">Clear the filters</a></p><% } %>
+</form>
 </details>
 <% } else { %>
 <h2 class="act-scope-title">Website changes</h2>

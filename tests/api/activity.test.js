@@ -33,6 +33,13 @@ const { KINDS } = await import('../../src/services/versions.js');
 const { setSetting } = await import('../../src/services/settings.js');
 const labels = await import('../../src/services/activity-labels.js');
 const activity = await import('../../src/services/activity.js');
+// Words and addresses other areas own (Inquiries renames its records), read from the
+// registries so these tests follow them.
+const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const CRM_STATUS = esc(labels.actionLabel('crm.status_change').label);
+const CRM_DETAILS = esc(labels.actionLabel('crm.record_update').label);
+const CRM_KIND = esc(labels.entityLabel('crm_record').label);
+const crmHref = (id) => esc(activity.directItemHref('crm_record', String(id)));
 
 const ACTION = /^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$/;
 /** Every action labelled before the admin redesign: their labels stay (overnight decision). */
@@ -340,13 +347,13 @@ describe('(c) each filter narrows the list', () => {
     const res = await people.admin.get('/admin/activity').expect(200);
     const shown = shownIds(res.text);
     assert.deepEqual(shown.filter((id) => ids.mine.includes(id)), [...ids.mine].reverse());
-    assert.match(res.text, /Changed a CRM record’s status/);
+    assert.match(res.text, new RegExp(CRM_STATUS));
     assert.match(res.text, /Sign-up link expired unused/);
     assert.match(res.text, /University applicant #12/);
     assert.match(res.text, /Other change[\s\S]*?Stored as legacy\.thing_done/);
     assert.match(res.text, /Gone Person \(account disabled\)/);
     // Items read by their own name where one query per kind can find it.
-    assert.match(res.text, /Changed a CRM record’s status: Example Org for activity/);
+    assert.match(res.text, new RegExp(`${CRM_STATUS}: Example Org for activity`));
   });
 
   test('who: a staff account (even a disabled one), System, or an applicant', async () => {
@@ -550,13 +557,13 @@ describe('(f) one entry, in plain words', () => {
     await setSetting('staff_time_zone', 'America/Denver');
     const res = await people.admin.get(`/admin/activity/${ids.detailed}`).expect(200);
     const row = await db('audit_log').where({ id: ids.detailed }).first();
-    assert.match(res.text, /<h1 class="page-header__title">Changed a CRM record’s details<\/h1>/);
+    assert.match(res.text, new RegExp(`<h1 class="page-header__title">${CRM_DETAILS}</h1>`));
     assert.match(res.text, /Staff time zone \(America\/Denver\)/);
     assert.match(res.text, /[A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d{2}:\d{2} [AP]M [A-Z]{3}/);
     assert.match(res.text, new RegExp(`<a href="/admin/team\\?person=${people.actor.id}#person">Gone Person</a>\\s*<span class="field__help">\\(account disabled\\)</span>`));
     assert.match(res.text, new RegExp(`href="/admin/activity\\?who=${people.actor.id}">Everything recorded for this person`));
     assert.match(res.text, /\(CRM\)/);
-    assert.match(res.text, new RegExp(`<a href="/admin/crm/${ids.record}">CRM record: Example Org for activity</a>`));
+    assert.match(res.text, new RegExp(`<a href="${crmHref(ids.record)}">${CRM_KIND}: Example Org for activity</a>`));
     assert.match(res.text, new RegExp(`href="/admin/data/crm_records/${ids.record}">Open its row on the Data screen`));
     assert.match(res.text, new RegExp(`href="/admin/activity\\?entityType=crm_record&amp;entityId=${ids.record}">Everything recorded for this item`));
     assert.match(res.text, /Because the name was wrong/);
@@ -599,7 +606,7 @@ describe('(f) one entry, in plain words', () => {
     assert.deepEqual(order, ['Name', 'Status', 'Listed as a partner on the website']);
     assert.match(res.text, /<th scope="row">Name <span class="badge">Changed<\/span><\/th>/);
     assert.match(res.text, /<th scope="row">Listed as a partner on the website <span class="badge">Changed<\/span><\/th>/);
-    assert.match(res.text, new RegExp(`<a href="/admin/crm/${ids.record}">CRM record: Example Org for activity</a>`));
+    assert.match(res.text, new RegExp(`<a href="${crmHref(ids.record)}">${CRM_KIND}: Example Org for activity</a>`));
     assert.match(res.text, /Fixing a typo/);
   });
 
@@ -792,10 +799,10 @@ describe('(h) carried over from the first Activity history (DECISIONS §59, §61
     const panel = await people.admin.get(`/admin/activity/${ids.status}/panel`).expect(200);
     assert.doesNotMatch(panel.text, /<html/);
     assert.match(panel.headers['cache-control'], /no-store/);
-    assert.match(panel.text, new RegExp(`<a href="/admin/crm/${ids.record}">CRM record: Example Org for activity`));
+    assert.match(panel.text, new RegExp(`<a href="${crmHref(ids.record)}">${CRM_KIND}: Example Org for activity`));
     assert.match(panel.text, new RegExp(`href="/admin/activity\\?entityType=crm_record&amp;entityId=${ids.record}">Everything recorded for this item`));
     const opened = await people.admin.get(`/admin/activity?entry=${ids.status}`).expect(200);
-    assert.match(opened.text, /<section class="split__detail[^"]*" id="entry" data-panel[\s\S]*?CRM record: Example Org for activity/);
+    assert.match(opened.text, new RegExp(`<section class="split__detail[^"]*" id="entry" data-panel[\\s\\S]*?${CRM_KIND}: Example Org for activity`));
     assert.match(opened.text, new RegExp(`data-activity-id="${ids.status}"[\\s\\S]*?aria-current="true"`));
     const missing = await people.admin.get('/admin/activity?entry=99999999').expect(200);
     assert.match(missing.text, /That entry isn’t available\./);
