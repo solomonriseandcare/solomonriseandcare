@@ -175,8 +175,14 @@ function presentedToken(req) {
   return null;
 }
 
-function fail(reason) {
-  return new HttpError(403, 'csrf_failed', 'This form has expired or came from another site. Reload the page and try again.', { reason });
+/**
+ * The refusal. Every cause gets the same answer, with no details (final sweep BB-12): a
+ * client learns only that the form was refused, not which check failed. The reason is
+ * logged for us.
+ */
+function fail(req, reason) {
+  req.log?.info({ reason }, 'csrf refused');
+  return new HttpError(403, 'csrf_failed', 'This form has expired or came from another site. Reload the page and try again.');
 }
 
 /**
@@ -189,7 +195,7 @@ export function csrf(req, res, next) {
   if (SAFE_METHODS.has(req.method)) return next();
 
   const problem = originProblem(req);
-  if (problem) return next(fail(problem));
+  if (problem) return next(fail(req, problem));
 
   if (req.path.startsWith('/api/field/') && req.get('X-SRCA-Client') === 'field') {
     if (!req.is(['application/json', 'multipart/form-data'])) {
@@ -204,7 +210,7 @@ export function csrf(req, res, next) {
     if (expected && safeEqual(expected, given)) return next();
     if (!req.user && visitorTokenValid(req, given)) return next();
   }
-  next(fail(expected ? 'token mismatch' : 'no token in session'));
+  next(fail(req, expected ? 'token mismatch' : 'no token in session'));
 }
 
 export default csrf;

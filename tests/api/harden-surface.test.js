@@ -17,7 +17,7 @@ const { request, agent, db } = await createTestApp();
 const { resetRateLimits } = await import('../../src/middleware/rateLimits.js');
 const { errorHandler, HttpError } = await import('../../src/middleware/errors.js');
 const { errSerializer } = await import('../../src/logger.js');
-const { stripNulFrom } = await import('../../src/middleware/input.js');
+const { stripNulFrom, stripNul } = await import('../../src/middleware/input.js');
 const { PERMISSIONS_POLICY } = await import('../../src/middleware/headers.js');
 const { securityContact, securityTxt } = await import('../../src/routes/wellKnown.js');
 const { setPublicApiCacheMs } = await import('../../src/routes/api/public.js');
@@ -224,6 +224,52 @@ describe('NUL characters never reach the database (D1)', () => {
     assert.equal(res.status, 303);
     await a.get('/contact').expect(200);
     assert.equal((await request.get('/api/public/results?x=%00').expect(200)).status, 200);
+  });
+});
+
+describe('invisible characters that can spoof text are removed too (BB-13)', () => {
+  test('bidi overrides and isolates, zero-width space, word joiner and BOM go; ZWJ and ZWNJ stay', () => {
+    const spoof = 'Fu\u202Ezz\u200B\uFEFF\u2060\u202A\u202B\u202C\u202D\u2066\u2067\u2068\u2069!';
+    assert.equal(stripNulFrom(spoof), 'Fuzz!');
+    // Emoji sequences and some scripts need the joiners.
+    assert.equal(stripNulFrom('\u{1F469}\u200D\u{1F4BB} \u0915\u094D\u200C\u0937'), '\u{1F469}\u200D\u{1F4BB} \u0915\u094D\u200C\u0937');
+    assert.deepEqual(stripNulFrom({ ['k\u202Eey']: ['a\u2066b'] }), { key: ['ab'] });
+  });
+
+  test('a contact name with U+202E is stored without it', async () => {
+    const a = agent();
+    const page = await a.get('/contact').expect(200);
+    const csrf = /name="_csrf" value="([^"]+)"/.exec(page.text)[1];
+    const email = `bidi-${process.pid}-${Date.now()}@example.org`;
+    const body = [
+      `_csrf=${encodeURIComponent(csrf)}`,
+      'form_mode=contact',
+      'source_page=%2Fcontact',
+      `form_ts=${encodeURIComponent(signRenderTime(Date.now() - 5000))}`,
+      'website=',
+      `name=${encodeURIComponent('Fu\u202Ezz\u200B\uFEFF Tester')}`,
+      `email=${encodeURIComponent(email)}`,
+      'country=US',
+      'state=UT',
+      `message=${encodeURIComponent('Hello \u2066from\u2069 the islands')}`,
+      'consent=1',
+    ].join('&');
+    const res = await a.post('/inquiries').type('form').send(body);
+    assert.equal(res.status, 303, `got ${res.status}`);
+    const contact = await db('crm_contacts').where({ email }).first('id', 'name');
+    assert.ok(contact, 'the inquiry was stored');
+    assert.equal(contact.name, 'Fuzz Tester');
+    const inquiry = await db('inquiries').where({ contact_id: contact.id }).first('message');
+    assert.equal(inquiry.message, 'Hello from the islands');
+  });
+
+  test('a query string carrying one (percent-encoded, any case) is cleaned as well', () => {
+    for (const url of ['/search?q=a%E2%80%AEb', '/search?q=a%e2%81%a6b', '/search?q=a%EF%BB%BFb']) {
+      const raw = decodeURIComponent(url.split('=')[1]);
+      const req = { url, body: undefined, query: { q: raw } };
+      stripNul(req, {}, () => {});
+      assert.equal(req.query.q, 'ab', url);
+    }
   });
 });
 
