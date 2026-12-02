@@ -35,6 +35,7 @@ import {
   checkFormat,
   clearCache,
   declarationFor,
+  ACCENT_KEY,
   isDeclared,
   listNeedsContent,
   richTextLength,
@@ -43,12 +44,9 @@ import {
 } from './cms.js';
 import { auditRequest, discardDraft, listVersions, publish, restore, saveDraft } from './versions.js';
 import { BOARD_FILE_SQL, isBoardFile } from './media.js';
-// The same §6.4 colour rule the Brand screen and /brand.css use, shared with the browser.
-import { checkAccent } from '../../public/js/admin/settings.js';
-
-// The accent colour block (§6.4). Website → Brand checks it as it is typed, but All text
-// & images shows it as a plain text box, so publishing checks it too.
-const ACCENT_KEY = 'global.brand.accent';
+// The same §6.4 colour rule /brand.css uses (public/js/admin/accent.js). The editor shows
+// the accent colour block (cms.js ACCENT_KEY) as a plain text box, so publishing checks it.
+import { checkAccent } from '../../public/js/admin/accent.js';
 
 // ---------------------------------------------------------------------------------
 // Pages the editor can open (§8.3: "pick a page by its plain name")

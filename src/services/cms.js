@@ -21,7 +21,7 @@ import { audit } from './audit.js';
 import { can } from '../middleware/roles.js';
 import { REGISTRY, LISTS, REGISTRY_BY_KEY, LISTS_BY_KEY } from '../content/registry.js';
 import { HERO_WIDTHS, heroVariantPath } from '../content/pages/_page.js';
-import { checkAccent, DEFAULT_ACCENT } from '../../public/js/admin/settings.js';
+import { checkAccent, DEFAULT_ACCENT } from '../../public/js/admin/accent.js';
 
 // ---------------------------------------------------------------------------------
 // Escaping and sanitizing
@@ -505,7 +505,7 @@ export function accentFor(snapshot, { drafts = false } = {}) {
  * @param {{hex: string, onAccent: string}} accent
  */
 export function brandCss({ hex, onAccent }) {
-  return `/* Accent colour from Website → Brand (§6.4) */\n:root{--accent:${hex};--on-accent:${onAccent}}\n`;
+  return `/* Accent colour (§6.4), from the website text block global.brand.accent */\n:root{--accent:${hex};--on-accent:${onAccent}}\n`;
 }
 
 /**

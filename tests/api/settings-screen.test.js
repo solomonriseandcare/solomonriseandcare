@@ -26,7 +26,7 @@ const cms = await import('../../src/services/cms.js');
 const settings = await import('../../src/services/settings.js');
 const versions = await import('../../src/services/versions.js');
 const email = await import('../../src/services/email.js');
-const shared = await import('../../public/js/admin/settings.js');
+const shared = await import('../../public/js/admin/accent.js');
 const brandCss = await import('../../src/routes/site/brand-css.js');
 
 // server.js syncs the registry at boot; createApp() does not.
