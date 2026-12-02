@@ -109,6 +109,17 @@ export async function startServer(target) {
       // host themselves. Empty means unset (src/config.js).
       MAP_TILES_URL: process.env.E2E_MAP_TILES_URL ?? '',
       MAP_TILES_ATTRIBUTION: process.env.E2E_MAP_TILES_ATTRIBUTION ?? '',
+      // Nothing the test server does may leave the machine. A fresh database has no
+      // holidays, so holidays.refresh would fetch them from nagerholidays.com at boot:
+      // every outbound fetch goes to a closed local port instead (it fails at once and
+      // the app keeps weekends only), and only the run's own host is reached directly.
+      NODE_USE_ENV_PROXY: '1',
+      HTTP_PROXY: 'http://127.0.0.1:9',
+      HTTPS_PROXY: 'http://127.0.0.1:9',
+      http_proxy: 'http://127.0.0.1:9',
+      https_proxy: 'http://127.0.0.1:9',
+      NO_PROXY: 'localhost,127.0.0.1,::1',
+      no_proxy: 'localhost,127.0.0.1,::1',
     },
     stdio: ['ignore', out, out],
   });
