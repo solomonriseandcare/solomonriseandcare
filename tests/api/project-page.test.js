@@ -510,7 +510,9 @@ describe('the Website section after the release check', () => {
     await db('media').where({ id: cover }).update({ focal_x: 40, focal_y: 40 });
     const res = await save({ summary: 'Should not stick.', ...framingFields('30', '70', '15', '85') });
     assert.equal(res.status, 409);
-    assert.match(res.text, /Someone else saved this project while you were working/);
+    // Nobody saved this project: the headline says what changed.
+    assert.match(res.text, /<p>Someone else changed the cover picture’s framing while you were working. Your changes are below and were not saved. Reload to see it.<\/p>/);
+    assert.doesNotMatch(res.text, /Someone else saved this project/);
     assert.match(res.text, /id="proj-framing-error">Someone else changed this picture’s framing while you were working. Reload the page to see it.</);
     assert.deepEqual(await focal(cover), [40, 40]);
     assert.equal((await fresh()).updated_at.getTime(), before.updated_at.getTime(), 'nothing else saved either');

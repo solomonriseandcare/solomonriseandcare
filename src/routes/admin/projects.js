@@ -259,13 +259,18 @@ router.post('/projects/:id', canEdit, async (req, res, next) => {
     return res.redirect(303, `/admin/projects/${projectId}`);
   } catch (err) {
     if (err instanceof HttpError && err.status === 409 && err.code === 'stale_update') {
+      // The cover's framing, set elsewhere since the page was opened (Photos & files,
+      // Projects on the website, another project that shows the same picture): nobody
+      // saved this project, so the page says what did change, and the framing says it too.
+      const framingStale = err.details?.field === 'coverFocalX';
       return renderPage(req, res, {
         projectId,
         body: { ...req.body, expectedUpdatedAt: req.body.expectedUpdatedAt },
         errors: {
-          _form: 'Someone else saved this project while you were working. Your changes are below and were not saved. Reload to see theirs.',
-          // The cover's framing, set elsewhere since the page was opened: said by it.
-          ...(err.details?.field === 'coverFocalX' ? { coverFocalX: err.message } : {}),
+          _form: framingStale
+            ? 'Someone else changed the cover picture’s framing while you were working. Your changes are below and were not saved. Reload to see it.'
+            : 'Someone else saved this project while you were working. Your changes are below and were not saved. Reload to see theirs.',
+          ...(framingStale ? { coverFocalX: err.message } : {}),
         },
         status: 409,
         stale: true,
