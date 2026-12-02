@@ -1074,6 +1074,12 @@ async function hasOpenCheckin(t, ruleId) {
   return rows[0].yes;
 }
 
+/** Has the rule a skipped check-in on that day (it holds the day: one check-in per rule and day)? */
+async function hasSkippedCheckinOn(t, ruleId, day) {
+  const { rows } = await t.raw(`select exists (select 1 from checkins c where c.rule_id = ? and c.due_date = ?::date and c.skipped_at is not null) as yes`, [ruleId, day]);
+  return rows[0].yes;
+}
+
 /**
  * Keep the rule as it was for the check-ins an edit must not reach (see the header):
  * those due on or before today, and reported ones off the new schedule. Copies the
@@ -1887,21 +1893,34 @@ function onRow(err, row) {
  *     may have passed before workers were asked: its row says so, projectCheckins);
  *   * its open check-in moves with it (redateOnceCheckins): not a skipped or sent one,
  *     nor one more than 60 days ahead that was never written;
- *   * the Save sets the plan up for the first time (`backfill`: a new project, a planned
- *     one switched to active) and the generator's backfill will really write past days
+ *   * the project's start moved past its day in this Save and the page carried it to
+ *     the new start (public/js/admin/project-page.js): it was not asked before (skipped,
+ *     or never written), and is not now, so nothing is lost;
+ *   * the plan is set up for the first time in this Save (`backfill`: a new project, a
+ *     planned one switched to active) or when the project becomes active (it is planned
+ *     now), and the generator's backfill will really write past days then
  *     (backfillWritesPast, the generator's own condition, asked now: an earlier Save of
- *     the plan may have left check-ins before today).
+ *     the plan may have left check-ins before today, and a planned project keeps its).
+ * A one-time check-in moved onto a day, past or today, where its own check-in was
+ * skipped is refused too: that check-in holds the day (one per day), so the move would
+ * drop its open check-in and ask nothing.
  * @param {{row: object, rule: object|null, fields: object}} item
  */
-async function checkPastDay(trx, { row, rule, fields }, project, { today, backfill, dayBefore, byBackfill }) {
-  if (fields.schedule !== 'once' || !(row.startOn < today)) return;
+async function checkPastDay(trx, { row, rule, fields }, project, { today, backfill, dayBefore, moved, byBackfill }) {
+  if (fields.schedule !== 'once' || row.startOn > today) return;
   if (rule && rule.schedule === 'once') {
     if (row.startOn === dayBefore(rule)) return;
-    if (await hasOpenCheckin(trx, rule.id)) return;
     // Sent: finished, updateProjectRule's answer (only its name can change) comes first.
     if (await hasReportedCheckin(trx, rule.id)) return;
+    if (await hasSkippedCheckinOn(trx, rule.id, row.startOn)) {
+      throw rowError(`ckStart-${row.n}`, `Its check-in on ${formatDay(row.startOn)} was skipped, so workers can’t be asked for it on that day again. Choose another day.`);
+    }
+    if (row.startOn === today) return;
+    if (await hasOpenCheckin(trx, rule.id)) return;
+    if (moved && dayBefore(rule) < project.start_date && row.startOn === project.start_date) return;
   }
-  if (backfill && (await backfillWritesPast(trx, project.id))) {
+  if (row.startOn === today) return;
+  if ((backfill || project.status === 'planned') && (await backfillWritesPast(trx, project.id))) {
     byBackfill.push(row);
     return;
   }
@@ -1928,7 +1947,8 @@ function sameCheckinKey(name, rule, day) {
  * another check-in the project keeps (name in any case, type, how often and day) is
  * refused: field staff would be asked for it twice. `backfill`: the caller writes the
  * plan's past days after this (a new project, a planned one switched to active), so a
- * new one-time check-in may be on a day already past (checkPastDay). `daysBefore`: each
+ * new one-time check-in may be on a day already past (checkPastDay; so may one on a
+ * planned project, whose past days are written when it becomes active). `daysBefore`: each
  * saved rule's day as the page showed it, when the caller moved the project's start
  * first (followProjectStart).
  * @returns {Promise<{changed: boolean, created: number[], updated: number[], removed: Array<{id: number, name: string}>}>}
@@ -1940,7 +1960,7 @@ export async function saveProjectCheckins(trx, projectId, rows, { req, user, bac
   const metrics = await metricIdsByRule(trx, 'project_checkin_rule_metrics', active.map((r) => r.id));
   const byId = new Map(active.map((r) => [Number(r.id), ruleFromDb(r, metrics.get(r.id))]));
   const dayBefore = (rule) => daysBefore?.get(Number(rule.id)) ?? ruleDay(rule);
-  const ctx = { today: await staffToday({ trx }), backfill, dayBefore, byBackfill: [] };
+  const ctx = { today: await staffToday({ trx }), backfill, dayBefore, moved: daysBefore != null, byBackfill: [] };
   const seen = new Set();
   for (const row of rows) {
     if (row.id == null) continue;

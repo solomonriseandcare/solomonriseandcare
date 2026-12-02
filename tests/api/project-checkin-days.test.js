@@ -262,6 +262,61 @@ describe('a one-time check-in moved to a day already past', () => {
     assert.equal(res.status, 303, errorBox(res));
     assert.deepEqual((await checkinsOf(rule.id)).map((c) => c.due_date), [today]);
   });
+  test('carried to the new start when the project\'s start moves past its day, skipped or never asked: saved, the skip kept, nothing asked', async () => {
+    const start = daysFrom(today, -70);
+    const id = await addViaPage(people.editor, [
+      { name: 'Monthly update', type: 'entry', every: 'month', startOn: start },
+      { name: 'Opening photos', type: 'photos', every: 'once', startOn: daysFrom(today, -60) },
+    ]);
+    const opening = await ruleNamed(id, 'Opening photos');
+    const [c] = await checkinsOf(opening.id);
+    await skipCheckin(c.id, 'Not needed', { user: people.adminUser });
+    // As the old plans left them (rehearsal: safe-homes "After photos", days after the
+    // start): its day passed before workers were asked.
+    const { rule: afterPhotos } = await createProjectRule(id, { name: 'After photos', entryType: 'visit', schedule: 'once', firstDueOffsetDays: 15, photosRequired: 1 }, { user: people.adminUser });
+    assert.deepEqual(await checkinsOf(afterPhotos.id), []);
+    // The page's script carries both to the new start; the editor touched neither.
+    const newStart = daysFrom(today, -40);
+    const res = await saveViaPage(people.editor, id, asScript(await savedRows(id), start, newStart), { startDate: newStart });
+    assert.equal(res.status, 303, errorBox(res));
+    assert.deepEqual((await savedRows(id)).map((r) => r.startOn), [newStart, newStart, newStart]);
+    const kept = await checkinsOf(opening.id);
+    assert.deepEqual(kept.map((x) => [x.id, x.due_date, x.skipped_reason]), [[c.id, daysFrom(today, -60), 'Not needed']], 'the skip is kept');
+    assert.deepEqual(await checkinsOf(afterPhotos.id), [], 'nothing is asked');
+    assert.deepEqual((await projectCheckins(id)).rows.map((r) => r.neverAsked), [false, false, true], 'and the never-asked one still says so');
+  });
+
+  test('moved back onto the day its own check-in was skipped (past, or today): refused, its open check-in kept', async () => {
+    const id = await addViaPage(people.editor, [
+      { name: 'Milestone', type: 'entry', every: 'once', startOn: daysFrom(today, -10) },
+      { name: 'Today one', type: 'entry', every: 'once', startOn: today },
+    ]);
+    for (const [name, day] of [
+      ['Milestone', daysFrom(today, -10)],
+      ['Today one', today],
+    ]) {
+      const rule = await ruleNamed(id, name);
+      const [skipped] = await checkinsOf(rule.id);
+      assert.equal(skipped.due_date, day);
+      await skipCheckin(skipped.id, 'Not then', { user: people.adminUser });
+      let rows = await savedRows(id);
+      const n = rows.findIndex((r) => r.id === rule.id);
+      rows[n].startOn = daysFrom(today, 10);
+      let res = await saveViaPage(people.editor, id, rows);
+      assert.equal(res.status, 303, errorBox(res));
+      const asked = await checkinsOf(rule.id);
+      assert.deepEqual(asked.map((x) => [x.due_date, x.skipped_at == null]), [[day, false], [daysFrom(today, 10), true]], 'asked again on its new day');
+      rows = await savedRows(id);
+      rows[n].startOn = day;
+      res = await saveViaPage(people.editor, id, rows);
+      assert.equal(res.status, 422, name);
+      assert.ok(
+        res.text.includes(`href="#ckStart-${n + 1}">Its check-in on ${formatDay(day)} was skipped, so workers can’t be asked for it on that day again. Choose another day.`),
+        `${name}: ${errorBox(res)}`,
+      );
+      assert.deepEqual(await checkinsOf(rule.id), asked, 'nothing changed');
+    }
+  });
 });
 
 describe('a new one-time check-in on a day already past, whatever the project\'s status', () => {
@@ -289,10 +344,23 @@ describe('a new one-time check-in on a day already past, whatever the project\'s
     assert.equal((await db('projects').where({ id }).first()).status, 'planned', 'nothing was saved');
   });
 
-  test('a planned project that stays planned: refused', async () => {
+  test('a planned project that stays planned: accepted while its first switch to Active writes past days, and asked then', async () => {
     const id = await addViaPage(people.editor, [{ name: 'Monthly update', type: 'entry', every: 'month', startOn: daysFrom(today, -70) }], { status: 'planned' });
     const rows = await savedRows(id);
     const res = await saveViaPage(people.editor, id, [...rows, { name: 'Opening day', type: 'entry', every: 'once', startOn: daysFrom(today, -3) }]);
+    assert.equal(res.status, 303, errorBox(res));
+    const rule = await ruleNamed(id, 'Opening day');
+    assert.deepEqual(await checkinsOf(rule.id), [], 'not asked while planned');
+    assert.deepEqual((await projectCheckins(id)).rows.map((r) => r.neverAsked), [false, false], 'and its row has no never-asked note');
+    await dataEdit(id, { status: 'active' });
+    assert.deepEqual((await checkinsOf(rule.id)).map((c) => c.due_date), [daysFrom(today, -3)], 'asked when it becomes Active');
+  });
+
+  test('a planned project with check-ins before today already, staying planned: refused (they are not written again)', async () => {
+    const id = await addViaPage(people.editor, [{ name: 'Weekly visit', type: 'entry', every: 'week', startOn: daysFrom(today, -70) }]);
+    let res = await saveViaPage(people.editor, id, await savedRows(id), { status: 'planned' });
+    assert.equal(res.status, 303, errorBox(res));
+    res = await saveViaPage(people.editor, id, [...(await savedRows(id)), { name: 'Opening day', type: 'entry', every: 'once', startOn: daysFrom(today, -3) }]);
     assert.equal(res.status, 422);
     assert.match(res.text, /href="#ckStart-2">Choose today/);
   });
