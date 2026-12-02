@@ -15,6 +15,9 @@
 //     viewer gets the same 404 as anyone else for them. Which files those are is
 //     services/media.js BOARD_FILE_SQL, a mark that stays when the application or report
 //     is deleted or its files replaced, so this rule never fails open for them.
+//   * A field app help picture (kind help_picture, a Contact us attachment) is for the
+//     people who answer help messages: team.manage (admins), and the field worker who
+//     sent it. Other staff (editors, viewers) get the same 404 as anyone else.
 //   * A field-only account sees what the public sees plus pictures of its own work:
 //     its own uploads and the photos and covers of projects it is assigned to (§4
 //     "Field accounts see and post only to their assigned projects"). That is all the
@@ -98,6 +101,8 @@ router.get('/media/:id', mediaLimit, async (req, res) => {
       'm.id',
       'm.mime_type',
       'm.sha256',
+      'm.kind',
+      'm.uploaded_by',
       db.raw('(u.media_id is not null) as is_public'),
       db.raw('(b.media_id is not null) as has_data'),
       db.raw('(b.thumb is not null) as has_thumb'),
@@ -106,7 +111,10 @@ router.get('/media/:id', mediaLimit, async (req, res) => {
 
   let visibility = null;
   if (meta.is_public) visibility = 'public';
-  else if (req.user && hasRole(req.user, ...ADMIN_SITE_ROLES)) {
+  else if (meta.kind === 'help_picture') {
+    // Never public (media_help_pictures_private); Team → Field app help or its sender.
+    if (req.user && (can(req.user, 'team.manage') || (meta.uploaded_by != null && meta.uploaded_by === req.user.id))) visibility = 'private';
+  } else if (req.user && hasRole(req.user, ...ADMIN_SITE_ROLES)) {
     if (can(req.user, 'board.view') || !(await isBoardFile(db, meta.id))) visibility = 'private';
   }
   else if (req.user && req.user.roles.length && (await fieldUserMaySee(req.user.id, meta.id))) visibility = 'private';

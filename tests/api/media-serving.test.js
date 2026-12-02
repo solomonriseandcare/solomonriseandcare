@@ -237,6 +237,15 @@ describe('items the public may not see', () => {
     await request.get(`/media/${cover.id}?size=thumb`).set('Cookie', otherField.cookie).expect(404);
   });
 
+  test('a field app help picture: admins (team.manage) and its sender only; editors and viewers get 404', async () => {
+    const m = await makeMedia({ kind: 'help_picture', review: 'rejected', keepInternal: true, uploadedBy: field.id });
+    await request.get(`/media/${m.id}`).expect(404);
+    const own = await request.get(`/media/${m.id}`).set('Cookie', admin.cookie).expect(200);
+    assert.equal(own.headers['cache-control'], 'private, no-store');
+    await request.get(`/media/${m.id}?size=thumb`).set('Cookie', field.cookie).expect(200);
+    for (const who of [editor, viewer, otherField]) await request.get(`/media/${m.id}`).set('Cookie', who.cookie).expect(404);
+  });
+
   test('example media disappears publicly when example data is switched off (§2.3)', async () => {
     const m = await makeMedia({ isExample: true });
     await request.get(`/media/${m.id}`).expect(200);
