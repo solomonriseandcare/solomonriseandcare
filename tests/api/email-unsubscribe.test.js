@@ -167,6 +167,20 @@ describe('the line after the footer, by category (D5)', () => {
   });
 });
 
+describe('for the quarterly report (email/report’s requests)', () => {
+  test('a multiline value’s blank lines become paragraphs in the HTML copy; text unchanged', async () => {
+    const out = await email.renderEmail('quarterly_report', { name: 'Ana', subject: 'S', report: 'First part.\n\nSecond part,\nsame paragraph.', website_link: 'https://solomonriseandcare.org' });
+    assert.match(out.html, /<p>First part\.<\/p>\s*<p>Second part,<br>same paragraph\.<\/p>/);
+    assert.match(out.text, /First part\.\n\nSecond part,\nsame paragraph\./);
+  });
+
+  test('isReservedAddress tells example addresses apart', () => {
+    assert.equal(email.isReservedAddress('a@example.org'), true);
+    assert.equal(email.isReservedAddress('a@school.test'), true);
+    assert.equal(email.isReservedAddress('a@solomonriseandcare.org'), false);
+  });
+});
+
 describe('the suppression list (D5)', () => {
   test('a suppressed address gets status suppressed, an email_log row and no send', async () => {
     const to = 'stopped-news@srca-mail-test.org';

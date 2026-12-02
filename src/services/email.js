@@ -372,18 +372,28 @@ export async function renderEmail(templateKey, data = {}, text, { signer = null,
 
   // HTML: blank lines in the template separate paragraphs; inside a paragraph a line
   // break is <br>. Only the template's own text and `url` tokens can become links.
+  // A multiline value's blank lines (the weekly summary's blocks, a quarterly report's
+  // sections) start new paragraphs too, so the HTML copy reads like the text copy.
+  const PARA = { t: 'para' };
   const paragraphs = words.body
     .replace(/\r\n?/g, '\n')
     .trim()
     .split(/\n[ \t]*\n+/)
-    .map((para) =>
-      parts(tpl, para).flatMap((p) => {
+    .flatMap((para) => {
+      const nodes = parts(tpl, para).flatMap((p) => {
         if (p.literal !== undefined) return literalNodes(p.literal);
         const v = tokenValue(tpl, p.token, data);
         if (tpl.tokens[p.token].url && /^https?:\/\//.test(v)) return [{ t: 'a', href: v, v }];
+        if (tpl.tokens[p.token].multiline) return v.split(/\n[ \t]*\n+/).flatMap((block, i) => [...(i > 0 ? [PARA] : []), ...textNodes(block)]);
         return textNodes(v);
-      }),
-    )
+      });
+      const out = [[]];
+      for (const n of nodes) {
+        if (n === PARA) out.push([]);
+        else out.at(-1).push(n);
+      }
+      return out;
+    })
     .filter((nodes) => nodes.length);
 
   const signatureBlock = sig.lines.length ? { lines: sig.html, logo: sig.logo, contentId: LOGO_CONTENT_ID } : null;
@@ -458,6 +468,15 @@ const sesModule = () => (sesModulePromise ??= import('@aws-sdk/client-sesv2'));
 // them, and sending there through SES would only produce bounces, which count against
 // the account's sending reputation; such emails are logged instead.
 const RESERVED = /@(?:[^@]+\.)?(?:example\.(?:com|org|net)|[^@]*\.(?:example|test|invalid|localhost))$/i;
+
+/**
+ * Can this address never receive mail (a reserved example domain)? Such emails are
+ * logged, never handed to SES. Exported for the quarterly report's recipient count.
+ * @param {string} to
+ */
+export function isReservedAddress(to) {
+  return RESERVED.test(String(to ?? ''));
+}
 
 // Anything shaped like an address, wherever it sits in an error's text.
 const ADDRESS_IN_TEXT = /[^\s@<>"'(),;:[\]]+@[^\s@<>"'(),;:[\]]+/g;
