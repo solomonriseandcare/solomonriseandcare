@@ -453,6 +453,29 @@ describe('adding and linking (brief 2.3.6: recorded on the review card, linked b
     assert.ok(await db('audit_log').where({ action: 'consent.link_media', entity_id: id }).first());
   });
 
+  test('a past day reads back as that day in the pickers, in the staff time zone, not the UTC day before (FP-2)', async () => {
+    // Midnight 2 Nov in Honiara (UTC+11) is 13:00 UTC on 1 Nov.
+    const label = consentService.consentChoiceLabel({ consenter_name: 'Example', allows_photo: true, obtained_at: new Date('2026-11-01T13:00:00Z') }, { timeZone: 'Pacific/Guadalcanal' });
+    assert.match(label, /· 2026-11-02$/);
+    assert.match(consentService.consentChoiceLabel({ consenter_name: 'Example', allows_photo: true, obtained_at: '2026-11-02' }), /· 2026-11-02$/, 'a typed day stays as typed');
+
+    const project = await makeProject();
+    const report = await makeReport(project);
+    const form = await staff.get(`/admin/projects/consents/new?report=${report}`).expect(200);
+    const csrf = csrfFrom(form.text);
+    const day = (await db.raw('select (srca_today() - 3)::text as d')).rows[0].d;
+    const ok = await staff
+      .post('/admin/projects/consents')
+      .set('Accept', 'application/json')
+      .set('X-CSRF-Token', csrf)
+      .send({ consenterName: 'Example adult', subjectKind: 'adult', relationship: 'self', method: 'signed_paper', obtainedOn: day, reportId: report, allowsPhoto: 'on' })
+      .expect(201);
+    assert.match(ok.body.label, new RegExp(`· ${day}$`));
+    const review = await import('../../src/services/review.js');
+    const choice = (await review.photoConsentChoices(project)).find((c) => c.id === ok.body.id);
+    assert.match(choice.label, new RegExp(`· ${day}$`), 'the same day after a reload');
+  });
+
   test('linking someone who did not agree to photos takes the photo down, and the pin falls back', async () => {
     const project = await makeProject();
     const report = await makeReport(project);

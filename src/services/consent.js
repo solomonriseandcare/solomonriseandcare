@@ -527,14 +527,41 @@ export async function createConsent(input, { user = null, req = null, trx: outer
   return outer ? run(outer) : db.transaction(run);
 }
 
+/** The staff time zone (§9.13) that consent days are written and read in. */
+export async function staffTimeZoneSetting() {
+  return getSetting('staff_time_zone');
+}
+
+/**
+ * 'YYYY-MM-DD' of an instant in a time zone. A 'YYYY-MM-DD' string (a day as typed) is
+ * returned as it is. A day the staff entered is stored as midnight in the staff time
+ * zone (dayToInstant), which is the day before in UTC for a zone east of Greenwich, so
+ * the day must be read back in that zone, never with toISOString (FP-2).
+ * @param {Date|string} when
+ * @param {string} [timeZone] IANA zone; UTC when left out
+ */
+export function dayInZone(when, timeZone) {
+  if (typeof when === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(when)) return when;
+  const d = when instanceof Date ? when : new Date(when);
+  if (Number.isNaN(d.getTime())) return null;
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', { timeZone: timeZone || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' })
+      .formatToParts(d)
+      .map((p) => [p.type, p.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
 /**
  * How a consent is named in a picker on a review card or a story form: who it covers,
- * what they allow and when it was given. Names: only for people with consent.manage
+ * what they allow and when it was given (the day in the staff time zone: pass
+ * `timeZone` from staffTimeZoneSetting()). Names: only for people with consent.manage
  * (callers never build these choices for anyone else).
  * @param {{consenter_name?: string, subject_name?: string|null, subject_kind?: string,
  *   allows_photo?: boolean, allows_story?: boolean, allows_name?: boolean, obtained_at?: Date|string}} c
+ * @param {{timeZone?: string}} [opts]
  */
-export function consentChoiceLabel(c) {
+export function consentChoiceLabel(c, { timeZone } = {}) {
   const who = (c.subject_name ?? c.subjectName ?? '').trim() || (c.consenter_name ?? c.consenterName ?? '').trim() || 'Someone';
   const kind = (c.subject_kind ?? c.subjectKind) === 'child' ? 'Child' : 'Adult';
   const allows = [
@@ -543,7 +570,7 @@ export function consentChoiceLabel(c) {
     (c.allows_name ?? c.allowsName) && 'name',
   ].filter(Boolean);
   const when = c.obtained_at ?? c.obtainedAt;
-  const day = when ? new Date(when).toISOString().slice(0, 10) : null;
+  const day = when ? dayInZone(when, timeZone) : null;
   return `${who} (${kind}) · ${allows.length ? `${allows.join(', ')} allowed` : 'nothing allowed'}${day ? ` · ${day}` : ''}`;
 }
 

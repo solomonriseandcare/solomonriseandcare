@@ -31,6 +31,7 @@ import { goalProgressFor } from './progress.js';
 import { mapTilesForClient } from './location.js';
 import { createTag, defaultTagIds, listTags, setProjectTags, tagIdsSchema } from './projectTags.js';
 import { createIndicator } from './metrics.js';
+import { dayInZone, staffTimeZoneSetting } from './consent.js';
 
 export const PROJECT_STATUSES = Object.freeze(['planned', 'active', 'completed', 'paused']);
 
@@ -608,7 +609,13 @@ export async function coverImageOptions() {
     .orderBy('m.created_at', 'desc')
     .limit(200)
     .select('m.id', 'm.alt_text', 'm.caption', 'm.kind', 'm.created_at');
-  return rows.map((r) => ({ id: r.id, label: r.alt_text || r.caption || `${r.kind === 'field_photo' ? 'Field photo' : 'Website image'} added ${r.created_at.toISOString().slice(0, 10)}` }));
+  // The day it was added, in the staff time zone (FP-2: toISOString gave the UTC day,
+  // the day before for a photo added before 11:00 Honiara time).
+  const timeZone = await staffTimeZoneSetting();
+  return rows.map((r) => ({
+    id: r.id,
+    label: r.alt_text || r.caption || `${r.kind === 'field_photo' ? 'Field photo' : 'Website image'} added ${dayInZone(r.created_at, timeZone)}`,
+  }));
 }
 
 /** The text the editor works on: the pending draft, else the live version. */

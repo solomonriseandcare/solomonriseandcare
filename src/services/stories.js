@@ -896,13 +896,15 @@ export async function listAllStories({ projectId = null } = {}, { user = null } 
       })
       .orderBy([{ column: 's.created_at', order: 'desc' }, { column: 's.id' }])
       .limit(300)
-      .select(
-        STORY_COLUMNS,
+      // One array: knex drops every argument after a first array argument (FA-3), which
+      // left both names unselected and every row "Unknown".
+      .select([
+        ...STORY_COLUMNS,
         db.raw("coalesce(nullif(fu.display_name, ''), fu.email::text) as field_sender_name"),
         db.raw(
           "(select coalesce(nullif(cu.display_name, ''), cu.email::text) from story_versions fv join users cu on cu.id = fv.created_by where fv.story_id = s.id order by fv.version_no limit 1) as first_author_name",
         ),
-      ),
+      ]),
   ]);
   const rows = [];
   for (const r of waiting) {

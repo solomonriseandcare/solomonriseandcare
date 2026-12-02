@@ -272,6 +272,47 @@ describe('indicators', () => {
   });
 });
 
+describe('the seeded SRCA indicators (FA-2)', () => {
+  test('Rename shows the counting rule; a placeholder rule keeps it off the website and the note names it; emptied or written, it can go on', async () => {
+    const row = await db('metric_definitions').where({ key: 'employees' }).first();
+    const id = row.id;
+    const live = await db('metric_definition_versions').where({ id: row.published_version_id }).first();
+    assert.match(live.dedupe_rule_text, /^Needs SRCA definition/, 'the seed starts with a placeholder counting rule');
+    const edit = await page(admin, `/admin/projects/indicators/${id}`).expect(200);
+    assert.match(edit.text, /<textarea[^>]+name="dedupeRuleText"/, 'the counting rule has a box');
+    assert.match(edit.text, /Needs SRCA definition: how we avoid counting someone twice/);
+    const base = { label: live.label, unit: row.unit, aggregation: row.aggregation };
+
+    // The meaning written, the counting rule left as the placeholder: still off, and the list says which.
+    await form(admin, `/admin/projects/indicators/${id}`, { ...base, definitionText: 'Example meaning written for the test.', dedupeRuleText: live.dedupe_rule_text }).expect(303);
+    const tab = await page(admin, '/admin/projects/tags').expect(200);
+    assert.match(tab.text, /Needs how it avoids counting twice: Rename/);
+    await form(admin, `/admin/projects/indicators/${id}/website`, { on: '1' }).expect(303);
+    assert.match(await flashOf(admin), /How we avoid counting twice/);
+    assert.equal((await metric(id)).is_public, false);
+
+    // Emptied: no counting rule, and the switch works.
+    await form(admin, `/admin/projects/indicators/${id}`, { ...base, definitionText: 'Example meaning written for the test.', dedupeRuleText: '   ' }).expect(303);
+    const emptied = await db('metric_definition_versions').where({ id: (await metric(id)).published_version_id }).first();
+    assert.equal(emptied.dedupe_rule_text, null);
+    await form(admin, `/admin/projects/indicators/${id}/website`, { on: '1' }).expect(303);
+    assert.equal((await metric(id)).is_public, true);
+
+    // While on the website a placeholder rule is refused next to its box; SRCA's own rule is saved.
+    const refused = await form(admin, `/admin/projects/indicators/${id}`, { ...base, definitionText: 'Example meaning written for the test.', dedupeRuleText: 'Needs SRCA definition: later.' }).expect(422);
+    assert.match(refused.text, /id="ind-dedupe-error"/);
+    assert.match(refused.text, /name="dedupeRuleText"[^>]*aria-invalid="true"/);
+    await form(admin, `/admin/projects/indicators/${id}`, { ...base, definitionText: 'Example meaning written for the test.', dedupeRuleText: 'Each person is counted once a year.' }).expect(303);
+    const written = await db('metric_definition_versions').where({ id: (await metric(id)).published_version_id }).first();
+    assert.equal(written.dedupe_rule_text, 'Each person is counted once a year.');
+    // A caller that leaves the box out keeps the saved rule.
+    await metrics.updateIndicator(id, { ...base, definitionText: 'Example meaning, edited.' }, { user: admin });
+    const kept = await db('metric_definition_versions').where({ id: (await metric(id)).published_version_id }).first();
+    assert.equal(kept.dedupe_rule_text, 'Each person is counted once a year.');
+    await metrics.setIndicatorOnWebsite(id, false, { user: admin });
+  });
+});
+
 describe('Our impact (from the old project-tags tests)', () => {
   test('a published project’s tags are filter chips that work without JavaScript', async () => {
     const t = await tagsService.createTag({ name: `Impact tag ${tick()}` }, { user: admin });

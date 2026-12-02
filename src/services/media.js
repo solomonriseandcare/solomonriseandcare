@@ -485,6 +485,11 @@ export async function liveChangesNeedAdmin(user) {
 
 // Board files are private records (BOARD_FILE_SQL); excluded wherever the library reads.
 const NOT_BOARD_FILE = `not ${BOARD_FILE_SQL}`;
+// A field app help message's picture belongs to Team → Field app help (team.manage;
+// /media/:id serves it to no one else). The library API never reads, renames, replaces
+// or deletes one, so an editor can't take a worker's picture away from that screen (SC-3).
+const NOT_HELP_PICTURE = "m.kind <> 'help_picture'";
+const LIBRARY_FILE = `${NOT_BOARD_FILE} and ${NOT_HELP_PICTURE}`;
 
 function librarySelect(conn) {
   return [
@@ -527,7 +532,7 @@ function libraryFrom(conn) {
     .leftJoin('field_reports as r', 'r.id', 'm.report_id')
     .leftJoin('projects as p', 'p.id', 'r.project_id')
     .whereNull('m.deleted_at')
-    .whereRaw(NOT_BOARD_FILE);
+    .whereRaw(LIBRARY_FILE);
 }
 
 /**
@@ -652,6 +657,7 @@ const USE_KIND_LABELS = Object.freeze({
   partner_logo: 'Partner logo',
   application_file: 'University application',
   progress_report_file: 'University progress report',
+  field_help_message: 'Field app help',
 });
 
 /**
@@ -693,6 +699,10 @@ export async function mediaUses(conn, mediaId) {
   const reports = await conn('progress_report_files').where({ media_id: mediaId }).select('progress_report_id as id');
   for (const r of reports) {
     out.push({ kind: 'progress_report_file', kindLabel: USE_KIND_LABELS.progress_report_file, id: r.id, label: 'University progress report', href: '/admin/board', live: false, draft: false });
+  }
+  const help = await conn('field_help_messages').where({ media_id: mediaId }).orderBy('id').select('id');
+  for (const h of help) {
+    out.push({ kind: 'field_help_message', kindLabel: USE_KIND_LABELS.field_help_message, id: h.id, label: 'Field app help message', href: '/admin/team/help', live: false, draft: false });
   }
   return out;
 }
@@ -955,7 +965,7 @@ export async function updateLibraryItem(id, input, { user = null, req = null } =
   }
 
   const consentChange = await db.transaction(async (trx) => {
-    const row = await trx('media as m').where('m.id', mid).whereNull('m.deleted_at').whereRaw(NOT_BOARD_FILE).forUpdate().first('m.*');
+    const row = await trx('media as m').where('m.id', mid).whereNull('m.deleted_at').whereRaw(LIBRARY_FILE).forUpdate().first('m.*');
     if (!row) throw new HttpError(404, 'not_found', NOT_FOUND);
     if (patch.expectedUpdatedAt != null) {
       const expected = new Date(patch.expectedUpdatedAt).getTime();
@@ -1059,7 +1069,7 @@ export async function replaceLibraryFile(id, { data, thumb = null }, { user = nu
   const { kind, info } = checkLibraryUpload(data, thumb);
   const needsAdmin = await liveChangesNeedAdmin(actor);
   const changed = await db.transaction(async (trx) => {
-    const row = await trx('media as m').where('m.id', mid).whereNull('m.deleted_at').whereRaw(NOT_BOARD_FILE).forUpdate().first('m.*');
+    const row = await trx('media as m').where('m.id', mid).whereNull('m.deleted_at').whereRaw(LIBRARY_FILE).forUpdate().first('m.*');
     if (!row) throw new HttpError(404, 'not_found', NOT_FOUND);
     if (row.kind === 'field_photo') {
       throw new HttpError(422, 'cannot_replace', 'Field photos can’t be replaced: each is the record of a visit, and its consent covers that exact picture. Upload a new image instead.');
@@ -1127,7 +1137,7 @@ export async function deleteLibraryItem(id, { user = null, req = null } = {}) {
   const mid = parseMediaId(id);
   const actor = actorOf(user, req);
   await db.transaction(async (trx) => {
-    const row = await trx('media as m').where('m.id', mid).whereNull('m.deleted_at').whereRaw(NOT_BOARD_FILE).forUpdate().first('m.*');
+    const row = await trx('media as m').where('m.id', mid).whereNull('m.deleted_at').whereRaw(LIBRARY_FILE).forUpdate().first('m.*');
     if (!row) throw new HttpError(404, 'not_found', NOT_FOUND);
     const uses = await mediaUses(trx, mid);
     if (uses.length) {

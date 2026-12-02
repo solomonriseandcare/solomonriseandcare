@@ -639,7 +639,8 @@ function pickFields(type, input) {
 async function checkImage(conn, fields, currentMediaId) {
   if (!fields.mediaId) return fields;
   const m = await conn('media').where({ id: fields.mediaId }).first('id', 'kind', 'mime_type', 'alt_text', 'deleted_at');
-  if (!m || m.deleted_at || m.kind === 'document' || !m.mime_type.startsWith('image/') || (await isBoardFile(conn, m.id))) {
+  // Not a PDF, a University board file or a field app help picture (SC-3): none is library material.
+  if (!m || m.deleted_at || m.kind === 'document' || m.kind === 'help_picture' || !m.mime_type.startsWith('image/') || (await isBoardFile(conn, m.id))) {
     throw new HttpError(422, 'media_not_found', 'That image is not in the library any more. Choose another one.');
   }
   if (fields.altText === undefined && fields.mediaId !== currentMediaId && m.alt_text) return { ...fields, altText: m.alt_text };
