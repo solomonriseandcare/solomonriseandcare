@@ -427,6 +427,8 @@ to `db/schema.sql` (or to the reference rows of `db/seed.sql`) ships as a file i
 | `2026-12-01-individual-donor-label.sql` | any database seeded before it (production) | Renames the "Donor" inquiry type to "Individual donor" (key `donor` unchanged), only while it still holds the seed's "Donor". One reference row, no structure. Apply after `2026-12-01-after-4af5c83.sql`. |
 | `2026-12-01-p9-view-grants.sql` | any database built before phase 9 (production) | Phase 9's only database change: takes `INSERT, UPDATE, DELETE` on every view away from `srca_app`, with the same loop over the catalog as `db/schema.sql` (DECISIONS §53). On production that removes the two grants the old list of view names missed, on `v_pillar_metric_entries` and `v_pillar_results`, which neither view could be written through anyway; `SELECT` on the views and every grant on a table stay as they are. Privileges only: no structure, no rows. It replaces the revoke by hand in `docs/RUNBOOK.md`'s launch checklist (if that was run, this changes nothing and is still recorded). The app works the same before and after, so it can run before or after the deploy; apply it after `2026-12-01-individual-donor-label.sql`. |
 | `2026-12-01-website-image-framing.sql` | any database built before it (production) | Adds `focal_x` and `focal_y` (nullable smallints, 0–100, both or neither) to `content_versions` (a page's framing of a picture) and `media` (a picture's own framing) for image framing (DECISIONS §62). No row changes; null keeps every picture as it was. The old app keeps working. Apply after `2026-12-01-p9-view-grants.sql`, before deploying the app that reads the columns (the admin decluttering release, PR #8). The next one to apply on production. |
+| `2026-12-02-admin-field-redesign.sql` | any database built before it (production) | The admin and field app redesign's data model, in one transaction (its header lists all 31 items): `users.phone`, `last_seen_at`, `last_seen_app`; new tables `user_preferences`, `project_indicators`, `field_help_messages`, `field_help_replies`, `crm_contact_emails`, `crm_contact_phones`, `page_view_counts`, `aws_cost_cache`, `aws_cost_fetches`; `projects.exact_lat`/`exact_lon`/`address` (staff only) with the trigger that keeps the public point = the exact spot rounded to 2 decimals, and `progress_mode`/`goal_metric_id`/`goal_target`/`goal_date`; `retired_at` on tags and indicators; `field_reports` gains the `photos` entry type, `about_name` and "a sent-back entry has a reason" (any without one gets a placeholder reason first); `media` kind `help_picture` (always private); the website editor's staged list columns; `crm_records.notes`, the CRM address lists filled from `crm_contacts` and the function `srca_crm_merge` (EXECUTE for `srca_app` only); the `crm_contacts_needs_email_or_phone` CHECK dropped; `v_public_metrics` without retired indicators and the new view `v_project_goal_progress`; `srca_today()` falls back to `Pacific/Guadalcanal`. Data: each project's indicators from its active check-in rules (once, while the table is empty; required only when the number does not add up), and settings: `staff_time_zone` to `Pacific/Guadalcanal` (only while it is the seed's `America/Denver`), and `show_example_data` and `require_publish_approval` to false and `business_days` to Monday-Friday **whatever their value** (the brief fixes them; this deliberately overrides the usual "only while it holds the seed's value" rule), plus the email signature rows when missing. The old app keeps working (every new CHECK holds for what it writes). Apply after `2026-12-01-website-image-framing.sql`, before deploying the redesign. |
+| `2026-12-02-team-inbox.sql` | a database with `2026-12-02-admin-field-redesign.sql` | Sets the team inbox (`notification_email`) to `contact@solomonriseandcare.org`, only while it is unset. One settings row. **Apply only once Julian has confirmed that mailbox exists and receives mail**: from that moment every staff notification goes there, and bounces count against SES. Until then the app sends staff notifications to nobody extra, exactly as today. |
 
 Each migration says in its header which commit it starts from. Apply them in date
 order, each once.
@@ -446,7 +448,20 @@ keeps working on the migrated database, because the 2026-12-01 migration only ad
 columns that have a default or may be empty and relaxes NOT NULL (the
 backward-compatibility rule in [Writing the next migration](#writing-the-next-migration)).
 
-It locks `applications`, `inquiries` and `metric_definitions`, in that order, before it
+**The redesign file (`2026-12-02-admin-field-redesign.sql`)** locks the view
+`v_public_metrics` first (a public page locks the views it reads before their tables, so
+locking a table first could deadlock with a visitor's request), then `crm_contacts`,
+`crm_records`, `content_list_items`, `project_tags`, `field_reports`, `media`,
+`metric_definitions`, `projects` and `users`, with `lock_timeout` 2 s per relation (about
+20 s at worst). Its run took well under a second on a copy of a production-shaped build.
+`canceling statement due to lock timeout` or a rare `deadlock detected` both mean nothing
+was changed: run the same command again at a quieter time. A local database brought up to
+date with `npm run db:migrate` gets the same settings changes: example data is turned off
+(set `show_example_data` to true on Data → Tables, or `npm run db:reset && npm run
+seed:demo`, to see it again) and, with the team inbox file, notifications are addressed to
+contact@ (locally they are only logged).
+
+The 2026-12-01 file locks `applications`, `inquiries` and `metric_definitions`, in that order, before it
 changes anything, and holds them until it commits; the whole run took 0.1 s on a copy
 of the production build. While it waits for a table (at most 5 seconds per table,
 `lock_timeout`), requests that touch that table, or one it already holds, wait too:
@@ -495,6 +510,30 @@ node scripts/db-init.mjs --migrate db/migrations/2026-12-01-after-4af5c83.sql
 ```bash
 node scripts/db-init.mjs --migrate db/migrations/2026-12-01-website-image-framing.sql
 ```
+
+   and, for the admin and field app redesign, after every 2026-12-01 file and before
+   deploying the redesign:
+
+```bash
+node scripts/db-init.mjs --migrate db/migrations/2026-12-02-admin-field-redesign.sql
+```
+
+   Then, **only once Julian has confirmed that the mailbox contact@solomonriseandcare.org
+   exists** (it can be later, with the new app already running):
+
+```bash
+node scripts/db-init.mjs --migrate db/migrations/2026-12-02-team-inbox.sql
+```
+
+   Before the redesign file, record these numbers (psql or `--check` output) so the
+   hand-over can say what changed: sent-back entries without a reason (expected 0),
+   stories and map pins waiting for approval (they become drafts once the approval queue
+   is gone), CRM emails longer than 254 characters and phones with no digit (not copied
+   to the new lists; the run prints a notice with the counts), the values of
+   `staff_time_zone`, `require_publish_approval` and `notification_email`, and the number
+   of active check-in rules (the indicators to expect). After it, check that every
+   project's indicators and Required switches are what the team wants (Projects → the
+   project → Progress and indicators).
 
    The example output below is for the first file; each later one prints the same
    shape with the files before it on the `Applied before:` line (for
@@ -774,6 +813,48 @@ in for the master:
   view is recreated and phase 9's view grants are untouched.
 - The file run again by hand (psql) on the migrated copy, and on a fresh build of the
   merged schema, changed nothing.
+
+`2026-12-02-admin-field-redesign.sql` and `2026-12-02-team-inbox.sql` (2026-12-02, the
+admin and field app redesign), on the same PostgreSQL 17 (srca-pg) with the superuser
+standing in for the master, throwaway databases only:
+
+- A stand-in for production: a database built from commit `be23010`'s `db/` (its
+  `schema.sql` has the four 2026-12-01 files folded in) with `seed.sql` and
+  `seed-demo.sql`, then both files applied twice each, as psql would run them. First
+  runs: 25 ms and 1 ms; second runs changed nothing ("already exists, skipping" notices
+  only).
+- The catalog of that migrated database (columns, constraints, column and relation
+  grants, indexes, triggers, view definitions, function sources and grants: the same
+  query `tests/api/db-migrate.test.js` now uses) equals a fresh build of this commit's
+  `db/schema.sql`, 8683 entries each, and applying both files to the fresh build changes
+  none of it.
+- Every `npm test` repeats it: `tests/api/redesign-migration.test.js` puts an example
+  build back into the state before the file (new lists emptied, the old CHECKs back,
+  sent-back entries without a reason, the old settings, awkward CRM rows), runs it,
+  compares the indicators with ones worked out in JavaScript, checks the CRM lists, the
+  placeholder, the settings, the trigger and the goal view, runs it again (nothing
+  changes), and runs `srca_crm_merge` as `srca_app` (moves, the chosen main email, a
+  shared number kept once, notes joined and capped, refusals 22023/23503/42501).
+  `tests/api/db-migrate.test.js` applies both files with `--migrate` to a fresh build
+  and requires an identical catalog.
+- The old app (commit `be23010`) on migrated databases: its API suite with its test
+  helper building `schema.sql` + `seed.sql` (+ each file's extra seeds), then this
+  migration, then the three settings the old tests assume put back (`show_example_data`
+  true, `America/Denver`, `notification_email` null): 1362 of 1373 pass, 3 fail and 8
+  are cancelled, all on the test side and each expected: `tests/api/checkins.test.js`
+  `addReport` and `tests/api/public-results.test.js` `entry()` insert sent-back entries
+  without a reason (the new CHECK refuses them: 1 failure and the 8 cancelled cases;
+  this commit gives both a reason), `tests/api/data-screen.test.js` finds tables and
+  columns its old descriptors do not describe, and `tests/api/db-migrate.test.js`'s
+  phase 9 simulation does not know the new view (both updated in this commit). No app
+  code failed. (A first run also failed the "example records disappear" test, because
+  the draft file changed `srca_show_example_data()`'s fallback for a missing row to
+  false; that change was dropped, so the function and services/settings.js agree.)
+- Deadlock check (by the migration-safety review, on the design copy): with the old
+  `LOCK TABLE` list a public query on `v_public_metrics`, `v_public_results` or
+  `v_project_results` started between the lock and the view's replacement died with
+  "deadlock detected"; with `v_public_metrics` locked first the same queries waited and
+  then succeeded, five runs out of five.
 
 Not tested locally: the real AWS endpoints, the CloudShell VPC environment itself, and
 TLS against an actual RDS certificate. All three were then used for real on 2026-12-01,

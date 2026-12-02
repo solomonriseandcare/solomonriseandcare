@@ -10,7 +10,7 @@ import { createTestApp } from '../helpers/app.js';
 import { createUser, signIn } from '../helpers/auth.js';
 
 const { agent } = await createTestApp();
-const { can, capabilitiesOf, CAPABILITIES } = await import('../../src/middleware/roles.js');
+const { can, capabilitiesOf, CAPABILITIES, ROLES, ROLE_LABELS, ROLE_ORDER, INVITE_ROLES, roleLabels } = await import('../../src/middleware/roles.js');
 const { requireCan, requireRole } = await import('../../src/middleware/auth.js');
 
 const people = {};
@@ -88,6 +88,56 @@ describe('capability map (§4 table)', () => {
     assert.equal(can(both, 'field.use'), true);
     assert.equal(can(both, 'website.publish'), true);
     assert.equal(can(both, 'crm.export'), false);
+  });
+
+  test('the redesign screens (2026-12): who may see insights, spending and website activity', () => {
+    const holders = (cap) => ['admin', 'editor', 'viewer', 'field'].filter((r) => can(u(r), cap));
+    assert.deepEqual(holders('insights.view'), ['admin', 'editor', 'viewer']);
+    assert.deepEqual(holders('spending.view'), ['admin', 'viewer']);
+    assert.deepEqual(holders('spending.refresh'), ['admin']);
+    assert.deepEqual(holders('activity.website'), ['admin', 'editor']);
+  });
+
+  test('no permission that existed before the redesign changed', () => {
+    // The §4 table as it stood on 2026-12-01 (DECISIONS: "Roles: no permission changes").
+    const before = {
+      'field.use': ['admin', 'field'],
+      'admin.home': ['admin', 'editor', 'viewer'],
+      'website.view': ['admin', 'editor', 'viewer'],
+      'website.edit': ['admin', 'editor'],
+      'website.publish': ['admin', 'editor'],
+      'website.approve': ['admin'],
+      'projects.view': ['admin', 'editor', 'viewer'],
+      'projects.edit': ['admin', 'editor'],
+      'metrics.view': ['admin', 'editor', 'viewer'],
+      'metrics.edit': ['admin'],
+      'metrics.approve': ['admin'],
+      'entries.view': ['admin', 'editor', 'viewer'],
+      'entries.review': ['admin', 'editor'],
+      'consent.manage': ['admin', 'editor'],
+      'crm.view': ['admin', 'editor', 'viewer'],
+      'crm.edit': ['admin', 'editor'],
+      'crm.export': ['admin'],
+      'board.view': ['admin', 'editor'],
+      'board.manage': ['admin'],
+      'board.score': ['admin', 'editor'],
+      'team.manage': ['admin'],
+      'data.manage': ['admin'],
+      'audit.view': ['admin'],
+      'settings.manage': ['admin'],
+    };
+    for (const [cap, roles] of Object.entries(before)) assert.deepEqual([...CAPABILITIES[cap]], roles, cap);
+  });
+
+  test('role words: Field staff, Admin, View only; editor stays as Website editor', () => {
+    assert.deepEqual(ROLE_LABELS, { admin: 'Admin', editor: 'Website editor', viewer: 'View only', field: 'Field staff' });
+    assert.deepEqual([...ROLE_ORDER], ['admin', 'editor', 'viewer', 'field']);
+    assert.deepEqual([...ROLE_ORDER].sort(), Object.values(ROLES).sort(), 'every role has a place');
+    assert.deepEqual([...INVITE_ROLES], ['field', 'admin', 'viewer'], 'the invite offers no editor');
+    assert.equal(roleLabels(['field', 'admin']), 'Admin, Field staff');
+    assert.equal(roleLabels(['viewer', 'viewer']), 'View only');
+    assert.equal(roleLabels(['editor', 'someday']), 'Website editor, someday');
+    assert.equal(roleLabels(null), '');
   });
 
   test('an unknown capability name fails loudly when the route is declared', () => {

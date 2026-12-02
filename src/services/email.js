@@ -46,6 +46,10 @@ const sendSchema = z
     related: z
       .object({ type: z.string().min(1).max(40), id: z.union([z.string().max(100), z.number().int()]) })
       .optional(),
+    // Who signs a reply (the signed-in staff member's display name, the signature's
+    // {name}); automatic emails pass none and are signed "The SRCA team". Accepted now
+    // so callers can pass it; the signature itself arrives with the Inquiries package.
+    signer: z.string().trim().max(120).nullable().optional(),
   })
   .strict();
 
@@ -269,9 +273,11 @@ export function loggableError(err) {
  * @param {string} msg.templateKey        a key from src/content/pages/emails.js
  * @param {Record<string, string|number|null|undefined>} [msg.data] token values
  * @param {{type: string, id: string|number}} [msg.related] what the email is about
+ * @param {string|null} [msg.signer] who signs a reply (display name); none on automatic emails
  * @returns {Promise<{id: number|null, status: 'logged'|'sent'|'failed', providerMessageId: string|null, error: string|null}>}
  */
 export async function sendEmail(msg) {
+  // `signer` is validated but not used yet (see sendSchema).
   const { to, templateKey, data, related } = sendSchema.parse(msg);
   const mode = testOverride?.mode ?? config.email.mode;
 
