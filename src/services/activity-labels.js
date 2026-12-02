@@ -443,6 +443,9 @@ const FIELD_LABELS = Object.freeze({
   recoveryCodes: 'Recovery codes',
   remaining: 'Recovery codes left',
   sessionsEnded: 'Places signed out',
+  // The account-wide password ceiling's auth.lockout row (services/users.js).
+  adminsEmailed: 'Admins emailed',
+  emailsHeld: 'Admin emails held back (over the hourly limit; sent on a later try)',
   replyId: 'Reply',
   emailLogId: 'Email record',
   displayName: 'Name',

@@ -563,10 +563,19 @@ html.cms-editing .page-hero__intro:empty::before {
 .web-pages__nav {
   padding: 0 0.375rem 0.75rem;
 }
+/* Desktop: the list stays beside the page as it scrolls, never taller than the window
+   (as .web-panel below). Its links and headings are about 1100 px tall; uncapped, on a
+   view taller than the list (Projects on the website with ten or more projects) it
+   stayed pinned and its last links could take focus below the window, out of reach
+   (WCAG 2.4.11). Capped, the list scrolls itself to the focused link. The padding keeps
+   the 2 px ring and its 2 px offset inside the scroll box, which would clip it. */
 @media (min-width: 64rem) {
   .web-pages {
     position: sticky;
     top: 0.75rem;
+    max-height: calc(100vh - 1.5rem);
+    overflow-y: auto;
+    padding: 0.25rem;
     border: 0;
     background: none;
   }

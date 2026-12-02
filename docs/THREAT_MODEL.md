@@ -96,8 +96,10 @@ Residual risk:
 - **Guessing spread over many addresses** is capped account-wide: after 30 wrong
   passwords for one account within 24 hours (counted from the audit log, so across
   instances), a password from an address the account has never completed a sign-in
-  from is refused unchecked, admins get one email per account per day, and the count
-  clears on the next completed sign-in (`services/users.js` passwordCeiling). Below
+  from is refused unchecked, admins get one email per account per day (again if the
+  account signs in and the guessing starts over; parallel tries and refused tries
+  cannot pass 30 unannounced, DECISIONS §99), and the count clears on the next
+  completed sign-in (`services/users.js` passwordCeiling). Below
   the ceiling a password-only field account can still be guessed at about five tries
   per address per lock, and a guesser behind the owner's own address (a shared mobile
   carrier address) is held only by that address's lock. Turning on

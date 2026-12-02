@@ -24,6 +24,7 @@ import { ipKeyGenerator } from 'express-rate-limit';
 import logger from '../logger.js';
 import { audit, hashIp } from './audit.js';
 import { sendEmail } from './email.js';
+import { EMAIL_CAPS, emailCapReached } from './emailCaps.js';
 import { getSetting } from './settings.js';
 import { ROLES } from '../middleware/roles.js';
 import { HttpError } from '../middleware/errors.js';
@@ -245,6 +246,10 @@ export async function authenticate(email, password, req) {
   if (ceiling.refused) {
     await burnPasswordCheck(password);
     await refusedAttempt(row.id, req, CEILING_REFUSED_REASON);
+    // A refused try makes sure the admins heard: the alert may have failed, or been held
+    // by the email cap, when the ceiling was reached. Idempotent, and once announced it
+    // costs two small reads.
+    await alertPasswordCeiling(row.id, req);
     return { ok: false };
   }
   const key = throttle.passwordKey(row.id, req);
@@ -264,7 +269,10 @@ export async function authenticate(email, password, req) {
   }
   if (!right) {
     await audit(req, { action: 'auth.login_failure', entityType: 'user', entityId: row.id, reason: WRONG_PASSWORD_REASON, actorLabel: 'sign-in attempt' });
-    if (ceiling.failures + 1 >= ACCOUNT_PASSWORD_CEILING) await alertPasswordCeiling(row.id, req);
+    // Decided from a count taken now that this failure is written, never from
+    // ceiling.failures: that was read before the password check, and parallel tries all
+    // read it before the others wrote. The last of them to write always sees the total.
+    await alertPasswordCeiling(row.id, req);
     if (attempt.lastTry && throttle.lockedUntil(key)) {
       await audit(req, {
         action: 'auth.lockout',
@@ -306,9 +314,14 @@ export async function authenticate(email, password, req) {
 //   clears     on a completed sign-in (a known address, or accepting a new invite from
 //              Team, which is also how a password is reset), or as the failures age
 //              past 24 hours.
-//   alert      when an account reaches the ceiling, one auth.lockout row (scope
+//   alert      when an account is at the ceiling, one auth.lockout row (scope
 //              'account') and one email to every active admin, at most once per account
-//              per 24 hours (an advisory lock makes parallel tries agree).
+//              per 24 hours and per run (a sign-in starts a new run). Every wrong
+//              password counts again after writing its own failure, and every refused
+//              try checks too, so a burst of parallel tries cannot pass 30 unannounced;
+//              an advisory lock makes them agree on one alert. When every admin's email
+//              was over its hourly cap (emailCaps.js), the row says so (emailsHeld) and
+//              the alert is tried again on a try after that hour.
 //
 // It applies to every account; staff accounts also have their sign-in code, but their
 // password is still worth protecting from guessing.
@@ -330,19 +343,52 @@ function networkHash(req) {
  * @returns {Promise<{failures: number, refused: boolean}>}
  */
 export async function passwordCeiling(userId, req) {
+  const failures = await wrongPasswords(userId);
+  if (failures < ACCOUNT_PASSWORD_CEILING) return { failures, refused: false };
+  return { failures, refused: !(await knownAddress(userId, req)) };
+}
+
+// The account's last completed sign-in (or none): a run of failures, and its alert,
+// start after it.
+const LAST_SIGN_IN = `coalesce((select max(s.at) from audit_log s
+                                where s.entity_type = 'user' and s.entity_id = ? and s.action = 'auth.login_success'), '-infinity')`;
+
+/** Wrong passwords for this account in the last CEILING_HOURS, since its last completed sign-in. */
+async function wrongPasswords(userId, conn = db) {
   const id = String(userId);
-  const { rows } = await db.raw(
+  const { rows } = await conn.raw(
     `select count(*)::int as n
        from audit_log f
       where f.entity_type = 'user' and f.entity_id = ? and f.action = 'auth.login_failure' and f.reason = ?
         and f.at > now() - make_interval(hours => ?)
-        and f.at > coalesce((select max(s.at) from audit_log s
-                              where s.entity_type = 'user' and s.entity_id = ? and s.action = 'auth.login_success'), '-infinity')`,
+        and f.at > ${LAST_SIGN_IN}`,
     [id, WRONG_PASSWORD_REASON, CEILING_HOURS, id],
   );
-  const failures = rows[0].n;
-  if (failures < ACCOUNT_PASSWORD_CEILING) return { failures, refused: false };
-  return { failures, refused: !(await knownAddress(userId, req)) };
+  return rows[0].n;
+}
+
+// A held alert (every admin's email over the sign_in_alert cap) is retried after the
+// cap's own window.
+const HELD_ALERT_HOURS = EMAIL_CAPS.sign_in_alert.perAddress.hours;
+
+/**
+ * Has this run of failures been announced: an auth.lockout row (scope 'account') since
+ * the account's last completed sign-in, within CEILING_HOURS? A row whose emails were
+ * all held back by the cap counts for HELD_ALERT_HOURS only.
+ */
+async function ceilingAnnounced(userId, conn = db) {
+  const id = String(userId);
+  const { rows } = await conn.raw(
+    `select exists (
+       select 1 from audit_log l
+        where l.entity_type = 'user' and l.entity_id = ? and l.action = 'auth.lockout' and l.after ->> 'scope' = 'account'
+          and l.at > now() - make_interval(hours => ?)
+          and l.at > ${LAST_SIGN_IN}
+          and (coalesce(l.after ->> 'emailsHeld', 'false') <> 'true' or l.at > now() - make_interval(hours => ?))
+     ) as announced`,
+    [id, CEILING_HOURS, id, HELD_ALERT_HOURS],
+  );
+  return rows[0].announced;
 }
 
 /** Has this account ever completed a sign-in from this request's address (or IPv6 network)? */
@@ -359,44 +405,48 @@ async function knownAddress(userId, req) {
 }
 
 /**
- * The account just reached the ceiling: audit it and email every active admin, at most
- * once per account per CEILING_HOURS. Never throws (a sign-in answer must not depend on
- * an email).
+ * If the account is at the ceiling and this run has not been announced (ceilingAnnounced),
+ * audit it and email every active admin. Safe to call on any try: it counts for itself,
+ * after the caller's failure is written, and an advisory lock makes parallel callers
+ * agree on one alert. Never throws (a sign-in answer must not depend on an email).
  */
 export async function alertPasswordCeiling(userId, req) {
   try {
-    const fresh = await db.transaction(async (trx) => {
+    if ((await wrongPasswords(userId)) < ACCOUNT_PASSWORD_CEILING) return;
+    if (await ceilingAnnounced(userId)) return; // the usual answer on a refused try, without the lock
+    const recipients = await db.transaction(async (trx) => {
       await trx.raw('select pg_advisory_xact_lock(hashtext(?), ?)', ['srca-password-ceiling', Number(userId)]);
-      const recent = await trx('audit_log')
-        .where({ entity_type: 'user', entity_id: String(userId) })
-        .where('action', 'auth.lockout')
-        .whereRaw("after ->> 'scope' = 'account'")
-        .whereRaw('at > now() - make_interval(hours => ?)', [CEILING_HOURS])
-        .first('id');
-      if (recent) return false;
+      // Again under the lock: a parallel try may have announced it, or a sign-in cleared it.
+      if (await ceilingAnnounced(userId, trx)) return null;
+      if ((await wrongPasswords(userId, trx)) < ACCOUNT_PASSWORD_CEILING) return null;
+      const { rows: admins } = await trx.raw(
+        `select distinct u.email::text as email
+           from users u join user_roles ur on ur.user_id = u.id join roles r on r.id = ur.role_id
+          where u.status = 'active' and r.key = ?`,
+        [ROLES.ADMIN],
+      );
+      // An admin over the hourly cap would get nothing (sendEmail answers 'capped'). When
+      // that is every admin, the row says the emails were held, so a later try sends them.
+      const open = [];
+      for (const { email } of admins) if (!(await emailCapReached('sign_in_alert', email, trx))) open.push(email);
+      const held = admins.length > 0 && open.length === 0;
       await audit(
         req,
         {
           action: 'auth.lockout',
           entityType: 'user',
           entityId: userId,
-          after: { scope: 'account', ceiling: ACCOUNT_PASSWORD_CEILING, hours: CEILING_HOURS },
+          after: { scope: 'account', ceiling: ACCOUNT_PASSWORD_CEILING, hours: CEILING_HOURS, adminsEmailed: open.length, ...(held ? { emailsHeld: true } : {}) },
           reason: `${ACCOUNT_PASSWORD_CEILING} wrong passwords for this account within ${CEILING_HOURS} hours: addresses it has never signed in from are refused until it signs in`,
           actorLabel: 'system',
         },
         trx,
       );
-      return true;
+      return open;
     });
-    if (!fresh) return;
+    if (!recipients?.length) return;
     const user = await getUser(userId);
-    const { rows: admins } = await db.raw(
-      `select distinct u.email::text as email
-         from users u join user_roles ur on ur.user_id = u.id join roles r on r.id = ur.role_id
-        where u.status = 'active' and r.key = ?`,
-      [ROLES.ADMIN],
-    );
-    for (const { email } of admins) {
+    for (const email of recipients) {
       await sendEmail({
         to: email,
         templateKey: 'sign_in_alert',

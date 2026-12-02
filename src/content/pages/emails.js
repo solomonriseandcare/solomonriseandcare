@@ -277,11 +277,11 @@ export const templates = [
   },
   // Verification item 7: an account reached the account-wide ceiling on wrong passwords
   // (services/users.js alertPasswordCeiling). Sent to every active admin, at most once
-  // per account per day.
+  // per account per day, or again after the account signs in and is guessed at again.
   {
     key: 'sign_in_alert',
     label: 'Many wrong passwords for one account (to admins)',
-    sentTo: 'every active admin, at most once a day for each account',
+    sentTo: 'every active admin, at most once a day for each account (again if it signs in and the guessing starts over)',
     tokens: {
       name: { label: 'the account’s name' },
       count: { label: 'how many wrong passwords' },

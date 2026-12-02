@@ -33,10 +33,10 @@ import { execFileSync } from 'node:child_process';
 import { test, expect, devices } from '@playwright/test';
 import { generateSync } from 'otplib';
 import { addAccount } from './helpers/accounts.js';
-import { addToFieldTeam, staffSession } from './helpers/admin.js';
+import { addToFieldTeam, createProject, staffSession } from './helpers/admin.js';
 import { scanLog, smallTargets, tabThrough, walkAdmin } from './helpers/axe.js';
 import { freshCode, signIn, testUser } from './helpers/auth.js';
-import { closeDb } from './helpers/db.js';
+import { closeDb, query } from './helpers/db.js';
 import { openFieldApp, openForm, outboxCounts, currentScreen } from './helpers/field.js';
 import { postAndSend } from './helpers/field-post.js';
 
@@ -125,7 +125,7 @@ test.describe('every admin screen, as each kind of staff account (§4)', () => {
 
 test.describe('admin states a walk by links does not reach', () => {
   test('the Website editor: a text part, a picture part, a list, Preview, documents, Projects on the website, and a project page with + Add team member open', async ({ page }, testInfo) => {
-    test.setTimeout(3 * 60_000);
+    test.setTimeout(5 * 60_000);
     const log = scanLog(testInfo);
     const problems = [];
     await signIn(page, 'admin');
@@ -168,8 +168,27 @@ test.describe('admin states a walk by links does not reach', () => {
     await expect(panel.locator('[data-doc-form]')).toBeVisible();
     problems.push(...(await checkScreen(page, log, 'Website, Accountability documents')));
 
+    // Projects on the website with as many projects as production lists (6 examples and
+    // 8 programmes), whatever ran before: from about 10 rows the view is taller than the
+    // page list beside it, and the sticky list's last links were focused below the
+    // window (2.4.11). A fresh database has 6, so alone this spec passed and only full
+    // runs failed (release verification, 2026-12-02).
     await page.goto('/admin/website?page=projects');
     await expect(page.locator('[data-projects-form]')).toBeVisible();
+    const listed = await page.locator('[data-project-row]').count();
+    if (listed < 14) {
+      const [{ today }] = await query('select srca_today()::text as today');
+      for (let i = listed; i < 14; i += 1) {
+        await createProject(page, { name: `Zz a11y filler ${i + 1}`, typeName: 'School / education', provinceName: 'Guadalcanal', areaLabel: 'Example area (test data)', startDate: today, published: false });
+      }
+      await page.goto('/admin/website?page=projects');
+      await expect(page.locator('[data-projects-form]')).toBeVisible();
+    }
+    await expect(page.locator('[data-project-row]')).toHaveCount(Math.max(listed, 14));
+    // Whatever the data: the sticky page list fits in the window, so it scrolls itself
+    // to a focused link instead of leaving it below the fold.
+    const list = await page.locator('[data-web-pages]').evaluate((el) => ({ height: el.getBoundingClientRect().height, window: innerHeight }));
+    expect(list.height, `the page list (${Math.round(list.height)} px) fits in the ${list.window} px window`).toBeLessThanOrEqual(list.window - 12);
     problems.push(...(await checkScreen(page, log, 'Website, Projects on the website')));
 
     // Map & featured projects went (brief 2.13): a project's page has the satellite

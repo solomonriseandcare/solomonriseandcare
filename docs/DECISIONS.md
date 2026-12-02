@@ -5922,7 +5922,8 @@ session's `infra/` and `docs/RUNBOOK.md` and are not part of this section.
   hours. Reaching the ceiling writes one `auth.lockout` (scope `account`) and sends one
   "Many wrong passwords for one account" email (template `sign_in_alert`, editable under
   Inquiries → Automatic emails) to every active admin, at most once per account per 24
-  hours, capped at 10 an hour per admin. The ceiling applies to staff accounts too: their
+  hours, capped at 10 an hour per admin (§99: decided from a count taken after the
+  failure is written, also checked on refused tries, and once per run of failures). The ceiling applies to staff accounts too: their
   sign-in code protects the account, but their password is still worth protecting from
   guessing. Every refusal shows the same generic sign-in error. Accepted limits: below 30
   failures a password-only field account can still be guessed at about 5 tries per
@@ -6051,3 +6052,54 @@ Field staff still see only the projects whose field team they are on (§4, §21.
   gets its check-ins) and `tests/api/field-forms.test.js` (an admin not on the team covers
   none of its check-ins; the worker's next entry still takes it). Reviewed by two independent
   checkers, who found and confirmed the check-in link problem fixed here.
+
+## 99. Release verification fixes on `release-redesign` (2026-12-02)
+
+The release branch (`release-redesign`: the redesign at `f8196ba` merged with the deploy
+runbook fixes) was verified once more before the deploy. Two findings were confirmed by a
+second checker and are fixed here. Both are *Release verification, 2026-12-02*; the
+choices marked *Claude's default* are to be confirmed by Julian. No migration changed.
+
+- **The password ceiling's admin alert is decided after the failure is written (§97).**
+  `authenticate` decided whether to alert from `ceiling.failures + 1`, the count read
+  before the password check. Parallel tries all read it before the others wrote theirs,
+  so a burst could pass 30 without any try seeing 30 (reproduced: 28 earlier failures
+  and two parallel wrong passwords gave 30 failures and no alert; 60 tries from 12 new
+  addresses gave 52 and none). After that every new address took the refused branch,
+  which never alerted, so in the usual bot case admins got no email and Activity no
+  `auth.lockout` (scope `account`) row, while the owner was quietly refused from every
+  new address. Now `alertPasswordCeiling` counts for itself: every wrong password calls
+  it after writing its own failure (the last try to write always sees the total), and
+  every refused try calls it too (idempotent: two small reads once announced). Under the
+  same advisory lock it checks the count and whether this run was already announced.
+  - *Claude's default:* "announced" means an account lockout row since the account's
+    last completed sign-in and within 24 hours (it was any row in 24 hours), so a new
+    run of 30 after the owner signs in the same day is announced again, as the count
+    already restarted at that sign-in.
+  - *Claude's default:* an over-cap email (10 `sign_in_alert` an hour per admin,
+    `emailCaps.js`) is not sent and leaves no `email_log` row, but the row still said it
+    was announced for 24 hours. The row now records `adminsEmailed`; when every admin
+    was over the cap it also says `emailsHeld` ("Admin emails held back" on Activity),
+    and such a row counts as announced for the cap's hour only, so a try after that hour
+    sends the emails (with a new row). If some admins were emailed it counts as sent.
+
+  Tests: `tests/api/auth-hardening.test.js` (parallel tries, a burst only a refused try
+  sees, a second run after a sign-in, held emails). Docs: `docs/THREAT_MODEL.md`,
+  `docs/RUNBOOK.md` (troubleshooting row).
+- **The Website editor's page list fits in the window (WCAG 2.4.11).** On a desktop
+  (64rem and wider) `.web-pages` was sticky with no height limit; its links and headings
+  are about 1100 px tall. On Projects on the website the list spans both grid rows
+  beside the table, so with 10 or more projects the view was taller than the list, the
+  list stayed pinned, and its last links (Header & footer, then A project's page; on
+  taller windows A business's page or Automatic emails) took focus below the window.
+  `a11y-staff.desktop.spec.js` failed on every full e2e run and passed alone: earlier
+  specs add projects, while a fresh database has 6. Not timing, as had been thought: the
+  focused link stayed off screen. Production would list about 14 (6 examples and 8
+  programmes). Now the list is capped like the panel beside it
+  (`max-height: calc(100vh - 1.5rem); overflow-y: auto`) and the browser scrolls it to
+  the focused link; `padding: 0.25rem` keeps the 2 px focus ring and its 2 px offset
+  inside the scroll box, which would otherwise clip its sides (`public/css/editor.css`).
+  The spec now makes sure 14 projects are listed before it checks that view (creating
+  unpublished example projects through the project page when fewer are), and checks
+  that the list is no taller than the window whatever the data. Docs:
+  `docs/ACCESSIBILITY.md`.
