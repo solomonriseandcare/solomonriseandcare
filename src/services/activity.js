@@ -29,6 +29,7 @@ import { z } from 'zod';
 import config from '../config.js';
 import db from '../db.js';
 import { TABLES_BY_NAME } from '../admin/tables.js';
+import { adminLinks } from '../admin/nav.js';
 import { can } from '../middleware/roles.js';
 import logger from '../logger.js';
 import { startOfDayIn } from './holidays.js';
@@ -687,42 +688,46 @@ const ENTRY_COLUMNS = ['id', 'at', 'actor_user_id', 'actor_label', 'action', 'en
  * only).
  */
 const SCREENS = {
-  user: { href: (id) => (id ? `/admin/team?person=${id}#person` : '/admin/team'), label: 'Team → People' },
-  application: { href: (id) => `/admin/board?app=${id}#application`, label: 'University board → Applications' },
-  field_help_message: { href: (id) => `/admin/team/help?message=${id}#message`, label: 'Team → Field app help' },
-  project: { href: (id) => `/admin/projects/${id}`, label: 'Projects → All projects' },
+  user: { href: (id) => (id ? adminLinks.team.person(id) : adminLinks.team.home()), label: 'Team → People' },
+  application: { href: (id) => adminLinks.board.applicationPanel(id), label: 'University board → Applications' },
+  field_help_message: { href: (id) => adminLinks.team.helpMessage(id), label: 'Team → Field app help' },
+  project: { href: (id) => adminLinks.projects.project(id), label: 'Projects → All projects' },
   // Photos & files is gone (brief §2.13): pictures are chosen where they are used.
-  media: { href: () => '/admin/website', label: 'Website' },
-  map_pin: { href: () => '/admin/website?page=projects', label: 'Website → Projects on the website' },
-  field_report: { href: (id) => `/admin/entries/${id}`, label: 'Projects → Field entries' },
-  story: { needs: 'project_id', href: (id, row) => `/admin/projects/${row.project_id}/stories/${id}`, label: 'Projects → the project’s Stories' },
-  crm_record: { href: (id) => `/admin/inquiries/contacts/${id}`, label: 'Inquiries → Contacts' },
-  crm_contact: { needs: 'record_id', href: (id, row) => `/admin/inquiries/contacts/${row.record_id}`, label: 'Inquiries → Contacts' },
-  crm_note: { needs: 'record_id', href: (id, row) => `/admin/inquiries/contacts/${row.record_id}`, label: 'Inquiries → Contacts' },
-  inquiry: { href: (id) => `/admin/inquiries/messages/${id}`, label: 'Inquiries → Messages' },
-  milestone: { needs: 'application_id', href: (id, row) => `/admin/board/applications/${row.application_id}`, label: 'University board → Applications' },
-  open_problem: { href: (id) => `/admin/board/problems/${id}`, label: 'University board → Open problems' },
-  business_profile: { needs: 'project_id', href: (id, row) => `/admin/projects/${row.project_id}/business`, label: 'Projects → the project’s Business profile' },
-  public_document: { href: () => '/admin/website?page=accountability', label: 'Website → Accountability' },
-  metric_definition: { href: (id) => `/admin/projects/numbers/${id}`, label: 'Projects → Numbers we count' },
+  media: { href: () => adminLinks.website.home(), label: 'Website' },
+  // Map & featured projects is gone: Featured is the project page's Website section.
+  map_pin: { needs: 'project_id', href: (id, row) => adminLinks.projects.project(row.project_id, 'website'), label: 'Projects → the project’s Website section' },
+  field_report: { href: (id) => adminLinks.projects.entry(id), label: 'Projects → To review' },
+  story: { needs: 'project_id', href: (id, row) => adminLinks.projects.story(row.project_id, id), label: 'Projects → the project’s Stories' },
+  crm_record: { href: (id) => adminLinks.inquiries.contact(id), label: 'Inquiries → Contacts' },
+  crm_contact: { needs: 'record_id', href: (id, row) => adminLinks.inquiries.contact(row.record_id), label: 'Inquiries → Contacts' },
+  crm_note: { needs: 'record_id', href: (id, row) => adminLinks.inquiries.contact(row.record_id), label: 'Inquiries → Contacts' },
+  inquiry: { href: (id) => adminLinks.inquiries.message({ id }), label: 'Inquiries → Messages' },
+  milestone: { needs: 'application_id', href: (id, row) => adminLinks.board.application(row.application_id), label: 'University board → Applications' },
+  open_problem: { href: (id) => `${adminLinks.board.problems()}/${id}`, label: 'University board → Open problems' },
+  business_profile: { needs: 'project_id', href: (id, row) => `${adminLinks.projects.project(row.project_id)}/business`, label: 'Projects → the project’s Business profile' },
+  public_document: { href: () => adminLinks.website.accountability(), label: 'Website → Accountability' },
+  // Numbers we count is now Tags & indicators; each indicator has its own page.
+  metric_definition: { href: (id) => adminLinks.projects.indicator(id), label: 'Projects → Tags & indicators' },
   // An email's words are edited in Inquiries → Automatic emails (brief 2.5); every other
   // block opens the Website editor's page that shows it (?block=, routes/admin/website.js).
-  content_block: { needs: 'key', href: (id, row) => (String(row.key).startsWith('emails.') ? '/admin/inquiries/emails' : `/admin/website?block=${encodeURIComponent(row.key)}`), label: 'Website' },
-  consent_record: { href: (id) => `/admin/consent/${id}`, label: 'People → Photo and story consent' },
-  project_tag: { href: () => '/admin/projects/tags', label: 'Projects → Project tags' },
-  checkin_rule: { needs: 'project_id', href: (id, row) => `/admin/projects/${row.project_id}/plan/rules/${id}`, label: 'Projects → the project’s Check-in plan' },
-  checkin_template_rule: { href: (id) => `/admin/projects/templates/rules/${id}`, label: 'Projects → Check-in plan templates' },
+  content_block: { needs: 'key', href: (id, row) => adminLinks.inquiries.emailForBlock(row.key) ?? adminLinks.website.block(row.key), label: 'Website' },
+  consent_record: { href: (id) => adminLinks.projects.consent(id), label: 'Projects → the consent record' },
+  project_tag: { href: () => adminLinks.projects.tags(), label: 'Projects → Tags & indicators' },
+  // A project's check-in plan is the Check-ins section of its page (one check-in line);
+  // plan templates are gone (brief §2.13).
+  checkin_rule: { needs: 'project_id', href: (id, row) => adminLinks.projects.project(row.project_id, 'checkins'), label: 'Projects → the project’s Check-ins' },
+  checkin_template_rule: { href: () => adminLinks.projects.home(), label: 'Projects → All projects' },
   // A check-in's row names only its plan rule, so `via` reads the rule's project (as
   // the first Activity history's describeSource('checkin', …) did, DECISIONS §61).
   checkin: {
     needs: 'project_id',
     via: (key) => db('checkins as c').join('project_checkin_rules as r', 'r.id', 'c.rule_id').where('c.id', key).first('r.project_id'),
-    href: (id, row) => `/admin/projects/${row.project_id}/plan`,
-    label: 'Projects → the project’s Check-in plan',
+    href: (id, row) => adminLinks.projects.project(row.project_id, 'checkins'),
+    label: 'Projects → the project’s Check-ins',
   },
   // Only the team inbox is on a screen (Settings → Organization); the other settings are
   // fixed (brief §2.11) and changed only in Data → Tables → Settings.
-  setting: { href: (id) => (id === 'notification_email' ? '/admin/settings/organization' : null), label: 'Settings → Organization', noRow: true },
+  setting: { href: (id) => (id === 'notification_email' ? adminLinks.settings.organization() : null), label: 'Settings → Organization', noRow: true },
 };
 
 /** The columns that name a row of this kind, where the Data screen's own choice reads badly. */
@@ -971,7 +976,7 @@ export async function getActivityEntry(id, { timeZone, user } = {}) {
     timeZone: tz,
     actor: {
       ...actor,
-      href: actor.userId && scope === 'all' ? `/admin/team?person=${actor.userId}#person` : null,
+      href: actor.userId && scope === 'all' ? adminLinks.team.person(actor.userId) : null,
       historyHref: `/admin/activity?${activityFilterParams({ who: actor.userId ? String(actor.userId) : row.actor_label })}`,
     },
     action: row.action,

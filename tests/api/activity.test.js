@@ -852,14 +852,14 @@ describe('(h) carried over from the first Activity history (DECISIONS §59, §61
     await audit(reqAs(people.admin.id), { action: 'checkin.skip', entityType: 'checkin', entityId: checkin.id, reason: 'Road closed', before: { state: 'overdue' }, after: { state: 'skipped' } });
     const entry = await lastId();
     const res = await people.admin.get(`/admin/activity/${entry}`).expect(200);
-    assert.match(res.text, new RegExp(`<a href="/admin/projects/${project.id}/plan">Open Projects → the project’s Check-in plan</a>`));
+    assert.match(res.text, new RegExp(`<a href="/admin/projects/${project.id}#checkins">Open Projects → the project’s Check-ins</a>`));
     assert.match(res.text, new RegExp(`href="/admin/data/checkins/${checkin.id}">Open its row on the Data screen`));
     // The list never reads the row, so it links there from the entry page only.
     assert.equal(activity.directItemHref('checkin', String(checkin.id)), null);
     // A check-in removed since then says so, and links nowhere.
     await db('checkins').where({ id: checkin.id }).delete();
     const gone = await people.admin.get(`/admin/activity/${entry}`).expect(200);
-    assert.doesNotMatch(gone.text, new RegExp(`/admin/projects/${project.id}/plan`));
+    assert.doesNotMatch(gone.text, new RegExp(`/admin/projects/${project.id}#checkins`));
   });
 
   test('the filter parser reads the older forms into the screen’s own', () => {
