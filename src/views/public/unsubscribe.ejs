@@ -37,7 +37,8 @@
 <% if (about.kind === 'project_updates' && about.project) { -%>
   <%- cms.text(w('intro_project_updates'), { tag: 'p', attrs: { class: 'auth__intro' }, vars }) %>
 <% } else if (about.kind === 'project_updates') { -%>
-  <%- cms.text(w('intro_automatic'), { tag: 'p', attrs: { class: 'auth__intro' } }) %>
+<%# A project update link whose project no longer exists (purged): no intro names it;
+    the buttons still say what they stop. -%>
 <% } else { -%>
   <%- cms.text(w(`intro_${about.kind}`), { tag: 'p', attrs: { class: 'auth__intro' }, vars }) %>
 <% } -%>
