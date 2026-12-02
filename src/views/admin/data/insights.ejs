@@ -6,11 +6,7 @@
   stats, data, inquiriesChart, entriesChart, viewsChart, sources, projectViews,
   downloads, canTables, firstViewDay.
 %>
-<link rel="stylesheet" href="<%= asset('/css/admin-data.css') %>">
-<header class="page-header">
-  <h1 class="page-header__title">Data</h1>
-  <p class="page-header__lede">How SRCA’s work is going, in numbers. Choose a period.</p>
-</header>
+<%- include('../../partials/admin/page-header', { title: 'Data', lede: 'How SRCA’s work is going, in numbers. Choose a period.' }) %>
 
 <%- include('_range', { ranges }) %>
 <p class="muted data-period"><%= win.label %>: <%= win.text %></p>

@@ -139,7 +139,9 @@ export function columnChart({
     return { x: r2(x + colW / 2), label, labelMinor: j % every !== 0, total: totals[j], marks: marks.filter((m) => m.d) };
   });
 
-  const yTicks = [0, max / 2, max].map((v) => ({ y: r2(base - (v / max) * plot.h), label: valueFormat(v) }));
+  // A half-way tick of 2.5 must not read "3": whole-number formats keep one decimal there.
+  const tickText = (v) => (valueFormat === fmtInt && !Number.isInteger(v) ? v.toLocaleString('en-US', { maximumFractionDigits: 1 }) : valueFormat(v));
+  const yTicks = [0, max / 2, max].map((v) => ({ y: r2(base - (v / max) * plot.h), label: tickText(v) }));
 
   let summary;
   if (n === 0) summary = 'No numbers yet.';

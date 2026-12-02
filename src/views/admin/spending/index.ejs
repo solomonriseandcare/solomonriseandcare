@@ -7,11 +7,7 @@
   Locals: costs, categoryRows, monthsChart, trafficChart, totalViews, pageRows, firstDay,
   money, when, canCheckNow, isAdmin.
 %>
-<link rel="stylesheet" href="<%= asset('/css/admin-data.css') %>">
-<header class="page-header">
-  <h1 class="page-header__title">Spending &amp; traffic</h1>
-  <p class="page-header__lede">What the website costs to run, and how many times its pages were opened.</p>
-</header>
+<%- include('../../partials/admin/page-header', { title: 'Spending & traffic', lede: 'What the website costs to run, and how many times its pages were opened.' }) %>
 
 <div class="spend-grid">
   <section class="card data-card spend-cost" aria-labelledby="spend-cost-title">

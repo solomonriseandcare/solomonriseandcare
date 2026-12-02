@@ -6,11 +6,12 @@
   missing. Locals: groups [{ key, label, tables: [{ name, label, about, count,
   hidden, reason, href, canAdd }] }].
 %>
-<header class="page-header">
-  <p class="page-header__back"><a href="/admin/data">← Data</a></p>
-  <h1 class="page-header__title">Tables</h1>
-  <p class="page-header__lede">For fixes the usual screens can’t make; use those when you can. Changes here follow the same rules and are recorded in Activity history. Use it for privacy deletions and the reference lists (kinds of inquiry, provinces…).</p>
-</header>
+<%- include('../../partials/admin/page-header', {
+  title: 'Tables',
+  back: { href: '/admin/data', label: 'Data' },
+  lede: 'For fixes the usual screens can’t make; use those when you can. Changes here follow the same rules and are recorded in Activity history. Use it for privacy deletions and the reference lists (kinds of inquiry, provinces…).',
+  help: 'using-the-data-screen',
+}) %>
 
 <% for (const g of groups) { %>
 <section class="admin-section" aria-labelledby="data-group-<%= g.key %>">

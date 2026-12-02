@@ -331,3 +331,11 @@ html.hc .bar-list rect:not(.bar-list__track) {
     fill: CanvasText;
   }
 }
+
+/* Until the shell's admin.css sizes them everywhere: the page header's small icons. */
+.page-header__back-icon,
+.page-header__help-icon {
+  height: 1em;
+  width: 1em;
+  vertical-align: -0.125em;
+}
