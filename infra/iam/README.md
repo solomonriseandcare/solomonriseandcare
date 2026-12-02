@@ -61,7 +61,7 @@ Region, only when the From address is at `solomonriseandcare.org`.
   sent by the app.
 
 **`ReadMonthlyCostsForTheAdmin`** (added December 2026, admin redesign brief 2.10):
-`ce:GetCostAndUsage` and `ce:GetCostForecast` on `*`. The admin's Spending & traffic
+`ce:GetCostAndUsage` on `*`, and nothing else. The admin's Spending & traffic
 page shows what hosting costs this month and in each of the last six months, by plain
 category (web servers, database, load balancer, file storage, email, monitoring,
 other). The app reads the figures from AWS Cost Explorer and copies them into its own
@@ -71,10 +71,9 @@ database (`aws_cost_cache`), so opening the page never calls AWS.
   `GetCostAndUsage` call a day; an admin's **Check now** adds at most one an hour, and
   only while the page is not connected or the copy is over 20 hours old. Each call costs
   US$0.01, about US$0.30 a month.
-- `GetCostForecast` is allowed so a later version can ask AWS for the month-end
-  figure; today the app estimates it itself (spent so far ÷ days covered × days in the
-  month), so it makes no forecast calls.
-- Cost Explorer has no resource-level permissions for these actions, so `Resource`
+- No `GetCostForecast`: the app estimates the month-end figure itself (spent so far ÷
+  days covered × days in the month), so the role is not given an action it never uses.
+- Cost Explorer has no resource-level permissions for this action, so `Resource`
   must be `*`. The data is read-only billing figures for this account. The worst case,
   an attacker holding the instance credentials, is a run of US$0.01 calls, which the AWS
   Budgets alert would catch.
@@ -93,10 +92,10 @@ environment change are needed):
    source ~/srca-vars.sh
    aws iam put-role-policy --role-name "$EC2_ROLE" --policy-name srca-eb-ec2-role-policy \
      --policy-document file://infra/iam/srca-eb-ec2-role-policy.json
-   # Expect "allowed" for both:
+   # Expect "allowed":
    aws iam simulate-principal-policy \
      --policy-source-arn "arn:aws:iam::${ACCOUNT_ID}:role/${EC2_ROLE}" \
-     --action-names ce:GetCostAndUsage ce:GetCostForecast \
+     --action-names ce:GetCostAndUsage \
      --query 'EvaluationResults[].[EvalActionName,EvalDecision]' --output table
    ```
 

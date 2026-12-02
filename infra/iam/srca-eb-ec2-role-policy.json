@@ -27,10 +27,7 @@
     {
       "Sid": "ReadMonthlyCostsForTheAdmin",
       "Effect": "Allow",
-      "Action": [
-        "ce:GetCostAndUsage",
-        "ce:GetCostForecast"
-      ],
+      "Action": "ce:GetCostAndUsage",
       "Resource": "*"
     },
     {
