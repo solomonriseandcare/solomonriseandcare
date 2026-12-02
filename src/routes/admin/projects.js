@@ -19,9 +19,6 @@
 
 import { Router } from 'express';
 import { ZodError } from 'zod';
-import { existsSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { requireCan } from '../../middleware/auth.js';
 import { can } from '../../middleware/roles.js';
 import { HttpError } from '../../middleware/errors.js';
@@ -39,26 +36,11 @@ const router = Router();
 const canView = requireCan('projects.view');
 const canEdit = requireCan('projects.edit');
 
-const VIEWS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'views');
-// Parallel lanes provide these partials (MASTER_PLAN §3.3): the shell's page header
-// and the satellite location picker. The views draw the same markup themselves while
-// a partial is not in the tree.
-const HAS_PAGE_HEADER = existsSync(path.join(VIEWS, 'partials', 'admin', 'page-header.ejs'));
-const HAS_LOCATION_PICKER = existsSync(path.join(VIEWS, 'partials', 'admin', 'location-picker.ejs'));
-// Part B of this lane draws the Entries and Stories sections (projects-review.js puts
-// their data in res.locals); until those partials exist the page links to the tabs.
-const HAS_SEC_ENTRIES = existsSync(path.join(VIEWS, 'admin', 'projects', '_sec-entries.ejs'));
-const HAS_SEC_STORIES = existsSync(path.join(VIEWS, 'admin', 'projects', '_sec-stories.ejs'));
-
 // ---------------------------------------------------------------------------------
 // Helpers
 
 function render(res, view, locals) {
-  return res.renderPage(
-    `admin/projects/${view}`,
-    { hasPageHeader: HAS_PAGE_HEADER, hasLocationPicker: HAS_LOCATION_PICKER, hasSecEntries: HAS_SEC_ENTRIES, hasSecStories: HAS_SEC_STORIES, ...locals },
-    { layout: 'admin' },
-  );
+  return res.renderPage(`admin/projects/${view}`, locals, { layout: 'admin' });
 }
 
 function flash(req, type, message) {

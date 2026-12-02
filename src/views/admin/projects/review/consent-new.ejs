@@ -1,7 +1,7 @@
 <%#
   "Record a consent" as a page: the review card's "+ Record new consent" without
   JavaScript. Posts to /admin/projects/consents, then back to the card.
-  Locals: values, errors, reportId, back, today, hasPageHeader.
+  Locals: values, errors, reportId, back, today.
 %>
 <%- include('../_head', { head: { title: 'Record a consent', back: { href: back, label: 'Back' }, tabs: false } }) %>
 <% if (errors._form) { %><p class="notice notice--error" role="alert"><%= errors._form %></p><% } %>

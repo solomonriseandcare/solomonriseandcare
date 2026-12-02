@@ -3,8 +3,7 @@
   entry as a card, newest first, with Waiting / Sent back / Approved and a project
   filter. Sent back and Approved cards are read-only with "Open entry".
   Locals: tabs, cards, total, page, pages, filters {status, project}, statuses,
-  projectChoices, prevHref, nextHref, back, canConsent, canAddProject, today,
-  hasPageHeader.
+  projectChoices, prevHref, nextHref, back, canConsent, canAddProject, today.
 %><%
   const empty = { waiting: 'Nothing waiting for review.', sent_back: 'No entries are sent back.', approved: 'No approved entries yet.' }[filters.status];
 %>

@@ -21,7 +21,7 @@ import {
   setIndicatorOnWebsite,
   updateIndicator,
 } from '../../services/metrics.js';
-import { firstMessage, flash, formErrors, hasPageHeader, isUserFacing, projectTabsFor } from '../../admin/review-helpers.js';
+import { firstMessage, flash, formErrors, isUserFacing, projectTabsFor } from '../../admin/review-helpers.js';
 
 const router = Router();
 const canView = requireCan('projects.view');
@@ -33,7 +33,7 @@ const TAGS_HREF = '/admin/projects/tags';
 const INDICATORS_HREF = '/admin/projects/tags#indicators';
 
 function render(res, view, locals) {
-  return res.renderPage(`admin/projects/${view}`, { hasPageHeader, ...locals }, { layout: 'admin' });
+  return res.renderPage(`admin/projects/${view}`, locals, { layout: 'admin' });
 }
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

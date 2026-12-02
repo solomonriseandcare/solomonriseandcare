@@ -4,7 +4,7 @@
   record it here, decide the photo, check the title and text, and (with website.publish)
   put it on the website now. Or send it back with a reason.
   Locals: report, card, consentOptions, defaults, values, errors, canPublish, back,
-  today, hasPageHeader.
+  today.
 %><%
   const err = (name) => errors[name];
   const paragraphs = (text) => String(text ?? '').split(/\n{2,}/).map((p) => p.split('\n'));

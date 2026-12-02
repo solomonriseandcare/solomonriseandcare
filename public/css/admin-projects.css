@@ -7,74 +7,7 @@
  * Targets are at least 44 px (max(44px, 2.75rem)); no text below 1rem except the
  * small counts; status is never colour alone (always words). */
 
-/* ---------------------------------------------------------------- header (fallback) */
-.proj-fallback-head .page-header__back {
-  display: inline-flex;
-  align-items: center;
-  min-height: max(44px, 2.75rem);
-  color: var(--muted);
-  font-weight: 700;
-  text-decoration: none;
-}
-.proj-fallback-head .page-header__back:hover,
-.proj-fallback-head .page-header__back:focus-visible {
-  color: var(--ink);
-  text-decoration: underline;
-}
-.proj-fallback-head .page-header__row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem 1rem;
-}
-.proj-fallback-head .page-header__title {
-  margin: 0;
-  flex: 0 1 auto;
-}
-.proj-fallback-head .page-header__actions {
-  margin-left: auto;
-  display: flex;
-  gap: 0.5rem;
-}
-.proj-fallback-head .tabs {
-  margin: 1rem 0 1.25rem;
-  border-bottom: 1px solid var(--line);
-}
-.proj-fallback-head .tabs__list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.proj-fallback-head .tabs__tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: max(44px, 2.75rem);
-  padding: 0 0.875rem;
-  margin-bottom: -1px;
-  border-bottom: 3px solid transparent;
-  color: var(--muted);
-  font-weight: 700;
-  text-decoration: none;
-}
-.proj-fallback-head .tabs__tab:hover {
-  color: var(--ink);
-}
-.proj-fallback-head .tabs__tab[aria-current='page'] {
-  color: var(--ink);
-  border-bottom-color: var(--coral);
-}
-.proj-fallback-head .tabs__count {
-  background: var(--coral);
-  color: var(--on-accent, #2b0d07);
-  border-radius: 999px;
-  padding: 0 0.5rem;
-  font-size: 0.875rem;
-  font-weight: 800;
-}
+/* ---------------------------------------------------------------- header badges */
 .proj-head-badges {
   display: flex;
   flex-wrap: wrap;
