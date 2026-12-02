@@ -621,8 +621,9 @@ describe('example data, photos and stories (§2.3, §2.5)', () => {
     assert.equal(img.getAttribute('src'), `/media/${shown[0]}?size=thumb`);
     assert.equal(img.getAttribute('alt'), 'A school roof');
     assert.deepEqual([img.getAttribute('width'), img.getAttribute('height')], ['400', '300']);
-    // The slider shows one photo at a time: the first loads at once, the rest as needed.
-    assert.deepEqual(doc.querySelectorAll('.slider__track img').map((i) => i.getAttribute('loading')), ['eager', 'lazy']);
+    // The slider sits below the hero, so every photo loads lazily (§16 budgets,
+    // tests/api/budgets.test.js): the first as it nears the screen, the rest as needed.
+    assert.deepEqual(doc.querySelectorAll('.slider__track img').map((i) => i.getAttribute('loading')), ['lazy', 'lazy']);
     assert.ok(doc.querySelector('[data-slider-controls] [data-slider-next]'), 'two photos: the arrows');
 
     // Withdrawing the consent removes the photo at once (§9.9).
