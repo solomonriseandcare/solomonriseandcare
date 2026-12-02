@@ -147,8 +147,9 @@ DB_ADMIN_URL=postgres://postgres:choose-a-local-password@localhost:55433/postgre
 `DB_ADMIN_URL` is the superuser connection the setup scripts and tests use to create
 databases; `DB_PASSWORD` is given to the app's own database role (`srca_app`). Fill in
 `DB_NAME` and `DB_USERNAME` too, even though they are the defaults: the database scripts
-read an empty line as an empty name and stop with "did not create the app role". Optionally also set
-`SESSION_SECRET`, `MFA_ENC_KEY` and `IP_HASH_SALT` to 32 random bytes each, made with
+read an empty line as an empty name and stop with "did not create the app role".
+Optionally also set `SESSION_SECRET`, `MFA_ENC_KEY` and `IP_HASH_SALT` to 32 random bytes
+each, made with
 `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"`; without
 them the app makes temporary ones on each start (with a warning), so you are signed out when
 it restarts.
@@ -165,8 +166,8 @@ npm run seed:demo
 and `db/seed.sql` (it refuses anything that looks like production). `db:migrate` records the
 migrations in `db/migrations/` as applied: a new database already has their changes, so it
 prints a NOTICE for each one it skips, which is expected. After a later `git pull`, the
-same command applies new migrations and keeps your data. `seed:demo`
-adds example projects, entries, pictures and stories, all marked as examples.
+same command applies new migrations and keeps your data. `seed:demo` adds example
+projects, entries, pictures and stories, all marked as examples.
 
 **5. Start the app, with every outside call blocked.**
 
@@ -190,17 +191,16 @@ npm run create-admin -- --email you@example.org
 
 It prints a one-time sign-up link (on port 8080; if you started the app on another port, put
 the same `PORT=` in front of this command too, or change the port in the link). Open it,
-choose your name and a password, and scan the
-code with any authenticator app on your phone (Google Authenticator, Microsoft
-Authenticator, 1Password and the like), then type the 6-digit code it shows. You land on the
+choose your name and a password, and scan the code with any authenticator app on your
+phone (Google Authenticator, Microsoft Authenticator, 1Password and the like), then type
+the 6-digit code it shows. You land on the
 admin's Dashboard. Keep the recovery codes it shows you.
 
 To try the other roles, the example data has two invited accounts,
 `field.demo@example.org` (Field staff) and `editor.demo@example.org` (Website editor). In the
 admin, open **Team**, choose one and **Send new invite** (it asks you to confirm): the email,
 with its sign-up link, appears in the terminal running the app (look for `EMAIL_MODE=log`
-and `staff_invite`). Open the link in a
-private window. The field app is at <http://localhost:8080/field/>; on a phone it needs
+and `staff_invite`). Open the link in a private window. The field app is at <http://localhost:8080/field/>; on a phone it needs
 HTTPS (or `localhost`) for its offline features and the camera.
 
 **Starting again** at any time: `npm run db:reset && npm run db:migrate && npm run seed:demo`.
