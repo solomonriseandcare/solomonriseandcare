@@ -432,6 +432,13 @@ html.cms-editing .cms-image-preview {
 /* A banner introduction is empty by default (visitors see the heading alone). In the
    editor the empty line keeps a dashed, labelled outline so it can still be clicked
    and filled in. */
+/* In the editor's canvas the page's "Draft" ribbon sat over the content (on Home, over
+   the map hero). The toolbar's unpublished count, outside the canvas, says the same
+   thing, so the canvas shows no ribbon (R-4). Preview keeps its own. */
+html.cms-editing .draft-ribbon {
+  display: none;
+}
+
 html.cms-editing .page-hero__intro:empty {
   min-height: 1.6em;
   min-width: 16rem;
@@ -1028,7 +1035,32 @@ html.cms-editing .page-hero__intro:empty::before {
 }
 .web-projects__card {
   width: 100%;
-  min-width: 12rem;
+  min-width: 10rem;
+}
+/* Projects on the website needs the width for its table (R-4: at 1280 the Map card
+   boxes scrolled sideways and the Map order rows were tall). Until the screen is wide
+   enough for three columns, the Map order panel sits under the table, at full width. */
+@media (min-width: 64rem) and (max-width: 99.99rem) {
+  .web-editor[data-view-kind='projects'] {
+    grid-template-columns: 12.5rem minmax(0, 1fr);
+  }
+  .web-editor[data-view-kind='projects'] > .web-pages {
+    grid-row: span 2;
+  }
+  .web-editor[data-view-kind='projects'] > .web-panel {
+    grid-column: 2;
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+  /* With the room, each stop is one row: number, name, Move up / Move down, handle. */
+  .web-editor[data-view-kind='projects'] .web-order__stop {
+    grid-template-columns: 1.75rem minmax(0, 1fr) auto auto;
+  }
+  .web-editor[data-view-kind='projects'] .web-order__moves {
+    grid-column: 3;
+    grid-row: 1;
+  }
 }
 .web-projects__why {
   margin: 0.25rem 0 0;

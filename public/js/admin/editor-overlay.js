@@ -18,7 +18,6 @@
 
 const EDITABLE = '[data-cms-part], [data-cms-source]';
 const FOCUSABLE = 'a[href], button, input, select, textarea, summary, iframe, [contenteditable]';
-const RIBBON_TEXT = 'Draft: this preview shows changes that are not published yet';
 // Accountability's documents (records, not CMS blocks) open the documents panel.
 export const DOCUMENTS_PART = 'documents';
 export const DOCUMENTS_SECTION = 'Accountability|Reports and documents';
@@ -338,15 +337,6 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
     el.replaceChildren(img, ...kids);
   }
 
-  function ensureRibbon() {
-    if (doc.querySelector('.draft-ribbon')) return;
-    const p = doc.createElement('p');
-    p.className = 'draft-ribbon';
-    p.setAttribute('role', 'status');
-    p.textContent = RIBBON_TEXT;
-    doc.body.append(p);
-  }
-
   return {
     /** Distinct keys of the parts that can be edited here (Header & footer: only theirs), in page order. */
     keys() {
@@ -410,7 +400,8 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
       redraw();
     },
 
-    /** Mark a key as a saved draft ("Draft" badge and the ribbon), or not. */
+    /** Mark a key as a saved draft (its "Draft" badge), or not. The unpublished count
+        outside the canvas says the page has drafts (R-4: no ribbon over the page). */
     markDraft(key, isDraft) {
       for (const el of elementsFor(key)) {
         el.toggleAttribute('data-cms-draft', isDraft);
@@ -424,7 +415,6 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
           badge?.remove();
         }
       }
-      if (isDraft) ensureRibbon();
     },
 
     /** Select (and scroll to) a part, as if it had been clicked; false when absent. */
