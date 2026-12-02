@@ -295,7 +295,7 @@ export async function costPage({ now = new Date() } = {}) {
     const m = firstOfMonthUtc(now, -i);
     const row = monthMap.get(m);
     const isCurrent = m === month;
-    months.push({ month: m, label: `${SHORT[Number(m.slice(5, 7)) - 1]}${isCurrent ? ' (so far)' : ''}`, longLabel: `${MONTH_NAMES[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}${isCurrent ? ' (so far)' : ''}`, amount: round2(row?.amount ?? 0), isEstimated: Boolean(row?.est), isCurrent });
+    months.push({ month: m, label: SHORT[Number(m.slice(5, 7)) - 1], longLabel: `${MONTH_NAMES[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}${isCurrent ? ' (so far)' : ''}`, amount: round2(row?.amount ?? 0), isEstimated: Boolean(row?.est), isCurrent });
   }
 
   const cats = new Map(COST_CATEGORIES.map((c) => [c.key, { ...c, amount: 0, services: [] }]));
@@ -334,7 +334,7 @@ export async function costPage({ now = new Date() } = {}) {
       label: `${MONTH_NAMES[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`,
       coveredFrom: month,
       coveredTo,
-      coveredLabel: coveredTo ? `${SHORT[Number(month.slice(5, 7)) - 1]} 1–${Number(coveredTo.slice(8, 10))}` : null,
+      coveredLabel: coveredTo ? `${SHORT[Number(month.slice(5, 7)) - 1]} 1${daysCovered > 1 ? `–${daysCovered}` : ''}` : null,
       monthToDate,
       estimate,
       overBudget: estimate !== null && estimate > HOSTING_BUDGET_USD,

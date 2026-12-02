@@ -107,7 +107,7 @@
         <progress class="progress" max="<%= g.max %>" value="<%= Math.min(g.value, g.max) %>" aria-label="<%= p.name %>: <%= g.label %>"></progress>
         <span class="data-progress__meta"><%= g.label %><% if (g.pct !== null) { %> (<%= g.pct %>%)<% } %></span>
         <% } else { %>
-        <span class="data-progress__meta"><%= g ? g.label : 'Ongoing' %><% if (g && g.lastUpdate) { %> · last update <%= g.lastUpdate %><% } %></span>
+        <span class="data-progress__meta"><%= g ? g.label : 'Ongoing' %><% if (g && g.lastUpdate) { %> · last update <%= dayText(g.lastUpdate) %><% } %></span>
         <% } %>
       </li>
       <% } %>

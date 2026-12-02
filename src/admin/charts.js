@@ -61,7 +61,8 @@ const GAP = 2; // the surface gap between stacked segments
  * A vertical column chart: one series, stacked series, or grouped series.
  * @param {{ id: string, title: string, labels: string[], series: Array<{ key: string, label: string, values: number[], className?: string }>,
  *   mode?: 'single'|'stacked'|'grouped', width?: number, height?: number, valueFormat?: (n:number)=>string,
- *   unitWord?: string, firstHead?: string, labelEvery?: number, tipLabels?: string[] }} opts
+ *   unitWord?: string, firstHead?: string, labelEvery?: number, tipLabels?: string[], prep?: string }} opts
+ *   `prep` joins a value to its period in the summary: 'in' (a week, a month) or 'on' (a day).
  *   `labels` are the short x-axis labels; `tipLabels` (optional) the longer names used in
  *   the tooltips, the summary and the table ("Week of Nov 3").
  */
@@ -71,13 +72,14 @@ export function columnChart({
   labels,
   series,
   mode,
-  width = 600,
+  width = 480,
   height = 200,
   valueFormat = fmtInt,
   unitWord = '',
   firstHead = 'Period',
   labelEvery,
   tipLabels,
+  prep = 'in',
 }) {
   const kind = mode ?? (series.length > 1 ? 'stacked' : 'single');
   const n = labels.length;
@@ -89,13 +91,13 @@ export function columnChart({
   const totals = labels.map((_, j) => s.reduce((sum, one) => sum + one.values[j], 0));
   const peak = kind === 'grouped' ? Math.max(0, ...s.flatMap((one) => one.values)) : Math.max(0, ...totals);
   const max = niceMax(peak);
-  const plot = { x: 48, y: 10, w: width - 56, h: height - 38 };
+  const plot = { x: 44, y: 10, w: width - 50, h: height - 36 };
   const slot = n ? plot.w / n : plot.w;
-  const colGap = Math.max(2, Math.min(slot * 0.25, 14));
+  const colGap = Math.max(2, Math.min(slot * 0.25, 10));
   const colW = Math.max(1, slot - colGap);
   const scale = (v) => (v <= 0 ? 0 : Math.max(MIN_VISIBLE, (v / max) * plot.h));
   const base = plot.y + plot.h;
-  const every = labelEvery ?? Math.max(1, Math.ceil(n / 8));
+  const every = labelEvery ?? Math.max(1, Math.ceil(n / 6));
   const unit = unitWord ? ` ${unitWord}` : '';
   const nameOf = (j) => (tipLabels ? tipLabels[j] : labels[j]);
 
@@ -149,7 +151,7 @@ export function columnChart({
       if (v > totals[hi]) hi = j;
       if (v < totals[lo]) lo = j;
     });
-    summary = `Total ${valueFormat(total)}${unit}. Highest: ${valueFormat(totals[hi])} in ${nameOf(hi)}. Lowest: ${valueFormat(totals[lo])} in ${nameOf(lo)}.`;
+    summary = `Total ${valueFormat(total)}${unit}. Highest: ${valueFormat(totals[hi])} ${prep} ${nameOf(hi)}. Lowest: ${valueFormat(totals[lo])} ${prep} ${nameOf(lo)}.`;
   } else {
     summary = `${s.map((one) => `${one.label}: ${valueFormat(one.values.reduce((a, b) => a + b, 0))}${unit}`).join('. ')}.`;
   }

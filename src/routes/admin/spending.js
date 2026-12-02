@@ -44,6 +44,7 @@ router.get('/spending', canView, async (req, res) => {
     unitWord: 'views',
     firstHead: 'Day',
     labelEvery: 5,
+    prep: 'on',
   });
   const monthsChart = columnChart({
     id: 'cost-months',

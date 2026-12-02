@@ -122,6 +122,7 @@ router.get('/data', canView, async (req, res) => {
       downloads: downloadList(req.user, win),
       canTables: can(req.user, 'data.manage'),
       firstViewDay: data.views.firstDay ? dayText(data.views.firstDay) : null,
+      dayText,
     },
     { layout: 'admin' },
   );

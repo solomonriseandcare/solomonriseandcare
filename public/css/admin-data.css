@@ -154,10 +154,9 @@
 .chart__xlabel {
   color: var(--muted, #557079);
 }
-@media (max-width: 40rem) {
-  .chart__xlabel--minor {
-    display: none;
-  }
+/* One x label in every few is drawn; the rest are in the tips and the table. */
+.chart__xlabel--minor {
+  display: none;
 }
 .chart__s1 {
   fill: #2a78d6;
