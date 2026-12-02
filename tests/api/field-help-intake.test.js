@@ -115,6 +115,11 @@ describe('POST /api/field/help', () => {
     assert.equal(res.body.error.code, 'invalid_input');
     res = await request.post('/api/field/help').set('Cookie', worker.cookie).set('X-SRCA-Client', 'field').field('other', 'x').expect(400);
     assert.equal(res.body.error.code, 'invalid_input');
+    // The phone checks the number with the same rule before saving, so a message never
+    // waits on the phone as "couldn't send" for a number the server refuses.
+    const { PHONE } = await import('../../src/services/field-help-intake.js');
+    const { HELP_PHONE } = await import('../../public/field/form-rules.js');
+    assert.equal(HELP_PHONE.source, PHONE.source);
   });
 
   test('the phone fills an empty account phone once, audited without the number', async () => {

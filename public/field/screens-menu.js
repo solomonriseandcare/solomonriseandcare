@@ -306,6 +306,7 @@ export function renderContact(el) {
       h('input', { id: 'contact-phone', class: 't', type: 'tel', autocomplete: 'tel', maxlength: 40, value: c.phone ?? '', data: { testid: 'contact-phone' }, on: { input: (e) => (c.phone = e.currentTarget.value) } }),
       h('span', { class: 'f__optional', text: ` ${t('contact.optional')}` }),
     ),
+    h('p', { class: 'field__error', id: 'contact-phone-err', hidden: true }),
     field(
       'message',
       'contact.message',
@@ -324,18 +325,34 @@ async function saveHelp() {
   savingHelp = true;
   try {
     const c = contactDraft();
-    const problems = helpProblems({ message: c.message });
+    const problems = helpProblems({ message: c.message, phone: c.phone });
     const box = $('#form-problems');
-    const err = $('#message-err');
+    for (const id of ['message', 'contact-phone']) {
+      $(`#${id}`)?.removeAttribute('aria-invalid');
+      $(`#${id}`)?.removeAttribute('aria-describedby');
+      const err = $(`#${id}-err`);
+      if (err) {
+        err.hidden = true;
+        err.textContent = '';
+      }
+    }
     if (problems.length) {
-      fill(box, h('p', { class: 'problems__title', text: t('form.problems') }), h('ul', {}, h('li', {}, h('button', { type: 'button', class: 'problems__link', on: { click: () => $('#message')?.focus() } }, t('contact.needMessage')))));
-      err.hidden = false;
-      err.textContent = t('contact.needMessage');
-      $('#message').setAttribute('aria-invalid', 'true');
-      $('#message').setAttribute('aria-describedby', 'message-err');
+      fill(
+        box,
+        h('p', { class: 'problems__title', text: t('form.problems') }),
+        h('ul', {}, problems.map((p) => h('li', {}, h('button', { type: 'button', class: 'problems__link', on: { click: () => $(`#${p.field}`)?.focus() } }, t(p.key))))),
+      );
+      for (const p of problems) {
+        const err = $(`#${p.field}-err`);
+        err.hidden = false;
+        err.textContent = t(p.key);
+        $(`#${p.field}`).setAttribute('aria-invalid', 'true');
+        $(`#${p.field}`).setAttribute('aria-describedby', err.id);
+      }
       box.focus();
       return;
     }
+    fill(box);
     const owner = await meta.get('user');
     if (!owner || owner.id !== state.user?.id) {
       toast(t('form.otherUser'));

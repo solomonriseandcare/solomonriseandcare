@@ -59,6 +59,12 @@ describe('form-rules.js: the Entry, Photos, Story and Contact us forms', () => {
     assert.deepEqual(storyProblems({ visitDate: TODAY, today: TODAY, text: '  ' }).map((x) => x.key), ['form.needStory']);
     assert.deepEqual(storyProblems({ visitDate: TODAY, today: TODAY, text: 'It rained.' }), []);
     assert.deepEqual(helpProblems({ message: '' }).map((x) => x.key), ['contact.needMessage']);
+    // The phone number follows the server's rule (users.phone), or the message would
+    // wait on the phone as "couldn't send" for ever.
+    assert.deepEqual(helpProblems({ message: 'Help', phone: '+677 749-1234' }), []);
+    assert.deepEqual(helpProblems({ message: 'Help', phone: '  ' }), []);
+    assert.deepEqual(helpProblems({ message: 'Help', phone: 'ask Mere' }).map((x) => [x.key, x.field]), [['contact.badPhone', 'contact-phone']]);
+    assert.deepEqual(helpProblems({ message: 'Help', phone: '12' }).map((x) => x.key), ['contact.badPhone']);
     assert.equal(MAX_PHOTOS, 60);
   });
   test('the − and + buttons never go below 0 and keep decimals', () => {

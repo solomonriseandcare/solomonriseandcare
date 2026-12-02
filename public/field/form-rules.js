@@ -109,9 +109,20 @@ export function storyProblems({ visitDate, today, text = '' }) {
   return problems;
 }
 
-/** Contact us: a message is all it needs. */
-export function helpProblems({ message = '' }) {
-  return String(message).trim() ? [] : [{ key: 'contact.needMessage', field: 'message' }];
+/** The phone number rule users.phone and POST /api/field/help apply (field-help-intake.js PHONE). */
+export const HELP_PHONE = /^[0-9+()./ -]{3,40}$/;
+
+/**
+ * Contact us: a message, and a phone number (optional) the server will accept. Checked
+ * here because a message the server refuses would wait on the phone as "couldn't send"
+ * with no way to change it.
+ */
+export function helpProblems({ message = '', phone = '' }) {
+  const problems = [];
+  if (!String(message).trim()) problems.push({ key: 'contact.needMessage', field: 'message' });
+  const tel = String(phone ?? '').trim();
+  if (tel && !HELP_PHONE.test(tel)) problems.push({ key: 'contact.badPhone', field: 'contact-phone' });
+  return problems;
 }
 
 /** The form an entry type belongs to (a Fix opens the same form). */

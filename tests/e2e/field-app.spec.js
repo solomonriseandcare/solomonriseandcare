@@ -79,6 +79,7 @@ test('the field app: projects, Fix, required numbers offline, Photos, Story, Pij
     const search = page.getByTestId('project-search');
     await search.fill(project.name.slice(0, 5).toUpperCase());
     await expect(row).toBeVisible();
+    await expect(page.getByTestId('projects-found'), 'the result count is announced').toHaveText('1 project found');
     if (project.area_label) {
       await search.fill(project.area_label.slice(0, 4));
       await expect(row).toBeVisible();
@@ -200,8 +201,12 @@ test('the field app: projects, Fix, required numbers offline, Photos, Story, Pij
     await context.setOffline(true);
     await page.getByTestId('contact-send').click();
     await expect(currentScreen(page).getByTestId('form-problems')).not.toBeEmpty();
-    await page.getByTestId('contact-phone').fill('+677 7491234');
     await page.getByTestId('contact-message').fill('Example help message from the phone (test).');
+    await page.getByTestId('contact-phone').fill('call Mere');
+    await page.getByTestId('contact-send').click();
+    await expect(page.locator('#contact-phone')).toHaveAttribute('aria-invalid', 'true');
+    expect((await outboxCounts(page)).help, 'a phone number the server would refuse is caught on the phone').toBe(0);
+    await page.getByTestId('contact-phone').fill('+677 7491234');
     await expect(page.getByTestId('contact-add-picture')).toBeVisible();
     await page.getByTestId('photo-input-one').setInputFiles(cameraPhoto(402));
     await expect(page.getByTestId('contact-picture')).toHaveCount(1, { timeout: 15_000 });

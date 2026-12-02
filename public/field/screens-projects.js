@@ -134,6 +134,11 @@ function drawProjectList(el) {
   const none = $('#projects-none', el);
   none.hidden = rows.length > 0;
   none.textContent = state.projects.length ? t('home.none') : t('home.empty');
+  // WCAG 4.1.3: a screen reader hears how many projects the search left (the live
+  // region stays in the page; only its words change, and only while searching).
+  const found = $('#projects-found', el);
+  const words = state.search.trim() ? (rows.length ? t('home.found', { count: rows.length }) : t('home.none')) : '';
+  if (found && found.textContent !== words) found.textContent = words;
 }
 
 export function renderProjects(el) {
@@ -154,7 +159,7 @@ export function renderProjects(el) {
         },
       },
     });
-    fill(el, h('div', { class: 'search', role: 'search' }, icon('search', 'search__icon'), input), h('ul', { id: 'project-list', class: 'projlist', role: 'list' }), h('p', { id: 'projects-none', class: 'empty', data: { testid: 'projects-none' }, hidden: true }));
+    fill(el, h('div', { class: 'search', role: 'search' }, icon('search', 'search__icon'), input), h('ul', { id: 'project-list', class: 'projlist', role: 'list' }), h('p', { id: 'projects-none', class: 'empty', data: { testid: 'projects-none' }, hidden: true }), h('p', { id: 'projects-found', class: 'sr-only', role: 'status', data: { testid: 'projects-found' } }));
   } else {
     const input = $('#project-search', el);
     input.placeholder = t('home.search');
