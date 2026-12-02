@@ -126,7 +126,7 @@ ul.qr-blockers {
 .qr-confirm__count {
   font-size: 1.125rem;
 }
-.qr-cap {
+.qr-confirm .field .qr-cap {
   max-width: 10rem;
 }
 

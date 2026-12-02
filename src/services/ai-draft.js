@@ -386,7 +386,9 @@ export async function aiAvailability() {
  * @param {import('knex').Knex} [conn] a transaction when the caller holds the claim lock
  */
 export async function draftLimits(conn = db) {
-  const { today, tz } = await staffToday();
+  // Inside a transaction, read the staff clock on that connection: a second pooled
+  // connection taken while other presses wait on the claim lock could deadlock the pool.
+  const { today, tz } = await staffToday(conn === db ? {} : { trx: conn });
   const [row] = await conn('ai_requests')
     .where('purpose', AI_PURPOSE)
     .select(
@@ -478,6 +480,8 @@ const fallbackRan = (message) =>
  */
 export async function draftWithClaude(facts, { client, period, periodLabel, signal }) {
   const params = buildRequest(facts, { periodLabel });
+  // Out of time before the call even starts (reading the facts took it all): no call.
+  if (signal?.aborted) return { status: 'failed', errorClass: 'timeout', stopReason: null, usage: null };
   let message;
   try {
     const stream = client.beta.messages.stream(params, signal ? { signal } : undefined);

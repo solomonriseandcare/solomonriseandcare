@@ -308,6 +308,9 @@ describe('Draft with AI', () => {
     const client = createMockAnthropicClient();
     const slow = { beta: { messages: { stream: (p, o) => ({ finalMessage: () => new Promise((resolve) => setTimeout(resolve, 300)).then(() => client.beta.messages.stream(p, o).finalMessage()) }) } } };
     ai.setAiForTests({ mode: 'mock', factory: () => slow });
+    // A cold settings cache: the claim must not need a second pooled connection while
+    // the other presses hold theirs waiting on its lock (the test pool has 3).
+    clearSettingsCache();
     const results = await Promise.all(Array.from({ length: 10 }, () => post(`/admin/inquiries/reports/${id}/draft`, {})));
     assert.ok(results.every((r) => r.status === 303));
     await qr.settleBackgroundForTests();

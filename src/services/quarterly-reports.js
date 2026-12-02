@@ -532,7 +532,8 @@ const EMAIL_HASH_SQL = "encode(sha256(convert_to(lower(btrim(c.email::text)), 'U
  * @returns {Promise<Array<{contactId: number, email: string, name: string}>>}
  */
 export async function listRecipients(conn = db) {
-  const showExamples = Boolean(await getSetting('show_example_data').catch(() => false));
+  // On the caller's connection inside a transaction (see sendBlockers).
+  const showExamples = Boolean(await getSetting('show_example_data', conn === db ? undefined : { trx: conn }).catch(() => false));
   const rows = await conn('crm_contacts as c')
     .join('crm_records as r', 'r.id', 'c.record_id')
     .where('c.newsletter_opt_in', true)
@@ -653,7 +654,9 @@ export async function sendBlockers(report, { numbers, conn = db } = {}) {
   const out = [];
   if (report.status === 'drafting') out.push({ code: 'drafting', text: 'Claude is still writing a draft. Wait for it to finish.' });
   if (report.status === 'sending') out.push({ code: 'sending', text: 'This report is sending now.' });
-  if (!(await getSetting('news_sending_enabled').catch(() => false))) {
+  // Inside startSend's transaction the setting is read on that connection: taking a
+  // second pooled connection while other sends wait on the claim lock could deadlock.
+  if (!(await getSetting('news_sending_enabled', conn === db ? undefined : { trx: conn }).catch(() => false))) {
     out.push({
       code: 'news_off',
       text: 'Sending news is switched off. An admin turns on “Send news (quarterly reports)” in Settings → Organization once SRCA’s email checks are done. Test sends to yourself still work.',

@@ -317,6 +317,20 @@ describe('a capped send, a sending cap, mail not ready and a crash', () => {
     assert.equal((await logged(id)).filter((r) => r.to_email.toLowerCase() === bad).length, 3, 'three tries, then given up');
   });
 
+  test('three Sends pressed at once start one send', async () => {
+    const id = await readyReport();
+    // A cold settings cache: the claim must read settings on its own connection while
+    // the other presses hold theirs waiting on its lock (the test pool has 3).
+    clearSettingsCache();
+    const results = await Promise.all([1, 2, 3].map(() => post(`/admin/inquiries/reports/${id}/send`, { expected: '7' })));
+    assert.deepEqual(results.map((r) => r.status).sort(), [303, 409, 409]);
+    await qr.settleBackgroundForTests();
+    const rows = await logged(id);
+    assert.equal(rows.length, 7);
+    assert.equal(new Set(rows.map((r) => r.to_email.toLowerCase())).size, 7);
+    assert.equal((await db('audit_log').where({ action: 'quarterly_report.send', entity_id: String(id) })).length, 1);
+  });
+
   test('a crash mid-send resumes without sending anyone twice', async () => {
     const id = await readyReport();
     // As if the server stopped after two emails: Sending, two already logged.

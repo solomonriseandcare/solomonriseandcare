@@ -133,7 +133,9 @@
         <button class="button" type="submit">Send a test to me</button>
       </form>
       <% } %>
-      <% if (blockers.length) { %>
+      <% if (report.status === 'sending') { %>
+      <p class="notice" data-qr-sending>Sending now: <%= report.sentCount %> of <%= report.recipientCount ?? 0 %> sent. It carries on by itself, about one email a second, even if you leave this page.</p>
+      <% } else if (blockers.length) { %>
       <div class="qr-blockers">
         <p><strong>Before it can be sent:</strong></p>
         <ul>
@@ -149,7 +151,7 @@
     <section class="card inq-card qr-card" id="preview" aria-labelledby="qr-preview-title">
       <h3 class="card__title" id="qr-preview-title">Preview</h3>
       <% if (preview) { %>
-      <p class="muted qr-small">As the saved report looks in an inbox. Save your changes to see them here.</p>
+      <p class="muted qr-small">As the saved report looks in an inbox<% if (editable) { %>. Save your changes to see them here<% } %>.</p>
       <div class="qr-email">
         <p class="qr-email__subject"><strong>Subject:</strong> <%= preview.subject %></p>
         <% if (report.preview) { %><p class="qr-email__preheader"><%= report.preview %></p><% } %>
