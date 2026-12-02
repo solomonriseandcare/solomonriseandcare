@@ -1,7 +1,5 @@
 // Sidebar item 6: Team (brief §2.6). Owner: team-board-activity-settings.
-// INTERIM values (admin-shell): Field app help is not built yet, so Team has no tabs
-// and its help builders open the People list. The guide anchor is the invite topic the
-// Team screen has always opened; the owner switches it to `team` with its rewrite.
+// Tabs People and Field app help (count of new messages); final addresses.
 
 /** @type {import('../nav.js').NavItem} */
 export const item = {
@@ -12,14 +10,17 @@ export const item = {
   group: 'main',
   capabilities: ['team.manage'],
   badges: ['help'],
-  guide: 'adding-a-team-member',
-  tabs: [],
+  guide: 'team',
+  tabs: [
+    { key: 'people', label: 'People', href: '/admin/team', capabilities: ['team.manage'] },
+    { key: 'help', label: 'Field app help', href: '/admin/team/help', capabilities: ['team.manage'], badge: 'help' },
+  ],
 };
 
 export const links = {
   home: () => '/admin/team',
-  person: () => '/admin/team',
-  help: () => '/admin/team',
-  helpMessage: () => '/admin/team',
-  invite: () => '/admin/team/invite',
+  person: (id) => `/admin/team?person=${id}#person`,
+  help: () => '/admin/team/help',
+  helpMessage: (id) => `/admin/team/help?message=${id}#message`,
+  invite: () => '/admin/team#invite',
 };

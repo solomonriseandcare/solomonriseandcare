@@ -3,3 +3,384 @@
  * Shared classes (buttons, cards, tables, chips, switches, tabs, badges) are in admin.css;
  * rules here are for this area only and use its prefix.
  */
+
+/* ---------------------------------------------------------------------------------
+ * Team, University board, Activity history and Settings (brief §2.6-§2.8, §2.11).
+ * Prefixes: team-, board-, act-, set-. No text below 1rem, targets at least
+ * max(44px, 2.75rem), status never by colour alone (every badge has words).
+ * ------------------------------------------------------------------------------- */
+
+/* Shared by the list + panel screens: the chosen row, deactivated rows, the panel. */
+/* Scoped to this file's screens: admin-team.css loads on every admin page, and other
+ * areas may use the same state classes their own way. */
+:is(.team-split, .board-split, .act-split) :is(.is-selected > th, .is-selected > td, li.is-selected) {
+  background: #eef6f4;
+}
+:is(.team-split, .board-split, .act-split) .is-selected [aria-current='true'] {
+  font-weight: 800;
+  text-decoration-thickness: 2px;
+}
+.team-table .is-muted > th,
+.team-table .is-muted > td {
+  color: var(--muted);
+}
+.detail-panel {
+  scroll-margin-top: 1rem;
+}
+.detail-panel:focus {
+  outline: none;
+}
+.detail-panel h2:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* Narrow screens: one column that never grows wider than the screen (a wide table
+ * scrolls inside its own .table-wrap instead of pushing the page sideways). */
+.team-split,
+.board-split,
+.act-split {
+  grid-template-columns: minmax(0, 1fr);
+}
+.team-split > *,
+.board-split > *,
+.act-split > * {
+  min-width: 0;
+}
+@media (min-width: 64rem) {
+  .team-split,
+  .board-split,
+  .act-split {
+    grid-template-columns: minmax(0, 1fr) 24rem;
+  }
+}
+.set-card input[readonly] {
+  background: #f3f1ec;
+  color: var(--ink);
+}
+
+/* --- Team → People ------------------------------------------------------------- */
+.team-split {
+  align-items: start;
+}
+.team-name {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.team-name .avatar,
+.team-help-list .avatar {
+  width: 2.25rem;
+  height: 2.25rem;
+  font-size: 1rem;
+}
+.team-panel {
+  margin-top: 1rem;
+  padding: 1.125rem 1.25rem;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: var(--r, 14px);
+}
+.team-split .split__detail.team-panel {
+  margin-top: 0;
+}
+.team-person__head {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+.team-person__avatar {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+.team-person__name {
+  margin: 0;
+  font-size: 1.25rem;
+}
+.team-person__head p {
+  margin: 0.125rem 0 0;
+}
+.team-person__actions {
+  flex-wrap: wrap;
+}
+.team-person__more {
+  margin: 1rem 0 0.25rem;
+  font-size: 1rem;
+}
+.team-side .card {
+  margin: 0;
+}
+.team-roles {
+  border: 0;
+  margin: 0.75rem 0 0;
+  padding: 0;
+}
+.team-role-chips {
+  margin: 0.25rem 0 0.5rem;
+}
+.team-role-help {
+  margin: 0 0 0.5rem;
+  padding-left: 1.25rem;
+}
+.team-role-help li {
+  margin: 0.125rem 0;
+}
+/* Box and label on one line, the help below the label (admin.css .check grid). */
+.team-also-field {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 0.75rem;
+  align-items: center;
+  min-height: 2.75rem;
+}
+.team-also-field[hidden] {
+  display: none;
+}
+.team-also-field input {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+.team-also-field .field__help {
+  grid-column: 2;
+  margin: 0;
+}
+
+/* --- Team → Field app help ------------------------------------------------------ */
+.team-help-list .item-list__item {
+  align-items: flex-start;
+}
+.team-help__title {
+  margin-top: 0;
+  font-size: 1.25rem;
+}
+.team-help__text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.team-help__picture {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+.team-help__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.team-help__status {
+  margin: 0;
+}
+.team-help__reply {
+  margin-top: 1.25rem;
+}
+.team-help__replies {
+  padding-left: 1.25rem;
+}
+.team-help__replies li + li {
+  margin-top: 0.75rem;
+}
+
+/* --- University board ------------------------------------------------------------ */
+.board-chips,
+.act-chips {
+  margin: 0 0 0.75rem;
+}
+.board-waiting {
+  margin: 0 0 0.75rem;
+}
+.board-filters,
+.act-more {
+  margin: 0 0 1rem;
+}
+.board-list-title {
+  margin: 0 0 0.5rem;
+  font-size: 1.125rem;
+}
+.board-row-note {
+  display: block;
+  margin-top: 0.25rem;
+}
+.board-panel__title {
+  margin-top: 0;
+  font-size: 1.25rem;
+}
+.board-panel__proposal {
+  margin: 0 0 0.5rem;
+  overflow-wrap: anywhere;
+}
+.board-panel__files {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+.board-panel__heading {
+  margin: 1.25rem 0 0.5rem;
+  font-size: 1.0625rem;
+}
+.board-score__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6rem;
+  align-items: center;
+  gap: 0.5rem;
+}
+.board-score__row .field__label {
+  margin: 0;
+}
+.board-score__input {
+  width: 6rem;
+}
+.board-decision {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+.board-money {
+  margin-top: 1.5rem;
+}
+.board-move {
+  display: inline-block;
+  margin: 0 0.25rem 0.25rem 0;
+}
+
+/* --- Activity history ------------------------------------------------------------- */
+.act-split {
+  margin-bottom: 1rem;
+}
+.board-panel__title .badge,
+.team-help__title .badge,
+.act-panel__title .badge {
+  font-size: 1rem;
+  vertical-align: middle;
+}
+.act-routine {
+  margin: 0 0 0.75rem;
+}
+.act-scope-title {
+  margin: 0 0 0.75rem;
+  font-size: 1.125rem;
+}
+.activity-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.activity-list__item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.75rem 0.25rem;
+  border-top: 1px solid var(--line);
+}
+.activity-list__item:first-child {
+  border-top: 0;
+}
+.activity-list__item .avatar {
+  width: 2.25rem;
+  height: 2.25rem;
+  font-size: 1rem;
+}
+.activity-list__main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+}
+.activity-list__title {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.act-panel__title {
+  margin-top: 0;
+  font-size: 1.25rem;
+}
+.act-diff {
+  margin: 0.5rem 0;
+  padding: 0.75rem 1rem;
+  border-radius: 10px;
+}
+.act-diff__label {
+  margin: 0 0 0.25rem;
+}
+.act-diff__text,
+.act-pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.act-diff__img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+/* Before and after in words (the labels say which), readable: no line-through. */
+.act-diff--before {
+  background: var(--bad-bg, #ffe8e2);
+  color: var(--ink);
+  border-left: 4px solid var(--bad, #a8392a);
+}
+.act-diff--after {
+  background: var(--ok-bg, #e3f3ea);
+  color: var(--ink);
+  border-left: 4px solid var(--ok, #176c47);
+}
+.act-note {
+  margin: 0.5rem 0;
+}
+.act-numbers {
+  margin: 0.25rem 0 0.5rem;
+  padding-left: 1.25rem;
+}
+.act-undo {
+  margin: 0.75rem 0;
+}
+.act-all {
+  margin: 0.75rem 0;
+}
+
+/* --- Settings ---------------------------------------------------------------------- */
+.set-card {
+  max-width: 40rem;
+  margin-bottom: 1rem;
+}
+.set-rows .item-list__item,
+.set-switches .item-list__item {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+.set-rows .notice {
+  display: block;
+  margin-top: 0.5rem;
+}
+.set-seg {
+  border: 0;
+  margin: 0 0 1rem;
+  padding: 0;
+}
+.set-steps li + li {
+  margin-top: 0.75rem;
+}
+.set-qr {
+  display: block;
+  width: 15rem;
+  max-width: 100%;
+  height: auto;
+  background: #fff;
+}
+.set-key {
+  font-size: 1.0625rem;
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+}
+.set-code-input {
+  max-width: 12rem;
+  font-size: 1.25rem;
+  letter-spacing: 0.15em;
+}

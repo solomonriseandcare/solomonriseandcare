@@ -1,20 +1,17 @@
 <%#
-  Admin → Administration → Advanced tools → Activity history (§9.12): the audit log,
-  newest first, 50 to a page. The filters are a list toolbar like the CRM's (DECISIONS
-  §60): who, what happened and the dates on one row, the item behind "More filters",
-  and each filter that is on as a removable chip. It is still a plain GET form (works
-  without JavaScript; a filtered list can be bookmarked). Nothing on this screen
-  changes anything. "What is and isn’t recorded here", and the reason, item link and
-  "All activity on it" on each row, come from the first Activity history built on main
-  (DECISIONS §59, §61).
-  Rendered by src/routes/admin/activity.js. Locals: values {who, what, entityType,
-  entityId, from, to}, errors {field: message}, who {people, others}, what [{label,
-  value, allLabel, families, actions}], items {kinds, tables, others}, coverage
-  {recorded, notRecorded}, timeZone, summary[], chips, clearHref, moreFiltersOn,
-  anyFilter, pageSize, list {total, page, pageCount, prevHref, nextHref, rows [{id,
-  href, whenText, actor {text, note}, what, known, action, item, itemHref, historyHref,
-  reason}]}
-  or null when a filter was refused.
+  Admin → Activity history (brief §2.8, prototype #a-activity): chips Everything /
+  Website / Projects / Inquiries / Team, then the history newest first as sentences
+  ("Published website text or an image: About · Our mission", who, where, when), and
+  beside it (after it on phones) what happened in the entry chosen with ?entry=:
+  _entry-panel.ejs. More filters (admins) holds the who / what / dates / item form of
+  §9.12 (a plain GET form: works without JavaScript and can be bookmarked). Editors see
+  only website changes, with no chips and no More filters.
+  Rendered by src/routes/admin/activity.js. Locals: scope ('all'|'website'), groups[],
+  group, values, errors, who, what, items, coverage, timeZone, summary[], chips,
+  clearHref, moreFiltersOn, anyFilter, pageSize, entry, entryMissing, canUndo,
+  list {total, page, pageCount, prevHref, nextHref, rows [{id, href, panelHref,
+  whenText, actor, initials, groupLabel, what, known, action, item, itemHref,
+  historyHref, reason, selected}]} or null when a filter was refused.
 %><%
   const sel = (a, b) => (String(a ?? '') === String(b) ? ' selected' : '');
   const has = (options, v) => options.some((o) => o.value === v);
@@ -24,25 +21,18 @@
   const allKinds = [...items.kinds, ...items.tables, ...items.others];
   const refused = Object.keys(errors).length > 0;
 %>
-<header class="page-header">
-  <h1 class="page-header__title">Activity history</h1>
-  <p class="page-header__lede">Who changed what, and when, newest first. This record is read-only: entries can’t be changed or deleted.</p>
-</header>
+<%- include('../_header', { title: 'Activity history', tabs: false, lede: scope === 'website' ? 'Website changes, newest first. Choose one to see it before and after, and undo it if you need to.' : 'Everything staff and the system changed, newest first. Entries can’t be changed or deleted.' }) %>
 
-<details class="panel admin-section" data-activity-coverage>
-  <summary>What is and isn’t recorded here</summary>
-  <p>Recorded:</p>
-  <ul>
-    <% for (const r of coverage.recorded) { %><li><%= r %></li><% } %>
-  </ul>
-  <p>Not recorded in this history:</p>
-  <ul>
-    <% for (const r of coverage.notRecorded) { %><li><%= r.what %>. <span class="field__help">Where to look instead: <%= r.where %>.</span></li><% } %>
-  </ul>
-  <p class="field__help">Deleting a CRM record, contact or inquiry records which row went, never the person’s details. Times are in the staff time zone (<%= timeZone %>).</p>
-</details>
+<% if (scope === 'all') { %>
+<nav class="chips act-chips" aria-label="Show">
+  <% for (const g of groups) { %><a class="chip" href="<%= g.href %>"<% if (g.current) { %> aria-current="true"<% } %>><%= g.label %></a><% } %>
+</nav>
+<% if (!group && !values.what && !values.entityType) { %><p class="muted act-routine">Sign-ins and sign-outs are left out. To see them, choose “Signed in” under More filters → What happened.</p><% } %>
 
+<details class="panel act-more"<% if (moreFiltersOn || refused) { %> open<% } %>>
+  <summary>More filters<% if (moreFiltersOn) { %> (<%= moreFiltersOn %> on)<% } %></summary>
 <form class="toolbar" method="get" action="/admin/activity" role="search" aria-label="Filter the activity history" data-activity-filters>
+  <% if (group) { %><input type="hidden" name="group" value="<%= group %>"><% } %>
   <% if (refused) { %>
   <div class="notice notice--error" role="alert" tabindex="-1" id="activity-filter-errors">
     <p>Part of this filter could not be used. Fix the highlighted parts below, then choose Show activity.</p>
@@ -125,8 +115,12 @@
   <%- include('../../partials/admin/filter-chips', { chips, clearHref, idPrefix: 'activity' }) %>
   <% if (summary.length) { %><p class="toolbar__help" data-activity-summary>Showing activity <%= summary.join(', ') %>. <a href="/admin/activity">Clear the filters</a></p><% } %>
 </form>
-
-<section class="admin-section" aria-labelledby="activity-list-title">
+</details>
+<% } else { %>
+<h2 class="act-scope-title">Website changes</h2>
+<% } %>
+<div class="split act-split">
+<section class="split__list card act-list" aria-labelledby="activity-list-title">
   <% if (!list) { %>
   <h2 id="activity-list-title">Activity</h2>
   <p>Fix the filter above to see the activity it asks for, or <a href="/admin/activity">clear the filters</a> to see everything.</p>
@@ -135,29 +129,19 @@
     <h2 id="activity-list-title" class="list-count"><%= anyFilter ? 'Matching activity' : 'All activity' %> (<%= list.total %>)</h2>
   </div>
   <% if (list.rows.length) { %>
-  <div class="table-wrap">
-    <table class="table table--cards">
-      <caption class="visually-hidden">Activity, newest first. Choose a time to see the details.</caption>
-      <thead>
-        <tr>
-          <th scope="col">When</th>
-          <th scope="col">Who</th>
-          <th scope="col">What happened</th>
-          <th scope="col">Item</th>
-        </tr>
-      </thead>
-      <tbody>
-        <% for (const r of list.rows) { %>
-        <tr data-activity-id="<%= r.id %>">
-          <th scope="row" data-label="When" class="table__name"><a href="<%= r.href %>"><%= r.whenText %></a></th>
-          <td data-label="Who"><%= r.actor.text %><% if (r.actor.note) { %><br><span class="field__help"><%= r.actor.note %></span><% } %></td>
-          <td data-label="What happened"><%= r.what %><% if (!r.known) { %><br><span class="field__help">Stored as <%= r.action %></span><% } %><% if (r.reason) { %><br><span class="field__help">Reason: <%= r.reason %></span><% } %></td>
-          <td data-label="Item"><% if (r.item && r.itemHref) { %><a href="<%= r.itemHref %>"><%= r.item %></a><% } else { %><%= r.item || '—' %><% } %><% if (r.historyHref) { %><br><a href="<%= r.historyHref %>">All activity on it<span class="visually-hidden">: <%= r.item %></span></a><% } %></td>
-        </tr>
-        <% } %>
-      </tbody>
-    </table>
-  </div>
+  <ul class="activity-list" aria-label="Activity, newest first">
+    <% for (const r of list.rows) { %>
+    <li class="activity-list__item<%= r.selected ? ' is-selected' : '' %>" data-activity-id="<%= r.id %>">
+      <span class="avatar<%= r.actor.userId ? '' : ' avatar--team' %>" aria-hidden="true"><%= r.initials %></span>
+      <div class="activity-list__main">
+        <a class="activity-list__title" href="<%= r.panelHref %>" data-panel-link data-panel-src="/admin/activity/<%= r.id %>/panel"<% if (r.selected) { %> aria-current="true"<% } %>><%= r.what %><% if (r.title || r.item) { %>: <%= r.title ?? r.item %><% } %></a>
+        <span class="activity-list__meta muted"><%= r.actor.text %><% if (r.actor.note) { %> (<%= r.actor.note %>)<% } %><% if (r.groupLabel) { %> · <%= r.groupLabel %><% } %> · <%= r.whenText %></span>
+        <% if (!r.known) { %><span class="activity-list__meta muted">Stored as <%= r.action %></span><% } %>
+        <% if (r.reason) { %><span class="activity-list__meta muted">Reason: <%= r.reason %></span><% } %>
+      </div>
+    </li>
+    <% } %>
+  </ul>
   <% if (list.pageCount > 1) { %>
   <nav aria-label="Pages of activity">
     <p class="button-row">
@@ -179,3 +163,29 @@
   <% } %>
   <% } %>
 </section>
+
+<section class="split__detail detail-panel act-panel" id="entry" data-panel aria-labelledby="entry-title" tabindex="-1">
+  <% if (entry) { %>
+  <%- include('_entry-panel', { entry, canUndo, returnTo: `/admin/activity?entry=${entry.id}` }) %>
+  <% } else { %>
+  <h2 id="entry-title" class="visually-hidden">What happened</h2>
+  <p class="muted"><%= entryMissing ? 'That entry isn’t available.' : 'Choose something in the list to see what happened.' %></p>
+  <% } %>
+</section>
+</div>
+
+<% if (scope === 'all') { %>
+<details class="panel admin-section" data-activity-coverage>
+  <summary>What is and isn’t recorded here</summary>
+  <p>Recorded:</p>
+  <ul>
+    <% for (const r of coverage.recorded) { %><li><%= r %></li><% } %>
+  </ul>
+  <p>Not recorded in this history:</p>
+  <ul>
+    <% for (const r of coverage.notRecorded) { %><li><%= r.what %>. <span class="field__help">Where to look instead: <%= r.where %>.</span></li><% } %>
+  </ul>
+  <p class="field__help">Deleting a CRM record, contact or inquiry records which row went, never the person’s details. Times are in the staff time zone (<%= timeZone %>).</p>
+</details>
+<% } %>
+<script type="module" src="<%= asset('/js/admin/split-panel.js') %>"></script>

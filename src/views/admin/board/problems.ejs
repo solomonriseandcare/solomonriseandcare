@@ -1,44 +1,56 @@
 <%#
-  Admin → University board → Open problems (§9.10): every problem with its area of
-  work, status, closing day and how many applications it has, open ones first.
-  Locals: problems [{id, title, pillarName, statusLabel, status, closesText,
-  applicationCount, waitingCount, fundingText, isExample}], canManage.
+  Admin → University board → Open problems (brief §2.7, prototype #bt-probs): every
+  problem with its area, funding, closing day, status and applications, open ones
+  first; + New problem; and for admins the next step of each problem's life as a button
+  (draft → Publish; open → Close; closed → Reopen or Archive; archived → Back to draft),
+  each asking first (data-confirm) and posting to /admin/board/problems/:id/status.
+  Locals: tabs, problems [{id, title, pillarName, statusLabel, status, closesText,
+  applicationCount, waitingCount, fundingText, isExample, moves[]}], canManage.
 %><%
-  const tone = { open: 'badge--ok', draft: 'badge--needs', closed: 'badge--off', archived: 'badge--off' };
+  const tone = { open: 'badge--ok', draft: 'badge--waiting', closed: 'badge--off', archived: 'badge--off' };
+  const shortStatus = { open: 'Open', draft: 'Draft', closed: 'Closed', archived: 'Archived' };
 %>
-<header class="page-header">
-  <h1 class="page-header__title">Open problems</h1>
-  <% if (canManage) { %><p class="page-header__actions"><a class="button button--primary" href="/admin/board/problems/new">Add an open problem</a></p><% } %>
-  <p class="page-header__lede">Problems university teams can apply to work on. An open problem shows on Get involved → Universities until its closing day.</p>
-</header>
+<%- include('../_header', { title: 'University board', tabs, lede: 'Problems university teams can apply to work on. An open problem shows on Get involved → Universities until its closing day.', actions: canManage ? [{ label: 'New problem', href: '/admin/board/problems/new', kind: 'primary', icon: 'plus' }] : [] }) %>
 
 <section class="admin-section" aria-labelledby="problems-title">
-  <h2 id="problems-title">All problems (<%= problems.length %>)</h2>
+  <h2 id="problems-title">Open problems (<%= problems.length %>)</h2>
   <% if (problems.length) { %>
   <div class="table-wrap">
-    <table class="table">
-      <caption class="visually-hidden">Open problems for university teams, open ones first</caption>
+    <table class="table table--cards board-problems">
+      <caption class="visually-hidden">Problems for university teams, open ones first</caption>
       <thead>
         <tr>
           <th scope="col">Problem</th>
-          <th scope="col">Area of work</th>
-          <th scope="col">Status</th>
+          <th scope="col">Area</th>
+          <th scope="col">Funding</th>
           <th scope="col">Applications close</th>
-          <th scope="col">Funding available</th>
+          <th scope="col">Status</th>
           <th scope="col">Applications</th>
+          <% if (canManage) { %><th scope="col">Actions</th><% } %>
         </tr>
       </thead>
       <tbody>
         <% for (const p of problems) { %>
         <tr data-problem-id="<%= p.id %>">
           <th scope="row"><a href="/admin/board/problems/<%= p.id %>"><%= p.title %></a><% if (p.isExample) { %> <span class="badge badge--example">Example</span><% } %></th>
-          <td><%= p.pillarName %></td>
-          <td><span class="badge <%= tone[p.status] ?? '' %>"><%= p.statusLabel %></span></td>
-          <td><%= p.closesText || 'Not set' %></td>
-          <td><%= p.fundingText || 'Not stated' %></td>
-          <td>
-            <% if (p.applicationCount) { %><a href="/admin/board?problem=<%= p.id %>"><%= p.applicationCount %></a><% if (p.waitingCount) { %> <span class="field__help">(<%= p.waitingCount %> waiting)</span><% } %><% } else { %>None yet<% } %>
+          <td data-label="Area"><%= p.pillarName %></td>
+          <td data-label="Funding"><%= p.fundingText || 'No funding (finished work)' %></td>
+          <td data-label="Applications close" class="nowrap"><%= p.closesText || 'Not set' %></td>
+          <td data-label="Status"><span class="badge <%= tone[p.status] ?? '' %>" title="<%= p.statusLabel %>"><%= shortStatus[p.status] ?? p.statusLabel %></span></td>
+          <td data-label="Applications">
+            <% if (p.applicationCount) { %><a href="/admin/board?problem=<%= p.id %>" aria-label="<%= p.applicationCount %> applications for <%= p.title %>"><%= p.applicationCount %></a><% if (p.waitingCount) { %> <span class="muted">(<%= p.waitingCount %> waiting)</span><% } %><% } else { %>None yet<% } %>
           </td>
+          <% if (canManage) { %>
+          <td data-label="Actions">
+            <% for (const m of p.moves) { %>
+            <form method="post" action="/admin/board/problems/<%= p.id %>/status" class="board-move" data-confirm="<%= m.confirm %>" data-confirm-title="<%= m.label %>: <%= p.title %>" data-confirm-label="<%= m.label %>">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <input type="hidden" name="status" value="<%= m.status %>">
+              <button type="submit" class="button button--small" aria-label="<%= m.label %>: <%= p.title %>"><%= m.label %></button>
+            </form>
+            <% } %>
+          </td>
+          <% } %>
         </tr>
         <% } %>
       </tbody>
@@ -48,8 +60,8 @@
   <%- include('../../partials/admin/empty', {
         emptyTitle: 'No problems yet.',
         emptyText: canManage
-          ? 'Add a problem a university team could help solve. Save it as a draft, add how applications are scored, then open it for applications.'
+          ? 'Add a problem a university team could help solve. Save it as a draft, add how applications are scored, then publish it.'
           : 'An admin adds the problems. When one is open, teams can apply to it from the website.',
-        emptyAction: canManage ? { href: '/admin/board/problems/new', label: 'Add an open problem' } : undefined }) %>
+        emptyAction: canManage ? { href: '/admin/board/problems/new', label: '+ New problem' } : undefined }) %>
   <% } %>
 </section>

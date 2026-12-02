@@ -1,0 +1,47 @@
+<%#
+  Admin → Team → Field app help (brief §2.6, prototype #tt-help): the messages field
+  staff send from Contact us in the field app, New first, then newest. Choosing one
+  opens it beside the list (?message=<id>#message) with Reply, Send new invite and
+  Mark as answered.
+  Locals: tabs, list {rows [{id, name, email, status, excerpt, phone, hasPicture,
+  whenText, panelHref, selected, isExample}], total, page, pageCount, prevHref, nextHref},
+  panel, panelMissing, replyValue, replyError.
+%>
+<%- include('../_header', { title: 'Team', tabs, help: 'answering-field-app-help' }) %>
+
+<div class="split team-split">
+  <section class="split__list card team-help-list" aria-labelledby="help-list-title">
+    <h2 id="help-list-title" class="card__title">Messages from the field app (<%= list.total %>)</h2>
+    <% if (list.rows.length) { %>
+    <ul class="item-list">
+      <% for (const m of list.rows) { %>
+      <li class="item-list__item<%= m.selected ? ' is-selected' : '' %>" data-help-id="<%= m.id %>">
+        <span class="avatar avatar--team" aria-hidden="true"><%= m.initials %></span>
+        <div class="item-list__main">
+          <span class="item-list__title"><a href="<%= m.panelHref %>" data-panel-link data-panel-src="/admin/team/help/<%= m.id %>/panel"<% if (m.selected) { %> aria-current="true"<% } %>><%= m.name %></a> <span class="badge <%= m.status === 'new' ? 'badge--new' : 'badge--ok' %>"><%= m.status === 'new' ? 'New' : 'Answered' %></span><% if (m.isExample) { %> <span class="badge badge--example">Example</span><% } %></span>
+          <span class="item-list__meta muted">“<%= m.excerpt %>”<% if (m.hasPicture) { %> · picture attached<% } %> · <%= m.whenText %><% if (m.phone) { %> · <%= m.phone %><% } %></span>
+        </div>
+      </li>
+      <% } %>
+    </ul>
+    <% if (list.pageCount > 1) { %>
+    <nav aria-label="Pages of messages"><p class="button-row">
+      <% if (list.prevHref) { %><a class="button" href="<%= list.prevHref %>">Previous page</a><% } %>
+      <span>Page <%= list.page %> of <%= list.pageCount %></span>
+      <% if (list.nextHref) { %><a class="button" href="<%= list.nextHref %>">Next page</a><% } %>
+    </p></nav>
+    <% } %>
+    <% } else { %>
+    <p class="muted">No messages yet. Field staff send these from Contact us in the field app.</p>
+    <% } %>
+  </section>
+  <section class="split__detail detail-panel team-panel" id="message" data-panel aria-labelledby="message-title" tabindex="-1">
+    <% if (panel) { %>
+    <%- include('_help-message', { panel, replyValue, replyError }) %>
+    <% } else { %>
+    <h2 id="message-title" class="visually-hidden">Message</h2>
+    <p class="muted"><%= panelMissing ? 'That message was not found.' : 'Choose a message to read it and reply.' %></p>
+    <% } %>
+  </section>
+</div>
+<script type="module" src="<%= asset('/js/admin/split-panel.js') %>"></script>

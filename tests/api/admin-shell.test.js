@@ -138,7 +138,7 @@ describe('who can open the admin', () => {
   });
 
   test('area files that sort first still get the sidebar', async () => {
-    const res = await people.editor.get('/admin/account').expect(200);
+    const res = await people.editor.get('/admin/settings').expect(200);
     assert.deepEqual(sidebarKeys(res.text), expectedKeys(['editor']));
   });
 });

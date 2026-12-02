@@ -1,0 +1,5 @@
+<%#
+  Settings' page header and tabs (Your account, Notifications, Display, Organization).
+  Locals: tabs (routes/admin/settings.js tabsFor), lede (optional).
+%>
+<%- include('../_header', { title: 'Settings', tabs, lede: locals.lede ?? null, help: tabs.find((t) => t.current)?.key === 'account' ? 'your-account' : 'settings' }) %>

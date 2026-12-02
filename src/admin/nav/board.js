@@ -19,6 +19,6 @@ export const item = {
 export const links = {
   home: () => '/admin/board',
   application: (id) => `/admin/board/applications/${id}`,
-  applicationPanel: (id) => `/admin/board/applications/${id}`,
+  applicationPanel: (id) => `/admin/board?app=${id}#application`,
   problems: () => '/admin/board/problems',
 };

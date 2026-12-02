@@ -1,26 +1,28 @@
 // Sidebar item 11: Settings (brief §2.11). Owner: team-board-activity-settings.
-// INTERIM values (admin-shell): everyone's own settings are still "Your account" at
-// /admin/account, and the organisation settings (admins) at /admin/settings. The owner
-// switches the href to /admin/settings, adds the four tabs and the final builders.
+// Tabs Your account, Notifications, Display (everyone) and Organization (admins).
 
 /** @type {import('../nav.js').NavItem} */
 export const item = {
   key: 'settings',
   label: 'Settings',
-  href: '/admin/account',
+  href: '/admin/settings',
   icon: 'i-settings',
   group: 'more',
   capabilities: ['admin.home'],
-  aliases: ['/admin/settings'],
-  guide: 'your-account',
-  tabs: [],
+  guide: 'settings',
+  tabs: [
+    { key: 'account', label: 'Your account', href: '/admin/settings', capabilities: ['admin.home'] },
+    { key: 'notifications', label: 'Notifications', href: '/admin/settings/notifications', capabilities: ['admin.home'] },
+    { key: 'display', label: 'Display', href: '/admin/settings/display', capabilities: ['admin.home'] },
+    { key: 'organization', label: 'Organization', href: '/admin/settings/organization', capabilities: ['settings.manage'] },
+  ],
 };
 
 export const links = {
-  home: () => '/admin/account',
-  account: () => '/admin/account',
-  notifications: () => '/admin/account',
-  display: () => '/admin/account',
-  organization: () => '/admin/settings',
-  recoveryCodes: () => '/admin/account/recovery-codes',
+  home: () => '/admin/settings',
+  account: () => '/admin/settings',
+  notifications: () => '/admin/settings/notifications',
+  display: () => '/admin/settings/display',
+  organization: () => '/admin/settings/organization',
+  recoveryCodes: () => '/admin/settings/account/recovery-codes',
 };

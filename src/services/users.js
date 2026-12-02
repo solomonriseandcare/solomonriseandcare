@@ -546,12 +546,11 @@ export async function resetMfa(userId, req) {
  * half-way through sign-in (sess.pending.userId). Their next request is signed out;
  * a phone's next sync gets 401 (§10.10).
  */
-async function deleteSessions(q, userId) {
+async function deleteSessions(q, userId, { exceptSid } = {}) {
   const id = String(userId);
-  const { rowCount } = await q.raw(
-    `delete from "session" where sess ->> 'userId' = ? or sess -> 'pending' ->> 'userId' = ?`,
-    [id, id],
-  );
+  const { rowCount } = exceptSid
+    ? await q.raw(`delete from "session" where (sess ->> 'userId' = ? or sess -> 'pending' ->> 'userId' = ?) and sid <> ?`, [id, id, String(exceptSid)])
+    : await q.raw(`delete from "session" where sess ->> 'userId' = ? or sess -> 'pending' ->> 'userId' = ?`, [id, id]);
   return rowCount ?? 0;
 }
 
@@ -910,4 +909,160 @@ export async function acceptInvite(token, { displayName, password }, req) {
     }
     return after;
   });
+}
+
+// ---------------------------------------------------------------------------------
+// Settings → Your account and Team's Edit details (brief §2.6, §2.11)
+
+/** A phone number as people write it: digits, spaces and + ( ) - . / (db CHECK users_phone_check). */
+export const PHONE_PATTERN = /^[0-9+()./ -]{3,40}$/;
+export const phoneSchema = z.preprocess(
+  (v) => (typeof v === 'string' ? (v.trim() === '' ? null : v.trim()) : v),
+  z.string().regex(PHONE_PATTERN, 'Use digits, spaces and + ( ) - only, like +677 745 1123.').nullable(),
+);
+const displayNameSchema = z.string({ error: 'Enter a name.' }).trim().min(1, 'Enter a name.').max(120, 'A name is at most 120 characters.');
+
+/**
+ * The app a request is to, for "Last active": 'admin' for the staff site and its API,
+ * 'field' for the field app and its API, null for anything else.
+ * @param {string} path
+ * @returns {'admin'|'field'|null}
+ */
+export function lastSeenAppFor(path) {
+  const p = String(path ?? '');
+  if (/^\/(api\/)?admin(\/|$)/.test(p)) return 'admin';
+  if (/^\/(api\/)?field(\/|$)/.test(p)) return 'field';
+  return null;
+}
+
+const SEEN_EVERY_MS = 5 * 60_000;
+
+/** passwordProblem's codes in words (the same rules as choosing a password at sign-up). */
+const PASSWORD_PROBLEM_WORDS = Object.freeze({
+  too_short: `Your new password needs at least ${PASSWORD_MIN_LENGTH} characters.`,
+  too_long: 'Your new password is too long. Use a shorter passphrase.',
+  too_common: 'That password is too common or too easy to guess. Try a few unrelated words together.',
+});
+
+/**
+ * Note when someone was last active and where (Team → People "Last active"), at most
+ * once every 5 minutes per session and app, remembered in the session so there is no
+ * extra read. Never throws: a missed stamp is not worth a failed page.
+ * @param {import('express').Request} req
+ * @param {{id: number}} user
+ */
+export async function touchLastSeen(req, user) {
+  const app = lastSeenAppFor(req.originalUrl?.split('?')[0] ?? req.path);
+  if (!app || !req.session || !user?.id) return;
+  const seen = req.session.seen;
+  if (seen?.app === app && Date.now() - seen.at < SEEN_EVERY_MS) return;
+  req.session.seen = { app, at: Date.now() };
+  try {
+    await db('users').where({ id: user.id }).update({ last_seen_at: db.fn.now(), last_seen_app: app });
+  } catch (err) {
+    req.log?.warn?.({ err: { code: err?.code, message: err?.message } }, 'last active not recorded');
+  }
+}
+
+/**
+ * Change a name and phone (anyone, for themselves: Settings → Your account), or also an
+ * email (an admin, for someone else: Team → Edit details). Audits user.update with the
+ * changed column names, and the name and email before and after when they change; never
+ * the phone number itself (personal data the log doesn't need).
+ * @param {number} userId
+ * @param {{displayName?: string, email?: string, phone?: string|null}} patch
+ * @param {import('express').Request|null} req
+ * @param {{byAdmin?: boolean, reason?: string}} [opts]
+ * @returns {Promise<{changed: boolean}>}
+ */
+export async function updateUserDetails(userId, patch, req, { byAdmin = false, reason } = {}) {
+  const shape = { displayName: displayNameSchema.optional(), phone: phoneSchema.optional() };
+  if (byAdmin) shape.email = z.string({ error: 'Enter their email address.' }).trim().toLowerCase().min(1, 'Enter their email address.').max(254, 'That email address is too long.').pipe(z.email('Enter a full email address, like name@example.org.')).optional();
+  const data = z.object(shape).parse(patch ?? {});
+  return db.transaction(async (trx) => {
+    const before = await trx('users').where({ id: userId }).forUpdate().first('id', 'email', 'display_name', 'phone', 'status');
+    if (!before) throw new HttpError(404, 'not_found', 'That person was not found.');
+    const cols = {};
+    if (data.displayName !== undefined && data.displayName !== (before.display_name ?? '')) cols.display_name = data.displayName;
+    if (data.phone !== undefined && (data.phone ?? null) !== (before.phone ?? null)) cols.phone = data.phone;
+    if (data.email !== undefined && normalizeEmail(data.email) !== normalizeEmail(before.email)) {
+      if (before.status === 'invited') throw new HttpError(409, 'invited_email', 'They haven’t accepted the invite yet. Withdraw it and invite the right address instead.', { field: 'email' });
+      const taken = await trx('users').where('email', normalizeEmail(data.email)).whereNot('id', userId).first('id');
+      if (taken) throw new HttpError(409, 'email_taken', 'Someone else already signs in with that email address.', { field: 'email' });
+      cols.email = normalizeEmail(data.email);
+    }
+    if (!Object.keys(cols).length) return { changed: false };
+    await trx('users').where({ id: userId }).update(cols);
+    const b = {};
+    const a = {};
+    if (cols.display_name !== undefined) [b.displayName, a.displayName] = [before.display_name, cols.display_name];
+    if (cols.email !== undefined) [b.email, a.email] = [before.email, cols.email];
+    await audit(req, { action: 'user.update', entityType: 'user', entityId: userId, reason: reason ?? null, before: Object.keys(b).length ? b : null, after: { changed: Object.keys(cols), ...a } }, trx);
+    // Invites are found by address: a sign-up link still open for the old address would,
+    // once used, make a second account there with this person's roles (acceptInvite
+    // creates the account when no one signs in with that address any more). It stops
+    // working now, in the same transaction; send a new invite to the new address.
+    if (cols.email !== undefined) {
+      await endOpenInvites(trx, req, { id: userId, email: before.email }, { reason: 'Their email address was changed' });
+    }
+    return { changed: true };
+  });
+}
+
+/**
+ * Change your own password (Settings → Your account). The current password is checked
+ * like a sign-in (it counts toward the lockout), the new one must pass the same rules
+ * as at sign-up, and every other session of the person ends (this one stays).
+ * Errors: 423 locked, 400 password_wrong (field current), 422 password_* (field password).
+ * @param {number} userId
+ * @param {{current: string, next: string}} input
+ * @param {import('express').Request} req
+ * @returns {Promise<{sessionsEnded: number}>}
+ */
+export async function changePassword(userId, { current, next }, req) {
+  const row = await db('users').where({ id: userId, status: 'active' }).first('id', 'email', 'password_hash');
+  if (!row?.password_hash) throw new HttpError(404, 'not_found', 'That account was not found.');
+  const attempt = await startAttempt(userId);
+  if (!attempt.allowed) {
+    await burnPasswordCheck(current);
+    await refusedAttempt(userId, req);
+    throw new HttpError(423, 'locked', `Too many wrong tries. Wait ${LOCK_MINUTES} minutes, then try again.`, { field: 'current' });
+  }
+  if (!(await bcrypt.compare(String(current ?? ''), row.password_hash))) {
+    const { locked } = await failAttempt(userId, req, 'wrong current password (change password)', attempt);
+    if (locked) throw new HttpError(423, 'locked', `Too many wrong tries. Wait ${LOCK_MINUTES} minutes, then try again.`, { field: 'current' });
+    throw new HttpError(400, 'password_wrong', 'That isn’t your current password.', { field: 'current' });
+  }
+  await refundAttempt(userId);
+  const problem = passwordProblem(next, { email: row.email });
+  if (problem) throw new HttpError(422, `password_${problem}`, PASSWORD_PROBLEM_WORDS[problem], { field: 'password' });
+  if (await bcrypt.compare(String(next), row.password_hash)) {
+    throw new HttpError(422, 'password_same', 'Choose a password different from your current one.', { field: 'password' });
+  }
+  const hash = await hashPassword(next);
+  return db.transaction(async (trx) => {
+    await trx('users').where({ id: userId }).update({ password_hash: hash });
+    const sessionsEnded = await deleteSessions(trx, userId, { exceptSid: req?.sessionID });
+    await audit(req, { action: 'user.password_change', entityType: 'user', entityId: userId, actorUserId: userId, after: { sessionsEnded } }, trx);
+    return { sessionsEnded };
+  });
+}
+
+/**
+ * Move the sign-in code app to a new phone (Settings → Your account): the new secret
+ * replaces the old one once a code from the new phone proves it. Recovery codes stay.
+ * Put requireRecentMfa in front of the route.
+ * @returns {Promise<{ok: boolean}>}
+ */
+export async function moveMfaApp(userId, secretEnc, code, req) {
+  const secret = decryptSecret(secretEnc, userId);
+  const step = totpStep(secret, code);
+  if (step === null) return { ok: false };
+  await db.transaction(async (trx) => {
+    const row = await trx('users').where({ id: userId, mfa_enabled: true }).forUpdate().first('id');
+    if (!row) throw new HttpError(409, 'mfa_not_enabled', 'Set up your sign-in code app first: you will be asked the next time you sign in.');
+    await trx('users').where({ id: userId }).update({ mfa_secret_enc: secretEnc, mfa_last_step: step });
+    await audit(req, { action: 'mfa.change_app', entityType: 'user', entityId: userId, actorUserId: userId, after: { mfaEnabled: true } }, trx);
+  });
+  return { ok: true };
 }

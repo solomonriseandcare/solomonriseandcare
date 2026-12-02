@@ -32,23 +32,66 @@ function requireNoteWhen(form, choice, noteName) {
 for (const form of document.querySelectorAll('[data-decision-form]')) requireNoteWhen(form, 'decline', 'note');
 for (const form of document.querySelectorAll('[data-report-form]')) requireNoteWhen(form, 'changes', 'comment');
 
-const review = document.querySelector('[data-review-form]');
-if (review) {
-  const scores = [...review.querySelectorAll('input[name^="score_"]')];
-  const submit = review.querySelector('button[value="submit"]');
-  const status = document.createElement('p');
-  status.className = 'field__help';
-  status.setAttribute('aria-live', 'polite');
-  submit?.closest('.button-row')?.after(status);
-  const sync = () => {
-    const left = scores.filter((s) => s.value.trim() === '').length;
-    const recommended = review.querySelector('input[name="recommendation"]:checked');
-    const parts = [];
-    if (left) parts.push(`${left} ${left === 1 ? 'criterion is' : 'criteria are'} not scored yet`);
-    if (!recommended) parts.push('no recommendation is chosen');
-    status.textContent = parts.length ? `Before you submit: ${parts.join(' and ')}. You can save a draft meanwhile.` : 'Everything is scored. Submit when you are ready.';
-  };
-  review.addEventListener('input', sync);
-  review.addEventListener('change', sync);
-  sync();
+// The Applications panel decides with two buttons (Fund / Decline) instead of radios:
+// Decline needs the note, so say so before the form is sent. Delegated, so it works for
+// a panel split-panel.js swaps in later. Captured on window, so it runs before the
+// shell's "are you sure?" (captured on document): an empty note is said first, and no
+// question is asked about a decision that cannot be sent.
+window.addEventListener(
+  'submit',
+  (event) => {
+    const form = event.target.closest?.('form[data-decision-form]');
+    if (!form || event.submitter?.value !== 'decline') return;
+    const note = form.querySelector('[name="note"]');
+    if (!note || note.value.trim() !== '') return;
+    event.preventDefault();
+    event.stopPropagation();
+    showNoteError(form, note);
+  },
+  true,
+);
+
+function showNoteError(form, note) {
+  let error = form.querySelector('[data-note-error]');
+  if (!error) {
+    error = document.createElement('p');
+    error.className = 'field__error';
+    error.id = `${note.id || 'decision-note'}-error`;
+    error.dataset.noteError = '';
+    error.textContent = 'Write a short note for the team explaining the decision. They read it on their private page.';
+    note.after(error);
+  }
+  note.setAttribute('aria-invalid', 'true');
+  if (!(note.getAttribute('aria-describedby') ?? '').split(' ').includes(error.id)) {
+    note.setAttribute('aria-describedby', [note.getAttribute('aria-describedby'), error.id].filter(Boolean).join(' '));
+  }
+  note.focus();
 }
+
+/** The unscored-criteria line next to Submit, for every review form under `root`. */
+function wireReviews(root) {
+  for (const review of root.querySelectorAll('[data-review-form]')) {
+    if (review.dataset.wired) continue;
+    review.dataset.wired = '1';
+    const scores = [...review.querySelectorAll('input[name^="score_"]')];
+    const submit = review.querySelector('button[value="submit"]');
+    const status = document.createElement('p');
+    status.className = 'field__help';
+    status.setAttribute('aria-live', 'polite');
+    submit?.closest('.button-row')?.after(status);
+    const sync = () => {
+      const left = scores.filter((s) => s.value.trim() === '').length;
+      const recommended = review.querySelector('input[name="recommendation"]:checked');
+      const parts = [];
+      if (left) parts.push(`${left} ${left === 1 ? 'criterion is' : 'criteria are'} not scored yet`);
+      if (!recommended) parts.push('no recommendation is chosen');
+      status.textContent = parts.length ? `Before you submit: ${parts.join(' and ')}. You can save a draft meanwhile.` : 'Everything is scored. Submit when you are ready.';
+    };
+    review.addEventListener('input', sync);
+    review.addEventListener('change', sync);
+    sync();
+  }
+}
+
+wireReviews(document);
+document.addEventListener('admin:panel-loaded', (event) => wireReviews(event.target instanceof Element ? event.target : document));

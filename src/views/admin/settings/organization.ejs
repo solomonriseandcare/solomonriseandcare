@@ -1,0 +1,27 @@
+<%#
+  Settings → Organization (brief §2.11, prototype #st-org; admins only): the team inbox
+  (settings.notification_email, audited as settings.update), and where the things that
+  used to be here live now. Every other setting is fixed (Solomon Islands time,
+  Monday to Friday, example data off, no approval step, field app values); an admin can
+  change one only in Data → Tables → Settings.
+  Locals: tabs, value, error.
+%>
+<%- include('_header', { tabs }) %>
+
+<section class="card set-card" aria-labelledby="set-org-title">
+  <h2 id="set-org-title" class="card__title">Organization</h2>
+  <p class="muted">Admins only.</p>
+  <form method="post" action="/admin/settings/organization" novalidate>
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <div class="field">
+      <label class="field__label" for="set-inbox">Team inbox</label>
+      <input class="control" id="set-inbox" name="notification_email" type="email" autocomplete="off" maxlength="254" value="<%= value %>" aria-describedby="set-inbox-help<%= error ? ' set-inbox-error' : '' %>"<% if (error) { %> aria-invalid="true"<% } %>>
+      <p class="field__help" id="set-inbox-help">Team alerts go here: new inquiries, field app help messages and university applications. Each person also chooses their own in Notifications. Leave it empty for no team inbox.</p>
+      <% if (error) { %><p class="field__error" id="set-inbox-error"><%= error %></p><% } %>
+    </div>
+    <p class="button-row"><button type="submit" class="button button--primary">Save</button></p>
+  </form>
+  <p class="field__help">The team’s email signature is in <a href="/admin/crm">Inquiries</a> → Automatic emails.</p>
+  <p class="field__help">The Give online button’s link is on the Donate page, in <a href="/admin/website">Website</a>.</p>
+  <p class="field__help">Times in the admin are Solomon Islands time.</p>
+</section>

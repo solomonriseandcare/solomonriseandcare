@@ -1,0 +1,60 @@
+// Settings → Notifications and Display, in the browser (brief §2.11). Enhancement only:
+// both forms save with their Save button without this file.
+// - Notifications: each switch saves as it changes ({kind, on} as JSON to the form's
+//   own address) and the status line says "Saved"; a failure puts the switch back.
+// - Display: the choice shows at once on this page (the same attributes the layout
+//   writes on <html>: data-text-size, class hc / reduce-motion), then saves; a failure
+//   puts it back.
+// The Save buttons are .js-hidden: with this file running, saving is automatic.
+
+import { adminFetch, toast } from './shell.js';
+
+const root = document.documentElement;
+
+function applyDisplay({ textSize, highContrast, reduceMotion }) {
+  if (textSize) root.dataset.textSize = textSize;
+  if (highContrast !== undefined) root.classList.toggle('hc', highContrast);
+  if (reduceMotion !== undefined) root.classList.toggle('reduce-motion', reduceMotion);
+}
+
+function displayOf(form) {
+  return {
+    textSize: form.querySelector('input[name="textSize"]:checked')?.value,
+    highContrast: form.querySelector('input[name="highContrast"]')?.checked ?? false,
+    reduceMotion: form.querySelector('input[name="reduceMotion"]')?.checked ?? false,
+  };
+}
+
+const notify = document.querySelector('form[data-prefs-form="notifications"]');
+notify?.addEventListener('change', async (event) => {
+  const input = event.target.closest('input[type="checkbox"][data-kind]');
+  if (!input) return;
+  const on = input.checked;
+  try {
+    await adminFetch(notify.action, { method: 'POST', body: { kind: input.dataset.kind, on } });
+    toast('Saved');
+  } catch (err) {
+    input.checked = !on;
+    toast(err.message || 'That didn’t save. Try again.', { type: 'error' });
+  }
+});
+
+const display = document.querySelector('form[data-prefs-form="display"]');
+if (display) {
+  let saved = displayOf(display);
+  display.addEventListener('change', async () => {
+    const next = displayOf(display);
+    applyDisplay(next);
+    try {
+      await adminFetch(display.action, { method: 'POST', body: next });
+      saved = next;
+      toast('Saved');
+    } catch (err) {
+      applyDisplay(saved);
+      for (const r of display.querySelectorAll('input[name="textSize"]')) r.checked = r.value === saved.textSize;
+      display.querySelector('input[name="highContrast"]').checked = saved.highContrast;
+      display.querySelector('input[name="reduceMotion"]').checked = saved.reduceMotion;
+      toast(err.message || 'That didn’t save. Try again.', { type: 'error' });
+    }
+  });
+}

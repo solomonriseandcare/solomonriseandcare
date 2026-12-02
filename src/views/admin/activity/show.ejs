@@ -1,19 +1,23 @@
 <%#
   Admin → Activity history → one entry (§9.12): when (staff time zone), who, what
   happened, the item (linked to the screen where it is worked on), the reason, the
-  request reference, and a Before / After table in plain words. The stored JSON and
-  the hashed network address are never shown (§2.9, §15). Read-only: no buttons.
+  request reference, what happened (_detail.ejs: website before/after with Undo, the
+  reply, the entry, the invite), and a Before / After table in plain words. The stored
+  JSON and the hashed network address are never shown (§2.9, §15).
   Rendered by src/routes/admin/activity.js. Locals: entry (services/activity.js
-  getActivityEntry).
+  getActivityEntry), canUndo.
 %><%
   const e = entry;
   const item = e.item;
 %>
-<p><a href="/admin/activity">← Activity history</a></p>
-<header class="page-header">
-  <h1 class="page-header__title"><%= e.what %></h1>
-  <p class="page-header__lede">Activity entry <%= e.id %>. Entries can’t be changed or deleted.</p>
-</header>
+<%- include('../_header', { title: e.what, lede: `Activity entry ${e.id}. Entries can’t be changed or deleted.`, back: { href: e.scope === 'all' ? '/admin/activity' : '/admin/activity?group=website', label: 'Activity history' }, tabs: false, help: 'activity-history' }) %>
+
+<% if (e.detail || e.undo) { %>
+<section class="admin-section" aria-labelledby="entry-what-title">
+  <h2 id="entry-what-title">What happened</h2>
+  <%- include('_detail', { entry: e, canUndo }) %>
+</section>
+<% } %>
 
 <section class="admin-section" aria-labelledby="entry-details-title">
   <h2 id="entry-details-title">Details</h2>
@@ -25,7 +29,7 @@
     <dd>
       <% if (e.actor.href) { %><a href="<%= e.actor.href %>"><%= e.actor.text %></a><% } else { %><%= e.actor.text %><% } %>
       <% if (e.actor.note) { %><span class="field__help">(<%= e.actor.note %>)</span><% } %>
-      <br><a href="<%= e.actor.historyHref %>">Everything recorded for <%= e.actor.userId ? 'this person' : e.actor.text %></a>
+      <% if (e.scope === 'all') { %><br><a href="<%= e.actor.historyHref %>">Everything recorded for <%= e.actor.userId ? 'this person' : e.actor.text %></a><% } %>
     </dd>
 
     <dt>What happened</dt>
@@ -45,9 +49,9 @@
       <% if (!item.known) { %><br><span class="field__help">Stored as <%= item.type %></span><% } %>
       <% if (item.gone) { %><br><span class="field__help">This item no longer exists.</span><% } %>
       <ul class="action-list">
-        <% if (item.href && item.screenLabel) { %><li><a href="<%= item.href %>">Open <%= item.screenLabel %></a></li><% } %>
-        <% if (item.dataHref && !item.gone) { %><li><a href="<%= item.dataHref %>">Open its row on the Data screen</a></li><% } %>
-        <li><a href="<%= item.historyHref %>">Everything recorded for this item</a></li>
+        <% if (item.href && item.screenLabel && e.scope === 'all') { %><li><a href="<%= item.href %>">Open <%= item.screenLabel %></a></li><% } %>
+        <% if (item.dataHref && !item.gone && e.scope === 'all') { %><li><a href="<%= item.dataHref %>">Open its row on the Data screen</a></li><% } %>
+        <% if (e.scope === 'all') { %><li><a href="<%= item.historyHref %>">Everything recorded for this item</a></li><% } %>
       </ul>
       <% } %>
     </dd>

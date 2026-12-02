@@ -16,6 +16,7 @@
 // (§9.1 "every destructive action asks for confirmation").
 
 import { Router } from 'express';
+import { pageHeaderLocals } from '../../admin/page-header-local.js';
 import { ZodError } from 'zod';
 import config from '../../config.js';
 import { requireCan } from '../../middleware/auth.js';
@@ -31,8 +32,11 @@ import {
   RECOMMENDATIONS,
   RECOMMENDATION_LABELS,
   REPORT_DUE_DAYS,
+  STAGES,
+  STAGE_LABELS,
   addCriterion,
   addMilestone,
+  boardBadgeCount,
   boardTotals,
   waitingCounts,
   cancelMilestone,
@@ -58,6 +62,7 @@ import {
   reviewProgressReport,
   saveReview,
   setConflictOfInterest,
+  setProblemStatus,
   setPublished,
   updateCriterion,
   updateMilestone,
@@ -65,6 +70,7 @@ import {
 } from '../../services/board.js';
 
 const router = Router();
+router.use(pageHeaderLocals);
 const canView = requireCan('board.view');
 const canScore = requireCan('board.score');
 const canManage = requireCan('board.manage');
@@ -129,35 +135,108 @@ function emailSentence(email) {
 // ---------------------------------------------------------------------------------
 // The applications list
 
-/** The list address for a filter (and page). */
-function listHref(f, page = 1) {
+/** The list address for a filter (and page), optionally with an application's panel open. */
+function listHref(f, page = 1, { app } = {}) {
   const params = new URLSearchParams();
+  if (f.stage) params.set('stage', f.stage);
   if (f.problem) params.set('problem', String(f.problem));
   if (f.status) params.set('status', f.status);
   if (f.waiting) params.set('waiting', '1');
+  if (f.reports) params.set('reports', '1');
   if (page > 1) params.set('page', String(page));
+  if (app) params.set('app', String(app));
   const qs = params.toString();
   return `/admin/board${qs ? `?${qs}` : ''}`;
+}
+
+/**
+ * Where a form in the Applications panel returns to: the list it was posted from
+ * (only an /admin/board address, never another site), with the panel open again.
+ */
+function returnToOf(req) {
+  const raw = typeof req.body?.returnTo === 'string' ? req.body.returnTo : '';
+  return /^\/admin\/board(\?[^#\s]*)?$/.test(raw) ? raw : null;
+}
+
+/** What the Applications panel shows for one application (brief §2.7). */
+async function panelModel(id, user, fmt) {
+  const app = await getApplication(id, { user });
+  const mine = app.mine;
+  const firstPara = app.proposalParagraphs[0]?.join(' ') ?? '';
+  return {
+    ...app,
+    submittedText: fmt.date(app.submittedAt),
+    decidedText: fmt.date(app.decidedAt),
+    proposalExcerpt: firstPara.length > 400 ? `${firstPara.slice(0, 399).trimEnd()}…` : firstPara,
+    canScoreHere: can(user, 'board.score') && app.undecided && !mine?.conflict && app.criteria.length > 0,
+    canDecideHere: can(user, 'board.manage') && app.undecided && !mine?.conflict,
+    scoreValues: Object.fromEntries(app.criteria.map((c) => [c.id, mine?.scores?.[c.id]?.score ?? ''])),
+  };
+}
+
+const STAGE_TONE = { submitted: 'badge--new', under_review: 'badge--waiting', approved: 'badge--ok', completed: 'badge--ok', declined: 'badge--off', withdrawn: 'badge--off' };
+const MY_REVIEW_TEXT = { none: 'Not started', draft: 'Draft saved', submitted: 'Submitted', conflict: 'Conflict of interest' };
+
+/** The two tabs of University board (brief §2.7), with the Applications count. */
+function boardTabs(current, count) {
+  return [
+    { key: 'applications', label: 'Applications', href: '/admin/board', count, countText: `${count} waiting`, current: current === 'applications' },
+    { key: 'problems', label: 'Open problems', href: '/admin/board/problems', current: current === 'problems' },
+  ];
 }
 
 router.get('/board', canView, async (req, res) => {
   const filters = parseApplicationFilters(req.query);
   // DECISIONS §62: admin Home's "University applications to review" card lives here
-  // now (services/board.js waitingCounts: the same rule as the waiting list and Needs
-  // review, leaving example applications out while example data is hidden).
-  const [list, problems, totals, fmt, waiting] = await Promise.all([listApplications(filters, { user: req.user }), problemChoices(), boardTotals(), formatter(), waitingCounts(req.user)]);
+  // now (services/board.js waitingCounts: the same rule as the waiting list,
+  // leaving example applications out while example data is hidden).
+  const [list, problems, totals, fmt, waiting, badge] = await Promise.all([
+    listApplications(filters, { user: req.user }),
+    problemChoices(),
+    boardTotals(),
+    formatter(),
+    waitingCounts(req.user),
+    boardBadgeCount(req.user),
+  ]);
+  const appId = isId(req.query.app) ? Number(req.query.app) : null;
+  let panel = null;
+  let panelMissing = false;
+  if (appId) {
+    try {
+      panel = await panelModel(appId, req.user, fmt);
+    } catch (err) {
+      if (!(err instanceof HttpError) || err.status !== 404) throw err;
+      panelMissing = true;
+    }
+  }
   const summary = [];
   if (filters.waiting) summary.push(can(req.user, 'board.manage') ? 'waiting for a decision' : 'waiting for your review');
+  if (filters.reports) summary.push('with a progress report waiting for review');
   if (filters.problem) summary.push(`for “${problems.find((p) => p.id === filters.problem)?.title ?? 'a removed problem'}”`);
   if (filters.status) summary.push(`with the status ${APPLICATION_STATUS_LABELS[filters.status]}`);
+  const stageFree = { ...filters, stage: undefined };
   return render(res, 'index', {
     title: 'University board',
+    tabs: boardTabs('applications', badge),
     filters,
     summary,
     anyFilter: summary.length > 0,
+    moreFiltersOpen: Boolean(filters.problem || filters.status || filters.waiting || filters.reports),
+    stages: [
+      { key: '', label: 'All', href: listHref(stageFree), current: !filters.stage },
+      ...STAGES.map((key) => ({ key, label: STAGE_LABELS[key], href: listHref({ ...filters, stage: key }), current: filters.stage === key })),
+    ],
+    stageLabel: filters.stage ? STAGE_LABELS[filters.stage] : null,
     problems,
     statuses: APPLICATION_STATUSES.map((key) => ({ key, label: APPLICATION_STATUS_LABELS[key] })),
-    rows: list.rows.map((r) => ({ ...r, submittedText: fmt.date(r.submittedAt) })),
+    rows: list.rows.map((r) => ({
+      ...r,
+      submittedText: fmt.date(r.submittedAt),
+      tone: STAGE_TONE[r.status] ?? '',
+      myReviewText: r.undecided || r.myReview !== 'none' ? MY_REVIEW_TEXT[r.myReview] : null,
+      panelHref: `${listHref(filters, list.page, { app: r.id })}#application`,
+      selected: panel?.id === r.id,
+    })),
     total: list.total,
     page: list.page,
     pageCount: list.pageCount,
@@ -165,20 +244,69 @@ router.get('/board', canView, async (req, res) => {
     nextHref: list.page < list.pageCount ? listHref(filters, list.page + 1) : null,
     totals,
     waiting,
+    badge,
+    panel,
+    panelMissing,
+    returnTo: listHref(filters, list.page, { app: panel?.id }),
+    recommendations: RECOMMENDATIONS.map((key) => ({ key, label: RECOMMENDATION_LABELS[key] })),
     canManage: can(req.user, 'board.manage'),
+    canScore: can(req.user, 'board.score'),
+    canSeeCrm: can(req.user, 'crm.view'),
+  });
+});
+
+/** The Applications panel alone, for split-panel.js (no layout). */
+router.get('/board/applications/:id/panel', canView, async (req, res, next) => {
+  if (!isId(req.params.id)) return next();
+  const fmt = await formatter();
+  const panel = await panelModel(req.params.id, req.user, fmt);
+  const back = typeof req.query.returnTo === 'string' && /^\/admin\/board(\?[^#\s]*)?$/.test(req.query.returnTo) ? req.query.returnTo : `/admin/board?app=${panel.id}`;
+  res.set('Cache-Control', 'private, no-store');
+  return res.render('admin/board/_application-panel', {
+    panel,
+    returnTo: back,
+    recommendations: RECOMMENDATIONS.map((key) => ({ key, label: RECOMMENDATION_LABELS[key] })),
+    canManage: can(req.user, 'board.manage'),
+    canScore: can(req.user, 'board.score'),
+    canSeeCrm: can(req.user, 'crm.view'),
   });
 });
 
 // ---------------------------------------------------------------------------------
 // Open problems and their rubrics
 
+/** Which status buttons a problem's row offers (brief §2.7 "draft, publish, close"). */
+const PROBLEM_MOVES = {
+  draft: [{ status: 'open', label: 'Publish', confirm: 'Publish this problem? It shows on Get involved → Universities until its closing day.' }],
+  open: [{ status: 'closed', label: 'Close', confirm: 'Close this problem? Teams can no longer apply to it.' }],
+  closed: [
+    { status: 'open', label: 'Reopen', confirm: 'Reopen this problem for applications?' },
+    { status: 'archived', label: 'Archive', confirm: 'Archive this problem? It leaves the website and moves to the end of this list.' },
+  ],
+  archived: [{ status: 'draft', label: 'Back to draft', confirm: 'Move this problem back to draft?' }],
+};
+
 router.get('/board/problems', canView, async (req, res) => {
-  const [problems, fmt] = await Promise.all([listProblems(), formatter()]);
+  const [problems, fmt, badge] = await Promise.all([listProblems(), formatter(), boardBadgeCount(req.user)]);
+  const manage = can(req.user, 'board.manage');
   return render(res, 'problems', {
     title: 'University board: open problems',
-    problems: problems.map((p) => ({ ...p, closesText: fmt.day(p.closesOn) })),
-    canManage: can(req.user, 'board.manage'),
+    tabs: boardTabs('problems', badge),
+    problems: problems.map((p) => ({ ...p, closesText: fmt.day(p.closesOn), moves: manage ? (PROBLEM_MOVES[p.status] ?? []) : [] })),
+    canManage: manage,
   });
+});
+
+router.post('/board/problems/:id/status', canManage, async (req, res, next) => {
+  if (!isId(req.params.id)) return next();
+  try {
+    const out = await setProblemStatus(req.params.id, req.body?.status, { req });
+    flash(req, out.changed ? 'success' : 'info', out.changed ? `Problem is now ${PROBLEM_STATUS_LABELS[req.body.status].toLowerCase()}.` : 'Nothing changed.');
+  } catch (err) {
+    if (!(err instanceof HttpError) || err.status >= 500 || err.status === 404) throw err;
+    flash(req, 'error', err.message);
+  }
+  return res.redirect(303, '/admin/board/problems');
 });
 
 async function renderProblemForm(req, res, { problem = null, values, errors = {}, criterionProblem = null }, status = 200) {
@@ -390,6 +518,9 @@ function applicationAction(form, action, { anchor } = {}) {
     try {
       const message = await action(req);
       if (message) flash(req, 'success', message);
+      // A form from the Applications panel goes back to the list it came from.
+      const back = returnToOf(req);
+      if (back) return res.redirect(303, `${back}#application`);
       const hash = typeof anchor === 'function' ? anchor(req) : anchor;
       return res.redirect(303, `/admin/board/applications/${req.params.id}${hash ? `#${hash}` : ''}`);
     } catch (err) {
