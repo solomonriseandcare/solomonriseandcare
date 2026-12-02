@@ -4229,7 +4229,8 @@ above every `1.0.0-*` build, so phones replace their cached shell.
   screen readers; the full entry shows them on screen), the numbers, the note
   and photo thumbnails; tapping it opens the entry in full. **Add entry** is fixed at the
   bottom.
-- **Add entry** offers three big choices:
+- **Add entry** offers three big choices, shown in the brief's order (§1.4): Photos,
+  Entry, Story:
   - **Entry:** a date (today, changeable to an earlier day, never a future one), one
     number box with − and + for each indicator the admin chose for the project (§70),
     required ones marked and checked on the phone (offline) and again on the server

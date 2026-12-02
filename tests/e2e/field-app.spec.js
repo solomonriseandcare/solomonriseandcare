@@ -5,6 +5,7 @@
 //     and Fix; the entry in full;
 //   - Fix: the Entry form filled in with the reason on top; sending it replaces the entry
 //     (version 2, waiting again) and the "!" goes;
+//   - Add entry offers Photos, Entry and Story, in that order (brief §1.4);
 //   - Entry: required numbers are checked on the phone with no signal; Photos and Story
 //     send what they ask for and nothing else;
 //   - Settings: Pijin switches every word (and the <html lang>), shows the draft note,
@@ -164,6 +165,16 @@ test('the field app: projects, Fix, required numbers offline, Photos, Story, Pij
       .poll(async () => query('select id, deleted_at is null as live from media where report_id = $1 order by created_at', [storyId]), { timeout: 60_000, message: 'the old photo is taken off (kept for the record), the new one is on' })
       .toEqual([{ id: old.id, live: false }, { id: expect.any(String), live: true }]);
     await expect.poll(() => outboxCounts(page), { timeout: 60_000 }).toEqual({ reports: 0, photos: 0, consents: 0, help: 0 });
+  });
+
+  await test.step('Add entry offers Photos, Entry and Story, in that order (brief §1.4)', async () => {
+    await openProject(page, projectId);
+    await page.getByTestId('add-entry').click();
+    const sheet = page.getByTestId('add-sheet');
+    await expect(sheet).toBeVisible();
+    await expect(sheet.locator('.choice')).toHaveText(['Photos', 'Entry', 'Story']);
+    await sheet.getByTestId('add-close').click();
+    await expect(sheet).toBeHidden();
   });
 
   await test.step('Entry: required numbers are checked on the phone, offline', async () => {

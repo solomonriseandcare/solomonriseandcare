@@ -1101,7 +1101,7 @@ entries there was sent back).
 rows (`data-entry-id`, `data-status` = `waiting` | `sentBack` | `approved` | `notUsed` |
 `onPhone` | `error`) with `entry-status`, `entry-number`, `entry-why` (the reviewer's
 reason), `fix` and `entry-open`. `add-entry` (the + button) opens the `add-sheet` dialog:
-`choose-entry`, `choose-photos`, `choose-story`, `add-close`. Full-screen map:
+`choose-photos`, `choose-entry`, `choose-story` (in that order), `add-close`. Full-screen map:
 `map-screen-map`, `map-address`, `map-coords`, `map-copy`, `map-directions`, or
 `map-not-set` when the project has no exact spot.
 

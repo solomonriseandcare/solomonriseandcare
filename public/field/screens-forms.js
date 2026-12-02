@@ -62,7 +62,8 @@ export function openAddSheet(projectId) {
   fill(
     d,
     h('h2', { id: 'add-title', class: 'sr-only', text: t('add.title') }),
-    h('div', { class: 'choices' }, choice('photos', 'camera', 'choose-photos'), choice('story', 'heart', 'choose-story'), choice('entry', 'entry', 'choose-entry')),
+    // Photos, Entry, Story, in that order (brief §1.4).
+    h('div', { class: 'choices' }, choice('photos', 'camera', 'choose-photos'), choice('entry', 'entry', 'choose-entry'), choice('story', 'heart', 'choose-story')),
     h('button', { type: 'button', class: 'sheet__close', data: { testid: 'add-close' }, on: { click: () => d.close() } }, t('nav.close')),
   );
   openSheet(d);
