@@ -183,7 +183,8 @@ export function mountSatMap(container, opts = {}) {
   const view = () => ({ z, cx, cy, width: W, height: H });
 
   function placePin() {
-    pinEl.hidden = !pin || state !== 'tiles';
+    // An SVG element has no `hidden` property: the attribute itself (satmap.css hides it).
+    pinEl.toggleAttribute('hidden', !pin || state !== 'tiles');
     if (!pin) return;
     const p = toScreen(view(), pin.lat, pin.lon);
     pinEl.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px)`;
@@ -263,8 +264,9 @@ export function mountSatMap(container, opts = {}) {
     zoomBox.hidden = !onTiles;
     zoomInBtn.disabled = z >= maxZoom;
     zoomOutBtn.disabled = z <= minZoom;
-    // No note for Data Saver: the caller shows the coordinates under the map then.
-    note.hidden = onTiles || reason === 'saveData';
+    // No note for Data Saver, nor for "no provider" unless the caller gave words for it:
+    // the caller shows the coordinates under the map then.
+    note.hidden = onTiles || reason === 'saveData' || (reason === 'none' && !labels.noTiles);
     noteText.textContent = reason === 'none' && labels.noTiles ? `${labels.noTiles} ` : reason === 'none' ? '' : `${labels.offline} `;
   }
 

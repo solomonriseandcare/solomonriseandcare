@@ -8,6 +8,8 @@
   background: var(--deep, #041e26); border-radius: var(--r, 18px) var(--r, 18px) 0 0;
   touch-action: manipulation; color: inherit; text-decoration: none;
 }
+/* Without the credit bar under it (fallback map), the view rounds all four corners. */
+.satmap[data-satmap-state="fallback"] .satmap__view { border-radius: var(--r, 18px); }
 .satmap--mini .satmap__view { height: 160px; }
 .satmap--full .satmap__view { height: max(320px, calc(100dvh - 300px)); }
 .satmap--picker .satmap__view { height: 320px; cursor: crosshair; }
