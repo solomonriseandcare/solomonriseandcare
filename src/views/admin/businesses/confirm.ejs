@@ -1,16 +1,13 @@
 <%#
-  The confirmation page for a project section's "Take off the website" and "Cancel the
-  approval request" (the business profile, and stories through stories.js, which shares
-  this folder's section helpers). It asks the question the pop-up used to ask, as its
-  own page, so it is asked even without JavaScript (CONVENTIONS "Admin shell"; Team
-  does the same). The form carries no data-confirm: this page already is the question.
-  "Cancel" leaves, as on Team's pages and in the pop-up; that is why the request's own
-  button reads "Yes, cancel the request" (docs/DECISIONS.md).
-  Locals: project, tabs, activeTab, heading, lines[], action, button, cancelHref.
+  The confirmation page for a business profile's "Take off the website". It asks the
+  question the pop-up used to ask, as its own page, so it is asked even without
+  JavaScript (CONVENTIONS "Admin shell"; Team does the same). The form carries no
+  data-confirm: this page already is the question. The header is the shared page
+  header (title = the question), with a back link to the business profile.
+  Locals: project, title, lines[], action, button, cancelHref.
 %>
-<%- include('../projects/_tabs', { project, tabs, activeTab }) %>
-<section class="admin-section confirm-page" aria-labelledby="confirm-heading">
-  <h2 id="confirm-heading"><%= heading %></h2>
+<%- include('../projects/_head', { head: { title, back: { href: cancelHref, label: 'Business profile' } } }) %>
+<section class="admin-section confirm-page" aria-label="<%= title %>">
   <% for (const line of lines) { %>
   <p><%= line %></p>
   <% } %>

@@ -20,7 +20,7 @@
 import { z } from 'zod';
 import db from '../db.js';
 import { audit } from './audit.js';
-import { auditRequest, saveDraft, publish, listVersions, restore, getLive, getDraft, hasPendingDraft } from './versions.js';
+import { auditRequest, saveDraft, publish, listVersions, getLive, getDraft, hasPendingDraft } from './versions.js';
 import { HttpError } from '../middleware/errors.js';
 import { can } from '../middleware/roles.js';
 import { generateForProject, isoDate, lockProject, projectSchedule, rescheduleProject, SCHEDULE_CHOICES, setProjectSchedule } from './checkins.js';
@@ -31,6 +31,7 @@ import { goalProgressFor } from './progress.js';
 import { mapTilesForClient } from './location.js';
 import { createTag, defaultTagIds, listTags, setProjectTags, tagIdsSchema } from './projectTags.js';
 import { createIndicator } from './metrics.js';
+import { dayInZone, staffTimeZoneSetting } from './consent.js';
 
 export const PROJECT_STATUSES = Object.freeze(['planned', 'active', 'completed', 'paused']);
 
@@ -305,27 +306,6 @@ function withNames(row) {
   };
 }
 
-/**
- * Projects for the list (§9.6 filters: type, focus, province, status and published).
- * @param {z.infer<typeof listFilterSchema>} [filters]
- */
-export async function listProjects(filters = {}) {
-  const f = listFilterSchema.parse(filters);
-  const rows = await baseQuery(db)
-    .modify((qb) => {
-      if (f.projectTypeId) qb.where('p.project_type_id', f.projectTypeId);
-      if (f.focusAreaId) qb.where('p.focus_area_id', f.focusAreaId);
-      if (f.provinceId) qb.where('p.province_id', f.provinceId);
-      if (f.status) qb.where('p.status', f.status);
-      if (f.published) qb.where('p.is_published', f.published === 'yes');
-      if (f.q) qb.where((w) => w.whereILike('p.name', `%${f.q.replace(/[\\%_]/g, '\\$&')}%`).orWhereILike('p.area_label', `%${f.q.replace(/[\\%_]/g, '\\$&')}%`));
-    })
-    .orderBy([{ column: 'p.name' }, { column: 'p.id' }])
-    .limit(500)
-    .select(LIST_COLUMNS);
-  return rows.map(withNames);
-}
-
 /** One project with its names, progress and business profile, or a 404. */
 export async function getProject(projectId, { trx } = {}) {
   const id = parseProjectId(projectId);
@@ -548,17 +528,6 @@ export async function fieldTeamCandidates() {
   return [...staff, ...invited.filter((i) => !seen.has(i.id))];
 }
 
-/** The project's field team. */
-export async function listAssignments(projectId) {
-  const id = parseProjectId(projectId);
-  const rows = await db('project_assignments as a')
-    .join('users as u', 'u.id', 'a.user_id')
-    .where('a.project_id', id)
-    .orderByRaw('lower(coalesce(u.display_name, u.email::text))')
-    .select('u.id', 'u.email', 'u.display_name', 'u.status', 'a.created_at');
-  return rows.map((r) => ({ id: r.id, email: r.email, name: r.display_name ?? r.email, status: r.status, addedAt: r.created_at }));
-}
-
 /** Add someone to a project's field team. Idempotent; audited when it changes something. */
 export async function assignFieldStaff(projectId, userId, opts = {}) {
   const id = parseProjectId(projectId);
@@ -608,7 +577,13 @@ export async function coverImageOptions() {
     .orderBy('m.created_at', 'desc')
     .limit(200)
     .select('m.id', 'm.alt_text', 'm.caption', 'm.kind', 'm.created_at');
-  return rows.map((r) => ({ id: r.id, label: r.alt_text || r.caption || `${r.kind === 'field_photo' ? 'Field photo' : 'Website image'} added ${r.created_at.toISOString().slice(0, 10)}` }));
+  // The day it was added, in the staff time zone (FP-2: toISOString gave the UTC day,
+  // the day before for a photo added before 11:00 Honiara time).
+  const timeZone = await staffTimeZoneSetting();
+  return rows.map((r) => ({
+    id: r.id,
+    label: r.alt_text || r.caption || `${r.kind === 'field_photo' ? 'Field photo' : 'Website image'} added ${dayInZone(r.created_at, timeZone)}`,
+  }));
 }
 
 /** The text the editor works on: the pending draft, else the live version. */
@@ -639,17 +614,6 @@ export async function publishProjectText(projectId, opts = {}) {
   return { published: out.changed, sentForApproval: false, changed: out.changed };
 }
 
-/** Copy an earlier version into a new draft ("Restore", §8.5). */
-export async function restoreProjectText(projectId, versionId, opts = {}) {
-  const id = parseProjectId(projectId);
-  const vid = idSchema.safeParse(versionId);
-  // The version must belong to this project, so a form for one project can never
-  // restore another project's text into it.
-  const owned = vid.success ? await db('project_versions').where({ id: vid.data, project_id: id }).first('id') : null;
-  if (!owned) throw new HttpError(404, 'not_found', 'That version no longer exists.');
-  return restore('project', vid.data, { req: opts.req, user: actor(opts) });
-}
-
 // =================================================================================
 // The project page (brief 2.3): All projects, + New project and one project's page
 // with its sections, saved by ONE Save = one POST = one transaction (overnight
@@ -667,7 +631,6 @@ export async function restoreProjectText(projectId, versionId, opts = {}) {
 // =================================================================================
 
 export const PROGRESS_MODES = Object.freeze(['goal', 'ongoing']);
-export const EXACT_DECIMALS = 6;
 export const ADDRESS_MAX = 300;
 const NEW_TAGS_MAX = 10;
 const NEW_INDICATORS_MAX = 10;
@@ -1032,7 +995,9 @@ export async function projectCoverChoices(projectId, { currentId = null, trx } =
 const WAITING_ENTRIES_SQL = `(fr.status = 'pending_review' and fr.entry_type <> 'story')
   or (fr.status = 'approved' and exists (select 1 from media m where m.report_id = fr.id and m.kind = 'field_photo' and m.deleted_at is null and m.review_status = 'pending'))`;
 const WAITING_STORIES_SQL = `fr.entry_type = 'story' and fr.status = 'pending_review' and not exists (select 1 from stories s where s.report_id = fr.id)`;
-const EXAMPLE_VISIBLE_SQL = '(srca_show_example_data() or not (fr.is_example or p.is_example))';
+// The entry's own example flag, exactly as the sidebar badge and To review read it
+// (badges.js: every list showing the same number shares the predicate; LC-2).
+const EXAMPLE_VISIBLE_SQL = '(srca_show_example_data() or not fr.is_example)';
 
 /**
  * What waits for review per project: entries (the To review predicate, MASTER_PLAN
@@ -1048,7 +1013,6 @@ export async function waitingByProject(projectIds = null, { trx } = {}) {
             count(*) filter (where fr.status = 'approved' and fr.entry_type <> 'story')::int as approved,
             count(*) filter (where fr.status = 'needs_changes')::int as sent_back
        from field_reports fr
-       join projects p on p.id = fr.project_id
       where ${EXAMPLE_VISIBLE_SQL}
         ${projectIds ? 'and fr.project_id = any(?::bigint[])' : ''}
       group by fr.project_id`,

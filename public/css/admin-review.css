@@ -10,21 +10,12 @@
 :where(.rev-card, .rev-photo, .rev-dialog, .rev-confirm-form, .rev-consent-page, .rev-sec, .rev-consent) [hidden],
 .rev-consent[hidden], .rev-sendback[hidden], [data-nojs-only][hidden] { display: none !important; }
 
-.rev-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem 1rem; margin: 0 0 1rem; }
-.rev-filters__status { display: flex; flex-wrap: wrap; gap: 0.5rem; border: 0; margin: 0; padding: 0; }
+.rev-filters,
+.rev-filters__form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem 1rem; margin: 0 0 1rem; }
+.rev-filters__form { margin: 0; }
 .rev-filters__project { display: grid; gap: 0.25rem; min-width: 14rem; }
 .rev-filters__label { font-weight: 700; }
-/* A radio drawn as a chip: the input lies invisibly inside its label, so the label's
-   :focus-within ring shows keyboard focus (the contrast test's model). */
-.rev-chip { position: relative; display: inline-flex; border-radius: 999px; }
-.rev-chip:focus-within { outline: 3px solid var(--deep, #041e26); outline-offset: 2px; }
-.rev-chip__input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.rev-chip__label {
-  display: inline-flex; align-items: center; min-height: max(44px, 2.75rem); padding: 0 1rem;
-  border: 1px solid var(--line, #d3e0dd); border-radius: 999px; background: var(--white, #fff);
-  color: var(--ink, #0b2f38); font-weight: 700; cursor: pointer;
-}
-.rev-chip__input:checked + .rev-chip__label { background: var(--deep, #041e26); border-color: var(--deep, #041e26); color: #fff; }
+/* To review's status chips are admin.css .chip links (aria-current), FA-6. */
 .rev-count { margin: 0 0 0.5rem; color: var(--muted, #557079); }
 .rev-empty { padding: 1.5rem; border: 1px dashed var(--line, #d3e0dd); border-radius: var(--r, 14px); background: var(--white, #fff); }
 .rev-list { display: grid; gap: 0.75rem; }
@@ -37,7 +28,9 @@
 .rev-card__head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
 .rev-card__avatar {
   display: inline-grid; place-items: center; width: 2.5rem; height: 2.5rem; flex: none;
-  border-radius: 50%; background: var(--deep, #041e26); color: #fff; font-weight: 800; font-size: 0.875rem;
+  border-radius: 50%; background: var(--deep, #041e26); color: #fff; font-weight: 800;
+  /* decorative initials (aria-hidden): exception to the 1rem floor */
+  font-size: 0.875rem;
 }
 .rev-card__who { flex: 1 1 12rem; min-width: 0; }
 .rev-card__title { margin: 0; font-size: 1.0625rem; }
@@ -58,20 +51,23 @@
 .rev-photo__img { display: block; width: 100%; height: 8rem; object-fit: cover; background: var(--sand, #efe6d3); }
 .rev-photo__opts { display: grid; gap: 0.5rem; padding: 0.625rem; }
 .rev-photo__state { margin: 0; }
-.rev-photo__help { margin: 0; font-size: 0.875rem; color: var(--muted, #557079); }
+.rev-photo__help { margin: 0; font-size: 1rem; color: var(--muted, #557079); }
 .rev-photo__error { margin: 0; font-weight: 700; color: var(--error, #b3261e); }
 .rev-photo--off [data-people] { opacity: 0.7; }
+/* A picture with width/height attributes (an entry's photos, a business photo) never
+   runs past its card on a phone (F-14). */
+.rev-entry-photo { max-width: 100%; height: auto; }
 
 /* Two-choice segmented radios (prototype .seg): native radios, 44 px labels */
 .rev-seg { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 0.5rem; margin: 0; padding: 0; border: 0; }
-.rev-seg__legend { float: left; padding: 0; font-weight: 700; font-size: 0.9375rem; }
-.rev-seg__opts { display: inline-flex; border: 1px solid var(--input-border, #c6d6d2); border-radius: 8px; }
+.rev-seg__legend { float: left; padding: 0; font-weight: 700; font-size: 1rem; }
+.rev-seg__opts { display: inline-flex; border: 1px solid var(--control-line, #8fa7a3); border-radius: 8px; }
 /* Each choice: the radio lies invisibly over its label (the label's :focus-within ring
    shows keyboard focus), the text beside it takes the checked colours. */
 .rev-seg__label { position: relative; display: inline-flex; }
 .rev-seg__label:first-child .rev-seg__text { border-radius: 7px 0 0 7px; }
 .rev-seg__label:last-child .rev-seg__text { border-radius: 0 7px 7px 0; }
-.rev-seg__label + .rev-seg__label { border-left: 1px solid var(--input-border, #c6d6d2); }
+.rev-seg__label + .rev-seg__label { border-left: 1px solid var(--control-line, #8fa7a3); }
 .rev-seg__label:focus-within { outline: 3px solid var(--deep, #041e26); outline-offset: 2px; z-index: 1; }
 .rev-seg__input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .rev-seg__text {
@@ -82,8 +78,7 @@
 .rev-seg__input:disabled + .rev-seg__text { cursor: not-allowed; color: var(--muted, #557079); background: var(--paper, #fbfcfa); text-decoration: line-through; }
 
 .rev-consent { display: grid; gap: 0.25rem; }
-.rev-consent__label { font-weight: 700; font-size: 0.9375rem; }
-.rev-consent__select { width: 100%; min-height: max(44px, 2.75rem); border: 1px solid var(--input-border, #c6d6d2); border-radius: 8px; background: #fff; color: var(--ink, #0b2f38); font: inherit; padding: 0 0.5rem; }
+.rev-consent__label { font-weight: 700; font-size: 1rem; }
 .rev-consent__new { display: inline-flex; align-items: center; min-height: max(44px, 2.75rem); font-weight: 700; }
 
 /* Send back (prototype .sendback) */
@@ -93,7 +88,9 @@
 .rev-required { color: var(--error, #b3261e); text-decoration: none; }
 
 /* Consent dialog and page */
-.rev-dialog { max-width: min(36rem, calc(100vw - 2rem)); width: 100%; border: 0; border-radius: var(--r, 14px); padding: 1.25rem; color: var(--ink, #0b2f38); }
+/* The consent dialog is .rev-dialog only (FA-4: the retired dialog.modal made it fill
+   the window with no padding). */
+dialog.rev-dialog { max-width: min(36rem, calc(100vw - 2rem)); width: 100%; border: 0; border-radius: var(--r, 14px); padding: 1.25rem; background: var(--paper, #fbfcfa); color: var(--ink, #0b2f38); }
 .rev-dialog::backdrop { background: rgba(4, 30, 38, 0.6); }
 .rev-dialog__title { margin: 0 0 0.25rem; font-size: 1.25rem; }
 .rev-dialog__help { margin: 0 0 0.75rem; color: var(--muted, #557079); }
@@ -102,7 +99,7 @@
 .rev-consent-form__set { border: 0; padding: 0; }
 .rev-consent-page { max-width: 36rem; }
 .rev-choice { display: flex; align-items: center; gap: 0.5rem; min-height: max(44px, 2.75rem); }
-.rev-choice input { width: 1.25rem; height: 1.25rem; flex: none; }
+.rev-choice input { width: 1.25rem; height: 1.25rem; flex: none; accent-color: var(--ink, #0b2f38); }
 .rev-choice label { cursor: pointer; }
 
 /* Stories (prototype #pt-stories) */
@@ -118,13 +115,15 @@
   display: inline-flex; align-items: center; gap: 0.5rem; min-height: max(44px, 2.75rem); padding: 0 0.25rem;
   border: 0; background: none; color: var(--ink, #0b2f38); font: inherit; font-weight: 700; cursor: pointer;
 }
-.rev-switch__track { position: relative; width: 2.75rem; height: 1.625rem; border-radius: 999px; background: #7c8f94; flex: none; }
-.rev-switch__track::after { content: ''; position: absolute; top: 3px; left: 3px; width: 1.25rem; height: 1.25rem; border-radius: 50%; background: #fff; transition: left 0.15s; }
-.rev-switch[aria-checked='true'] .rev-switch__track { background: var(--ok, #176c47); }
-.rev-switch[aria-checked='true'] .rev-switch__track::after { left: calc(100% - 1.25rem - 3px); }
-.rev-switch:focus-visible { outline: 3px solid var(--deep, #041e26); outline-offset: 2px; border-radius: 6px; }
+/* The role=switch button draws admin.css's input.switch look (DESIGN_SPEC 4.9, A-2):
+   white track with a muted border and knob; on = green track, white knob moved right. */
+.rev-switch__track { position: relative; flex: none; width: 2.75rem; height: 1.625rem; border: 2px solid var(--muted, #557079); border-radius: 999px; background: var(--white, #fff); }
+.rev-switch__track::after { content: ''; position: absolute; top: 0.1875rem; left: 0.1875rem; width: 1rem; height: 1rem; border-radius: 50%; background: var(--muted, #557079); transition: transform 0.15s ease; }
+.rev-switch[aria-checked='true'] .rev-switch__track { border-color: var(--ok, #176c47); background: var(--ok, #176c47); }
+.rev-switch[aria-checked='true'] .rev-switch__track::after { background: var(--white, #fff); transform: translateX(1.125rem); }
+.rev-switch:focus-visible { outline: 2px solid var(--ink, #0b2f38); outline-offset: 2px; border-radius: 6px; }
 .rev-switch--disabled { cursor: not-allowed; color: var(--muted, #557079); }
-.rev-switch--disabled .rev-switch__track { background: #b9c6c8; }
+.rev-switch--disabled .rev-switch__track { opacity: 0.5; }
 html.reduce-motion .rev-switch__track::after { transition: none; }
 @media (prefers-reduced-motion: reduce) { .rev-switch__track::after { transition: none; } }
 .rev-confirm, .rev-confirm-form, .rev-confirm-back { margin-bottom: 1rem; }
@@ -141,7 +140,7 @@ html.reduce-motion .rev-switch__track::after { transition: none; }
 .rev-catalog__h { margin: 0 0 0.25rem; font-size: 1.125rem; }
 .rev-catalog__note { margin-top: 1rem; }
 .rev-tag { background: var(--sand, #efe6d3); color: var(--ink, #0b2f38); }
-.rev-small { font-size: 0.875rem; }
+.rev-small { font-size: 1rem; }
 .rev-inline-form { display: inline; margin: 0; }
 .rev-row-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; }
 .rev-rename > summary { list-style: none; cursor: pointer; }
@@ -162,15 +161,5 @@ html.reduce-motion .rev-switch__track::after { transition: none; }
   .rev-photos { grid-template-columns: 1fr; }
 }
 
-/* "Put it on the website now" (a checkbox switch, input.switch of the shared vocabulary),
-   drawn here too so it is a 44 px switch before the new shell's styles land. */
-.rev-switch-row input.switch {
-  appearance: none; -webkit-appearance: none; position: relative; flex: none; margin: 0;
-  width: 2.75rem; height: 1.625rem; border-radius: 999px; background: #7c8f94; cursor: pointer;
-}
-.rev-switch-row input.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 1.25rem; height: 1.25rem; border-radius: 50%; background: #fff; transition: left 0.15s; }
-.rev-switch-row input.switch:checked { background: var(--ok, #176c47); }
-.rev-switch-row input.switch:checked::after { left: calc(100% - 1.25rem - 3px); }
-.rev-switch-row input.switch:focus-visible { outline: 3px solid var(--deep, #041e26); outline-offset: 2px; }
+/* "Put it on the website now": admin.css input.switch; the label widens the target. */
 .rev-switch-row label { display: inline-flex; align-items: center; min-height: max(44px, 2.75rem); font-weight: 700; cursor: pointer; }
-html.reduce-motion .rev-switch-row input.switch::after { transition: none; }

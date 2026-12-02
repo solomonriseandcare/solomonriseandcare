@@ -12,10 +12,11 @@
   const invalid = (name) => (err(name) ? ' aria-invalid="true"' : '');
   const n = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 %>
-<header class="page-header">
-  <h1 class="page-header__title">Record a withdrawal</h1>
-  <p class="page-header__lede"><%= c.consenterName %> no longer agrees to appear in SRCA’s photos or stories (<%= c.subjectText %>).</p>
-</header>
+<%- include('../projects/_head', { head: {
+  title: 'Record a withdrawal',
+  back: { href: `/admin/consent/${c.id}`, label: `Consent from ${c.consenterName}` },
+  lede: `${c.consenterName} no longer agrees to appear in SRCA’s photos or stories (${c.subjectText}).`,
+} }) %>
 
 <% if (errors._form) { %>
 <div class="notice notice--error" role="alert" tabindex="-1" id="form-errors"><p><%= errors._form %></p></div>

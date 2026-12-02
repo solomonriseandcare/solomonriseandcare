@@ -15,7 +15,7 @@
         <% for (const p of projects) { %><option value="<%= p.id %>"<%= projectId === p.id ? ' selected' : '' %>><%= p.name %></option><% } %>
       </select>
     </div>
-    <button type="submit" class="button button--secondary" data-filters-submit>Show</button>
+    <button type="submit" class="button" data-filters-submit>Show</button>
   </form>
   <% if (canAdd) { %>
   <details class="rev-add">

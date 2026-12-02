@@ -13,8 +13,8 @@
 %>
 <%- include('../projects/_head', { head: { title: entry ? 'Make a story from a field entry' : 'Write a new story', back: { href: backHref, label: project.name }, tabs: false } }) %>
 
-<section class="admin-section" aria-labelledby="new-story-title">
-  <h2 id="new-story-title"><%= entry ? 'Make a story from a field entry' : 'Write a new story' %></h2>
+<%# The page header's h1 names the form (FA-12: no second heading repeating it). %>
+<section class="admin-section" aria-label="<%= entry ? 'Make a story from a field entry' : 'Write a new story' %>">
   <% if (entry) { %>
   <p>From the story entry of <%= entry.visited %>. Its text is below for you to polish. <% if (entry.isExample) { %><span class="badge badge--example">Example</span><% } %></p>
   <% if (shortened) { %><p class="notice notice--warning">The entry was longer than <%= bodyMax %> characters, so its text was shortened. Check the ending.</p><% } %>

@@ -18,11 +18,17 @@
   const contested = entry.checkins.filter((c) => c.others.length);
   const approveForm = `approve-${entry.id}`;
 %>
-<p><a href="/admin/projects/review">← To review</a></p>
-<header class="page-header">
-  <h1 class="page-header__title"><%= entry.entryTypeLabel %>: <%= entry.projectName %></h1>
-  <p class="page-header__lede"><%- include('_status', { entry }) %> Sent by <%= entry.submittedByName %>, received <%= entry.receivedText %>.</p>
-</header>
+<%- include('../projects/_head', { head: {
+  title: `${entry.entryTypeLabel}: ${entry.projectName}`,
+  back: { href: '/admin/projects/review', label: 'To review' },
+  lede: `Sent by ${entry.submittedByName}, received ${entry.receivedText}.`,
+  badges: [
+    { text: entry.statusLabel, kind: { pending_review: 'waiting', needs_changes: 'needs', approved: 'ok', rejected: 'off', withdrawn: 'off' }[entry.status] ?? '' },
+    entry.isExample ? { text: 'Example', kind: 'example' } : null,
+    entry.hasOpenConflict ? { text: 'Two versions to choose from', kind: 'needs' } : null,
+    entry.photosToReview ? { text: 'New photos to review', kind: 'needs' } : null,
+  ].filter(Boolean),
+} }) %>
 
 <% if (isOwn && ['pending_review', 'needs_changes'].includes(entry.status)) { %>
 <p class="notice notice--warning">You sent this entry yourself, so someone else needs to approve it.</p>
@@ -157,7 +163,7 @@
   <% entry.photos.forEach((ph, i) => { %>
   <article class="panel" aria-labelledby="photo-<%= ph.id %>-title">
     <h3 id="photo-<%= ph.id %>-title">Photo <%= i + 1 %> of <%= entry.photos.length %></h3>
-    <p><a href="<%= ph.fullUrl %>"><img src="<%= ph.thumbUrl %>" alt="Photo <%= i + 1 %> from this entry<%= ph.altText ? ': ' + ph.altText : '' %>" width="320"<% if (ph.width && ph.height) { %> height="<%= Math.round(320 * ph.height / ph.width) %>"<% } %> loading="lazy" decoding="async"></a></p>
+    <p><a href="<%= ph.fullUrl %>"><img class="rev-entry-photo" src="<%= ph.thumbUrl %>" alt="Photo <%= i + 1 %> from this entry<%= ph.altText ? ': ' + ph.altText : '' %>" width="320"<% if (ph.width && ph.height) { %> height="<%= Math.round(320 * ph.height / ph.width) %>"<% } %> loading="lazy" decoding="async"></a></p>
     <dl class="details-list">
       <dt>People in it</dt><dd><%= ph.peopleLabel %></dd>
       <dt>Review</dt><dd><%= ph.reviewLabel %></dd>

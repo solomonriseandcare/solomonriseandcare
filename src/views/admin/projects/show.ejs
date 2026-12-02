@@ -8,7 +8,7 @@
   includes this view with page.isNew: sections 1-7, "Add project").
   Viewers see every control disabled and no Save.
   Locals: page (getProjectPage / newProjectDefaults), values, errors, stale,
-  scheduleChoices, expectedUpdatedAt, readOnly, (res.locals) projectEntries, projectStories.
+  scheduleChoices, expectedUpdatedAt, readOnly, projectEntries, projectStories (projects-review.js loadProjectSections).
 %><%
   const p = page.project;
   const isNew = page.isNew;
@@ -36,6 +36,7 @@
   ];
   const sec = { page, values, errors, ro, isNew };
 %><%- include('_head', { head: { title: isNew ? 'New project' : p.name, back: { href: '/admin/projects', label: 'All projects' }, tabs: false, badges } }) %>
+<% if (ro) { %><p class="notice proj-readonly">You can look at this project but not change it.</p><% } %>
 
 <div class="proj-page" data-project-page>
   <nav class="proj-toc" aria-label="Sections of this project">
@@ -90,8 +91,6 @@
       <a class="button" href="/admin/projects">Cancel</a>
       <p class="proj-savebar__note muted" data-dirty-note hidden aria-live="polite">You have changes that are not saved yet.</p>
     </div>
-    <% } else { %>
-    <p class="notice proj-readonly">You can look at this project but not change it.</p>
     <% } %>
   </div>
 </div>

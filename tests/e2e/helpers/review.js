@@ -72,5 +72,5 @@ export async function withdrawConsent(page, { consentId, reason }) {
   await page.waitForURL((url) => url.pathname === `/admin/consent/${consentId}/withdraw`);
   await page.getByLabel('Reason').fill(reason);
   await submitAndArrive(page, page.getByRole('button', { name: 'Record withdrawal' }), (url) => url.pathname === `/admin/consent/${consentId}`, 'Recording the withdrawal');
-  await expect(page.locator('.page-header__lede .badge--danger')).toHaveText('Withdrawn');
+  await expect(page.locator('.proj-head-badges .badge--danger')).toHaveText('Withdrawn');
 }

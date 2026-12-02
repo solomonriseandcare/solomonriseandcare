@@ -224,9 +224,8 @@ function previewValue(block, v) {
 }
 
 // ---------------------------------------------------------------------------------
-// Media library: the picker and the upload are Photos & files' own (media-picker.js,
-// resize.js: §8.4 resizing, usable-only listing), so every screen chooses images the
-// same way.
+// Media library: the picker and the upload are media-picker.js's (resize.js: §8.4
+// resizing, usable-only listing), so every screen chooses images the same way.
 
 // ---------------------------------------------------------------------------------
 // The link dialog of the formatting toolbar
@@ -234,10 +233,34 @@ function previewValue(block, v) {
 function askForLink({ needsText }) {
   return new Promise((resolve) => {
     const titleId = uid('link-title');
-    const addr = h('input', { type: 'text', id: uid('link-addr'), maxlength: 2000, autocomplete: 'off' });
-    const words = h('input', { type: 'text', id: uid('link-words'), maxlength: 200 });
-    const pageSel = h('select', { id: uid('link-page') }, h('option', { value: '', text: 'Choose a page…' }), ...(DATA.destinations ?? []).map((d) => h('option', { value: d.path, text: d.label })));
-    const error = h('p', { class: 'field__error', role: 'alert', hidden: true });
+    // The dialog is outside .admin-main, so its boxes carry .control (DESIGN_SPEC 4.2, A-3).
+    const addrHelpId = uid('link-addr-help');
+    const addr = h('input', { type: 'text', class: 'control', id: uid('link-addr'), maxlength: 2000, autocomplete: 'off', 'aria-describedby': addrHelpId });
+    const words = h('input', { type: 'text', class: 'control', id: uid('link-words'), maxlength: 200 });
+    const pageSel = h(
+      'select',
+      { class: 'control', id: uid('link-page') },
+      h('option', { value: '', text: 'Choose a page…' }),
+      ...(DATA.destinations ?? []).map((d) => h('option', { value: d.path, text: d.label })),
+    );
+    const error = h('p', { class: 'field__error', id: uid('link-error'), role: 'alert', hidden: true });
+    // The message is tied to the box it is about, and only that box is marked invalid.
+    const flag = (box, message) => {
+      error.hidden = false;
+      error.textContent = message;
+      for (const b of [addr, words]) {
+        const own = b === addr ? [addrHelpId] : [];
+        if (b === box) {
+          b.setAttribute('aria-invalid', 'true');
+          b.setAttribute('aria-describedby', [...own, error.id].join(' '));
+        } else {
+          b.removeAttribute('aria-invalid');
+          if (own.length) b.setAttribute('aria-describedby', own.join(' '));
+          else b.removeAttribute('aria-describedby');
+        }
+      }
+      box.focus();
+    };
     pageSel.addEventListener('change', () => {
       if (pageSel.value) addr.value = pageSel.value;
     });
@@ -251,25 +274,14 @@ function askForLink({ needsText }) {
           onsubmit: (e) => {
             e.preventDefault();
             const href = safeLink(addr.value);
-            if (!href) {
-              error.hidden = false;
-              error.textContent = 'Choose a page, or paste a full web address starting with https://.';
-              addr.setAttribute('aria-invalid', 'true');
-              addr.focus();
-              return;
-            }
-            if (needsText && !words.value.trim()) {
-              error.hidden = false;
-              error.textContent = 'Write the words people will click.';
-              words.focus();
-              return;
-            }
+            if (!href) return flag(addr, 'Choose a page, or paste a full web address starting with https://.');
+            if (needsText && !words.value.trim()) return flag(words, 'Write the words people will click.');
             finish({ href, text: words.value.trim() });
           },
         },
         h('h2', { id: titleId, text: 'Add a link' }),
         h('div', { class: 'field' }, h('label', { class: 'field__label', for: pageSel.id, text: 'A page on this website' }), pageSel),
-        h('div', { class: 'field' }, h('label', { class: 'field__label', for: addr.id, text: 'Or a web address' }), h('span', { class: 'field__help', text: 'For example https://example.org' }), addr),
+        h('div', { class: 'field' }, h('label', { class: 'field__label', for: addr.id, text: 'Or a web address' }), h('span', { class: 'field__help', id: addrHelpId, text: 'For example https://example.org' }), addr),
         needsText ? h('div', { class: 'field' }, h('label', { class: 'field__label', for: words.id, text: 'Words people click' }), words) : null,
         error,
         h('div', { class: 'button-row' }, h('button', { type: 'submit', class: 'button button--primary', text: 'Add link' }), h('button', { type: 'button', class: 'button', text: 'Cancel', onclick: () => finish(null) })),
@@ -1758,9 +1770,10 @@ class WebsiteEditor {
 
   idle() {
     this.current = null;
+    // A viewer changes nothing: the panel says what it shows instead (F-22).
     fill(this.panel,
-      h('h2', { id: 'editor-panel-title', class: 'web-panel__title', text: 'Edit' }),
-      h('p', { text: 'Click a part of the page to change its words or picture.' }),
+      h('h2', { id: 'editor-panel-title', class: 'web-panel__title', text: DATA.canEdit ? 'Edit' : 'Where it comes from' }),
+      h('p', { text: DATA.canEdit ? 'Click a part of the page to change its words or picture.' : 'Click a part of the page to see its words or picture and where they come from.' }),
       h('p', { class: 'field__help', text: 'Or press Tab to move through the parts and Enter to open one.' }),
       h('p', {}, h('button', { type: 'button', class: 'button button--link', text: 'Everything on this page', onclick: () => this.showEverything() })),
     );

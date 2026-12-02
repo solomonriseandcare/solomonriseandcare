@@ -173,8 +173,6 @@ export const blocks = [
   },
 
   heading({ key: 'about.facts.heading', page: PAGE, section: 'Organization details', text: 'Organization details' }),
-  { key: 'about.facts.location_label', page: PAGE, section: 'Organization details', label: 'Label for where SRCA is based', type: 'text', default: 'Based in', maxLength: 40, required: true },
-  { key: 'about.facts.location', page: PAGE, section: 'Organization details', label: 'Where SRCA is based', type: 'text', default: 'Honiara, Solomon Islands', maxLength: 120, required: true },
   heading({ key: 'about.team.heading', page: PAGE, section: 'Our team', text: 'Our team' }),
   {
     key: 'about.team.size',

@@ -40,7 +40,7 @@ import { getSetting } from './settings.js';
 import { currentSnapshot } from './sync.js';
 import { fallBackFromMedia, linkConsentsToReport } from './consent.js';
 import { clearCache } from './cms.js';
-import { ENTRY_TYPES, ENTRY_TYPE_LABELS, formatDay, metricCatalog, requiredMetricIds, staffToday } from './checkins.js';
+import { ENTRY_TYPE_LABELS, formatDay, metricCatalog, requiredMetricIds, staffToday } from './checkins.js';
 
 // ---------------------------------------------------------------------------------
 // Words (§2.9: plain language; the field app has its own copy in public/field/strings.js)
@@ -82,22 +82,6 @@ export const PHOTOS_TO_REVIEW_SQL =
 /** Waiting on a reviewer's decision: the queue's default list and the Home card. */
 export const WAITING_SQL = `(fr.status = 'pending_review' or ${PHOTOS_TO_REVIEW_SQL})`;
 
-/**
- * Queue filters (§9.7 "a queue with filters"). Waiting lists are oldest first, as §9.7
- * asks, so nothing sits at the bottom for weeks; decided lists show the latest
- * decisions first, which is what someone checking a past decision looks for.
- */
-export const QUEUE_FILTERS = Object.freeze({
-  waiting: { label: 'Waiting for review', where: WAITING_SQL, order: 'oldest' },
-  photos: { label: 'Approved, with new photos to review', where: PHOTOS_TO_REVIEW_SQL, order: 'oldest' },
-  conflicts: { label: 'Two versions to choose from', where: OPEN_CONFLICT_SQL, order: 'oldest' },
-  needs_changes: { label: 'Sent back for changes', statuses: ['needs_changes'], order: 'oldest' },
-  approved: { label: 'Approved', statuses: ['approved'], order: 'decided' },
-  rejected: { label: 'Rejected', statuses: ['rejected'], order: 'decided' },
-  withdrawn: { label: 'Withdrawn', statuses: ['withdrawn'], order: 'decided' },
-  all: { label: 'All entries', order: 'received' },
-});
-
 export const PAGE_SIZE = 25;
 
 // ---------------------------------------------------------------------------------
@@ -117,11 +101,7 @@ function inSentence(label) {
 }
 
 const idSchema = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
-const optionalId = z.preprocess((v) => (v === '' || v == null ? undefined : v), idSchema.optional());
 const reportIdSchema = z.guid();
-// zod's own message ("Invalid ISO date") is jargon on a staff form (§2.9).
-const isoDay = z.iso.date({ error: 'Use a date like 2026-03-15.' });
-const optionalDay = z.preprocess((v) => (v === '' || v == null ? undefined : v), isoDay.optional());
 
 function parseReportId(id) {
   const r = reportIdSchema.safeParse(id);
@@ -459,88 +439,6 @@ export async function decorateAll(conn, rows, { consentDetails = false } = {}) {
     loadPhotos(conn, ids, tz, { consentDetails }),
   ]);
   return rows.map((r) => decorate(r, { checkins: checkins.get(r.id), metrics: metrics.get(r.id), photos: photos.get(r.id), catalog, tz, today }));
-}
-
-// ---------------------------------------------------------------------------------
-// The queue
-
-export const queueFilterSchema = z.object({
-  show: z.enum(Object.keys(QUEUE_FILTERS)).catch('waiting'),
-  projectId: optionalId.catch(undefined),
-  entryType: z.preprocess((v) => (v === '' ? undefined : v), z.enum(ENTRY_TYPES).optional()).catch(undefined),
-  submittedBy: optionalId.catch(undefined),
-  from: optionalDay.catch(undefined),
-  to: optionalDay.catch(undefined),
-  page: z.coerce.number().int().min(1).max(100000).catch(1),
-});
-
-function filtered(f) {
-  const filter = QUEUE_FILTERS[f.show];
-  return db('field_reports as fr').modify((qb) => {
-    if (filter.statuses) qb.whereIn('fr.status', filter.statuses);
-    if (filter.where) qb.whereRaw(filter.where);
-    if (f.projectId) qb.where('fr.project_id', f.projectId);
-    if (f.entryType) qb.where('fr.entry_type', f.entryType);
-    if (f.submittedBy) qb.where('fr.submitted_by', f.submittedBy);
-    if (f.from) qb.where('fr.visit_date', '>=', f.from);
-    if (f.to) qb.where('fr.visit_date', '<=', f.to);
-  });
-}
-
-/**
- * One page of the queue (§9.7), each entry with its check-ins and requirement ticks,
- * numbers, note, photos and location, so most entries can be judged from the list.
- * The queue shows no consent records, so it never loads their details.
- * @param {unknown} query the request's query string
- * @returns {Promise<{filters: object, rows: object[], total: number, pages: number}>}
- */
-export async function listEntries(query = {}) {
-  const f = queueFilterSchema.parse(query);
-  const filter = QUEUE_FILTERS[f.show];
-  const { n: total } = await filtered(f).count({ n: '*' }).first();
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const page = Math.min(f.page, pages);
-  const rows = await baseSelect(filtered(f))
-    .modify((qb) => {
-      if (filter.order === 'decided') qb.orderByRaw('fr.reviewed_at desc nulls last, fr.received_at desc, fr.id');
-      else if (filter.order === 'received') qb.orderByRaw('fr.received_at desc, fr.id');
-      else qb.orderByRaw('fr.received_at asc, fr.id');
-    })
-    .limit(PAGE_SIZE)
-    .offset((page - 1) * PAGE_SIZE);
-  return { filters: { ...f, page }, rows: await decorateAll(db, rows), total, pages };
-}
-
-/** The queue's default list: entries waiting for a decision (admin Home's card). */
-export async function countWaiting() {
-  const { n } = await db('field_reports as fr').whereRaw(WAITING_SQL).count({ n: '*' }).first();
-  return n;
-}
-
-/** Entries with a phone version and a current version to choose between (§9.7). */
-export async function countOpenConflicts() {
-  const { n } = await db('field_reports as fr').whereRaw(OPEN_CONFLICT_SQL).count({ n: '*' }).first();
-  return n;
-}
-
-/** Choices for the queue's filter form: projects with entries, and who sent entries. */
-export async function filterChoices() {
-  const [projects, people] = await Promise.all([
-    db('projects as p')
-      .whereExists(db('field_reports as fr').whereRaw('fr.project_id = p.id').select(db.raw('1')))
-      .orderByRaw('lower(p.name), p.id')
-      .select('p.id', 'p.name'),
-    db('users as u')
-      .whereExists(db('field_reports as fr').whereRaw('fr.submitted_by = u.id').select(db.raw('1')))
-      .orderByRaw("lower(coalesce(nullif(u.display_name, ''), u.email::text)), u.id")
-      .select('u.id', db.raw("coalesce(nullif(u.display_name, ''), u.email::text) as name")),
-  ]);
-  return {
-    projects,
-    people,
-    entryTypes: ENTRY_TYPES.map((key) => ({ key, label: ENTRY_TYPE_LABELS[key] })),
-    shows: Object.entries(QUEUE_FILTERS).map(([key, v]) => ({ key, label: v.label })),
-  };
 }
 
 // ---------------------------------------------------------------------------------

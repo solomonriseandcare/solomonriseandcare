@@ -83,8 +83,14 @@
   </aside>
 <% } else { -%>
   <aside class="web-panel" aria-labelledby="editor-panel-title" data-editor-panel tabindex="-1">
+<% if (canEdit) { -%>
     <h2 id="editor-panel-title" class="web-panel__title">Edit</h2>
     <p><%= current.kind === 'words' ? 'Choose a group of words to change.' : 'Click a part of the page to change its words or picture.' %></p>
+<% } else { -%>
+    <%# A viewer changes nothing here: the panel shows where each part comes from (F-22). %>
+    <h2 id="editor-panel-title" class="web-panel__title">Where it comes from</h2>
+    <p><%= current.kind === 'words' ? 'Choose a group of words to see them.' : 'Click a part of the page to see its words or picture and where they come from.' %></p>
+<% } -%>
     <p class="field__help">Or press Tab to move through the parts and Enter to open one.</p>
     <p><button type="button" class="button button--link" data-editor-everything>Everything on this page</button></p>
   </aside>

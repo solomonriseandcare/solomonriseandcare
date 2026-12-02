@@ -87,7 +87,8 @@
   <% } %>
 </section>
 
-<% if (canPublish || (canEdit && story.hasLive && story.hasUnpublishedChanges)) { %>
+<%# Drawn only when one of its buttons is (FA-12: a never-published draft has none). %>
+<% if ((canPublish && (story.status === 'published' || story.status === 'in_review')) || (canEdit && story.hasLive && story.hasUnpublishedChanges)) { %>
 <section class="admin-section" aria-labelledby="more-title">
   <h2 id="more-title">Other actions</h2>
   <div class="button-row">

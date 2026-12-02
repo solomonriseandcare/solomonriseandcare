@@ -31,6 +31,7 @@ import {
 } from '../../services/projects.js';
 import { SCHEDULE_CHOICES } from '../../services/checkins.js';
 import { projectTabsFor } from '../../admin/review-helpers.js';
+import { loadProjectSections } from './projects-review.js';
 
 const router = Router();
 const canView = requireCan('projects.view');
@@ -167,9 +168,10 @@ async function renderPage(req, res, { projectId = null, body = null, errors = {}
     page.team = [...everyone.values()].filter((p) => wanted.has(p.id));
     page.candidates = [...everyone.values()].filter((p) => !wanted.has(p.id) && !p.disabled);
   }
-  const tabs = await projectTabsFor(req, res);
   const isNew = page.isNew;
+  const [tabs, sections] = await Promise.all([projectTabsFor(req, res), isNew ? {} : loadProjectSections(req, page.project.id)]);
   return render(res, isNew ? 'new' : 'show', {
+    ...sections,
     title: isNew ? 'New project' : page.project.name,
     page,
     values,

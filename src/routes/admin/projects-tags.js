@@ -3,7 +3,7 @@
 // offered on projects, off the website or the public results, past entries keep their
 // numbers) and deletes an unused one; "Bring back" undoes a retirement. Each indicator
 // has an On website switch (the existing is_public + approval rules) and an edit page
-// (Rename: name, counted in, what it means, how entries add up). Replaces Numbers we
+// (Rename: name, counted in, what it means, how we avoid counting twice, how entries add up). Replaces Numbers we
 // count and Project tags (brief 2.13; their old addresses answer 301).
 
 import { Router } from 'express';
@@ -120,7 +120,14 @@ async function renderIndicator(req, res, id, { values = null, errors = {}, statu
     title: `Indicator: ${indicator.label}`,
     guideAnchor: 'tags-and-indicators',
     indicator,
-    values: values ?? { label: indicator.label, unit: indicator.unit, definitionText: indicator.definitionText, aggregation: indicator.aggregation, expectedUpdatedAt: indicator.updatedAt?.toISOString?.() ?? '' },
+    values: values ?? {
+      label: indicator.label,
+      unit: indicator.unit,
+      definitionText: indicator.definitionText,
+      dedupeRuleText: indicator.dedupeRuleText ?? '',
+      aggregation: indicator.aggregation,
+      expectedUpdatedAt: indicator.updatedAt?.toISOString?.() ?? '',
+    },
     errors,
     aggregations: Object.entries(AGGREGATION_WORDS).map(([key, label]) => ({ key, label })),
     canEdit: can(req.user, 'metrics.edit'),
@@ -130,7 +137,14 @@ async function renderIndicator(req, res, id, { values = null, errors = {}, statu
 router.get('/projects/indicators/:id', canView, (req, res) => renderIndicator(req, res, req.params.id));
 
 router.post('/projects/indicators/:id', canEditIndicators, async (req, res) => {
-  const values = { label: req.body?.label, unit: req.body?.unit, definitionText: req.body?.definitionText ?? '', aggregation: req.body?.aggregation, expectedUpdatedAt: req.body?.expectedUpdatedAt };
+  const values = {
+    label: req.body?.label,
+    unit: req.body?.unit,
+    definitionText: req.body?.definitionText ?? '',
+    dedupeRuleText: req.body?.dedupeRuleText,
+    aggregation: req.body?.aggregation,
+    expectedUpdatedAt: req.body?.expectedUpdatedAt,
+  };
   try {
     const out = await updateIndicator(req.params.id, values, { req, expectedUpdatedAt: req.body?.expectedUpdatedAt });
     flash(

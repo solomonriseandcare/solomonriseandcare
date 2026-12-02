@@ -33,8 +33,6 @@ import { auditRequest, saveDraft, publish, discardDraft, restore, listVersions, 
 import { HttpError } from '../middleware/errors.js';
 import { can } from '../middleware/roles.js';
 
-export const STORY_STATUSES = Object.freeze(['draft', 'in_review', 'published', 'withdrawn']);
-
 /** Plain-language status names for the admin (§2.9). */
 export const STATUS_LABELS = Object.freeze({
   draft: 'Draft: not on the website',
@@ -80,12 +78,6 @@ export const createStorySchema = z.strictObject({
   title: titleSchema,
   body: bodySchema,
 });
-
-const sendBackSchema = z
-  .string({ error: 'Write a note saying what should change.' })
-  .trim()
-  .min(1, 'Write a note saying what should change.')
-  .max(1000, 'Use at most 1000 characters for the note.');
 
 function parseStoryId(value) {
   const r = storyIdSchema.safeParse(value);
@@ -318,16 +310,6 @@ function toStory(row) {
 }
 
 /**
- * A project's stories, newest first, for its Stories tab (§9.6).
- * @param {number} projectId
- */
-export async function listStories(projectId) {
-  const pid = parseProjectId(projectId);
-  const rows = await storyQuery(db).where('s.project_id', pid).orderBy([{ column: 's.created_at', order: 'desc' }, { column: 's.id' }]).select(STORY_COLUMNS);
-  return rows.map(toStory);
-}
-
-/**
  * One story with its consent, versions and source entry. With `projectId`, a story of
  * another project is a 404, so an address can't mix one project's page with another's
  * story.
@@ -358,39 +340,6 @@ export async function getStory(storyId, { projectId } = {}) {
     versions,
     entry: entry ? { id: entry.id, visitDate: entry.visit_date, note: entry.note, status: entry.status, sentBy: entry.display_name ?? entry.email } : null,
   };
-}
-
-/**
- * Approved story entries of a project that have no story yet (§9.6 "draft stories
- * created from approved story entries"), each with how many of its consents allow a
- * story, for "Make a story from this entry".
- * @param {number} projectId
- */
-export async function listStoryEntriesWithoutStory(projectId) {
-  const pid = parseProjectId(projectId);
-  const rows = await db('field_reports as r')
-    .leftJoin('users as u', 'u.id', 'r.submitted_by')
-    .where({ 'r.project_id': pid, 'r.entry_type': 'story', 'r.status': 'approved' })
-    .whereNotExists(db('stories as s').whereRaw('s.report_id = r.id'))
-    .orderBy('r.visit_date', 'desc')
-    .limit(100)
-    .select(
-      'r.id',
-      'r.visit_date',
-      'r.note',
-      'r.is_example',
-      'u.display_name',
-      'u.email',
-      db.raw('(select count(*)::int from consent_records c where c.report_id = r.id and c.allows_story and c.withdrawn_at is null) as story_consents'),
-    );
-  return rows.map((r) => ({
-    id: r.id,
-    visitDate: r.visit_date,
-    note: r.note ?? '',
-    isExample: r.is_example,
-    sentBy: r.display_name ?? r.email,
-    storyConsents: r.story_consents,
-  }));
 }
 
 /**
@@ -715,32 +664,6 @@ export async function setStoryOnWebsite(storyId, on, opts = {}) {
 }
 
 /**
- * An admin's "Send back with a note" (§8.5) for a story waiting for approval: the
- * request is closed and the note is shown to the editors; a live story stays live.
- * @param {string} storyId
- * @param {string} note
- * @param {{req?: object, user?: object, projectId?: number}} [opts]
- */
-export async function sendBackStory(storyId, note, opts = {}) {
-  const id = parseStoryId(storyId);
-  const text = sendBackSchema.parse(note);
-  const user = actor(opts);
-  if (!can(user, 'website.approve')) throw new HttpError(403, 'forbidden', 'Only an admin can send a story back.');
-  return db.transaction(async (trx) => {
-    const { story } = await lockStory(trx, id, { projectId: opts.projectId });
-    if (!story.approval_requested_at) throw new HttpError(409, 'not_waiting', 'This story is not waiting for approval any more.');
-    const status = story.status === 'in_review' ? 'draft' : story.status;
-    await trx('stories').where({ id }).update({ status, approval_requested_by: null, approval_requested_at: null, approval_note: text });
-    await audit(
-      auditRequest(opts.req, user),
-      { action: 'story.send_back', entityType: 'story', entityId: id, before: { status: story.status }, after: { status }, reason: text },
-      trx,
-    );
-    return { changed: true };
-  });
-}
-
-/**
  * "Discard draft": back to the published text. A story never published has nothing to
  * go back to, so that is refused rather than leaving it with no text at all.
  * @param {string} storyId
@@ -807,33 +730,6 @@ export async function withdrawStoriesForConsent(trx, consentRecordId, opts = {})
 // ---------------------------------------------------------------------------------
 // For other screens
 
-/**
- * Stories waiting on a decision, for Approvals (§9.3 "Stories ready to publish"):
- * those sent for approval (an admin publishes or sends back), and drafts made from
- * approved entries that nobody has published yet (an editor polishes and publishes).
- * @returns {Promise<Array<{id: string, projectId: number, projectName: string, title: string,
- *   reason: 'approval'|'new_draft', since: Date, href: string, isExample: boolean}>>}
- */
-export async function listStoriesAwaitingDecision() {
-  const rows = await storyQuery(db)
-    .where((w) =>
-      w.whereNotNull('s.approval_requested_at').orWhere((d) => d.where('s.status', 'draft').whereNull('s.published_version_id').whereNotNull('s.report_id')),
-    )
-    .orderByRaw('coalesce(s.approval_requested_at, s.created_at)')
-    .limit(200)
-    .select(STORY_COLUMNS);
-  return rows.map((r) => ({
-    id: r.id,
-    projectId: r.project_id,
-    projectName: r.project_name,
-    title: r.title ?? '',
-    reason: r.approval_requested_at ? 'approval' : 'new_draft',
-    since: r.approval_requested_at ?? r.created_at,
-    href: `/admin/projects/${r.project_id}/stories/${r.id}`,
-    isExample: r.is_example || r.project_is_example,
-  }));
-}
-
 /** The example-data rule on `field_reports as fr`, as the sidebar badges count (MASTER_PLAN §3.7). */
 export const REPORT_EXAMPLE_RULE_SQL = '(srca_show_example_data() or not fr.is_example)';
 
@@ -846,12 +742,6 @@ export const STORIES_TO_CONFIRM_SQL = `fr.entry_type = 'story' and fr.status = '
 
 /** A field story the reviewer sent back (shown as "Sent back" on the Stories tab). */
 const STORIES_SENT_BACK_SQL = `fr.entry_type = 'story' and fr.status = 'needs_changes' and not exists (select 1 from stories s where s.report_id = fr.id) and ${REPORT_EXAMPLE_RULE_SQL}`;
-
-/** How many field stories wait for consent (the Stories tab count). */
-export async function countStoriesToConfirm() {
-  const { n } = await db('field_reports as fr').whereRaw(STORIES_TO_CONFIRM_SQL).count({ n: '*' }).first();
-  return Number(n);
-}
 
 const excerptOf = (text, max = 80) => {
   const t = String(text ?? '').replace(/\s+/g, ' ').trim();
@@ -896,13 +786,15 @@ export async function listAllStories({ projectId = null } = {}, { user = null } 
       })
       .orderBy([{ column: 's.created_at', order: 'desc' }, { column: 's.id' }])
       .limit(300)
-      .select(
-        STORY_COLUMNS,
+      // One array: knex drops every argument after a first array argument (FA-3), which
+      // left both names unselected and every row "Unknown".
+      .select([
+        ...STORY_COLUMNS,
         db.raw("coalesce(nullif(fu.display_name, ''), fu.email::text) as field_sender_name"),
         db.raw(
           "(select coalesce(nullif(cu.display_name, ''), cu.email::text) from story_versions fv join users cu on cu.id = fv.created_by where fv.story_id = s.id order by fv.version_no limit 1) as first_author_name",
         ),
-      ),
+      ]),
   ]);
   const rows = [];
   for (const r of waiting) {

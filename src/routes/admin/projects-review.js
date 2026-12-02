@@ -4,10 +4,9 @@
 // dialog, or a page without JavaScript). The card's rules live in services/review.js
 // and services/reports.js; this file turns forms into calls and outcomes into words.
 //
-// It also feeds the project page's Entries and Stories sections (part of the same
-// screens): a GET or POST of /admin/projects/:id passes through here first (this file
-// sorts before projects.js) and leaves the section data in res.locals for the
-// _sec-entries / _sec-stories partials, so the project page needs no import from here.
+// It also exports loadProjectSections, the data of the project page's Entries and
+// Stories sections (part of the same screens), which routes/admin/projects.js calls
+// when it draws the page (LC-14: no res.locals hand-off that relies on file order).
 
 import { Router } from 'express';
 import { ZodError } from 'zod';
@@ -59,7 +58,9 @@ router.get('/projects/review', canView, async (req, res) => {
     page: filters.page,
     pages: list.pages,
     filters,
-    statuses: Object.entries(REVIEW_STATUSES).map(([key, label]) => ({ key, label })),
+    // The status chips are links that filter at once, as on Inquiries and the board
+    // (FA-6); the Project select keeps its Show button.
+    statuses: Object.entries(REVIEW_STATUSES).map(([key, label]) => ({ key, label, href: hrefFor({ status: key, page: 1 }), current: filters.status === key })),
     projectChoices: list.projectChoices,
     prevHref: filters.page > 1 ? hrefFor({ page: filters.page - 1 }) : null,
     nextHref: filters.page < list.pages ? hrefFor({ page: filters.page + 1 }) : null,
@@ -174,45 +175,53 @@ router.post('/projects/consents', canConsent, async (req, res) => {
 
 // ---------------------------------------------------------------------------------
 // A project's Entries and Stories sections (brief 2.3 items 8-9): data for the
-// partials _sec-entries.ejs and _sec-stories.ejs, read by the project page.
+// partials _sec-entries.ejs and _sec-stories.ejs. Called by routes/admin/projects.js
+// only when it draws the project page (GET, or a refused Save), never on a Save that
+// redirects.
 
-async function projectSections(req, res, next) {
-  const id = String(req.params.id ?? '');
-  if (!/^\d{1,15}$/.test(id) || !can(req.user, 'projects.view')) return next();
+/**
+ * @param {import('express').Request} req
+ * @param {number} projectId
+ * @returns {Promise<{projectEntries?: object, projectStories?: object}>} empty when the
+ *   person can't see projects or the sections failed (they are extra: a failure here
+ *   must not take the project page down)
+ */
+export async function loadProjectSections(req, projectId) {
+  const id = Number(projectId);
+  if (!Number.isSafeInteger(id) || id <= 0 || !can(req.user, 'projects.view')) return {};
   try {
-    const [entries, stories] = await Promise.all([
-      can(req.user, 'entries.view') ? reviewCardsForProject(Number(id), { user: req.user, limit: 10 }) : { cards: [], counts: { entries: 0, stories: 0, approved: 0, sentBack: 0 } },
-      listAllStories({ projectId: Number(id) }, { user: req.user }),
+    const [entries, stories, today] = await Promise.all([
+      can(req.user, 'entries.view') ? reviewCardsForProject(id, { user: req.user, limit: 10 }) : { cards: [], counts: { entries: 0, stories: 0, approved: 0, sentBack: 0 } },
+      listAllStories({ projectId: id }, { user: req.user }),
+      staffToday(),
     ]);
-    res.locals.projectEntries = {
-      projectId: Number(id),
-      cards: entries.cards,
-      counts: entries.counts,
-      canReview: can(req.user, 'entries.review'),
-      canConsent: can(req.user, 'consent.manage'),
-      reviewHref: `${REVIEW_HREF}?project=${id}`,
-      approvedHref: `${REVIEW_HREF}?status=approved&project=${id}`,
-      sentBackHref: `${REVIEW_HREF}?status=sent_back&project=${id}`,
-      back: `/admin/projects/${id}#entries`,
-      today: await staffToday(),
-    };
-    res.locals.projectStories = {
-      projectId: Number(id),
-      rows: stories,
-      canAdd: can(req.user, 'projects.edit') && can(req.user, 'consent.manage'),
-      addHref: `/admin/projects/${id}/stories/new`,
-      canPublish: can(req.user, 'website.publish'),
-      canConfirm: can(req.user, 'entries.review') && can(req.user, 'consent.manage'),
-      back: `/admin/projects/${id}#stories`,
+    return {
+      projectEntries: {
+        projectId: id,
+        cards: entries.cards,
+        counts: entries.counts,
+        canReview: can(req.user, 'entries.review'),
+        canConsent: can(req.user, 'consent.manage'),
+        reviewHref: `${REVIEW_HREF}?project=${id}`,
+        approvedHref: `${REVIEW_HREF}?status=approved&project=${id}`,
+        sentBackHref: `${REVIEW_HREF}?status=sent_back&project=${id}`,
+        back: `/admin/projects/${id}#entries`,
+        today,
+      },
+      projectStories: {
+        projectId: id,
+        rows: stories,
+        canAdd: can(req.user, 'projects.edit') && can(req.user, 'consent.manage'),
+        addHref: `/admin/projects/${id}/stories/new`,
+        canPublish: can(req.user, 'website.publish'),
+        canConfirm: can(req.user, 'entries.review') && can(req.user, 'consent.manage'),
+        back: `/admin/projects/${id}#stories`,
+      },
     };
   } catch (err) {
-    // The sections are extra: a failure here must not take the project page down.
     req.log?.warn({ err }, 'project entries/stories sections failed');
+    return {};
   }
-  return next();
 }
-
-router.get('/projects/:id', projectSections);
-router.post('/projects/:id', projectSections);
 
 export default router;

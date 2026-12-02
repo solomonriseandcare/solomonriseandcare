@@ -393,6 +393,36 @@ describe('university board files stay private (§9.10)', () => {
   });
 });
 
+describe('field app help pictures stay with Team → Field app help (SC-3)', () => {
+  test('the library API answers 404 to a viewer’s read and an editor’s rename, replace or delete; its use is named', async () => {
+    const { data, thumb } = photo();
+    const [m] = await db('media')
+      .insert({ kind: 'help_picture', mime_type: 'image/jpeg', width: 640, height: 480, byte_size: data.length, sha256: sha256(data), keep_internal: true, review_status: 'rejected', report_id: null })
+      .returning('id');
+    await db('media_blobs').insert({ media_id: m.id, data, thumb });
+    await db('field_help_messages').insert({ id: crypto.randomUUID(), user_id: field.id, message: 'Example help message with a picture', media_id: m.id, device_created_at: new Date(), client_app_version: 'test' });
+
+    await get(viewer, `/api/admin/media/${m.id}`).expect(404);
+    await get(admin, `/api/admin/media/${m.id}`).expect(404);
+    await api(editor, 'patch', `/api/admin/media/${m.id}`).send({ altText: 'Renamed by an editor' }).expect(404);
+    await api(editor, 'delete', `/api/admin/media/${m.id}`).expect(404);
+    const next = photo();
+    await api(editor, 'post', `/api/admin/media/${m.id}/replace`).attach('file', next.data, { filename: 'n.jpg', contentType: 'image/jpeg' }).attach('thumb', next.thumb, { filename: 't.jpg', contentType: 'image/jpeg' }).expect(404);
+    const row = await db('media').where({ id: m.id }).first();
+    assert.equal(row.deleted_at, null, 'not deleted');
+    assert.equal(row.alt_text, null, 'not renamed');
+    assert.equal(row.sha256, sha256(data), 'not replaced');
+
+    const media = await import('../../src/services/media.js');
+    const uses = await media.mediaUses(db, m.id);
+    assert.ok(uses.some((u) => u.kind === 'field_help_message'), 'a help message counts as a use');
+
+    // Not choosable as a website picture either.
+    const block = (await db('content_blocks').where({ block_type: 'image' }).orderBy('key').first('key')).key;
+    await api(editor, 'put', `/api/admin/content/blocks/${block}`).send({ mediaId: m.id }).expect((res) => assert.ok([404, 422].includes(res.status), `status ${res.status}`));
+  });
+});
+
 // ---------------------------------------------------------------------------------
 
 describe('changing details (§11.3 PATCH)', () => {

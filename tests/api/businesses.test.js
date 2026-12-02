@@ -254,55 +254,45 @@ describe('stage, start date and publishing', () => {
     await form(people.editor, `${base}/details`, { stage: 'training', startedOn: '2026-08-12' }).expect(303);
   });
 
-  test('take off the website and publish again; an editor sends for approval when required', async () => {
+  test('take off the website and publish again; the retired approval setting is not read (LC-4)', async () => {
     const base = `/admin/projects/${coop.projectId}/business`;
     const liveView = await page(people.editor, base).expect(200);
     assert.match(liveView.text, /href="[^"]+\/business\/unpublish">Take off the website<\/a>/);
     // The question is its own page, so it is asked without JavaScript too.
     const ask = await page(people.editor, `${base}/unpublish`).expect(200);
-    assert.match(ask.text, /Take this business off Our businesses\?/);
+    assert.match(ask.text, /Take this business off the website\?/);
+    assert.match(ask.text, /data-page-header/);
     assert.equal((await db('business_profiles').where({ id: coop.profileId }).first()).is_published, true, 'opening the question changes nothing');
     await form(people.editor, `${base}/unpublish`).expect(303);
     assert.equal((await db('business_profiles').where({ id: coop.profileId }).first()).is_published, false);
     assert.ok(await db('audit_log').where({ action: 'business.unpublish', entity_id: String(coop.profileId) }).first());
     assert.match((await page(people.editor, base).expect(200)).text, /Taken off the website\./);
+    // Not live: nothing to take off.
+    await page(people.editor, `${base}/unpublish`).expect(303);
 
     await setSetting('require_publish_approval', true, { id: people.admin.id });
     try {
       const live = await liveVersion(coop.profileId);
       const editorView = await page(people.editor, base).expect(200);
-      assert.match(editorView.text, /Send for approval/);
+      assert.doesNotMatch(editorView.text, /Send for approval|approval request|Approve and publish/);
+      // An old approval request left on the row is cleared by publishing.
+      await db('business_profiles').where({ id: coop.profileId }).update({ approval_requested_by: people.editor.id, approval_requested_at: db.fn.now() });
       await form(people.editor, base, { name: live.name, whatItDoes: live.what_it_does, photoMediaId: live.photo_media_id, action: 'publish' }).expect(303);
-      let row = await db('business_profiles').where({ id: coop.profileId }).first();
-      assert.equal(row.is_published, false, 'still off the website');
-      assert.equal(row.approval_requested_by, people.editor.id);
-      assert.ok((await businesses.listBusinessesAwaitingApproval()).some((b) => b.id === coop.profileId));
-
-      // Waiting but not live: the button only cancels the request, and every word says so.
-      const waitingView = await page(people.editor, base).expect(200);
-      assert.match(waitingView.text, /href="[^"]+\/business\/unpublish">Cancel the approval request<\/a>/);
-      const waitingAsk = await page(people.editor, `${base}/unpublish`).expect(200);
-      assert.match(waitingAsk.text, /Cancel the approval request\?/);
-      assert.match(waitingAsk.text, /The business stays off Our businesses, and its draft is kept\./);
-      assert.match(waitingAsk.text, /Yes, cancel the request/);
-      assert.doesNotMatch(waitingAsk.text, /Take this business off Our businesses/);
-      await form(people.editor, `${base}/unpublish`).expect(303);
-      row = await db('business_profiles').where({ id: coop.profileId }).first();
+      const row = await db('business_profiles').where({ id: coop.profileId }).first();
+      assert.equal(row.is_published, true, 'an editor publishes directly');
       assert.equal(row.approval_requested_at, null);
-      assert.equal(row.is_published, false);
-      assert.ok(await db('audit_log').where({ action: 'business.cancel_approval', entity_id: String(coop.profileId) }).first());
-      const cancelled = await page(people.editor, base).expect(200);
-      assert.match(cancelled.text, /Approval request cancelled\. The business is still not on the website, and its draft is kept\./);
-      assert.doesNotMatch(cancelled.text, /Taken off the website/);
-      await form(people.editor, base, { name: live.name, whatItDoes: live.what_it_does, photoMediaId: live.photo_media_id, action: 'publish' }).expect(303);
-
-      await form(people.admin, base, { name: live.name, whatItDoes: live.what_it_does, photoMediaId: live.photo_media_id, action: 'publish' }).expect(303);
-      row = await db('business_profiles').where({ id: coop.profileId }).first();
-      assert.equal(row.is_published, true);
-      assert.equal(row.approval_requested_at, null);
+      assert.equal(await db('audit_log').where({ action: 'business.request_approval', entity_id: String(coop.profileId) }).first(), undefined);
     } finally {
       await setSetting('require_publish_approval', false, { id: people.admin.id });
     }
+  });
+
+  test('the page draws the shared header: back to the project’s Website section, no old section links (F-09)', async () => {
+    const view = await page(people.editor, `/admin/projects/${bakery.projectId}/business`).expect(200);
+    assert.match(view.text, /<header class="page-header" data-page-header>/);
+    assert.match(view.text, new RegExp(`class="page-header__back" href="/admin/projects/${bakery.projectId}#website"`));
+    assert.doesNotMatch(view.text, /Sections of this project|← All projects/);
+    assert.equal((view.text.match(/Help with this screen/g) ?? []).length, 1, 'one Help link, on the title row');
   });
 
   test('viewers read the profile and can’t change it; a project that isn’t a business has none', async () => {
@@ -314,7 +304,7 @@ describe('stage, start date and publishing', () => {
     await form(people.viewer, `${base}/details`, { stage: 'operating', startedOn: '2026-01-01' }).expect(403);
     await form(people.viewer, `${base}/unpublish`).expect(403);
     await page(people.viewer, `${base}/unpublish`).expect(403);
-    await form(people.editor, `${base}/send-back`, { note: 'x' }).expect(403);
+    await form(people.admin, `${base}/send-back`, { note: 'x' }).expect(404);
 
     const school = await db('projects').where({ slug: 'books-by-canoe' }).first('id');
     const none = await page(people.editor, `/admin/projects/${school.id}/business`);

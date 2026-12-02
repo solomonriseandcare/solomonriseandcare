@@ -146,7 +146,6 @@ export async function linkConsentsToReport(trx, user, reportId, ids) {
 // =================================================================================
 
 const NOT_FOUND = 'That consent record was not found.';
-const PAGE_SIZE = 50;
 
 /** Kinds of media a person can be shown in. Documents (PDFs) never are. */
 const PICTURE_KINDS = Object.freeze(['field_photo', 'site_image']);
@@ -168,7 +167,6 @@ const checkbox = z.preprocess((v) => v === true || v === 'on' || v === 'true' ||
 // A filter that doesn't parse (a hand-edited address) is ignored rather than a 400:
 // the list still shows, just unfiltered on that one field.
 const filterEnum = (values) => z.preprocess(blank, z.enum(values).optional().catch(undefined));
-const likePattern = (text) => `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
 const toList = (v) => (v == null || v === '' ? [] : Array.isArray(v) ? v : [v]);
 
@@ -249,55 +247,6 @@ export const listFilterSchema = z.object({
   story: filterEnum(['yes', 'no']),
   page: z.preprocess(blank, z.coerce.number().int().min(1).max(10_000).default(1).catch(1)),
 });
-
-/**
- * One page of consent records, newest first, with where each is used.
- * @param {object} [input] raw query (see listFilterSchema)
- */
-export async function listConsents(input = {}) {
-  const f = listFilterSchema.parse(input ?? {});
-  const base = db('consent_records as cr').modify((q) => {
-    if (f.q) q.where((w) => w.whereILike('cr.consenter_name', likePattern(f.q)).orWhereILike('cr.subject_name', likePattern(f.q)));
-    if (f.status === 'withdrawn') q.whereNotNull('cr.withdrawn_at');
-    if (f.status === 'active') q.whereNull('cr.withdrawn_at');
-    if (f.subject) q.where('cr.subject_kind', f.subject);
-    if (f.photo) q.where('cr.allows_photo', f.photo === 'yes');
-    if (f.story) q.where('cr.allows_story', f.story === 'yes');
-  });
-  const [{ total }] = await base.clone().count({ total: '*' });
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const page = Math.min(f.page, pageCount);
-  const rows = await base
-    .clone()
-    .leftJoin('field_reports as r', 'r.id', 'cr.report_id')
-    .leftJoin('projects as p', 'p.id', 'r.project_id')
-    .orderBy([{ column: 'cr.obtained_at', order: 'desc' }, { column: 'cr.id' }])
-    .limit(PAGE_SIZE)
-    .offset((page - 1) * PAGE_SIZE)
-    .select(
-      'cr.*',
-      'p.id as project_id',
-      'p.name as project_name',
-      // Deleted photos are kept for records (§8.4) but are no longer "used" anywhere.
-      db.raw(`(select count(*) from media_consents mc join media m on m.id = mc.media_id
-                where mc.consent_record_id = cr.id and m.deleted_at is null)::int as photo_count`),
-      db.raw('(select count(*) from stories s where s.consent_record_id = cr.id)::int as story_count'),
-    );
-  return {
-    filters: { ...f, page },
-    total,
-    page,
-    pageCount,
-    pageSize: PAGE_SIZE,
-    rows: rows.map((r) => ({
-      ...toConsent(r),
-      projectId: r.project_id,
-      projectName: r.project_name,
-      photoCount: r.photo_count,
-      storyCount: r.story_count,
-    })),
-  };
-}
 
 /**
  * Why a picture is not on the public site, as a code the screen words (null when it
@@ -527,14 +476,41 @@ export async function createConsent(input, { user = null, req = null, trx: outer
   return outer ? run(outer) : db.transaction(run);
 }
 
+/** The staff time zone (§9.13) that consent days are written and read in. */
+export async function staffTimeZoneSetting() {
+  return getSetting('staff_time_zone');
+}
+
+/**
+ * 'YYYY-MM-DD' of an instant in a time zone. A 'YYYY-MM-DD' string (a day as typed) is
+ * returned as it is. A day the staff entered is stored as midnight in the staff time
+ * zone (dayToInstant), which is the day before in UTC for a zone east of Greenwich, so
+ * the day must be read back in that zone, never with toISOString (FP-2).
+ * @param {Date|string} when
+ * @param {string} [timeZone] IANA zone; UTC when left out
+ */
+export function dayInZone(when, timeZone) {
+  if (typeof when === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(when)) return when;
+  const d = when instanceof Date ? when : new Date(when);
+  if (Number.isNaN(d.getTime())) return null;
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', { timeZone: timeZone || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' })
+      .formatToParts(d)
+      .map((p) => [p.type, p.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
 /**
  * How a consent is named in a picker on a review card or a story form: who it covers,
- * what they allow and when it was given. Names: only for people with consent.manage
+ * what they allow and when it was given (the day in the staff time zone: pass
+ * `timeZone` from staffTimeZoneSetting()). Names: only for people with consent.manage
  * (callers never build these choices for anyone else).
  * @param {{consenter_name?: string, subject_name?: string|null, subject_kind?: string,
  *   allows_photo?: boolean, allows_story?: boolean, allows_name?: boolean, obtained_at?: Date|string}} c
+ * @param {{timeZone?: string}} [opts]
  */
-export function consentChoiceLabel(c) {
+export function consentChoiceLabel(c, { timeZone } = {}) {
   const who = (c.subject_name ?? c.subjectName ?? '').trim() || (c.consenter_name ?? c.consenterName ?? '').trim() || 'Someone';
   const kind = (c.subject_kind ?? c.subjectKind) === 'child' ? 'Child' : 'Adult';
   const allows = [
@@ -543,56 +519,14 @@ export function consentChoiceLabel(c) {
     (c.allows_name ?? c.allowsName) && 'name',
   ].filter(Boolean);
   const when = c.obtained_at ?? c.obtainedAt;
-  const day = when ? new Date(when).toISOString().slice(0, 10) : null;
+  const day = when ? dayInZone(when, timeZone) : null;
   return `${who} (${kind}) · ${allows.length ? `${allows.join(', ')} allowed` : 'nothing allowed'}${day ? ` · ${day}` : ''}`;
 }
 
 // ---------------------------------------------------------------------------------
 // Linking a consent to the photos it covers
 
-/** Pictures that can be linked: not deleted, not already linked, newest first. */
-export const linkableFilterSchema = z.object({
-  q: z.preprocess(blank, z.string().trim().max(100).optional().catch(undefined)),
-  projectId: z.preprocess(blank, z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional().catch(undefined)),
-});
-
 const LINKABLE_LIMIT = 48;
-
-/**
- * Candidate photos for "Link photos": the consent's own project first (a paper form is
- * usually for the visit its photos came from), then everything else, newest first.
- * @param {string} consentId
- * @param {object} [input] raw query (see linkableFilterSchema)
- */
-export async function findLinkableMedia(consentId, input = {}) {
-  const id = parseConsentId(consentId);
-  const f = linkableFilterSchema.parse(input ?? {});
-  const consent = await db('consent_records as cr')
-    .leftJoin('field_reports as r', 'r.id', 'cr.report_id')
-    .where('cr.id', id)
-    .first('cr.id', 'r.project_id');
-  if (!consent) throw new HttpError(404, 'not_found', NOT_FOUND);
-  const rows = await db('media as m')
-    .leftJoin('v_media_public_usable as u', 'u.media_id', 'm.id')
-    .leftJoin('field_reports as r', 'r.id', 'm.report_id')
-    .leftJoin('projects as p', 'p.id', 'r.project_id')
-    .whereNull('m.deleted_at')
-    .whereIn('m.kind', PICTURE_KINDS)
-    .whereNot('m.mime_type', 'image/svg+xml') // seeded illustrations and logos show nobody
-    .whereNotExists(db('media_consents as mc').whereRaw('mc.media_id = m.id').where('mc.consent_record_id', id))
-    .modify((q) => {
-      if (f.projectId) q.where('r.project_id', f.projectId);
-      if (f.q) {
-        const like = likePattern(f.q);
-        q.where((w) => w.whereILike('m.alt_text', like).orWhereILike('m.caption', like).orWhereILike('p.name', like));
-      }
-    })
-    .orderByRaw('(r.project_id is not distinct from ?::bigint) desc, coalesce(m.taken_at, m.created_at) desc, m.id', [consent.project_id ?? null])
-    .limit(LINKABLE_LIMIT)
-    .select(...PHOTO_COLUMNS, db.raw('(u.media_id is not null) as usable'), db.raw('srca_show_example_data() as examples_shown'));
-  const projects = await db('projects').orderBy([{ column: 'name' }, { column: 'id' }]).select('id', 'name');
-  return { filters: f, photos: rows.map(toPhoto), projects, limit: LINKABLE_LIMIT, consentProjectId: consent.project_id ?? null };
-}
 
 /** POST body of "Link photos": the ticked boxes. */
 export const linkSchema = z.object({

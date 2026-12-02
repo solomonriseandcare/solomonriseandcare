@@ -323,8 +323,15 @@ label.button:has(+ input[type='file']:focus-visible) {
   border: 2px solid var(--input-border);
   border-radius: 10px;
   background: var(--white, #fff);
+  /* The dialog sits outside .admin-main, so it draws the admin text box's muted bottom
+     edge itself: the 3:1 control edge WCAG 1.4.11 needs (A-3). */
+  box-shadow: inset 0 -1px 0 var(--muted);
   color: var(--ink);
   font: inherit;
+}
+.editor-dialog [aria-invalid='true'] {
+  border-color: var(--error);
+  box-shadow: inset 0 -1px 0 var(--error);
 }
 .editor-dialog .field {
   margin-bottom: 1rem;
@@ -425,6 +432,13 @@ html.cms-editing .cms-image-preview {
 /* A banner introduction is empty by default (visitors see the heading alone). In the
    editor the empty line keeps a dashed, labelled outline so it can still be clicked
    and filled in. */
+/* In the editor's canvas the page's "Draft" ribbon sat over the content (on Home, over
+   the map hero). The toolbar's unpublished count, outside the canvas, says the same
+   thing, so the canvas shows no ribbon (R-4). Preview keeps its own. */
+html.cms-editing .draft-ribbon {
+  display: none;
+}
+
 html.cms-editing .page-hero__intro:empty {
   min-height: 1.6em;
   min-width: 16rem;
@@ -434,7 +448,7 @@ html.cms-editing .page-hero__intro:empty {
 html.cms-editing .page-hero__intro:empty::before {
   content: 'Introduction (optional)';
   padding: 0 8px;
-  font-size: 15px;
+  font-size: 1rem;
   opacity: 0.75;
 }
 
@@ -588,7 +602,7 @@ html.cms-editing .page-hero__intro:empty::before {
 .web-pages__group {
   margin: 0.875rem 0.75rem 0.25rem;
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: 1rem;
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -663,15 +677,15 @@ html.cms-editing .page-hero__intro:empty::before {
   font-weight: 800;
 }
 .web-unpub--none {
-  background: #e3f3ea;
-  color: #176c47;
+  background: var(--ok-bg, #e3f3ea);
+  color: var(--ok, #176c47);
 }
 .web-unpub[hidden] {
   display: none;
 }
 .web-seg {
   display: inline-flex;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line, #8fa7a3);
   border-radius: 8px;
   overflow: hidden;
 }
@@ -720,7 +734,7 @@ html.cms-editing .page-hero__intro:empty::before {
   background: var(--white);
 }
 .web-editor.is-live .web-canvas {
-  box-shadow: 0 0 0 3px #176c47;
+  box-shadow: 0 0 0 3px var(--ok, #176c47);
 }
 .web-canvas--projects,
 .web-canvas--words {
@@ -731,7 +745,7 @@ html.cms-editing .page-hero__intro:empty::before {
 /* Panel (prototype .panel.card) */
 .web-panel {
   min-width: 0;
-  padding: 1rem 1.125rem 1.25rem;
+  padding: var(--card-pad, 1.25rem);
   border: 1px solid var(--line);
   border-radius: var(--r);
   background: var(--white);
@@ -749,7 +763,7 @@ html.cms-editing .page-hero__intro:empty::before {
 }
 .web-panel__title {
   margin: 0 0 0.25rem;
-  font-size: 1.25rem;
+  font-size: 1.125rem;
 }
 .web-panel__where {
   margin: 0 0 0.75rem;
@@ -1001,7 +1015,7 @@ html.cms-editing .page-hero__intro:empty::before {
 }
 .web-projects__table thead th {
   color: var(--muted);
-  font-size: 0.9375rem;
+  font-size: 1rem;
 }
 .web-projects__table tbody th {
   font-weight: 700;
@@ -1021,7 +1035,32 @@ html.cms-editing .page-hero__intro:empty::before {
 }
 .web-projects__card {
   width: 100%;
-  min-width: 12rem;
+  min-width: 10rem;
+}
+/* Projects on the website needs the width for its table (R-4: at 1280 the Map card
+   boxes scrolled sideways and the Map order rows were tall). Until the screen is wide
+   enough for three columns, the Map order panel sits under the table, at full width. */
+@media (min-width: 64rem) and (max-width: 99.99rem) {
+  .web-editor[data-view-kind='projects'] {
+    grid-template-columns: 12.5rem minmax(0, 1fr);
+  }
+  .web-editor[data-view-kind='projects'] > .web-pages {
+    grid-row: span 2;
+  }
+  .web-editor[data-view-kind='projects'] > .web-panel {
+    grid-column: 2;
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+  /* With the room, each stop is one row: number, name, Move up / Move down, handle. */
+  .web-editor[data-view-kind='projects'] .web-order__stop {
+    grid-template-columns: 1.75rem minmax(0, 1fr) auto auto;
+  }
+  .web-editor[data-view-kind='projects'] .web-order__moves {
+    grid-column: 3;
+    grid-row: 1;
+  }
 }
 .web-projects__why {
   margin: 0.25rem 0 0;
@@ -1030,47 +1069,9 @@ html.cms-editing .page-hero__intro:empty::before {
 .web-projects__save {
   margin: 1rem 0 0;
 }
-.web-projects input.switch,
-.web-projects .switch {
-  appearance: none;
-  position: relative;
-  width: 3rem;
-  height: 1.75rem;
+/* admin.css input.switch (DESIGN_SPEC 4.9, A-2); only the spacing is this table's. */
+.web-projects input.switch {
   margin: 0.5rem 0;
-  border: 2px solid var(--muted);
-  border-radius: 99px;
-  background: var(--white);
-  cursor: pointer;
-}
-.web-projects .switch::before {
-  content: '';
-  position: absolute;
-  top: 0.1875rem;
-  left: 0.1875rem;
-  width: 1.125rem;
-  height: 1.125rem;
-  border-radius: 50%;
-  background: var(--muted);
-  transition: transform 0.15s;
-}
-.web-projects .switch:checked {
-  border-color: #176c47;
-  background: #176c47;
-}
-.web-projects .switch:checked::before {
-  background: var(--white);
-  transform: translateX(1.25rem);
-}
-.web-projects .switch:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-.web-projects .switch:focus-visible {
-  outline: 3px solid var(--ink);
-  outline-offset: 2px;
-}
-html.reduce-motion .web-projects .switch::before {
-  transition: none;
 }
 .web-order {
   display: grid;
@@ -1191,7 +1192,7 @@ html.cms-chrome-only main#main {
   border-radius: 6px;
   background: #fff3c4;
   color: #5c4400;
-  font-size: 0.875rem;
+  font-size: 1rem;
   font-weight: 700;
 }
 .list-editor__title--removing {

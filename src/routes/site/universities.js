@@ -2,9 +2,9 @@
 // application form, and the applicant's private page. Business rules live in
 // services/portal.js; this file turns form posts into service calls and answers.
 //
-//   GET  /get-involved/universities                     the page itself is rendered by
-//        routes/public.js (heading, partnership form); this router runs first and puts
-//        the open problems and funded teams in res.locals.universityBoard
+//   GET  /get-involved/universities                     the page itself, with the open
+//        problems and funded teams, is rendered by routes/public.js (LC-14: no
+//        res.locals hand-off between routers)
 //   GET  /get-involved/universities/apply/:slug         a problem and its application form
 //   POST /get-involved/universities/apply/:slug         multipart: CSRF (token in the
 //        action address, middleware/csrf.js) → problem still open → the forms rate
@@ -47,7 +47,6 @@ import {
   inDateRange,
   loadPortal,
   portalPath,
-  publicBoard,
   reportState,
   requestNewLink,
   submitApplication,
@@ -132,21 +131,6 @@ const reportFieldsOnly = uploads(
 function privatePage(res) {
   res.set({ 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, nofollow' });
 }
-
-// ---------------------------------------------------------------------------------
-// The board page's data
-
-router.get(UNIVERSITIES_PATH, async (req, res, next) => {
-  try {
-    res.locals.universityBoard = await publicBoard();
-  } catch (err) {
-    // The problems are one part of the page; a database hiccup here must not take the
-    // copy and the partnership form down with it. The view shows its empty state.
-    req.log?.warn({ err }, 'universities: could not load the board');
-    res.locals.universityBoard = null;
-  }
-  next();
-});
 
 // ---------------------------------------------------------------------------------
 // Application form

@@ -3,8 +3,8 @@
     the user's request (2026-12-01); universities reach SRCA through Get involved, where
     "University" is one of the kinds of inquiry, or Contact. Problems and teams are records (Admin → University board), so they
     carry data-cms-source; every word around them is a block in
-    src/content/pages/universities.js (§8.1). `universityBoard` comes from
-    src/routes/site/universities.js; null (a database hiccup) shows the empty state. -%>
+    src/content/pages/universities.js (§8.1). `universityBoard` comes from the page's
+    load in src/routes/public.js; null (a database hiccup) shows the empty state. -%>
 <%
   const board = locals.universityBoard ?? { problems: [], funded: [] };
 -%>

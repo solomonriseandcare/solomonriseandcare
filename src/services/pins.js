@@ -77,7 +77,7 @@ export const MESSAGES = Object.freeze({
   orderChanged: 'The list of pins changed elsewhere. Reload to see the latest order.',
   photoMissing: 'Choose a photo from the library.',
   photoNotUsable: 'This photo can’t be used publicly: no consent recorded. Choose another image.', // §8.4 wording, as versions.publish
-  photoNeedsAlt: 'Add a description to this photo in Photos & files before publishing it.',
+  photoNeedsAlt: 'Give this photo a description where you choose it before publishing it.',
 });
 
 // Why a pin can't be on the public map yet (§9.5 "A warning when the pin can't go
@@ -407,27 +407,12 @@ const reorderSchema = z.union([
   z.object({ id: idSchema, move: z.union([z.literal(-1), z.literal(1)]) }).strict(),
 ]);
 
-const sendBackSchema = z
-  .string({ error: 'Write a short note so the editor knows what to change.' })
-  .trim()
-  .min(1, 'Write a short note so the editor knows what to change.')
-  .max(1000, 'Use at most 1000 characters.');
-
 const VERSION_KEYS = ['cardTitle', 'cardText', 'span', 'artKey', 'photoMediaId', 'photoConsentConfirmed'];
 
 const actorOf = (opts) => opts.user ?? opts.req?.user ?? null;
 
 function requireCapability(user, capability, message) {
   if (!can(user, capability)) throw new HttpError(403, 'forbidden', message);
-}
-
-/**
- * May this person's Publish go straight through (§4 note 1)? Always, since the admin
- * redesign (brief 2.3 "publish straight away", 2.4 "No approval queue"): the setting
- * is no longer read. Kept as a function so old callers that ask still get an answer.
- */
-async function mustSendForApproval() {
-  return false;
 }
 
 /**
@@ -661,17 +646,14 @@ async function takeOff(trx, pin, target, opts) {
 }
 
 /**
- * Apply the status the form asked for. "Published" from someone whose Publish is "Send
- * for approval" (§4 note 1) is sent for approval instead, as the button says.
+ * Apply the status the form asked for. Publish always goes straight through since the
+ * redesign (brief 2.3 "publish straight away", 2.4 "No approval queue"); only an
+ * explicit in_review (Data → Tables) still asks for approval.
  */
 async function applyStatus(trx, id, target, opts) {
   const pin = await lockPin(trx, id);
-  const user = actorOf(opts);
   if (target === 'in_review' || opts.sendForApproval) return requestApproval(trx, pin, opts);
-  if (target === 'published') {
-    if (await mustSendForApproval(user)) return requestApproval(trx, pin, opts);
-    return goLive(trx, pin, opts);
-  }
+  if (target === 'published') return goLive(trx, pin, opts);
   return takeOff(trx, pin, target, opts);
 }
 
@@ -800,29 +782,6 @@ export async function publishPin(pinId, input, opts = {}) {
 }
 
 /**
- * An admin's "Send back with a note" (§8.5) for a pin waiting for approval: the
- * request closes and the note waits for the editor; a live pin stays live.
- */
-export async function sendBackPin(pinId, note, opts = {}) {
-  const user = actorOf(opts);
-  requireCapability(user, 'website.approve', 'Only an admin can send a pin back.');
-  const id = parsePinId(pinId);
-  const text = sendBackSchema.parse(note);
-  await db.transaction(async (trx) => {
-    const pin = await lockPin(trx, id);
-    if (!pin.approval_requested_at) throw new HttpError(409, 'not_waiting', 'This pin isn’t waiting for approval any more.');
-    const status = pin.status === 'in_review' ? 'draft' : pin.status;
-    await trx('map_pins').where({ id }).update({ status, approval_requested_by: null, approval_requested_at: null, approval_note: text });
-    await audit(
-      auditRequest(opts.req, user),
-      { action: 'pin.send_back', entityType: 'map_pin', entityId: id, before: { status: pin.status }, after: { status }, reason: text },
-      trx,
-    );
-  });
-  return { pin: await getPin(id) };
-}
-
-/**
  * Remove a pin (§9.5 "Delete"): a soft delete, audited; the project is untouched and
  * can be featured again. Order numbers of the others are left as they are (gaps are
  * harmless) so removing one pin doesn't make everyone else's open form stale.
@@ -855,17 +814,12 @@ export async function removePin(pinId, input = {}, opts = {}) {
  * rewritten 1..n in one transaction, touching only rows whose number changes. A full
  * order must name exactly the pins that exist now (409 otherwise), so two people
  * reordering at once can't silently drop or duplicate a stop.
- *
- * While "Require approval before publishing" is on, an editor may move drafts around
- * but not change the order visitors see (403 approval_required), as the website's own
- * lists behave (services/approvals-website.js reorderItems).
  * @returns {Promise<{pins: Array<{id: number, order: number, updatedAt: Date}>}>}
  */
 export async function reorderPins(input, opts = {}) {
   const user = actorOf(opts);
   requireCapability(user, 'website.edit', 'You don’t have permission to change pins.');
   const data = reorderSchema.parse(input ?? {});
-  const approvalBlocks = await mustSendForApproval(user);
   return db.transaction(async (trx) => {
     // Lock every live pin in id order, so two reorders can't deadlock.
     await trx('map_pins').whereNull('deleted_at').orderBy('id').forUpdate().select('id');
@@ -891,11 +845,6 @@ export async function reorderPins(input, opts = {}) {
       const j = i + data.move;
       next = current.slice();
       if (j >= 0 && j < next.length) [next[i], next[j]] = [next[j], next[i]];
-    }
-
-    const live = (list) => list.filter((p) => p.status === 'published').map((p) => p.id).join(',');
-    if (approvalBlocks && live(current) !== live(next)) {
-      throw new HttpError(403, 'approval_required', 'While “Require approval before publishing” is on, only an admin can change the order of pins on the public map.');
     }
 
     const changed = next.map((p, k) => ({ ...p, newOrder: k + 1 })).filter((p) => p.order !== p.newOrder);
@@ -1144,22 +1093,10 @@ export async function editorPermissions(user) {
     canEdit: can(user, 'website.edit'),
     canPublish,
     canApprove: can(user, 'website.approve'),
-    // §4 note 1: this person's Publish is "Send for approval".
-    sendForApproval: canPublish ? await mustSendForApproval(user) : false,
+    // No approval queue since the redesign: Publish goes straight through.
+    sendForApproval: false,
   };
 }
-
-/** Bounds and choices the editor needs (§7.12 rule 6, §9.5). */
-export const EDITOR_LIMITS = Object.freeze({
-  bounds: PUBLIC_BOUNDS,
-  span: { min: 200, max: 700, step: 10, default: DEFAULT_SPAN },
-  cardTitleMax: 60,
-  cardTextMax: 280,
-  arts: ART_KEYS,
-  defaultArt: DEFAULT_ART,
-  statuses: PIN_STATUSES,
-  statusLabels: STATUS_LABELS,
-});
 
 // ---------------------------------------------------------------------------------
 // The project page's Website section (brief 2.3.7): "Featured on the home page map"

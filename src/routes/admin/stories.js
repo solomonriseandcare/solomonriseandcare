@@ -36,7 +36,7 @@ import {
   restoreStoryVersion,
 } from '../../services/stories.js';
 import { getProject } from '../../services/projects.js';
-import { consentChoiceLabel } from '../../services/consent.js';
+import { consentChoiceLabel, staffTimeZoneSetting } from '../../services/consent.js';
 import { staffToday } from '../../services/checkins.js';
 import { staffDateFormatter, formErrors, parseIdParam } from './businesses.js';
 
@@ -95,13 +95,14 @@ async function renderNew(req, res, projectId, { values, errors: given = {} } = {
     values = { ...values, reportId: '' };
   }
   const consents = await storyConsentOptions(projectId, { reportId: entry?.id ?? null });
+  const timeZone = await staffTimeZoneSetting();
   const start = entry ? shortenForStory(entry.note) : { body: '', shortened: false };
   return render(res, 'new', {
     ...locals,
     title: `${locals.project.name}: new story`,
     entry: entry ? { ...entry, visited: fmt.day(entry.visitDate) } : null,
     shortened: !values && start.shortened,
-    consents: consents.map((c) => ({ ...c, obtained: fmt.when(c.obtainedAt), label: consentChoiceLabel(c) })),
+    consents: consents.map((c) => ({ ...c, obtained: fmt.when(c.obtainedAt), label: consentChoiceLabel(c, { timeZone }) })),
     today: await staffToday(),
     values: values ?? {
       reportId: entry?.id ?? '',

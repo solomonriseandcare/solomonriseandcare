@@ -1,20 +1,15 @@
-// Website content for the editors (§8.3–8.7). The admin redesign (brief §2.4, DECISIONS
-// "Website editor") removed the approval queue: anyone with website.publish publishes,
-// mustSendForApproval() is always false and nothing sends for approval any more. The
-// file keeps its historical name because scripts and other services import it; the
-// approval functions below stay only for older importers until the integration pass.
-//
 // Website content for the editors (§8.3–8.7): reading blocks and lists the way the
-// visual editor and "All text & images" show them, saving drafts, publishing a page or
-// single items behind the §8.7 guardrails, "Send for approval" while approval is
-// required (§4 note 1, §8.5), an admin's Approve / Send back, and the Approvals inbox
-// section that lists what is waiting (§9.3).
+// Website editor shows them, saving drafts, and publishing a page or single items behind
+// the §8.7 guardrails. There is no approval queue (brief §2.4, DECISIONS "Website
+// editor"): anyone with website.publish publishes, and the require_publish_approval
+// setting is not read. The file keeps its historical name because scripts and other
+// services import it.
 //
 // One module because those are one workflow: the content API (routes/api/admin/
-// content.js), the Website screens (routes/admin/website.js) and the inbox all have to
-// agree on what "a change", "waiting" and "can't be published" mean. The record-level
-// rules (versions, pointers, locks, the publish audit) stay in services/versions.js;
-// this module decides which blocks a publish covers and what the owner is told first.
+// content.js) and the Website screens (routes/admin/website.js) have to agree on what
+// "a change" and "can't be published" mean. The record-level rules (versions, pointers,
+// locks, the publish audit) stay in services/versions.js; this module decides which
+// blocks a publish covers and what the owner is told first.
 //
 // List items (§5.2 content_list_items) have no versions of their own: their fields are
 // ordinary blocks keyed "<list key>.<item id>.<field>", and the item row only carries
@@ -35,20 +30,17 @@ import {
   checkFormat,
   clearCache,
   declarationFor,
+  ACCENT_KEY,
   isDeclared,
-  listNeedsContent,
   richTextLength,
   safeHref,
   sanitizeRich,
 } from './cms.js';
 import { auditRequest, discardDraft, listVersions, publish, restore, saveDraft } from './versions.js';
 import { BOARD_FILE_SQL, isBoardFile } from './media.js';
-// The same §6.4 colour rule the Brand screen and /brand.css use, shared with the browser.
-import { checkAccent } from '../../public/js/admin/settings.js';
-
-// The accent colour block (§6.4). Website → Brand checks it as it is typed, but All text
-// & images shows it as a plain text box, so publishing checks it too.
-const ACCENT_KEY = 'global.brand.accent';
+// The same §6.4 colour rule /brand.css uses (public/js/admin/accent.js). The editor shows
+// the accent colour block (cms.js ACCENT_KEY) as a plain text box, so publishing checks it.
+import { checkAccent } from '../../public/js/admin/accent.js';
 
 // ---------------------------------------------------------------------------------
 // Pages the editor can open (§8.3: "pick a page by its plain name")
@@ -639,7 +631,8 @@ function pickFields(type, input) {
 async function checkImage(conn, fields, currentMediaId) {
   if (!fields.mediaId) return fields;
   const m = await conn('media').where({ id: fields.mediaId }).first('id', 'kind', 'mime_type', 'alt_text', 'deleted_at');
-  if (!m || m.deleted_at || m.kind === 'document' || !m.mime_type.startsWith('image/') || (await isBoardFile(conn, m.id))) {
+  // Not a PDF, a University board file or a field app help picture (SC-3): none is library material.
+  if (!m || m.deleted_at || m.kind === 'document' || m.kind === 'help_picture' || !m.mime_type.startsWith('image/') || (await isBoardFile(conn, m.id))) {
     throw new HttpError(422, 'media_not_found', 'That image is not in the library any more. Choose another one.');
   }
   if (fields.altText === undefined && fields.mediaId !== currentMediaId && m.alt_text) return { ...fields, altText: m.alt_text };
@@ -732,18 +725,6 @@ export async function restoreBlock(key, versionId, { req, user } = {}) {
 
 // ---------------------------------------------------------------------------------
 // What a publish covers, and what the owner is told first (§8.3 summary, §8.7)
-
-/**
- * Who must send for approval instead of publishing (§4 note 1).
- * @param {object} user
- * @param {{trx?: import('knex').Knex.Transaction}} [opts] read the setting on the caller's transaction
- */
-// eslint-disable-next-line no-unused-vars
-export async function mustSendForApproval(user, { trx } = {}) {
-  // No approval queue any more (brief §2.4): the require_publish_approval setting is
-  // kept in the database but no longer read.
-  return false;
-}
 
 /**
  * The blocks, draft items and staged list changes a publish acts on.
@@ -1503,40 +1484,3 @@ export async function describeSource(type, id, opts = {}) {
 // Sections that still need SRCA's own words (§8.8). Moved here from src/admin/attention.js
 // (removed with Needs review; same signature). Links go through the area link builders
 // (src/admin/nav.js), so they follow the Website and Inquiries areas to their new screens.
-
-/** Where to fill in one placeholder: its settings screen, or its page in All text & images. */
-function needsContentScreen(key) {
-  const email = adminLinks.inquiries.emailForBlock(key);
-  if (email) return email;
-  if (key.startsWith('global.nav.') || key.startsWith('global.footer.') || key.startsWith('global.brand.')) return adminLinks.website.block(key);
-  return null;
-}
-
-/**
- * Sections still showing an honest "needs SRCA content" placeholder (§8.8), grouped by
- * page and section, each placeholder with its own link. listNeedsContent() is the CMS's
- * one definition of the checklist; before the CMS has synced the registry at boot (an
- * empty table) the registry's own flags say the same thing.
- * @returns {Promise<Array<{page: string, section: string, href: string, labels: string[],
- *   items: Array<{key: string, label: string, href: string}>}>>}
- */
-export async function sectionsNeedingContent() {
-  const synced = await db('content_blocks').first('id');
-  const rows = synced
-    ? await listNeedsContent()
-    : REGISTRY.filter((b) => b.placeholder).map((b) => ({ key: b.key, page: b.page, section: b.section, label: b.label }));
-  const groups = new Map();
-  for (const r of rows) {
-    const id = `${r.page}\u0000${r.section}`;
-    if (!groups.has(id)) groups.set(id, { page: r.page, section: r.section, labels: [], items: [] });
-    const g = groups.get(id);
-    g.labels.push(r.label);
-    g.items.push({ key: r.key, label: r.label, href: needsContentScreen(r.key) ?? adminLinks.website.block(r.key) });
-  }
-  return [...groups.values()].map((g) => {
-    const screens = new Set(g.items.map((it) => needsContentScreen(it.key)));
-    const only = screens.size === 1 ? [...screens][0] : null;
-    // The Website editor opens the view that edits a block (?block=).
-    return { ...g, href: only ?? adminLinks.website.block(g.items[0].key) };
-  });
-}

@@ -20,7 +20,7 @@ import { can } from '../middleware/roles.js';
 import { HttpError } from '../middleware/errors.js';
 import { PHOTOS_TO_REVIEW_SQL, STATUS_LABELS, approveEntry, baseSelect, decorateAll, reviewPendingPhotos } from './reports.js';
 import { REPORT_EXAMPLE_RULE_SQL, STORIES_TO_CONFIRM_SQL, shortenForStory, storyConsentOptions } from './stories.js';
-import { consentChoiceLabel } from './consent.js';
+import { consentChoiceLabel, staffTimeZoneSetting } from './consent.js';
 
 export const REVIEW_STATUSES = Object.freeze({ waiting: 'Waiting', sent_back: 'Sent back', approved: 'Approved' });
 export const EXAMPLE_RULE_SQL = REPORT_EXAMPLE_RULE_SQL;
@@ -66,7 +66,8 @@ export async function photoConsentChoices(projectId, { include = [] } = {}) {
     .orderBy([{ column: 'c.obtained_at', order: 'desc' }, { column: 'c.id' }])
     .limit(100)
     .select('c.*');
-  return rows.map((c) => ({ id: c.id, label: consentChoiceLabel(c), allowsPhoto: c.allows_photo, allowsStory: c.allows_story, withdrawn: c.withdrawn_at != null }));
+  const timeZone = await staffTimeZoneSetting();
+  return rows.map((c) => ({ id: c.id, label: consentChoiceLabel(c, { timeZone }), allowsPhoto: c.allows_photo, allowsStory: c.allows_story, withdrawn: c.withdrawn_at != null }));
 }
 
 // ---------------------------------------------------------------------------------
@@ -86,7 +87,7 @@ export function initials(name) {
  * on: Website OK only when the photo could be public as it stands (fail closed),
  * People from the phone's answer (nothing chosen when the worker did not say).
  */
-function cardPhoto(ph, n, { names }) {
+function cardPhoto(ph, n, { names, timeZone }) {
   const website = ph.reviewStatus === 'approved' ? 'ok' : ph.reviewStatus === 'rejected' ? 'no' : ph.suggested === 'approve' && !ph.keepInternal ? 'ok' : 'no';
   return {
     id: ph.id,
@@ -102,7 +103,7 @@ function cardPhoto(ph, n, { names }) {
     usable: ph.usable,
     publicText: ph.publicText,
     consentCount: ph.consentCount,
-    consents: names ? ph.consents.map((c) => ({ id: c.id, label: consentChoiceLabel(c), withdrawn: Boolean(c.withdrawnAt), allowsPhoto: c.allowsPhoto })) : [],
+    consents: names ? ph.consents.map((c) => ({ id: c.id, label: consentChoiceLabel(c, { timeZone }), withdrawn: Boolean(c.withdrawnAt), allowsPhoto: c.allowsPhoto })) : [],
   };
 }
 
@@ -111,7 +112,7 @@ function cardPhoto(ph, n, { names }) {
  * @param {object} e decorated entry
  * @param {{user: object, mode: 'waiting'|'readonly'|'detail', choices?: object[]}} opts
  */
-function toCard(e, { user, mode, choices = [] }) {
+function toCard(e, { user, mode, choices = [], timeZone }) {
   const names = can(user, 'consent.manage');
   const reviewer = can(user, 'entries.review');
   const waiting = ['pending_review', 'needs_changes'].includes(e.status);
@@ -138,7 +139,7 @@ function toCard(e, { user, mode, choices = [] }) {
     reviewedText: e.reviewedText,
     isExample: e.isExample,
     numbers: e.metrics.map((m) => ({ value: m.value, label: m.label, unit: m.unit })),
-    photos: e.photos.map((ph, i) => cardPhoto(ph, i + 1, { names })),
+    photos: e.photos.map((ph, i) => cardPhoto(ph, i + 1, { names, timeZone })),
     photosOnly,
     own,
     hasConflict: e.hasOpenConflict,
@@ -165,8 +166,9 @@ async function cardsFor(rows, { user, mode }) {
     if (!memo.has(key)) memo.set(key, photoConsentChoices(e.projectId, { include }));
     return memo.get(key);
   };
+  const timeZone = names ? await staffTimeZoneSetting() : undefined;
   const out = [];
-  for (const e of decorated) out.push(toCard(e, { user, mode, choices: await choicesFor(e) }));
+  for (const e of decorated) out.push(toCard(e, { user, mode, choices: await choicesFor(e), timeZone }));
   return out;
 }
 
@@ -271,36 +273,6 @@ export async function projectsAttention(user) {
   return { entries, stories, total: entries + stories };
 }
 
-/**
- * The Dashboard's "field entries to review": the newest few.
- * @param {number} [limit]
- */
-export async function recentEntriesToReview(limit = 3) {
-  const rows = await db('field_reports as fr')
-    .join('projects as p', 'p.id', 'fr.project_id')
-    .leftJoin('users as u', 'u.id', 'fr.submitted_by')
-    .whereRaw(ENTRIES_TO_REVIEW_SQL)
-    .orderByRaw('fr.received_at desc, fr.id')
-    .limit(limit)
-    .select(
-      'fr.id',
-      'fr.project_id',
-      db.raw('fr.visit_date::text as visit_day'),
-      'p.name as project_name',
-      db.raw("coalesce(nullif(u.display_name, ''), u.email::text) as who"),
-      db.raw("(select m.id from media m where m.report_id = fr.id and m.kind = 'field_photo' and m.deleted_at is null order by m.taken_at nulls last, m.id limit 1) as photo_id"),
-    );
-  return rows.map((r) => ({
-    id: r.id,
-    projectId: r.project_id,
-    projectName: r.project_name,
-    thumbUrl: r.photo_id ? `/media/${r.photo_id}?size=thumb` : null,
-    who: r.who ?? 'Unknown',
-    dateText: r.visit_day ?? '',
-    href: `/admin/projects/review#entry-${r.id}`,
-  }));
-}
-
 // ---------------------------------------------------------------------------------
 // The card's form
 
@@ -388,6 +360,7 @@ export async function fieldStoryToConfirm(reportId, { user } = {}) {
   const names = can(user, 'consent.manage');
   Object.assign(card, { canApprove: false, canConsent: names && can(user, 'entries.review') });
   const consentOptions = names ? await storyConsentOptions(row.project_id, { reportId: row.id }) : [];
+  const timeZone = await staffTimeZoneSetting();
   return {
     report: {
       id: row.id,
@@ -408,7 +381,7 @@ export async function fieldStoryToConfirm(reportId, { user } = {}) {
     card,
     consentOptions: consentOptions.map((c) => ({
       id: c.id,
-      label: consentChoiceLabel(c),
+      label: consentChoiceLabel(c, { timeZone }),
       fromThisEntry: c.fromThisEntry,
     })),
     defaults: { title: `Story from ${row.project_name}`.slice(0, 120), body: shortenForStory(row.note).body },

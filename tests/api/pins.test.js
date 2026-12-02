@@ -423,11 +423,11 @@ describe('a chosen photo needs a description to be published (§8.7)', () => {
     await entry(project.id);
     const photo = await siteImage();
     await db('media').where({ id: photo }).update({ alt_text: '  ' });
-    // A draft may hold it: the description can be added later in Photos & files.
+    // A draft may hold it: the description can be added later, where the photo is chosen.
     const { pin } = await feature(people.admin, project, { photoMediaId: photo, photoConsentConfirmed: true });
     for (const status of ['published', 'in_review']) {
       const refused = await patch(people.admin, pin, { status }).expect(422);
-      assert.deepEqual([refused.body.error.code, refused.body.error.message], ['missing_alt', 'Add a description to this photo in Photos & files before publishing it.']);
+      assert.deepEqual([refused.body.error.code, refused.body.error.message], ['missing_alt', 'Give this photo a description where you choose it before publishing it.']);
     }
     await send(people.admin, 'post', `/api/admin/map-pins/${pin.id}/publish`, { updatedAt: pin.updatedAt }).expect(422);
     assert.ok(!(await publicIds()).includes(pin.id));

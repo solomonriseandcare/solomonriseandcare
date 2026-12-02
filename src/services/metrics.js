@@ -84,9 +84,20 @@ const PLACEHOLDER_PREFIX = /^\s*needs srca definition/i;
  * @param {{definition_text?: string|null, dedupe_rule_text?: string|null}|undefined} v a metric_definition_versions row
  */
 function notPublicReady(v) {
-  if (!v?.definition_text?.trim() || PLACEHOLDER_PREFIX.test(v.definition_text)) return { field: 'definitionText', what: 'what this number means' };
-  if (v.dedupe_rule_text && PLACEHOLDER_PREFIX.test(v.dedupe_rule_text)) return { field: 'dedupeRuleText', what: 'how you avoid counting twice (or leave it empty)' };
+  if (!v?.definition_text?.trim() || PLACEHOLDER_PREFIX.test(v.definition_text)) {
+    return { field: 'definitionText', what: 'what this number means', missing: 'what it means' };
+  }
+  if (v.dedupe_rule_text && PLACEHOLDER_PREFIX.test(v.dedupe_rule_text)) {
+    return { field: 'dedupeRuleText', what: 'how you avoid counting twice (or leave it empty)', missing: 'how it avoids counting twice' };
+  }
   return null;
+}
+
+/** What the indicator screens say when the On website switch is refused (FA-2: names the field). */
+function indicatorProblemMessage(problem) {
+  return problem.field === 'dedupeRuleText'
+    ? 'Replace the “How we avoid counting twice” placeholder first (Rename): write SRCA’s own rule, or leave it empty.'
+    : 'Write what this indicator means first (Rename), in SRCA’s own words.';
 }
 
 const idSchema = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
@@ -463,12 +474,15 @@ export async function listIndicators() {
     .orderByRaw('lower(coalesce(dv.label, lv.label, md.key)), md.id');
   return rows.map((r) => {
     const m = rowToMetric(r);
+    const problem = notPublicReady({ definition_text: r.live_definition_text, dedupe_rule_text: r.live_dedupe_rule_text });
     return {
       ...m,
       projectCount: Number(r.project_count ?? 0),
       inUse: Boolean(r.in_use),
       onWebsite: m.isApproved && m.isPublic && !m.retiredAt,
-      canGoOnWebsite: !m.retiredAt && notPublicReady({ definition_text: r.live_definition_text, dedupe_rule_text: r.live_dedupe_rule_text }) == null,
+      canGoOnWebsite: !m.retiredAt && !problem,
+      // What keeps it off the website (the row's "Needs …: Rename" note), or null.
+      websiteNeeds: problem?.missing ?? null,
     };
   });
 }
@@ -533,14 +547,20 @@ const indicatorEditSchema = z.object({
   label: z.string({ error: 'Give the indicator a name.' }).trim().min(1, 'Give the indicator a name.').max(80, 'Use at most 80 characters.'),
   unit: z.string({ error: 'Say what it is counted in, for example “people”.' }).trim().min(1, 'Say what it is counted in, for example “people”.').max(40, 'Use at most 40 characters.'),
   definitionText: z.string().trim().max(2000, 'Use at most 2000 characters.').default(''),
+  // "How we avoid counting twice": optional, empty = none. Left out (undefined) keeps
+  // the saved text, so a caller that doesn't show the box can't erase it.
+  dedupeRuleText: z
+    .preprocess((v) => (typeof v === 'string' && !v.trim() ? null : v), z.string().trim().max(2000, 'Use at most 2000 characters.').nullable())
+    .optional(),
   aggregation: z.enum(Object.keys(AGGREGATION_WORDS), { error: 'Choose how entries add up.' }),
 });
 
 /**
- * Rename (the indicator's edit page): name, what it is counted in, what it means and
- * how entries add up. The text is saved and published at once (the field app shows the
- * name); an approved indicator's new meaning must still be SRCA's own (approval
- * rule). A counting change (unit, how entries add up) clears the approval, as
+ * Rename (the indicator's edit page): name, what it is counted in, what it means, how
+ * we avoid counting twice and how entries add up. The text is saved and published at
+ * once (the field app shows the name); an approved indicator's new text must still be
+ * SRCA's own (approval rule). The seed's six indicators start with a "Needs SRCA
+ * definition" counting rule, which this page is the only place to replace (FA-2). A counting change (unit, how entries add up) clears the approval, as
  * updateMetricSettings does, so the number leaves the website until switched on again.
  * @returns {Promise<{changed: string[], approvalCleared: boolean}>}
  */
@@ -556,13 +576,17 @@ export async function updateIndicator(id, input, opts = {}) {
     }
     const working = await trx('metric_definition_versions').where({ id: row.draft_version_id ?? row.published_version_id }).first();
     const changed = [];
-    const textChanged = !working || working.label !== f.label || (working.definition_text ?? '') !== f.definitionText;
+    const dedupe = f.dedupeRuleText === undefined ? (working?.dedupe_rule_text ?? null) : f.dedupeRuleText;
+    const textChanged =
+      !working || working.label !== f.label || (working.definition_text ?? '') !== f.definitionText || (working.dedupe_rule_text ?? null) !== dedupe;
     if (textChanged) {
       if (row.approved_at) {
-        const problem = notPublicReady({ definition_text: f.definitionText, dedupe_rule_text: working?.dedupe_rule_text });
-        if (problem) throw new HttpError(422, 'needs_definition', 'This indicator is on the website, so say what it means in SRCA’s own words.', { field: 'definitionText' });
+        const problem = notPublicReady({ definition_text: f.definitionText, dedupe_rule_text: dedupe });
+        if (problem) {
+          throw new HttpError(422, 'needs_definition', `This indicator is on the website, so write ${problem.what} in SRCA’s own words.`, { field: problem.field });
+        }
       }
-      await saveDraft('metric_definition', metricId, { label: f.label, definitionText: f.definitionText, dedupeRuleText: working?.dedupe_rule_text ?? null }, { trx, user, changeNote: 'Edited in Tags & indicators' });
+      await saveDraft('metric_definition', metricId, { label: f.label, definitionText: f.definitionText, dedupeRuleText: dedupe }, { trx, user, changeNote: 'Edited in Tags & indicators' });
       await publish('metric_definition', metricId, { trx, user });
       changed.push('text');
     }
@@ -653,8 +677,8 @@ export async function setIndicatorOnWebsite(id, on, opts = {}) {
       if (row.approved_at && row.is_public) return { onWebsite: true, changed: false };
       const live = row.published_version_id ? await trx('metric_definition_versions').where({ id: row.published_version_id }).first() : null;
       if (!row.approved_at) {
-        const problem = live ? notPublicReady(live) : { field: 'definitionText', what: 'what this number means' };
-        if (problem) throw new HttpError(422, 'needs_definition', 'Write what this indicator means first (Rename), in SRCA’s own words.', { field: problem.field });
+        const problem = live ? notPublicReady(live) : { field: 'definitionText', what: 'what this number means', missing: 'what it means' };
+        if (problem) throw new HttpError(422, 'needs_definition', indicatorProblemMessage(problem), { field: problem.field });
       }
       await trx('metric_definitions')
         .where({ id: metricId })

@@ -1,6 +1,6 @@
 <%#
   One indicator (Tags & indicators → Rename): its name, what it is counted in, what it
-  means and how entries add up (overnight decision). A counting change takes it off
+  means, how we avoid counting twice (optional) and how entries add up (overnight decision). A counting change takes it off
   the website until it is switched on again. Read-only without metrics.edit.
   Locals: indicator (services/metrics.js getIndicator), values, errors, aggregations,
   canEdit.
@@ -35,6 +35,12 @@
     <textarea class="control" id="ind-def" name="definitionText" rows="4" maxlength="2000" aria-describedby="ind-def-help<%= err('definitionText') ? ' ind-def-error' : '' %>"<%- err('definitionText') ? ' aria-invalid="true"' : '' %>><%= values.definitionText %></textarea>
     <% if (err('definitionText')) { %><p class="field__error" id="ind-def-error"><%= err('definitionText') %></p><% } %>
   </div>
+  <div class="field">
+    <label class="field__label" for="ind-dedupe">How we avoid counting twice</label>
+    <span class="field__help" id="ind-dedupe-help">Optional: published with the number (the website’s public results data). Leave it empty for none. Text that starts “Needs SRCA definition” keeps it off the website.</span>
+    <textarea class="control" id="ind-dedupe" name="dedupeRuleText" rows="3" maxlength="2000" aria-describedby="ind-dedupe-help<%= err('dedupeRuleText') ? ' ind-dedupe-error' : '' %>"<%- err('dedupeRuleText') ? ' aria-invalid="true"' : '' %>><%= values.dedupeRuleText ?? '' %></textarea>
+    <% if (err('dedupeRuleText')) { %><p class="field__error" id="ind-dedupe-error"><%= err('dedupeRuleText') %></p><% } %>
+  </div>
   <fieldset class="fieldset">
     <legend class="fieldset__legend">How entries add up</legend>
     <% for (const a of aggregations) { %>
@@ -43,12 +49,13 @@
     <% if (err('aggregation')) { %><p class="field__error"><%= err('aggregation') %></p><% } %>
   </fieldset>
   <% if (indicator.isApproved) { %><p class="notice">Changing what it is counted in or how entries add up takes it off the website until it is switched on again.</p><% } %>
-  <p><button type="submit" class="button button--primary">Save</button> <a class="button button--link" href="/admin/projects/tags#indicators">Cancel</a></p>
+  <p><button type="submit" class="button button--primary">Save</button> <a class="button" href="/admin/projects/tags#indicators">Cancel</a></p>
 </form>
 <% } else { %>
 <dl class="details-list card">
   <dt>Counted in</dt><dd><%= indicator.unit %></dd>
   <dt>What it means</dt><dd><%= indicator.definitionText || 'Not written yet.' %></dd>
+  <dt>How we avoid counting twice</dt><dd><%= indicator.dedupeRuleText || 'None.' %></dd>
   <dt>How entries add up</dt><dd><%= indicator.aggregationWords %></dd>
 </dl>
 <% } %>

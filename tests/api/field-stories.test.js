@@ -145,6 +145,13 @@ describe('confirming consent (the story consent gate, §2.5)', () => {
     const rows = await stories.listAllStories({ projectId }, { user: editorUser });
     assert.ok(rows.some((x) => x.kind === 'story' && x.id === story.id && x.consent === 'on_file' && x.canSwitch));
     assert.ok(!rows.some((x) => x.kind === 'to_confirm' && x.id === r));
+    // The From column names the worker who sent it, not "Unknown" (FA-3).
+    const row = rows.find((x) => x.id === story.id);
+    assert.deepEqual(row.from, { source: 'field', name: fieldUser.displayName });
+    const written = await stories.createStory(projectId, { consentRecordId: await consent(), title: 'Written in the admin', body: 'An example story.' }, { user: editorUser });
+    const editorName = (await db('users').where({ id: editor.id }).first('display_name')).display_name;
+    const adminRow = (await stories.listAllStories({ projectId }, { user: editorUser })).find((x) => x.id === written.id);
+    assert.deepEqual(adminRow.from, { source: 'admin', name: editorName });
   });
 
   test('“Put it on the website now” publishes it; the name it is about never reaches the public page', async () => {

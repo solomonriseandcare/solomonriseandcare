@@ -231,8 +231,8 @@ describe('rendering helpers (§8.2)', () => {
   test('token values are escaped too', async () => {
     const c = await helpers();
     assert.equal(
-      c.text('impact.results.based_on', { vars: { n: '<b>12</b>' } }),
-      '<span data-cms-key="impact.results.based_on">Based on &lt;b&gt;12&lt;/b&gt; reviewed field entries</span>',
+      c.text('impact.results.as_of', { vars: { date: '<b>12</b>' } }),
+      '<span data-cms-key="impact.results.as_of">As of &lt;b&gt;12&lt;/b&gt;</span>',
     );
     assert.equal(c.value('impact.results.as_of', { vars: { date: '3 March 2026' } }), 'As of 3 March 2026');
     assert.equal(c.value('impact.results.as_of'), 'As of {date}', 'an unfilled token stays visible');
@@ -605,5 +605,22 @@ describe('drafts, modes and the cache', () => {
       db.client.acquireConnection = original;
     }
     await assert.doesNotReject(helpers());
+  });
+});
+
+describe('blocks no page shows (LC-1)', () => {
+  test('the unused-blocks migration removes only undeclared keys, and the editor no longer offers them', async () => {
+    const { readFileSync } = await import('node:fs');
+    const sql = readFileSync(new URL('../../db/migrations/2026-12-04-unused-cms-blocks.sql', import.meta.url), 'utf8');
+    const list = sql.slice(sql.indexOf('where key in ('), sql.indexOf(');', sql.indexOf('where key in (')));
+    const keys = [...list.matchAll(/'([a-z_.]+)'/g)].map((m) => m[1]);
+    assert.equal(keys.length, 35);
+    for (const k of keys) assert.equal(cms.isDeclared(k), false, `${k} is still declared, so the migration would delete a live block`);
+    // A leftover row is deleted with its versions by the migration's statement.
+    const [row] = await db('content_blocks')
+      .insert({ key: 'project.plan.heading', page: 'Project pages', section: 'Check-in plan', label: 'Old', block_type: 'text', required: false })
+      .returning('id');
+    await db('content_blocks').whereIn('key', keys).del();
+    assert.equal(await db('content_blocks').where({ id: row.id }).first(), undefined);
   });
 });

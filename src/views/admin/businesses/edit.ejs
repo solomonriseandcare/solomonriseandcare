@@ -1,36 +1,37 @@
 <%#
-  A project's Business profile section (§9.6; §5.2 business_profiles; §6.3 "Our
-  businesses"). Its numbers are shown, never edited: they come only from approved
-  field entries (§2.2, §5.3 v_business_figures). Stage and start date save at once;
-  name, description and photo are versioned with Save draft → Publish → See earlier
-  versions (§8.5), and the photo picker lists only images the public may see (§8.4).
-  Locals: project, tabs, activeTab, canEdit, business, figures, values {name,
-  whatItDoes, photoMediaId}, details {stage, startedOn}, errors, detailErrors, stages,
-  photos [{id, label}], versions, day(), canPublish, canApprove, sendsForApproval,
-  expectedUpdatedAt, base.
+  A project's Business profile (§9.6; §5.2 business_profiles; §6.3 the business's
+  page). Its numbers are shown, never edited: they come only from approved field
+  entries (§2.2, §5.3 v_business_figures). Stage and start date save at once; name,
+  description and photo are versioned with Save draft → Publish → See earlier versions
+  (§8.5), and the photo picker lists only images the public may see (§8.4). The header
+  is the shared page header with a back link to the project's Website section (F-09).
+  Locals: project, canEdit, business, figures, values {name, whatItDoes, photoMediaId},
+  details {stage, startedOn}, errors, detailErrors, stages, photos [{id, label}],
+  versions, day(), canPublish, expectedUpdatedAt, base.
 %><%
   const err = (name) => errors[name];
   const invalid = (name) => (err(name) ? ' aria-invalid="true"' : '');
   const derr = (name) => detailErrors[name];
-  const waiting = Boolean(business.approvalRequestedAt);
   const num = (n) => Number(n).toLocaleString('en-US', { maximumFractionDigits: 1 });
 %>
-<%- include('../projects/_tabs', { project, tabs, activeTab }) %>
+<%- include('../projects/_head', { head: {
+  title: 'Business profile',
+  back: { href: `/admin/projects/${project.id}#website`, label: project.name },
+  lede: `${project.typeName} · ${project.areaLabel} · ${project.statusLabel}`,
+  badges: [
+    business.isPublished ? { text: 'On the website', kind: 'ok' } : { text: 'Not on the website', kind: 'off' },
+    business.isExample ? { text: 'Example', kind: 'example' } : null,
+  ].filter(Boolean),
+} }) %>
 
 <section class="admin-section" aria-labelledby="business-heading">
-  <h2 id="business-heading">
-    Business profile
-    <span class="badge <%= business.isPublished ? 'badge--ok' : 'badge--off' %>"><%= business.isPublished ? 'On the website' : 'Not on the website' %></span>
-    <% if (business.isExample) { %><span class="badge badge--example">Example</span><% } %>
-  </h2>
+  <h2 id="business-heading" class="visually-hidden">Where it shows</h2>
   <p>
-    <% if (business.isPublished) { %>Our businesses shows the published version of this profile.<% if (business.hasUnpublishedChanges) { %> You have changes that are not published yet.<% } %>
+    <% if (business.isPublished) { %>The business’s page shows the published version of this profile.<% if (business.hasUnpublishedChanges) { %> You have changes that are not published yet.<% } %>
     <% } else if (business.hasLive) { %>Not on the website. It was published before; publish it to put it back.
     <% } else { %>Not on the website yet. Check the name and description, then publish it.<% } %>
-    <% if (!project.isPublished) { %> The project itself is not shown on the website; turn that on in Details.<% } %>
+    <% if (!project.isPublished) { %> The project itself is not shown on the website; turn that on in the project’s Website section.<% } %>
   </p>
-  <% if (waiting) { %><p class="notice notice--warning">Sent for approval. An admin will publish it; until then the website keeps what it shows now.</p><% } %>
-  <% if (business.approvalNote && !waiting) { %><div class="notice notice--warning"><p><strong>Sent back by an admin:</strong> <%= business.approvalNote %></p></div><% } %>
 </section>
 
 <section class="panel admin-section" aria-labelledby="figures-title">
@@ -115,9 +116,9 @@
     </div>
     <div class="field">
       <label class="field__label" for="business-photo">Photo</label>
-      <span class="field__help" id="business-photo-help"><%= photos.length ? 'Only images that may be shown publicly are listed: website images, and field photos whose consent allows it.' : 'No images can be used publicly yet. Add them in Photos & files.' %></span>
+      <span class="field__help" id="business-photo-help"><%= photos.length ? 'Only images that may be shown publicly are listed: website images, and field photos whose consent allows it.' : 'No images can be used publicly yet. Add one with the picture picker on a Website page, or approve a field photo with consent in To review.' %></span>
       <% if (values.photoMediaId) { %>
-      <p><img src="/media/<%= values.photoMediaId %>?size=thumb" alt="The photo chosen now" width="240" height="160" loading="lazy" decoding="async"></p>
+      <p><img class="rev-entry-photo" src="/media/<%= values.photoMediaId %>?size=thumb" alt="The photo chosen now" width="240" height="160" loading="lazy" decoding="async"></p>
       <% } %>
       <select class="control" id="business-photo" name="photoMediaId"<%- invalid('photoMediaId') %> aria-describedby="business-photo-help<%= err('photoMediaId') ? ' business-photo-error' : '' %>">
         <option value="">No photo</option>
@@ -134,7 +135,7 @@
     <p class="button-row">
       <button type="submit" class="button" name="action" value="save">Save draft</button>
       <% if (canPublish) { %>
-      <button type="submit" class="button button--primary" name="action" value="publish"><%= sendsForApproval ? 'Send for approval' : (waiting ? 'Approve and publish' : 'Publish') %></button>
+      <button type="submit" class="button button--primary" name="action" value="publish">Publish</button>
       <% } %>
     </p>
   </form>
@@ -147,15 +148,14 @@
   <% } %>
 </section>
 
-<% if ((canPublish && (business.isPublished || waiting)) || (canEdit && business.hasLive && business.hasUnpublishedChanges) || (canApprove && waiting)) { %>
+<% if ((canPublish && business.isPublished) || (canEdit && business.hasLive && business.hasUnpublishedChanges)) { %>
 <section class="admin-section" aria-labelledby="more-title">
   <h2 id="more-title">Other actions</h2>
   <div class="button-row">
-    <% if (canPublish && (business.isPublished || waiting)) { %>
-    <%# A profile only waiting for approval is not on the website, so its button only
-        cancels the request and its question says so (§9.1). A link to a confirmation
-        page, not a form, so the question is asked without JavaScript too (as Team). %>
-    <a class="button button--danger" href="<%= base %>/unpublish"><%= business.isPublished ? 'Take off the website' : 'Cancel the approval request' %></a>
+    <% if (canPublish && business.isPublished) { %>
+    <%# A link to a confirmation page, not a form, so the question is asked without
+        JavaScript too (as Team). %>
+    <a class="button button--danger" href="<%= base %>/unpublish">Take off the website</a>
     <% } %>
     <% if (canEdit && business.hasLive && business.hasUnpublishedChanges) { %>
     <form method="post" action="<%= base %>/discard" data-confirm="Throw away the changes that are not published? They stay in the list of earlier versions." data-confirm-title="Discard draft" data-confirm-label="Discard">
@@ -164,17 +164,6 @@
     </form>
     <% } %>
   </div>
-  <% if (canApprove && waiting) { %>
-  <form method="post" action="<%= base %>/send-back" class="form">
-    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-    <div class="field">
-      <label class="field__label" for="send-back-note">Send back with a note</label>
-      <span class="field__help" id="send-back-note-help">Tell the editor what to change. The website stays as it is.</span>
-      <textarea class="control" id="send-back-note" name="note" maxlength="1000" required aria-describedby="send-back-note-help"></textarea>
-    </div>
-    <p><button type="submit" class="button">Send back</button></p>
-  </form>
-  <% } %>
 </section>
 <% } %>
 
