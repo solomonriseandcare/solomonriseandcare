@@ -351,8 +351,8 @@ the full ARN; `~/srca-vars.sh` reads it as `DB_APP_SECRET_ARN` and `APP_SECRET_A
 - managed policy `arn:aws:iam::aws:policy/AWSElasticBeanstalkWebTier`;
 - inline policy `infra/iam/srca-eb-ec2-role-policy.json`: `secretsmanager:GetSecretValue`
   on `srca/prod/db-app-??????` and `srca/prod/app-??????` only, `ses:SendEmail` /
-  `ses:SendRawEmail` for From addresses at the domain, `ce:GetCostAndUsage` and
-  `ce:GetCostForecast` on `*` (statement `ReadMonthlyCostsForTheAdmin`: read-only AWS
+  `ses:SendRawEmail` for From addresses at the domain, `ce:GetCostAndUsage` on `*`
+  (statement `ReadMonthlyCostsForTheAdmin`: read-only AWS
   costs for the admin's Spending & traffic page, added December 2026; Cost Explorer has
   no resource-level permissions), and an explicit Deny on the Marketplace and Bedrock
   actions that the managed policy grants and the app never uses. The file already contains the account and Region; `??????` matches exactly the
@@ -442,10 +442,10 @@ aws iam simulate-principal-policy \
   --action-names bedrock:InvokeModel \
   --resource-arns "arn:aws:bedrock:${AWS_REGION}::foundation-model/anthropic.claude-3-haiku-20240307-v1:0" \
   --query 'EvaluationResults[].[EvalActionName,EvalResourceName,EvalDecision]' --output table
-# --- Cost Explorer read for Spending & traffic: expect allowed, allowed ---
+# --- Cost Explorer read for Spending & traffic: expect allowed ---
 aws iam simulate-principal-policy \
   --policy-source-arn "arn:aws:iam::${ACCOUNT_ID}:role/${EC2_ROLE}" \
-  --action-names ce:GetCostAndUsage ce:GetCostForecast \
+  --action-names ce:GetCostAndUsage \
   --query 'EvaluationResults[].[EvalActionName,EvalDecision]' --output table
 aws iam list-attached-role-policies --role-name "$EC2_ROLE" --output table
 aws iam list-role-policies --role-name "$EC2_ROLE" --output table
@@ -473,7 +473,7 @@ applies it (his AWS sign-in), from `~/srca` in CloudShell after unpacking the re
 2. Put the updated inline policy on the instance role and check it:
    `aws iam put-role-policy --role-name "$EC2_ROLE" --policy-name srca-eb-ec2-role-policy
    --policy-document file://infra/iam/srca-eb-ec2-role-policy.json`, then the Cost
-   Explorer simulator lines of the (d) block (expect `allowed` for both actions). The
+   Explorer simulator lines of the (d) block (expect `allowed` for `ce:GetCostAndUsage`). The
    full block, with why each action is there, is in
    [`iam/README.md`](iam/README.md) ("ReadMonthlyCostsForTheAdmin").
 3. In the admin, open **Spending & traffic** and choose **Check now**. "Costs copied from
@@ -1498,10 +1498,15 @@ nothing was changed, so run it again.
    two leftover view grants). The admin decluttering release (DECISIONS §62, PR #8)
    adds a fourth, `2026-12-01-website-image-framing.sql` (four nullable columns for
    image framing), which production still needs: apply it before deploying that
-   release or any later one. The admin and field app redesign adds two more:
-   `2026-12-02-admin-field-redesign.sql` (apply it after the image framing file and
-   before deploying the redesign) and `2026-12-02-team-inbox.sql` (apply it only once
-   the contact@solomonriseandcare.org mailbox exists; see the redesign release below).
+   release or any later one. The admin and field app redesign adds three more, applied
+   in this order: `2026-12-02-admin-field-redesign.sql` (after the image framing file
+   and before deploying the redesign), then `2026-12-03-users-last-seen-updated-at.sql`
+   (right after it, before or after the deploy: a last-active write no longer moves
+   `users.updated_at`; it refuses to run without the redesign's `users.last_seen_at`),
+   and `2026-12-02-team-inbox.sql` only once the contact@solomonriseandcare.org mailbox
+   exists (see the redesign release below). This is the one place where name order is
+   not the order to apply: the team inbox file waits on the mailbox, and the 2026-12-03
+   file does not wait for it.
 1. On the developer machine: `npm run zip` on the commit being released.
 2. In CloudShell: **Actions → Upload file** → `dist/srca-web.zip` (it replaces
    `~/srca-web.zip`), then refresh the unpacked copy and register a new version:
@@ -1564,9 +1569,11 @@ also loses everything written since.
 
 **The admin and field app redesign release** (DECISIONS §64 to §91). In this order:
 
-1. Snapshot the database, then apply `2026-12-02-admin-field-redesign.sql` with
-   `db-init --migrate` (step 0 above; [`DB_INIT.md`](DB_INIT.md)). The release that is
-   live keeps working on the migrated database.
+1. Snapshot the database, then apply `2026-12-02-admin-field-redesign.sql` and then
+   `2026-12-03-users-last-seen-updated-at.sql` with `db-init --migrate` (step 0 above;
+   [`DB_INIT.md`](DB_INIT.md)). The release that is live keeps working on the migrated
+   database. Leave `2026-12-02-team-inbox.sql` for step 6, even though
+   `db-init --check` lists it as pending.
 2. Change three environment properties (the sender, its Reply-To and the staff time
    zone; Beanstalk restarts the app servers):
 

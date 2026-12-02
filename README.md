@@ -138,8 +138,8 @@ counted without personal data. The field app has one projects screen, Add entry
 (Photos, Entry, Story), To do, Your entries, Settings with a Pijin draft, Contact us and
 a satellite map (Esri, online only). The public site changes only where project progress,
 About's partners and Donate's Give online come from. Production needs
-`2026-12-02-admin-field-redesign.sql` applied before this release is deployed (see
-Deploy).
+`2026-12-02-admin-field-redesign.sql` applied before this release is deployed, and
+`2026-12-03-users-last-seen-updated-at.sql` right after it (see Deploy).
 
 ## What works now (feature status)
 
@@ -151,14 +151,14 @@ Known issues.
 | Area | Status | Notes and evidence |
 |---|---|---|
 | Repository, config, scripts | Built, tested | `src/config.js` validates every variable at boot; `npm run db:reset`, `db:migrate`, `seed:demo`, `create-admin`, `vendor`, `zip`, `smoke`. `tests/api/health.test.js` |
-| Database: roles, schema, seed | Built, tested | `db/roles.sql`, `db/schema.sql` (74 tables, 12 views, every §5.2 table), `db/seed.sql` (roles, pillars, provinces, countries, project types, metric definitions, check-in templates, settings), `db/seed-demo.sql` (six example projects with plans and check-ins, plus approved example entries, placeholder pictures, consents, stories and business figures; all `is_example`). `db:reset` rebuilds from empty and can run twice in a row. `db/migrations/2026-12-01-after-4af5c83.sql` brings the production database built on 2026-12-01 (commit `4af5c83`) up to the current schema in place, applied once with `db-init --migrate`, followed by `2026-12-01-individual-donor-label.sql`, phase 9's `2026-12-01-p9-view-grants.sql` (every view read-only for `srca_app`) and `2026-12-01-website-image-framing.sql` (four nullable columns for image framing, DECISIONS §62) and the redesign's `2026-12-02-admin-field-redesign.sql` (DECISIONS §90), in that order, then `2026-12-02-team-inbox.sql` once the contact@ mailbox exists; production has the first three, and the image framing file is the next to apply there; checked against a copy of that build (`infra/DB_INIT.md`, "How this was tested") |
+| Database: roles, schema, seed | Built, tested | `db/roles.sql`, `db/schema.sql` (74 tables, 12 views, every §5.2 table), `db/seed.sql` (roles, pillars, provinces, countries, project types, metric definitions, check-in templates, settings), `db/seed-demo.sql` (six example projects with plans and check-ins, plus approved example entries, placeholder pictures, consents, stories and business figures; all `is_example`). `db:reset` rebuilds from empty and can run twice in a row. `db/migrations/2026-12-01-after-4af5c83.sql` brings the production database built on 2026-12-01 (commit `4af5c83`) up to the current schema in place, applied once with `db-init --migrate`, followed by `2026-12-01-individual-donor-label.sql`, phase 9's `2026-12-01-p9-view-grants.sql` (every view read-only for `srca_app`) and `2026-12-01-website-image-framing.sql` (four nullable columns for image framing, DECISIONS §62) and the redesign's `2026-12-02-admin-field-redesign.sql` and `2026-12-03-users-last-seen-updated-at.sql` (DECISIONS §90), in that order, then `2026-12-02-team-inbox.sql` once the contact@ mailbox exists; production has the first three, and the image framing file is the next to apply there; checked against a copy of that build (`infra/DB_INIT.md`, "How this was tested") |
 | ERD and normalization | Built | `db/erd.md` (Mermaid, full and by area), `db/normalization.md` (UNF to 3NF per table), generated from the live catalog |
-| Sign-in, MFA, recovery codes | Built, tested | Two-step sign-in, TOTP (single-use codes), 10 hashed recovery codes, 5-try lockout, re-check before sensitive actions. `tests/api/auth.test.js` |
+| Sign-in, MFA, recovery codes | Built, tested | Two-step sign-in, TOTP (single-use codes), 10 hashed recovery codes, re-check before sensitive actions; 5 wrong passwords lock the account for that address only (15 minutes, doubling up to 24 hours), 5 wrong codes lock the account (DECISIONS §92); bcrypt on worker threads. `tests/api/auth.test.js`, `tests/api/auth-hardening.test.js`, `tests/api/password-hashing.test.js` |
 | Team and Field app help (DECISIONS §76, §82) | Built, tested | Team → **People**: name, role, projects and last active (`users.last_seen_at`); a person's panel with email, phone, sign-in set-up, projects and entries sent, **Change role**, **Send new invite** (also the password reset), **Deactivate**, sign out all devices, reset sign-in codes, withdraw invite, edit details (admins change emails). **Invite someone** as Field staff, Admin or View only (`editor` kept for existing accounts as "Website editor"). Team → **Field app help**: the field app's Contact us messages (`field_help_messages`, private `help_picture` pictures), Reply by email (`field_help_replies`, signed), Send new invite, New / Answered, the Team badge. `tests/api/team.test.js`, `tests/api/field-help.test.js` |
 | Roles (admin, editor, viewer, field) | Built, tested | `src/middleware/roles.js` capability map from §4. `tests/api/roles.test.js` |
-| Sessions | Built, tested | Postgres sessions; 12 h idle for staff, 30 days for field-only accounts, 24 h for a visitor with a form open (no session at all on pages without a form); ID regenerated at sign-in and after MFA; an expired form shows an editable "This form has expired" page with a way back |
-| CSRF, security headers, HTTPS fallback | Built, tested | Synchronizer token + Origin/Referer check, field-API exemption; helmet with the §15 CSP; HSTS on the custom domain. `tests/api/csrf.test.js`, `health.test.js` |
-| Rate limits | Built, tested | Sign-in, forms (inquiries and applications share the per-email count), portal links (3 an hour per IP and per email), field APIs, media (per-instance memory store). `tests/api/auth.test.js`, `forms.test.js`, `portal.test.js` |
+| Sessions | Built, tested | Postgres sessions; 12 h idle for staff, 30 days for field-only accounts, and an absolute limit of 7 days (staff) or 90 days (field-only) from sign-in; cookie `__Host-srca.sid` in production (`srca.sid` locally, the old name carried over until 2027-02-15); a visitor's GET stores no session (the form token is a signed `srca.csrf` cookie, 24 h), and a session row is written only when a POST must keep something; ID regenerated at sign-in and after MFA; an expired form shows an editable "This form has expired" page with a way back (DECISIONS §92) |
+| CSRF, security headers, HTTPS fallback | Built, tested | Synchronizer token for signed-in people and a signed double-submit token for visitors, Origin/Referer check, field-API exemption; helmet with the §15 CSP; HSTS on the custom domain; `Permissions-Policy` on every response, `X-Robots-Tag: noindex` on staff, field, sign-in, applicant and API addresses, `public/robots.txt`, `/.well-known/security.txt`, uniform error bodies and bodiless redirects (DECISIONS §92). `tests/api/csrf.test.js`, `health.test.js`, `harden-surface.test.js` |
+| Rate limits | Built, tested | Sign-in, forms (inquiries and applications each with their own counts; only accepted posts count toward the per-email limit, and 30 posts an hour per IP per form bound the rest), portal links (3 an hour per IP and per email), field APIs, media (1200 requests and 512 MB a minute per IP), portal progress reports, and a backstop of 600 a minute per IP for visitors (per-instance memory store); email caps counted in the database (DECISIONS §92). `tests/api/auth.test.js`, `forms.test.js`, `portal.test.js`, `rate-limits.test.js`, `harden-surface.test.js`, `harden-uploads.test.js` |
 | Audit log | Built, tested | Append-only at the database level; sign-ins, MFA, user and role changes, publishes, settings, projects and plans, review decisions (`report.*`), consents and withdrawals (`consent.*`), stories, business profiles and numbers, website content (`content.*`: publish, approval, send back, list changes), photos and files (`media.*`), documents (`document.*`), the CRM (`crm.*`, including `crm.export_csv` with the filter and row count), the university board (`application.submit`, `board.*`: problems, criteria, reviews and conflicts, decisions, milestones, reports, releases, the public-site toggle) and every Data screen write (`data.create`, `data.update`, `data.delete`). Entries about CRM records, contacts, inquiries and notes name the columns that changed but keep no personal values; a deleted email log row or university application keeps only its ids, status and (for an application) its kind (DECISIONS §54). Read in Administration → Activity history (below). `tests/api/activity.test.js`, `data-screen.test.js`, `crm.test.js` |
 | Versions service (drafts, publish, restore) | Built, tested | One implementation for every publishable table (§5.1). `tests/api/versions.test.js` |
 | CMS registry and helpers | Built, tested | Every public string and image is a registry key (`src/content/pages/*.js`); edit and preview modes; "Needs SRCA content" placeholders. `tests/api/cms.test.js`, `pages.test.js` |
@@ -197,7 +197,7 @@ Known issues.
 | Public pins API (§11.1) | Built, tested | `GET /api/public/map-pins`: GeoJSON in tour order, only pins that pass the §7.10 gate (published, project published with an approved entry and a location, card text, example data only when allowed), points rounded to 2 decimals, strong ETag and 304, 30 s cache; Home embeds the same body. `tests/api/pins.test.js` (§21.1 #7) |
 | Featured projects and the tour order (§9.5, DECISIONS §73, §78) | Built, tested | A project's Website section: Featured on the home page map (the pin published at once, shown publicly once the project has an approved entry and a location), card text and cover; Website → Projects on the website: every project's switches, card text and the tour order (drag, or Move up and Move down). The pin editor at `/admin/map` was removed (301). `tests/api/project-page.test.js`, `tests/api/pins.test.js` |
 | Project pages' static map | Built, tested | A small canvas map of the project's rounded public area (`public/js/site/static-map.js`, drawn by `canvas.js`'s `drawStaticMap`). The slot is checked by `tests/api/public-pages-data.test.js`; the drawing (basemap to every edge, the pin at the centre, the screen's pixel ratio) by `tests/e2e/static-map.spec.js` on a Pixel 7 |
-| Inquiries: Messages (§9.4, DECISIONS §80) | Built, tested | Every inquiry newest first with All / New / Replied / Spam and kind filters; New (not answered) and Late (past the working-day limit) in words; a message with its contact, kind, project and page, the conversation, Reply (signed, starting texts), contact status (a free choice), Answered another way (a call or meeting), spam kept and Not spam. `tests/api/crm.test.js`, `tests/e2e/crm.desktop.spec.js` |
+| Inquiries: Messages (§9.4, DECISIONS §80) | Built, tested | Every inquiry newest first with All / New / Replied / Spam and kind filters; New (not answered) and Late (past the working-day limit) in words; a message with its contact, kind, project and page, the conversation, Reply (signed, starting texts), contact status (a free choice), Answered another way (a call or meeting), spam kept and Not spam. `tests/api/crm.test.js`, `tests/e2e/inquiries.desktop.spec.js` |
 | Inquiries: Contacts and merge (§9.4, DECISIONS §80) | Built, tested | Everyone SRCA heard from; several emails and phones per contact (`crm_contact_emails`, `crm_contact_phones`, one Main each, email unique), name, kind, status, notes and history; + Add a contact; **Merge** two by hand (`srca_crm_merge` moves every child row); **Delete** for privacy (admins, fresh sign-in code). Owners, the pillar filter and the partner listing are retired. `tests/api/crm.test.js`, `tests/api/crm-merge.test.js` |
 | Intake matching (§9.4) | Built, tested | Every website form creates a contact or adds to the one with any of its emails (case-insensitive); nothing detects duplicates automatically (the "add as another contact" suggestion is retired). `tests/api/forms.test.js`, `tests/api/crm.test.js` |
 | Reply limit and the holidays API (§9.4, §14) | Built, tested | Working days Monday to Friday in Solomon Islands time minus US public holidays from `holidays` (the Nager.Date v4 API with v3 as fallback, 5 s timeout, keeps stored data on failure, weekends only as the last resort); an inquiry past the limit (5 working days unless changed in Inquiries → Automatic emails) is Late; a reply or a logged call answers it. `tests/api/holidays.test.js`, `crm.test.js` (§21.1 #9) |
@@ -405,143 +405,126 @@ its database afterwards. `BASE_URL` points `npm run smoke` at a server.
 ## Tests
 
 ```sh
-npm test                                   # 1372 API tests, about 40 s
+npm test                                   # 1718 API tests in 102 files, about 1 minute
 npx playwright install chromium            # once, before the first E2E run
-npm run test:e2e                           # 88 end-to-end tests, about 13 minutes
+npm run test:e2e                           # 122 end-to-end tests in 29 files, about 21 minutes
 npx playwright test tests/e2e/offline.spec.js   # only the airplane-mode test (about 1.6 min)
 ```
 
-API tests (`tests/api/`) each create a database named `srca_test_<pid>_<random>` and
-drop it afterwards (leftovers from crashed runs are swept on the next run), so they
-never touch your database. Sign-in in tests goes through the real `/login` → `/mfa`
-pages. Phase 2 added `checkins.test.js` (generation is idempotent, every `v_checkins`
-state around a fixed "today", completion and on-schedule progress, edits change only
-future check-ins), `projects.test.js`, and the field API files: `field-reports.test.js`
-(one row for the same post sent twice and for 10 parallel identical posts; a post whose
-ticked check-in lacks a requirement is refused), `field-photos.test.js` (same id and
-SHA-256 → 200, different SHA-256 → 409, EXIF → 422, people with no consent → 422),
-`field-access.test.js` (unassigned projects → 403, nobody else's posts) and
-`field-bootstrap.test.js`. Phase 3 added `review.test.js` (approve, send back, reject,
-withdraw, corrections, conflicts; nobody approves their own entry, §21.1 #4),
-`approvals.test.js`, `metrics.test.js`, `public-results.test.js` (only approved,
-non-withdrawn data, example data only when allowed, "As of" the latest included visit
-date, §21.1 #6), `public-pages-data.test.js` (an approved entry updates the project
-cards and pages, Our impact and the business figures with their dates; pillar shares;
-example badges; every word CMS text), `consent-withdrawal.test.js` (the one-transaction
-cascade, §21.1 #8), `media-serving.test.js`, `stories.test.js` and `businesses.test.js`.
-Phase 4 added `content-coverage.test.js` (§8.1, §21.1 #13: every public route, in every
-state that changes its words, has no visible text, image or attribute outside a CMS
-block or marked data, and the rule itself is tested against planted words),
-`contrast.test.js` (§21.1 #14: every colour pair in use meets its WCAG target; the
-palette matches §6.4 exactly), `forms.test.js` (§21.1 #11: rate limits, honeypot, the
-signed render time, conditional required fields, the consent box, spam stored not
-refused, repeat submitters, auto-reply and notification), `content-api.test.js` (drafts,
-publish, guardrails, lists, approval, restore), `media-library.test.js`,
-`accent.test.js` (the §6.4 accent rule the Brand check and the server share),
-`image-framing.test.js` (framing saved, previewed, approved, published and restored), `public-pages.test.js` (every §6.3 page's content) and
-`brand-files.test.js` (every logo, export and icon exists, matches its source and keeps
-its minimum stroke widths). Phase 5 added `pins.test.js` (§21.1 #7: draft, in-review,
-withdrawn and deleted pins and projects with no approved entry are excluded; points are
-rounded to 2 decimals and out-of-bounds ones refused; ETag and 304; the photo rule; the
-editor API's permissions, versions, reorder, conflicts, delete and approval),
-`admin-map.test.js` (the pin editor page and its client logic), `map-art.test.js` (the
-prototype fixture's SHA-256, the ported illustrations and their seed rows) and
-`static-assets.test.js` (brotli and the caching rules for CSS and JS). Phase 6 added
-`crm.test.js` (§21.1 #9: the same email twice gives one contact and record with two
-inquiries; a new email under a known organization gives the "add as another contact"
-suggestion; statuses New → Contacted → In conversation → Partner/Donor → Closed; overdue
-after 5 business days counting weekends and a seeded US holiday, with the weekends-only
-fallback when the holidays API fails; a logged call clears the flag; role limits, the
-list, filters and the prefs cookie, contacts, notes, replies, spam and the partner
-listing), `holidays.test.js` (business-day maths, the SQL cut-off against the rule
-across a DST change, the refresh with `fetch` mocked: v4, the v3 fallback, both
-failing, the 5 s timeout), `csv.test.js` (§21.1 #9: formulas neutralized, BOM and
-quoting, admin only, the MFA re-check, the filter in all three files, the audit entry)
-and `data-screen.test.js` (§21.1 #12: `tables.js` matches the live database; every table
-supports list, view, create, update and delete or has its documented reason; deleting a
-referenced row is refused with a plain message naming the rows; writes go through the
-main screens' services). Phase 7 added `board.test.js` (who may do what on the board,
-§4; problems open only with a criterion and use staff-time days; a scored criterion
-can't be removed; a conflict of interest blocks scoring in the page, the service and the
-database and removes earlier scores; the weighted score counts submitted reviews only;
-decisions are admin-only, made once, emailed with a fresh portal link and noted in the
-CRM; milestones planned → report due by the job and at save time → report sent →
-approved → funds released, or changes requested; the Dashboard and the board's waiting
-count agree) and `portal.test.js` (portal links: 32 random bytes, only the SHA-256
-stored, 90 days, replaced by each email; the private page and its 410 for bad links;
-"Email me a new link" with its matching rules and rate limits; the application form's
-fields, PDF checks, spam rules, rate limits and CRM matching; progress reports with
-files checked by their bytes and no EXIF; board files never reachable outside the
-board, even by id; the board page's problems and funded teams; every word is CMS text).
-`client-content.test.js` covers `npm run content:client` with a content folder it makes
-itself (two generated JPEGs and a `photos.json`): `--list-files` names only the files a
-run reads; the dry run changes nothing; `--apply` gives each block a new version,
-audited as the command line, with SRCA's words (About's mission and history as edited
-for one voice, the history giving the spec's founding year) and the placeholder flag
-cleared; the page introductions stay empty; the board and leadership list gets no one
-(the founders have their own section on About); the photos are usable
-website images; a second run changes nothing; held-back text appears nowhere and "Where
-the money goes" stays a placeholder; text the owner published since (a Restore
-included) is left alone unless `--overwrite-edits`, and unpublished changes always are;
-`--photos-only` ignores the text; a deleted photo is never loaded again; an editor's
-save between the plan and the writes stops the run with nothing written; a
-`photos.json` field the library refuses stops `--apply` before any write; the command
-line exits 1 for edited text and works with a one-connection pool.
-Phase 9 added `activity.test.js` (Activity history: every action the code writes has a
-label, who may open it, each filter and its index, the staff-time day boundary, paging,
-the entry page in words with nothing hidden leaking, write methods refused),
-`budgets.test.js` (§16: each public page's first load under 1 MB, the field app's
-shell under 250 KB, the image and caching rules), `db-roles.test.js` (every claim in
-`docs/DB_ROLES.md` against a database built as production is), `route-guards.test.js`
-(every mounted route's sign-in, role, field-header and CSRF guard),
-`production.test.js` (the app with `NODE_ENV=production`: cookie flags, idle limits,
-HSTS, CSP, the HTTPS redirect, `/media` headers), `rate-limits.test.js` (the field API
-and media limits), `upload-metadata.test.js` (XMP refused on every upload path) and
-`docs.test.js` (what §20 asks each document to contain, the figures they quote, no
-stray placeholders).
+API tests (`tests/api/`, run four files at a time) each create a database named
+`srca_test_<pid>_<random>` and drop it afterwards (leftovers from crashed runs are swept
+on the next run), so they never touch your database. Sign-in in tests goes through the
+real `/login` → `/mfa` pages. The files, by area:
+
+- **Sign-in, roles and security:** `auth.test.js` (sign-in, MFA, recovery codes,
+  invites, sessions, the audit trail), `auth-hardening.test.js` (the per-address
+  password lock, session-counted code re-checks, absolute session lifetimes, `__Host-`
+  cookies and the carry-over, visitor form tokens without a session row, the open
+  redirect, identical answers for real and unknown emails; DECISIONS §92),
+  `password-hashing.test.js` (bcrypt on worker threads, the busy gate), `csrf.test.js`
+  (§21.1 #10), `roles.test.js`, `route-guards.test.js` (every mounted route's sign-in,
+  role, field-header and CSRF guard), `rate-limits.test.js`, `production.test.js` (the
+  app with `NODE_ENV=production`: cookie names and flags, HSTS, CSP, the HTTPS
+  redirect), `harden-surface.test.js` (robots.txt, security.txt, Permissions-Policy and
+  X-Robots-Tag, uniform errors, NUL characters, the statement timeout, the backstop
+  limit, short public caches), `harden-uploads.test.js` (the media byte budget and
+  cache, portal report uploads, the pixel cap, the email caps including the shared
+  staff alert budget, board records hidden from viewers), `upload-metadata.test.js`
+  (XMP refused on every upload path), `health.test.js`, `well-known.test.js`,
+  `zip-bundle.test.js` (`npm run zip` never packs another checkout, a secret or
+  `node_modules`).
+- **Database and migrations:** `db-roles.test.js` (every claim in `docs/DB_ROLES.md`),
+  `db-migrate.test.js` (the runner, and a fresh build equal to a migrated one),
+  `redesign-migration.test.js` (the three redesign migrations on a pre-redesign copy),
+  `data-screen.test.js` (Data → Tables: `tables.js` matches the database, every table's
+  list, view, create, update and delete or its documented reason; §21.1 #12).
+- **Admin shell:** `admin-shell.test.js` (who opens the admin, each role's sidebar, page
+  headers, tabs and the Admin guide's anchors), `admin-redirects.test.js` (every old
+  address answers 301, no screen links to one, and each is listed in
+  `docs/ADMIN_NAVIGATION.md`), `badges.test.js`, `dashboard.test.js`, `charts.test.js`.
+- **Projects and review:** `projects.test.js`, `project-page.test.js` (one Save, the
+  exact spot staff-only, the goal), `project-indicators.test.js`,
+  `project-schedule.test.js` (the one check-in line), `indicators.test.js`,
+  `tags-indicators.test.js`, `goal-progress.test.js`, `checkins.test.js` (§21.1 #5),
+  `location.test.js`, `review.test.js` (nobody approves their own entry, §21.1 #4),
+  `review-photos.test.js` (photo publicity from the review, Send back needs a reason),
+  `field-stories.test.js`, `stories.test.js`, `businesses.test.js`,
+  `consent-withdrawal.test.js` (§21.1 #8), `metrics.test.js`, `pins.test.js` (§21.1 #7,
+  and the Featured switch).
+- **Field app:** `field-access.test.js` (§21.1 #3), `field-bootstrap.test.js`,
+  `field-forms.test.js` (required indicators on the server, the 60-photo cap, Fix),
+  `field-reports.test.js` (§21.1 #1), `field-photos.test.js` (§21.1 #2),
+  `field-client.test.js` (the phone's own rules, To do and both languages, run in
+  Node), `field-help-intake.test.js` (Contact us, one staff email per sender per 15
+  minutes), `field-map-tiles.test.js`, `map-tiles.test.js` (the tile settings and the
+  per-path CSP), `satmap-math.test.js`.
+- **Website and content:** `website-editor.test.js`, `website-lists-staging.test.js`,
+  `website-partners-giving.test.js`, `website-documents.test.js`,
+  `website-undo.test.js`, `content-api.test.js`, `cms.test.js`, `versions.test.js`,
+  `image-framing.test.js`, `media-library.test.js`, `media-serving.test.js`,
+  `content-coverage.test.js` (§21.1 #13: every public word is CMS text or marked data),
+  `client-content.test.js` (`npm run content:client`), `srca-projects.test.js`
+  (`scripts/load-srca-projects.mjs`), `brand-files.test.js`, `accent.test.js` (the §6.4
+  accent rule the Brand check and the server share), `map-art.test.js`,
+  `page-banners.test.js`.
+- **Public site:** `pages.test.js`, `public-pages.test.js` (every §6.3 page, and the
+  Privacy and Accessibility texts in step with `docs/`), `public-pages-data.test.js`,
+  `public-results.test.js` (§21.1 #6), `public-progress.test.js` (goal, ongoing,
+  completed and planned lines), `public-privacy-guard.test.js` (exact points,
+  addresses, GPS and story names never public), `forms.test.js` (§21.1 #11),
+  `portal.test.js` (the University board's public half), `budgets.test.js` (§16 page
+  weights), `static-assets.test.js`, `contrast.test.js` (§21.1 #14: every colour pair,
+  public, admin and field app).
+- **Inquiries, Team, Activity, Data, Settings:** `crm.test.js` (intake matched by any
+  email, replies, the Late mark; §21.1 #9), `crm-merge.test.js`,
+  `inquiries-emails.test.js` (Automatic emails and the signature), `email.test.js`,
+  `holidays.test.js`, `csv.test.js` (§21.1 #9: formulas neutralized, admin only, the
+  MFA re-check), `team.test.js`, `field-help.test.js` (Team → Field app help),
+  `board.test.js`, `board-panel.test.js`, `activity.test.js`,
+  `activity-panel.test.js`, `activity-undo.test.js`, `insights.test.js`,
+  `spending.test.js` (the cost page when Cost Explorer isn't connected),
+  `page-views.test.js` (page views with no personal data), `jobs.test.js`,
+  `settings.test.js`, `settings-account.test.js`, `settings-preferences.test.js`,
+  `settings-organization.test.js`, `preferences.test.js`.
+- **Documents:** `docs.test.js` (what §20 asks each document to contain, the figures
+  they quote, no stray placeholders).
 
 Each E2E run (`tests/e2e/`) picks its own free port and builds its own database with
 the demo seed and test accounts, starts `node server.js`, and drops the database at the
-end; its server log, traces and screenshots are in `test-results/<database>/`.
-`foundation.spec.js` checks every public page inside the layout, the menus with mouse,
-keyboard and no JavaScript, the owner's first sign-in, and axe scans. `offline.spec.js`
-is the client's acceptance test (§21.2): sign in, go offline, make 10 posts with photos
-that carry EXIF GPS while ticking due check-ins, reload offline, come back over a
-throttled connection (2000 ms, 50,000 bytes/s), cut the connection halfway through a
-photo, and check that exactly 10 posts and the right photos arrive, with no EXIF, an
-empty outbox and the check-ins shown as Waiting. `checkin-plan.spec.js` (§21.2): an
-admin sets "School: every month, 1 photo + attendance", the phone shows it with its
-requirements, and posting then approving it marks it done and moves the progress bar.
-`core-loop.spec.js`: a post with a consented photo and a public number changes nothing
-public until an editor approves it; then the project card's bar, the Home figure
-and its "As of" date, the project page's figure and photo update; recording the
-person's consent withdrawal then removes the photo from every public page (404).
-`tour.spec.js` (§21.2, about 4 minutes, at 1440×900 and on a Pixel 7) reaches every stop
-by scrolling, by the rail and by previous/next, checks that the connector line and the
-numbers match the open card at each stop (by sampling the map's canvas), follows
-Featured projects → Show on map, and checks reduced motion from the system setting,
-the cookie and the toggle, and that tabbing never scrolls the stage.
-`pin-flow.spec.js` (§21.2, about 40 s): an editor features a project that has an
-approved entry, types its location, publishes, and an already-open Home page shows the
-pin after its next 30 s poll. `university.spec.js` (§19 phase 7, about 40 s): a visitor
-applies on a phone with a PDF proposal; an editor scores every criterion and the
-weighted score appears; a second reviewer declares a conflict of interest and a score
-sent anyway is refused; an admin approves with a note and adds two milestones, the first
-due within 14 days so it turns to Report due; the applicant follows the newest emailed
-link (earlier ones answer 410), sees the decision and milestones, and sends a progress
-report with a PDF and a phone photo whose EXIF location never reaches the server; the
-admin accepts it and the milestone is approved. Its axe scans cover the application form
-with its errors, the private page, a report sent back and the "link no longer works"
-page. Phase 9 added `a11y-staff.desktop.spec.js` and `a11y-staff.spec.js` (axe, target
-size and a Tab walk on every kind of admin screen as admin, editor and viewer, on
-desktop and a Pixel 7, and every field app screen, sheet and banner), `keyboard.desktop.spec.js`
-(every public page and the four §21.4 tasks with the keyboard alone), `activity.spec.js`,
-`crm.desktop.spec.js` (§21.3 steps 8 and 9), `pin-approval.spec.js` (the pin editor's
-approval review), `field-users.spec.js` (a second person on the same phone),
-`rule-editor.desktop.spec.js` (a new rule's preview logs no console error) and
-`static-map.spec.js` (the project page's small map is drawn). The PR #8 merge added
-`pin-errors.desktop.spec.js` (the pin editor keeps an error until it is closed,
-DECISIONS §63).
+end; its server log, traces and screenshots are in `test-results/<database>/`. Specs
+named `*.desktop.spec.js` run in desktop Chrome, the rest on a Pixel 7.
+
+- **Public site:** `foundation.spec.js` (every public page in the layout, the menus, the
+  owner's first sign-in, axe), `nav.spec.js` (the top bar's menus with hover, click and
+  keyboard), `a11y-public.spec.js` (axe on every public page and its interactive
+  states), `tour.spec.js` (§21.2: the Home map tour at 1440×900 and on a Pixel 7,
+  reduced motion), `static-map.spec.js` (a project page's small map is drawn),
+  `keyboard.desktop.spec.js` (every public page and the four §21.4 tasks with the
+  keyboard alone).
+- **Field app:** `offline.spec.js` (the client's acceptance test, §21.2: 10 entries with
+  EXIF-tagged photos made offline from To do, sent over a throttled connection that is
+  cut halfway through a photo; exactly 10 posts and the right photos arrive, with no
+  EXIF), `field-app.spec.js` (search, a project's location and entries, Fix, the menu,
+  Settings and the Pijin switch), `field-contact.spec.js` (refused Contact us messages:
+  Send again and Delete), `field-users.spec.js` (a second person on the same phone),
+  `field-screens.desktop.spec.js` (every field screen at desktop size), `satmap.spec.js`
+  (the satellite viewer and its island-map fallback).
+- **The core loop and the owner:** `core-loop.spec.js` (a field post changes nothing
+  public until it is approved; then the cards, figures and photo update, and a consent
+  withdrawal removes the photo everywhere), `owner.spec.js` (Website → Home: change a
+  heading and a picture, publish, then restore), `website-editor.spec.js` (the Website
+  screen as the owner uses it), `university.spec.js` (§19 phase 7: apply on a phone,
+  score, decide, milestones, a progress report).
+- **Admin screens:** `admin-shell.spec.js` and `admin-shell.desktop.spec.js` (the
+  sidebar, the phone drawer, badges), `project-page.desktop.spec.js`,
+  `project-review.desktop.spec.js` (Send back needs a reason, + Record new consent,
+  Approve), `location-picker.desktop.spec.js` (the exact spot from the project page to
+  the phone), `inquiries.spec.js` and `inquiries.desktop.spec.js` (§21.3 steps 8 and 9),
+  `team-settings.spec.js`, `activity.spec.js`, `data-spending.spec.js` and
+  `data-spending.desktop.spec.js`.
+- **Accessibility of the staff screens:** `a11y-staff.spec.js` and
+  `a11y-staff.desktop.spec.js` (axe, target size and a Tab walk on every kind of admin
+  screen as admin, editor and viewer, and every field app screen, sheet and banner).
 
 ## Deploy
 
@@ -579,12 +562,15 @@ The new version refuses to start on a database missing a migration's columns, so
 forgotten migration fails the deploy's health check instead of serving broken pages.
 Pending for this release: `2026-12-01-website-image-framing.sql` (image framing,
 DECISIONS §62), then `2026-12-02-admin-field-redesign.sql` (the admin and field app
-redesign, DECISIONS §90; additive, the old app keeps working on it). Apply
-`2026-12-02-team-inbox.sql` only once the contact@solomonriseandcare.org mailbox exists.
+redesign, DECISIONS §90; additive, the old app keeps working on it), then
+`2026-12-03-users-last-seen-updated-at.sql` (a last-active write no longer moves
+`users.updated_at`; before or after the deploy). Apply `2026-12-02-team-inbox.sql` only
+once the contact@solomonriseandcare.org mailbox exists, even though it sorts before the
+2026-12-03 file.
 The redesign release also changes environment properties: `MAIL_FROM` and
 `MAIL_REPLY_TO` to `contact@solomonriseandcare.org`, `STAFF_TZ` to `Pacific/Guadalcanal`,
 and, once the ArcGIS key exists, `MAP_TILES_URL` as an environment secret; and the
-instance role gains Cost Explorer's read permission (`infra/README.md` steps (d) and
+instance role gains Cost Explorer's read permission (`infra/README.md` steps (d2) and
 (k), `infra/iam/README.md`). Create the owner's first sign-up link with `create-admin` (step (j)), then
 run `BASE_URL=https://solomonriseandcare.org npm run smoke` and open
 `/api/health/deep` signed in to confirm the database and proxy settings. SRCA's own
@@ -637,7 +623,8 @@ checklist"):
   last of them, `2026-12-01-p9-view-grants.sql`, revoked the two leftover view grants on
   2026-12-01 (DECISIONS §53).
 - **The redesign release needs its own steps** (`docs/RUNBOOK.md`, Launch checklist):
-  apply `2026-12-02-admin-field-redesign.sql` before deploying it; set `MAIL_FROM` and
+  apply `2026-12-02-admin-field-redesign.sql` and `2026-12-03-users-last-seen-updated-at.sql`
+  before deploying it; set `MAIL_FROM` and
   `MAIL_REPLY_TO` to contact@ and `STAFF_TZ` to `Pacific/Guadalcanal`; Julian creates the
   ArcGIS key for `MAP_TILES_URL` (until then the field app and admin show the simple
   island map) and adds the Cost Explorer permission (until then Spending & traffic says
@@ -745,11 +732,12 @@ checklist"):
   review can't see a post saved after a plan change on a phone that had not yet
   downloaded the new plan; its missing requirement shows as ✗ without the explanation.
 - The field app's version (`APP_VERSION` in `public/field/version.js`, now
-  `1.0.0-p9.3`) is bumped by hand. Any change to a file the service worker precaches
+  `2.0.0`) is bumped by hand. Any change to a file the service worker precaches
   (anything in `public/field/`, or `/js/map/coastline.js`) needs a bump, or phones keep
   the old app.
-- Rate limits are kept in each instance's memory, so with two instances a client can
-  get up to twice the limit; the database-backed account lockout is shared.
+- Rate limits and the per-address password lock are kept in each instance's memory, so
+  with two instances a client can get up to twice the limit; the database-backed lock on
+  wrong sign-in codes and the email caps are shared.
 - MapLibre 5.24.0 (pinned by the specification) has advisory GHSA-jrc7-96c5-q579 in its
   popup HTML path. The code never passes HTML to MapLibre, and both maps turn the
   attribution control off; the fix is in 5.24.1 (`docs/THREAT_MODEL.md`, "Dependency

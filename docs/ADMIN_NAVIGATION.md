@@ -17,19 +17,24 @@ app.
 
 ## How it is checked
 
-- `tests/api/admin-navigation.test.js` reads the two tables below: each sidebar address
-  answers 200 for the roles listed and 403 for the other admin-site roles; each old
-  address answers 301 with the "Now" address for an admin, and the sign-in redirect for
-  a visitor.
-- `tests/api/admin-shell.test.js` checks each role's sidebar, the badges (shown only to
-  people who can act on them, equal to their tab and list counts), the tabs and the
+- `tests/api/admin-redirects.test.js` answers every row of the redirect table in code
+  (`src/admin/redirects/*.js`) with a 301 to its target, sends a visitor to sign in and
+  refuses a field account, checks that no screen links to an address that now
+  redirects, and checks that every old address appears in this file (in backticks,
+  spelled as in the code). No test reads this file's tables in the other direction, so
+  a row here that the code lacks is not caught: keep the two in step by hand.
+- `tests/api/admin-shell.test.js` checks each role's sidebar and which pages answer
+  200 or 403, the badges (shown only to people who can act on them), the tabs and the
   Admin guide's anchors.
 - `tests/api/contrast.test.js` crawls every admin screen reachable from the sidebar and
   measures every colour pair; the accessibility walks (`tests/e2e/a11y-staff*.spec.js`)
   open them at phone and desktop sizes.
 - The redirect rows themselves are code: `src/admin/redirects/<area>.js`, collected by
   `src/admin/redirects.js` and served by `src/routes/admin/_redirects.js` (GET only,
-  behind the admin's role guard).
+  behind the admin's role guard). Two old sub-pages of pages that stay are answered by
+  their own routers instead, next to the page they belong to: an entry's "needs
+  changes" page (`src/routes/admin/entries.js`) and a story's "take it off the website"
+  question (`src/routes/admin/stories.js`).
 
 ## The sidebar
 
@@ -44,7 +49,7 @@ field app** (for people who use it) and **Sign out**. Below 64rem the sidebar is
 | 2 | Inquiries | `/admin/inquiries` | new or late inquiries (A E) | A E V |
 | 3 | Projects | `/admin/projects` | entries to review + field stories waiting for consent (A E) | A E V |
 | 4 | Website | `/admin/website` | – | A E V |
-| 5 | University board | `/admin/board` | new applications, + progress reports waiting (admins) (A E) | A E |
+| 5 | University board | `/admin/board` | new (submitted) applications (A E) | A E |
 | 6 | Team | `/admin/team` | unanswered field app help (A) | A |
 | 7 | Activity history | `/admin/activity` | – | A E |
 | 8 | Data | `/admin/data` | – | A E V |
@@ -57,9 +62,10 @@ numbers. Website editors see only the website's changes in Activity history (§8
 
 ## Inside each area
 
-**Dashboard** `/admin`: cards for new inquiries, field entries to review, new university
-applications, this month's hosting cost (A V), website page views over 7 days, field app
-help (A) and the latest website changes, each linking to its area.
+**Dashboard** `/admin`: seven cards, each linking to its area: **Inquiries** (the ones
+nobody has answered yet), **Field entries to review**, **University board** (A E), **This
+month's hosting cost** (A V), **Website visits, last 7 days**, **Team** (unanswered field
+app help, A) and **Latest website changes**.
 
 **Inquiries** (tabs Messages, Contacts, Automatic emails):
 
@@ -119,8 +125,9 @@ code), Tables `/admin/data/tables` (A); every table's own address (kept)
 **Settings** (tabs Your account, Notifications, Display, Organization): Your account
 `/admin/settings` (password `/admin/settings/account/password`, sign-in code app
 `/admin/settings/account/code-app`, recovery codes
-`/admin/settings/account/recovery-codes`, sign out everywhere `POST
-/admin/settings/account/sign-out-everywhere`), Notifications
+`/admin/settings/account/recovery-codes`, sign out everywhere
+`/admin/settings/account/sign-out-everywhere`, a confirmation whose button posts to
+`/logout` with `everywhere=1`), Notifications
 `/admin/settings/notifications`, Display `/admin/settings/display`, Organization (A)
 `/admin/settings/organization`.
 
@@ -128,12 +135,17 @@ code), Tables `/admin/data/tables` (A); every table's own address (kept)
 (`/admin/guide#<id>`).
 
 APIs under `/api/admin/*` keep their addresses, except the map pins API, which went with
-the pin editor.
+the pin editor, and the check-in rules API, which went with the rule editor (§72). What
+is left there: content, data, documents and media.
 
 ## Old addresses and where they go
 
-Every row answers 301 for GET. `:id` is a number; `{/*rest}` ("and below") means the
-address and anything after it. Query strings not named are dropped.
+Every row answers 301 for GET. `:id` is a number, except in
+`/admin/consent/:id/photos{/*rest}`, which redirects whatever the segment is.
+`{/*rest}` ("and below") means the
+address and anything after it. Query strings not named are dropped, except that
+`/admin/entries` also keeps a project filter (`?projectId=` or `?project=`, a number)
+as `&project=` on To review.
 
 | Old address | Now | Was |
 |---|---|---|
@@ -186,6 +198,11 @@ address and anything after it. Query strings not named are dropped.
 | `/admin/account/recovery-codes` | `/admin/settings/account/recovery-codes` | Recovery codes |
 | `/admin/account/sign-out-everywhere` | `/admin/settings` | Sign out everywhere |
 
+One more 301 is not a row of the table: `/admin/website?page=<old name>`, where an older
+link names a page by its old registry name or label ("About", "Privacy policy"), goes to
+`/admin/website?page=<view id>` (`src/routes/admin/website.js`). `?block=<key>` is a 303
+to the page that holds that part, not a 301.
+
 Unchanged addresses that some might expect to move: `/admin/entries/:id`,
 `/admin/consent/:id` and `/admin/consent/:id/withdraw`,
 `/admin/projects/numbers/:id/sources` (the public "Where does this number come from?"
@@ -203,7 +220,7 @@ What the removed screens did, and where that work is done now.
 | Needs review → Inquiries waiting for a reply | Inquiries → Messages, **New** (and **Late**) |
 | Needs review → Field entries | Projects → **To review** |
 | Needs review → Website changes, Map pins sent for approval, Stories ready to publish | Gone: nothing waits for approval (§77); Activity history keeps every change, with Undo |
-| Needs review → University applications and progress reports | University board → Applications (its badge counts both) |
+| Needs review → University applications and progress reports | University board → Applications (its badge counts new applications; progress reports waiting are on the board's own "waiting" line) |
 | Needs review → Also needs attention: check-ins overdue | Field workers' **To do** (Late) and the weekly summary email |
 | Needs review → Also needs attention: unpublished website drafts | The Website editor's bar, "N unpublished changes" |
 | Needs review → Also needs attention: sections that need SRCA content | The Website editor's **Needs SRCA content** marks on each page |
@@ -211,7 +228,7 @@ What the removed screens did, and where that work is done now.
 | CRM records → Replies panel: how fast we answer (the IS 403 key metric) | Data → **How fast the team replies** |
 | CRM records list, record page, owner, contacts, partner listing | Inquiries → Contacts (several emails and phones, Make main, merge); owners retired; partners are a list on About (Website) |
 | CRM CSV exports | Data → **Download a spreadsheet** |
-| The 08:00 daily digest | The **weekly summary**, Mondays 08:00 Solomon Islands time |
+| The 08:00 daily digest | The **weekly summary**, Mondays 08:00 staff time (`STAFF_TZ`, Solomon Islands time in production) |
 | People & consent: list, add from a paper form | Consents are recorded on review cards and stories (**+ Record new consent**) |
 | People & consent: link and unlink photos | The review card's **People shown** and **Covered by** |
 | People & consent: Record a withdrawal | The consent record's page, reached from any card, story or entry that shows it (`/admin/consent/:id`) |
@@ -258,9 +275,9 @@ The page list on the left of `/admin/website`:
 
 | Group | Entries |
 |---|---|
-| Projects on the website | Every project's Show on website and On the map switches, map card text, the tour order |
+| Projects | **Projects on the website**: every project's Show on website and On the map switches, map card text, the tour order |
 | Pages | Home, About, Our impact, Our work (Education, Basic human needs, Job creation), Accountability, Get involved, Donate, Contact, University board, Privacy, Accessibility |
-| Header & footer | The logo, site names and accent colour, the menu, the footer (on every page) |
+| On every page | **Header & footer**: the logo, site names and accent colour, the menu, the footer |
 | Other words | A project's page, a business's page, error messages, staff sign-in |
 
 Parts worked out from data (impact numbers, the map tour, project cards, a project's

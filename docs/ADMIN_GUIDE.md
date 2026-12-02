@@ -12,7 +12,7 @@ The menu on the left has every part of the admin, in this order: **Dashboard**, 
 - Before anything is deleted or taken off the website, the admin asks you to confirm. Choose **Cancel** if you are not sure.
 - After you save, a short line at the top of the page says what happened. A problem stays there, in red, until you close it.
 - Old bookmarks to screens that were removed in the December 2026 redesign open the screen that replaced them.
-- **Roles.** **Admin** can do everything. **Website editor** edits the website and projects and reviews field entries. **View only** can look at everything but change nothing. **Field staff** use only the field app.
+- **Roles.** **Admin** can do everything. **Website editor** edits the website and projects and reviews field entries. **View only** can look but change nothing, and does not see the University board, Team, Activity history, Data → Tables, Settings → Organization or consent records (who agreed to a photo or story). **Field staff** use only the field app.
 
 ### Signing in
 
@@ -26,7 +26,7 @@ The first time:
 Every time after that, sign in with your email and password, then the 6-digit code from the app. The admin opens on the **Dashboard**.
 
 - Each code works only once. If you sign in on two devices within the same half minute, wait for the next code.
-- After 5 wrong tries the account is locked for 15 minutes. Wait, or ask an admin to send you a new invite.
+- After 5 wrong passwords, signing in from that computer or phone's connection is paused for 15 minutes (longer if it keeps happening, up to a day). You can still sign in from another connection, and nobody else can lock you out. After 5 wrong 6-digit or recovery codes the account itself is locked for 15 minutes. Wait, or try from another connection; if you have forgotten your password, ask an admin to send you a new invite.
 - Before some sensitive actions (inviting someone, changing a role, downloading a spreadsheet, deleting a contact) the admin may ask for a fresh code even though you are signed in.
 
 ## Dashboard
@@ -35,23 +35,23 @@ Where to find it: **Dashboard**, the first page after you sign in.
 
 A grid of cards, each linking to its part of the admin:
 
-- **New inquiries**: the newest few messages from the website.
+- **Inquiries**: the newest messages nobody has answered yet, and how many are late.
 - **Field entries to review**: the newest entries waiting.
-- **New university applications**.
-- **Hosting cost this month**, with the month-end estimate (for admins and viewers).
-- **Website page views**, the last 7 days, with a small chart.
-- **Field app help**: messages from field staff not answered yet.
+- **University board**: new applications (admins and website editors).
+- **This month's hosting cost**, with the month-end estimate (admins and viewers).
+- **Website visits, last 7 days**, with a small chart.
+- **Team**: messages from field staff in the field app's Contact us, not answered yet (admins).
 - **Latest website changes**.
 
 ## Inquiries
 
 Where to find it: **Inquiries**. Everyone who writes to SRCA through the website, what they wrote, and the replies. Tabs: **Messages**, **Contacts**, **Automatic emails**.
 
-Every form sent on the website (Get involved, Donate, Contact, the university application) arrives here as a message, and creates a contact or adds to the one that already has that email address. The person gets the automatic thank-you reply, and the team inbox and anyone who chose it in **Settings → Notifications** get an email that links here. For privacy, that email does not copy the message.
+Every form sent on the website (Get involved, Donate, Contact) arrives here as a message, and creates a contact or adds to the one that already has that email address. The person gets the automatic thank-you reply, and the team inbox and anyone who chose it in **Settings → Notifications** get an email that links here. For privacy, that email does not copy the message. A university application goes to the **University board** instead: it adds the applicant to Contacts with a note in their history, and the applicant gets the application email, not the thank-you reply.
 
 ### Answering an inquiry
 
-1. Open **Inquiries → Messages**. The newest is at the top. **New** means nobody has answered it yet; **Late** means it has waited longer than the reply limit (5 working days unless changed; working days are Monday to Friday). The chips at the top show **All**, **New**, **Replied** or one kind of inquiry; **Spam** appears when there is any.
+1. Open **Inquiries → Messages**. The newest is at the top. **New** means nobody has answered it yet; **Late** means it has waited longer than the reply limit (5 working days unless changed; working days are Monday to Friday, not counting public holidays, for now the US list). The chips at the top show **All**, **New**, **Replied** or one kind of inquiry; **Spam** appears when there is any.
 2. Choose a message. You see who sent it (with a link to their contact), its kind, the project it is about, the page it came from, every answer from the form and the conversation so far.
 3. Answer it in one of the two ways below. Either one counts as the answer, so the message stops being New.
 
@@ -76,7 +76,7 @@ Messages that look like spam are kept, never deleted, and nobody is emailed abou
 
 **Inquiries → Automatic emails** (admins change the settings and the signature; admins and website editors change the wording):
 
-- **Reply settings**: **Send an automatic reply when someone fills in a form**, and **Reply to every inquiry within** a number of working days (Monday to Friday). Messages waiting longer are marked Late. Choose **Save**.
+- **Reply settings**: **Send an automatic reply when someone fills in a form**, and **Reply to every inquiry within** a number of working days (Monday to Friday, not counting public holidays). Messages waiting longer are marked Late. Choose **Save**.
 - **Emails**: every email the website sends, the main four first (the thank-you reply, the new inquiry email for staff, the team invite and the weekly summary), then the others. Open one to change its words. Words in curly brackets, such as {name}, are filled in for each person, so keep them. Saving changes the email at once.
 - **Email signature**: added to the end of every email. Type it in **Signature** (plain text, up to 10 lines; web and email addresses become links) and tick **Show the SRCA logo** if you want the logo. **{name}** becomes the name of the person who sends a reply; on automatic emails it says "The SRCA team". The **Preview** shows both. Choose **Save**.
 
@@ -93,7 +93,7 @@ A project's page has a list of its sections on the left: **Basics**, **Location*
 ### Adding a project
 
 1. Choose **+ New project**.
-2. In **Basics**, type the name and a short summary for the website, tick its tags (or **+ New tag**), and choose its status (**Planned**, **Active** or **Finished**), the kind of project, its focus area and the day it started (and ended, if it has).
+2. In **Basics**, type the name and a short summary for the website, tick its tags (or **+ New tag**), and choose its status (**Planned**, **Active**, **Paused** or **Finished**), the kind of project, its focus area and the day it started (and ended, if it has).
 3. Fill in the other sections as below. You can come back to any of them later.
 4. Choose **Add project**. A new project is not on the website until **Show on the website** is on.
 
@@ -107,7 +107,7 @@ In **Location**, click the satellite map where the project is: the pin moves the
 
 ### Choosing the field team
 
-In **Field team**, the people on the project are listed with **Remove**. **+ Add team member** lists field staff not on it yet: choose a name to add them. Then **Save**. These are the people who see the project in the field app and can send entries for it. Entries someone already sent stay when they are removed.
+In **Field team**, the people on the project are listed with **Remove**. **+ Add team member** lists field staff not on it yet: choose **Add** beside a name. Then **Save**. These are the people who see the project in the field app and can send entries for it. Entries someone already sent stay when they are removed.
 
 ### What workers report
 
@@ -119,10 +119,10 @@ In **Field team**, the people on the project are listed with **Remove**. **+ Add
 
 In **Progress**, choose how the project's progress shows here and on the website:
 
-- **Working toward a goal**: choose what to **Count** (one of the indicators ticked in What workers report), the **Goal** (for example 150) and, if you like, a date (**By**). It shows as "105 of 150 wash stations" with a bar, counting approved entries only, in All projects, on the project's page on the website and on its project cards.
+- **Working toward a goal**: choose what to **Count** (one of the indicators ticked in What workers report), the **Goal** (for example 150) and, if you like, a date (**By**). It shows as a bar with "105 of 150 wash stations", counting approved entries only, on the project's page here, on the project's page on the website and on its project cards; All projects shows the bar with "105 / 150".
 - **Ongoing**: no bar. The admin and the website say "Ongoing since" the year the project started, with the date of the latest approved update.
 
-A goal is a public statement: once the project is on the website, its goal and bar are too. Until someone sets a goal, every project reads "Ongoing since".
+A goal is a public statement: once the project is on the website, its goal and bar are too. Until someone sets a goal, every project reads "Ongoing since" in the admin. On the website, a finished project without a goal says **Completed** and a planned one **Progress not measured yet**.
 
 ### Setting up a check-in plan
 
@@ -140,7 +140,7 @@ In **Website**:
 - **Show on the website**: off means archived: hidden from the website, kept here.
 - **Featured on the home page map**: the project becomes a numbered stop on the home page's map tour, with its own card. It appears once the project has a location and at least one approved entry.
 - **Card text on the map**: one short sentence for that card.
-- **Cover picture**: choose one of this project's approved photos, or upload one. **Framing** lets you choose the part of the picture that must stay in view when it is cropped.
+- **Cover picture**: choose one of this project's approved photos, or upload one. **Framing of the cover** lets you choose the part of the picture that must stay in view when it is cropped.
 
 The order of the map tour is in **Website → Projects on the website**.
 
@@ -151,7 +151,7 @@ Where to find it: **Projects → To review** (its number is in the menu), or a p
 Field staff send entries from their phones. Each one waits for review before anything appears on the website. You can't approve an entry you sent yourself.
 
 1. Open **To review**. Each entry is a card: the project, who sent it and when, its numbers, notes and photos. **Show** switches between **Waiting**, **Sent back** and **Approved**, and **Project** shows one project's entries.
-2. For each photo, choose **Website: OK** (it may appear on the website) or **No** (kept for SRCA only). Then **People shown: No** or **Yes**. If people are shown, choose the consent that covers them under **Covered by**, or **+ Record new consent** to add one right there (who agreed, to what, and when; a child needs a parent or guardian). A photo of people can go on the website only with a consent that allows photos.
+2. For each photo, choose **Website: OK** (it may appear on the website) or **No** (kept for SRCA only). Then **People shown: No** or **Yes**. If people are shown, choose the consent that covers them under **Which consent covers them?** (the consents already linked are listed after **Covered by:**), or **+ Record new consent** to add one right there (who agreed, to what, and when; a child needs a parent or guardian). A photo of people can go on the website only with a consent that allows photos.
 3. Choose **Approve**. Its numbers start counting on the website, and the field worker sees it as approved.
 4. Not right? Choose **Send back**, write **why you are sending it back** (you can't send it back without a reason), and **Send back**. The field worker sees your reason under "Why it came back", fixes the entry and sends it again.
 
@@ -186,7 +186,7 @@ Their photos leave the website at once (SRCA keeps its own copies), their storie
 
 Where to find it: **Projects → Tags & indicators**. Two lists, with how many projects use each.
 
-- **Indicators** are what field workers count. **+ New indicator** adds one (name and what it is counted in). **Rename** opens its page: its name, what it is counted in, **What it means** (in SRCA's own words, shown on the website beside the number) and how entries add up. **On website** (admins) shows it among SRCA's public results; it needs "What it means" first. Changing how it is counted takes it off the website until it is switched on again.
+- **Indicators** are what field workers count. Admins add, change and remove them; website editors see **View** instead of **Rename**. **+ New indicator** adds one (name and what it is counted in). **Rename** opens its page: its name, what it is counted in, **What it means** (in SRCA's own words, shown on the website beside the number) and how entries add up. **On website** shows it among SRCA's public results; it needs "What it means" first. Changing how it is counted takes it off the website until it is switched on again.
 - **Tags** group projects on the website (for example Job creation). **Rename**, **+ New tag**, **Remove**.
 - **Remove**: an item no project uses is deleted. One still in use is retired instead: it is no longer offered on projects or asked for in the field app, it leaves the website, and past entries keep their numbers. Retired items are listed under **Removed**, with **Bring back**.
 
@@ -256,10 +256,10 @@ University student teams apply on the website (Get involved → Universities) to
 
 **Posting an open problem (admins)**
 
-1. Open **Open problems** and choose **+ New problem**. Write the title, a short summary, the details, the area of work, the skills wanted and, if you wish, the funding available. Choose the days applications open and close. It starts as a draft, which the website doesn't show.
+1. Open **Open problems** and choose **New problem**. Write the title, a short summary, the details, the area of work, the skills wanted and, if you wish, the funding available. Choose the days applications open and close. It starts as a draft, which the website doesn't show.
 2. With funding, teams **apply** before they start (team size, amount asked, dates and a PDF proposal). Without funding, teams **submit their finished work** instead.
 3. Under **How applications are scored**, add the criteria reviewers score: a name, what to look for, a **Weight** (2 counts twice as much as 1) and a **Highest score**.
-4. Choose **Publish**. The problem is on the website from its opening day to the end of its closing day. **Close** ends it early; **Back to draft** takes it off.
+4. Choose **Publish**. The problem is on the website from its opening day to the end of its closing day. **Close** ends it early (teams can no longer apply). A closed problem can be **Reopen**ed, or **Archive**d, which takes it off the website; an archived one can go **Back to draft**.
 
 **Scoring an application (admins and website editors)**
 
@@ -279,7 +279,7 @@ University student teams apply on the website (Get involved → Universities) to
 
 Where to find it: **Team** (admins only). Tabs: **People** and **Field app help**.
 
-**People** lists everyone who can sign in: name, role, projects and when they were last active. Choose a person to see their email, phone, role, projects, last activity, sign-in set-up and the entries they sent, with **Change role**, **Send new invite** and **Deactivate** (and **Reactivate** later). Under other actions: **Edit details** (including their email, which only an admin can change), **Sign out all devices**, **Reset sign-in codes** and **Withdraw invite**.
+**People** lists everyone who can sign in: name, role, projects and when they were last active. Choose a person to see their email, phone, role, projects, last activity, sign-in set-up and the entries they sent, with **Change role**, **Send new invite** and **Deactivate** (and **Reactivate** later). Under **Other actions**: **Edit name, email or phone** (only an admin can change someone's email), **Sign out all devices**, **Reset sign-in codes** and **Withdraw invite**.
 
 ### Adding a team member
 
@@ -326,7 +326,7 @@ Everything staff and the system changed, newest first: website changes, projects
 
 Where to find it: **Data**. How SRCA's work is going, in numbers.
 
-Choose a period at the top (**Last 30 days**, **Last 3 months**, **This year**, **All time**; it starts on the last 3 months). The cards show inquiries by week and by kind, where they came from, how fast the team replies, field entries per month (approved and sent back), each field worker's entries with how many were on time and sent back, each project's progress, website page views and the most-viewed projects. Each card says how its numbers are counted, and **Show the numbers** gives the figures as a table.
+Choose a period at the top (**Last 30 days**, **Last 3 months**, **This year**, **All time**; it starts on the last 3 months). The cards show inquiries by week (by month for This year and All time) and by kind, where they came from, how fast the team replies, field entries per month (per week for the last 30 days; approved and sent back), each field worker's entries with how many were on time and sent back, each project's progress, website page views and the most-viewed projects. Each card says how its numbers are counted, and **Show the numbers** gives the figures as a table.
 
 ### Exporting the CRM
 
@@ -380,7 +380,7 @@ Where to find it: **Settings**. Tabs: **Your account**, **Notifications**, **Dis
 
 ### Notifications and display
 
-- **Notifications**: which emails you get: new inquiries, field entries to review, field app help messages, university applications and the weekly summary (Mondays: what is waiting and what is late). You only see the ones your role can act on. Team alerts also go to the team inbox.
+- **Notifications**: which emails you get: new inquiries, field entries to review, field app help messages, university applications and the weekly summary (Mondays: what is waiting and what is late). You only see the ones that fit your role (View only accounts can get the new inquiries email, to follow them). Team alerts also go to the team inbox.
 - **Display**: **Text size** (small, normal, large), **High contrast** (black text on white and darker lines, easier in bright light) and **Reduce motion** (fewer animations), for you only, on every admin page.
 
 ### Organization
@@ -389,20 +389,20 @@ Admins only. **Team inbox**: the address that team alerts go to (new inquiries, 
 
 - The email signature is in **Inquiries → Automatic emails**.
 - The Give online link is on the **Donate** page, in **Website**.
-- Times in the admin are Solomon Islands time, and working days are Monday to Friday. Example data is off and nothing waits for approval. These are no longer settings.
+- Times in the admin are Solomon Islands time, and working days are Monday to Friday, not counting public holidays (for now the US list). Example data is off and nothing waits for approval. These are no longer settings.
 
 ## How field staff use the field app
 
 Share these steps with field staff. The field app works on an Android phone with Chrome, even with no signal. It is in English and in Pijin (the Pijin words are a first draft for SRCA's team to check).
 
-- **Sign in.** On the phone, open the website address followed by **/field/** and sign in with the email and password from the invite (no sign-in code app needed). Choose **Install the app** in Settings so it opens like any other app.
-- **Projects** (the first screen) lists your projects. Type in **Search** to find one by name or place. **Due Dec 5** or **Late** means an entry is due; a red **!** means an entry was sent back to fix.
+- **Sign in.** On the phone, open the website address followed by **/field/** and sign in with the email and password from the invite (no sign-in code app needed). When the phone offers it, choose **Install the app** in Settings so it opens like any other app.
+- **Projects** (the first screen) lists your projects. Type in **Search** to find one by name or place. **Due 5 Dec**, **Due today** or **Late** means an entry is due; a red **!** means an entry was sent back to fix.
 - **A project** shows its photos, its **Location** (a satellite map with the exact spot; tap it for a bigger map), the address with **Copy** and **Directions** (opens the phone's own maps app), and its **Entries**. Tap an entry to see it in full. Without internet a simple map, the address and the coordinates show instead. "Location not set yet" means the office has not set it.
 - **Add entry** (the big button at the bottom) offers three choices. **Entry**: the date (today, or an earlier day), a box for each number the office asks for (use − and +; required ones are marked), **Notes** and **Photos**, then **Send**. **Photos**: a date and photos only, with no questions: the office decides which photos can go on the website. **Story**: the date, **Who is it about?** (a first name, or leave it empty), the story and a photo if you have one; the office checks the person's consent before anything goes on the website.
 - **Saved on the phone first.** With no signal, everything is saved on the phone and sends by itself when there is signal. **Sync**, at the top, shows sending, all sent, or waiting for a connection; tap it to send now.
 - **Sent back.** If the office sends an entry back, it shows **Why it came back**. Choose **Fix**, change what is needed and send it again.
-- **Menu** (top right): **Home** (the projects), **To do** (entries to fix, late updates, then what is due in the next 14 days; tap one to fill it in), **Your entries** (everything you sent: **Fix**, **Waiting**, **Approved**), **Settings**, **Contact us** and **Sign out**.
+- **Menu** (top right): **Home** (the projects), **To do** (entries to fix, late updates, then what is due in the next 14 days; tap one to fill it in), **Your entries** (everything you sent, shown as **All**, **Fix**, **Waiting** or **Approved**), **Settings**, **Contact us** and **Sign out**.
 - **Settings**: **Text size**, **High contrast** (black and white, for bright sun), **Language** (English or Pijin) and **Send photos on Wi-Fi only**.
-- **Contact us**: a problem with the app, or a forgotten password? Write a message (add your phone and a picture if you like) and **Send**. It goes to the office with the next sync, and the reply comes by email.
+- **Contact us**: a problem with the app, or a forgotten password? Write a message (add your phone and a picture if you like) and **Send**. It goes to the office with the next sync, and the reply comes by email. If the office could not accept a message, Contact us lists it: **Send again** sends a copy, **Delete** (after asking) removes it from the phone.
 
 Before handing a phone to someone else, sign out from the Menu. Entries not sent yet stay on the phone and are sent only when the person who wrote them signs in again.

@@ -39,25 +39,45 @@ Controls:
   stored in `users.mfa_last_step` and claimed with a conditional UPDATE, so a code seen
   over someone's shoulder or phished together with the password can't be replayed, even
   from a second sign-in sent at the same moment (`tests/api/auth.test.js`).
-- **Lockout counts each try before checking it:** every password, code or recovery-code
-  try is claimed in the database first, so parallel guessing gets at most 5 tries per 15
-  minutes per account, across every app instance (`tests/api/auth.test.js`, "parallel
-  guesses cannot get past the lockout").
+- **Locks that a stranger can't turn against the owner** (DECISIONS §92, a deliberate
+  change from §15's account-wide lock): five wrong passwords lock the account **for the
+  address that sent them** (an IPv6 /56 counts as one), for 15 minutes, doubling with
+  each new lock from that address up to 24 hours; the owner from any other address is
+  never refused (`src/services/signInThrottle.js`, in memory per instance). Wrong
+  sign-in codes and recovery codes keep the **account-wide** lock in the database (5
+  tries, 15 minutes): reaching that step takes the right password. A signed-in person's
+  code re-check is counted per session (five wrong codes end that session). Every try is
+  claimed before it is checked, so parallel guessing gets no more than five per lock
+  (`tests/api/auth.test.js`, `tests/api/auth-hardening.test.js`).
+- **Password hashing off the main thread:** bcrypt runs on worker threads
+  (`src/services/passwordHash.js`), at most 32 checks waiting, so a flood of sign-ins
+  answers 503 "busy" instead of stalling every page (`tests/api/password-hashing.test.js`).
+- **Sign-in reveals nothing about which emails exist:** an unknown email, a wrong
+  password, a disabled account and a locked one get byte-identical answers
+  (`tests/api/auth-hardening.test.js`).
 - **Rate limits:** 10 failures per 15 minutes per IP and email (§15), plus 30 wrong
   credentials per 15 minutes per IP (`src/middleware/rateLimits.js`;
   `tests/api/auth.test.js`). The per-IP cap is deliberately loose: field staff in one
   office share a public IP, and phones on carrier networks share addresses through
-  carrier NAT. Per-account lockout is the real limit on guessing.
+  carrier NAT. The per-address password lock and the account-wide code lock are the real
+  limits on guessing.
 - Sensitive actions (invites, role changes, MFA reset, CSV export) ask for a fresh code
   when the last check is over 15 minutes old (`requireRecentMfa` in
   `src/middleware/auth.js`).
 - MFA secrets are encrypted (AES-256-GCM with `MFA_ENC_KEY`, bound to the user id);
   recovery codes are stored only as hashes; the read-only reporting role can read none
   of it (`docs/DB_ROLES.md`, `tests/api/db-roles.test.js`).
-- Session cookie `srca.sid`: HttpOnly, Secure, SameSite=Lax, never set over plain HTTP;
-  sessions stored in Postgres; idle limits 12 hours for staff and 30 days for field-only
-  accounts (`src/app.js`, `src/middleware/auth.js`; `tests/api/production.test.js`,
-  `tests/api/auth.test.js`).
+- Session cookie `__Host-srca.sid` in production (`srca.sid` in development and tests;
+  an old `srca.sid` cookie is carried over once until 2027-02-15): HttpOnly, Secure,
+  SameSite=Lax, Path=/, no Domain, never set over plain HTTP; sessions stored in
+  Postgres; idle limits 12 hours for staff and 30 days for field-only accounts, and an
+  absolute limit from sign-in of 7 days for staff and 90 days for field-only accounts
+  however often the session is used (`src/app.js`, `src/middleware/auth.js`;
+  `tests/api/production.test.js`, `tests/api/auth.test.js`,
+  `tests/api/auth-hardening.test.js`).
+- Visitors who are not signed in get no session row: their forms carry a signed
+  double-submit token (cookie `__Host-srca.csrf` in production, 24 hours), and a session
+  is written only when a POST must keep something (DECISIONS §92).
 - Roles and status are read from the database on every request, so disabling a person
   or removing a role takes effect on their next click; **Sign out all devices**, **Reset
   sign-in codes** and **Disable account** are on Team (`tests/api/team.test.js`,
@@ -70,8 +90,15 @@ Residual risk:
 - A real-time phishing page that relays the password and a fresh code before the owner
   uses it still works; only phishing-resistant keys (passkeys) would stop that.
 - Field accounts sign in with a password only by default (accepted risk, below).
-- Rate-limit counts live in each instance's memory (accepted risk, below); the database
-  lockout is unaffected.
+- Rate-limit counts and the per-address password lock live in each instance's memory
+  (accepted risk, below); the database lock on wrong codes is unaffected.
+- **Password-only field accounts** have no account-wide limit on guessing spread over
+  many addresses (each address still gets about five tries per lock, shrinking as the
+  lock doubles). Turning on `require_mfa_for_field` (Data → Tables → Settings) closes
+  this; it is Julian's decision (DECISIONS §92, `docs/RUNBOOK.md`).
+- The per-IP sign-in limit (30 failures per 15 minutes) also covers the MFA re-check, so
+  someone on the same public address (a classroom or office NAT) can still stop a
+  signed-in admin there from confirming a code for up to 15 minutes.
 
 ## 2. Exposed secrets
 
@@ -173,7 +200,18 @@ Controls (`src/services/spam.js`, `src/routes/site/inquiries.js`,
   someone else's email allowance with invalid posts. Every post, send-backs included,
   counts toward a looser 30 an hour per IP per form, which bounds the session rows
   send-backs keep. Portal-link requests 3 per hour per IP and per email; the
-  application form's per-IP limits are checked before the upload is read.
+  application form's per-IP limits are checked before the upload is read. The
+  per-email halves send no RateLimit headers, so the count can't show whether someone
+  else used an address.
+- **Email caps** (DECISIONS §92, counted from `email_log`, so they hold across instances
+  and restarts): the inquiry auto-reply 2 a day per address and 40 an hour in all;
+  applicant and submission confirmations 5 a day per address and 40 an hour; portal
+  link emails 6 a day per address and 40 an hour; staff alerts (new inquiry, field app
+  help, entries to review, new application) 30 an hour per person, shared across the
+  four. Over a cap the email is not sent and what it was about is stored as usual
+  (`src/services/emailCaps.js`; `tests/api/harden-uploads.test.js`). Staff replies from
+  Inquiries are capped at 20 a day to one address and 60 an hour in all; a capped reply
+  is refused (429) with nothing saved (DECISIONS §95).
 - **The Spam filter:** suspected spam is stored, flagged with a plain-language reason,
   shown under the CRM's Spam tab and never deleted. Nobody is emailed about it (no
   auto-reply, no staff notification), it subscribes nobody, and it never takes over a
@@ -459,7 +497,12 @@ service.
   (`tests/api/auth.test.js`), forms (`tests/api/forms.test.js`, `tests/api/portal.test.js`),
   portal links (`tests/api/portal.test.js`), the field API (600 per 15 minutes per user)
   and media (1200 per minute per IP), with their RateLimit headers
-  (`tests/api/rate-limits.test.js`).
+  (`tests/api/rate-limits.test.js`). Added by the hardening pass (DECISIONS §92): a
+  **backstop** of 600 requests a minute per IP for visitors who are not signed in, on
+  everything without a limit of its own; a **media byte budget** of 512 MB a minute per
+  IP, with at most 3 file reads at once per instance; **portal progress reports** 20 an
+  hour per IP and 10 per portal link, checked before the upload is read
+  (`tests/api/harden-surface.test.js`, `tests/api/harden-uploads.test.js`).
 
 Checked on the deployed preview on 2026-12-01: the CSP above, HSTS
 `max-age=31536000`, `nosniff`, no `X-Powered-By`, a 301 from `http://` to `https://`,
@@ -479,8 +522,9 @@ and a TLS 1.1 handshake refused.
   role. Accounts that already set up a code app are always asked for it.
 - **Rate limits are per instance.** express-rate-limit's memory store keeps counts in
   each instance, so with two instances a client spread across both gets up to twice each
-  limit (§15 allows this at SRCA's scale). The account lockout is in the database and
-  holds across instances.
+  limit (§15 allows this at SRCA's scale). The per-address password lock is kept the
+  same way; the account-wide lock on wrong sign-in codes is in the database and holds
+  across instances.
 - **TLS listener policy** `ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09` (DECISIONS §42):
   TLS 1.2 and 1.3 only, instead of the API default, which still accepts TLS 1.0. Its TLS
   1.2 ciphers work on Android 5 and later.
@@ -528,8 +572,8 @@ and a TLS 1.1 handshake refused.
   there. The public pages' content security policy names no third-party host
   (`tests/api/public-privacy-guard.test.js`, `tests/api/map-tiles.test.js`).
 - **Cost Explorer read permission** (DECISIONS §87): the instance role may call
-  `ce:GetCostAndUsage` and `ce:GetCostForecast` on `*` (Cost Explorer has no
-  resource-level permissions). It reads billing figures only; the worst case with
+  `ce:GetCostAndUsage` on `*`, and nothing else (Cost Explorer has no resource-level
+  permissions; no forecast action, since the app estimates the month-end figure itself). It reads billing figures only; the worst case with
   stolen instance credentials is a run of US$0.01 calls, which the AWS Budgets alert
   would catch.
 - **Page views** are counted per address and day with no cookie, IP address, user agent

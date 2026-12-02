@@ -431,8 +431,14 @@ to `db/schema.sql` (or to the reference rows of `db/seed.sql`) ships as a file i
 | `2026-12-02-team-inbox.sql` | a database with `2026-12-02-admin-field-redesign.sql` | Sets the team inbox (`notification_email`) to `contact@solomonriseandcare.org`, only while it is unset. One settings row. **Apply only once Julian has confirmed that mailbox exists and receives mail**: from that moment every staff notification goes there, and bounces count against SES. Until then the app sends staff notifications to nobody extra, exactly as today. |
 | `2026-12-03-users-last-seen-updated-at.sql` | a database with `2026-12-02-admin-field-redesign.sql` | Recreates the trigger `users_set_updated_at` so a write of only the last-active columns (`users.last_seen_at`, `last_seen_app`, written every few minutes while someone works) leaves `users.updated_at` alone; any other change moves it as before. Without it, Data → Tables (whose optimistic lock is `updated_at`) refuses an admin's edit of anyone active meanwhile, and "Last changed" shows activity, not edits. No data change. The old app never writes those columns, so it may run before or after the deploy. A separate file because the 2026-12-02 file was already committed and applied locally. |
 
-Each migration says in its header which commit it starts from. Apply them in date
-order, each once.
+Each migration says in its header which commit it starts from. Apply them in name
+order, each once, with one exception: `2026-12-02-team-inbox.sql` waits until Julian has
+confirmed that the contact@solomonriseandcare.org mailbox exists, and
+`2026-12-03-users-last-seen-updated-at.sql` does not wait for it. On production the
+order is therefore the four 2026-12-01 files, `2026-12-02-admin-field-redesign.sql`,
+`2026-12-03-users-last-seen-updated-at.sql`, and `2026-12-02-team-inbox.sql` whenever the
+mailbox is confirmed. The runner refuses a second run of any file, and the two later
+files refuse to run before the redesign file.
 
 **The image framing file is exactly main's copy.** Its header comment still says
 "DECISIONS §52", the number PR #8 gave its entry on main; that entry is §62 here (§52 is
@@ -444,7 +450,11 @@ A migration file is never edited once it is on `main`; correct it in docs instea
 ### When
 
 Apply a migration **before** deploying the app version that needs it
-([`README.md`](README.md) step (k)): the new code writes the new columns. The old app
+([`README.md`](README.md) step (k)): the new code writes the new columns. Two of the
+redesign's files are the exception: `2026-12-03-users-last-seen-updated-at.sql` may run
+before or after the deploy (the old app never writes the last-active columns), and
+`2026-12-02-team-inbox.sql` runs only once the mailbox is confirmed, even well after the
+deploy. The old app
 keeps working on the migrated database, because the 2026-12-01 migration only adds
 columns that have a default or may be empty and relaxes NOT NULL (the
 backward-compatibility rule in [Writing the next migration](#writing-the-next-migration)).
@@ -497,7 +507,8 @@ aws rds wait db-snapshot-available --region ap-southeast-2 --db-snapshot-identif
    followed by the `srca_app` sign-in check (`ok: signed in as srca_app ...`) and
    `Done in …`.
 4. **VPC environment:** apply each file in the migrations table above that `--check`
-   does not list yet, one command per file, in name order. On a database built from
+   does not list yet, one command per file, in name order (except the team inbox file,
+   below). On a database built from
    4af5c83 that is first:
 
 ```bash

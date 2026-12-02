@@ -131,12 +131,18 @@ that may quote a recipient (SES, `email_log` inserts) through `services/email.js
 | `requireFieldClient` | needs header `X-SRCA-Client: field`, else JSON 400 `field_client_required` |
 | `requireRecentMfa(minutes=15)` | MFA re-check (CSV export, role change, MFA reset): pages → `303 /mfa?next=<url>` (for a POST, `next` is the same-origin Referer page); API → 403 `mfa_required` |
 
-Session lifetime: cookie `srca.sid`, rolling. `applySessionLifetime(req, user)` (this
-file) sets 30 days (`FIELD_SESSION_MS`) for field-only accounts and 12 h
-(`STAFF_SESSION_MS`) otherwise, at sign-in and on every request, so a role change takes
-effect on the next click. A visitor's session (nobody signed in, no sign-in under way)
-gets 24 h (`VISITOR_SESSION_MS`, the inquiry form's `SPAM_RULES.maxAgeMs`), so a form
-left open overnight still sends. Sign-in stores `req.session.userId` and `mfaAt`;
+Session lifetime: cookie `SESSION_COOKIE` (`__Host-srca.sid` in production, `srca.sid`
+in development and tests; `src/app.js` carries an old `srca.sid` cookie over once until
+2027-02-15), rolling. `applySessionLifetime(req, user)` (this file) sets 30 days
+(`FIELD_SESSION_MS`) for field-only accounts and 12 h (`STAFF_SESSION_MS`) otherwise, at
+sign-in and on every request, so a role change takes effect on the next click. On top of
+that, `loadUser` ends a session once it is `STAFF_SESSION_ABSOLUTE_MS` (7 days) or
+`FIELD_SESSION_ABSOLUTE_MS` (90 days, field-only) past `session.signedInAt`, however
+often it is used. A visitor's session (nobody signed in, no sign-in under way) gets 24 h
+(`VISITOR_SESSION_MS`, the inquiry form's `SPAM_RULES.maxAgeMs`), so a form left open
+overnight still sends; a visitor's GET stores no session row at all, because the form
+token is a signed double-submit cookie (`VISITOR_CSRF_COOKIE`, `src/middleware/csrf.js`,
+DECISIONS §92). Sign-in stores `req.session.userId` and `mfaAt`;
 `loadUser` ends a session without `mfaAt` whose account now needs MFA (field MFA
 switched back on, or an admin-site role given).
 
@@ -153,9 +159,13 @@ directly): `createInvite`, `withdrawInvite`, `acceptInvite`, `setUserRoles`,
 `setUserStatus`, `resetMfa`, `signOutEverywhere`, `regenerateRecoveryCodes`,
 `listUsers`, `getUser`, `getUserByEmail`, plus the password and MFA helpers. Each
 audits itself. Removing the admin role from, or disabling, the last active admin is
-refused (409 `last_admin`). Lockout: `startAttempt` / `refundAttempt` / `failAttempt` /
-`refusedAttempt` / `clearFailures` (a try is counted before it is checked, so parallel
-guesses can't overrun the 5-try limit). Sign-in codes are single-use (RFC 6238 §5.2):
+refused (409 `last_admin`). Account-wide lock on wrong sign-in and recovery codes:
+`startAttempt` / `refundAttempt` / `failAttempt` / `refusedAttempt` / `clearFailures` (a
+try is counted before it is checked, so parallel guesses can't overrun the 5-try limit).
+Wrong passwords (at sign-in and as Change password's current password) are counted per
+account and address in `src/services/signInThrottle.js` instead (DECISIONS §92), and
+every hash and compare goes through `checkPassword` / `hashPassword` in
+`src/services/passwordHash.js` (worker threads; err.code `busy` → 503). Sign-in codes are single-use (RFC 6238 §5.2):
 `verifyUserTotp` claims the code's 30 s step in `users.mfa_last_step` with a conditional
 UPDATE, and `enableMfa(…, { step })` spends the set-up code. `findInvite` answers `open`, `expired`, `used`,
 `disabled` (in date, but the account is disabled) or `unknown`; `createInvite` throws 409
@@ -307,7 +317,12 @@ responses are always **`{"error":{"code":"snake_case","message":"Plain sentence.
 with CMS text: kind `not_found`, `forbidden` (401/403), `too_many` or `generic`, except
 a refused CSRF token (`csrf_failed`), which renders `form_expired` ("This form has
 expired") with a button back to the same-site page the form was on. Uncaught errors →
-500 with a reference id; details only in the log.
+500 with a reference id; details only in the log. Only `HttpError` messages reach
+clients: a library error gets the generic text and a code from its type
+(`invalid_json` for a body that doesn't parse, `too_large`, `unsupported_type`); a
+Postgres refusal of a client value is 400 `invalid_input`; a statement timeout or a full
+pool is 503 `unavailable`; an unused method (OPTIONS, TRACE…) is 405
+`method_not_allowed` with an `Allow` header. Redirects carry no body (DECISIONS §92).
 
 ### Rendering — `res.renderPage(view, locals, { layout })`
 Renders `src/views/<view>.ejs`, then `src/views/layouts/<layout>.ejs` with `body` plus
@@ -996,8 +1011,7 @@ audits `board.*`; the decision also writes a `system` note on the team's CRM rec
   (`openTour`, `tourModel`, `readTour`, `settle`, `wheelScale`, `aimAtMap`,
   `scrollGesture`, `expectStop`, `expectOutro`, `expectNumbersMatch`,
   `expectConnector`, `measureConnector`, `fill`, `countWord`, `railPlace`, `yAt`, `pIn`).
-  `tour.spec.js` takes about 4 minutes and `pin-flow.spec.js` about 40 s (it waits for
-  the real 30 s poll).
+  `tour.spec.js` takes about 4 minutes.
   Global setup also creates `field2` (`e2e-field2@example.org`, on no project) for
   specs that set up their own project; `field` must keep exactly the example
   projects (the offline spec counts them). Extra staff accounts:
