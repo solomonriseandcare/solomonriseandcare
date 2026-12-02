@@ -407,8 +407,10 @@
 .proj-chip:has(.chip__input:checked)::before {
   content: '✓';
 }
-.proj-chip:has(.chip__input:focus-visible) {
-  outline: 3px solid var(--coral);
+/* The box itself is invisible, so its label carries the focus ring (dark ink: at
+   least 3:1 on white and on the page's sand panels). */
+.proj-chip:focus-within {
+  outline: 3px solid var(--deep);
   outline-offset: 2px;
 }
 .proj-chip:has(.chip__input:disabled) {
@@ -472,7 +474,7 @@
   left: calc(100% - 1.25rem - 3px);
 }
 .proj-page input.switch:focus-visible {
-  outline: 3px solid var(--coral);
+  outline: 3px solid var(--deep);
   outline-offset: 2px;
 }
 .proj-page input.switch:disabled {
