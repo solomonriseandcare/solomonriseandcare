@@ -99,6 +99,11 @@ create table users (
   failed_logins   integer not null default 0 check (failed_logins >= 0),
   locked_until    timestamptz,
   last_login_at   timestamptz,
+  -- Added (brief 2.6, §4): the person's phone (Team; a phone typed in the field app's
+  -- Contact us fills it while empty) and when and where they were last active.
+  phone           text constraint users_phone_check check (char_length(phone) between 3 and 40 and phone ~ '^[0-9+()./ -]+$'),
+  last_seen_at    timestamptz,
+  last_seen_app   text constraint users_last_seen_app_check check (last_seen_app in ('admin', 'field')),
   created_at      timestamptz not null default now(),
   updated_at      timestamptz(3) not null default now(),
   constraint users_active_needs_name_and_password
@@ -160,6 +165,26 @@ create table mfa_recovery_codes (
   updated_at  timestamptz(3) not null default now()
 );
 create index ix_mfa_recovery_codes_user_id on mfa_recovery_codes (user_id);
+
+-- Added (brief 2.11, 1.6): each person's own choices. No row, or a null notify_* column,
+-- means "the default for my roles" (admins get new inquiries, entries to review, field
+-- app help and the weekly summary; university applications off; everyone else off).
+create table user_preferences (
+  user_id                 bigint primary key references users (id) on delete cascade,
+  notify_inquiries        boolean,
+  notify_entries          boolean,
+  notify_field_help       boolean,
+  notify_applications     boolean,
+  notify_weekly_summary   boolean,
+  admin_text_size         text not null default 'normal' check (admin_text_size in ('small', 'normal', 'large')),
+  admin_high_contrast     boolean not null default false,
+  admin_reduce_motion     boolean not null default false,
+  field_language          text not null default 'en' check (field_language in ('en', 'pis')),
+  field_text_size         text not null default 'normal' check (field_text_size in ('small', 'normal', 'large')),
+  field_prefs_updated_at  timestamptz,
+  created_at              timestamptz not null default now(),
+  updated_at              timestamptz(3) not null default now()
+);
 
 -- connect-pg-simple's own table, column for column (node_modules/connect-pg-simple/
 -- table.sql), because the library writes it with fixed SQL; it is the one table
@@ -278,9 +303,24 @@ create table projects (
   -- staff place the project.
   public_lat             numeric(5,2) check (public_lat between -12.9 and -4.9),
   public_lon             numeric(5,2) check (public_lon between 155.0 and 170.5),
+  -- Added (brief 2.3, 2.7, §4): the exact spot and street address, for staff and the
+  -- project's field team only (never a public view, page or API). Once an exact spot is
+  -- set, the trigger projects_public_point keeps public_lat/public_lon = the spot
+  -- rounded to 2 decimals.
+  exact_lat              numeric(9,6) constraint projects_exact_lat_check check (exact_lat between -12.9 and -4.9),
+  exact_lon              numeric(9,6) constraint projects_exact_lon_check check (exact_lon between 155.0 and 170.5),
+  address                text constraint projects_address_check check (char_length(address) between 1 and 300),
   status                 text not null default 'planned' check (status in ('planned', 'active', 'completed', 'paused')),
   start_date             date not null,
   end_date               date,
+  -- Added (brief 2.3.5): progress toward a goal on one of the project's indicators, or
+  -- "Ongoing since {start year}" (v_project_goal_progress). Named progress_mode so it
+  -- never collides with v_project_progress.progress_kind (the check-in bar).
+  -- goal_metric_id's foreign key is added after metric_definitions.
+  progress_mode          text not null default 'ongoing' constraint projects_progress_mode_check check (progress_mode in ('goal', 'ongoing')),
+  goal_metric_id         bigint,
+  goal_target            numeric(14,2) constraint projects_goal_target_check check (goal_target > 0),
+  goal_date              date,
   is_published           boolean not null default false,
   is_example             boolean not null default false,
   published_version_id   bigint,
@@ -293,7 +333,10 @@ create table projects (
   created_at             timestamptz not null default now(),
   updated_at             timestamptz(3) not null default now(),
   constraint projects_location_both_or_neither check ((public_lat is null) = (public_lon is null)),
-  constraint projects_end_after_start check (end_date is null or end_date >= start_date)
+  constraint projects_end_after_start check (end_date is null or end_date >= start_date),
+  constraint projects_exact_point_both_or_neither check ((exact_lat is null) = (exact_lon is null)),
+  constraint projects_goal_needs_metric_and_target
+    check (progress_mode <> 'goal' or (goal_metric_id is not null and goal_target is not null))
 );
 create index ix_projects_project_type_id on projects (project_type_id);
 create index ix_projects_focus_area_id on projects (focus_area_id);
@@ -302,6 +345,26 @@ create index ix_projects_published_by on projects (published_by);
 create index ix_projects_approval_requested_by on projects (approval_requested_by);
 -- Projects list and Project board filters (§9.6, §6.3): status and published.
 create index ix_projects_status_published on projects (status, is_published);
+
+-- The public map point follows the exact spot, rounded to 2 decimals (about 1 km, §2.7),
+-- whoever writes the row (admin, Data → Tables, scripts). Without an exact spot the public
+-- point is left as it was. round(numeric, 2) rounds half away from zero; the bounds are on
+-- the 0.01 grid, so the public CHECKs always hold. Fires before projects_set_updated_at
+-- (names sort), so updated_at still moves when only the derived values change.
+create function projects_public_point() returns trigger
+language plpgsql
+as $$
+begin
+  if new.exact_lat is not null and new.exact_lon is not null then
+    new.public_lat := round(new.exact_lat, 2);
+    new.public_lon := round(new.exact_lon, 2);
+  end if;
+  return new;
+end;
+$$;
+create trigger projects_public_point
+  before insert or update on projects
+  for each row execute function projects_public_point();
 
 -- Tags on projects (Our impact's project list and its filter). Staff add, rename and
 -- remove them in Admin → Projects → Tags. The three seeded tags match the pillars:
@@ -314,6 +377,7 @@ create table project_tags (
   slug        text not null unique check (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and char_length(slug) <= 50),
   pillar_id   smallint unique references pillars (id) on delete set null,
   sort_order  smallint not null default 0,
+  retired_at  timestamptz,  -- Added: Remove = retire when in use (brief 2.3.7)
   created_at  timestamptz not null default now(),
   updated_at  timestamptz(3) not null default now()
 );
@@ -370,6 +434,7 @@ create table metric_definitions (
   approval_requested_by  bigint references users (id),
   approval_requested_at  timestamptz,
   approval_note          text check (char_length(approval_note) <= 1000),
+  retired_at             timestamptz,  -- Added: Remove = retire when in use (brief 2.3.7)
   created_at             timestamptz not null default now(),
   updated_at             timestamptz(3) not null default now(),
   constraint metric_definitions_currency_only_for_currency check ((value_type = 'currency') = (currency is not null)),
@@ -379,6 +444,9 @@ create index ix_metric_definitions_pillar_id on metric_definitions (pillar_id);
 create index ix_metric_definitions_approved_by on metric_definitions (approved_by);
 create index ix_metric_definitions_published_by on metric_definitions (published_by);
 create index ix_metric_definitions_approval_requested_by on metric_definitions (approval_requested_by);
+-- A project's goal indicator (projects.goal_metric_id; added here, once both tables exist).
+alter table projects add constraint projects_goal_metric_id_fkey foreign key (goal_metric_id) references metric_definitions (id);
+create index ix_projects_goal_metric_id on projects (goal_metric_id);
 
 
 -- =============================================================================
@@ -465,6 +533,19 @@ create table project_checkin_rule_metrics (
 );
 create index ix_project_checkin_rule_metrics_metric on project_checkin_rule_metrics (metric_definition_id);
 
+-- Added (brief 2.3.5, 1.4): the numbers a project's field team gives on every entry (one
+-- Entry form for every project), in order, each optional or required.
+create table project_indicators (
+  project_id            bigint not null references projects (id) on delete cascade,
+  metric_definition_id  bigint not null references metric_definitions (id),
+  required              boolean not null default false,
+  sort_order            smallint not null default 0 check (sort_order between 0 and 999),
+  created_at            timestamptz not null default now(),
+  updated_at            timestamptz(3) not null default now(),
+  primary key (project_id, metric_definition_id)
+);
+create index ix_project_indicators_metric on project_indicators (metric_definition_id);
+
 -- One row per scheduled occurrence, generated up to 60 days ahead (§12). The state
 -- (upcoming, due, overdue, submitted, done, skipped) depends on today and on the
 -- entries covering it, so it lives in v_checkins, never here.
@@ -499,12 +580,15 @@ create index ix_checkins_due_date on checkins (due_date);
 create table field_reports (
   id                  uuid primary key default gen_random_uuid(),  -- made on the phone (§10.6); the default serves staff-created rows
   project_id          bigint not null references projects (id),
-  entry_type          text not null check (entry_type in ('visit', 'people_served', 'business_metrics', 'story')),
+  entry_type          text not null check (entry_type in ('visit', 'people_served', 'business_metrics', 'story', 'photos')),
   submitted_by        bigint not null references users (id),
   device_created_at   timestamptz not null,
   received_at         timestamptz not null default now(),
   visit_date          date not null,
   note                text check (char_length(note) <= 2000),  -- for a story entry, the story text
+  -- Added (brief 1.4): "Who is it about?" on a story entry, a first name typed by the
+  -- worker. Staff only: never in a public view, the public API or audit_log.
+  about_name          text constraint field_reports_about_name_check check (char_length(about_name) between 1 and 60),
   -- Exact GPS is staff-only (§2.7, §15); public views never select these.
   gps_lat             numeric(9,6) check (gps_lat between -90 and 90),
   gps_lon             numeric(9,6) check (gps_lon between -180 and 180),
@@ -528,6 +612,11 @@ create table field_reports (
   -- own entry. (reviewed_by may be null only for seeded example data.)
   constraint field_reports_no_self_approval
     check (status <> 'approved' or reviewed_by is distinct from submitted_by),
+  constraint field_reports_about_name_only_stories
+    check (about_name is null or entry_type = 'story'),
+  -- Added (brief 2.3.6): sending an entry back needs a reason the worker can read.
+  constraint field_reports_needs_changes_has_comment
+    check (status <> 'needs_changes' or coalesce(review_comment, '') ~ '[^[:space:]]'),
   -- Target of stories_report_belongs_to_project (a superkey, not a new rule).
   unique (project_id, id)
   -- The pillar is derived from the project and never stored (§5.2).
@@ -642,7 +731,7 @@ create index ix_consent_records_filters on consent_records (withdrawn_at, subjec
 
 create table media (
   id               uuid primary key default gen_random_uuid(),  -- photo ids are made on the phone; media URLs are public (/media/:id)
-  kind             text not null check (kind in ('field_photo', 'site_image', 'document')),
+  kind             text not null check (kind in ('field_photo', 'site_image', 'document', 'help_picture')),
   mime_type        text not null check (mime_type in ('image/jpeg', 'image/png', 'image/webp', 'image/svg+xml', 'application/pdf')),
   width            integer check (width > 0),   -- null for PDFs
   height           integer check (height > 0),
@@ -677,7 +766,12 @@ create table media (
   constraint media_documents_are_pdfs check ((kind = 'document') = (mime_type = 'application/pdf')),
   constraint media_focal_pair_check check ((focal_x is null) = (focal_y is null)),
   -- §5.2: SVG only for seeded illustrations and logo files, which are site images.
-  constraint media_svg_only_site_images check (mime_type <> 'image/svg+xml' or kind = 'site_image')
+  constraint media_svg_only_site_images check (mime_type <> 'image/svg+xml' or kind = 'site_image'),
+  -- Added (brief 1.7): the picture sent with a field app help message is always
+  -- internal, never for the website, a JPEG and not part of an entry.
+  constraint media_help_pictures_private
+    check (kind <> 'help_picture'
+           or (keep_internal and report_id is null and review_status = 'rejected' and mime_type = 'image/jpeg'))
 );
 create index ix_media_report_id on media (report_id);
 create index ix_media_uploaded_by on media (uploaded_by);
@@ -709,6 +803,47 @@ create table media_consents (
   primary key (media_id, consent_record_id)
 );
 create index ix_media_consents_consent_record_id on media_consents (consent_record_id);
+
+-- Added (brief 1.7, 2.6): the field app's Contact us messages and the replies staff send
+-- (Team -> Field app help).
+-- id is made on the phone, so a message resent from the offline queue is recognised.
+-- Arriving messages are not audited (like arriving field entries); replies and status
+-- changes are, by the app.
+create table field_help_messages (
+  id                  uuid primary key,
+  user_id             bigint not null references users (id),
+  message             text not null check (char_length(btrim(message)) between 1 and 2000),
+  phone               text check (char_length(phone) between 3 and 40 and phone ~ '^[0-9+()./ -]+$'),
+  media_id            uuid references media (id),
+  status              text not null default 'new' check (status in ('new', 'answered')),
+  answered_by         bigint references users (id),
+  answered_at         timestamptz,
+  device_created_at   timestamptz not null,
+  received_at         timestamptz not null default now(),
+  client_app_version  text not null check (char_length(client_app_version) between 1 and 40),
+  is_example          boolean not null default false,
+  created_at          timestamptz not null default now(),
+  updated_at          timestamptz(3) not null default now(),
+  constraint field_help_messages_answered_together check ((status = 'answered') = (answered_at is not null)),
+  constraint field_help_messages_answered_by_only_when_answered check (status = 'answered' or answered_by is null)
+);
+create index ix_field_help_messages_status_received on field_help_messages (status, received_at desc);
+create index ix_field_help_messages_user_id on field_help_messages (user_id);
+create index ix_field_help_messages_media_id on field_help_messages (media_id);
+create index ix_field_help_messages_answered_by on field_help_messages (answered_by);
+
+-- A reply is an email that was sent: never changed afterwards, so no updated_at.
+-- email_log is pruned after 180 days, so email_log_id has no foreign key.
+create table field_help_replies (
+  id            bigint generated always as identity primary key,
+  message_id    uuid not null references field_help_messages (id) on delete cascade,
+  author_id     bigint not null references users (id),
+  body          text not null check (char_length(btrim(body)) between 1 and 5000),
+  email_log_id  bigint,
+  created_at    timestamptz not null default now()
+);
+create index ix_field_help_replies_message on field_help_replies (message_id, created_at);
+create index ix_field_help_replies_author_id on field_help_replies (author_id);
 
 
 -- =============================================================================
@@ -918,6 +1053,9 @@ create table content_list_items (
   list_id     bigint not null references content_lists (id) on delete cascade,
   sort_order  integer not null default 0,
   status      text not null default 'draft' check (status in ('draft', 'published', 'removed')),
+  -- Added (brief 2.4): a live item's removal or new order waits for Publish.
+  pending_remove      boolean not null default false,
+  pending_sort_order  integer constraint content_list_items_pending_sort_order_check check (pending_sort_order > 0),
   created_by  bigint references users (id),
   created_at  timestamptz not null default now(),
   updated_at  timestamptz(3) not null default now()
@@ -1031,6 +1169,7 @@ create table crm_records (
   owner_id              bigint references users (id),
   country_code          char(2) not null references countries (code),
   region                text check (char_length(region) <= 100),  -- the US state code when the country is US
+  notes                 text constraint crm_records_notes_check check (char_length(notes) <= 4000),  -- Added (brief 2.5): what staff want to remember
   -- Public partner listing, only with the partner's permission (§9.4).
   show_as_partner       boolean not null default false,
   public_name           text check (char_length(public_name) <= 200),
@@ -1062,8 +1201,9 @@ create table crm_contacts (
   record_id             bigint not null references crm_records (id) on delete cascade,
   name                  text not null check (char_length(btrim(name)) between 1 and 200),
   -- Unique across the CRM: repeat submitters match one contact by email (§9.4).
-  -- Nullable so staff can add a phone-only contact to a record by hand; the CHECK
-  -- below still requires some way to reach them.
+  -- Nullable: a person may have only a phone, or neither once staff removed an address
+  -- from the contact (brief 2.5). The contact's own lists of emails and phones are
+  -- crm_contact_emails and crm_contact_phones; the app keeps these columns in step.
   email                 citext unique check (email ~ '^[^@\s]+@[^@\s]+$'),
   phone                 text check (char_length(phone) <= 40),
   role_title            text check (char_length(role_title) <= 120),
@@ -1073,7 +1213,6 @@ create table crm_contacts (
   created_at            timestamptz not null default now(),
   updated_at            timestamptz(3) not null default now(),
   unique (record_id, id),  -- target of the inquiries/applications consistency keys
-  constraint crm_contacts_needs_email_or_phone check (email is not null or phone is not null),
   constraint crm_contacts_opt_in_has_time check (not newsletter_opt_in or newsletter_opt_in_at is not null)
 );
 -- At most one primary contact per record. To move "primary", clear the old one and
@@ -1082,6 +1221,36 @@ create unique index ux_crm_contacts_one_primary on crm_contacts (record_id) wher
 create index ix_crm_contacts_name_trgm on crm_contacts using gin (name gin_trgm_ops);
 -- citext has no trigram operator class; searches use email::text ILIKE to hit this.
 create index ix_crm_contacts_email_trgm on crm_contacts using gin ((email::text) gin_trgm_ops);
+
+-- Added (brief 2.5, §4): a contact's emails and phones. An address belongs to one
+-- contact only (citext: compared lower-case), so a message from any of them finds the
+-- same contact.
+create table crm_contact_emails (
+  id          bigint generated always as identity primary key,
+  record_id   bigint not null references crm_records (id) on delete cascade,
+  email       citext not null check (email ~ '^[^@\s]+@[^@\s]+$' and char_length(email) <= 254),
+  is_primary  boolean not null default false,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz(3) not null default now(),
+  constraint crm_contact_emails_email_key unique (email)
+);
+create unique index ux_crm_contact_emails_one_primary on crm_contact_emails (record_id) where is_primary;
+create index ix_crm_contact_emails_record_id on crm_contact_emails (record_id);
+create index ix_crm_contact_emails_email_trgm on crm_contact_emails using gin ((email::text) gin_trgm_ops);
+
+create table crm_contact_phones (
+  id          bigint generated always as identity primary key,
+  record_id   bigint not null references crm_records (id) on delete cascade,
+  phone       text not null check (char_length(btrim(phone)) between 1 and 40 and phone ~ '[0-9]'),
+  is_primary  boolean not null default false,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz(3) not null default now()
+);
+create unique index ux_crm_contact_phones_one_primary on crm_contact_phones (record_id) where is_primary;
+create unique index ux_crm_contact_phones_record_digits
+  on crm_contact_phones (record_id, (regexp_replace(phone, '[^0-9]', '', 'g')));
+create index ix_crm_contact_phones_digits
+  on crm_contact_phones ((regexp_replace(phone, '[^0-9]', '', 'g')) text_pattern_ops);
 
 create table inquiry_types (
   id                smallint generated always as identity primary key,
@@ -1532,6 +1701,49 @@ create table email_log (
 create index ix_email_log_created_at on email_log (created_at);
 create index ix_email_log_related on email_log (related_type, related_id);
 
+-- Added (brief 2.10): Data -> Spending & traffic.
+-- Page views counted by the site itself: the address and the SRCA day are the whole row
+-- (no cookie, IP, user agent or visitor id). No updated_at: the only change is views + n.
+create table page_view_counts (
+  path        text not null,
+  day         date not null,
+  views       integer not null default 0,
+  created_at  timestamptz not null default now(),
+  constraint page_view_counts_pkey primary key (path, day),
+  constraint page_view_counts_path_check check (char_length(path) between 1 and 200 and path ~ '^/[a-z0-9/-]*$'),
+  constraint page_view_counts_views_check check (views >= 0)
+);
+create index ix_page_view_counts_day on page_view_counts (day);
+
+-- What AWS charged, by month and service, copied once a day from Cost Explorer.
+create table aws_cost_cache (
+  month         date not null,
+  service       text not null,
+  amount        numeric(12,4) not null,
+  currency      char(3) not null default 'USD',
+  is_estimated  boolean not null default false,
+  fetched_at    timestamptz not null,
+  created_at    timestamptz not null default now(),
+  constraint aws_cost_cache_pkey primary key (month, service),
+  constraint aws_cost_cache_month_check check (extract(day from month) = 1),
+  constraint aws_cost_cache_service_check check (char_length(service) between 1 and 200),
+  constraint aws_cost_cache_currency_check check (currency ~ '^[A-Z]{3}$')
+);
+
+-- Every attempt to read costs from AWS and what happened ("Not connected yet", Check now).
+create table aws_cost_fetches (
+  id            bigint generated always as identity primary key,
+  attempted_at  timestamptz not null default now(),
+  kind          text not null,
+  outcome       text not null,
+  detail        text,
+  created_at    timestamptz not null default now(),
+  constraint aws_cost_fetches_kind_check check (kind in ('scheduled', 'manual')),
+  constraint aws_cost_fetches_outcome_check check (outcome in ('ok', 'not_connected', 'failed')),
+  constraint aws_cost_fetches_detail_check check (detail is null or char_length(detail) <= 300)
+);
+create index ix_aws_cost_fetches_attempted_at on aws_cost_fetches (attempted_at desc);
+
 
 -- =============================================================================
 -- Publishable pointers (§5.1)
@@ -1598,9 +1810,9 @@ $$;
 -- =============================================================================
 
 -- "Today" for check-in states (§5.3) is the date in the staff time zone (setting
--- staff_time_zone, default America/Denver), not the server's: RDS runs in UTC, where
--- it is already tomorrow for much of a Denver afternoon, and check-ins would turn
--- overdue hours early.
+-- staff_time_zone, default Pacific/Guadalcanal, the Solomon Islands since the 2026-12
+-- redesign), not the server's: RDS runs in UTC, where the date differs from Honiara's
+-- for part of every day, and check-ins would turn overdue hours early or late.
 -- Tests need a fixed "today" to assert every state around (§21.1 #5). Instead of
 -- faking the clock, a test runs SET srca.today = '2026-03-15' on its connection (or
 -- SET LOCAL inside a transaction). A dotted custom setting needs no declaration;
@@ -1626,15 +1838,16 @@ begin
   from public.settings s
   where s.key = 'staff_time_zone' and jsonb_typeof(s.value) = 'string';
   begin
-    return (now() at time zone coalesce(v_tz, 'America/Denver'))::date;
+    return (now() at time zone coalesce(v_tz, 'Pacific/Guadalcanal'))::date;
   exception when invalid_parameter_value then  -- 'time zone "…" not recognized'
-    return (now() at time zone 'America/Denver')::date;
+    return (now() at time zone 'Pacific/Guadalcanal')::date;
   end;
 end;
 $$;
 
--- The show_example_data setting (§2.3), defaulting to true like §9.13 when the row is
--- missing, so a database without seeds still behaves like a fresh install. A row that
+-- The show_example_data setting (§2.3), defaulting to false when the row is missing
+-- (the 2026-12 redesign fixes example data off; seed.sql's row turns it on for tests and
+-- the demo). A row that
 -- isn't a JSON boolean (a hand edit storing "true" as a string) gets the default too:
 -- casting it would raise, and every public figure, every /media request and every pin
 -- photo depends on this function.
@@ -1646,7 +1859,121 @@ as $$
     (select case when jsonb_typeof(s.value) = 'boolean' then (s.value)::boolean end
      from public.settings s
      where s.key = 'show_example_data'),
-    true);
+    false);
+$$;
+
+-- Added: merge two contacts (brief 2.5, §4). Everything on p_other ends up on p_keep, then
+--     p_other is deleted. Called by services/crm-contacts.js mergeContacts() inside its
+--     transaction (which also writes the timeline note and the audit row); returns what
+--     moved. Security invoker: runs with srca_app's rights. Before deleting, it checks every
+--     single-column foreign key into crm_records, so a table added later that this
+--     function does not move makes the merge fail instead of losing rows to a cascade.
+create function srca_crm_merge(p_keep bigint, p_other bigint, p_main_email bigint)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = public, pg_temp
+as $$
+declare
+  k crm_records%rowtype;
+  o crm_records%rowtype;
+  v_persons int; v_inquiries int; v_applications int; v_notes int;
+  v_emails int; v_phones int; v_phones_same int;
+  fk record;
+  v_left boolean;
+begin
+  if p_keep is null or p_other is null or p_keep = p_other then
+    raise exception 'srca_crm_merge: choose two different contacts' using errcode = '22023';
+  end if;
+  -- Both rows, locked in id order (no deadlock with a merge the other way round).
+  perform 1 from crm_records where id in (p_keep, p_other) order by id for update;
+  select * into k from crm_records where id = p_keep;
+  select * into o from crm_records where id = p_other;
+  if k.id is null or o.id is null then
+    raise exception 'srca_crm_merge: contact not found' using errcode = 'P0002';
+  end if;
+  if p_main_email is not null and not exists (
+       select 1 from crm_contact_emails where id = p_main_email and record_id in (p_keep, p_other)) then
+    raise exception 'srca_crm_merge: the main email must be one of the two contacts'' addresses' using errcode = '22023';
+  end if;
+
+  select count(*) into v_inquiries from inquiries where record_id = p_other;
+  select count(*) into v_applications from applications where record_id = p_other;
+
+  -- 1. The people who wrote in. ON UPDATE CASCADE carries their inquiries, applications
+  --    and the notes about those inquiries.
+  update crm_contacts set record_id = p_keep, is_primary = false where record_id = p_other;
+  get diagnostics v_persons = row_count;
+  if not exists (select 1 from crm_contacts where record_id = p_keep and is_primary) then
+    update crm_contacts set is_primary = true
+     where id = (select id from crm_contacts where record_id = p_keep order by id limit 1);
+  end if;
+
+  -- 2. Timeline notes not about an inquiry.
+  update crm_notes set record_id = p_keep where record_id = p_other;
+  get diagnostics v_notes = row_count;
+
+  -- 3. Every email is kept; the chosen one becomes the main one.
+  update crm_contact_emails set record_id = p_keep, is_primary = false where record_id = p_other;
+  get diagnostics v_emails = row_count;
+  if p_main_email is not null then
+    update crm_contact_emails set is_primary = false where record_id = p_keep and is_primary and id <> p_main_email;
+    update crm_contact_emails set is_primary = true where id = p_main_email;
+  elsif not exists (select 1 from crm_contact_emails where record_id = p_keep and is_primary) then
+    update crm_contact_emails set is_primary = true
+     where id = (select id from crm_contact_emails where record_id = p_keep order by id limit 1);
+  end if;
+
+  -- 4. Phones: a number both had is kept once; the kept contact's main phone stays main.
+  delete from crm_contact_phones op
+   where op.record_id = p_other
+     and exists (select 1 from crm_contact_phones kp
+                  where kp.record_id = p_keep
+                    and regexp_replace(kp.phone, '[^0-9]', '', 'g') = regexp_replace(op.phone, '[^0-9]', '', 'g'));
+  get diagnostics v_phones_same = row_count;
+  update crm_contact_phones set record_id = p_keep, is_primary = false where record_id = p_other;
+  get diagnostics v_phones = row_count;
+  if not exists (select 1 from crm_contact_phones where record_id = p_keep and is_primary) then
+    update crm_contact_phones set is_primary = true
+     where id = (select id from crm_contact_phones where record_id = p_keep order by id limit 1);
+  end if;
+
+  -- 5. Retired duplicate suggestions that now point inside one contact; email records.
+  update inquiries set possible_duplicate_record_id = null
+   where possible_duplicate_record_id in (p_keep, p_other);
+  update inquiries i set possible_duplicate_of = null
+   where i.record_id = p_keep
+     and i.possible_duplicate_of in (select id from inquiries where record_id = p_keep);
+  update email_log set related_id = p_keep::text
+   where related_type = 'crm_record' and related_id = p_other::text;
+
+  -- 6. The kept contact: both notes, the latest activity, example only if both were.
+  update crm_records set
+      notes = nullif(left(concat_ws(E'\n\n', nullif(btrim(k.notes), ''), nullif(btrim(o.notes), '')), 4000), ''),
+      owner_id = coalesce(k.owner_id, o.owner_id),
+      last_activity_at = greatest(k.last_activity_at, o.last_activity_at, now()),
+      is_example = k.is_example and o.is_example
+   where id = p_keep;
+
+  -- 7. Nothing may still point at the merged contact.
+  for fk in
+    select c.conrelid::regclass as tbl, a.attname as col
+      from pg_constraint c
+      join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
+     where c.contype = 'f' and c.confrelid = 'crm_records'::regclass and cardinality(c.conkey) = 1
+  loop
+    execute format('select exists (select 1 from %s where %I = $1)', fk.tbl, fk.col) into v_left using p_other;
+    if v_left then
+      raise exception 'srca_crm_merge: %.% still refers to the merged contact', fk.tbl, fk.col using errcode = '23503';
+    end if;
+  end loop;
+
+  delete from crm_records where id = p_other;
+
+  return jsonb_build_object(
+    'persons', v_persons, 'inquiries', v_inquiries, 'applications', v_applications,
+    'notes', v_notes, 'emails', v_emails, 'phones', v_phones, 'phonesAlreadyThere', v_phones_same);
+end;
 $$;
 
 -- Every due date of a check-in rule from its first occurrence through p_until
@@ -2022,6 +2349,7 @@ join metric_definition_versions mv on mv.id = md.published_version_id
 left join pillars pl on pl.id = md.pillar_id
 where md.is_public
   and md.approved_at is not null
+  and md.retired_at is null
   and (srca_show_example_data() or not md.is_example);
 
 -- Added: every metric value that may feed a public figure: approved entries only (a
@@ -2426,6 +2754,87 @@ where m.kind = 'field_photo'
   and (srca_show_example_data() or not r.is_example)
 order by r.project_id, coalesce(m.taken_at, m.created_at) desc, m.id desc;
 
+-- Added: each project's progress as its Progress section sets it (brief 2.3.5).
+--   goal_countable  the project works toward a goal (progress_mode 'goal') on an
+--                   indicator with a positive target: only then is there a reading. Any
+--                   indicator of the project can be the goal.
+--   goal_total      approved entries only: the sum of every approved value when the
+--                   indicator adds up (aggregation 'sum'), otherwise the latest approved
+--                   value (by visit date). Example entries and example projects are left
+--                   out while example data is off. Null unless countable.
+--   goal_pct        goal_total as % of the target, floored and capped at 0-100.
+--   public_goal_*   the website's reading: the same numbers whenever the project has a
+--                   goal and is shown on the website (setting a goal is the public
+--                   statement); otherwise the website shows "Ongoing since {start_year}".
+-- Always qualify progress_mode, and never select it next to v_project_progress's
+-- progress_kind (the check-in bar) under the same name.
+create view v_project_goal_progress as
+with goal as (
+  select
+    p.id as project_id,
+    p.progress_mode,
+    p.goal_metric_id,
+    p.goal_target,
+    p.goal_date,
+    extract(year from p.start_date)::int as start_year,
+    p.is_example as project_is_example,
+    p.is_published as project_is_published,
+    coalesce(p.progress_mode = 'goal' and md.id is not null and p.goal_target > 0, false) as goal_countable,
+    coalesce(pv.label, dv.label, md.key) as goal_label,
+    md.unit as goal_unit,
+    md.value_type as goal_value_type,
+    md.aggregation as goal_aggregation,
+    coalesce(md.is_example, false) as metric_is_example
+  from projects p
+  left join metric_definitions md on md.id = p.goal_metric_id
+  left join metric_definition_versions pv on pv.id = md.published_version_id
+  left join metric_definition_versions dv on dv.id = md.draft_version_id
+),
+reading as (
+  select
+    g.*,
+    t.total,
+    coalesce(t.includes_example, false) as includes_example
+  from goal g
+  cross join (select srca_show_example_data() as show_examples) s
+  left join lateral (
+    select
+      case when g.goal_aggregation = 'sum' then sum(a.value)
+           else (array_agg(a.value order by a.visit_date desc, a.received_at desc, a.report_id desc))[1]
+      end as total,
+      bool_or(a.is_example) as includes_example
+    from (select v.value, r.is_example, r.visit_date, r.received_at, r.id as report_id
+            from field_reports r
+            join field_metric_values v on v.report_id = r.id and v.metric_definition_id = g.goal_metric_id
+           where r.project_id = g.project_id
+             and r.status = 'approved'
+             and (s.show_examples or not (r.is_example or g.project_is_example))) a
+  ) t on g.goal_countable
+)
+select
+  g.project_id,
+  g.progress_mode,
+  g.goal_metric_id,
+  g.goal_target,
+  g.goal_date,
+  g.start_year,
+  g.goal_countable,
+  g.goal_label,
+  g.goal_unit,
+  g.goal_value_type,
+  case when g.goal_countable then coalesce(g.total, 0) end as goal_total,
+  case when g.goal_countable
+       then least(100, greatest(0, floor(100 * coalesce(g.total, 0) / g.goal_target)))::int end as goal_pct,
+  (g.goal_countable and g.project_is_published) as public_goal_shown,
+  case when g.goal_countable and g.project_is_published then g.goal_label end as public_goal_label,
+  case when g.goal_countable and g.project_is_published then coalesce(g.total, 0) end as public_goal_total,
+  case when g.goal_countable and g.project_is_published
+       then least(100, greatest(0, floor(100 * coalesce(g.total, 0) / g.goal_target)))::int end as public_goal_pct,
+  (g.goal_countable and g.project_is_published
+   and (g.project_is_example or g.metric_is_example or g.includes_example)) as public_goal_is_example,
+  g.goal_aggregation
+from reading g;
+
 
 -- =============================================================================
 -- Grants (§5.4)
@@ -2466,7 +2875,8 @@ grant usage, select on all sequences in schema public to srca_app;
 grant select on all tables in schema public to srca_readonly;
 revoke select on media_blobs, "session", mfa_recovery_codes from srca_readonly;
 revoke select on users, invites, applications from srca_readonly;
-grant select (id, email, display_name, status, failed_logins, locked_until, last_login_at, created_at, updated_at)
+grant select (id, email, display_name, status, failed_logins, locked_until, last_login_at,
+              phone, last_seen_at, last_seen_app, created_at, updated_at)
   on users to srca_readonly;
 grant select (id, email, invited_by, expires_at, accepted_at, created_at, updated_at)
   on invites to srca_readonly;
@@ -2481,6 +2891,9 @@ grant select (id, problem_id, kind, record_id, contact_id, team_name, university
 grant execute on function srca_today(), srca_show_example_data(),
   checkin_due_dates(date, integer, text, integer, date)
 to srca_app, srca_readonly;
+-- Merging contacts is the app's alone (Inquiries -> Contacts).
+revoke all on function srca_crm_merge(bigint, bigint, bigint) from public;
+grant execute on function srca_crm_merge(bigint, bigint, bigint) to srca_app;
 
 -- Tables created later by srca_owner get the same baseline automatically. Review any
 -- new table holding secrets or bytes: srca_readonly would see it until revoked, and
