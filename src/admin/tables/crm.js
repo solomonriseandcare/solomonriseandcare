@@ -19,32 +19,37 @@ import {
   RELATIONSHIP_TYPES,
 } from './helpers.js';
 
+/** Contacts and their addresses are changed in Inquiries → Contacts, never by hand here. */
+export const VIEW_ONLY_CRM = 'Change contacts in Inquiries → Contacts, so each email address stays with one contact and merges keep everything together.';
+const RETIRED = 'No longer used (2026-12 redesign).';
+
 export const CRM_TABLES = [
   {
     name: 'crm_records',
-    label: 'CRM records',
-    one: 'CRM record',
+    label: 'Contacts',
+    one: 'contact',
     group: 'crm',
-    about: 'Donors, funders, partners and anyone who has written in.',
+    about: 'Everyone SRCA has heard from (Inquiries → Contacts): donors, funders, partners and anyone who has written in.',
     key: ['id'],
     title: ['display_name'],
-    mainScreen: { label: 'CRM', href: '/admin/crm' },
-    actions: { create: true, update: true, delete: true },
-    deleteHow: 'The record, its contacts and its notes are deleted for good. It can only be deleted while it has no inquiries or applications.',
+    mainScreen: { label: 'Inquiries → Contacts', href: '/admin/inquiries/contacts', rowHref: '/admin/inquiries/contacts/:key' },
+    actions: { create: VIEW_ONLY_CRM, update: VIEW_ONLY_CRM, delete: true },
+    deleteHow: 'The contact and everything they sent (inquiries, replies, notes, emails and phone numbers) are deleted for good, and the email records sent to them. Not possible while they have university applications.',
+    deleteNeedsReason: false,
     columns: [
       idKey(),
       text('display_name', 'Name', 200, { required: true }),
       choice('record_kind', 'Person or organisation', [['individual', 'A person'], ['organization', 'An organisation']], { required: true }),
       choice('relationship_type', 'Relationship', RELATIONSHIP_TYPES, { required: true }),
-      choice('status', 'Status', [['new', 'New'], ['contacted', 'Contacted'], ['in_conversation', 'In conversation'], ['partner_donor', 'Partner/Donor'], ['closed', 'Closed']]),
-      ref('owner_id', 'Owner', 'users'),
+      choice('status', 'Status', [['new', 'New'], ['contacted', 'Contacted'], ['in_conversation', 'In conversation'], ['partner_donor', 'Partner / donor'], ['closed', 'Closed']]),
+      ref('owner_id', 'Owner', 'users', { readOnly: true, help: RETIRED }),
       ref('country_code', 'Country', 'countries', { required: true }),
       text('region', 'State or region', 100),
       longtext('notes', 'Notes', 4000, { help: 'What staff want to remember about this contact.' }),
-      bool('show_as_partner', 'Listed as a partner on the website', { help: 'Only with the partner’s permission. Needs a public name.' }),
-      text('public_name', 'Public name', 200),
-      ref('public_logo_media_id', 'Public logo', 'media'),
-      col('public_website', 'Public website', 'url', { maxLength: 500 }),
+      bool('show_as_partner', 'Listed as a partner on the website', { readOnly: true, help: `${RETIRED} Partners are listed in the Website editor (About).` }),
+      text('public_name', 'Public name', 200, { readOnly: true, help: RETIRED }),
+      ref('public_logo_media_id', 'Public logo', 'media', { readOnly: true, help: RETIRED }),
+      col('public_website', 'Public website', 'url', { maxLength: 500, readOnly: true, help: RETIRED }),
       when('last_activity_at', 'Last activity'),
       example(),
       ...stamps(),
@@ -53,21 +58,19 @@ export const CRM_TABLES = [
 
   {
     name: 'crm_contacts',
-    label: 'CRM contacts',
-    one: 'CRM contact',
+    label: 'People who wrote in',
+    one: 'person who wrote in',
     group: 'crm',
-    about: 'The people at each CRM record. Each email address belongs to one contact.',
+    about: 'The people who wrote in: each inquiry and application points at one. Their email and phone are kept in step with their contact’s lists.',
     key: ['id'],
     title: ['name', 'email'],
-    mainScreen: { label: 'CRM', href: '/admin/crm' },
-    actions: { create: true, update: true, delete: true },
-    deleteHow:
-      'The contact is deleted for good. Someone who has sent an inquiry or a university application can’t be deleted, because those messages were theirs: move them to another record on the CRM instead.',
+    mainScreen: { label: 'Inquiries → Contacts', href: '/admin/inquiries/contacts' },
+    actions: { create: VIEW_ONLY_CRM, update: VIEW_ONLY_CRM, delete: VIEW_ONLY_CRM },
     columns: [
       idKey(),
-      ref('record_id', 'CRM record', 'crm_records', { required: true, fixed: true, help: 'To move a contact to another record, use “Move to another record” on the CRM.' }),
+      ref('record_id', 'Contact', 'crm_records', { required: true, fixed: true, help: 'To join two contacts, tick both in Inquiries → Contacts and Merge.' }),
       text('name', 'Name', 200, { required: true }),
-      col('email', 'Email address', 'email', { maxLength: 254 }),
+      col('email', 'Email address', 'email', { maxLength: 254, help: 'Kept in step with the contact’s emails.' }),
       text('phone', 'Phone', 40),
       text('role_title', 'Role', 120),
       bool('is_primary', 'Main contact', { help: 'One per record.' }),
@@ -85,9 +88,8 @@ export const CRM_TABLES = [
     about: 'Every email address of each contact. An address belongs to one contact only; one is the main one.',
     key: ['id'],
     title: ['email'],
-    mainScreen: { label: 'CRM', href: '/admin/crm' },
-    actions: { create: true, update: true, delete: true },
-    deleteHow: 'The address is removed from the contact for good.',
+    mainScreen: { label: 'Inquiries → Contacts', href: '/admin/inquiries/contacts' },
+    actions: { create: VIEW_ONLY_CRM, update: VIEW_ONLY_CRM, delete: VIEW_ONLY_CRM },
     columns: [
       idKey(),
       ref('record_id', 'Contact', 'crm_records', { required: true, fixed: true }),
@@ -105,9 +107,8 @@ export const CRM_TABLES = [
     about: 'Every phone number of each contact; one is the main one.',
     key: ['id'],
     title: ['phone'],
-    mainScreen: { label: 'CRM', href: '/admin/crm' },
-    actions: { create: true, update: true, delete: true },
-    deleteHow: 'The number is removed from the contact for good.',
+    mainScreen: { label: 'Inquiries → Contacts', href: '/admin/inquiries/contacts' },
+    actions: { create: VIEW_ONLY_CRM, update: VIEW_ONLY_CRM, delete: VIEW_ONLY_CRM },
     columns: [
       idKey(),
       ref('record_id', 'Contact', 'crm_records', { required: true, fixed: true }),
@@ -125,7 +126,7 @@ export const CRM_TABLES = [
     about: 'Every message sent through the website’s forms.',
     key: ['id'],
     title: ['submitted_at', 'organization_and_role'],
-    mainScreen: { label: 'CRM', href: '/admin/crm' },
+    mainScreen: { label: 'Inquiries → Messages', href: '/admin/inquiries', rowHref: '/admin/inquiries/messages/:key' },
     // §15 "Suspected spam … is never deleted", and a real inquiry is the CRM's record of
     // what was asked, so neither is offered a delete.
     actions: {
@@ -201,7 +202,7 @@ export const CRM_TABLES = [
     about: 'The timeline of each CRM record: notes, emails, calls and changes.',
     key: ['id'],
     title: ['kind', 'created_at'],
-    mainScreen: { label: 'CRM', href: '/admin/crm' },
+    mainScreen: { label: 'Inquiries → Contacts', href: '/admin/inquiries/contacts' },
     actions: { create: true, update: true, delete: true },
     deleteHow:
       'Only a written note can be deleted, and it is deleted for good. Calls and meetings (they can count as answering an inquiry), emails sent, status and owner changes and automatic notes stay on the timeline.',

@@ -75,9 +75,10 @@ export const ADMIN_AREAS = Object.freeze(
       soon: 'See every inquiry waiting for a reply and every field entry, website change, map pin, story and university application waiting for a decision.',
     },
     {
-      key: 'crm',
-      label: 'CRM',
+      key: 'inquiries',
+      label: 'Inquiries',
       href: '/admin/inquiries',
+      aliases: ['/admin/crm'],
       capability: 'crm.view',
       section: 'people',
       guide: 'answering-an-inquiry',

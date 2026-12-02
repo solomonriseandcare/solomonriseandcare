@@ -36,6 +36,7 @@ import { countryName, usStateName, US_COUNTRY_CODE } from '../data/countries.js'
 import { normalizeEmail } from './users.js';
 import { getSetting } from './settings.js';
 import { EMAIL_TEMPLATES, sendEmail } from './email.js';
+import { notifyStaff } from './notify.js';
 import { REPLY_STARTER_TEXTS, replyStarterKey } from '../content/pages/emails.js';
 import { helpersFor, loadContent } from './cms.js';
 import { REGISTRY_BY_KEY } from '../content/registry.js';
@@ -424,36 +425,10 @@ export function greetingName(name) {
   return NAME_LIKE.test(n) && !DOMAIN_LIKE.test(n) ? n : null;
 }
 
-// services/notify.js (staff notification routing) arrives with the platform work; until
-// it is in this build, the alert goes to the team inbox, else every active admin.
-let notifyModule;
-async function loadNotify() {
-  if (notifyModule === undefined) notifyModule = await import('./notify.js').catch(() => null);
-  return notifyModule;
-}
-
-/** Send one staff alert of `kind` ('inquiries', 'applications', …). Never throws. */
+/** Send one staff alert of `kind` ('inquiries', 'applications', …) to the team inbox and
+ *  everyone who has it switched on (services/notify.js). Never throws. */
 export async function alertStaff(kind, { templateKey, data, related }) {
-  try {
-    const notify = await loadNotify();
-    if (notify?.notifyStaff) return await notify.notifyStaff(kind, { data, related, templateKey });
-    const inbox = await getSetting('notification_email');
-    const to = inbox
-      ? [inbox]
-      : (
-          await db('users as u')
-            .join('user_roles as ur', 'ur.user_id', 'u.id')
-            .join('roles as r', 'r.id', 'ur.role_id')
-            .where({ 'r.key': 'admin', 'u.status': 'active' })
-            .distinct('u.email')
-            .orderBy('u.email')
-        ).map((a) => a.email);
-    const sent = await Promise.all(to.map((address) => sendEmail({ to: address, templateKey, data, related })));
-    return sent.map((s) => s.status);
-  } catch (err) {
-    logger.error({ err, kind }, 'crm: could not send the staff alert');
-    return [];
-  }
+  return notifyStaff(kind, { data, related, templateKey });
 }
 
 /** The greeting fallback word (CMS) for someone whose name can't be repeated in an email. */

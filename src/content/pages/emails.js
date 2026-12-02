@@ -69,7 +69,7 @@ export const templates = [
     ].join('\n\n'),
   },
   {
-    // Sent by the 08:00 job (services/email.js sendOverdueDigest, §12). {summary} is
+    // Sent on Mondays at 08:00 (services/notify.js sendWeeklySummary, §12). {summary} is
     // assembled by the app because it repeats per item (inquiry numbers, project names,
     // dates), but its wording is the owner's: see DIGEST_LINES below. The counts are
     // separate tokens so the subject can mention them.
@@ -302,7 +302,7 @@ const DIGEST_LINE_DECLS = [
     label: 'Name in the greeting when the summary goes to a shared inbox',
     default: 'team',
     maxLength: 40,
-    help: 'The notification email in Settings may be a shared inbox with no person\'s name, so the message greets it with this word instead of {name} ("Hello team,").',
+    help: 'The team inbox may be a shared mailbox with no person\'s name, so the message greets it with this word instead of {name} ("Hello team,").',
   },
   {
     name: 'inquiriesHeading',
@@ -366,6 +366,34 @@ const DIGEST_LINE_DECLS = [
     label: 'Project name, when the project is sample data',
     default: '{project} (example)',
     help: 'Sample projects are listed while sample data is shown on the website, marked like this.',
+  },
+  {
+    name: 'inquiriesWaitingLine',
+    key: 'inquiries_waiting_line',
+    label: 'Line counting the inquiries waiting for a reply',
+    default: 'Inquiries waiting for a reply: {count}',
+    help: '{count} is how many inquiries nobody has answered yet (the late ones are listed below it).',
+  },
+  {
+    name: 'entriesLine',
+    key: 'entries_line',
+    label: 'Line counting the field entries waiting for review',
+    default: 'Field entries waiting for review: {count}',
+    help: '{count} is how many field entries are waiting in To review.',
+  },
+  {
+    name: 'fieldHelpLine',
+    key: 'field_help_line',
+    label: 'Line counting the field app help messages not answered yet',
+    default: 'Field app help messages not answered yet: {count}',
+    help: '{count} is how many field app help messages are still new.',
+  },
+  {
+    name: 'applicationsLine',
+    key: 'applications_line',
+    label: 'Line counting the university applications waiting for a decision',
+    default: 'University applications waiting for a decision: {count}',
+    help: '{count} is how many applications are new on the University board.',
   },
   {
     name: 'moreLine',

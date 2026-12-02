@@ -542,7 +542,8 @@ async function saveEmails(trx, rid, v, changed) {
   for (const e of [...edits, ...additions]) await assertEmailFree(trx, e.email, { exceptRecordId: rid, field: `email.${e.key}` });
 
   const keptKeys = new Set([...existing.filter((e) => !removals.includes(e)).map((e) => String(e.id)), ...additions.map((a) => a.key)]);
-  if (v.mainEmail && !keptKeys.has(v.mainEmail)) throw formError(422, 'main_removed', 'Choose which email is the main one.', 'mainEmail');
+  // A main row ticked for removal: the first row left becomes the main one.
+  const chosenEmail = v.mainEmail && keptKeys.has(v.mainEmail) ? v.mainEmail : null;
 
   for (const r of removals) {
     await trx('crm_contact_emails').where({ id: r.id }).delete();
@@ -558,7 +559,7 @@ async function saveEmails(trx, rid, v, changed) {
     keyToId.set(a.key, row.id);
   }
   const oldMain = existing.find((e) => e.is_primary && !removals.includes(e));
-  const wanted = v.mainEmail ? keyToId.get(v.mainEmail) : (oldMain?.id ?? null);
+  const wanted = chosenEmail ? keyToId.get(chosenEmail) : (oldMain?.id ?? null);
   const remaining = await trx('crm_contact_emails').where({ record_id: rid }).orderBy('id').select('id', 'is_primary');
   const mainId = remaining.some((r) => r.id === wanted) ? wanted : (remaining[0]?.id ?? null);
   const currentMain = remaining.find((r) => r.is_primary)?.id ?? null;
@@ -615,9 +616,9 @@ async function savePhones(trx, rid, v, changed) {
     keyToId.set(a.key, row.id);
   }
   const keptKeys = new Set([...existing.filter((p) => !removals.includes(p)).map((p) => String(p.id)), ...additions.map((a) => a.key)]);
-  if (v.mainPhone && !keptKeys.has(v.mainPhone)) throw formError(422, 'main_removed', 'Choose which phone number is the main one.', 'mainPhone');
+  const chosenPhone = v.mainPhone && keptKeys.has(v.mainPhone) ? v.mainPhone : null;
   const oldMain = existing.find((p) => p.is_primary && !removals.includes(p));
-  const wanted = v.mainPhone ? keyToId.get(v.mainPhone) : (oldMain?.id ?? null);
+  const wanted = chosenPhone ? keyToId.get(chosenPhone) : (oldMain?.id ?? null);
   const remaining = await trx('crm_contact_phones').where({ record_id: rid }).orderBy('id').select('id', 'is_primary');
   const mainId = remaining.some((r) => r.id === wanted) ? wanted : (remaining[0]?.id ?? null);
   const currentMain = remaining.find((r) => r.is_primary)?.id ?? null;

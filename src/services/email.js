@@ -718,4 +718,7 @@ export async function sendOverdueDigest({ now = new Date() } = {}) {
   return out;
 }
 
+/** The summary's building blocks, for services/notify.js (the Monday summary). */
+export const digestParts = Object.freeze({ liveTexts, fillLine, digestDay, capped, oneLine, DIGEST_TEMPLATE });
+
 export default sendEmail;
