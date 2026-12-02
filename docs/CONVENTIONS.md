@@ -42,7 +42,7 @@ fixed** and the owning engineer replaces the body (then drops the mark here).
 | Settings | `src/services/settings.js` |
 | Public site | `src/routes/public.js`, `src/routes/site/*.js` except the inquiry form's, brand's and University board's rows, `src/routes/api/public.js` (the results API; the map-pins route is the Map pins row's), `src/views/layouts/{public,bare}.ejs`, `src/views/public/*.ejs` (including `error.ejs`; `home.ejs` with the Map tour row; `universities*.ejs` are the University board's), `src/views/partials/public/*` except the Map tour row's `tour-*.ejs` (including `data/*`, the P3 figure, card, progress, story, business-figure and photo partials), `public/css/site.css`, `public/js/site/*` except `static-map.js`, `src/content/pages/global.js`, `src/data/countries.js` (the inquiry-form country and state lists) |
 | Admin | `src/views/layouts/admin.ejs`, `src/routes/admin/*.js` except `team.js`, `account.js` and the review, consent, stories, P4, P5 and P6 rows, `src/routes/api/admin/*.js` except the P4, P5 and P6 rows', `src/views/admin/*` except those rows' folders, `src/views/partials/admin/*`, `public/css/admin.css`, `public/js/admin/*` except `team.js` and those rows', `docs/ADMIN_GUIDE.md` |
-| Review & approvals (P3) | `src/services/{reports,approvals,metrics}.js`, `src/services/approvals/*.js` (one file per inbox section), `src/routes/admin/{entries,approvals,metrics}.js`, `src/views/admin/{entries,approvals,metrics}/*`, `public/js/admin/entries.js`, admin Home's phase 3 parts (`src/routes/admin/home.js`, `src/views/admin/home.ejs`) |
+| Review & approvals (P3) | `src/services/{reports,approvals,metrics}.js`, `src/services/approvals/*.js` (one file per inbox section), `src/routes/admin/{entries,review,metrics}.js`, `src/views/admin/{entries,review,metrics}/*`, `public/js/admin/entries.js`, admin Home's phase 3 parts (`src/routes/admin/home.js`, `src/views/admin/home.ejs`) |
 | People & consent (P3) | `src/routes/admin/consent.js`, `src/views/admin/consent/*`, `public/js/admin/consent.js`, the admin and withdrawal half of `src/services/consent.js` (the field half stays with Field app) |
 | Stories & businesses (P3) | `src/services/{stories,businesses}.js`, `src/routes/admin/{stories,businesses}.js`, `src/views/admin/{stories,businesses}/*`, `public/js/admin/stories.js`, `scripts/make-demo-images.mjs`, the Phase 3 section of `db/seed-demo.sql` |
 | Team & email | `src/routes/admin/{team,account}.js`, `src/views/admin/{team,account}/*` (`team/confirm.ejs` is also the CRM export's confirmation page: keep its locals), `public/js/admin/team.js`, `src/services/email.js` (the digest half is the Business days row's), `src/jobs/email.js`, `src/views/email/*`, `src/content/pages/emails.js` |
@@ -77,7 +77,7 @@ proxy (2 hops: the ALB, then Beanstalk's nginx; see the app.js comment) → HTTP
 fallback → helmet (the §15 CSP plus `frame-src 'self'` for the §8.3 editor iframe) →
 compression → `brotliStatic` (`public/css`, `public/js`) → static `public/` → body parsers (urlencoded 64 kB, `extended:false`; JSON 256 kB) →
 `GET /api/health` → `GET /.well-known/assetlinks.json` → session → `loadUser` → `csrf` → `cmsLocals` → routes → 404 → error handler.
-Under `/admin`, `adminShellLocals` (sidebar data) runs before the role guard, so every
+Under `/admin`, `adminShellLocals` (top bar and contextual menu data) runs before the role guard, so every
 admin page, including the guard's own 403 and area files that sort before `areas.js`,
 gets the full shell.
 
@@ -316,13 +316,27 @@ Locals in every view and layout: `cms`, `editMode`, `user`, `csrfToken`, `flash`
 
 ### Admin shell — `src/routes/admin/areas.js`, `src/views/layouts/admin.ejs`
 Area addresses and router file names are fixed: `/admin/<key>` served by
-`src/routes/admin/<key>.js` for `approvals, crm, website, map, projects, entries, media,
-consent, board, team, data, activity, settings`, plus `account` (user menu only). Until
-an area's file exists, `areas.js` answers its address (and sub-addresses) with an
-"arrives in a later phase" screen behind the area's real capability; adding the file
-replaces it with no other edit. Sidebar, labels, capabilities and "?" tips are written
-once in `ADMIN_AREAS`. Views may pass `tip` and `guideAnchor` (a heading id in
-`docs/ADMIN_GUIDE.md`) to override the area's tip.
+`src/routes/admin/<key>.js` for `review` (Needs review; `/admin/approvals` is its alias),
+`crm, consent, projects, entries, map, website, media, board, administration, team,
+settings, data, activity`, plus `account` (user menu only). Until an area's file exists,
+`areas.js` answers its address (and sub-addresses) with an "arrives in a later phase"
+screen behind the area's real capability; adding the file replaces it with no other
+edit. Labels, capabilities (any one opens the area; `requireArea`), aliases and "?"
+tips are written once in `ADMIN_AREAS`; each area names its top bar `section`.
+`ADMIN_SECTIONS` is the seven-entry top bar and each section's contextual menu (entries
+may carry a `group` sub-heading; `partials/admin/context-nav.ejs` draws it beside the
+page; DECISIONS §50, §51). A new screen in a section gets a menu entry there, or it is
+only reachable from links; `admin-shell.test.js` fails if an area can't be reached from
+the top bar and menus. Views may pass `tip` and `guideAnchor` (a heading id in
+`docs/ADMIN_GUIDE.md`) to override the area's tip, and `contextMenu` (built with
+`buildContextMenu` from `areas.js`) to supply their own contextual menu, as Needs review
+does.
+
+List screens use the shared toolbar (`.toolbar`, `.toolbar__more`, chips from
+`src/admin/filters.js filterChips` drawn by `partials/admin/filter-chips.ejs`) and mark
+tables that should reflow into labelled cards on narrow screens with `.table--cards` and
+a `data-label` on each cell. Publish controls on content editors use
+`partials/admin/publish-state.ejs` (Publish changes / Send for approval / Up to date).
 
 `public/js/admin/shell.js` (ES module) exports `adminFetch(url, {method, body, headers})`
 (sends `X-CSRF-Token`, JSON or FormData; throws `AdminFetchError` with a plain message),
@@ -486,11 +500,16 @@ entry calls `stories.createStoryFromEntry` in the same transaction. "Keep intern
 only" sets `media.review_status = 'rejected'`; `media.keep_internal` stays the field
 worker's own choice.
 
-### Approvals inbox — `src/services/approvals.js` (§9.3)
+### Needs review (was Approvals) — `src/services/approvals.js` (§9.3, DECISIONS §50)
 `registerApprovalSource(source)`, `loadApprovalSources()`, `sourcesFor(user)`,
-`approvalsFor(user, {limit})`, `approvalsWaitingCount(user)`. A source is
-`{key, label, capability, order, count({user}), list({user, limit}), listHref?, emptyText?}`;
-`list` returns `{id, title, detail?, by?, waitingSince, href, badges?}` oldest first.
+`approvalsFor(user, {limit})`, `approvalCounts(user)`, `approvalsWaitingCount(user)`,
+`NEEDS`, `STATES`. A source is `{key, label, capability, order, need?: 'reply'|'decide',
+typeLabel?, nextAction?, count({user}), list({user, limit}), listHref?, listText?,
+emptyText?}`; `list` returns `{id, title, detail?, by?, owner?, state?, nextAction?,
+waitingSince, href, badges?}` oldest first, `state` a key of `STATES` (the one wording
+for New, Waiting for a reply, Overdue, Sent for approval, Sent back for changes,
+Approved). `src/services/approvals/crm-inquiries.js` (5, need 'reply', crm.edit) is the
+CRM list's "Not answered yet" filter.
 Built in: field entries (order 10; leaves out the signed-in user's own entries, which
 they can't approve, and lists approved entries with new photos, badge "New photos to
 review", href `…#photos`), stories ready to publish (40);
@@ -510,7 +529,7 @@ changes waiting" card counts `approval_requested_at` on six tables, so every kin
 can be sent for approval must be listed in a source.
 
 ### Metric definitions — `src/services/metrics.js` (§9.6 "Numbers we count", admin only)
-Screens at `/admin/projects/numbers` (inside Projects & check-ins).
+Screens at `/admin/projects/numbers` (Projects → Set-up → Numbers we count).
 `listMetrics`, `getMetric`, `createMetric`, `updateMetricSettings` (changing unit,
 value type, currency, aggregation or period clears the approval), `approveMetric` /
 `removeMetricApproval` (approval is refused, 422 `needs_definition` with
@@ -957,8 +976,8 @@ audits `board.*`; the decision also writes a `system` note on the team's CRM rec
 - **A table or column:** `db/schema.sql`, its descriptor in `src/admin/tables.js`, and,
   when a main screen writes it through a service, a `HOOKS` entry in
   `src/services/data.js` (the Data screen then uses that service too).
-- **An Approvals section** (§9.3): add `src/services/approvals/<name>.js` whose default
-  export is a source (shape under Contracts → Approvals inbox). No other edit.
+- **A Needs review section** (§9.3): add `src/services/approvals/<name>.js` whose default
+  export is a source (shape under Contracts → Needs review). No other edit.
 
 ## 6. Running things without stepping on each other
 

@@ -1,80 +1,77 @@
 <%#
-  Admin → Projects & check-ins (§9.6 "Projects list: filters by project type, focus,
+  Admin → Projects → All projects (§9.6 "Projects list: filters by project type, focus,
   province, status and published"). The filters are a plain GET form, so a filtered
-  list has an address that can be bookmarked or shared.
+  list has an address that can be bookmarked or shared. DECISIONS §51: a compact
+  toolbar (search, status, kind) with the less used filters behind "More filters", and
+  every filter that is on shown as a removable chip, so the list starts near the top.
   Locals: projects [list rows + progressText, nextDueText], refs, filters, anyFilter,
-  canEdit.
+  moreFiltersOn (how many of the "More filters" are on), chips, clearHref, canEdit.
 %><%
   const same = (a, b) => a != null && b != null && String(a) === String(b);
 %>
 <header class="page-header">
-  <h1 class="page-header__title">Projects &amp; check-ins</h1>
+  <h1 class="page-header__title">All projects</h1>
   <% if (canEdit) { %><p class="page-header__actions"><a class="button button--primary" href="/admin/projects/new">Add a project</a></p><% } %>
-  <p class="page-header__lede">Each project has a check-in plan: what field staff send, and how often.</p>
 </header>
 
-<nav class="admin-section" aria-label="Check-in tools">
-  <ul class="action-list">
-    <li><a href="/admin/projects/checkins">Upcoming and overdue check-ins</a></li>
-    <li><a href="/admin/projects/templates">Check-in plan templates</a></li>
-    <li><a href="/admin/projects/numbers">Numbers we count</a></li>
-    <li><a href="/admin/projects/tags">Project tags</a></li>
-  </ul>
-</nav>
-
-<form method="get" action="/admin/projects" class="panel" role="search" aria-labelledby="project-filter-title">
-  <h2 id="project-filter-title">Show only</h2>
-  <div class="field">
-    <label class="field__label" for="filter-q">Name or area contains</label>
-    <input class="control" id="filter-q" name="q" type="search" maxlength="100" value="<%= filters.q ?? '' %>">
+<form method="get" action="/admin/projects" class="toolbar" role="search" aria-label="Filter projects" data-project-filters>
+  <div class="toolbar__row">
+    <div class="toolbar__field toolbar__field--grow">
+      <label class="field__label" for="filter-q">Name or area contains</label>
+      <input class="control" id="filter-q" name="q" type="search" maxlength="100" value="<%= filters.q ?? '' %>">
+    </div>
+    <div class="toolbar__field">
+      <label class="field__label" for="filter-status">Status</label>
+      <select class="control" id="filter-status" name="status">
+        <option value="">Any status</option>
+        <% for (const s of refs.statuses) { %><option value="<%= s.key %>"<%= filters.status === s.key ? ' selected' : '' %>><%= s.label %></option><% } %>
+      </select>
+    </div>
+    <div class="toolbar__field">
+      <label class="field__label" for="filter-type">Kind of project</label>
+      <select class="control" id="filter-type" name="projectTypeId">
+        <option value="">Any kind</option>
+        <% for (const t of refs.types) { %><option value="<%= t.id %>"<%= same(filters.projectTypeId, t.id) ? ' selected' : '' %>><%= t.name %></option><% } %>
+      </select>
+    </div>
+    <div class="toolbar__submit"><button type="submit" class="button">Show projects</button></div>
   </div>
-  <div class="field">
-    <label class="field__label" for="filter-type">Kind of project</label>
-    <select class="control" id="filter-type" name="projectTypeId">
-      <option value="">Any kind</option>
-      <% for (const t of refs.types) { %><option value="<%= t.id %>"<%= same(filters.projectTypeId, t.id) ? ' selected' : '' %>><%= t.name %></option><% } %>
-    </select>
-  </div>
-  <div class="field">
-    <label class="field__label" for="filter-focus">Focus area</label>
-    <select class="control" id="filter-focus" name="focusAreaId">
-      <option value="">Any focus</option>
-      <% for (const f of refs.focusAreas) { %><option value="<%= f.id %>"<%= same(filters.focusAreaId, f.id) ? ' selected' : '' %>><%= f.name %></option><% } %>
-    </select>
-  </div>
-  <div class="field">
-    <label class="field__label" for="filter-province">Province</label>
-    <select class="control" id="filter-province" name="provinceId">
-      <option value="">Any province</option>
-      <% for (const p of refs.provinces) { %><option value="<%= p.id %>"<%= same(filters.provinceId, p.id) ? ' selected' : '' %>><%= p.name %></option><% } %>
-    </select>
-  </div>
-  <div class="field">
-    <label class="field__label" for="filter-status">Status</label>
-    <select class="control" id="filter-status" name="status">
-      <option value="">Any status</option>
-      <% for (const s of refs.statuses) { %><option value="<%= s.key %>"<%= filters.status === s.key ? ' selected' : '' %>><%= s.label %></option><% } %>
-    </select>
-  </div>
-  <div class="field">
-    <label class="field__label" for="filter-published">On the public website</label>
-    <select class="control" id="filter-published" name="published">
-      <option value="">Either</option>
-      <option value="yes"<%= filters.published === 'yes' ? ' selected' : '' %>>Shown on the website</option>
-      <option value="no"<%= filters.published === 'no' ? ' selected' : '' %>>Not shown</option>
-    </select>
-  </div>
-  <p class="button-row">
-    <button type="submit" class="button button--primary">Show projects</button>
-    <% if (anyFilter) { %><a class="button" href="/admin/projects">Show all projects</a><% } %>
-  </p>
+  <details class="toolbar__more"<% if (moreFiltersOn) { %> open<% } %>>
+    <summary>More filters<% if (moreFiltersOn) { %> (<%= moreFiltersOn %> on)<% } %></summary>
+    <div class="toolbar__row">
+      <div class="toolbar__field">
+        <label class="field__label" for="filter-focus">Focus area</label>
+        <select class="control" id="filter-focus" name="focusAreaId">
+          <option value="">Any focus</option>
+          <% for (const f of refs.focusAreas) { %><option value="<%= f.id %>"<%= same(filters.focusAreaId, f.id) ? ' selected' : '' %>><%= f.name %></option><% } %>
+        </select>
+      </div>
+      <div class="toolbar__field">
+        <label class="field__label" for="filter-province">Province</label>
+        <select class="control" id="filter-province" name="provinceId">
+          <option value="">Any province</option>
+          <% for (const p of refs.provinces) { %><option value="<%= p.id %>"<%= same(filters.provinceId, p.id) ? ' selected' : '' %>><%= p.name %></option><% } %>
+        </select>
+      </div>
+      <div class="toolbar__field">
+        <label class="field__label" for="filter-published">On the public website</label>
+        <select class="control" id="filter-published" name="published">
+          <option value="">Either</option>
+          <option value="yes"<%= filters.published === 'yes' ? ' selected' : '' %>>Shown on the website</option>
+          <option value="no"<%= filters.published === 'no' ? ' selected' : '' %>>Not shown</option>
+        </select>
+      </div>
+    </div>
+  </details>
+  <%- include('../../partials/admin/filter-chips', { chips, clearHref, idPrefix: 'projects' }) %>
 </form>
 
 <section class="admin-section" aria-labelledby="projects-title">
-  <h2 id="projects-title"><%= anyFilter ? 'Matching projects' : 'All projects' %> (<%= projects.length %>)</h2>
+  <h2 id="projects-title" class="list-count"><%= anyFilter ? 'Matching projects' : 'All projects' %> (<%= projects.length %>)</h2>
   <% if (projects.length) { %>
   <div class="table-wrap">
-    <table class="table">
+    <table class="table table--cards">
+      <caption class="visually-hidden">Projects, by name, with their progress and next check-in. Each name opens the project’s check-in plan.</caption>
       <thead>
         <tr>
           <th scope="col">Project</th>
@@ -89,19 +86,19 @@
       <tbody>
         <% for (const p of projects) { %>
         <tr>
-          <th scope="row">
+          <th scope="row" data-label="Project">
             <a href="/admin/projects/<%= p.id %>/plan"><%= p.name %></a>
             <% if (p.isExample) { %><span class="badge badge--example">Example</span><% } %>
           </th>
-          <td><%= p.typeName %></td>
-          <td><%= p.areaLabel %><br><span class="field__help"><%= p.provinceName %></span></td>
-          <td><%= p.statusLabel %></td>
-          <td><%= p.isPublished ? 'Yes' : 'No' %><% if (p.hasUnpublishedText) { %><br><span class="field__help">Text changes not published</span><% } %></td>
-          <td>
+          <td data-label="Kind"><%= p.typeName %></td>
+          <td data-label="Where"><%= p.areaLabel %><br><span class="field__help"><%= p.provinceName %></span></td>
+          <td data-label="Status" class="nowrap"><%= p.statusLabel %></td>
+          <td data-label="On website"><%= p.isPublished ? 'Yes' : 'No' %><% if (p.hasUnpublishedText) { %><br><span class="field__help">Text changes not published</span><% } %></td>
+          <td data-label="Progress">
             <%- include('_progress', { progress: p.progress.kind ? { ...p.progress, label: p.progressText } : null, progressId: `progress-${p.id}` }) %>
             <% if (p.progress.overdueCount) { %><br><span class="badge badge--danger"><%= p.progress.overdueCount %> overdue</span><% } %>
           </td>
-          <td><%= p.nextDueText %></td>
+          <td data-label="Next check-in" class="nowrap"><%= p.nextDueText %></td>
         </tr>
         <% } %>
       </tbody>
@@ -110,7 +107,7 @@
   <% } else if (anyFilter) { %>
   <%- include('../../partials/admin/empty', {
         emptyTitle: 'No projects match these choices.',
-        emptyText: 'Try fewer choices, or show all projects.',
+        emptyText: 'Remove a filter above, or show all projects.',
         emptyAction: { href: '/admin/projects', label: 'Show all projects' } }) %>
   <% } else { %>
   <%- include('../../partials/admin/empty', {

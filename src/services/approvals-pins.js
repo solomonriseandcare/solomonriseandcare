@@ -34,7 +34,10 @@ const mapPinsSource = {
   label: 'Map pins sent for approval',
   capability: 'website.approve',
   order: 30,
+  typeLabel: 'Map pin',
+  nextAction: 'Review pin',
   listHref: '/admin/map',
+  listText: 'Open the map editor',
   emptyText: 'No map pins are waiting. When an editor sends a pin for approval, it appears here.',
   async count() {
     const { n } = await waitingPins().count({ n: '*' }).first();
@@ -61,9 +64,10 @@ const mapPinsSource = {
       by: r.by_name,
       waitingSince: r.approval_requested_at,
       href: `/admin/map?pin=${r.id}`,
+      state: 'sent_for_approval',
       badges: [
         // A live pin stays on the map while its changes wait; say which kind this is.
-        r.status === 'published' ? { text: 'Changes to a live pin', tone: 'waiting' } : { text: 'Sent for approval', tone: 'waiting' },
+        r.status === 'published' ? { text: 'Changes to a live pin', tone: 'waiting' } : null,
         r.is_example ? { text: 'Example', tone: 'example' } : null,
       ].filter(Boolean),
     }));

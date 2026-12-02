@@ -91,6 +91,14 @@ const PAGES = [
   { path: '/accessibility', view: 'public/accessibility', page: 'accessibility', fallback: 'global.footer.accessibility' },
 ];
 
+/**
+ * The fixed addresses of the public pages, for the website editor's check that its
+ * page list matches the site (services/approvals-website.js, DECISIONS §50). Pages
+ * addressed by a record (/our-work/:pillar, /projects/:slug, /our-businesses/:slug)
+ * are listed by the editor from their tables.
+ */
+export const FIXED_PUBLIC_PATHS = Object.freeze(PAGES.map((p) => p.path));
+
 const declared = (key) => REGISTRY_BY_KEY.has(key);
 const blockType = (key) => REGISTRY_BY_KEY.get(key)?.type ?? null;
 

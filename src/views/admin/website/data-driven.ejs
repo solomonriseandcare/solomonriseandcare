@@ -1,0 +1,42 @@
+<%#
+  Admin → Website → Data-driven content (DECISIONS §51): what on the website is built
+  from records, and where each record is edited, so nobody looks for a project's text
+  in the page editor. First the words around every page and card made from a record
+  (edited once, here or in either editor), then, for each live page, the parts that
+  come from records and the screen where those records are edited.
+  Locals: rows (template kind), fromRecords [{name, label, path, kind, about, source
+  {href, label}|null, sourceLabel}], kind (CONTENT_KINDS.template), totals, canEdit,
+  canApprove, sendForApproval, plural.
+%>
+<header class="page-header">
+  <h1 class="page-header__title">Data-driven content</h1>
+  <p class="page-header__lede">Pages and cards built from projects, businesses and other records. The words around them are edited once here; each record’s own name, text and photo are edited with the record.</p>
+</header>
+
+<%- include('_summary') %>
+
+<section class="admin-section" aria-labelledby="website-<%= kind.key %>-title" data-content-kind="<%= kind.key %>">
+  <h2 id="website-<%= kind.key %>-title">Pages and cards made from records</h2>
+  <p class="field__help">The same words appear on every page or card of this kind. Each row says where each record’s own words are edited.</p>
+  <%- include('_content-table', { rows, kindKey: 'template', caption: 'Words used on every page or card made from a record' }) %>
+</section>
+
+<section class="admin-section" aria-labelledby="website-sources-title" data-record-sources>
+  <h2 id="website-sources-title">Parts of live pages that come from records</h2>
+  <p class="field__help">These parts can’t be typed in the page editor: change the record and the page follows.</p>
+  <div class="table-wrap">
+    <table class="table table--cards">
+      <caption class="visually-hidden">Parts of live pages built from records, and where to edit them</caption>
+      <thead><tr><th scope="col">Page</th><th scope="col">What comes from records</th><th scope="col">Edit the records in</th></tr></thead>
+      <tbody>
+        <% for (const r of fromRecords) { %>
+        <tr data-record-source="<%= r.name %>">
+          <th scope="row" data-label="Page"><%= r.label %><% if (r.path) { %><span class="field__help"><code><%= r.path %></code></span><% } %></th>
+          <td data-label="What comes from records"><%= r.about %></td>
+          <td data-label="Edit the records in"><% if (r.source) { %><a href="<%= r.source.href %>"><%= r.source.label %></a><% } else { %><%= r.sourceLabel %> <span class="field__help">(your account can’t open it; ask an admin)</span><% } %></td>
+        </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+</section>

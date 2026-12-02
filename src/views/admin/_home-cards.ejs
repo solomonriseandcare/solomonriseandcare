@@ -1,0 +1,21 @@
+<%#
+  Admin Home's cards (src/routes/admin/home.js), one tier at a time. Each card is one
+  link: the count, what it counts, and what to do ("Reply in the CRM"), so the next
+  step is said on the card itself (DECISIONS §51). "Also waiting" uses the compact look,
+  so the urgent tier carries the most weight on the page.
+  Locals: list [{key, label, hint, idleHint, href, linkText, count, warn, extra}],
+  compact (optional).
+%>
+<ul class="home-cards<%= locals.compact ? ' home-cards--compact' : '' %>">
+  <% for (const card of list) { %>
+  <li class="home-card<%= card.warn ? ' home-card--warn' : '' %><%= card.count === 0 ? ' home-card--idle' : '' %>" data-card="<%= card.key %>">
+    <a class="home-card__link" href="<%= card.href %>">
+      <span class="home-card__count"><%= card.count %></span>
+      <span class="home-card__label"><%= card.label %></span>
+      <% if (card.linkText && card.count > 0) { %><span class="home-card__action"><%= card.linkText %><span aria-hidden="true">&nbsp;→</span></span><% } %>
+    </a>
+    <p class="home-card__hint"><%= card.count === 0 ? (card.idleHint ?? 'Nothing waiting right now.') : card.hint %></p>
+    <% for (const extra of [card.extra ?? []].flat()) { %><p class="home-card__hint"><a href="<%= extra.href %>"><%= extra.text %></a></p><% } %>
+  </li>
+  <% } %>
+</ul>
