@@ -30,15 +30,16 @@ before(async () => {
 describe('cards per role', () => {
   test('each role sees the cards for what it can open, in order', async () => {
     const keys = async (who) => [...(await page(who).expect(200)).text.matchAll(/data-dashboard-card="([a-z]+)"/g)].map((m) => m[1]);
-    assert.deepEqual(await keys('admin'), ['inquiries', 'entries', 'applications', 'cost', 'views', 'help', 'changes']);
-    assert.deepEqual(await keys('editor'), ['inquiries', 'entries', 'applications', 'views', 'changes']);
-    assert.deepEqual(await keys('viewer'), ['inquiries', 'entries', 'cost', 'views', 'changes']);
+    assert.deepEqual(await keys('admin'), ['inquiries', 'metric', 'entries', 'applications', 'cost', 'views', 'help', 'changes']);
+    assert.deepEqual(await keys('editor'), ['inquiries', 'metric', 'entries', 'applications', 'views', 'changes']);
+    assert.deepEqual(await keys('viewer'), ['inquiries', 'metric', 'entries', 'cost', 'views', 'changes']);
   });
 
   test('every card links to its area, through the area’s link builders', async () => {
     const res = await page('admin').expect(200);
     const more = (key) => /<p class="card__more"><a href="([^"]+)">/.exec(cardHtml(res.text, key))?.[1];
     assert.equal(decode(more('inquiries')), adminLinks.inquiries.home());
+    assert.equal(more('metric'), `${adminLinks.data.home()}?range=30d`, 'key figures open Data on the same 30 days');
     assert.equal(decode(more('entries')), adminLinks.projects.review());
     assert.equal(more('applications'), adminLinks.board.home());
     assert.equal(more('cost'), adminLinks.spending.home());
@@ -58,7 +59,7 @@ describe('cards per role', () => {
     const res = await page('admin').expect(200);
     assert.equal((res.text.match(/<h1\b/g) ?? []).length, 1);
     const sections = res.text.match(/<section class="card dash-card[^>]*aria-labelledby="dash-[a-z]+-title">\s*<h2 class="card__title" id="dash-[a-z]+-title">/g) ?? [];
-    assert.equal(sections.length, 7);
+    assert.equal(sections.length, 8);
     assert.doesNotMatch(res.text, /\sstyle="/);
   });
 });
@@ -92,6 +93,23 @@ describe('the list cards agree with the badges', () => {
     const res = await page('admin').expect(200);
     assert.match(cardHtml(res.text, 'help'), /“The app will not sync”/);
     for (const img of cardHtml(res.text, 'entries').match(/<img\b[^>]*>/g) ?? []) assert.match(img, /alt=""/);
+  });
+});
+
+describe('key figures (spec §9.2, IS 403)', () => {
+  test('the median first reply over the last 30 days, the share within the limit, and check-ins on schedule', async () => {
+    const { rangeWindow, replySpeed } = await import('../../src/services/insights.js');
+    const { overallOnSchedule } = await import('../../src/services/progress.js');
+    const data = await dashboard.dashboardMetric();
+    const win = await rangeWindow('30d');
+    assert.equal(data.from, win.from);
+    assert.deepEqual(data.reply, await replySpeed(win), 'the same figures as Data on its last 30 days');
+    assert.deepEqual(data.onSchedule, await overallOnSchedule());
+    const card = cardHtml((await page('viewer').expect(200)).text, 'metric');
+    if (data.reply.medianDays === null) assert.match(card, /No inquiry from the last 30 days has a reply yet/);
+    else assert.match(card, new RegExp(`data-key-figure="reply">${data.reply.medianDays} working days?</p>\\s*<p class="stat__note">median first reply to inquiries, last 30 days`));
+    if (data.onSchedule.pct === null) assert.match(card, /No check-ins due yet/);
+    else assert.match(card, new RegExp(`data-key-figure="on-schedule">${data.onSchedule.pct}%</p>\\s*<p class="stat__note">check-ins on schedule across active projects`));
   });
 });
 
