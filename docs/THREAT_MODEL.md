@@ -382,7 +382,9 @@ Controls:
   points and addresses), entries and help messages are deleted when the person signs
   out or another person signs in (`clearCachedData` in `public/field/sync.js`).
 - A field account sees and posts only to its assigned projects
-  (`tests/api/field-access.test.js`, §21.1 #3), the bootstrap answer is private and
+  (`tests/api/field-access.test.js`, §21.1 #3); an admin who opens the field app sees and
+  may post to every project (DECISIONS §98), so an admin's phone holds every project's
+  exact point and address; the bootstrap answer is private and
   revalidated on every request, and field-only sessions idle out after 30 days.
 
 Residual risk:

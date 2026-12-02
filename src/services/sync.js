@@ -14,9 +14,9 @@
 // (ten copies sent at once, §21.1 #1) inside the database (createReport says why the
 // posts insert names no conflict target).
 //
-// Data-level access (§4): field accounts, and admins testing the field app, see and
-// post only to projects they are assigned to; posts, revisions and photos must be
-// their own.
+// Data-level access (§4): field accounts see and post only to projects they are
+// assigned to; admins see and may post to every project (seesAllProjects). Posts,
+// revisions and photos must be their own.
 
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -30,6 +30,7 @@ import { assertUploadReserved, lockUploads } from './field-quota.js';
 import { ENTRY_TYPES, defaultMetricIds, metricCatalog, requiredMetricIds } from './checkins.js';
 import { progressFor } from './progress.js';
 import { mapTilesForClient } from './location.js';
+import { hasRole } from '../middleware/roles.js';
 // The preferences service (MASTER_PLAN §3.8) owns user_preferences, the field app's
 // language and text size included (defaults en/normal, last write wins on changedAt).
 import { FIELD_LANGUAGES, TEXT_SIZES, getPreferences, setFieldPreferences } from './preferences.js';
@@ -184,11 +185,32 @@ export const bootstrapQuerySchema = z.object({ since: z.iso.datetime({ offset: t
 // ---------------------------------------------------------------------------
 
 /**
- * 403 `not_assigned` unless the user is on the project's field team (§4). An unknown
- * project gets the same answer, so ids can't be probed.
+ * Admins see every project in the field app and may post to any of them (Julian,
+ * 2026-12-02: "an admin should see all the projects when they open the field app").
+ * Field staff see only the projects whose field team they are on (§4).
  */
+export function seesAllProjects(user) {
+  return hasRole(user, 'admin');
+}
+
+/**
+ * 403 `not_assigned` unless the user is on the project's field team (§4), or is an admin
+ * and the project exists. An unknown project gets the same answer, so ids can't be
+ * probed.
+ */
+/**
+ * Is the user on the project's field team? An admin may post to any project
+ * (seesAllProjects), but a project's check-ins are its team's work (DECISIONS §98): an
+ * admin who is not on the team neither ticks nor automatically covers one of them.
+ */
+export async function onFieldTeam(conn, user, projectId) {
+  return Boolean(await conn('project_assignments').where({ user_id: user.id, project_id: projectId }).first('project_id'));
+}
+
 export async function assertAssigned(conn, user, projectId) {
-  const row = await conn('project_assignments').where({ user_id: user.id, project_id: projectId }).first('project_id');
+  const row = seesAllProjects(user)
+    ? await conn('projects').where({ id: projectId }).first('id')
+    : await conn('project_assignments').where({ user_id: user.id, project_id: projectId }).first('project_id');
   if (!row) throw new HttpError(403, 'not_assigned', 'You are not on the team for this project.');
 }
 
@@ -604,6 +626,9 @@ export async function createReport(user, input) {
 
   assertFormFits(p);
   await assertAssigned(db, user, p.projectId);
+  // An admin posting to a project whose team they are not on links no check-in (§98).
+  const onTeam = await onFieldTeam(db, user, p.projectId);
+  if (!onTeam) p.checkinIds = [];
   const catalog = await metricCatalog();
   validateMetrics(p.metrics, catalog);
   // The new app's forms are checked against the project's indicators (brief §1.4), not
@@ -642,7 +667,7 @@ export async function createReport(user, input) {
       return reportRepeat(await trx('field_reports').where({ id: p.id }).first('submitted_by', 'status'), user, p.id);
     }
     await writeLinks(trx, p.id, p);
-    if (p.form === 'entry' && !p.checkinIds.length) await autoLinkCheckin(trx, p.id, p.projectId, p.visitDate);
+    if (p.form === 'entry' && !p.checkinIds.length && onTeam) await autoLinkCheckin(trx, p.id, p.projectId, p.visitDate);
     await linkConsentsToReport(trx, user, p.id, p.consentIds);
     return { status: 201, body: { id: p.id, status: 'pending_review' } };
   });
@@ -694,6 +719,9 @@ export async function createRevision(user, reportId, input) {
   }
   assertFormFits(p);
   await assertAssigned(db, user, report.project_id);
+  // As in createReport: no check-in links from someone not on the team (§98).
+  const onTeam = await onFieldTeam(db, user, report.project_id);
+  if (!onTeam) p.checkinIds = [];
   const catalog = await metricCatalog();
   validateMetrics(p.metrics, catalog);
   if (p.form) {
@@ -765,7 +793,7 @@ export async function createRevision(user, reportId, input) {
     // status alone says it is waiting again.
     await trx('field_reports').where({ id: reportId }).update({ ...contentColumns(p), version, status: 'pending_review' });
     await writeLinks(trx, reportId, p, { replace: true, keepCheckins });
-    if (p.form === 'entry' && !(await trx('field_report_checkins').where({ report_id: reportId }).first('checkin_id'))) {
+    if (p.form === 'entry' && onTeam && !(await trx('field_report_checkins').where({ report_id: reportId }).first('checkin_id'))) {
       await autoLinkCheckin(trx, reportId, report.project_id, p.visitDate);
     }
     await linkConsentsToReport(trx, user, reportId, p.consentIds);
@@ -937,8 +965,9 @@ function addDaysIso(iso, n) {
 }
 
 /**
- * Everything the phone caches (§10.6 `projects`, §11.2), for the user's assigned
- * projects only. Check-ins are those overdue, due, or upcoming within FIELD_FIXED's
+ * Everything the phone caches (§10.6 `projects`, §11.2), for the projects the user may
+ * see: their field team's, or every project for an admin (seesAllProjects; example ones
+ * only while example data is shown). Check-ins and To do are the team's only. Check-ins are those overdue, due, or upcoming within FIELD_FIXED's
  * window, overdue first, then by due date (§10.2). Read in one REPEATABLE READ snapshot
  * so progress, states, entries and statuses agree with each other.
  *
@@ -946,7 +975,7 @@ function addDaysIso(iso, n) {
  * OVERNIGHT): every old key keeps its name and meaning (myReports, entryTypeDefaults,
  * checkins[].metricIds, settings.photoMaxPx …), and the redesign adds user email, phone,
  * initials and prefs; settings.mapTiles; per metric `retired`; per project the exact
- * point and address (assigned projects only, staff-only data), indicators with their
+ * point and address (every listed project; staff-only data), indicators with their
  * required flags, the photo strip and `olderEntries`; per check-in schedule and every;
  * `entries` (the worker's own, any status, plus the approved entries of their projects,
  * with others' carrying no GPS, aboutName or reviewComment), `olderOwnEntries` and
@@ -977,14 +1006,17 @@ export async function getBootstrap(user, query = {}) {
       // Names: a business shows its profile's name (§10.2 "project or business name"),
       // the working copy rather than the published one, since staff see current text.
       // Cover: the project's chosen cover image, else its newest usable photo.
+      // Field staff get the projects whose field team they are on; an admin gets every
+      // project (seesAllProjects), example ones only while example data is shown, plus any
+      // example project they were put on. Check-ins (To do, Due and Late) stay
+      // team-only below, so an admin's To do lists only the projects they work on.
       const projects = await trx.raw(
         `select p.id, coalesce(bpv.name, p.name) as name, (bp.id is not null) as is_business,
                 p.area_label, p.public_lat, p.public_lon, p.is_example,
                 p.exact_lat, p.exact_lon, p.address,
                 fa.key as focus_key, fa.name as focus_name, pl.key as pillar_key, pl.name as pillar_name,
                 coalesce(cover.id, lp.media_id) as cover_media_id, cover.id as chosen_cover_id
-           from project_assignments pa
-           join projects p on p.id = pa.project_id
+           from projects p
            join focus_areas fa on fa.id = p.focus_area_id
            join pillars pl on pl.id = fa.pillar_id
            left join business_profiles bp on bp.project_id = p.id
@@ -992,10 +1024,17 @@ export async function getBootstrap(user, query = {}) {
            left join project_versions pv on pv.id = coalesce(p.draft_version_id, p.published_version_id)
            left join media cover on cover.id = pv.cover_media_id and cover.deleted_at is null
            left join v_project_latest_photo lp on lp.project_id = p.id
-          where pa.user_id = ?
+          where exists (select 1 from project_assignments pa where pa.project_id = p.id and pa.user_id = ?)
+             or (? and (? or not p.is_example))
           order by lower(coalesce(bpv.name, p.name)), p.id`,
-        [user.id],
+        [user.id, seesAllProjects(user), showExamples],
       );
+      // Every list below is limited to these projects (an array literal, so an empty
+      // list still binds as one value).
+      const projectIdsLiteral = `{${projects.rows.map((p) => Number(p.id)).join(',')}}`;
+      // Check-ins stay limited to the projects the person is on the field team of, also
+      // for an admin who sees every project: To do and the Due and Late tags are their
+      // own work, not every project's.
       // Every open check-in (the generator writes at most 60 days ahead, §12): the
       // window's ones are sent, and the earliest per project is its "Next". Only on
       // active projects: pausing or completing one keeps its past check-ins for the
@@ -1021,9 +1060,9 @@ export async function getBootstrap(user, query = {}) {
         `select pi.project_id, pi.metric_definition_id, pi.required
            from project_indicators pi
            join metric_definitions md on md.id = pi.metric_definition_id and md.retired_at is null
-          where pi.project_id in (select project_id from project_assignments where user_id = ?)
+          where pi.project_id = any(cast(? as bigint[]))
           order by pi.project_id, pi.sort_order, pi.metric_definition_id`,
-        [user.id],
+        [projectIdsLiteral],
       );
       // The photo strip (brief §1.3): the newest field photos of the project's approved
       // entries, whatever their review (field staff may open these, routes/media.js).
@@ -1035,18 +1074,18 @@ export async function getBootstrap(user, query = {}) {
              from media m
              join field_reports r on r.id = m.report_id
             where m.kind = 'field_photo' and m.deleted_at is null and r.status = 'approved'
-              and r.project_id in (select project_id from project_assignments where user_id = ?)
+              and r.project_id = any(cast(? as bigint[]))
               and (? or not (m.is_example or r.is_example))
          ) x
          where n <= ?
          order by project_id, n`,
-        [user.id, showExamples, GALLERY_PER_PROJECT],
+        [projectIdsLiteral, showExamples, GALLERY_PER_PROJECT],
       );
       // Entries (brief §1.3, §1.5): the worker's own waiting and sent-back ones, all of
       // them; their other own entries and each project's approved ones, newest first,
       // one more than the cap so the phone can say older ones were left out.
       const entryRows = await trx.raw(
-        `with assigned as (select project_id from project_assignments where user_id = :user),
+        `with assigned as (select unnest(cast(:projectIds as bigint[])) as project_id),
          mine_open as (
            select id from field_reports
             where submitted_by = :user and status in ('pending_review', 'needs_changes')),
@@ -1074,7 +1113,7 @@ export async function getBootstrap(user, query = {}) {
            join users u on u.id = r.submitted_by
           where r.id in (select id from mine_open union select id from mine_done union select id from approved)
           order by r.visit_date desc, r.received_at desc, r.id`,
-        { user: user.id, capPlus: ENTRIES_CAP + 1, showExamples },
+        { user: user.id, capPlus: ENTRIES_CAP + 1, showExamples, projectIds: projectIdsLiteral },
       );
       const entryIds = entryRows.rows.map((r) => r.id);
       const values = entryIds.length

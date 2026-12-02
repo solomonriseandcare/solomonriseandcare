@@ -270,6 +270,22 @@ describe('the due check-in is linked automatically', () => {
     const links = (await db('field_report_checkins').whereIn('report_id', posts.map((b) => b.id)).pluck('checkin_id')).sort((a, b) => a - b);
     assert.deepEqual(links, [...p.checkins].sort((a, b) => a - b));
   });
+
+  test('an admin not on the field team covers none of its check-ins (DECISIONS §98)', async () => {
+    const p = await makeProject({ members: [worker], due: [-3] });
+    const admin = await signedInCookie(['admin']);
+    const entry = post(p.id, { note: 'Admin visit' });
+    await field(admin.cookie).post('/api/field/reports', entry).expect(201);
+    assert.deepEqual(await linksOf(entry.id), [], 'no automatic link');
+    // A ticked check-in of that team is dropped too, the post still arrives.
+    const ticked = post(p.id, { note: 'Admin ticks', checkinIds: [p.checkins[0]] });
+    await field(admin.cookie).post('/api/field/reports', ticked).expect(201);
+    assert.deepEqual(await linksOf(ticked.id), []);
+    // The team still owes it: the worker's next entry takes it.
+    const mine = post(p.id, { note: 'Worker visit' });
+    await field(worker.cookie).post('/api/field/reports', mine).expect(201);
+    assert.deepEqual(await linksOf(mine.id), [p.checkins[0]]);
+  });
 });
 
 describe('Fix (a revision from the new app)', () => {

@@ -394,6 +394,9 @@ Admins only. **Team inbox**: the address that team alerts go to (new inquiries, 
 
 ## How field staff use the field app
 
+Admins can open the field app too (**Open the field app** at the bottom of the admin menu). An admin sees **every project** there, not only the ones whose field team they are on, and can add entries, photos and stories to any of them. An admin's **To do** lists the updates due on the projects whose field team they are on, plus any of their own entries sent back to fix. An admin's entry on another team's project never counts as that team's update.
+
+
 Share these steps with field staff. The field app works on an Android phone with Chrome, even with no signal. It is in English and in Pijin (the Pijin words are a first draft for SRCA's team to check).
 
 - **Sign in.** On the phone, open the website address followed by **/field/** and sign in with the email and password from the invite (no sign-in code app needed). When the phone offers it, choose **Install the app** in Settings so it opens like any other app.

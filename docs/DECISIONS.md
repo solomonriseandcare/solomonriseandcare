@@ -6021,3 +6021,33 @@ session's `infra/` and `docs/RUNBOOK.md` and are not part of this section.
 - No offline time limit for a phone that never reconnects; §9.2's separate "Check-ins
   overdue" card; `docs/CONVENTIONS.md`'s "List" bullet still describes the removed CRM
   API.
+
+## 98. Admins see every project in the field app (Julian, 2026-12-02)
+
+Julian, 2026-12-02: "an admin should see all the projects when they open the field app".
+Field staff still see only the projects whose field team they are on (§4, §21.1 #3).
+
+- **Who:** accounts with the Admin role (`seesAllProjects` in `src/services/sync.js`).
+  Website editors and View only accounts still cannot use the field app at all.
+- **What they see:** every project; example projects only while example data is shown
+  (plus any example project they were put on), unlike the admin's All projects list, which
+  marks examples instead of hiding them.
+  Each project comes with its photos, satellite map, exact address, indicators and approved
+  entries, as for a worker on its team.
+- **What they can do:** post an Entry, Photos or a Story to any project; the server checks
+  the project exists (an unknown id is still a 403 `not_assigned`, so ids can't be probed).
+- **What stays their own (Claude's default, to be confirmed):** To do, the Due and Late tags
+  and check-in links come only from the projects the admin is on the field team of, so an
+  admin's To do isn't every project's work (their own sent-back entries still appear there,
+  on any project). An admin's Entry on another team's project neither ticks nor
+  automatically covers that team's check-ins (`onFieldTeam` in `src/services/sync.js`); the
+  team still owes the update. Add the admin to a
+  project's Field team (project page → Field team) to give them its To do.
+- **Privacy:** an admin's phone now caches every project's exact spot and address (they see
+  them in the admin anyway). It is wiped on sign-out and when the server ends the session,
+  as for field staff (§97). THREAT_MODEL notes it.
+- **Tests:** `tests/api/field-access.test.js` (an admin sees every project, gets no other
+  team's check-ins, can post to any project, is refused an unknown one; an admin on a team
+  gets its check-ins) and `tests/api/field-forms.test.js` (an admin not on the team covers
+  none of its check-ins; the worker's next entry still takes it). Reviewed by two independent
+  checkers, who found and confirmed the check-in link problem fixed here.

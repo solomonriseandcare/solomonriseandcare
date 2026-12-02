@@ -55,6 +55,8 @@ chosen while Julian was asleep. Admin help: `docs/ADMIN_GUIDE.md`; old addresses
 
 ## 2. Defaults to confirm (all in DECISIONS §65, §93–§97)
 
+New this morning (DECISIONS §98, Julian's request): **admins see every project in the field app** and can post to any of them; their To do and check-in links stay limited to the projects whose field team they are on (default to confirm).
+
 Pijin code `pis`; up to 60 photos per entry; phones hold every waiting/sent-back entry plus the
 newest 50 others and the exact point and address of each assigned project (shelters included); a
 new Entry links itself to the earliest due check-in; To do looks 14 days ahead; one check-in line
