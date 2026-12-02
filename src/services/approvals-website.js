@@ -323,73 +323,6 @@ export async function siteCheck() {
 }
 
 // ---------------------------------------------------------------------------------
-// Retired content (DECISIONS §59)
-
-/**
- * Website text no page uses any more: rows of content_blocks whose key the registry no
- * longer declares (a page or section the team removed, DECISIONS §43, §45). syncRegistry
- * keeps them, with every version, so their history survives; they are never published
- * anywhere. Read-only here: each with its last live and draft text and its versions.
- * @returns {Promise<Array<{page: string, sections: Array<{section: string, blocks: object[]}>}>>}
- */
-export async function retiredContent() {
-  const rows = await db('content_blocks as b')
-    .leftJoin('content_versions as lv', 'lv.id', 'b.published_version_id')
-    .leftJoin('content_versions as dv', 'dv.id', 'b.draft_version_id')
-    .orderBy(['b.page', 'b.section', 'b.key'])
-    .select(
-      'b.id',
-      'b.key',
-      'b.page',
-      'b.section',
-      'b.label',
-      'b.block_type',
-      'b.updated_at',
-      'lv.version_no as live_no',
-      'lv.text_value as live_text',
-      'lv.href as live_href',
-      'lv.alt_text as live_alt',
-      'dv.version_no as draft_no',
-      db.raw('(b.draft_version_id is not null and b.draft_version_id is distinct from b.published_version_id) as has_draft'),
-    );
-  const retired = rows.filter((r) => !isDeclared(r.key));
-  const versions = new Map();
-  for (const r of retired) versions.set(r.id, await listVersions('content_block', r.id, { limit: 50 }));
-  const pages = new Map();
-  for (const r of retired) {
-    if (!pages.has(r.page)) pages.set(r.page, new Map());
-    const sections = pages.get(r.page);
-    if (!sections.has(r.section)) sections.set(r.section, []);
-    sections.get(r.section).push({
-      id: r.id,
-      key: r.key,
-      label: r.label,
-      type: r.block_type,
-      updatedAt: r.updated_at,
-      liveNo: r.live_no ?? null,
-      draftNo: r.has_draft ? r.draft_no : null,
-      liveText: r.block_type === 'link' ? [r.live_text, r.live_href].filter(Boolean).join(' → ') : r.block_type === 'image' ? (r.live_alt ?? '') : (r.live_text ?? ''),
-      versions: versions.get(r.id).map((v) => ({ no: v.versionNo, savedAt: v.createdAt, by: v.createdByName ?? null, isLive: v.isLive, isDraft: v.isDraft, note: v.changeNote ?? null })),
-    });
-  }
-  // Lists no page declares any more, with how many items each still holds.
-  const lists = (await db('content_lists as l').select('l.id', 'l.key', 'l.page', 'l.label', db.raw('(select count(*)::int from content_list_items i where i.list_id = l.id) as items'))).filter(
-    (l) => !LISTS_BY_KEY.has(l.key),
-  );
-  return {
-    pages: [...pages.entries()].map(([page, sections]) => ({ page, sections: [...sections.entries()].map(([section, blocks]) => ({ section, blocks })) })),
-    lists,
-    count: retired.length,
-  };
-}
-
-/** How many retired texts there are, for the Website screen's summary. */
-export async function retiredCount() {
-  const keys = await db('content_blocks').pluck('key');
-  return keys.filter((k) => !isDeclared(k)).length;
-}
-
-// ---------------------------------------------------------------------------------
 // Reading blocks
 
 const LIST_ITEM_KEY = /^(.+)\.(\d+)\.([a-z][a-z0-9_]*)$/;
@@ -1109,7 +1042,7 @@ function describeTargets(targets, known) {
  */
 export async function publishSummary(target, { user, requestedOnly = false } = {}) {
   const [targets, known] = await Promise.all([collectTargets(db, target, { requestedOnly }), knownPaths()]);
-  return { ...describeTargets(targets, known), sendForApproval: requestedOnly ? false : await mustSendForApproval(user) };
+  return { ...describeTargets(targets, known), sendForApproval: false };
 }
 
 export const targetSchema = z
@@ -1168,10 +1101,10 @@ async function applyPublish(trx, targets, { req, user }) {
 }
 
 /**
- * Publish changes (§8.5): a whole page's drafts, or chosen items. For an editor while
- * "Require approval before publishing" is on, the same changes are sent for approval
- * instead (§4 note 1). Nothing is published if any change fails a guardrail (§8.7):
- * 422 cannot_publish with every problem in details.
+ * Publish changes (§8.5; brief §2.4): a view's drafts (its pages, the keys its page
+ * shows, its lists' staged changes), a page's, or chosen items; anyone with
+ * website.publish publishes (no approval queue). Nothing is published if any change
+ * fails a guardrail (§8.7): 422 cannot_publish with every problem in details.
  * @param {{page?: string, keys?: string[]}} target
  * @param {{req?: object, user: object, trx?: import('knex').Knex.Transaction}} opts
  *   trx: the caller's transaction, so saving drafts and publishing them commit together
@@ -1184,7 +1117,6 @@ export async function publishChanges(target, { req, user, trx: outer } = {}) {
   const t = targetSchema.parse(target ?? {});
   // On the caller's transaction when there is one: a second pooled connection could
   // wait for ever while that transaction holds the last one (DB_POOL_MAX=1).
-  const sendInstead = await mustSendForApproval(user, { trx: outer });
   const known = await knownPaths(outer ?? db);
   const run = async (trx) => {
     const first = await collectTargets(trx, t);
@@ -1199,20 +1131,6 @@ export async function publishChanges(target, { req, user, trx: outer } = {}) {
         warnings: summary.warnings,
       });
     }
-    if (sendInstead) {
-      for (const row of targets.rows) {
-        // An earlier request keeps its time, so the inbox still shows how long it waited.
-        await trx('content_blocks')
-          .where({ id: row.id })
-          .update({ approval_requested_by: user.id, approval_requested_at: trx.raw('coalesce(approval_requested_at, now())'), approval_note: null });
-        await audit(
-          auditRequest(req, user),
-          { action: 'content.request_approval', entityType: 'content_block', entityId: row.id, after: { key: row.key, draftVersionId: row.dv_id ?? row.lv_id } },
-          trx,
-        );
-      }
-      return { published: 0, sentForApproval: summary.count, ...summary };
-    }
     await applyPublish(trx, targets, { req, user });
     return { published: summary.count, sentForApproval: 0, ...summary };
   };
@@ -1225,92 +1143,6 @@ export async function publishChanges(target, { req, user, trx: outer } = {}) {
   const result = await db.transaction(run);
   if (result.published) clearCache();
   return result;
-}
-
-/**
- * An admin approves changes an editor sent (§8.5): they are published exactly like a
- * publish, guardrails included. Only blocks that are waiting are touched.
- * @param {{page?: string, keys?: string[]}} target
- * @param {{req?: object, user: object}} opts
- */
-export async function approveChanges(target, { req, user } = {}) {
-  user ??= req?.user;
-  if (!can(user, 'website.approve')) throw new HttpError(403, 'forbidden', 'Only an admin can approve website changes.');
-  const t = targetSchema.parse(target ?? {});
-  const known = await knownPaths();
-  const result = await db.transaction(async (trx) => {
-    const first = await collectTargets(trx, t, { requestedOnly: true });
-    await lockRows(trx, first.rows.map((r) => r.id));
-    const targets = await collectTargets(trx, t, { requestedOnly: true });
-    if (!targets.rows.length) throw new HttpError(409, 'not_waiting', 'These changes are not waiting for approval any more.');
-    const summary = describeTargets(targets, known);
-    if (summary.problems.length) {
-      throw new HttpError(422, 'cannot_publish', 'Some changes can’t be published yet. Send them back with a note, or fix them first.', {
-        problems: summary.problems,
-        warnings: summary.warnings,
-      });
-    }
-    await applyPublish(trx, targets, { req, user });
-    for (const row of targets.rows) {
-      await audit(auditRequest(req, user), { action: 'content.approve', entityType: 'content_block', entityId: row.id, after: { key: row.key } }, trx);
-    }
-    return { published: summary.count, ...summary };
-  });
-  clearCache();
-  return result;
-}
-
-export const sendBackNoteSchema = z
-  .string({ error: 'Write a note so the editor knows what to change.' })
-  .trim()
-  .min(1, 'Write a note so the editor knows what to change.')
-  .max(1000, 'Use at most 1000 characters.');
-
-/**
- * "Send back with a note" (§8.5): the changes stay as drafts, the request is closed,
- * and the editor sees the note next to each one.
- * @param {{page?: string, keys?: string[]}} target
- * @param {string} note
- * @param {{req?: object, user: object}} opts
- */
-export async function sendBackChanges(target, note, { req, user } = {}) {
-  user ??= req?.user;
-  if (!can(user, 'website.approve')) throw new HttpError(403, 'forbidden', 'Only an admin can send website changes back.');
-  const t = targetSchema.parse(target ?? {});
-  const text = sendBackNoteSchema.parse(note);
-  return db.transaction(async (trx) => {
-    const targets = await collectTargets(trx, t, { requestedOnly: true });
-    if (!targets.rows.length) throw new HttpError(409, 'not_waiting', 'These changes are not waiting for approval any more.');
-    for (const row of targets.rows) {
-      await trx('content_blocks').where({ id: row.id }).update({ approval_requested_by: null, approval_requested_at: null, approval_note: text });
-      await audit(auditRequest(req, user), { action: 'content.send_back', entityType: 'content_block', entityId: row.id, reason: text, after: { key: row.key } }, trx);
-    }
-    return { sentBack: targets.rows.length };
-  });
-}
-
-/**
- * Changes waiting for an admin, grouped by page, each with its live and draft value
- * for the side-by-side review (§8.5).
- * @param {{page?: string}} [opts]
- */
-export async function waitingChanges({ page } = {}) {
-  const rows = await selectBlocks(db)
-    .whereNotNull('b.approval_requested_at')
-    .modify((qb) => (page ? qb.where('b.page', page) : qb))
-    .orderBy('b.approval_requested_at');
-  const removed = await removedItemIds(db);
-  const own = rows.filter((r) => isDeclared(r.key) && !inRemovedItem(r.key, removed));
-  const media = await mediaInfo(db, own);
-  const groups = new Map();
-  for (const r of own) {
-    const b = toBlock(r, media, null);
-    if (!groups.has(b.page)) groups.set(b.page, { page: b.page, since: r.approval_requested_at, by: new Set(), blocks: [] });
-    const g = groups.get(b.page);
-    if (b.approval?.requestedBy) g.by.add(b.approval.requestedBy);
-    g.blocks.push({ ...b, liveText: excerpt(b.type, b.live), draftText: excerpt(b.type, b.current) });
-  }
-  return [...groups.values()].map((g) => ({ ...g, by: [...g.by] }));
 }
 
 // ---------------------------------------------------------------------------------
@@ -1667,45 +1499,3 @@ export async function describeSource(type, id) {
   }
   return { type, id: String(id), area: found?.area ?? null, name: found?.name ?? null, href: found?.href ?? null, from: found?.from ?? 'projects' };
 }
-
-// ---------------------------------------------------------------------------------
-// Approvals → Website changes (§9.3). Each page with changes waiting is one row, since
-// an editor sends a page's changes together ("3 changes on Home") and the review shows
-// that page's live and draft side by side.
-
-const websitePagesSource = {
-  key: 'website_pages',
-  label: 'Website changes: page text and images',
-  capability: 'website.approve',
-  order: 20,
-  typeLabel: 'Website page',
-  nextAction: 'Review changes',
-  listHref: '/admin/website/review',
-  listText: 'Open Website → Changes to approve',
-  emptyText: 'None waiting. Editors send page changes here only while “Require approval before publishing” is on.',
-  async count() {
-    const { n } = await db('content_blocks').whereNotNull('approval_requested_at').count({ n: '*' }).first();
-    return Number(n);
-  },
-  async list({ limit }) {
-    const groups = await waitingChanges();
-    return groups.slice(0, limit).map((g) => ({
-      id: `page:${g.page}`,
-      title: `${g.blocks.length} ${g.blocks.length === 1 ? 'change' : 'changes'} on ${g.page}`,
-      detail: g.blocks
-        .slice(0, 3)
-        .map((b) => b.label)
-        .join(' · '),
-      by: g.by.join(', ') || null,
-      waitingSince: g.since,
-      href: `/admin/website/review?page=${encodeURIComponent(g.page)}`,
-      state: 'sent_for_approval',
-      badges: [],
-    }));
-  },
-};
-
-// No longer registered with Needs review (brief §2.4: no approval queue); kept for the
-// re-export in approvals/website-pages.js until the integration pass removes both.
-
-export default websitePagesSource;
