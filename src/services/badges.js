@@ -2,9 +2,10 @@
 //
 // Each area that needs action shows how many things wait there: Inquiries (inquiries
 // nobody has answered), Projects (field entries to review + field stories waiting for
-// consent), University board (submitted applications, and for admins progress reports
-// to review), Team (unanswered field app help). A badge shows only to people who can
-// act on it (D3), so viewers see none.
+// consent), University board (new, i.e. submitted, applications only: brief §2.1 and
+// the orchestrator's amendment I2; progress reports waiting stay on the board's own
+// "waiting" line), Team (unanswered field app help). A badge shows only to people who
+// can act on it (D3), so viewers see none.
 //
 // One statement per page: one scalar subquery per badge the person sees, computed at
 // most once per request and only when an admin page is drawn (prepareAdminLayout). No
@@ -43,11 +44,7 @@ export const BADGE_SOURCES = {
   },
   applications: {
     capability: 'board.score',
-    sql: (user) =>
-      `(select count(*)::int from applications a where a.status = 'submitted' and (srca_show_example_data() or not a.is_example))` +
-      (can(user, 'board.manage')
-        ? ` + (select count(*)::int from progress_reports pr join milestones m on m.id = pr.milestone_id join applications a on a.id = m.application_id where pr.status = 'submitted' and m.status not in ('cancelled', 'funds_released') and (srca_show_example_data() or not a.is_example))`
-        : ''),
+    sql: () => `(select count(*)::int from applications a where a.status = 'submitted' and (srca_show_example_data() or not a.is_example))`,
   },
   help: {
     capability: 'team.manage',

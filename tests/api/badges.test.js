@@ -29,7 +29,7 @@ const showExamples = async (on) => {
   clearSettingsCache();
 };
 /** The counts each area's own list uses, written independently of badges.js. */
-async function listCounts({ admin }) {
+async function listCounts() {
   const ex = (alias) => `(srca_show_example_data() or not ${alias}.is_example)`;
   const n = async (q) => Number((await q.count({ n: '*' }).first()).n);
   const out = {
@@ -41,16 +41,6 @@ async function listCounts({ admin }) {
     applications: await n(db('applications as a').where({ 'a.status': 'submitted' }).whereRaw(ex('a'))),
     help: await n(db('field_help_messages as h').where({ 'h.status': 'new' }).whereRaw(ex('h'))),
   };
-  if (admin) {
-    out.applications += await n(
-      db('progress_reports as pr')
-        .join('milestones as m', 'm.id', 'pr.milestone_id')
-        .join('applications as a', 'a.id', 'm.application_id')
-        .where('pr.status', 'submitted')
-        .whereNotIn('m.status', ['cancelled', 'funds_released'])
-        .whereRaw(ex('a')),
-    );
-  }
   return out;
 }
 
@@ -125,8 +115,8 @@ describe('who sees which badge (only people who can act on it)', () => {
     await anEntry();
     await anEntry({ type: 'story' });
     await aHelpMessage();
-    assert.deepEqual(await badgeCounts(people.admin.user), await listCounts({ admin: true }));
-    const editor = await listCounts({ admin: false });
+    assert.deepEqual(await badgeCounts(people.admin.user), await listCounts());
+    const editor = await listCounts();
     assert.deepEqual(await badgeCounts(people.editor.user), { ...editor, help: null });
   });
 });
@@ -137,7 +127,7 @@ describe('what counts', () => {
 
   test('with example data hidden, only real rows count; spam, answered, sent-back and decided rows never do', async () => {
     const start = await badgeCounts(people.admin.user);
-    assert.deepEqual(start, await listCounts({ admin: true }), 'the same rule as the lists with examples hidden');
+    assert.deepEqual(start, await listCounts(), 'the same rule as the lists with examples hidden');
 
     await anInquiry();
     await anInquiry({ spam: true });

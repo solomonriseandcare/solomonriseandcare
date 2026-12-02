@@ -25,7 +25,7 @@ cannot open the admin; they see "This account is for the field app".
 | 2 | Inquiries | `/admin/inquiries` | ✓ | ✓ | ✓ | new inquiries (A, E) | Messages, Contacts, Automatic emails |
 | 3 | Projects | `/admin/projects` | ✓ | ✓ | ✓ | entries to review + stories waiting for consent (A, E) | All projects, To review, Stories, Tags & indicators |
 | 4 | Website | `/admin/website` | ✓ | ✓ | ✓ | – | – (a page list) |
-| 5 | University board | `/admin/board` | ✓ | ✓ | – | new applications; admins also progress reports (A, E) | Applications, Open problems |
+| 5 | University board | `/admin/board` | ✓ | ✓ | – | new (submitted) applications (A, E) | Applications, Open problems |
 | 6 | Team | `/admin/team` | ✓ | – | – | unanswered field app help (A) | People, Field app help |
 | – | (divider) | | | | | | |
 | 7 | Activity history | `/admin/activity` | ✓ | (website changes, once rebuilt) | – | – | – (filter chips) |

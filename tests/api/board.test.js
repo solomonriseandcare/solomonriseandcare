@@ -578,7 +578,7 @@ describe('milestones (§9.10) and the daily job (§12)', () => {
 // ---------------------------------------------------------------------------------
 
 describe('the board’s waiting count, the sidebar badge and the Dashboard card (§9.2; brief §2.1, §2.2)', () => {
-  test('an editor’s waiting list empties as they review; the badge counts new (submitted) applications; progress reports badge admins only', async () => {
+  test('an editor’s waiting list empties as they review; the badge counts new (submitted) applications only, never progress reports', async () => {
     await db('applications').whereIn('status', ['submitted', 'under_review']).update({ status: 'withdrawn' });
     const p = await problemWithRubric();
     const app = await application(p.id);
@@ -600,11 +600,12 @@ describe('the board’s waiting count, the sidebar badge and the Dashboard card 
     assert.equal((await badgeCounts(admin.user)).applications, expected, 'the badge counts submitted applications');
     assert.equal((await dashboardApplications(admin.user)).count, expected, 'the Dashboard card agrees');
 
-    // A progress report waiting: on the admin's badge only.
+    // A progress report waiting: on the board's own waiting line, not on the badge
+    // (brief §2.1 "new applications"; amendment I2).
     await board.decideApplication(app.id, { decision: 'approve' }, { user: admin.user });
     const { milestoneId } = await board.addMilestone(app.id, { title: 'Report me', dueOn: '2030-01-01', amountUsd: '5' }, { user: admin.user });
     await sendReport(milestoneId);
-    assert.equal((await badgeCounts(admin.user)).applications, 1);
+    assert.equal((await badgeCounts(admin.user)).applications, 0);
     assert.equal((await badgeCounts(editor.user)).applications, 0);
     assert.match((await page(admin, '/admin/board')).text, /progress reports? (is|are) waiting for your review/);
   });
