@@ -35,7 +35,7 @@ CloudShell (in the console, signed in with an administrator role), after
 | `GET /api/health/deep` | Signed-in admins only. The database answers, and the client address and protocol the app sees (the proxy setting is right when `client.ip` is your own public address and `client.protocol` is `https`). | Open it in the browser while signed in as an admin. Checked on the preview 2026-12-01: `client.ip` was the admin's own public address and `client.protocol` was `https`, so `TRUST_PROXY_HOPS` = 2 (load balancer, then nginx) is right. |
 | Beanstalk environment health | `Green` / `Ok` when every instance passes. | `infra/README.md` step (g), first block. |
 | Instances | Health, Availability Zone and causes per instance. | Step (g), second block, item 5. |
-| Whole site, read-only | 11 GETs: health, the main public pages, sign-in, the public APIs, the field app, and the admin redirect. | `BASE_URL=https://solomonriseandcare.org node ~/srca/scripts/smoke.mjs` → `All 11 checks passed.` |
+| Whole site, read-only | 11 GETs: health, the main public pages, sign-in, the public APIs, the field app, and the admin redirect. | `BASE_URL="$SITE_URL" node ~/srca/scripts/smoke.mjs` → `All 11 checks passed.` (`SITE_URL` is the environment's `PUBLIC_BASE_URL`, read by `~/srca-vars.sh`: the preview address until launch) |
 | Security groups and network drift | The load balancer and instances carry only `alb-sg` and `app-sg`; the network stack is `IN_SYNC`. | Step (g), block 3. |
 | Email | SES account status, the domain identity, and the sandbox. | Step (g2), block 1. |
 
@@ -46,11 +46,12 @@ Run the smoke test after every deploy (step (k) does) and after any change in AW
 After every deploy, every environment update and every DNS change, on the address the
 public uses (the preview address until launch):
 
-1. **Smoke test.** `BASE_URL=https://solomonriseandcare.org node scripts/smoke.mjs`
-   (from CloudShell: `node ~/srca/scripts/smoke.mjs`) must print
-   `All 11 checks passed.` The deploy block in step (k) runs it against
-   `https://solomonriseandcare.org`, which before launch is the placeholder, so before
-   launch run it again with `BASE_URL=https://preview-rl9vjv.solomonriseandcare.org`.
+1. **Smoke test.** In CloudShell, `source ~/srca-vars.sh && BASE_URL="$SITE_URL" node
+   ~/srca/scripts/smoke.mjs` must print `All 11 checks passed.` `SITE_URL` is the
+   environment's `PUBLIC_BASE_URL`: the preview address until launch, the real domain
+   after it. The deploy block in step (k) runs the same test on the same address, after
+   checking that the environment is `Ready`, `Green` and on the new version label.
+   Before launch never test `https://solomonriseandcare.org`: it is the placeholder.
 2. **Deep health check.** Sign in as an admin and open `/api/health/deep` on the same
    address. The answer looks like
    `{"ok":true,"time":"…","db":{"ok":true,"ms":4},"client":{"ip":"203.0.113.7","protocol":"https"}}`.
@@ -87,15 +88,18 @@ deployment steps.
 |---|---|
 | The site is down right after a deploy | Roll back (below), then read both logs. |
 | Environment not green; `Missing required secrets` or `Invalid configuration` in `web.stdout.log` | The symptom table in `infra/README.md` step (g). |
-| A warning `CMS blocks in the database that no page declares any more` (count about 132) at every start | Expected since the 2026-12-01 release: website blocks of the pages it removed, kept for their version history. Nothing to do (`infra/DB_INIT.md`, "Applying a migration", step 7). |
+| A warning `CMS blocks in the database that no page declares any more` (count about 172 since the admin and field app redesign; about 131 before it) at every start | Expected: website blocks of the pages and screens earlier releases removed or replaced, kept for their version history. Nothing to do (`infra/DB_INIT.md`, "Applying a migration", step 7). |
+| The deploy block in step (k) stops with `NOT Ready, Green and on …` | The new version did not take over. Read the events it printed and both logs: usually the new instance could not start (`Invalid configuration`, or `The database is missing …` when a migration was not applied) and the old version is still serving. Fix the cause and deploy again; roll back (below) only if the environment is left red or on a mix of versions. |
+| A `db-init --migrate` run waits and prints nothing | A session holds a lock it needs. Do not rely on Ctrl-C (the wait goes on in the database): find and cancel it from a second shell (`infra/DB_INIT.md`, "Before each file, and if one hangs"). Running the file again afterwards is safe. |
 | Pages return 500 but `/api/health` is fine | The database: `/api/health/deep`, then the step (g) table ("Green, but pages return 500"). |
 | Staff or applicants say an email never arrived | `aws logs tail … web.stdout.log --since 1d --filter-pattern '"SES send failed"'`; each attempt is also in the database's `email_log`. Then the SES account status (step (g2), block 1, below) and the recipient's spam folder. |
 | Everyone signed out at once | Expected after `SESSION_SECRET` changes (rotating secrets, below). |
 | The Play app shows an address bar | `twa/README.md`, "If the address bar still shows". |
 | Security group errors when creating or changing the environment | The security group rows of the step (g) table, and "Repairing `app-sg`". |
-| The new version will not start and the log names missing columns | A migration was not applied before the deploy (`missingColumns()` in `server.js`): roll back, apply the file (`infra/README.md` step (k)0), deploy again. |
+| The new version will not start and the log names missing columns | A migration was not applied before the deploy (`missingColumns()` in `server.js`). The old version usually keeps serving (the deploy block says `NOT Ready, Green and on …`); if not, roll back. Apply the file (`infra/README.md` step (k)0) and deploy again. |
 | Spending & traffic says "Not connected yet" | Expected until the instance role may call `ce:GetCostAndUsage` and Cost Explorer is on in the account (`infra/README.md` (d2)). Then an admin chooses **Check now**. Nothing else depends on it. |
-| The field app and the admin show only the simple island map, no satellite | `MAP_TILES_URL` is not set (an environment secret, `infra/README.md` (k), the redesign release), or Esri refuses the key (its allowed referrers must include the site's address; check the ArcGIS account's usage page). Field phones pick up a newly set map with the next field app version. |
+| The field app and the admin show only the simple island map, no satellite | `MAP_TILES_URL` is not set (an environment secret, `infra/README.md` (k), the redesign release, item 3), or Esri refuses the key (its allowed referrers must include the site's address; check the ArcGIS account's usage page). Field phones pick up a map set after their version's deploy only with the next field app version (`APP_VERSION`). |
+| Every instance stops at boot with `Invalid configuration: MAP_TILES_URL: …` | The tile URL in `srca/prod/app` is a template `src/config.js` refuses (for example Esri's `{level}/{row}/{col}` form). Remove the option (`aws elasticbeanstalk update-environment --environment-name srca-prod --options-to-remove Namespace=aws:elasticbeanstalk:application:environmentsecrets,OptionName=MAP_TILES_URL`), then set a checked URL with the block in `infra/README.md` (k), the redesign release, item 3. |
 
 ## Deploy and roll back
 
@@ -104,17 +108,50 @@ Step (k) of `infra/README.md`:
 0. If the release adds a file to `db/migrations/`, apply it first with the db-init
    bundle of the same commit (`infra/DB_INIT.md`, "Applying a migration").
 1. On a developer machine, on the commit being released: `npm run zip`.
-2. In CloudShell, **Actions → Upload file** → `dist/srca-web.zip`, unpack it, and paste
-   block f.1 to register a new application version.
-3. Paste the deploy block. It waits for the environment and runs the smoke test.
+2. In CloudShell, **Actions → Upload file** → `dist/srca-web.zip`, unpack it, paste
+   block 0.4 again (it rewrites `~/srca-vars.sh`), and paste block f.1 to register a new
+   application version.
+3. Paste the deploy block. It saves the version label that is live now in
+   `~/srca-rollback-version`, deploys, waits, stops unless the environment is `Ready`,
+   `Green` and on the new label (the wait alone also returns after a failed deploy,
+   with the old version still serving), and runs the smoke test on `$SITE_URL`, the
+   preview address until launch.
 
 Deployments are rolling with an additional batch: a new instance starts first, so the
-site stays up. **Roll back** with the rollback block in step (k): it lists the last
-10 versions and deploys the one you choose. Because migrations follow the
+site stays up. For a few minutes the old and the new instance then serve side by side,
+and one person's requests can reach either version (during the admin and field app
+redesign's deploy, a request that reaches the old instance after the new one has
+renamed the session cookie looks signed out, and a form can be refused). Deploy at a quiet hour,
+tell staff not to work during it, and have field staff sync their phones before it.
+
+**Roll back** with the rollback block in step (k): it lists the last 10 versions and
+deploys the one you choose (Enter takes the label the deploy block saved), then checks
+the environment and runs the smoke test. Because migrations follow the
 backward-compatibility rule in `infra/DB_INIT.md` ("Writing the next migration"), they
 only add what newer code uses, so the older version runs on the migrated database and
 a rollback never needs a database change. A migration that breaks the rule says so in
 its header, and rolling back past it needs the snapshot taken before it.
+
+Rolling back past the admin and field app redesign release (DECISIONS §64 to §91) has
+two costs to tell staff about:
+
+- **Everyone is signed out once.** That release renamed the session cookie to
+  `__Host-srca.sid` (and the form cookie to `__Host-srca.csrf`) and clears the old
+  `srca.sid`; older versions read only `srca.sid`. Staff sign in again; field phones
+  need the password again and keep unsent posts until then. Deploying the redesign
+  again later signs nobody out.
+- **Data only the newer version shows stays in the database, unused**: field help
+  messages and pictures, Photos entries, contacts' email and phone lists, page views,
+  project goals and indicators. Nothing is lost, only what staff see differs, and it
+  all comes back with the next deploy of the newer version. The settings the migration fixed stay
+  (approval off, `Pacific/Guadalcanal`).
+
+**Restoring the database from the snapshot** is the last resort, only if a migration
+damaged data: `infra/README.md` step (k), "Database restore". It restores the snapshot
+taken before the migration to a new instance and points the app at it, after rolling
+the app back. **Everything written after the snapshot is lost**: inquiries, consents,
+staff edits, and field posts the server had already acknowledged (the phones will not
+send them again). It takes 45 to 60 minutes.
 
 ## Rotating secrets (then restart the app servers)
 
@@ -321,23 +358,33 @@ together, at a quiet hour.
       `db/migrations/2026-12-01-website-image-framing.sql` with `db-init --migrate`
       (`infra/README.md` step (k)0) before deploying it or any later build.
 - [ ] **The admin and field app redesign release** (DECISIONS §64 to §91;
-      `infra/README.md` step (k), "The admin and field app redesign release"):
-      snapshot, then apply `db/migrations/2026-12-02-admin-field-redesign.sql` and then
+      `infra/README.md` step (k), "The admin and field app redesign release", which
+      gives the order): record the state and snapshot; apply the image framing file
+      (if not yet), `db/migrations/2026-12-02-admin-field-redesign.sql` and then
       `db/migrations/2026-12-03-users-last-seen-updated-at.sql` with `db-init --migrate`
-      before deploying it (the second may also go after the deploy); set `MAIL_FROM` and `MAIL_REPLY_TO` to
-      `contact@solomonriseandcare.org` and `STAFF_TZ` to `Pacific/Guadalcanal`; deploy;
-      after the first boot run the partners check query in the migration's header
-      (About's partners and Donate's Give online link are copied into the website then).
+      before deploying it (the last may also go after the deploy); set `STAFF_TZ` to
+      `Pacific/Guadalcanal`, and the satellite map key if it exists, before the deploy;
+      deploy; after the first boot run the partners check query in the migration's
+      header (About's partners and Donate's Give online link are copied into the
+      website then). `MAIL_FROM` and `MAIL_REPLY_TO` wait for the contact@ mailbox (next
+      item). Tell staff first: during the deploy someone may look signed out for a
+      moment, and a rollback past it signs everyone out ("Deploy and roll back" above).
 - [ ] **contact@ mailbox.** Julian confirms `contact@solomonriseandcare.org` exists in
-      Google Workspace and receives mail before the `MAIL_FROM` change goes live; then
-      apply `db/migrations/2026-12-02-team-inbox.sql` (it sets the team inbox only where
-      none is set).
+      Google Workspace and receives mail; only then set `MAIL_FROM` and `MAIL_REPLY_TO`
+      to it and apply `db/migrations/2026-12-02-team-inbox.sql` (it sets the team inbox
+      only where none is set): `infra/README.md` step (k), the redesign release, item 9.
 - [ ] **Satellite map key.** Julian creates the ArcGIS Location Platform key (free tier,
       imagery only, referrers the production and test addresses, a usage alert) and the
-      build session stores it as the `MAP_TILES_URL` environment secret. Until then the
-      field app and the admin show the simple island map.
+      build session stores it as the `MAP_TILES_URL` environment secret, with the block
+      in `infra/README.md` step (k), the redesign release, item 3: it checks the URL
+      with the app's own `src/config.js` first, because a URL the app refuses stops
+      every instance at boot. Best before the redesign's deploy: field phones keep the
+      field app's security policy from the version they cached, so a key added later
+      reaches them only with the next field app version (`APP_VERSION`). Until then
+      the field app and the admin show the simple island map.
 - [ ] **Cost Explorer.** Julian adds `ce:GetCostAndUsage` to the instance role
-      and turns Cost Explorer on (`infra/README.md` (d2)); an admin
+      and turns Cost Explorer on (`infra/README.md` (d2); in the Organizations
+      management account if the console says it is managed there); an admin
       then chooses **Check now** on Spending & traffic. Decide whether the AWS Budgets
       alert moves from US$25 to the page's US$70.
 - [ ] **Project progress.** After the redesign every project reads "Ongoing since" its
@@ -386,9 +433,11 @@ together, at a quiet hour.
       )
       ```
 
-      It must print `https://solomonriseandcare.org`. (Block f.3 of `infra/README.md`
-      already holds this value, so pasting f.3 later keeps it; f.3 also empties
-      `TWA_SHA256_FINGERPRINTS`, see `twa/README.md`.)
+      It must print `https://solomonriseandcare.org`. From then on `SITE_URL` in
+      `~/srca-vars.sh` is the real domain too, so the smoke tests follow. (Block f.3 of
+      `infra/README.md` already holds this value. Applying the whole f.3 file is still
+      safe only once the contact@ mailbox is confirmed, and f.3 also empties
+      `TWA_SHA256_FINGERPRINTS`, see `twa/README.md`; set single options instead.)
 - [ ] **Check the real domain:** the "Verify" block of `infra/README.md` step (h)
       (HTTP to HTTPS redirect, health, HSTS, `www`), then the post-deploy check above on
       `https://solomonriseandcare.org`. `https://field.solomonriseandcare.org` now
