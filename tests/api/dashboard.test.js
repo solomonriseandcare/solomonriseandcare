@@ -45,6 +45,9 @@ describe('cards per role', () => {
     assert.equal(more('views'), adminLinks.spending.home());
     assert.equal(more('help'), adminLinks.team.help());
     assert.equal(more('changes'), adminLinks.activity.websiteChanges());
+    assert.match(cardHtml(res.text, 'entries'), />Review entries<\/a>/);
+    const viewer = await page('viewer').expect(200);
+    assert.match(cardHtml(viewer.text, 'entries'), />See the entries<\/a>/, 'viewers cannot review, so the link does not say so');
     const editor = await page('editor').expect(200);
     assert.equal(/<p class="card__more"><a href="([^"]+)">/.exec(cardHtml(editor.text, 'changes'))?.[1], adminLinks.website.home(), 'editors cannot open Activity history');
     for (const { more: m } of await dashboard.loadDashboard(people.admin.user)) if (m) assert.equal((await page('admin', m.href.split('#')[0])).status, 200, m.href);

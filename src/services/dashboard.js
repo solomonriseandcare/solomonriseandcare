@@ -37,7 +37,15 @@ const SHOW = (alias) => `(srca_show_example_data() or not ${alias}.is_example)`;
 /** @type {ReadonlyArray<Readonly<DashboardCard>>} */
 export const DASHBOARD_CARDS = Object.freeze([
   { key: 'inquiries', title: 'Inquiries', icon: 'i-inquiries', capability: 'crm.view', kind: 'list', more: () => ({ label: 'All inquiries', href: adminLinks.inquiries.home() }) },
-  { key: 'entries', title: 'Field entries to review', icon: 'i-projects', capability: 'entries.view', kind: 'list', more: () => ({ label: 'Review entries', href: adminLinks.projects.review() }) },
+  {
+    key: 'entries',
+    title: 'Field entries to review',
+    icon: 'i-projects',
+    capability: 'entries.view',
+    kind: 'list',
+    // A viewer can open the list but not review, so the link says what they can do.
+    more: (user) => ({ label: can(user, 'entries.review') ? 'Review entries' : 'See the entries', href: adminLinks.projects.review() }),
+  },
   { key: 'applications', title: 'University board', icon: 'i-board', capability: 'board.view', kind: 'list', more: () => ({ label: 'Open the board', href: adminLinks.board.home() }) },
   { key: 'cost', title: 'This month’s hosting cost', icon: 'i-spending', capability: 'spending.view', kind: 'cost', more: () => ({ label: 'See spending', href: adminLinks.spending.home() }) },
   {
