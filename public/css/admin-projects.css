@@ -777,7 +777,17 @@ html.reduce-motion .proj-page input.switch::after {
   color: var(--muted);
 }
 
-/* Save at the bottom: always in reach */
+/* Save at the bottom: always in reach. The page keeps room for it when the keyboard
+   or a jump scrolls something into view, so the bar never covers what has focus
+   (WCAG 2.4.11); the document is the scroller in the admin layout. */
+html:has([data-savebar]) {
+  scroll-padding-bottom: 7.5rem;
+}
+@media (max-width: 40rem) {
+  html:has([data-savebar]) {
+    scroll-padding-bottom: 10rem;
+  }
+}
 .proj-savebar {
   position: sticky;
   bottom: 0;
