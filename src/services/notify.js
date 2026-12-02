@@ -9,7 +9,10 @@
 // it, so a new inquiry or a help message is never silently dropped.
 //
 // Emails go out after the transaction that created what they are about has committed
-// (sendEmail never throws for a delivery problem; email_log keeps the record).
+// (sendEmail never throws for a delivery problem; email_log keeps the record). Every
+// alert below (all but the weekly summary) shares one per-person budget, at most 30 an
+// hour to each person (services/emailCaps.js STAFF_ALERT_TEMPLATES); sendEmail answers
+// 'capped' past it and sends nothing.
 
 import db from '../db.js';
 import logger from '../logger.js';
@@ -80,8 +83,9 @@ export async function staffRecipients(kind, { trx } = {}) {
 
 /**
  * Send a staff email of `kind` to everyone who gets it. Call after commit. Never throws:
- * a failure is logged and the result is the email_log statuses ('sent', 'logged',
- * 'failed') of what was tried.
+ * a failure is logged and the result is the statuses ('sent', 'logged', 'failed', or
+ * 'capped' for a person over the hourly staff alert cap) of what was tried, in
+ * staffRecipients order.
  * @param {keyof typeof NOTIFY_KINDS} kind
  * @param {{data?: Record<string, string|number|null|undefined>, related?: {type: string, id: string|number}, templateKey?: string}} [opts]
  * @returns {Promise<string[]>}
@@ -118,15 +122,15 @@ export const SLOT_MINUTES = 15;
  * people who get it, when entries arrived in the previous 15 minutes. Running it twice
  * for one slot sends nothing more (email_log, related entries_notice/<slot start>); a
  * slot missed by a restart sends nothing (the badge and the weekly summary still show
- * the entries).
+ * the entries). A person over the hourly staff alert cap is counted in `capped`.
  * @param {{now?: Date}} [opts]
- * @returns {Promise<{slot: string, count: number, sent: number, skipped: number, failed: number}>}
+ * @returns {Promise<{slot: string, count: number, sent: number, skipped: number, failed: number, capped: number}>}
  */
 export async function sendEntriesNotice({ now = new Date() } = {}) {
   const step = SLOT_MINUTES * 60_000;
   const slotEnd = new Date(Math.floor(now.getTime() / step) * step);
   const slotStart = new Date(slotEnd.getTime() - step);
-  const out = { slot: slotStart.toISOString(), count: 0, sent: 0, skipped: 0, failed: 0 };
+  const out = { slot: slotStart.toISOString(), count: 0, sent: 0, skipped: 0, failed: 0, capped: 0 };
   const row = await db('field_reports as fr')
     .where('fr.status', 'pending_review')
     .whereNot('fr.entry_type', 'story')
@@ -146,6 +150,7 @@ export async function sendEntriesNotice({ now = new Date() } = {}) {
     }
     const res = await sendEmail({ to: r.to, templateKey: 'entries_to_review', data: { count: out.count, link: `${publicBaseUrl}${TO_REVIEW_PATH}` }, related });
     if (res.status === 'failed') out.failed += 1;
+    else if (res.status === 'capped') out.capped += 1;
     else out.sent += 1;
   }
   return out;

@@ -1,7 +1,8 @@
 // Caps on the emails a stranger can make SRCA send (harden notes SB-6 and F5).
 //
 // The inquiry auto-reply, the applicant confirmations and the portal-link email go to
-// whatever address was typed into a public form, and every inquiry also notifies staff.
+// whatever address was typed into a public form, and every inquiry or application also
+// alerts staff (services/notify.js).
 // The forms' rate limits are per instance and per IP (middleware/rateLimits.js), so a
 // script with many addresses could still have SRCA's DKIM-signed mail sent to one
 // victim over and over, or burn the SES quota and sending reputation the whole
@@ -11,6 +12,13 @@
 //
 //   per address  the same template to the same address, within the window;
 //   overall      the template to anyone, within the window.
+//
+// The staff alerts (new inquiry, field app help, entries to review, new application:
+// notify.js NOTIFY_TEMPLATES without the weekly summary) share one per-person budget,
+// counted across all four: at most 30 an hour to each person, whatever they are about.
+// Separate budgets would let a flood of two forms fill an inbox twice as fast. Past it,
+// the sidebar badges and the lists are the place to look (and something is flooding a
+// form); the Monday summary is never capped.
 //
 // Over a cap the email is simply not sent (sendEmail answers status 'capped' and writes
 // no email_log row); whatever it was about (the inquiry, the application) is stored as
@@ -25,19 +33,22 @@ import config from '../config.js';
 import db from '../db.js';
 import logger from '../logger.js';
 
+/** The staff alert templates that share one per-person budget (see above). */
+export const STAFF_ALERT_TEMPLATES = Object.freeze(['inquiry_notification', 'field_help_notification', 'entries_to_review', 'application_notification']);
+const STAFF_ALERTS = Object.freeze({ perAddress: Object.freeze({ max: 30, hours: 1 }), sharedWith: STAFF_ALERT_TEMPLATES });
+
 /**
- * template key → { perAddress?: {max, hours}, overall?: {max, hours} }. Only counted
- * sends ('sent', and 'logged' in log mode) use up a cap; a failed attempt delivered
- * nothing.
+ * template key → { perAddress?: {max, hours}, overall?: {max, hours}, sharedWith?: keys }.
+ * sharedWith: the templates whose sends count together toward this cap (default: the
+ * template alone). Only counted sends ('sent', and 'logged' in log mode) use up a cap;
+ * a failed attempt delivered nothing.
  */
 export const EMAIL_CAPS = Object.freeze({
   inquiry_auto_reply: { perAddress: { max: 2, hours: 24 }, overall: { max: 40, hours: 1 } },
   applicant_confirmation: { perAddress: { max: 5, hours: 24 }, overall: { max: 40, hours: 1 } },
   submission_confirmation: { perAddress: { max: 5, hours: 24 }, overall: { max: 40, hours: 1 } },
   portal_link: { perAddress: { max: 6, hours: 24 }, overall: { max: 40, hours: 1 } },
-  // To staff: at most 30 an hour to each person; past that, the CRM list is the place
-  // to look (and something is flooding the form).
-  inquiry_notification: { perAddress: { max: 30, hours: 1 } },
+  ...Object.fromEntries(STAFF_ALERT_TEMPLATES.map((key) => [key, STAFF_ALERTS])),
 });
 
 let enabled = !config.isTest;
@@ -58,6 +69,7 @@ export async function emailCapReached(templateKey, to, conn = db) {
   const cap = enabled ? EMAIL_CAPS[templateKey] : null;
   if (!cap) return null;
   const hours = Math.max(cap.perAddress?.hours ?? 0, cap.overall?.hours ?? 0);
+  const templates = cap.sharedWith ?? [templateKey];
   try {
     // ix_email_log_created_at limits the scan to the window; to_email is citext, so
     // the address matches whatever its capitals.
@@ -65,8 +77,8 @@ export async function emailCapReached(templateKey, to, conn = db) {
       `select count(*) filter (where to_email = ? and created_at > now() - make_interval(hours => ?))::int as to_address,
               count(*) filter (where created_at > now() - make_interval(hours => ?))::int as overall
          from email_log
-        where template_key = ? and status <> 'failed' and created_at > now() - make_interval(hours => ?)`,
-      [to, cap.perAddress?.hours ?? 0, cap.overall?.hours ?? 0, templateKey, hours],
+        where template_key in (${templates.map(() => '?').join(', ')}) and status <> 'failed' and created_at > now() - make_interval(hours => ?)`,
+      [to, cap.perAddress?.hours ?? 0, cap.overall?.hours ?? 0, ...templates, hours],
     );
     const { to_address: toAddress, overall } = rows[0];
     if (cap.perAddress && toAddress >= cap.perAddress.max) return 'per_address';

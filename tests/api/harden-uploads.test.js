@@ -21,7 +21,8 @@ const { createSemaphore } = await import('../../src/middleware/concurrency.js');
 const { validateUpload, MAX_IMAGE_PIXELS } = await import('../../src/services/media.js');
 const portal = await import('../../src/services/portal.js');
 const crm = await import('../../src/services/crm.js');
-const { setEmailCapsForTests, EMAIL_CAPS } = await import('../../src/services/emailCaps.js');
+const notify = await import('../../src/services/notify.js');
+const { setEmailCapsForTests, emailCapReached, EMAIL_CAPS, STAFF_ALERT_TEMPLATES } = await import('../../src/services/emailCaps.js');
 
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 const jpegBytes = (n = 200) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(n), Buffer.from([0xff, 0xd9])]);
@@ -323,12 +324,26 @@ describe('emails a stranger can trigger are capped, counted in email_log', () =>
   });
 
   test('staff notifications: at most 30 an hour to each person', async () => {
-    const admin = (await db('users as u').join('user_roles as ur', 'ur.user_id', 'u.id').join('roles as r', 'r.id', 'ur.role_id').where({ 'r.key': 'admin', 'u.status': 'active' }).first('u.email'))?.email;
-    assert.ok(admin, 'the seed has an active admin');
+    const { email: admin } = await db('users').where({ id: (await signedInCookie(['admin'])).id }).first('email');
     await fill('inquiry_notification', 30, { to: () => admin });
     const out = await crm.receiveInquiry(inquiry(`notify-${process.pid}-${++seq}@example.org`));
-    const recipients = await crm.notificationRecipients(null);
+    const recipients = (await notify.staffRecipients('inquiries')).map((r) => r.to);
+    assert.ok(recipients.includes(admin), 'the admin gets new inquiry alerts');
     assert.equal(out.emails.notifications[recipients.indexOf(admin)], 'capped');
+    // One budget for every staff alert (notify.js), so a flood of one form cannot fill
+    // an inbox through another; the Monday summary is never capped.
+    assert.deepEqual([...STAFF_ALERT_TEMPLATES].sort(), Object.entries(notify.NOTIFY_TEMPLATES).filter(([kind]) => kind !== 'weekly_summary').map(([, key]) => key).sort());
+    for (const key of STAFF_ALERT_TEMPLATES) assert.equal(await emailCapReached(key, admin.toUpperCase()), 'per_address', key);
+    assert.equal(await emailCapReached('overdue_digest', admin), null);
+    assert.equal(await emailCapReached('field_help_notification', `other-${process.pid}@example.org`), null, 'only that person');
+    // An older hour no longer counts.
+    await db('email_log').where({ to_email: admin, template_key: 'inquiry_notification' }).update({ created_at: db.raw(`now() - interval '61 minutes'`) });
+    await fill('field_help_notification', 29, { to: () => admin });
+    const helpTo = (await notify.staffRecipients('field_help')).map((r) => r.to);
+    assert.ok(helpTo.includes(admin), 'the admin gets field app help alerts');
+    const statuses = await notify.notifyStaff('field_help', { data: { name: 'A field worker', link: 'https://example.org/admin' }, related: { type: 'field_help', id: 1 } });
+    assert.equal(statuses[helpTo.indexOf(admin)], 'logged', 'the 30th alert of the hour is sent');
+    assert.equal(await emailCapReached('application_notification', admin), 'per_address', 'and it used up the budget');
   });
 
   test('an application over the confirmation cap is still created; only the email is skipped', async () => {
