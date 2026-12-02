@@ -108,10 +108,10 @@ describe('who can open Team', () => {
     const row = (id) => new RegExp(`<tr data-person-id="${id}"[\\s\\S]*?</tr>`).exec(res.text)?.[0] ?? '';
     assert.match(row(other.id), /Mele Viewer/);
     assert.match(row(other.id), /View only \+ field app/);
-    assert.match(row(other.id), /<td>All<\/td>/);
+    assert.match(row(other.id), /<td data-label="Projects">All<\/td>/);
     assert.match(row(editor.id), /Website editor/);
     assert.match(row(worker.id), /Field staff/);
-    assert.match(row(worker.id), new RegExp(`<td>${project ? 1 : 'None'}</td>`));
+    assert.match(row(worker.id), new RegExp(`<td data-label="Projects">${project ? 1 : 'None'}</td>`));
     assert.match(row(worker.id), /Now|Today, \d{2}:\d{2}/);
     assert.match(row(other.id), new RegExp(`href="/admin/team\\?person=${other.id}#person" data-panel-link data-panel-src="/admin/team/${other.id}/panel"`));
     assert.match(res.text, /id="invite"[\s\S]*?Invite someone/);

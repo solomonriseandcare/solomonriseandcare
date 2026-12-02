@@ -12,7 +12,7 @@
 <div class="split team-split">
   <div class="split__list team-main">
     <div class="table-wrap">
-      <table class="table team-table">
+      <table class="table table--cards team-table">
         <caption class="visually-hidden">Everyone who can sign in. Choose a name to see their details beside the list.</caption>
         <thead>
           <tr>
@@ -33,9 +33,9 @@
                 <% if (r.status === 'invited') { %><span class="badge badge--waiting">Invited</span><% } else if (r.status === 'disabled') { %><span class="badge badge--off">Deactivated</span><% } %>
               </span>
             </th>
-            <td><%= r.roleText %></td>
-            <td><%= r.projectsText %></td>
-            <td class="nowrap"><%= r.lastActiveText %></td>
+            <td data-label="Role"><%= r.roleText %></td>
+            <td data-label="Projects"><%= r.projectsText %></td>
+            <td data-label="Last active" class="nowrap"><%= r.lastActiveText %></td>
           </tr>
           <% } %>
         </tbody>

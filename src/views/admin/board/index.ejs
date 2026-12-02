@@ -62,7 +62,7 @@
   <% if (anyFilter) { %><p data-board-summary>Showing applications <%= summary.join(', ') %>. <a href="/admin/board">Clear the filters</a></p><% } %>
   <% if (rows.length) { %>
   <div class="table-wrap">
-    <table class="table board-table">
+    <table class="table table--cards board-table">
       <caption class="visually-hidden">University applications, waiting ones first. Choose a team to see its application beside the list.</caption>
       <thead>
         <tr>
@@ -82,9 +82,9 @@
             <% if (r.isPublished) { %><span class="badge badge--ok">On the website</span><% } %>
             <br><span class="muted"><%= r.universityName %> · <%= r.contactName %></span>
           </th>
-          <td><%= r.problemTitle %></td>
-          <td class="nowrap"><%= r.submittedText %></td>
-          <td>
+          <td data-label="Problem"><%= r.problemTitle %></td>
+          <td data-label="Sent" class="nowrap"><%= r.submittedText %></td>
+          <td data-label="Status">
             <span class="badge <%= r.tone %>"><%= r.statusLabel %></span>
             <span class="muted board-row-note" data-weighted><% if (r.weightedPct != null) { %>Score <%= r.weightedPct %>%<% } else { %>No reviews yet<% } %><% if (r.myReviewText) { %> · Your review: <%= r.myReviewText %><% } %></span>
           </td>

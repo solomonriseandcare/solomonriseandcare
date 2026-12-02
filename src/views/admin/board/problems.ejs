@@ -16,7 +16,7 @@
   <h2 id="problems-title">Open problems (<%= problems.length %>)</h2>
   <% if (problems.length) { %>
   <div class="table-wrap">
-    <table class="table board-problems">
+    <table class="table table--cards board-problems">
       <caption class="visually-hidden">Problems for university teams, open ones first</caption>
       <thead>
         <tr>
@@ -33,15 +33,15 @@
         <% for (const p of problems) { %>
         <tr data-problem-id="<%= p.id %>">
           <th scope="row"><a href="/admin/board/problems/<%= p.id %>"><%= p.title %></a><% if (p.isExample) { %> <span class="badge badge--example">Example</span><% } %></th>
-          <td><%= p.pillarName %></td>
-          <td><%= p.fundingText || 'No funding (finished work)' %></td>
-          <td class="nowrap"><%= p.closesText || 'Not set' %></td>
-          <td><span class="badge <%= tone[p.status] ?? '' %>" title="<%= p.statusLabel %>"><%= shortStatus[p.status] ?? p.statusLabel %></span></td>
-          <td>
+          <td data-label="Area"><%= p.pillarName %></td>
+          <td data-label="Funding"><%= p.fundingText || 'No funding (finished work)' %></td>
+          <td data-label="Applications close" class="nowrap"><%= p.closesText || 'Not set' %></td>
+          <td data-label="Status"><span class="badge <%= tone[p.status] ?? '' %>" title="<%= p.statusLabel %>"><%= shortStatus[p.status] ?? p.statusLabel %></span></td>
+          <td data-label="Applications">
             <% if (p.applicationCount) { %><a href="/admin/board?problem=<%= p.id %>" aria-label="<%= p.applicationCount %> applications for <%= p.title %>"><%= p.applicationCount %></a><% if (p.waitingCount) { %> <span class="muted">(<%= p.waitingCount %> waiting)</span><% } %><% } else { %>None yet<% } %>
           </td>
           <% if (canManage) { %>
-          <td>
+          <td data-label="Actions">
             <% for (const m of p.moves) { %>
             <form method="post" action="/admin/board/problems/<%= p.id %>/status" class="board-move" data-confirm="<%= m.confirm %>" data-confirm-title="<%= m.label %>: <%= p.title %>" data-confirm-label="<%= m.label %>">
               <input type="hidden" name="_csrf" value="<%= csrfToken %>">

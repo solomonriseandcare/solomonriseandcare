@@ -35,6 +35,30 @@ li.is-selected {
   outline-offset: 2px;
 }
 
+/* Narrow screens: one column that never grows wider than the screen (a wide table
+ * scrolls inside its own .table-wrap instead of pushing the page sideways). */
+.team-split,
+.board-split,
+.act-split {
+  grid-template-columns: minmax(0, 1fr);
+}
+.team-split > *,
+.board-split > *,
+.act-split > * {
+  min-width: 0;
+}
+@media (min-width: 64rem) {
+  .team-split,
+  .board-split,
+  .act-split {
+    grid-template-columns: minmax(0, 1fr) 24rem;
+  }
+}
+.set-card input[readonly] {
+  background: #f3f1ec;
+  color: var(--ink);
+}
+
 /* --- Team → People ------------------------------------------------------------- */
 .team-split {
   align-items: start;
