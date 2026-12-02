@@ -218,6 +218,11 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+/* In a half-width card beside the admin sidebar, a two-word heading ("On time",
+   "Sent back") may wrap rather than push the Field workers table sideways. */
+.data-card .data-table thead th {
+  white-space: normal;
+}
 .chart-tip {
   background: var(--deep, #041e26);
   border-radius: 0.375rem;
