@@ -1,0 +1,354 @@
+// §16 budgets as a regression guard, with no browser (docs/PERFORMANCE.md has the
+// browser measurements, scripts/perf-all.mjs):
+//   * every public page's first load fits in 1 MB, counted as the compressed bytes
+//     (headers included) of the HTML, the render-blocking stylesheets and the fonts
+//     they declare, the preloaded fonts, every script and the modules it imports
+//     (§16's first stage: Home's boot.js, tour.js, the canvas renderer and coastline),
+//     and the images above the fold (the top bar, the banner: at the largest size
+//     offered);
+//   * the field app's shell, which the service worker precaches on the first visit,
+//     fits in 250 KB (§10.12);
+//   * images: width and height on every <img>; lazy loading below the fold; list
+//     pictures as thumbnails; nothing wider than 1600 px (§16 "Images and caching");
+//   * caching: every static file a page links is versioned (?v=, or a folder whose
+//     names are pinned) and those URLs are cached for a year; the pages are no-cache.
+//
+// Runs on the demo seed so the pages carry their example projects, photos and pins.
+
+import { test, describe, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { once } from 'node:events';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { brotliDecompressSync, gunzipSync } from 'node:zlib';
+import { parse } from 'node-html-parser';
+import { createTestApp } from '../helpers/app.js';
+
+const { app } = await createTestApp({ files: ['seed-demo.sql'] });
+const { ROOT_DIR } = await import('../../src/config.js');
+const { PUBLIC_PAGE_PATHS } = await import('../../src/routes/public.js');
+const { syncRegistry } = await import('../../src/services/cms.js');
+const { HERO_WIDTHS, heroVariantPath } = await import('../../src/content/pages/_page.js');
+
+// As server.js does at boot: lists get their starting items.
+await syncRegistry();
+
+const PAGE_BUDGET = 1_000_000; // §16 "under 1 MB transferred"
+const FIELD_BUDGET = 250_000; // §10.12 "at most 250 KB transferred"
+const MAX_IMAGE_PX = 1600; // §16 "full size at most 1600 px"
+const YEAR = 'public, max-age=31536000, immutable';
+const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
+
+// A real socket rather than supertest, which undoes Content-Encoding before anyone can
+// count the bytes that crossed the wire.
+const server = app.listen(0);
+await once(server, 'listening');
+const base = `http://127.0.0.1:${server.address().port}`;
+after(() => {
+  server.closeAllConnections();
+  server.close();
+});
+
+/**
+ * GET as Chrome would ask (br or gzip). `wire` is the compressed body plus the response
+ * headers; `body` the decoded bytes.
+ * @param {string} url path, or absolute same-origin URL
+ */
+function get(url) {
+  return new Promise((resolve, reject) => {
+    const req = http.get(new URL(url, base), { headers: { 'accept-encoding': 'br, gzip', connection: 'close' } }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        const raw = Buffer.concat(chunks);
+        const enc = res.headers['content-encoding'];
+        const body = enc === 'br' ? brotliDecompressSync(raw) : enc === 'gzip' ? gunzipSync(raw) : raw;
+        const headerBytes = res.rawHeaders.reduce((n, h) => n + Buffer.byteLength(h) + 2, 'HTTP/1.1 200 OK\r\n'.length);
+        resolve({ status: res.statusCode, headers: res.headers, wire: raw.length + headerBytes, body });
+      });
+      res.on('error', reject);
+    });
+    req.on('error', reject);
+  });
+}
+
+/** The first link on `page` whose address matches `pattern`. */
+async function firstLink(page, pattern) {
+  const doc = parse((await get(page)).body.toString());
+  const href = doc.querySelectorAll('a[href]').map((a) => a.getAttribute('href')).find((h) => pattern.test(h));
+  assert.ok(href, `a link matching ${pattern} on ${page}`);
+  return href;
+}
+
+const PAGES = [
+  ...PUBLIC_PAGE_PATHS,
+  '/our-work/education',
+  '/our-work/basic-needs',
+  '/our-work/job-creation',
+  // An Our work page lists its area's projects (the project board is not on every
+  // version of the site).
+  await firstLink('/our-work/education', /^\/projects\/[a-z0-9-]+$/),
+  await firstLink('/our-businesses', /^\/our-businesses\/[a-z0-9-]+$/),
+  await firstLink('/get-involved/universities', /^\/get-involved\/universities\/apply\/[a-z0-9-]+$/),
+  '/login',
+  '/this-page-does-not-exist',
+];
+
+// --- Reading a page's first load ---------------------------------------------------
+
+const isLocal = (u) => typeof u === 'string' && u.startsWith('/') && !u.startsWith('//');
+
+/** [{url, width}] from a srcset attribute. */
+const candidates = (srcset) =>
+  (srcset ?? '')
+    .split(',')
+    .map((c) => c.trim().split(/\s+/))
+    .filter(([url]) => url)
+    .map(([url, d]) => ({ url, width: d?.endsWith('w') ? Number(d.slice(0, -1)) : null }));
+
+/** The picture a 1440 px window would fetch for an <img>: the largest copy offered (WebP first). */
+function largestCandidate(img) {
+  const picture = img.parentNode?.rawTagName === 'picture' ? img.parentNode : null;
+  const webp = picture?.querySelectorAll('source').find((s) => s.getAttribute('type') === 'image/webp');
+  const offered = candidates(webp?.getAttribute('srcset') ?? img.getAttribute('srcset'));
+  if (offered.length) return offered.sort((a, b) => (b.width ?? 0) - (a.width ?? 0))[0].url;
+  return img.getAttribute('src');
+}
+
+/** Above the fold: the top bar, or the first section of <main> (a banner, Home's tour). */
+function aboveTheFold(el, doc) {
+  const first = doc.querySelector('main')?.childNodes.find((n) => n.nodeType === 1 && n.rawTagName === 'section');
+  for (let n = el; n; n = n.parentNode) {
+    if (n.rawTagName === 'header' && n.classList?.contains('site-top')) return true;
+    if (n === first) return true;
+  }
+  return false;
+}
+
+// `import x from '…'`, `import '…'`, `export … from '…'`, and import('…') with a fixed
+// address (boot.js starting the tour). Lenis and MapLibre, the after-first-paint stage,
+// are added as script elements by tour.js and are not counted.
+const STATIC_IMPORT = /\bimport\s*(?:[\w*{}\s,$]+?\s*from\s*)?['"]([^'"]+)['"]|\bexport\s*(?:\*(?:\s+as\s+\w+)?|\{[^}]*\})\s*from\s*['"]([^'"]+)['"]/g;
+const LITERAL_IMPORT = /\bimport\(\s*['"]([^'"]+)['"]\s*\)/g;
+const stripComments = (js) => js.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+
+/** The relative addresses a module imports: statically, or with import('…') when `literal`. */
+function importsOf(js, { literal = true } = {}) {
+  const code = stripComments(js);
+  const found = [...code.matchAll(STATIC_IMPORT)].map((m) => m[1] ?? m[2]);
+  if (literal) found.push(...[...code.matchAll(LITERAL_IMPORT)].map((m) => m[1]));
+  return found.filter((spec) => spec.startsWith('.') || spec.startsWith('/'));
+}
+
+/**
+ * Everything a page's first load fetches, by kind, with each file's bytes on the wire.
+ * @param {string} page
+ */
+async function firstLoad(page) {
+  const html = await get(page);
+  const doc = parse(html.body.toString());
+  const seen = new Set();
+  const files = [{ kind: 'html', url: page, wire: html.wire }];
+  const add = async (kind, url) => {
+    const key = new URL(url, base).href;
+    if (seen.has(key)) return null;
+    seen.add(key);
+    const res = await get(url);
+    assert.equal(res.status, 200, `${page}: ${url} loads`);
+    files.push({ kind, url, wire: res.wire });
+    return res;
+  };
+
+  for (const link of doc.querySelectorAll('head link[rel~="stylesheet"]')) {
+    const href = link.getAttribute('href');
+    const res = await add('css', href);
+    if (!res) continue;
+    // Fonts the stylesheet declares: an upper bound (the browser fetches the ones used).
+    for (const face of res.body.toString().match(/@font-face\s*{[^}]*}/g) ?? []) {
+      for (const m of face.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)/g)) await add('font', new URL(m[1], new URL(href, base)).pathname);
+    }
+  }
+  for (const link of doc.querySelectorAll('link[rel="preload"][as="font"]')) await add('font', link.getAttribute('href'));
+
+  const modules = doc.querySelectorAll('script[src]').map((s) => s.getAttribute('src'));
+  while (modules.length) {
+    const src = modules.shift();
+    const res = await add('js', src);
+    if (!res) continue;
+    for (const spec of importsOf(res.body.toString())) modules.push(new URL(spec, new URL(src, base)).pathname);
+  }
+
+  for (const img of doc.querySelectorAll('img')) {
+    if (img.getAttribute('loading') === 'lazy' && !aboveTheFold(img, doc)) continue;
+    const url = largestCandidate(img);
+    if (isLocal(url)) await add('image', url);
+  }
+  return { html, doc, files, total: files.reduce((n, f) => n + f.wire, 0) };
+}
+
+const kB = (n) => `${(n / 1000).toFixed(1)} kB`;
+
+// --- Budgets -----------------------------------------------------------------------
+
+describe('§16: each public page’s first load is under 1 MB', () => {
+  for (const page of PAGES) {
+    test(page, async (t) => {
+      const { html, files, total } = await firstLoad(page);
+      assert.equal(html.status, page === '/this-page-does-not-exist' ? 404 : 200);
+      const byKind = {};
+      for (const f of files) byKind[f.kind] = (byKind[f.kind] ?? 0) + f.wire;
+      t.diagnostic(`${kB(total)} (${Object.entries(byKind).map(([k, n]) => `${k} ${kB(n)}`).join(', ')})`);
+      assert.ok(total <= PAGE_BUDGET, `${page}: ${kB(total)} on first load, over the 1 MB budget`);
+    });
+  }
+});
+
+describe('§10.12: the field app’s first load is at most 250 KB', () => {
+  test('the shell the service worker precaches, and the worker itself', async (t) => {
+    const sw = readFileSync(path.join(PUBLIC_DIR, 'field', 'sw.js'), 'utf8');
+    const list = /const SHELL = \[([\s\S]*?)\];/.exec(sw)?.[1];
+    assert.ok(list, 'sw.js declares its SHELL list');
+    const shell = [...list.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+    assert.ok(shell.includes('/field/') && shell.includes('/field/app.js'), 'the list holds the page and its script');
+    let total = 0;
+    for (const url of [...shell, '/field/sw.js']) {
+      const res = await get(url);
+      assert.equal(res.status, 200, `${url} loads`);
+      total += res.wire;
+    }
+    t.diagnostic(`${shell.length + 1} files, ${kB(total)}`);
+    assert.ok(total <= FIELD_BUDGET, `the field app's shell is ${kB(total)}, over the 250 KB budget`);
+  });
+});
+
+describe('§16 Home’s first stage', () => {
+  test('boot.js preloads exactly the modules tour.js imports', () => {
+    const read = (rel) => readFileSync(path.join(PUBLIC_DIR, 'js', 'map', rel), 'utf8');
+    const graph = new Set();
+    const walk = (rel) => {
+      for (const spec of importsOf(read(rel), { literal: false })) {
+        const name = path.posix.normalize(spec).replace(/^\.\//, '');
+        if (!graph.has(name)) {
+          graph.add(name);
+          walk(name);
+        }
+      }
+    };
+    walk('tour.js');
+    const listed = /export const IMPORTS = \[([^\]]*)\]/.exec(read('boot.js'))?.[1];
+    assert.ok(listed, 'boot.js exports its IMPORTS list');
+    const preloaded = [...listed.matchAll(/'\.\/([^']+)'/g)].map((m) => m[1]);
+    assert.deepEqual([...preloaded].sort(), [...graph].sort(), 'a module missing from IMPORTS would wait a round trip behind tour.js');
+  });
+});
+
+// --- Images ------------------------------------------------------------------------
+
+describe('§16 images on every public page', () => {
+  for (const page of PAGES) {
+    test(page, async () => {
+      const doc = parse((await get(page)).body.toString());
+      for (const img of doc.querySelectorAll('img')) {
+        const what = `${page}: <img src="${img.getAttribute('src')}">`;
+        // Explicit size, so nothing moves while it loads.
+        assert.ok(Number(img.getAttribute('width')) > 0 && Number(img.getAttribute('height')) > 0, `${what} has width and height`);
+        // Never wider than 1600 px, whichever copy is fetched.
+        assert.ok(Number(img.getAttribute('width')) <= MAX_IMAGE_PX, `${what} is at most ${MAX_IMAGE_PX} px wide`);
+        const picture = img.parentNode?.rawTagName === 'picture' ? img.parentNode : null;
+        for (const source of [img, ...(picture?.querySelectorAll('source') ?? [])]) {
+          for (const c of candidates(source.getAttribute('srcset'))) assert.ok((c.width ?? 0) <= MAX_IMAGE_PX, `${what}: ${c.url} is at most ${MAX_IMAGE_PX} px`);
+        }
+        if (aboveTheFold(img, doc)) continue;
+        // Below the fold: lazy, and a library photo in a list is its thumbnail.
+        assert.equal(img.getAttribute('loading'), 'lazy', `${what} below the fold loads lazily`);
+        const src = img.getAttribute('src');
+        if (src.startsWith('/media/')) assert.match(src, /[?&]size=thumb\b/, `${what} in a list is a thumbnail`);
+      }
+    });
+  }
+
+  test('the starting banner photos and their WebP copies are at most 1600 px, in the photo’s proportions', () => {
+    const dir = path.join(PUBLIC_DIR, 'img', 'heroes');
+    const photos = readdirSync(dir).filter((f) => /^[a-z-]+\.jpg$/.test(f));
+    assert.ok(photos.length > 0);
+    for (const file of photos) {
+      const src = `/img/heroes/${file}`;
+      const jpeg = imageSize(readFileSync(path.join(dir, file)));
+      assert.ok(jpeg.width <= MAX_IMAGE_PX, `${file} is ${jpeg.width} px wide`);
+      for (const width of HERO_WIDTHS) {
+        const copy = path.join(PUBLIC_DIR, heroVariantPath(src, width));
+        const size = imageSize(readFileSync(copy));
+        assert.equal(size.width, width, `${path.basename(copy)} is ${width} px wide`);
+        assert.ok(Math.abs(size.height - (jpeg.height * width) / jpeg.width) <= 1, `${path.basename(copy)} keeps the photo's proportions (node scripts/make-hero-variants.mjs)`);
+      }
+    }
+  });
+});
+
+/**
+ * Width and height of a JPEG (its SOFn segment) or a WebP (VP8, VP8L or VP8X chunk).
+ * @param {Buffer} buf
+ */
+function imageSize(buf) {
+  if (buf[0] === 0xff && buf[1] === 0xd8) {
+    let i = 2;
+    while (i < buf.length) {
+      const marker = buf[i + 1];
+      const length = buf.readUInt16BE(i + 2);
+      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+        return { height: buf.readUInt16BE(i + 5), width: buf.readUInt16BE(i + 7) };
+      }
+      i += 2 + length;
+    }
+  }
+  if (buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') {
+    const chunk = buf.toString('ascii', 12, 16);
+    if (chunk === 'VP8 ') return { width: buf.readUInt16LE(26) & 0x3fff, height: buf.readUInt16LE(28) & 0x3fff };
+    if (chunk === 'VP8L') {
+      const b = buf.readUInt32LE(21);
+      return { width: (b & 0x3fff) + 1, height: ((b >> 14) & 0x3fff) + 1 };
+    }
+    if (chunk === 'VP8X') return { width: buf.readUIntLE(24, 3) + 1, height: buf.readUIntLE(27, 3) + 1 };
+  }
+  throw new Error('not a JPEG or WebP');
+}
+
+// --- Caching -----------------------------------------------------------------------
+
+describe('§16 caching: versioned static URLs, cached for a year; pages no-cache', () => {
+  // Files whose names are pinned to a version (src/app.js staticCacheControl).
+  const PINNED = /^\/(vendor|fonts|brand)\//;
+  // Known and recorded (docs/PERFORMANCE.md "Still open"): the sign-in pages use the
+  // bare layout (src/views/layouts/bare.ejs), which still links the plain /brand.css
+  // (a one-minute cache). It can use cms.brandCssHref() as the public layout does;
+  // remove this entry when it does.
+  const NOT_YET_VERSIONED = new Map([['/login', new Set(['/brand.css'])]]);
+  const checked = new Set();
+
+  for (const page of PAGES) {
+    test(page, async () => {
+      const res = await get(page);
+      // no-cache: revalidated every time. The sign-in pages send no-store (never kept).
+      assert.match(res.headers['cache-control'], /^(no-cache|no-store)$/, `${page} is never served stale`);
+      const doc = parse(res.body.toString());
+      const urls = [
+        ...doc.querySelectorAll('link[href]').filter((l) => /\b(stylesheet|preload|modulepreload|icon|apple-touch-icon|manifest)\b/.test(l.getAttribute('rel') ?? '')).map((l) => l.getAttribute('href')),
+        ...doc.querySelectorAll('script[src]').map((s) => s.getAttribute('src')),
+        ...doc.querySelectorAll('img[src]').map((i) => i.getAttribute('src')),
+        ...doc.querySelectorAll('img[srcset], source[srcset]').flatMap((s) => candidates(s.getAttribute('srcset')).map((c) => c.url)),
+      ].filter((u) => isLocal(u) && !u.startsWith('/media/'));
+      assert.ok(urls.length > 0);
+      for (const url of urls) {
+        const { pathname, searchParams } = new URL(url, base);
+        if (NOT_YET_VERSIONED.get(page)?.has(url)) continue;
+        assert.ok(searchParams.has('v') || PINNED.test(pathname), `${page}: ${url} is versioned`);
+        if (checked.has(url)) continue;
+        checked.add(url);
+        const file = await get(url);
+        assert.equal(file.status, 200, `${url} loads`);
+        assert.equal(file.headers['cache-control'], YEAR, `${url} is cached for a year`);
+      }
+    });
+  }
+});

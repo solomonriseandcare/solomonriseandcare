@@ -297,6 +297,23 @@ function wireToasts() {
   }
 }
 
+/**
+ * Keep html's scroll-padding-bottom at the toasts' height while any is showing, so a
+ * control reached with Tab is scrolled clear of them instead of underneath (WCAG
+ * 2.4.11). A success message stays for 8 s and an error until closed, and the stack
+ * sits over the bottom of the page.
+ */
+function trackToasts() {
+  const stack = document.querySelector('.admin-toasts');
+  if (!stack || typeof ResizeObserver !== 'function') return;
+  const set = () => {
+    const h = stack.querySelector('[data-toast]') ? Math.ceil(stack.getBoundingClientRect().height) : 0;
+    document.documentElement.style.scrollPaddingBottom = h ? `${h + 24}px` : '';
+  };
+  new ResizeObserver(set).observe(stack);
+  set();
+}
+
 function init() {
   const root = document.documentElement;
   if (root.dataset.adminShell === 'ready') return;
@@ -305,6 +322,7 @@ function init() {
   wireMenu();
   wireUserMenu();
   wireToasts();
+  trackToasts();
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });

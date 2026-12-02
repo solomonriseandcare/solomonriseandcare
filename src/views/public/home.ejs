@@ -13,7 +13,8 @@
       previewPins  staff preview: the tour polls the preview answer (drafts included)
       figures      the three headline figures (keyFigures, as on Our impact)
     and, for the layout, bodyClass 'site--map' (the top bar over the map, §7.1),
-    styles ['/css/tour.css'] and scripts ['/js/map/tour.js']. -%>
+    styles ['/css/tour.css'] and scripts ['/js/map/boot.js'], which loads tour.js and
+    its imports once the CSS has arrived (§16; public/js/map/boot.js). -%>
 <%
   // The list the tour will show, in its order (§7.10: tour_order, then title). The
   // script applies the same filter and order to the same data, so the stop numbers

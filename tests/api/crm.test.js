@@ -761,6 +761,42 @@ describe('working on a record', () => {
     assert.equal(row.show_as_partner, false, 'unticking takes it off the website');
   });
 
+  test('the activity history names what changed, never the person’s details (privacy policy)', async () => {
+    // audit_log is append-only, so a name written there would outlive the deletion
+    // docs/PRIVACY_POLICY.md promises (crm.js AUDIT_VALUE_COLUMNS).
+    const tag = unique('private');
+    const r = await crm.receiveInquiry(inquiry({ organization: `Private Org ${tag}`, name: `Private Person ${tag}`, email: `${tag}@example.org`, message: `Private message ${tag}` }));
+    const entries = () =>
+      db('audit_log')
+        .where((q) =>
+          q
+            .where({ entity_type: 'crm_record', entity_id: String(r.recordId) })
+            .orWhere({ entity_type: 'crm_contact', entity_id: String(r.contactId) })
+            .orWhere({ entity_type: 'inquiry', entity_id: String(r.inquiryId) }),
+        )
+        .orderBy('id')
+        .select('action', 'before', 'after');
+
+    await form(editor, `/admin/crm/${r.recordId}/details`, { displayName: `Renamed Person ${tag}`, recordKind: 'individual', relationshipType: 'donor', countryCode: 'NZ', region: '' }).expect(303);
+    await form(editor, `/admin/crm/${r.recordId}/partner`, { showAsPartner: '1', publicName: `Public Name ${tag}`, publicWebsite: `https://${tag}.example.org` }).expect(303);
+    await form(editor, `/admin/crm/${r.recordId}/contacts/${r.contactId}`, { name: `Edited Person ${tag}`, email: `new-${tag}@example.org`, phone: '+1 801 555 0142', roleTitle: `Role ${tag}` }).expect(303);
+    await form(editor, `/admin/crm/${r.recordId}/status`, { status: 'contacted', from: 'new' }).expect(303);
+
+    const rows = await entries();
+    assert.deepEqual(rows.map((e) => e.action), ['crm.record_update', 'crm.partner_update', 'crm.contact_update', 'crm.status_change']);
+    for (const e of rows) {
+      const text = JSON.stringify([e.before, e.after]);
+      assert.doesNotMatch(text, new RegExp(`${tag}|555 0142|NZ|"UT"`), `${e.action} keeps no personal details: ${text}`);
+    }
+    const [details, partner, contact, status] = rows;
+    // What changed is still on record, and the values that say nothing about the person.
+    assert.deepEqual(details.after, { record_kind: 'individual', relationship_type: 'donor', changed: ['display_name', 'record_kind', 'relationship_type', 'country_code', 'region'] });
+    assert.deepEqual(details.before, { record_kind: 'organization', relationship_type: 'funder' });
+    assert.deepEqual(partner.after, { show_as_partner: true, changed: ['show_as_partner', 'public_name', 'public_website'] });
+    assert.deepEqual(contact.after.changed.sort(), ['email', 'name', 'phone', 'role_title']);
+    assert.deepEqual(status.after, { status: 'contacted' }, 'non-personal changes keep their values');
+  });
+
   test('every CRM page renders, and an unknown record is a 404', async () => {
     const r = await crm.receiveInquiry(inquiry());
     for (const url of ['/admin/crm', '/admin/crm?spam=1', '/admin/crm/new', `/admin/crm/${r.recordId}`, `/admin/crm/${r.recordId}/reply`, `/admin/crm/${r.recordId}/contacts/${r.contactId}/edit`, `/admin/crm/${r.recordId}/contacts/${r.contactId}/move?q=Test`]) {

@@ -270,6 +270,15 @@ h4 {
   outline-offset: 2px;
 }
 
+/* A date box's calendar button is a Tab stop of its own inside the box, and while it
+   has focus Chromium drops the box's :focus and :focus-visible (only :focus-within still
+   matches). Keep the ring round the whole box whatever part of it has focus (2.4.7).
+   Date boxes only appear on light forms. */
+input[type='date']:focus-within {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
 /* The skip link is light, but its ring is drawn over the dark top bar. */
 .skip-link {
   position: absolute;
@@ -1444,9 +1453,30 @@ progress::-moz-progress-bar {
   padding: 0 var(--gutter);
 }
 
+/* No dark top bar here: the skip link appears over the paper background, where the
+   lagoon ring it has elsewhere would be too faint (§6.4: ink ring on light). */
+.bare .skip-link:focus-visible {
+  outline-color: var(--ink);
+  outline-offset: 2px;
+}
+
 .auth {
   max-width: 28rem;
   margin: 48px auto;
+}
+
+/* Field staff sign in here on their phones, so the controls get the field app's 48 px
+   touch size (§10.12), not just the 24 px minimum (§16). A link alone on its line
+   ("Have an invite?", "Back to sign-in") is a target of its own, so it is as tall. */
+.auth .control,
+.auth .button {
+  min-height: 48px;
+}
+
+.auth p > a:only-child {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
 }
 
 .auth__title {
@@ -1989,24 +2019,24 @@ progress::-moz-progress-bar {
 
 /* Where the people are in each starting banner photo, so the short banner shows them
    rather than the sky or the ground. A photo staff choose instead is centred. */
-.page-hero__bg-img[src='/img/heroes/about.jpg'] { object-position: 50% 40%; }
-.page-hero__bg-img[src='/img/heroes/accessibility.jpg'] { object-position: 50% 50%; }
-.page-hero__bg-img[src='/img/heroes/accountability.jpg'] { object-position: 50% 35%; }
-.page-hero__bg-img[src='/img/heroes/basic-needs.jpg'] { object-position: 50% 45%; }
-.page-hero__bg-img[src='/img/heroes/businesses.jpg'] { object-position: 50% 88%; }
-.page-hero__bg-img[src='/img/heroes/contact.jpg'] { object-position: 50% 50%; }
-.page-hero__bg-img[src='/img/heroes/donate.jpg'] { object-position: 50% 30%; }
-.page-hero__bg-img[src='/img/heroes/donate-businesses.jpg'] { object-position: 50% 55%; }
-.page-hero__bg-img[src='/img/heroes/donate-individuals.jpg'] { object-position: 50% 62%; }
-.page-hero__bg-img[src='/img/heroes/donate-nonprofits.jpg'] { object-position: 50% 65%; }
-.page-hero__bg-img[src='/img/heroes/education.jpg'] { object-position: 50% 70%; }
-.page-hero__bg-img[src='/img/heroes/get-involved.jpg'] { object-position: 50% 40%; }
-.page-hero__bg-img[src='/img/heroes/impact.jpg'] { object-position: 50% 38%; }
-.page-hero__bg-img[src='/img/heroes/job-creation.jpg'] { object-position: 50% 55%; }
-.page-hero__bg-img[src='/img/heroes/nonprofits.jpg'] { object-position: 50% 50%; }
-.page-hero__bg-img[src='/img/heroes/privacy.jpg'] { object-position: 50% 30%; }
-.page-hero__bg-img[src='/img/heroes/project-board.jpg'] { object-position: 50% 50%; }
-.page-hero__bg-img[src='/img/heroes/universities.jpg'] { object-position: 50% 65%; }
+.page-hero__bg-img[src^='/img/heroes/about.jpg'] { object-position: 50% 40%; }
+.page-hero__bg-img[src^='/img/heroes/accessibility.jpg'] { object-position: 50% 50%; }
+.page-hero__bg-img[src^='/img/heroes/accountability.jpg'] { object-position: 50% 35%; }
+.page-hero__bg-img[src^='/img/heroes/basic-needs.jpg'] { object-position: 50% 45%; }
+.page-hero__bg-img[src^='/img/heroes/businesses.jpg'] { object-position: 50% 88%; }
+.page-hero__bg-img[src^='/img/heroes/contact.jpg'] { object-position: 50% 50%; }
+.page-hero__bg-img[src^='/img/heroes/donate.jpg'] { object-position: 50% 30%; }
+.page-hero__bg-img[src^='/img/heroes/donate-businesses.jpg'] { object-position: 50% 55%; }
+.page-hero__bg-img[src^='/img/heroes/donate-individuals.jpg'] { object-position: 50% 62%; }
+.page-hero__bg-img[src^='/img/heroes/donate-nonprofits.jpg'] { object-position: 50% 65%; }
+.page-hero__bg-img[src^='/img/heroes/education.jpg'] { object-position: 50% 70%; }
+.page-hero__bg-img[src^='/img/heroes/get-involved.jpg'] { object-position: 50% 40%; }
+.page-hero__bg-img[src^='/img/heroes/impact.jpg'] { object-position: 50% 38%; }
+.page-hero__bg-img[src^='/img/heroes/job-creation.jpg'] { object-position: 50% 55%; }
+.page-hero__bg-img[src^='/img/heroes/nonprofits.jpg'] { object-position: 50% 50%; }
+.page-hero__bg-img[src^='/img/heroes/privacy.jpg'] { object-position: 50% 30%; }
+.page-hero__bg-img[src^='/img/heroes/project-board.jpg'] { object-position: 50% 50%; }
+.page-hero__bg-img[src^='/img/heroes/universities.jpg'] { object-position: 50% 65%; }
 
 .page-hero--photo .page-hero__title {
   color: #fff;

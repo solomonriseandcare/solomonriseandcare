@@ -621,6 +621,71 @@ describe('the same check-in covered by two entries (§9.7)', () => {
   });
 });
 
+describe('a check-in kept under the earlier plan (§9.7, §9.6 "Changes apply to future check-ins only")', () => {
+  // planAsOf is compared with timestamps the database wrote, at millisecond precision.
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
+  const EARLIER = /Sent under the earlier plan/;
+
+  test('the review says so when the plan changed after the post was saved on the phone and it now lacks something', async () => {
+    const checkins = await import('../../src/services/checkins.js');
+    const project = await makeProject({ members: [worker], rules: [] });
+    const [rule] = await db('project_checkin_rules')
+      .insert({ project_id: project.id, name: 'Weekly visit', entry_type: 'visit', schedule: 'weekly', start_date: addDays(today, -90) })
+      .returning('id');
+    await db.transaction(async (trx) => {
+      await checkins.lockProject(trx, project.id);
+      await checkins.generateForProject(project.id, { trx });
+    });
+    const [next, after] = await db('v_checkins').where({ rule_id: rule.id, state: 'upcoming' }).orderBy('due_date').limit(2).pluck('id');
+    assert.ok(next && after, 'two upcoming check-ins, as the phone downloaded them');
+
+    // Saved on the phone offline under the plan it had (the server's time of its last
+    // download, as planAsOf carries it): a visit with nothing required.
+    await tick();
+    const savedOnPhone = (await db.raw('select clock_timestamp() as t')).rows[0].t.toISOString();
+    await tick();
+    // An admin then adds a number to the plan, and nothing else: the rule's row stays
+    // the same, but its updated_at must still move (services/checkins.js touchWhen).
+    // Upcoming check-ins follow the edit.
+    await checkins.updateProjectRule(rule.id, { metricIds: [attendance] }, { user: { id: editor.id, roles: ['editor'] } });
+    const { updated_at: changedAt } = await db('project_checkin_rules').where({ id: rule.id }).first('updated_at');
+    assert.ok(changedAt > new Date(savedOnPhone), 'a change of numbers alone is a change of the rule');
+    assert.deepEqual((await db('v_checkins').where({ id: next }).first('metric_definition_ids')).metric_definition_ids.map(Number), [attendance]);
+    await tick();
+
+    // The phone comes back into signal: the server keeps both links (services/sync.js).
+    const lacking = await postEntry(worker, project.id, { checkinIds: [next], deviceCreatedAt: savedOnPhone, planAsOf: savedOnPhone, note: 'Visited before the plan changed.' });
+    const complete = await postEntry(worker, project.id, { checkinIds: [after], deviceCreatedAt: savedOnPhone, planAsOf: savedOnPhone, metrics: { [attendance]: 18 } });
+    assert.deepEqual(await db('field_report_checkins').where({ report_id: lacking.id }).pluck('checkin_id'), [next]);
+
+    const { getEntry } = await import('../../src/services/reports.js');
+    const kept = (await getEntry(lacking.id)).checkins[0];
+    assert.equal(kept.keptUnderEarlierPlan, true);
+    assert.deepEqual(kept.requirements, [{ ok: false, text: 'attendance' }]);
+    assert.ok(kept.planChangedText.length > 0);
+    assert.equal((await getEntry(complete.id)).checkins[0].keptUnderEarlierPlan, false, 'nothing missing: nothing to explain');
+
+    const show = await page(editor, `/admin/entries/${lacking.id}`).expect(200);
+    assert.match(show.text, EARLIER);
+    assert.match(show.text, /✗<\/span><span class="visually-hidden">missing<\/span> attendance/);
+    assert.match(show.text, /This check-in’s plan changed on [^,]+, \d{4}, [^,]+, after the entry was saved on the phone/);
+    assert.doesNotMatch((await page(editor, `/admin/entries/${complete.id}`).expect(200)).text, EARLIER);
+    // The queue shows the same list of check-ins.
+    const queue = await page(editor, `/admin/entries?projectId=${project.id}`).expect(200);
+    assert.equal(queue.text.match(new RegExp(EARLIER.source, 'g'))?.length, 1);
+
+    // Missing something for another reason (a staff correction took the number out of a
+    // post saved after the change) is a plain ✗, with no plan to blame.
+    const later = await postEntry(worker, project.id, { checkinIds: [after], metrics: { [attendance]: 20 } });
+    assert.ok(new Date(later.deviceCreatedAt) > changedAt);
+    await form(editor, `/admin/entries/${later.id}/edit`, { expectedVersion: 1, visitDate: today, note: 'Corrected: the number was for another class.' }).expect(303);
+    const corrected = (await getEntry(later.id)).checkins[0];
+    assert.deepEqual(corrected.requirements, [{ ok: false, text: 'attendance' }]);
+    assert.equal(corrected.keptUnderEarlierPlan, false);
+    assert.doesNotMatch((await page(editor, `/admin/entries/${later.id}`).expect(200)).text, EARLIER);
+  });
+});
+
 describe('admin Home (§9.2)', () => {
   test('shows field entries to review, check-ins on schedule and project progress', async () => {
     const { WAITING_SQL } = await import('../../src/services/reports.js');

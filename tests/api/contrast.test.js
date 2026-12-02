@@ -9,7 +9,8 @@
 // So the pages are rendered (every public page, as found by the routers and the site's
 // own links; the sign-in pages; every admin screen reachable from the sidebar; a few
 // pages in the visual editor's edit mode; the field app's shell in each sync-banner
-// state), each page's own <link rel=stylesheet> files are parsed (site.css, admin.css,
+// state, and its drawn screens from a copy captured from the running app,
+// contrast-field-screens.html), each page's own <link rel=stylesheet> files are parsed (site.css, admin.css,
 // editor.css where a screen or the editor overlay loads it, and field/field.css), and
 // a small cascade works out, for every element with words in it, the colour it gets
 // and the colours behind it: specificity, source order, !important, inheritance,
@@ -21,9 +22,11 @@
 // ui.js draws in the browser, are checked on the light surfaces those screens use;
 // rules this can't place are listed as diagnostics.
 //
-// What it doesn't model, and leaves to axe in tests/e2e/a11y-public.spec.js: text over
-// photos or a positioned layer that isn't an ancestor, opacity, and fonts that fail to
-// load. Those are measured in a real browser there.
+// What it doesn't model, and leaves to axe in tests/e2e/a11y-public.spec.js and
+// a11y-staff(.desktop).spec.js: text over photos or a positioned layer that isn't an
+// ancestor, partial opacity, and fonts that fail to load. Those are measured in a real
+// browser there. (opacity: 0 is modelled for focus rings only: a control laid
+// invisibly over its label shows focus with the label's :focus-within ring.)
 
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
@@ -719,6 +722,9 @@ class Cascade {
       fontSize: parent?.fontSize ?? 16,
       fontWeight: parent?.fontWeight ?? 400,
       visibility: parent?.visibility ?? 'visible',
+      // opacity: 0 on the element or an ancestor: nothing of it is painted (a control
+      // laid invisibly over its label, whose ring is the label's :focus-within).
+      unpainted: parent?.unpainted ?? false,
       bg: TRANSPARENT,
       bgStops: [],
       bgImage: false,
@@ -838,6 +844,9 @@ class Cascade {
           break;
         case 'accent-color':
           s.accent = parseColor(lower);
+          break;
+        case 'opacity':
+          s.unpainted = (parent?.unpainted ?? false) || parseFloat(lower) === 0;
           break;
         default: {
           const side = /^border-(top|right|bottom|left)(?:-(color|style|width))?$/.exec(d.prop);
@@ -1063,7 +1072,25 @@ function checkPage(cascade, variants) {
         }
 
         // Focus rings (§6.4: ink on light, lagoon on dark; 2.4.7 and 1.4.11).
-        if (variant.has('focus') && focusable(el) && !inactive(el)) {
+        if (variant.has('focus') && focusable(el) && !inactive(el) && s.unpainted) {
+          // An invisible control over its label (the field app's type chips): its own
+          // ring is never painted, so the ring that counts is an ancestor's :focus-within.
+          const withFocus = ctx; // keyboard focus turns on :focus-within too (stateGroup)
+          let shown = false;
+          for (let up = rec.parent, i = 0; up && i < 3 && !shown; up = up.parent, i += 1) {
+            const a = cascade.style(up, withFocus);
+            // Only a :focus-within rule: in this model every focus state is on at once,
+            // so a plain :focus-visible rule would seem to ring the label too.
+            if (a.unpainted || !/:focus-within/.test(a.outlineFrom ?? '') || a.outline.style === 'none' || a.outline.style === 'hidden' || a.outline.width <= 0) continue;
+            shown = true;
+            const ring = a.outline.color === 'currentcolor' ? a.color : a.outline.color;
+            const behind = a.outline.offset >= 0 && up.parent ? cascade.backdrop(up.parent, ctx) : cascade.backdrop(up, ctx);
+            record('focus ring', ring, behind, 3, { colorFrom: a.outlineFrom ?? 'outline' });
+          }
+          if (!shown) {
+            found.push({ kind: 'no visible focus indicator', ratio: 1, target: 3, fg: 'none', bg: '', colorFrom: 'opacity: 0, and no :focus-within ring on its label', bgFrom: '', at: `${pathOf(el)} (${label})`, sample: '' });
+          }
+        } else if (variant.has('focus') && focusable(el) && !inactive(el)) {
           const o = s.outline;
           if (o.style !== 'none' && o.style !== 'hidden' && o.width > 0) {
             if (o.style !== 'auto') {
@@ -1252,6 +1279,9 @@ test('the checker itself catches faint text, coral small text, faint rings and f
     .ok-input { box-shadow: inset 0 -1px 0 var(--muted) }
     .hover-bad:hover { color: #ddd }
     @media (min-width: 761px) { .wide-bad { color: #eee } }
+    .chip { display: inline-block; border: 2px solid var(--ink) }
+    .chip input { opacity: 0 }
+    .chip-ring:focus-within { outline: 2px solid var(--ink); outline-offset: 3px }
   `;
   const html = `<!doctype html><html><head></head><body>
     <p class="ok">Ink on paper</p>
@@ -1262,6 +1292,8 @@ test('the checker itself catches faint text, coral small text, faint rings and f
     <a href="/x">Light link</a>
     <input id="bad" type="text"><input class="ok-input" type="text">
     <p class="hover-bad">Hover</p><p class="wide-bad">Wide</p>
+    <label class="chip chip-ring"><input id="ringed" type="radio" name="c">Ringed</label>
+    <label class="chip"><input id="unringed" type="radio" name="c">Unringed</label>
   </body></html>`;
   const rules = parseCss(css, 'fixture.css');
   const cascade = new Cascade(parse(html), [...refsFor(UA_RULES, 'ua', 0), ...refsFor(rules, 'author', 99)]);
@@ -1277,6 +1309,7 @@ test('the checker itself catches faint text, coral small text, faint rings and f
   assert.ok(has('form field edge', 'input#bad') && !has('form field edge', 'input.ok-input'), 'a #c6d6d2 edge alone fails; a muted inset edge passes');
   assert.ok(got.some((f) => f.at.includes('p.hover-bad') && f.at.includes('hover')), 'hover colours are checked');
   assert.ok(got.some((f) => f.at.includes('p.wide-bad') && f.at.includes('desktop')) && !got.some((f) => f.at.includes('p.wide-bad') && f.at.includes('phone')), 'media queries apply per width');
+  assert.ok(has('no visible focus indicator', 'input#unringed') && !has('no visible focus indicator', 'input#ringed'), 'an invisible control needs a :focus-within ring on its label');
 });
 
 test('every public page: every colour pair meets WCAG AA, and coral is never small text on a light background', async () => {
@@ -1416,6 +1449,41 @@ test('the field app shell, with the words app.js puts in it: every colour pair m
   assert.equal(probe(shell, '.tab[data-tab="home"]').bg, '#041e26', 'the tabs sit on the dark top bar');
   const fieldFailures = failures.filter((f) => f.page.startsWith('/field'));
   assert.equal(summarise(fieldFailures), '', 'every pair in the field app shell meets its target');
+});
+
+test('the field app screens app.js draws: every colour pair, focus ring and field edge meets WCAG AA', async (t) => {
+  // The screens themselves (Home, Projects, a project with a check-in ticked and a
+  // photo, the consent sheet with its errors, the Write sheet) are drawn in the browser,
+  // so their HTML comes from a copy captured from the running app
+  // (contrast-field-screens.html), put into the shell the server sends. This is what
+  // checks the field app's buttons, chips, check-in boxes, progress bars, number and
+  // text boxes and their focus rings, which the shell alone doesn't have.
+  const fixture = readFileSync(path.join(ROOT_DIR, 'tests', 'api', 'contrast-field-screens.html'), 'utf8').replace(/<!--[\s\S]*?-->/, '');
+  // A stale copy: every class in it must still be drawn by the app or styled by field.css.
+  const source = ['public/field/app.js', 'public/field/ui.js', 'public/field/field.css'].map((f) => readFileSync(path.join(ROOT_DIR, f), 'utf8')).join('\n');
+  const classes = new Set([...fixture.matchAll(/class="([^"]+)"/g)].flatMap((m) => m[1].split(/\s+/)));
+  // Modifiers are often built from a value (`mark--${mark}`), so for those the block
+  // and its "--" are enough.
+  const known = (c) => source.includes(c) || (c.includes('--') && source.includes(`${c.split('--')[0]}--`));
+  assert.deepEqual([...classes].filter((c) => !known(c)), [], 'every class in the captured screens is still in app.js, ui.js or field.css');
+
+  const res = await request.get('/field/').expect(200);
+  const { t: say } = await import('../../public/field/strings.js');
+  const escape = (words) => words.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+  const doc = parse(res.text, { comment: false, blockTextElements: { script: true, style: true } });
+  for (const el of doc.querySelectorAll('[data-t]')) el.set_content(escape(say(el.getAttribute('data-t'))));
+  const screens = parse(fixture, { comment: false });
+  for (const id of ['screen-home', 'screen-projects', 'screen-project', 'consent-sheet', 'write-sheet']) {
+    const drawn = screens.querySelector(`#${id}`);
+    assert.ok(drawn, `the captured screens include #${id}`);
+    doc.querySelector(`#${id}`).replaceWith(drawn.toString());
+  }
+  const before = failures.length;
+  const cascade = await checkHtml('/field/ (drawn screens)', doc.toString(), { jsStates: [true] });
+  t.diagnostic(`${cascade.pairsChecked} pairs checked in the drawn field screens`);
+  assert.ok(cascade.pairsChecked > 100, `${cascade.pairsChecked} pairs checked in the drawn field screens`);
+  assert.ok(cascade.doc.querySelector('#screen-project .metric__input') && cascade.doc.querySelector('#consent-sheet .field__input'), 'the number and text boxes are there to check');
+  assert.equal(summarise(failures.slice(before)), '', 'every pair in the drawn field screens meets its target');
 });
 
 test('rules no rendered page uses are still checked when they carry both colours (or are field app text), and nothing went unread', async (t) => {

@@ -49,8 +49,8 @@ same, so the fingerprint in `TWA_SHA256_FINGERPRINTS` does not change.
 ## Account facts to plan around
 
 - A **personal** Play Console developer account needs **identity verification**,
-  which can take a few business days. There is a one-time registration fee; check the
-  current amount when signing up.
+  which can take a few business days. There is a one-time registration fee (US$25 in
+  `../docs/infrastructure.md`); check the current amount when signing up.
 - The account owner must also **verify a real Android phone** in the Play Console app.
 - **New personal accounts must run a closed test with at least 12 testers opted in
   for 14 consecutive days before they can apply for production.** This applies to

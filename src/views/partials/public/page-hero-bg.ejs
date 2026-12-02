@@ -4,9 +4,17 @@
     imageKey  the page's CMS image block (staff can change it in the editor)
     photo     { src, width, height, mediaId } a record's own photo, used instead when set
   Decorative: the heading says what the page is, so screen readers skip it.
+
+  Loaded lazily, on purpose, although it sits at the top of the page (§16 "main
+  content visible within 5 s", docs/DECISIONS.md): on a 3G link every byte fetched
+  beside the render-blocking stylesheets delays the first paint, and the heading over
+  this photo is the main content. A lazy image is fetched once the page is laid out,
+  that is once the CSS has arrived, so the heading paints first on the dark banner and
+  the photo appears behind it a little later. The starting photos come as 640, 960
+  and 1400 px WebP copies (cms.img, scripts/make-hero-variants.mjs) at full width.
 -%>
 <% if (locals.photo?.src) { -%>
-  <div class="page-hero__bg" aria-hidden="true"><img class="page-hero__bg-img" src="<%= photo.src %>" alt=""<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="eager" fetchpriority="high" decoding="async"<% if (photo.mediaId) { %><%- cms.source('media', photo.mediaId) %><% } %>></div>
+  <div class="page-hero__bg" aria-hidden="true"><img class="page-hero__bg-img" src="<%= photo.src %>" alt=""<% if (photo.width) { %> width="<%= photo.width %>" height="<%= photo.height %>"<% } %> loading="lazy" decoding="async"<% if (photo.mediaId) { %><%- cms.source('media', photo.mediaId) %><% } %>></div>
 <% } else if (locals.imageKey) { -%>
-  <div class="page-hero__bg" aria-hidden="true"><%- cms.img(imageKey, { attrs: { class: 'page-hero__bg-img', loading: 'eager', fetchpriority: 'high' } }) %></div>
+  <div class="page-hero__bg" aria-hidden="true"><%- cms.img(imageKey, { sizes: '100vw', attrs: { class: 'page-hero__bg-img' } }) %></div>
 <% } -%>

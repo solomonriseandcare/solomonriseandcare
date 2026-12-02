@@ -8,8 +8,9 @@
 // §4); every change needs projects.edit.
 
 import { Router } from 'express';
-import { z } from 'zod';
+import { z, ZodError } from 'zod';
 import { requireCan } from '../../../middleware/auth.js';
+import { HttpError } from '../../../middleware/errors.js';
 import {
   applyTemplate,
   createProjectRule,
@@ -109,9 +110,41 @@ const previewSchema = z.object({
   templateRuleId: optionalId,
 });
 
+/**
+ * What the rule as typed so far is missing, or null when `err` is not about the rule.
+ * The editor previews a half-filled form on every change (a new rule starts with an
+ * empty name), so "Give this check-in a name." is the normal state of the form, not a
+ * failed request: it is answered 200 with the rule's own messages, the same ones a
+ * save would give. A 4xx here would also make the browser log a console error on every
+ * new-rule form (public/js/admin/checkins.js calls this on load).
+ * @param {unknown} err
+ * @returns {{message: string, code: string, fields: {path: string, message: string}[]}|null}
+ */
+function ruleProblem(err) {
+  if (err instanceof ZodError) {
+    const fields = err.issues.map((i) => ({ path: i.path.join('.'), message: i.message }));
+    return { code: 'invalid_input', message: fields[0]?.message ?? 'Some of the information is not valid.', fields };
+  }
+  if (err instanceof HttpError && (err.status === 400 || err.status === 422)) {
+    const field = typeof err.details?.field === 'string' ? err.details.field : null;
+    return { code: err.code, message: err.message, fields: field ? [{ path: field, message: err.message }] : [] };
+  }
+  return null;
+}
+
+// 200 { valid: true, sentence, … } for a rule that could be saved as it stands;
+// 200 { valid: false, code, message, fields } for one that is still missing something
+// (ruleProblem). A project or rule that doesn't exist is still a 404, and a malformed
+// request (a projectId that is not a number) still a 400: those are not half-filled forms.
 router.post('/checkin-rules/preview', canEdit, async (req, res) => {
   const input = previewSchema.parse(req.body ?? {});
-  res.json(await previewRule(input));
+  try {
+    res.json({ valid: true, ...(await previewRule(input)) });
+  } catch (err) {
+    const problem = ruleProblem(err);
+    if (!problem) throw err;
+    res.json({ valid: false, ...problem });
+  }
 });
 
 // ---------------------------------------------------------------------------------

@@ -10,12 +10,18 @@
 // moment before syncRegistry runs) renders its registry default, so a new key never
 // breaks a page (§8.1).
 
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import sanitizeHtml from 'sanitize-html';
+import config, { ROOT_DIR } from '../config.js';
 import db from '../db.js';
 import logger from '../logger.js';
 import { audit } from './audit.js';
 import { can } from '../middleware/roles.js';
 import { REGISTRY, LISTS, REGISTRY_BY_KEY, LISTS_BY_KEY } from '../content/registry.js';
+import { HERO_WIDTHS, heroVariantPath } from '../content/pages/_page.js';
+import { checkAccent, DEFAULT_ACCENT } from '../../public/js/admin/settings.js';
 
 // ---------------------------------------------------------------------------------
 // Escaping and sanitizing
@@ -410,6 +416,66 @@ export function clearCache() {
 }
 
 // ---------------------------------------------------------------------------------
+// The brand stylesheet (§6.4, §16)
+//
+// The accent colour is a CMS block; GET /brand.css (src/routes/site/brand-css.js)
+// turns it into two CSS variables. It lives here, beside the snapshot, because every
+// layout links that stylesheet by a version made from the same snapshot the page was
+// rendered from (cms.brandCssHref below), and the route answers that exact address
+// with a year-long cache.
+
+/** The CMS block that holds the accent (declared in src/content/pages/global.js). */
+export const ACCENT_KEY = 'global.brand.accent';
+
+/**
+ * The accent to use for a content snapshot: the published value (or the pending draft
+ * when `drafts`), if it passes the §6.4 check; otherwise the default coral.
+ * @param {Snapshot|null|undefined} snapshot
+ * @param {{drafts?: boolean}} [opts]
+ * @returns {ReturnType<typeof checkAccent> & {fellBack: boolean}}
+ */
+export function accentFor(snapshot, { drafts = false } = {}) {
+  const fallback = { ...checkAccent(DEFAULT_ACCENT), fellBack: false };
+  if (!isDeclared(ACCENT_KEY)) return fallback;
+  const entry = snapshot?.blocks?.get(ACCENT_KEY);
+  const text = ((drafts && entry?.draft) || entry?.live)?.text;
+  if (!text) return fallback;
+  const check = checkAccent(text);
+  return check.ok ? { ...check, fellBack: false } : { ...fallback, fellBack: true };
+}
+
+/**
+ * The stylesheet text for an accent.
+ * @param {{hex: string, onAccent: string}} accent
+ */
+export function brandCss({ hex, onAccent }) {
+  return `/* Accent colour from Website → Brand (§6.4) */\n:root{--accent:${hex};--on-accent:${onAccent}}\n`;
+}
+
+/**
+ * The ?v= of a stylesheet: the first 10 hex digits of its SHA-256, as asset() makes
+ * for files, so it changes exactly when the stylesheet does.
+ * @param {string} css
+ */
+export function brandCssVersion(css) {
+  return createHash('sha256').update(css).digest('hex').slice(0, 10);
+}
+
+// The public snapshot is one object shared by every visitor for 30 s, so its version
+// is worked out once per snapshot rather than once per page.
+const brandVersionBySnapshot = new WeakMap();
+
+/** @param {Snapshot} snapshot */
+function publishedBrandVersion(snapshot) {
+  let version = brandVersionBySnapshot.get(snapshot);
+  if (!version) {
+    version = brandCssVersion(brandCss(accentFor(snapshot)));
+    brandVersionBySnapshot.set(snapshot, version);
+  }
+  return version;
+}
+
+// ---------------------------------------------------------------------------------
 // Modes
 
 /**
@@ -440,6 +506,32 @@ function scaled(width, height, size) {
   return [Math.round(width * k), Math.round(height * k)];
 }
 
+// §16 "Images and caching": a registry illustration is a file under public/ (the
+// registry allows only /img/… and /brand/… paths). An /img/… URL goes through the
+// app's asset() helper (src/app.js), which adds ?v=<hash of the file>, so it is cached
+// for a year and still changes the moment the file does. /brand/v1/… files already
+// carry their version in the path (cached for a year as they are), and photos from the
+// library are /media/… URLs with their own caching (§11.4); both are left alone.
+const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
+const variantCache = new Map();
+
+/**
+ * The WebP copies scripts/make-hero-variants.mjs made of a registry JPEG, smallest
+ * first: [{src, width}], or [] when there are none. Remembered per process in
+ * production (the files ship with the build); looked up each time in development, so
+ * copies made while the server runs show on the next load.
+ * @param {string|null} src e.g. '/img/heroes/about.jpg'
+ */
+function staticVariants(src) {
+  if (!src || !/^\/img\/[A-Za-z0-9._/-]+\.jpg$/.test(src)) return [];
+  let list = variantCache.get(src);
+  if (!list) {
+    list = HERO_WIDTHS.map((width) => ({ src: heroVariantPath(src, width), width })).filter((v) => existsSync(path.join(PUBLIC_DIR, v.src)));
+    if (config.isProd) variantCache.set(src, list);
+  }
+  return list;
+}
+
 /**
  * Build the per-request CMS helpers exposed to every view as `cms` (§8.2). Reads the
  * snapshot cmsLocals put on the request; errors raised before cmsLocals ran fall back
@@ -450,6 +542,18 @@ export function helpersFor(req) {
   const mode = cmsMode(req);
   const editing = mode === 'edit';
   const showDrafts = mode !== 'public';
+  // The app's asset() (app.locals, src/app.js); absent outside a request (tests that
+  // call helpersFor(null)), where URLs are left as they are.
+  const asset = typeof req?.app?.locals?.asset === 'function' ? req.app.locals.asset : null;
+  /** A registry illustration's /img/ URL with its ?v= version; anything else unchanged. */
+  const staticUrl = (src) => {
+    if (!asset || typeof src !== 'string' || !src.startsWith('/img/')) return src;
+    try {
+      return asset(src);
+    } catch {
+      return src;
+    }
+  };
   /** @type {Snapshot} */
   const snap = req?.cmsContent ?? cached?.snapshot ?? EMPTY_SNAPSHOT;
   let draftsShown = 0;
@@ -589,17 +693,22 @@ export function helpersFor(req) {
     /**
      * An <img> with alt, width, height, lazy loading and data-cms-key; '' when there is
      * no image (in edit mode, a clickable empty slot instead, so the owner can add one).
+     * A registry illustration gets a versioned URL (§16), and when
+     * scripts/make-hero-variants.mjs has made WebP copies of it the <img> is wrapped in
+     * a <picture> offering them for `sizes` (the JPEG stays the fallback). The editor
+     * gets the plain <img>, which its live preview swaps in place (editor-overlay.js).
      * @param {string} key
-     * @param {{size?: 'thumb'|'full', attrs?: object}} [opts]
+     * @param {{size?: 'thumb'|'full', sizes?: string, attrs?: object}} [opts]
+     *   sizes: the <source> sizes attribute for the copies (default '100vw')
      */
-    img(key, { size = 'full', attrs = {} } = {}) {
+    img(key, { size = 'full', sizes = '100vw', attrs = {} } = {}) {
       const r = resolve(key, 'image');
       const v = imageOfResolved(r, size === 'thumb' ? 'thumb' : 'full');
       if (!v.src) {
         return editing ? `<span${renderAttrs({ ...markers(key, r), class: 'cms-empty-image' })}>No image yet</span>` : '';
       }
-      return `<img${renderAttrs({
-        src: v.src,
+      const tag = `<img${renderAttrs({
+        src: v.mediaId ? v.src : staticUrl(v.src),
         alt: v.decorative ? '' : v.alt,
         width: v.width,
         height: v.height,
@@ -608,6 +717,12 @@ export function helpersFor(req) {
         ...markers(key, r),
         ...attrs,
       })}>`;
+      const copies = v.mediaId || editing || size === 'thumb' ? [] : staticVariants(v.src);
+      if (!copies.length) return tag;
+      const srcset = copies.map((c) => `${staticUrl(c.src)} ${c.width}w`).join(', ');
+      // The <picture> is the CMS image as much as the <img> inside it, so it carries the
+      // same markers (the content-coverage test, §8.1).
+      return `<picture${renderAttrs(markers(key, r))}><source${renderAttrs({ type: 'image/webp', srcset, sizes })}>${tag}</picture>`;
     },
 
     /**
@@ -670,6 +785,15 @@ export function helpersFor(req) {
      */
     draftsShown() {
       return draftsShown;
+    },
+
+    /**
+     * The address of the accent stylesheet for this page's <link> (§6.4, §16):
+     * /brand.css?v=<hash of the published stylesheet>, which the route caches for a
+     * year. Previews show the draft colour, which is never cached: /brand.css?preview=1.
+     */
+    brandCssHref() {
+      return showDrafts ? '/brand.css?preview=1' : `/brand.css?v=${publishedBrandVersion(snap)}`;
     },
 
     /**

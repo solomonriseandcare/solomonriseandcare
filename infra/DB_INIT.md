@@ -458,5 +458,7 @@ ran. Checked:
   and a server without TLS.
 - No password appears in any output, including error messages for malformed secrets.
 
-Not tested: the real AWS endpoints, the CloudShell VPC environment itself, and TLS
-against an actual RDS certificate.
+Not tested locally: the real AWS endpoints, the CloudShell VPC environment itself, and
+TLS against an actual RDS certificate. All three were then used for real on 2026-12-01,
+when this procedure initialised the production database `srca` with `--seed-demo`
+(`../docs/infrastructure.md`, "Production environment (built 2026-12-01)").

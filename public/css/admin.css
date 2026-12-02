@@ -606,6 +606,15 @@ a:hover {
 .admin-main textarea:focus-visible {
   border-color: var(--ink);
 }
+/* A date box's calendar button is a Tab stop of its own inside the box, and while it
+ * has focus Chromium drops the box's :focus and :focus-visible (only :focus-within still
+ * matches), leaving only its own small blue ring. Keep the ink ring round the whole box
+ * whatever part of it has focus (2.4.7). */
+.admin-main input[type='date']:focus-within {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  border-color: var(--ink);
+}
 
 /* ---------------------------------------------------------------------------------
  * Tables
@@ -709,7 +718,9 @@ a:hover {
 
 /* ---------------------------------------------------------------------------------
  * Toasts (plain words, §9.1). Fixed at the bottom so they never cover the top of the
- * page where focus usually is; errors stay until closed.
+ * page where focus usually is; errors stay until closed. While one shows, shell.js sets
+ * scroll-padding-bottom to the stack's height, so Tab scrolls a control clear of it
+ * (WCAG 2.4.11).
  */
 
 .admin-toasts {

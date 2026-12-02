@@ -115,10 +115,36 @@ or delete it, or ask us to stop sending you news. Please use the form on our
 
 The activity history (`audit_log`) is append-only at the database level (§15): once a
 row is written, not even an administrator can change or remove it. "You can ask us to
-delete them" and the 7-day backup sentence therefore only hold if no deletion copies the
-person's details into that history. When the Data screen (§9.14, phase 6) or the CRM
-deletes an inquiry, a contact or a CRM record, its audit entry (`data.delete` or the
-CRM's own action) must record
-which row was deleted (table and id) but not the person's name, email, phone or message.
-If the team decides to keep those details in the history instead, this policy must say
-so in "How long we keep it" before launch.
+delete them" and the 7-day backup sentence therefore only hold if nothing copies the
+person's details into that history. The website keeps to that rule for CRM records,
+contacts, inquiries and timeline notes, and, when they are deleted, for email records
+and university applications:
+
+- **Deleting** one on the Data screen (§9.14) or in the CRM records which row went
+  (table and id, and the record or contact it belonged to), never its contents
+  (`data.delete`, `crm.contact_delete`). The same holds for a record of an email we
+  sent (`email_log`: the kind of email, its status and what it was about are kept; the
+  address, subject and any error text are not) and for a university application (its
+  problem, record, contact, status and project; not the team's or advisor's names or
+  the proposal). The delete form asks staff not to name the person in the reason, which
+  is kept for good.
+- **Adding or changing** one records which fields were set or changed, by name, and
+  keeps the values only of fields that say nothing about the person: status, kind
+  (person or organization), relationship type, owner, flags such as "suspected spam" or
+  "wants the newsletter", links to other rows, and times (`data.create`, `data.update`,
+  `crm.record_update`, `crm.partner_update`, `crm.contact_update`). A name, email
+  address, phone number, role, country or state, giving range, message, organization,
+  public partner name or website, or the text of a note is recorded only as "changed".
+  The list of fields whose values may be kept is `AUDIT_VALUE_COLUMNS` in
+  `src/services/crm.js`; a field added later is recorded by name only until it is
+  listed there.
+
+Tests: `tests/api/data-screen.test.js` and `tests/api/crm.test.js` ("the activity
+history names what changed, never the person's details").
+
+Two things outside the activity history still hold a person's details after their CRM
+record is deleted, and the policy already covers both: the email log keeps the
+recipient's address for 180 days ("Records of the emails we send are deleted after 180
+days"), and the daily backups keep everything for up to 7 days. If SRCA decides to keep
+personal details in the activity history after all, this policy must say so in "How
+long we keep it" before launch.

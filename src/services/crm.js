@@ -32,6 +32,12 @@
 // and the address is what staff judge it by), so when the real owner of that address
 // later writes in, their inquiry takes that record over as if it were new (see
 // claimsSpamRecord below): bots often send real people's addresses.
+//
+// The activity history (audit_log) never holds a person's details: it is append-only
+// (§15), so anything written there would outlive a deletion the privacy policy
+// promises. Audit entries about records, contacts and inquiries name the columns that
+// changed and keep only the values AUDIT_VALUE_COLUMNS allows (auditableChange, also
+// used by the Data screen, services/data.js).
 
 import { z } from 'zod';
 import config from '../config.js';
@@ -1320,12 +1326,84 @@ export async function updateRecordDetails(id, input, opts = {}) {
     await trx('crm_records').where({ id: rid }).update({ ...next });
     const what = { display_name: 'name', record_kind: 'person or organization', relationship_type: 'type', country_code: 'country', region: 'state' };
     await addTimelineNote(trx, { recordId: rid, authorId: actor?.id, kind: 'system', body: `${nameOf(actor)} changed the ${listing(changed.map((k) => what[k]))}.` });
-    await audit(auditRequest(opts.req, actor), { action: 'crm.record_update', entityType: 'crm_record', entityId: rid, before: pick(before, changed), after: pick(next, changed) }, trx);
+    await audit(auditRequest(opts.req, actor), { action: 'crm.record_update', entityType: 'crm_record', entityId: rid, ...auditableChange('crm_records', pick(before, changed), pick(next, changed)) }, trx);
     return { changed: true };
   });
 }
 
 const pick = (obj, keys) => Object.fromEntries(keys.map((k) => [k, obj[k] ?? null]));
+
+// ---------------------------------------------------------------------------------
+// Personal details and the activity history (docs/PRIVACY_POLICY.md, "Note for the
+// build team: deletions and the activity history")
+
+/**
+ * The columns of the CRM's person tables whose values may be written into the activity
+ * history: states, flags, kinds, references to other rows and times. Everything else
+ * (a name, an email address, a phone number, a role, a country or state, a giving
+ * range, the message, a public name or website, a timeline note's text) is recorded by
+ * its column name only,
+ * as crm.contact_update always did, so a later deletion leaves none of it behind. A
+ * column added to these tables later is name-only until it is listed here.
+ */
+export const AUDIT_VALUE_COLUMNS = Object.freeze({
+  crm_records: Object.freeze(['id', 'record_kind', 'relationship_type', 'status', 'owner_id', 'show_as_partner', 'public_logo_media_id', 'last_activity_at', 'is_example', 'created_at', 'updated_at']),
+  crm_contacts: Object.freeze(['id', 'record_id', 'is_primary', 'newsletter_opt_in', 'newsletter_opt_in_at', 'created_at', 'updated_at']),
+  inquiries: Object.freeze([
+    'id',
+    'record_id',
+    'contact_id',
+    'inquiry_type_id',
+    'project_id',
+    'consent_to_contact',
+    'newsletter_opt_in',
+    'source_page',
+    'submitted_at',
+    'first_staff_response_at',
+    'is_spam',
+    'spam_reason',
+    'auto_reply_sent_at',
+    'possible_duplicate_of',
+    'possible_duplicate_record_id',
+    'is_example',
+    'created_at',
+    'updated_at',
+  ]),
+  // The timeline: what staff wrote, and the replies sent, are about the person (the
+  // CRM's own crm.note_update never kept the text either).
+  crm_notes: Object.freeze(['id', 'record_id', 'inquiry_id', 'author_id', 'kind', 'created_at', 'updated_at']),
+});
+
+/**
+ * An audit entry's before and after for a change to a row of `table`: the values of the
+ * columns AUDIT_VALUE_COLUMNS allows, and in `after.changed` the name of every column
+ * that changed (personal ones included, so the history still says what was edited).
+ * Tables not listed come back as they are.
+ * @param {string} table
+ * @param {object|null} before the changed columns' old values (or the whole row)
+ * @param {object|null} after the changed columns' new values
+ * @returns {{before: object|null, after: object|null}}
+ */
+export function auditableChange(table, before, after) {
+  const allowed = AUDIT_VALUE_COLUMNS[table];
+  if (!allowed) return { before, after };
+  const keep = (o) => (o ? Object.fromEntries(Object.entries(o).filter(([k]) => allowed.includes(k))) : o);
+  const changed = Object.keys(after ?? before ?? {});
+  return { before: keep(before), after: after ? { ...keep(after), changed } : null };
+}
+
+/**
+ * A whole row of `table` as the activity history may keep it (a row added on the Data
+ * screen): only the columns AUDIT_VALUE_COLUMNS allows. Tables not listed come back as
+ * they are.
+ * @param {string} table
+ * @param {object|null} row
+ */
+export function auditableRow(table, row) {
+  const allowed = AUDIT_VALUE_COLUMNS[table];
+  if (!allowed || !row) return row;
+  return Object.fromEntries(Object.entries(row).filter(([k]) => allowed.includes(k)));
+}
 
 /** "a, b and c" */
 function listing(parts) {
@@ -1439,7 +1517,9 @@ export async function updatePartnerListing(id, input, opts = {}) {
     else if (!v.showAsPartner && rec.show_as_partner) body = `${nameOf(actor)} took this record off the website’s partner list.`;
     else body = `${nameOf(actor)} changed the website partner listing.`;
     await addTimelineNote(trx, { recordId: rid, authorId: actor?.id, kind: 'system', body });
-    await audit(auditRequest(opts.req, actor), { action: 'crm.partner_update', entityType: 'crm_record', entityId: rid, before: pick(before, changed), after: pick(after, changed) }, trx);
+    // show_as_partner and the logo keep their values; the public name and website, which
+    // can be a person's, are named only (auditableChange).
+    await audit(auditRequest(opts.req, actor), { action: 'crm.partner_update', entityType: 'crm_record', entityId: rid, ...auditableChange('crm_records', pick(before, changed), pick(after, changed)) }, trx);
     return { changed: true, nowShown: v.showAsPartner };
   });
 }

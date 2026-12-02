@@ -1,7 +1,9 @@
-# Monthly running costs (AWS, Sydney)
+# Monthly running costs (AWS in Sydney, and costs outside AWS)
 
-Build spec 17.9. Prices checked on **2026-12-01**, in US dollars, on-demand, Region
-`ap-southeast-2` (Asia Pacific, Sydney), before tax. A month is 730 hours. The
+Build spec 17.9. The AWS part is below; the costs outside AWS, and what is known about
+SRCA's budget, are in "SRCA's budget and costs outside AWS". AWS prices checked on
+**2026-12-01**, in US dollars, on-demand, Region `ap-southeast-2` (Asia Pacific,
+Sydney), before tax. A month is 730 hours. The
 architecture is the one in `infra/README.md`: Elastic Beanstalk with an Application
 Load Balancer, `t4g.small` instances in public subnets (no NAT gateway), RDS for
 PostgreSQL `db.t4g.micro` single-AZ with 20 GiB gp3, three Secrets Manager secrets,
@@ -127,6 +129,30 @@ $0.01 per GB): a few cents each time it is used.
 | `t3.small` instead of `t4g.small` | +3.80 per instance | x86 instead of Arm. |
 
 With Multi-AZ RDS and one NAT gateway, the typical month is about US$136.
+
+## SRCA's budget and costs outside AWS
+
+**SRCA's budget is not known.** The brief asks for "costs within SRCA's budget", and
+Appendix B of the build spec records the budget as unknown. This file therefore cannot
+say whether the ranges here fit; SRCA compares them with its own budget. The AWS
+Budgets alert "Solomon Rise and Care Budget" is US$25 a month, below the expected AWS
+bill, so it fires every month; the team chose to leave it (`docs/infrastructure.md`).
+At hand-over SRCA sets it to its own limit.
+
+Costs outside AWS, as recorded in `docs/infrastructure.md`:
+
+| Item | Cost | Notes |
+|---|---|---|
+| Google Workspace, Business Starter | About US$7 a month; US$0 if SRCA is approved for Google for Nonprofits | Staff mailboxes, the `contact@` group and the `no-reply@` alias |
+| Google Play Console | US$25 once | Only if SRCA publishes the Android app on Google Play. The demo uses a sideloaded APK instead (2026-12-01). Moving the app to an organisation account later means a second US$25 registration |
+| Domain registration: `solomonriseandcare.org` and `solomonriseandcareassociation.org` | [TEAM RESEARCH: registrar, yearly renewal price of each domain, renewal dates] | |
+| Cloudflare | [TEAM RESEARCH: the zone's plan and its price. The AWS figures above assume the free plan for DNS; confirm that the placeholder Worker and the `field` redirect rule are within it] | |
+| AI features | None: deferred | `docs/AI_PLAN.md` gives the formula for their cost |
+
+**Total per month,** AWS plus Google Workspace: about **US$68 to US$112** (US$68 to
+US$105 with Google for Nonprofits), plus the domains and Cloudflare once the team has
+filled in those rows. The comparison with buying or configuring other tools is in
+`docs/BUILD_CONFIGURE_BUY.md`.
 
 ## Sources
 

@@ -2,9 +2,9 @@
   Admin Home (§9.2). Cards come from src/routes/admin/home.js, already limited to what
   this user can open.
 
-  Slots for later phases (not shown until their data and rules exist, never as
-  stand-in numbers):
-    - Recent activity, for people who can see Activity history.
+  Phase 9 (Activity history, admins only, §4): recent [{id, href, whenText, actor
+  {text, note}, what, known, action, item}], the newest entries, or null for people who
+  can't open Activity history (the section is then left out).
 
   Phase 6 (CRM, people who can see the CRM only): the "New inquiries" card and the red
   "Inquiries waiting over N business days" card (counts of CRM records, as the list they
@@ -142,6 +142,35 @@
   <%- include('../partials/admin/empty', {
         emptyTitle: 'Nothing left to fill in.',
         emptyText: 'To change any wording on the website, open Website in the menu.' }) %>
+  <% } %>
+</section>
+<% } %>
+
+<% if (recent) { %>
+<section class="admin-section" aria-labelledby="home-recent-title" data-home-section="recent-activity">
+  <h2 id="home-recent-title">Recent activity</h2>
+  <% if (recent.length) { %>
+  <div class="table-wrap">
+    <table class="table">
+      <caption class="visually-hidden">The newest entries in the activity history. Choose a time to see the details.</caption>
+      <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What happened</th><th scope="col">Item</th></tr></thead>
+      <tbody>
+        <% for (const r of recent) { %>
+        <tr data-activity-id="<%= r.id %>">
+          <th scope="row"><a href="<%= r.href %>"><%= r.whenText %></a></th>
+          <td><%= r.actor.text %><% if (r.actor.note) { %><br><span class="field__help"><%= r.actor.note %></span><% } %></td>
+          <td><%= r.what %><% if (!r.known) { %><br><span class="field__help">Stored as <%= r.action %></span><% } %></td>
+          <td><%= r.item || '—' %></td>
+        </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+  <p><a href="/admin/activity">See all activity</a></p>
+  <% } else { %>
+  <%- include('../partials/admin/empty', {
+        emptyTitle: 'Nothing has been recorded yet.',
+        emptyText: 'Sign-ins, changes, approvals and downloads appear here as they happen.' }) %>
   <% } %>
 </section>
 <% } %>

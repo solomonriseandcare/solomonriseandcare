@@ -215,9 +215,11 @@ async function loadCheckins(conn, reportIds) {
   if (!reportIds.length) return map;
   const rows = await conn('field_report_checkins as frc')
     .join('v_checkins as c', 'c.id', 'frc.checkin_id')
+    // When the check-in's rule last changed, for "Sent under the earlier plan" (decorate).
+    .join('project_checkin_rules as pr', 'pr.id', 'c.rule_id')
     .whereIn('frc.report_id', reportIds)
     .orderBy(['c.due_date', 'c.id'])
-    .select('frc.report_id', 'c.*');
+    .select('frc.report_id', 'c.*', 'pr.updated_at as rule_updated_at');
   const checkinIds = [...new Set(rows.map((r) => r.id))];
   const covering = checkinIds.length
     ? await conn('field_report_checkins as frc')
@@ -363,6 +365,30 @@ function requirementItems(c, { photoCount, metricIds, hasNote, catalog }) {
   return items;
 }
 
+/**
+ * "Sent under the earlier plan" (§9.7 with §9.6 "Changes apply to future check-ins
+ * only"). A phone keeps upcoming check-ins for days, often offline, and a plan edit
+ * changes what those ask for; the field API then keeps the link of a post saved under
+ * the plan the phone had, without checking the new requirements (services/sync.js
+ * assertRequirementsMet, planAsOf). Nothing stores that this happened (planAsOf is not
+ * kept, and version 1.0 adds no column), so the review works it out from what is
+ * stored: the check-in is linked, something it asks for now is missing, and its rule
+ * changed after the post was saved on the phone (device_created_at).
+ *
+ * What it can't see: a post saved after the edit on a phone that had not downloaded
+ * the new plan yet (device_created_at is later than the edit, but the phone's plan was
+ * older). Its missing requirement still shows as ✗, without the explanation. A rule
+ * renamed while the post's photos are still uploading shows it too, which is why the
+ * sentence says "may".
+ * @param {{rule_updated_at: Date|null}} c the v_checkins row with its rule's updated_at
+ * @param {{device_created_at: Date|null}} r the entry
+ * @param {{ok: boolean}[]} requirements requirementItems(c, …)
+ */
+function keptUnderEarlierPlan(c, r, requirements) {
+  if (!c.rule_updated_at || !r.device_created_at) return false;
+  return requirements.some((i) => !i.ok) && new Date(c.rule_updated_at).getTime() > new Date(r.device_created_at).getTime();
+}
+
 function decorate(r, { checkins, metrics, photos, catalog, tz, today }) {
   const metricIds = new Set(metrics.map((m) => m.metricId));
   const projectPoint = r.project_lat != null && r.project_lon != null ? { lat: Number(r.project_lat), lon: Number(r.project_lon) } : null;
@@ -400,18 +426,24 @@ function decorate(r, { checkins, metrics, photos, catalog, tz, today }) {
       return { metricId: m.metricId, label: def?.label ?? 'A number no longer in use', unit: def?.unit ?? '', value: m.value };
     }),
     photos,
-    checkins: checkins.map(({ row: c, others }) => ({
-      id: c.id,
-      name: c.rule_name,
-      dueDate: c.due_date,
-      dueText: formatDay(c.due_date, { today }),
-      state: c.state,
-      requirements: requirementItems(c, { photoCount: photos.length, metricIds, hasNote: hasText(r.note), catalog }),
-      metricIds: requiredMetricIds({ entryType: c.entry_type, metricIds: idList(c.metric_definition_ids) }, catalog),
-      others,
-      // §9.7 "Another entry also covers this check-in". Only an approved one completes it.
-      otherApproved: others.some((o) => o.status === 'approved'),
-    })),
+    checkins: checkins.map(({ row: c, others }) => {
+      const requirements = requirementItems(c, { photoCount: photos.length, metricIds, hasNote: hasText(r.note), catalog });
+      const earlierPlan = keptUnderEarlierPlan(c, r, requirements);
+      return {
+        id: c.id,
+        name: c.rule_name,
+        dueDate: c.due_date,
+        dueText: formatDay(c.due_date, { today }),
+        state: c.state,
+        requirements,
+        metricIds: requiredMetricIds({ entryType: c.entry_type, metricIds: idList(c.metric_definition_ids) }, catalog),
+        others,
+        // §9.7 "Another entry also covers this check-in". Only an approved one completes it.
+        otherApproved: others.some((o) => o.status === 'approved'),
+        keptUnderEarlierPlan: earlierPlan,
+        planChangedText: earlierPlan ? formatWhen(c.rule_updated_at, tz) : null,
+      };
+    }),
   };
 }
 

@@ -1,0 +1,399 @@
+// axe, target size and focus on the staff admin at desktop size (§16 "the main admin
+// and field screens", §21.2 "Accessibility", §22 "no serious or critical axe
+// violations"). The phone-sized admin and the field app are in a11y-staff.spec.js.
+//
+// Three people walk the admin the way they would use it: an admin, an editor and a
+// viewer (§4) each start at /admin and follow every link the screens show them, one
+// screen of each kind (helpers/axe.js walkAdmin): every sidebar area, so a new area
+// such as Activity history is covered as soon as the sidebar links to it, each area's
+// lists, tabs and detail pages, and every confirmation page ("Delete", "Disable
+// account", "Withdraw"), which a GET only shows. On each screen:
+//   - axe (WCAG 2.0/2.1/2.2 A and AA rules): no serious or critical violations; the
+//     moderate and minor ones are attached to the test as axe-minor.json, for
+//     docs/ACCESSIBILITY.md;
+//   - target size: every visible control at least 24×24 px, after WCAG 2.5.8's
+//     inline, label and spacing exceptions (helpers/axe.js smallTargets);
+//   - focus: Tab through the whole screen; every stop shows a ring that differs from
+//     its unfocused look (2.4.7), and none is covered or left off screen (2.4.11). On
+//     every screen of the admin's walk; on the sidebar areas of the editor's and the
+//     viewer's, whose other screens are the same templates with fewer controls.
+//
+// Then the states a walk can't reach by links: the visual editor's side panel on a
+// text block and an image block, a list in All text & images (with its Move up and
+// Move down buttons, 2.5.7), the map with a pin selected, a field entry with photos,
+// an entry with two versions to choose from (the phone's fix arrived after a staff
+// edit), Photos & files after an upload, forms the server sent back with errors, the
+// blocked-delete message on the Data screen, the 403 a field account gets at /admin,
+// and every sign-in page (/login with an error, /mfa, /mfa/recovery, /invite,
+// /invite/:token, MFA set-up and the recovery codes), with their autocomplete tokens
+// and a sign-in done entirely by pasting (3.3.8).
+
+import { execFileSync } from 'node:child_process';
+import { test, expect, devices } from '@playwright/test';
+import { generateSync } from 'otplib';
+import { addAccount } from './helpers/accounts.js';
+import { addToFieldTeam, staffSession } from './helpers/admin.js';
+import { scanLog, smallTargets, tabThrough, walkAdmin } from './helpers/axe.js';
+import { freshCode, signIn, testUser } from './helpers/auth.js';
+import { closeDb } from './helpers/db.js';
+import { openFieldApp, outboxCounts } from './helpers/field.js';
+import { postAndSend } from './helpers/field-post.js';
+
+test.afterAll(closeDb);
+
+/**
+ * Every check on the screen as it is now. Returns problems as lines, so one
+ * `expect(problems).toEqual([])` at the end names every screen and element at once.
+ * @param {import('@playwright/test').Page} page
+ * @param {ReturnType<typeof scanLog>} log
+ * @param {string} label
+ * @param {{focus?: boolean}} [opts] focus: false skips the Tab walk (a state that Tab
+ *   would change, such as a dialog that closes when focus leaves it)
+ */
+async function checkScreen(page, log, label, { focus = true } = {}) {
+  const problems = await log.scan(page, label);
+  for (const t of await smallTargets(page)) problems.push(`${label}: target smaller than 24×24 px: ${t}`);
+  if (focus) {
+    const walk = await tabThrough(page);
+    for (const n of walk.noIndicator) problems.push(`${label}: no visible focus indicator on ${n}`);
+    for (const n of walk.hidden) problems.push(`${label}: focused element hidden: ${n}`);
+    for (const n of walk.unreached) problems.push(`${label}: never reached with Tab: ${n}`);
+  }
+  return problems;
+}
+
+/**
+ * Walk the admin as one person and check every screen. focusAll: false tabs through
+ * the sidebar areas only (axe and target size still run everywhere): an editor's and a
+ * viewer's screens are the admin's templates with fewer controls, and the admin's walk
+ * has already tabbed through every one of them.
+ */
+async function walkAs(page, role, testInfo, { focusAll = true } = {}) {
+  const log = scanLog(testInfo);
+  const problems = [];
+  await page.goto('/admin');
+  const areas = await page.locator('[data-admin-area]').evaluateAll((links) => links.map((a) => a.getAttribute('href')));
+  const visited = await walkAdmin(page, async (path, status) => {
+    if (status !== 200) problems.push(`${path}: answered ${status}`);
+    problems.push(...(await checkScreen(page, log, path, { focus: focusAll || areas.includes(path) })));
+  });
+  expect(areas.length, `${role} sees some areas`).toBeGreaterThan(0);
+  expect(areas.filter((href) => !visited.includes(href)), `${role}: every sidebar area was checked`).toEqual([]);
+  testInfo.annotations.push({ type: `${role} screens`, description: `${visited.length}: ${visited.join(' ')}` });
+  await log.report();
+  return { problems, visited };
+}
+
+test.describe('every admin screen, as each kind of staff account (§4)', () => {
+  test('an admin', async ({ page }, testInfo) => {
+    test.setTimeout(5 * 60_000);
+    await signIn(page, 'admin');
+    const { problems, visited } = await walkAs(page, 'admin', testInfo);
+    // The walk reaches the screens §16 calls the main ones, not just the sidebar.
+    for (const kind of ['/admin/crm/:id', '/admin/projects/:id/plan', '/admin/projects/:id/plan/rules/new', '/admin/consent/:id/withdraw', '/admin/board/applications/:id', '/admin/team/invite', '/admin/settings', '/admin/account', '/admin/account/recovery-codes']) {
+      const re = new RegExp(`^${kind.replace(/:id/g, '[^/]+')}$`);
+      expect(visited.some((p) => re.test(p)), `the walk reached ${kind}`).toBe(true);
+    }
+    expect(problems).toEqual([]);
+  });
+
+  test('an editor', async ({ page }, testInfo) => {
+    test.setTimeout(4 * 60_000);
+    await signIn(page, 'editor');
+    const { problems } = await walkAs(page, 'editor', testInfo, { focusAll: false });
+    expect(problems).toEqual([]);
+  });
+
+  test('a viewer', async ({ page }, testInfo) => {
+    test.setTimeout(4 * 60_000);
+    addAccount('a11yviewer', { roles: ['viewer'], displayName: 'Test Viewer' });
+    await signIn(page, 'a11yviewer');
+    const { problems } = await walkAs(page, 'viewer', testInfo, { focusAll: false });
+    expect(problems).toEqual([]);
+  });
+});
+
+test.describe('admin states a walk by links does not reach', () => {
+  test('the visual editor with its side panel on a text block and an image block, a list, and the map with a pin selected', async ({ page }, testInfo) => {
+    test.setTimeout(2 * 60_000);
+    const log = scanLog(testInfo);
+    const problems = [];
+    await signIn(page, 'admin');
+
+    await page.goto('/admin/website/edit?page=Home');
+    const frame = page.frameLocator('iframe[data-editor-frame]');
+    await expect(frame.locator('html.cms-editing')).toHaveCount(1, { timeout: 15_000 });
+    const panel = page.locator('[data-editor-panel]');
+    await frame.locator('[data-cms-key="home.hero.title_word_1"]').first().click();
+    await expect(panel.getByLabel('Text', { exact: true })).toBeVisible();
+    problems.push(...(await checkScreen(page, log, 'Edit pages, text block')));
+    await frame.locator('#hero [data-cms-key][data-cms-type="image"], #hero img[data-cms-key]').first().click();
+    await expect(panel.getByLabel('This image is decorative')).toBeVisible();
+    problems.push(...(await checkScreen(page, log, 'Edit pages, image block')));
+
+    // A list in All text & images: no drag needed, Move up and Move down do it (2.5.7).
+    await page.goto('/admin/website/text');
+    const editList = page.locator('[data-edit-list="donate.ways.items"]');
+    await editList.click();
+    const listEditor = page.locator(`#${await editList.getAttribute('aria-controls')}`);
+    await expect(listEditor.locator('[data-item-up]').first()).toBeAttached();
+    await expect(listEditor.locator('[data-item-down]').first()).toBeAttached();
+    problems.push(...(await checkScreen(page, log, 'All text & images, a list open')));
+
+    await page.goto('/admin/map');
+    const first = page.locator('#alist [data-edit]').first();
+    await expect(first).toBeVisible();
+    await first.click();
+    await expect(page.locator('#aform')).toBeVisible();
+    problems.push(...(await checkScreen(page, log, 'Map with a pin selected')));
+
+    await log.report();
+    expect(problems).toEqual([]);
+  });
+
+  test('field entries with photos, and an entry with two versions to choose from', async ({ page, browser, baseURL }, testInfo) => {
+    test.setTimeout(3 * 60_000);
+    const log = scanLog(testInfo);
+    const problems = [];
+    await signIn(page, 'admin');
+
+    // Demo entries with photos: one waiting (photo approve boxes), one approved.
+    await page.goto('/admin/entries');
+    for (const status of ['pending_review', 'approved']) {
+      await page.goto(`/admin/entries?status=${status}`);
+      const reviewLinks = await page.locator('main a[href^="/admin/entries/"]').evaluateAll((as) => [...new Set(as.map((a) => a.getAttribute('href')).filter((h) => /^\/admin\/entries\/[0-9a-f-]{36}$/.test(h)))]);
+      let found = false;
+      for (const href of reviewLinks) {
+        await page.goto(href);
+        if ((await page.locator('main img[src^="/media/"]').count()) === 0) continue;
+        problems.push(...(await checkScreen(page, log, `entry with photos (${status})`)));
+        found = true;
+        break;
+      }
+      expect(found, `the demo data has a ${status} entry with photos`).toBe(true);
+    }
+
+    // Two versions: a post from the phone, sent back, changed by staff, then fixed on the
+    // phone from the version it saw (§9.7). Posted by an account of this spec's own, so
+    // the demo field account's projects and posts stay as the offline spec expects them.
+    const fieldUser = addAccount('a11yposter', { roles: ['field'], displayName: 'Test Field Poster' });
+    const projectId = testUser('field').projectIds[0];
+    await addToFieldTeam(page, projectId, fieldUser);
+
+    let reportId = null;
+    const phone = await browser.newContext({ ...devices['Pixel 7'], baseURL, permissions: ['geolocation'], geolocation: { latitude: -9.43, longitude: 159.95 } });
+    try {
+      const fp = await phone.newPage();
+      await signIn(fp, 'a11yposter', { next: '/field/' });
+      await openFieldApp(fp);
+      await fp.goto(`/field/#project/${projectId}`);
+      await expect(fp.locator('#screen-project [data-testid="project-title"]')).toBeVisible();
+      await fp.locator('#screen-project [data-testid="type-visit"]').check();
+      await fp.getByTestId('write').click();
+      await fp.getByTestId('write-text').fill('The phone’s first note.');
+      await fp.getByTestId('write-save').click();
+      const sent = await postAndSend(fp, projectId);
+      reportId = sent.id;
+
+      await page.goto(`/admin/entries/${sent.id}/needs-changes`);
+      await page.locator('#decide-text').fill('Please add the attendance.');
+      await page.getByRole('button', { name: 'Send back for changes' }).click();
+      await page.waitForURL((url) => url.pathname === '/admin/entries');
+      // The phone learns it was sent back (still version 1)...
+      await fp.getByTestId('sync-now').click();
+      const item = fp.locator(`#screen-project [data-testid="post-item"][data-post-id="${sent.id}"]`);
+      await expect(item).toHaveAttribute('data-status', 'needs_changes', { timeout: 30_000 });
+      // ...then staff change the entry (version 2) before the phone's fix arrives.
+      await page.goto(`/admin/entries/${sent.id}/edit`);
+      await page.locator('#edit-note').fill('The note as staff corrected it.');
+      await page.getByRole('button', { name: 'Save as a new version' }).click();
+      await page.waitForURL((url) => url.pathname === `/admin/entries/${sent.id}`);
+      await item.getByTestId('fix-resend').click();
+      await expect(fp.locator('#screen-project [data-testid="revision-notice"]')).toBeVisible();
+      await fp.getByTestId('write').click();
+      await fp.getByTestId('write-text').fill('The phone’s fixed note.');
+      await fp.getByTestId('write-save').click();
+      await fp.locator('#screen-project [data-testid="post"]').click();
+      await expect.poll(() => outboxCounts(fp), { timeout: 60_000, message: 'the phone sends its fix' }).toEqual({ reports: 0, photos: 0, consents: 0 });
+    } finally {
+      await phone.close();
+    }
+    await expect
+      .poll(async () => {
+        await page.goto(`/admin/entries/${reportId}`);
+        return page.getByRole('heading', { name: 'Two versions of this entry' }).count();
+      }, { timeout: 30_000, message: 'the phone’s fix arrives as a second version' })
+      .toBe(1);
+    problems.push(...(await checkScreen(page, log, 'entry with two versions to choose from')));
+
+    await log.report();
+    expect(problems).toEqual([]);
+  });
+
+  test('Photos & files after an upload, the blocked-delete message and the forms the server sends back with errors', async ({ page }, testInfo) => {
+    test.setTimeout(2 * 60_000);
+    const log = scanLog(testInfo);
+    const problems = [];
+    await signIn(page, 'admin');
+
+    // Upload: choosing a file sends it at once and reloads the list with a message;
+    // the same file again stays in the upload list as "already here", with a toast.
+    await page.goto('/admin/media');
+    await page.locator('#upload-files').setInputFiles('tests/fixtures/photo-clean.jpg');
+    await expect(page.locator('.toast').filter({ hasText: /^Added|already in Photos/ }).first()).toBeVisible({ timeout: 30_000 });
+    await page.waitForLoadState();
+    problems.push(...(await checkScreen(page, log, 'Photos & files, after an upload')));
+    await page.locator('#upload-files').setInputFiles('tests/fixtures/photo-clean.jpg');
+    await expect(page.locator('[data-media-upload-list] li').first()).toBeVisible();
+    await expect(page.locator('.toast').filter({ hasText: 'already in Photos & files' })).toBeVisible({ timeout: 30_000 });
+    problems.push(...(await checkScreen(page, log, 'Photos & files, the upload list')));
+
+    // Data: a row other rows still point to can't be deleted, and the page says which.
+    const projectId = testUser('field').projectIds[0];
+    await page.goto(`/admin/data/projects/${projectId}/delete`);
+    await expect(page.locator('#delete-blocked-title')).toBeVisible();
+    problems.push(...(await checkScreen(page, log, 'Data, blocked delete')));
+
+    // Forms the server sends back (422) with a message under each field. The browser's
+    // own checks are switched off first (novalidate), as for someone whose browser has
+    // none, so the server answers.
+    // The invite form's script asks for a role before sending, so one is ticked.
+    const forms = [
+      ['/admin/crm/new', '/admin/crm'],
+      ['/admin/projects/new', '/admin/projects'],
+      ['/admin/consent/new', '/admin/consent'],
+      ['/admin/team/invite', '/admin/team/invite', (form) => form.locator('[data-roles] input[type="checkbox"]').first().check()],
+      ['/admin/board/problems/new', '/admin/board/problems'],
+      [`/admin/projects/${projectId}/plan/rules/new`, `/admin/projects/${projectId}/plan/rules`],
+      ['/admin/data/project_tags/new', '/admin/data/project_tags'],
+    ];
+    for (const [path, action, prepare] of forms) {
+      await page.goto(path);
+      const form = page.locator(`main form[action="${action}"]`).first();
+      await expect(form, `${path} has its form`).toHaveCount(1);
+      await prepare?.(form);
+      await form.evaluate((f) => {
+        f.noValidate = true;
+        for (const el of f.querySelectorAll('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]), textarea')) el.value = el.type === 'email' ? 'not an address' : '';
+      });
+      const answered = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === action);
+      await form.locator('button[type="submit"]').first().click();
+      expect((await answered).status(), `${path} is sent back`).toBe(422);
+      await page.waitForLoadState();
+      await expect(page.locator('main [aria-invalid="true"]').first(), `${path} marks a field`).toBeVisible();
+      problems.push(...(await checkScreen(page, log, `${path} sent back with errors`)));
+    }
+
+    await log.report();
+    expect(problems).toEqual([]);
+  });
+
+  test('the page a field account gets at /admin (403)', async ({ page }, testInfo) => {
+    const log = scanLog(testInfo);
+    await signIn(page, 'field');
+    const res = await page.goto('/admin');
+    expect(res.status()).toBe(403);
+    const problems = await checkScreen(page, log, '/admin as a field account');
+    await log.report();
+    expect(problems).toEqual([]);
+  });
+});
+
+test.describe('the sign-in pages', () => {
+  test('/login with an error, /mfa and /mfa/recovery', async ({ page }, testInfo) => {
+    const log = scanLog(testInfo);
+    const problems = [];
+    // An account of this test's own: the wrong password and code below count toward
+    // its lockout (§15), which must not touch the accounts other specs sign in with.
+    const user = addAccount('a11ysignin', { roles: ['editor'], displayName: 'Test Sign In' });
+
+    await page.goto('/login');
+    await page.locator('#login-email').fill(user.email);
+    await page.locator('#login-password').fill('not the password');
+    await page.locator('form[action="/login"] button[type="submit"]').click();
+    await expect(page.locator('#form-error')).toBeVisible();
+    problems.push(...(await checkScreen(page, log, '/login with an error')));
+    // 3.3.8: the browser and password managers may fill these in (§15).
+    await expect(page.locator('#login-email')).toHaveAttribute('autocomplete', 'username');
+    await expect(page.locator('#login-password')).toHaveAttribute('autocomplete', 'current-password');
+
+    await page.locator('#login-password').fill(user.password);
+    await page.locator('form[action="/login"] button[type="submit"]').click();
+    await page.waitForURL((url) => url.pathname === '/mfa');
+    problems.push(...(await checkScreen(page, log, '/mfa')));
+    await expect(page.locator('#mfa-code')).toHaveAttribute('autocomplete', 'one-time-code');
+    await page.locator('#mfa-code').fill('000000');
+    await page.locator('form[action="/mfa"] button[type="submit"]').click();
+    await expect(page.locator('#form-error')).toBeVisible();
+    problems.push(...(await checkScreen(page, log, '/mfa with an error')));
+
+    await page.goto('/mfa/recovery');
+    await expect(page.locator('form[action="/mfa/recovery"]')).toBeVisible();
+    problems.push(...(await checkScreen(page, log, '/mfa/recovery')));
+
+    await log.report();
+    expect(problems).toEqual([]);
+  });
+
+  test('signing in by pasting the address, the password and the code (3.3.8)', async ({ page, context }) => {
+    // Accessible authentication: nothing stops a paste, so a password manager or a
+    // code copied from an authenticator app works without retyping anything.
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const user = addAccount('a11ypaste', { roles: ['editor'], displayName: 'Test Paste' });
+    const paste = async (selector, text) => {
+      await page.evaluate((t) => navigator.clipboard.writeText(t), text);
+      await page.locator(selector).focus();
+      await page.keyboard.press('ControlOrMeta+V');
+      await expect(page.locator(selector)).toHaveValue(text);
+    };
+    await page.goto('/login');
+    await paste('#login-email', user.email);
+    await paste('#login-password', user.password);
+    await page.locator('form[action="/login"] button[type="submit"]').click();
+    await page.waitForURL((url) => url.pathname === '/mfa');
+    await paste('#mfa-code', await freshCode(user));
+    await page.locator('form[action="/mfa"] button[type="submit"]').click();
+    await page.waitForURL((url) => url.pathname === '/admin');
+  });
+
+  test('/invite, an invite link, MFA set-up and the recovery codes', async ({ page, baseURL }, testInfo) => {
+    const log = scanLog(testInfo);
+    const problems = [];
+
+    await page.goto('/invite');
+    problems.push(...(await checkScreen(page, log, '/invite')));
+
+    const email = `a11y-owner-${Date.now()}@example.org`;
+    const out = execFileSync(process.execPath, ['scripts/create-admin.mjs', '--email', email], {
+      env: { ...process.env, DB_NAME: process.env.E2E_DB_NAME, PUBLIC_BASE_URL: baseURL },
+    }).toString();
+    const link = /(http\S+\/invite\/\S+)/.exec(out)?.[1];
+    expect(link, 'create-admin prints an invite link').toBeTruthy();
+
+    await page.goto(link);
+    problems.push(...(await checkScreen(page, log, '/invite/:token')));
+    await expect(page.locator('#invite-email')).toHaveAttribute('autocomplete', 'username');
+    await expect(page.locator('#invite-password')).toHaveAttribute('autocomplete', 'new-password');
+    await expect(page.locator('#invite-confirm')).toHaveAttribute('autocomplete', 'new-password');
+    await page.locator('input[name="displayName"]').fill('Test Owner');
+    await page.locator('input[name="password"]').fill('a different quiet lagoon at first light');
+    await page.locator('input[name="passwordConfirm"]').fill('a different quiet lagoon');
+    await page.locator('form button[type="submit"]').click();
+    await expect(page.locator('#form-error, [aria-invalid="true"]').first()).toBeVisible();
+    problems.push(...(await checkScreen(page, log, '/invite/:token with an error')));
+    await page.locator('input[name="password"]').fill('a different quiet lagoon at first light');
+    await page.locator('input[name="passwordConfirm"]').fill('a different quiet lagoon at first light');
+    await page.locator('form button[type="submit"]').click();
+
+    await expect(page.locator('img.auth__qr')).toBeVisible();
+    problems.push(...(await checkScreen(page, log, 'MFA set-up')));
+    const secret = (await page.locator('#mfa-secret').textContent()).replace(/\s+/g, '');
+    await page.locator('#mfa-code').fill(generateSync({ secret }));
+    await page.locator('form button[type="submit"]').click();
+    await expect(page.locator('#recovery-codes li')).toHaveCount(10);
+    problems.push(...(await checkScreen(page, log, 'recovery codes')));
+
+    await log.report();
+    expect(problems).toEqual([]);
+  });
+});

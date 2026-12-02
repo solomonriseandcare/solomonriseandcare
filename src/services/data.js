@@ -75,6 +75,8 @@ import {
   assignableOwners,
   STATUS_LABELS as CRM_STATUS_LABELS,
   clearInquiryLookups,
+  auditableChange,
+  auditableRow,
 } from './crm.js';
 import { createPin, updatePin, removePin } from './pins.js';
 
@@ -1875,7 +1877,7 @@ async function genericUpdate(t, key, changes, ctx, { audited = true } = {}) {
       const before = await fetchRow(t, key, trx);
       if (!before) throw notFound(t);
       const [after] = await trx(t.name).where(key).update(toDb(changes, ctx.time)).returning(selectList(t));
-      if (audited) await audit(ctx.req, { action: 'data.update', entityType: t.name, entityId: keyString(t, after), ...diff(t, before, after), reason: ctx.reason ?? null }, trx);
+      if (audited) await audit(ctx.req, { action: 'data.update', entityType: t.name, entityId: keyString(t, after), ...auditDiff(t, before, after), reason: ctx.reason ?? null }, trx);
       return after;
     });
   } catch (err) {
@@ -1896,6 +1898,17 @@ function diff(t, before, after) {
     }
   }
   return { before: before ? b : null, after: after ? a : null };
+}
+
+// The CRM's person tables (records, contacts, inquiries, timeline notes) are audited
+// without the person's details: the activity history is append-only, and docs/PRIVACY_POLICY.md
+// promises that deleting someone's CRM details leaves no name, email, phone or message
+// behind. So an entry about those rows names every column that changed (after.changed)
+// and keeps the values of the non-personal ones only (crm.js AUDIT_VALUE_COLUMNS), as the
+// CRM screen's own entries do. Every other table keeps its before and after values.
+function auditDiff(t, before, after) {
+  const d = diff(t, before, after);
+  return auditableChange(t.name, d.before, d.after);
 }
 
 /** A version row's fields as services/versions.js takes them. */
@@ -1952,7 +1965,7 @@ export async function createRow(name, input, { req, from = 'json' } = {}) {
       const row = await db.transaction(async (trx) => {
         const [inserted] = await trx(t.name).insert(toDb(values, ctx.time)).returning(selectList(t));
         // A record with text to save is audited once both parts exist (below).
-        if (!withText) await audit(req, { action: 'data.create', entityType: t.name, entityId: keyString(t, inserted), after: inserted }, trx);
+        if (!withText) await audit(req, { action: 'data.create', entityType: t.name, entityId: keyString(t, inserted), after: auditableRow(t.name, inserted) }, trx);
         return inserted;
       });
       key = Object.fromEntries(t.key.map((k) => [k, row[k]]));
@@ -1989,7 +2002,7 @@ export async function createRow(name, input, { req, from = 'json' } = {}) {
     action: 'data.create',
     entityType: t.name,
     entityId: keyString(t, row),
-    after: { ...row, ...(version ? { version: pickVersion(t, row, version) } : {}), ...(warning ? { textNotSaved: true } : {}) },
+    after: { ...auditableRow(t.name, row), ...(version ? { version: pickVersion(t, row, version) } : {}), ...(warning ? { textNotSaved: true } : {}) },
   });
   afterWrite(t);
   return { key: keyString(t, row), row, href: rowHref(t, row), warning };
@@ -2075,7 +2088,7 @@ export async function updateRow(name, keyParam, input, { req, from = 'json', exp
   const after = await fetchRow(t, newKey);
   if (!after) throw notFound(t);
   const workingAfter = await workingVersion(t, after);
-  const d = diff(t, before, after);
+  const d = auditDiff(t, before, after);
   if (textChanges) {
     d.before.version = pickVersion(t, before, workingBefore);
     d.after.version = pickVersion(t, after, workingAfter);
@@ -2101,7 +2114,7 @@ async function partlySaved(t, key, { before, workingBefore, changes, req }, err)
   const saved = Object.keys(changes).filter((k) => !same(before[k], after[k]));
   const textSaved = Boolean(t.versions) && String(workingAfter?.id ?? '') !== String(workingBefore?.id ?? '');
   if (!saved.length && !textSaved) return err;
-  const d = diff(t, before, after);
+  const d = auditDiff(t, before, after);
   if (textSaved) {
     d.before.version = pickVersion(t, before, workingBefore);
     d.after.version = pickVersion(t, after, workingAfter);
@@ -2147,11 +2160,20 @@ export async function deletePreview(name, keyParam) {
 
 // A deleted row of these tables is audited by which row it was, never by its contents:
 // the activity history is append-only, and docs/PRIVACY_POLICY.md promises that deleting
-// a person's CRM details leaves no name, email, phone or message behind in it.
+// a person's CRM details leaves no name, email, phone or message behind in it. Adding
+// and changing the CRM rows keeps only their non-personal values (auditDiff above).
 const DELETE_AUDIT_KEEPS = new Map([
   ['crm_records', ['id']],
   ['crm_contacts', ['id', 'record_id']],
   ['inquiries', ['id', 'record_id', 'contact_id']],
+  // A timeline note's text is about the person (a call, a reply sent to them).
+  ['crm_notes', ['id', 'record_id', 'inquiry_id', 'kind']],
+  // The policy keeps a recipient's address for 180 days only, and an early delete is
+  // most likely a "delete my data" request: the address, subject and error stay out.
+  ['email_log', ['id', 'template_key', 'status', 'related_type', 'related_id', 'created_at']],
+  // An application holds the team's and its faculty advisor's names and the proposal;
+  // services/portal.js audits a submission without them, so a delete does the same.
+  ['applications', ['id', 'problem_id', 'record_id', 'contact_id', 'status', 'project_id']],
 ]);
 const deletedRowForAudit = (t, row) => (DELETE_AUDIT_KEEPS.has(t.name) && row ? pick(row, DELETE_AUDIT_KEEPS.get(t.name)) : row);
 
@@ -2183,7 +2205,7 @@ export async function deleteRow(name, keyParam, { req, reason } = {}) {
     // A soft delete leaves the row: the audit keeps what changed on it (status,
     // deleted_at…); a hard one keeps the whole row as it was.
     const after = await fetchRow(t, key);
-    const change = after ? diff(t, before, after) : { before: deletedRowForAudit(t, before), after: null };
+    const change = after ? auditDiff(t, before, after) : { before: deletedRowForAudit(t, before), after: null };
     await audit(req, { action: 'data.delete', entityType: t.name, entityId: keyString(t, before), before: change.before, after: after ? { ...change.after, kept: true } : null, reason: why });
     afterWrite(t);
     return { soft: Boolean(after) || Boolean(out?.soft), message: out?.message ?? `${capital(t.one)} deleted.` };

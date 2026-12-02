@@ -751,11 +751,22 @@ function start() {
   const list = (all || []).map(r => r.id === editId && form ? form : r);
   if (form && isNew) list.push(Object.assign({}, form, {id: "new"}));
   const sel = r => form && (isNew ? r.id === "new" : r.id === editId);
-  const html = list.filter(placed).map(r => `<button type="button" class="apin ${r.status}${sel(r) ? " sel" : ""}" data-edit="${esc(r.id)}" aria-label="${esc((sel(r) ? (canEdit ? "Selected pin, use arrow keys to move: " : "Selected pin: ") : "Edit ") + (r.title || r.name || "new pin"))}"><span class="tip">${esc(r.title || r.name || "New pin")}</span></button>`).join("");
+  // Only the selected pin is a keyboard and screen-reader control (arrow keys move it,
+  // §9.5, WCAG 2.5.7). The others are a pointer shortcut to the same "Edit" buttons in
+  // the list beside the map, which is how the keyboard and screen readers open a pin:
+  // tabbing through every pin repeated the list, and pins in one area overlap on a
+  // phone, too close together to be separate targets (WCAG 2.5.8, its "equivalent"
+  // exception: the list's buttons do the same and are full size).
+  const html = list.filter(placed).map(r => `<button type="button" class="apin ${r.status}${sel(r) ? " sel" : ""}" data-edit="${esc(r.id)}"${sel(r) ? "" : ` tabindex="-1" aria-hidden="true"`} aria-label="${esc((sel(r) ? (canEdit ? "Selected pin, use arrow keys to move: " : "Selected pin: ") : "Edit ") + (r.title || r.name || "new pin"))}"><span class="tip">${esc(r.title || r.name || "New pin")}</span></button>`).join("");
   if (apins.dataset.html !== html) { const had = apins.contains(document.activeElement); apins.innerHTML = html; apins.dataset.html = html; const s = apins.querySelector(".sel"); if (s && (drag || had)) s.focus(); }
+  // A pin the camera has left outside the stage (zoomed in on another one) is hidden,
+  // which also takes it out of the Tab order: focus must never land on a button no one
+  // can see (WCAG 2.4.7, 2.4.11). The selected pin always stays.
+  const w = stage.clientWidth, hgt = stage.clientHeight;
   apins.querySelectorAll(".apin").forEach(el => {
    const r = list.find(x => x.id === el.dataset.edit); const [x, y] = project(r.lon, r.lat);
-   el.style.visibility = "visible"; el.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)`;
+   const inView = x >= 0 && y >= 0 && x <= w && y <= hgt;
+   el.style.visibility = inView || el.classList.contains("sel") ? "visible" : "hidden"; el.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)`;
   });
  }
  apins.addEventListener("click", e => { const b = e.target.closest(".apin"); if (!b || b.classList.contains("sel")) return; const r = (all || []).find(x => x.id === b.dataset.edit); if (r) openForm(r, false); });

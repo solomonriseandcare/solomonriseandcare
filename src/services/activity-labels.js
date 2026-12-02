@@ -1,0 +1,519 @@
+// Plain-language names for what the audit log records (§9.12, §2.9). The audit log
+// stores dotted names such as "crm.export_csv" and item kinds such as "crm_record";
+// the Activity history screen shows the words below instead, so the owner never reads
+// a code name. tests/api/activity.test.js scans src/ and scripts/ for every action and
+// item kind the code writes and fails until each one has a label here.
+//
+// This file is pure data and lookups: no database. A stored name with no label (an
+// action from an older version, say) still shows, as "Other change" with the stored
+// name in small print, and never breaks the screen.
+
+import { TABLES_BY_NAME } from '../admin/tables.js';
+
+/**
+ * The areas "What happened" can be narrowed to, in sidebar order (§9.1). An action
+ * belongs to the area of its first dotted part ("crm.export_csv" → CRM).
+ * @type {ReadonlyArray<Readonly<{key: string, label: string, prefixes: string[]}>>}
+ */
+export const ACTIVITY_AREAS = Object.freeze(
+  [
+    { key: 'accounts', label: 'Sign-in and accounts', prefixes: ['auth', 'mfa', 'user'] },
+    { key: 'website', label: 'Website', prefixes: ['content', 'document'] },
+    { key: 'map', label: 'Map', prefixes: ['pin'] },
+    // Stories, business profiles and "Numbers we count" are tabs of Projects & check-ins.
+    {
+      key: 'projects',
+      label: 'Projects and check-ins',
+      prefixes: ['project', 'project_tag', 'checkin', 'checkin_rule', 'checkin_template', 'checkin_plan', 'business', 'story', 'metric'],
+    },
+    { key: 'entries', label: 'Field entries', prefixes: ['report'] },
+    { key: 'media', label: 'Photos and files', prefixes: ['media'] },
+    { key: 'consent', label: 'People and consent', prefixes: ['consent'] },
+    { key: 'crm', label: 'CRM', prefixes: ['crm'] },
+    // Applicants' own actions (sending an application or a progress report) are board events.
+    { key: 'board', label: 'University board', prefixes: ['board', 'application', 'progress_report'] },
+    { key: 'data', label: 'Data screen', prefixes: ['data'] },
+    { key: 'settings', label: 'Settings', prefixes: ['settings'] },
+  ].map((a) => Object.freeze({ ...a, prefixes: Object.freeze(a.prefixes) })),
+);
+
+const AREA_BY_PREFIX = new Map(ACTIVITY_AREAS.flatMap((a) => a.prefixes.map((p) => [p, a])));
+
+/** Every action the code writes, in past tense, as the owner would say it. */
+export const ACTION_LABELS = Object.freeze({
+  // Sign-in and accounts
+  'auth.login_success': 'Signed in',
+  'auth.login_failure': 'Sign-in refused',
+  'auth.lockout': 'Account locked after too many wrong tries',
+  'auth.logout': 'Signed out',
+  'mfa.enrol': 'Set up a sign-in code app',
+  'mfa.recovery_regenerate': 'Made new recovery codes',
+  'mfa.recovery_used': 'Signed in with a recovery code',
+  'mfa.reset': 'Reset sign-in codes',
+  'user.invite': 'Invited someone to the team',
+  'user.invite_accept': 'Accepted an invite and set up the account',
+  'user.invite_expire': 'Sign-up link expired unused',
+  'user.invite_withdraw': 'Withdrew an invite',
+  'user.role_grant': 'Gave someone a role',
+  'user.role_revoke': 'Took a role away',
+  'user.disable': 'Disabled an account',
+  'user.enable': 'Enabled an account',
+  'user.sign_out_everywhere': 'Signed out all devices',
+
+  // Website
+  'content.publish': 'Published website text or an image',
+  'content.restore': 'Restored an earlier version of website text',
+  'content.request_approval': 'Sent a website change for approval',
+  'content.approve': 'Approved a website change',
+  'content.send_back': 'Sent a website change back with a note',
+  'content.list_item_add': 'Added an item to a website list',
+  'content.list_item_publish': 'Published an item in a website list',
+  'content.list_item_remove': 'Removed an item from a website list',
+  'content.list_item_restore': 'Put back an item in a website list',
+  'content.list_reorder': 'Changed the order of a website list',
+  'document.create': 'Added a document',
+  'document.update': 'Changed a document',
+  'document.delete': 'Deleted a document',
+  'document.publish': 'Put a document on the website',
+  'document.unpublish': 'Took a document off the website',
+
+  // Map
+  'pin.create': 'Added a map pin',
+  'pin.publish': 'Published a map pin',
+  'pin.restore': 'Restored an earlier version of a map pin',
+  'pin.request_approval': 'Sent a map pin for approval',
+  'pin.send_back': 'Sent a map pin back with a note',
+  'pin.cancel_approval': 'Cancelled the approval request for a map pin',
+  'pin.set_draft': 'Set a map pin back to draft',
+  'pin.unpublish': 'Took a map pin off the map',
+  'pin.withdraw': 'Withdrew a map pin',
+  'pin.delete': 'Removed a map pin',
+  'pin.reorder': 'Changed the order of the map tour',
+
+  // Projects and check-ins
+  'project.create': 'Added a project',
+  'project.update': 'Changed a project’s details',
+  'project.publish': 'Published a project’s public text',
+  'project.restore': 'Restored an earlier version of a project’s public text',
+  'project.request_approval': 'Sent a project’s public text for approval',
+  'project.assign': 'Added someone to a field team',
+  'project.unassign': 'Took someone off a field team',
+  'project_tag.create': 'Added a project tag',
+  'project_tag.update': 'Changed a project tag',
+  'project_tag.delete': 'Deleted a project tag',
+  'checkin_rule.create': 'Added a check-in to a project’s plan',
+  'checkin_rule.update': 'Changed a check-in in a project’s plan',
+  'checkin_rule.delete': 'Removed a check-in from a project’s plan',
+  'checkin_rule.delete_with_history': 'Removed a check-in from a project’s plan, with its unsent past check-ins',
+  'checkin_template.create': 'Added a check-in to a plan template',
+  'checkin_template.update': 'Changed a check-in in a plan template',
+  'checkin_template.delete': 'Removed a check-in from a plan template',
+  'checkin_plan.apply_template': 'Gave a project the check-in plan from its template',
+  'checkin_plan.apply_template_with_history': 'Gave a project the check-in plan from its template, removing unsent past check-ins',
+  'checkin.skip': 'Skipped a check-in',
+  'checkin.unskip': 'Brought back a skipped check-in',
+  'business.update': 'Changed a business profile’s details',
+  'business.publish': 'Published a business profile',
+  'business.restore': 'Restored an earlier version of a business profile',
+  'business.request_approval': 'Sent a business profile for approval',
+  'business.send_back': 'Sent a business profile back with a note',
+  'business.cancel_approval': 'Cancelled the approval request for a business profile',
+  'business.unpublish': 'Took a business profile off the website',
+  'story.create': 'Started a story',
+  'story.publish': 'Published a story',
+  'story.restore': 'Restored an earlier version of a story',
+  'story.request_approval': 'Sent a story for approval',
+  'story.send_back': 'Sent a story back with a note',
+  'story.cancel_approval': 'Cancelled the approval request for a story',
+  'story.unpublish': 'Took a story off the website',
+  'story.withdraw': 'Withdrew a story',
+  'metric.create': 'Added a number we count',
+  'metric.update': 'Changed a number we count',
+  'metric.publish': 'Published the words for a number we count',
+  'metric.restore': 'Restored earlier words for a number we count',
+  'metric.approve': 'Approved a number for the public site',
+  'metric.unapprove': 'Took back a number’s approval for the public site',
+
+  // Field entries
+  'report.approve': 'Approved a field entry',
+  'report.needs_changes': 'Sent a field entry back for changes',
+  'report.reject': 'Rejected a field entry',
+  'report.withdraw': 'Withdrew an approved field entry',
+  'report.staff_edit': 'Corrected a field entry',
+  'report.resolve_conflict': 'Chose between two versions of a field entry',
+
+  // Photos and files
+  'media.upload': 'Uploaded a photo or file',
+  'media.update': 'Changed the details of a photo or file',
+  'media.replace': 'Replaced a photo or file',
+  'media.review': 'Decided whether a field photo may be used on the website',
+  'media.delete': 'Deleted a photo or file',
+
+  // People and consent
+  'consent.create': 'Added a consent record',
+  'consent.link_media': 'Linked a photo to a consent record',
+  'consent.unlink_media': 'Unlinked a photo from a consent record',
+  'consent.withdraw': 'Recorded a consent withdrawal',
+
+  // CRM
+  'crm.record_create': 'Added a CRM record',
+  'crm.record_update': 'Changed a CRM record’s details',
+  'crm.status_change': 'Changed a CRM record’s status',
+  'crm.owner_change': 'Changed who looks after a CRM record',
+  'crm.partner_update': 'Changed a website partner listing',
+  'crm.contact_create': 'Added a contact',
+  'crm.contact_update': 'Changed a contact',
+  'crm.contact_primary': 'Made someone the main contact',
+  'crm.contact_delete': 'Removed a contact',
+  'crm.contact_move': 'Moved a contact to another record',
+  'crm.suggestion_dismiss': 'Kept a contact separate from another record',
+  'crm.note_update': 'Changed a note',
+  'crm.reply_send': 'Sent a reply by email',
+  'crm.inquiry_spam': 'Marked an inquiry as spam',
+  'crm.inquiry_not_spam': 'Marked an inquiry as not spam',
+  'crm.export_csv': 'Downloaded CRM data as a spreadsheet',
+
+  // University board
+  'board.problem_create': 'Added an open problem',
+  'board.problem_update': 'Changed an open problem',
+  'board.criterion_create': 'Added a scoring criterion',
+  'board.criterion_update': 'Changed a scoring criterion',
+  'board.criterion_move': 'Moved a scoring criterion',
+  'board.criterion_remove': 'Removed a scoring criterion',
+  'board.review_save': 'Saved a review as a draft',
+  'board.review_submit': 'Submitted a review',
+  'board.review_conflict': 'Declared a conflict of interest',
+  'board.review_conflict_withdraw': 'Withdrew a conflict of interest',
+  'board.application_approve': 'Approved an application',
+  'board.application_decline': 'Declined an application',
+  'board.application_link_project': 'Linked an application to a project',
+  'board.application_publish': 'Showed a team on the public site',
+  'board.application_unpublish': 'Took a team off the public site',
+  'board.application_complete': 'Marked a team’s work as completed',
+  'board.milestone_create': 'Added a milestone',
+  'board.milestone_update': 'Changed a milestone',
+  'board.milestone_cancel': 'Cancelled a milestone',
+  'board.milestone_report_due': 'A milestone’s progress report became due',
+  'board.milestone_funds_release': 'Recorded a release of funds',
+  'board.progress_report_accept': 'Accepted a progress report',
+  'board.progress_report_changes': 'Asked for changes to a progress report',
+  'application.submit': 'Sent a university application',
+  'application.portal_link': 'A new link to an applicant’s private page was sent',
+  'progress_report.submit': 'Sent a progress report',
+  'progress_report.resubmit': 'Sent a progress report again',
+
+  // Data screen
+  'data.create': 'Added a row on the Data screen',
+  'data.update': 'Changed a row on the Data screen',
+  'data.delete': 'Deleted a row on the Data screen',
+
+  // Settings
+  'settings.update': 'Changed a setting',
+});
+
+/** What an action with no label is called (§9.12: never crash on an unknown name). */
+export const UNKNOWN_ACTION_LABEL = 'Other change';
+
+/** The area an action belongs to, or null for one outside every area. */
+export function areaOfAction(action) {
+  return AREA_BY_PREFIX.get(String(action ?? '').split('.')[0]) ?? null;
+}
+
+/**
+ * The plain name of a stored action.
+ * @param {string} action e.g. 'crm.export_csv'
+ * @returns {{label: string, known: boolean, area: {key: string, label: string}|null}}
+ */
+export function actionLabel(action) {
+  const label = Object.hasOwn(ACTION_LABELS, action) ? ACTION_LABELS[action] : null;
+  const area = areaOfAction(action);
+  return { label: label ?? UNKNOWN_ACTION_LABEL, known: Boolean(label), area: area ? { key: area.key, label: area.label } : null };
+}
+
+/** The labelled actions of an area, in the order above. */
+export function actionsInArea(areaKey) {
+  return Object.keys(ACTION_LABELS).filter((a) => areaOfAction(a)?.key === areaKey);
+}
+
+/** An area by key, or null. */
+export function areaByKey(key) {
+  return ACTIVITY_AREAS.find((a) => a.key === key) ?? null;
+}
+
+// ---------------------------------------------------------------------------------
+// Items (audit_log.entity_type)
+
+/**
+ * Every item kind the main screens write, with the Data-screen table holding it (or
+ * null when there is none). The Data screen writes the table name itself
+ * (data.update on "crm_records"), so a filter for one finds both.
+ */
+export const ENTITY_KINDS = Object.freeze({
+  user: { label: 'Staff account', table: 'users' },
+  application: { label: 'University application', table: 'applications' },
+  project: { label: 'Project', table: 'projects' },
+  media: { label: 'Photo or file', table: 'media' },
+  map_pin: { label: 'Map pin', table: 'map_pins' },
+  field_report: { label: 'Field entry', table: 'field_reports' },
+  story: { label: 'Story', table: 'stories' },
+  crm_record: { label: 'CRM record', table: 'crm_records' },
+  crm_contact: { label: 'CRM contact', table: 'crm_contacts' },
+  crm_note: { label: 'CRM note', table: 'crm_notes' },
+  crm_export: { label: 'CRM download', table: null },
+  inquiry: { label: 'Inquiry', table: 'inquiries' },
+  milestone: { label: 'Milestone', table: 'milestones' },
+  progress_report: { label: 'Progress report', table: 'progress_reports' },
+  open_problem: { label: 'Open problem', table: 'open_problems' },
+  rubric_criterion: { label: 'Scoring criterion', table: 'rubric_criteria' },
+  business_profile: { label: 'Business profile', table: 'business_profiles' },
+  public_document: { label: 'Document', table: 'public_documents' },
+  metric_definition: { label: 'Number we count', table: 'metric_definitions' },
+  content_block: { label: 'Website text or image', table: 'content_blocks' },
+  content_list: { label: 'Website list', table: 'content_lists' },
+  content_list_item: { label: 'Website list item', table: 'content_list_items' },
+  consent_record: { label: 'Consent record', table: 'consent_records' },
+  project_tag: { label: 'Project tag', table: 'project_tags' },
+  checkin_rule: { label: 'Check-in in a project’s plan', table: 'project_checkin_rules' },
+  checkin_template_rule: { label: 'Check-in in a plan template', table: 'checkin_template_rules' },
+  checkin: { label: 'Check-in', table: 'checkins' },
+  setting: { label: 'Setting', table: 'settings' },
+});
+
+const KIND_BY_TABLE = new Map(Object.entries(ENTITY_KINDS).filter(([, k]) => k.table).map(([kind, k]) => [k.table, kind]));
+
+const capital = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+
+/**
+ * The main-screen kind for a stored entity type: itself when it is a kind, the kind
+ * that lives in that table when it is a Data-screen table name, else null.
+ */
+export function kindForType(type) {
+  if (Object.hasOwn(ENTITY_KINDS, type)) return type;
+  return KIND_BY_TABLE.get(type) ?? null;
+}
+
+/** The Data-screen table behind a stored entity type, or null. */
+export function tableForType(type) {
+  if (Object.hasOwn(ENTITY_KINDS, type)) return ENTITY_KINDS[type].table;
+  return TABLES_BY_NAME.has(type) ? type : null;
+}
+
+/** Every stored entity type a filter on `type` should match: the kind and its table. */
+export function typesMatching(type) {
+  const kind = kindForType(type);
+  if (!kind) return [type];
+  const table = ENTITY_KINDS[kind].table;
+  return table ? [kind, table] : [kind];
+}
+
+/**
+ * The plain name of a stored item kind: a main-screen kind, a Data-screen table (its
+ * own singular name, "CRM record"), or "Other item".
+ * @param {string|null} type
+ * @returns {{label: string, known: boolean}}
+ */
+export function entityLabel(type) {
+  if (!type) return { label: '', known: true };
+  if (Object.hasOwn(ENTITY_KINDS, type)) return { label: ENTITY_KINDS[type].label, known: true };
+  const table = TABLES_BY_NAME.get(type);
+  if (table) return { label: capital(table.one), known: true };
+  return { label: 'Other item', known: false };
+}
+
+// ---------------------------------------------------------------------------------
+// Who (audit_log.actor_label, for rows with no staff account)
+
+const ACTOR_LABELS = Object.freeze({
+  system: 'System',
+  anonymous: 'Visitor (not signed in)',
+  'sign-in attempt': 'Someone trying to sign in',
+});
+
+/** A stored actor label in plain words: "applicant #12" → "University applicant #12". */
+export function actorText(label) {
+  if (label == null) return '';
+  if (Object.hasOwn(ACTOR_LABELS, label)) return ACTOR_LABELS[label];
+  const applicant = /^applicant #(\d+)$/.exec(label);
+  if (applicant) return `University applicant #${applicant[1]}`;
+  return capital(String(label));
+}
+
+// ---------------------------------------------------------------------------------
+// Fields in the before and after snapshots
+
+/** Settings keys as Settings names them (src/routes/admin/settings.js). */
+const SETTING_LABELS = Object.freeze({
+  show_example_data: 'Show example data on the website',
+  require_publish_approval: 'Require approval before publishing',
+  online_giving_link: 'Online giving link',
+  staff_time_zone: 'Staff time zone',
+  business_days: 'Business days',
+  inquiry_response_business_days: 'Inquiry response limit, in business days',
+  auto_reply_enabled: 'Send an automatic reply to each inquiry',
+  notification_email: 'Notification email',
+  field_photo_max_px: 'Maximum photo size, in pixels',
+  field_photo_quality: 'Photo quality',
+  field_wifi_only_default: 'Send photos on Wi-Fi only',
+  field_upcoming_days: 'How far ahead to show upcoming check-ins, in days',
+  require_mfa_for_field: 'Require sign-in codes for field accounts',
+});
+
+/** Snapshot keys the main screens write often, where splitting the name reads badly. */
+const FIELD_LABELS = Object.freeze({
+  ...SETTING_LABELS,
+  status: 'Status',
+  roles: 'Roles',
+  role: 'Role',
+  method: 'How',
+  mfaEnabled: 'Sign-in code app set up',
+  recoveryCodes: 'Recovery codes',
+  remaining: 'Recovery codes left',
+  sessionsEnded: 'Places signed out',
+  existingAccount: 'Already had an account',
+  expiresAt: 'Link works until',
+  expiredAt: 'Link expired',
+  inviteId: 'Invite',
+  invites: 'Invites',
+  viaInvite: 'From invite',
+  versionId: 'Version',
+  versionNo: 'Version number',
+  draftVersionId: 'Draft version',
+  publishedVersionId: 'Published version',
+  restoredVersionNo: 'Restored version number',
+  textValue: 'Text',
+  mediaId: 'Image',
+  altText: 'Image description',
+  decorative: 'Decorative image',
+  href: 'Link',
+  order: 'Order',
+  tourOrder: 'Place in the tour',
+  ownerId: 'Looked after by',
+  recordId: 'CRM record',
+  targetRecordId: 'Other CRM record',
+  relationshipType: 'Type',
+  recordKind: 'Person or organization',
+  withContact: 'With a contact',
+  export: 'Download',
+  filter: 'Filter',
+  rowCount: 'Rows',
+  removedCheckins: 'Check-ins removed',
+  keptCheckins: 'Check-ins kept',
+  removedPast: 'Past check-ins removed',
+  fileIds: 'Files',
+  keptFiles: 'Files kept',
+  reviewStatus: 'Photo decision',
+  reportId: 'Field entry',
+  recordsChanged: 'Records changed',
+  needsAttention: 'Needs attention',
+  partial: 'Only partly saved',
+  kept: 'Kept (hidden, not deleted)',
+  textNotSaved: 'Public text not saved',
+  version: 'Public text',
+  key: 'Name in the system',
+  list: 'List',
+  email: 'Email',
+  // The CRM screens and the Data screen list the columns that changed (by name only,
+  // services/crm.js auditableChange); the view shows each column's own label.
+  changed: 'Fields changed',
+  approvedBy: 'Approved by',
+  userId: 'Person',
+});
+
+/**
+ * A snapshot key in plain words. For a Data-screen row (`table` given), the column's
+ * own label from src/admin/tables.js; otherwise a known name, else the key split into
+ * words ("projectId" → "Project", "card_title" → "Card title").
+ * @param {string} key
+ * @param {{table?: string|null}} [opts]
+ */
+export function fieldLabel(key, { table = null } = {}) {
+  const column = table ? TABLES_BY_NAME.get(table)?.columnsByName.get(key) : null;
+  if (column) return column.label;
+  if (Object.hasOwn(FIELD_LABELS, key)) return FIELD_LABELS[key];
+  const words = String(key)
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .trim()
+    .toLowerCase()
+    .split(/\s+/);
+  if (words.length > 1 && words.at(-1) === 'id') words.pop();
+  else if (words.length > 1 && words.at(-1) === 'ids') words.splice(-2, 2, `${words.at(-2)}s`);
+  return capital(words.join(' ')) || String(key);
+}
+
+/**
+ * Stored values of a few snapshot keys in plain words. Statuses share one list: the
+ * same word means the same thing on every kind of item (db/schema.sql's CHECKs).
+ */
+const ROLE_VALUES = Object.freeze({ admin: 'Admin', editor: 'Editor', viewer: 'Viewer', field: 'Field staff' });
+
+const VALUE_LABELS = Object.freeze({
+  // db/seed.sql's role labels, as the Team screen shows them.
+  role: ROLE_VALUES,
+  roles: ROLE_VALUES,
+  // The three CRM downloads (src/routes/admin/crm-export.js).
+  export: { records: 'Records', contacts: 'Contacts', inquiries: 'Inquiries' },
+  method: {
+    password: 'Password',
+    'password+code': 'Password and sign-in code',
+    'password+recovery_code': 'Password and a recovery code',
+    invite: 'Sign-up link',
+    'invite+code': 'Sign-up link and sign-in code',
+  },
+  status: {
+    draft: 'Draft',
+    in_review: 'Waiting for approval',
+    published: 'On the website',
+    withdrawn: 'Withdrawn',
+    removed: 'Removed',
+    pending_review: 'Waiting for review',
+    needs_changes: 'Needs changes',
+    approved: 'Approved',
+    rejected: 'Rejected',
+    pending: 'Waiting',
+    new: 'New',
+    contacted: 'Contacted',
+    in_conversation: 'In conversation',
+    partner_donor: 'Partner/Donor',
+    closed: 'Closed',
+    invited: 'Invited',
+    active: 'Active',
+    disabled: 'Disabled',
+    planned: 'Planned',
+    completed: 'Completed',
+    paused: 'Paused',
+    report_due: 'Report due',
+    report_submitted: 'Report sent',
+    funds_released: 'Funds released',
+    cancelled: 'Cancelled',
+    submitted: 'Sent',
+    accepted: 'Accepted',
+    changes_requested: 'Changes requested',
+    under_review: 'Being reviewed',
+    declined: 'Declined',
+    open: 'Open for applications',
+    archived: 'Archived',
+  },
+  reviewStatus: { pending: 'Not decided yet', approved: 'May be used on the website', rejected: 'Kept internal only' },
+});
+
+// Main-screen snapshot keys that hold a CRM record's choices: read with the Data
+// screen's own words for that column (src/admin/tables.js).
+const CHOICE_COLUMNS = Object.freeze({
+  relationshipType: ['crm_records', 'relationship_type'],
+  recordKind: ['crm_records', 'record_kind'],
+});
+
+/** A stored value of a main-screen snapshot key in plain words, or null when there is none. */
+export function valueLabel(key, value) {
+  if (Object.hasOwn(CHOICE_COLUMNS, key)) return choiceLabel(...CHOICE_COLUMNS[key], value);
+  const labels = Object.hasOwn(VALUE_LABELS, key) ? VALUE_LABELS[key] : null;
+  return labels && typeof value === 'string' && Object.hasOwn(labels, value) ? labels[value] : null;
+}
+
+/** A Data-screen column's choice value in its own words ("in_review" → "Waiting for approval"), or null. */
+export function choiceLabel(table, key, value) {
+  const column = table ? TABLES_BY_NAME.get(table)?.columnsByName.get(key) : null;
+  if (column?.type !== 'choice') return null;
+  return column.options.find(([v]) => v === value)?.[1] ?? null;
+}

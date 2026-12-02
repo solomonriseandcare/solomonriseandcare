@@ -2800,3 +2800,219 @@ made field codes optional but on by default; the default is now off:
   that for a field account, use Team → Reset sign-in codes.
 - `docs/THREAT_MODEL.md` records the trade-off.
 
+## 50. Performance: what "main content visible" means, and the phase 9 changes (phase 9)
+
+Sections 45 to 49 were written on `main` while phase 9 was built on its own branch, so
+the phase 9 sections start at 50 and keep their numbers when the branches are merged.
+
+§16 asks for the "main content visible within 5 s" on DevTools' "3G" preset with a 4×
+CPU slowdown, without saying which paint that is. The measurements are in
+`docs/PERFORMANCE.md`; the tools are `scripts/perf-3g.mjs`, `scripts/perf-all.mjs` and
+`scripts/h2-front.mjs`.
+
+- **Main content is the page's heading and its introduction.** It is measured as the
+  first contentful paint, or as the largest contentful paint when the largest paint is
+  text. All of a page's text paints at once (the web fonts swap in later,
+  `font-display: swap`), so the first paint is when the heading and introduction
+  appear. The banner photo behind an inner page's heading is decoration (`aria-hidden`,
+  under a dark wash) and may arrive after 5 s; its time is reported as LCP beside the
+  first paint so it is not lost.
+- **The budget is judged locally over HTTP/2, with at least 250 ms to spare.** The
+  load balancer serves browsers over HTTP/2, and Chrome orders requests differently
+  over HTTP/1.1, so the local runs go through `scripts/h2-front.mjs` (TLS with a
+  certificate made in memory at start-up, forwarding to the app). A run against the
+  deployed site counts the real round trip from the measuring machine to Sydney (about
+  165 ms) as well as the preset's 2,000 ms on every request, so it measures the
+  distance to the measuring machine too; it is recorded beside the local figures, not
+  used as the pass mark. The margin is there because a busy measuring machine moves
+  the results by a few hundred milliseconds (`docs/PERFORMANCE.md`, "Machine load
+  matters"); `perf-all` prints the load with each page.
+- **Banner photos load lazily, without `fetchpriority="high"`.** Chrome's network
+  emulation shares the link evenly between open requests whatever their priority, so
+  an eager 120–250 kB photo took most of the link from `site.css`. A lazy photo is
+  requested once the CSS has arrived, so the heading paints first on the dark banner.
+- **WebP copies of the starting banner photos** (640, 960 and 1400 px at quality 0.6,
+  made by `scripts/make-hero-variants.mjs` with Chromium's canvas, so no new package),
+  offered through `<picture>` with the JPEG as the fallback. In the visual editor
+  `cms.img` keeps a plain `<img>`, because the editor's live preview swaps its `src`.
+- **No page preloads the body font.** The preload shared the first window with the
+  CSS; it is opt-in now (`preloadFont: true`) and no page asks for it.
+- **Home loads the tour from `public/js/map/boot.js`,** which runs once the CSS is in,
+  adds `modulepreload` for `tour.js`'s five imports and imports `tour.js`. The title
+  paints about 0.2 s sooner and the canvas map about 0.5 s later, still before Lenis
+  and MapLibre (§16's two stages). Two other variants were measured and not kept
+  (`docs/PERFORMANCE.md`, "Home: what was tried").
+- **Public pages link `/brand.css?v=<hash of the stylesheet>`** (`cms.brandCssHref()`),
+  and that exact address is cached for a year; any other `?v=` and the plain address
+  keep `max-age=60`, so an old accent colour is never pinned for a year under a new
+  address. `accentFor` and `brandCss` moved into `src/services/cms.js` for this;
+  `src/routes/site/brand-css.js` re-exports them. The sign-in pages and the pin editor
+  still link the plain address. The banner photos get `?v=` through `asset()` as well.
+- **A regression guard without a browser,** `tests/api/budgets.test.js`: the compressed
+  bytes of each public page's first load (at most 1 MB), the field app's precached
+  shell (at most 250 KB), the image rules and the caching rules.
+- **Not done, and why:** inlining the critical CSS (it would change the CSP, §15, and
+  the budgets are met without it); loading `forms.js` after the first paint on the
+  pages with the inquiry form, which are the slowest (listed under "Still open" in
+  `docs/PERFORMANCE.md`).
+
+## 51. Activity history (§9.12) (phase 9)
+
+`/admin/activity` (`src/routes/admin/activity.js`, `src/services/activity.js`,
+`src/services/activity-labels.js`).
+
+- **Admins only** (`audit.view`, §4). It is read-only: the routes are GETs, any other
+  method gets a 404, and the database refuses UPDATE and DELETE on `audit_log` anyway
+  (§15). There is no download; the Data screen's `audit_log` table stays read-only too.
+- **Filters as a plain GET form** (works without JavaScript): who, what happened (one
+  action, or "Anything in" one of 11 areas), the kind of item and its number, and From
+  and To as whole days in the staff time zone. An area is a list of exact action names,
+  never a `LIKE`, so each filter is served by its `ix_audit_log_*` index; a test checks
+  this with `EXPLAIN`. A bad value answers 400 with a message beside the field.
+- **Newest first, 50 to a page,** ordered by time and then id, so two rows written in
+  the same instant keep their order across pages.
+- **The entry page shows a Before / After table in words, never the stored JSON**
+  (§2.9): Data screen columns use the labels and choices from `src/admin/tables.js`,
+  staff account numbers show the person's name, `[redacted]` shows as "hidden", long
+  text is shortened, and `ip_hash` is never read. A list of changed columns ("Fields
+  changed") shows each column's own label.
+- **Every action the code writes has a plain label.** A test scans `src/` and
+  `scripts/` for action names and fails on one without a label, or on a label for an
+  action no longer written. An action from an older version shows as "Other change"
+  with its stored name in small print, so old rows never break the page.
+- **Admin Home shows the 8 newest entries** ("Recent activity") to admins, with "See
+  all activity". The Data screen's table is labelled "Activity history (stored
+  entries)", and each row links to its entry on this screen.
+
+## 52. Accessibility checks: target sizes, focus and the field app (phase 9)
+
+The results are in `docs/ACCESSIBILITY.md`; the checks are in
+`tests/e2e/helpers/axe.js`.
+
+- **Every axe finding is recorded, not only serious and critical ones.** §22 fails a
+  build on serious or critical violations only; moderate and minor findings are
+  attached to the test as `axe-minor.json` without failing it, so they can be seen. On
+  2026-12-01 there were none at any impact.
+- **Target size: 24×24 px on public and admin pages** (WCAG 2.5.8), with the three
+  exceptions a script can decide: a link inside a line of text, a checkbox or radio
+  counted with its label, and the spacing rule (a 24 px circle that touches no other
+  target). **The field app and the sign-in pages on a phone need 48×48 px** (§10.12),
+  with only the label exception.
+- **Focus checks are scripted.** Each Tab stop's outline or box-shadow must differ
+  from the same element unfocused (2.4.7), and no stop may be wholly covered or off
+  screen (2.4.11), checked with Tab and Shift+Tab on public pages.
+- **Fixes made at the source:** date boxes show a ring while their calendar button has
+  focus (`:focus-within`, because Chromium drops `:focus-visible` there); the admin
+  map's pins outside the view are hidden, and only the selected pin is a keyboard and
+  screen-reader control, with the list beside the map as the way to open a pin
+  (overlapping pins on a phone failed axe's target-size rule); the admin sets
+  `scroll-padding-bottom` while a message shows, so the message never covers the
+  focused control; the field app's "Sign in to send your saved posts" link is 48 px
+  tall; the sign-in pages start with the "Skip to main content" link, as every other
+  page does.
+- **The field app's drawn screens are checked for contrast from a saved copy**
+  (`tests/api/contrast-field-screens.html`, captured from the running app); the test
+  fails if a class in it no longer exists in the field app's code or CSS.
+- **No screen reader was used.** The checks test the markup screen readers rely on,
+  not the speech. `docs/ACCESSIBILITY.md` lists this as a known limitation.
+
+## 53. Database grants and the security documents (phase 9)
+
+- **Every view is made read-only for `srca_app` by a loop over the catalog** in
+  `db/schema.sql`, not by a list of names. The list had missed `v_pillar_metric_entries`
+  and `v_pillar_results` when they were added, so `srca_app` held INSERT, UPDATE and
+  DELETE on them. Neither view can be written through, so this opened nothing, but it
+  broke the rule that views are outputs. A database built before the fix (the
+  production database) still has the two grants; `docs/RUNBOOK.md`'s launch checklist
+  revokes them.
+- **`srca_app` keeps its sequence grant** although identity columns take their next
+  value without it (tested); it is documented in `docs/DB_ROLES.md` rather than
+  removed (it lets the app call `nextval()`, which can only skip ids). The three
+  trigger functions keep PostgreSQL's default EXECUTE for PUBLIC; PostgreSQL refuses
+  to call a trigger function outside a trigger.
+- **`docs/DB_ROLES.md` is checked by a test** (`tests/api/db-roles.test.js`) against a
+  database built the way production is, reading tables, views and columns from the
+  catalog, so a table or view added later is checked without editing the test.
+- **`docs/THREAT_MODEL.md` covers all ten §15 threats,** each with its controls, the
+  tests that are its evidence and the risk that remains, plus the AI note, field
+  accounts without sign-in codes (§44), the `npm audit` results and the MapLibre
+  advisory. **`docs/TRUST.md`** is the short summary §20 asks for.
+- **Route inventory instead of a route list:** `tests/api/route-guards.test.js` walks
+  the routers `src/app.js` mounts and checks every admin route's sign-in and role
+  guard, every field route's session and header rule, and CSRF on every non-GET route,
+  so a route added later is covered the day it is added.
+
+## 54. Personal details stay out of the activity history (phase 9)
+
+`audit_log` is append-only (§15), so anything written into it outlives a deletion that
+`docs/PRIVACY_POLICY.md` promises. Phase 6 already kept a deleted CRM row's details out
+of it; phase 9 extends that to edits and to other tables that hold people's details:
+
+- **Changes to CRM records, contacts, inquiries and timeline notes** (from the CRM
+  screens and the Data screen) record the name of every column that changed, but keep
+  the values only of columns that say nothing about the person: states, flags, kinds,
+  references to other rows and times (`AUDIT_VALUE_COLUMNS` in `src/services/crm.js`).
+  A column added to those tables later is recorded by name only until someone lists it.
+- **Deleting an `email_log` row** keeps only its id, template, status, related item and
+  time (an early delete is most likely a "delete my data" request), and **deleting a
+  university application** keeps only its ids, status and project, as the portal's own
+  entry for a submission already did (`DELETE_AUDIT_KEEPS` in `src/services/data.js`).
+- **The Data screen's delete form says the reason is kept for good** and should not
+  name the person.
+- Entries written before this change keep what they hold.
+
+## 55. CSV exports: formulas after a ";" or a line break (phase 9)
+
+§9.4 asks the exports to neutralize spreadsheet formulas, and phase 6 put an apostrophe
+before a cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return. In much of
+Europe and Latin America, Excel opens a `.csv` with ";" as its list separator: it then
+splits each line at every ";", a quote counts only at the start of one of those pieces,
+and a line break inside a quoted message ends the row. So a visitor's
+`Jane;=HYPERLINK(…)` would become a formula in a cell of its own, and quoting the field
+would not stop that unless it was the first in the row. `neutralizeFormula`
+(`src/services/csv.js`) now also puts the apostrophe after every ";" and every line
+break that such a character follows. The cost is a visible apostrophe in those places,
+for example before a bullet line that starts with "-".
+
+## 56. Check-in plans: "Sent under the earlier plan" and the preview of a half-filled rule (phase 9)
+
+- **The review shows "Sent under the earlier plan"** on a check-in an entry covers when
+  that check-in now lacks something its plan asks for and its rule changed after the
+  entry was saved on the phone (`keptUnderEarlierPlan` in `src/services/reports.js`).
+  The field API already accepted such a post without the new requirements (§10.7);
+  until now the review showed only the ✗. It is worked out from what is stored (the
+  rule's `updated_at` and the entry's `device_created_at`), with no new column. It
+  can't see a post saved after the edit on a phone that had not yet downloaded the new
+  plan, which is why the sentence says "may".
+- **A rule's `updated_at` now changes when only the numbers it asks for change.** The
+  numbers live in their own table, so the row's trigger did not fire, and a post saved
+  under the earlier numbers would have been refused for good.
+- **The rule editor's preview answers a half-filled rule with 200** and
+  `{ valid: false, message, fields }` instead of a 400. A new rule starts with an empty
+  name, so "Give this check-in a name." is the normal state of the form, and the 400
+  made the browser log a console error every time the form opened. A missing project
+  or rule is still a 404.
+
+## 57. Tests (phase 9)
+
+- **Specs that change a shared setting put it back,** even after a failure
+  (`pin-approval.spec.js` turns "Require approval before publishing" off again), so
+  later specs see the seed's default.
+- **Accounts made for one spec,** not the seed's shared ones, wherever a spec types a
+  wrong password or code, or signs a person out, so no shared account is locked out
+  and no other spec's phone outbox is touched (`a11y-staff*.spec.js`,
+  `field-users.spec.js`).
+- **The CRM spec's overdue inquiry is the demo seed's one,** because a new inquiry
+  can't be 5 business days old within a test run (`crm.desktop.spec.js`).
+- **The keyboard spec never sends the inquiry form,** because a full run shares the
+  limit of 5 forms an hour per IP with the specs that do. Its error summary is checked
+  by pressing Send on the empty form, which the page's script stops before anything is
+  sent.
+- **`pin-flow.spec.js` places its pin on Rennell Island,** away from the demo seed's
+  pins and `pin-approval.spec.js`'s, so no two pins cover each other in the editor or
+  on the tour (the target-size check would fail on them).
+- **`tests/api/production.test.js` starts the real app with `NODE_ENV=production`** in
+  a child process, because every other API test runs with `NODE_ENV=test`, where the
+  session cookie is not Secure and HSTS is off.
+- **Background Sync with the app closed is still not covered:** Chromium refuses it in
+  the test's permission set. It needs the real-phone demo (§21.3).

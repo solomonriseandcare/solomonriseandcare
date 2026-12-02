@@ -1,19 +1,25 @@
 <%#
   The check-ins an entry covers, each with its requirements ticked off against what
-  the entry holds (§9.7: "✓ 1 photo ✓ attendance ✗ report"), and a note when another
-  entry covers the same check-in. The ticks are decorative; screen readers hear
-  "has" or "missing" instead.
+  the entry holds (§9.7: "✓ 1 photo ✓ attendance ✗ report"), a note when another
+  entry covers the same check-in, and "Sent under the earlier plan" when the check-in's
+  plan changed after the entry was saved on the phone and it now lacks something the
+  new plan asks for (services/reports.js keptUnderEarlierPlan). The ticks are
+  decorative; screen readers hear "has" or "missing" instead.
   Locals: entry, linkOthers (link the other entries).
 %>
 <% if (entry.checkins.length) { %>
 <ul class="check-list">
   <% for (const c of entry.checkins) { %>
-  <li>
+  <li data-checkin-id="<%= c.id %>">
     <strong><%= c.name %></strong>, due <%= c.dueText %>:
     <% for (const r of c.requirements) { %>
     <span><span aria-hidden="true"><%= r.ok ? '✓' : '✗' %></span><span class="visually-hidden"><%= r.ok ? 'has' : 'missing' %></span> <%= r.text %></span>
     <% } %>
     <% if (!c.requirements.length) { %><span>any update is fine</span><% } %>
+    <% if (c.keptUnderEarlierPlan) { %>
+    <br><span class="badge badge--waiting" data-earlier-plan>Sent under the earlier plan</span>
+    <span>This check-in’s plan changed on <%= c.planChangedText %>, after the entry was saved on the phone, so it was made for the earlier plan and may not have everything the plan asks for now.</span>
+    <% } %>
     <% if (c.others.length) { %>
     <br><span class="badge badge--needs">Another entry also covers this check-in</span>
     <% if (linkOthers) { %>

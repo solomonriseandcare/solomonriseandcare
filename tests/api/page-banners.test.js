@@ -36,7 +36,7 @@ test('every inner page has its own banner photo and no introduction by default',
     const hero = doc.querySelector('main .page-hero');
     assert.ok(hero.classList.contains('page-hero--photo'), `${path}: banner has a photo`);
     const img = hero.querySelector('.page-hero__bg-img');
-    assert.match(img.getAttribute('src'), /^\/img\/heroes\/[a-z-]+\.jpg$/, `${path}: photo from public/img/heroes`);
+    assert.match(img.getAttribute('src'), /^\/img\/heroes\/[a-z-]+\.jpg\?v=[0-9a-f]{10}$/, `${path}: photo from public/img/heroes`);
     assert.equal(img.getAttribute('alt'), '', `${path}: the photo is decoration`);
     assert.ok(img.getAttribute('width') && img.getAttribute('height'), `${path}: size reserved`);
     assert.equal(hero.querySelector('.page-hero__intro'), null, `${path}: no introduction until staff write one`);

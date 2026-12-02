@@ -74,6 +74,13 @@ body {
   outline: 2px solid var(--lagoon);
   outline-offset: 3px;
 }
+/* A date box's calendar button is a Tab stop of its own inside the box, and while it
+   has focus Chromium drops the box's :focus and :focus-visible (only :focus-within still
+   matches). Keep the ring round the whole box whatever part of it has focus (2.4.7). */
+input[type='date']:focus-within {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
 
 .skip {
   position: absolute;
@@ -227,7 +234,12 @@ body {
 .banner__text {
   flex: 1;
 }
+/* "Sign in to send your saved posts" is the whole banner line and a target of its own:
+   48 px tall like every other control (§10.12). */
 .banner__text a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
   color: var(--text);
   font-weight: 700;
 }
@@ -616,7 +628,7 @@ details:not([open]) > .card__summary::after {
   width: 100%;
   min-height: 52px;
   padding: 0 20px;
-  border: 2px solid var(--input-border);
+  border: 2px solid var(--muted);
   border-radius: 999px;
   background: #fff;
   color: var(--ink);
@@ -721,12 +733,16 @@ details:not([open]) > .card__summary::after {
   align-items: center;
   gap: 8px;
 }
+/* Text boxes are found by their edge, so it needs 3:1 against the page and the card
+   (WCAG 1.4.11, §16): muted is 5.3:1 on white, where the light input border was 1.5:1.
+   The field app is used outdoors in bright light, so the whole edge is muted, not just
+   the bottom line the admin and the public forms use. */
 .metric__input,
 .field__input,
 .date__input {
   min-height: var(--tap);
   padding: 8px 12px;
-  border: 2px solid var(--input-border);
+  border: 2px solid var(--muted);
   border-radius: 10px;
   background: #fff;
   color: var(--ink);

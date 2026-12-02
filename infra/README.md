@@ -10,9 +10,12 @@ is the source for every decision here.
 - The ACM certificate for `solomonriseandcare.org` is already issued in
   `ap-southeast-2`. Its ARN is not in this repository: step (f) looks it up.
 - SES: the domain identity, DKIM and the MAIL FROM domain `mail.solomonriseandcare.org`
-  are verified. Production access is under review, so until AWS grants it, SES only
-  delivers to verified addresses. Step (g2) checks this and verifies the recipients
-  needed meanwhile.
+  are verified. Production access was granted (checked 2026-12-01,
+  `../docs/infrastructure.md`), so SES delivers to any address. Step (g2) checks this,
+  and still covers the sandbox for a new account or Region.
+- Production was built from this file on 2026-12-01 and runs at a hidden preview
+  address until launch (`../docs/infrastructure.md`, "Production environment";
+  `../docs/RUNBOOK.md`, "Launch checklist").
 
 Operations that are not part of building production (health checks, the restore test
 record, the hand-over checklist) are summarised in [`../docs/RUNBOOK.md`](../docs/RUNBOOK.md),
@@ -28,7 +31,7 @@ which links back to the steps here.
 | Instance role and instance profile | `srca-eb-ec2-role` (both) |
 | Beanstalk service role | `aws-elasticbeanstalk-service-role` |
 | Beanstalk application and environment | `srca-web`, `srca-prod` |
-| Beanstalk address | `srca-prod.ap-southeast-2.elasticbeanstalk.com` |
+| Beanstalk address | `$EB_CNAME`. Block f.4 asks for `srca-prod.ap-southeast-2.elasticbeanstalk.com`; the environment built on 2026-12-01 has the random prefix `srca-vo1wmmqf.ap-southeast-2.elasticbeanstalk.com`, so the preview stays hard to find (`../docs/infrastructure.md`) |
 
 ## Order
 
@@ -699,6 +702,12 @@ fi
 If it fails at once with "instance profile … not found", IAM has not finished
 propagating the new profile: wait a minute and paste f.4 again.
 
+The production environment was created on 2026-12-01 with a random name prefix in
+place of `--cname-prefix "$EB_ENV"`, so its address is
+`srca-vo1wmmqf.ap-southeast-2.elasticbeanstalk.com` (`../docs/infrastructure.md`). Every
+later block reads the address from AWS as `$EB_CNAME`, so nothing else depends on the
+prefix.
+
 ---
 
 ## (g) Wait for green and check health
@@ -990,9 +999,17 @@ Shield Standard, which is included with every ALB, still applies.
 
 | Type | Name | Target | Proxy status |
 |---|---|---|---|
-| CNAME | `@` | `srca-prod.ap-southeast-2.elasticbeanstalk.com` | DNS only |
+| CNAME | `@` | The environment's address, `$EB_CNAME` (`srca-vo1wmmqf.ap-southeast-2.elasticbeanstalk.com` for the environment built on 2026-12-01; `srca_show` prints it) | DNS only |
 | CNAME | `www` | see below | see below |
 | TXT | `_dmarc` | `v=DMARC1; p=none;` | (TXT records are never proxied) |
+
+**State on 2026-12-01.** The apex and `www` still serve the placeholder Worker
+`srca-placeholder`; the app answers only at `preview-rl9vjv.solomonriseandcare.org`, a
+DNS-only CNAME to `$EB_CNAME` (`../docs/infrastructure.md`). Switching the apex is part
+of the launch checklist in [`../docs/RUNBOOK.md`](../docs/RUNBOOK.md): detach the
+Worker from the apex and `www` first. The DMARC record already exists, with reports
+going to `admin@`: `v=DMARC1; p=none; rua=mailto:admin@solomonriseandcare.org`. Keep it;
+do not add a second one.
 
 **DMARC** (spec 13: "starting with `p=none`"). `p=none` asks receivers to report and
 never to reject, so it cannot stop SRCA's mail while the set-up is new. If SRCA has a
@@ -1295,6 +1312,11 @@ aws elasticbeanstalk describe-environments --environment-names "$EB_ENV" --no-in
 BASE_URL="https://$DOMAIN" node ~/srca/scripts/smoke.mjs
 )
 ```
+
+Until launch, `https://$DOMAIN` is the placeholder, so the smoke test at the end of
+that block does not reach the app. Run it again against the preview address:
+`BASE_URL=https://preview-rl9vjv.solomonriseandcare.org node ~/srca/scripts/smoke.mjs`,
+then the rest of the post-deploy check in `../docs/RUNBOOK.md`.
 
 Deployments use `RollingWithAdditionalBatch` with batches of one
 (`.ebextensions/01-options.config`): a new instance starts first, so the site stays up
@@ -1621,10 +1643,37 @@ result in the table in [`../docs/RUNBOOK.md`](../docs/RUNBOOK.md) ("Restore test
 
 ## What is not verified
 
-Nothing in this file has been run against AWS yet; the commands were checked against
-the AWS CLI reference and the Elastic Beanstalk, RDS, IAM, ACM and CloudShell guides on
-2026-12-01. Points to watch on the first run:
+The commands were checked against the AWS CLI reference and the Elastic Beanstalk, RDS,
+IAM, ACM and CloudShell guides, then run in account `366622680836` on 2026-12-01. What
+that run built is recorded in `../docs/infrastructure.md`, "Production environment
+(built 2026-12-01)":
 
+- (a) the network stack `srca-prod-network` from `vpc.yaml`, with the four security
+  groups and no NAT gateway;
+- (b) the RDS instance `srca-prod-db` (PostgreSQL 17.12);
+- (c) the secrets `srca/prod/db-app` and `srca/prod/app`;
+- (d) the instance role `srca-eb-ec2-role` and the Beanstalk service role;
+- (e) the database `srca`, initialised with `scripts/db-init.mjs --seed-demo`
+  (`DB_INIT.md`);
+- (f) the Beanstalk application `srca-web` and environment `srca-prod`, with the HTTPS
+  listener and the five environment secrets, reachable at the hidden preview address
+  (a random name prefix instead of f.4's `srca-prod`, see the note after f.4);
+- SES production access, granted.
+
+Recorded in `../docs/RUNBOOK.md`:
+
+- the post-deploy check's `/api/health/deep` on the preview address, 2026-12-01:
+  `client.ip` was the admin's own public address and `client.protocol` was `https`,
+  so the two trusted proxy hops are right ("Health checks");
+- the restore test (n), 2026-12-01: a point-in-time restore of `srca-prod-db` to a new
+  private instance, the app run against it in the `srca-dbinit` VPC environment on
+  CloudShell's Node 20, and all 11 smoke checks passed ("The restore test").
+
+Not recorded there, so still unverified until someone records the result:
+
+- Step (h) for the apex: `solomonriseandcare.org` and `www` still point at the
+  placeholder, so the apex records, the `www` redirect and HSTS on the apex have not
+  been checked. The launch checklist in `../docs/RUNBOOK.md` does it.
 - Security groups (f.3 note): whether Beanstalk, with
   `DisableDefaultEC2SecurityGroup=true` and only `aws:elbv2:loadbalancer
   SecurityGroups=alb-sg` (the guide's Example 3), also creates a load balancer group
@@ -1632,13 +1681,13 @@ the AWS CLI reference and the Elastic Beanstalk, RDS, IAM, ACM and CloudShell gu
   outcomes.
 - `eb init` and `eb config save` in (i) with CloudShell's credentials. The AWS CLI
   fallback is there if they fail.
-- SES (g2): the sandbox behaviour behind the `identity/*` resource in the instance
-  role's policy (`iam/README.md`). Blocks 3 and 5 of (g2) test it.
+- SES (g2): a message sent by the app through the instance role (block 5) and the
+  headers of a test message (block 4). With production access granted, the sandbox
+  behaviour behind the `identity/*` resource in the instance role's policy no longer
+  applies, and the resource can be narrowed to the domain identity (`iam/README.md`);
+  run block 3 again after narrowing it.
 - The optional values outside the documented character set: a sender name in
   `MAIL_FROM` (f.3 note) and a second fingerprint in `TWA_SHA256_FINGERPRINTS`
   (`../twa/README.md`). The defaults avoid both.
-- The restore test (n): `--backup-retention-period 0` on a point-in-time restore, and
-  the whole app starting in the VPC environment on CloudShell's Node.js, which may be
-  older than the Node 24 that `package.json` asks for (step (j) option 1 runs part of
-  the app the same way).
-- Option 2 of (j): SSM Agent and AWS CLI on the Beanstalk AL2023 image.
+- Step (j): option 1 is not recorded in `../docs/infrastructure.md`; option 2 (SSM
+  Agent and AWS CLI on the Beanstalk AL2023 image) has not been run.

@@ -16,6 +16,14 @@
 //    export, send other rows to a stranger or start a program (DDE). Every text cell
 //    that starts with one of those characters gets a leading apostrophe, which every
 //    spreadsheet reads as "this is text".
+//    A cell can also start inside a value. Excel opens a .csv with the computer's own
+//    list separator, which is ";" in most of Europe and Latin America. It then splits
+//    each line at every ";", and a quote counts as CSV syntax only at the start of one
+//    of those pieces, so a line break inside a quoted message ends the row there too.
+//    A visitor's "Jane;=HYPERLINK(...)" would put "=HYPERLINK(...)" in a cell of its
+//    own, and quoting the field would not stop that unless it was the first in the row.
+//    So the apostrophe also goes after every ";" and every line break that a trigger
+//    character follows (OWASP: "take care of the field separator").
 //    The trade-off: a genuine value such as a phone number "+677 7412345", a bullet
 //    "- volunteer" or a handle "@srca" keeps that apostrophe in the file and, depending
 //    on the program, on screen; anyone re-importing the file must strip it. Values the
@@ -23,7 +31,8 @@
 //    number can't hold a formula. We accept the cosmetic cost: the files are opened by
 //    double-click on staff laptops, and a stray apostrophe is visible and harmless while
 //    a formula is neither. Quoting alone would not help: the quotes are CSV syntax and
-//    are gone before the spreadsheet looks at the cell.
+//    are gone before the spreadsheet looks at the cell. The same cost applies to each
+//    line of a message that starts with "-" (a bullet), and to the text after a ";".
 //
 // Files are streamed (§9.4 exports can grow with the CRM): rows come from a Postgres
 // cursor in batches and are written as they arrive, with the response's backpressure
@@ -50,13 +59,19 @@ const CHUNK_CHARS = 16 * 1024;
 // take a handful of fetches, small enough that a batch is a few hundred kilobytes.
 const DEFAULT_BATCH = 500;
 
+// A place inside a value where a spreadsheet using ";" as its separator starts a new
+// cell (after a ";" or a line break) and the next character would start a formula.
+const INNER_CELL_START = /(?<=[;\r\n])(?=[=+\-@\t\r])/g;
+
 /**
- * The text with a leading apostrophe when a spreadsheet would read it as a formula.
+ * The text with an apostrophe wherever a spreadsheet would read a formula: at the
+ * start, and after a ";" or a line break (see the header, point 3).
  * @param {string} text
  * @returns {string}
  */
 export function neutralizeFormula(text) {
-  return text.length > 0 && FORMULA_TRIGGERS.includes(text[0]) ? `'${text}` : text;
+  const start = text.length > 0 && FORMULA_TRIGGERS.includes(text[0]) ? `'${text}` : text;
+  return start.replace(INNER_CELL_START, "'");
 }
 
 /**

@@ -43,10 +43,13 @@ const POLL_MS = 30_000;
 const POLL_SLACK_MS = 5_000;
 
 const AREA = 'Example area (test data)';
-// Typed with more precision than a public pin may carry, inland on Guadalcanal: the
-// editor and the server both keep 2 decimals, about 1 km (§2.7, §9.5).
-const TYPED = { lat: '-9.6149', lon: '160.1951' };
-const ROUNDED = { lat: -9.61, lon: 160.2 };
+// Typed with more precision than a public pin may carry, on Rennell Island: the editor
+// and the server both keep 2 decimals, about 1 km (§2.7, §9.5). Away from the demo
+// seed's pins (the nearest is Honiara's) and pin-approval.spec.js's, so the pins in the
+// editor and on the tour never cover one another (staff a11y scans check every pin's
+// target size).
+const TYPED = { lat: '-11.6649', lon: '160.1951' };
+const ROUNDED = { lat: -11.66, lon: 160.2 };
 const SAVED_PUBLISHED = 'Saved. The public map will update for visitors within a minute.';
 
 test('an editor features a project with an approved entry, types its location and publishes it, and an open Home page shows the pin after its next poll', async ({ page, browser, baseURL, request }) => {
@@ -83,7 +86,7 @@ test('an editor features a project with an approved entry, types its location an
       project = await createProject(admin.page, {
         name: projectName,
         typeName: 'School / education',
-        provinceName: 'Guadalcanal',
+        provinceName: 'Rennell and Bellona',
         areaLabel: AREA,
         startDate: today,
       });

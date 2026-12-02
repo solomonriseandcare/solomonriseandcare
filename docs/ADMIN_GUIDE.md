@@ -2,12 +2,10 @@
 
 This guide is for the people who run the SRCA website and admin. It explains common tasks in plain steps, with no technical knowledge needed. You can read it inside the admin: every screen has a **?** tip at the top with a link to the matching part of this guide.
 
-Some parts of the admin are still being built. When you open one of them, it says so.
-
 ## Getting around
 
 - The menu on the left lists the parts of the admin you can use. What you see depends on your role, so a colleague may see a different list. On a phone, press **Menu** at the top to open it.
-- **Home** shows what is waiting for you: new inquiries, field entries to review, overdue check-ins, and website sections that still need your content. Choose a card to open its list (for example **See overdue check-ins** lists every overdue check-in across all projects).
+- **Home** shows what is waiting for you: new inquiries, field entries to review, overdue check-ins, and website sections that still need your content. Choose a card to open its list (for example **See overdue check-ins** lists every overdue check-in across all projects). Admins also see **Recent activity**: the newest entries of the activity history, each opening its own page, with **See all activity** below.
 - Your name at the top right opens your account menu. From there you can change your sign-in code settings, open this guide, and **Sign out**. Always sign out when you finish on a shared computer.
 - Before anything is deleted or removed, the admin asks you to confirm. Read the question, then choose **Cancel** if you are not sure.
 - Short messages appear in the bottom corner after you save or change something. They say in plain words what happened.
@@ -41,10 +39,10 @@ Where to find it: **Website** in the menu.
 
 You can change any text, image or button on the public website, preview it, and then publish it. Changes are saved as a draft first, so nothing is public until you choose **Publish changes**.
 
-1. Open **Website → Edit pages** and choose a page from the list.
+1. Open **Website** and choose **Edit pages**. Pick the page under **Page**, then choose **Open**.
 2. Click any outlined text, picture or button (or press Tab, then Enter) to change it in the panel on the right. Your changes save as drafts by themselves: the panel says **Draft saved**.
 3. Choose **Phone**, **Tablet** or **Desktop** to check how the page looks at that width.
-4. When you are ready, choose **Publish changes**. A summary shows what will change (for example "3 changes on Home") and anything that must be fixed first, such as a picture with no description. Choose **Publish now**.
+4. When you are ready, choose **Publish changes**. A summary shows what will change (for example "3 changes on Home") and anything that must be fixed first, such as a picture with no description; **Show me** takes you to it, and **Publish now** can't be chosen until it is fixed. Choose **Publish now**.
 
 **Pictures.** In the panel, choose **Replace image** to pick one from Photos & files, or **Upload new**. Describe the picture for people who can't see it, or tick **This image is decorative** if it adds nothing to the words. Only photos whose people agreed to share them can be published.
 
@@ -132,15 +130,15 @@ Field staff send updates from their phones. Each one waits for review before any
 2. Open an entry. You see the check-ins it covers with each requirement ticked off (✓ or ✗), its numbers and note, its photos with who agreed to be shown, and where it was sent from (staff only; never shown on the website).
 3. For each photo choose **Approve photo** (it may appear on the website) or **Keep internal only**. Photos that nobody agreed to show are already set to internal.
 4. Choose **Approve entry**. Its check-ins become done, its numbers start counting on Our impact and the Project board with their "As of" date, and a story entry with the person's agreement becomes a draft story in the project's **Stories** tab.
-5. Not ready? Choose **Send back for changes** and write what needs to change: the field worker sees your comment on their phone after their next sync. Or choose **Reject** with a reason: its check-ins go back to due or overdue.
+5. Not ready? Choose **Send back for changes**, write what needs to change, and choose **Send back for changes** again: the field worker sees your comment on their phone after their next sync. Or choose **Reject**, write why, and choose **Reject entry**: its check-ins go back to due or overdue.
 
-Photos can reach SRCA after their entry, when the phone had a weak signal. If that happens after you approved the entry, the entry shows **New photos to review**, both in **Approvals** and in the **Waiting for review** list of **Field entries**. Open it and choose **Approve photo** or **Keep internal only** for each new photo; until then they stay off the website.
+Photos can reach SRCA after their entry, when the phone had a weak signal. If that happens after you approved the entry, the entry shows **New photos to review**, both in **Approvals** and in the **Waiting for review** list of **Field entries**. Open it and, under each new photo, choose **Approve photo** or **Keep photo … internal only** (the buttons carry the photo's number); until then they stay off the website.
 
 Viewers can follow a review, but they see only how many people gave consent for a photo, never their names.
 
 **Correct the date, note or numbers** saves your correction as a new version; the field worker's original stays in the history. If a field worker fixed the same entry on their phone at the same time, the entry shows both versions side by side: choose **Keep the version on the system now** or **Keep the version from the phone**. If you choose **Reject** or **Withdraw this approved entry** while a version from the phone is still waiting for that choice, the phone's version is marked as not used; it stays in the entry's history.
 
-If an approved entry turns out to be wrong, open it and choose **Withdraw this approved entry** with a reason. Its numbers stop counting and its check-ins go back to their dates.
+If an approved entry turns out to be wrong, open it and choose **Withdraw this approved entry**, write why, and choose **Withdraw entry**. Its numbers stop counting and its check-ins go back to their dates.
 
 Signed in, each figure on the public website has a **Where does this number come from?** link listing the entries behind it.
 
@@ -163,12 +161,12 @@ Where to find it: **Projects & check-ins** in the menu.
 A check-in plan says how often field staff should send an update for a project, for example "every month, with a photo and attendance". The field app shows each check-in to the field team when it is due, with exactly what it needs.
 
 1. Open **Projects & check-ins** and choose a project, then **Check-in plan**.
-2. Choose **Add a check-in**, or **Change** on one that is already there.
-3. Fill in the name, how often it happens, how many days after the project starts the first one is due, what field staff send (photos, numbers, a written report), and how many days after the due date it counts as overdue. The **Preview** shows the sentence, what field staff will see and the next due dates.
-4. Choose **Add check-in** (or **Save changes**). If upcoming check-ins change, you are told how many first. Past check-ins stay as they were. A check-in that happens once is the exception: until field staff send it, changes apply to it (moving its date moves it). After that only its name can change.
-   - To take a check-in out of the plan, choose **Remove from plan**. Its past check-ins stay. An admin can also tick **Also remove the past check-ins field staff never sent**, for a check-in added by mistake.
-5. To set the plan every new project of a kind starts with, use **Check-in plan templates**.
-6. To skip one check-in (for example during a school holiday), choose **Skip** next to it and give a reason. Skipped check-ins don't count as overdue.
+2. Choose **Add a check-in**, or **Change** under one that is already there.
+3. Fill in **Name of this check-in**. Under **When it happens**, choose **How often** and **Due how many days after the project starts** (and **Stop after**, if it should end). Under **What field staff send**, choose the **Kind of update**, **Photos needed**, any **Numbers to send** and whether they send **A written report**. Under **Late and complete**, set **Overdue how many days after it is due**. The **Preview** shows the sentence, what field staff will see and the next due dates.
+4. Choose **Add check-in** (or **Save changes**). If upcoming check-ins would change, a page says how many first: choose **Save changes** there to go ahead. Past check-ins stay as they were. A check-in that happens once is the exception: until field staff send it, changes apply to it (moving its date moves it). After that only its name can change.
+   - To take a check-in out of the plan, choose **Remove from plan** under it, read what will happen, and choose **Remove from plan** again. Its past check-ins stay. An admin can also tick **Also remove the … past check-ins field staff never sent**, for a check-in added by mistake.
+5. To set the plan every new project of a kind starts with, choose **Check-in plan templates** on the **Projects & check-ins** page, then **Add a check-in to …** for that kind of project. **Start again from the … template**, under a project's plan, replaces that project's plan with its template.
+6. To skip one check-in (for example during a school holiday), find it under **Still to do** on the plan, choose **Skip**, write why, and choose **Skip this check-in**. Skipped check-ins don't count as overdue.
 
 **Numbers we count** (in **Projects & check-ins**) lists the numbers field staff can send, such as attendance or people served. Only admins can change them.
 
@@ -244,9 +242,9 @@ Where to find it: **CRM** in the menu. Only admins can export.
 
 You can download records, contacts or inquiries as a spreadsheet file (CSV) that opens in Excel or Google Sheets.
 
-1. Open **CRM** and, if you want only part of it, choose **Filter the list** first. The file holds exactly what the list shows.
-2. Under **Download as a spreadsheet (CSV)**, choose **Records**, **Contacts** or **Inquiries**. You may be asked for a code from your sign-in code app first.
-3. A page says how many rows the file will have and which filter it uses. Choose **Download the file**.
+1. Open **CRM** and, if you want only part of it, open **Filter the list**, choose the filters and then **Show records**. The file holds exactly what the list shows.
+2. Next to **Download as a spreadsheet (CSV):**, choose **Records**, **Contacts** or **Inquiries**. You may be asked for a code from your sign-in code app first.
+3. A page says how many rows the file will have and which filter it uses. Choose **Download the file** (or **Back to the CRM list**).
 
 The file holds names, email addresses and messages: keep it somewhere safe, share it only with people who need it, and delete it when you are done. Text that starts with = + - or @ begins with an apostrophe in the file, so a spreadsheet never runs it as a formula. Every download is recorded in the activity history.
 
@@ -299,6 +297,25 @@ The other screens come first: they are the everyday way to work. **Data** lists 
 - An inquiry's **Sent** date can't be changed once it is added, because reply times are counted from it.
 - Some tables can't be changed here, and say why: the activity history (kept as it was written), sign-in sessions, stored picture files (use **Photos & files**) and passwords or sign-in codes, which are never shown.
 - Changes to accounts and roles may ask for a code from your sign-in code app first. Every change is recorded in the activity history.
+
+## Activity history
+
+Where to find it: **Activity history** in the menu. Only admins can see it.
+
+The system records the important things people do, as they happen: signing in (and failed tries), changes to accounts, roles and sign-in codes, publishing and taking things off the website, decisions on field entries and university applications, consent withdrawals, CRM changes and downloads, settings changes, and deletions. Each entry says when it happened (in the staff time zone), who did it, what happened and which item it was about. Some entries are written by the system itself, for example when a sign-up link expires unused; those show **System** as who did it.
+
+1. Open **Activity history**. The newest entries are at the top, 50 to a page; **Next page (older)** goes further back.
+2. To find something, open **Filter the list** and choose any of:
+   - **Who**: a person on the team (people whose account is disabled are listed too), **System**, **Visitor (not signed in)**, **Someone trying to sign in** (failed sign-ins), or a university applicant.
+   - **What happened**: one kind of change, such as "Published a map pin", or everything in one part of the admin, such as **Anything in CRM**.
+   - **Item**: a kind of item, such as **CRM record**, and if you know it, **Its number** (the number in the item's address, for example 12 in /admin/crm/12).
+   - **Between**: a **From** and a **To** day. Both days are included.
+3. Choose **Show activity**. A sentence above the list says what is shown; **Clear the filters** shows everything again.
+4. Choose the time on a row to open the entry. It shows who did it (with a link to everything they did), the item (with a link to the screen where it is worked on and to everything recorded for it), any reason they gave, and a **Before / After** table of what changed. For changes to a person's CRM details it lists **Fields changed** by name, without the old and new values, so a person's details don't stay in the history after they are deleted. Passwords and sign-in codes are never recorded; where a value was left out for that reason the table says **hidden**.
+
+Nobody can change or delete the activity history from the admin, here or on the **Data** screen: the database only lets the system add entries, never change or remove them. That is what makes it trustworthy. There is no download for it.
+
+**Request reference** on an entry is a code to quote when you report a problem: it helps the developers find what happened.
 
 ## Recording a consent withdrawal
 

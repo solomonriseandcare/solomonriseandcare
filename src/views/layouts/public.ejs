@@ -6,7 +6,10 @@
     bodyClass    extra <body> classes; 'site--map' floats the top bar over the Home map (§7.1)
     styles       extra stylesheets under public/, e.g. ['/css/tour.css']
     scripts      extra ES modules under public/, e.g. ['/js/site/forms.js']
-    preloadFont  false leaves out the body font's preload (Home: see homeData)
+    preloadFont  true adds a preload for the body font. No page sets it: on 3G the 12 kB
+                 shared the link with the render-blocking CSS and delayed the first paint
+                 (§16; docs/PERFORMANCE.md), and font-display: swap shows the text at once
+                 in the fallback face, so the font is fetched once the CSS asks for it.
   The CSP (§15) forbids inline code and style attributes: pages pass data in
   <script type="application/json"> and style with classes.
 -%>
@@ -25,8 +28,7 @@
   <meta name="description" content="<%= locals.description %>">
 <% } -%>
   <meta name="theme-color" content="#041e26">
-<% if (locals.preloadFont !== false) { -%>
-  <%# Body text font only: every page uses it, and preloading saves one round trip on slow 3G (§16). -%>
+<% if (locals.preloadFont === true) { -%>
   <link rel="preload" href="/fonts/figtree-400.woff2" as="font" type="font/woff2" crossorigin>
 <% } -%>
   <%# Favicons from the brand kit (§6.5); without them browsers ask for /favicon.ico and get a 404. -%>
@@ -35,8 +37,10 @@
   <link rel="apple-touch-icon" href="/brand/v1/apple-touch-icon.png">
   <link rel="stylesheet" href="<%= asset('/css/site.css') %>">
   <%# The owner's accent colour (Website → Brand, §6.4) overrides --accent/--on-accent, so
-      it must come after site.css. Staff previews ask for the draft colour. -%>
-  <link rel="stylesheet" href="/brand.css<%= locals.previewMode ? '?preview=1' : '' %>">
+      it must come after site.css. Versioned by a hash of the stylesheet so it is cached
+      like the other ?v= files (src/routes/site/brand-css.js); staff previews ask for the
+      draft colour (cms.brandCssHref). -%>
+  <link rel="stylesheet" href="<%= cms.brandCssHref() %>">
 <% for (const href of locals.styles ?? []) { -%>
   <link rel="stylesheet" href="<%= asset(href) %>">
 <% } -%>

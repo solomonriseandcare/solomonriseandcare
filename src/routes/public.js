@@ -127,6 +127,13 @@ const PAGES = [
   { path: '/accessibility', view: 'public/accessibility', page: 'accessibility', fallback: 'global.footer.accessibility' },
 ];
 
+/**
+ * The fixed public pages' addresses, for the §16 budget checks (scripts/perf-all.mjs,
+ * tests/api/budgets.test.js). Pages addressed by a record (/our-work/:pillar,
+ * /projects/:slug, /our-businesses/:slug) are added there from the data.
+ */
+export const PUBLIC_PAGE_PATHS = Object.freeze(PAGES.map((p) => p.path));
+
 const declared = (key) => REGISTRY_BY_KEY.has(key);
 const blockType = (key) => REGISTRY_BY_KEY.get(key)?.type ?? null;
 
@@ -221,6 +228,9 @@ function photoView(m) {
     src: `/media/${m.id}?size=thumb`,
     width: m.width ? Math.round(m.width * k) : null,
     height: m.height ? Math.round(m.height * k) : null,
+    // The photo's own size, for a banner that shows it at full size (recordBanner).
+    fullWidth: m.width ?? null,
+    fullHeight: m.height ?? null,
     alt: m.alt ?? null, // null → the CMS's "Photo from {project}" wording in the template
     caption: m.caption ?? null,
     isExample: Boolean(m.isExample),
@@ -936,21 +946,18 @@ async function homeData(req) {
     // tour's first poll asks If-None-Match and an unchanged map costs a 304 (§7.10).
     pinsEtag: strongEtag(JSON.stringify(pinsData)),
     previewPins,
-    // §7.1: the top bar floats over the map only on Home; the tour's files load from
-    // <head> so the stage is styled on first paint and the module runs after parsing.
+    // §7.1: the top bar floats over the map only on Home. tour.css loads from <head> so
+    // the stage is styled on first paint.
     bodyClass: 'site--map',
     styles: ['/css/tour.css'],
-    scripts: ['/js/map/tour.js'],
-    // §16 "main content visible within 5 s" on 3G: Home's head already asks for tour.css
-    // and tour.js beside site.css, and on a 50 kB/s link every byte fetched with the
-    // render-blocking CSS delays the first paint. The body font's 12 kB preload pushed
-    // the hero past 5 s (measured: about 5.05 s with it, 4.83 s without, over HTTP/2);
-    // font-display: swap shows the text at once in the fallback face either way. For
-    // the same reason the tour's imports are not preloaded (modulepreload): over HTTP/2
-    // they share the link with the CSS (about 5.3 s); without it the canvas map draws
-    // one round trip after the first paint, still ahead of Lenis and MapLibre (§16's
-    // two stages). Figures and method: docs/PERFORMANCE.md.
-    preloadFont: false,
+    // §16 "main content visible within 5 s" on 3G: on a 50 kB/s link every byte fetched
+    // beside the render-blocking CSS delays the first paint, and tour.js (12 kB) in
+    // <head> held Home's heading at about 4.9 s over HTTP/2. boot.js (1 kB) runs once
+    // the CSS has arrived and asks for tour.js and all its imports at once, so the
+    // heading paints at about 4.7 s and the canvas map still draws before Lenis and
+    // MapLibre (§16's two stages). Figures and the other things tried:
+    // docs/PERFORMANCE.md.
+    scripts: ['/js/map/boot.js'],
   };
 }
 
@@ -1105,12 +1112,16 @@ function recordMeta(res, { titleKey, descriptionKey, vars }) {
 /**
  * A record page's banner: its own photo at full size when it has a usable one, else
  * the banner of the page it belongs under (its Our work area, or Our businesses).
- * @param {{id: string, width: number|null, height: number|null}|null} photo photoView()
+ * @param {{id: string, width: number|null, height: number|null, fullWidth?: number|null, fullHeight?: number|null}|null} photo photoView()
  * @param {string} fallbackPage key prefix whose hero.image to fall back to
  */
 function recordBanner(photo, fallbackPage) {
   return {
-    bannerPhoto: photo ? { src: `/media/${photo.id}?size=full`, width: photo.width, height: photo.height, mediaId: photo.id } : null,
+    // Full size (at most 1600 px, §16), with that size's width and height rather than
+    // the thumbnail's, so the attributes describe the file actually loaded.
+    bannerPhoto: photo
+      ? { src: `/media/${photo.id}?size=full`, width: photo.fullWidth ?? photo.width, height: photo.fullHeight ?? photo.height, mediaId: photo.id }
+      : null,
     bannerImageKey: heroKeys(fallbackPage).imageKey,
   };
 }

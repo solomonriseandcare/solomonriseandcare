@@ -1,0 +1,13 @@
+<%#
+  One stored value from an activity entry's before or after, in plain words (§2.9):
+  never the stored JSON. Nested values are lists (this partial includes itself for
+  each item); '[redacted]' credentials show as "hidden"; long text is clipped.
+  Locals: v {empty} | {hidden} | {text, clipped} | {list [{label, value}], more}.
+%><% if (v.empty) { %><span class="field__help">Empty</span><% } else if (v.hidden) { %><span class="field__help">hidden</span><% } else if (v.list) { %>
+<ul>
+  <% for (const item of v.list) { %>
+  <li><% if (item.label) { %><%= item.label %>: <% } %><%- include('_value', { v: item.value }) %></li>
+  <% } %>
+  <% if (v.more) { %><li class="field__help">and <%= v.more %> more not shown</li><% } %>
+</ul>
+<% } else { %><%= v.text %><% if (v.clipped) { %> <span class="field__help">(shortened)</span><% } %><% } -%>

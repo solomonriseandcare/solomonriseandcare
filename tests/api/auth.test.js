@@ -2,6 +2,7 @@
 // trail (§4, §9.11, §10.10, §15).
 
 import { test, describe, beforeEach } from 'node:test';
+import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import express from 'express';
 import session from 'express-session';
@@ -772,6 +773,11 @@ describe('signing out', () => {
     assert.equal(ended, 2);
     assert.equal((await phone.get('/api/auth/session')).body.user, null);
     await phone.get('/api/admin/anything').expect(401);
+    // The phone's next sync (§10.7): 401, which the field app shows as "Sign in to send
+    // your saved posts"; the posts stay on the phone, and nothing is accepted.
+    const bootstrap = await phone.get('/api/field/bootstrap').set('X-SRCA-Client', 'field').expect(401);
+    assert.equal(bootstrap.body.error.code, 'unauthenticated');
+    await phone.post('/api/field/reports').set('X-SRCA-Client', 'field').send({ id: randomUUID() }).expect(401);
     assert.equal((await laptop.get('/api/auth/session')).body.user, null);
     assert.equal((await otherAgent.get('/api/auth/session')).body.user.id, other.id, 'other people stay signed in');
     assert.equal((await auditRows('user.sign_out_everywhere', field.id)).length, 1);

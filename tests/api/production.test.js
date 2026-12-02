@@ -1,0 +1,259 @@
+// The app as it runs in production (NODE_ENV=production behind the load balancer and
+// nginx, §15, §17.6). Every other API test runs with NODE_ENV=test, where the session
+// cookie is not Secure and HSTS is off, so this file starts the real app in a child
+// process with production settings, on this file's test database, and talks to it over
+// HTTP the way the load balancer does (X-Forwarded-Proto set by the proxy).
+//
+// Checked here: the srca.sid cookie is HttpOnly, Secure and SameSite=Lax, never sent
+// over plain HTTP, and its ID changes at each sign-in step; the idle limits (12 hours
+// staff, 30 days field-only); HSTS only when config.hsts is set (production, https, not
+// the temporary *.elasticbeanstalk.com name); the §15 CSP plus frame-src 'self'; no
+// X-Powered-By; the HTTP → HTTPS redirect, which leaves health checks alone; /media
+// with nosniff, the stored Content-Type and a sandboxing CSP.
+
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { createInterface } from 'node:readline';
+import { createTestApp } from '../helpers/app.js';
+import { registerTeardown } from '../helpers/testDb.js';
+import { createUser, freshTotp, csrfFrom } from '../helpers/auth.js';
+
+const { db, dbName } = await createTestApp();
+const { default: config, ROOT_DIR } = await import('../../src/config.js');
+
+const PUBLIC_URL = 'https://srca.test';
+const EXPECTED_CSP =
+  "default-src 'self';script-src 'self';style-src 'self';img-src 'self' data: blob:;font-src 'self';" +
+  "connect-src 'self';worker-src 'self' blob:;child-src blob:;frame-src 'self';frame-ancestors 'self';" +
+  "form-action 'self';base-uri 'self';object-src 'none'";
+
+/**
+ * The environment a production instance gets: this file's database, the same secrets
+ * as this process (so MFA secrets written by the test helpers decrypt), and the given
+ * PUBLIC_BASE_URL. DB_ADMIN_URL is never set on Beanstalk, so it is left out.
+ */
+function productionEnv(extra = {}) {
+  const env = {
+    ...process.env,
+    NODE_ENV: 'production',
+    DB_NAME: dbName,
+    DB_POOL_MAX: '2',
+    SESSION_SECRET: config.sessionSecret,
+    MFA_ENC_KEY: config.mfaEncKey.toString('base64'),
+    IP_HASH_SALT: config.ipHashSalt,
+    EMAIL_MODE: 'log',
+    ...extra,
+  };
+  delete env.DB_ADMIN_URL;
+  return env;
+}
+
+// What server.js does, minus the background jobs: build the app and listen.
+const SERVER = `
+const { createApp } = await import('./src/app.js');
+const { closeDb } = await import('./src/db.js');
+const app = await createApp();
+const server = app.listen(0, '127.0.0.1', () => process.stdout.write('READY ' + server.address().port + '\\n'));
+process.on('SIGTERM', () => {
+  server.closeAllConnections();
+  server.close(() => closeDb().finally(() => process.exit(0)));
+  setTimeout(() => process.exit(1), 3000).unref();
+});
+`;
+
+/** Start a production instance; resolves to its origin. Stopped before the database is dropped. */
+async function startProduction(extra) {
+  const child = spawn(process.execPath, ['--input-type=module', '-e', SERVER], {
+    cwd: ROOT_DIR,
+    env: productionEnv(extra),
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stderr = '';
+  child.stderr.on('data', (d) => (stderr += d));
+  registerTeardown(async () => {
+    if (child.exitCode !== null) return;
+    const exited = new Promise((resolve) => child.once('exit', resolve));
+    child.kill('SIGTERM');
+    await exited;
+  });
+  const port = await new Promise((resolve, reject) => {
+    const lines = createInterface({ input: child.stdout });
+    lines.on('line', (line) => {
+      const m = /^READY (\d+)$/.exec(line);
+      if (m) resolve(Number(m[1]));
+    });
+    child.once('exit', (code) => reject(new Error(`production app exited with ${code}:\n${stderr}`)));
+  });
+  return `http://127.0.0.1:${port}`;
+}
+
+/** What the load balancer forwards for a visitor on https (or http). */
+const viaAlb = (proto = 'https') => ({ 'X-Forwarded-Proto': proto, 'X-Forwarded-For': '203.0.113.20, 10.42.0.17' });
+
+/** Every Set-Cookie for srca.sid, parsed: { value, attrs: { httponly: true, … } }. */
+function sessionCookie(res) {
+  const raw = res.headers.getSetCookie().find((c) => c.startsWith('srca.sid='));
+  if (!raw) return null;
+  const [pair, ...rest] = raw.split(';').map((s) => s.trim());
+  const attrs = Object.fromEntries(rest.map((a) => {
+    const [k, ...v] = a.split('=');
+    return [k.toLowerCase(), v.length ? v.join('=') : true];
+  }));
+  return { value: pair.slice('srca.sid='.length), attrs, raw };
+}
+
+const hoursLeft = (cookie) => (Date.parse(cookie.attrs.expires) - Date.now()) / 3_600_000;
+
+const origin = await startProduction({ PUBLIC_BASE_URL: PUBLIC_URL });
+
+/** fetch against the production instance, never following redirects. */
+const hit = (path, init = {}) => fetch(origin + path, { redirect: 'manual', ...init, headers: { ...viaAlb(), ...init.headers } });
+
+/** Sign in through the real pages; returns the cookies seen at each step. */
+async function signInSteps(user) {
+  const page = await hit('/login');
+  const start = sessionCookie(page);
+  const login = await hit('/login', {
+    method: 'POST',
+    headers: { Cookie: `srca.sid=${start.value}`, 'Content-Type': 'application/x-www-form-urlencoded', Origin: PUBLIC_URL },
+    body: new URLSearchParams({ _csrf: csrfFrom(await page.text()), email: user.email, password: user.password }),
+  });
+  assert.equal(login.status, 303, 'password accepted');
+  const afterPassword = sessionCookie(login);
+  const steps = { start, afterPassword, location: login.headers.get('location') };
+  if (steps.location !== '/mfa') return steps;
+  const mfaPage = await hit('/mfa', { headers: { Cookie: `srca.sid=${afterPassword.value}` } });
+  const mfa = await hit('/mfa', {
+    method: 'POST',
+    headers: { Cookie: `srca.sid=${afterPassword.value}`, 'Content-Type': 'application/x-www-form-urlencoded', Origin: PUBLIC_URL },
+    body: new URLSearchParams({ _csrf: csrfFrom(await mfaPage.text()), code: await freshTotp(user.mfaSecret) }),
+  });
+  assert.equal(mfa.status, 303, 'code accepted');
+  return { ...steps, afterMfa: sessionCookie(mfa), location: mfa.headers.get('location') };
+}
+
+describe('production: headers on every response', () => {
+  test('the §15 CSP plus frame-src, nosniff, no X-Powered-By, HSTS for a year', async () => {
+    for (const path of ['/', '/login', '/api/health', '/no-such-page', '/fonts/figtree-400.woff2']) {
+      const res = await hit(path);
+      assert.equal(res.headers.get('content-security-policy'), EXPECTED_CSP, path);
+      assert.equal(res.headers.get('x-content-type-options'), 'nosniff', path);
+      assert.equal(res.headers.get('x-powered-by'), null, path);
+      assert.equal(res.headers.get('strict-transport-security'), 'max-age=31536000', path);
+      await res.arrayBuffer();
+    }
+  });
+});
+
+describe('production: HTTPS fallback (§15, §17.6)', () => {
+  test('a request the load balancer received over http is sent to https on the configured host', async () => {
+    const get = await hit('/about?x=1', { headers: viaAlb('http') });
+    assert.equal(get.status, 301);
+    assert.equal(get.headers.get('location'), `${PUBLIC_URL}/about?x=1`);
+    const post = await hit('/inquiries', { method: 'POST', headers: viaAlb('http') });
+    assert.equal(post.status, 308, 'a form post keeps its method');
+  });
+
+  test('a forged Host cannot choose where the redirect goes', async () => {
+    const res = await fetch(`${origin}/about`, { redirect: 'manual', headers: { ...viaAlb('http'), 'X-Forwarded-Host': 'evil.example' } });
+    assert.equal(res.headers.get('location'), `${PUBLIC_URL}/about`);
+  });
+
+  test('the load balancer health check (no X-Forwarded-Proto) is answered, not redirected', async () => {
+    const res = await fetch(`${origin}/api/health`, { redirect: 'manual' });
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).ok, true);
+  });
+});
+
+describe('production: the session cookie (§15)', () => {
+  test('srca.sid is HttpOnly, Secure and SameSite=Lax', async () => {
+    const res = await hit('/login');
+    const cookie = sessionCookie(res);
+    assert.ok(cookie, 'the sign-in form starts a session for its CSRF token');
+    assert.equal(cookie.attrs.httponly, true, cookie.raw);
+    assert.equal(cookie.attrs.secure, true, cookie.raw);
+    assert.equal(String(cookie.attrs.samesite).toLowerCase(), 'lax', cookie.raw);
+    assert.equal(cookie.attrs.path, '/');
+  });
+
+  test('it is never sent over plain http', async () => {
+    const res = await fetch(`${origin}/login`, { redirect: 'manual' });
+    assert.equal(res.status, 200);
+    assert.equal(sessionCookie(res), null);
+  });
+
+  test('staff: a new session ID after the password and again after the code; 12-hour idle limit', async () => {
+    const editor = await createUser({ roles: ['editor'] });
+    const steps = await signInSteps(editor);
+    assert.equal(steps.location, '/admin');
+    assert.notEqual(steps.afterPassword.value, steps.start.value, 'regenerated after the password');
+    assert.notEqual(steps.afterMfa.value, steps.afterPassword.value, 'regenerated after the code');
+    for (const c of [steps.afterPassword, steps.afterMfa]) {
+      assert.equal(c.attrs.secure, true);
+      assert.equal(c.attrs.httponly, true);
+      assert.equal(String(c.attrs.samesite).toLowerCase(), 'lax');
+    }
+    const hours = hoursLeft(steps.afterMfa);
+    assert.ok(hours > 11.9 && hours <= 12.01, `12 hours (got ${hours.toFixed(2)})`);
+    const sid = decodeURIComponent(steps.start.value).replace(/^s:/, '').split('.')[0];
+    assert.equal((await db('session').where({ sid })).length, 0, 'the pre-sign-in session is gone from the store');
+
+    const admin = await hit('/admin', { headers: { Cookie: `srca.sid=${steps.afterMfa.value}` } });
+    assert.equal(admin.status, 200);
+    const renewed = sessionCookie(admin);
+    assert.ok(renewed && hoursLeft(renewed) > 11.9, 'rolling: each request renews the 12 hours');
+  });
+
+  test('field-only: a new session ID at sign-in and a 30-day idle limit', async () => {
+    const field = await createUser({ roles: ['field'], mfa: false });
+    const steps = await signInSteps(field);
+    assert.equal(steps.location, '/field/');
+    assert.notEqual(steps.afterPassword.value, steps.start.value);
+    assert.equal(steps.afterPassword.attrs.secure, true);
+    const days = hoursLeft(steps.afterPassword) / 24;
+    assert.ok(days > 29.9 && days <= 30.001, `30 days (got ${days.toFixed(2)})`);
+  });
+});
+
+describe('production: media (§11.4, §15)', () => {
+  test('a public file: nosniff, its stored Content-Type, a sandboxing CSP', async () => {
+    const row = await db('media as m').join('v_media_public_usable as u', 'u.media_id', 'm.id').first('m.id', 'm.mime_type');
+    assert.ok(row, 'the seed has a public media item');
+    const res = await hit(`/media/${row.id}`);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('content-type'), row.mime_type);
+    assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(res.headers.get('content-security-policy'), "default-src 'none'; sandbox");
+    await res.arrayBuffer();
+  });
+});
+
+describe('HSTS only when config.hsts is set (§15 "once the custom domain works")', () => {
+  const run = promisify(execFile);
+  const hstsFor = async (env) => {
+    const { stdout } = await run(
+      process.execPath,
+      ['--input-type=module', '-e', "const { default: c } = await import('./src/config.js'); process.stdout.write(JSON.stringify({ hsts: c.hsts }));"],
+      { cwd: ROOT_DIR, env: productionEnv(env) },
+    );
+    return JSON.parse(stdout).hsts;
+  };
+
+  test('config.hsts: production on the https custom domain only', async () => {
+    assert.equal(await hstsFor({ PUBLIC_BASE_URL: 'https://solomonriseandcare.org' }), true);
+    assert.equal(await hstsFor({ PUBLIC_BASE_URL: 'https://srca-prod.ap-southeast-2.elasticbeanstalk.com' }), false);
+    assert.equal(await hstsFor({ PUBLIC_BASE_URL: 'http://localhost:8080' }), false);
+    assert.equal(await hstsFor({ NODE_ENV: 'development', PUBLIC_BASE_URL: 'https://solomonriseandcare.org' }), false);
+  });
+
+  test('a production instance on the temporary Beanstalk name sends no HSTS', async () => {
+    const eb = await startProduction({ PUBLIC_BASE_URL: 'https://srca-prod.ap-southeast-2.elasticbeanstalk.com' });
+    const res = await fetch(`${eb}/api/health`, { headers: viaAlb() });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('strict-transport-security'), null);
+    assert.equal(res.headers.get('content-security-policy'), EXPECTED_CSP);
+  });
+});

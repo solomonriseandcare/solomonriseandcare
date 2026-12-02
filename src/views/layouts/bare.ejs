@@ -16,7 +16,10 @@
   <link rel="stylesheet" href="/brand.css">
 </head>
 <body class="bare">
+  <%# The same first Tab stop as every other page (docs/ACCESSIBILITY.md checklist item 1),
+      so the statement's "every page starts with a Skip to main content link" holds. %>
+  <%- cms.text('global.skip_link', { tag: 'a', attrs: { class: 'skip-link', href: '#main' } }) %>
   <% if (flash) { %><div class="flash flash--<%= flash.type %>" role="status"<% if (flash.key) { %> data-cms-key="<%= flash.key %>"<% } %>><%= flash.message %></div><% } %>
-  <main id="main"><%- body %></main>
+  <main id="main" tabindex="-1"><%- body %></main>
 </body>
 </html>

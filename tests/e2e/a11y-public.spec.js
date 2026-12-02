@@ -12,9 +12,18 @@
 // The rules are axe's WCAG 2.0, 2.1 and 2.2 A/AA sets (§2.8 targets 2.2 AA). axe
 // measures contrast in the real browser, so it also covers what the static check in
 // tests/api/contrast.test.js can't place (text over images, positioned layers).
+// Moderate and minor findings don't fail the run; they are attached to the test as
+// axe-minor.json and listed in docs/ACCESSIBILITY.md, for the crawl and for each state
+// below alike (scanLog).
+//
+// Every page is also checked for target size (WCAG 2.5.8, §16): every visible link,
+// button and form control at least 24×24 px, after the criterion's inline, label and
+// spacing exceptions (helpers/axe.js smallTargets). Focus and the keyboard are
+// keyboard.desktop.spec.js.
 
 import { test, expect } from '@playwright/test';
-import { seriousViolations } from './helpers/axe.js';
+import { parse } from 'node-html-parser';
+import { scanLog, smallTargets } from './helpers/axe.js';
 import { discoverPages } from './helpers/site-pages.js';
 
 const SECTION_6_3 = [
@@ -81,14 +90,17 @@ async function scanAll(page, request) {
   expect(paths.some((p) => /^\/our-businesses\/.+/.test(p)), 'and the business pages').toBe(true);
 
   test.info().annotations.push({ type: 'pages scanned', description: `${paths.length}: ${paths.join(' ')}` });
+  const log = scanLog(test.info());
   const problems = [];
   for (const path of paths) {
     await test.step(path, async () => {
       const res = await page.goto(path);
       expect(res.status(), path).toBe(200);
-      for (const line of await seriousViolations(page)) problems.push(`${path}: ${line}`);
+      problems.push(...(await log.scan(page, path)));
+      for (const t of await smallTargets(page)) problems.push(`${path}: target smaller than 24×24 px: ${t}`);
     });
   }
+  await log.report();
   return problems;
 }
 
@@ -98,20 +110,25 @@ test.describe('every public page on a phone (Pixel 7)', () => {
   });
 
   test('the open Menu panel, with its groups and the Donate group expanded', async ({ page }) => {
+    const log = scanLog(test.info());
     await page.goto('/about');
     await page.locator('button[data-nav-open]').tap();
     await page.locator('button[aria-controls="site-menu-about"]').tap();
     await page.locator('button[aria-controls="site-menu-get-involved"]').tap();
     await page.locator('button[aria-controls="site-menu-donate"]').tap();
     await expect(page.locator('#site-menu-donate')).toBeVisible();
-    expect(await seriousViolations(page)).toEqual([]);
+    expect(await log.scan(page, 'the Menu panel open')).toEqual([]);
+    expect(await smallTargets(page), 'targets in the open panel').toEqual([]);
+    await log.report();
   });
 
   test('the inquiry form showing its errors', async ({ page }) => {
+    const log = scanLog(test.info());
     await page.goto('/get-involved/donate/individuals');
     await page.locator('#inquiry-form button[type="submit"]').click();
     await expect(page.locator('#inquiry-errors')).toBeVisible();
-    expect(await seriousViolations(page)).toEqual([]);
+    expect(await log.scan(page, 'the inquiry form with its errors')).toEqual([]);
+    await log.report();
   });
 });
 
@@ -123,18 +140,22 @@ test.describe('every public page on a desktop', () => {
   });
 
   test('the open About and Get involved menus and the Donate flyout', async ({ page }) => {
+    const log = scanLog(test.info());
     await page.goto('/contact');
     await expect(page.locator('html.js')).toHaveCount(1);
     await page.locator('button[aria-controls="site-menu-about"]').click();
     await expect(page.locator('#site-menu-about')).toBeVisible();
-    expect(await seriousViolations(page), 'About open').toEqual([]);
+    expect(await log.scan(page, 'About open')).toEqual([]);
     await page.locator('button[aria-controls="site-menu-get-involved"]').click();
     await page.locator('button[aria-controls="site-menu-donate"]').click();
     await expect(page.locator('#site-menu-donate')).toBeVisible();
-    expect(await seriousViolations(page), 'Get involved and the Donate flyout open').toEqual([]);
+    expect(await log.scan(page, 'Get involved and the Donate flyout open')).toEqual([]);
+    expect(await smallTargets(page), 'targets in the open menus').toEqual([]);
+    await log.report();
   });
 
   test('the inquiry form as the server sends it back with errors (the no-JavaScript path, §6.3)', async ({ page, baseURL }) => {
+    const log = scanLog(test.info());
     // Posted straight to the server with the page's own session and token, because the
     // browser's checks (the script's, or the built-in ones for required fields) would
     // otherwise stop the form before the server ever answers.
@@ -145,12 +166,44 @@ test.describe('every public page on a desktop', () => {
     await page.goto('/contact');
     await expect(page.locator('#inquiry-errors')).toBeVisible();
     await expect(page.locator('#inquiry-errors [data-error-link]').first()).toBeVisible();
-    expect(await seriousViolations(page)).toEqual([]);
+    expect(await log.scan(page, 'the inquiry form sent back with errors')).toEqual([]);
+    await log.report();
+  });
+
+  test('help is in the same place on every page, and no form asks for the same thing twice (3.2.6, 3.3.7)', async ({ request }) => {
+    const paths = await publicPages(request);
+    const footers = new Map();
+    const repeats = [];
+    let forms = 0;
+    for (const path of paths) {
+      const doc = parse(await (await request.get(path)).text());
+      // 3.2.6: the footer, with the Contact link, is the same on every page that has one
+      // (the sign-in pages have no site chrome at all).
+      const footer = doc.querySelector('footer.site-footer');
+      if (footer) footers.set(path, footer.querySelectorAll('a').map((a) => a.getAttribute('href')).join(' '));
+      // 3.3.7: within one form, no two fields ask for the same thing (by name or by
+      // autocomplete purpose), and none asks to type something again.
+      for (const form of doc.querySelectorAll('main form[method="post"]')) {
+        forms += 1;
+        const fields = form.querySelectorAll('input, select, textarea').filter((f) => !['hidden', 'submit', 'button'].includes(f.getAttribute('type') ?? '') && !f.closest('[aria-hidden="true"]'));
+        const names = fields.filter((f) => !['radio', 'checkbox'].includes(f.getAttribute('type'))).map((f) => f.getAttribute('name'));
+        const purposes = fields.map((f) => f.getAttribute('autocomplete')).filter((a) => a && !['on', 'off'].includes(a));
+        for (const list of [names, purposes]) for (const v of list.filter((x, i) => list.indexOf(x) !== i)) repeats.push(`${path}: ${form.getAttribute('action')} asks for "${v}" twice`);
+        for (const n of names.filter((x) => /confirm|again|repeat/i.test(x ?? ''))) repeats.push(`${path}: ${form.getAttribute('action')} asks to repeat "${n}"`);
+      }
+    }
+    expect(footers.size, 'pages with the site footer').toBeGreaterThan(20);
+    expect(new Set(footers.values()).size, 'one footer, links in one order, everywhere').toBe(1);
+    expect([...footers.values()][0].split(' '), 'with the Contact link in it').toContain('/contact');
+    expect(forms, 'forms checked').toBeGreaterThan(5);
+    expect(repeats).toEqual([]);
   });
 
   test('the 404 page', async ({ page }) => {
+    const log = scanLog(test.info());
     const res = await page.goto('/no-such-page');
     expect(res.status()).toBe(404);
-    expect(await seriousViolations(page)).toEqual([]);
+    expect(await log.scan(page, 'the 404 page')).toEqual([]);
+    await log.report();
   });
 });

@@ -52,6 +52,8 @@ Region, only when the From address is at `solomonriseandcare.org`.
   ([Identity and access management in SES](https://docs.aws.amazon.com/ses/latest/dg/control-user-access.html))
 - After SES production access is granted, the resource can be narrowed to
   `arn:aws:ses:ap-southeast-2:366622680836:identity/solomonriseandcare.org`.
+  Production access was granted (checked 2026-12-01, `../../docs/infrastructure.md`);
+  the narrowing has not been done yet. After it, run block 3 of step (g2) again.
 - No configuration-set ARN: the app sends without `ConfigurationSetName`.
 - The sandbox behaviour above is reported by developers, not documented by AWS. Step
   (g2) of [`../README.md`](../README.md) tests the statement with the policy simulator

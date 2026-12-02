@@ -137,20 +137,28 @@ function init(form) {
     }
   }
 
+  // No preview yet: say what is missing (or what went wrong) in the sentence's place.
+  function renderProblem(message) {
+    setText('sentence', message);
+    for (const name of ['fieldStaffText', 'nextDue', 'rules', 'note']) setText(name, '');
+    renderImpact(null);
+    // Without a fresh summary the server's own confirmation page asks instead.
+    clearConfirm();
+  }
+
   async function refresh() {
     const mine = ++sequence;
     try {
       const result = await adminFetch(data.previewUrl, { method: 'POST', body: { rule: readRule(), ...data.context } });
-      if (mine === sequence) render(result);
+      if (mine !== sequence) return;
+      // A half-filled form is normal while typing (a new rule starts with no name), so
+      // the server answers it with 200 and the rule's own message rather than an error
+      // (routes/api/admin/checkins.js): say what is missing, keep calm.
+      if (result?.valid === false) renderProblem(result.fields?.[0]?.message ?? result.message);
+      else render(result);
     } catch (err) {
       if (mine !== sequence) return;
-      // A half-filled form is normal while typing: say what is missing, keep calm.
-      const field = err.details?.fields?.[0]?.message;
-      setText('sentence', field ? `${field}` : err.message);
-      for (const name of ['fieldStaffText', 'nextDue', 'rules', 'note']) setText(name, '');
-      renderImpact(null);
-      // Without a fresh summary the server's own confirmation page asks instead.
-      clearConfirm();
+      renderProblem(err.details?.fields?.[0]?.message ?? err.message);
     }
   }
 

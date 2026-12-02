@@ -832,6 +832,27 @@ function checkExpected(row, expectedUpdatedAt) {
 // past check-ins, which read them from their rule row (see the header).
 const ASK_FIELDS = ['entryType', 'photosRequired', 'reportRequired', 'dueWindowDays', 'countsTowardCompletion', 'weight'];
 
+/** The same ids, whatever their order. */
+function sameIds(a = [], b = []) {
+  const key = (ids) => [...new Set(ids.map(Number))].sort((x, y) => x - y).join();
+  return key(a) === key(b);
+}
+
+/**
+ * A rule's updated_at is when it last changed: the editor's optimistic-locking token
+ * (checkExpected) and what the field API compares a post's planAsOf with
+ * (services/sync.js assertRequirementsMet), which the review's "Sent under the earlier
+ * plan" also reads (services/reports.js). Its trigger (set_updated_at) fires only when
+ * the row itself changes, and the numbers a check-in asks for live in their own table,
+ * so a change of numbers alone stamps the row here. Without it a post saved on a phone
+ * under the earlier numbers would be refused for good (§10.7 rule 7).
+ * @param {import('knex').Knex.Transaction} t
+ * @param {boolean} changed
+ */
+function touchWhen(t, changed) {
+  return changed ? { updated_at: t.raw('clock_timestamp()') } : {};
+}
+
 function asksChanged(before, after) {
   if (ASK_FIELDS.some((k) => before[k] !== after[k])) return true;
   const a = [...(before.metricIds ?? [])].sort((x, y) => x - y).join();
@@ -922,7 +943,10 @@ export async function updateTemplateRule(ruleId, input, { req, user, trx, expect
     const catalog = await metricCatalog({ trx: t });
     const metricIds = ownMetricIds(fields, catalog);
     await checkMetrics(t, metricIds);
-    const [updated] = await t('checkin_template_rules').where({ id }).update(ruleToDb(fields)).returning('*');
+    const [updated] = await t('checkin_template_rules')
+      .where({ id })
+      .update({ ...ruleToDb(fields), ...touchWhen(t, !sameIds(before.metricIds, metricIds)) })
+      .returning('*');
     await writeRuleMetrics(t, 'checkin_template_rule_metrics', id, metricIds);
     const rule = ruleFromDb(updated, metricIds);
     await audit(auditRequest(req, user), { action: 'checkin_template.update', entityType: 'checkin_template_rule', entityId: id, before, after: rule }, t);
@@ -1110,7 +1134,10 @@ async function updateProjectRuleIn(t, ruleId, input, { expectedUpdatedAt } = {})
   // A one-time check-in is never split (its open milestone follows the edit); a
   // repeating one is, whenever past check-ins read what the edit changes.
   const earlierVersionId = kindChanged || (asks && !wasOnce) ? await keepEarlierVersion(t, current, before.metricIds, fields, project, today) : null;
-  const [updated] = await t('project_checkin_rules').where({ id: ruleId }).update(ruleToDb(fields)).returning('*');
+  const [updated] = await t('project_checkin_rules')
+    .where({ id: ruleId })
+    .update({ ...ruleToDb(fields), ...touchWhen(t, !sameIds(before.metricIds, metricIds)) })
+    .returning('*');
   await writeRuleMetrics(t, 'project_checkin_rule_metrics', ruleId, metricIds);
   // Moving an open milestone first keeps its id; otherwise it would be removed as off
   // the schedule and written again as a new check-in a phone does not know. Only for a

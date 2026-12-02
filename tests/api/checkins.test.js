@@ -943,11 +943,40 @@ describe('/api/admin/checkin-rules', () => {
     assert.equal(res.body.datesFor, 'example', 'a template has no project, so dates are for one starting today');
     assert.equal(res.body.impact, null);
 
+    assert.equal(res.body.valid, true);
     const onProject = await send(people.editor, 'post', '/api/admin/checkin-rules/preview', { rule, projectId: project.id }).expect(200);
+    assert.equal(onProject.body.valid, true);
     assert.equal(onProject.body.datesFor, 'project');
     assert.match(onProject.body.impact.summary, /^This adds \d+ (upcoming check-ins?|check-ins?, the first due today)\.$/);
     // A preview writes nothing.
     assert.equal(await db('project_checkin_rules').where({ project_id: project.id, name: 'Monthly check-in' }).count({ n: '*' }).first().then((r) => Number(r.n)), 1);
+  });
+
+  test('preview answers a half-filled rule with 200 and what it is missing, so the editor logs no error', async () => {
+    const preview = (body) => send(people.editor, 'post', '/api/admin/checkin-rules/preview', body);
+    // What public/js/admin/checkins.js sends on load for a new rule: the name is empty.
+    const fresh = { name: '', entryType: 'visit', schedule: 'monthly', reportRequired: false, countsTowardCompletion: false, metricIds: [] };
+    for (const context of [{}, { projectId: project.id }]) {
+      const res = await preview({ rule: fresh, ...context }).expect(200);
+      assert.equal(res.body.valid, false);
+      assert.equal(res.body.code, 'invalid_input');
+      assert.equal(res.body.message, 'Give this check-in a name.');
+      assert.deepEqual(res.body.fields, [{ path: 'name', message: 'Give this check-in a name.' }]);
+      assert.equal(res.body.sentence, undefined, 'no half-made sentence');
+    }
+    // Any box out of range while typing: the rule's own message for that box.
+    const weight = await preview({ rule: { ...fresh, name: 'Monthly visit', weight: 11 } }).expect(200);
+    assert.equal(weight.body.valid, false);
+    assert.equal(weight.body.fields[0].path, 'weight');
+    // A rule the service refuses as a whole (422) is a half-filled form too.
+    const noEnd = await preview({ rule: { ...fresh, name: 'Monthly milestone', countsTowardCompletion: true }, projectId: project.id }).expect(200);
+    assert.equal(noEnd.body.valid, false);
+    assert.equal(noEnd.body.code, 'completion_needs_end');
+    assert.deepEqual(noEnd.body.fields.map((f) => f.path), ['endDate']);
+    // What isn't about the rule is still an error.
+    const missing = await preview({ rule: { ...fresh, name: 'Monthly visit' }, projectId: 999_999_999 }).expect(404);
+    assert.equal(missing.body.error.code, 'not_found');
+    await preview({ rule: fresh, projectId: 'abc' }).expect(400);
   });
 
   test('roles: viewers read, only editors and admins change, field accounts get nothing', async () => {
@@ -980,6 +1009,32 @@ describe('/api/admin/checkin-rules', () => {
     const bad = await send(people.editor, 'patch', `/api/admin/checkin-rules/${monthly.id}`, { weight: 11 }).expect(400);
     assert.equal(bad.body.error.code, 'invalid_input');
     await send(people.editor, 'patch', `/api/admin/checkin-rules/${monthly.id}`, { name: 'Old', expectedUpdatedAt: '2001-01-01T00:00:00.000Z' }).expect(409);
+  });
+
+  test('a change of numbers alone is a change of the rule: updated_at moves, so a stale form is refused', async () => {
+    // The numbers live in their own table, and the updated_at trigger fires only when
+    // the rule's row changes (services/checkins.js touchWhen). planAsOf and the review's
+    // "Sent under the earlier plan" compare with this time too.
+    const hours = (await db('metric_definitions').where({ key: 'hours_worked' }).first()).id;
+    const created = await send(people.editor, 'post', '/api/admin/checkin-rules', { projectId: project.id, name: 'Numbers only', entryType: 'visit', schedule: 'monthly' }).expect(201);
+    const first = created.body.rule.updatedAt;
+    const changed = await send(people.editor, 'patch', `/api/admin/checkin-rules/${created.body.rule.id}`, { metricIds: [hours], expectedUpdatedAt: first }).expect(200);
+    assert.deepEqual(changed.body.rule.metricIds, [hours]);
+    assert.ok(new Date(changed.body.rule.updatedAt) > new Date(first), 'updated_at moved');
+    const stale = await send(people.editor, 'patch', `/api/admin/checkin-rules/${created.body.rule.id}`, { metricIds: [], expectedUpdatedAt: first }).expect(409);
+    assert.equal(stale.body.error.code, 'stale_update');
+    // Saving the same numbers again changes nothing, and the time stays.
+    const same = await send(people.editor, 'patch', `/api/admin/checkin-rules/${created.body.rule.id}`, { metricIds: [hours], expectedUpdatedAt: changed.body.rule.updatedAt }).expect(200);
+    assert.equal(same.body.rule.updatedAt, changed.body.rule.updatedAt);
+
+    const type = await db('project_types').where({ name: 'Other' }).first();
+    const template = await send(people.admin, 'post', '/api/admin/checkin-rules/templates', { projectTypeId: type.id, name: 'Template numbers', entryType: 'visit', schedule: 'monthly' }).expect(201);
+    const t1 = template.body.rule.updatedAt;
+    const t2 = await send(people.admin, 'patch', `/api/admin/checkin-rules/templates/${template.body.rule.id}`, { metricIds: [hours], expectedUpdatedAt: t1 }).expect(200);
+    assert.ok(new Date(t2.body.rule.updatedAt) > new Date(t1));
+    await send(people.admin, 'patch', `/api/admin/checkin-rules/templates/${template.body.rule.id}`, { metricIds: [], expectedUpdatedAt: t1 }).expect(409);
+    await send(people.admin, 'delete', `/api/admin/checkin-rules/templates/${template.body.rule.id}`).expect(200);
+    await send(people.editor, 'delete', `/api/admin/checkin-rules/${created.body.rule.id}`).expect(200);
   });
 
   test('a repeating completion check-in needs a stop date', async () => {

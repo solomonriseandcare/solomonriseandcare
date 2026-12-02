@@ -1,8 +1,11 @@
 // Static assets (§16 "Images and caching", "Home loads in two stages"): the site's CSS
 // and JS go out brotli-compressed once per file at the best quality, every caching rule
 // still holds for them, unversioned ES modules are revalidated so a year-cached importer
-// is never paired with an old module, and Home leaves the body font's preload out so the
-// render-blocking CSS has the 3G link to itself (docs/PERFORMANCE.md).
+// is never paired with an old module, the starting banner photos and the accent
+// stylesheet have versioned URLs cached for a year, and no page preloads the body font
+// or loads the tour's JavaScript beside the render-blocking CSS, so the CSS has the 3G
+// link to itself (docs/PERFORMANCE.md). tests/api/budgets.test.js checks every page's
+// whole first load against the 1 MB budget and every static URL for a version.
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -79,11 +82,55 @@ describe('cache rules (§16: ?v= for a year; unversioned modules revalidate)', (
   });
 });
 
-describe('Home’s first load (§16 "main content visible within 5 s")', () => {
-  test('Home leaves the body font’s preload out; other pages keep it', async () => {
-    const home = await request.get('/').expect(200);
-    assert.doesNotMatch(home.text, /rel="preload"[^>]*figtree-400\.woff2/);
-    const about = await request.get('/about').expect(200);
-    assert.match(about.text, /rel="preload" href="\/fonts\/figtree-400\.woff2"/);
+describe('versioned images and the accent stylesheet (§16)', () => {
+  test('a starting banner photo and its WebP copies are linked with ?v= and cached for a year', async () => {
+    const page = (await request.get('/about').expect(200)).text;
+    const jpeg = /<img src="(\/img\/heroes\/about\.jpg\?v=[0-9a-f]{10})"/.exec(page)?.[1];
+    assert.ok(jpeg, 'the photo’s URL carries its version');
+    const srcset = /<source type="image\/webp" srcset="([^"]+)" sizes="100vw">/.exec(page)?.[1];
+    assert.ok(srcset, 'the WebP copies are offered for the full width');
+    const urls = srcset.split(', ').map((c) => c.split(' ')[0]);
+    assert.deepEqual(
+      urls.map((u) => u.replace(/\?v=[0-9a-f]{10}$/, '')),
+      ['/img/heroes/about-640.webp', '/img/heroes/about-960.webp', '/img/heroes/about-1400.webp'],
+    );
+    for (const url of [jpeg, ...urls]) {
+      const res = await request.get(url).expect(200);
+      assert.equal(res.headers['cache-control'], 'public, max-age=31536000, immutable', url);
+    }
+    // Without ?v= (an old link) the photo keeps the short cache.
+    assert.equal((await request.get('/img/heroes/about.jpg').expect(200)).headers['cache-control'], 'public, max-age=300');
+  });
+
+  test('/brand.css?v= is cached for a year only while it names the stylesheet being served', async () => {
+    const page = (await request.get('/about').expect(200)).text;
+    const href = /<link rel="stylesheet" href="(\/brand\.css\?v=[0-9a-f]{10})">/.exec(page)?.[1];
+    assert.ok(href, 'the layout links the versioned accent stylesheet');
+    const current = await request.get(href).expect(200).expect('Content-Type', /text\/css/);
+    assert.equal(current.headers['cache-control'], 'public, max-age=31536000, immutable');
+    const { brandCssVersion } = await import('../../src/services/cms.js');
+    assert.equal(href, `/brand.css?v=${brandCssVersion(current.text)}`, 'the version is the stylesheet’s own hash');
+    // A version that isn't this stylesheet's (another instance still on the old colour,
+    // an old link): the short cache, so a colour is never pinned under the wrong name.
+    assert.equal((await request.get('/brand.css?v=0000000000').expect(200)).headers['cache-control'], 'public, max-age=60');
+    assert.equal((await request.get('/brand.css').expect(200)).headers['cache-control'], 'public, max-age=60');
+  });
+});
+
+describe('the 3G critical window (§16 "main content visible within 5 s")', () => {
+  test('no page preloads the body font', async () => {
+    for (const path of ['/', '/about', '/our-work/education', '/this-page-does-not-exist']) {
+      const res = await request.get(path);
+      assert.doesNotMatch(res.text, /rel="preload"[^>]*\.woff2/, path);
+    }
+  });
+
+  test('Home loads the tour from boot.js, after the CSS, not tour.js from <head>', async () => {
+    const home = (await request.get('/').expect(200)).text;
+    assert.match(home, /<script type="module" src="\/js\/map\/boot\.js\?v=[0-9a-f]{10}"><\/script>/);
+    assert.doesNotMatch(home, /<script[^>]+\/js\/map\/tour\.js/);
+    assert.doesNotMatch(home, /rel="modulepreload"/, 'nothing of the tour is fetched beside the CSS');
+    const boot = await request.get('/js/map/boot.js').expect(200);
+    assert.match(boot.text, /import\('\.\/tour\.js'\)/);
   });
 });

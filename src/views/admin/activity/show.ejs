@@ -1,0 +1,90 @@
+<%#
+  Admin → Activity history → one entry (§9.12): when (staff time zone), who, what
+  happened, the item (linked to the screen where it is worked on), the reason, the
+  request reference, and a Before / After table in plain words. The stored JSON and
+  the hashed network address are never shown (§2.9, §15). Read-only: no buttons.
+  Rendered by src/routes/admin/activity.js. Locals: entry (services/activity.js
+  getActivityEntry).
+%><%
+  const e = entry;
+  const item = e.item;
+%>
+<p><a href="/admin/activity">← Activity history</a></p>
+<header class="page-header">
+  <h1 class="page-header__title"><%= e.what %></h1>
+  <p class="page-header__lede">Activity entry <%= e.id %>. Entries can’t be changed or deleted.</p>
+</header>
+
+<section class="admin-section" aria-labelledby="entry-details-title">
+  <h2 id="entry-details-title">Details</h2>
+  <dl class="details-list">
+    <dt>When</dt>
+    <dd><%= e.whenText %><br><span class="field__help">Staff time zone (<%= e.timeZone %>)</span></dd>
+
+    <dt>Who</dt>
+    <dd>
+      <% if (e.actor.href) { %><a href="<%= e.actor.href %>"><%= e.actor.text %></a><% } else { %><%= e.actor.text %><% } %>
+      <% if (e.actor.note) { %><span class="field__help">(<%= e.actor.note %>)</span><% } %>
+      <br><a href="<%= e.actor.historyHref %>">Everything recorded for <%= e.actor.userId ? 'this person' : e.actor.text %></a>
+    </dd>
+
+    <dt>What happened</dt>
+    <dd>
+      <%= e.what %><% if (e.area) { %> <span class="field__help">(<%= e.area.label %>)</span><% } %>
+      <% if (!e.known) { %><br><span class="field__help">Stored as <%= e.action %></span><% } %>
+    </dd>
+
+    <dt>Item</dt>
+    <dd>
+      <% if (!item) { %>
+      <span class="field__help">Not about one item</span>
+      <% } else { %>
+      <% const name = `${item.kind}${item.title ? `: ${item.title}` : ''}`; %>
+      <% if (item.href) { %><a href="<%= item.href %>"><%= name %></a><% } else { %><%= name %><% } %>
+      <% if (item.showId) { %><br><span class="field__help">Number in the system: <%= item.id %></span><% } %>
+      <% if (!item.known) { %><br><span class="field__help">Stored as <%= item.type %></span><% } %>
+      <% if (item.gone) { %><br><span class="field__help">This item no longer exists.</span><% } %>
+      <ul class="action-list">
+        <% if (item.href && item.screenLabel) { %><li><a href="<%= item.href %>">Open <%= item.screenLabel %></a></li><% } %>
+        <% if (item.dataHref && !item.gone) { %><li><a href="<%= item.dataHref %>">Open its row on the Data screen</a></li><% } %>
+        <li><a href="<%= item.historyHref %>">Everything recorded for this item</a></li>
+      </ul>
+      <% } %>
+    </dd>
+
+    <dt>Reason</dt>
+    <dd><% if (e.reason) { %><%= e.reason %><% } else { %><span class="field__help">None given</span><% } %></dd>
+
+    <dt>Request reference</dt>
+    <dd><% if (e.requestId) { %><%= e.requestId %><br><span class="field__help">Quote this when you report a problem; it finds the matching line in the server’s logs.</span><% } else { %><span class="field__help">None (done by the system, not a web request)</span><% } %></dd>
+  </dl>
+</section>
+
+<section class="admin-section" aria-labelledby="entry-changes-title">
+  <h2 id="entry-changes-title">Before / After</h2>
+  <% if (e.changes.length) { %>
+  <div class="table-wrap">
+    <table class="table">
+      <caption class="visually-hidden">Each detail before and after this change</caption>
+      <thead>
+        <tr>
+          <th scope="col">Detail</th>
+          <th scope="col">Before</th>
+          <th scope="col">After</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% for (const c of e.changes) { %>
+        <tr>
+          <th scope="row"><%= c.label %><% if (c.changed) { %> <span class="badge">Changed</span><% } %></th>
+          <td><%- include('_value', { v: c.before }) %></td>
+          <td><%- include('_value', { v: c.after }) %></td>
+        </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+  <% } else { %>
+  <p>No details were recorded for this entry beyond the ones above.</p>
+  <% } %>
+</section>

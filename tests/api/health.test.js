@@ -96,6 +96,7 @@ describe('security headers', () => {
       assert.equal(res.headers['content-security-policy'], EXPECTED_CSP, path);
       assert.equal(res.headers['x-content-type-options'], 'nosniff', path);
       assert.equal(res.headers['referrer-policy'], 'same-origin', path);
+      assert.equal(res.headers['x-powered-by'], undefined, path);
     }
   });
 

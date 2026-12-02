@@ -830,6 +830,125 @@ describe('what the Data screen leaves to the main screens (review findings)', ()
       const text = JSON.stringify([r.before, r.after]);
       assert.doesNotMatch(text, new RegExp(`${tag}|555 0199`), `${r.action} keeps only which row went: ${text}`);
     }
+    // Adding them kept none of it either: the whole history of both rows is clean.
+    const all = await db('audit_log')
+      .where((q) => q.whereIn('entity_type', ['crm_contacts', 'crm_contact']).where('entity_id', String(contact.body.key)).orWhere((w) => w.whereIn('entity_type', ['crm_records', 'crm_record']).where('entity_id', String(rec.body.key))))
+      .select('action', 'before', 'after');
+    assert.ok(all.some((r) => r.action === 'data.create'));
+    for (const r of all) assert.doesNotMatch(JSON.stringify([r.before, r.after]), new RegExp(`${tag}|555 0199`), `${r.action}`);
+  });
+
+  test('deleting an email record or an application keeps no address, subject, error or names in the activity history (privacy policy)', async () => {
+    const tag = randomBytes(4).toString('hex');
+    const PRIVATE = new RegExp(`${tag}|Jane Visitor`);
+    const [mail] = await db('email_log')
+      .insert({ to_email: `jane.visitor-${tag}@example.net`, template_key: 'inquiry_auto_reply', subject: `Thanks for writing to SRCA, Jane ${tag}`, status: 'failed', error: `Mailbox jane.visitor-${tag} is full`, related_type: 'inquiry', related_id: '5' })
+      .returning('id');
+    await api(admin, 'delete', `/api/admin/data/email_log/${mail.id}`).send({}).expect(200);
+    const app = await db('applications')
+      .where({ id: fx.application })
+      .first('problem_id', 'record_id', 'contact_id', 'university_name', 'program', 'team_size', 'requested_amount_usd', 'proposed_start', 'proposed_end', 'access_token_expires_at', 'is_example');
+    const [doomed] = await db('applications')
+      .insert({ ...app, team_name: `Team ${tag}`, faculty_advisor: `Dr Jane Visitor ${tag}`, proposal_summary: `Proposal ${tag}`, access_token_hash: sha() })
+      .returning('id');
+    await api(admin, 'delete', `/api/admin/data/applications/${doomed.id}`).send({}).expect(200);
+
+    const mailEntry = await db('audit_log').where({ action: 'data.delete', entity_type: 'email_log', entity_id: String(mail.id) }).first('before', 'after');
+    assert.deepEqual(Object.keys(mailEntry.before).sort(), ['created_at', 'id', 'related_id', 'related_type', 'status', 'template_key']);
+    assert.equal(mailEntry.before.status, 'failed', 'the non-personal values are kept');
+    const appEntry = await db('audit_log').where({ action: 'data.delete', entity_type: 'applications', entity_id: String(doomed.id) }).first('before', 'after');
+    assert.deepEqual(Object.keys(appEntry.before).sort(), ['contact_id', 'id', 'problem_id', 'project_id', 'record_id', 'status']);
+    for (const e of [mailEntry, appEntry]) assert.doesNotMatch(JSON.stringify([e.before, e.after]), PRIVATE);
+    // Nor does the entry's page.
+    const page = await get(admin, `/admin/activity?entityType=email_log&entityId=${mail.id}`).expect(200);
+    const id = /data-activity-id="(\d+)"/.exec(page.text)[1];
+    assert.doesNotMatch((await get(admin, `/admin/activity/${id}`).expect(200)).text, PRIVATE);
+  });
+
+  test('adding or changing a CRM record, contact or inquiry keeps which fields changed, not the person’s details (privacy policy)', async () => {
+    // The history is append-only, so values written there outlive the deletion the
+    // policy promises (services/crm.js AUDIT_VALUE_COLUMNS, services/data.js auditDiff).
+    const tag = randomBytes(4).toString('hex');
+    const PRIVATE = new RegExp(`${tag}|555 0142`);
+    const rec = await api(admin, 'post', '/api/admin/data/crm_records').send({ display_name: `Kept Private ${tag}`, record_kind: 'individual', relationship_type: 'donor', country_code: 'US', region: 'UT' });
+    assert.equal(rec.status, 201, JSON.stringify(rec.body));
+    const recordId = Number(rec.body.key);
+    const contact = await api(admin, 'post', '/api/admin/data/crm_contacts').send({ record_id: recordId, name: `Kept Private ${tag}`, email: `kept-${tag}@example.org`, role_title: `Role ${tag}` });
+    assert.equal(contact.status, 201, JSON.stringify(contact.body));
+    const contactId = Number(contact.body.key);
+    const inq = await api(admin, 'post', '/api/admin/data/inquiries').send({
+      record_id: recordId,
+      contact_id: contactId,
+      inquiry_type_id: fx.inquiryType,
+      country_code: 'US',
+      organization_and_role: `Org ${tag}`,
+      message: `A private message ${tag}`,
+      consent_to_contact: true,
+      source_page: '/get-involved/donate/individuals',
+    });
+    assert.equal(inq.status, 201, JSON.stringify(inq.body));
+    const inquiryId = Number(inq.body.key);
+
+    // A change of personal details together with a change of something that isn't.
+    const r1 = await api(admin, 'patch', `/api/admin/data/crm_records/${recordId}`).send({ display_name: `Renamed ${tag}`, region: 'ID', status: 'contacted' });
+    assert.equal(r1.status, 200, JSON.stringify(r1.body));
+    const c1 = await api(admin, 'patch', `/api/admin/data/crm_contacts/${contactId}`).send({ phone: '+1 801 555 0142', email: `new-${tag}@example.org`, newsletter_opt_in: true });
+    assert.equal(c1.status, 200, JSON.stringify(c1.body));
+    const i1 = await api(admin, 'patch', `/api/admin/data/inquiries/${inquiryId}`).send({ message: `Another private message ${tag}`, newsletter_opt_in: true });
+    assert.equal(i1.status, 200, JSON.stringify(i1.body));
+
+    const rows = await db('audit_log')
+      .where((q) =>
+        q
+          .where((w) => w.whereIn('entity_type', ['crm_records', 'crm_record']).where('entity_id', String(recordId)))
+          .orWhere((w) => w.whereIn('entity_type', ['crm_contacts', 'crm_contact']).where('entity_id', String(contactId)))
+          .orWhere((w) => w.whereIn('entity_type', ['inquiries', 'inquiry']).where('entity_id', String(inquiryId))),
+      )
+      .orderBy('id')
+      .select('action', 'entity_type', 'before', 'after');
+    for (const r of rows) assert.doesNotMatch(JSON.stringify([r.before, r.after]), PRIVATE, `${r.action} ${r.entity_type}: ${JSON.stringify([r.before, r.after])}`);
+
+    const update = (type) => rows.find((r) => r.action === 'data.update' && r.entity_type === type);
+    // The record: the name and state are named; the status keeps its values.
+    assert.equal(update('crm_records').before.status, 'new');
+    assert.equal(update('crm_records').after.status, 'contacted');
+    for (const c of ['display_name', 'region']) {
+      assert.equal(Object.hasOwn(update('crm_records').before, c), false, c);
+      assert.equal(Object.hasOwn(update('crm_records').after, c), false, c);
+    }
+    assert.ok(update('crm_records').after.changed.includes('display_name'));
+    assert.ok(update('crm_records').after.changed.includes('region'));
+    // The contact: the email and phone are named, the newsletter box keeps its value.
+    assert.equal(update('crm_contacts').after.newsletter_opt_in, true);
+    for (const c of ['email', 'phone', 'newsletter_opt_in']) assert.ok(update('crm_contacts').after.changed.includes(c), c);
+    assert.equal(update('crm_contacts').after.email, undefined);
+    // The inquiry: the message is named only.
+    assert.ok(update('inquiries').after.changed.includes('message'));
+    assert.equal(update('inquiries').after.message, undefined);
+    assert.equal(update('inquiries').after.newsletter_opt_in, true);
+    // Adding them: the kind of row and its links, not who it is.
+    const created = rows.find((r) => r.action === 'data.create' && r.entity_type === 'inquiries');
+    assert.equal(created.after.record_id, recordId);
+    assert.equal(created.after.message, undefined);
+
+    // A timeline note's text is the conversation with the person: added, changed and
+    // deleted here, it is named, never copied.
+    const note = await api(admin, 'post', '/api/admin/data/crm_notes').send({ record_id: recordId, kind: 'note', body: `Called them about ${tag}.` });
+    assert.equal(note.status, 201, JSON.stringify(note.body));
+    await api(admin, 'patch', `/api/admin/data/crm_notes/${note.body.key}`).send({ body: `Called them back about ${tag}.` }).expect(200);
+    await api(admin, 'delete', `/api/admin/data/crm_notes/${note.body.key}`).send({}).expect(200);
+    const noteRows = await db('audit_log').whereIn('entity_type', ['crm_notes', 'crm_note']).where('entity_id', String(note.body.key)).select('action', 'before', 'after');
+    assert.ok(noteRows.length >= 2, JSON.stringify(noteRows.map((r) => r.action)));
+    for (const r of noteRows) assert.doesNotMatch(JSON.stringify([r.before, r.after]), PRIVATE, `${r.action} on a note`);
+    assert.ok(noteRows.find((r) => r.action === 'data.update').after.changed.includes('body'));
+
+    // Any other table keeps its values, as before.
+    const prov = await api(admin, 'post', '/api/admin/data/provinces').send({ name: `Audit province ${tag}` });
+    assert.equal(prov.status, 201, JSON.stringify(prov.body));
+    await api(admin, 'patch', `/api/admin/data/provinces/${prov.body.key}`).send({ name: `Audit province ${tag} renamed` }).expect(200);
+    const provUpdate = await db('audit_log').where({ action: 'data.update', entity_type: 'provinces', entity_id: String(prov.body.key) }).first('before', 'after');
+    assert.deepEqual(provUpdate.after.name, `Audit province ${tag} renamed`);
+    assert.equal(provUpdate.after.changed, undefined);
   });
 
   test('public text is saved through its own editor’s rules (§9.14)', async () => {
@@ -981,6 +1100,22 @@ describe('the screens, without JavaScript', () => {
     assert.match(decode(page.text), /can only be added to, never changed/);
     const blobs = await get(admin, '/admin/data/media_blobs').expect(200);
     assert.match(decode(blobs.text), /managed in Photos &amp; files|managed in Photos & files/);
+  });
+
+  test('every “usually changed on” link opens its screen, and an activity row opens its own entry', async () => {
+    // A stale link here otherwise shows up only in the long accessibility walks.
+    for (const t of TABLES.filter((x) => x.mainScreen)) {
+      const res = await get(admin, t.mainScreen.href);
+      assert.equal(res.status, 200, `${t.name}: ${t.mainScreen.href} answered ${res.status}`);
+    }
+    for (const t of TABLES.filter((x) => x.mainScreen?.rowHref)) {
+      const key = String((await db(t.name).orderBy(t.key[0], 'desc').first(t.key[0]))[t.key[0]]);
+      const href = t.mainScreen.rowHref.replace(':key', enc(key));
+      await get(admin, href).expect(200);
+      const page = decode((await get(admin, `/admin/data/${t.name}/${enc(key)}`).expect(200)).text);
+      assert.ok(page.includes(`<a href="${href}">Open this entry in ${t.mainScreen.label}</a>`), `${t.name} row ${key} links to ${href}`);
+    }
+    assert.equal(TABLES_BY_NAME.get('audit_log').mainScreen.rowHref, '/admin/activity/:key');
   });
 
   test('secrets never reach a page', async () => {

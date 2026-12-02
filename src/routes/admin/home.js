@@ -15,6 +15,9 @@
 // so the red card, the CRM's "Awaiting response" filter and the 08:00 digest flag the
 // same inquiries.
 //
+// Phase 9 adds Recent activity (§9.2): the newest entries of the activity history, for
+// the people who may open it (admins, §4), each linking to its own entry page.
+//
 // Example data (§2.3) on Home follows the staff-side rule in docs/CONVENTIONS.md: the
 // cards and the key metric ask for attention, so they leave example rows out while
 // show_example_data is off, exactly as the 08:00 digest does; the lists they open keep
@@ -35,8 +38,12 @@ import { countWaiting } from '../../services/reports.js';
 import { formatDay, staffToday } from '../../services/checkins.js';
 import { inquiryCounts, responseTimes } from '../../services/crm.js';
 import { waitingCounts } from '../../services/board.js';
+import { recentActivity, staffTimeZone, timeFormatters } from '../../services/activity.js';
 
 const router = Router();
+
+/** How many entries Home's "Recent activity" lists; the rest are a click away. */
+const RECENT_ACTIVITY_ROWS = 8;
 
 /** count(*) arrives as a number (db.js parses bigint), but be explicit about 0 rows. */
 async function countOf(query) {
@@ -328,13 +335,23 @@ router.get('/', requireCan('admin.home'), async (req, res) => {
     );
   }
 
+  let recent = null;
+  if (can(user, 'audit.view')) {
+    jobs.push(
+      Promise.all([recentActivity(RECENT_ACTIVITY_ROWS), staffTimeZone()]).then(([rows, tz]) => {
+        const fmt = timeFormatters(tz);
+        recent = rows.map((r) => ({ ...r, href: `/admin/activity/${r.id}`, whenText: fmt.short(r.at) }));
+      }),
+    );
+  }
+
   await Promise.all(jobs);
   cards.sort((a, b) => a.order - b.order);
 
   const name = user.displayName?.trim() || '';
   return res.renderPage(
     'admin/home',
-    { title: 'Home', greeting: `${await greetingWord()}${name ? `, ${name}` : ''}`, cards, needsContent, onSchedule, projects, responseMetric },
+    { title: 'Home', greeting: `${await greetingWord()}${name ? `, ${name}` : ''}`, cards, needsContent, onSchedule, projects, responseMetric, recent },
     { layout: 'admin' },
   );
 });

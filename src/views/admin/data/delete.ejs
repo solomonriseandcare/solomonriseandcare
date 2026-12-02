@@ -54,7 +54,7 @@
   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
   <div class="field">
     <label class="field__label" for="delete-reason"><%= p.needsReason ? 'Why?' : 'Why? (optional)' %></label>
-    <span class="field__help" id="delete-reason-help">Kept in the activity history<%= p.needsReason ? ' and with the record' : '' %>.</span>
+    <span class="field__help" id="delete-reason-help">Kept in the activity history for good<%= p.needsReason ? ', and with the record' : '' %>, so don’t write a person’s name, email address or phone number here.</span>
     <textarea class="control" id="delete-reason" name="reason" rows="3" maxlength="1000"<%= p.needsReason ? ' required' : '' %> aria-describedby="delete-reason-help<%= err ? ' delete-reason-error' : '' %>"<%- err ? ' aria-invalid="true"' : '' %>><%= reason %></textarea>
     <% if (err) { %><p class="field__error" id="delete-reason-error"><%= err %></p><% } %>
   </div>

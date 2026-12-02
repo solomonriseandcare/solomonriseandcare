@@ -20,7 +20,8 @@
 <ul class="action-list" aria-label="What you can do">
   <% if (canEdit) { %><li><a class="button button--primary" href="<%= base %>/edit">Change</a></li><% } %>
   <% if (canDelete) { %><li><a class="button button--danger" href="<%= base %>/delete">Delete</a></li><% } %>
-  <% if (t.mainScreen) { %><li><a href="<%= t.mainScreen.href %>">Open <%= t.mainScreen.label %></a></li><% } %>
+  <% if (t.mainScreen?.rowHref) { %><li><a href="<%= t.mainScreen.rowHref.replace(':key', encodeURIComponent(row.key)) %>">Open this entry in <%= t.mainScreen.label %></a></li>
+  <% } else if (t.mainScreen) { %><li><a href="<%= t.mainScreen.href %>">Open <%= t.mainScreen.label %></a></li><% } %>
 </ul>
 <% if (!canEdit) { %><p class="field__help">Changing: <%= editReason %></p><% } %>
 <% if (!canDelete) { %><p class="field__help">Deleting: <%= deleteReason %></p><% } %>

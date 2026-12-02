@@ -105,6 +105,19 @@ const HERO_SIZES = {
   universities: [1400, 787],
 };
 
+/**
+ * Widths of the WebP copies made of every starting banner photo by
+ * scripts/make-hero-variants.mjs (§16 "Images and caching"). cms.img offers the copies
+ * that exist through <picture>/srcset, so the browser fetches the smallest one as wide
+ * as the screen; the JPEG stays as the fallback.
+ */
+export const HERO_WIDTHS = Object.freeze([640, 960, 1400]);
+
+/** '/img/heroes/about.jpg', 960 → '/img/heroes/about-960.webp' (shared with the script). */
+export function heroVariantPath(src, width) {
+  return src.replace(/\.jpg$/, `-${width}.webp`);
+}
+
 /** The banner photo `name` (a file in public/img/heroes) for pageBasics' `image`. */
 export function heroImage(name) {
   const size = HERO_SIZES[name];

@@ -8,16 +8,21 @@ Setup decisions and reference details for Solomon Rise and Care. Anything marked
 
 ## Account inventory
 
-Fill this in as accounts are created. Do not put passwords here.
+Fill this in as accounts are created. Do not put passwords here. Every cell marked
+**[TEAM TO FILL]** is not recorded anywhere in this repository; the team fills it in
+before hand-over (`docs/RUNBOOK.md`, "Handing the accounts and the domain over to
+SRCA"). Costs and SRCA's unknown budget: `docs/COSTS.md`.
 
 | Service | Login email | Owner | Monthly cost | Where MFA lives |
 |---|---|---|---|---|
-| Google Workspace | admin@solomonriseandcare.org | SRCA | ~$7 ($0 with Nonprofits) | |
-| AWS (management account) | admin@solomonriseandcare.org | SRCA | | |
-| GitHub | admin@solomonriseandcare.org | SRCA | | |
-| Cloudflare | | SRCA | | |
-| Domain registrar | | SRCA | | |
-| Google Play Console | admin@solomonriseandcare.org | SRCA | $25 one-time | |
+| Google Workspace | admin@solomonriseandcare.org | SRCA | ~$7 ($0 with Nonprofits) | 2-Step Verification on; backup codes in the shared password manager |
+| AWS (management account 0551-4766-8876: organization root, billing) | admin@solomonriseandcare.org | SRCA | Pays for the project account below | [TEAM TO FILL] |
+| AWS (project account 3666-2268-0836: every app resource) | [TEAM TO FILL: how people sign in, e.g. IAM users or roles from the management account] | SRCA | About US$70 (`docs/COSTS.md`) | [TEAM TO FILL] |
+| GitHub (`github.com/solomonriseandcare`, the repository's owner) | admin@solomonriseandcare.org | SRCA | [TEAM TO FILL] | [TEAM TO FILL] |
+| Cloudflare (DNS for both domains) | [TEAM TO FILL] | SRCA | [TEAM TO FILL: the plan; `docs/COSTS.md` assumes the free plan] | [TEAM TO FILL] |
+| Domain registrar (both domains) | [TEAM TO FILL] | SRCA | [TEAM TO FILL: yearly renewal of each domain] | [TEAM TO FILL] |
+| Google Play Console | admin@solomonriseandcare.org | SRCA (plan: a personal account first, then an organization account; see "Ownership" below) | $25 one-time | [TEAM TO FILL]. Not used for the demo (sideloaded APK) |
+| Password manager (the team's shared vault: Workspace backup codes, the Android signing key) | [TEAM TO FILL] | [TEAM TO FILL] | [TEAM TO FILL] | [TEAM TO FILL] |
 
 ## Google Workspace
 
@@ -46,10 +51,19 @@ Fill this in as accounts are created. Do not put passwords here.
 | TXT (SPF) | `@` | `v=spf1 include:_spf.google.com ~all` |
 | TXT (DKIM) | `google._domainkey` | Google-generated public key |
 | TXT (DMARC) | `_dmarc` | `v=DMARC1; p=none; rua=mailto:admin@solomonriseandcare.org` |
+| MX (SES MAIL FROM) | `mail` | `10 feedback-smtp.ap-southeast-2.amazonses.com` |
+| TXT (SPF, SES MAIL FROM) | `mail` | `v=spf1 include:amazonses.com ~all` |
+| CNAME (SES Easy DKIM) ×3 | `<token>._domainkey` | `<token>.dkim.amazonses.com`; the three tokens are shown in SES, not recorded here |
 
 - Only **one** SPF record per domain is allowed. To add a sender, edit the
   existing record rather than creating a second one.
 - DMARC is in monitor-only mode (`p=none`). Reports go to `admin@`.
+- **Checked 2026-12-01 with `dig`:** every record above except the three SES DKIM
+  CNAMEs, whose names need the tokens from SES. The results, how the app's mail passes
+  DMARC, and the steps to tighten DMARC later are in `docs/RUNBOOK.md`, "Email
+  authentication (SPF, DKIM and DMARC)".
+- `solomonriseandcareassociation.org` has no mail records (checked the same day). It
+  sends no mail; the runbook gives the two records that stop others spoofing it.
 
 ### ACM validation records: do not delete
 
@@ -156,8 +170,9 @@ account list.
   rebuild for the real domain are in `twa/README.md`. The signing key and its passwords are
   in the team password manager.
 
-- **Type:** Trusted Web Activity built from the field PWA with Bubblewrap. Lives
-  in `android/`.
+- **Type:** Trusted Web Activity built from the field PWA with Bubblewrap. The
+  Android project lives outside this repository, because its folder holds the signing
+  key (`twa/README.md`).
 - **Package name:** `org.solomonriseandcare.field`
 - **Digital Asset Links:** serve `/.well-known/assetlinks.json` from an explicit
   Express route (`routes/wellknown`). `express.static` skips dot-folders by

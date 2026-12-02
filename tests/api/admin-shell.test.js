@@ -1,5 +1,5 @@
-// Admin shell (§9.1), Home (§9.2), the "arrives later" area screens and the Admin
-// guide. The permission expectations below are copied from the §4 table by hand, not
+// Admin shell (§9.1), Home (§9.2), the "arrives later" placeholder mechanism and the
+// Admin guide. The permission expectations below are copied from the §4 table by hand, not
 // computed with roles.js, so a mistake in the capability map fails here instead of
 // being mirrored.
 //
@@ -9,13 +9,16 @@
 
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import express from 'express';
+import supertest from 'supertest';
 import { createTestApp } from '../helpers/app.js';
 import { signedInCookie } from '../helpers/auth.js';
 
-const { request, db } = await createTestApp();
+const { app, request, db } = await createTestApp();
 const { ROOT_DIR } = await import('../../src/config.js');
-const { PLACEHOLDER_AREAS, ADMIN_AREAS } = await import('../../src/routes/admin/areas.js');
+const { PLACEHOLDER_AREAS, ADMIN_AREAS, areaRouterFile, placeholderRouter } = await import('../../src/routes/admin/areas.js');
+const { audit } = await import('../../src/services/audit.js');
 const { renderMarkdown } = await import('../../src/routes/admin/guide.js');
 
 // §4, row by row: which sidebar areas each role may open.
@@ -107,11 +110,11 @@ describe('sidebar shows only what the roles allow (§4, §9.1)', () => {
     const res = await people.admin.get('/admin').expect(200);
     assert.match(res.text, /data-admin-area="home" aria-current="page"/);
     assert.doesNotMatch(res.text, /data-admin-area="crm" aria-current/);
-    const placeholder = PLACEHOLDER_AREAS.find((a) => a.sidebar && ALLOWED[a.key].includes('admin'));
-    if (placeholder) {
-      const deep = await people.admin.get(`${placeholder.href}/12`).expect(200);
-      assert.match(deep.text, new RegExp(`data-admin-area="${placeholder.key}" aria-current="page"`));
-    }
+    // A deep link marks its area too: one Activity history entry.
+    await audit(null, { action: 'settings.update', entityType: 'setting', entityId: 'show_example_data', before: { show_example_data: true }, after: { show_example_data: false } });
+    const { id: entryId } = await db('audit_log').orderBy('id', 'desc').first('id');
+    const deep = await people.admin.get(`/admin/activity/${entryId}`).expect(200);
+    assert.match(deep.text, /data-admin-area="activity" aria-current="page"/);
     // Pages that belong to no area mark nothing, rather than claiming to be Home.
     for (const path of ['/admin/guide', '/admin/no-such-screen']) {
       const other = await people.admin.get(path);
@@ -128,37 +131,61 @@ describe('sidebar shows only what the roles allow (§4, §9.1)', () => {
 });
 
 describe('areas that arrive in a later phase', () => {
-  test('every area without its own router file has a placeholder', () => {
+  test('every area has its own screens in version 1.0, so none is a placeholder', () => {
     for (const a of ADMIN_AREAS) assert.ok(ALLOWED[a.key], `§4 expectations missing for "${a.key}"`);
-    assert.ok(PLACEHOLDER_AREAS.length > 0);
+    // Activity history (phase 9) was the last area served by the placeholder. A new
+    // area added to ADMIN_AREAS without its router file would appear here.
+    assert.deepEqual(PLACEHOLDER_AREAS.map((a) => a.key), []);
+    for (const a of ADMIN_AREAS.filter((x) => x.key !== 'home')) assert.ok(existsSync(areaRouterFile(a)), `${a.key}.js`);
   });
 
-  for (const area of PLACEHOLDER_AREAS) {
-    test(`${area.label}: shown to permitted roles, refused to others`, async () => {
-      for (const role of ['admin', 'editor', 'viewer', 'field']) {
-        const res = await people[role].get(area.href);
-        if (ALLOWED[area.key].includes(role)) {
-          assert.equal(res.status, 200, `${role} at ${area.href}`);
-          assert.match(res.text, /This part of the admin arrives in a later build phase\./);
-          assert.match(res.text, new RegExp(`<h1 class="page-header__title">${area.label.replace('&', '&amp;')}</h1>`));
-        } else {
-          assert.equal(res.status, 403, `${role} at ${area.href}`);
-          assert.doesNotMatch(res.text, /arrives in a later build phase/);
-        }
+  // The mechanism itself stays for areas a later version adds: an area with no router
+  // file gets the placeholder screen behind its own capability. Checked with a made-up
+  // area on a small app that renders through the real app's views.
+  describe('a made-up area with no screens yet', () => {
+    const area = Object.freeze({ key: 'example', label: 'Example area', href: '/admin/example', capability: 'team.manage', soon: 'Try the placeholder.' });
+    const tiny = express();
+    tiny.use((req, res, next) => {
+      const roles = req.get('X-Test-Roles');
+      req.user = roles === undefined ? null : { id: 1, roles: roles ? roles.split(',') : [] };
+      res.renderPage = (view, locals) =>
+        new Promise((resolve) =>
+          app.render(view, locals, (err, html) => {
+            if (err) next(err);
+            else res.type('html').send(`${view}\n${html}`);
+            resolve();
+          }),
+        );
+      next();
+    });
+    tiny.use('/admin', placeholderRouter([area]));
+    // eslint-disable-next-line no-unused-vars
+    tiny.use((err, req, res, next) => res.status(err.status ?? 500).send(err.code ?? 'error'));
+    const client = supertest(tiny);
+
+    test('shown to a role holding its capability, at its address and below it', async () => {
+      for (const path of [area.href, `${area.href}/12/edit`]) {
+        const res = await client.get(path).set('X-Test-Roles', 'admin').expect(200);
+        assert.match(res.text, /^admin\/placeholder\n/);
+        assert.match(res.text, /<h1 class="page-header__title">Example area<\/h1>/);
+        assert.match(res.text, /This part of the admin arrives in a later build phase\./);
+        assert.match(res.text, /When it is ready, you will be able to: try the placeholder\./);
       }
     });
-  }
 
-  test('deep links under a placeholder area land on the placeholder too', async () => {
-    const area = PLACEHOLDER_AREAS.find((a) => a.sidebar);
-    if (!area) return;
-    const res = await people.admin.get(`${area.href}/12/edit`).expect(200);
-    assert.match(res.text, /arrives in a later build phase/);
+    test('refused to other roles, and a visitor is sent to sign in', async () => {
+      for (const roles of ['editor', 'viewer', 'field']) {
+        const res = await client.get(area.href).set('X-Test-Roles', roles).expect(403);
+        assert.doesNotMatch(res.text, /arrives in a later build phase/);
+      }
+      const visitor = await client.get(area.href).expect(303);
+      assert.equal(visitor.headers.location, '/login?next=%2Fadmin%2Fexample');
+    });
   });
 });
 
 describe('the shell on every screen', () => {
-  const screens = () => ['/admin', '/admin/guide', ...PLACEHOLDER_AREAS.filter((a) => ALLOWED[a.key].includes('admin')).map((a) => a.href)];
+  const screens = () => ['/admin', '/admin/guide', '/admin/activity', ...PLACEHOLDER_AREAS.filter((a) => ALLOWED[a.key].includes('admin')).map((a) => a.href)];
 
   test('CSRF meta tag, sign-out POST form, account link and skip link', async () => {
     for (const path of screens()) {
@@ -178,6 +205,9 @@ describe('the shell on every screen', () => {
       const res = await people.admin.get(path).expect(200);
       assert.match(res.text, /class="admin-tip"[\s\S]*?class="admin-tip__link" href="\/admin\/guide(#[a-z0-9-]+)?">Admin guide<\/a>/, path);
     }
+     // Activity history's tip opens its own part of the guide.
+    const activity = await people.admin.get('/admin/activity').expect(200);
+    assert.match(activity.text, /class="admin-tip__text"><span class="visually-hidden">Tip: <\/span>A record of who changed what, and when\. Nothing here can be edited\.<\/span>\s*<a class="admin-tip__link" href="\/admin\/guide#activity-history">Admin guide<\/a>/);
   });
 
   test('no inline script or style (the CSP forbids them)', async () => {
@@ -305,6 +335,26 @@ describe('Home (§9.2)', () => {
     const res = await people.admin.get('/admin').expect(200);
     assert.ok(res.text.includes('data-key-metric="inquiry-response-time"'));
     assert.ok(res.text.includes('data-key-metric="checkins-on-schedule"'));
+  });
+
+  test('"Recent activity" lists the newest entries for admins only, each linking to its page', async () => {
+    await audit(null, { action: 'settings.update', entityType: 'setting', entityId: 'staff_time_zone', actorLabel: 'system', before: { staff_time_zone: 'UTC' }, after: { staff_time_zone: 'Pacific/Guadalcanal' } });
+    const { id: newest } = await db('audit_log').orderBy('id', 'desc').first('id');
+    const res = await people.admin.get('/admin').expect(200);
+    const section = /<section[^>]*data-home-section="recent-activity"[\s\S]*?<\/section>/.exec(res.text)?.[0];
+    assert.ok(section, 'an admin sees Recent activity');
+    assert.match(section, /<h2 id="home-recent-title">Recent activity<\/h2>/);
+    const rows = [...section.matchAll(/data-activity-id="(\d+)"/g)].map((m) => Number(m[1]));
+    assert.equal(rows[0], newest, 'newest first');
+    assert.ok(rows.length >= 1 && rows.length <= 8, `at most 8 rows (${rows.length})`);
+    const first = new RegExp(`<tr data-activity-id="${newest}">\\s*<th scope="row"><a href="/admin/activity/${newest}">[^<]+</a></th>\\s*<td>System</td>\\s*<td>Changed a setting</td>\\s*<td>Setting: Staff time zone</td>`);
+    assert.match(section, first);
+    assert.match(section, /<a href="\/admin\/activity">See all activity<\/a>/);
+    // Activity history is admin only (§4): nobody else gets the section or its rows.
+    for (const who of ['editor', 'viewer', 'editorViewer', 'viewerField']) {
+      const home = await people[who].get('/admin').expect(200);
+      assert.doesNotMatch(home.text, /Recent activity|data-activity-id=/, who);
+    }
   });
 });
 

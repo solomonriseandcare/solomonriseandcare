@@ -53,47 +53,124 @@ with a keyboard only.
 
 ## Measurements
 
-Recorded per §16. "Not yet measured" means the check is planned for the hardening phase
-(§19, phase 9) and no result is claimed here.
+Recorded per §16 and §21.2. Every result below was measured against the demo seed on
+2026-12-01, with axe-core's WCAG 2.0, 2.1 and 2.2 A and AA rules (tags wcag2a, wcag2aa,
+wcag21a, wcag21aa, wcag22aa). The shared checks are in `tests/e2e/helpers/axe.js`, so a
+page passes or fails the same way in every spec.
 
 | Check | How | Result | Date |
 |---|---|---|---|
-| axe-core: zero serious or critical violations on every public page | `tests/e2e/a11y-public.spec.js` (`@axe-core/playwright`) against the demo database, on every page found by following the site's own links | Pass: 0 serious or critical violations on all 31 pages found, at Pixel 7 and desktop (1440×900) sizes, plus the open menus and Donate flyout, the phone Menu panel, the inquiry form showing its errors (with and without JavaScript) and the 404 page (see the notes below) | 2026-12-01 |
-| axe-core on the main admin and field screens | `@axe-core/playwright` | Not yet measured | |
-| Keyboard-only walkthrough of every public page | Checklist below, by hand | Not yet measured | |
-| Contrast of every colour pair in the CSS (§21.1 test 14) | `tests/api/contrast.test.js`: every public page and every admin screen reachable from the sidebar, rendered and checked at phone, tablet and desktop widths | Pass: every pair meets WCAG AA, and coral is never small text on a light background | 2026-12-01 |
-| Focus never hidden behind the sticky bar (2.4.11) | `scroll-padding-top` set to the bar height in `site.css`; walkthrough | Built; not yet measured | |
-| Reduced motion (map tour) | Playwright with `reducedMotion: 'reduce'` | Not yet measured (the tour arrives in phase 5) | |
+| axe-core: zero serious or critical violations on every public page | `tests/e2e/a11y-public.spec.js`, on every page found by following the site's own links, on a Pixel 7 and at 1440×900 | Pass: 0 violations of any impact on all 33 pages at both sizes, plus the open menus and Donate flyout, the phone Menu panel, the inquiry form showing its errors (with and without JavaScript) and the 404 page (each state is logged at every impact, as the crawl is, so moderate or minor findings would be attached as `axe-minor.json`) | 2026-12-01 |
+| axe-core on the admin screens | `tests/e2e/a11y-staff.desktop.spec.js` (desktop) and `tests/e2e/a11y-staff.spec.js` (Pixel 7): an admin, an editor and a viewer each follow every link from `/admin`, one screen of each kind, plus the states listed under "Admin and field screens" below | Pass: 0 violations of any impact on 168 admin screens (admin), 76 (editor) and 45 (viewer) at desktop size, 168 on a Pixel 7 with the open Menu, and 27 further states at desktop size | 2026-12-01 |
+| axe-core on the field app | `tests/e2e/a11y-staff.spec.js` on a Pixel 7: the sign-in pages, the gate, and 19 states of Home, Projects, a project, its sheets and banners | Pass: 0 violations of any impact | 2026-12-01 |
+| Keyboard-only walkthrough of every public page | The checklist below: items 1 to 3 scripted on every page in `tests/e2e/keyboard.desktop.spec.js` at 1440×900 and 390×844; items 4 and 5 in `nav.spec.js` and `foundation.spec.js`; items 6 and 7 scripted, then checked by hand | Pass (see "Keyboard walkthrough results") | 2026-12-01 |
+| The four §21.4 admin tasks and a field post with the keyboard alone | `tests/e2e/keyboard.desktop.spec.js`: set up a check-in plan, post from the field app, approve the entry, publish an update in All text & images, export the CRM; every control reached with Tab | Pass | 2026-12-01 |
+| Focus visible (2.4.7) | A Tab walk through every public page (both sizes), every admin screen and every field app state: each stop's outline or box-shadow must differ from the same element unfocused | Pass, after the fixes below (date boxes) | 2026-12-01 |
+| Focus not hidden (2.4.11) | The same walks, forward with Tab and back with Shift+Tab on public pages: no stop may be wholly covered (five points across it tested with `elementFromPoint`) or left off screen. The public top bar sets `scroll-padding-top`, the field app keeps it at its header's height, the admin sets `scroll-padding-bottom` while a message shows | Pass, after the fixes below (map pins, admin messages) | 2026-12-01 |
+| Target size: 24×24 px on public and admin pages (2.5.8) | `smallTargets()` on every public page (both sizes) and every admin screen, with the criterion's inline, label and spacing exceptions (see "Target size") | Pass: no control under 24×24 px | 2026-12-01 |
+| Target size: 48×48 px in the field app (§10.12) | `smallTargets({ min: 48 })` on every field app state and on the sign-in pages field staff use, with no exception but a box measured with its label | Pass, after the fixes below (banner link, sign-in pages) | 2026-12-01 |
+| Contrast of every colour pair in the CSS (§21.1 test 14) | `tests/api/contrast.test.js`: every public page, every admin screen reachable from the sidebar, the field app shell in each banner state and the field app's drawn screens, at phone, tablet and desktop widths | Pass: every pair the test can place meets WCAG AA, and coral is never small text on a light background, after the fix below (field app text boxes). 21 rule selectors set only a text colour on elements that scripts draw, so this test can't tell their background (it lists them as "not placed"); those are covered only by the in-browser axe scans above | 2026-12-01 |
+| Reduced motion (map tour, §7.11) | `tests/e2e/tour.spec.js`: the system setting (`reducedMotion: 'reduce'`), the `srca_motion` cookie and the "Reduce motion" toggle | Pass | 2026-12-01 |
+| Content on hover (1.4.13) | `tests/e2e/nav.spec.js`: hover menus open after 120 ms, stay while hovered, close 300 ms after leaving, and Escape dismisses them without moving focus | Pass | 2026-12-01 |
+| No drag-only actions (2.5.7) | Pins: placed by clicking the map, by arrow keys on the selected pin or by typed latitude and longitude (`tests/api/admin-map.test.js`, `tests/e2e/pin-flow.spec.js`), and reordered with buttons (`tests/api/pins.test.js`). Website lists: Move up and Move down beside the drag handle (seen in `a11y-staff.desktop.spec.js`). Rubric criteria: move up and down by button (`tests/api/board.test.js`) | Pass | 2026-12-01 |
+| Accessible authentication (3.3.8) | `a11y-staff.desktop.spec.js`: `/login` has `autocomplete="username"` and `current-password`, `/mfa` has `one-time-code`, an invite has `username` and `new-password`; a whole sign-in is done by pasting the address, the password and the code | Pass: nothing blocks paste | 2026-12-01 |
+| Redundant entry (3.3.7) | `a11y-public.spec.js`: in every public form (the inquiry form on each page that has it, the university application) no two fields share a name or an autocomplete purpose, and none asks to type something again | Pass (the invite page's "confirm password" box is the criterion's security exception) | 2026-12-01 |
+| Consistent help (3.2.6) | `a11y-public.spec.js`: every page with the site footer has the same footer links in the same order, the Contact link among them | Pass | 2026-12-01 |
+| Alt text required | `tests/api/content-api.test.js` ("images need a description unless decorative"), `tests/api/cms.test.js` (an illustration needs its description; `img()` always writes `alt`), `tests/api/admin-map.test.js` (a pin photo needs its description before the file) | Pass | 2026-12-01 |
 
-### Phase 4 axe scan notes
+### Admin and field screens (phase 9)
 
-Scanned on 2026-12-01 with axe-core (tags wcag2a, wcag2aa, wcag21a, wcag21aa, wcag22aa)
-at 1280×900 and 390×844, against the demo seed, both with no map pins and with three
-example pins featured on Home: Home, About, Accountability, Contact, Get involved,
-Donate and its three audience pages, Universities, Nonprofits, Privacy and
-Accessibility (13 pages, 26 scans).
+The admin walk (`walkAdmin` in `tests/e2e/helpers/axe.js`) starts at `/admin` and follows
+every link a screen shows, one screen of each kind: every sidebar area (so Activity
+history and any later area is covered as soon as the sidebar links to it), each area's
+lists, tabs and detail pages, every Data table, the rows of three tables, and every
+confirmation page ("Delete", "Disable account", "Withdraw", "Download the file"), which a
+GET only shows. Links are followed, forms never sent, so the walk changes nothing.
 
-- First run: one serious finding, `color-contrast` on Nonprofits. The inquiry form sat
-  on the sand background, where its muted help text and "(required)" markers are
-  4.25:1. Fixed by keeping every form section on the paper background (5.1:1).
-- Second run: no violations of any impact.
+States scanned beyond the walk, at desktop size:
+
+- Website → Edit pages with the side panel open on a text block and on an image block;
+  a list open in All text & images; the map with a pin selected.
+- A field entry with photos waiting for review, an approved one, and an entry with two
+  versions to choose from (posted from a phone, sent back, changed by staff, then fixed
+  on the phone).
+- Photos & files after an upload and with a file already in the library; the Data
+  screen's "It can't be deleted yet" message.
+- Forms the server sent back with errors: CRM new record, new project, new consent
+  record, team invite, new university problem, new check-in rule, a new Data row.
+- The 403 page a field account gets at `/admin`.
+- `/login` with an error, `/mfa` and `/mfa` with an error, `/mfa/recovery`, `/invite`,
+  an invite link with and without an error, MFA set-up and the recovery codes.
+
+On a Pixel 7: every admin screen of the admin's walk, the open admin Menu, and the
+field app: the sign-in page with an error, "Have an invite?", `/mfa`, `/mfa/recovery`,
+the gate a staff account without field access sees, Home, Projects with a search, a
+project, the form for each kind of update (visit, people served, business numbers,
+story), the Write sheet, the "Something else" picker, the photo consent sheet (its first
+question, an adult, a child with their parent or guardian, Save refused with nothing
+ticked), a project with a photo while offline, Saved on phone with the offline banner,
+Home with the queue badge, the sign-out warning, the "Sign in to send your saved posts"
+banner, and the "Update ready" bar.
+
+Results: no axe violation of any impact (serious, critical, moderate or minor) on any of
+these. The specs attach any moderate or minor finding to the test as `axe-minor.json`
+without failing; this run had none.
+
+Findings from the target-size and focus checks, all fixed:
+
+| Where | Finding | Fix |
+|---|---|---|
+| Admin, public apply form, field app: every date box | When the calendar button inside a date box has focus, Chromium drops the box's `:focus-visible` (only `:focus-within` still matches), so the only sign of focus was the browser's small blue ring on the icon (2.4.7) | `input[type='date']:focus-within` keeps the usual ring round the whole box (`admin.css`, `site.css`, `field.css`) |
+| Admin → Map & featured projects | With a pin selected, the camera leaves other pins off screen, and Tab still reached them (2.4.11). On a phone, pins in one area overlap, so axe reported a pin partly covered by another as too small (2.5.8, serious) | Pins outside the map are hidden, and only the selected pin is a keyboard and screen-reader control; the others are a pointer shortcut to the list's own "Edit" buttons beside the map (`public/js/admin/pins.js`) |
+| Admin messages (toasts) | A message at the bottom right could cover the control Tab had just reached (2.4.11) | While a message shows, `shell.js` sets `scroll-padding-bottom` to its height, so Tab scrolls controls clear of it |
+| Field app banner | "Sign in to send your saved posts" was an 18 px tall link (§10.12) | 48 px tall like every other control (`field.css`) |
+| Sign-in pages on a phone | Boxes 45 px, the button 44 px, "Have an invite?" and "Back to sign-in" 19 px tall: fine for 2.5.8, under the field app's 48 px, and field staff sign in here | Boxes, buttons and a link alone on its line are 48 px tall on the sign-in pages (`site.css`) |
+| Field app text and number boxes | Their light border was 1.5:1 against white (1.4.11, found once the contrast test checked the drawn screens) | A muted border, 5.3:1 (`field.css`) |
+| Sign-in pages | No "Skip to main content" link, so the statement's "every page starts with" was not true there | The bare layout has the same skip link as every other page, with an ink ring on the light background |
+
+Two things the scans do differently from a person, recorded so the results read right:
+
+- axe counts a control that the sticky header half covers mid-scroll as "partially
+  obscured" and too small. The field app is scanned as each screen opens (scrolled to
+  the top); keyboard focus is checked separately, with the page scrolled the way the
+  browser scrolls it.
+- A test can't install a second version of the field app, so the "Update ready" bar is
+  shown by removing its `hidden` attribute; its markup and style are what is checked.
+
+### Target size
+
+`smallTargets()` (`tests/e2e/helpers/axe.js`) measures every visible link, button and
+form control. Public and admin pages need 24×24 px (WCAG 2.5.8), with the exceptions a
+script can decide:
+
+- inline: a link inside a sentence or a line of text, sized by the text around it;
+- equivalent: a checkbox or radio button counts together with its label, since a click
+  on the label does the same;
+- spacing: a smaller target passes if a 24 px circle centred on it touches no other
+  target and no other small target's circle.
+
+The field app (and the sign-in pages on a phone) need 48×48 px (§10.12), with none of
+those exceptions except the label one: a check-in box (28 px) or the Wi-Fi switch
+(52×32 px) is measured together with its label, which a tap also works on. Buttons,
+tabs, chips, rows, boxes and links take their height from `--tap: 48px` (the search box
+is 52 px, rows 56 to 64 px).
 
 ### Every public page (phase 4 acceptance scan)
 
-Run on 2026-12-01 with `tests/e2e/a11y-public.spec.js` (same axe rule tags as above),
-on a Pixel 7 and at 1440×900, against the demo seed. The test finds the pages the way a
-visitor does, by following links from Home and the sign-in page, and fails if any page
-listed in §6.3 is missing from what it found. It found 31 pages: every §6.3 page
-(including Our impact, the three Our work pages, Our businesses, the Project board and
-sign-in), the invite page, every project and business page the demo data publishes,
-and the contact form opened as "Volunteer or mentor" and as "Help with this project".
+Run on 2026-12-01 with `tests/e2e/a11y-public.spec.js`, on a Pixel 7 and at 1440×900,
+against the demo seed. The test finds the pages the way a visitor does, by following
+links from Home and the sign-in page, and fails if any page listed in §6.3 is missing
+from what it found. In phase 9 it found 33 pages: every §6.3 page (including Our impact,
+the three Our work pages, Our businesses, the Project board and sign-in), the invite
+page, every project and business page the demo data publishes, the university
+application form, and the contact form opened as "Volunteer or mentor" and as "Help
+with this project". Home is scanned with its map tour (the demo data features six
+pins).
 
-- Result: 0 serious or critical violations on every page at both sizes, and in the
-  interaction states listed in the table above. The test counts only serious and
-  critical findings (§16); moderate and minor ones were not recorded in this run.
-
-Not covered yet: the map tour on Home (it arrives in phase 5; until then Home is
-scanned without it), and the admin and field screens (phase 9).
+- Phase 4: one serious finding, `color-contrast` on Nonprofits. The inquiry form sat on
+  the sand background, where its muted help text and "(required)" markers are 4.25:1.
+  Fixed by keeping every form section on the paper background (5.1:1).
+- Phase 9: no violations of any impact on any page, and no target under 24×24 px.
 
 ### Keyboard walkthrough checklist
 
@@ -109,3 +186,52 @@ For each public page, using only Tab, Shift+Tab, Enter, Space and Escape:
 6. Every form can be filled in and sent, and each error message is read out with its
    field.
 7. "How we count this" and each question on the Donate pages open with Enter or Space.
+
+### Keyboard walkthrough results (2026-12-01)
+
+Scripted in `tests/e2e/keyboard.desktop.spec.js`, on every public page at 1440×900 and
+in a 390×844 window:
+
+- Item 1: the first Tab focuses "Skip to main content", in view, and Enter moves focus
+  into the main area. This now includes the sign-in pages (see the fixes above).
+- Item 2: a Tab walk reaches every visible link, button and form control the page had
+  when the walk started (radio buttons count once per group). On Home the tour puts a
+  map pin in the Tab order only while it is wholly on the stage (§7.11), so the walk
+  checks what was reachable at the start.
+- Item 3: every stop shows a focus ring that differs from its unfocused look, and none
+  is wholly covered or off screen, going down with Tab and back up with Shift+Tab.
+- Item 6: the inquiry form's error summary takes focus when a send is refused, and each
+  of its links moves focus to its field, which is marked invalid and tied to its
+  message. Item 7: "How we count this" and the Donate questions open with Enter and
+  close with Space.
+
+Items 4 and 5 are `tests/e2e/nav.spec.js` (menus by keyboard, the Donate flyout, Escape
+returning focus; the phone Menu panel's focus trap) and `foundation.spec.js`.
+
+By hand (a browser driven only from the keyboard, against a local server with the demo
+seed):
+
+- The Tab order on Home, Contact, Donate → Individuals, the Project board, Our impact and
+  sign-in follows the page: top bar, then the page's own content in reading order, then
+  the footer. On a desktop the menus open as focus reaches their parent link and Tab
+  walks through their items before moving on (as `nav.spec.js` expects).
+- The contact form was filled in and sent with the keyboard alone (typing in a select
+  picks the country; Space ticks boxes; Enter on "Send message" sends). A first send
+  with required answers missing put focus on the error summary, which lists each
+  problem; after fixing them the form was sent and the page opened with "Thank you.
+  Your message has been sent" at the top of the main area.
+- Not done: a screen reader pass (NVDA, VoiceOver or TalkBack). The scripted checks
+  confirm the markup screen readers rely on (labels, `aria-describedby` on each error,
+  live regions), not what a screen reader actually says.
+
+### Known limitations
+
+- No screen reader has been used on the site, the admin or the field app; the checks
+  above test the markup, not the speech.
+- The map tour on Home and the admin pin editor are visual. The tour's projects are also
+  listed as text (Featured projects, the Project board); in the pin editor, the list
+  beside the map opens each pin, and a pin is placed by typed coordinates or arrow keys.
+- Automated checks find only part of WCAG. Clear wording, sensible headings and useful
+  image descriptions still depend on the people who write the content.
+- Some documents on the Accountability page are PDF files that may not be fully
+  accessible (the statement says so).

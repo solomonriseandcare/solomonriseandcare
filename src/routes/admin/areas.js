@@ -156,8 +156,7 @@ export const ADMIN_AREAS = Object.freeze(
       href: '/admin/activity',
       capability: 'audit.view',
       tip: 'A record of who changed what, and when. Nothing here can be edited.',
-      guide: 'getting-around',
-      soon: 'See who changed what and when, filtered by person, kind of change, item and date.',
+      guide: 'activity-history',
     },
     {
       key: 'settings',
@@ -241,19 +240,27 @@ export function adminShellLocals(req, res, next) {
   next();
 }
 
-const router = Router();
-
-for (const area of PLACEHOLDER_AREAS) {
-  const base = area.href.slice('/admin'.length);
-  // Sub-addresses too, so a deep link (a Home card, a bookmark) lands on the
-  // explanation instead of a 404.
-  router.get([base, `${base}/{*rest}`], requireCan(area.capability), (req, res) =>
-    res.renderPage(
-      'admin/placeholder',
-      { title: area.label, area: { label: area.label, soon: area.soon } },
-      { layout: 'admin' },
-    ),
-  );
+/**
+ * The router answering each area that has no router file yet with the placeholder
+ * screen. Exported (with the areas as a parameter) so the tests can still check the
+ * mechanism once every area of version 1.0 has its own screens.
+ * @param {ReadonlyArray<Readonly<AdminArea>>} [areas]
+ */
+export function placeholderRouter(areas = PLACEHOLDER_AREAS) {
+  const router = Router();
+  for (const area of areas) {
+    const base = area.href.slice('/admin'.length);
+    // Sub-addresses too, so a deep link (a Home card, a bookmark) lands on the
+    // explanation instead of a 404.
+    router.get([base, `${base}/{*rest}`], requireCan(area.capability), (req, res) =>
+      res.renderPage(
+        'admin/placeholder',
+        { title: area.label, area: { label: area.label, soon: area.soon } },
+        { layout: 'admin' },
+      ),
+    );
+  }
+  return router;
 }
 
-export default router;
+export default placeholderRouter();

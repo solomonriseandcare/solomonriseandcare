@@ -11,46 +11,29 @@
 // request: the 30 s per-instance cache for visitors, the live database with drafts in
 // the editor's preview. A stored value that fails the §6.4 check (typed in somewhere
 // other than the Brand screen, or a rule tightened later) is never served; the site
-// falls back to the default coral rather than ship unreadable buttons.
+// falls back to the default coral rather than ship unreadable buttons. The colour
+// rules (accentFor, brandCss) live in services/cms.js beside the snapshot.
+//
+// Caching (§16): layouts link /brand.css?v=<hash of the stylesheet> (cms.brandCssHref),
+// and that exact address is cached for a year like any other ?v= file. The stylesheet
+// is render-blocking, so without this a returning visitor on 3G paid a revalidation
+// round trip (2 s on the §16 preset) on every page after the first minute. A ?v= that
+// is not the current hash (a page rendered by an instance whose 30 s content cache had
+// not caught up, or an old link) gets the short cache instead, so a stale colour is
+// never pinned for a year under a new address. The plain /brand.css keeps it too.
 
 import { createHash } from 'node:crypto';
 import { Router } from 'express';
-import { isDeclared, loadContent } from '../../services/cms.js';
-import { checkAccent, DEFAULT_ACCENT } from '../../../public/js/admin/settings.js';
+import { accentFor, brandCss, brandCssVersion, loadContent } from '../../services/cms.js';
 
-/** The CMS block that holds the accent (declared in src/content/pages/global.js). */
-export const ACCENT_KEY = 'global.brand.accent';
+// Kept importable from here, where they were first written (routes/admin/website-settings.js).
+export { ACCENT_KEY, accentFor, brandCss, brandCssVersion } from '../../services/cms.js';
 
 // Visitors revalidate after a minute, about the CMS cache's own 30 s, so a published
 // colour reaches returning visitors quickly; the ETag makes that revalidation a 304.
-// The stylesheet is render-blocking, so it must not cost a full round trip per page.
 const PUBLIC_CACHE = 'public, max-age=60';
 const PREVIEW_CACHE = 'private, no-store';
-
-/**
- * The accent to use for a content snapshot: the published value (or the pending draft
- * when `drafts`), if it passes the §6.4 check; otherwise the default coral.
- * @param {import('../../services/cms.js').Snapshot|null|undefined} snapshot
- * @param {{drafts?: boolean}} [opts]
- * @returns {ReturnType<typeof checkAccent> & {fellBack: boolean}}
- */
-export function accentFor(snapshot, { drafts = false } = {}) {
-  const fallback = { ...checkAccent(DEFAULT_ACCENT), fellBack: false };
-  if (!isDeclared(ACCENT_KEY)) return fallback;
-  const entry = snapshot?.blocks?.get(ACCENT_KEY);
-  const text = ((drafts && entry?.draft) || entry?.live)?.text;
-  if (!text) return fallback;
-  const check = checkAccent(text);
-  return check.ok ? { ...check, fellBack: false } : { ...fallback, fellBack: true };
-}
-
-/**
- * The stylesheet text for an accent.
- * @param {{hex: string, onAccent: string}} accent
- */
-export function brandCss({ hex, onAccent }) {
-  return `/* Accent colour from Website → Brand (§6.4) */\n:root{--accent:${hex};--on-accent:${onAccent}}\n`;
-}
+const VERSIONED_CACHE = 'public, max-age=31536000, immutable';
 
 const router = Router();
 
@@ -61,9 +44,10 @@ router.get('/brand.css', async (req, res) => {
   const drafts = Boolean(req.cmsMode && req.cmsMode !== 'public');
   const snapshot = req.cmsContent ?? (await loadContent());
   const css = brandCss(accentFor(snapshot, { drafts }));
+  const current = !drafts && typeof req.query.v === 'string' && req.query.v === brandCssVersion(css);
 
   res.type('text/css');
-  res.set('Cache-Control', drafts ? PREVIEW_CACHE : PUBLIC_CACHE);
+  res.set('Cache-Control', drafts ? PREVIEW_CACHE : current ? VERSIONED_CACHE : PUBLIC_CACHE);
   // A strong ETag over the body; res.send answers If-None-Match with 304 by itself.
   res.set('ETag', `"${createHash('sha256').update(css).digest('base64url').slice(0, 32)}"`);
   return res.send(css);

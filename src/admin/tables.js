@@ -39,7 +39,9 @@
 //   deleteNeedsReason  Delete asks why (it records a withdrawal or rejection)
 //   sensitive changes need a sign-in code from the last 15 minutes (§15: role changes)
 //   versions  publishable records (§5.1): the table holding their saved versions
-//   mainScreen where people normally change these rows: { label, href }
+//   mainScreen where people normally change these rows: { label, href, rowHref? };
+//             rowHref is one row's own page there, with ':key' standing for the
+//             row's key (encode it first)
 
 // ---------------------------------------------------------------------------------
 // Column builders. Short on purpose: every table is described below.
@@ -1051,7 +1053,7 @@ T.push({
   about: 'The PDFs listed on the Accountability page.',
   key: ['id'],
   title: ['title'],
-  mainScreen: { label: 'Website → Documents', href: '/admin/documents' },
+  mainScreen: { label: 'Website → Documents', href: '/admin/website/documents' },
   actions: { create: true, update: true, delete: true },
   deleteHow: 'The document comes off the Accountability page and its list. Its PDF stays in Photos & files.',
   columns: [
@@ -1607,13 +1609,16 @@ T.push({
 
 T.push({
   name: 'audit_log',
-  label: 'Activity history',
+  // Not just "Activity history": that is the screen this row page links to, and the
+  // row page's back link names this table.
+  label: 'Activity history (stored entries)',
   one: 'activity entry',
   group: 'system',
   about: 'Who changed what, and when. It can only be added to, never changed.',
   key: ['id'],
   title: ['action', 'at'],
-  mainScreen: { label: 'Activity history', href: '/admin/activity' },
+  // Each entry has its own page there, in plain words (the Before / After table).
+  mainScreen: { label: 'Activity history', href: '/admin/activity', rowHref: '/admin/activity/:key' },
   actions: {
     create: 'The activity history is written by the system as things happen.',
     update: 'The activity history can only be added to, never changed (the database itself refuses), so it can be trusted.',

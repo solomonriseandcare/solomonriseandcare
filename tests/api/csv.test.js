@@ -129,7 +129,9 @@ const formulaBusiness = await inquiry({
   message: '\r=1+1\r\nsecond line, with a comma and "quotes"',
   pillarKeys: ['jobs'],
 });
-const contacted = await inquiry({ type: 'funder', name: 'Contacted Funder', organization: 'Water Trust Test', role: 'Director', message: 'We fund water projects.', pillarKeys: ['basic_needs'] });
+// No comma or quote, so RFC 4180 would not quote it: the ";" is what a spreadsheet set
+// to ";" would split at.
+const contacted = await inquiry({ type: 'funder', name: 'Contacted Funder', organization: 'Water Trust Test;=HYPERLINK(CHAR(104)&B2)', role: 'Director', message: 'We fund water projects.\n-Rain tanks;@SUM(1)', pillarKeys: ['basic_needs'] });
 await db('crm_records').where({ id: contacted.recordId }).update({ status: 'contacted' });
 // Six weeks old and never answered: past 5 business days whatever the holidays.
 await db('inquiries').where({ id: formulaDonor.inquiryId }).update({ submitted_at: db.raw(`now() - interval '42 days'`) });
@@ -158,7 +160,18 @@ describe('the CSV writer (services/csv.js)', () => {
     assert.equal(csv.csvRow(['a', 'b,c', 'say "hi"', 'two\nlines', null, undefined, true, false, 12]), 'a,"b,c","say ""hi""","two\nlines",,,Yes,No,12\r\n');
     // Neutralized first, then quoted: the apostrophe sits inside the quotes.
     assert.equal(csv.csvCell('=A1,B1'), `"'=A1,B1"`);
-    assert.equal(csv.csvCell('\r=1'), `"'\r=1"`);
+    assert.equal(csv.csvCell('\r=1'), `"'\r'=1"`);
+  });
+
+  test('a formula after a semicolon or a line break gets an apostrophe too (a ";" spreadsheet starts a cell there)', () => {
+    // Excel set to ";" splits each line at every ";", and honours a quote only at the
+    // start of a piece, so quoting the field would not keep this in one cell.
+    assert.equal(csv.csvCell('a;=1+1'), "a;'=1+1");
+    assert.equal(csv.csvRow([12, 'Jane;=HYPERLINK(CHAR(104)&B2)', 'plain']), "12,Jane;'=HYPERLINK(CHAR(104)&B2),plain\r\n");
+    assert.equal(csv.csvCell('Hello\n-bullet\r\n@x'), `"Hello\n'-bullet\r\n'@x"`);
+    assert.equal(csv.csvCell('x;\t=1'), "x;'\t=1");
+    // Only where a trigger follows: plain semicolons and line breaks are left alone.
+    for (const safe of ['a;b', 'one; two', 'line one\r\nline two', 'a=b;c-d', '1;2']) assert.equal(csv.neutralizeFormula(safe), safe, JSON.stringify(safe));
   });
 
   test('a whole file: BOM, header, rows, parsed back exactly', async () => {
@@ -299,6 +312,8 @@ describe('the three files', () => {
       for (const row of file.rows) {
         for (const [heading, value] of Object.entries(row)) {
           assert.ok(!triggers.includes(value[0]), `${heading}: ${JSON.stringify(value)}`);
+          // Nor right after a ";" or a line break, where a ";" spreadsheet starts a cell.
+          assert.doesNotMatch(value, /[;\r\n][=+\-@\t]/, `${heading}: ${JSON.stringify(value)}`);
         }
       }
     }
@@ -313,7 +328,10 @@ describe('the three files', () => {
     const messages = Object.fromEntries(inquiries.rows.map((r) => [Number(r['Inquiry number']), r.Message]));
     assert.equal(messages[formulaDonor.inquiryId], "'\t=cmd|' /C calc'!A0");
     // The line break stays inside one cell.
-    assert.equal(messages[formulaBusiness.inquiryId], `'\r=1+1\r\nsecond line, with a comma and "quotes"`);
+    assert.equal(messages[formulaBusiness.inquiryId], `'\r'=1+1\r\nsecond line, with a comma and "quotes"`);
+    assert.equal(messages[contacted.inquiryId], "We fund water projects.\n'-Rain tanks;'@SUM(1)");
+    const funder = records.rows.find((r) => Number(r['Record number']) === contacted.recordId);
+    assert.equal(funder.Name, "Water Trust Test;'=HYPERLINK(CHAR(104)&B2)");
     assert.equal(inquiries.rows.find((r) => Number(r['Inquiry number']) === formulaBusiness.inquiryId)['Organization and role'], "'+SUM(1,2), -Owner");
   });
 

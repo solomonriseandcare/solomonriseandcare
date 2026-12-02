@@ -2400,12 +2400,24 @@ order by r.project_id, coalesce(m.taken_at, m.created_at) desc, m.id desc;
 -- roles.sql gave it no CREATE anywhere); audit_log append-only.
 grant select, insert, update, delete on all tables in schema public to srca_app;
 -- "all tables" includes views, and simple views are auto-updatable; views are outputs,
--- so writes go to the tables.
-revoke insert, update, delete on
-  v_checkins, v_project_progress, v_public_metrics, v_public_metric_entries,
-  v_public_results, v_project_results, v_business_figures, v_media_public_usable,
-  v_project_latest_photo
-from srca_app;
+-- so writes go to the tables. Every view in the schema, found from the catalog rather
+-- than listed by name: a list missed v_pillar_metric_entries and v_pillar_results when
+-- they were added (fixed in phase 9; docs/DB_ROLES.md), and a new view can't be missed.
+do $$
+declare
+  v record;
+begin
+  for v in
+    select c.relname
+      from pg_class c
+      join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname = 'public' and c.relkind = 'v'
+     order by c.relname
+  loop
+    execute format('revoke insert, update, delete on %I from srca_app', v.relname);
+  end loop;
+end;
+$$;
 -- §15: append-only at the database level.
 revoke update, delete on audit_log from srca_app;
 grant usage, select on all sequences in schema public to srca_app;

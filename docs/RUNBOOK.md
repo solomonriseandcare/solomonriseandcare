@@ -5,6 +5,12 @@ environment `srca-prod` (application `srca-web`) and the RDS instance `srca-prod
 AWS account `366622680836`, Region `ap-southeast-2` (Sydney). DNS for
 `solomonriseandcare.org` is on Cloudflare.
 
+**Until launch the app answers only at the hidden preview address
+`https://preview-rl9vjv.solomonriseandcare.org`**; `solomonriseandcare.org` and `www`
+still show the placeholder (`docs/infrastructure.md`, "Production environment"). Until
+the launch checklist below is done, use the preview address wherever this runbook says
+`https://solomonriseandcare.org`.
+
 The full, ordered commands live in [`infra/README.md`](../infra/README.md); its steps are
 named (a) to (n) and are referred to here by letter. Every command runs in AWS
 CloudShell (in the console, signed in with an administrator role), after
@@ -12,7 +18,9 @@ CloudShell (in the console, signed in with an administrator role), after
 
 | Task | Where |
 |---|---|
+| How the parts fit together (diagram and traffic flow) | [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) |
 | Build production from an empty account | `infra/README.md` steps 0 and (a) to (j) |
+| Accounts, IDs and DNS records | [`docs/infrastructure.md`](infrastructure.md) |
 | Initialise the database | [`infra/DB_INIT.md`](../infra/DB_INIT.md) |
 | Instance role and its permissions | [`infra/iam/README.md`](../infra/iam/README.md) |
 | Google Play wrapper and `assetlinks.json` | [`twa/README.md`](../twa/README.md) |
@@ -24,7 +32,7 @@ CloudShell (in the console, signed in with an administrator role), after
 | Check | What it tells you | How |
 |---|---|---|
 | `GET /api/health` | The app process answers. It does not touch the database, so a slow database cannot take every instance out of service. The load balancer calls it regularly on each instance; Beanstalk's own health check uses it too. | `curl -sS https://solomonriseandcare.org/api/health` → `{"ok":true,"time":"…"}` |
-| `GET /api/health/deep` | Signed-in admins only. The database answers, and the client address and protocol the app sees (the proxy setting is right when `client.ip` is your own public address and `client.protocol` is `https`). | Open it in the browser while signed in as an admin. |
+| `GET /api/health/deep` | Signed-in admins only. The database answers, and the client address and protocol the app sees (the proxy setting is right when `client.ip` is your own public address and `client.protocol` is `https`). | Open it in the browser while signed in as an admin. Checked on the preview 2026-12-01: `client.ip` was the admin's own public address and `client.protocol` was `https`, so `TRUST_PROXY_HOPS` = 2 (load balancer, then nginx) is right. |
 | Beanstalk environment health | `Green` / `Ok` when every instance passes. | `infra/README.md` step (g), first block. |
 | Instances | Health, Availability Zone and causes per instance. | Step (g), second block, item 5. |
 | Whole site, read-only | 11 GETs: health, the main public pages, sign-in, the public APIs, the field app, and the admin redirect. | `BASE_URL=https://solomonriseandcare.org node ~/srca/scripts/smoke.mjs` → `All 11 checks passed.` |
@@ -32,6 +40,33 @@ CloudShell (in the console, signed in with an administrator role), after
 | Email | SES account status, the domain identity, and the sandbox. | Step (g2), block 1. |
 
 Run the smoke test after every deploy (step (k) does) and after any change in AWS.
+
+### Post-deploy check
+
+After every deploy, every environment update and every DNS change, on the address the
+public uses (the preview address until launch):
+
+1. **Smoke test.** `BASE_URL=https://solomonriseandcare.org node scripts/smoke.mjs`
+   (from CloudShell: `node ~/srca/scripts/smoke.mjs`) must print
+   `All 11 checks passed.` The deploy block in step (k) runs it against
+   `https://solomonriseandcare.org`, which before launch is the placeholder, so before
+   launch run it again with `BASE_URL=https://preview-rl9vjv.solomonriseandcare.org`.
+2. **Deep health check.** Sign in as an admin and open `/api/health/deep` on the same
+   address. The answer looks like
+   `{"ok":true,"time":"…","db":{"ok":true,"ms":4},"client":{"ip":"203.0.113.7","protocol":"https"}}`.
+   All three must hold:
+
+   | Field | Must be | If not |
+   |---|---|---|
+   | `db.ok` | `true` | A `503` with `"db":{"ok":false}` means the app cannot reach the database: the troubleshooting row "Pages return 500 but `/api/health` is fine". |
+   | `client.protocol` | `"https"` | The app is not seeing the load balancer's `X-Forwarded-Proto: https`, which its secure session cookie and HTTPS redirect rely on. Check that the request went through the load balancer's 443 listener and that `TRUST_PROXY_HOPS` is right (next row). |
+   | `client.ip` | Your own public IP address. Find it from the same computer and network with `curl -s https://checkip.amazonaws.com`. | A `10.42.x.x` address is the load balancer's private address: the app is trusting too few proxy hops, so every visitor would share one rate limit and one IP hash. `TRUST_PROXY_HOPS` in `src/app.js` must match the hops (load balancer and nginx, so 2). A Cloudflare address means the DNS record is proxied; set it to **DNS only** (`infra/README.md` step (h)). |
+
+3. Record the result below.
+
+| Date (UTC) | Address | Version label | Smoke | `db.ok` | `client.protocol` | `client.ip` is your own | Done by |
+|---|---|---|---|---|---|---|---|
+| Not yet recorded | | | | | | | |
 
 ## Troubleshooting
 
@@ -53,7 +88,7 @@ deployment steps.
 | The site is down right after a deploy | Roll back (below), then read both logs. |
 | Environment not green; `Missing required secrets` or `Invalid configuration` in `web.stdout.log` | The symptom table in `infra/README.md` step (g). |
 | Pages return 500 but `/api/health` is fine | The database: `/api/health/deep`, then the step (g) table ("Green, but pages return 500"). |
-| Staff or applicants say an email never arrived | The SES sandbox (below). Then `aws logs tail … web.stdout.log --since 1d --filter-pattern '"SES send failed"'`; each attempt is also in the database's `email_log`. |
+| Staff or applicants say an email never arrived | `aws logs tail … web.stdout.log --since 1d --filter-pattern '"SES send failed"'`; each attempt is also in the database's `email_log`. Then the SES account status (step (g2), block 1, below) and the recipient's spam folder. |
 | Everyone signed out at once | Expected after `SESSION_SECRET` changes (rotating secrets, below). |
 | The Play app shows an address bar | `twa/README.md`, "If the address bar still shows". |
 | Security group errors when creating or changing the environment | The security group rows of the step (g) table, and "Repairing `app-sg`". |
@@ -101,16 +136,22 @@ It takes about an hour, most of it waiting for RDS.
 
 | Date (UTC) | Restored as of | Restore took | Smoke result | Done by | Notes |
 |---|---|---|---|---|---|
-| Not yet run | | | | | |
+| 2026-12-01 20:41 | 2026-12-01 20:24:21 (latest restorable time of `srca-prod-db`) | About 14 minutes (available 20:38) | All 11 checks passed (`npm run smoke` against the app on `localhost:8080` in the `srca-dbinit` VPC environment, Node 20) | The team, with Claude Code | Restored into the private subnets with `db-sg` as `srca-restore-test`, then deleted (no final snapshot). Production was not touched. The data was the demo seed plus the admin and field demo accounts |
 
 ## The SES sandbox
 
-Until AWS grants production access, SES delivers only to verified addresses, at most 200
-messages a day. Mail to anyone else fails quietly: the invite or inquiry is saved, and
-`email_log` and the log record the failure.
+**Production access was granted** for account `366622680836` in `ap-southeast-2`
+(checked 2026-12-01, `docs/infrastructure.md`), so SES delivers to any address. Confirm
+it at any time with step (g2), block 1: expect `Production: True`, `Sending: True`,
+`Enforcement: HEALTHY`. This section applies again only in a new account or Region, or
+if AWS ever pauses sending.
 
-- Check the status: step (g2), block 1. `Production: False` means the sandbox; `Review`
-  shows the production access request (`PENDING`, `GRANTED`, `DENIED`).
+In the sandbox, SES delivers only to verified addresses, at most 200 messages a day.
+Mail to anyone else fails quietly: the invite or inquiry is saved, and `email_log` and
+the log record the failure.
+
+- `Production: False` means the sandbox; `Review` shows the production access request
+  (`PENDING`, `GRANTED`, `DENIED`).
 - Meanwhile, verify every address that must receive mail (staff who are invited or get
   inquiry notifications, and anyone testing the contact form): step (g2), block 2. The
   person must open AWS's link within 24 hours.
@@ -120,7 +161,50 @@ messages a day. Mail to anyone else fails quietly: the invite or inquiry is save
   transactional, sent from `hello@solomonriseandcare.org` with DKIM, SPF (MAIL FROM
   `mail.solomonriseandcare.org`) and DMARC.
 - When it is granted, nothing in the app or the environment changes. The instance
-  role's SES permission can then be narrowed (`infra/iam/README.md`).
+  role's SES permission can then be narrowed (`infra/iam/README.md`); with production
+  access granted, that can be done now.
+
+## Email authentication (SPF, DKIM and DMARC)
+
+**Checked 2026-12-01** from a developer machine with `dig +short @1.1.1.1 <name> <type>`
+(read-only DNS lookups). No test message was sent; a real delivery test is step (g2),
+block 4, and is not yet recorded.
+
+| Check | Name | Found | Result |
+|---|---|---|---|
+| SPF for staff mailboxes | `solomonriseandcare.org` TXT | `v=spf1 include:_spf.google.com ~all` | Present (Google Workspace). One SPF record, as required |
+| Staff mail | `solomonriseandcare.org` MX | `10 smtp.google.com.` | Present |
+| DKIM for staff mailboxes | `google._domainkey.solomonriseandcare.org` TXT | `v=DKIM1;k=rsa;p=…` | Present (Google Workspace) |
+| SPF for the app's mail | `mail.solomonriseandcare.org` TXT | `v=spf1 include:amazonses.com ~all` | Present (SES custom MAIL FROM domain) |
+| Bounces for the app's mail | `mail.solomonriseandcare.org` MX | `10 feedback-smtp.ap-southeast-2.amazonses.com.` | Present |
+| DKIM for the app's mail | three `<token>._domainkey.solomonriseandcare.org` CNAMEs to `<token>.dkim.amazonses.com` | Not looked up | The three tokens are kept in SES, not in this repository, so they could not be looked up from here. `infra/README.md` records the domain identity and its DKIM as verified by SES (set up with three CNAMEs in Cloudflare, `docs/infrastructure.md`); SES reports DKIM as verified only after it has found its CNAMEs in DNS. To check them by DNS, run the last block of `infra/README.md` step (h) in CloudShell: it reads the tokens from SES and looks up each CNAME |
+| DMARC | `_dmarc.solomonriseandcare.org` TXT | `v=DMARC1; p=none; rua=mailto:admin@solomonriseandcare.org` | Present, **monitoring only** (`p=none`): receivers report to `admin@` and never reject or quarantine |
+
+**Why the app's mail passes DMARC.** It is sent from `hello@solomonriseandcare.org`.
+Easy DKIM signs it for `solomonriseandcare.org`, the From domain itself, and SPF is
+checked on `mail.solomonriseandcare.org`, a subdomain of it, which DMARC's default
+relaxed alignment accepts (the record sets neither `adkim` nor `aspf`). Staff mail
+passes through Google's DKIM and SPF.
+
+**Tightening DMARC later.**
+
+1. For two to four weeks after launch, read the aggregate reports that arrive at
+   `admin@`. Every legitimate source (Google Workspace and SES) must pass DKIM or SPF
+   in alignment.
+2. Before any new service sends as `@solomonriseandcare.org` (for example a newsletter
+   service), add it to the root SPF record (edit the one record, never add a second)
+   and set up its DKIM, then wait for clean reports again.
+3. Change the record in Cloudflare to `v=DMARC1; p=quarantine; rua=mailto:admin@solomonriseandcare.org`.
+   After a few more weeks of clean reports, change `p=quarantine` to `p=reject`.
+
+**The secondary domain** `solomonriseandcareassociation.org` had no MX, SPF or DMARC
+record on 2026-12-01. It sends no mail, so it can be protected from spoofing with a TXT
+`v=spf1 -all` at the apex and a TXT `v=DMARC1; p=reject;` at `_dmarc`. Not done yet.
+
+| Date | Checked by | Result |
+|---|---|---|
+| 2026-12-01 | DNS lookups (this section) | SPF, Google DKIM, MAIL FROM and DMARC (`p=none`) present; SES DKIM CNAMEs not looked up (tokens not in the repository) |
+| Not yet run | `infra/README.md` step (g2), block 4: a test message, read with **Show original** | Expect SPF, DKIM and DMARC: PASS |
 
 ## A lost phone
 
@@ -139,6 +223,138 @@ transaction hides the person's photos from the website at once, withdraws their
 stories, and moves map pins and website images to another picture; it is audited.
 Nothing in AWS needs to change. Copies in RDS backups age out after 7 days.
 
+## Acceptance runs
+
+Two checks only people can do, recorded here (spec §22 and Appendix B). Add a row for
+each run, including runs that found problems.
+
+**Live demo on a real phone** (§21.3, steps 1 to 9): a school's monthly photo-and-
+attendance check-in plan, entries saved in airplane mode on a real Android phone, then
+sent over a slow connection and arriving exactly once, approved, and shown on the public
+site; an inquiry reaching the CRM with its auto-reply logged; a headline published and
+the CRM exported.
+
+| Date | Site and build | Phone (model, Android version, app or browser) | Steps passed | Problems found | Done by |
+|---|---|---|---|---|---|
+| Not yet run | | | | | |
+
+**Usability acceptance** (§21.4): an SRCA staff member with an admin account, no
+developer help and only `docs/ADMIN_GUIDE.md`.
+
+| Date | Staff member | Publish an update | Approve a field entry | Export the CRM | Set up a check-in plan | Problems found |
+|---|---|---|---|---|---|---|
+| Not yet run | | | | | | |
+
+Write each task's time in minutes, or "not finished" and why.
+
+## Launch checklist
+
+Moving from the hidden preview (`preview-rl9vjv.solomonriseandcare.org`) to
+`solomonriseandcare.org`. Do the sections in order; the steps under "The switch" belong
+together, at a quiet hour.
+
+**Before the switch**
+
+- [ ] **SRCA approves the drafts.** The privacy policy and the accessibility statement
+      are drafts for SRCA's review (`docs/PRIVACY_POLICY.md` lists the reviewer's
+      questions; `docs/ACCESSIBILITY.md`). Publish the approved wording on `/privacy`
+      and `/accessibility` in Website → Edit pages, and clear each page's "Draft for
+      SRCA review" notice.
+- [ ] **Confirm the headcount.** About says "About 115 people work with SRCA" (an
+      editable default from the build specification). SRCA confirms or corrects it
+      (`docs/ADMIN_GUIDE.md`, "Team size").
+- [ ] **Get SRCA's metric definitions.** SRCA's own numbers are drafts marked "Needs SRCA
+      definition" in Numbers we count. SRCA writes "What this number means" for each
+      one it wants public, and an admin approves it for the public site
+      (`docs/ADMIN_GUIDE.md`). Until then Our impact shows no SRCA figure.
+- [ ] **Decide `require_mfa_for_field`.** Settings → Security → **Require sign-in
+      codes for field accounts** is off by default (`docs/DECISIONS.md` §44). SRCA
+      decides whether to keep it off; record the decision there.
+- [ ] **Saved email templates on the production database.** The four university
+      applicant emails gained a paragraph in phase 7, but text an admin already saved
+      in Website → Emails is never overwritten by a code change (`docs/DECISIONS.md`
+      §40). Open **University application received**, **Decision on a university
+      application**, **Progress report due** and **Progress report reviewed**. If one
+      lacks it, add this paragraph by hand after the link and save:
+      `Each email we send you has a new link, and the links in our earlier emails stop working. Keep this link private: anyone who has it can see your application.`
+- [ ] **Deploy the release build** (`infra/README.md` step (k)) and run the post-deploy
+      check above on the preview address.
+- [ ] **Remove two leftover database grants.** The production database was built before
+      the phase 9 fix to `db/schema.sql`, so `srca_app` still holds `INSERT, UPDATE,
+      DELETE` on the views `v_pillar_metric_entries` and `v_pillar_results` (harmless,
+      because neither view can be written through, but against the rule in
+      `docs/DB_ROLES.md`). From a CloudShell VPC environment, as the master user:
+      `set role srca_owner; revoke insert, update, delete on v_pillar_metric_entries, v_pillar_results from srca_app;`
+      Then run the three queries in `docs/DB_ROLES.md`, "Checking a live database": the
+      first two return no rows.
+- [ ] **Run the acceptance checks** above on the release build and record them.
+- [ ] **Field phones have sent everything.** On every phone that uses the field app or
+      the demo Android app, the app shows nothing waiting to send. A phone keeps
+      unsent posts in storage that belongs to the address the app was opened at, so
+      posts still waiting under the preview address cannot follow to the new one.
+
+**The switch**
+
+- [ ] **Turn example data off:** Settings → Website → **Show example data on the
+      website** off. Every example project, entry, story and number disappears from
+      the public site at once. Disable the demo seed's accounts (addresses at
+      `example.org`) in **Team**.
+- [ ] **Point the apex at the environment** (`infra/README.md` step (h)). In
+      Cloudflare, detach the placeholder Worker `srca-placeholder` from
+      `solomonriseandcare.org` and `www`, then add the step (h) records: `@` a
+      **DNS only** CNAME to the environment's name `$EB_CNAME`
+      (`srca-vo1wmmqf.ap-southeast-2.elasticbeanstalk.com`, `docs/infrastructure.md`),
+      and `www` as step (h) describes.
+- [ ] **Change `PUBLIC_BASE_URL`** to `https://solomonriseandcare.org`. The app builds
+      every emailed link (invites, CRM links, the digest, applicants' portal links)
+      from it, and sends HSTS for it. In CloudShell:
+
+      ```bash
+      (
+      set -euo pipefail
+      source ~/srca-vars.sh
+      jq -n '[{Namespace: "aws:elasticbeanstalk:application:environment", OptionName: "PUBLIC_BASE_URL", Value: "https://solomonriseandcare.org"}]' \
+        > ~/srca-url-options.json
+      aws elasticbeanstalk update-environment --environment-name "$EB_ENV" \
+        --option-settings "file://$HOME/srca-url-options.json" --query Status --output text
+      for i in 1 2 3; do aws elasticbeanstalk wait environment-updated --environment-names "$EB_ENV" && break; done
+      aws elasticbeanstalk describe-configuration-settings --application-name "$APP_NAME" --environment-name "$EB_ENV" \
+        --query "ConfigurationSettings[0].OptionSettings[?OptionName=='PUBLIC_BASE_URL'].Value" --output text
+      rm -f ~/srca-url-options.json
+      )
+      ```
+
+      It must print `https://solomonriseandcare.org`. (Block f.3 of `infra/README.md`
+      already holds this value, so pasting f.3 later keeps it; f.3 also empties
+      `TWA_SHA256_FINGERPRINTS`, see `twa/README.md`.)
+- [ ] **Check the real domain:** the "Verify" block of `infra/README.md` step (h)
+      (HTTP to HTTPS redirect, health, HSTS, `www`), then the post-deploy check above on
+      `https://solomonriseandcare.org`. `https://field.solomonriseandcare.org` now
+      lands on the field app (its Cloudflare redirect needs no change).
+- [ ] **Send fresh links.** Sign-up links and applicants' portal links emailed before
+      the switch name the preview address, which goes away. Send new sign-up links from
+      **Team**. An applicant's link still works with `preview-rl9vjv.` removed from
+      the address, and every later email to the applicant carries a link on the real
+      domain.
+- [ ] **Rebuild the Android app for the real domain** (`twa/README.md`, "Rebuilding
+      for the real domain at launch") and install it on the field phones. The package
+      ID and key stay the same, so `TWA_SHA256_FINGERPRINTS` does not change. The
+      preview build stops working when the preview record is deleted.
+- [ ] **Delete the preview record** `preview-rl9vjv` in Cloudflare, once staff and
+      phones use the real domain.
+
+**After the switch**
+
+- [ ] **Re-run the smoke and performance checks** on the real domain: the post-deploy
+      check above, and the page-speed measurements in `docs/PERFORMANCE.md` (Home:
+      `BASE=https://solomonriseandcare.org node scripts/perf-3g.mjs / 3`). Record the
+      results there.
+- [ ] **Delete the temporary database-setup stack and bucket** (`infra/DB_INIT.md`
+      step 7): `srca-prod-dbinit-endpoints` and `srca-prod-dbinit-366622680836`, once
+      no more database changes are planned. The endpoint is billed by the hour.
+- [ ] **Update `docs/infrastructure.md`**: remove "Not public yet" and the preview
+      record, and note the launch date.
+
 ## Handing the accounts and the domain over to SRCA
 
 Every account must end up owned by SRCA, with SRCA's own email addresses and
@@ -148,11 +364,29 @@ two-factor sign-in, and no team member left with access unless SRCA wants it.
       MFA, and the root password is stored by SRCA. SRCA's administrators sign in with
       their own users or roles; team members' access is removed. Billing contact and a
       budget alert go to SRCA.
-- [ ] **Domain registration** for `solomonriseandcare.org`: the registrar account is
-      SRCA's, auto-renew is on, and the contact email is SRCA's.
+- [ ] **Domain registration** for `solomonriseandcare.org` and
+      `solomonriseandcareassociation.org`: the registrar account is SRCA's, auto-renew
+      is on, and the contact email is SRCA's.
 - [ ] **Cloudflare** (DNS for the domain): the account or zone belongs to SRCA, with
       the records from `infra/README.md` step (h) and the ACM and SES records left in
-      place.
+      place. If the zone sits in a team member's own Cloudflare account, move it to an
+      account SRCA owns. The `field` redirect rule and the placeholder Worker
+      (`docs/infrastructure.md`) go with it, or are removed once unused.
+- [ ] **Google Workspace**: `admin@solomonriseandcare.org` is the central admin
+      account; its password and 2-Step Verification are SRCA's, its backup codes are
+      in SRCA's password manager, and at least one SRCA person is a second
+      super admin. Team members' Workspace accounts are removed or handed over.
+- [ ] **GitHub**: the `solomonriseandcare` account or organisation that owns the
+      repository signs in with SRCA's email and two-factor sign-in, and team members
+      are removed or kept as collaborators only if SRCA wants.
+- [ ] **Password manager**: everything the team kept in its shared password manager
+      (Workspace backup codes, the Android signing key `android.keystore` and its
+      passwords, any account passwords) is moved into SRCA's own password manager,
+      and the team's vault is deleted or SRCA becomes its owner. The signing key
+      matters even without Google Play: installed phones take updates only from an
+      APK signed with the same key (`twa/README.md`).
+- [ ] **Accounts list**: the account inventory in `docs/infrastructure.md` is complete,
+      with SRCA as the owner of every row.
 - [ ] **ACM certificate**: renews by itself while its DNS validation record stays in
       Cloudflare. Nothing to transfer.
 - [ ] **SES**: production access granted (or the request handed over), and the
@@ -167,7 +401,7 @@ two-factor sign-in, and no team member left with access unless SRCA wants it.
       (`twa/README.md`).
 - [ ] **Source code**: the GitHub repository is owned by SRCA's organisation, and
       `README.md` explains how to deploy.
-- [ ] **This runbook**: the restore test has been run at least once and recorded above.
+- [x] **This runbook**: the restore test has been run at least once and recorded above (2026-12-01).
 
 ## CloudShell commands for the IS 404 PDF
 
