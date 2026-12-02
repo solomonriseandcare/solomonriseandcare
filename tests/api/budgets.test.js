@@ -134,6 +134,8 @@ function aboveTheFold(el, doc) {
   const first = doc.querySelector('main')?.childNodes.find((n) => n.nodeType === 1 && n.rawTagName === 'section');
   for (let n = el; n; n = n.parentNode) {
     if (n.rawTagName === 'header' && n.classList?.contains('site-top')) return true;
+    // The brand above the sign-in card (layouts/bare.ejs) is the first thing on screen.
+    if (n.classList?.contains('bare-brand')) return true;
     if (n === first) return true;
   }
   return false;
