@@ -184,6 +184,8 @@ describe('in the app', () => {
       const text = readFileSync(file, 'utf8').replace(/aliases:\s*\[[^\]]*\]/g, '');
       // An EJS tag inside an address (/admin/entries/<%= id %>) is part of it.
       for (const m of text.matchAll(/["'`](\/admin\/(?:[^"'`\s<>]|<%[\s\S]*?%>)*)/g)) {
+        // A POST form's action is a live POST route; the table only redirects GET.
+        if (/method="post"[^>]*action=$/i.test(text.slice(Math.max(0, m.index - 200), m.index))) continue;
         const path = m[1].replace(/\$\{[^}]*\}/g, '1').replace(/<%[\s\S]*?%>/g, '1').split(/[?#]/)[0];
         const row = matchLegacy(path);
         if (row && active.has(row)) found.push(`${file.slice(ROOT_DIR.length + 1)}: ${m[1]} → ${row.from}`);

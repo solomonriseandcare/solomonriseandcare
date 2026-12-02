@@ -31,7 +31,7 @@ describe('Organization', () => {
     const admin = await session(['admin']);
     const page = await admin.get('/admin/settings/organization').expect(200);
     assert.match(page.text, /<label class="field__label" for="set-inbox">Team inbox<\/label>/);
-    assert.match(page.text, /signature is in <a href="[^"]+">Inquiries<\/a>/);
+    assert.match(page.text, /signature is in <a href="\/admin\/inquiries\/emails">Inquiries → Automatic emails<\/a>/);
     assert.match(page.text, /Give online button’s link is on the Donate page, in <a href="\/admin\/website">Website<\/a>/);
     for (const removed of ['show_example_data', 'staff_time_zone', 'business_days', 'field_photo', 'field_upcoming_days', 'field_wifi_only_default', 'require_mfa_for_field', 'online_giving_link', 'auto_reply_enabled', 'inquiry_response_business_days', 'require_publish_approval']) {
       assert.doesNotMatch(page.text, new RegExp(`name="${removed}`), `${removed} is not on the screen`);

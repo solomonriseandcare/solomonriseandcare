@@ -7,7 +7,7 @@
   isExample} or null), entries [{reportId, value, visitDateText, projectName,
   submittedByName, isExample}].
 %>
-<p><a href="/admin/projects/numbers/<%= metric.id %>">← <%= metric.label %></a></p>
+<p><a href="/admin/projects/indicators/<%= metric.id %>">← <%= metric.label %></a></p>
 <header class="page-header">
   <h1 class="page-header__title">Where “<%= metric.label %>” comes from</h1>
   <p class="page-header__lede"><%= project ? `The figure for ${project.name}.` : pillar ? `The figure on the ${pillar.name} page of Our work, counted over that area’s projects.` : 'The figure on Our impact.' %> Every public number is worked out from approved field entries; these are the ones it uses.</p>

@@ -16,7 +16,7 @@
 <% if (p.isExample) { %><p><span class="badge badge--example">Example</span></p><% } %>
 <dl class="details-list board-panel__facts">
   <dt>Problem</dt><dd><a href="/admin/board/problems/<%= p.problem.id %>"><%= p.problem.title %></a></dd>
-  <dt>Contact</dt><dd><%= p.contact.name %> · <a href="mailto:<%= p.contact.email %>"><%= p.contact.email %></a><% if (canSeeCrm) { %><br><a href="/admin/crm/<%= p.recordId %>" data-crm-record>Contact record</a><% } %></dd>
+  <dt>Contact</dt><dd><%= p.contact.name %> · <a href="mailto:<%= p.contact.email %>"><%= p.contact.email %></a><% if (canSeeCrm) { %><br><a href="/admin/inquiries/contacts/<%= p.recordId %>" data-crm-record>Contact record</a><% } %></dd>
   <dt>Team</dt><dd><% if (p.teamSize) { %><%= p.teamSize %> <%= p.teamSize === 1 ? 'student' : 'students' %>, <% } %><%= p.universityName %><% if (p.program) { %><br><span class="muted"><%= p.program %><% if (p.facultyAdvisor) { %> · advisor <%= p.facultyAdvisor %><% } %></span><% } %></dd>
   <% if (p.isSubmission) { %>
   <dt>Asking for</dt><dd>Finished work: no funding asked</dd>

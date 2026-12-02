@@ -1356,7 +1356,7 @@ const SOURCE_TYPES = {
       .leftJoin('metric_definition_versions as v', 'v.id', db.raw('coalesce(m.draft_version_id, m.published_version_id)'))
       .where('m.id', id)
       .first('m.id', 'v.label');
-    return m && { area: 'Projects → Tags & indicators', name: m.label || 'A number', href: `/admin/projects/numbers/${m.id}`, from: 'projects' };
+    return m && { area: 'Projects → Tags & indicators', name: m.label || 'A number', href: adminLinks.projects.indicator(m.id), from: 'projects' };
   },
   media: async (id) => {
     // Photos & files is gone (brief §2.13): a field photo opens its project.
