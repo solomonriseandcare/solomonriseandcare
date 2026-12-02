@@ -363,38 +363,29 @@ input[type='date']:focus-within {
 
 /* Search + projects (prototype .search, .proj) */
 .search {
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
+  position: relative;
+}
+.search__icon {
+  position: absolute;
+  left: 0.875rem;
+  top: 50%;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-top: -0.75rem;
+  color: var(--muted);
+  pointer-events: none;
+}
+.search__input {
+  display: block;
+  width: 100%;
   min-height: 3.5rem;
-  padding: 0 0.875rem;
+  padding: 0 0.875rem 0 3rem;
   border: 2px solid var(--input-border);
   border-radius: 16px;
   background: var(--card);
-}
-.search:focus-within {
-  outline: 3px solid var(--ink);
-  outline-offset: 2px;
-}
-.search__icon {
-  flex: none;
-  width: 1.5rem;
-  height: 1.5rem;
-  color: var(--muted);
-}
-.search__input {
-  flex: 1;
-  min-width: 0;
-  min-height: var(--tap);
-  border: 0;
-  outline: 0;
-  background: none;
   color: var(--ink);
   font: inherit;
   font-size: 1.05rem;
-}
-.search__input:focus-visible {
-  outline: none;
 }
 .projlist,
 .entries,
@@ -1210,7 +1201,12 @@ textarea.t {
   margin-left: auto;
   border: 2px solid var(--input-border);
   border-radius: 14px;
-  overflow: hidden;
+}
+.seg__opt:first-child .seg__text {
+  border-radius: 12px 0 0 12px;
+}
+.seg__opt:last-child .seg__text {
+  border-radius: 0 12px 12px 0;
 }
 .seg__opt {
   position: relative;
@@ -1237,9 +1233,11 @@ textarea.t {
   background: var(--ink);
   color: #ffffff;
 }
-.seg__input:focus-visible + .seg__text {
-  outline: 3px solid var(--lagoon);
-  outline-offset: -5px;
+.seg__opt:focus-within {
+  z-index: 1;
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+  border-radius: 10px;
 }
 .seg__opt--a0 .seg__text {
   font-size: 0.9em;
@@ -1553,7 +1551,6 @@ textarea.t {
 html.hc .proj,
 html.hc .entry,
 html.hc .row,
-html.hc .search,
 html.hc .choice,
 html.hc .todo,
 html.hc .big-num,

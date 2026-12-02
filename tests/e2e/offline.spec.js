@@ -278,7 +278,9 @@ test('ten posts made in airplane mode arrive exactly once over a slow connection
     expect(calls.filter((c) => c.fromWorker), 'requests sent by the service worker').toEqual([]);
     // Everything went over the slow connection, the first request included.
     const finished = calls.filter((c) => typeof c.outcome === 'number');
-    expect(Math.min(...finished.map((c) => c.endedAt - c.startedAt)), 'fastest field API request (ms)').toBeGreaterThanOrEqual(SLOW_3G.latency - 100);
+    // (An unthrottled local request takes a few ms; the margin is for the timestamps,
+    // taken in the test process, on a busy machine.)
+    expect(Math.min(...finished.map((c) => c.endedAt - c.startedAt)), 'fastest field API request (ms)').toBeGreaterThanOrEqual(SLOW_3G.latency * 0.9);
 
     // §10.7 rule 5: every report went before the first photo, each exactly once.
     const firstPhoto = calls.findIndex((c) => c.kind === 'photo');
