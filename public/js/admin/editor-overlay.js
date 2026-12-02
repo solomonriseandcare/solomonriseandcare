@@ -212,13 +212,17 @@ export function attachOverlay(frame, { cssHref, onSelect, onBlockedLink, onEscap
   // (a banner picture and the project name over it are both "From projects").
   function placeBadges() {
     const placed = [];
+    // Never under the site's own top bar (Home's map tour starts behind it, so a badge
+    // at the block's corner would cover "Menu").
+    const barBottom = Math.max(0, doc.querySelector('[data-site-top]')?.getBoundingClientRect().bottom ?? 0);
     badges.forEach(({ el }, i) => {
       const b = badgeEls[i];
       const r = el.getBoundingClientRect();
-      let show = r.width >= 160 && r.height >= 80 && visible(el);
+      const blockTop = Math.max(r.top, barBottom);
+      let show = r.width >= 160 && r.bottom - blockTop >= 80 && visible(el);
       if (show) {
         b.hidden = false;
-        const top = r.top + win.scrollY + 6;
+        const top = blockTop + win.scrollY + 6;
         const left = r.right + win.scrollX - b.offsetWidth - 6;
         const box = { top, left, bottom: top + b.offsetHeight, right: left + b.offsetWidth };
         show = !placed.some((o) => box.left < o.right + 8 && box.right > o.left - 8 && box.top < o.bottom + 40 && box.bottom > o.top - 40);
