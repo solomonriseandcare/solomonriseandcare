@@ -46,8 +46,16 @@ export const SHAPES = Object.freeze({
   ],
   circle: [{ label: 'On the page', ratio: 1, round: true }],
   portrait: [{ label: 'On the page', ratio: 4 / 5 }],
-  // A project's picture: its cards, the map tour's card, and its own page's banner.
+  // A project's cover: its cards and its own page's banner. The map tour's card never
+  // shows the cover (services/pins.js: the pin's own photo, else the newest approved one).
   cover: [
+    { label: 'Project card', ratio: 5 / 3 },
+    { label: 'Banner on a computer', ratio: 16 / 3 },
+    { label: 'Banner on a phone', ratio: 3 / 2 },
+  ],
+  // A project's newest approved photo, while it has no cover: its cards, the map tour's
+  // card, and its own page's banner.
+  projectPhoto: [
     { label: 'Project card', ratio: 5 / 3 },
     { label: 'Map card on a phone', ratio: 23 / 10 },
     { label: 'Banner on a computer', ratio: 16 / 3 },

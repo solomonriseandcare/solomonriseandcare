@@ -4,8 +4,9 @@
   stop on the tour, published at once: no approval queue), the map card's one
   sentence, and the cover picture, chosen from this project's approved photos or
   uploaded (media picker), with the picture's framing (PR #8, framing.js, the same
-  control as the Website editor's): what stays in view where the project's cards, the
-  map tour and its banner crop it. With JavaScript the framing follows the picture
+  control as the Website editor's): what stays in view where the project's cards and
+  its banner crop it (the map tour's card shows the newest approved photo, not the
+  cover: services/pins.js). With JavaScript the framing follows the picture
   chosen, a new one included, and is saved with it (coverFramingFor names the picture
   it belongs to). Without JavaScript the cover is chosen from the list and the
   framing, two numbers, is the selected picture's.
@@ -68,7 +69,7 @@
     <legend class="fieldset__legend">What stays in view</legend>
     <input type="hidden" name="coverFramingSent" value="1">
     <input type="hidden" name="coverFramingFor" value="<%= selected ? selected.id : '' %>" data-cover-framing-for>
-    <p class="field__help" id="proj-framing-help">Where the website crops the cover (project cards, the map tour and this project’s banner), this part stays in view. It is the picture’s own framing, used wherever it appears. Leave both empty for the usual framing.</p>
+    <p class="field__help" id="proj-framing-help">Where the website crops the cover (project cards and this project’s banner), this part stays in view. It is the picture’s own framing, used wherever it appears. Leave both empty for the usual framing.</p>
     <div class="media-framing__fields">
       <div class="field">
         <label class="field__label" for="proj-focal-x">Across, % from the left</label>

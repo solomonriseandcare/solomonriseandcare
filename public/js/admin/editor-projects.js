@@ -8,8 +8,9 @@
 //   - any change shows "Unsaved changes" by the Save button, and leaving warns;
 //   - Framing (Julian 2026-12-02) opens the picture a project's cards show in the
 //     shared framing control (framing.js, as in the Website editor and the project
-//     page), with previews of its card, map card and banner; Done fills the row's
-//     hidden fields and the thumbnail follows.
+//     page), with previews of its card and banner (and its map card, for the newest
+//     photo of a project with no cover); Done fills the row's hidden fields and the
+//     thumbnail follows.
 // Nothing is saved until Save: the order goes with the form's hidden order fields.
 
 import { SHAPES, framingControl } from './framing.js';
@@ -133,7 +134,7 @@ function openFraming(link, dialog) {
     src: link.dataset.src,
     x: chosen.x,
     y: chosen.y,
-    shapes: SHAPES.cover,
+    shapes: link.dataset.isCover ? SHAPES.cover : SHAPES.projectPhoto,
     legend: 'What stays in view',
     usualWords: 'The usual framing: the centre of the picture.',
     onChange: (fx, fy) => {

@@ -141,7 +141,7 @@ In **Website**:
 - **Show on the website**: off means archived: hidden from the website, kept here.
 - **Featured on the home page map**: the project becomes a numbered stop on the home page's map tour, with its own card. It appears once the project has a location and at least one approved entry.
 - **Card text on the map**: one short sentence for that card.
-- **Cover picture**: choose one of this project's approved photos, or upload one. **What stays in view** lets you choose the part of the picture that must stay in view where the project's cards, the map tour and its banner crop it, as in the Website editor: click or drag on the picture, or use the arrow keys. It follows the picture you choose, so a new cover can be framed before you save. The framing belongs to the picture, so it is the same wherever the picture appears.
+- **Cover picture**: choose one of this project's approved photos, or upload one. **What stays in view** lets you choose the part of the picture that must stay in view where the project's cards and its banner crop it (the map tour's card shows the newest approved photo instead), as in the Website editor: click or drag on the picture, or use the arrow keys. It follows the picture you choose, so a new cover can be framed before you save. The framing belongs to the picture, so it is the same wherever the picture appears.
 
 The order of the map tour is in **Website → Projects on the website**.
 
@@ -218,7 +218,7 @@ In the panel, choose **Upload a picture**, or **choose one already uploaded** (a
 
 ### Projects on the website
 
-**Website → Projects on the website** lists every project with its **Show on website** and **On the map** switches and its map card text: the same switches as each project's Website section. **Framing** under a project's picture (its cover, or its newest approved photo) opens it with previews of its card, map card and banner: choose what stays in view and **Done**. The order of the home page's map tour is beside it: drag the stops, or use **Move up** and **Move down**. Choose **Save**: these changes go on the website at once.
+**Website → Projects on the website** lists every project with its **Show on website** and **On the map** switches and its map card text: the same switches as each project's Website section. **Framing** under a project's picture (its cover, or its newest approved photo) opens it with previews of its card and banner (and its map card, when it is the newest approved photo): choose what stays in view and **Done**. The order of the home page's map tour is beside it: drag the stops, or use **Move up** and **Move down**. Choose **Save**: these changes go on the website at once.
 
 ### Partners, documents and Give online
 

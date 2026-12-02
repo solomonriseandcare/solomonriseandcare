@@ -227,6 +227,8 @@ test('project pictures: Framing in Projects on the website, and a new cover fram
     await expect(framing).toHaveAttribute('data-cover-framing', coverId);
     const coverPad = framing.locator('.editor-framing__pad');
     await expect(coverPad.locator('img')).toHaveAttribute('src', new RegExp(`/media/${coverId}\\?size=thumb`));
+    // A cover's shapes: its cards and its banner (the map tour's card never shows it).
+    await expect(framing.locator('.editor-framing__crop figcaption')).toHaveText(['Project card', 'Banner on a computer', 'Banner on a phone']);
     await coverPad.focus();
     await coverPad.press('Home');
     await coverPad.press('Shift+ArrowRight');

@@ -6074,8 +6074,10 @@ saving it. Now:
   previews in the **shapes that place uses**, measured on the public site at 1440 and 390
   px: page banners 16:3 on a computer and 3:2 on a phone; Home's picture a computer and a
   phone screen; About's history photo a circle; the founders 4:5; people in lists a
-  circle; a project's picture its card (5:3), the map card on a phone (23:10) and its
-  banner (16:3, 3:2). Logos (the site's, partners') are shown whole, never cropped, so
+  circle; a project's cover its card (5:3) and its banner (16:3, 3:2), and a project's
+  newest approved photo (no cover) the map card on a phone (23:10) as well: the map
+  tour's card never shows the cover (`services/pins.js`: the pin's own photo, else the
+  newest approved one). Logos (the site's, partners') are shown whole, never cropped, so
   they have no framing. Positions and shapes go through the CSSOM (the CSP allows no style
   attributes).
 - **Website editor.** The picture on the page now is drawn as the control, open, under
@@ -6100,7 +6102,8 @@ saving it. Now:
   as before). "No cover" hides it and sends nothing.
 - **Projects on the website.** Each project's picture (its cover, else its newest
   approved photo: the one its cards show) has **Framing** under it: a dialog with the
-  control and its card, map card and banner previews; **Done** fills the row's hidden
+  control and its card and banner previews (and its map card, for a newest photo);
+  **Done** fills the row's hidden
   fields and the thumbnail follows; **Save** frames the picture with the rest, live at
   once. Without JavaScript, Framing is a link to the project's Website section.
 - **The picture's own framing** is set by one service, `projects.setPictureFraming`
