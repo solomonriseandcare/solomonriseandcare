@@ -12,8 +12,13 @@
 //     one; the × posts a form without its check-in, and without the number boxes only
 //     that check-in asked for, and the post then counts for no check-in (field app
 //     2.1.1: noAutoLink);
+//   - the × on a form with nothing in it yet is kept by the form's address, so a reload
+//     (or the browser closing while the camera is open) still sends the post unlinked;
+//     a sync while a form stays open does not change the plan the post is judged by
+//     (its planAsOf is the download the form was drawn from);
 //   - a draft the 1.0 app left for a Photos check-in becomes a Photos draft, opens from
-//     that check-in's To do row and is sent linked to it, never to another one.
+//     that check-in's To do row and is sent linked to it, never to another one; one that
+//     ticked an Entry and a Photos check-in is sent linked only to the one it meets.
 //
 // The check-ins are written into the database (helpers/field-checkins.js, stored as the
 // project page stores each type) on a demo project, for an account of this spec's own
@@ -112,7 +117,7 @@ test('two check-ins of different types: two To do rows, "Due now", and the Photo
     await form.getByTestId('form-unlink').click();
     await expect(form.getByTestId('form-checkin')).toHaveCount(0);
     await expect(ownBox).toHaveCount(0);
-    await expect(page).toHaveURL(new RegExp(`#p/${projectId}/entry$`));
+    await expect(page).toHaveURL(new RegExp(`#p/${projectId}/entry/unlinked$`));
     await expect(page.getByTestId('toast')).toHaveText('Not for Monthly update (test) now. Its numbers are off the form.');
     await expect(page.getByTestId('title')).toBeFocused();
     const [draft] = (await readStore(page, 'drafts')).filter((d) => String(d.projectId) === String(projectId) && d.form === 'entry');
@@ -192,20 +197,25 @@ test('a draft the 1.0 app left for a Photos check-in becomes its Photos draft an
   // became an Entry draft, was sent without a link and took that Entry check-in instead.
   const before = await addCheckin(projectId, { name: 'Before photos (old app test)', form: 'photos', schedule: 'once', dueDates: [late] });
   const monthly = await addCheckin(projectId, { name: 'Monthly (old app test)', form: 'entry', schedule: 'once', dueDates: [older] });
-  ruleIds.push(before.ruleId, monthly.ruleId);
+  // And "Roof photos", a Photos check-in asking for 2, which a second old draft ticked
+  // with Monthly, a note typed and no photo taken yet.
+  const roof = await addCheckin(projectId, { name: 'Roof photos (old app test)', form: 'photos', schedule: 'once', dueDates: [late], photosRequired: 2 });
+  ruleIds.push(before.ruleId, monthly.ruleId, roof.ruleId);
   const beforeId = before.checkinIds[0];
+  const monthlyId = monthly.checkinIds[0];
+  const roofId = roof.checkinIds[0];
 
   await signIn(page, 'ckolddraft', { next: '/field/' });
   await openFieldApp(page, { projects: 1 });
 
-  await test.step('the 1.0 app left a draft: "Before photos" ticked and a photo, nothing else', async () => {
+  await test.step('the 1.0 app left two drafts: "Before photos" ticked and a photo; "Roof photos" and Monthly ticked and a note', async () => {
     // A photo prepared by the app itself (resized, no EXIF, its SHA-256), then moved into
     // a draft shaped as the 1.0 app (5bd0a58) saved it, and the one-time migration undone.
     await openForm(page, projectId, 'photos');
     await addPhoto(page, cameraPhoto(601));
     await page.getByTestId('back').click();
     await page.evaluate(
-      ({ projectId: pid, checkinId }) =>
+      ({ projectId: pid, checkinId, roofId: roofCheckin, monthlyId: monthlyCheckin }) =>
         new Promise((resolve, reject) => {
           const open = indexedDB.open('srca-field');
           open.onerror = () => reject(open.error);
@@ -238,12 +248,27 @@ test('a draft the 1.0 app left for a Photos check-in becomes its Photos draft an
                   storyConsentIds: null,
                   revision: null,
                 });
+                drafts.put({
+                  key: `${uid}:${pid}:checkin:${monthlyCheckin}`,
+                  userId: uid,
+                  projectId: Number(pid),
+                  entryType: 'visit',
+                  typeChosen: false,
+                  note: 'Visited, roof photos next time (test).',
+                  metrics: {},
+                  checkinIds: [roofCheckin, monthlyCheckin],
+                  visitDate: null,
+                  photos: [],
+                  consents: {},
+                  storyConsentIds: null,
+                  revision: null,
+                });
                 t.objectStore('meta').delete('draftsV2');
               };
             };
           };
         }),
-      { projectId, checkinId: beforeId },
+      { projectId, checkinId: beforeId, roofId, monthlyId },
     );
   });
 
@@ -251,7 +276,10 @@ test('a draft the 1.0 app left for a Photos check-in becomes its Photos draft an
     await page.reload();
     await expect(page.locator('html')).toHaveAttribute('data-field-ready', '1', { timeout: 30_000 });
     const drafts = (await readStore(page, 'drafts')).filter((d) => String(d.projectId) === String(projectId));
-    expect(drafts.map((d) => [d.form, d.checkinIds, d.oldTicks])).toEqual([['photos', [beforeId], true]]);
+    expect(drafts.map((d) => [d.form, d.checkinIds, d.oldTicks])).toEqual([
+      ['entry', [roofId, monthlyId], true],
+      ['photos', [beforeId], true],
+    ]);
     await openMenuItem(page, 'todo');
     await page.locator(`#screen-todo [data-testid="todo-row"][data-checkin-id="${beforeId}"]`).click();
     await expect(page.getByTestId('screen-photos')).toBeVisible();
@@ -268,7 +296,107 @@ test('a draft the 1.0 app left for a Photos check-in becomes its Photos draft an
     expect(await query('select checkin_id from field_report_checkins where report_id = $1', [sent.id])).toEqual([{ checkin_id: beforeId }]);
     await openMenuItem(page, 'todo');
     await expect(page.locator(`#screen-todo [data-testid="todo-row"][data-checkin-id="${beforeId}"]`)).toHaveCount(0);
-    await expect(page.locator(`#screen-todo [data-testid="todo-row"][data-checkin-id="${monthly.checkinIds[0]}"]`)).toBeVisible();
+    await expect(page.locator(`#screen-todo [data-testid="todo-row"][data-checkin-id="${monthlyId}"]`)).toBeVisible();
+  });
+
+  await test.step('the other draft names Monthly; sent without photos, it counts for Monthly only and "Roof photos" stays on To do', async () => {
+    await openForm(page, projectId, 'entry');
+    const form = currentScreen(page);
+    await expect(form.getByTestId('form-checkin')).toHaveAttribute('data-checkin-id', String(monthlyId));
+    await expect(form.getByTestId('notes')).toHaveValue('Visited, roof photos next time (test).');
+    await fillRequired(page, 3);
+    const sent = await postAndSend(page, projectId);
+    expect(sent.payload.checkinIds).toEqual([monthlyId]);
+    expect(sent.payload.noAutoLink).toBe(true);
+    expect(await query('select checkin_id from field_report_checkins where report_id = $1', [sent.id])).toEqual([{ checkin_id: monthlyId }]);
+    await openMenuItem(page, 'todo');
+    await expect(page.locator(`#screen-todo [data-testid="todo-row"][data-checkin-id="${monthlyId}"]`)).toHaveCount(0);
+    await expect(page.locator(`#screen-todo [data-testid="todo-row"][data-checkin-id="${roofId}"]`)).toBeVisible();
+  });
+
+  expect(pageErrors).toEqual([]);
+});
+
+test('the × on a form with nothing in it yet survives a reload, and a sync while the form is open keeps its plan', async ({ page }) => {
+  test.setTimeout(3 * 60_000);
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !/Failed to load resource: net::ERR_/.test(m.text())) pageErrors.push(m.text());
+  });
+
+  const worker = addAccount('ckunlink', { roles: ['field'], displayName: 'Test Unlink' });
+  const projectId = testUser('field').projectIds[1] ?? testUser('field').projectIds[0];
+  await query('insert into project_assignments (project_id, user_id) values ($1, $2) on conflict do nothing', [projectId, worker.id]);
+  const [{ today, soon }] = await query("select srca_today()::text as today, (srca_today() + 2)::text as soon");
+  const quarterly = await addCheckin(projectId, { name: 'Quarterly photos (unlink test)', form: 'photos', schedule: 'once', dueDates: [today] });
+  ruleIds.push(quarterly.ruleId);
+  const quarterlyId = quarterly.checkinIds[0];
+  const lastSyncAt = () =>
+    page.evaluate(
+      () =>
+        new Promise((resolve, reject) => {
+          const open = indexedDB.open('srca-field');
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const db = open.result;
+            const req = db.transaction('meta', 'readonly').objectStore('meta').get('lastSyncAt');
+            req.onerror = () => reject(req.error);
+            req.onsuccess = () => {
+              db.close();
+              resolve(req.result ?? null);
+            };
+          };
+        }),
+    );
+
+  await signIn(page, 'ckunlink', { next: '/field/' });
+  await openFieldApp(page, { projects: 1 });
+
+  await test.step('the × before anything is in the form: no draft is kept, the address remembers it', async () => {
+    await openMenuItem(page, 'todo');
+    await page.locator(`#screen-todo [data-testid="todo-row"][data-checkin-id="${quarterlyId}"]`).click();
+    await expect(page.getByTestId('screen-photos')).toBeVisible();
+    const form = currentScreen(page);
+    await expect(form.getByTestId('form-checkin')).toHaveAttribute('data-checkin-id', String(quarterlyId));
+    await form.getByTestId('form-unlink').click();
+    await expect(form.getByTestId('form-checkin')).toHaveCount(0);
+    await expect(page.getByTestId('toast')).toHaveText('Not for Quarterly photos (unlink test) now.');
+    await expect(page).toHaveURL(new RegExp(`#p/${projectId}/photos/unlinked$`));
+    expect((await readStore(page, 'drafts')).filter((d) => String(d.projectId) === String(projectId)), 'nothing to keep yet').toEqual([]);
+  });
+
+  let shown;
+  await test.step('a reload (as when the browser closes for the camera) opens the same form, still not for the check-in', async () => {
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-field-ready', '1', { timeout: 30_000 });
+    await expect(page.getByTestId('screen-photos')).toBeVisible();
+    await expect(currentScreen(page).getByTestId('form-checkin')).toHaveCount(0);
+    await waitForSyncIdle(page);
+    shown = await lastSyncAt();
+    expect(shown).toBeTruthy();
+  });
+
+  await test.step('a sync while the form is open brings a newer plan; the form stays as it was drawn', async () => {
+    // Something new in the plan, so the download is a new one (not "nothing changed").
+    const extra = await addCheckin(projectId, { name: 'Monthly update (unlink test)', form: 'entry', schedule: 'once', dueDates: [soon] });
+    ruleIds.push(extra.ruleId);
+    await page.getByTestId('sync-now').click();
+    await waitForSyncIdle(page);
+    await expect.poll(lastSyncAt, { message: 'the phone downloaded the newer plan' }).not.toBe(shown);
+    await expect(page.getByTestId('screen-photos')).toBeVisible();
+  });
+
+  await test.step('sent, the post counts for no check-in and is judged by the plan its form showed', async () => {
+    await addPhoto(page, cameraPhoto(701));
+    const sent = await postAndSend(page, projectId);
+    expect(sent.payload.form).toBe('photos');
+    expect(sent.payload.checkinIds).toEqual([]);
+    expect(sent.payload.noAutoLink).toBe(true);
+    expect(sent.payload.planAsOf).toBe(shown);
+    expect(await query('select checkin_id from field_report_checkins where report_id = $1', [sent.id])).toEqual([]);
+    await openMenuItem(page, 'todo');
+    await expect(page.locator(`#screen-todo [data-testid="todo-row"][data-checkin-id="${quarterlyId}"]`)).toBeVisible();
   });
 
   expect(pageErrors).toEqual([]);

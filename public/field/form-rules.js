@@ -198,6 +198,23 @@ export function draftHasContent(d) {
 }
 
 /**
+ * A post's `planAsOf`: the plan its form showed, which the server judges it by (a
+ * check-in or indicator that changed after it is forgiven, services/sync.js). That is
+ * the download the form was drawn from (`drawnAt`, the phone's lastSyncAt then), not
+ * the latest one: a sync while the form stays open (on any app switch, such as back
+ * from the camera) changes neither the form nor what it holds, as forms are never
+ * redrawn from a sync (app.js drawScreen). The earlier of the two, or the one there is.
+ * @param {string|null|undefined} drawnAt
+ * @param {string|null|undefined} lastSyncAt
+ * @returns {string|null}
+ */
+export function planShown(drawnAt, lastSyncAt) {
+  const times = [drawnAt, lastSyncAt].filter((x) => typeof x === 'string' && Number.isFinite(Date.parse(x)));
+  if (!times.length) return null;
+  return times.reduce((a, b) => (Date.parse(b) < Date.parse(a) ? b : a));
+}
+
+/**
  * The Entry form once its check-in is taken off with the × (field app 2.1.1): the number
  * boxes it showed only for that check-in (`forCheckin`: ones the check-in asks for that
  * are not the project's indicators, screens-forms.js renderForm) go, with what was typed
@@ -240,8 +257,9 @@ export function savedCheckinForm(c) {
  * what the old app showed). A draft that holds only photos and whose ticks are all
  * Photos check-ins becomes a Photos draft, so their To do row opens it. Any draft that
  * ticked check-ins keeps them all (`oldTicks`, todo.js postLinks): it is sent linked to
- * those, as the old app would have sent it, and never to a check-in the worker did not
- * tick, even when the ticked ones are gone from the phone or the server.
+ * those it meets (as a linked form asks: its type and its photos), and never to a
+ * check-in the worker did not tick, even when the ticked ones are gone from the phone
+ * or the server.
  * @param {object} old the version-1 draft
  * @param {string} today
  * @param {object[]} [checkins] its project's saved check-ins
