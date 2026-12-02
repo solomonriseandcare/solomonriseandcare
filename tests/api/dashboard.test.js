@@ -105,8 +105,10 @@ describe('hosting cost', () => {
     assert.match(cardHtml(res.text, 'cost'), /<p class="stat stat--words">Not connected yet<\/p>/);
   });
 
-  test('this month’s figures: the total so far and a month-end estimate', async () => {
+  test('this month’s figures: the total so far and Spending & traffic’s own month-end estimate', async () => {
     const { monthStart } = await dashboard.dashboardCost();
+    // Connected means a copy from AWS succeeded (Spending & traffic's rule, services/costs.js).
+    await db('aws_cost_fetches').insert({ kind: 'scheduled', outcome: 'ok' });
     await db('aws_cost_cache').insert([
       { month: monthStart, service: 'Amazon Elastic Compute Cloud - Compute', amount: '30.10', fetched_at: db.fn.now() },
       { month: monthStart, service: 'Amazon Relational Database Service', amount: '18.10', fetched_at: db.fn.now() },
@@ -115,6 +117,11 @@ describe('hosting cost', () => {
     assert.equal(cost.connected, true);
     assert.equal(cost.monthToDate, 48.2);
     assert.ok(cost.estimate >= 48.2);
+    // The very figures Spending & traffic shows.
+    const { costSummary } = await import('../../src/services/costs.js');
+    const s = await costSummary();
+    assert.equal(cost.monthToDate, s.monthToDate);
+    assert.equal(cost.estimate, s.estimate ?? s.monthToDate);
     const res = await page('viewer').expect(200);
     const card = cardHtml(res.text, 'cost');
     assert.match(card, /<p class="stat">\$48\.20<\/p>/);

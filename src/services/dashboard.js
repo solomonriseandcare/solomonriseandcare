@@ -18,9 +18,6 @@ import { responseOverdueCutoff } from './holidays.js';
 import { actionLabel } from './activity-labels.js';
 import { staffTimeZone } from './activity.js';
 
-/** Monthly budget alert (brief §2.10), in US dollars. */
-export const COST_BUDGET_USD = 70;
-
 const SHOW = (alias) => `(srca_show_example_data() or not ${alias}.is_example)`;
 
 /**
@@ -180,35 +177,13 @@ export async function dashboardApplications(user, { limit = 4 } = {}) {
 }
 
 /**
- * This month's AWS cost from the daily Cost Explorer copy. Not connected (no figures,
- * the card says so) until a fetch has succeeded or the cache holds this month.
+ * The hosting cost card: Spending & traffic's own figures and month-end estimate
+ * (services/costs.js dashboardCost → costSummary's linear estimate over the days AWS
+ * has reported, UTC billing month), so the two screens always say the same thing.
+ * Shape: { connected, monthToDate, estimate, budget, currency, monthStart, asOf }.
  */
 export async function dashboardCost({ now = new Date() } = {}) {
-  const tz = await staffTimeZone();
-  const today = dayIn(tz, now);
-  const monthStart = `${today.slice(0, 7)}-01`;
-  const out = { connected: false, monthToDate: null, estimate: null, budget: COST_BUDGET_USD, currency: 'USD', monthStart, asOf: null };
-  if (!(await tableExists('aws_cost_cache'))) return out;
-  const [row] = (
-    await db.raw('select count(*)::int as n, coalesce(sum(amount), 0)::float8 as total, max(fetched_at) as as_of from aws_cost_cache where month = ?', [monthStart])
-  ).rows;
-  let ok = row.n > 0;
-  if (!ok && (await tableExists('aws_cost_fetches'))) {
-    const [f] = (await db.raw("select count(*)::int as n from aws_cost_fetches where outcome = 'ok'")).rows;
-    ok = f.n > 0;
-  }
-  if (!ok) return out;
-  const day = Number(today.slice(8, 10));
-  const [y, m] = today.slice(0, 7).split('-').map(Number);
-  const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  const monthToDate = Math.round(row.total * 100) / 100;
-  return {
-    ...out,
-    connected: true,
-    monthToDate,
-    estimate: Math.round((monthToDate / Math.max(day, 1)) * daysInMonth * 100) / 100,
-    asOf: row.as_of ?? null,
-  };
+  return (await import('./costs.js')).dashboardCost({ now });
 }
 
 /** Public page views per day, the last `days` days (staff zone), and the days before. */
