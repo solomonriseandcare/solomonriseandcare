@@ -63,11 +63,12 @@ non-superuser stand-in with the same rights (`infra/DB_INIT.md`, "How this was t
 
 | Object | Privileges | Reason |
 |---|---|---|
-| Every table except `audit_log` (64 tables) | `SELECT, INSERT, UPDATE, DELETE` | The application reads and writes its own data. No `TRUNCATE`, `REFERENCES` or `TRIGGER` on any table. |
+| Every table in `db/schema.sql` except `audit_log` (64 tables) | `SELECT, INSERT, UPDATE, DELETE` | The application reads and writes its own data. No `TRUNCATE`, `REFERENCES` or `TRIGGER` on any table. |
 | `audit_log` | `SELECT, INSERT` only | §15: append-only at the database level. A bug or an injected query running as the app cannot change or delete history. `UPDATE`, `DELETE` and `TRUNCATE` are refused (tested). |
 | Every view (11, the `v_*` views of §5.3) | `SELECT` only | Views are computed outputs; writes go to the tables. `v_media_public_usable` is a simple view that PostgreSQL would let anyone with the privilege write through, so the revoke matters there. The revoke runs over every view found in the catalog, so a new view cannot be missed. |
 | Every sequence (42, one per identity column) | `USAGE, SELECT` | Not needed for inserts: an identity column takes its next value without any privilege on the sequence (checked on PostgreSQL 17). `USAGE` lets the app call `nextval()`, which can only skip ids. No `UPDATE`, so `setval()` is refused. |
 | `srca_today()`, `srca_show_example_data()`, `checkin_due_dates(date, integer, text, integer, date)` | `EXECUTE` | The views call them. Functions are executable by `PUBLIC` by default; the explicit grant records who relies on them. The three trigger functions (`set_updated_at`, `application_reviews_conflict_guard`, `review_scores_guard`) keep the default `EXECUTE` for `PUBLIC`; PostgreSQL refuses to call a trigger function outside a trigger. |
+| `schema_migrations` (only on a database changed with `db-init --migrate`, such as production) | Nothing | Created and owned by `srca_owner` through `scripts/db-init.mjs`, which revokes the default privileges' grant; the app never reads it (`infra/DB_INIT.md`, "Applying a migration"). |
 | Anything else | Nothing | `srca_app` owns no object and has `CREATE` nowhere: it cannot create, alter or drop a table, view, function, index, schema or temporary table (each refused in the test). |
 
 **Fixed in phase 9.** The view revoke used to list the views by name, and the list
@@ -101,6 +102,10 @@ Notes:
   it. None does; the test checks that no view reads any of the six tables above, and
   that no column whose name looks like a credential (`password`, `secret`,
   `token_hash`, `code_hash`, `…_enc`) is readable anywhere.
+- `schema_migrations`, on a database changed with `db-init --migrate` (such as
+  production), is one of the tables it reads: the default privileges below give it
+  `SELECT`, and `scripts/db-init.mjs` revokes only `srca_app`'s grant. It lists which
+  migrations were applied, when and by whom.
 - What it can still read, by design: CRM contacts and messages, consent records (names
   of community members and children), exact GPS on field entries, and the activity
   history. Grant it only to people who may see the same data as an admin in the admin

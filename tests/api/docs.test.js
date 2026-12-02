@@ -296,7 +296,7 @@ describe('docs/RUNBOOK.md (§20, §18)', () => {
     const launch = flat(section(text, 'Launch checklist'));
     for (const word of ['Point the apex at the environment', 'step (h)', 'PUBLIC_BASE_URL', 'Delete the preview record',
       'Show example data on the website', 'require_mfa_for_field', 'privacy policy', 'accessibility statement',
-      'headcount', 'metric definitions', 'srca-prod-dbinit-endpoints', 'srca-prod-dbinit-366622680836',
+      'headcount', "SRCA's public numbers", 'srca-prod-dbinit-endpoints', 'srca-prod-dbinit-366622680836',
       'Rebuild the Android app for the real domain', 'Deploy the release build', 'smoke and performance checks']) {
       assert.ok(launch.includes(word), `launch checklist lacks "${word}"`);
     }

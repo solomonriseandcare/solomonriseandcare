@@ -744,10 +744,10 @@ async function tagsByProject(projectIds) {
 }
 
 /**
- * Our impact: the "Results so far" table (every public result, in the order staff set
- * in Projects → Numbers), every published project with its tags (the filter chips are
- * plain links, ?tag=…, so they work without JavaScript, and public/js/site/impact.js
- * then filters in place), and the newest stories.
+ * Our impact: the three headline figures (KEY_FIGURES, one per area of work; the
+ * "Results so far" table was removed, 2026-12-01), every published project with its
+ * tags (the filter chips are plain links, ?tag=…, so they work without JavaScript, and
+ * public/js/site/impact.js then filters in place), and the newest stories.
  * @param {import('express').Request} req
  */
 /**

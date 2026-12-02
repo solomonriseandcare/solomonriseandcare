@@ -742,7 +742,7 @@ T.push({
     choice('period', 'Over what time', [['month', 'Each month'], ['quarter', 'Each quarter'], ['year', 'Each year'], ['all_time', 'All time']], { required: true }),
     ref('pillar_id', 'Pillar', 'pillars'),
     bool('is_public', 'Shown on the website', { help: 'Only approved numbers appear.' }),
-    int('public_order', 'Position on Our impact', 0, 999, { help: 'Lower numbers come first in the “Results so far” table.' }),
+    int('public_order', 'Position on Our impact', 0, 999, { help: 'Lower numbers come first wherever public figures are listed.' }),
     ref('approved_by', 'Approved by', 'users', { readOnly: true }),
     when('approved_at', 'Approved', { readOnly: true }),
     example(),

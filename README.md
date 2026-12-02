@@ -350,9 +350,9 @@ SHA-256 → 200, different SHA-256 → 409, EXIF → 422, people with no consent
 withdraw, corrections, conflicts; nobody approves their own entry, §21.1 #4),
 `approvals.test.js`, `metrics.test.js`, `public-results.test.js` (only approved,
 non-withdrawn data, example data only when allowed, "As of" the latest included visit
-date, §21.1 #6), `public-pages-data.test.js` (an approved entry updates the Project
-board, Our impact and the business figures with their dates; pillar shares; example
-badges; every word CMS text), `consent-withdrawal.test.js` (the one-transaction
+date, §21.1 #6), `public-pages-data.test.js` (an approved entry updates the project
+cards and pages, Our impact and the business figures with their dates; pillar shares;
+example badges; every word CMS text), `consent-withdrawal.test.js` (the one-transaction
 cascade, §21.1 #8), `media-serving.test.js`, `stories.test.js` and `businesses.test.js`.
 Phase 4 added `content-coverage.test.js` (§8.1, §21.1 #13: every public route, in every
 state that changes its words, has no visible text, image or attribute outside a CMS
@@ -591,10 +591,11 @@ checklist"):
   none of the board screen's extra rules. Use the University board screens for normal work.
 - **Personal values in older activity entries.** Since phase 9, entries about CRM
   records, contacts, inquiries and notes keep no personal values, and deleting an email
-  log row or a university application keeps only its ids (DECISIONS §54). Entries
-  written before that change keep what they hold, because the log is append-only, and
-  edits to other tables that hold names (for example a consent record's names on the
-  Data screen) still keep their before and after values (`docs/THREAT_MODEL.md`).
+  log row or a university application keeps only its ids, status and (for an
+  application) its kind (DECISIONS §54). Entries written before that change keep what
+  they hold, because the log is append-only, and edits to other tables that hold names
+  (for example a consent record's names on the Data screen) still keep their before and
+  after values (`docs/THREAT_MODEL.md`).
 - **An expired form keeps the visitor's words only in their browser.** When a form's
   security token has expired (a session over 24 hours old), the visitor sees an editable
   "This form has expired" page that tells them to use Back to copy their message; most

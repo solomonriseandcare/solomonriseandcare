@@ -1295,8 +1295,8 @@ voice) as new versions of the website's blocks, and loads SRCA's photos into Pho
 files as approved website images. It adds no one to Board and leadership: the founders
 have their own section on About, whose cards and photos come with the site
 (`public/img/about`), not from this script. Everything goes through the app's own
-services, so each change appears in "See earlier versions" and in Activity as
-`command line (client content)`. What it changes and what it leaves out is in
+services, so each change appears in "See earlier versions" and in Activity history
+as "Command line (client content)". What it changes and what it leaves out is in
 `docs/ADMIN_GUIDE.md` ("SRCA's text and photos from its content pack") and
 `docs/DECISIONS.md` §46 and §48.
 

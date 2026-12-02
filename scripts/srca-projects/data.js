@@ -52,7 +52,7 @@ export const METRICS = Object.freeze([
     key: 'people_served',
     existing: true,
     approve: true,
-    order: 1, // position on Our impact's results table
+    order: 1, // "Position on Our impact": order in lists of public figures
     label: 'People served',
     definitionText:
       'People SRCA’s programs directly serve: children and youth whose school fees SRCA pays, people living in homes with an SRCA wash station, and widows and single mothers receiving SRCA food support. Figures come from SRCA’s own program records.',
@@ -63,7 +63,7 @@ export const METRICS = Object.freeze([
     key: 'employees',
     existing: true,
     approve: true,
-    order: 3, // position on Our impact's results table
+    order: 3, // "Position on Our impact": order in lists of public figures
     label: 'Local employees',
     definitionText: 'People SRCA employs in the Solomon Islands, including the local crews who build wash stations and repair homes.',
     dedupeRuleText: 'Each person is counted once, whatever work they do.',
@@ -71,7 +71,7 @@ export const METRICS = Object.freeze([
   {
     label: 'Wash stations built',
     approve: true,
-    order: 2, // position on Our impact's results table
+    order: 2, // "Position on Our impact": order in lists of public figures
     settings: { unit: 'stations', valueType: 'integer', aggregation: 'sum', period: 'all_time', pillarKey: 'basic_needs' },
     definitionText: 'Water, sanitation and hygiene stations SRCA has finished at a family’s home: a water tank, toilet, shower, and sink.',
     dedupeRuleText: 'Each station is counted once, when it is finished.',
@@ -79,7 +79,7 @@ export const METRICS = Object.freeze([
   {
     label: 'Microloans provided',
     approve: true,
-    order: 4, // position on Our impact's results table
+    order: 4, // "Position on Our impact": order in lists of public figures
     settings: { unit: 'loans', valueType: 'integer', aggregation: 'sum', period: 'all_time', pillarKey: 'jobs' },
     definitionText: 'Small loans SRCA gave people to start a small business.',
     dedupeRuleText: 'Each loan is counted once.',

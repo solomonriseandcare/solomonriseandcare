@@ -125,9 +125,9 @@ and university applications:
   (`data.delete`, `crm.contact_delete`). The same holds for a record of an email we
   sent (`email_log`: the kind of email, its status and what it was about are kept; the
   address, subject and any error text are not) and for a university application (its
-  problem, record, contact, status and project; not the team's or advisor's names or
-  the proposal). The delete form asks staff not to name the person in the reason, which
-  is kept for good.
+  problem, record, contact, status, project and kind, application or submission; not
+  the team's or advisor's names or the proposal). The delete form asks staff not to
+  name the person in the reason, which is kept for good.
 - **Adding or changing** one records which fields were set or changed, by name, and
   keeps the values only of fields that say nothing about the person: status, kind
   (person or organization), relationship type, owner, flags such as "suspected spam" or

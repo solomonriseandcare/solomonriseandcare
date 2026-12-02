@@ -3486,7 +3486,7 @@ for example before a bullet line that starts with "-".
 
 ## 58. Phase 9 merged with main's site changes (2026-12-01)
 
-Main's site changes (§43 to §49) and phase 9 (§50 to §57) were built side by side and
+Main's site changes (§45 to §49) and phase 9 (§50 to §57) were built side by side and
 merged on 2026-12-01. Main's choices decide what the site does and says; phase 9's
 checks were adapted to them:
 

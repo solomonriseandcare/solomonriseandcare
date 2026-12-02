@@ -266,13 +266,19 @@ together, at a quiet hour.
       questions; `docs/ACCESSIBILITY.md`). Publish the approved wording on `/privacy`
       and `/accessibility` in Website → Edit pages, and clear each page's "Draft for
       SRCA review" notice.
-- [ ] **Confirm the headcount.** About says "About 115 people work with SRCA" (an
-      editable default from the build specification). SRCA confirms or corrects it
-      (`docs/ADMIN_GUIDE.md`, "Team size").
-- [ ] **Get SRCA's metric definitions.** SRCA's own numbers are drafts marked "Needs SRCA
-      definition" in Numbers we count. SRCA writes "What this number means" for each
-      one it wants public, and an admin approves it for the public site
-      (`docs/ADMIN_GUIDE.md`). Until then Our impact shows no SRCA figure.
+- [ ] **Confirm the headcount.** Once the client-content loader has run, About says
+      "About 110 people work with SRCA." (SRCA's deck, team decision, DECISIONS §46;
+      the registry default is the spec's "About 115 people work with SRCA."). SRCA
+      confirms or corrects it (`docs/ADMIN_GUIDE.md`, "Team size").
+- [ ] **Confirm SRCA's public numbers.** At the user's request,
+      `scripts/load-srca-projects.mjs` approved four numbers from SRCA's deck for the
+      site: people served, wash stations, local employees and microloans (DECISIONS
+      §47). SRCA confirms each one's "What this number means" and counting rule in
+      Numbers we count. The loader also wrote a meaning for SRCA's other numbers (hours
+      worked, monthly revenue, progress toward self-sustaining, attendance) but left
+      them off the site: each stays off until SRCA confirms its meaning and an admin
+      approves it (`docs/ADMIN_GUIDE.md`). Without the loader they are drafts marked
+      "Needs SRCA definition".
 - [ ] **Decide `require_mfa_for_field`.** Settings → Security → **Require sign-in
       codes for field accounts** is off by default (`docs/DECISIONS.md` §44). SRCA
       decides whether to keep it off; record the decision there.
@@ -301,10 +307,10 @@ together, at a quiet hour.
 
 **The switch**
 
-- [ ] **Turn example data off:** Settings → Website → **Show example data on the
-      website** off. Every example project, entry, story and number disappears from
-      the public site at once. Disable the demo seed's accounts (addresses at
-      `example.org`) in **Team**.
+- [ ] **Check example data is off:** Settings → Website → **Show example data on the
+      website**. `scripts/load-srca-projects.mjs --apply` turned it off (DECISIONS
+      §47); if it is on, turn it off. Then disable the demo seed's accounts (addresses
+      at `example.org`) in **Team**.
 - [ ] **Point the apex at the environment** (`infra/README.md` step (h)). In
       Cloudflare, detach the placeholder Worker `srca-placeholder` from
       `solomonriseandcare.org` and `www`, then add the step (h) records: `@` a

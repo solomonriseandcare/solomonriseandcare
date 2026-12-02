@@ -8,7 +8,7 @@
 //   node scripts/load-srca-projects.mjs --apply --content-dir /path/to/client-materials
 //
 // What it does, each step through the app's own services so the admin shows it like
-// any other change (version history, Activity):
+// any other change (version history, Activity history):
 //   1. Turns "Show example data" off, so every example project, pin, story, entry and
 //      figure leaves the website (they stay in the database; turning it on brings them
 //      back).

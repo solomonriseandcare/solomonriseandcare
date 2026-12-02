@@ -2,7 +2,9 @@
 // least privilege). Every claim in docs/DB_ROLES.md is checked here against a database
 // built the way production is (db/roles.sql → schema.sql → seed.sql, as srca_owner):
 // the catalog answers (has_table_privilege, has_column_privilege, …) and, for the
-// refusals that matter, a real statement run as the role that must be refused.
+// refusals that matter, a real statement run as the role that must be refused. The
+// rights on schema_migrations, which exists only on a database changed with db-init
+// --migrate (production), are checked in db-migrate.test.js.
 //
 // srca_app statements run on the app's own pool, so they prove what the deployed login
 // can do. srca_readonly is NOLOGIN, so its statements run on a superuser connection

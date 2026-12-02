@@ -8,7 +8,8 @@
 // everything the newest migration adds, so on it that migration must change nothing.
 // That catches a migration whose change never made it into schema.sql (or the other
 // way round). What the migration does to a database built from its starting commit was
-// checked against a copy of that build (infra/DB_INIT.md, "How this was tested").
+// checked against a copy of that build (infra/DB_INIT.md, "How this was tested"); phase
+// 9's grants-only migration is also applied here to the grants that build had.
 
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -113,6 +114,62 @@ describe('db-init --migrate', () => {
     assert.match(again.stderr, /Nothing was run and nothing was changed/);
     const { rows } = await client.query('select count(*)::int as n from schema_migrations');
     assert.equal(rows[0].n, 1);
+  });
+
+  // Phase 9's migration on the grants production was built with (4af5c83): db/schema.sql
+  // then gave srca_app writes on "all tables", views included, and took them back from a
+  // list of nine views that missed the two pillar views. Production has not applied the
+  // file, so the record test 1 made is removed first and the runner applies it as it
+  // will there. The check is the first query of docs/DB_ROLES.md, "Checking a live
+  // database", read from the document itself.
+  test('2026-12-01-p9-view-grants.sql takes back the writes the old named-list revoke left on two views', async (t) => {
+    if (!loopback) return t.skip('DB_ADMIN_URL is not on this machine');
+    const FILE = '2026-12-01-p9-view-grants.sql';
+    assert.ok(MIGRATIONS.includes(FILE), `${FILE} is in db/migrations/`);
+    const doc = readFileSync(path.join(ROOT_DIR, 'docs', 'DB_ROLES.md'), 'utf8');
+    const section = doc.split(/^## Checking a live database$/m)[1];
+    assert.ok(section, 'docs/DB_ROLES.md has "Checking a live database"');
+    const sqlBlock = /```sql\n([\s\S]*?)```/.exec(section)?.[1];
+    assert.ok(sqlBlock, 'that section has an sql block');
+    const viewsAppCanWrite = sqlBlock.split(';')[0];
+    assert.match(viewsAppCanWrite, /relkind = 'v'/, 'the first query is the one about views');
+    const writable = async () => (await client.query(viewsAppCanWrite)).rows.map((r) => r.relname).sort();
+
+    const fresh = await catalog();
+    assert.deepEqual(await writable(), [], 'a current build has no writable view');
+    await client.query(`
+      begin;
+      set local role srca_owner;
+      do $$
+      declare v record;
+      begin
+        for v in select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                  where n.nspname = 'public' and c.relkind = 'v' loop
+          execute format('grant insert, update, delete on %I to srca_app', v.relname);
+        end loop;
+      end;
+      $$;
+      revoke insert, update, delete on
+        v_checkins, v_project_progress, v_public_metrics, v_public_metric_entries,
+        v_public_results, v_project_results, v_business_figures, v_media_public_usable,
+        v_project_latest_photo
+      from srca_app;
+      commit;`);
+    assert.deepEqual(await writable(), ['v_pillar_metric_entries', 'v_pillar_results'], 'the 4af5c83 grants');
+    await client.query('delete from schema_migrations where name = $1', [FILE]);
+
+    const res = run('--migrate', `db/migrations/${FILE}`);
+    assert.equal(res.status, 0, res.stderr || res.stdout);
+    assert.match(res.stdout, new RegExp(`Recorded ${FILE.replace(/\./g, '\\.')} in schema_migrations`));
+    assert.deepEqual(await writable(), [], 'DB_ROLES.md: the first query returns no rows');
+    assert.deepEqual(await catalog(), fresh, 'the grants are a fresh build\'s again');
+    const { rows: reads } = await client.query(`
+      select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+       where n.nspname = 'public' and c.relkind = 'v'
+         and not (has_table_privilege('srca_app', c.oid, 'SELECT') and has_table_privilege('srca_readonly', c.oid, 'SELECT'))`);
+    assert.deepEqual(reads, [], 'both roles still read every view');
+    const { rows } = await client.query('select sha256 from schema_migrations where name = $1', [FILE]);
+    assert.deepEqual(rows, [{ sha256: createHash('sha256').update(read(FILE)).digest('hex') }]);
   });
 
   test('accepts only files in db/migrations/', () => {

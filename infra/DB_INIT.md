@@ -740,6 +740,10 @@ kind of non-superuser master:
   gave up after 5 seconds with `canceling statement due to lock timeout`, recording
   nothing. While its own transaction was held open after the revokes, `srca_app` read
   the views at once (a few milliseconds).
+- Every `npm test` repeats the main check (`tests/api/db-migrate.test.js`): it gives
+  `srca_app` the view grants a `4af5c83` build had, applies the file with `--migrate`,
+  and checks that the first query of `../docs/DB_ROLES.md`, "Checking a live
+  database", returns no rows and that the grants equal a fresh build's.
 
 Not tested locally: the real AWS endpoints, the CloudShell VPC environment itself, and
 TLS against an actual RDS certificate. All three were then used for real on 2026-12-01,

@@ -110,7 +110,7 @@ Also check these before the website goes public:
 
 ### SRCA's text and photos from its content pack
 
-SRCA sent its Company Profile, the Founders Bio and its photos on 1 December 2026. The team publishes them with a command (`npm run content:client`, see `infra/README.md` step (j2)), exactly as if you had typed them in and pressed **Publish changes**. In **Activity** these changes show as "command line (client content)".
+SRCA sent its Company Profile, the Founders Bio and its photos on 1 December 2026. The team publishes them with a command (`npm run content:client`, see `infra/README.md` step (j2)), exactly as if you had typed them in and pressed **Publish changes**. In **Activity history** these changes show as "Command line (client content)".
 
 What it fills in:
 
@@ -192,9 +192,9 @@ A check-in plan says how often field staff should send an update for a project, 
 
 **Numbers we count** (in **Projects & check-ins**) lists the numbers field staff can send, such as attendance or people served. Only admins can change them.
 
-- **Pillar** says which of SRCA's three pillars a number is about, so it appears on that pillar's page under Our work. With **Any pillar**, each pillar's page shows the number counted over that pillar's projects only, and Our impact shows the total.
+- **Pillar** says which of SRCA's three pillars a number is about, so it appears on that pillar's page under Our work. With **Any pillar**, each pillar's page shows the number counted over that pillar's projects only.
 - A number appears on the website only when **Show on the website** is on and an admin has chosen **Approve for the public site**. Before approving, write **What this number means** in SRCA's own words and publish it. **How we avoid counting twice** may stay empty, but not the setup text that starts "Needs SRCA definition". Once a number is approved, its text can only be published with those words written.
-- Approved numbers are the rows of the **Results so far** table on **Our impact** (and the figures on Home and the Our work pages). **Position on Our impact** sets their order: lower numbers come first. Changing it does not undo the approval.
+- Approved numbers appear on the **Our work** pages (each on its pillar's page; an **Any pillar** number on every one, counted over that pillar's projects). Three of them are also the headline figures on **Home** and **Our impact**: people served by education projects, wash stations built and local employees. **Position on Our impact** sets the order wherever approved numbers are listed, such as the Our work pages: lower numbers come first. Changing it does not undo the approval.
 - The figures themselves always come from approved field entries; you can change the words around a number, never the number.
 
 ## Choosing the field team
@@ -331,7 +331,7 @@ The system records the important things people do, as they happen: signing in (a
 
 1. Open **Activity history**. The newest entries are at the top, 50 to a page; **Next page (older)** goes further back.
 2. To find something, open **Filter the list** and choose any of:
-   - **Who**: a person on the team (people whose account is disabled are listed too), **System**, **Visitor (not signed in)**, **Someone trying to sign in** (failed sign-ins), or a university applicant.
+   - **Who**: a person on the team (people whose account is disabled are listed too), **System**, **Visitor (not signed in)**, **Someone trying to sign in** (failed sign-ins), a command the team ran (for example **Command line (client content)**), or a university applicant.
    - **What happened**: one kind of change, such as "Published a map pin", or everything in one part of the admin, such as **Anything in CRM**.
    - **Item**: a kind of item, such as **CRM record**, and if you know it, **Its number** (the number in the item's address, for example 12 in /admin/crm/12).
    - **Between**: a **From** and a **To** day. Both days are included.

@@ -14,8 +14,8 @@
 // year from the spec's starting text, which it reads from the page code. Each block gets
 // a NEW CMS VERSION through the app's own services (approvals-website saveBlock →
 // publishChanges, the owner's "Publish changes"), so it shows in "See earlier
-// versions", "Restore" brings the earlier text back, and Activity records it under
-// 'command line (client content)'. The board and leadership list
+// versions", "Restore" brings the earlier text back, and Activity history records it
+// under 'command line (client content)'. The board and leadership list
 // (about.board.members) gets no one: the founders have their own section on About (Our
 // founders, with their photos in public/img/about), so BOARD.items is empty and the list
 // is only read, never written. Seed files are never touched.
@@ -601,7 +601,7 @@ export async function main(argv = process.argv.slice(2), { log = console.log, on
   result.photos = photos.map(({ data, thumb, ...p }) => p);
   result.counts = { ...counts, published, photosLoaded: loaded, photosReworded: reworded };
   log(`Done: ${published} change(s) published (${blocks.filter((b) => b.action === 'published').length} block(s), ${board.filter((m) => m.action === 'published').length} list item(s)) and ${loaded} photo(s) loaded${reworded ? `, ${reworded} photo(s) reworded` : ''}.`);
-  if (published) log('Visitors see the new text within 30 seconds. Every change is in Activity and can be undone from "See earlier versions".');
+  if (published) log('Visitors see the new text within 30 seconds. Every change is in Activity history and can be undone from "See earlier versions".');
   if (needsAttention) log('Some items were left alone (listed above). Deal with them, then run this again.');
   return result;
 }

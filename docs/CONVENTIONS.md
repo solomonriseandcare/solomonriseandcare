@@ -583,9 +583,11 @@ the approval request" are links to `GET …/unpublish`, a confirmation page
 
 ### Inquiry form — `src/views/partials/public/inquiry-form.ejs` (§6.3)
 A page includes it with `<%- include('../partials/public/inquiry-form') %>`; the preset
-type is the page's `inquiryType` local, else `?type=`, else Donor ("Other" is not offered).
-The page's `formMode` local picks 'standard', 'open' (Get involved: every kind laid out,
-none chosen) or 'donate' (Donate's steps, with `donateProjects`). Everything else
+type is the page's `inquiryType` local, else `?type=`, else Individual donor (`donor`;
+"Other" is not offered). The page's `formMode` local picks 'standard', 'open' (Get
+involved: every kind but Other in a drop-down, none chosen), 'donate' (Donate's steps,
+with `donateProjects`) or 'contact' (Contact's plain message form, filed as Other; the
+server forces that type, DECISIONS §49). Everything else
 (choices, the signed render time, `?project=`, answers kept after a refused submit) is
 `res.locals.inquiryForm`, set on every public GET by `src/routes/site/inquiries.js`,
 which also handles `POST /inquiries` (CSRF → `forms` rate limit → zod → §15 spam rules →
