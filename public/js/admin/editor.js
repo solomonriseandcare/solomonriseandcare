@@ -1129,15 +1129,8 @@ class ListEditor {
     return (first && item.fields[first.name]?.current?.textValue) || 'Untitled item';
   }
 
-  // A new order applies at once (reorderItems), so moving items that are on the website
-  // is a publish: while approval is required an editor may only move new items, and
-  // the server refuses the rest. The controls follow the same rule so nobody is offered
-  // a move that would be refused.
-  // Lists are staged (DECISIONS "Website editor"): a new order or a removal waits for
-  // Publish like any change, so anyone who edits may move items.
-  get orderLocked() {
-    return false;
-  }
+  // Lists are staged (DECISIONS "Website editor"): a new order or a removal of an item
+  // on the website waits for Publish like any change, so anyone who edits may move items.
 
   /** Would this order change what visitors see? (Only published items are shown.) */
   changesWebsite(ids) {
@@ -1150,7 +1143,6 @@ class ListEditor {
     const l = this.list;
     const level = this.opts.headingLevel ?? 2;
     const full = l.maxItems && l.items.length >= l.maxItems;
-    const liveCount = l.items.filter((i) => i.status === 'published').length;
     this.itemsEl = h('ol', { class: 'list-editor__items' });
     l.items.forEach((item, i) => this.itemsEl.append(this.itemRow(item, i)));
     const ids = l.items.map((i) => i.id);
@@ -1159,9 +1151,6 @@ class ListEditor {
       h(`h${level}`, { class: 'editor-block__title', tabindex: -1, text: l.label }),
       h('p', { class: 'editor-block__where', text: `${pageLabel(l.page)} · ${plural(l.items.length, 'item')}${l.maxItems ? `, up to ${l.maxItems}` : ''}` }),
       l.items.length ? h('p', { class: 'field__help', text: this.readOnly ? '' : 'Drag an item by its handle, or use Move up and Move down. New items appear on the website once you publish.' }) : h('p', { text: 'This list is empty, so the page shows its “nothing here yet” sentence.' }),
-      !this.readOnly && this.orderLocked && liveCount > 1
-        ? h('p', { class: 'notice notice--warning', text: 'Only people who can publish change the order of items that are on the website. You can still move new items.' })
-        : null,
       l.orderPending
         ? h(
             'p',
@@ -1188,8 +1177,6 @@ class ListEditor {
 
   itemRow(item, index) {
     const l = this.list;
-    // Swapping two items that are both on the website changes the website.
-    const lockedWith = (other) => this.orderLocked && item.status === 'published' && other?.status === 'published';
     const fieldsId = uid('item-fields');
     const isOpen = this.open.has(item.id);
     const fields = h('div', { class: 'list-editor__fields', id: fieldsId, hidden: !isOpen });
@@ -1217,8 +1204,8 @@ class ListEditor {
           this.readOnly
             ? null
             : [
-                h('button', { type: 'button', class: 'button', disabled: index === 0 || lockedWith(l.items[index - 1]), 'data-item-up': item.id, onclick: () => this.move(item.id, -1) }, 'Move up', h('span', { class: 'visually-hidden', text: `: ${title}` })),
-                h('button', { type: 'button', class: 'button', disabled: index === l.items.length - 1 || lockedWith(l.items[index + 1]), 'data-item-down': item.id, onclick: () => this.move(item.id, 1) }, 'Move down', h('span', { class: 'visually-hidden', text: `: ${title}` })),
+                h('button', { type: 'button', class: 'button', disabled: index === 0, 'data-item-up': item.id, onclick: () => this.move(item.id, -1) }, 'Move up', h('span', { class: 'visually-hidden', text: `: ${title}` })),
+                h('button', { type: 'button', class: 'button', disabled: index === l.items.length - 1, 'data-item-down': item.id, onclick: () => this.move(item.id, 1) }, 'Move down', h('span', { class: 'visually-hidden', text: `: ${title}` })),
                 item.pendingRemove
                   ? h('button', { type: 'button', class: 'button', 'data-item-keep': item.id, onclick: () => this.keep(item, title) }, 'Keep it', h('span', { class: 'visually-hidden', text: `: ${title}` }))
                   : h('button', { type: 'button', class: 'button button--danger', onclick: () => this.remove(item, title) }, 'Remove', h('span', { class: 'visually-hidden', text: `: ${title}` })),
@@ -1288,12 +1275,6 @@ class ListEditor {
     await flushEditors();
     const before = this.list.items.map((i) => i.id);
     const live = this.changesWebsite(ids);
-    if (live && this.orderLocked) {
-      // Only a drag gets here (the buttons are switched off); put the item back.
-      toast('Only people who can publish change the order of items that are on the website.', { type: 'info' });
-      this.render(focus);
-      return;
-    }
     try {
       const { list } = await write(this.host, `${LISTS_API}/${enc(this.key)}/items/reorder`, { method: 'POST', body: { itemIds: ids } });
       this.list = list;
